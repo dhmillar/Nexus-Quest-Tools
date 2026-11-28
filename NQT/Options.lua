@@ -1,6 +1,7 @@
 local _, AT = ...
 local panel, minimapButton, checks, status, targetStatus, primaryChoice, markerStatus
-local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText
+local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton
+local stoneNames={off="Off",spellstone="Spellstone",firestone="Firestone"}
 local titleColor={.97,.81,.50}
 local function controlY(y) return -73+math.floor(y*1.18) end
 
@@ -19,6 +20,10 @@ local function refreshPanel()
     end
     if buffPreviewButton then
         buffPreviewButton:SetText(AT.IsSmartBuffPreview and AT.IsSmartBuffPreview() and "Done Moving" or "Preview / Move")
+    end
+    if warlockStoneButton then
+        local key=AT.GetSmartBuffWarlockStone and AT.GetSmartBuffWarlockStone() or "off"
+        warlockStoneButton:SetText("Weapon stone: "..(stoneNames[key] or "Off"))
     end
     if buffScaleText and AT.GetSmartBuffAppearance then
         buffScaleText:SetText(('%d%%'):format(math.floor(AT.GetSmartBuffAppearance()*100+.5)))
@@ -365,6 +370,29 @@ local function buildPanel()
             local ok,why=AT.OpenSmartBuffSetup()
             if not ok and why then AT.Say(why) end
         end)
+    elseif AT.IsSmartBuffWarlock and AT.IsSmartBuffWarlock() then
+        warlockStoneButton=setupButton(classes,"Weapon stone: Off",208,201,-41,function(self)
+            if not AT.SetSmartBuffWarlockStone then return end
+            local function choose(key) AT.SetSmartBuffWarlockStone(key);refreshPanel() end
+            if MenuUtil and MenuUtil.CreateContextMenu then
+                MenuUtil.CreateContextMenu(self,function(_,root)
+                    root:CreateTitle("Warlock weapon reminder")
+                    for _,key in ipairs({"off","spellstone","firestone"}) do
+                        local choice=key
+                        local select=root.CreateRadio
+                        if select then
+                            root:CreateRadio(stoneNames[choice],function()return AT.GetSmartBuffWarlockStone()==choice end,
+                                function()choose(choice)end)
+                        else
+                            root:CreateButton(stoneNames[choice],function()choose(choice)end)
+                        end
+                    end
+                end)
+            else
+                local nextStone={off="spellstone",spellstone="firestone",firestone="off"}
+                choose(nextStone[AT.GetSmartBuffWarlockStone()] or "off")
+            end
+        end,false,"Choose Spellstone, Firestone, or Off for this Warlock. Smart Buff reminds you when the selected weapon enhancement is missing. It never uses a stone automatically.")
     end
     makeText(classes,"GameFontHighlightSmall",-79,"One cast per press. Hunters: Shift + macro for Monkey in combat.")
     option(classes,"petBarShowPercent","Show %",-294,"Show the health percentage on both your pet and named friendly pets.",111)

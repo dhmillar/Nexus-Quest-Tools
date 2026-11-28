@@ -46,6 +46,28 @@ local function call(fn,...)
 end
 local function shortClass() local _,class=call(UnitClass,"player");return class end
 function AT.IsSmartBuffPaladin() return shortClass()=="PALADIN" end
+function AT.IsSmartBuffWarlock() return shortClass()=="WARLOCK" end
+
+-- WoW Forever stones are temporary weapon enhancements, not Classic off-hands.
+-- IDs from the Forever spell and item effects, all ranks.
+-- https://www.wowhead.com/forever/spell=17949/firestone
+-- https://www.wowhead.com/forever/spell=1237159/spellstone
+local stones={
+    firestone={label="Firestone",icon=134085,create={6366,17951,17952,17953},
+        items={1254,13699,13700,13701},enchants={[1803]=true,[1823]=true,[1824]=true,[1825]=true}},
+    spellstone={label="Spellstone",icon=134131,create={2362,17727,17728},
+        items={5522,13602,13603},enchants={[8059]=true,[8060]=true,[8061]=true}},
+}
+function AT.GetSmartBuffWarlockStone()
+    local key=AT.char and AT.char.smartBuffWarlockStone
+    return type(key)=="string" and stones[key] and key or "off"
+end
+function AT.SetSmartBuffWarlockStone(key)
+    if not AT.IsSmartBuffWarlock() or not AT.char or type(key)~="string" or key~="off" and not stones[key] then return false end
+    AT.char.smartBuffWarlockStone=key
+    if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
+    return true
+end
 local function spellName(id)
     return call(C_Spell and C_Spell.GetSpellName,id) or call(GetSpellInfo,id)
 end
@@ -240,6 +262,28 @@ local function currentName(unit)
     if key and key:find(" ",1,true) and (not nativeKey or not nativeKey:find(" ",1,true)) then return display,r end
     return n or display,r
 end
+local function warlockStoneReminder()
+    local stone=stones[AT.GetSmartBuffWarlockStone()]
+    if not stone or type(GetWeaponEnchantInfo)~="function"
+        or not call(GetInventoryItemID,"player",16) then return end
+    local ok,main,_,_,mainID,off,_,_,offID=pcall(GetWeaponEnchantInfo)
+    if not ok then return end
+    main,mainID,off,offID=safe(main),safe(mainID),safe(off),safe(offID)
+    -- Do not guess that a stone is missing if the game hides a hand's enchant.
+    if type(main)~="boolean" or main and type(mainID)~="number"
+        or call(GetInventoryItemID,"player",17) and (type(off)~="boolean" or off and type(offID)~="number") then return end
+    if main and stone.enchants[mainID] or off and stone.enchants[offID] then return end
+    local countItem=C_Item and C_Item.GetItemCount or GetItemCount
+    for _,id in ipairs(stone.items) do
+        local count=call(countItem,id,false,false,false)
+        if type(count)=="number" and count>0 then
+            return {name="Apply "..stone.label,who="Use the stone from your bags.",icon=stone.icon}
+        end
+    end
+    for _,id in ipairs(stone.create) do
+        if known(id) then return {name="Create "..stone.label,who="Conjure the stone, then apply it.",icon=stone.icon} end
+    end
+end
 local function makePlan(class)
     if not plans[class] then return {} end
     if class=="ROGUE" then
@@ -300,6 +344,10 @@ local function makePlan(class)
                 end
             end
         end
+    end
+    if class=="WARLOCK" and eligible("player") then
+        local reminder=warlockStoneReminder()
+        if reminder then list[#list+1]=reminder end
     end
     return list
 end
@@ -711,7 +759,7 @@ function AT.InitSmartBuff()
     overlay=createOverlay()
     watcher=CreateFrame("Frame")
     for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_DEAD","GROUP_ROSTER_UPDATE","SPELLS_CHANGED",
-        "PLAYER_TARGET_CHANGED","UNIT_TARGET","UNIT_AURA","UNIT_SPELLCAST_SUCCEEDED","UNIT_CONNECTION","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","UPDATE_INVENTORY_ALERTS","UNIT_INVENTORY_CHANGED"}) do
+        "PLAYER_TARGET_CHANGED","UNIT_TARGET","UNIT_AURA","UNIT_SPELLCAST_SUCCEEDED","UNIT_CONNECTION","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","UPDATE_INVENTORY_ALERTS","UNIT_INVENTORY_CHANGED","BAG_UPDATE_DELAYED","PLAYER_EQUIPMENT_CHANGED"}) do
         pcall(watcher.RegisterEvent,watcher,event)
     end
     watcher:SetScript("OnEvent",function(_,event,unit,_,spellID)

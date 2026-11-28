@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.344 - 2026-11-28
+
+- Warlocks can choose Spellstone, Firestone, or Off under Classes > Smart Buff. The reminder notices all ranks of the chosen weapon enhancement and says whether to conjure a stone or apply one from the bags. It never spends a Soul Shard or applies a stone automatically.
+
 ## 1.5.343 - 2026-11-28
 
 - Small-town Nearby Services adds categories such as Profession Trainers and Reagents only when a usable NPC is within range. The categories update as you move, respect faction and map limits, and leave an existing waypoint in place.

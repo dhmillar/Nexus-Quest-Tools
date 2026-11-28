@@ -97,6 +97,34 @@ for c,id in pairs({DRUID=1126,PRIEST=1243,SHAMAN=324,HUNTER=13165,WARLOCK=687}) 
     auras.player={id}
     assert(#AT.GetSmartBuffPlan(c)==0,c.." already buffed")
 end
+do
+    class="WARLOCK";auras.player={687};knowns={[687]=true,[6366]=true,[17728]=true}
+    local main,mainID,off,offID,hasOff,hasMain=false,0,false,0,false,true
+    local bag,bank={},{}
+    function GetInventoryItemID(_,slot)
+        if slot==16 and hasMain or slot==17 and hasOff then return 555 end
+    end
+    function GetWeaponEnchantInfo()return main,0,0,mainID,off,0,0,offID end
+    C_Item={GetItemCount=function(id,includeBank)return bag[id] or (includeBank and bank[id]) or 0 end}
+    local function plan()return AT.GetSmartBuffPlan("WARLOCK") end
+    assert(AT.GetSmartBuffWarlockStone()=="off" and #plan()==0)
+    assert(not AT.SetSmartBuffWarlockStone("invalid"))
+    assert(AT.SetSmartBuffWarlockStone("spellstone") and plan()[1].name=="Create Spellstone")
+    bank[13603]=1;assert(plan()[1].name=="Create Spellstone","banked stone is not in bags")
+    bag[13603]=1;assert(plan()[1].name=="Apply Spellstone" and not plan()[1].id and not plan()[1].unit)
+    main,mainID=true,8059;assert(#plan()==0,"any rank of the selected stone is active")
+    assert(AT.SetSmartBuffWarlockStone("firestone") and plan()[1].name=="Create Firestone")
+    bag[1254]=1;assert(plan()[1].name=="Apply Firestone","a different stone is not mistaken for the chosen one")
+    hasOff,off,offID=true,true,1825;assert(#plan()==0,"the selected stone on an off-hand weapon also counts")
+    off,offID=false,0;mainID=nil;assert(#plan()==0,"do not guess when the weapon enhancement type is hidden")
+    main,mainID=false,0;hasMain=false;assert(#plan()==0)
+    hasMain=true;bag[1254]=nil;knowns[6366]=nil
+    assert(#plan()==0,"no reminder for a stone that cannot yet be made")
+    assert(AT.SetSmartBuffWarlockStone("off"));assert(#plan()==0)
+    class="MAGE";assert(not AT.SetSmartBuffWarlockStone("spellstone"))
+    GetInventoryItemID,GetWeaponEnchantInfo,C_Item=nil,nil,nil
+    print("PASS Warlock stones use learned ranks, bags, main/off-hand enchant IDs, and only the selected reminder")
+end
 class="ROGUE"
 function GetWeaponEnchantInfo()return false,0,0,0,true end
 function UnitLevel()return 60 end

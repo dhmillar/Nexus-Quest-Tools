@@ -91,3 +91,30 @@ serviceToggle:SetChecked(true);serviceToggle:Fire("OnClick");assert(resets==1)
 serviceToggle:SetChecked(false);serviceToggle:Fire("OnClick");assert(resets==1)
 serviceToggle:SetChecked(true);serviceToggle:Fire("OnClick");assert(resets==2)
 print("PASS every settings control has nonempty hover help across six tabs, nine sliders, and Paladin assignments; tooltips clear on leave and hide")
+
+do
+    for _,f in ipairs(frames) do assert(f:GetText()~="Weapon stone: Off","other classes do not see the stone preference") end
+    local W={db={enabled=true,minimapAngle=0},char={}}
+    function UnitClass()return "Warlock","WARLOCK" end
+    assert(loadfile("NQT/SmartBuff.lua"))("NQT",W)
+    assert(loadfile("NQT/Options.lua"))("NQT",W)
+    W.InitOptions()
+    SlashCmdList.NEXUSQUESTTOOLSETTINGS("")
+    local control
+    for _,f in ipairs(frames) do if f:GetText()=="Weapon stone: Off" then control=f end end
+    assert(control)
+    control:Fire("OnEnter");assert(GameTooltip:IsOwned(control) and #GameTooltip.lines==1)
+    local picks={}
+    MenuUtil.CreateContextMenu=function(owner,init)
+        assert(owner==control)
+        init(owner,{CreateTitle=function()end, CreateRadio=function(_,name,selected,click)
+            picks[name]={selected=selected,click=click}
+        end})
+    end
+    control:Fire("OnClick")
+    assert(picks.Off.selected() and not picks.Spellstone.selected() and not picks.Firestone.selected())
+    picks.Spellstone.click();assert(picks.Spellstone.selected() and control:GetText()=="Weapon stone: Spellstone")
+    picks.Firestone.click();assert(W.char.smartBuffWarlockStone=="firestone")
+    picks.Off.click();assert(control:GetText()=="Weapon stone: Off")
+    print("PASS Warlock-only weapon stone selector, help, and persistent exclusive choice")
+end
