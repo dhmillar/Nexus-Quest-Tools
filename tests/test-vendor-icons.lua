@@ -341,3 +341,35 @@ do
     assert(markerVisible==false,"NQT does not change the native marker")
     print("PASS vendor icons yield left of the name for visible offer/turn-in markers, qualified native offers and verified ready quests")
 end
+
+do
+    local unitId,plate=npc(39,"Marin Noggenfogger","Trade Supplies")
+    local prior=UnitGUID
+    function UnitGUID(token) if token==unitId then return "Creature-0-0-0-0-7564-00001" end return prior(token) end
+    local level,held,ready=49,nil,false
+    local completed={}
+    C_Map.GetBestMapForUnit=function()return 1446 end
+    C_QuestLog={
+        GetQuestsOnMap=function()return {}end,
+        IsOnQuest=function(id)return held==id end,
+        IsQuestFlaggedCompleted=function(id)return completed[id]==true end,
+        GetNumQuestLogEntries=function()return held and 1 or 0 end,
+        GetInfo=function()return {questID=held}end,
+        ReadyForTurnIn=function()return ready end,
+    }
+    function UnitLevel()return level end
+    local function update(mark)
+        event:event("QUEST_LOG_UPDATE");event:update(.4)
+        assert(overlays[plate].borders[1].point[3]==(mark and "LEFT" or "TOP"))
+    end
+    event:event("NAME_PLATE_UNIT_ADDED",unitId)
+    update(true)
+    level=43;update(false)
+    level=49;held=2605;update(false)
+    assert(AT.ObservedQuestTurnIns[2605][1][5]==7564)
+    ready=true;update(true)
+    held=nil;ready=false;completed[2605]=true;update(false)
+    completed[2661]=true;update(true)
+    completed[2662]=true;update(false)
+    print("PASS Marin #7564 with no readable icon or native map offer: first offer, in-progress, turn-in, gated follow-up, chain completed")
+end

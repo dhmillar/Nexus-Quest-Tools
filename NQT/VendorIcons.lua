@@ -473,15 +473,35 @@ local function markerIndex()
             if name~="" then idx.names[name]=true end
         end
     end
-    local mapRows=safe(q.GetQuestsOnMap,map)
-    for _,p in ipairs(type(mapRows)=="table" and mapRows or {}) do
-        local id=field(p,"questID")
-        if field(p,"isQuestStart")==true and field(p,"isHidden")~=true and field(p,"inProgress")~=true
-            and type(id)=="number" and safe(q.IsOnQuest,id)~=true then
-            record(field(p,"questGiverCreatureID") or field(p,"questGiverNPCID"),field(p,"questGiverName"))
-            for _,g in ipairs(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[id] or {}) do
-                if g[1]==map and (g[4]==0 or g[4]==side) then record(g[5],g[6]) end
+    local function offers(rows)
+        for _,p in ipairs(type(rows)=="table" and rows or {}) do
+            local id,startMap=field(p,"questID"),field(p,"startMapID")
+            if field(p,"isQuestStart")==true and field(p,"isHidden")~=true and field(p,"inProgress")~=true
+                and (not startMap or startMap==map) and type(id)=="number" and safe(q.IsOnQuest,id)~=true
+                and safe(q.IsQuestFlaggedCompleted,id)~=true then
+                record(field(p,"questGiverCreatureID") or field(p,"questGiverNPCID"),field(p,"questGiverName"))
+                for _,g in ipairs(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[id] or {}) do
+                    if g[1]==map and (g[4]==0 or g[4]==side) then record(g[5],g[6]) end
+                end
             end
+        end
+    end
+    offers(safe(q.GetQuestsOnMap,map))
+    offers(safe(C_QuestLine and C_QuestLine.GetAvailableQuestLines,map))
+    local function endpoints(rows)
+        for _,r in ipairs(rows or {}) do
+            if r[1]==map and r[4]==1 and (r[6]==0 or r[6]==side) then record(r[5],r[7]) end
+        end
+    end
+    -- Marin's stock overhead marker is not always exposed as a Lua region
+    -- or map pin. Only use exact, verified offers in this chain, not every
+    -- possible vendor quest from the bundled catalog.
+    if map==1446 and (safe(UnitLevel,"player") or 0)>=44 then
+        local function unclaimed(id)
+            return safe(q.IsOnQuest,id)==false and safe(q.IsQuestFlaggedCompleted,id)==false
+        end
+        if unclaimed(2605) or unclaimed(2662) and safe(q.IsQuestFlaggedCompleted,2661)==true then
+            record(7564)
         end
     end
     local n=safe(q.GetNumQuestLogEntries)
@@ -492,9 +512,8 @@ local function markerIndex()
             local ready=safe(AT.IsQuestReadyForTurnIn,id)
             if ready==nil then ready=safe(q.ReadyForTurnIn,id) end
             if ready==true or ready==1 then
-                for _,r in ipairs(AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id] or {}) do
-                    if r[1]==map and r[4]==1 and (r[6]==0 or r[6]==side) then record(r[5],r[7]) end
-                end
+                endpoints(AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id])
+                endpoints(AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id])
             end
         end
     end
