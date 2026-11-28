@@ -971,6 +971,7 @@ local function addPartyTooltip(tip,snapshot,stock)
         end
     end
 end
+local partySnapshotChanged
 local function drawQuestHover()
     local state=hover
     local row=state and state.row
@@ -986,7 +987,7 @@ local function drawQuestHover()
     if tip.ClearLines then tip:ClearLines() end
     local snapshot=call(AT.GetQuestPartySnapshot,state.qid,true)
     local rendered=model and model.rows[state.qid]
-    if rendered and rendered.partyPending~=(snapshot and snapshot.pending or false) then pushRefresh() end
+    if rendered and partySnapshotChanged(rendered.party,snapshot) then pushRefresh() end
     local usingStock=false
     if snapshot and not snapshot.hasSharedResolution and not row.partyOnly and tip.SetQuestPartyProgress and C_TooltipInfo
         and C_TooltipInfo.GetQuestPartyProgress then
@@ -2775,7 +2776,7 @@ local function countsChanged(a,b)
     end
     return false
 end
-local function partySnapshotChanged(a,b)
+partySnapshotChanged=function(a,b)
     if a==b then return false end
     if not a or not b or a.pending~=b.pending then return true end
     local am,bm=a.members or {},b.members or {}

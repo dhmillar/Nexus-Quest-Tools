@@ -69,6 +69,24 @@ local function objective(line)
     end
 end
 
+local function readyLine(line)
+    -- Blizzard emits Ready for turn-in as a QuestObjective without numeric
+    -- fields. Honor the exact status, not its color or arbitrary green text.
+    if number(field(line,"numRequired")) or number(field(line,"numFulfilled"))
+        or number(field(line,"progressBarPercent")) then return false end
+    local function status(value)
+        local text=plain(value)
+        if not text then return end
+        text=text:gsub("|[TA].-|[ta]",""):gsub("^%s*✓%s*",""):gsub("^%s*✔%s*",""):gsub("^%s+",""):gsub("%s+$","")
+        return text:lower()
+    end
+    local text=status(field(line,"leftText")) or status(field(line,"text"))
+    if not text or text=="" then return false end
+    return text=="ready for turn-in"
+        or text==status(_G.QUEST_READY_FOR_TURN_IN)
+        or text==status(_G.QUEST_OBJECTIVES_COMPLETE)
+end
+
 local function parse(qid,roster)
     local types=Enum and Enum.TooltipDataLineType
     if not types or not C_TooltipInfo then return {} end
@@ -109,7 +127,9 @@ local function parse(qid,roster)
                 end
             elseif sameQuest and kind==types.QuestObjective and active then
                 local current,total,desc=objective(line)
-                if number(current) and number(total) and total>0 and current<=total then
+                if readyLine(line) then
+                    active.ready=true
+                elseif number(current) and number(total) and total>0 and current<=total then
                     active.counts[#active.counts+1]={current=current,total=total,desc=is(desc,"string") and desc or nil}
                     if current<total then active.needs=true end
                 else
@@ -394,12 +414,15 @@ function AT.GetQuestPartySnapshot(qid,force)
         local native=reported[member.guid]
         local seenDone=nativeDone[member.guid]
         local blocked=waitingForNativeReset[member.guid]
-        if blocked and blocked[qid] and native and native.needs then blocked[qid]=nil end
+        if blocked and blocked[qid] and native and native.needs and not native.ready then blocked[qid]=nil end
         local mayUseNative=not (blocked and blocked[qid])
+        local nativeReady=mayUseNative and native and native.ready
         local nativeCompletes=liveCounts and mayUseNative and coversSharedObjectives(native,shared)
-        if nativeCompletes and not member.offline then
+        if not member.offline and (nativeReady or nativeCompletes) then
             if not seenDone then seenDone={};nativeDone[member.guid]=seenDone end
             seenDone[qid]=true
+        elseif not liveCounts and native and native.needs and seenDone then
+            seenDone[qid]=nil
         end
         local data=liveCounts and shared or (mayUseNative and native or nil)
         if member.offline then
@@ -407,7 +430,7 @@ function AT.GetQuestPartySnapshot(qid,force)
         elseif not liveCounts and shared then
             snapshot.hasSharedResolution=true
             member.status=shared=="D" and "Objectives complete" or "No longer on this quest"
-        elseif liveCounts and seenDone and seenDone[qid] then
+        elseif seenDone and seenDone[qid] then
             -- An old addon progress packet must not hold the HUD after the client sees completion.
             snapshot.hasSharedResolution=true
             member.counts=nativeCompletes and native.counts or nil

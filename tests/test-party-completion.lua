@@ -153,4 +153,36 @@ C_TooltipInfo.GetQuestPartyProgress=nativeBase
 remote.db.questPartyProgress=true
 ready=true
 assert(send("Kara-Realm","QUEST_COMPLETE")==1,"quest completion triggers a verified party notification")
-print("PASS party completion sync: private to party, same-name realms, immediate stale-count override, no false sharing, reaccept, group and off toggle")
+print("PASS party completion sync: private to party, same-name realms, immediate stale-count override, no false sharing, reaccept, group and off toggle")-- Native completion rows have text, not a count. Neither an old pending
+-- cache nor an older addon packet should survive the explicit status.
+remote.ClearRankQuestPartyProgress()
+local nativeMode="progress"
+local localStatus="|cff00ff00|A:common-icon-checkmark:10:10|a Ready for turn-in|r"
+C_TooltipInfo.GetQuestPartyProgress=function(q)
+ local lines={{type=1,id=q},{type=2,guid="guid:player"},{type=3,leftText=localStatus},
+   {type=2,guid="guid:party1"}}
+ if nativeMode=="progress" then lines[#lines+1]={type=3,numFulfilled=9,numRequired=10}
+ elseif nativeMode=="ready" then lines[#lines+1]={type=3,leftText=localStatus}
+ elseif nativeMode=="localized" then lines[#lines+1]={type=3,leftText="|cff00ff00"..QUEST_OBJECTIVES_COMPLETE.."|r"}
+ elseif nativeMode=="unknown" then lines[#lines+1]={type=3,leftText="Read the Ready for turn-in note"} end
+ return {lines=lines}
+end
+assert(remote.GetQuestPartySnapshot(5010,true).members[1].counts[1].current==9)
+nativeMode="empty"
+assert(remote.GetQuestPartySnapshot(5010,true).members[1].lastCounts[1].current==9)
+nativeMode="unknown"
+assert(remote.GetQuestPartySnapshot(5010,true).lastPending,"word fragment and player's own completion cannot resolve another player")
+nativeMode="ready"
+local confirmed=remote.GetQuestPartySnapshot(5010,true)
+assert(confirmed.members[1].status=="Objectives complete" and not confirmed.pending and not confirmed.members[1].lastCounts)
+nativeMode="empty"
+assert(remote.GetQuestPartySnapshot(5010,true).members[1].status=="Objectives complete","a transient tooltip gap cannot bring back 9/10")
+nativeMode="progress"
+assert(remote.GetQuestPartySnapshot(5010,true).verifiedPending,"fresh native progress can reopen the quest")
+fire(reader,"CHAT_MSG_ADDON",prefix,"P:5010:01:1/9/10,","PARTY","Kara-Realm")
+QUEST_OBJECTIVES_COMPLETE="Pret a rendre"
+nativeMode="localized"
+assert(remote.GetQuestPartySnapshot(5010,true).members[1].status=="Objectives complete")
+fire(reader,"CHAT_MSG_ADDON",prefix,"P:5010:01:1/8/10,","PARTY","Kara-Realm")
+assert(remote.GetQuestPartySnapshot(5010,true).members[1].counts[1].current==8,"new shared progress must beat old native completion")
+print("PASS native Ready for turn-in with no numeric fields clears 9/10 last reported, scoped to the correct party member")

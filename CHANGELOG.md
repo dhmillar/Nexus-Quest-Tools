@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.326 - 2026-11-28
+
+- Rank Quest honors the game's Ready for turn-in status for each party member and clears previously reported incomplete counts immediately. The row and tooltip refresh together.
+
 ## 1.5.325 - 2026-11-28
 
 - Routes no longer draw a straight bearing while the terrain search is working. If a quest or waypoint pin sits slightly off the dry grid, NQT can navigate to a verified nearby approach, label it as such, and leave the actual destination marker in place.
