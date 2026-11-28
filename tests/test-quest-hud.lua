@@ -7,6 +7,8 @@ local entries={
  {questID=12,title="Acquired in Stranglethorn"},{questID=13,title="Only in Duskwood"},
  {questID=14,title="Uncertain"},{questID=16,title="Only local POI"},{questID=17,title="Hidden",isHidden=true}
 }
+local xpRewards={[12]=1200,[15]=999,[16]=1000,[11]=0}
+function GetQuestLogRewardXP(q) assert(type(q)=="number");return xpRewards[q] end
 local dest={[11]=2,[12]=2,[13]=2,[17]=1}
 local map=1
 local names={"Stranglethorn Vale","Duskwood"}
@@ -149,6 +151,23 @@ local later=table.remove(boot,1)
 later[2]()
 assert(objs[1]:IsShown() and #boot==0,"late data still refreshes")
 C_Timer.After=nil
+do
+    local item=assert(find("Acquired in Stranglethorn"))
+    assert(item.xp.text=="1.2k XP" and item.xp.shown and item.item.shown)
+    assert(item.title.w+item.xp:GetUnboundedStringWidth()+8==item.w-item.title.anchor[2]-12)
+    assert(find("No NPC metadata").xp.text=="999 XP")
+    assert(not find("A flight to Duskwood").xp.shown,"do not invent XP for a zero reward")
+    xpRewards[12]=850
+    startupWatcher.scripts.OnEvent(startupWatcher,"PLAYER_LEVEL_UP")
+    assert(item.xp.text=="850 XP","refresh character-adjusted XP on level up")
+    xpRewards[12]=nil
+    C_QuestLog.GetQuestRewardXP=function(q) if q==12 then return 12349 end end
+    startupWatcher.scripts.OnEvent(startupWatcher,"QUEST_DATA_LOAD_RESULT",12,true)
+    assert(item.xp.text=="12.3k XP","alternate native reward API")
+    C_QuestLog.GetQuestRewardXP=nil
+    AT.RefreshQuestHUD()
+    assert(not item.xp.shown and item.xp.text=="","reused rows must clear unavailable values")
+end
 print("PASS startup events coalesce into one laid-out HUD, late quest data still refreshes")
 do
     local initialEntries=entries
@@ -1407,6 +1426,7 @@ AT.db.hideCompleted=false;AT.RefreshQuestHUD()
 assert(not find("Only local POI") and not find("A flight to Duskwood"),"status view is independent of native watch suppression")
 status.scripts.OnClick(status)
 assert(find("Completed")==status and find("Only local POI") and find("A flight to Duskwood"))
+assert(find("Only local POI").xp.text=="1k XP","turn-ins display XP too")
 assert(find("[26] Acquired in Stranglethorn") and not find("No NPC metadata"))
 status.scripts.OnClick(status)
 print("PASS actual tracking/HUD completion: watch removed, HUD visibility, opt-out/exclusions and legacy completion; queue left")

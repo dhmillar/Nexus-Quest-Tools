@@ -18,6 +18,8 @@ Nexus Quest Tools is a World of Warcraft: Forever addon that organizes your ques
 
 ### Rank Quest
 
+Rank Quest displays the XP reward to the right of the quest name when the game reports it (for example, 850 XP or 1.2k XP).
+
 - **A customizable floating quest log.** Filter by current zone, any zone, current dungeon, or all dungeons. Search the entire held quest log by quest title, area, dungeon, or objective. Collapse groups to keep the log tidy. Choose the compact Minimal or Map theme, adjust font size with − and +, and move, resize, or collapse the panel.
 - **Quest details at a glance.** See difficulty, kill and collection counts, group-quest skulls, and usable quest items when WoW supplies them. Use the left circle to focus a quest and the title to open it on the map. The Completed view shows quests still awaiting turn-in, including area, coordinates, and NPC when known.
 - **Drop rates.** Rank Quest optionally shows whole percentages for known item drops. Bundled observed Forever rates cover known NPCs and objects. Unknown rates stay blank.

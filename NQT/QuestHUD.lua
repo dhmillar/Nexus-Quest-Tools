@@ -1080,6 +1080,7 @@ local function addRow(n)
     b.fill=box(b);b.fill:SetAllPoints(b)
     b.mark=box(b,"ARTWORK");b.mark:SetPoint("TOPLEFT");b.mark:SetPoint("BOTTOMLEFT");b.mark:SetWidth(2)
     b.title=text(b);b.title:SetPoint("TOPLEFT",12,-9);b.title:SetWordWrap(false)
+    b.xp=text(b,"GameFontNormalSmall");b.xp:SetPoint("TOPRIGHT",-12,-9);b.xp:SetJustifyH("RIGHT");b.xp:SetWordWrap(false);b.xp:Hide()
     b.detail=text(b,"GameFontHighlightSmall");b.detail:SetPoint("TOPLEFT",12,-29);b.detail:SetWordWrap(false)
     b.objectives={}
     b.objectiveMobIcons,b.objectiveMobHits={},{}
@@ -1945,6 +1946,21 @@ local function difficulty(row)
     return field(native,"r"),field(native,"g"),field(native,"b")
 end
 
+local function questXPLabel(row)
+    if row.partyOnly then return end
+    -- Use the client's character-specific reward without changing the selected quest.
+    local xp=call(GetQuestLogRewardXP,row.id)
+    if not is(xp,"number") then xp=call(Q and Q.GetQuestRewardXP,row.id) end
+    if not id(xp) then return end
+    if xp<1000 then return tostring(xp).." XP" end
+    local scale,suffix=1000,"k"
+    if xp>=999500 then scale,suffix=1000000,"m" end
+    local n=xp/scale
+    local precision=n<99.95 and 10 or 1
+    local rounded=math.floor(n*precision+.5)/precision
+    return tostring(rounded)..suffix.." XP"
+end
+
 local function displayTitle(label,row,theme)
     local r,g,b=unpack(theme.minimal and theme.accent or theme.ink)
     local title=row.title
@@ -2579,7 +2595,6 @@ local function arrange()
                 left=left+iconSize+5
             end
             b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",left,-9)
-            b.title:SetWidth(math.max(80,width-left-12))
             b.badge:SetShown(statusTag~="")
             b.detail:ClearAllPoints();b.detail:SetPoint("TOPLEFT",12,-(29+offset));b.detail:SetWidth(width-(link and 62 or 24))
             applyTypography(b.badge,a,10,"GameFontNormalSmall")
@@ -2593,7 +2608,18 @@ local function arrange()
             applyTypography(b.title,a,10,"GameFontHighlight")
             applyTypography(b.detail,a,10,"GameFontHighlightSmall")
             displayTitle(b.title,q,a)
-            local titleCap=math.max(80,width-left-12)
+            local xp=questXPLabel(q)
+            b.xp:SetText(xp or "")
+            b.xp:SetShown(xp~=nil)
+            local titleCap=width-left-12
+            if xp then
+                applyTypography(b.xp,a,10,"GameFontNormalSmall")
+                b.xp:SetTextColor(unpack(a.accent))
+                local pixels=call(b.xp.GetUnboundedStringWidth,b.xp) or call(b.xp.GetStringWidth,b.xp)
+                titleCap=titleCap-(is(pixels,"number") and pixels>0 and pixels or 75)-8
+            end
+            titleCap=math.max(1,titleCap)
+            b.title:SetWidth(titleCap)
             local titlePixels=call(b.title.GetUnboundedStringWidth,b.title)
             b.titleHit:ClearAllPoints()
             b.titleHit:SetPoint("TOPLEFT",b,"TOPLEFT",left,-7)

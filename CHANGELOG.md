@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.353 - 2026-11-28
+
+- Rank Quest shows the XP reward to the right of each quest name when WoW reports it, using compact amounts such as 850 XP, 1k XP and 1.2k XP.
+
 ## 1.5.352 - 2026-11-28
 
 - Added 48 exact Forever creature portraits, including new quest target identities such as Headsplitter and Haggard Bones. Portraits and mob profiles resolve before you target the creature.
