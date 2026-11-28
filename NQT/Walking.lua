@@ -524,6 +524,15 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         return nil,nil,"position"
     end
     local cache = currentTargets(quest, from.map)
+    local saved=lastPublished
+    -- Keep the solved path while its destination is unchanged. The
+    -- renderer checks cross-track distance before continuing or replanning.
+    -- Rechecking terrain availability under the player every tick used to
+    -- swap between the graph and direct bearing at tile seams/off-mesh.
+    if saved and saved.quest==quest and saved.map==from.map and saved.turnIn==cache.turnIn
+        and #cache.points>0 and (saved.key==cache.key or includesTarget(cache,saved.target)) then
+        return saved.path,saved.target,"routed"
+    end
     local api, nav, road, why = apiForWalking(from, quest,nil,cache.key)
     if not api then
         local carried,target,status=carryCenterline(quest,from,width,height)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.357 - 2026-11-28
+
+- Keeps a verified walking route for the same destination across nearby terrain gaps and changes to other quest markers. Replans beyond 50 yards off the route. The world map does not substitute a straight line when a verified route is temporarily out of view.
+
 ## 1.5.356 - 2026-11-28
 
 - Nearby Services lays out results before resetting scroll, ignores unavailable scroll bounds, and recovers when map position becomes available again. Category browsing still leaves waypoints unchanged.

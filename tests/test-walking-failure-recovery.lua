@@ -51,16 +51,20 @@ engine.WalkBestPath=function(_,at,goals,cb)
 end
 function AT.GetFocusedQuestRouteTargets()return 3,candidates end
 now=20
-assert(not refresh());pending()
+assert(not refresh());pending();pending=nil
 local path=assert(refresh())
 local extra={map=19,x=.82,y=.81}
 candidates={{map=goal.map,x=goal.x,y=goal.y},extra}
 now=21
 assert(refresh()==path,"keep the verified route while refreshing other candidates")
-pending()
-assert(refresh()~=path,"publish the new verified walking path when ready")
+assert(not pending and refresh()==path,"do not replace a good route just because another POI appears")
+local api=AT.GetBundledWalkingAPI
+AT.GetBundledWalkingAPI=function()end
+now=21.8
+assert(refresh()==path,"a tile/provider gap cannot discard an unchanged solved route")
+AT.GetBundledWalkingAPI=api
 candidates={extra}
-now=22
+now=23
 assert(not refresh(),"do not keep the old walk if its objective is actually removed")
 pending()
 assert(refresh())

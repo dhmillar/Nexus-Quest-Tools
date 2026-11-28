@@ -1,7 +1,7 @@
 local _, AT = ...
 local frame, lines, caption, elapsed = nil, nil, nil, 0
 local refreshPeriod, enterAreaYards, leaveAreaYards = 0.3, 35, 52
-local previewYards, renderLimit, offPathYards = 90, 30, 24
+local previewYards, renderLimit, offPathYards = 90, 30, 50
 local currentPath, cursor, projected, arrival, currentProjectionMap
 local scopeQuest, scopeTurnIn, scopeGuide, scopeWaypoint, positionLost, routeStatus, statusQuest
 local meter, metadata, travelDetail, measure, mapRoute
@@ -350,24 +350,33 @@ local function walk(d, radius, yardRadius)
     local count = #d.path.waypoints
     if count < 2 then return 0 end
     local candidate, fraction, best
-    local begin = math.max(1, cursor - 6)
-    -- Limit lookahead so an intersection can't skip the intervening corners.
-    for i=begin,math.min(cursor+7,count-1) do
-        local ax, ay = offset(d, i)
-        local bx, by = offset(d, i+1)
-        if ax and bx then
-            local dx, dy = bx-ax, by-ay
-            local length = dx*dx + dy*dy
-            local t = length > 0 and math.max(0, math.min(1, -(ax*dx+ay*dy)/length)) or 0
-            local px, py = ax+t*dx, ay+t*dy
-            local d2 = px*px+py*py
-            if not best or d2 < best - .001 or (math.abs(d2-best)<=.001 and math.abs(i-cursor)<math.abs(candidate-cursor)) then
-                candidate, fraction, best = i, t, d2
+    local function scan(first,last)
+        for i=first,last do
+            local ax, ay = offset(d, i)
+            local bx, by = offset(d, i+1)
+            if ax and bx then
+                local dx, dy = bx-ax, by-ay
+                local length = dx*dx + dy*dy
+                local t = length > 0 and math.max(0, math.min(1, -(ax*dx+ay*dy)/length)) or 0
+                local px, py = ax+t*dx, ay+t*dy
+                local d2 = px*px+py*py
+                if not best or d2 < best - .001 or (math.abs(d2-best)<=.001 and math.abs(i-cursor)<math.abs(candidate-cursor)) then
+                    candidate, fraction, best = i, t, d2
+                end
             end
         end
     end
+    -- Start with the local route to avoid skipping corners at an
+    -- intersection. Only widen the search after losing that section.
+    local begin,finish=math.max(1,cursor-6),math.min(cursor+7,count-1)
+    scan(begin,finish)
+    local limitSquared=offPathYards^2+.000001 -- coordinate rounding at exactly 50 yd
+    if not best or best>limitSquared then
+        scan(math.max(1,cursor-32),begin-1)
+        scan(finish+1,math.min(count-1,cursor+48))
+    end
     if not candidate then return end
-    if best > offPathYards*offPathYards then
+    if best > limitSquared then
         if AT.ReplanQuestWalking then AT.ReplanQuestWalking(d.path)
         elseif AT.CancelQuestWalking then AT.CancelQuestWalking() end
         return

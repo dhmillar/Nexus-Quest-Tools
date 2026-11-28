@@ -113,6 +113,13 @@ for i=1,20 do now=now+.3;AT.RenderWorldQuestRoute("routed",quest,args) end
 assert(segments[700].visible and math.abs(segments[700].finish[1]-810)<.00001,
     "all later segments recover without reopening the map or reselecting the quest")
 print("PASS transient native world-map projections recover via a bounded fair retry queue")
+continent=false
+function AT.IsQuestTurnInNavigation()return false end
+function AT.GetQuestRouteDisplayPoint()return 20,.8,.7 end
+local offscreen={waypoints={{map=20,x=1.2,y=.6},{map=20,x=1.5,y=.7}}}
+AT.RenderWorldQuestRoute("routed",quest,{quest=quest,path=offscreen,segment=1,fraction=0})
+assert(not segments[1].visible,"offscreen verified route must not be replaced by a direct line")
+continent=true
 
 -- OpenMap v0.8.14 projects to host-map normalized coordinates but draws
 -- combat terrain on a separate canvas while the native one is alpha zero.

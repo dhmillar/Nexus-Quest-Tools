@@ -457,7 +457,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                 local kinds=Enum and Enum.UIMapType
                 comparable=mapWise~=nil or root and (root.mapType==(kinds and kinds.Continent or 2))
             end
-            if not calculating and not waypoint and status~="interior" and finite(player) and comparable and outdoor(player)
+            -- A verified route can be completely offscreen or briefly
+            -- fail projection. Never substitute a straight line for it.
+            if status~="routed" and status~="road" and not calculating and not waypoint and status~="interior"
+                and finite(player) and comparable and outdoor(player)
                 and not (IsIndoors and IsIndoors()) and C_Map.GetPlayerMapPosition then
                 local p=C_Map.GetPlayerMapPosition(player,"player")
                 if clean(p) and p then

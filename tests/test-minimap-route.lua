@@ -130,6 +130,27 @@ assert(frames[1].label.text=="WALK ROUTE","nearby approaches use the normal rout
 
 
 
+do
+    local replans,retained=0,goodTurnInPlanner()
+    function AT.ReplanQuestWalking(path)
+        assert(path==retained);replans=replans+1
+    end
+    function AT.GetFocusedQuestWalkingPath() return retained,{map=20,x=.556,y=.5},"routed" end
+    x=.507 -- 43 yd west of the vertical segment
+    for i=1,20 do
+        t=t+.3;AT.RefreshQuestRoute()
+        assert(AT.snapshot and AT.snapshot.path==retained and not bearing.shown,"keep route across repeated updates")
+    end
+    x=.500;t=t+.3;AT.RefreshQuestRoute()
+    assert(replans==0 and AT.snapshot and AT.snapshot.path==retained,"50 yd is inclusive")
+    x=.499;t=t+.3;AT.RefreshQuestRoute()
+    assert(replans==1 and not bearing.shown and not AT.snapshot,"replan past 50 yd")
+    AT.ReplanQuestWalking=nil
+    x=.55
+    AT.GetFocusedQuestWalkingPath=goodTurnInPlanner
+    print("PASS stable walking geometry for 20 updates, inclusive 50-yard limit, and replan beyond it")
+end
+
 local scope=true
 AT.GetWalkingNavigationID=function()if scope then return -1,"waypoint" end end
 AT.GetSelectedUserWaypoint=function()return {map=20,x=.556,y=.5}end
