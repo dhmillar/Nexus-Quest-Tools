@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.381 - 2026-11-28
+
+- Restore 19 drop-source portraits when verified same-name sources share the same model. Do not claim a specific creature ID.
+- Show the missing vendor ingredients for Traditions of the Bluff. Update merchant highlights as each ingredient is acquired and stop after the incense is made.
+- Add independently corroborated dry walks for more creature, loot and object objectives. Keep native pins first and require exact eligible objectives.
+
 ## 1.5.380 - 2026-11-28
 
 - Restore dry approach points previously dropped during sampling. Nearby moving turn-in NPCs can use a fresh, exact in-game sighting when no native map pin is available; no last-seen pin is used after the NPC disappears.

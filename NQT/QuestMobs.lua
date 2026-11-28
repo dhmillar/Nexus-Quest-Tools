@@ -54,6 +54,16 @@ local questVendors={
         [271654]={260560,"Krikshank",0},
     },
 }
+-- Quest 97485 explicitly names the four merchants and its crafting ingredients.
+-- https://www.wowhead.com/forever/quest=97485/traditions-of-the-bluff
+local questVendorComponents={
+    [97485]={result=278078,objective=476015,label="incense created",zone=1456,parts={
+        {278079,"Bundle of Herbs",3014,"Nida Winterhoof",2},
+        {278080,"Bundle of Dried Cedar Twigs",3012,"Nata Dawnstrider",2},
+        {278081,"Sinew Thread",3005,"Mahu",2},
+        {278083,"Ceremonial Flint and Tinder",3027,"Naal Mistrunner",2},
+    }},
+}
 local observedVendors={}
 local function allowedVendor(v)
     return v[3]==0 or UnitFactionGroup and UnitFactionGroup("player")== (v[3]==1 and "Alliance" or "Horde")
@@ -104,9 +114,21 @@ local function nearbyObservedVendor(qid,item)
         map=public(info,"table") and info.parentMapID
     end
 end
+local missingVendorComponents
 function AT.GetQuestObjectiveVendor(qid,item)
     local locale=GetLocale and GetLocale()
     if locale~="enUS" and locale~="enGB" or not pos(qid) or not pos(item) then return end
+    local components=questVendorComponents[qid]
+    if components then
+        for _,part in ipairs(components.parts) do
+            if item==part[1] then
+                for _,r in ipairs(missingVendorComponents(qid) or {}) do
+                    if r.item==item then return r.vendor,r.npc,r.display end
+                end
+                return
+            end
+        end
+    end
     local vendors=questVendors[qid]
     local observed=observedVendors[qid]
     local v=observed and observed[item] or vendors and vendors[item]
@@ -123,6 +145,40 @@ local function value(fn,...)
     local ok,v=pcall(fn,...)
     if ok and (not issecretvalue or not issecretvalue(v)) then return v end
 end
+missingVendorComponents=function(qid,objectives)
+    local r=questVendorComponents[qid]
+    local q=C_QuestLog
+    if not r or not q or not english() or value(UnitFactionGroup,"player")~="Horde"
+        or value(q.IsOnQuest,qid)~=true or value(AT.IsQuestReadyForTurnIn or q.ReadyForTurnIn,qid)==true then return end
+    local count=C_Item and C_Item.GetItemCount or GetItemCount
+    if value(count,r.result,false,false)~=0 then return end
+    local live=objectives or value(q.GetQuestObjectives,qid)
+    if not public(live,"table") then return end
+    local matches=0
+    for _,o in ipairs(live) do
+        if public(o,"table") and public(o.type,"string") and o.type=="item" and public(o.finished,"boolean") and not o.finished then
+            local key=o.objectiveID
+            if public(key,"nil") then key=o.objectiveId end
+            local item=o.itemID
+            if public(item,"nil") then item=o.itemId end
+            if (public(key,"nil") or pos(key) and key==r.objective)
+                and (public(item,"nil") or pos(item) and item==r.result)
+                and (key==r.objective or item==r.result or cleanObjective(o.text)==r.label) then
+                matches=matches+1
+            end
+        end
+    end
+    if matches~=1 then return end
+    local result={}
+    for _,part in ipairs(r.parts) do
+        if value(count,part[1],false,false)==0 then
+            local actor=mob(part[3])
+            result[#result+1]={item=part[1],name=part[2],npc=part[3],vendor=part[4],display=actor and actor[5],map=r.zone}
+        end
+    end
+    return result
+end
+AT.GetMissingQuestVendorComponents=missingVendorComponents
 function AT.GetNeededQuestVendorItems(stock,npcID,npcName)
     local needed,changed={},false
     local q=C_QuestLog
@@ -137,6 +193,9 @@ function AT.GetNeededQuestVendorItems(stock,npcID,npcName)
             and pos(info.questID) and value(q.ReadyForTurnIn,info.questID)~=true then
             local qid=info.questID
             local list=value(q.GetQuestObjectives,qid)
+            for _,part in ipairs(missingVendorComponents(qid,list) or {}) do
+                if stock[part.item]==true and (not pos(npcID) or part.npc==npcID) then needed[part.item]=true end
+            end
             for _,o in ipairs(public(list,"table") and list or {}) do
                 if public(o,"table") and public(o.type,"string") and o.type=="item"
                     and public(o.finished,"boolean") and not o.finished then
@@ -483,13 +542,13 @@ function AT.GetQuestLootObjectName(qid,item)
     for i=2,#rows do if rows[i][2]~=first[2] then return end end
     return first[2],#rows==1 and first[1] or nil
 end
-local itemNames,itemSources,itemNamesPack,itemNamesData
+local itemNames,itemSources,itemSharedDisplays,itemNamesPack,itemNamesData
 function AT.GetQuestDropMobNames(item,qid)
     if not english() or not pos(item) then return end
     local pack=AT.ObservedQuestDrops
     local data=AT.QuestMobData
     if itemNamesPack~=pack or itemNamesData~=data or not itemNames then
-        itemNamesPack,itemNamesData,itemNames,itemSources=pack,data,{},{}
+        itemNamesPack,itemNamesData,itemNames,itemSources,itemSharedDisplays=pack,data,{},{},{}
     end
     local byQuest=pos(qid) and AT.ObservedQuestCorpseSources and AT.ObservedQuestCorpseSources[qid]
     local direct=byQuest and byQuest[item]
@@ -498,14 +557,19 @@ function AT.GetQuestDropMobNames(item,qid)
     local key=(direct or classic) and qid..":"..item or item
     if itemNames[key]~=nil then return itemNames[key] or nil end
     local rows=pack and pack.items and pack.items[item]
-    local names,seen={},{}
-    itemSources[key]=seen
+    local names,seen,shared={}, {}, {}
+    itemSources[key],itemSharedDisplays[key]=seen,shared
     local function add(id)
         local npc=mob(id)
         local name=npc and npc[1]
         if not name then return end
-        if seen[name]==nil then seen[name]=id;names[#names+1]=name
-        elseif seen[name]~=id then seen[name]=false end
+        local display=pos(npc[5]) and npc[5] or false
+        if seen[name]==nil then
+            seen[name]=id;shared[name]=display;names[#names+1]=name
+        elseif seen[name]~=id then
+            seen[name]=false
+            if shared[name]~=display then shared[name]=false end
+        end
     end
     for _,npc in ipairs(direct or {}) do add(npc) end
     if #names==0 then
@@ -533,7 +597,13 @@ function AT.GetQuestMobDisplayID(name,exactName,qid,sourceItem,explicitNPC)
         AT.GetQuestDropMobNames(sourceItem,qid)
         local indexed=itemSources and ((pos(qid) and itemSources[qid..":"..sourceItem]) or itemSources[sourceItem])
         local source=indexed and indexed[name]
-        if source==false then return end
+        if source==false then
+            -- Shared art alone does not resolve the NPC. Require every exact source ID to agree.
+            local shared=itemSharedDisplays and ((pos(qid) and itemSharedDisplays[qid..":"..sourceItem]) or itemSharedDisplays[sourceItem])
+            local art=shared and shared[name]
+            if pos(art) then return art,nil,true end
+            return
+        end
         if source then
             local row=mob(source)
             return row and row[5],source

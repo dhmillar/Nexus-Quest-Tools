@@ -866,6 +866,79 @@ do
   print("PASS real Rank Quest Restless Souls shows native progress and all three exact, non-attacking stage buttons")
 end
 
+do
+  local q=96334
+  local old,oldLocale,d=entries[5],GetLocale,dest[q]
+  local oldApi,oldNames,oldDisp=C_QuestLog.GetQuestObjectives,AT.GetQuestDropMobNames,AT.GetQuestMobDisplayID
+  local usualName,usualPortrait=UnitName,SetPortraitTexture
+  local s={}
+  for _,f in ipairs({"LevelGuideData","ForeverQuestFacts","QuestMobData","EverlootDrops","ClassicQuestDropReferences","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do
+    assert(loadfile("NQT/"..f..".lua"))("NQT",s)
+  end
+  GetLocale=function()return "enUS"end
+  AT.GetQuestDropMobNames,AT.GetQuestMobDisplayID=s.GetQuestDropMobNames,s.GetQuestMobDisplayID
+  entries[5]={questID=q,title="Blood Red Bandanas"};dest[q]=1
+  C_QuestLog.GetQuestObjectives=function(id)
+    if id==q then return {{type="item",itemID=274028,text="0/8 Blood Red Bandana",finished=false}} end
+    return oldApi(id)
+  end
+  UnitName=function()return "Alcaz Jailer"end
+  SetPortraitTexture=function()error("must not borrow live art from any same-name NPC")end
+  AT.RefreshQuestHUD()
+  local row=assert(find("Blood Red Bandanas"))
+  local jailer
+  for _,i in ipairs(row.objectiveMobIcons)do if i.shown and i.mobName=="Alcaz Jailer" then jailer=i end end
+  assert(jailer and jailer.displayID==138843 and jailer.npcID==nil and jailer.sharedDropPortrait)
+  jailer.scripts.OnEnter(jailer)
+  jailer.scripts.OnLeave(jailer)
+  entries[5],GetLocale,dest[q]=old,oldLocale,d
+  C_QuestLog.GetQuestObjectives,AT.GetQuestDropMobNames,AT.GetQuestMobDisplayID=oldApi,oldNames,oldDisp
+  UnitName,SetPortraitTexture=usualName,usualPortrait
+  AT.RefreshQuestHUD()
+  assert(not jailer.sharedDropPortrait,"row recycling clears shared portrait flag")
+  print("PASS actual Rank Quest shows shared Alcaz Jailer art but does not claim a creature ID")
+end
+
+do
+  local q=97485
+  local previous,locale,faction,oldItem,d=entries[5],GetLocale,UnitFactionGroup,C_Item,dest[q]
+  local previousObjectives,oldHeld=C_QuestLog.GetQuestObjectives,C_QuestLog.IsOnQuest
+  local oldReady,oldParts,oldVendor=AT.IsQuestReadyForTurnIn,AT.GetMissingQuestVendorComponents,AT.GetQuestObjectiveVendor
+  local s={}
+  for _,n in ipairs({"QuestMobData","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..n..".lua"))("NQT",s)end
+  GetLocale=function()return "enUS"end
+  UnitFactionGroup=function()return "Horde"end
+  C_QuestLog.IsOnQuest=function(id)if id==q then return true end return oldHeld and oldHeld(id)end
+  AT.IsQuestReadyForTurnIn=function(id)if id==q then return false end return oldReady and oldReady(id)end
+  AT.GetMissingQuestVendorComponents,AT.GetQuestObjectiveVendor=s.GetMissingQuestVendorComponents,s.GetQuestObjectiveVendor
+  entries[5]={questID=q,title="Traditions of the Bluff"};dest[q]=1
+  local inv={[278078]=0,[278079]=0,[278080]=0,[278081]=0,[278083]=0}
+  C_Item={GetItemCount=function(item)return inv[item] end}
+  local objective={type="item",finished=false,objectiveID=476015,itemID=278078,text="0/1 Incense created"}
+  C_QuestLog.GetQuestObjectives=function(id)
+    if id==q then return {objective} end
+    return previousObjectives(id)
+  end
+  AT.RefreshQuestHUD()
+  local row=assert(find("Traditions of the Bluff"))
+  assert(row.objectives[1].text:find("Incense created",1,true))
+  assert(row.objectiveMobIcons[1].mobName=="Nida Winterhoof")
+  assert(row.objectiveMobIcons[2].mobName=="Nata Dawnstrider")
+  assert(row.objectiveMobIcons[3].mobName=="Mahu")
+  assert(row.objectiveMobIcons[4].mobName=="Naal Mistrunner")
+  assert(row.objectives[2].text=="(NPC)  Buy Bundle of Herbs")
+  assert(row.objectiveMobHits[1].vendorItem==278079 and row.objectiveMobHits[4].vendorItem==278083)
+  inv[278079]=1;AT.RefreshQuestHUD()
+  assert(row.objectiveMobIcons[1].mobName=="Nata Dawnstrider" and not row.objectiveMobIcons[4].shown)
+  inv[278078]=1;AT.RefreshQuestHUD()
+  assert(not row.objectiveMobHits[1].shown and not row.objectiveMobHits[1].vendorItem and not row.objectiveMobIcons[1].shown)
+  entries[5],GetLocale,UnitFactionGroup,C_Item,dest[q]=previous,locale,faction,oldItem,d
+  C_QuestLog.GetQuestObjectives,C_QuestLog.IsOnQuest=previousObjectives,oldHeld
+  AT.IsQuestReadyForTurnIn,AT.GetMissingQuestVendorComponents,AT.GetQuestObjectiveVendor=oldReady,oldParts,oldVendor
+  AT.RefreshQuestHUD()
+  print("PASS actual Rank Quest only displays missing verified incense ingredients and keeps the native quest progress")
+end
+
 local hud=objs[1]
 assert(hud.shown and find("Acquired in Stranglethorn") and find("A flight to Duskwood") and not find("Only in Duskwood"))
 local row=find("Acquired in Stranglethorn")
@@ -3182,6 +3255,8 @@ do
     C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo=beforeTotal,beforeInfo
     print("PASS 402 exact quests file in their 28 dungeon families from any zone; 410 memberships, wings, multi-dungeon quests and outdoor exclusions")
 end
+
+
 
 
 

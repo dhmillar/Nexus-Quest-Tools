@@ -1512,7 +1512,7 @@ AT.GetRankQuestDropRateSuffix=objectiveDropSuffix
 local objectiveMobTip
 local targetOnlyLabels={soul={"Target","Egan's Blaster target"},exact={"NPC","Verified quest NPC"},capture={"Capture","Capture target"},recruit={"Recruit","Recruitment target"},heal={"Heal","Healing target"},corpse={"Find","Quest remains"}}
 local function liveMobPortrait(owner,texture)
-    if not is(owner.mobName,"string") or not SetPortraitTexture then return false end
+    if owner.sharedDropPortrait or not is(owner.mobName,"string") or not SetPortraitTexture then return false end
     local liveName=call(UnitName,"target")
     if not is(liveName,"string") or liveName~=owner.mobName then return false end
     local isPlayer=call(UnitIsPlayer,"target")
@@ -1634,14 +1634,15 @@ local function wireObjectiveMobHover(button,b)
     button:SetScript("OnHide",hideObjectiveMobTip)
 end
 local function setObjectiveMob(button,qid,name,overflow,vendor,sourceItem,explicitNPC)
-    local display,npc
+    local display,npc,shared
     if vendor then display,npc=vendor.display,vendor.npc
-    elseif name then display,npc=call(AT.GetQuestMobDisplayID,name,true,qid,sourceItem,explicitNPC) end
-    if button.questId~=qid or button.mobName~=name or button.displayID~=display
+    elseif name then display,npc,shared=call(AT.GetQuestMobDisplayID,name,true,qid,sourceItem,explicitNPC) end
+    if button.questId~=qid or button.mobName~=name or button.displayID~=display or button.sharedDropPortrait~=shared
         or button.objectiveAction~=(vendor and vendor.action) or button.vendorItem~=(vendor and vendor.item) or button.npcObjective~=(vendor and vendor.objective) or button.npcID~=npc or button.dropItem~=sourceItem then
         hideObjectiveMobTip(button)
     end
     button.questId,button.mobName,button.overflow,button.displayID,button.npcID=qid,name,overflow,display,npc
+    button.sharedDropPortrait=shared
     button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=vendor and vendor.item,vendor and vendor.objective,sourceItem,vendor and vendor.action
 end
 local function resetObjectiveMobButtons(buttons,first)
@@ -1649,6 +1650,7 @@ local function resetObjectiveMobButtons(buttons,first)
         local button=buttons[i]
         hideObjectiveMobTip(button)
         button.questId,button.mobName,button.overflow,button.displayID,button.npcID,button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=nil,nil,nil,nil,nil,nil,nil,nil,nil
+        button.sharedDropPortrait=nil
         button:Hide()
     end
 end
@@ -1865,6 +1867,11 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                     add(bullet..label,0)
                 end
             end
+        end
+    end
+    if not ready and not row.partyOnly then
+        for _,part in ipairs(call(AT.GetMissingQuestVendorComponents,row.id,list) or {}) do
+            addObjectiveWithNPC("Buy "..part.name,part.vendor,part.npc,part.display,part.item,false)
         end
     end
     if showParty and row.partyPending then

@@ -1352,10 +1352,12 @@ local function objectiveIcon(r,catalog,qid)
         -- portrait is known, keep the item's own art instead of guessing.
         local drops=positive(r.item) and safe(AT.GetQuestDropMobNames,r.item,qid)
         for _,name in ipairs(type(drops)=="table" and drops or {}) do
-            local display,npc=safe(AT.GetQuestMobDisplayID,name,true,qid,r.item)
+            local display,npc,shared=safe(AT.GetQuestMobDisplayID,name,true,qid,r.item)
             if positive(display) and positive(npc) then
                 r.display,r.mob,r.npc=display,name,npc
                 break
+            elseif positive(display) and shared==true and not r.display then
+                r.display,r.mob=display,name
             end
         end
         -- The quest/item identity is exact, so the same world-object evidence

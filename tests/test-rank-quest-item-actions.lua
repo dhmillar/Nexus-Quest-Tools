@@ -301,3 +301,25 @@ do
     assert(not b.shown and not b:GetAttribute("macrotext1"))
     print("PASS standalone innkeeper secure target, diamond and ping; contradictory live creature cancels the click")
 end
+
+do
+    function GetLocale()return "enUS"end
+    function UnitFactionGroup()return "Horde"end
+    local q=97485
+    local count={[278078]=0,[278079]=0,[278080]=0,[278081]=0,[278083]=0}
+    C_Item={GetItemCount=function(item)return count[item]end}
+    C_QuestLog={IsOnQuest=function(id)return id==q end,ReadyForTurnIn=function()return false end,
+        GetQuestObjectives=function()return {{type="item",objectiveID=476015,itemID=278078,finished=false}} end}
+    for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",AT)end
+    local tile=frame(20)
+    tile.mobName,tile.npcID,tile.vendorItem,tile.questId="Nida Winterhoof",3014,278079,q
+    local box=frame(0);box.GetRect=function()return 0,0,160,160 end
+    AT.SetRankQuestItemTargets({{qid=q,itemTiles={},objectiveMobHits={tile}}},box)
+    local button=created[1]
+    assert(button:IsShown() and button:GetAttribute("macrotext1"):find("/targetexact Nida Winterhoof",1,true))
+    count[278079]=1
+    button.scripts.PreClick(button)
+    assert(not button:IsShown() and not button:GetAttribute("macrotext1"),"purchased ingredient invalidates stale hitbox")
+    print("PASS exact incense vendor click revalidates unfinished component at hardware click")
+end
+

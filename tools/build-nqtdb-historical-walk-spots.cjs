@@ -3,7 +3,9 @@
 const fs=require('node:fs'),p=require('node:path'),crypto=require('node:crypto');
 const [obs,old,current,addon='NQT',out=p.join(addon,'NQTDBHistoricWalkSpots.lua'),locks='tools/nqtdb-historical-walk-source-lock.json']=process.argv.slice(2);
 if(!obs||!old||!current)throw Error('usage: OBS_DIR SIX_QUEST_CACHE_DIR CURRENT_QUEST_FILE [ADDON] [OUTPUT] [SOURCE_LOCK]');
-const pinned=JSON.parse(fs.readFileSync(locks,'utf8').replace(/^\uFEFF/,''));
+const ext=process.env.NQT_EXTENDED_WALK_SOURCES==='1';
+const pinned=Object.assign(JSON.parse(fs.readFileSync(locks,'utf8').replace(/^\uFEFF/,'')),ext?JSON.parse(fs.readFileSync('tools/nqtdb-extended-walk-source-lock.json','utf8')):{});
+const G=ext?require('./audit-nqtdb-ground-coverage.cjs'):null,world=ext?new Map([0,1,2991].map(w=>[w,G.readWorld(w,addon)])):null;
 function get(file,build,tag){
  const b=fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n'),key=p.basename(file);
  if(crypto.createHash('sha256').update(b).digest('hex')!==pinned[key]) throw Error('source lock mismatch '+key);
@@ -23,7 +25,7 @@ for(const k of ['ObjectiveSpots','ObjectPickupApproaches','TargetedItemApproache
  const s=db.split('db.'+k+'={')[1];if(!s)throw Error(k);
  for(const m of s.split('\n}',1)[0].matchAll(/^\s*\[(\d+)\]=\{(.*)/gm))for(const i of m[2].matchAll(/\[(\d+)\]=/g))existing.add(m[1]+':'+i[1]);
 }
-const builds=['70862','70888','70938','70959','71037','71091','71139'].map(v=>'1.60.1.'+v);
+const builds=[...(ext?['70532','70790','70840']:[]),'70862','70888','70938','70959','71037','71091','71139'].map(v=>'1.60.1.'+v);
 const pool=new Map(),conflicts=new Set();
 for(const build of builds){
  const qs=get(build.endsWith('.71139')?current:p.join(old,build+'-quests.enUS.json'),build,'quests');
@@ -40,7 +42,7 @@ for(const build of builds){
    const points=(witness.positions||[]).filter(z=>[0,1,2991].includes(z.instance)&&id(z.uiMap)&&z.uiMap>=1400&&z.uiMap<10000&&z.mapX>0&&z.mapX<1&&z.mapY>0&&z.mapY<1&&Number.isFinite(z.worldX)&&Number.isFinite(z.worldY));
    let dest=pool.get(k);if(!dest)pool.set(k,dest={q:+q,i,id:target,count,points:[],ids:new Set()});
    dest.ids.add(a.id);
-   for(const z of points)dest.points.push({build,actor:witness.sources,world:z.instance,map:z.uiMap,u:z.mapX,v:z.mapY,x:z.worldX,y:z.worldY});
+   for(const z of points)dest.points.push({build,dry:!ext||G.locate(world,z).status==='dryCell',actor:witness.sources,world:z.instance,map:z.uiMap,u:z.mapX,v:z.mapY,x:z.worldX,y:z.worldY});
   }
  }
 }
@@ -49,7 +51,7 @@ for(const [k,d]of pool){
  if(conflicts.has(k)||d.ids.size!==1)continue;
  // Require local corroboration, not just two records anywhere: distinct source builds or a multi-reporter
  // window, physically distinct observations (>=1yd), and no more than 90yd apart on the same map.
- const keep=d.points.filter(z=>d.points.some(b=>b.map===z.map&&b.world===z.world&&(b.build!==z.build||b.actor>=2&&z.actor>=2)&&Math.hypot(b.x-z.x,b.y-z.y)>=1&&Math.hypot(b.x-z.x,b.y-z.y)<=90));
+ const keep=d.points.filter(z=>z.dry&&d.points.some(b=>b.map===z.map&&b.world===z.world&&(b.build!==z.build||b.actor>=2&&z.actor>=2)&&Math.hypot(b.x-z.x,b.y-z.y)>=1&&Math.hypot(b.x-z.x,b.y-z.y)<=90));
  const kept=[];for(const z of keep.slice().reverse()){
   if(kept.some(b=>b.map===z.map&&b.world===z.world&&Math.hypot(b.x-z.x,b.y-z.y)<40))continue;
   kept.push(z);if(kept.length===8)break;

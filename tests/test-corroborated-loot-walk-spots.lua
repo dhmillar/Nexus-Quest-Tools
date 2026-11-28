@@ -37,3 +37,12 @@ for _,i in ipairs({2,3,4}) do
  assert(#AT.GetObservedQuestObjectiveSpots(q,map)==0,"amount alone cannot select object pickup")
 end
 print("PASS exact quest-object item witnesses remain distinct even when two items came from one container")
+for _,f in ipairs({{88,1429,1006,380912},{425,1421,3621,380270},{1054,1440,5544,381009}}) do
+ q,map,done=f[1],f[2],false
+ local row=assert(AT.NQTDB.ExactDuplicateApproaches[q][1]);assert(row[2]==f[3] and row[6]==f[4])
+ local o={type="item",numRequired=1,finished=false,objectiveID=f[4]};live={o}
+ assert(AT.GetObservedQuestObjectiveSpots(q,map)[1]==row[4][1])
+ o.itemID=f[3]+1;assert(#AT.GetObservedQuestObjectiveSpots(q,map)==0)
+ o.itemID=f[3];o.finished=true;assert(#AT.GetObservedQuestObjectiveSpots(q,map)==0)
+end
+print("PASS corroborated rare quest drops, exact current objective identity and completion guards")
