@@ -82,7 +82,8 @@ GetUnitName=nil
 class="MAGE";knowns={[1459]=true};auras.player={23028};auras.party1={23028};auras.party2={}
 result=AT.GetSmartBuffPlan(class)
 assert(#result==2 and result[1].unit=="party2" and result[2].unit=="party3","generic spells ignore Paladin configuration")
-assert(not AT.SetSmartBuffAssignment("MAGE",nil,"skip"))
+assert(AT.SetSmartBuffAssignment("MAGE",nil,"skip"))
+assert(AT.SetSmartBuffAssignment("MAGE",nil,nil))
 class="WARRIOR";knowns={[6673]=true};raid=true
 members.raid2={class="ROGUE",name="Rook"};members.raid3={class="MAGE",name="Tower"}
 auras.player={6673};auras.raid2={6673}
@@ -121,7 +122,7 @@ do
     hasMain=true;bag[1254]=nil;knowns[6366]=nil
     assert(#plan()==0,"no reminder for a stone that cannot yet be made")
     assert(AT.SetSmartBuffWarlockStone("off"));assert(#plan()==0)
-    class="MAGE";assert(not AT.SetSmartBuffWarlockStone("spellstone"))
+    class="MAGE";assert(AT.SetSmartBuffWarlockStone("spellstone")); class="WARLOCK"; assert(AT.GetSmartBuffWarlockStone()=="spellstone")
     GetInventoryItemID,GetWeaponEnchantInfo,C_Item=nil,nil,nil
     print("PASS Warlock stones use learned ranks, bags, main/off-hand enchant IDs, and only the selected reminder")
 end
@@ -168,12 +169,12 @@ do
     AT.RefreshSmartBuff()
     assert(f.scale==1.6 and f.width==52 and not f.text.visible)
     f.scripts.OnDragStart();f.scripts.OnDragStop()
-    assert(AT.char.smartBuffPosition.x==300)
+    assert(AT.db.smartBuffPosition.x==300)
     AT.SetSmartBuffPreview(false);assert(not f.visible)
     auras.player={};AT.RefreshSmartBuff();assert(f.visible and click.visible and click.attrs.type1=="spell" and click.attrs.spell1=="Arcane Intellect" and click.attrs.unit1=="player")
     assert(click.stateRule=="[combat] locked; free" and string.find(click.attrs["_onstate-nqtbuffcombat"],"self:Hide()",1,true))
     AT.ResetSmartBuffAppearance()
-    assert(f.scale==1 and f.width==257 and f.text.visible and not AT.char.smartBuffPosition)
+    assert(f.scale==1 and f.width==257 and f.text.visible and not AT.db.smartBuffPosition)
     auras.player={1459};AT.RefreshSmartBuff();assert(not f.visible and not click.visible and not click.attrs.spell1)
     local menu,opened
     MenuUtil={CreateContextMenu=function(owner,build)
@@ -361,4 +362,32 @@ do
     assert(nqt.SyncSmartBuffAction(idle,false) and writes==unchanged,"preserve a correct class icon")
     print("PASS Hunter dynamic cast icon, idle Hawk, in-place legacy migration and class-specific buff icons")
     print("PASS Smart Buff native action-bar icon migration, no-action state, custom icon and combat guard")
+end
+
+
+do
+    local account,character=AT.db,AT.char
+    AT.db={}
+    local previous={
+        smartBuffWarlockStone="firestone",
+        smartBuffAssignments={classes={MAGE="kings"},names={["mira stone"]={name="Mira Stone",key="might"}}},
+        smartBuffScale=1.4,smartBuffPosition={x=28,y=48},
+    }
+    AT.char=previous
+    AT.MigrateSharedSmartBuffSettings()
+    assert(AT.GetSmartBuffWarlockStone()=="firestone" and AT.GetSmartBuffAssignment("MAGE")=="kings")
+    assert(AT.GetSmartBuffAssignment(nil,"Mira Stone")=="might" and AT.GetSmartBuffAppearance()==1.4)
+    assert(AT.db.smartBuffPosition.y==48 and AT.db.smartBuffPosition~=previous.smartBuffPosition)
+    assert(AT.db.smartBuffAssignments~=previous.smartBuffAssignments)
+    class="MAGE"
+    assert(AT.SetSmartBuffAssignment("MAGE",nil,"wisdom"))
+    assert(AT.SetSmartBuffWarlockStone("off"))
+    AT.ResetSmartBuffAppearance()
+    AT.char={smartBuffWarlockStone="spellstone",smartBuffScale=1.8,smartBuffAssignments=previous.smartBuffAssignments}
+    AT.MigrateSharedSmartBuffSettings()
+    class="PALADIN";assert(AT.GetSmartBuffAssignment("MAGE")=="wisdom")
+    class="WARLOCK";assert(AT.GetSmartBuffWarlockStone()=="off" and AT.GetSmartBuffAppearance()==1)
+    assert(not AT.db.smartBuffPosition and previous.smartBuffAssignments.classes.MAGE=="kings")
+    AT.db,AT.char=account,character
+    print("PASS automatic migration, shared editing across characters and explicit reset protection")
 end

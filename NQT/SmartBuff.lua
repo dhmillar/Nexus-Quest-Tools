@@ -59,12 +59,12 @@ local stones={
         items={5522,13602,13603},enchants={[8059]=true,[8060]=true,[8061]=true}},
 }
 function AT.GetSmartBuffWarlockStone()
-    local key=AT.char and AT.char.smartBuffWarlockStone
+    local key=AT.db and AT.db.smartBuffWarlockStone
     return type(key)=="string" and stones[key] and key or "off"
 end
 function AT.SetSmartBuffWarlockStone(key)
-    if not AT.IsSmartBuffWarlock() or not AT.char or type(key)~="string" or key~="off" and not stones[key] then return false end
-    AT.char.smartBuffWarlockStone=key
+    if not AT.db or type(key)~="string" or key~="off" and not stones[key] then return false end
+    AT.db.smartBuffWarlockStone=key
     if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
     return true
 end
@@ -128,10 +128,40 @@ local function nameKey(name,realm)
     return lower(shown).."-"..rkey,shown.."-"..label:gsub("[%s%-]","")
 end
 local function config(create)
-    if not AT.char then return end
-    local cfg=AT.char.smartBuffAssignments
-    if type(cfg)~="table" and create then cfg={}; AT.char.smartBuffAssignments=cfg end
+    if not AT.db then return end
+    local cfg=AT.db.smartBuffAssignments
+    if type(cfg)~="table" and create then cfg={}; AT.db.smartBuffAssignments=cfg end
     return type(cfg)=="table" and cfg or nil
+end
+-- Import each old character setting only when an account value has not
+-- already been selected. A deliberate reset must never revive old geometry.
+function AT.MigrateSharedSmartBuffSettings()
+    local db, old=AT.db,AT.char
+    if not db or not old then return end
+    if db.smartBuffWarlockStone==nil and (stones[old.smartBuffWarlockStone] or old.smartBuffWarlockStone=="off") then
+        db.smartBuffWarlockStone=old.smartBuffWarlockStone
+    end
+    if db.smartBuffAssignments==nil and type(old.smartBuffAssignments)=="table" then
+        local prior=old.smartBuffAssignments
+        local assignments={classes={},names={}}
+        for class,key in pairs(type(prior.classes)=="table" and prior.classes or {}) do
+            if defaults[class] and choiceLabels[key] then assignments.classes[class]=key end
+        end
+        for id,entry in pairs(type(prior.names)=="table" and prior.names or {}) do
+            if type(id)=="string" and type(entry)=="table" and type(entry.name)=="string" and choiceLabels[entry.key] then
+                assignments.names[id]={name=entry.name,key=entry.key}
+            end
+        end
+        db.smartBuffAssignments=assignments
+    end
+    if not db.smartBuffSharedAppearance and (old.smartBuffScale~=nil or old.smartBuffPosition~=nil) then
+        if db.smartBuffScale==nil then db.smartBuffScale=tonumber(old.smartBuffScale) end
+        local pos=old.smartBuffPosition
+        if db.smartBuffPosition==nil and type(pos)=="table" and type(pos.x)=="number" and type(pos.y)=="number" then
+            db.smartBuffPosition={x=pos.x,y=pos.y}
+        end
+        db.smartBuffSharedAppearance=true
+    end
 end
 local function storedName(cfg,key)
     local entries=cfg and cfg.names
@@ -148,7 +178,7 @@ function AT.GetSmartBuffAssignment(class,name)
     return cfg and cfg.classes and choiceLabels[cfg.classes[class]] and cfg.classes[class] or defaults[class]
 end
 function AT.SetSmartBuffAssignment(class,name,key)
-    if not AT.IsSmartBuffPaladin() or (key and not choiceLabels[key]) then return false end
+    if key and not choiceLabels[key] then return false end
     local cfg=config(true)
     if not cfg then return false end
     if name then
@@ -359,10 +389,10 @@ local function boundedScale(size)
     return math.max(.7,math.min(1.8,math.floor(size*10+.5)/10))
 end
 function AT.GetSmartBuffAppearance()
-    return boundedScale(AT.char and AT.char.smartBuffScale),AT.db and AT.db.smartBuffIconOnly==true
+    return boundedScale(AT.db and AT.db.smartBuffScale),AT.db and AT.db.smartBuffIconOnly==true
 end
 local function positionOverlay(f)
-    local pos=AT.char.smartBuffPosition
+    local pos=AT.db.smartBuffPosition
     local x,y=type(pos)=="table" and tonumber(pos.x),type(pos)=="table" and tonumber(pos.y)
     local scale=AT.GetSmartBuffAppearance()
     f:ClearAllPoints()
@@ -385,15 +415,17 @@ local function applyAppearance(f)
     end
 end
 function AT.SetSmartBuffAppearance(scale)
-    if not AT.char then return end
-    AT.char.smartBuffScale=boundedScale(scale)
+    if not AT.db then return end
+    AT.db.smartBuffSharedAppearance=true
+    AT.db.smartBuffScale=boundedScale(scale)
     AT.RefreshSmartBuff()
 end
 function AT.ResetSmartBuffAppearance()
-    if not AT.char or not AT.db then return end
+    if not AT.db then return end
     if overlay and overlay.isMoving then overlay.finishDrag() end
-    AT.char.smartBuffPosition=nil
-    AT.char.smartBuffScale=nil
+    AT.db.smartBuffSharedAppearance=true
+    AT.db.smartBuffPosition=nil
+    AT.db.smartBuffScale=nil
     AT.db.smartBuffIconOnly=false
     if overlay then overlay.nqtScale=nil end
     AT.RefreshSmartBuff()
@@ -666,7 +698,8 @@ local function createOverlay()
         local rx,ry=UIParent:GetCenter()
         if cx and cy and rx and ry then
             local scale=AT.GetSmartBuffAppearance()
-            AT.char.smartBuffPosition={x=cx*scale-rx,y=cy*scale-ry}
+            AT.db.smartBuffSharedAppearance=true
+            AT.db.smartBuffPosition={x=cx*scale-rx,y=cy*scale-ry}
             positionOverlay(f)
         end
     end
@@ -678,7 +711,6 @@ end
 
 local setup
 function AT.OpenSmartBuffSetup(prefill)
-    if not AT.IsSmartBuffPaladin() then return false,"Your class uses the same buff rules for everyone." end
     if type(MenuUtil)~="table" or not MenuUtil.CreateContextMenu then return false,"WoW's dropdown API is unavailable." end
     if not setup then
         setup=CreateFrame("Frame","NQTBlessingSetup",UIParent,"BackdropTemplate")

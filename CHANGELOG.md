@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.347 - 2026-11-28
+
+- Added Smart Buff, Hunter, Paladin, and Warlock tabs inside Classes. Edit all four tabs on any character. Shared preferences include reminder appearance, Paladin blessings, and Warlock weapon stones.
+
 ## 1.5.346 - 2026-11-28
 
 - Removed the Open Dungeon Map and Minimap check buttons from Dungeons settings. Your map key still opens the dungeon map, and /nqt minimap still prints diagnostics.

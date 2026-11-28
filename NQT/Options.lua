@@ -307,96 +307,103 @@ local function buildPanel()
         checks[key] = check
     end
     option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
-    local function card(y,height,name)
-        local bg=classes:CreateTexture(nil,"BACKGROUND")
+    local classNames={"Smart Buff","Hunter","Paladin","Warlock"}
+    local classHelp={
+        "Configure shared buff reminders and place the Smart Buff macro.",
+        "Set up Hunter Deadzone and pet health bars.",
+        "Choose blessing assignments for your Paladin.",
+        "Choose a weapon-stone reminder for your Warlock.",
+    }
+    local classPages,classTabs={},{}
+    local function showClassPage(which)
+        for i,page in ipairs(classPages) do
+            page:SetShown(i==which)
+            classTabs[i]:SetNQTSelected(i==which)
+        end
+        refreshPanel()
+    end
+    for i,name in ipairs(classNames) do
+        local index=i
+        local page=CreateFrame("Frame",nil,classes)
+        page:SetPoint("TOPLEFT",0,-51)
+        page:SetPoint("BOTTOMRIGHT",0,0)
+        page:SetShown(i==1)
+        classPages[i]=page
+        local tab=setupButton(classes,name,132,18+(i-1)*142,0,function()showClassPage(index)end,false,classHelp[i])
+        tab:ClearAllPoints()
+        tab:SetPoint("TOPLEFT",18+(i-1)*142,-51)
+        tab:SetHeight(30)
+        tab:SetNQTSelected(i==1)
+        classTabs[i]=tab
+    end
+    local smartBuff,hunter,paladin,warlock=unpack(classPages)
+    local function card(owner,y,height,name)
+        local bg=owner:CreateTexture(nil,"BACKGROUND")
         bg:SetPoint("TOPLEFT",12,y);bg:SetPoint("TOPRIGHT",-12,y)
         bg:SetHeight(height);bg:SetColorTexture(.11,.091,.063,.9)
-        local rule=classes:CreateTexture(nil,"ARTWORK")
+        local rule=owner:CreateTexture(nil,"ARTWORK")
         rule:SetPoint("TOPLEFT",12,y);rule:SetPoint("TOPRIGHT",-12,y)
         rule:SetHeight(1);rule:SetColorTexture(.42,.32,.17,1)
-        shellText(classes,name,20,y-9,15)
+        shellText(owner,name,20,y-9,15)
     end
-    card(-49,212,"Smart Buff")
-    card(-273,110,"Hunter tools")
-    card(-395,87,"Pet health")
+    card(smartBuff,-43,207,"Buff reminders")
     local function tune(delta)
         if not AT.GetSmartBuffAppearance or not AT.SetSmartBuffAppearance then return end
         local size=AT.GetSmartBuffAppearance()
         AT.SetSmartBuffAppearance(size+delta)
         refreshPanel()
     end
-    setupButton(classes,"- Size",78,19,-113,function()tune(-.1)end)
-    setupButton(classes,"+ Size",78,102,-113,function()tune(.1)end)
-    buffScaleText=makeText(classes,"GameFontHighlight",-119,"100%")
+    setupButton(smartBuff,"- Size",78,19,-113,function()tune(-.1)end)
+    setupButton(smartBuff,"+ Size",78,102,-113,function()tune(.1)end)
+    buffScaleText=makeText(smartBuff,"GameFontHighlight",-119,"100%")
     buffScaleText:SetWidth(76)
     buffScaleText:ClearAllPoints();buffScaleText:SetPoint("TOPLEFT",194,controlY(-119))
-    setupButton(classes,"Reset reminder",140,419,-113,function()
+    setupButton(smartBuff,"Reset reminder",140,419,-113,function()
         if AT.ResetSmartBuffAppearance then AT.ResetSmartBuffAppearance();refreshPanel() end
     end)
-    option(classes,"smartBuffIconOnly","Icon only",-113,"Show the Smart Buff spell icon without reminder text.",273)
-    option(classes, "hunterDeadzone", "Hunter Deadzone", -203,
-        "Shows a crossed-out bow when your current enemy is in melee range during Hunter combat and Auto Shot is not in range.")
-    deadzonePreviewButton = setupButton(classes, "Preview / Move", 158, 397, -202, function()
-        if AT.SetHunterDeadzonePreview and AT.IsHunterDeadzonePreview then
-            AT.SetHunterDeadzonePreview(not AT.IsHunterDeadzonePreview())
-            refreshPanel()
-        end
-    end,false,"Show a sample deadzone warning. Drag it where you want it, then click Done Moving.")
-    deadzonePreviewHint = makeText(classes, "GameFontDisableSmall", -236, "Drag the bow to move it, then click Done Moving.")
-    deadzonePreviewHint:Hide()
-    classes:HookScript("OnHide", function()
-        if AT.SetHunterDeadzonePreview then AT.SetHunterDeadzonePreview(false) end
-        if AT.SetSmartBuffPreview then AT.SetSmartBuffPreview(false) end
-    end)
-    option(classes, "petBarEnabled", "Pet Bar", -294,
-        "Follows your active pet when the game exposes its nameplate. Never anchors to the player or shows a stationary fallback. Bright green at 50% and above, red below 50%.")
-    option(classes, "smartBuffEnabled", "Smart Buff reminders", -2,
+    option(smartBuff,"smartBuffIconOnly","Icon only",-113,"Show the Smart Buff spell icon without reminder text.",273)
+    option(smartBuff, "smartBuffEnabled", "Smart Buff reminders", -2,
         "Shows missing buffs for your class. Turning off reminders does not disable the Hunter action-bar macro.")
-    buffPreviewButton = setupButton(classes,"Preview / Move",158,397,-3,function()
+    buffPreviewButton = setupButton(smartBuff,"Preview / Move",158,397,-3,function()
         if AT.SetSmartBuffPreview then AT.SetSmartBuffPreview(not AT.IsSmartBuffPreview());refreshPanel() end
     end,false,"Show a sample Smart Buff reminder. Drag it where you want it, then click Done Moving.")
-    setupButton(classes,"Place Smart Buff macro",172,18,-41,function()
+    setupButton(smartBuff,"Place Smart Buff macro",172,18,-41,function()
         if not AT.PickupSmartBuffMacro then return end
         local ok,why=AT.PickupSmartBuffMacro()
         if ok then panel:Hide();AT.Say("Click an empty action-bar slot for Smart Buff.")
         elseif why then AT.Say(why) end
     end)
-    if AT.IsSmartBuffPaladin and AT.IsSmartBuffPaladin() then
-        setupButton(classes,"Blessing assignments",170,201,-41,function()
-            local ok,why=AT.OpenSmartBuffSetup()
-            if not ok and why then AT.Say(why) end
-        end)
-    elseif AT.IsSmartBuffWarlock and AT.IsSmartBuffWarlock() then
-        warlockStoneButton=setupButton(classes,"Weapon stone: Off",208,201,-41,function(self)
-            if not AT.SetSmartBuffWarlockStone then return end
-            local function choose(key) AT.SetSmartBuffWarlockStone(key);refreshPanel() end
-            if MenuUtil and MenuUtil.CreateContextMenu then
-                MenuUtil.CreateContextMenu(self,function(_,root)
-                    root:CreateTitle("Warlock weapon reminder")
-                    for _,key in ipairs({"off","spellstone","firestone"}) do
-                        local choice=key
-                        local select=root.CreateRadio
-                        if select then
-                            root:CreateRadio(stoneNames[choice],function()return AT.GetSmartBuffWarlockStone()==choice end,
-                                function()choose(choice)end)
-                        else
-                            root:CreateButton(stoneNames[choice],function()choose(choice)end)
-                        end
-                    end
-                end)
-            else
-                local nextStone={off="spellstone",spellstone="firestone",firestone="off"}
-                choose(nextStone[AT.GetSmartBuffWarlockStone()] or "off")
-            end
-        end,false,"Choose Spellstone, Firestone, or Off for this Warlock. Smart Buff reminds you when the selected weapon enhancement is missing. It never uses a stone automatically.")
-    end
-    makeText(classes,"GameFontHighlightSmall",-79,"One cast per press. Hunters: Shift + macro for Monkey in combat.")
-    option(classes,"petBarShowPercent","Show %",-294,"Show the health percentage on both your pet and named friendly pets.",111)
+    makeText(smartBuff,"GameFontHighlightSmall",-79,"One cast per press.")
+    smartBuff:HookScript("OnHide",function()
+        if AT.SetSmartBuffPreview then AT.SetSmartBuffPreview(false) end
+    end)
+
+    card(hunter,-43,133,"Hunter tools")
+    option(hunter, "hunterDeadzone", "Hunter Deadzone", -2,
+        "Shows a crossed-out bow when your current enemy is in melee range during Hunter combat and Auto Shot is not in range.")
+    deadzonePreviewButton = setupButton(hunter, "Preview / Move", 158, 397, -3, function()
+        if AT.SetHunterDeadzonePreview and AT.IsHunterDeadzonePreview then
+            AT.SetHunterDeadzonePreview(not AT.IsHunterDeadzonePreview())
+            refreshPanel()
+        end
+    end,false,"Show a sample deadzone warning. Drag it where you want it, then click Done Moving.")
+    deadzonePreviewHint = makeText(hunter, "GameFontDisableSmall", -32, "Drag the bow to move it, then click Done Moving.")
+    deadzonePreviewHint:Hide()
+    makeText(hunter,"GameFontHighlightSmall",-58,"In combat, hold Shift with the Smart Buff macro for Aspect of the Monkey.")
+    hunter:HookScript("OnHide",function()
+        if AT.SetHunterDeadzonePreview then AT.SetHunterDeadzonePreview(false) end
+    end)
+
+    card(hunter,-192,157,"Pet health")
+    makeText(hunter,"GameFontHighlightSmall",-127,"Pet Bar is available to every class.")
+    option(hunter, "petBarEnabled", "Pet Bar", -151,
+        "Follows your active pet when the game exposes its nameplate. Never anchors to the player or shows a stationary fallback. Bright green at 50% and above, red below 50%.")
+    option(hunter,"petBarShowPercent","Show %",-151,"Show the health percentage on both your pet and named friendly pets.",111)
     local function petSlider(key,title,x,minimum,maximum,default,help)
-        local value=shellText(classes,title,x,controlY(-292),12,{.83,.75,.63})
-        local slider=CreateFrame("Slider",nil,classes,"BackdropTemplate")
+        local value=shellText(hunter,title,x,controlY(-149),12,{.83,.75,.63})
+        local slider=CreateFrame("Slider",nil,hunter,"BackdropTemplate")
         slider:SetOrientation("HORIZONTAL")
-        slider:SetPoint("TOPLEFT",x,controlY(-306));slider:SetSize(133,10)
+        slider:SetPoint("TOPLEFT",x,controlY(-163));slider:SetSize(133,10)
         surface(slider,.09,.075,.055)
         slider:SetThumbTexture("Interface/Buttons/UI-SliderBar-Button-Horizontal")
         slider:SetMinMaxValues(minimum,maximum);slider:SetValueStep(1)
@@ -412,11 +419,11 @@ local function buildPanel()
     end
     petSlider("petBarWidth","Width",258,32,160,74,"Change how wide your pet and named friendly pet health bars are.")
     petSlider("petBarHeight","Height",416,4,24,8,"Change the thickness of your pet and named friendly pet health bars.")
-    option(classes,"petBarExtendedRange","Extended range",-275,
+    option(hunter,"petBarExtendedRange","Extended range",-126,
         "Requests up to 45 yards from WoW when the friendly pet list is in use outdoors. This uses WoW's general nameplate range. The game can still hide nameplates sooner.",341)
-    local petCount=shellText(classes,"Friendly pets (0)",20,controlY(-330)-3,12,{.85,.77,.65})
-    local petNames=CreateFrame("EditBox",nil,classes,"InputBoxTemplate")
-    petNames:SetPoint("TOPLEFT",150,controlY(-327)-1)
+    local petCount=shellText(hunter,"Friendly pets (0)",20,controlY(-205)-3,12,{.85,.77,.65})
+    local petNames=CreateFrame("EditBox",nil,hunter,"InputBoxTemplate")
+    petNames:SetPoint("TOPLEFT",150,controlY(-202)-1)
     petNames:SetSize(242,27);petNames:SetAutoFocus(false);petNames:SetMaxLetters(800)
     local function loadPetNames()
         petNames:SetText(AT.db.petBarFriendlyNames or "")
@@ -431,10 +438,42 @@ local function buildPanel()
     petNames:SetScript("OnEscapePressed",function(self)self:SetText(AT.db.petBarFriendlyNames or "");self:ClearFocus()end)
     AT.AttachSettingsTooltip(petNames, "Friendly pet names",
         "Separate names with commas. Use Add or Enter to keep saved names, or Save list to replace them.", "ANCHOR_TOP")
-    classes:HookScript("OnShow",loadPetNames)
+    hunter:HookScript("OnShow",loadPetNames)
     loadPetNames()
-    setupButton(classes,"Add",59,400,-326,function()savePetNames(true)end)
-    setupButton(classes,"Save list",91,468,-326,function()savePetNames(false)end)
+    setupButton(hunter,"Add",59,400,-201,function()savePetNames(true)end)
+    setupButton(hunter,"Save list",91,468,-201,function()savePetNames(false)end)
+
+    card(paladin,-43,139,"Blessing setup")
+    makeText(paladin,"GameFontHighlightSmall",-2,"Set default blessings by class and add overrides for specific characters.")
+    setupButton(paladin,"Blessing assignments",190,19,-35,function()
+        local ok,why=AT.OpenSmartBuffSetup()
+        if not ok and why then AT.Say(why) end
+    end)
+
+    card(warlock,-43,139,"Weapon enhancement")
+    makeText(warlock,"GameFontHighlightSmall",-2,"Choose whether Smart Buff reminds you to conjure or apply a weapon stone.")
+    warlockStoneButton=setupButton(warlock,"Weapon stone: Off",208,19,-35,function(self)
+        if not AT.SetSmartBuffWarlockStone then return end
+        local function choose(key) AT.SetSmartBuffWarlockStone(key);refreshPanel() end
+        if MenuUtil and MenuUtil.CreateContextMenu then
+            MenuUtil.CreateContextMenu(self,function(_,root)
+                root:CreateTitle("Warlock weapon reminder")
+                for _,key in ipairs({"off","spellstone","firestone"}) do
+                    local choice=key
+                    local select=root.CreateRadio
+                    if select then
+                        root:CreateRadio(stoneNames[choice],function()return AT.GetSmartBuffWarlockStone()==choice end,
+                            function()choose(choice)end)
+                    else
+                        root:CreateButton(stoneNames[choice],function()choose(choice)end)
+                    end
+                end
+            end)
+        else
+            local nextStone={off="spellstone",spellstone="firestone",firestone="off"}
+            choose(nextStone[AT.GetSmartBuffWarlockStone()] or "off")
+        end
+    end,false,"Choose Spellstone, Firestone, or Off for all your Warlocks. Smart Buff reminds you when the selected weapon enhancement is missing. It never uses a stone automatically.")
     option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show colored names, service titles, and overhead icons for vendors and trainers with usable nameplates. Enables WoW friendly NPC nameplates when needed and restores settings it changed when turned off.")
     option(nameplates, "friendlyNames", "Friendly Names", -61,
         "Use a clean, class-colored name above friendly player characters. Only replaces nameplates WoW allows NQT to change.")

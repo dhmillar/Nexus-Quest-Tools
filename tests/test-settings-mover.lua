@@ -21,6 +21,7 @@ function Frame:Hide() local changed=not self.hidden; self.hidden = true; if chan
 function Frame:Show() self.hidden = false; if self.scripts.OnShow then self.scripts.OnShow(self) end end
 function Frame:GetName() return self.frameName end
 function Frame:GetWidth() return 140 end
+function Frame:GetStringWidth() return 120 end
 function Frame:GetFrameLevel() return 1 end
 function Frame:SetText(t) self.labelText = t; if self.buttonFrame then buttons[t] = self end; if rawget(self,"optionOwner") then buttons[t] = self.optionOwner end end
 function Frame:SetChecked(v) self.checked = v end
@@ -112,5 +113,5 @@ assert(rail==buttons.General.parent and rail~=panel and rail.parent==panel,"shar
 buttons.Classes.scripts.OnClick()
 assert(buttons.Classes.nqtSelected and not buttons.General.nqtSelected)
 assert(buttons["Icon only"] and buttons["+ Size"] and buttons["- Size"] and buttons["Reset reminder"])
-assert(buttons["Hunter Deadzone"].parent==buttons["Pet Bar"].parent and buttons["Pet Bar"].parent==buttons["Icon only"].parent)
+assert(buttons["Hunter Deadzone"].parent==buttons["Pet Bar"].parent and buttons["Pet Bar"].parent~=buttons["Icon only"].parent)
 print("PASS: large settings shell, category rail, and all editable reminder controls in Classes")

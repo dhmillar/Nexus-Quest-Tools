@@ -2,7 +2,7 @@
 local AT={db={enabled=true,minimapAngle=0},char={}}
 UISpecialFrames={};SlashCmdList={}
 C_Timer={NewTicker=function()end}
-function UnitClass()return "Paladin","PALADIN" end
+function UnitClass()return "Mage","MAGE" end
 MenuUtil={CreateContextMenu=function()end}
 local frames={}
 local function frame(kind,name,parent)
@@ -12,6 +12,7 @@ local function frame(kind,name,parent)
  function f:GetName()return self.name end
  function f:CreateFontString()return frame("Font")end
  function f:CreateTexture()return frame("Texture")end
+ function f:SetPoint(...) self.point={...} end
  function f:SetText(s)self.value=s end
  function f:GetText()return rawget(self,"value")end
  function f:GetStringWidth()return 120 end
@@ -58,13 +59,46 @@ assert(loadfile("NQT/SmartBuff.lua"))("NQT",AT)
 assert(loadfile("NQT/Options.lua"))("NQT",AT)
 AT.InitOptions()
 SlashCmdList.NEXUSQUESTTOOLSETTINGS("")
-assert(AT.OpenSmartBuffSetup())
+
 local function under(f,name)
  while f do
   if f.name==name then return true end
   f=rawget(f,"parent")
  end
 end
+local function button(label,owner)
+ for _,f in ipairs(frames) do
+  if f.kind=="Button" and f:GetText()==label and (not owner or f.parent==owner) then return f end
+ end
+end
+local classes=assert(button("Classes"))
+classes:Fire("OnClick")
+local smart=assert(button("Smart Buff"))
+local hunter=assert(button("Hunter",smart.parent))
+local paladin=assert(button("Paladin",smart.parent))
+local warlock=assert(button("Warlock",smart.parent))
+assert(smart.point[2]<hunter.point[2] and hunter.point[2]<paladin.point[2] and paladin.point[2]<warlock.point[2])
+assert(smart.nqtSelected and not hunter.nqtSelected and not paladin.nqtSelected and not warlock.nqtSelected)
+local macro=assert(button("Place Smart Buff macro"))
+local blessings=assert(button("Blessing assignments"))
+local stone=assert(button("Weapon stone: Off"))
+local function selected(tab,shown,hidden)
+ tab:Fire("OnClick");assert(tab.nqtSelected)
+ for _,control in ipairs(shown) do assert(control.parent:IsShown()) end
+ for _,control in ipairs(hidden) do assert(not control.parent:IsShown()) end
+end
+selected(paladin,{blessings},{stone,macro})
+blessings:Fire("OnClick")  -- a mage can open the real blessing editor
+local blessingControl
+for _,f in ipairs(frames) do
+ if f.kind=="Button" and under(f,"NQTBlessingSetup") then
+  f:Fire("OnEnter")
+  if GameTooltip.title=="MAGE blessing" then blessingControl=f end
+  f:Fire("OnLeave")
+ end
+end
+assert(blessingControl,"Paladin setup opened from a Mage")
+button("General"):Fire("OnClick")
 local counts,buff={},0
 local serviceToggle
 local captions,optionsByName={},{}
@@ -126,29 +160,25 @@ SlashCmdList.NEXUSQUESTTOOLSETTINGS("")
 assert(math.abs(settingsFrame.scale-876/800)<.0001,"scale caps to the actual available screen")
 print("PASS settings help coverage, Rank Quest option placement, 130% sizing and small-screen cap")
 
-do
-    for _,f in ipairs(frames) do assert(f:GetText()~="Weapon stone: Off","other classes do not see the stone preference") end
-    local W={db={enabled=true,minimapAngle=0},char={}}
-    function UnitClass()return "Warlock","WARLOCK" end
-    assert(loadfile("NQT/SmartBuff.lua"))("NQT",W)
-    assert(loadfile("NQT/Options.lua"))("NQT",W)
-    W.InitOptions()
-    SlashCmdList.NEXUSQUESTTOOLSETTINGS("")
-    local control
-    for _,f in ipairs(frames) do if f:GetText()=="Weapon stone: Off" then control=f end end
-    assert(control)
-    control:Fire("OnEnter");assert(GameTooltip:IsOwned(control) and #GameTooltip.lines==1)
-    local picks={}
-    MenuUtil.CreateContextMenu=function(owner,init)
-        assert(owner==control)
-        init(owner,{CreateTitle=function()end, CreateRadio=function(_,name,selected,click)
-            picks[name]={selected=selected,click=click}
-        end})
-    end
-    control:Fire("OnClick")
-    assert(picks.Off.selected() and not picks.Spellstone.selected() and not picks.Firestone.selected())
-    picks.Spellstone.click();assert(picks.Spellstone.selected() and control:GetText()=="Weapon stone: Spellstone")
-    picks.Firestone.click();assert(W.char.smartBuffWarlockStone=="firestone")
-    picks.Off.click();assert(control:GetText()=="Weapon stone: Off")
-    print("PASS Warlock-only weapon stone selector, help, and persistent exclusive choice")
+classes:Fire("OnClick")
+selected(hunter,{optionsByName["Hunter Deadzone"],optionsByName["Pet Bar"]},{macro,blessings,stone})
+local bowPreview=assert(button("Preview / Move",optionsByName["Hunter Deadzone"].parent))
+local bow=false
+function AT.IsHunterDeadzonePreview()return bow end
+function AT.SetHunterDeadzonePreview(show)bow=show end
+bowPreview:Fire("OnClick");assert(bow)
+selected(warlock,{stone},{macro,blessings,optionsByName["Pet Bar"]})
+assert(not bow,"changing tabs exits the preview")
+local picks={}
+MenuUtil.CreateContextMenu=function(owner,init)
+    assert(owner==stone)
+    init(owner,{CreateTitle=function()end, CreateRadio=function(_,name,selected,click)
+        picks[name]={selected=selected,click=click}
+    end})
 end
+stone:Fire("OnClick")
+assert(picks.Off.selected() and not picks.Spellstone.selected() and not picks.Firestone.selected())
+picks.Spellstone.click();assert(picks.Spellstone.selected() and stone:GetText()=="Weapon stone: Spellstone")
+picks.Firestone.click();assert(AT.db.smartBuffWarlockStone=="firestone" and not AT.char.smartBuffWarlockStone)
+picks.Off.click();assert(stone:GetText()=="Weapon stone: Off")
+print("PASS Classes tab order and visibility, real non-class access, Warlock selector, and preview cleanup")
