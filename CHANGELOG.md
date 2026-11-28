@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.324 - 2026-11-28
+
+- Enemy Player Names now enables WoW's player-only floating names as a fallback without changing enemy mob settings. When the client exposes a usable plate, NQT still uses class colors and a Horde badge when confirmed. Added support for usable battleground and arena plates and expanded /nqtenemy diagnostics.
+
 ## 1.5.323 - 2026-11-28
 
 - Enemy Player Names now recognizes confirmed opposing-faction players with yellow names, even when they cannot currently be attacked. It retries briefly when a nameplate appears before its player data, and leaves enemy health bars and mobs unchanged. With enemy nameplates enabled, /nqtenemy reports whether the selected target can be displayed.

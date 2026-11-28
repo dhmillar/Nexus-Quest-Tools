@@ -44,17 +44,20 @@ for u,p in pairs(players) do
     plates[u]=frame
 end
 C_NamePlate={GetNamePlates=function()local p={};for _,f in pairs(plates) do p[#p+1]=f end;return p end, GetNamePlateForUnit=function(u)return plates[u]end}
-local indoors,combat=false,false
-function IsInInstance()return indoors end
+local indoors,combat,instanceType=false,false,"none"
+function IsInInstance()return indoors,instanceType end
 function InCombatLockdown()return combat end
-local live,range="0","25"
+local live,range,nativeNames="0","25","0"
+local nativeWrites=0
 local writes=0
 C_CVar={GetCVar=function(k)
  if k=="nameplateShowFriends" then return live end
+ if k=="UnitNameEnemyPlayerName" then return nativeNames end
  if k=="nameplatePlayerMaxDistance" then return range end
 end,SetCVar=function(k,v)
  if k=="nameplateShowFriends" then live=v;writes=writes+1
  elseif k=="nameplatePlayerMaxDistance" then range=v
+ elseif k=="UnitNameEnemyPlayerName" then nativeNames=v;nativeWrites=nativeWrites+1
  else error("Must never alter shared or mob settings") end
 end}
 function issecretvalue(v)return v==secret end
@@ -165,3 +168,34 @@ event:OnEvent("NAME_PLATE_UNIT_REMOVED","nameplate2")
 late[2]()
 assert(not horde.shown,"a timer cannot resurrect a removed player")
 print("PASS neutral opposing player and delayed recognition, same-faction and grouped exclusions, class-unavailable fallback, and stock health preserved")
+
+-- With no Lua plate, WoW still owns the player-only floating names.
+AT.db.enemyPlayerNames=false
+AT.RefreshFriendlyDisplay()
+assert(nativeNames=="0" and not AT.db.enemyNativeNameLease)
+players.target=players.nameplate2
+plates.nameplate2.shown=false
+AT.db.enemyPlayerNames=true
+AT.RefreshFriendlyDisplay()
+assert(nativeNames=="1" and AT.db.enemyNativeNameLease and not horde.shown)
+-- Toggling off restores only a setting NQT enabled; preexisting names stay enabled.
+AT.db.enemyPlayerNames=false; AT.RefreshFriendlyDisplay()
+assert(nativeNames=="0" and not AT.db.enemyNativeNameLease)
+nativeNames="1"; local before=nativeWrites
+AT.db.enemyPlayerNames=true; AT.RefreshFriendlyDisplay()
+assert(nativeWrites==before and not AT.db.enemyNativeNameLease)
+-- A newly available plate is picked up on target change and in PvP when allowed.
+plates.target=plates.nameplate2
+plates.nameplate2.shown=true
+event:OnEvent("PLAYER_TARGET_CHANGED")
+assert(horde.shown and horde.horde.shown)
+plates.target=nil
+indoors,instanceType=true,"pvp"
+event:OnEvent("PLAYER_ENTERING_WORLD")
+assert(horde.shown and not blue.shown and range=="41")
+instanceType="party"
+event:OnEvent("PLAYER_ENTERING_WORLD")
+assert(not horde.shown and nativeNames=="1" and plates.nameplate2.UnitFrame.name.alpha==1)
+AT.db.enemyPlayerNames=false; AT.RefreshFriendlyDisplay()
+assert(nativeNames=="1" and nativeWrites==before)
+print("PASS native player-only name fallback, lease restoration, targeting refresh, and non-forbidden PvP plates; no mob CVars changed")

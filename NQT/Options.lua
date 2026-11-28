@@ -417,7 +417,7 @@ local function buildPanel()
     friendlySlider("friendlyBarHeight","Bar height",-233,4,26,1,9," px")
     makeText(general,"GameFontDisableSmall",-272,"These replace friendly player plates outdoors only. Enemy and NPC plates stay unchanged.")
     option(general, "enemyPlayerNames", "Enemy Player Names", -306,
-        "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Shows a Horde badge when confirmed. Requires WoW to supply their nameplate (V toggles native enemy nameplates). Never changes enemy mobs.")
+        "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and the Horde badge require an available plate. Enemy mobs are unchanged.")
     status = makeText(general, "GameFontHighlightSmall", -350, "")
     status:SetTextColor(.86,.72,.46)
 
