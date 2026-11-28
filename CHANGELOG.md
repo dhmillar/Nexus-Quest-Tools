@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.359 - 2026-11-28
+
+- Vendor service icons move to the left of the NPC name when an available or ready-to-turn-in quest marker is detected. They return overhead after the marker goes away.
+
 ## 1.5.358 - 2026-11-28
 
 - Added Straight-Line Fallback under Rank Quest. Turn it off to show only solved paths on the minimap and world map. Enabled by default.

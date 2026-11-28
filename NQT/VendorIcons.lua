@@ -431,6 +431,83 @@ local function maskLabels(entry)
     fields(plate.UnitFrame)
     fields(plate.unitFramePlater)
 end
+local questMarkers
+local function liveQuestMarker(plate)
+    for _,owner in ipairs({plate,field(plate,"UnitFrame") or plate,field(plate,"unitFramePlater") or plate}) do
+        for _,key in ipairs({"QuestIcon","questIcon","QuestMarker","questMarker","QuestIndicator","questIndicator"}) do
+            local icon=field(owner,key)
+            if type(icon)=="table" and (not icon.IsForbidden or safe(icon.IsForbidden,icon)==false)
+                and safe(icon.IsVisible or icon.IsShown,icon)==true and safe(icon.GetAlpha,icon)~=0 then
+                local atlas=safe(icon.GetAtlas,icon)
+                local texture=safe(icon.GetTexture,icon)
+                if type(atlas)=="string" then
+                    atlas=atlas:lower()
+                    if atlas:match("^quest%-available") or atlas:match("^quest%-turnin") or atlas=="quest-recurring-available"
+                        or atlas=="quest-recurring-turnin" or atlas:match("^quest%-legendary%-available") or atlas:match("^quest%-complete") then return true end
+                end
+                if type(texture)=="string" then
+                    local asset=texture:lower():match("([^/\\]+)$")
+                    if asset=="availablequesticon" or asset=="activequesticon" or asset=="availablelegendaryquesticon"
+                        or asset=="availablequesticon.blp" or asset=="activequesticon.blp" then return true end
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function markerIndex()
+    local m,q=C_Map,C_QuestLog
+    local map=safe(m and m.GetBestMapForUnit,"player")
+    local now=safe(GetTime) or 0
+    if questMarkers and questMarkers.map==map and now-questMarkers.at<2 then return questMarkers end
+    local idx={map=map,at=now,ids={},names={}}
+    questMarkers=idx
+    if type(map)~="number" or not q then return idx end
+    local faction=safe(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
+    local function record(id,name)
+        if type(id)=="number" and id>0 then idx.ids[id]=true
+        else
+            name=clean(name)
+            if name~="" then idx.names[name]=true end
+        end
+    end
+    local mapRows=safe(q.GetQuestsOnMap,map)
+    for _,p in ipairs(type(mapRows)=="table" and mapRows or {}) do
+        local id=field(p,"questID")
+        if field(p,"isQuestStart")==true and field(p,"isHidden")~=true and field(p,"inProgress")~=true
+            and type(id)=="number" and safe(q.IsOnQuest,id)~=true then
+            record(field(p,"questGiverCreatureID") or field(p,"questGiverNPCID"),field(p,"questGiverName"))
+            for _,g in ipairs(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[id] or {}) do
+                if g[1]==map and (g[4]==0 or g[4]==side) then record(g[5],g[6]) end
+            end
+        end
+    end
+    local n=safe(q.GetNumQuestLogEntries)
+    for i=1,type(n)=="number" and math.min(n,250) or 0 do
+        local row=safe(q.GetInfo,i)
+        local id=field(row,"questID")
+        if type(id)=="number" and field(row,"isHeader")~=true then
+            local ready=safe(AT.IsQuestReadyForTurnIn,id)
+            if ready==nil then ready=safe(q.ReadyForTurnIn,id) end
+            if ready==true or ready==1 then
+                for _,r in ipairs(AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id] or {}) do
+                    if r[1]==map and r[4]==1 and (r[6]==0 or r[6]==side) then record(r[5],r[7]) end
+                end
+            end
+        end
+    end
+    return idx
+end
+
+local function besideQuestMarker(entry)
+    if entry.labelName=="" then return false end
+    if liveQuestMarker(entry.plate) then return true end
+    local idx=markerIndex()
+    return idx.ids[entry.npcID]==true or idx.names[clean(entry.labelName)]==true
+end
+
 local function paint(entry,roles,name,title)
     local f=entry.frame
     local points=number(AT.db.vendorNameSize,8,26,12)
@@ -452,11 +529,14 @@ local function paint(entry,roles,name,title)
     local root=f
     if name~="" then label:Show();root=label else label:Hide() end
     local n=math.min(3,#roles)
+    local beside=besideQuestMarker(entry)
+    entry.beside=beside
     for i,c in ipairs(entry.icons) do
         if i<=n then
             c.border:SetSize(size+3,size+3)
             c.border:ClearAllPoints()
-            c.border:SetPoint("BOTTOM",root,"TOP",(i-(n+1)/2)*(size+6),4)
+            if beside then c.border:SetPoint("RIGHT",label,"LEFT",-6-(n-i)*(size+6),0)
+            else c.border:SetPoint("BOTTOM",root,"TOP",(i-(n+1)/2)*(size+6),4) end
             c.icon:SetSize(size,size)
             if c.icon:SetTexture(base..art[roles[i]])==false then c.icon:SetTexture(base..art.vendor) end
             c.icon:Show();c.border:Show()
@@ -481,6 +561,7 @@ local function update(token)
     entry.frame:ClearAllPoints()
     if not pcall(entry.frame.SetPoint,entry.frame,"BOTTOM",plate,"TOP",0,2) then return false end
     entry.roles,entry.labelName,entry.labelTitle=roles,name or "",title or ""
+    entry.npcID=creatureID(guid)
     paint(entry,roles,entry.labelName,entry.labelTitle)
     local previous=overlays[token]
     if previous and previous~=entry then
@@ -580,12 +661,30 @@ function AT.InitVendorIcons()
     eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
     eventFrame:RegisterEvent("MERCHANT_SHOW")
     eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    for _,e in ipairs({"QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_TURNED_IN","QUEST_REMOVED","ZONE_CHANGED_NEW_AREA"}) do
+        pcall(eventFrame.RegisterEvent,eventFrame,e)
+    end
+    local elapsed=0
+    eventFrame:SetScript("OnUpdate",function(_,dt)
+        if not active() or not next(overlays) then return end
+        elapsed=elapsed+dt
+        if elapsed<.4 then return end
+        elapsed=0
+        for token,entry in pairs(overlays) do
+            if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
+                and safe(entry.plate.IsForbidden,entry.plate)==false
+                and besideQuestMarker(entry)~=entry.beside then
+                paint(entry,entry.roles,entry.labelName,entry.labelTitle)
+            end
+        end
+    end)
     eventFrame:SetScript("OnEvent",function(_,event,token)
         if event=="NAME_PLATE_UNIT_ADDED" then added(token)
         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then clear(token)
-        elseif event=="PLAYER_ENTERING_WORLD" then AT.RefreshVendorIcons()
+        elseif event=="PLAYER_ENTERING_WORLD" then questMarkers=nil;AT.RefreshVendorIcons()
         elseif event=="MERCHANT_SHOW" then observeMerchant()
-        elseif event=="PLAYER_REGEN_ENABLED" then syncAvailability() end
+        elseif event=="PLAYER_REGEN_ENABLED" then syncAvailability()
+        else questMarkers=nil end
     end)
     if type(SlashCmdList)=="table" then
         SLASH_NQTVENDORS1="/nqtvendors"

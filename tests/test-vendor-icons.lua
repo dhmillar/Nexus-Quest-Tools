@@ -22,7 +22,7 @@ function CreateFrame(_,_,parent)
         CreateFontString=function(self)
           local t=texture();self.labels=self.labels or {};self.labels[#self.labels+1]=t;return t
         end,
-        SetScript=function(self,_,script)self.event=script end}
+        SetScript=function(self,key,script)if key=="OnUpdate" then self.update=script else self.event=script end end}
     if not parent then event=f end
     return f
 end
@@ -303,3 +303,41 @@ faction="Horde";AT.RefreshVendorIcons()
 check(riderPlate,"Spell_Nature_Swiftness");check(portalPlate,"Spell_Arcane_PortalStormWind")
 assert(not overlays[petTrainerPlate].shown)
 print("PASS exact role data picks distinct pet, portal, riding, recipe and plural food art even when client subtitles are absent")
+
+do
+    AT.db.enabled=true
+    AT.db.vendorIcons=true
+    combat,instance=false,false
+    local unitId,plate=npc(38,"Questing Smith","Blacksmithing Supplies")
+    local prior=UnitGUID
+    function UnitGUID(token) if token==unitId then return "Creature-0-0-0-0-9191-00001" end return prior(token) end
+    local markerVisible=true
+    local atlas="Quest-Available"
+    plate.UnitFrame={QuestIcon={IsVisible=function()return markerVisible end,GetAtlas=function()return atlas end}}
+    local liveOffer=false
+    local ready=false
+    C_Map={GetBestMapForUnit=function()return 20 end}
+    C_QuestLog={
+        GetQuestsOnMap=function()return liveOffer and {{questID=30,isQuestStart=true,questGiverName="Questing Smith"}} or {} end,
+        GetNumQuestLogEntries=function()return 1 end,
+        GetInfo=function()return {questID=31}end,
+        ReadyForTurnIn=function()return ready end,
+    }
+    function UnitFactionGroup()return "Alliance"end
+    AT.ForeverVerifiedEndpointReferences={[31]={{20,.5,.5,1,9191,1,"Questing Smith"}}}
+    event:event("NAME_PLATE_UNIT_ADDED",unitId)
+    local f=assert(overlays[plate])
+    local function hasSide(expected)
+        assert(f.shown and f.borders[1].point[2]==f.labels[1])
+        assert(f.borders[1].point[3]==(expected and "LEFT" or "TOP"))
+    end
+    hasSide(true)
+    atlas="Quest-TurnIn";event:update(.4);hasSide(true)
+    atlas="Quest-Objective";event:update(.4);hasSide(false)
+    markerVisible=false
+    liveOffer=true;event:event("QUEST_LOG_UPDATE");event:update(.4);hasSide(true)
+    liveOffer=false;ready=true;event:event("QUEST_LOG_UPDATE");event:update(.4);hasSide(true)
+    ready=false;event:event("QUEST_TURNED_IN");event:update(.4);hasSide(false)
+    assert(markerVisible==false,"NQT does not change the native marker")
+    print("PASS vendor icons yield left of the name for visible offer/turn-in markers, qualified native offers and verified ready quests")
+end
