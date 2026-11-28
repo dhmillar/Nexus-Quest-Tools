@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.371 - 2026-11-28
+
+- Try a verified backup approach when neither the native objective point nor exact backup point is walkable. Stop on proven terrain rather than drawing across a final unverified gap.
+- Add a verified quest hand-in for Talaanis Shadowsong and update a Bertrand Ironbrow hand-in using the current Forever evidence.
+- Add Tempered Expectations' three real macro targets and identify Hippogryph Avatar for Wisdom of the Guardians without a guess at its model.
+- Add verified objective targets for three Metzen quests and Garments of the Moon, without marking the friendly targets for combat.
+- Add reproducible recorded-route audit and replay tools.
+
 ## 1.5.370 - 2026-11-28
 
 - Vendor icons now use existing nameplates by default, undo older addon-owned switches that raised native NPC names, and preserve separately enabled friendly player plates. Expand vendor icon coverage is opt-in.

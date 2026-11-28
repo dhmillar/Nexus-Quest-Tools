@@ -314,14 +314,30 @@ local function tryNearbyApproach(job,why)
     if job.nearbyTried or job.road or type(job.api.WalkApproachPath)~="function"
         or (why~="offmesh" and why~="unreachable") then return false end
     job.nearbyTried=true
-    local original=job.primaryTargets
-    request(job,job.api.WalkApproachPath,original,function(path,reason)
-        job.best=type(path)=="table" and finite(path.targetIndex) and original[path.targetIndex] or nil
-        if not job.best then fail(job,reason or why);return end
-        -- The line stops at the graph cell. Keep the original quest marker.
-        job.usingBackup=false
-        acceptPath(job,path,reason)
-    end)
+    local function approach(points,backup)
+        local function failed(reason)
+            if not backup and #job.backups>0 and (reason=="offmesh" or reason=="unreachable") then
+                -- An exact observed/verified pin can itself be just off the
+                -- grid. Apply the SAME endpoint guards and 16-yard limit to
+                -- that identity, only after the native approach has failed.
+                approach(job.backups,true)
+            else
+                -- If an exact endpoint was on the grid but disconnected,
+                -- an empty nearby search must not mislabel it as off-grid.
+                local cause=reason=="offmesh" and why=="unreachable" and why or reason or why
+                fail(job,cause)
+            end
+            return true
+        end
+        request(job,job.api.WalkApproachPath,points,function(path,reason)
+            job.best=type(path)=="table" and finite(path.targetIndex) and points[path.targetIndex] or nil
+            if not job.best then failed(reason);return end
+            -- The line stops at the graph cell. Preserve the source marker.
+            job.usingBackup=backup
+            acceptPath(job,path,reason)
+        end,failed)
+    end
+    approach(job.primaryTargets,false)
     return true
 end
 local function tryVerifiedBackup(job,why)

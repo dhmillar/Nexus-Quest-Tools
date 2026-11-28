@@ -4,8 +4,8 @@ const [source,addon="NQT",dest]=process.argv.slice(2);
 const n=67,T=1600/3;
 const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const amount=/^-?\d+$/;
-function readWorld(w){
- const text=fs.readFileSync(p.join(addon,w===2991?"NQTDBRouteTiles.lua":"NQTDBRouteWorld"+w+".lua"),"utf8");
+function readWorld(w,root=addon){
+ const text=fs.readFileSync(p.join(root,w===2991?"NQTDBRouteTiles.lua":"NQTDBRouteWorld"+w+".lua"),"utf8");
  const read=k=>+text.match(new RegExp("\\b"+k+"=(-?\\d+)"))?.[1];
  const [tx,ty,nx,ny,cells]=["tx","ty","nx","ny","cells"].map(read);
  if(cells!==n||![tx,ty,nx,ny].every(Number.isSafeInteger))throw Error("Invalid grid header");
@@ -40,20 +40,21 @@ function readWorld(w){
  if(!tiles.size)throw Error("No terrain");
  return {tx,ty,nx,ny,tiles};
 }
-const W=new Map([0,1,2991].map(w=>[w,readWorld(w)]));
-function status(v){
+function locate(W,v){
  const w=W.get(v.instance);
- if(!w)return "otherWorld";
+ if(!w)return {status:"otherWorld"};
  const x=Math.floor(v.worldX/T*n-w.tx*n), y=Math.floor(v.worldY/T*n-w.ty*n);
- if(x<0||y<0||x>=w.nx*n||y>=w.ny*n)return "beyondGrid";
- const t=w.tiles.get(Math.floor(x/n)*w.ny+Math.floor(y/n)+1);
- if(!t)return "noDryTile";
- const cell=t[x%n*n+y%n];
- if(cell===3)return "narrowCenterlineOnly";
- if(cell===2)return "transitOnly";
- if(cell===1)return "dryCell";
- return "maskedCell";
+ const tileX=Math.floor(v.worldX/T), tileY=Math.floor(v.worldY/T);
+ if(x<0||y<0||x>=w.nx*n||y>=w.ny*n)return {status:"beyondGrid",tileX,tileY};
+ const tileKey=Math.floor(x/n)*w.ny+Math.floor(y/n)+1,offset=x%n*n+y%n;
+ const t=w.tiles.get(tileKey);
+ const status=t?["maskedCell","dryCell","transitOnly","narrowCenterlineOnly"][t[offset]]:"noDryTile";
+ return {status,tileX,tileY,tileKey,offset};
 }
+module.exports={readWorld,locate};
+if(require.main===module){
+const W=new Map([0,1,2991].map(w=>[w,readWorld(w)]));
+const status=v=>locate(W,v).status;
 const seen=new Map();
 for(const file of fs.readdirSync(source).filter(f=>/^1\.60\.1\.\d+-(npcs|objectives)\.json$/.test(f))){
  const kind=file.endsWith("npcs.json")?"npcs":"objectives";
@@ -82,3 +83,4 @@ for(const row of seen.values()){
 const summary={total:seen.size,rollup,mapCounts};
 console.log(JSON.stringify({total:summary.total,rollup},null,2));
 if(dest)fs.writeFileSync(dest,JSON.stringify({...summary,evidence:[...seen.values()].filter(r=>r.status!=="dryCell")},null,2));
+}

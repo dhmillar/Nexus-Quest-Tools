@@ -57,3 +57,24 @@ nextGoal(p(27,10),false)
 local other=p(17,10);other.map=303
 nextGoal(other,false)
 print("PASS off-grid destinations take a real detour via dry connected cells; no exact, stacked, distant or other-world pin substitution")
+
+-- The native marker and the independently verified same-quest fallback can
+-- both lie off-grid. Only the fallback has a certified, reachable approach.
+local backup=p(17,10)
+local primary=p(19,10)
+local turn=true
+function AT.IsQuestTurnInNavigation()return turn end
+function AT.GetFocusedQuestRouteTargets()return 1,{primary},{backup} end
+for _,isReady in ipairs({true,false}) do
+ turn=isReady;AT.CancelQuestWalking();drive();drain()
+ local r,pin,s=drive()
+ assert(r and s=="routed" and pin==backup and r.nearbyApproach,"verified backup's reachable dry approach was discarded")
+ assert((r.verifiedTurnInApproach==true)==turn and (r.observedApproach==true)==not turn)
+ local last=r.waypoints[#r.waypoints]
+ assert(math.floor(last.x*n)==16 and last.x~=backup.x and last.x~=primary.x,"never draw a connector to either blocked pin")
+ assert(r.yards>100 and #r.waypoints>=14)
+end
+primary=p(17,11);AT.CancelQuestWalking();drive();drain()
+local first,pin=drive()
+assert(first and first.nearbyApproach and pin==primary and not first.observedApproach,"native nearby approach still wins")
+print("PASS verified turn-in/objective backup approach, native precedence, no unverified final segment")

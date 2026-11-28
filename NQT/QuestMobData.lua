@@ -5873,6 +5873,7 @@ AT.QuestMobData={ creatures={
     [12425]={"Flint Shadowmore",60,60,"elite"},
     [12427]={"Mountaineer Dolf",0,0,"",12474},
     [12428]={"Deathguard Kel",0,0,"",12475},
+    [12429]={"Sentinel Shaya",0,0,""}, -- exact 71139 objective and Forever NPC ID; model unverified
     [12430]={"Grunt Kor'ja",7,7,"normal",12477},
     [12431]={"Gorefang",13,13,"rare",11413},
     [12432]={"Old Vicejaw",14,14,"rare",982},
@@ -6344,6 +6345,7 @@ AT.QuestMobData={ creatures={
     [15475]={"Beetle",1,1,"normal",7511},
     [15520]={"O'Reily",0,0,"",15534},
     [15659]={"Auctioneer Jaxon",50,50,"normal",15594},
+    [15664]={"Metzen the Reindeer",0,0,""}, -- exact 71139 objective and Forever NPC ID; model unverified
     [15675]={"Auctioneer Stockton",50,50,"normal",15782},
     [15676]={"Auctioneer Yarly",50,50,"normal",15784},
     [15677]={"Auctioneer Graves",50,50,"normal",7993},
@@ -6518,6 +6520,7 @@ AT.QuestMobData={ creatures={
     [221740]={"Calefactus the Unleashed",50,50,"elite"},
     -- Exact quest #81924 objective 2: matching death and gain at the same position, Forever 71139.
     -- Data from Efficient Games, CC BY 4.0: https://github.com/JIVESCORP/eg-link-output-wowf/tree/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139
+    [221928]={"Hippogryph Avatar",0,0,""}, -- exact Forever quest creature ID; model unverified
     [221933]={"Moonkin Avatar",50,50,"normal"},
     [221935]={"Treant Avatar",50,50,"normal"},
     [221985]={"Tyrisius",40,40,"normal",118930},
@@ -8608,6 +8611,7 @@ AT.QuestMobData={ creatures={
     [278978]={"Violet Flames",0,0,"",11686},
     [279414]={"Hyjal Sentinel",60,60,"elite",148009},
 },killLabels={
+    [81924]={["guardian of azshara"]=221928},
     [92064]={["tree branch destroyed"]=254501},
     [92465]={["roiling winds destroyed"]=251143},
     [94411]={["high order apprentice defeated"]=257521},

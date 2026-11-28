@@ -281,6 +281,9 @@ local combatSources={
     -- Native instructions explicitly say to kill Skyhoppers in Valanaar.
     -- Both observed Forever Skyhoppers use the same name and display.
     [93949]={468000,257066,"enchanted skyhopper exterminated",{251314,251727}},
+    -- The public Forever quest objective's linked targets (not creature
+    -- names inferred from the zone): https://www.wowhead.com/forever/quest=96060/tempered-expectations
+    [96060]={471880,263491,"shen'dralas wildlife slain with the blade",{255174,255207,263681}},
 }
 function AT.GetQuestCombatSources(qid,objective,label)
     if not english() or not pos(qid) or not public(objective,"table") then return end

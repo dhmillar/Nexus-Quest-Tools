@@ -4390,14 +4390,15 @@ db.ClassicStarts={
 -- END NQTDB classic start references
 -- BEGIN NQTDB completed turn-ins (generated)
 -- Efficient Games NPC hand-in observations and same-build recorded quest completions, CC BY 4.0.
--- https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Use only for held quests ready to hand in; WoW's own marker always wins.
 db.VerifiedCompletionTurnIns={
  [93443]={{2548,0.7708,0.5285,1,255897,1,"Friz Frazzlespark"}}, -- 1.60.1.71139
+ [94369]={{2521,0.6622,0.7662,1,252476,1,"Talaanis Shadowsong"}}, -- 1.60.1.71139
  [94617]={{2548,0.5493,0.7298,1,258317,1,"Benjy Wheeler"}}, -- 1.60.1.71139
  [94928]={{2548,0.7708,0.5285,1,255897,1,"Friz Frazzlespark"}}, -- 1.60.1.71139
- [95943]={{2548,0.6331,0.8068,1,260070,1,"Bertrand Ironbrow"}}, -- 1.60.1.71139
+ [95943]={{2548,0.6333,0.8069,1,260070,1,"Bertrand Ironbrow"}}, -- 1.60.1.71139
  [95984]={{2548,0.5945,0.6394,1,259352,1,"Watcher Cornelius"}}, -- 1.60.1.71139
 }
 -- END NQTDB completed turn-ins
@@ -6048,11 +6049,15 @@ db.NativeQuestRewards={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Exact quest objective ID, creature ID, and canonical English objective label.
 db.ExactInteractionObjectives={
+ [5621]={{382626,12429,"Heal and fortify Sentinel Shaya"}},
  [5624]={{382847,12423,"Heal and fortify Guard Roberts"}},
  [5625]={{382849,12427,"Heal and fortify Mountaineer Dolf"}},
  [5648]={{382607,12430,"Heal and fortify Grunt Kor'ja"}},
  [5650]={{383114,12428,"Heal and fortify Deathguard Kel"}},
+ [8746]={{384764,15664,"Find Metzen the Reindeer and rescue him"}},
+ [8762]={{381589,15664,"Find Metzen the Reindeer and rescue him"}},
  [78261]={{477011,4086,"Find Veenix"}},
+ [79495]={{446337,15664,"Find Metzen the Reindeer and rescue him"}},
  [79945]={{446867,5492,"Report back to Katherine the Pure"}},
  [81764]={{448779,221575,"Travel to Theramore and find the mysterious merchant."}},
  [90750]={{472779,251320,"Speak with the worker"}},
