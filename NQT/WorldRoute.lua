@@ -30,6 +30,29 @@ local function mapWiseSurface(map)
         and not (api.Instances and api.Instances.active)) then return end
     return api,m,r,db
 end
+-- OpenMap 0.8.14 can draw its stitched combat view on a separate
+-- canvas, leaving the stock scroll child fully transparent. Its public
+-- projection still yields the host-canvas normalized coordinates used by
+-- both surfaces. Read the alternate frame only; never edit map pins,
+-- install hooks on OpenMap, or call Blizzard's protected map methods.
+local function openMapSurface(map,usingMapWise)
+    if usingMapWise then return end
+    local api=OpenMapAPI
+    if not clean(api) or type(api)~="table" or api.major~=1 or not finite(api.version) or api.version<2
+        or type(api.CanvasFromWorldPos)~="function" or call(api.IsStitched)~=true then return end
+    local addon=OpenMap
+    if not clean(addon) or type(addon)~="table" then return api end
+    local mod=call(addon.GetModule,addon,"worldmap")
+    if not clean(mod) or type(mod)~="table" or call(mod.OwnViewOn)~=true then return api end
+    local host,_,pinLevel=call(mod.OwnCanvas)
+    local port=map and map.ScrollContainer
+    if clean(host) and host and type(host.GetWidth)=="function"
+        and call(host.IsVisible,host)==true and port then
+        return api,host,port,pinLevel
+    end
+    return api
+end
+
 local function fraction(x,y)
     return finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
 end
@@ -57,9 +80,9 @@ local function project(src,x,y,dst,allowSibling,chart)
     if stitch then
         local world,vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
         if not finite(world) or not clean(vec) or not vec then return end
-        local wx,wy=vec:GetXY()
+        local wx,wy=call(vec.GetXY,vec)
         if not finite(wx) or not finite(wy) then return end
-        local a,b=stitch.CanvasFromWorldPos(world,wx,wy)
+        local a,b=call(stitch.CanvasFromWorldPos,world,wx,wy)
         if finite(a) and finite(b) then return a,b end
         return
     end
@@ -281,11 +304,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if not mw and not nativeVisible then AT.HideWorldQuestRoute(); return end
     local id=map and call(map.GetMapID,map)
     if not finite(id) and m then id=call(C_Map.GetBestMapForUnit,"player") end
-    local parent=m and m.view or (map and call(map.GetCanvas,map))
+    local nextStitch,ownCanvas,ownPort,pinLevel=openMapSurface(map,r~=nil)
+    local parent=m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
     if not finite(id) or not parent then AT.HideWorldQuestRoute(); return end
     local sizeHost=m and m.canvas or parent
     local w,h=sizeHost:GetWidth(),sizeHost:GetHeight()
     if not finite(w) or not finite(h) or w<1 or h<1 then AT.HideWorldQuestRoute(); return end
+    local changedSurface=parent~=canvas
     setup(parent)
     local nextKey=m and (tostring(parent)..":"..tostring(db.map)..":"..tostring(db.mode)..":"..tostring(m.active)
         ..":"..tostring(mw.PaperAtlas and mw.PaperAtlas.state)..":"..tostring(mw.Seamless and mw.Seamless.state))
@@ -293,15 +318,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         mapWise,mapWiseKey=r,nextKey
         projectedPath,projectedMap,points=nil,nil,nil
     end
-    local api=not mapWise and OpenMapAPI
-    local nextStitch=type(api)=="table" and api.major==1 and finite(api.version) and api.version>=2
-        and type(api.IsStitched)=="function" and type(api.CanvasFromWorldPos)=="function" and api.IsStitched() and api or nil
-    if stitch~=nextStitch then
+    if changedSurface or stitch~=nextStitch then
         stitch=nextStitch
         projectedPath,projectedMap,points=nil,nil,nil
     end
     viewBounds={0,1,0,1}
-    local port=map and map.ScrollContainer
+    local port=ownPort or (map and map.ScrollContainer)
     local level=canvas:GetFrameLevel()+15
     local artScale=1
     if m then
@@ -313,8 +335,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             if finite(scale) and scale>0 then artScale=math.max(1,scale) end
         end
     else
-        local art=stitch and stitch.ArtTopLevel and stitch.ArtTopLevel()
+        local art=stitch and call(stitch.ArtTopLevel)
         if finite(art) then level=math.max(level,art+2) end
+        if ownCanvas and finite(pinLevel) then level=math.max(level,pinLevel+1) end
         if port and port.GetRect and port.GetEffectiveScale and canvas.GetRect and canvas.GetEffectiveScale then
             local l,b,pw,ph=port:GetRect()
             local cl,cb,_,ch=canvas:GetRect()

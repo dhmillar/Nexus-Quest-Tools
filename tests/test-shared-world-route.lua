@@ -18,7 +18,8 @@ C_Map={
     end
 }
 local overlay,segments
-function CreateFrame()
+local surfaces={}
+function CreateFrame(_,_,parent)
     segments={}
     overlay={SetAllPoints=noop,EnableMouse=noop,SetFrameLevel=noop,
         Show=function(self) self.visible=true end,Hide=function(self) self.visible=false end}
@@ -31,6 +32,7 @@ function CreateFrame()
     end
     function overlay:CreateFontString() return {SetShadowOffset=noop,SetText=function(_,txt)overlay.lastText=txt end,SetPoint=noop,
         SetTextColor=noop,ClearAllPoints=noop,Show=noop,Hide=noop} end
+    surfaces[parent]={overlay=overlay,segments=segments}
     return overlay
 end
 local path={waypoints={}}
@@ -112,4 +114,50 @@ assert(segments[700].visible and math.abs(segments[700].finish[1]-810)<.00001,
     "all later segments recover without reopening the map or reselecting the quest")
 print("PASS transient native world-map projections recover via a bounded fair retry queue")
 
-print("PASS standalone road provider, full cross-zone walking path, and shared amber bearing")
+-- OpenMap v0.8.14 projects to host-map normalized coordinates but draws
+-- combat terrain on a separate canvas while the native one is alpha zero.
+local native=assert(surfaces[map])
+local ownVisible,ownScale,ownLeft=false,1,0
+local own={
+    GetWidth=function() return 1200 end,GetHeight=function() return 800 end,
+    GetFrameLevel=function() return 9201 end,IsVisible=function()return ownVisible end,
+    GetRect=function()return ownLeft,0,1200,800 end,GetEffectiveScale=function()return ownScale end,
+}
+WorldMapFrame.ScrollContainer={
+    GetRect=function()return 0,0,1200,800 end,
+    GetEffectiveScale=function()return 1 end,
+}
+local function readOnly(t)
+    return setmetatable(t,{__newindex=function()error("foreign UI mutation")end})
+end
+OpenMapAPI=readOnly({major=1,version=5,IsStitched=function()return true end,
+    CanvasFromWorldPos=function(world,wx,wy) assert(world==0);return wx/2000,wy/1000 end,
+    ArtTopLevel=function()return ownVisible and 9250 or 100 end})
+local module=readOnly({OwnViewOn=function()return ownVisible end,
+    OwnCanvas=function()return own,ownScale,9350,"HIGH" end})
+OpenMap=readOnly({GetModule=function(self,key)assert(self==OpenMap and key=="worldmap");return module end})
+local function lastVisible(segments)
+    local n=0
+    for _,s in ipairs(segments) do if s.visible then n=n+1 end end
+    return n
+end
+ownVisible=true
+AT.RenderWorldQuestRoute("routed",quest,args)
+local active=assert(surfaces[own])
+assert(not native.overlay.visible and active.overlay.visible and lastVisible(active.segments)==700,
+    "when the map opens mid-combat the route draws on the active canvas")
+assert(math.abs(active.segments[700].finish[1]-810)<.00001,"both canvases share exact projection")
+ownScale=2
+ownLeft=-120
+AT.RenderWorldQuestRoute("routed",quest,args)
+assert(active.overlay.visible and lastVisible(active.segments)<700,"zoom and pan clip against the active viewport")
+ownVisible=false
+AT.RenderWorldQuestRoute("routed",quest,args)
+assert(native.overlay.visible and not active.overlay.visible and lastVisible(native.segments)==700,
+    "restores stock host after combat without reopening or discarding route")
+OpenMap=nil
+OpenMapAPI.IsStitched=function()error("OpenMap reloading")end
+AT.RenderWorldQuestRoute("routed",quest,args)
+assert(native.overlay.visible,"an unavailable optional API must not suppress the native route")
+
+print("PASS standalone road provider, full cross-zone walking path, shared bearing and OpenMap surface transitions")

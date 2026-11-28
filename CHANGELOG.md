@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.355 - 2026-11-28
+
+- Draw walking routes on OpenMap’s active map canvas in combat and restore the normal canvas after combat. NQT does not change the protected quest pins that cause OpenMap’s separate map-opening warning.
+
 ## 1.5.354 - 2026-11-28
 
 - Nearby Services opens NPC results without placing a pin. Click an NPC to set the waypoint, even when only one NPC is listed. Browsing does not replace an active route.
