@@ -54,6 +54,7 @@ local function frame(kind,name,parent)
     function f:SetSize(a,b)self.w,self.h=a,b;if self.scripts.OnSizeChanged then self.scripts.OnSizeChanged(self) end end
     function f:SetWidth(a)self.w=a end
     function f:SetScale(a)self.scale=a end
+    function f:GetScale()return self.scale or 1 end
     function f:SetHeight(b)self.h=b end
     function f:GetWidth()return self.w end
     function f:GetHeight()return self.h end
@@ -103,7 +104,7 @@ end
 local verified={}
 assert(loadfile("NQT/ForeverTownPins.lua"))("NQT",verified)
 for _,r in ipairs(verified.TownServiceData) do
-    if r.id==7736 or r.id==7942 then table.insert(AT.TownServiceData,r) end
+    if r.id==7736 or r.id==7942 or r.id==10293 then table.insert(AT.TownServiceData,r) end
 end
 AT.TownServiceClassicReference={
     {map=10,id=101,name="Historical inn",role="innkeeper",x=.55,y=.5,faction=0},
@@ -143,6 +144,10 @@ assert(button("Repair").enabled and not button("Repair").ico.desaturated)
 assert(not button("Class Trainer"))
 click("Repair")
 assert(AT.GetTownServiceWaypoint().name=="Closer in the same world" and pin.uiMapID==11 and super)
+local nearestButton=assert(button("Closer in the same world"))
+local fartherButton=assert(button("Neighbor repair"))
+assert(nearestButton.distance.text=="40 yd" and fartherButton.distance.text=="180 yd"
+    and nearestButton.point[3]>fartherButton.point[3],"results show actual yards in nearest-first order")
 click("Innkeeper")
 assert(AT.GetTownServiceWaypoint().name=="Closer in the same world" and pin.uiMapID==11,
     "opening historical results must not change the route")
@@ -298,3 +303,37 @@ do
     print("PASS header clear removes active and retained owned service pins without touching quest or manual waypoints")
 end
 
+
+do
+    map,x,y,nativeAllowed=501,.308,.431,true
+    fire("ZONE_CHANGED_NEW_AREA")
+    local repair=AT.FindTownServices("repair")
+    assert(repair[1] and repair[1].name=="Dulciea Frostmoon" and repair[1].distance<1,
+        "current Feathermoon repair point is present before opening a merchant")
+    local openRepair=false
+    function UnitGUID(unit)if unit=="npc" then return "Creature-0-0-0-0-209810-00000001" end end
+    function UnitName(unit)if unit=="npc" then return "Unlisted cloth merchant" end end
+    function UnitCanAttack()return false end
+    C_MerchantFrame={CanMerchantRepair=function()return openRepair end}
+    x=.305
+    fire("MERCHANT_SHOW")
+    assert(#AT.FindTownServices("repair")==1 or AT.FindTownServices("repair")[1].name~="Unlisted cloth merchant")
+    openRepair=true
+    fire("MERCHANT_UPDATE")
+    local seen=AT.FindTownServices("repair")
+    assert(seen[1].name=="Unlisted cloth merchant" and seen[1].distance==0 and not seen[1].classicReference,
+        "native repair confirmation upgrades the directory and orders the nearby merchant first")
+    fire("MERCHANT_CLOSED")
+    UnitGUID,UnitName,UnitCanAttack,C_MerchantFrame=nil,nil,nil,nil
+
+    if button("+") then click("+") end
+    AT.db.townServicesWindow.h=nil
+    for i=1,24 do
+        AT.TownGuardMenu[1453][#AT.TownGuardMenu[1453]+1]={role="class",label="Guard topic "..i,group="other "..i}
+    end
+    map=500;fire("ZONE_CHANGED_NEW_AREA")
+    assert(main.h>800 and main.h<1000,"town list should auto-fit a tall category set within the screen")
+    map=10;fire("ZONE_CHANGED_NEW_AREA")
+    assert(main.h==286,"a shorter area returns to compact height")
+    print("PASS repair discovery including delayed merchant API, right-aligned nearest-first distances, and auto-fit by city size")
+end

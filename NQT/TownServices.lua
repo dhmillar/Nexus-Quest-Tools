@@ -221,6 +221,7 @@ function AT.GetTownServiceContext()
     return map,capital,zone,x,y,instance
 end
 local query
+local observedMerchants,merchantOrder={},{}
 local function queryServices()
     local bestMap,capital,_,_,px,py,instance,map=player()
     if not finite(map) or instance or not capital and not px then return {} end
@@ -288,6 +289,9 @@ local function queryServices()
         elseif capital then
             for _,r in ipairs(rows) do if r.city==capital then consider(r) end end
         end
+    end
+    for _,shop in pairs(observedMerchants) do
+        for _,r in ipairs(shop.rows) do consider(r) end
     end
     do
         local native={}
@@ -414,6 +418,47 @@ function AT.GetTownServiceWaypoint()
     return tracked
 end
 local render
+local merchantObserver,lastMerchant
+local function observeMerchant()
+    if not AT.db or AT.db.enabled==false then return end
+    local guid=call(UnitGUID,"npc")
+    local npcID=type(guid)=="string" and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+    local name=call(UnitName,"npc")
+    if not npcID or type(name)~="string" or name=="" or call(UnitCanAttack,"player","npc")==true then return end
+    local can=call(C_MerchantFrame and C_MerchantFrame.CanMerchantRepair or CanMerchantRepair)
+    local repair=can==true or can==1
+    if lastMerchant and lastMerchant.id==npcID and (lastMerchant.repair or not repair) then return end
+    local _,capital,_,_,x,y,instance,map=player()
+    if instance or not point(map,x,y) then return end
+    local faction=side()
+    local old=observedMerchants[npcID]
+    if not old then
+        if #merchantOrder>=64 then observedMerchants[table.remove(merchantOrder,1)]=nil end
+        merchantOrder[#merchantOrder+1]=npcID
+    end
+    local rows={}
+    local function add(role)
+        rows[#rows+1]={id=npcID,map=map,x=x,y=y,name=name,faction=faction,city=capital,
+            role=role,shop=true,group="Seen at merchant"}
+    end
+    add("vendor")
+    if repair or old and old.repair then add("repair");repair=true end
+    observedMerchants[npcID]={rows=rows,repair=repair}
+    lastMerchant={id=npcID,repair=repair}
+    query=nil
+    if render then render() end
+end
+local function initMerchantObserver()
+    if merchantObserver or not CreateFrame then return end
+    merchantObserver=CreateFrame("Frame")
+    merchantObserver:RegisterEvent("MERCHANT_SHOW")
+    merchantObserver:RegisterEvent("MERCHANT_UPDATE")
+    merchantObserver:RegisterEvent("MERCHANT_CLOSED")
+    merchantObserver:SetScript("OnEvent",function(_,e)
+        if e=="MERCHANT_CLOSED" or e=="MERCHANT_SHOW" then lastMerchant=nil end
+        if e~="MERCHANT_CLOSED" then observeMerchant() end
+    end)
+end
 local function stopTrack(clearNative)
     tracked=nil
     local current=nativeWaypoint()
@@ -528,7 +573,7 @@ local function appearance()
 end
 local categoryButtons,resultButtons={},{}
 local selected,selectedGroup,collapsed,activeMap,activeCapital,results
-local wide,layoutChanging
+local wide,layoutChanging,autoHeight,heightSignature
 local solid="Interface\\Buttons\\WHITE8X8"
 local function backdrop(f,r,g,b)
     f:SetBackdrop({bgFile=solid,edgeFile=solid,edgeSize=1})
@@ -580,7 +625,8 @@ local function remember()
     end
     if not collapsed then
         local key=wide and "wideW" or "w"
-        db[key],db.h=window:GetWidth(),window:GetHeight()
+        db[key]=window:GetWidth()
+        if window:GetHeight()~=autoHeight then db.h=window:GetHeight() end
     end
 end
 local function dimensions()
@@ -599,6 +645,23 @@ local function layoutColumns(showResults)
     layoutChanging=true
     if window.SetResizeBounds then window:SetResizeBounds(wide and 360 or 200,240,wide and 640 or 350,680) end
     window:SetWidth(width)
+    layoutChanging=nil
+end
+local function fitHeight(optionCount,resultCount)
+    local scale=call(window.GetScale,window)
+    local screen=call(UIParent.GetHeight,UIParent)
+    if not finite(scale) or scale<=0 then scale=1 end
+    local cap=finite(screen) and screen>100 and math.max(240,math.min(960,math.floor(screen/scale-24))) or 680
+    local _,preferred=dimensions()
+    local content=104+math.max(optionCount*27,resultCount*39)
+    local goal=math.min(cap,math.max(preferred,content))
+    local key=table.concat({activeMap or 0,optionCount,resultCount,cap},":")
+    if heightSignature==key then return end
+    heightSignature=key
+    autoHeight=goal
+    layoutChanging=true
+    if window.SetResizeBounds then window:SetResizeBounds(wide and 360 or 200,240,wide and 640 or 350,cap) end
+    if window:GetHeight()~=goal then window:SetHeight(goal) end
     layoutChanging=nil
 end
 local function choose(role,group,activateNearest)
@@ -652,6 +715,7 @@ render=function()
             for _,c in ipairs(categories) do if not included[c[1]] then options[#options+1]=c end end
         end
     else for _,i in ipairs(localOrder) do options[#options+1]=categories[i] end end
+    fitHeight(#options,showingResults and math.min(#results,140) or 0)
     local mode={innkeeper="Innkeeper",food="Food and Drink",general="General Goods",vendor="Vendor"}
     for i=1,#options do
         local cat=options[i]
@@ -702,8 +766,11 @@ render=function()
             b:SetPoint("TOPLEFT",0,-(i-1)*39);b:SetHeight(36)
             b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7,-5)
             b.detail=label(b,"",9);b.detail:SetPoint("BOTTOMLEFT",7,5);b.detail:SetTextColor(.75,.73,.65)
+            b.distance=label(b,"",10,true);b.distance:SetPoint("TOPRIGHT",-7,-5)
+            if b.distance.SetJustifyH then b.distance:SetJustifyH("RIGHT") end
         end
-        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-17);b.detail:SetWidth(resultColumn-17)
+        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61);b.detail:SetWidth(resultColumn-17)
+        b.distance:SetText(finite(r.distance) and (math.floor(r.distance+.5).." yd") or "")
         if b.title.SetWordWrap then b.title:SetWordWrap(false);b.detail:SetWordWrap(false) end
         b.result=r
         b.title:SetText(r.name)
@@ -735,7 +802,7 @@ local function showCollapsed(value)
         window:SetSize(w,42)
     else
         if not wasCollapsed then remember() end
-        wide=nil
+        wide,heightSignature=nil,nil
         layoutChanging=true
         window:SetSize(w,h);window:SetResizable(true)
         layoutChanging=nil
@@ -847,11 +914,13 @@ local function setup()
 end
 local function show()
     activeMap,activeCapital,selected,selectedGroup,results=nil,nil,nil,nil,nil
+    heightSignature=nil
     query=nil
     window:Show()
     render()
 end
 function AT.RefreshTownServicesWindow()
+    initMerchantObserver()
     if AT.db and AT.db.enabled==false then
         if window and window:IsShown() then remember();window:Hide() end
         return
@@ -862,6 +931,7 @@ function AT.RefreshTownServicesWindow()
     else render() end
 end
 function AT.ToggleTownServices()
+    initMerchantObserver()
     if AT.db and AT.db.enabled==false or not setup() then return end
     appearance()
     if window:IsShown() then

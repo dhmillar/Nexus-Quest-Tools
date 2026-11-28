@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.334 - 2026-11-28
+
+- Added Dulciea Frostmoon as a Feathermoon repair and vendor destination. Nearby Services learns about additional merchants and repair services for the current session when you open their native shop.
+- NPC results show yards beside their names when measurable, ordered nearest to farthest.
+- The panel expands vertically to fit town topics and results up to the available screen height.
+
 ## 1.5.333 - 2026-11-28
 
 - Moved Clear waypoint into the Nearby Services title bar, beside Minimize. It clears active and retained Nearby Services pins, including when the window is minimized, without deleting manual pins or quest tracking.

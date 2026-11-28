@@ -9635,6 +9635,12 @@ do
     end
     add(7942,"Faralorn",.3065,.434,"general","vendor")
     add(7736,"Innkeeper Shyria",.310,.435,"innkeeper","vendor","food")
+    -- Forever Guide player reports (CC BY 4.0) confirm the area and NPC.
+    -- Classic projected approach cross-check; repair is shown in the native
+    -- merchant window in the 2026-11-28 player report.
+    -- https://guide.wow4ever.se/en/npc/10293
+    -- https://forever-tavern.com/npcs/classic/10293-dulciea-frostmoon/
+    add(10293,"Dulciea Frostmoon",.308,.431,"repair","vendor")
 end
 
 -- Thorium Point: live vendor inventory and primary Forever Scout sighting.
