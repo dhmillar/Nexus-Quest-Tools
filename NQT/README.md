@@ -1,4 +1,4 @@
-# Nexus Quest Tools 1.5.347
+# Nexus Quest Tools 1.5.348
 For World of Warcraft: Forever 1.60.1 (interface 16001). Uses the Blizzard quest tracker and a native character-specific action-bar macro. Quest data and tracking are standalone; Questie and QuestieDB are not used.
 
 **Rank Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Rank Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.
@@ -16,7 +16,7 @@ The panel shows the current town when known, or Nearby Services elsewhere. It gr
 The Nameplates settings tab has Vendor Icons, Friendly Names, Friendly Bars, Enemy Player Names and independent size controls.
 
 ## Class settings
-Open `/nqt` and choose **Classes**. **Smart Buff** has the shared reminder controls and **Place Smart Buff macro**. **Hunter** has Hunter Deadzone and the Pet Bar, including named friendly pets; Pet Bar remains available to all classes. **Paladin** has **Blessing assignments**, and **Warlock** has the **Weapon stone** reminder. You can edit all four tabs from any character. Preferences are shared across your characters, and the addon applies only the settings relevant to the class you are playing.
+Open `/nqt` and choose **Classes**. **Smart Buff** has the shared reminder controls and **Place Smart Buff macro**. **Hunter** has Hunter Deadzone and the Pet Bar, including named friendly pets; Pet Bar remains available to all classes. **Paladin** has **Blessing assignments**, with spell icons for class defaults, named overrides, and blessing choices, and **Warlock** has the **Weapon stone** reminder. You can edit all four tabs from any character. Preferences are shared across your characters, and the addon applies only the settings relevant to the class you are playing.
 
 ## Install or update
 Install this build as Interface/AddOns/NQT with NQT.toc directly inside it. For upgrades from AutoTrack, follow the repository migration instructions.

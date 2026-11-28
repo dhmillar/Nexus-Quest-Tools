@@ -4,13 +4,22 @@ UISpecialFrames={};SlashCmdList={}
 C_Timer={NewTicker=function()end}
 function UnitClass()return "Mage","MAGE" end
 MenuUtil={CreateContextMenu=function()end}
+local icons={[20217]=1,[19740]=2,[19742]=3,[19977]=4,[20911]=5}
+C_Spell={GetSpellTexture=function(id)return icons[id] end}
+
 local frames={}
 local function frame(kind,name,parent)
  local f={kind=kind,name=name,parent=parent,hooks={},scripts={},shown=true}
  local function noop()end
  setmetatable(f,{__index=function()return noop end})
  function f:GetName()return self.name end
- function f:CreateFontString()return frame("Font")end
+ function f:CreateFontString()
+  local font=frame("Font",nil,self)
+  self.fonts=rawget(self,"fonts") or {};table.insert(self.fonts,font)
+  return font
+ end
+ function f:SetSize(w,h)self.width,self.height=w,h end
+ function f:SetBackdropColor(...)self.background={...}end
  function f:CreateTexture()return frame("Texture")end
  function f:SetPoint(...) self.point={...} end
  function f:SetText(s)self.value=s end
@@ -98,6 +107,55 @@ for _,f in ipairs(frames) do
  end
 end
 assert(blessingControl,"Paladin setup opened from a Mage")
+local window
+local base
+for _,f in ipairs(frames) do
+ if f.name=="NQTBlessingSetup" then window=f end
+ if f.name=="AutoTrackOptionsFrame" then base=f end
+end
+assert(window:IsShown() and window.width==base.width and window.height==base.height and window.scale==base.scale)
+assert(table.concat(window.background,",")==table.concat(base.background,","))
+assert(blessingControl:GetText():find("|T3:20:20:0:0|t",1,true))
+local menu
+MenuUtil.CreateContextMenu=function(_,init)
+ menu={}
+ init(nil,{CreateTitle=function()end,CreateButton=function(_,label,cb)menu[label]=cb end})
+end
+blessingControl:Fire("OnClick")
+for _,id in pairs(icons) do
+ local found=false
+ for label in pairs(menu) do if label:find("|T"..id..":16:16:0:0|t",1,true) then found=true end end
+ assert(found,"every real blessing menu choice is illustrated")
+end
+menu["|T1:16:16:0:0|t  Blessing of Kings"]()
+assert(AT.GetSmartBuffAssignment("MAGE")=="kings" and blessingControl:GetText():find("|T1:20",1,true))
+blessingControl:Fire("OnClick");menu["Reset to default"]()
+assert(AT.GetSmartBuffAssignment("MAGE")=="wisdom")
+local input, choose, saved
+for _,f in ipairs(frames) do
+ if under(f,"NQTBlessingSetup") then
+  if f.kind=="EditBox" then input=f end
+  if f:GetText()=="Choose blessing" then choose=f end
+  if f:GetText()=="Saved overrides" then saved=f end
+ end
+end
+input:SetText("Arden Vale");input:Fire("OnTextChanged");choose:Fire("OnClick")
+menu["|T2:16:16:0:0|t  Blessing of Might"]()
+assert(AT.GetSmartBuffAssignment(nil,"Arden Vale")=="might")
+local function hasOverrideText(needle)
+ for _,font in ipairs(input.parent.fonts) do
+  local caption=font:GetText()
+  if caption and caption:find(needle,1,true) then return true end
+ end
+end
+assert(hasOverrideText("|T2:22:22:0:0|t"))
+input:SetText("");input:Fire("OnTextChanged");assert(hasOverrideText("Using class default"))
+saved:Fire("OnClick");menu["|T2:16:16:0:0|t  Arden Vale  |  Blessing of Might"]()
+assert(input:GetText()=="Arden Vale" and hasOverrideText("|T2:22:22:0:0|t"))
+choose:Fire("OnClick");menu["Reset to class default"]()
+assert(not AT.GetSmartBuffAssignment(nil,"Arden Vale") and hasOverrideText("Using class default"))
+assert(button("X",window)):Fire("OnClick");assert(not window:IsShown())
+print("PASS shared blessing window shell, spell icons, class defaults, and save/load/reset named overrides")
 button("General"):Fire("OnClick")
 local counts,buff={},0
 local serviceToggle

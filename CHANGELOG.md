@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.348 - 2026-11-28
+
+- Blessing Assignments now matches NQT Settings. Class defaults, named overrides, and the blessing menus show the actual spell icons.
+
 ## 1.5.347 - 2026-11-28
 
 - Added Smart Buff, Hunter, Paladin, and Warlock tabs inside Classes. Edit all four tabs on any character. Shared preferences include reminder appearance, Paladin blessings, and Warlock weapon stones.

@@ -202,6 +202,18 @@ local function choiceLabel(key)
     local def=catalog[key]
     return def and spellName(def.r[1]) or choiceLabels[key] or "Class default"
 end
+local function blessingText(key,label,size)
+    local def=catalog[key]
+    local id=def and def.r[1]
+    if not id then return label end
+    local icon=call(C_Spell and C_Spell.GetSpellTexture,id) or call(GetSpellTexture,id)
+    if not icon then
+        local info=call(C_Spell and C_Spell.GetSpellInfo,id)
+        icon=type(info)=="table" and safe(info.iconID) or nil
+    end
+    if type(icon)~="number" and type(icon)~="string" then return label end
+    return ("|T%s:%d:%d:0:0|t  %s"):format(icon,size,size,label)
+end
 local function selectBlessing(owner,title,set,resetLabel)
     if type(MenuUtil)~="table" or type(MenuUtil.CreateContextMenu)~="function" then return false end
     MenuUtil.CreateContextMenu(owner,function(_,root)
@@ -209,7 +221,7 @@ local function selectBlessing(owner,title,set,resetLabel)
         root:CreateButton(resetLabel or "Reset to class default",function() set(nil) end)
         for _,key in ipairs(choices) do
             local value=key
-            root:CreateButton(choiceLabel(value),function() set(value) end)
+            root:CreateButton(blessingText(value,choiceLabel(value),16),function() set(value) end)
         end
     end)
     return true
@@ -712,75 +724,90 @@ end
 local setup
 function AT.OpenSmartBuffSetup(prefill)
     if type(MenuUtil)~="table" or not MenuUtil.CreateContextMenu then return false,"WoW's dropdown API is unavailable." end
+    if not AT.CreateSettingsShell then return false,"NQT Settings is unavailable." end
     if not setup then
-        setup=CreateFrame("Frame","NQTBlessingSetup",UIParent,"BackdropTemplate")
-        setup:SetSize(385,374); setup:SetPoint("CENTER"); setup:SetFrameStrata("FULLSCREEN_DIALOG")
-        setup:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8",edgeFile="Interface/Tooltips/UI-Tooltip-Border",
-            edgeSize=14,insets={left=4,right=4,top=4,bottom=4}})
-        setup:SetBackdropColor(.027,.048,.059,.985);setup:SetBackdropBorderColor(.28,.67,.65,1)
-        if UISpecialFrames then table.insert(UISpecialFrames,"NQTBlessingSetup") end
-        local close=CreateFrame("Button",nil,setup,"UIPanelCloseButton");close:SetPoint("TOPRIGHT",-4,-4)
-        local function help(control,title,detail)
-            if AT.AttachSettingsTooltip then AT.AttachSettingsTooltip(control,title,detail) end
+        setup=AT.CreateSettingsShell("NQTBlessingSetup","Blessing Assignments","Nexus Quest Tools  /  Paladin","FULLSCREEN_DIALOG")
+        local function card(x,width,title,caption)
+            local f=CreateFrame("Frame",nil,setup,"BackdropTemplate")
+            f:SetPoint("TOPLEFT",x,-86);f:SetPoint("BOTTOMLEFT",x,16);f:SetWidth(width)
+            AT.SettingsSurface(f,.072,.064,.051)
+            AT.SettingsText(f,title,18,-15,20)
+            local intro=AT.SettingsText(f,caption,19,-44,13,{.78,.72,.61})
+            intro:SetWidth(width-38);intro:SetWordWrap(true)
+            return f
         end
-        help(close,"Close blessing assignments","Close this window. Your changes are already saved.")
-        local function line(txt,x,y,style)
-            local l=setup:CreateFontString(nil,"OVERLAY",style or "GameFontHighlightSmall")
-            l:SetPoint("TOPLEFT",x,y);l:SetText(txt);return l
+        local byClass=card(16,424,"Class defaults","Choose the blessing Smart Buff uses for each class.")
+        local named=card(452,332,"Named overrides","An override takes priority over the class default.")
+        local function btn(parent,label,width,x,y,fn,title,help)
+            local b=AT.CreateSettingsButton(parent,label,width,x,0,fn,false,help,title)
+            b:ClearAllPoints();b:SetPoint("TOPLEFT",x,y)
+            return b
         end
-        local function btn(label,width,x,y,fn)
-            local b=CreateFrame("Button",nil,setup,"UIPanelButtonTemplate");b:SetSize(width,22)
-            b:SetPoint("TOPLEFT",x,y);b:SetText(label);b:SetScript("OnClick",fn);return b
-        end
-        line("Paladin blessing assignments",17,-15,"GameFontNormalLarge")
-        line("Class defaults",17,-43,"GameFontNormal")
         for i,code in ipairs(classes) do
             local class=code
-            local y=-61-(i-1)*24
+            local y=-77-(i-1)*44
             local label=LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class] or class
-            line(label,22,y-4)
-            local function refresh(b) b:SetText(choiceLabel(AT.GetSmartBuffAssignment(class))) end
-            local b=btn("",215,145,y,function(self)
+            local className=AT.SettingsText(byClass,label,19,y-8,14,{.94,.87,.73})
+            local color=RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+            if color then className:SetTextColor(color.r,color.g,color.b) end
+            local function refresh(b)
+                local key=AT.GetSmartBuffAssignment(class)
+                b:SetText(blessingText(key,choiceLabel(key),20))
+            end
+            local b=btn(byClass,"",215,190,y,function(self)
                 selectBlessing(self,label,function(key) AT.SetSmartBuffAssignment(class,nil,key);refresh(self) end,"Reset to default")
-            end)
-            help(b,label.." blessing","Choose the default blessing for this class. A saved character override takes priority.")
-            b:HookScript("OnShow",function(self) refresh(self) end);refresh(b)
+            end,label.." blessing","Choose the default blessing for this class. A saved character override takes priority.")
+            b:HookScript("OnShow",function(self) refresh(self) end)
+            refresh(b)
         end
-        line("Named overrides  |  take priority over class",17,-282,"GameFontNormal")
-        local input=CreateFrame("EditBox",nil,setup,"InputBoxTemplate")
-        input:SetSize(192,24);input:SetPoint("TOPLEFT",25,-303);input:SetAutoFocus(false);input:SetMaxLetters(96)
-        line("Enter First Last or First-Last",25,-334)
-        local message=line("",25,-351)
-        setup.editName=function(name)input:SetText(name);message:SetText("Choose Blessing to change or reset.")end
-        local assign=btn("Blessing",78,222,-304,function(self)
+
+        AT.SettingsText(named,"Character name",19,-84,14)
+        local input=CreateFrame("EditBox",nil,named,"InputBoxTemplate")
+        input:SetSize(284,29);input:SetPoint("TOPLEFT",23,-106);input:SetAutoFocus(false);input:SetMaxLetters(96)
+        AT.SettingsText(named,"Enter First Last or First-Last.",19,-147,13,{.78,.72,.61})
+        AT.SettingsText(named,"Current override",19,-184,14)
+        local current=AT.SettingsText(named,"",19,-210,15,{.94,.87,.73})
+        current:SetWidth(294);current:SetWordWrap(true)
+        local message=AT.SettingsText(named,"",19,-304,13,{.85,.77,.65})
+        message:SetWidth(294);message:SetWordWrap(true)
+        local function updateOverride()
+            local name=input:GetText()
+            local key=name and AT.GetSmartBuffAssignment(nil,name)
+            current:SetText(key and blessingText(key,choiceLabel(key),22) or "Using class default")
+        end
+        setup.editName=function(name)input:SetText(name);message:SetText("");updateOverride()end
+        local assign=btn(named,"Choose blessing",146,19,-254,function(self)
             local raw=input:GetText()
             local k,shown=nameKey(raw)
             if not k then message:SetText("Enter a valid character name.");return end
             input:ClearFocus()
             selectBlessing(self,"Blessing for "..shown,function(key)
-                if AT.SetSmartBuffAssignment(nil,raw,key) then message:SetText(shown..": "..choiceLabel(key))
+                if AT.SetSmartBuffAssignment(nil,raw,key) then
+                    updateOverride()
+                    message:SetText(key and "Saved for "..shown.."." or "Restored the class default for "..shown..".")
                 else message:SetText("Could not save the override.") end
             end)
-        end)
-        help(input,"Character name","Enter a character name as First Last or First-Last, then choose Blessing.")
-        help(assign,"Blessing","Choose or reset the blessing override for the named character.")
+        end,"Blessing","Choose or reset the blessing override for the named character.")
+        AT.AttachSettingsTooltip(input,"Character name","Enter a character name as First Last or First-Last, then choose Blessing.")
         input:SetScript("OnEnterPressed",function()assign:Click()end)
-        local saved=btn("Saved",67,302,-304,function(self)
+        input:HookScript("OnTextChanged",function()message:SetText("");updateOverride()end)
+        setup:HookScript("OnShow",updateOverride)
+        setup:HookScript("OnHide",function()input:ClearFocus()end)
+        btn(named,"Saved overrides",128,179,-254,function(self)
             MenuUtil.CreateContextMenu(self,function(_,root)
                 root:CreateTitle("Saved overrides")
                 local cfg=config()
                 local entries={}
                 for _,v in pairs(cfg and cfg.names or {}) do entries[#entries+1]=v end
                 table.sort(entries,function(a,b) return a.name<b.name end)
+                if #entries==0 then root:CreateTitle("No named overrides yet") end
                 for _,v in ipairs(entries) do
                     local name=v.name
-                    root:CreateButton(name.."  |  "..choiceLabel(v.key),function()
-                        input:SetText(name);message:SetText("Choose Blessing to change or reset.")
-                    end)
+                    root:CreateButton(blessingText(v.key,name.."  |  "..choiceLabel(v.key),16),function()setup.editName(name)end)
                 end
             end)
-        end)
-        help(saved,"Saved overrides","Load an existing named override into the name field so you can view, change, or reset it.")
+        end,"Saved overrides","Load an existing named override into the name field so you can view, change, or reset it.")
+        updateOverride()
     end
     if prefill then setup:Show();setup.editName(prefill)
     else setup:SetShown(not setup:IsShown()) end

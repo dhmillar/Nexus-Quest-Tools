@@ -122,7 +122,7 @@ local buttonHelp = {
     ["Place mouseover Ping"] = "Pick up the action-bar macro that sends an Attack ping for the enemy under your mouse.",
     ["Place secondary marker"] = "Pick up the action-bar macro that applies your secondary raid marker to the enemy under your mouse.",
 }
-local function setupButton(parent,label,w,x,y,action,rail,help)
+local function setupButton(parent,label,w,x,y,action,rail,help,helpTitle)
     local b=CreateFrame("Button",nil,parent,"BackdropTemplate")
     b:SetSize(w,rail and 42 or 32)
     b:SetPoint("TOPLEFT",x,rail and y or controlY(y))
@@ -145,7 +145,7 @@ local function setupButton(parent,label,w,x,y,action,rail,help)
     b:SetScript("OnClick",action)
     b:SetScript("OnEnter",function(self) self:SetBackdropBorderColor(.85,.66,.35,1) end)
     b:SetScript("OnLeave",function(self) self:SetNQTSelected(self.nqtSelected==true) end)
-    AT.AttachSettingsTooltip(b, function(self) return self:GetText() or label end, help or buttonHelp[label])
+    AT.AttachSettingsTooltip(b, function(self) return helpTitle or self:GetText() or label end, help or buttonHelp[label])
     return b
 end
 
@@ -196,11 +196,14 @@ local function choosePrimary(self)
 end
 
 local PANEL_WIDTH,PANEL_HEIGHT,PANEL_SCALE=800,592,1.30
-local function buildPanel()
-    panel = CreateFrame("Frame", "AutoTrackOptionsFrame", UIParent, "BackdropTemplate")
+AT.SettingsSurface=surface
+AT.SettingsText=shellText
+AT.CreateSettingsButton=setupButton
+function AT.CreateSettingsShell(name,title,subtitle,strata)
+    local panel = CreateFrame("Frame",name,UIParent,"BackdropTemplate")
     panel:SetSize(PANEL_WIDTH, PANEL_HEIGHT)
     panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    panel:SetFrameStrata("DIALOG")
+    panel:SetFrameStrata(strata or "DIALOG")
     panel:SetClampedToScreen(true)
     panel:SetMovable(true)
     panel:EnableMouse(true)
@@ -221,7 +224,6 @@ local function buildPanel()
         end
         panel:ClearAllPoints()
         panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-        refreshPanel()
     end)
     panel:HookScript("OnHide", stopMoving)
     local titleDrag = CreateFrame("Frame", nil, panel)
@@ -237,17 +239,22 @@ local function buildPanel()
         end
     end)
     titleDrag:SetScript("OnDragStop", stopMoving)
-    table.insert(UISpecialFrames, panel:GetName())
-    local close=setupButton(panel,"X",34,0,0,function()panel:Hide()end,true)
+    if UISpecialFrames then table.insert(UISpecialFrames,panel:GetName()) end
+    local close=setupButton(panel,"X",34,0,0,function()panel:Hide()end,true,"Close this settings window. Changes are already saved.")
     close:SetSize(34,32);close:ClearAllPoints();close:SetPoint("TOPRIGHT",-15,-15)
     local portrait=panel:CreateTexture(nil,"ARTWORK")
     portrait:SetSize(45,45);portrait:SetPoint("TOPLEFT",19,-14)
     portrait:SetTexture("Interface/AddOns/NQT/MinimapAT.tga")
-    shellText(panel,"Nexus Quest Tools",77,-15,24)
-    shellText(panel,"Settings",79,-45,13,{.76,.69,.57})
+    shellText(panel,title,77,-15,24)
+    shellText(panel,subtitle,79,-45,13,{.76,.69,.57})
     local beam=panel:CreateTexture(nil,"ARTWORK")
     beam:SetPoint("TOPLEFT",16,-72);beam:SetPoint("TOPRIGHT",-16,-72)
     beam:SetHeight(1);beam:SetColorTexture(.50,.38,.21,.9)
+    return panel
+end
+local function buildPanel()
+    panel=AT.CreateSettingsShell("AutoTrackOptionsFrame","Nexus Quest Tools","Settings")
+    panel:HookScript("OnShow",refreshPanel)
     checks = {}
     local rail=CreateFrame("Frame",nil,panel,"BackdropTemplate")
     rail:SetPoint("TOPLEFT",16,-86);rail:SetPoint("BOTTOMLEFT",16,16);rail:SetWidth(170)
