@@ -20,6 +20,8 @@ db.RoamingTurnInIdentities={
 -- https://foreverdb.net/quest/95961-stepped-out
 -- Only filter catalog/recorded offers; do not veto a native start or a held quest.
 db.RecordedStartPrerequisites={
+ -- Forever build 71139: Fool Me Twice explicitly leads to The Talisman of Kazdor.
+ [80411]={80526},
  [95613]={95603},
  [95615]={95613},
  [95770]={95748},

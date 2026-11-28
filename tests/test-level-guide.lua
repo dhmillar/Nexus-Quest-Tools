@@ -69,7 +69,7 @@ C_QuestLog={
     for _,q in ipairs(offers[id] or {}) do list[#list+1]={questID=q,isQuestStart=true} end
     return list
  end,
- GetQuestRewardXP=function(id) if id==101 then return 375 end end,
+ GetQuestRewardXP=function(id) if id==101 then return 375 elseif id==109 then return 725 end end,
  IsQuestFlaggedCompleted=function(id) return done[id]==true end,
  GetAllCompletedQuestIDs=function()return {} end, -- per-quest flag must still win
  GetQuestObjectives=function(id)
@@ -323,6 +323,8 @@ g.tabs.dungeons.scripts.OnClick()
 g.search:SetText("Deadmines")
 assert(g.quests[1].shown and g.quests[1].name.text:find("Deadmines passage",1,true) and not g.quests[2].shown)
 assert(g.areas[1].index.text=="")
+assert(g.heroFact.text=="1 shown  |  0 in log  |  2 cataloged  |  725 XP")
+assert(g.quests[1].detail.text:find("725 XP",1,true),"primary Guide row shows the measured reward")
 assert(g.quests[1].waypoint.shown and g.quests[1].detail.text:find("Outside Dungeon Giver",1,true))
 g.quests[1].scripts.OnClick(g.quests[1],"LeftButton")
 assert(g.art.pin.shown and g.art.destination.map==1436 and not activeWaypoint)

@@ -199,25 +199,14 @@ local function syncAvailability()
     applying=false
 end
 
-local function restore(entry)
-    local previous=entry.mask
-    if not previous then return end
-    entry.mask=nil
-    if safe(entry.plate.IsForbidden,entry.plate)~=false then return end
-    for region,alpha in pairs(previous) do
-        if (not region.IsForbidden or safe(region.IsForbidden,region)==false)
-            and safe(region.GetAlpha,region)==0 then safe(region.SetAlpha,region,alpha) end
-    end
-end
 local function clear(token)
     epochs[token]=(epochs[token] or 0)+1
     local old=overlays[token]
     if old then
         overlays[token]=nil
         if old.token==token then
-            old.token,old.stockNameY=nil,nil
+            old.token,old.nameRegion=nil,nil
             old.frame:Hide()
-            restore(old)
         end
     end
 end
@@ -398,38 +387,13 @@ local function frameFor(plate)
         icon:SetTexCoord(.07,.93,.07,.93)
         icons[i]={border=border,icon=icon}
     end
-    local name=f:CreateFontString(nil,"OVERLAY","GameFontNormal")
-    local title=f:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
-    name:SetTextColor(.37,1,.30)
-    title:SetTextColor(1,.82,.12)
-    local item={frame=f,icons=icons,plate=plate,name=name,title=title}
+    local item={frame=f,icons=icons,plate=plate}
     plateCache[plate]=item
     return item
 end
 local function number(v,low,high,default)
     if not plain(v) or type(v)~="number" or v~=v or v==math.huge or v==-math.huge then return default end
     return math.max(low,math.min(high,math.floor(v+.5)))
-end
-local function maskLabels(entry)
-    local plate=entry.plate
-    local previous=entry.mask or {}
-    entry.mask=previous
-    local function dim(region)
-        if not plain(region) or type(region)~="table" or region==plate
-            or region.IsForbidden and safe(region.IsForbidden,region)~=false then return end
-        local alpha=safe(region.GetAlpha,region)
-        if type(alpha)=="number" and alpha>0 and region.SetAlpha and pcall(region.SetAlpha,region,0) then
-            if safe(region.GetAlpha,region)==0 then previous[region]=alpha end
-        end
-    end
-    local function fields(frame)
-        if not plain(frame) or type(frame)~="table" or frame.IsForbidden and safe(frame.IsForbidden,frame)~=false then return end
-        for _,key in ipairs({"name","Name","nameText","NameText","unitName","title","Title","subtitle",
-            "ActorNameSpecial","ActorTitleSpecial","healthBar","HealthBar"}) do dim(frame[key]) end
-    end
-    fields(plate)
-    fields(plate.UnitFrame)
-    fields(plate.unitFramePlater)
 end
 local questMarkers
 local function liveQuestMarker(plate)
@@ -528,61 +492,51 @@ local function besideQuestMarker(entry)
     return idx.ids[entry.npcID]==true or idx.names[clean(entry.labelName)]==true
 end
 
-local function stockNameOffset(entry,name)
-    local plate,f=entry.plate,entry.frame
-    local y,ps,fs=safe(plate.GetTop,plate),safe(plate.GetEffectiveScale,plate),safe(f.GetEffectiveScale,f)
-    if type(y)~="number" or type(ps)~="number" or type(fs)~="number" or fs<=0 then return end
-    local wanted=clean(name)
+-- Keep the original NPC name, subtitle, health bar and quest marker untouched.
+-- A matching exposed name can be used as a relative anchor, not replaced.
+local function stockNameRegion(entry)
+    local plate=entry.plate
+    local wanted=clean(entry.labelName)
+    if wanted=="" then return end
     for _,owner in ipairs({field(plate,"UnitFrame") or plate,plate,field(plate,"unitFramePlater") or plate}) do
         for _,key in ipairs({"name","Name","NameText","nameText","unitName","ActorNameSpecial"}) do
             local label=field(owner,key)
             if type(label)=="table" and (not label.IsForbidden or safe(label.IsForbidden,label)==false)
-                and safe(label.IsShown,label)==true and clean(safe(label.GetText,label))==wanted then
-                local b,h,s=safe(label.GetBottom,label),safe(label.GetHeight,label),safe(label.GetEffectiveScale,label)
-                if type(b)=="number" and type(h)=="number" and type(s)=="number" and h>0 then
-                    local offset=((b+h/2)*s-(y+2)*ps)/fs
-                    if offset==offset and math.abs(offset)<96 then return offset end
-                end
-            end
+                and safe(label.IsVisible or label.IsShown,label)==true and safe(label.GetAlpha,label)~=0
+                and clean(safe(label.GetText,label))==wanted then return label end
         end
     end
 end
 
-local function paint(entry,roles,name,title)
-    local f=entry.frame
-    local points=number(AT.db.vendorNameSize,8,26,12)
+local function paint(entry,beside,label)
+    local f,roles=entry.frame,entry.roles
     local size=number(AT.db.vendorIconSize,16,64,34)
     f:SetSize(1,1)
-    local label,sub=entry.name,entry.title
-    local font=STANDARD_TEXT_FONT or "Fonts/FRIZQT__.TTF"
-    label:SetFont(font,points,"OUTLINE")
-    sub:SetFont(font,math.max(7,points-1),"OUTLINE")
-    label:ClearAllPoints();sub:ClearAllPoints()
-    local beside=besideQuestMarker(entry)
-    sub:SetText(title~="" and ("<"..title..">") or "")
-    -- Hold the native height even if that region becomes temporarily
-    -- unreadable after accepting a quest. The icon alone changes anchors.
-    entry.stockNameY=stockNameOffset(entry,name) or entry.stockNameY
-    label:SetPoint("CENTER",f,"BOTTOM",0,entry.stockNameY or -28)
-    sub:SetPoint("TOP",label,"BOTTOM",0,-1)
-    if title~="" and name~="" then sub:Show() else sub:Hide() end
-    label:SetText(name or "")
-    local root=f
-    if name~="" then label:Show();root=label else label:Hide() end
     local n=math.min(3,#roles)
-    entry.beside=beside
+    entry.beside,entry.nameRegion=beside,label
+    -- Some stock nameplates draw their name in the client, with no Lua
+    -- region. Move only our icons aside with a conservative width estimate.
+    local inset=math.max(30,#entry.labelName*5)
     for i,c in ipairs(entry.icons) do
         if i<=n then
             c.border:SetSize(size+3,size+3)
             c.border:ClearAllPoints()
-            if beside then c.border:SetPoint("RIGHT",label,"LEFT",-6-(n-i)*(size+6),0)
-            else c.border:SetPoint("BOTTOM",root,"TOP",(i-(n+1)/2)*(size+6),4) end
+            if beside then
+                local x=-6-(n-i)*(size+6)
+                if not label or not pcall(c.border.SetPoint,c.border,"RIGHT",label,"LEFT",x,0) then
+                    c.border:SetPoint("RIGHT",f,"CENTER",x-inset,-28)
+                end
+            else
+                local x=(i-(n+1)/2)*(size+6)
+                if not label or not pcall(c.border.SetPoint,c.border,"BOTTOM",label,"TOP",x,4) then
+                    c.border:SetPoint("BOTTOM",f,"TOP",x,4)
+                end
+            end
             c.icon:SetSize(size,size)
             if c.icon:SetTexture(base..art[roles[i]])==false then c.icon:SetTexture(base..art.vendor) end
             c.icon:Show();c.border:Show()
         else c.icon:Hide();c.border:Hide() end
     end
-    if name~="" then maskLabels(entry) else restore(entry) end
 end
 local function update(token)
     if not active() or not tokenOK(token) then return false end
@@ -594,20 +548,19 @@ local function update(token)
     if cached and cached.token and cached.token~=token then clear(cached.token) end
     local npc,guid=isNPC(token)
     if not npc then return false end
-    local roles,name,title=matchRole(token,plate,guid)
+    local roles,name=matchRole(token,plate,guid)
     if #roles==0 then return false end
     local entry=frameFor(plate)
     if not entry then return false end
     entry.frame:ClearAllPoints()
     if not pcall(entry.frame.SetPoint,entry.frame,"BOTTOM",plate,"TOP",0,2) then return false end
-    entry.roles,entry.labelName,entry.labelTitle=roles,name or "",title or ""
+    entry.roles,entry.labelName=roles,name or ""
     entry.npcID=creatureID(guid)
-    paint(entry,roles,entry.labelName,entry.labelTitle)
+    paint(entry,besideQuestMarker(entry),stockNameRegion(entry))
     local previous=overlays[token]
     if previous and previous~=entry then
-        previous.token,previous.stockNameY=nil,nil
+        previous.token,previous.nameRegion=nil,nil
         previous.frame:Hide()
-        restore(previous)
     end
     overlays[token]=entry
     entry.token=token
@@ -654,7 +607,7 @@ function AT.RefreshVendorIconSizes()
     for token,entry in pairs(overlays) do
         if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
             and safe(entry.plate.IsForbidden,entry.plate)==false then
-            paint(entry,entry.roles,entry.labelName,entry.labelTitle)
+            paint(entry,besideQuestMarker(entry),stockNameRegion(entry))
         end
     end
 end
@@ -712,9 +665,9 @@ function AT.InitVendorIcons()
         elapsed=0
         for token,entry in pairs(overlays) do
             if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
-                and safe(entry.plate.IsForbidden,entry.plate)==false
-                and besideQuestMarker(entry)~=entry.beside then
-                paint(entry,entry.roles,entry.labelName,entry.labelTitle)
+                and safe(entry.plate.IsForbidden,entry.plate)==false then
+                local beside,label=besideQuestMarker(entry),stockNameRegion(entry)
+                if beside~=entry.beside or label~=entry.nameRegion then paint(entry,beside,label) end
             end
         end
     end)

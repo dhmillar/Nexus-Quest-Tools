@@ -1,5 +1,5 @@
 local _, AT = ...
-local frame, lines, caption, elapsed = nil, nil, nil, 0
+local frame, lines, elapsed = nil, nil, 0
 local refreshPeriod, enterAreaYards, leaveAreaYards = 0.3, 35, 52
 local previewYards, renderLimit, offPathYards = 90, 30, 50
 local currentPath, cursor, projected, arrival, currentProjectionMap
@@ -691,11 +691,6 @@ local function drawBearing()
     end
     bearingStatus="direct bearing only"
     bearing:Show()
-    if m.service and caption then
-        caption:SetText("DIRECT TO SERVICE")
-        caption:SetTextColor(.40,.75,1,.9)
-        frame:Show()
-    end
 end
 
 local function steadyStatus(status,map)
@@ -831,11 +826,6 @@ local function draw()
         return
     end
     clearLines(count+1)
-    if caption then
-        caption:SetText(scopeWaypoint and "WALK TO WAYPOINT" or d.path.roadAware and "ROAD-AWARE WALK" or "WALK ROUTE")
-        if scopeWaypoint then caption:SetTextColor(.40,.75,1,.9)
-        elseif scopeTurnIn then caption:SetTextColor(.31,1,.35,.9) else caption:SetTextColor(1,.88,.19,.9) end
-    end
     frame:Show()
 end
 
@@ -895,10 +885,6 @@ function AT.InitQuestRoute()
     overlay:EnableMouse(false)
     overlay:SetFrameLevel(Minimap:GetFrameLevel()+1)
     frame, lines = overlay, {}
-    if overlay.CreateFontString then
-        caption = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        caption:SetPoint("BOTTOM", overlay, "BOTTOM", 0, 10)
-    end
     pcall(makeMeter)
     pcall(makeBearing)
     local observer = CreateFrame("Frame")

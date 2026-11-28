@@ -98,8 +98,7 @@ AT.InitVendorIcons()
 assert(cvars.nameplateShowFriendlyNpcs=="1" and cvars.nameplateShowFriends=="1","NQT exposes friendly NPC anchors without Plater")
 check(savanne,"INV_Fishingpole_02");check(harklane,"INV_Misc_Fish_02");assert(not overlays[recycled])
 check(p,"INV_Crate_01")
-assert(overlays[p].labels[1].text=="Ruben" and overlays[p].labels[2].text=="<Trade Supplies>")
-assert(overlays[p].borders[1].point[2]==overlays[p].labels[1] and overlays[p].borders[1].point[3]=="TOP" and overlays[p].borders[1].point[4]==0)
+assert(not overlays[p].labels and overlays[p].borders[1].point[2]==overlays[p] and overlays[p].borders[1].point[3]=="TOP" and overlays[p].borders[1].point[4]==0)
 check(p2,"INV_Misc_Dust_02");check(p2,"Trade_BlackSmithing",2)
 check(p3,"INV_Weapon_Bow_07")
 check(p4,"Trade_Engineering")
@@ -258,24 +257,31 @@ event:event("NAME_PLATE_UNIT_REMOVED","nameplate37")
 assert(not overlays[innByTitle].shown)
 print("PASS innkeeper service via subtitle, NPC name, or verified ID; aligns with live name and excludes stale name and hostile NPC")
 
-local stockName={alpha=1,GetAlpha=function(self)return self.alpha end,SetAlpha=function(self,v)self.alpha=v end}
-local nativeName={alpha=.7,GetAlpha=stockName.GetAlpha,SetAlpha=stockName.SetAlpha}
+local nativeWrites=0
+local function native(text,alpha)
+    local function unexpected() nativeWrites=nativeWrites+1 end
+    return {point={"CENTER","STOCK",0,-16},alpha=alpha,GetAlpha=function(self)return self.alpha end,
+        GetText=function()return text end,IsVisible=function()return true end,
+        SetAlpha=unexpected,SetPoint=unexpected,ClearAllPoints=unexpected,SetFont=unexpected,
+        Hide=unexpected,Show=unexpected,SetText=unexpected}
+end
+local stockName,nativeHealth,nativeTitle=native("Mardrack Greenwell",1),native(nil,.7),native("Food & Drink",1)
 local food,foodPlate=npc(41,"Mardrack Greenwell","<Food & Drink>")
 local stable,stablePlate=npc(42,"Ainarius","<Stable Master>")
 local cloth,clothPlate=npc(43,"Dulciea Frostmoon","<Cloth Armor Merchant>")
 local war,warPlate=npc(44,"A Warrior Trainer","Warrior Trainer")
-foodPlate.UnitFrame={name=stockName,healthBar=nativeName}
+foodPlate.UnitFrame={name=stockName,healthBar=nativeHealth,title=nativeTitle}
 for _,t in ipairs({food,stable,cloth,war})do event:event("NAME_PLATE_UNIT_ADDED",t)end
 check(foodPlate,"INV_Misc_Food_11");check(stablePlate,"Ability_Hunter_BeastCall")
 check(clothPlate,"INV_Chest_Cloth_21");check(warPlate,"INV_Sword_27")
-assert(stockName.alpha==0 and nativeName.alpha==0,"replace stock name and health bar, not the native plate")
+assert(stockName.alpha==1 and nativeHealth.alpha==.7 and nativeTitle.alpha==1 and nativeWrites==0,"do not change any native label or health bar")
 local f=overlays[foodPlate]
-AT.db.vendorNameSize,AT.db.vendorIconSize=18,57
+AT.db.vendorIconSize=57
 AT.RefreshVendorIconSizes()
 check(foodPlate,"INV_Misc_Food_11")
-assert(f.labels[1].fontSize==18 and f.labels[2].fontSize==17)
+assert(not f.labels and f.borders[1].point[2]==stockName and f.borders[1].point[3]=="TOP")
 event:event("NAME_PLATE_UNIT_REMOVED",food)
-assert(stockName.alpha==1 and nativeName.alpha==.7 and not f.shown,"native artwork restored on plate removal")
+assert(stockName.alpha==1 and nativeHealth.alpha==.7 and nativeTitle.alpha==1 and nativeWrites==0 and not f.shown,"removing the overlay never touches native artwork")
 AT.db.vendorIcons=false; AT.RefreshVendorIcons()
 cvars.nameplateShowFriends="1" -- user or another addon already turned this on
 combat=true; AT.db.vendorIcons=true; AT.RefreshVendorIcons()
@@ -284,7 +290,7 @@ combat=false; event:event("PLAYER_REGEN_ENABLED")
 assert(cvars.nameplateShowFriendlyNpcs=="1")
 AT.db.vendorIcons=false; AT.RefreshVendorIcons()
 assert(cvars.nameplateShowFriendlyNpcs=="0" and cvars.nameplateShowFriends=="1","leave pre-enabled client setting alone")
-print("PASS Plater-free NPC anchors, centered type-specific service icons, separate sliders and native restoration")
+print("PASS Plater-free NPC anchors, centered type-specific service icons, icon sizing and untouched native regions")
 
 local petTrainer,petTrainerPlate=npc(45,"Karrina Mekenda",nil)
 local rider,riderPlate=npc(46,"Velma Warnam",nil)
@@ -328,33 +334,27 @@ do
     event:event("NAME_PLATE_UNIT_ADDED",unitId)
     local f=assert(overlays[plate])
     local function hasSide(expected)
-        assert(f.shown and f.borders[1].point[2]==f.labels[1])
-        assert(f.borders[1].point[3]==(expected and "LEFT" or "TOP"))
-        assert(f.labels[1].point[1]=="CENTER")
-        assert(f.labels[2].point[1]=="TOP" and f.labels[2].point[2]==f.labels[1])
+        assert(f.shown and not f.labels and nativeWrites==0)
+        assert(f.borders[1].point[1]==(expected and "RIGHT" or "BOTTOM"))
+        local name=plate.UnitFrame.name
+        assert(f.borders[1].point[2]==(name or f))
+        assert(f.borders[1].point[3]==(expected and (name and "LEFT" or "CENTER") or "TOP"))
+        if expected and not name then assert(f.borders[1].point[4]<-30) end
     end
     hasSide(true)
-    local marker=plate.UnitFrame.QuestIcon
-    marker.GetBottom=function()return 70 end
-    marker.GetEffectiveScale=function()return 1 end
-    plate.GetTop=function()return 80 end
-    plate.GetEffectiveScale=function()return 1 end
-    f.GetEffectiveScale=function()return 1 end
-    local before=f.labels[1].point[5]
+    local stock=native("Questing Smith",1)
+    local originalAnchor=stock.point
+    plate.UnitFrame.name=stock
+    event:update(.4);hasSide(true) -- late native region is discovered without a quest change
     AT.db.vendorIconSize=64
     AT.RefreshVendorIconSizes()
-    assert(f.labels[1].point[5]==before,"icon size never moves the name")
+    hasSide(true)
     AT.db.vendorIconSize=34
-    local stock={IsShown=function()return true end,GetText=function()return "Questing Smith" end,
-        GetBottom=function()return 36 end,GetHeight=function()return 12 end,GetEffectiveScale=function()return 1 end}
-    plate.UnitFrame.name=stock
-    AT.RefreshVendorIconSizes()
-    assert(f.labels[1].point[5]==-40,"preserve the verified native name position under the marker")
-    plate.UnitFrame.name=nil
-    AT.RefreshVendorIconSizes()
     atlas="Quest-TurnIn";event:update(.4);hasSide(true)
     atlas="Quest-Objective";event:update(.4);hasSide(false)
-    assert(f.labels[1].point[5]==-40,"losing the quest marker moves only the vendor icon")
+    assert(stock.point==originalAnchor and stock.alpha==1,"losing the quest marker moves only the vendor icon")
+    plate.UnitFrame.name=nil
+    event:update(.4);hasSide(false) -- client-drawn label fallback
     markerVisible=false
     liveOffer=true;event:event("QUEST_LOG_UPDATE");event:update(.4);hasSide(true)
     liveOffer=false;ready=true;event:event("QUEST_LOG_UPDATE");event:update(.4);hasSide(true)
@@ -381,7 +381,7 @@ do
     function UnitLevel()return level end
     local function update(mark)
         event:event("QUEST_LOG_UPDATE");event:update(.4)
-        assert(overlays[plate].borders[1].point[3]==(mark and "LEFT" or "TOP"))
+        assert(overlays[plate].borders[1].point[3]==(mark and "CENTER" or "TOP"))
     end
     event:event("NAME_PLATE_UNIT_ADDED",unitId)
     update(true)

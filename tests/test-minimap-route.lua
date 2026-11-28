@@ -136,7 +136,8 @@ AT.GetFocusedQuestWalkingPath=function()
     return path,p,s
 end
 AT.RefreshQuestRoute()
-assert(frames[1].label.text=="WALK ROUTE","nearby approaches use the normal route caption")
+assert(frames[1].shown and not frames[1].label and meter.shown and meter.label.text:match("^%d+ yd$"),
+    "verified walking approaches show geometry and yardage without a caption")
 
 
 
@@ -173,7 +174,8 @@ for _,segment in ipairs(drawn) do
     if segment~=bearing.core and segment.shown and segment.rgb
         and segment.rgb[1]==.25 and segment.rgb[3]==1 then blueWalk=true end
 end
-assert(blueWalk,"minimap walking route to a waypoint is blue")
+assert(blueWalk and not frames[1].label and meter.shown and meter.label.text:match("^%d+ yd$"),
+    "waypoint walking route keeps blue geometry and yardage only")
 local status,id,details,source=AT.GetQuestRouteStatus()
 assert(status=="routed" and id==nil and source=="waypoint" and details:find("native waypoint",1,true))
 AT.GetFocusedQuestWalkingPath=function()return nil,nil,"offmesh"end
@@ -183,7 +185,8 @@ AT.IsActiveTownServiceWaypoint=function(p)return p and p.map==20 end
 AT.GetFocusedQuestWalkingPath=function()return nil,nil,"planning" end
 AT.RefreshQuestRoute()
 assert(AT.worldStatus=="planning" and bearing.shown and AT.snapshot.service and AT.snapshot.bearing)
-assert(bearing.core.rgb[1]==.25 and bearing.core.rgb[3]==1,"minimap direct bearing is blue")
+assert(bearing.core.rgb[1]==.25 and bearing.core.rgb[3]==1 and not frames[1].shown and not bearing.label
+    and meter.shown and meter.label.text:match("^%d+ yd$"), "service bearing keeps blue geometry and yardage only")
 AT.GetFocusedQuestWalkingPath=function()return nil,nil,"offmesh" end
 AT.RefreshQuestRoute()
 assert(AT.worldStatus=="offmesh" and bearing.shown and AT.snapshot.service)

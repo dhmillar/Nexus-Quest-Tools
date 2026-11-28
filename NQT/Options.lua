@@ -498,7 +498,7 @@ local function buildPanel()
             choose(nextStone[AT.GetSmartBuffWarlockStone()] or "off")
         end
     end,false,"Choose Spellstone, Firestone, or Off for all your Warlocks. Smart Buff reminds you when the selected weapon enhancement is missing. It never uses a stone automatically.")
-    option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show colored names, service titles, and overhead icons for vendors and trainers with usable nameplates. Enables WoW friendly NPC nameplates when needed and restores settings it changed when turned off.")
+    option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. The original NPC name, title and quest marker stay where WoW puts them. Enables friendly NPC nameplates when needed and restores settings it changed when turned off.")
     option(nameplates, "friendlyNames", "Friendly Names", -61,
         "Use a clean, class-colored name above friendly player characters. Only replaces nameplates WoW allows NQT to change.")
     option(nameplates, "friendlyBars", "Friendly Bars", -107,
@@ -529,8 +529,7 @@ local function buildPanel()
             if apply then apply() end
         end)
     end
-    sizeSlider("vendorNameSize","Vendor name",-10,8,26,1,12," pt","Change the size of the names above vendors and trainers.",AT.RefreshVendorIconSizes,250,142)
-    sizeSlider("vendorIconSize","Vendor icon",-10,16,64,1,34," px","Change the size of the service icons above vendors and trainers.",AT.RefreshVendorIconSizes,405,142)
+    sizeSlider("vendorIconSize","Vendor icon",-10,16,64,1,34," px","Change the size of the service icons above vendors and trainers.",AT.RefreshVendorIconSizes,300,220)
     sizeSlider("friendlyNameSize","Name size",-59,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
     sizeSlider("friendlyBarWidth","Bar width",-105,32,160,1,64," px","Change how wide friendly player health bars are.")
     sizeSlider("friendlyBarHeight","Bar height",-146,4,26,1,9," px","Change the thickness of friendly player health bars.")

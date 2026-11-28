@@ -214,6 +214,9 @@ local tierWeight={[0]=.15,.30,.48,.65,.82,1,1.12,1.25,1.40,1.55,1.7}
 -- Blizzard Nov. 13/17 shared the specific quest-item drops with party members.
 -- Do not infer a drop rate, or mark every item from those quests as shared.
 local partyDrops={[94617]={[265738]=true},[99257]={[286647]=true}}
+-- These class-only offers omit a class mask in the raw quest export.
+-- Forever Dungeon Journal's Zul'Farrak records identify the Rogue and Mage routes.
+local recordedClassMask={[80411]=8,[82084]=128}
 function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     local qLevel=(positive(info.level) and info.level) or data and data[2] or level
     local kills,items,other,unknown,collectionWork=0,0,0,0,0
@@ -250,7 +253,7 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     if info.status=="Turn in" then work=2 end
     local delta=level-qLevel
     local scale=delta<=3 and 1 or max(.16,1-(delta-3)*.15)
-    local apiXP=info.status~="In range" and safe(Q and Q.GetQuestRewardXP,q)
+    local apiXP=(info.status~="In range" or info.queryReward) and safe(Q and Q.GetQuestRewardXP,q)
     local relative=(qLevel+7)^1.25*(data and tierWeight[data[6]] or .77)*(data and data[7] or 1)*scale
     -- The first-time quest with the same name (#1707) still gives XP.
     if q==1878 then relative,apiXP=0,nil end
@@ -434,6 +437,9 @@ function AT.BuildLevelGuide(playerLevel,size)
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
     local journal=field(_G.ForeverDungeonJournal_NS,"DB")
+    -- Preserve these unambiguous faction gates even without the optional journal.
+    local bundledFaction={[2769]="Alliance",[2936]="Horde",[2991]="Alliance",
+        [96770]="Alliance",[96775]="Horde"}
     local dungeonFaction={}
     for _,entry in pairs(type(journal)=="table" and journal or {}) do
         local quests=field(entry,"quests")
@@ -441,7 +447,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             local id,f=field(quest,"id"),field(quest,"faction")
             if positive(id) and (f=="Horde" or f=="Alliance" or f=="Both") then
                 local old=dungeonFaction[id]
-                dungeonFaction[id]=(old and old~=f) and "Both" or f
+                dungeonFaction[id]=(old and old~=f and "Both") or f
             end
         end
     end
@@ -561,6 +567,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         if not ambiguous then return best end
     end
     local tags=Enum and Enum.QuestTag
+    local dungeonCensus={}
     for q in pairs(candidates) do
         local d,h=data[q],held[q]
         if not d and h and safe(Q and Q.IsOnQuest,q)==true then
@@ -590,11 +597,31 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
         end
         local raidOrPvP=tag==62 or tag==41 or tag==83 or tag==84 or tag==85 or tag==88 or tag==89
-        if tags and (h or liveStart) and not p then
-            local lt=field(safe(Q and Q.GetQuestTagInfo,q),"tagID")
-            raidOrPvP=raidOrPvP or lt~=nil and (lt==tags.Raid or lt==tags.Raid10 or lt==tags.Raid25 or lt==tags.PvP)
+        local liveTag=(h or liveStart) and not p and field(safe(Q and Q.GetQuestTagInfo,q),"tagID")
+        if tags and positive(liveTag) then
+            raidOrPvP=raidOrPvP or liveTag==tags.Raid or liveTag==tags.Raid10 or liveTag==tags.Raid25 or liveTag==tags.PvP
         end
         if not raidOrPvP then
+            if not p and not outdoors and h then
+                local map=field(h,"targetMap") or safe(Q and Q.GetQuestUiMapID,q,false)
+                p=positive(map) and dungeonMaps[map] or nil
+                local name=field(h,"dungeon")
+                -- A known dungeon name alone can still be a stale header.
+                if not p and (liveTag==81 or tags and positive(liveTag) and liveTag==tags.Dungeon)
+                    and validName(name) then p=dungeons[dungeonKey(name)] end
+            end
+            if not p and not outdoors and liveStart then
+                -- A native quest-start POI on the named dungeon's own map is
+                -- evidence. A quest-log header or loot map is not.
+                local exact
+                for _,location in pairs(liveStart) do
+                    if location.kind=="dungeon" then
+                        if exact and exact~=location then exact=false;break end
+                        exact=location
+                    end
+                end
+                p=exact or nil
+            end
             local function choose(locations)
                 if locations then
                     if area and categories[area] and locations[categories[area].id] then return categories[area] end
@@ -613,24 +640,39 @@ function AT.BuildLevelGuide(playerLevel,size)
                     p.lo=min(p.lo or qLevel,qLevel);p.hi=max(p.hi or qLevel,qLevel)
                 end
                 local isDone=done(q)
-                local raceOkay=not d or AT.QuestCatalogRaceAllows(d[5],race) and maskHas(d[8],class)
+                local raceOkay=not d or AT.QuestCatalogRaceAllows(d[5],race) and maskHas(recordedClassMask[q] or d[8],class)
                 -- Some native lists include opposing faction offers. Keep
                 -- explicit faction gates, but do not let a stale inferred
                 -- race alone override an explicit native offer.
                 local factionOkay=not d or AT.QuestCatalogRaceAllows(d[5],nil,side)
-                local factionRule=dungeonFaction[q]
+                local factionRule=bundledFaction[q] or dungeonFaction[q]
                 if factionRule and factionRule~="Both" and factionRule~=faction and side>0 then factionOkay=false end
                 local eligible=not blocked(q)
                 -- Static cache rows can include explicitly marked internal
                 -- quests. Only a real held quest or live starting POI wins.
                 local plausible=plausibleQuest(q,d and d[9])
+                if p.kind=="dungeon" and (h or liveStart or plausible) then
+                    local function record(dungeonPlace)
+                        local census=dungeonCensus[dungeonPlace]
+                        if not census then census={total=0,held=0};dungeonCensus[dungeonPlace]=census end
+                        census.total=census.total+1
+                        if h and isDone~=true then census.held=census.held+1 end
+                    end
+                    record(p)
+                    for _,name in ipairs(safe(AT.ForeverDungeonsForQuest,q) or {}) do
+                        local also=dungeons[dungeonKey(name)]
+                        if also and also~=p then record(also) end
+                    end
+                end
                 if isDone~=true and factionOkay and (h or liveStart or raceOkay and eligible and plausible
                     and (not AT.RecordedQuestPrerequisitesMet or AT.RecordedQuestPrerequisitesMet(q,done))) then
                     local status=h and ((ready[q] or safe(Q and Q.ReadyForTurnIn,q)==true) and "Turn in" or "In log")
                         or liveStart and "Pick up" or "In range"
                     local qname=h and h.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
-                    local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel})
+                    local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
+                        queryReward=positive(qLevel) and qLevel>level-6 and level>=minLevel
+                            and (qLevel<=level+size+2 or p.kind=="dungeon" and level>=p.lo and level<=p.hi)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
                     score.giver=chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q])
                     if d then
@@ -656,7 +698,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         and (liveStart~=nil or minLevel>0 or score.verifiedLevel and score.level<=level))
                     score.fits=not xpTooLow and score.verifiedLevel and (h~=nil or level>=minLevel)
                         and (status=="Turn in" or score.level>=level-6 and score.level<=level+size+2)
-                    if p.kind=="dungeon" then score.fits=score.availableHere and (p.inBand or level>=p.lo and level<=p.hi) end
+                    if p.kind=="dungeon" then score.fits=score.availableHere and level>=p.lo and level<=p.hi end
                     score.efficiency=score.potential/sqrt(score.work)
                     p.quests[#p.quests+1]=score
                     if p.kind=="dungeon" then
@@ -666,7 +708,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                                 local copy={}
                                 for k,v in pairs(score) do copy[k]=v end
                                 copy.giver=chooseGiver(q,also,side,nativeStarts[q] or observedStarts[q])
-                                copy.fits=copy.availableHere and (also.inBand or level>=also.lo and level<=also.hi)
+                                copy.fits=copy.availableHere and level>=also.lo and level<=also.hi
                                 also.quests[#also.quests+1]=copy
                             end
                         end
@@ -701,24 +743,29 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         p.quests=unique
     end
-    -- Calibrate reported XP against the estimate for this character when
-    -- enough rewards are present; never add a raw XP value to a relative score.
-    local exactSum,relativeSum,exactCount=0,0,0
+    -- Compare known rewards and fallback estimates in the same units.
+    -- Use all usable reward samples, even when only one or two are reported,
+    -- and do not weight a quest twice just because it spans two instances.
+    local exactSum,relativeSum,sampled=0,0,{}
     for _,p in ipairs(places) do
         for _,q in ipairs(p.quests) do
-            if q.fits and q.confirmed and q.exactXP then
-                exactSum=exactSum+q.exactXP;relativeSum=relativeSum+q.potential;exactCount=exactCount+1
+            if (q.fits or q.availableHere) and q.exactXP and q.potential>0 and not sampled[q.id] then
+                exactSum=exactSum+q.exactXP;relativeSum=relativeSum+q.potential;sampled[q.id]=true
             end
         end
     end
-    local ratio=exactCount>=3 and relativeSum>0 and exactSum/relativeSum
+    local ratio=relativeSum>0 and exactSum/relativeSum
     for _,p in ipairs(places) do
         p.count,p.leads,p.xpPotential,p.score,p.available,p.leadScore=0,0,0,0,0,0
         p.exactXP,p.xpKnown=0,0
+        local census=dungeonCensus[p]
+        p.catalogCount=census and census.total or 0
+        p.heldCount=census and census.held or 0
         p.mix={kill=0,collect=0,mixed=0,other=0,turnin=0}
         p.leadMix={kill=0,collect=0,mixed=0,other=0,turnin=0}
         if ratio then for _,q in ipairs(p.quests) do
             if q.exactXP then q.potential=q.exactXP/ratio;q.efficiency=q.potential/sqrt(q.work) end
+            q.estimatedXP=not q.exactXP and q.potential>0 and max(25,25*floor(q.potential*ratio/25+.5)) or nil
         end end
         p.lowDrops=0
         p.here=p.map==current
@@ -1127,7 +1174,7 @@ function AT.FilterLevelGuide(result,mode,name,lo,hi)
     if lo>hi then lo,hi=hi,lo end
     local rows={}
     for _,p in ipairs(result.places) do
-        local allowed=mode=="forYou" and p.kind=="zone" and p.total>0
+        local allowed=mode=="forYou" and (p.kind=="zone" or p.kind=="dungeon" and p.inBand) and p.total>0
             or mode=="zones" and p.kind=="zone" or mode=="dungeons" and p.kind=="dungeon"
         if allowed and (mode=="forYou" or contains(p.name,name) and ((not p.lo and lo==1 and hi==60)
             or p.lo and (p.hi or p.lo)>=lo and p.lo<=hi)) then rows[#rows+1]=p end
@@ -1626,19 +1673,24 @@ render=function()
     local here=chosen and chosen.here and chosen.kind=="zone"
     w.heroBand:SetText((band and ("LEVELS  "..band) or "")..(here and (band and "   /   YOU ARE HERE" or "YOU ARE HERE") or ""))
     local list=chosen and views[chosen.id] or {}
-    local total,offers,turnIns=0,0,0
+    local total,offers,turnIns,knownXP,knownRewards=0,0,0,0,0
     local mix={kill=0,collect=0,mixed=0,other=0}
     local selectedQuest
     for _,q in ipairs(list) do
         total=total+1
+        if q.exactXP then knownXP,knownRewards=knownXP+q.exactXP,knownRewards+1 end
         if q.status=="Pick up" then offers=offers+1 end
         if q.status=="Turn in" then turnIns=turnIns+1 end
         if q.id==w.selectedQuest then selectedQuest=q end
     end
     for _,q in ipairs(chosen and tabsByPlace[chosen.id] or {}) do mix[q.kind]=mix[q.kind]+1 end
     if not selectedQuest then w.selectedQuest=nil end
-    w.heroFact:SetText((chosen and (w.questKind and ("%d matching quests"):format(total) or ("%d quests at your level"):format(total)) or "")..
-        (offers>0 and ("  |  %d ready to pick up"):format(offers) or ""))
+    local fact=chosen and (w.questKind and ("%d matching quests"):format(total) or ("%d quests at your level"):format(total)) or ""
+    if chosen and chosen.kind=="dungeon" then
+        fact=("%d shown  |  %d in log  |  %d cataloged"):format(total,chosen.heldCount,chosen.catalogCount)
+    elseif offers>0 then fact=fact..("  |  %d ready to pick up"):format(offers) end
+    if knownRewards>0 then fact=fact..("  |  %d%s XP"):format(knownXP,knownRewards<total and "+" or "") end
+    w.heroFact:SetText(fact)
     local selectedStart=selectedQuest and selectedQuest.giver
     local dest=selectedStart and positive(selectedStart.map) and validPoint(selectedStart.x,selectedStart.y) and selectedStart or nil
     if selectedQuest then
@@ -1713,6 +1765,10 @@ render=function()
             fitLine(row.name,w.areaWidth-inset-40)
             row.detail:ClearAllPoints();row.detail:SetPoint("TOPLEFT",inset,-17)
             row.detail:SetWordWrap(false);fitLine(row.detail,w.areaWidth-inset-36)
+            if p.kind=="dungeon" and w.mode=="forYou" then
+                row.detail:SetText(row.detail:GetText().."  |  Dungeon")
+                fitLine(row.detail,w.areaWidth-inset-36)
+            end
             row.total:SetText(tostring(#views[p.id]))
             local relative=(entries[1] and visibleScores[entries[1].id] or 0)
             row.bar:SetWidth(max(1,min(1,visibleScores[p.id]/max(1,relative))*(w.areaWidth-42)))
@@ -1742,6 +1798,8 @@ render=function()
             elseif chosen and chosen.kind=="dungeon" then
                 row.detail:SetText(row.detail:GetText().."  |  Start not recorded")
             end
+            if q.exactXP then row.detail:SetText(("%d XP  |  "):format(q.exactXP)..row.detail:GetText())
+            elseif q.estimatedXP then row.detail:SetText(("Est. %d XP  |  "):format(q.estimatedXP)..row.detail:GetText()) end
             local selected=canTrack and trackedGiver and trackedGiver.id==q.id
             row.waypoint.caption:SetText(selected and "Stop" or "Track")
             active(row.waypoint,selected)

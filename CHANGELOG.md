@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.366 - 2026-11-28
+
+- Level Guide separates visible, held, and cataloged dungeon quests. In-range dungeons now appear in For You, and available game-reported quest XP affects ranking even with fewer than three rewards.
+- Audited Zul'Farrak's known dungeon quests, corrected faction/class/prerequisite filtering, and assigned four Pix Xizzix weekly quests to each dungeon their objectives actually require.
+- Vendor Icons no longer replace, hide, resize, or reposition stock NPC nameplate text or quest markers. The icon size remains adjustable.
+- Removed minimap route labels above the distance. Yardage, route colors, and the world-map legend are unchanged.
+
 ## 1.5.365 - 2026-11-28
 
 - Grouped Rank Quest settings into two columns: Tracking & routes and Quest information.
