@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.379 - 2026-11-28
+
+- More standalone walking routes for eligible kill, loot and object objectives, and two Ashenvale turn-ins. Adds corroborated dry approach positions, not new NPC spawn locations; keeps native POIs first.
+- Restore exact Rank Quest target links for additional dungeon encounters and kill objectives. Add target-only actions for confirmed captures, recruitment, healing and quest remains without changing the kill macro or using quest items.
+- Preserve separately verified route and interaction data across rebuilds of the core quest database.
+
 ## 1.5.378 - 2026-11-28
 
 - Stop NQT from enabling the default friendly pet nameplate in dungeons. Keep the custom Pet Bar outside and leave friendly-player nameplates unchanged.

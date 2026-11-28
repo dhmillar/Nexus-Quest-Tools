@@ -1510,6 +1510,7 @@ end
 AT.GetRankQuestDropRateSuffix=objectiveDropSuffix
 
 local objectiveMobTip
+local targetOnlyLabels={capture={"Capture","Capture target"},recruit={"Recruit","Recruitment target"},heal={"Heal","Healing target"},corpse={"Find","Quest remains"}}
 local function liveMobPortrait(owner,texture)
     if not is(owner.mobName,"string") or not SetPortraitTexture then return false end
     local liveName=call(UnitName,"target")
@@ -1517,8 +1518,8 @@ local function liveMobPortrait(owner,texture)
     local isPlayer=call(UnitIsPlayer,"target")
     if not is(isPlayer,"boolean") or isPlayer then return false end
     local matches
-    if owner.objectiveAction=="capture" then
-        matches=true -- exact creature GUID check below; capture can be neutral or hostile
+    if targetOnlyLabels[owner.objectiveAction] then
+        matches=true -- exact creature GUID check below; reaction varies by action and phase
     elseif owner.vendorItem or owner.npcObjective then
         matches=call(UnitIsFriend,"player","target")
     else
@@ -1603,7 +1604,8 @@ local function showObjectiveMobTip(owner)
     tip.owner=owner
     tip:ClearAllPoints();tip:SetPoint("BOTTOMLEFT",owner,"TOPRIGHT",6,6)
     tip.mob:SetText(name)
-    tip.instruction:SetText(owner.objectiveAction=="capture" and "Capture target - Click to select out of combat" or owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
+    local actionLabel=targetOnlyLabels[owner.objectiveAction]
+    tip.instruction:SetText(actionLabel and (actionLabel[2].." - Click to select out of combat") or owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
     local pixels=call(tip.mob.GetUnboundedStringWidth,tip.mob)
     local labelWidth=math.max(120,math.min(225,is(pixels,"number") and pixels or 175))
     tip.mob:SetWidth(labelWidth)
@@ -1777,7 +1779,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
     local function addObjectiveWithNPC(label,name,npc,display,item,done,objectiveIndex,action)
         local indent=inlineMobSize+7
         local f,y,h
-        label=(action=="capture" and "(Capture)  " or "(NPC)  ")..label
+        local actionLabel=targetOnlyLabels[action]
+        label=(actionLabel and ("("..actionLabel[1]..")  ") or "(NPC)  ")..label
         if done then f,y,h=add(label,indent,.64,.78,.68)
         else f,y,h=add(label,indent) end
         local vendor={item=item,npc=npc,display=display,objective=objectiveIndex,action=action}

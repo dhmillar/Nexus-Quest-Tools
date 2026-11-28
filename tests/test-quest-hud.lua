@@ -755,6 +755,88 @@ do
   print("PASS actual Rank Quest renders Capture portrait/text and never configures the kill macro")
 end
 
+do
+  local q=2681
+  local old,oldLocale,oldTarget,oldCombat,d=entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestCombatSources,dest[q]
+  local orig=C_QuestLog.GetQuestObjectives
+  local oldDisplay=AT.GetQuestMobDisplayID
+  local db={}
+  for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+  GetLocale=function()return "enUS"end
+  local target
+  AT.SetQuestMobTarget=function(n)target=n;return true end
+  AT.GetQuestCombatSources=db.GetQuestCombatSources
+  AT.GetQuestMobDisplayID=db.GetQuestMobDisplayID
+  entries[5]={questID=q,title="The Stones That Bind Us"}
+  dest[q]=1
+  local targets={
+    {382016,7668,"Razelikh",9},{382017,7669,"Grol",3},{382018,7670,"Allistarj",3},{382019,7671,"Sevine",3},
+  }
+  local lines={}
+  for i,t in ipairs(targets) do lines[i]={type="monster",objectiveID=t[1],npcID=t[2],text=("Servants of %s Freed: 0/%d"):format(t[3],t[4]),finished=false} end
+  C_QuestLog.GetQuestObjectives=function(quest)if quest==q then return lines end return orig(quest) end
+  AT.RefreshQuestHUD()
+  local r=assert(find("The Stones That Bind Us"))
+  for i,t in ipairs(targets)do
+    local icon=r.objectiveMobIcons[i]
+    assert(icon.npcID==t[2] and icon.mobName=="Servant of "..t[3])
+    assert(r.objectives[i].text==lines[i].text)
+    icon.scripts.OnClick(icon,"LeftButton")
+    assert(target==icon.mobName)
+  end
+  assert(not r.objectiveMobIcons[4].displayID, "missing model stays unknown")
+  assert(not db.GetQuestCombatSources(q,{type="monster",objectiveID=382016,npcID=7669},lines[1].text))
+  assert(not db.GetQuestCombatSources(q,{type="monster",objectiveID=382017,npcID=7668},lines[1].text))
+  local names,ids=db.GetQuestCombatSources(5211,{type="monster",objectiveID=382881,npcID=11064},"0/15 Darrowshire Spirits Freed")
+  assert(#names==3 and ids["Cannibal Ghoul"]==8530 and ids["Gibbering Ghoul"]==8531 and ids["Diseased Flayer"]==8532)
+  assert(not db.GetQuestCombatSources(5211,{type="monster",objectiveID=382881,npcID=8532},"0/15 Darrowshire Spirits Freed"))
+  entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestCombatSources,AT.GetQuestMobDisplayID,dest[q]=old,oldLocale,oldTarget,oldCombat,oldDisplay,d
+  C_QuestLog.GetQuestObjectives=orig
+  AT.RefreshQuestHUD()
+  print("PASS Servant preparation and Darrowshire liberation resolve exact necessary combat without replacing native objective text")
+end
+
+do
+  local old,oldLocale,oldTarget,oldCombat=entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestCombatSources
+  local orig=C_QuestLog.GetQuestObjectives
+  local oldDisplay=AT.GetQuestMobDisplayID
+  local data={}
+  for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",data) end
+  GetLocale=function()return "enUS"end
+  local target
+  AT.SetQuestMobTarget=function(n)target=n;return true end
+  AT.GetQuestCombatSources=data.GetQuestCombatSources
+  AT.GetQuestMobDisplayID=data.GetQuestMobDisplayID
+  for _,r in ipairs({
+     {95454,472986,"The Honor of the Kor'kron","Find Varian Wrynn",472990,"Read the note on the ground"},
+     {95262,470212,"The Secret Prison","Explore Alcaz Prison",470213,"Learn what became of Varian Wrynn"},
+  }) do
+    local q,oid,title,label,note,noteText=unpack(r)
+    local oldDest=dest[q];dest[q]=1;entries[5]={questID=q,title=title}
+    local objective={type="monster",objectiveID=oid,npcID=255702,text=label..": 0/1",finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)
+      if id==q then return {objective,{type="monster",objectiveID=note,npcID=264861,text=noteText..": 0/1",finished=false}} end
+      return orig(id)
+    end
+    AT.RefreshQuestHUD()
+    local r=assert(find(title))
+    local icon=r.objectiveMobIcons[1]
+    assert(icon.npcID==255702 and icon.mobName=="Blazeroar" and icon.displayID==149885)
+    assert(r.objectives[1].text==objective.text)
+    icon.scripts.OnClick(icon,"LeftButton")
+    assert(target=="Blazeroar")
+    assert(not data.GetQuestCombatSources(q,{type="monster",objectiveID=note,npcID=264861},noteText))
+    objective.npcID=264861
+    AT.RefreshQuestHUD()
+    assert(not icon.shown,"contradictory target hides boss icon")
+    dest[q]=oldDest
+  end
+  entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestCombatSources,AT.GetQuestMobDisplayID=old,oldLocale,oldTarget,oldCombat,oldDisplay
+  C_QuestLog.GetQuestObjectives=orig
+  AT.RefreshQuestHUD()
+  print("PASS both Alcaz Prison story branches resolve Blazeroar's combat and keep note separate")
+end
+
 local hud=objs[1]
 assert(hud.shown and find("Acquired in Stranglethorn") and find("A flight to Duskwood") and not find("Only in Duskwood"))
 local row=find("Acquired in Stranglethorn")
@@ -3071,4 +3153,6 @@ do
     C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo=beforeTotal,beforeInfo
     print("PASS 402 exact quests file in their 28 dungeon families from any zone; 410 memberships, wings, multi-dungeon quests and outdoor exclusions")
 end
+
+
 

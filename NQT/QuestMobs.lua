@@ -274,6 +274,13 @@ end
 -- and item-use witnesses, Efficient Games CC BY 4.0:
 -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf
 local combatSources={
+    -- The Forever tincture instructions require weakening either of these two named beasts.
+    [86812]={457452,236987,"satyrweed tincture tested",{8761,6378}},
+    -- Both Forever quest pages link the story label directly to encounter boss Blazeroar (255702).
+    [95262]={470212,255702,"explore alcaz prison",{255702}},
+    [95454]={472986,255702,"find varian wrynn",{255702}},
+    -- Current quest instructions name the three live mobs that release spirits.
+    [5211]={382881,11064,"darrowshire spirits freed",{8530,8531,8532}},
     -- Bramble #10699: five advancing casts on #5307/#5308 in builds 70938/71091.
     [3520]={382468,8612,"screecher spirits collected",{5307,5308}},
     -- The cached quest orders players to slay Theldren in the Ring of Law.
@@ -285,14 +292,25 @@ local combatSources={
     -- names inferred from the zone): https://www.wowhead.com/forever/quest=96060/tempered-expectations
     [96060]={471880,263491,"shen'dralas wildlife slain with the blade",{255174,255207,263681}},
 }
+-- These quest counters require weakening named servants next to the stone,
+-- then breaking that stone. Do not treat the counter as a normal slain label.
+local combatBranches={
+    [2681]={
+        ["servants of razelikh freed"]={382016,7668,"servants of razelikh freed",{7668}},
+        ["servants of grol freed"]={382017,7669,"servants of grol freed",{7669}},
+        ["servants of allistarj freed"]={382018,7670,"servants of allistarj freed",{7670}},
+        ["servants of sevine freed"]={382019,7671,"servants of sevine freed",{7671}},
+    },
+}
 function AT.GetQuestCombatSources(qid,objective,label)
     if not english() or not pos(qid) or not public(objective,"table") then return end
-    local r=combatSources[qid]
-    if not r then return end
+
     local kind=objective.type
     if not public(kind,"string") or (kind~="monster" and kind~="kill" and kind~="event") then return end
     local line=cleanObjective(label)
-    if not line or line:gsub("[%.!]+$","")~=r[3] then return end
+    line=line and line:gsub("[%.!]+$","")
+    local r=combatSources[qid] or combatBranches[qid] and combatBranches[qid][line]
+    if not r or line~=r[3] then return end
     for _,k in ipairs({"objectiveID","objectiveId","npcID","creatureID","monsterID"}) do
         local v=objective[k]
         local want=(k=="objectiveID" or k=="objectiveId") and r[1] or r[2]
@@ -540,3 +558,5 @@ function AT.GetQuestMobProfile(name)
     return {name=e[1],minLevel=pos(e[2]) and e[2] or nil,maxLevel=pos(e[3]) and e[3] or nil,
         classification=e[4]~="" and e[4] or nil,drops=#drops>0 and drops or nil}
 end
+
+

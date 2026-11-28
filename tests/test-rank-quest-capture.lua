@@ -42,22 +42,31 @@ do
     for _,r in ipairs({
         {2118,381874,11836,"Rabid Thistle Bear captured",2164,"Rabid Thistle Bear",0,1},
         {6661,383359,13017,"Rats captured",13016,"Deeprun Rat",0,5},
+        {95163,470096,266883,"Young Paletusk returned",258331,"Young Paletusk",0,10},
+        {96674,473857,265988,"Escaped Sheep",265962,"Escaped Sheep",0,6},
+        {94907,470203,271293,"Twilight Thrall captured",258652,"Twilight Thrall",0,1},
+        {95432,470581,260417,"Ogre Miners recruited",260995,"Ogre Miner",0,5,"recruit"},
+        {79963,446894,218007,"Heal Aeonas",217996,"Aeonas",0,1,"heal"},
+        {94489,468886,257964,"Injured Druids healed",257964,"Injured Druid",0,7,"heal"},
+        {4921,382932,10668,"Find Mankrik's Wife",10668,"Beaten Corpse",0,1,"corpse"},
+        {94489,468803,258130,"Find Jorel Windsinger",258130,"Jorel Windsinger",0,1,"corpse"},
     }) do
-        local q,oid,credit,label,id,name,current,required=unpack(r)
+        local q,oid,credit,label,id,name,current,required,mode=unpack(r)
         active,ready=q,false
+        mode=mode or "capture"
         objective={objectiveID=oid,npcID=credit,text=label..": "..current.."/"..required,type="monster",finished=false}
         local a,b,c,d=AT.GetQuestObjectiveNPC(q,objective,objective.text)
-        assert(a==name and b==id and c and d=="capture",q)
+        assert(a==name and b==id and (c or mode=="heal") and d==mode,q)
         local guide=AT.GetLevelGuideObjectiveRows(q)
         assert(guide[1].npc==id and guide[1].kind=="other" and guide[1].display==c,q)
         local tile=frame(11)
-        tile.mobName,tile.npcID,tile.npcObjective,tile.questId,tile.objectiveAction=name,id,1,q,"capture"
+        tile.mobName,tile.npcID,tile.npcObjective,tile.questId,tile.objectiveAction=name,id,1,q,mode
         local row={qid=q,itemTiles={},objectiveMobHits={tile}}
         AT.SetRankQuestItemTargets({row},area)
         local button=created[1]
         assert(button:IsShown(),q)
         local token=button:GetAttribute("macrotext1")
-        assert(token=="/cleartarget\n/targetexact "..name.."\n/targetlasttarget [noexists][dead]",token)
+        assert(token=="/cleartarget\n/targetexact "..name.."\n/targetlasttarget [noexists]"..(mode=="corpse" and "" or "[dead]"),token)
         assert(not token:find("/tm",1,true) and not token:find("/ping",1,true) and not token:find("/use",1,true))
         button.scripts.PreClick(button); assert(button:IsShown())
         objective.npcID=credit+1
@@ -80,4 +89,9 @@ do
     assert(AT.GetQuestKillMobName(2138,{type="monster",npcID=2164},"Rabid Thistle Bears slain")=="Rabid Thistle Bear","unrelated kill remains a kill")
     print("PASS capture objectives bind target-only secure actions and preserve real kill behavior")
 end
+
+
+
+
+
 

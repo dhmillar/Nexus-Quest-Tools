@@ -34,7 +34,7 @@ const interactionCounter=new Map([
  ['90902:461780:259377','Injured Deathguard healed'],
  ['95196:470209:260146','Speak with Sully'],
 ]);
-const creditAliases=new Map([['2118:381874:11836',{label:'Rabid Thistle Bear captured',actor:2164,action:'capture'}],['6661:383359:13017',{label:'Rats captured',actor:13016,action:'capture'}],['93016:465957:253623',{label:'Speak with Mordent Evenshade', actor:253471}],['79946:446962:218238',{label:'Learn more about Aeonas from Katherine', actor:5492}],['95125:469964:259966',{label:'Watch Ott craft the blade', actor:3539}],['96322:472838:264707',{label:'Decide What to do with Felflick', actor:263757}],['96622:473759:265899',{label:'Poultice Delivered to Enho', actor:265862}],['96622:473760:265900',{label:'Poultice Delivered to Maruke', actor:265895}],['4185:476332:269760',{label:'Advice from Lady Prestor', actor:1749}]]);
+const creditAliases=new Map([['93044:466600:254930',{label:'Speak with Mulara',actor:253713}],['86813:457454:236987',{label:'Panacea administered',actor:235909,action:'heal'}],["94489:468886:257964",{label:'Injured Druids healed',actor:257964,action:'heal'}],["4921:382932:10668",{label:"Find Mankrik's Wife",actor:10668,action:'corpse'}],["94489:468803:258130",{label:'Find Jorel Windsinger',actor:258130,action:'corpse'}],['79940:446848:11080',{label:'Speak with Katherine and Learn More',actor:5492}],['79963:446894:218007',{label:'Heal Aeonas',actor:217996,action:'heal'}],['95432:470581:260417',{label:'Ogre Miners recruited',actor:260995,action:'recruit'}],['94907:470203:271293',{label:'Twilight Thrall captured',actor:258652,action:'capture'}],['95163:470096:266883',{label:'Young Paletusk returned',actor:258331,action:'capture'}],['96674:473857:265988',{label:'Escaped Sheep',actor:265962,action:'capture'}],['2118:381874:11836',{label:'Rabid Thistle Bear captured',actor:2164,action:'capture'}],['6661:383359:13017',{label:'Rats captured',actor:13016,action:'capture'}],['93016:465957:253623',{label:'Speak with Mordent Evenshade', actor:253471}],['79946:446962:218238',{label:'Learn more about Aeonas from Katherine', actor:5492}],['95125:469964:259966',{label:'Watch Ott craft the blade', actor:3539}],['96322:472838:264707',{label:'Decide What to do with Felflick', actor:263757}],['96622:473759:265899',{label:'Poultice Delivered to Enho', actor:265862}],['96622:473760:265900',{label:'Poultice Delivered to Maruke', actor:265895}],['4185:476332:269760',{label:'Advice from Lady Prestor', actor:1749}]]);
 for(const [id,r] of Object.entries(q.quests)){
  const l=guide.match(new RegExp('^ *\\['+id+'\\]=\\{[^\\n]+','m'))?.[0];
  if(!l?.includes(','+JSON.stringify(r.title)+',{')||/^(Your First |An Epic Ride$)/.test(r.title))continue;
@@ -43,12 +43,12 @@ for(const [id,r] of Object.entries(q.quests)){
   const key=[id,o.id,o.objectId].join(':');
   const alias=creditAliases.get(key);
   const actor=alias&&alias.label===o.text?alias.actor:o.objectId;
-  const counter=o.type==='monster'&&(interactionCounter.get(key)===o.text||actor!==o.objectId);
+  const counter=o.type==='monster'&&(interactionCounter.get(key)===o.text||alias&&alias.label===o.text);
   if((!counter&&(o.type!=='talkTo'||o.amount!==1))||!Number.isSafeInteger(o.id)||!Number.isSafeInteger(o.objectId)||!o.text||/[|\x00-\x1f]/.test(o.text))continue;
   seen++;
   const n=names.get(actor);if(!n||counts.get(n.toLowerCase())!==1||/^(?:Dead |Corpse )/i.test(n))continue;
   if(r.objectives.filter(x=>x.text?.toLowerCase()===o.text.toLowerCase()).length!==1)continue;
-  a.push('{'+[o.id,actor,JSON.stringify(o.text),...(actor!==o.objectId?[o.objectId]:[]),...(alias?.action?[JSON.stringify(alias.action)]:[])].join(',')+'}');found++;
+  a.push('{'+[o.id,actor,JSON.stringify(o.text),...(actor!==o.objectId||alias?.action?[o.objectId]:[]),...(alias?.action?[JSON.stringify(alias.action)]:[])].join(',')+'}');found++;
  }
  if(a.length)out.push(' ['+id+']={'+a.join(',')+'},');
 }
@@ -61,6 +61,13 @@ const newline=prior.slice(begin,until).includes("\r\n")?"\r\n":"\n";
 const result=prior.slice(0,begin)+out.slice(0,-1).join(newline)+prior.slice(until);
 fs.writeFileSync(dest,result);
 console.log({seen,found});
+
+
+
+
+
+
+
 
 
 

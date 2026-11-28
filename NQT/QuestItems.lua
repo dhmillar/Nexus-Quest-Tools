@@ -48,13 +48,15 @@ local function clear(button)
     button:SetAttribute("item1",nil)
     button:SetAttribute("macrotext1",nil)
 end
+local targetOnlyActions={capture="Capture target",recruit="Recruitment target",heal="Healing target",corpse="Quest remains"}
 local function tooltip(button)
     local binding=button.bound
     if not binding or not GameTooltip then return end
     GameTooltip:SetOwner(button,"ANCHOR_LEFT")
     if binding.kind=="macro" then
         GameTooltip:SetText(binding.name)
-        GameTooltip:AddLine(binding.objectiveAction=="capture" and "Capture target - Click to select out of combat" or binding.vendorItem and "Vendor (NPC) · Click to target, mark, and ping" or "Click to target, mark with a diamond, and ping",.54,.95,.73)
+        local actionLabel=targetOnlyActions[binding.objectiveAction]
+        GameTooltip:AddLine(actionLabel and (actionLabel.." - Click to select out of combat") or binding.vendorItem and "Vendor (NPC) · Click to target, mark, and ping" or "Click to target, mark with a diamond, and ping",.54,.95,.73)
         GameTooltip:Show()
         return
     end
@@ -125,8 +127,8 @@ local function npcMacro(name,vendor,action)
         or name:find("[%c%[%];/|]") then return end
     -- Clear first so an unsuccessful lookup cannot mark the previous target.
     -- Let WoW enforce its own targeting, distance, and marker permissions.
-    if action=="capture" then
-        return "/cleartarget\n/targetexact "..name.."\n/targetlasttarget [noexists][dead]"
+    if targetOnlyActions[action] then
+        return "/cleartarget\n/targetexact "..name.."\n/targetlasttarget [noexists]"..(action=="corpse" and "" or "[dead]")
     end
     if vendor then
         -- Neutral NPCs may be neither assistable nor attackable. Test

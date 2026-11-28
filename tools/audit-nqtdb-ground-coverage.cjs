@@ -4,20 +4,24 @@ const [source,addon="NQT",dest]=process.argv.slice(2);
 const n=67,T=1600/3;
 const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const amount=/^-?\d+$/;
-function readWorld(w,root=addon){
+function readWorld(w,root=addon,withHeights=false){
  const text=fs.readFileSync(p.join(root,w===2991?"NQTDBRouteTiles.lua":"NQTDBRouteWorld"+w+".lua"),"utf8");
  const read=k=>+text.match(new RegExp("\\b"+k+"=(-?\\d+)"))?.[1];
  const [tx,ty,nx,ny,cells]=["tx","ty","nx","ny","cells"].map(read);
  if(cells!==n||![tx,ty,nx,ny].every(Number.isSafeInteger))throw Error("Invalid grid header");
- const tiles=new Map();
+ const tiles=new Map(),heights=withHeights?new Map():null;
  const layerTransit=text.includes("layerTransit=true"), flags2=text.includes("endpointFlags2=true");
  const cellState=(mask,h)=>!mask?0:flags2&&h%4!==0?((h&1)?2:3):layerTransit&&h%2?2:1;
  for(const m of text.matchAll(/^ \[(\d+)\]=(.*?),\r?$/gms)){
-  const tile=Buffer.alloc(n*n);
+  const tile=Buffer.alloc(n*n),Z=heights?new Int16Array(n*n):null;
+  const heightYards=h=>flags2?(h-(h&3))/2:layerTransit?h-(h&1):h;
   if(w===2991){
    const cells=[...m[2].matchAll(/\\(\d{3})/g)].map(a=>+a[1]);
    if(cells.length!==3*n*n)throw Error("Invalid Zephras payload");
-   for(let i=0;i<n*n;i++)tile[i]=cellState(cells[i*3],cells[i*3+1]);
+   for(let i=0;i<n*n;i++){
+    const word=cells[3*i+1]+256*cells[3*i+2],h=word<32768?word:word-65536;
+    tile[i]=cellState(cells[i*3],h);if(Z)Z[i]=heightYards(h);
+   }
   }else{
    const encoded=m[2].match(/^"([A-Za-z0-9+/]+)"$/)?.[1];
    if(!encoded)throw Error("Invalid continent tile");
@@ -30,15 +34,16 @@ function readWorld(w,root=addon){
       const x=alphabet.indexOf(encoded[pos++])*4096+alphabet.indexOf(encoded[pos++])*64+alphabet.indexOf(encoded[pos++]);
       h=x%2===0?x/2:-(x+1)/2;
      }else h+=c-31;
+     if(Z)Z[cell]=heightYards(h);
      tile[cell++]=cellState((a-1)*64+b,h);
     }
    }
    if(cell!==n*n||pos!==encoded.length)throw Error("Invalid tile length");
   }
-  tiles.set(+m[1],tile);
+  tiles.set(+m[1],tile);if(Z)heights.set(+m[1],Z);
  }
  if(!tiles.size)throw Error("No terrain");
- return {tx,ty,nx,ny,tiles};
+ return {tx,ty,nx,ny,tiles,heights};
 }
 function locate(W,v){
  const w=W.get(v.instance);

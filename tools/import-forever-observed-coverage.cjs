@@ -119,8 +119,14 @@ const catalogBindings=[
 // verified separately. The builder above owns the quest/location core only.
 const dest=path.join(N,"NQTDB.lua");
 const old=fs.existsSync(dest)?fs.readFileSync(dest,"utf8").replace(/\r\n/g,"\n"):"";
-const blocks=["merchant facts","reward facts","classic start references","completed turn-ins","named object pickups","unmappable starter witnesses","object pickup approaches","corroborated turn-in labels","creature portrait variants","exact quest corpse rates","exact vendor services","exact trainer services","targeted item approaches","native-only quest details","exact interaction objectives","exact duplicate approaches","object template witnesses","current cold item names","named observed hand-ins"].map(name=>old.match(new RegExp(
- "-- BEGIN NQTDB "+name+" \\(generated\\)\\n[\\s\\S]*?-- END NQTDB "+name+"\\n"))?.[0]||"");
+const blocks=[],seen=new Set();let active=null,part=[];
+for(const line of old.split("\n")){
+ const start=line.match(/^-- BEGIN NQTDB (.+) \(generated\)$/),stop=line.match(/^-- END NQTDB (.+)$/);
+ if(start){if(active!==null||seen.has(start[1]))throw Error("Repeated or nested NQTDB section: "+start[1]);active=start[1];seen.add(active);part=[];}
+ if(active!==null)part.push(line);
+ if(stop){if(active===null||stop[1]!==active)throw Error("Unpaired NQTDB section: "+line);blocks.push(part.join("\n")+"\n");active=null;part=[];}
+}
+if(active!==null)throw Error("Unclosed NQTDB section: "+active);
 fs.writeFileSync(dest,generated+"\n"+catalogBindings.join("\n")+"\n"+blocks.join(""));
 console.log(result);
 

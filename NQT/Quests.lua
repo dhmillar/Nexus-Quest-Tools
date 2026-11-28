@@ -1117,7 +1117,15 @@ local function liveObjectiveID(id,o,kind)
             found=v
         end
     end
-    if not found and kind=="item" then
+    if not found and kind=="monster" then
+        -- The rank quest macro already resolves English kill labels against this quest's
+        -- exact known targets. A name-only result is never an identity for routing.
+        local label=field(o,"text")
+        if isType(label,"string") and label~="" then
+            local _,mob=call(AT.GetQuestKillMobName,id,o,label)
+            if validID(mob) then found=mob end
+        end
+    elseif not found and kind=="item" then
         local label=field(o,"text")
         if isType(label,"string") and label~="" then
             found=call(AT.ResolveRankQuestObjectiveItem,id,o,label)
@@ -1138,7 +1146,7 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone)
     local live=call(Q.GetQuestObjectives,id)
     if not isType(live,"table") then return end
 
-    local rows,counts,buckets={}, {}, {}
+    local rows,counts,buckets,withRecordID={}, {}, {}, {}
     local function signature(typ,required)
         return observedObjectiveIDs[typ] and validID(required) and typ..":"..required or nil
     end
@@ -1154,6 +1162,7 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone)
                 (not requireIdentity or not (objects and objects[index] or uses and uses[index])) then
                 rows[#rows+1]={index=index,record=r,key=key,requireIdentity=requireIdentity}
                 counts[key]=(counts[key] or 0)+1
+                if validID(r[6]) then withRecordID[key]=true end
             end
         end
     end
@@ -1170,7 +1179,15 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone)
             local typed,blocked=liveObjectiveID(id,o,typ)
             local b=buckets[key]
             if not b then b={};buckets[key]=b end
-            b[#b+1]={typed=typed,blocked=blocked,unfinished=field(o,"finished")==false}
+            local record,invalid
+            if withRecordID[key] then
+                for _,k in ipairs({"objectiveID","objectiveId"}) do
+                    local ok,v=pcall(function()return o[k] end)
+                    if not ok or not ordinary(v) or v~=nil and (not validID(v) or record and record~=v) then invalid=true;break end
+                    if v~=nil then record=v end
+                end
+            end
+            b[#b+1]={typed=typed,record=record,invalidRecord=invalid,blocked=blocked,unfinished=field(o,"finished")==false}
         end
     end
     local points,offZone={},{}
@@ -1180,7 +1197,9 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone)
         if b then
             local exact,matches
             for _,o in ipairs(b) do
-                if not o.blocked and o.typed==r[2] then
+                local useRecord=validID(r[6])
+                if not o.blocked and not (useRecord and (o.invalidRecord or o.record and o.record~=r[6])) and
+                    (o.typed==r[2] or useRecord and o.record==r[6] and not o.typed) then
                     exact=o
                     matches=(matches or 0)+1
                 end
@@ -1247,6 +1266,23 @@ function AT.GetFocusedQuestRouteTargets(mapID)
                     if hit==m then
                         local w,px,py=worldPosition(m,hx,hy)
                         if w==world and (wx-px)^2+(wy-py)^2<=30*30 then capture(hx,hy,m,backups) end
+                    end
+                end
+                -- A native/canonical position can fall just outside the dry grid at a vendor's feet.
+                -- These are independently witnessed interaction positions, never inferred walk links.
+                local alt=AT.NQTDB and AT.NQTDB.StationaryHandInApproaches and AT.NQTDB.StationaryHandInApproaches[id]
+                local raw=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+                local first=raw and #raw==1 and raw[1]
+                if alt and first and m==alt[1] and first[1]==m and first[2]==alt[2] and first[3]==alt[3]
+                    and first[4]==1 and first[5]==alt[4] and first[6]==alt[5] then
+                    local faction=call(UnitFactionGroup,"player")
+                    local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
+                    local bw,bx,by=worldPosition(m,alt[2],alt[3])
+                    if side==alt[5] and bw==world and (wx-bx)^2+(wy-by)^2<=16*16 then
+                        for _,p in ipairs(alt[6]) do
+                            local w,px,py=worldPosition(m,p[1],p[2])
+                            if w==world and (wx-px)^2+(wy-py)^2<=16*16 then capture(p[1],p[2],m,backups) end
+                        end
                     end
                 end
             end
