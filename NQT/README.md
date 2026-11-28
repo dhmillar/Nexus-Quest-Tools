@@ -1,4 +1,4 @@
-# Nexus Quest Tools 1.5.320
+# Nexus Quest Tools 1.5.321
 For World of Warcraft: Forever 1.60.1 (interface 16001). Uses the Blizzard quest tracker and a native character-specific action-bar macro. Quest data and tracking are standalone; Questie and QuestieDB are not used.
 
 **Rank Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Rank Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.
@@ -344,4 +344,4 @@ NQTDB is an internal NQT catalog, not a second addon or a Questie dependency. Th
 
 ## Friendly pet health bars
 
-In Classes → Pet health, enter exact friendly pet names separated by commas and choose Apply. Matching pets can show an overhead bar even when you do not have a pet of your own. Show % and the Width and Height sliders apply to both your own pet and named friendly pets. Bars require a usable WoW nameplate.
+In Classes → Pet health, enter one or more exact friendly pet names (separated by commas) and choose Add to keep any previously saved names. Save list replaces the stored list, including when it is empty. Extended range is optional and requests up to 45 yards using the general outdoor nameplate setting in WoW. WoW can still stop supplying an individual pet nameplate sooner. Matching pets can show an overhead bar even when you do not have a pet of your own. Show % and the Width and Height sliders apply to both your own pet and named friendly pets. Bars require a usable WoW nameplate.

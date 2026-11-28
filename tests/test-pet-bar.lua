@@ -328,3 +328,45 @@ AT.db.petBarShowPercent=true
 AT.RefreshPetBar()
 assert(ownBar.label.text=="81%")
 print("PASS named friendly pets: optional exact list, multiple matches, update/removal, enemy and same-name NPC/player exclusion, and shared size/percentage settings")
+
+
+local dist="15"
+local rangeWrites={}
+local get,set=C_CVar.GetCVar,C_CVar.SetCVar
+function C_CVar.GetCVar(k) if k=="nameplateMaxDistance" then return dist end return get(k) end
+function C_CVar.SetCVar(k,v)
+    if k=="nameplateMaxDistance" then
+        rangeWrites[#rangeWrites+1]=v
+        dist=("%0.6f"):format(math.min(40,tonumber(v)))
+    else set(k,v) end
+end
+AT.db.petBarEnabled=false
+sample.present=false
+names.nameplate17="Ember";names.nameplate9="Cat"
+listed={other,named2}
+AT.SetFriendlyPetBarNames("Cat")
+AT.SetFriendlyPetBarNames("Ember, cat",true)
+assert(AT.GetFriendlyPetBarCount()==2 and AT.db.petBarFriendlyNames=="Cat, Ember")
+assert(barsByPlate[other].shown and barsByPlate[named2].shown and #rangeWrites==0)
+AT.db.petBarExtendedRange=true
+AT.RefreshPetBar()
+assert(tonumber(dist)==40 and rangeWrites[1]=="45" and AT.db.petBarRangeLease.prior==15 and AT.db.petBarRangeLease.applied==40)
+dist="27"
+AT.RefreshPetBar()
+assert(dist=="27" and #rangeWrites==1,"never fight a later external distance edit")
+AT.db.petBarExtendedRange=false;AT.RefreshPetBar()
+assert(dist=="27" and not AT.db.petBarRangeLease)
+AT.db.petBarExtendedRange=true;AT.RefreshPetBar()
+assert(tonumber(dist)==40 and AT.db.petBarRangeLease.prior==27)
+combat=true
+AT.SetFriendlyPetBarNames("")
+assert(tonumber(dist)==40,"do not touch range in combat")
+combat=false
+ownWatcher.onEvent(ownWatcher,"PLAYER_REGEN_ENABLED")
+assert(tonumber(dist)==27 and not AT.db.petBarRangeLease)
+local saved={petBarFriendlyNames="Cat, Ember",enabled=true,petBarEnabled=false}
+local fresh={db=saved}
+assert(loadfile("NQT/PetBar.lua"))("NQT",fresh)
+fresh.InitPetBar()
+assert(fresh.GetFriendlyPetBarCount()==2 and barsByPlate[other].shown and barsByPlate[named2].shown,"saved distinct names restored at init")
+print("PASS per-name Add keeps saved settings; two different saved pets restored at startup; supported range request, clamp and reversible lease")

@@ -19,6 +19,7 @@ local defaults = {
     hunterDeadzone = true,
     petBarEnabled = false,
     petBarFriendlyNames = "",
+    petBarExtendedRange = false,
     petBarShowPercent = true,
     petBarWidth = 74,
     petBarHeight = 8,

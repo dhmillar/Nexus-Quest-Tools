@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.321 - 2026-11-28
+
+- Classes → Pet health: Add accumulates exact friendly pet names without dropping saved entries; Save list replaces the saved list. Optional Extended range requests up to 45 yards outdoors, respects the client cap and restores the setting when disabled.
+
 ## 1.5.320 - 2026-11-28
 
 - Classes → Pet health: add exact friendly pet names such as Cat to show their overhead health bars, even without an active pet of your own. Show %, Width, and Height apply to both own and named pet bars.

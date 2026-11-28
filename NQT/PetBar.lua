@@ -5,7 +5,7 @@ local healthColorCurve,renderStatus,followElapsed
 local masked={}
 local namedDriver,namedElapsed
 local namedBars,namedCache={},setmetatable({},{__mode="k"})
-local settingMode,leasePending,writing
+local settingMode,leasePending,writing,rangeMode
 local modernPetCVar="nameplateShowFriendlyPlayerPets"
 local legacyPetCVar="nameplateShowFriendlyPets"
 local function read(fn,unit,kind)
@@ -56,6 +56,33 @@ local function syncPetCVar(wanted)
     -- or enable the old master switch on clients that require it.
     local key=getPetCVar(modernPetCVar)~=nil and modernPetCVar or legacyPetCVar
     if getPetCVar(key)=="0" and setPetCVar(key,"1") then db.petBarNameplateLease=key end
+end
+-- There is no pet-only distance knob. Lease the normal maximum only
+-- with the player's express opt-in, and never overwrite a later edit.
+local function syncNamedRange(wanted)
+    local d=AT.db
+    if not d or writing or isCombat() then return end
+    local key="nameplateMaxDistance"
+    local value=tonumber((getPetCVar(key)))
+    local lease=d.petBarRangeLease
+    if type(lease)~="table" then lease=nil end
+    local prior=lease and tonumber(lease.prior)
+    local applied=lease and tonumber(lease.applied)
+    local owned=prior and applied and prior>0 and applied>prior and applied<=45 and value==applied
+    if not wanted then
+        rangeMode=false
+        if owned then setPetCVar(key,tostring(prior)) end
+        if not owned or tonumber((getPetCVar(key)))==prior then d.petBarRangeLease=nil end
+        return
+    end
+    if rangeMode then return end
+    rangeMode=true
+    if owned then return end
+    d.petBarRangeLease=nil
+    if not value or value<=0 or value>=45 then return end
+    setPetCVar(key,"45")
+    local final=tonumber((getPetCVar(key)))
+    if final and final>value and final<=45 then d.petBarRangeLease={prior=value,applied=final} end
 end
 local function ownsUnit(unit)
     if issecretvalue and issecretvalue(unit) or type(unit)~="string" then return false end
@@ -311,7 +338,12 @@ local function nameList(raw)
     end
     return found,names
 end
-function AT.SetFriendlyPetBarNames(raw)
+function AT.GetFriendlyPetBarCount()
+    local _,list=nameList(AT.db and AT.db.petBarFriendlyNames)
+    return #list
+end
+function AT.SetFriendlyPetBarNames(raw,append)
+    if append then raw=(AT.db.petBarFriendlyNames or "")..","..(type(raw)=="string" and raw or "") end
     local _,names=nameList(raw)
     AT.db.petBarFriendlyNames=table.concat(names,", ")
     AT.RefreshPetBar()
@@ -434,6 +466,7 @@ local function petEvent(_,event,unit)
     elseif event=="PLAYER_LOGOUT" then
         bootstrapGeneration=nil
         syncPetCVar(false)
+        syncNamedRange(false)
         syncNamed(false)
         restoreAllArt()
         return
@@ -486,11 +519,12 @@ function AT.RefreshPetBar()
     local named=next(namesWanted)~=nil and C_NamePlate~=nil
     local ownWanted=enabled and outdoor() and read(UnitExists,"pet","boolean")==true or false
     syncPetCVar(ownWanted or named and outdoor())
+    syncNamedRange(named and outdoor() and AT.db.petBarExtendedRange==true)
     syncNamed(named)
     if not ownWanted then restoreAllArt() end
     if not enabled and not named then
         bootstrapGeneration=(bootstrapGeneration or 0)+1
-        if not leasePending then events:UnregisterAllEvents();listening=nil end
+        if not leasePending and not (AT.db and AT.db.petBarRangeLease and isCombat()) then events:UnregisterAllEvents();listening=nil end
         detach()
         tokenHint,removedPlate,cvarRetried=nil,nil,nil
         return
