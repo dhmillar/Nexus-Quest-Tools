@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.342 - 2026-11-28
+
+- Waypoint route lines are blue on the minimap and world map, including Nearby Services and its direct bearing. Quest routes and turn-in colors are unchanged.
+
 ## 1.5.341 - 2026-11-28
 
 - Nearby Services docks flush to the screen edge instead of leaving a gutter. Dragging close to a corner snaps both edges, with separate dock positions for the expanded and minimized panel.

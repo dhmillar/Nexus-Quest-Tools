@@ -138,9 +138,11 @@ MapWiseAPI.UI.frame.hidden=true
 AT.RenderWorldQuestRoute("routed",-1,snap)
 local native=assert(overlays[stock])
 assert(native.shown and native.parts[1].shown and native.legendText=="WALK TO WAYPOINT")
+assert(native.parts[1].color[1]==.25 and native.parts[1].color[3]==1,"stock waypoint is blue")
 MapWiseAPI.UI.frame.hidden=false
 AT.RenderWorldQuestRoute("routed",-1,snap)
 assert(overlay.shown and overlay.parts[1].shown and overlay.legendText=="WALK TO WAYPOINT")
+assert(overlay.parts[1].color[1]==.25 and overlay.parts[1].color[3]==1,"MapWise waypoint is blue")
 AT.RenderWorldQuestRoute("offmesh",-1,nil)
 assert(overlay.shown and not overlay.parts[1].shown and overlay.legendText=="WAYPOINT  |  NO WALKING LINE ON THIS MAP")
 local direct={quest=-1,bearing=true,service=true,from={map=120,x=.2,y=.4},target=waypoint}
@@ -150,6 +152,7 @@ MapWiseAPI.UI.frame.hidden=true
 WorldMapFrame.ScrollContainer=nil
 AT.RenderWorldQuestRoute("offmesh",-1,direct)
 assert(native.shown and native.parts[1].shown and native.legendText=="DIRECT TO SERVICE")
+assert(native.parts[1].color[1]==.25 and native.parts[1].color[3]==1,"direct service bearing is blue")
 scope=false
 AT.RenderWorldQuestRoute("no_quest",nil,nil)
 assert(not native.shown and not overlay.shown)

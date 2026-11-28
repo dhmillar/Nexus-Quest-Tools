@@ -109,7 +109,7 @@ local function clip(ax,ay,bx,by)
     end
     if lo<hi then return ax+dx*lo,ay+dy*lo,ax+dx*hi,ay+dy*hi end
 end
-local function line(i,w,h,ax,ay,bx,by,isRoute,turnIn,artScale)
+local function line(i,w,h,ax,ay,bx,by,isRoute,turnIn,artScale,waypoint)
     local x,y,u,v=clip(ax,ay,bx,by)
     if not x or (math.abs(x-u)+math.abs(y-v))<.00001 then return false end
     local region=lines[i]
@@ -125,9 +125,12 @@ local function line(i,w,h,ax,ay,bx,by,isRoute,turnIn,artScale)
         glow:SetThickness(4/artScale)
         region.nqtScale=artScale
     end
-    local style=turnIn and 2 or isRoute and 1 or 0
+    local style=waypoint and 3 or turnIn and 2 or isRoute and 1 or 0
     if region.nqtStyle~=style then
-        if style==2 then
+        if style==3 then
+            region:SetColorTexture(.25,.65,1,1)
+            glow:SetColorTexture(.12,.43,1,.36)
+        elseif style==2 then
             region:SetColorTexture(.32,1,.22,1)
             glow:SetColorTexture(.22,.85,.14,.29)
         elseif style==1 then
@@ -388,7 +391,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                     startX=a+(u-a)*snapshot.fraction
                     startY=b+(v-b)*snapshot.fraction
                 end
-                if line(used+1,w,h,startX,startY,u,v,true,turnIn,artScale) then used=used+1 end
+                if line(used+1,w,h,startX,startY,u,v,true,turnIn,artScale,waypoint) then used=used+1 end
             end
             a,b=u,v
         end
@@ -406,7 +409,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         local from,dst=snapshot.from,snapshot.target
         local ax,ay=project(from.map,from.x,from.y,id,true)
         local bx,by=project(dst.map,dst.x,dst.y,id,true)
-        if ax and bx and line(1,w,h,ax,ay,bx,by,false,turnIn,artScale) then
+        if ax and bx and line(1,w,h,ax,ay,bx,by,false,turnIn,artScale,waypoint) then
             used=1
             if snapshot.service then text="DIRECT TO SERVICE" end
         end
@@ -454,6 +457,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         end
     end
     legend:SetText(text or "")
-    if turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end
+    if waypoint then legend:SetTextColor(.40,.75,1)
+    elseif turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end
     if text or used>0 then overlay:Show() else overlay:Hide() end
 end

@@ -181,7 +181,10 @@ local function lineFor(i)
         lines[i] = line
     end
     line:SetThickness(1.65)
-    if scopeTurnIn then
+    if scopeWaypoint then
+        line:SetColorTexture(.25,.65,1,.96)
+        line.autoTrackGlow:SetColorTexture(.12,.43,1,.36)
+    elseif scopeTurnIn then
         line:SetColorTexture(.27,1,.32,.96)
         line.autoTrackGlow:SetColorTexture(.17,.96,.24,.29)
     else
@@ -658,7 +661,8 @@ local function drawBearing()
     local px,py=display*vx,display*vy
     for i,region in ipairs({bearing.glow,bearing.core}) do
         local alpha=i==1 and .22 or .84
-        if scopeTurnIn then region:SetColorTexture(.27,1,.32,alpha)
+        if scopeWaypoint then region:SetColorTexture(.25,.65,1,alpha)
+        elseif scopeTurnIn then region:SetColorTexture(.27,1,.32,alpha)
         else region:SetColorTexture(1,.66,.29,alpha) end
         region:SetStartPoint("CENTER",bearing,0,0)
         region:SetEndPoint("CENTER",bearing,px,py)
@@ -668,7 +672,7 @@ local function drawBearing()
     bearing:Show()
     if m.service and caption then
         caption:SetText("DIRECT TO SERVICE")
-        caption:SetTextColor(1,.88,.19,.9)
+        caption:SetTextColor(.40,.75,1,.9)
         frame:Show()
     end
 end
@@ -760,7 +764,8 @@ local function draw()
     clearLines(count+1)
     if caption then
         caption:SetText(scopeWaypoint and "WALK TO WAYPOINT" or d.path.roadAware and "ROAD-AWARE WALK" or "WALK ROUTE")
-        if scopeTurnIn then caption:SetTextColor(.31,1,.35,.9) else caption:SetTextColor(1,.88,.19,.9) end
+        if scopeWaypoint then caption:SetTextColor(.40,.75,1,.9)
+        elseif scopeTurnIn then caption:SetTextColor(.31,1,.35,.9) else caption:SetTextColor(1,.88,.19,.9) end
     end
     frame:Show()
 end

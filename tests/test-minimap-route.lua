@@ -137,6 +137,12 @@ AT.IsQuestTurnInNavigation=function()error("waypoint leaked into quest API")end
 GetTaskInfo=function()error("waypoint leaked into task API")end
 AT.RefreshQuestRoute()
 assert(AT.worldStatus=="routed" and AT.snapshot.quest==-1)
+local blueWalk=false
+for _,segment in ipairs(drawn) do
+    if segment~=bearing.core and segment.shown and segment.rgb
+        and segment.rgb[1]==.25 and segment.rgb[3]==1 then blueWalk=true end
+end
+assert(blueWalk,"minimap walking route to a waypoint is blue")
 local status,id,details,source=AT.GetQuestRouteStatus()
 assert(status=="routed" and id==nil and source=="waypoint" and details:find("native waypoint",1,true))
 AT.GetFocusedQuestWalkingPath=function()return nil,nil,"offmesh"end
@@ -146,6 +152,7 @@ AT.IsActiveTownServiceWaypoint=function(p)return p and p.map==20 end
 AT.GetFocusedQuestWalkingPath=function()return nil,nil,"planning" end
 AT.RefreshQuestRoute()
 assert(AT.worldStatus=="planning" and bearing.shown and AT.snapshot.service and AT.snapshot.bearing)
+assert(bearing.core.rgb[1]==.25 and bearing.core.rgb[3]==1,"minimap direct bearing is blue")
 AT.GetFocusedQuestWalkingPath=function()return nil,nil,"offmesh" end
 AT.RefreshQuestRoute()
 assert(AT.worldStatus=="offmesh" and bearing.shown and AT.snapshot.service)
