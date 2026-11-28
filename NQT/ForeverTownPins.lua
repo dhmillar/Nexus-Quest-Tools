@@ -9636,3 +9636,11 @@ do
     add(7942,"Faralorn",.3065,.434,"general","vendor")
     add(7736,"Innkeeper Shyria",.310,.435,"innkeeper","vendor","food")
 end
+
+-- Thorium Point: live vendor inventory and primary Forever Scout sighting.
+-- https://guide.wow4ever.se/en/npc/14624 (Forever Guide players, CC BY 4.0).
+-- The approach uses the matching projected Classic point (38.8,28.5)
+-- corroborated by the rounded in-game sighting (39,28), not a precise live spawn.
+AT.TownServiceData[#AT.TownServiceData+1]={
+    map=1427,id=14624,name="Master Smith Burninate",role="vendor",x=.388,y=.285,faction=0,
+}

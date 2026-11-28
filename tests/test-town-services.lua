@@ -53,6 +53,7 @@ local function frame(kind,name,parent)
     function f:RegisterEvent(e)self.events[e]=true end
     function f:SetSize(a,b)self.w,self.h=a,b;if self.scripts.OnSizeChanged then self.scripts.OnSizeChanged(self) end end
     function f:SetWidth(a)self.w=a end
+    function f:SetScale(a)self.scale=a end
     function f:SetHeight(b)self.h=b end
     function f:GetWidth()return self.w end
     function f:GetHeight()return self.h end
@@ -133,6 +134,7 @@ function AT.GetQuestNavigationID()return 82,"guide" end
 assert(AT.GetWalkingNavigationID()==-1,"town pick overrides a previously tracked guide giver")
 click("Clear waypoint")
 assert(pin==nil and AT.GetTownServiceWaypoint()==nil and AT.GetWalkingNavigationID()==82)
+click("Back");assert(main.w==226 and not button("Back"))
 main:SetSize(270,395);main.x,main.y=276,121
 click("-");assert(not main.resize and main.h==42)
 click("+");assert(main.resize and main.w==270 and main.h==395 and main.x==276 and main.y==121)
@@ -142,7 +144,8 @@ local _,cap=AT.GetTownServiceContext()
 assert(cap==1453 and header("Stormwind City") and button("Class Trainer") and button("Mage") and button("Stormwind Harbor"))
 assert(not button("Stormwind Harbor").enabled,"unresolved capital guard choices remain grey and disabled")
 click("Mage")
-assert(button("Stormwind Mage") and button("Back") and not button("Class Trainer") and not button("Stormwind Rogue") and not AT.GetTownServiceWaypoint())
+assert(button("Stormwind Mage") and button("Back") and button("Class Trainer") and not button("Stormwind Rogue") and not AT.GetTownServiceWaypoint())
+assert(main.w>350 and button("Stormwind Mage").parent~=button("Class Trainer").parent,"results expand alongside the categories")
 nativeAllowed=false
 click("Stormwind Mage")
 assert(AT.GetTownServiceWaypoint().map==1453 and not pin)
@@ -151,7 +154,7 @@ assert(AT.GetTownServiceWaypoint(),"an unchanged stock event does not clear an a
 quest=7;fire("SUPER_TRACKING_CHANGED")
 assert(not AT.GetTownServiceWaypoint(),"a new native quest selection overrides an addon-only waypoint")
 click("Back")
-assert(button("Class Trainer") and not button("Stormwind Mage"))
+assert(button("Class Trainer") and not button("Stormwind Mage") and main.w==270,"hide results and return to the saved narrow width")
 click("Stormwind Harbor")
 assert(not AT.GetTownServiceWaypoint(),"unverified service does not guess")
 map=10;fire("ZONE_CHANGED_NEW_AREA")
@@ -165,18 +168,19 @@ assert(header("Feathermoon Stronghold") and button("General Goods").enabled and 
 assert(live[1] and live[1].name=="Faralorn" and live[1].map==1444 and live[1].distance<1,
     "Feathermoon submap with no position recovers the native Feralas chart and exact General Supplies destination")
 click("General Goods")
-assert(AT.GetTownServiceWaypoint().name=="Faralorn" and not button("Back"))
+assert(AT.GetTownServiceWaypoint().name=="Faralorn" and button("Faralorn") and main.w>350)
 click("Innkeeper")
 assert(AT.GetTownServiceWaypoint().name=="Innkeeper Shyria" and pin.uiMapID==1444)
-assert(button("Vendor") and not button("Innkeeper Shyria"))
+assert(button("Vendor") and button("Innkeeper Shyria") and main.w>350)
 inInstance=true;fire("PLAYER_ENTERING_WORLD")
 assert(not AT.GetTownServiceWaypoint() and #AT.FindTownServices("flight")==0)
 inInstance=false
 click("X");assert(not main:IsShown())
 AT.db.townServicesAlwaysShow=true
-AT.db.townServicesOpacity=55
+AT.db.townServicesOpacity=0
+AT.db.townServicesScale=120
 AT.RefreshTownServicesWindow()
-assert(main:IsShown() and not button("X") and button("-") and main.background[4]==.55)
+assert(main:IsShown() and not button("X") and button("-") and main.background[4]==0 and main.scale==1.2)
 click("-")
 AT.RefreshTownServicesWindow()
 assert(main.h==42 and button("+") and not button("X"),"appearance refresh does not unminimize")
@@ -187,4 +191,62 @@ AT.RefreshTownServicesWindow()
 assert(button("X") and button("+") and AT.db.townServicesWindow.min)
 click("X");assert(not main:IsShown())
 print("PASS Town Services: actual window entry, major-city guard topics, six local options, cross-map nearest, faction/world gates, native and addon waypoints, move/resize/minimize and clear")
+
+
+do
+    local timers={}
+    C_Timer={After=function(delay,fn) assert(delay==.5);timers[#timers+1]=fn end}
+    local function tick()
+        local f=assert(table.remove(timers,1),"arrival timer was not armed")
+        f()
+    end
+    local goal={map=10,x=.54,y=.5,name="Town waypoint"}
+    local original={map=10,x=.69,y=.5,name="Previous service"}
+    map,x,y,nativeAllowed=10,.5,.5,true
+    assert(not main:IsShown() and AT.TrackTownService(goal) and pin)
+    tick()
+    assert(AT.GetTownServiceWaypoint(),"do not clear outside the arrival radius")
+    x=.54
+    function AT.GetWaypointWalkingDistance()return 110 end
+    tick();tick()
+    assert(pin and AT.GetTownServiceWaypoint(),"a verified detour prevents across-wall arrival")
+    function AT.GetWaypointWalkingDistance()return 3 end
+    function IsFlying()return true end
+    tick();tick()
+    assert(pin,"passing above a waypoint is not arrival")
+    IsFlying=nil
+    tick()
+    assert(pin and AT.GetTownServiceWaypoint(),"require stable arrival")
+    tick()
+    assert(pin==nil and not AT.GetTownServiceWaypoint() and #timers==0,
+        "only the owned pin clears at arrival, even with the panel hidden")
+    assert(AT.GetWalkingNavigationID()==82,"quest navigation resumes")
+    AT.GetWaypointWalkingDistance=nil
+
+    pin=UiMapPoint.CreateFromCoordinates(10,.54,.5)
+    AT.TrackTownService(goal);tick();tick()
+    assert(pin and not AT.GetTownServiceWaypoint(),"an existing same-place manual pin is not owned")
+    pin=nil
+    AT.TrackTownService(goal)
+    local manual=UiMapPoint.CreateFromCoordinates(10,.8,.5)
+    pin=manual
+    tick();tick()
+    assert(pin==manual and not AT.GetTownServiceWaypoint(),"replacement manual pin survives even before native event arrives")
+
+    nativeAllowed=false;pin=manual
+    AT.TrackTownService(original)
+    AT.TrackTownService(goal)
+    tick()
+    assert(AT.GetTownServiceWaypoint().name=="Town waypoint","superseded polling may not alter the newer destination")
+    tick();tick()
+    assert(pin==manual and not AT.GetTownServiceWaypoint(),"addon-only waypoint clears, manual stock pin remains")
+
+    nativeAllowed=true
+    local remote={map=40,x=.54,y=.5,name="Different world"}
+    AT.TrackTownService(remote);tick();tick()
+    assert(AT.GetTownServiceWaypoint(),"matching map fractions on another continent do not count as arrival")
+    AT.UntrackTownService(true);tick()
+    assert(#timers==0)
+    print("PASS Nearby Services auto-clears only its own waypoint after stable arrival, while hidden, without clearing manual pins or skipping a detour")
+end
 

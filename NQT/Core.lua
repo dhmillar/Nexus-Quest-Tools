@@ -12,6 +12,7 @@ local defaults = {
     vendorIcons = true,
     townServicesAlwaysShow = false,
     townServicesOpacity = 98,
+    townServicesScale = 100,
     vendorNameSize = 12,
     vendorIconSize = 34,
     friendlyNames = false,

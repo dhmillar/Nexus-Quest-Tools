@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.332 - 2026-11-28
+
+- Nearby Services automatically clears waypoints it created when you arrive, even if the panel is hidden. Manually placed map waypoints are preserved.
+- The panel expands into two columns when a service has NPC results and returns to one column when there is no list to show. Compact and expanded widths are saved separately.
+- Added a Nearby Services scale slider above background opacity, which now supports 0%.
+- Added a sourced location for Master Smith Burninate at Thorium Point.
+
 ## 1.5.331 - 2026-11-28
 
 - Rebuilt Rank Quest's exact dungeon catalog: 398 quests, 402 memberships, and all 28 dungeon families represented. Correctly handles shared quests, renamed wings, and outdoor-only chain steps.

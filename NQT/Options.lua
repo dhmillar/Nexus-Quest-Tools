@@ -426,8 +426,9 @@ local function buildPanel()
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and the Horde badge require an available plate. Enemy mobs are unchanged.")
     option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-124,
         "Keep Nearby Services on screen. Use the minus button to minimize it, or turn this setting off to close it.")
-    sizeSlider("townServicesOpacity","Background opacity",-170,20,100,1,98,"%",AT.RefreshTownServicesWindow,19,220,general)
-    status = makeText(general, "GameFontHighlightSmall", -219, "")
+    sizeSlider("townServicesScale","Nearby Services scale",-170,60,150,1,100,"%",AT.RefreshTownServicesWindow,19,220,general)
+    sizeSlider("townServicesOpacity","Background opacity",-215,0,100,1,98,"%",AT.RefreshTownServicesWindow,19,220,general)
+    status = makeText(general, "GameFontHighlightSmall", -264, "")
     status:SetTextColor(.86,.72,.46)
 
     option(macro, "quietTarget", "Mute target macro sounds", -2)

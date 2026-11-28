@@ -372,6 +372,48 @@ end
 function AT.UntrackTownService(clearNative)
     if tracked then stopTrack(clearNative) end
 end
+local arrivalYards,arrivalPeriod=8,.5
+local function townDistance(destination)
+    if call(UnitOnTaxi,"player")==true or call(IsFlying)==true then return end
+    local best,_,_,_,x,y,instance,chart=player()
+    if instance or not point(chart,x,y) then return end
+    if chart==destination.map then
+        local w,h=call(C_Map and C_Map.GetMapWorldSize,chart)
+        if finite(w) and finite(h) and w>0 and h>0 then
+            return math.sqrt(((x-destination.x)*w)^2+((y-destination.y)*h)^2)
+        end
+    elseif best~=chart then
+        -- A missing submap can use its readable parent above. Do not
+        -- compare two different map floors just because their XY overlaps.
+        return
+    elseif field(call(C_Map and C_Map.GetMapInfo,chart),"mapType")~=(mapKind.Zone or 3)
+        or field(call(C_Map and C_Map.GetMapInfo,destination.map),"mapType")~=(mapKind.Zone or 3) then
+        return
+    end
+    local a,ax,ay=world(chart,x,y)
+    local b,bx,by=world(destination.map,destination.x,destination.y)
+    if a~=nil and a==b then return math.sqrt((ax-bx)^2+(ay-by)^2) end
+end
+local function watchArrival(w)
+    local after=C_Timer and C_Timer.After
+    if type(after)~="function" then return end
+    local function tick()
+        if tracked~=w then return end
+        if AT.db and AT.db.enabled==false then stopTrack(false);return end
+        if call(IsInInstance)==true then stopTrack(false);return end
+        local distance=townDistance(w)
+        local remaining=call(AT.GetWaypointWalkingDistance,w)
+        if finite(distance) and distance<=arrivalYards and (not finite(remaining) or remaining<=arrivalYards+2) then
+            w.arrivalSamples=(w.arrivalSamples or 0)+1
+            if w.arrivalSamples>=2 then stopTrack(true);return end
+        else
+            w.arrivalSamples=nil
+        end
+        after(arrivalPeriod,tick)
+    end
+    after(arrivalPeriod,tick)
+end
+
 function AT.TrackTownService(r)
     if type(r)~="table" or not point(r.map,r.x,r.y) or call(IsInInstance)==true then return false end
     local api=_G.UiMapPoint or _G.MapPoint
@@ -394,6 +436,7 @@ function AT.TrackTownService(r)
     tracked.super=call(C_SuperTrack and C_SuperTrack.IsSuperTrackingUserWaypoint)
     tracked.quest=call(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
     settingWaypoint=nil
+    watchArrival(tracked)
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
     if render then render() end
     return true
@@ -406,13 +449,17 @@ end
 local function appearance()
     local alpha=AT.db and AT.db.townServicesOpacity
     if not finite(alpha) then alpha=98 end
-    window:SetBackdropColor(.061,.050,.034,math.max(20,math.min(100,alpha))/100)
+    window:SetBackdropColor(.061,.050,.034,math.max(0,math.min(100,alpha))/100)
+    local scale=AT.db and AT.db.townServicesScale
+    if not finite(scale) then scale=100 end
+    window:SetScale(math.max(60,math.min(150,scale))/100)
     closeButton:SetShown(not pinned())
     minimize:ClearAllPoints()
     minimize:SetPoint("TOPRIGHT",pinned() and -9 or -40,-8)
 end
 local categoryButtons,resultButtons={},{}
 local selected,selectedGroup,collapsed,activeMap,activeCapital,results
+local wide,layoutChanging
 local solid="Interface\\Buttons\\WHITE8X8"
 local function backdrop(f,r,g,b)
     f:SetBackdrop({bgFile=solid,edgeFile=solid,edgeSize=1})
@@ -456,8 +503,16 @@ local function remember()
     local db=state()
     local cx,cy=window:GetCenter()
     local px,py=UIParent:GetCenter()
-    if finite(cx) and finite(cy) and finite(px) and finite(py) then db.x,db.y=cx-px,cy-py end
-    if not collapsed then db.w,db.h=window:GetWidth(),window:GetHeight() end
+    if finite(cx) and finite(cy) and finite(px) and finite(py) then
+        local own=call(window.GetEffectiveScale,window)
+        local parent=call(UIParent.GetEffectiveScale,UIParent)
+        local ratio=finite(own) and finite(parent) and parent>0 and own/parent or 1
+        db.x,db.y=cx*ratio-px,cy*ratio-py
+    end
+    if not collapsed then
+        local key=wide and "wideW" or "w"
+        db[key],db.h=window:GetWidth(),window:GetHeight()
+    end
 end
 local function dimensions()
     local d=state()
@@ -465,6 +520,17 @@ local function dimensions()
     local w=finite(d.w) and math.max(200,math.min(350,d.w)) or 226
     local h=finite(d.h) and math.max(240,math.min(680,d.h)) or capital and 405 or 286
     return w,h
+end
+local function layoutColumns(showResults)
+    if wide==showResults then return end
+    wide=showResults
+    local d=state()
+    local narrow=dimensions()
+    local width=wide and (finite(d.wideW) and math.max(360,math.min(640,d.wideW)) or math.max(416,narrow+185)) or narrow
+    layoutChanging=true
+    if window.SetResizeBounds then window:SetResizeBounds(wide and 360 or 200,240,wide and 640 or 350,680) end
+    window:SetWidth(width)
+    layoutChanging=nil
 end
 local function choose(role,group,activateNearest)
     selected,selectedGroup=role,group
@@ -475,7 +541,7 @@ local function choose(role,group,activateNearest)
     elseif render then render() end
 end
 render=function()
-    if not window or not window:IsShown() then return end
+    if not window or layoutChanging or not window:IsShown() then return end
     local map,capital,zone=AT.GetTownServiceContext()
     if map~=activeMap or capital~=activeCapital then
         activeMap,activeCapital,selected,selectedGroup,results=map,capital,nil,nil,nil
@@ -485,14 +551,23 @@ render=function()
     title:SetText(loc)
     subtitle:SetText(capital and "Town Services | City directory" or "Town Services | Waypoints")
     if collapsed then return end
-    local column=math.max(178,window:GetWidth()-24)
-    local showingResults=activeCapital~=nil and selected~=nil
-    if showingResults then results=AT.FindTownServices(selected,selectedGroup) end
-    catScroll:SetShown(not showingResults)
+    if selected then results=AT.FindTownServices(selected,selectedGroup) end
+    local showingResults=selected~=nil and results~=nil and #results>0
+    layoutColumns(showingResults)
+    local width=window:GetWidth()
+    local column=showingResults and math.max(148,math.min(220,math.floor(width*.43))) or math.max(178,width-24)
+    local resultColumn=math.max(172,width-column-35)
+    catScroll:ClearAllPoints()
+    catScroll:SetPoint("TOPLEFT",body,"TOPLEFT",0,0)
+    catScroll:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",0,48)
+    catScroll:SetWidth(column)
+    listScroll:ClearAllPoints()
+    listScroll:SetPoint("TOPLEFT",catScroll,"TOPRIGHT",9,0)
+    listScroll:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",-2,48)
     listScroll:SetShown(showingResults)
     backButton:SetShown(showingResults)
     catBody:SetWidth(column)
-    listBody:SetWidth(column)
+    listBody:SetWidth(resultColumn)
     local options={}
     local guard=AT.TownGuardMenu and AT.TownGuardMenu[activeCapital or 0]
     if activeCapital then
@@ -555,7 +630,7 @@ render=function()
             b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7,-5)
             b.detail=label(b,"",9);b.detail:SetPoint("BOTTOMLEFT",7,5);b.detail:SetTextColor(.75,.73,.65)
         end
-        b:SetWidth(column-3);b.title:SetWidth(column-17);b.detail:SetWidth(column-17)
+        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-17);b.detail:SetWidth(resultColumn-17)
         if b.title.SetWordWrap then b.title:SetWordWrap(false);b.detail:SetWordWrap(false) end
         b.result=r
         b.title:SetText(r.name)
@@ -585,7 +660,10 @@ local function showCollapsed(value)
         window:SetSize(w,42)
     else
         if not wasCollapsed then remember() end
+        wide=nil
+        layoutChanging=true
         window:SetSize(w,h);window:SetResizable(true)
+        layoutChanging=nil
         if window.SetResizeBounds then window:SetResizeBounds(200,240,350,680) end
     end
     minimize.title:SetText(collapsed and "+" or "-")
@@ -644,7 +722,7 @@ local function setup()
     grip:RegisterForDrag("LeftButton")
     grip:SetScript("OnDragStart",function()if not collapsed then window:StartSizing("BOTTOMRIGHT") end end)
     grip:SetScript("OnDragStop",function()window:StopMovingOrSizing();remember()end)
-    window:SetScript("OnSizeChanged",function() if body and not collapsed then render() end end)
+    window:SetScript("OnSizeChanged",function() if body and not collapsed and not layoutChanging then render() end end)
     local updateAt=0
     window:SetScript("OnUpdate",function(_,elapsed)
         if collapsed then return end

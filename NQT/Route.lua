@@ -744,6 +744,16 @@ local function draw()
     frame:Show()
 end
 
+-- A town waypoint near the other side of a wall is not an arrival if
+-- an independently verified walking route still has a detour left.
+function AT.GetWaypointWalkingDistance(point)
+    if type(point)~="table" or not scopeWaypoint or not mapRoute or not travelDetail then return end
+    local p=mapRoute.selected
+    if p and p.map==point.map and p.x==point.x and p.y==point.y then
+        return travelDetail.remain
+    end
+end
+
 function AT.GetQuestRouteStatus()
     local m=scopeWaypoint and metaFor(statusQuest) or metadata and metadata.quest==statusQuest and metadata or nil
     local details=string.format("quest source: %s; location: %s; distance: %s; minimap: %s%s",
