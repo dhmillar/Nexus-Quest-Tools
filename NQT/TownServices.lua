@@ -155,7 +155,15 @@ local function dataset()
     guides(AT.LevelGuideNPCServices)
     guides(db.AdditionalGuideNPCServicePins)
     guides(db.AdditionalGuideTrainerPins)
-    index={rows=list,byMap=byMap}
+    local references={}
+    for _,r in ipairs(AT.TownServiceClassicReference or {}) do
+        if point(r.map,r.x,r.y) and type(r.name)=="string" and r.name~="" then
+            local rows=references[r.map] or {}
+            references[r.map]=rows
+            rows[#rows+1]=r
+        end
+    end
+    index={rows=list,byMap=byMap,references=references}
     return index
 end
 local function chartPosition(map)
@@ -296,6 +304,40 @@ local function queryServices()
         return a.y<b.y
     end
     for _,rows in pairs(lists) do table.sort(rows,nearer) end
+    local references={}
+    local function addReferences(m,x,y)
+        if not x then return end
+        local mw,mh=call(C_Map and C_Map.GetMapWorldSize,m)
+        local axis=finite(mw) and mw>0 and finite(mh) and mh>0
+        local currentWorld,ox,oy=world(m,x,y)
+        for _,r in ipairs(data.references[m] or {}) do
+            if inFaction(r,faction) and (capital and (r.city or city(m))==capital
+                or not capital and not city(m)) then
+                local targetWorld,tx,ty=world(m,r.x,r.y)
+                if not currentWorld or not targetWorld or targetWorld==currentWorld then
+                    local d
+                    if currentWorld and targetWorld then d=math.sqrt((tx-ox)^2+(ty-oy)^2)
+                    elseif axis then d=math.sqrt(((x-r.x)*mw)^2+((y-r.y)*mh)^2) end
+                    if capital or d and d<=600 then
+                        local row={map=m,id=r.id,name=r.name,role=r.role,group=r.group,x=r.x,y=r.y,
+                            distance=d,rank=d or math.huge,classicReference=true}
+                        local function collect(kind)
+                            local rows=references[kind] or {}; references[kind]=rows
+                            rows[#rows+1]=row
+                        end
+                        if capital or localRoles[r.role] then collect(r.role) end
+                        if r.role~="vendor" and aliases[r.role]=="vendor" then collect("vendor") end
+                    end
+                end
+            end
+        end
+    end
+    addReferences(map,px,py)
+    for m,origin in pairs(parentOrigins) do
+        if m~=map then addReferences(m,unpack(origin)) end
+    end
+    for _,rows in pairs(references) do table.sort(rows,nearer) end
+    lists.classicReferences=references
     query={map=map,bestMap=bestMap,capital=capital,px=px,py=py,faction=faction,lists=lists,at=now}
     return lists
 end
@@ -306,13 +348,17 @@ function AT.FindTownServices(role,group)
     local lists=queryServices()
     local out,seen={},{}
     local filter=clean(group)
-    for _,r in ipairs(lists[role] or {}) do
+    local function collect(rows)
+    for _,r in ipairs(rows or {}) do
         if inGroup(r,filter) then
             local k=r.id and r.id>0 and ("I:"..r.id) or ("N:"..clean(r.name))
             if r.role=="mailbox" then k=k..":"..r.map..":"..math.floor(r.x*160)..":"..math.floor(r.y*160) end
             if not seen[k] then out[#out+1]=r;seen[k]=true end
         end
     end
+    end
+    collect(lists[role])
+    if #out==0 and lists.classicReferences then collect(lists.classicReferences[role]) end
     return out
 end
 
@@ -342,7 +388,7 @@ local function townName(capital,zone,lists)
     return "Nearby Services"
 end
 
-local tracked,settingWaypoint
+local tracked,settingWaypoint,ownedNative
 local function nativeWaypoint()
     local p=call(C_Map and C_Map.GetUserWaypoint)
     local map,vec=field(p,"uiMapID"),field(p,"position")
@@ -353,24 +399,37 @@ end
 local function same(a,b)
     return a and b and a.map==b.map and math.abs(a.x-b.x)<.0001 and math.abs(a.y-b.y)<.0001
 end
+local function saveNativeOwner(p)
+    ownedNative=p
+    if AT.char then AT.char.townServicePin=p and {map=p.map,x=p.x,y=p.y} or nil end
+end
+local function ownedPin(current)
+    local record=ownedNative or AT.char and AT.char.townServicePin
+    if type(record)~="table" or not point(record.map,record.x,record.y) then return end
+    if same(record,current) then return record end
+    if not settingWaypoint then saveNativeOwner(nil) end
+end
 function AT.GetTownServiceWaypoint()
     if not tracked or AT.db and AT.db.enabled==false or call(IsInInstance)==true then return end
     return tracked
 end
 local render
 local function stopTrack(clearNative)
-    local old=tracked
     tracked=nil
-    if clearNative and old and old.native and same(old,nativeWaypoint()) then
+    local current=nativeWaypoint()
+    if clearNative and ownedPin(current) then
         settingWaypoint=true
         call(C_Map and C_Map.ClearUserWaypoint)
         settingWaypoint=nil
+        ownedPin(nativeWaypoint())
+    else
+        ownedPin(current)
     end
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
     if render then render() end
 end
 function AT.UntrackTownService(clearNative)
-    if tracked then stopTrack(clearNative) end
+    if tracked or clearNative and ownedPin(nativeWaypoint()) then stopTrack(clearNative) end
 end
 local arrivalYards,arrivalPeriod=8,.5
 local function townDistance(destination)
@@ -417,20 +476,21 @@ end
 function AT.TrackTownService(r)
     if type(r)~="table" or not point(r.map,r.x,r.y) or call(IsInInstance)==true then return false end
     local api=_G.UiMapPoint or _G.MapPoint
-    settingWaypoint=true
-    local previous=tracked
     local oldNative=nativeWaypoint()
+    local priorOwner=ownedPin(oldNative)
+    settingWaypoint=true
     local marker=call(api and api.CreateFromCoordinates,r.map,r.x,r.y)
-    if marker and call(C_Map and C_Map.CanSetUserWaypointOnMap,r.map)~=false then
+    if marker and not same(r,oldNative) and call(C_Map and C_Map.CanSetUserWaypointOnMap,r.map)~=false then
         call(C_Map and C_Map.SetUserWaypoint,marker)
     end
     local native=nativeWaypoint()
-    if not same(r,native) and previous and previous.native and same(previous,native) then
+    if not same(r,native) and same(priorOwner,native) then
         call(C_Map and C_Map.ClearUserWaypoint)
         native=nativeWaypoint()
     end
-    tracked={map=r.map,x=r.x,y=r.y,name=r.name,
-        native=same(r,native) and (not same(oldNative,native) or previous and previous.native and same(previous,native))}
+    if same(priorOwner,native) or (same(r,native) and not same(oldNative,native)) then saveNativeOwner(native)
+    else saveNativeOwner(nil) end
+    tracked={map=r.map,x=r.x,y=r.y,name=r.name}
     if same(r,native) then call(C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint,true) end
     tracked.stock=native
     tracked.super=call(C_SuperTrack and C_SuperTrack.IsSuperTrackingUserWaypoint)
@@ -442,9 +502,17 @@ function AT.TrackTownService(r)
     return true
 end
 
-local window,body,title,subtitle,status,catScroll,catBody,listScroll,listBody,grip,minimize,clearButton,backButton,closeButton
+local window,header,body,title,subtitle,status,catScroll,catBody,listScroll,listBody,grip,minimize,clearButton,backButton,closeButton
 local function pinned()
     return AT.db and AT.db.enabled~=false and AT.db.townServicesAlwaysShow==true
+end
+local function topControls()
+    local hasWaypoint=tracked~=nil or ownedPin(nativeWaypoint())~=nil
+    clearButton:SetShown(hasWaypoint)
+    local right=pinned() and 39 or 70
+    header:ClearAllPoints()
+    header:SetPoint("TOPLEFT",window,"TOPLEFT",0,0)
+    header:SetPoint("TOPRIGHT",window,"TOPRIGHT",-(right+(hasWaypoint and 29 or 0)),0)
 end
 local function appearance()
     local alpha=AT.db and AT.db.townServicesOpacity
@@ -456,6 +524,7 @@ local function appearance()
     closeButton:SetShown(not pinned())
     minimize:ClearAllPoints()
     minimize:SetPoint("TOPRIGHT",pinned() and -9 or -40,-8)
+    if clearButton then topControls() end
 end
 local categoryButtons,resultButtons={},{}
 local selected,selectedGroup,collapsed,activeMap,activeCapital,results
@@ -536,7 +605,7 @@ local function choose(role,group,activateNearest)
     selected,selectedGroup=role,group
     results=AT.FindTownServices(role,group)
     if listScroll then listScroll:SetVerticalScroll(0) end
-    if activateNearest and not activeCapital and results[1] then
+    if activateNearest and not activeCapital and results[1] and not results[1].classicReference then
         AT.TrackTownService(results[1])
     elseif render then render() end
 end
@@ -550,6 +619,7 @@ render=function()
     local loc=townName(capital,zone,lists)
     title:SetText(loc)
     subtitle:SetText(capital and "Town Services | City directory" or "Town Services | Waypoints")
+    topControls()
     if collapsed then return end
     if selected then results=AT.FindTownServices(selected,selectedGroup) end
     local showingResults=selected~=nil and results~=nil and #results>0
@@ -559,11 +629,11 @@ render=function()
     local resultColumn=math.max(172,width-column-35)
     catScroll:ClearAllPoints()
     catScroll:SetPoint("TOPLEFT",body,"TOPLEFT",0,0)
-    catScroll:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",0,48)
+    catScroll:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",0,27)
     catScroll:SetWidth(column)
     listScroll:ClearAllPoints()
     listScroll:SetPoint("TOPLEFT",catScroll,"TOPRIGHT",9,0)
-    listScroll:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",-2,48)
+    listScroll:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",-2,27)
     listScroll:SetShown(showingResults)
     backButton:SetShown(showingResults)
     catBody:SetWidth(column)
@@ -603,6 +673,9 @@ render=function()
         local available=false
         local filter=clean(cat[4])
         for _,r in ipairs(lists[cat[1]] or {}) do if inGroup(r,filter) then available=true;break end end
+        if not available and lists.classicReferences then
+            for _,r in ipairs(lists.classicReferences[cat[1]] or {}) do if inGroup(r,filter) then available=true;break end end
+        end
         b.available=available
         b:SetEnabled(available)
         if available then
@@ -636,13 +709,15 @@ render=function()
         b.title:SetText(r.name)
         local destination=call(C_Map and C_Map.GetMapInfo,r.map)
         local area=r.map~=map and field(destination,"name")
-        b.detail:SetText(("%.1f, %.1f"):format(r.x*100,r.y*100)
+        b.detail:SetText((r.classicReference and "Classic location: " or "")..("%.1f, %.1f"):format(r.x*100,r.y*100)
             ..(type(area)=="string" and ("  ·  "..area) or r.group and ("  ·  "..r.group) or ""))
         b:Show()
     end
     for i=shown+1,#resultButtons do resultButtons[i]:Hide() end
     listBody:SetHeight(math.max(1,shown*39))
-    clearButton:SetShown(tracked~=nil)
+    status:ClearAllPoints()
+    status:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",1,7)
+    status:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",showingResults and -67 or -13,7)
     if tracked then status:SetText("Tracking: "..(tracked.name or "Town service"))
     elseif selected and (not results or #results==0) then status:SetText("No verified destination nearby.")
     elseif not selected then status:SetText("Choose a service for a waypoint.")
@@ -682,7 +757,7 @@ local function setup()
     window:SetPoint("CENTER",UIParent,"CENTER",finite(d.x) and d.x or math.min(300,UIParent:GetWidth()*.22),finite(d.y) and d.y or 48)
     window:SetFrameStrata("DIALOG")
     window:SetClampedToScreen(true);window:SetMovable(true);window:EnableMouse(true)
-    local header=CreateFrame("Frame",nil,window)
+    header=CreateFrame("Frame",nil,window)
     header:SetPoint("TOPLEFT",0,0);header:SetPoint("TOPRIGHT",-72,0);header:SetHeight(42)
     header:EnableMouse(true);header:RegisterForDrag("LeftButton")
     header:SetScript("OnDragStart",function()window:StartMoving()end)
@@ -698,23 +773,34 @@ local function setup()
         remember();window:Hide()
     end)
     closeButton:SetPoint("TOPRIGHT",-9,-8);closeButton:SetSize(26,25)
+    clearButton=button(window,"Clear waypoint",function()stopTrack(true)end)
+    clearButton:SetPoint("RIGHT",minimize,"LEFT",-4,0);clearButton:SetSize(25,25)
+    clearButton.title:Hide()
+    local clearIcon=clearButton:CreateTexture(nil,"ARTWORK")
+    clearIcon:SetTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
+    clearIcon:SetSize(18,18);clearIcon:SetPoint("CENTER")
+    clearButton:SetScript("OnEnter",function(self)
+        self:SetBackdropColor(.24,.17,.075,.99)
+        if GameTooltip then GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Clear waypoint");GameTooltip:Show() end
+    end)
+    clearButton:SetScript("OnLeave",function(self)
+        self:SetBackdropColor(.11,.081,.051,.98)
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
     appearance()
     subtitle=label(window,"",11,true);subtitle:SetPoint("TOPLEFT",13,-46)
     body=CreateFrame("Frame",nil,window)
-    body:SetPoint("TOPLEFT",11,-68);body:SetPoint("BOTTOMRIGHT",-12,11)
+    body:SetPoint("TOPLEFT",11,-68);body:SetPoint("BOTTOMRIGHT",-12,7)
     catScroll,catBody=scroll(body);listScroll,listBody=scroll(body)
-    catScroll:SetPoint("TOPLEFT");catScroll:SetPoint("BOTTOMRIGHT",-2,48)
-    listScroll:SetPoint("TOPLEFT");listScroll:SetPoint("BOTTOMRIGHT",-2,48)
-    status=label(body,"",10);status:SetPoint("BOTTOMLEFT",1,29);status:SetPoint("BOTTOMRIGHT",-3,29)
+    catScroll:SetPoint("TOPLEFT");catScroll:SetPoint("BOTTOMRIGHT",-2,27)
+    listScroll:SetPoint("TOPLEFT");listScroll:SetPoint("BOTTOMRIGHT",-2,27)
+    status=label(body,"",10);status:SetPoint("BOTTOMLEFT",1,7);status:SetPoint("BOTTOMRIGHT",-13,7)
     backButton=button(body,"Back",function()
         selected,selectedGroup,results=nil,nil,nil
         render()
     end)
-    backButton:SetPoint("BOTTOMLEFT",0,0);backButton:SetSize(53,23);backButton:Hide()
+    backButton:SetPoint("BOTTOMRIGHT",-11,0);backButton:SetSize(49,21);backButton:Hide()
     if status.SetWordWrap then status:SetWordWrap(false) end
-    clearButton=button(body,"Clear waypoint",function()stopTrack(true)end)
-    clearButton:SetPoint("BOTTOMRIGHT",-12,0);clearButton:SetSize(89,23)
-    clearButton:Hide()
     grip=CreateFrame("Button",nil,body)
     grip:SetSize(15,15);grip:SetPoint("BOTTOMRIGHT",window,"BOTTOMRIGHT",-2,2)
     local texture=grip:CreateTexture(nil,"ARTWORK");texture:SetAllPoints()
@@ -740,13 +826,15 @@ local function setup()
     for _,e in ipairs({"ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD",
         "SUPER_TRACKING_CHANGED","USER_WAYPOINT_UPDATED"}) do events:RegisterEvent(e) end
     events:SetScript("OnEvent",function(_,e)
-        if tracked and not settingWaypoint and (e=="USER_WAYPOINT_UPDATED" or e=="SUPER_TRACKING_CHANGED") then
+        if not settingWaypoint and (e=="USER_WAYPOINT_UPDATED" or e=="SUPER_TRACKING_CHANGED") then
             local marker=nativeWaypoint()
+            ownedPin(marker)
             local super=call(C_SuperTrack and C_SuperTrack.IsSuperTrackingUserWaypoint)
             local quest=call(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
-            if (marker or tracked.stock) and not same(marker,tracked.stock)
+            if tracked and ((marker or tracked.stock) and not same(marker,tracked.stock)
                 or super~=nil and tracked.super~=nil and super~=tracked.super
-                or finite(quest) and quest>0 and quest~=tracked.quest then stopTrack(false) end
+                or finite(quest) and quest>0 and quest~=tracked.quest) then stopTrack(false)
+            elseif window:IsShown() then topControls() end
         end
         if e=="ZONE_CHANGED" or e=="ZONE_CHANGED_NEW_AREA" or e=="PLAYER_ENTERING_WORLD" or e=="ZONE_CHANGED_INDOORS" then
             query=nil

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.333 - 2026-11-28
+
+- Moved Clear waypoint into the Nearby Services title bar, beside Minimize. It clears active and retained Nearby Services pins, including when the window is minimized, without deleting manual pins or quest tracking.
+- Tightened the footer around the status text.
+- Added 636 explicitly labeled Classic reference locations for 473 NPCs whose identities were cross-checked against Forever data. These appear only when no verified Forever result exists for that service and require an explicit click to track.
+
 ## 1.5.332 - 2026-11-28
 
 - Nearby Services automatically clears waypoints it created when you arrive, even if the panel is hidden. Manually placed map waypoints are preserved.

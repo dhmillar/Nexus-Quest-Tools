@@ -105,9 +105,24 @@ assert(loadfile("NQT/ForeverTownPins.lua"))("NQT",verified)
 for _,r in ipairs(verified.TownServiceData) do
     if r.id==7736 or r.id==7942 then table.insert(AT.TownServiceData,r) end
 end
+AT.TownServiceClassicReference={
+    {map=10,id=101,name="Historical inn",role="innkeeper",x=.55,y=.5,faction=0},
+    {map=10,id=102,name="Historical repair",role="repair",x=.51,y=.5,faction=0},
+    {map=10,id=103,name="Historical enemy inn",role="innkeeper",x=.505,y=.5,faction=2},
+    {map=10,id=104,name="Historical remote inn",role="innkeeper",x=.96,y=.96,faction=0},
+    {map=11,id=105,name="Historical other zone inn",role="innkeeper",x=.51,y=.5,faction=0},
+    {map=1444,id=106,name="Historical parent flight",role="flight",x=.51,y=.5,faction=1},
+}
 AT.db.townServicesWindow={w=492,h=454,x=207,y=100}
 assert(loadfile("NQT/TownServices.lua"))("NQT",AT)
 local nearby=AT.FindTownServices("repair")
+local classicInns=AT.FindTownServices("innkeeper")
+assert(#classicInns==1 and classicInns[1].id==101 and classicInns[1].classicReference,
+    "references must be nearby, same zone, faction-safe, and labeled")
+assert(nearby[1] and not nearby[1].classicReference,"verified service beats a closer Classic location")
+map=501
+assert(AT.FindTownServices("flight")[1].classicReference,"native player point on parent chart permits matching reference")
+map=10
 assert(#nearby==2 and nearby[1].name=="Closer in the same world" and math.abs(nearby[1].distance-40)<1e-7)
 assert(AT.FindTownServices("vendor")[1].name=="General provisions")
 assert(not AT.FindTownServices("class")[1],"no capital menu outside a city")
@@ -123,16 +138,29 @@ assert(button("Innkeeper") and button("Repair") and button("Food and Drink") and
 local function header(text)
     for _,f in ipairs(frames) do if f.kind=="FontString" and f.text==text then return f end end
 end
-assert(header("Nearby Services") and not button("Innkeeper").enabled and button("Innkeeper").ico.desaturated
-    and button("Innkeeper").title.color[1]==.40,"no town or destination does not imply an available button")
+assert(header("Nearby Services") and button("Innkeeper").enabled)
 assert(button("Repair").enabled and not button("Repair").ico.desaturated)
 assert(not button("Class Trainer"))
 click("Repair")
 assert(AT.GetTownServiceWaypoint().name=="Closer in the same world" and pin.uiMapID==11 and super)
+click("Innkeeper")
+assert(AT.GetTownServiceWaypoint().name=="Closer in the same world" and pin.uiMapID==11,
+    "opening historical results must not change the route")
+assert(button("Historical inn").detail.text:find("Classic location:",1,true)==1)
+click("Historical inn")
+assert(AT.GetTownServiceWaypoint().name=="Historical inn" and pin.uiMapID==10,
+    "an explicit click sets the labeled historical waypoint")
 assert(loadfile("NQT/Walking.lua"))("NQT",AT)
 function AT.GetQuestNavigationID()return 82,"guide" end
 assert(AT.GetWalkingNavigationID()==-1,"town pick overrides a previously tracked guide giver")
+local clearControl=assert(button("Clear waypoint"))
+assert(clearControl.parent==main and clearControl.point[2]==button("-") and clearControl.point[3]=="LEFT",
+    "clear pin icon sits just left of minimize in the window header")
+click("-")
+assert(button("Clear waypoint") and button("+"),"the clear icon stays available while minimized")
+click("+")
 click("Clear waypoint")
+assert(not button("Clear waypoint"))
 assert(pin==nil and AT.GetTownServiceWaypoint()==nil and AT.GetWalkingNavigationID()==82)
 click("Back");assert(main.w==226 and not button("Back"))
 main:SetSize(270,395);main.x,main.y=276,121
@@ -248,5 +276,25 @@ do
     AT.UntrackTownService(true);tick()
     assert(#timers==0)
     print("PASS Nearby Services auto-clears only its own waypoint after stable arrival, while hidden, without clearing manual pins or skipping a detour")
+end
+
+
+do
+    local ghost={map=10,x=.62,y=.5,name="Dormant service pin"}
+    AT.char={}
+    map,x,y,nativeAllowed=10,.5,.5,true
+    assert(AT.TrackTownService(ghost))
+    assert(pin and AT.char.townServicePin and AT.char.townServicePin.x==ghost.x)
+    AT.UntrackTownService(false)
+    assert(pin and not AT.GetTownServiceWaypoint(),"the owned stock pin can remain when the user tracks a quest")
+    if not main:IsShown() then AT.ToggleTownServices() end
+    assert(button("Clear waypoint"))
+    click("Clear waypoint")
+    assert(not pin and not AT.char.townServicePin and not button("Clear waypoint"),"header clear removes dormant service pins too")
+    pin=UiMapPoint.CreateFromCoordinates(10,.7,.5)
+    AT.char.townServicePin={map=10,x=.62,y=.5}
+    AT.RefreshTownServicesWindow()
+    assert(pin and not AT.char.townServicePin and not button("Clear waypoint"),"a changed manual pin is never considered owned")
+    print("PASS header clear removes active and retained owned service pins without touching quest or manual waypoints")
 end
 
