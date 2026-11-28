@@ -45,3 +45,39 @@ end
 for q,r in pairs(AT.ForeverQuestFacts) do for n=3,#r do item(q,r[n][1]) end end
 rows:close()
 print(string.format("quests=%d kill_pairs=%d with_name=%d with_portrait=%d collect_pairs=%d with_name=%d with_portrait=%d",qc,kill,kn,kp,collect,cn,cp))
+
+-- Optional second argument: pinned client-cache objective labels exported with
+-- tools/export-current-combat-objectives.cjs. Keep these separate from the
+-- synthetic canonical-name audit above: that audit cannot detect proxy credit.
+if arg and arg[2] then
+    local source=assert(io.open(arg[2],"r"))
+    local cases,called,portraits,proxy,nonCombat,missing=0,0,0,0,0,0
+    for line in source:lines() do
+        local q,oid,credit,label=line:match("^(%d+)\t(%d+)\t(%d+)\t([^\r\n]+)")
+        assert(label,"invalid current objective record")
+        q,oid,credit=tonumber(q),tonumber(oid),tonumber(credit)
+        if AT.ForeverLevelGuideQuests[q] then
+            local objective={type="monster",objectiveID=oid,npcID=credit}
+            local names,ids=AT.GetQuestCombatSources(q,objective,label)
+            local direct,directID
+            if not names then direct,directID=AT.GetQuestKillMobName(q,objective,label) end
+            cases=cases+1
+            local hasPortrait=false
+            if names then
+                proxy=proxy+1
+                for _,name in ipairs(names) do
+                    if AT.GetQuestMobDisplayID(name,true,q,nil,ids[name]) then hasPortrait=true end
+                end
+            elseif direct then hasPortrait=AT.GetQuestMobDisplayID(direct,true,q,nil,directID)~=nil end
+            if names or direct then
+                called=called+1
+                if hasPortrait then portraits=portraits+1 end
+            elseif AT.GetQuestObjectiveNPC(q,objective,label) then nonCombat=nonCombat+1
+            else missing=missing+1 end
+        end
+    end
+    source:close()
+    print(string.format("current_labeled_counters=%d macro_targets=%d portraits=%d verified_proxy_rows=%d known_interactions=%d unclassified=%d",
+        cases,called,portraits,proxy,nonCombat,missing))
+end
+

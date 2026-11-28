@@ -1746,6 +1746,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
         hit:Show()
     end
     local function addObjectiveWithMobs(label,names,done,sourceItem,explicitNPC)
+        local function targetID(name)
+            if type(explicitNPC)=="table" then return explicitNPC[name] end
+            return explicitNPC
+        end
         local stride=inlineMobSize+3
         local cap=math.max(90,width-(hasItem and 62 or 24))
         local cols=math.max(1,math.min(4,math.floor((cap-95)/stride)))
@@ -1761,9 +1765,9 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
         local objective,y,h
         if done then objective,y,h=add(label,indent,.64,.78,.68)
         else objective,y,h=add(label,indent) end
-        addObjectiveMobHit(objective,names[1],indent,y,h,nil,sourceItem,explicitNPC)
+        addObjectiveMobHit(objective,names[1],indent,y,h,nil,sourceItem,targetID(names[1]))
         for i=1,direct do
-            addObjectiveMobIcon(names[i],nil,12+(i-1)%cols*stride,y+math.floor((i-1)/cols)*stride,nil,sourceItem,explicitNPC)
+            addObjectiveMobIcon(names[i],nil,12+(i-1)%cols*stride,y+math.floor((i-1)/cols)*stride,nil,sourceItem,targetID(names[i]))
         end
         if overflow then addObjectiveMobIcon(nil,overflow,12+direct*stride,y) end
         height=math.max(height,y+math.ceil(units/cols)*stride+2)
@@ -1830,9 +1834,12 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 local done=field(o,"finished")==true
                 local bullet=done and not theme.minimal and "|cff8bd1a2+|r " or ""
                 local names=call(AT.GetQuestDropMobNames,item,row.id)
+                local combatNames,combatIDs
+                if not item and not done then combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label) end
                 local findNpc,findId,findDisplay
                 if not item and not done then findNpc,findId,findDisplay=call(AT.GetQuestObjectiveNPC,row.id,o,label) end
                 if vendor then addObjectiveWithNPC(label,vendor,npc,display,item,done)
+                elseif combatNames then addObjectiveWithMobs(bullet..label,combatNames,done,nil,combatIDs)
                 elseif findNpc then addObjectiveWithNPC(label,findNpc,findId,findDisplay,nil,done,objectiveIndex)
                 elseif kill then addObjectiveWithMobs(bullet..label,{kill},done,nil,killNpc)
                 elseif names and #names>0 then addObjectiveWithMobs(bullet..label,names,done,item)

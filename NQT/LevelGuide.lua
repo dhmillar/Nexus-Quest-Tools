@@ -1384,7 +1384,13 @@ function AT.GetLevelGuideObjectiveRows(qid)
                     :gsub("^%s*%d+%s*/%s*%d+[%s:]+",""):gsub("[%s:(]*%d+%s*/%s*%d+%)?%s*$",""):gsub(":%s*$","")
                 local nativeNPC=field(o,"npcID") or field(o,"creatureID") or field(o,"monsterID")
                 local knownMob,resolved=safe(AT.GetQuestKillMobName,qid,o,value)
-                local isKill=kind=="kill" or kind=="monster" and (knownMob or
+                local combatNames,combatIDs=safe(AT.GetQuestCombatSources,qid,o,value)
+                if combatNames then
+                    knownMob=combatNames[1]
+                    resolved=combatIDs[knownMob]
+                    nativeNPC=nil -- never use the credit creature as portrait fallback
+                end
+                local isKill=combatNames~=nil or kind=="kill" or kind=="monster" and (knownMob or
                     subject:lower():match("%s+slain$") or subject:lower():match("^kill%s") or subject:lower():match("^defeat%s"))
                 local item=kind=="item" and (safe(AT.ResolveRankQuestObjectiveItem,qid,o,value)
                     or field(o,"itemID") or field(o,"itemId") or safe(AT.GetKnownQuestDropItem,qid,subject))

@@ -22,6 +22,15 @@ assert(yes and live[1].text=="Special live item: 0/1" and live[1].display==4269)
 active[93444]={{type="item",itemID=112233,text="Completely different item: 0/1",finished=false}}
 live,yes=AT.GetLevelGuideObjectiveRows(93444)
 assert(yes and not live[1].display and live[1].icon==1122330,"unknown or different things retain exact item art")
+active[3520]={{type="monster",objectiveID=382468,npcID=8612,text="0/3 Screecher Spirits collected"}}
+live,yes=AT.GetLevelGuideObjectiveRows(3520)
+assert(yes and live[1].npc==5307 and live[1].mob=="Vale Screecher" and live[1].display==2699)
+active[3520][1].objectiveID=99999
+live,yes=AT.GetLevelGuideObjectiveRows(3520)
+assert(yes and not live[1].npc and not live[1].mob)
+active[93949]={{type="monster",objectiveID=468000,npcID=257066,text="Enchanted Skyhopper Exterminated: 0/8"}}
+live,yes=AT.GetLevelGuideObjectiveRows(93949)
+assert(yes and live[1].mob=="Skyhopper" and not live[1].npc and live[1].display==139940)
 active={}
 print("PASS real Level Guide objective rows resolve NQTDB kill/collection portraits and keep live text and item fallback")
 if arg and arg[1] then

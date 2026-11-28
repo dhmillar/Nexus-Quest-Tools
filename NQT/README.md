@@ -1,4 +1,4 @@
-# Nexus Quest Tools 1.5.367
+# Nexus Quest Tools 1.5.368
 For World of Warcraft: Forever 1.60.1 (interface 16001). Uses the Blizzard quest tracker and a native character-specific action-bar macro. Quest data and tracking are standalone; Questie and QuestieDB are not used.
 
 **Rank Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Rank Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.
@@ -350,7 +350,7 @@ Level Guide filters out catalog-only internal placeholders such as <NYI>, <UNUSE
 
 The pinned November 27 Forever client export corrects Treaty Obligations and Fledgling Rescue from level 51 to level 41. Both retain minimum level 40, their exact objective IDs and their client faction masks. Their verified coin rewards are now available in Level Guide. The two numeric corrections can be reproduced with `tools/reconcile-forever-hinterlands-levels.cjs` and the existing quest-rewards importer.
 
-Level Guide objective details now use the same verified monster portraits as Rank Quest for kill and collection objectives, while keeping the original item icon when no exact drop-source portrait is available.
+Level Guide objective details use the same verified monster portraits as Rank Quest for kill and collection objectives. Rank Quest can also offer the actual enemies for selected counters that credit a different creature: the two screechers for Screecher Spirits, Theldren for The Challenge, and Skyhopper for Bugged. Click the exact creature portrait to set its macro. A verified name can still be targeted when its model is unknown; quest objects and scripted credits are not guessed as targets.
 
 If a quest mob lacks a portrait, NQTDB can supply an actual model listed for that exact Forever creature ID. Where a mob has several equally common appearances, the log shows one of those appearances until a live target portrait is available. Hidden quest-credit units are excluded.
 

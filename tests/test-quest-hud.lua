@@ -634,6 +634,58 @@ do
     AT.RefreshQuestHUD()
     print("PASS exact named object loot sources on matching Rank Quest rows without percentages")
 end
+do
+    local orig,loc,click=C_QuestLog.GetQuestObjectives,GetLocale,AT.SetQuestMobTarget
+    local itemInfo=GetQuestLogSpecialItemInfo
+    local used=entries[5]
+    local origCombat,origDisplay=AT.GetQuestCombatSources,AT.GetQuestMobDisplayID
+    local current={}
+    assert(loadfile("NQT/QuestMobData.lua"))("NQT",current)
+    assert(loadfile("NQT/NQTDB.lua"))("NQT",current)
+    assert(loadfile("NQT/QuestMobs.lua"))("NQT",current)
+    AT.GetQuestCombatSources,AT.GetQuestMobDisplayID=current.GetQuestCombatSources,current.GetQuestMobDisplayID
+    GetLocale=function()return "enUS" end
+    local chosen
+    AT.SetQuestMobTarget=function(name) chosen=name;return true end
+    entries[5]={questID=3520,title="Screecher Spirits"}
+    dest[3520]=1
+    GetQuestLogSpecialItemInfo=function(index)
+        if entries[index].questID==3520 then return "|Hitem:10699|h[Yeh'kinya's Bramble]|h",987,0 end
+        return itemInfo(index)
+    end
+    local objectiveID=382468
+    C_QuestLog.GetQuestObjectives=function(q)
+       if q==3520 then
+           return {{type="monster",objectiveID=objectiveID,npcID=8612,text="0/3 Screecher Spirits collected",finished=false}}
+       end
+       return orig(q)
+    end
+    AT.RefreshQuestHUD()
+    local view=assert(find("Screecher Spirits"))
+    local icons=assert(view.objectiveMobIcons)
+    assert(icons[1].mobName=="Vale Screecher" and icons[1].npcID==5307 and icons[1].displayID==2699)
+    assert(icons[2].mobName=="Rogue Vale Screecher" and icons[2].npcID==5308 and icons[2].displayID==3204)
+    assert(view.objectives[1].text=="0/3 Screecher Spirits collected","keep the native objective label")
+    icons[1].scripts.OnClick(icons[1],"LeftButton");assert(chosen=="Vale Screecher")
+    icons[2].scripts.OnClick(icons[2],"LeftButton");assert(chosen=="Rogue Vale Screecher")
+    view.objectiveMobHits[1].scripts.OnClick(view.objectiveMobHits[1],"LeftButton");assert(chosen=="Vale Screecher")
+    objectiveID=382469; AT.RefreshQuestHUD()
+    assert(not icons[1].shown and not icons[2].shown,"conflicting native objective must hide preparation targets")
+    local names,ids=current.GetQuestCombatSources(9015,{type="monster",objectiveID=381116,npcID=16166},"Theldren's Team Defeated: 0/1")
+    assert(names[1]=="Theldren" and ids.Theldren==16059 and current.GetQuestMobDisplayID("Theldren",true,9015,nil,16059)==15981)
+    names,ids=current.GetQuestCombatSources(93949,{type="monster",objectiveID=468000,npcID=257066},"Enchanted Skyhopper Exterminated: 0/8")
+    assert(#names==1 and names[1]=="Skyhopper" and ids.Skyhopper==false,"one macro name, no falsely precise creature ID")
+    assert(current.GetQuestMobDisplayID("Skyhopper",true,93949,nil,ids.Skyhopper)==139940)
+    assert(not current.GetQuestCombatSources(93949,{type="event",objectiveID=468001},"Enchanted Skyhopper Exterminated: 0/8"))
+    assert(current.GetQuestKillMobName(86814,{type="monster",npcID=235892},"Prince Halanox slain: 0/1")=="Prince Halanox")
+    assert(current.GetQuestKillMobName(95924,{type="monster",npcID=261786},"Ironhide Ravasaurs slain: 0/9")=="Ironhide Ravasaur")
+    assert(not current.GetQuestMobDisplayID("Ironhide Ravasaur",true,95924,nil,261786),"do not substitute another creature's model")
+    C_QuestLog.GetQuestObjectives,GetLocale,AT.SetQuestMobTarget,GetQuestLogSpecialItemInfo=orig,loc,click,itemInfo
+    entries[5],AT.GetQuestCombatSources,AT.GetQuestMobDisplayID=used,origCombat,origDisplay
+    dest[3520]=nil
+    AT.RefreshQuestHUD()
+    print("PASS Screecher Spirits sets either exact living creature from clickable Rank Quest portraits; conflicting credit rejected")
+end
 local hud=objs[1]
 assert(hud.shown and find("Acquired in Stranglethorn") and find("A flight to Duskwood") and not find("Only in Duskwood"))
 local row=find("Acquired in Stranglethorn")
@@ -2916,7 +2968,7 @@ do
             end
         end
     end
-    assert(idCount==398 and pairCount==402 and groupCount==28)
+    assert(idCount==402 and pairCount==410 and groupCount==28)
     IsInInstance=function()return false,"none"end
     C_QuestLog.GetNextWaypoint=function()return 1 end
     C_QuestLog.GetQuestTagInfo=function()return nil end
@@ -2948,5 +3000,5 @@ do
     assert(AT.ForeverDungeonName(nil,"The Temple of Atal'Hakkar")=="Sunken Temple")
     entries,IsInInstance,C_QuestLog.GetNextWaypoint,C_QuestLog.GetQuestTagInfo=base,doneBefore,beforeWP,beforeTags
     C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo=beforeTotal,beforeInfo
-    print("PASS 398 exact quests file in their 28 dungeon families from any zone; 402 memberships, wings, multi-dungeon quests and outdoor exclusions")
+    print("PASS 402 exact quests file in their 28 dungeon families from any zone; 410 memberships, wings, multi-dungeon quests and outdoor exclusions")
 end

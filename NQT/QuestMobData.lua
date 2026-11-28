@@ -6554,6 +6554,7 @@ AT.QuestMobData={ creatures={
     [232216]={"Rahuz",0,0,"",123260},
     [232556]={"Drake",0,0,"",6371},
     [232557]={"Drake",0,0,"",114765},
+    [235892]={"Prince Halanox",0,0,""}, -- verified Forever quest #86814; exact model unavailable
     [235903]={"Ekkal",50,50,"normal",5851},
     [236028]={"Honey Wasp",0,0,"",13095},
     [236573]={"Gatekeeper Rageroar",0,0,""},
@@ -7746,6 +7747,7 @@ AT.QuestMobData={ creatures={
     [261662]={"Old Ironfang",0,0,""},
     [261710]={"Twilight Brute",39,40,"normal",10714},
     [261711]={"Empowered Brute",38,39,"normal",142910},
+    [261786]={"Ironhide Ravasaur",0,0,""}, -- verified Forever quest #95924; exact model unavailable
     [261809]={"Nanaya",0,0,"",143832},
     [261811]={"Tor'Rel",0,0,"",143039},
     [261812]={"Thunderhoof",0,0,""},

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.368 - 2026-11-28
+
+- Added verified macro targets to Screecher Spirits (both screecher types), The Challenge, and Bugged, without targeting the hidden objective-credit creature.
+- Resolved exact target names for Prince Halanox and Ironhide Ravasaur without guessing portraits.
+- Audited all 1,021 bundled kill pairs and added a reproducible pass over current client-observed counter labels to separate verified macro targets from unresolved or scripted rows.
+
 ## 1.5.367 - 2026-11-28
 
 - Verified 15 additional NPC objective identities across 10 quests, with matching Level Guide and Rank Quest portraits.

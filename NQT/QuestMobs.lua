@@ -269,6 +269,50 @@ function AT.GetQuestObjectiveNPC(qid,objective,label)
         end
     end
 end
+-- Some monster counters credit a proxy (a spirit or a whole encounter),
+-- not the living enemy the player should target. Exact Forever quest-cache
+-- and item-use witnesses, Efficient Games CC BY 4.0:
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf
+local combatSources={
+    -- Bramble #10699: five advancing casts on #5307/#5308 in builds 70938/71091.
+    [3520]={382468,8612,"screecher spirits collected",{5307,5308}},
+    -- The cached quest orders players to slay Theldren in the Ring of Law.
+    [9015]={381116,16166,"theldren's team defeated",{16059}},
+    -- Native instructions explicitly say to kill Skyhoppers in Valanaar.
+    -- Both observed Forever Skyhoppers use the same name and display.
+    [93949]={468000,257066,"enchanted skyhopper exterminated",{251314,251727}},
+}
+function AT.GetQuestCombatSources(qid,objective,label)
+    if not english() or not pos(qid) or not public(objective,"table") then return end
+    local r=combatSources[qid]
+    if not r then return end
+    local kind=objective.type
+    if not public(kind,"string") or (kind~="monster" and kind~="kill" and kind~="event") then return end
+    local line=cleanObjective(label)
+    if not line or line:gsub("[%.!]+$","")~=r[3] then return end
+    for _,k in ipairs({"objectiveID","objectiveId","npcID","creatureID","monsterID"}) do
+        local v=objective[k]
+        local want=(k=="objectiveID" or k=="objectiveId") and r[1] or r[2]
+        if not public(v,"nil") and (not pos(v) or v~=want) then return end
+    end
+    local names,ids={},{}
+    for _,id in ipairs(r[4]) do
+        local row=mob(id)
+        if row then
+            local name=row[1]
+            if ids[name]==nil then
+                names[#names+1]=name
+                ids[name]=id
+            else
+                -- A name-based macro can intentionally cover equivalent
+                -- targets, but don't claim a specific ID for that name.
+                ids[name]=false
+            end
+        end
+    end
+    if #names>0 then return names,ids end
+end
+
 function AT.GetQuestKillMobName(qid,objective,label)
     if not english() or not pos(qid) or not public(objective,"table") then return end
     local kind=objective.type
