@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.374 - 2026-11-28
+
+- Add eight confirmed quest interaction targets: Elrick, Ysida Harmon, Mordent Evenshade, Katherine the Pure, Ott, Felflick, Enho Runehoof, and Maruke.
+- Resolve independently verified hidden interaction credits to the actual NPC, without targeting hidden credit units or other creatures.
+
 ## 1.5.373 - 2026-11-28
 
 - Add 33 verified outdoor approach points to seven objective rows across six quests. Keep native waypoints and objectives first.

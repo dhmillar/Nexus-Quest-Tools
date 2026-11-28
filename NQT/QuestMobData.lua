@@ -6358,6 +6358,7 @@ AT.QuestMobData={ creatures={
     [15686]={"Auctioneer Rhyker",50,50,"normal",15781},
     [15991]={"Lady Dena Kennedy",0,0,"",15947},
     [16014]={"Mux Manascrambler",60,60,"normal",15998},
+    [16031]={"Ysida Harmon",0,0,""},
     [16043]={"Magma Lord Bokk",0,0,"",16021},
     [16059]={"Theldren",0,0,""},
     [16068]={"Larva",1,1,"normal",9904},

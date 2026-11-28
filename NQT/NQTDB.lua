@@ -6057,7 +6057,7 @@ db.NativeQuestRewards={
 -- From Efficient Games build 1.60.1.71139 quest-cache facts (CC BY 4.0).
 -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139/quests.enUS.json
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
--- Exact quest objective ID, creature ID, and canonical English objective label.
+-- Exact quest objective ID, creature ID, canonical English objective label, and optional validated credit ID.
 db.ExactInteractionObjectives={
  [5621]={{382626,12429,"Heal and fortify Sentinel Shaya"}},
  [5624]={{382847,12423,"Heal and fortify Guard Roberts"}},
@@ -6067,10 +6067,13 @@ db.ExactInteractionObjectives={
  [5727]={{480284,3216,"Gauge Neeru Fireblade's reaction"}},
  [8746]={{384764,15664,"Find Metzen the Reindeer and rescue him"}},
  [8762]={{381589,15664,"Find Metzen the Reindeer and rescue him"}},
+ [8945]={{381321,16031,"Ysida freed"}},
  [78261]={{477011,4086,"Find Veenix"}},
  [79495]={{446337,15664,"Find Metzen the Reindeer and rescue him"}},
  [79945]={{446867,5492,"Report back to Katherine the Pure"}},
+ [79946]={{446962,5492,"Learn more about Aeonas from Katherine",218238}},
  [81764]={{448779,221575,"Travel to Theramore and find the mysterious merchant."}},
+ [81765]={{448780,221575,"Speak with Elrick and learn more"}},
  [90750]={{472779,251320,"Speak with the worker"}},
  [90902]={{461780,259377,"Injured Deathguard healed"}},
  [91209]={{462329,246152,"Report to Shari Stilwell in Brill"}},
@@ -6079,6 +6082,7 @@ db.ExactInteractionObjectives={
  [92514]={{464991,251902,"Speak with Illaya Amberwind"},{468024,254089,"Speak with the Innkeeper"}},
  [92679]={{465404,252800,"Find Aamelia Windfield"}},
  [92947]={{465935,253576,"Report to Hyusaa Quickbreeze"}},
+ [93016]={{465957,253471,"Speak with Mordent Evenshade",253623}},
  [93461]={{466633,251903,"Speak with Rathiril Sunlance"},{468023,254089,"Speak with the Innkeeper"}},
  [93615]={{466998,255685,"Solstice found"},{467060,255771,"Whisperfur found"},{467061,255773,"Brie found"}},
  [93739]={{479025,10540,"Speak with Vol'jin"},{479026,3057,"Speak with Cairne Bloodhoof"}},
@@ -6087,9 +6091,12 @@ db.ExactInteractionObjectives={
  [93963]={{479018,7937,"Speak with High Tinker Mekkatorque"},{479019,2784,"Speak with King Magni Bronzebeard"},{479020,7999,"Speak with Tyrande Whisperwind"}},
  [94369]={{468449,252476,"Speak with Talaanis Shadowsong"}},
  [94887]={{469306,257250,"Marshal Ryan found"}},
+ [95125]={{469964,3539,"Watch Ott craft the blade",259966}},
  [95194]={{470472,260146,"Find Shaw's Agent in Theramore"}},
  [95196]={{470209,260146,"Speak with Sully"}},
  [95647]={{471712,262681,"Learn what happened to Ardin Grassman"}},
+ [96322]={{472838,263757,"Decide What to do with Felflick",264707}},
+ [96622]={{473759,265862,"Poultice Delivered to Enho",265899},{473760,265895,"Poultice Delivered to Maruke",265900}},
  [96997]={{474689,267357,"Red Skeletal Horse"},{474690,267364,"Brown Skeletal Horse"},{474691,267358,"Blue Skeletal Horse"},{474740,267354,"Black Skeletal Horse"}},
  [99435]={{480182,12580,"Reginald's March"}},
 }
