@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.372 - 2026-11-28
+
+- Add fourteen verified Alliance quest-giver locations to Level Guide and Share Verify.
+- Keep the current walking path when crossing outdoor map boundaries if its verified target is unchanged, even if a new quest point appears on the next map.
+
 ## 1.5.371 - 2026-11-28
 
 - Try a verified backup approach when neither the native objective point nor exact backup point is walkable. Stop on proven terrain rather than drawing across a final unverified gap.

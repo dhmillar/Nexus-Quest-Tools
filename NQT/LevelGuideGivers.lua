@@ -5399,4 +5399,23 @@ AT.LevelGuideMoreOffers={
  [99258]={{2652,0.459,0.783,0,255486,"Historian Biraxas",0}},
  [99411]={{1412,0.4725,0.5774,0,277182,"Ahab Wheathoof",0}},
  [99670]={{2482,0.6893,0.5061,0,40833,"Tiala Whitemane",0}},
+-- BEGIN NQT latest verified offer supplement
+-- Exact NPC offer witnesses, Efficient Games Forever 1.60.1.71139, CC BY 4.0.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139
+-- Verify matching client title, faction, coordinate and independent entity identity.
+ [261]={{1443,0.6649,0.0786,1,1182,"Brother Anton",0}},
+ [279]={{1437,0.0832,0.5859,1,1242,"Karl Boran",0}},
+ [1053]={{1424,0.5144,0.585,1,3980,"Raleigh the Devout",0}},
+ [1382]={{1443,0.6672,0.1095,1,5396,"Captain Pentigast",0}},
+ [1385]={{1443,0.6672,0.1095,1,5396,"Captain Pentigast",0}},
+ [1598]={{1429,0.4988,0.4275,1,459,"Drusilla La Salle",0}},
+ [2924]={{1455,0.6816,0.4636,1,6169,"Klockmort Spannerspan",0}},
+ [92834]={{2521,0.6657,0.7994,1,252475,"Elaadrin Evengale",0}},
+ [92860]={{2521,0.6657,0.7994,1,252475,"Elaadrin Evengale",0}},
+ [93224]={{1443,0.6672,0.1095,1,5396,"Captain Pentigast",0}},
+ [94369]={{2521,0.6657,0.7994,1,252475,"Elaadrin Evengale",0}},
+ [96085]={{2548,0.6173,0.8331,1,262031,"Sister Rowland",0}},
+ [98197]={{1437,0.1012,0.5682,1,2086,"Valstag Ironjaw",0}},
+ [98815]={{1437,0.0852,0.5581,1,2094,"James Halloran",0}},
+-- END NQT latest verified offer supplement
 }

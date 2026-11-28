@@ -155,6 +155,18 @@ end
 navSource="order";ready=false
 local path=atStart()
 local oldResolver=AT.GetFocusedQuestRouteTargets
+-- Other objective POIs can change on a chart seam while the exact active pin
+-- remains in the list. That must not throw away the verified walking suffix.
+function AT.GetFocusedQuestRouteTargets(map)
+ local id,pts,back=oldResolver(map)
+ if map==bump then local u,v=mp(517,1598.5);pts[#pts+1]={map=dest,x=u,y=v} end
+ return id,pts,back
+end
+stepOver(path)
+assert(AT.snapshot and AT.snapshot.path==path and #pending==0,"irrelevant POI on new chart restarted a valid route")
+AT.RefreshQuestRoute();assert(AT.snapshot and AT.snapshot.path==path and #pending==0,"seam carry queued duplicate work")
+AT.GetFocusedQuestRouteTargets=oldResolver
+path=atStart()
 function AT.GetFocusedQuestRouteTargets(map)
  if map==bump then
   local u,v=mp(517,1598.5)

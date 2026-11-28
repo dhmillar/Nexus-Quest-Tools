@@ -579,7 +579,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     local now = time()
     if lastPublished and (lastPublished.quest~=quest or lastPublished.turnIn~=cache.turnIn
         or lastPublished.api~=api or lastPublished.nav~=nav
-        or (lastPublished.key~=cache.key and (lastPublished.map~=from.map or not includesTarget(cache,lastPublished.target)))) then
+        or (lastPublished.key~=cache.key and not includesTarget(cache,lastPublished.target))) then
         lastPublished=nil
     end
     if lastPublished and lastPublished.map~=from.map then
@@ -588,6 +588,9 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             -- A verified dry origin and unchanged destination can keep its
             -- already-planned suffix when only the UI map changes.
             state.from,state.width,state.height=from,width,height
+            -- The active endpoint was revalidated above. A chart-specific POI
+            -- can enter/leave the candidate list without changing this walk.
+            state.key,lastPublished.key=cache.key,cache.key
             lastPublished.map=from.map
         else
             lastPublished=nil
