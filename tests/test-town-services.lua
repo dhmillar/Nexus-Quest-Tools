@@ -6,6 +6,10 @@ local AT={db={enabled=true},TownServiceData={
     {map=10,id=14,name="Neighbor repair",role="repair",x=.68,y=.5,faction=1},
     {map=11,id=15,name="Closer in the same world",role="repair",x=.54,y=.5,faction=1},
     {map=40,id=16,name="Unrelated continent",role="repair",x=.51,y=.5,faction=1},
+    {map=92,id=200,name="Village Alchemist",role="profession",group="Alchemy",x=.94,y=.94,faction=1},
+    {map=92,id=201,name="Village Class Trainer",role="class",group="Rogue",x=.95,y=.94,faction=2},
+    {map=40,id=202,name="Other-world Stable Master",role="stable",x=.94,y=.94,faction=1},
+    {map=92,id=203,name="Village Reagents",role="reagent",x=.94,y=.96,faction=1,shop=true},
     {map=1453,id=20,name="City Flights",role="flight",x=.6,y=.6,faction=1},
     {map=1453,id=21,name="Stormwind Mage",role="class",group="Mage",x=.56,y=.6,faction=1},
     {map=1453,id=22,name="Stormwind Rogue",role="class",group="Rogue",x=.51,y=.6,faction=1},
@@ -441,4 +445,26 @@ do
     assert(seen.Cylania==1 and seen.Anadyia==1 and seen.Vinasia==1 and seen.Andrus==1 and not seen["아나디야"],
         "duplicate legacy map pins and mixed locales cannot leak into Darnassus results")
     print("PASS Darnassus Classic topics, current role sightings, and canonical name/identity")
+end
+
+
+do
+    map,x,y=92,.50,.50
+    if not main:IsShown() then AT.ToggleTownServices() end
+    fire("ZONE_CHANGED_NEW_AREA")
+    assert(not button("Profession Trainers"),"no trainer category on the far side of the same zone")
+    x,y=.9,.9
+    main.scripts.OnUpdate(main,1.5)
+    assert(button("Profession Trainers") and button("Reagents"),"walking in range shows local specialties")
+    assert(not button("Class Trainers") and not button("Stable Masters"),"no foreign-faction or other-world categories")
+    if unavailable("Show") then toggleUnavailable("Show") end
+    assert(not button("Class Trainers"),"irrelevant specialties stay absent even when unavailable rows are shown")
+    click("Profession Trainers")
+    assert(button("Village Alchemist") and not AT.GetTownServiceWaypoint(),"the category opens NPC choices without automatically picking a pin")
+    click("Village Alchemist");assert(AT.GetTownServiceWaypoint().name=="Village Alchemist")
+    x,y=.5,.5
+    main.scripts.OnUpdate(main,1.5)
+    assert(not button("Profession Trainers") and not button("Village Alchemist") and AT.GetTownServiceWaypoint(),
+        "the nearby list updates with movement without clearing a waypoint the user already chose")
+    print("PASS local categories and results follow movement, faction, and world without replacing manual navigation")
 end

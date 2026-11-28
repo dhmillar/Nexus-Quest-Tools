@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.343 - 2026-11-28
+
+- Small-town Nearby Services adds categories such as Profession Trainers and Reagents only when a usable NPC is within range. The categories update as you move, respect faction and map limits, and leave an existing waypoint in place.
+
 ## 1.5.342 - 2026-11-28
 
 - Waypoint route lines are blue on the minimap and world map, including Nearby Services and its direct bearing. Quest routes and turn-in colors are unchanged.

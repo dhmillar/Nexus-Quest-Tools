@@ -28,6 +28,9 @@ local categories={
     {"blackmarket","Black Market","INV_Misc_Coin_01"},{"spirithealer","Spirit Healers","Spell_Holy_Resurrection"},
 }
 local localOrder={2,3,4,5,6,1}
+local localRoles={}
+for _,i in ipairs(localOrder) do localRoles[categories[i][1]]=true end
+local localServiceRadius=600 -- Keep nonessential services local, not zone-wide.
 local byRole={}
 for _,r in ipairs(categories) do byRole[r[1]]=r end
 local mapKind=Enum and Enum.UIMapType or {}
@@ -244,8 +247,6 @@ local function queryServices()
     if query and query.map==map and query.bestMap==bestMap and query.capital==capital
         and query.px==px and query.py==py and query.faction==faction
         and (not finite(now) or not finite(query.at) or now-query.at<15) then return query.lists end
-    local localRoles={}
-    for _,i in ipairs(localOrder) do localRoles[categories[i][1]]=true end
     local here,wx,wy=world(map,px,py)
     local width,height=call(C_Map and C_Map.GetMapWorldSize,map)
     local data=dataset()
@@ -261,7 +262,7 @@ local function queryServices()
         current=parent
     end
     local function consider(r)
-        if not inFaction(r,faction) or not capital and not localRoles[r.role] and not r.shop and aliases[r.role]~="vendor" then return end
+        if not inFaction(r,faction) then return end
         local cap=r.city or places[r.map]
         if cap==nil then cap=city(r.map) or false; places[r.map]=cap end
         local eligible=capital and cap==capital or not capital and (not cap or r.map==map)
@@ -290,7 +291,7 @@ local function queryServices()
             local rows=lists[kind] or {};lists[kind]=rows
             rows[#rows+1]=result
         end
-        if capital or localRoles[r.role] then collect(r.role) end
+        if capital or localRoles[r.role] or d and d<=localServiceRadius then collect(r.role) end
         if r.role~="vendor" and (r.shop or aliases[r.role]=="vendor") then collect("vendor") end
     end
     -- Skip unrelated maps before testing hundreds of normalized rows.
@@ -336,14 +337,14 @@ local function queryServices()
                     local d
                     if currentWorld and targetWorld then d=math.sqrt((tx-ox)^2+(ty-oy)^2)
                     elseif axis then d=math.sqrt(((x-r.x)*mw)^2+((y-r.y)*mh)^2) end
-                    if capital or d and d<=600 then
+                    if capital or d and d<=localServiceRadius then
                         local row={map=m,id=r.id,name=r.name,role=r.role,group=r.group,x=r.x,y=r.y,
                             distance=d,rank=d or math.huge,classicReference=true}
                         local function collect(kind)
                             local rows=references[kind] or {}; references[kind]=rows
                             rows[#rows+1]=row
                         end
-                        if capital or localRoles[r.role] then collect(r.role) end
+                        collect(r.role)
                         if r.role~="vendor" and aliases[r.role]=="vendor" then collect("vendor") end
                     end
                 end
@@ -808,7 +809,7 @@ local function choose(role,group,activateNearest)
     selected,selectedGroup=role,group
     results=AT.FindTownServices(role,group)
     if listScroll then listScroll:SetVerticalScroll(0) end
-    if activateNearest and not activeCapital and results[1] and not results[1].classicReference then
+    if activateNearest and not activeCapital and localRoles[role] and results[1] and not results[1].classicReference then
         AT.TrackTownService(results[1])
     elseif render then render() end
 end
@@ -870,7 +871,16 @@ render=function()
         if not guard or #options<=#localOrder then
             for _,c in ipairs(categories) do if not included[c[1]] then options[#options+1]=c end end
         end
-    else for _,i in ipairs(localOrder) do options[#options+1]=categories[i] end end
+    else
+        for _,i in ipairs(localOrder) do options[#options+1]=categories[i] end
+        for _,cat in ipairs(categories) do
+            local role=cat[1]
+            if not localRoles[role] and ((lists[role] and #lists[role]>0)
+                or (lists.classicReferences and lists.classicReferences[role] and #lists.classicReferences[role]>0)) then
+                options[#options+1]=cat
+            end
+        end
+    end
     local live,unavailable={},{}
     for _,cat in ipairs(options) do
         local filter=clean(cat[4])
