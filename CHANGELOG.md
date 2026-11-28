@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.373 - 2026-11-28
+
+- Add 33 verified outdoor approach points to seven objective rows across six quests. Keep native waypoints and objectives first.
+- Add two verified interaction targets: Neeru Fireblade and Reginald Windsor. Do not treat them as combat objectives.
+
 ## 1.5.372 - 2026-11-28
 
 - Add fourteen verified Alliance quest-giver locations to Level Guide and Share Verify.

@@ -10,6 +10,8 @@ const out=['-- BEGIN NQTDB exact interaction objectives (generated)','-- From Ef
 // the native cache marking the objective as 'monster'. Require an exact
 // quest, objective and NPC identity and the literal interaction text.
 const interactionCounter=new Map([
+ ['5727:480284:3216','Gauge Neeru Fireblade\'s reaction'],
+ ['99435:480182:12580','Reginald\'s March'],
  ['5621:382626:12429','Heal and fortify Sentinel Shaya'],
  ['8746:384764:15664','Find Metzen the Reindeer and rescue him'],
  ['8762:381589:15664','Find Metzen the Reindeer and rescue him'],
