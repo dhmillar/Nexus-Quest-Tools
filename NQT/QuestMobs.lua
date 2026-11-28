@@ -325,6 +325,17 @@ function AT.GetQuestKillMobName(qid,objective,label)
     end
     local data=AT.QuestMobData
     local subject=killSubject(line) or (kind=="kill" and line)
+    local exact=data and data.killLabels[qid] and data.killLabels[qid][line]
+    if exact then
+        -- Quest-scoped labels can abbreviate a creature's full name.
+        -- Accept the mapping only when every supplied identity agrees.
+        for _,key in ipairs({"npcID","creatureID","monsterID"}) do
+            local candidate=objective[key]
+            if not public(candidate,"nil") and (not pos(candidate) or candidate~=exact) then return end
+        end
+        local e=mob(exact)
+        return e and e[1],e and exact
+    end
     for _,key in ipairs({"npcID","creatureID","monsterID"}) do
         local candidate=objective[key]
         if pos(candidate) then
@@ -341,8 +352,6 @@ function AT.GetQuestKillMobName(qid,objective,label)
             break
         end
     end
-    local exact=data and data.killLabels[qid] and data.killLabels[qid][line]
-    if exact then local e=mob(exact);return e and e[1],exact end
     -- Some live monster objectives give only a creature name and count.
     -- Resolve those labels against this quest's exact listed targets only.
     local bare=not subject

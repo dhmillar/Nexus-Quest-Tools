@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.369 - 2026-11-28
+
+- Restored two exact portrait macro targets for Drawing Down the Malevolent, preserving creature identity checks.
+- Added six verified non-hostile NPC objective portraits without treating interaction counters as kill targets.
+- Try the next valid objective site when the nearest walking route cannot be projected. Ignore incorrect interior map responses when projecting outdoor routes.
+
 ## 1.5.368 - 2026-11-28
 
 - Added verified macro targets to Screecher Spirits (both screecher types), The Challenge, and Bugged, without targeting the hidden objective-credit creature.

@@ -686,6 +686,43 @@ do
     AT.RefreshQuestHUD()
     print("PASS Screecher Spirits sets either exact living creature from clickable Rank Quest portraits; conflicting credit rejected")
 end
+do
+    local savedEntry,oldAPI,oldLocale,oldKill,oldDisplay,oldClick=entries[5],C_QuestLog.GetQuestObjectives,
+        GetLocale,AT.GetQuestKillMobName,AT.GetQuestMobDisplayID,AT.SetQuestMobTarget
+    local current={}
+    for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do
+        assert(loadfile("NQT/"..f..".lua"))("NQT",current)
+    end
+    GetLocale=function()return "enUS" end
+    AT.GetQuestKillMobName,AT.GetQuestMobDisplayID=current.GetQuestKillMobName,current.GetQuestMobDisplayID
+    local selected
+    AT.SetQuestMobTarget=function(name)selected=name;return true end
+    entries[5]={questID=96003,title="Drawing Down the Malevolent"}
+    dest[96003]=1
+    local npc=263427
+    C_QuestLog.GetQuestObjectives=function(q)
+        if q~=96003 then return oldAPI(q) end
+        return {
+            {type="monster",objectiveID=471800,npcID=npc,text="Bethra'zel slain: 0/1"},
+            {type="monster",objectiveID=471805,npcID=263426,text="Mazzogore slain: 0/1"},
+        }
+    end
+    AT.RefreshQuestHUD()
+    local row=assert(find("Drawing Down the Malevolent"))
+    local icons=row.objectiveMobIcons
+    assert(icons[1].mobName=="Bethra'zel the Feeble" and icons[1].displayID==4426)
+    assert(icons[2].mobName=="Mazzogore the Weak" and icons[2].displayID==137433)
+    icons[1].scripts.OnClick(icons[1],"LeftButton");assert(selected=="Bethra'zel the Feeble")
+    icons[2].scripts.OnClick(icons[2],"LeftButton");assert(selected=="Mazzogore the Weak")
+    npc=263426;AT.RefreshQuestHUD()
+    assert(icons[1].mobName=="Mazzogore the Weak" and not icons[2].shown)
+    assert(not current.GetQuestKillMobName(96003,{type="monster",npcID=263427,creatureID=263426},"Bethra'zel slain: 0/1"))
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale=savedEntry,oldAPI,oldLocale
+    AT.GetQuestKillMobName,AT.GetQuestMobDisplayID,AT.SetQuestMobTarget=oldKill,oldDisplay,oldClick
+    dest[96003]=nil
+    AT.RefreshQuestHUD()
+    print("PASS exact abbreviated kill labels, real portraits and click targets; contradictory native identities rejected")
+end
 local hud=objs[1]
 assert(hud.shown and find("Acquired in Stranglethorn") and find("A flight to Duskwood") and not find("Only in Duskwood"))
 local row=find("Acquired in Stranglethorn")

@@ -456,6 +456,9 @@ local function projectOut(world,x,y,hint)
     if not finite(map) or map<1 or not p or issecretvalue and issecretvalue(p) then
         return nil,true -- The chart did not produce readable coordinates.
     end
+    -- A client may ignore a projection hint. Handle that result only through
+    -- the native-chart path below, which verifies the chart is outdoors.
+    if hint and map~=hint then return end
     local u,v=call(p.GetXY,p)
     if not(finite(u) and finite(v) and u>=0 and u<=1 and v>=0 and v<=1) then return end
     local result={map=map,x=u,y=v}
@@ -538,7 +541,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork)
                     if mayLoad and attempts<2 and totalRetries<8 then
                         attempts,totalRetries=attempts+1,totalRetries+1
                         C_Timer.After(.12*attempts,projectBatch)
-                    else callback(nil,"projection") end
+                    else callback(nil,"projection",winner) end
                     return
                 end
                 attempts=0
@@ -568,6 +571,24 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
     if #targets>256 then return nil,"budget" end
     local goals,seen,i,cancel,stopped,projectable={},{},0
     local stride=D.ny*D.cells
+    local retries=0
+    local function plan()
+        if stopped then return end
+        cancel=beginPath(D,sx,sy,nil,nil,from,targets,function(route,why,winner)
+            -- A chart can fail for one objective site only. Re-run the actual
+            -- graph search without that site, keeping original target indices.
+            -- Do not retry budgets, unknown failures, or a cancelled request.
+            if not route and why=="projection" and winner and #goals>1 and retries<2 then
+                for j,g in ipairs(goals) do
+                    if g[3]==winner then
+                        table.remove(goals,j);retries=retries+1
+                        C_Timer.After(0,plan);return
+                    end
+                end
+            end
+            callback(route,why)
+        end,goals,onWork)
+    end
     local function collect()
         if stopped then return end
         if onWork then onWork() end
@@ -576,7 +597,7 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
             local target=targets[i]
             if not target then
                 if #goals==0 then callback(nil,projectable and "unreachable" or "offmesh");return end
-                cancel=beginPath(D,sx,sy,nil,nil,from,targets,callback,goals,onWork)
+                plan()
                 return
             end
             local x,y=transform(D,target,false)

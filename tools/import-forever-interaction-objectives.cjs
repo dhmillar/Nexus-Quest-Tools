@@ -6,12 +6,24 @@ if(crypto.createHash('sha256').update(input).digest('hex')!=='a32f4cd30311c9e322
 const names=new Map(), counts=new Map();for(const a of fs.readFileSync('NQT/QuestMobData.lua','utf8').matchAll(/^\s*\[(\d+)\]=\{("(?:\\.|[^"\\])*"),\d+,\d+,[^\r\n]*\}/gm)){const name=JSON.parse(a[2]); names.set(+a[1],name);counts.set(name.toLowerCase(),(counts.get(name.toLowerCase())??0)+1);}
 const guide=fs.readFileSync('NQT/LevelGuideData.lua','utf8');let seen=0,found=0;
 const out=['-- BEGIN NQTDB exact interaction objectives (generated)','-- From Efficient Games build 1.60.1.71139 quest-cache facts (CC BY 4.0).','-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139/quests.enUS.json','-- https://efficient.games | https://creativecommons.org/licenses/by/4.0/','-- Exact quest objective ID, creature ID, and canonical English objective label.','db.ExactInteractionObjectives={'];
+// These six live objective counters name a non-hostile character despite
+// the native cache marking the objective as 'monster'. Require an exact
+// quest, objective and NPC identity and the literal interaction text.
+const interactionCounter=new Map([
+ ['5624:382847:12423','Heal and fortify Guard Roberts'],
+ ['5625:382849:12427','Heal and fortify Mountaineer Dolf'],
+ ['5648:382607:12430',"Heal and fortify Grunt Kor'ja"],
+ ['5650:383114:12428','Heal and fortify Deathguard Kel'],
+ ['90902:461780:259377','Injured Deathguard healed'],
+ ['95196:470209:260146','Speak with Sully'],
+]);
 for(const [id,r] of Object.entries(q.quests)){
  const l=guide.match(new RegExp('^ *\\['+id+'\\]=\\{[^\\n]+','m'))?.[0];
  if(!l?.includes(','+JSON.stringify(r.title)+',{')||/^(Your First |An Epic Ride$)/.test(r.title))continue;
  const a=[];
  for(const o of r.objectives??[]){
-  if(o.type!=='talkTo'||o.amount!==1||!Number.isSafeInteger(o.id)||!Number.isSafeInteger(o.objectId)||!o.text||/[|\x00-\x1f]/.test(o.text))continue;
+  const counter=o.type==='monster'&&interactionCounter.get([id,o.id,o.objectId].join(':'))===o.text;
+  if((!counter&&(o.type!=='talkTo'||o.amount!==1))||!Number.isSafeInteger(o.id)||!Number.isSafeInteger(o.objectId)||!o.text||/[|\x00-\x1f]/.test(o.text))continue;
   seen++;
   const n=names.get(o.objectId);if(!n||counts.get(n.toLowerCase())!==1||/^(?:Dead |Corpse )/i.test(n))continue;
   if(r.objectives.filter(x=>x.text?.toLowerCase()===o.text.toLowerCase()).length!==1)continue;

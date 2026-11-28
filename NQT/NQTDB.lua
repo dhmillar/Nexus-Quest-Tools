@@ -6048,10 +6048,15 @@ db.NativeQuestRewards={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Exact quest objective ID, creature ID, and canonical English objective label.
 db.ExactInteractionObjectives={
+ [5624]={{382847,12423,"Heal and fortify Guard Roberts"}},
+ [5625]={{382849,12427,"Heal and fortify Mountaineer Dolf"}},
+ [5648]={{382607,12430,"Heal and fortify Grunt Kor'ja"}},
+ [5650]={{383114,12428,"Heal and fortify Deathguard Kel"}},
  [78261]={{477011,4086,"Find Veenix"}},
  [79945]={{446867,5492,"Report back to Katherine the Pure"}},
  [81764]={{448779,221575,"Travel to Theramore and find the mysterious merchant."}},
  [90750]={{472779,251320,"Speak with the worker"}},
+ [90902]={{461780,259377,"Injured Deathguard healed"}},
  [91209]={{462329,246152,"Report to Shari Stilwell in Brill"}},
  [91294]={{462436,246389,"Speak with Hilda the Breaker"},{462437,246393,"Speak with Jorin Croge"},{462438,246394,"Speak with Ander Solliden"},{462439,246378,"Speak with Danitha Morr"}},
  [91697]={{463240,256650,"Elder Pinespeaker met"},{470295,256627,"Elder Mistpaw met"}},
@@ -6067,6 +6072,7 @@ db.ExactInteractionObjectives={
  [94369]={{468449,252476,"Speak with Talaanis Shadowsong"}},
  [94887]={{469306,257250,"Marshal Ryan found"}},
  [95194]={{470472,260146,"Find Shaw's Agent in Theramore"}},
+ [95196]={{470209,260146,"Speak with Sully"}},
  [95647]={{471712,262681,"Learn what happened to Ardin Grassman"}},
  [96997]={{474689,267357,"Red Skeletal Horse"},{474690,267364,"Brown Skeletal Horse"},{474691,267358,"Blue Skeletal Horse"},{474740,267354,"Black Skeletal Horse"}},
 }

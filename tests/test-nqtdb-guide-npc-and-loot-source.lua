@@ -56,6 +56,23 @@ assert(synced and rows[1].npc==221575 and rows[1].display==display)
 other.objectiveID=448780
 assert(not AT.GetQuestObjectiveNPC(81764,other,other.text),"mismatched objective ID must not identify a character")
 assert(not AT.GetQuestObjectiveNPC(81765,other,other.text),"do not reuse another quest's generic description")
+for _,entry in ipairs({
+ {5624,382847,12423,"Heal and fortify Guard Roberts",3258},
+ {5625,382849,12427,"Heal and fortify Mountaineer Dolf",12474},
+ {5648,382607,12430,"Heal and fortify Grunt Kor'ja",12477},
+ {5650,383114,12428,"Heal and fortify Deathguard Kel",12475},
+ {90902,461780,259377,"Injured Deathguard healed",1587},
+ {95196,470209,260146,"Speak with Sully",142287},
+}) do
+ local q,c,n,label,portrait=unpack(entry)
+ active[q]={{type="monster",objectiveID=c,npcID=n,text=label..": 0/1",finished=false}}
+ local rows,synced=AT.GetLevelGuideObjectiveRows(q)
+ assert(synced and rows[1].npc==n and rows[1].display==portrait and rows[1].kind=="other",q)
+ assert(not AT.GetQuestKillMobName(q,active[q][1],label))
+ active[q][1].objectiveID=c+1
+ rows=AT.GetLevelGuideObjectiveRows(q)
+ assert(not rows[1].npc and not rows[1].display,q)
+end
 locale="deDE";active[92514]=nil
 a=AT.GetLevelGuideObjectiveRows(92514)
 for _,r in ipairs(a)do assert(r.npc~=254089,"English cache not leaked")end
