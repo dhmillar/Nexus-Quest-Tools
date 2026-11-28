@@ -348,6 +348,12 @@ do
     AT.RefreshVendorIconSizes()
     assert(f.labels[1].point[5]+f.borders[1].h/2<=-16,"large icon clears measured marker bottom")
     AT.db.vendorIconSize=34
+    local stock={IsShown=function()return true end,GetText=function()return "Questing Smith" end,
+        GetBottom=function()return 36 end,GetHeight=function()return 12 end,GetEffectiveScale=function()return 1 end}
+    plate.UnitFrame.name=stock
+    AT.RefreshVendorIconSizes()
+    assert(f.labels[1].point[5]==-38,"preserve the verified native name position under the marker")
+    plate.UnitFrame.name=nil
     AT.RefreshVendorIconSizes()
     atlas="Quest-TurnIn";event:update(.4);hasSide(true)
     atlas="Quest-Objective";event:update(.4);hasSide(false)

@@ -528,6 +528,26 @@ local function besideQuestMarker(entry)
     return idx.ids[entry.npcID]==true or idx.names[clean(entry.labelName)]==true
 end
 
+local function stockNameOffset(entry,name)
+    local plate,f=entry.plate,entry.frame
+    local y,ps,fs=safe(plate.GetTop,plate),safe(plate.GetEffectiveScale,plate),safe(f.GetEffectiveScale,f)
+    if type(y)~="number" or type(ps)~="number" or type(fs)~="number" or fs<=0 then return end
+    local wanted=clean(name)
+    for _,owner in ipairs({field(plate,"UnitFrame") or plate,plate,field(plate,"unitFramePlater") or plate}) do
+        for _,key in ipairs({"name","Name","NameText","nameText","unitName","ActorNameSpecial"}) do
+            local label=field(owner,key)
+            if type(label)=="table" and (not label.IsForbidden or safe(label.IsForbidden,label)==false)
+                and safe(label.IsShown,label)==true and clean(safe(label.GetText,label))==wanted then
+                local b,h,s=safe(label.GetBottom,label),safe(label.GetHeight,label),safe(label.GetEffectiveScale,label)
+                if type(b)=="number" and type(h)=="number" and type(s)=="number" and h>0 then
+                    local offset=((b+h/2)*s-y*ps)/fs
+                    if offset==offset and math.abs(offset)<96 then return offset end
+                end
+            end
+        end
+    end
+end
+
 local function paint(entry,roles,name,title)
     local f=entry.frame
     local points=number(AT.db.vendorNameSize,8,26,12)
@@ -543,7 +563,9 @@ local function paint(entry,roles,name,title)
     if beside then
         -- Move the whole name/icon row, not Blizzard's quest marker.
         -- Reserve space for the full icon, including at its largest size.
-        local top=-6
+        local stock=stockNameOffset(entry,name)
+        local half=stock and (points+3)/2 or math.max(size+3,points+3)/2
+        local top=stock and stock+half or -6
         if marker then
             local b=safe(marker.GetBottom,marker)
             local y=safe(entry.plate.GetTop,entry.plate)
@@ -556,7 +578,7 @@ local function paint(entry,roles,name,title)
                 if offset==offset and math.abs(offset)<96 then top=math.min(top,offset-6) end
             end
         end
-        label:SetPoint("CENTER",f,"BOTTOM",0,top-math.max(size+3,points+3)/2)
+        label:SetPoint("CENTER",f,"BOTTOM",0,top-half)
         sub:SetPoint("TOP",label,"BOTTOM",0,-1)
     else
         sub:SetPoint("BOTTOM",f,"BOTTOM",0,0)

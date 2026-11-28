@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.362 - 2026-11-28
+
+- Preserve the original NPC name height when it can be read, keeping the vendor icon to its left and the quest marker clear.
+
 ## 1.5.361 - 2026-11-28
 
 - Lower the vendor name and icon together when a quest marker is active, leaving space for both offer and turn-in markers.
