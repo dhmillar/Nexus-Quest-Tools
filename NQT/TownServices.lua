@@ -805,13 +805,10 @@ local function fitHeight(optionCount,resultCount)
     layoutChanging=nil
     if dockEnabled() and state().fullDock then anchorWindow() end
 end
-local function choose(role,group,activateNearest)
+local function choose(role,group)
     selected,selectedGroup=role,group
-    results=AT.FindTownServices(role,group)
     if listScroll then listScroll:SetVerticalScroll(0) end
-    if activateNearest and not activeCapital and localRoles[role] and results[1] and not results[1].classicReference then
-        AT.TrackTownService(results[1])
-    elseif render then render() end
+    render()
 end
 render=function()
     if not window or layoutChanging or not window:IsShown() then return end
@@ -905,7 +902,7 @@ render=function()
         if not b then
             b=button(catBody,"",function(self)
                 if self.toggle then showUnavailable=not showUnavailable;render()
-                elseif self.available then choose(self.role,self.group,true) end
+                elseif self.available then choose(self.role,self.group) end
             end);categoryButtons[i]=b
             b:SetPoint("TOPLEFT",0,-(i-1)*27)
             local ico=b:CreateTexture(nil,"ARTWORK");ico:SetSize(15,15);ico:SetPoint("LEFT",5,0)
@@ -972,7 +969,7 @@ render=function()
     status:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",showingResults and -67 or -13,7)
     if tracked then status:SetText("Tracking: "..(tracked.name or "Town service"))
     elseif selected and (not results or #results==0) then status:SetText("No verified destination nearby.")
-    elseif not selected then status:SetText("Choose a service for a waypoint.")
+    elseif not selected then status:SetText("Choose a service, then click an NPC.")
     else status:SetText(shown.." "..(shown==1 and "destination" or "destinations").." · Click to track") end
 end
 local function showCollapsed(value)

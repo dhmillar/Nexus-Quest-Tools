@@ -26,6 +26,8 @@ Rank Quest displays the XP reward to the right of the quest name when the game r
 - **Party objectives.** Hover for available party progress or use the person button for named counts under your own objectives. A quest can stay on the list while a party member still needs it. Counts depend on what WoW reports.
 - **Bag cleanup hints.** Optional badges explain why a verified leftover quest item is no longer needed by your current log. Items with uncertain data are left alone. The addon never destroys items.
 
+**Nearby Services:** Click a service to browse its NPCs, then click an NPC to place a waypoint. Browsing leaves any current route alone.
+
 ### NQT Level Guide
 
 Open with the map-book icon in Rank Quest. **For You** ranks available leveling areas; **Zones** and **Dungeons** let you browse. Pick Solo, 2 players, or 3 players to adjust recommendations, and filter by Kill, Collect, Mixed, or Other. Select a quest to see objectives and highlight its known start on the guide map. **Track** sets a waypoint to a known start or highlights a recorded item-drop area. Scroll Location and Quests independently. Quest Details shows the recorded starter beneath the right-hand quest list. **NPC Icons** toggles service categories, all off by default, and shows counts for the displayed map. Coverage is not exhaustive.

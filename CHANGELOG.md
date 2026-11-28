@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.354 - 2026-11-28
+
+- Nearby Services opens NPC results without placing a pin. Click an NPC to set the waypoint, even when only one NPC is listed. Browsing does not replace an active route.
+
 ## 1.5.353 - 2026-11-28
 
 - Rank Quest shows the XP reward to the right of each quest name when WoW reports it, using compact amounts such as 850 XP, 1k XP and 1.2k XP.
