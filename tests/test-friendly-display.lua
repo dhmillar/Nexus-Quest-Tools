@@ -132,3 +132,36 @@ range="41" -- external player-only edit; do not restore over it
 AT.db.enemyPlayerNames=false;AT.RefreshFriendlyDisplay()
 assert(range=="41" and not horde.shown and plates.nameplate2.UnitFrame.name.alpha==1)
 print("PASS player-only range lease; Horde badge on hostile players only; health bars, mobs and external settings preserved")
+
+
+-- A yellow name can be an opposing-faction player that isn't currently
+-- attackable. Delayed identity must make it through the bounded retry.
+local nativeFaction=UnitFactionGroup
+function UnitFactionGroup(u)if u=="player" then return "Alliance" end;return nativeFaction(u) end
+local grouped=false
+function UnitInParty(u)return u=="nameplate2" and grouped end
+players.nameplate2.attack=false
+players.nameplate2.class=nil
+plates.nameplate2.ActorTitleSpecial=widget(plates.nameplate2)
+players.nameplate7.attack=false
+AT.db.enemyPlayerNames=true
+AT.RefreshFriendlyDisplay()
+assert(horde.shown and horde.horde.shown and horde.name.color[1]==1)
+assert(not ally.shown and plates.nameplate2.ActorTitleSpecial.alpha==0)
+assert(plates.nameplate2.UnitFrame.healthBar.alpha==1 and not find("Hostile Mob"))
+grouped=true
+event:OnEvent("GROUP_ROSTER_UPDATE")
+assert(not horde.shown and plates.nameplate2.ActorTitleSpecial.alpha==1)
+grouped=false
+local late={}
+C_Timer={After=function(_,callback)late[#late+1]=callback end}
+players.nameplate2.player=false
+event:OnEvent("NAME_PLATE_UNIT_ADDED","nameplate2")
+assert(not horde.shown and #late==2)
+players.nameplate2.player=true
+late[1]()
+assert(horde.shown and horde.horde.shown)
+event:OnEvent("NAME_PLATE_UNIT_REMOVED","nameplate2")
+late[2]()
+assert(not horde.shown,"a timer cannot resurrect a removed player")
+print("PASS neutral opposing player and delayed recognition, same-faction and grouped exclusions, class-unavailable fallback, and stock health preserved")

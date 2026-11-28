@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.323 - 2026-11-28
+
+- Enemy Player Names now recognizes confirmed opposing-faction players with yellow names, even when they cannot currently be attacked. It retries briefly when a nameplate appears before its player data, and leaves enemy health bars and mobs unchanged. With enemy nameplates enabled, /nqtenemy reports whether the selected target can be displayed.
+
 ## 1.5.322 - 2026-11-28
 
 - Fixed duplicate friendly pet bars when the stock or attached Plater health bar also draws. NQT replaces only the matching pet visuals outdoors while its own bar is usable and restores the original visuals when it goes away.

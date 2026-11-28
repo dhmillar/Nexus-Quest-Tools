@@ -4,6 +4,7 @@ local current,visual,mask={},{},setmetatable({},{__mode="k"})
 local hooks=setmetatable({},{__mode="k"})
 local pools=setmetatable({},{__mode="k"})
 local eventFrame,elapsed,writing,leasing,rangeActive
+local retries,retrySerial={},0
 local key,rangeKey="nameplateShowFriends","nameplatePlayerMaxDistance"
 local function plain(v) return not issecretvalue or not issecretvalue(v) end
 local function call(fn,...)
@@ -45,11 +46,24 @@ local function friendly(u)
         and safe(UnitIsUnit,u,"player")~=true and safe(UnitIsFriend,"player",u)==true
         and safe(UnitCanAttack,"player",u)~=true
 end
+local function eligiblePlayer(u)
+    return safe(UnitExists,u)==true and safe(UnitIsPlayer,u)==true and safe(UnitIsUnit,u,"player")~=true
+end
+local function otherFaction(u)
+    local mine,theirs=safe(UnitFactionGroup,"player"),safe(UnitFactionGroup,u)
+    local function known(side) return side=="Alliance" or side=="Horde" end
+    return known(mine) and known(theirs) and mine~=theirs
+end
+local function enemyPlayer(u)
+    if not eligiblePlayer(u) or safe(UnitInParty,u)==true or safe(UnitInRaid,u) then return false end
+    if otherFaction(u) then return true end
+    return safe(UnitIsFriend,"player",u)~=true
+        and (safe(UnitCanAttack,"player",u)==true or safe(UnitIsEnemy,"player",u)==true)
+end
 local function mode(u)
+    if not token(u) then return end
+    if enemyOn() and enemyPlayer(u) then return "enemy" end
     if friendOn() and friendly(u) then return "friend" end
-    if enemyOn() and token(u) and safe(UnitExists,u)==true and safe(UnitIsPlayer,u)==true
-        and safe(UnitIsUnit,u,"player")~=true and safe(UnitCanAttack,"player",u)==true
-        and safe(UnitIsFriend,"player",u)~=true then return "enemy" end
 end
 local function setting(name)
     return safe(C_CVar and C_CVar.GetCVar or GetCVar,name or key)
@@ -70,7 +84,7 @@ local function syncRange(active)
             writing=true
             safe(C_CVar and C_CVar.SetCVar or SetCVar,rangeKey,tostring(original))
             writing=nil
-            if tonumber(setting(rangeKey))==original then d.friendlyRangeLease=nil end
+            if tonumber((setting(rangeKey)))==original then d.friendlyRangeLease=nil end
         else d.friendlyRangeLease=nil end
         return
     end
@@ -84,7 +98,7 @@ local function syncRange(active)
     writing=true
     safe(C_CVar and C_CVar.SetCVar or SetCVar,rangeKey,"45")
     writing=nil
-    local final=tonumber(setting(rangeKey))
+    local final=tonumber((setting(rangeKey)))
     if final and final>v and final<=45 then d.friendlyRangeLease={prior=v,applied=final} end
 end
 local function syncVisibility(active)
@@ -236,8 +250,10 @@ local function maskEnemyName(plate,u)
     end
     if plain(custom) and type(custom)=="table" then
         hideArt(custom.unitName,plate,u);hideArt(custom.nameText,plate,u)
+        hideArt(custom.ActorNameSpecial,plate,u);hideArt(custom.ActorTitleSpecial,plate,u)
     end
     hideArt(plate.ActorNameSpecial,plate,u)
+    hideArt(plate.ActorTitleSpecial,plate,u)
     hideArt(plate.unitName,plate,u)
     hideArt(plate.nameText,plate,u)
 end
@@ -251,7 +267,10 @@ local function update(u)
     if previous and previous.owner and previous.owner~=u then clear(previous.owner) end
     local klass=select(2,call(UnitClass,u))
     local c=type(klass)=="string" and RAID_CLASS_COLORS and RAID_CLASS_COLORS[klass]
-    if type(c)~="table" or not finite(c.r) or not finite(c.g) or not finite(c.b) then clear(u);return end
+    if type(c)~="table" or not finite(c.r) or not finite(c.g) or not finite(c.b) then
+        if style~="enemy" then clear(u);return end
+        c={r=1,g=.79,b=.19}
+    end
     local d=AT.db
     local wantedBars=style=="friend" and d.friendlyBars==true
     local n=(style=="enemy" or d.friendlyNames==true) and nameText(u)
@@ -285,6 +304,7 @@ function AT.RefreshFriendlyDisplay()
     syncRange(show)
     if not show then
         for u in pairs(current) do clear(u) end
+        for u in pairs(retries) do retries[u]=nil end
         for region in pairs(mask) do unmask(region) end
         return
     end
@@ -308,17 +328,30 @@ function AT.RefreshFriendlyDisplay()
         end
     end
 end
+local function retryNewEnemy(u)
+    if not enemyOn() or not outdoor() or not C_Timer or not C_Timer.After then return end
+    retrySerial=retrySerial+1
+    local seq=retrySerial
+    retries[u]=seq
+    local function retry(last)
+        if retries[u]~=seq then return end
+        if last then retries[u]=nil end
+        if enemyOn() and outdoor() then update(u) end
+    end
+    C_Timer.After(.2,function()retry(false)end)
+    C_Timer.After(.65,function()retry(true)end)
+end
 function AT.InitFriendlyDisplay()
     if eventFrame or not nameplate or not CreateFrame then return end
     eventFrame=CreateFrame("Frame")
     for _,e in ipairs({"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","UNIT_HEALTH","UNIT_MAXHEALTH",
-        "UNIT_NAME_UPDATE","UNIT_FACTION","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED"}) do pcall(eventFrame.RegisterEvent,eventFrame,e) end
+        "UNIT_NAME_UPDATE","UNIT_FACTION","PLAYER_FLAGS_CHANGED","GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED"}) do pcall(eventFrame.RegisterEvent,eventFrame,e) end
     eventFrame:SetScript("OnEvent",function(_,e,u)
-        if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" then AT.RefreshFriendlyDisplay();return end
+        if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" or e=="GROUP_ROSTER_UPDATE" then AT.RefreshFriendlyDisplay();return end
         if not token(u) then return end
-        if e=="NAME_PLATE_UNIT_REMOVED" then clear(u);return end
-        if e=="NAME_PLATE_UNIT_ADDED" then clear(u);update(u)
-        elseif current[u] or e=="UNIT_NAME_UPDATE" or e=="UNIT_FACTION" then update(u) end
+        if e=="NAME_PLATE_UNIT_REMOVED" then retries[u]=nil;clear(u);return end
+        if e=="NAME_PLATE_UNIT_ADDED" then retries[u]=nil;clear(u);update(u);retryNewEnemy(u)
+        elseif current[u] or e=="UNIT_NAME_UPDATE" or e=="UNIT_FACTION" or e=="PLAYER_FLAGS_CHANGED" then update(u) end
     end)
     eventFrame:SetScript("OnUpdate",function(_,delta)
         if not next(current) then return end
@@ -333,6 +366,16 @@ function AT.InitFriendlyDisplay()
             else maskPlate(p,u) end
         end
     end)
+    if type(SlashCmdList)=="table" then
+        SLASH_NQTENEMY1="/nqtenemy"
+        SlashCmdList.NQTENEMY=function()
+            local plate=safe(nameplate.GetNamePlateForUnit,"target")
+            print(("NQT Enemy Names: %s; enemy nameplates: %s; target player: %s; recognized enemy: %s; usable target plate: %s."):format(
+                enemyOn() and "on" or "off",tostring((setting("nameplateShowEnemies")) or "unknown"),
+                eligiblePlayer("target") and "yes" or "no",enemyPlayer("target") and "yes" or "no",
+                available(plate) and "yes" or "no"))
+        end
+    end
     AT.RefreshFriendlyDisplay()
 end
 
