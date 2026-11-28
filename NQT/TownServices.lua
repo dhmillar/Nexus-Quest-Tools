@@ -505,7 +505,7 @@ end
 function AT.UntrackTownService(clearNative)
     if tracked or clearNative and ownedPin(nativeWaypoint()) then stopTrack(clearNative) end
 end
-local arrivalYards,arrivalPeriod=8,.5
+local arrivalPeriod=.5
 local function townDistance(destination)
     if call(UnitOnTaxi,"player")==true or call(IsFlying)==true then return end
     local best,_,_,_,x,y,instance,chart=player()
@@ -535,8 +535,7 @@ local function watchArrival(w)
         if AT.db and AT.db.enabled==false then stopTrack(false);return end
         if call(IsInInstance)==true then stopTrack(false);return end
         local distance=townDistance(w)
-        local remaining=call(AT.GetWaypointWalkingDistance,w)
-        if finite(distance) and distance<=arrivalYards and (not finite(remaining) or remaining<=arrivalYards+2) then
+        if AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance) then
             w.arrivalSamples=(w.arrivalSamples or 0)+1
             if w.arrivalSamples>=2 then stopTrack(true);return end
         else
@@ -587,13 +586,18 @@ local function topControls()
     header:SetPoint("TOPLEFT",window,"TOPLEFT",0,0)
     header:SetPoint("TOPRIGHT",window,"TOPRIGHT",-(right+(hasWaypoint and 29 or 0)),0)
 end
+local anchorWindow
 local function appearance()
     local alpha=AT.db and AT.db.townServicesOpacity
     if not finite(alpha) then alpha=98 end
     window:SetBackdropColor(.061,.050,.034,math.max(0,math.min(100,alpha))/100)
     local scale=AT.db and AT.db.townServicesScale
     if not finite(scale) then scale=100 end
-    window:SetScale(math.max(60,math.min(150,scale))/100)
+    scale=math.max(60,math.min(150,scale))/100
+    if call(window.GetScale,window)~=scale then
+        window:SetScale(scale)
+        if anchorWindow then anchorWindow() end
+    end
     closeButton:SetShown(not pinned())
     minimize:ClearAllPoints()
     minimize:SetPoint("TOPRIGHT",pinned() and -9 or -40,-8)
@@ -642,16 +646,34 @@ local function state()
     if type(AT.db.townServicesWindow)~="table" then AT.db.townServicesWindow={} end
     return AT.db.townServicesWindow
 end
-local function remember()
-    local db=state()
+local function windowRatio()
+    local own=call(window and window.GetEffectiveScale,window)
+    local parent=call(UIParent.GetEffectiveScale,UIParent)
+    return finite(own) and own>0 and finite(parent) and parent>0 and own/parent or 1
+end
+local function defaultAnchor()
+    return math.min(300,UIParent:GetWidth()*.22)+113,169
+end
+anchorWindow=function()
+    local d=state()
+    local right,top=defaultAnchor()
+    if finite(d.right) and finite(d.top) then right,top=d.right,d.top end
+    local ratio=windowRatio()
+    window:ClearAllPoints()
+    window:SetPoint("TOPRIGHT",UIParent,"CENTER",right/ratio,top/ratio)
+end
+local function rememberPosition()
     local cx,cy=window:GetCenter()
     local px,py=UIParent:GetCenter()
     if finite(cx) and finite(cy) and finite(px) and finite(py) then
-        local own=call(window.GetEffectiveScale,window)
-        local parent=call(UIParent.GetEffectiveScale,UIParent)
-        local ratio=finite(own) and finite(parent) and parent>0 and own/parent or 1
-        db.x,db.y=cx*ratio-px,cy*ratio-py
+        local ratio=windowRatio()
+        local d=state()
+        d.right=(cx+window:GetWidth()/2)*ratio-px
+        d.top=(cy+window:GetHeight()/2)*ratio-py
     end
+end
+local function remember()
+    local db=state()
     if not collapsed then
         local key=wide and "wideW" or "w"
         db[key]=window:GetWidth()
@@ -858,6 +880,7 @@ local function showCollapsed(value)
         layoutChanging=nil
         if window.SetResizeBounds then window:SetResizeBounds(200,240,350,680) end
     end
+    anchorWindow() -- Undo any screen clamp applied to the expanded frame.
     minimize.title:SetText(collapsed and "+" or "-")
     body:SetShown(not collapsed);subtitle:SetShown(not collapsed)
     render()
@@ -871,14 +894,22 @@ local function setup()
     window=CreateFrame("Frame","NQTTownServicesPanel",UIParent,"BackdropTemplate")
     backdrop(window,.061,.050,.034)
     window:SetSize(w,h)
-    window:SetPoint("CENTER",UIParent,"CENTER",finite(d.x) and d.x or math.min(300,UIParent:GetWidth()*.22),finite(d.y) and d.y or 48)
+    if (not finite(d.right) or not finite(d.top)) and finite(d.x) and finite(d.y) then
+        local scale=math.max(60,math.min(150,tonumber(AT.db.townServicesScale) or 100))/100
+        d.right,d.top=d.x+w*scale/2,d.y+(d.min and 42 or h)*scale/2
+    end
+    d.x,d.y=nil,nil
+    anchorWindow()
     window:SetFrameStrata("DIALOG")
     window:SetClampedToScreen(true);window:SetMovable(true);window:EnableMouse(true)
     header=CreateFrame("Frame",nil,window)
     header:SetPoint("TOPLEFT",0,0);header:SetPoint("TOPRIGHT",-72,0);header:SetHeight(42)
     header:EnableMouse(true);header:RegisterForDrag("LeftButton")
     header:SetScript("OnDragStart",function()window:StartMoving()end)
-    header:SetScript("OnDragStop",function()window:StopMovingOrSizing();remember()end)
+    header:SetScript("OnDragStop",function()
+        window:StopMovingOrSizing()
+        if collapsed then rememberPosition();anchorWindow() end
+    end)
     local ico=header:CreateTexture(nil,"ARTWORK");ico:SetSize(22,22);ico:SetPoint("LEFT",10,0);ico:SetTexture("Interface\\Icons\\INV_Crate_01")
     title=label(header,"Town Services",13,true)
     title:SetPoint("LEFT",40,0);title:SetPoint("RIGHT",-2,0)
@@ -968,6 +999,11 @@ local function show()
     query=nil
     window:Show()
     render()
+end
+function AT.ResetTownServicesPosition()
+    local d=state()
+    d.x,d.y,d.right,d.top=nil,nil,nil,nil
+    if window then anchorWindow() end
 end
 function AT.RefreshTownServicesWindow()
     initMerchantObserver()

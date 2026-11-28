@@ -35,6 +35,8 @@ local function frame(kind,name,parent)
  function f:Hide()self:SetShown(false)end
  function f:IsShown()return self.shown end
  function f:SetEnabled(v)self.enabled=v end
+ function f:GetChecked()return rawget(self,"checked") end
+ function f:SetChecked(v)self.checked=v end
  function f:SetMotionScriptsWhileDisabled(v)self.motionDisabled=v end
  return f
 end
@@ -63,6 +65,7 @@ local function under(f,name)
  end
 end
 local counts,buff={},0
+local serviceToggle
 local captions={}
 for _,f in ipairs(frames)do
  if f.kind=="Button" or f.kind=="CheckButton" or f.kind=="EditBox" or f.kind=="Slider" then
@@ -71,6 +74,7 @@ for _,f in ipairs(frames)do
    f:Fire("OnEnter")
    assert(GameTooltip.shown and GameTooltip:IsOwned(f) and #GameTooltip.lines==1)
    captions[GameTooltip.title]=GameTooltip.lines[1]
+   if GameTooltip.title=="Enable Nearby Services Window" then serviceToggle=f end
    f:Fire("OnHide");assert(not GameTooltip.shown)
    f:Fire("OnEnter");f:Fire("OnLeave");assert(not GameTooltip.shown)
    if under(f,"NQTBlessingSetup") then buff=buff+1 else counts[f.kind]=(counts[f.kind] or 0)+1 end
@@ -80,4 +84,10 @@ end
 assert(counts.CheckButton>=25 and counts.Slider==9 and counts.EditBox==1 and counts.Button>=22 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
 assert(captions["Show my position"] and captions["Mute target macro sounds"] and captions["Saved overrides"])
 assert(captions["Place primary macro"]:find("current enemy",1,true))
+local resets=0
+function AT.ResetTownServicesPosition()resets=resets+1 end
+assert(serviceToggle)
+serviceToggle:SetChecked(true);serviceToggle:Fire("OnClick");assert(resets==1)
+serviceToggle:SetChecked(false);serviceToggle:Fire("OnClick");assert(resets==1)
+serviceToggle:SetChecked(true);serviceToggle:Fire("OnClick");assert(resets==2)
 print("PASS every settings control has nonempty hover help across six tabs, nine sliders, and Paladin assignments; tooltips clear on leave and hide")

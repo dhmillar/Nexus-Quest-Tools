@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.338 - 2026-11-28
+
+- Nearby Services shows a labeled direct line while a walk is being planned or when no walking path is available, and switches to a real walking route when one is found.
+- The minimized Nearby Services bar keeps the position where you place it, even if the expanded panel moves. Turn the Nearby Services window setting off and back on to reset the position.
+- Service waypoints no longer clear early when you are nearby but a walking detour remains, or when routing is unavailable outside the tight arrival radius.
+
 ## 1.5.337 - 2026-11-28
 
 - Added or clarified hover help for every NQT Settings control across all six tabs and the Paladin blessing assignments window, including sliders and action buttons.

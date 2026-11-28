@@ -143,6 +143,13 @@ AT.RenderWorldQuestRoute("routed",-1,snap)
 assert(overlay.shown and overlay.parts[1].shown and overlay.legendText=="WALK TO WAYPOINT")
 AT.RenderWorldQuestRoute("offmesh",-1,nil)
 assert(overlay.shown and not overlay.parts[1].shown and overlay.legendText=="WAYPOINT  |  NO WALKING LINE ON THIS MAP")
+local direct={quest=-1,bearing=true,service=true,from={map=120,x=.2,y=.4},target=waypoint}
+AT.RenderWorldQuestRoute("planning",-1,direct)
+assert(overlay.shown and overlay.parts[1].shown and overlay.legendText=="DIRECT TO SERVICE")
+MapWiseAPI.UI.frame.hidden=true
+WorldMapFrame.ScrollContainer=nil
+AT.RenderWorldQuestRoute("offmesh",-1,direct)
+assert(native.shown and native.parts[1].shown and native.legendText=="DIRECT TO SERVICE")
 scope=false
 AT.RenderWorldQuestRoute("no_quest",nil,nil)
 assert(not native.shown and not overlay.shown)

@@ -145,7 +145,7 @@ local main
 for _,f in ipairs(frames) do if f.name=="NQTTownServicesPanel" then main=f end end
 assert(main and main:IsShown() and main.resize and main.w==226 and main.h==286,
     "old two-column window size migrates but keeps its location")
-assert(main.point[4]==207 and main.point[5]==100)
+assert(main.point[1]=="TOPRIGHT" and main.point[4]==320 and main.point[5]==243)
 assert(button("General Goods").ico.texture=="Interface\\Icons\\INV_Crate_01","uses existing crate art")
 assert(button("Innkeeper") and button("Repair") and button("Food and Drink") and button("General Goods") and button("Vendor") and button("Flight Masters"))
 local function header(text)
@@ -180,10 +180,22 @@ click("Clear waypoint")
 assert(not button("Clear waypoint"))
 assert(pin==nil and AT.GetTownServiceWaypoint()==nil and AT.GetWalkingNavigationID()==82)
 click("Back");assert(main.w==226 and not button("Back"))
-main:SetSize(270,395);main.x,main.y=276,121
+main:SetSize(270,395)
 click("-");assert(not main.resize and main.h==42)
-click("+");assert(main.resize and main.w==270 and main.h==395 and main.x==276 and main.y==121)
-assert(AT.db.townServicesWindow.x==276)
+local function dragTo(x,y)
+    main.x,main.y=x,y
+    for _,f in ipairs(frames) do
+        if f.parent==main and f.scripts.OnDragStop and f.kind=="Frame" then f.scripts.OnDragStop() end
+    end
+end
+dragTo(276,121)
+local remembered=AT.db.townServicesWindow
+assert(remembered.right==411 and remembered.top==142)
+click("+");assert(main.resize and main.w==270 and main.h==395)
+-- An expanded drag or screen clamp must not overwrite the minimized anchor.
+dragTo(133,-36)
+click("-");assert(main.point[4]==411 and main.point[5]==142)
+click("+");assert(remembered.right==411 and remembered.top==142)
 map=500;fire("ZONE_CHANGED")
 local _,cap=AT.GetTownServiceContext()
 assert(cap==1453 and header("Stormwind City") and button("Class Trainer") and button("Mage") and not button("Stormwind Harbor"))
@@ -226,6 +238,8 @@ assert(not AT.GetTownServiceWaypoint() and #AT.FindTownServices("flight")==0)
 inInstance=false
 click("X");assert(not main:IsShown())
 AT.db.townServicesAlwaysShow=true
+AT.ResetTownServicesPosition()
+assert(AT.db.townServicesWindow.right==nil and main.point[4]==413 and main.point[5]==169)
 AT.db.townServicesOpacity=0
 AT.db.townServicesScale=120
 AT.RefreshTownServicesWindow()
@@ -255,7 +269,16 @@ do
     assert(not main:IsShown() and AT.TrackTownService(goal) and pin)
     tick()
     assert(AT.GetTownServiceWaypoint(),"do not clear outside the arrival radius")
-    x=.54
+    x=.534
+    tick();tick()
+    assert(pin and AT.GetTownServiceWaypoint(),"no route data at six yards is not arrival")
+    function AT.GetQuestRouteStatus()return "planning" end
+    tick();tick()
+    assert(pin and AT.GetTownServiceWaypoint(),"a planning route at six yards is not arrival")
+    AT.GetQuestRouteStatus=nil
+    function AT.GetWaypointWalkingDistance()return math.huge end
+    tick();tick()
+    assert(pin and AT.GetTownServiceWaypoint(),"an infinite walking remainder is a known blocker")
     function AT.GetWaypointWalkingDistance()return 110 end
     tick();tick()
     assert(pin and AT.GetTownServiceWaypoint(),"a verified detour prevents across-wall arrival")
@@ -272,6 +295,7 @@ do
     assert(AT.GetWalkingNavigationID()==82,"quest navigation resumes")
     AT.GetWaypointWalkingDistance=nil
 
+    x=.54
     pin=UiMapPoint.CreateFromCoordinates(10,.54,.5)
     AT.TrackTownService(goal);tick();tick()
     assert(pin and not AT.GetTownServiceWaypoint(),"an existing same-place manual pin is not owned")

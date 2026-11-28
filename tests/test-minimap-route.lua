@@ -142,6 +142,14 @@ assert(status=="routed" and id==nil and source=="waypoint" and details:find("nat
 AT.GetFocusedQuestWalkingPath=function()return nil,nil,"offmesh"end
 AT.RefreshQuestRoute()
 assert(AT.worldStatus=="offmesh" and not bearing.shown and not AT.snapshot)
+AT.IsActiveTownServiceWaypoint=function(p)return p and p.map==20 end
+AT.GetFocusedQuestWalkingPath=function()return nil,nil,"planning" end
+AT.RefreshQuestRoute()
+assert(AT.worldStatus=="planning" and bearing.shown and AT.snapshot.service and AT.snapshot.bearing)
+AT.GetFocusedQuestWalkingPath=function()return nil,nil,"offmesh" end
+AT.RefreshQuestRoute()
+assert(AT.worldStatus=="offmesh" and bearing.shown and AT.snapshot.service)
+AT.IsActiveTownServiceWaypoint=nil
 scope=false
 AT.RefreshQuestRoute()
 assert(AT.worldStatus=="no_quest" and not meter.shown)

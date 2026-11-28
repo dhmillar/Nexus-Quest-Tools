@@ -51,6 +51,12 @@ local function townWaypoint()
     if goodPlace(p) then return p end
 end
 
+function AT.IsActiveTownServiceWaypoint(point)
+    local town=townWaypoint()
+    return point and town and point.map==town.map
+        and math.abs(point.x-town.x)<.0001 and math.abs(point.y-town.y)<.0001 or false
+end
+
 function AT.GetSelectedUserWaypoint()
     local pin=AT.GetNativeUserWaypoint()
     if nativePresent(pin) then return pin end
@@ -127,26 +133,30 @@ end
 
 -- A cross-wall detour is not arrival, even if the pin is close in a straight
 -- line. Without a verified path, require the player to reach the pin itself.
+function AT.WaypointArrivalReached(point,yards)
+    if not finite(yards) or yards>8 then return false end
+    local remaining=safe(AT.GetWaypointWalkingDistance,point)
+    local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
+    if known then return remaining>=0 and remaining<=10 end
+    return yards<=3
+end
+
 function AT.UpdateNativeWaypointArrival()
     if not AT.db or AT.db.enabled==false or clearing then return end
     local pin=AT.GetNativeUserWaypoint()
-    if pin then
-        local yards=waypointDistance(pin)
-        if finite(yards) and yards<=8 then
-            local remaining=safe(AT.GetWaypointWalkingDistance,pin)
-            local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
-            if (known and remaining>=0 and remaining<=10) or (not known and yards<=3) then
-                if not arrivalPin or pin.map~=arrivalPin.map or pin.x~=arrivalPin.x or pin.y~=arrivalPin.y then
-                    arrivalSamples=0
-                end
-                arrivalPin=pin;arrivalSamples=(arrivalSamples or 0)+1
-                if arrivalSamples>=2 then
-                    arrivalSamples=0
-                    return AT.ClearNavigationWaypoint()
-                end
-                return
-            end
+    -- An active service owns its arrival timer; do not race it or clear a
+    -- coincident manual pin through the native watcher while it is active.
+    if pin and not AT.IsActiveTownServiceWaypoint(pin)
+        and AT.WaypointArrivalReached(pin,waypointDistance(pin)) then
+        if not arrivalPin or pin.map~=arrivalPin.map or pin.x~=arrivalPin.x or pin.y~=arrivalPin.y then
+            arrivalSamples=0
         end
+        arrivalPin=pin;arrivalSamples=(arrivalSamples or 0)+1
+        if arrivalSamples>=2 then
+            arrivalSamples=0
+            return AT.ClearNavigationWaypoint()
+        end
+        return
     end
     arrivalPin,arrivalSamples=nil,nil
 end

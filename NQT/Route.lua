@@ -459,7 +459,8 @@ end
 local function metaFor(quest)
     if scopeWaypoint and quest==scopeQuest then
         local p=AT.GetSelectedUserWaypoint and AT.GetSelectedUserWaypoint()
-        return p and {map=p.map,x=p.x,y=p.y,source="native waypoint"} or {}
+        return p and {map=p.map,x=p.x,y=p.y,source="native waypoint",
+            service=call(AT.IsActiveTownServiceWaypoint,p)==true} or {}
     end
     local now=GetTime and GetTime() or 0
     local turnIn=AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
@@ -483,13 +484,26 @@ function AT.GetQuestRouteDisplayPoint(quest)
 end
 
 local function yardEstimate(meta)
-    if not meta.map or (IsIndoors and IsIndoors()) or not C_Map then return end
+    if not meta.map or (IsIndoors and IsIndoors()) or (IsInInstance and IsInInstance()) or not C_Map then return end
     local source=C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     if not finite(source) then return end
     local function outdoor(map)
         local info=C_Map.GetMapInfo and C_Map.GetMapInfo(map)
         if not C_Map.GetMapInfo then return source==meta.map end
         return info and ordinary(info.mapType) and info.mapType==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
+    end
+    if meta.service and not outdoor(source) then
+        -- Some towns report an outdoor micro-map as the best map even
+        -- though the native client exposes the player on the parent zone.
+        for _=1,6 do
+            local info=call(C_Map.GetMapInfo,source)
+            local kind=info and info.mapType
+            local parent=info and info.parentMapID
+            if kind~=(Enum and Enum.UIMapType and Enum.UIMapType.Micro or 5)
+                or not finite(parent) or parent<=0 or parent==source then break end
+            source=parent
+            if outdoor(source) then break end
+        end
     end
     if not outdoor(source) then return end
     local targetInfo=C_Map.GetMapInfo and C_Map.GetMapInfo(meta.map)
@@ -612,14 +626,16 @@ end
 local function drawBearing()
     if bearing then bearing:Hide() end
     bearingStatus="hidden (" .. (routeStatus or "no status") .. ")"
-    if scopeWaypoint or routeStatus=="arrival" or routeStatus=="interior" or routeStatus=="disabled"
-        or routeStatus=="routed" or routeStatus=="road" or routeStatus=="planning"
-        or routeStatus=="replan" or routeStatus=="loading" or not finite(statusQuest) then return end
+    if routeStatus=="arrival" or routeStatus=="disabled"
+        or routeStatus=="routed" or routeStatus=="road" or not finite(statusQuest) then return end
     local m=metaFor(statusQuest)
+    if routeStatus=="interior" and not m.service then return end
+    if scopeWaypoint and not m.service then return end
+    if not m.service and (routeStatus=="planning" or routeStatus=="replan" or routeStatus=="loading") then return end
     if not m.map then bearingStatus="no objective coordinates"; return end
     local distance,dx,dy,origin=yardEstimate(m)
     if not finite(distance) or distance<=0 then bearingStatus="no shared outdoor map position"; return end
-    mapRoute={quest=statusQuest,bearing=true,from=origin,target={map=m.map,x=m.x,y=m.y}}
+    mapRoute={quest=statusQuest,bearing=true,service=m.service,from=origin,target={map=m.map,x=m.x,y=m.y}}
     if not bearing then bearingStatus="overlay unavailable"; return end
     local rotating=rotateEnabled()
     if not ordinary(rotating) or type(rotating)~="boolean" then bearingStatus="rotation setting unavailable"; return end
@@ -650,6 +666,11 @@ local function drawBearing()
     end
     bearingStatus="direct bearing only"
     bearing:Show()
+    if m.service and caption then
+        caption:SetText("DIRECT TO SERVICE")
+        caption:SetTextColor(1,.88,.19,.9)
+        frame:Show()
+    end
 end
 
 local function steadyStatus(status,map)

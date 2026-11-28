@@ -287,7 +287,11 @@ local function buildPanel()
                 refreshPanel()
                 return
             end
+            local was=AT.db[key]
             AT.db[key] = self:GetChecked() and true or false
+            if key == "townServicesAlwaysShow" and not was and AT.db[key] and AT.ResetTownServicesPosition then
+                AT.ResetTownServicesPosition()
+            end
             if (key == "rankQuestPartyAnnouncements" or key == "enabled") and AT.RefreshRankQuestAnnouncements then AT.RefreshRankQuestAnnouncements() end
             if (key == "questStartItemAlert" or key == "enabled") and AT.RefreshQuestStartItemAlert then AT.RefreshQuestStartItemAlert() end
             updateState()
@@ -447,7 +451,7 @@ local function buildPanel()
     option(nameplates, "enemyPlayerNames", "Enemy Player Names", -228,
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and the Horde badge require an available plate. Enemy mobs are unchanged.")
     option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-124,
-        "Keep Nearby Services on screen. Use the minus button to minimize it, or turn this setting off to close it.")
+        "Keep Nearby Services on screen. Use the minus button to minimize it. Turn this off and back on to reset its position.")
     sizeSlider("townServicesScale","Nearby Services scale",-170,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)
     sizeSlider("townServicesOpacity","Background opacity",-215,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,19,220,general)
     status = makeText(general, "GameFontHighlightSmall", -264, "")

@@ -408,6 +408,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         local bx,by=project(dst.map,dst.x,dst.y,id,true)
         if ax and bx and line(1,w,h,ax,ay,bx,by,false,turnIn,artScale) then
             used=1
+            if snapshot.service then text="DIRECT TO SERVICE" end
         end
     end
     if used==0 then
