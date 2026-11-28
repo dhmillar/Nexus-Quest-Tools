@@ -364,6 +364,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     legend:ClearAllPoints()
     legend:SetPoint("TOP",canvas,"TOPLEFT",w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
     local used,x,y,text=0
+    local allowBearing=not AT.db or AT.db.routeStraightFallback~=false
     local guide=finite(nav) and nav==quest and kind=="guide"
     local turnIn=not waypoint and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest)
     if snapshot and snapshot.quest==quest and (status=="routed" or status=="road") then
@@ -428,7 +429,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     else
         projectedPath,projectedMap,points=nil,nil,nil
     end
-    if used==0 and snapshot and snapshot.quest==quest and snapshot.bearing then
+    if allowBearing and used==0 and snapshot and snapshot.quest==quest and snapshot.bearing then
         local from,dst=snapshot.from,snapshot.target
         local ax,ay=project(from.map,from.x,from.y,id,true)
         local bx,by=project(dst.map,dst.x,dst.y,id,true)
@@ -459,7 +460,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             end
             -- A verified route can be completely offscreen or briefly
             -- fail projection. Never substitute a straight line for it.
-            if status~="routed" and status~="road" and not calculating and not waypoint and status~="interior"
+            if allowBearing and status~="routed" and status~="road" and not calculating and not waypoint and status~="interior"
                 and finite(player) and comparable and outdoor(player)
                 and not (IsIndoors and IsIndoors()) and C_Map.GetPlayerMapPosition then
                 local p=C_Map.GetPlayerMapPosition(player,"player")

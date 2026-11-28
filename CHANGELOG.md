@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.358 - 2026-11-28
+
+- Added Straight-Line Fallback under Rank Quest. Turn it off to show only solved paths on the minimap and world map. Enabled by default.
+- Walking routes erase completed segments without restoring them when location jitters. Brief position or heading gaps keep the last valid drawing; one unstable quest-area sample no longer clears a visible route.
+
 ## 1.5.357 - 2026-11-28
 
 - Keeps a verified walking route for the same destination across nearby terrain gaps and changes to other quest markers. Replans beyond 50 yards off the route. The world map does not substitute a straight line when a verified route is temporarily out of view.

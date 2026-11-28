@@ -44,6 +44,12 @@ assert(meter and meter.shown and bearing and bearing.shown,"keep yards and direc
 assert(not bearing.dashes and bearing.core.x==0 and bearing.core.y==0 and bearing.core.endX>0, "render one uninterrupted bearing from center")
 assert(not bearing.label and AT.snapshot.bearing,"no bearing caption; world snapshot remains")
 assert(AT.snapshot.from.x==.5 and AT.snapshot.target.x==.75)
+AT.db.routeStraightFallback=false
+AT.RefreshQuestRoute()
+assert(not bearing.shown and not AT.snapshot and meter.shown,"fallback Off hides only the estimated line")
+AT.db.routeStraightFallback=true
+AT.RefreshQuestRoute()
+assert(bearing.shown and AT.snapshot.bearing,"fallback On immediately restores the estimate")
 function GetCVarBool() return true end
 AT.RefreshQuestRoute()
 assert(not bearing.shown and AT.snapshot.bearing, "missing heading does not suppress world-map bearing")
@@ -81,6 +87,10 @@ function AT.GetFocusedQuestWalkingPath()
 end
 AT.RefreshQuestRoute()
 assert(AT.worldStatus=="routed","follow the actual turn-in walk rather than declaring arrival across the wall")
+AT.db.routeStraightFallback=false
+AT.RefreshQuestRoute()
+assert(AT.worldStatus=="routed" and AT.snapshot.path and frames[1].shown,"fallback Off does not disable walking")
+AT.db.routeStraightFallback=true
 print("PASS ready-quest route can continue around an obstacle beside the hand-in")
 
 -- The planner can resolve a verified candidate when the independent
@@ -357,3 +367,49 @@ Minimap.GetWidth=function()return 170 end
 AT.RefreshQuestRoute()
 assert(AT.snapshot and frames[1].shown,"the minimap resumes when rotation and its geometry are readable")
 print("PASS native minimap restrictions cannot suppress independently verified world routes")
+
+do
+    local focus,missing=981,false
+    local path={waypoints={{map=chart,x=.5,y=.5},{map=chart,x=.53,y=.5},
+        {map=chart,x=.53,y=.52},{map=chart,x=.65,y=.52}},yards=220}
+    local target=path.waypoints[4]
+    local yy=.5
+    function AT.GetWalkingNavigationID()return focus,"manual" end
+    function AT.IsQuestTurnInNavigation()return false end
+    function GetTaskInfo()return inside end
+    function C_Map.GetPlayerMapPosition()if not missing then return vec(x,yy) end end
+    function AT.GetFocusedQuestWalkingPath()return path,target,"routed" end
+    GetCVarBool=nil
+    x=.5;inside=false;t=t+2
+    local last=-1
+    local function refresh()
+        t=t+.3;AT.RefreshQuestRoute()
+        assert(AT.snapshot and AT.snapshot.path==path and frames[1].shown and not bearing.shown)
+        local progress=AT.snapshot.segment+AT.snapshot.fraction
+        assert(progress>=last,"once walked, a section stays erased")
+        last=progress
+        return AT.snapshot
+    end
+    refresh()
+    x=.521;refresh()
+    x=.519;refresh() -- position jitter must not restore a section
+    x=.53;yy=.506
+    local atCorner=refresh()
+    assert(atCorner.segment==2 and atCorner.fraction>0,"trim crosses the corner")
+    missing=true
+    assert(refresh()==atCorner,"brief position loss freezes rather than blanks the line")
+    missing=false;yy=.512;refresh()
+    function GetCVarBool()return true end
+    function GetPlayerFacing()error("brief missing heading")end
+    yy=.516;refresh()
+    GetCVarBool=nil
+    inside=true;refresh()
+    inside=false;yy=.517;refresh()
+    missing=true;focus=982
+    t=t+.3;AT.RefreshQuestRoute()
+    assert(not AT.snapshot and not frames[1].shown,"never keep a previous destination through a position gap")
+    focus=981;missing=false;last=-1;refresh()
+    inside=true;refresh();refresh();t=t+.31;AT.RefreshQuestRoute()
+    assert(AT.worldStatus=="arrival" and not AT.snapshot and not frames[1].shown,"confirmed arrival clears the route")
+    print("PASS continuous route trim around a corner, backtracking jitter, brief missing position/heading, false arrival and destination change")
+end

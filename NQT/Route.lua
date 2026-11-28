@@ -7,6 +7,7 @@ local scopeQuest, scopeTurnIn, scopeGuide, scopeWaypoint, positionLost, routeSta
 local meter, metadata, travelDetail, measure, mapRoute
 local bearing, bearingStatus, distanceSource, selectionSource, drawFailure
 local lastWalkAt,lastWalkMap
+local painted,trimSegment,trimFraction,taskArrivalAt
 
 local function ordinary(value)
     return not issecretvalue or not issecretvalue(value)
@@ -343,7 +344,10 @@ local function detailedProgress(d,candidate,fraction,best,count,remain)
     return {remain=remain,turn=turn,toTurn=toTurn}
 end
 local function walk(d, radius, yardRadius)
-    if d.path ~= currentPath then currentPath,cursor,currentProjectionMap=d.path,1,nil end
+    if d.path ~= currentPath then
+        currentPath,cursor,currentProjectionMap=d.path,1,nil
+        trimSegment,trimFraction=nil,nil
+    end
     if currentProjectionMap~=d.origin.map then
         currentProjectionMap,projected,measure=d.origin.map,{},nil
     end
@@ -403,6 +407,13 @@ local function walk(d, radius, yardRadius)
     local remaining = remainingWalkingYards(d,candidate,fraction,best,count)
     if insideObjectiveArea(d,targetX,targetY,remaining) then return 0 end
     if not targetX or not targetY or remaining==math.huge then arrival = nil end
+    -- Geometry follows a one-way trim for this solved path, independent
+    -- of tiny back-and-forth samples at corners. Distance and arrival
+    -- above still use the current real position and nearest segment.
+    if not trimSegment or candidate>trimSegment or candidate==trimSegment and fraction>trimFraction then
+        trimSegment,trimFraction=candidate,fraction
+    end
+    candidate,fraction=trimSegment,trimFraction
     mapRoute={path=d.path, selected=d.selected, segment=candidate, fraction=fraction, quest=d.quest}
     if not radius then return end -- World-map snapshot does not need a drawable minimap.
     local used, scale = 0, radius/yardRadius
@@ -638,6 +649,7 @@ end
 local function drawBearing()
     if bearing then bearing:Hide() end
     bearingStatus="hidden (" .. (routeStatus or "no status") .. ")"
+    if AT.db and AT.db.routeStraightFallback==false then return end
     if routeStatus=="arrival" or routeStatus=="disabled"
         or routeStatus=="routed" or routeStatus=="road" or not finite(statusQuest) then return end
     local m=metaFor(statusQuest)
@@ -701,12 +713,30 @@ local function steadyStatus(status,map)
     return status
 end
 
+local function holdPainted(quest)
+    if not painted or painted.snapshot.quest~=quest then return false end
+    local now=call(GetTime) or 0
+    if now<painted.at or now-painted.at>1.25 then return false end
+    local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
+    if finite(map) and map~=painted.map then return false end
+    if call(IsIndoors)==true or call(IsInInstance)==true then return false end
+    if scopeWaypoint then
+        local goal=call(AT.GetSelectedUserWaypoint)
+        local prior=painted.snapshot.selected
+        if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y then return false end
+    end
+    mapRoute,travelDetail,routeStatus=painted.snapshot,painted.detail,painted.status
+    if not painted.minimapAt or now-painted.minimapAt>1.25 then frame:Hide() end
+    return true
+end
+
 local function draw()
     travelDetail,mapRoute=nil,nil
     if not (frame and Minimap and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,nil,nil,nil,nil,nil
         lastWalkAt,lastWalkMap=nil,nil
+        painted,taskArrivalAt,currentPath=nil,nil,nil
         routeStatus,statusQuest = "disabled",nil
         hide(); return
     end
@@ -721,12 +751,15 @@ local function draw()
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,quest,turnIn,guide,waypoint,nil
         lastWalkAt,lastWalkMap=nil,nil
+        painted,taskArrivalAt,currentPath=nil,nil,nil
     end
     statusQuest=quest
     if not waypoint and (not finite(quest) or quest<=0) then routeStatus="no_quest"; hide(); return end
     local ok,d,reason=pcall(data,quest)
     if not ok or not d then
         routeStatus=reason or "position"
+        taskArrivalAt=nil
+        if routeStatus~="interior" and holdPainted(quest) then return end
         if routeStatus=="interior" then
             if AT.CancelQuestWalking then AT.CancelQuestWalking() end
             arrival,positionLost=nil,nil
@@ -738,16 +771,23 @@ local function draw()
             positionLost=positionLost or now
             if now-positionLost>3 and AT.CancelQuestWalking then AT.CancelQuestWalking() end
         end
+        painted=nil
         hide(); return
     end
     positionLost=nil
     if d.insideTaskArea then
+        local now=call(GetTime) or 0
+        taskArrivalAt=taskArrivalAt or now
+        -- One boundary sample is not enough to discard a visible route.
+        if now-taskArrivalAt<.6 and holdPainted(quest) then return end
+        painted,currentPath=nil,nil
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival=nil
         routeStatus="arrival"
         lastWalkAt,lastWalkMap=nil,nil
         hide(); return
     end
+    taskArrivalAt=nil
     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
     local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
     local radius=d.minimapProjection and finite(width) and finite(height) and math.min(width,height)*.43
@@ -762,14 +802,34 @@ local function draw()
         if turnIn and (d.reason=="objective_missing" or not AT.GetFocusedQuestWalkingPath)
             and not metaFor(quest).map then routeStatus="turnin_missing" end
         routeStatus=steadyStatus(routeStatus,d.origin.map)
+        painted=nil
         hide(); return
     end
     local count=walk(d,radius,viewYards())
-    if not count or count==0 then
-        routeStatus=steadyStatus(count==0 and "arrival" or (mapRoute and (d.path.roadAware and "road" or "routed") or "replan"),d.origin.map)
+    if count==0 then
+        painted,currentPath=nil,nil
+        routeStatus=steadyStatus("arrival",d.origin.map)
+        hide(); return
+    end
+    if not mapRoute then
+        painted=nil
+        routeStatus=steadyStatus("replan",d.origin.map)
         hide(); return
     end
     routeStatus=steadyStatus(d.path.roadAware and "road" or "routed",d.origin.map)
+    local now=call(GetTime) or 0
+    local minimapAt=count and now
+    if not count and not d.minimapProjection and painted and painted.snapshot.path==d.path
+        and painted.map==d.origin.map and painted.minimapAt and now-painted.minimapAt<=1.25 then
+        minimapAt=painted.minimapAt
+    end
+    painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt}
+    if not count then
+        -- World-map progress continues; retain the last minimap geometry
+        -- only briefly when rotation data, not the whole path, drops out.
+        if not minimapAt then hide() end
+        return
+    end
     clearLines(count+1)
     if caption then
         caption:SetText(scopeWaypoint and "WALK TO WAYPOINT" or d.path.roadAware and "ROAD-AWARE WALK" or "WALK ROUTE")

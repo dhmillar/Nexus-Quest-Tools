@@ -9,6 +9,7 @@ local defaults = {
     nextMobHint = true,
     reacquireEachPress = false,
     showQuestRoute = true,
+    routeStraightFallback = true,
     vendorIcons = true,
     townServicesAlwaysShow = false,
     townServicesOpacity = 98,
