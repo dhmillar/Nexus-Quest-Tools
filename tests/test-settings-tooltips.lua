@@ -19,6 +19,11 @@ local function frame(kind,name,parent)
   return font
  end
  function f:SetSize(w,h)self.width,self.height=w,h end
+ function f:SetFont(font,n,flags)self.font={font,n,flags}end
+ function f:GetFont()return "Fonts/FRIZQT__.TTF",13,"" end
+ function f:SetWidth(w)self.width=w end
+ function f:SetHitRectInsets(l,r,t,b)self.hit={l,r,t,b}end
+ function f:SetFontString(region)self.label=region end
  function f:SetBackdropColor(...)self.background={...}end
  function f:CreateTexture()return frame("Texture")end
  function f:SetPoint(...) self.point={...} end
@@ -203,6 +208,27 @@ for _,name in ipairs(moved) do assert(not optionsByName[name].parent:IsShown(),"
 rankTab:Fire("OnClick")
 for _,name in ipairs(moved) do assert(optionsByName[name].parent:IsShown(),"settings accessible in Rank Quest") end
 assert(not serviceToggle.parent:IsShown())
+local tracking={"Enable Rank Quest","Automatically focus the closest quest","Untrack ready-to-turn-in quests","Show minimap walking route","Straight-Line Fallback"}
+local details={"Quest Party Progress","Announce quest completion in party chat","Mark leftover quest items in bags","Quest-starting item popup","Show item drop rates","Use Classic drop rates"}
+local function checkColumn(names,x)
+ local previous=0
+ for _,name in ipairs(names)do
+  local f=assert(optionsByName[name])
+  local label=assert(f.fonts[1])
+  assert(f.parent:IsShown() and f.point[2]==x and previous-f.point[3]>=30)
+  assert(f.width==30 and f.height==30 and label.font[2]==11 and label.width==233)
+  assert(x+f.width-f.hit[2]<=586)
+  assert(x==307 or x+f.width-f.hit[2]<307,"left column does not steal clicks from the right")
+  previous=f.point[3]
+ end
+end
+checkColumn(tracking,14);checkColumn(details,307)
+assert(rankTab.label.font[2]==12 and rankTab.width==146 and rankTab.height==42)
+assert(input.font[2]==10)
+local fallback=optionsByName["Straight-Line Fallback"]
+fallback:SetChecked(true);fallback:Fire("OnClick")
+assert(AT.db.routeStraightFallback,"two-column checkbox still applies its original setting")
+print("PASS Rank Quest two-column bounds, checkbox interaction, and compact fonts without shrinking controls")
 assert(dungeonsTab)
 dungeonsTab:Fire("OnClick")
 assert(not captions["Open Dungeon Map"] and not captions["Minimap check"])

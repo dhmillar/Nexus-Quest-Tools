@@ -5,6 +5,17 @@ local stoneNames={off="Off",spellstone="Spellstone",firestone="Firestone"}
 local titleColor={.97,.81,.50}
 local function controlY(y) return -73+math.floor(y*1.18) end
 
+-- Scale the lettering, not the layout or mouse targets.
+local function settingsFontSize(points) return math.floor(points * .8 + .5) end
+local function settingsFont(region,points)
+    region:SetFont(STANDARD_TEXT_FONT or "Fonts/FRIZQT__.TTF",settingsFontSize(points),"")
+end
+function AT.ScaleSettingsInput(input)
+    if not input.GetFont then return end
+    local font,size,flags=input:GetFont()
+    if font and type(size)=="number" then input:SetFont(font,settingsFontSize(size),flags or "") end
+end
+
 local function refreshPanel()
     if not panel or not panel:IsShown() then return end
     for key, check in pairs(checks) do
@@ -71,7 +82,7 @@ local function makeText(owner, template, y, value)
     local text = owner:CreateFontString(nil, "OVERLAY", template)
     text:SetPoint("TOPLEFT", 19, controlY(y))
     text:SetWidth(520)
-    text:SetFont(STANDARD_TEXT_FONT or "Fonts/FRIZQT__.TTF",13,"")
+    settingsFont(text,13)
     text:SetJustifyH("LEFT")
     text:SetText(value)
     return text
@@ -86,7 +97,7 @@ end
 local function shellText(parent,caption,x,y,points,tint)
     local t=parent:CreateFontString(nil,"OVERLAY","GameFontHighlight")
     t:SetPoint("TOPLEFT",x,y)
-    t:SetFont(STANDARD_TEXT_FONT or "Fonts/FRIZQT__.TTF",points,"")
+    settingsFont(t,points)
     t:SetTextColor(unpack(tint or titleColor));t:SetJustifyH("LEFT");t:SetText(caption)
     return t
 end
@@ -128,7 +139,7 @@ local function setupButton(parent,label,w,x,y,action,rail,help,helpTitle)
     b:SetPoint("TOPLEFT",x,rail and y or controlY(y))
     surface(b,.093,.081,.060)
     local labelRegion=b:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-    labelRegion:SetFont(STANDARD_TEXT_FONT or "Fonts/FRIZQT__.TTF",rail and 15 or 13,"")
+    settingsFont(labelRegion,rail and 15 or 13)
     labelRegion:SetTextColor(.94,.87,.73)
     if rail then labelRegion:SetPoint("LEFT",15,0) else labelRegion:SetPoint("CENTER") end
     b:SetFontString(labelRegion)
@@ -283,13 +294,18 @@ local function buildPanel()
         tabs[i]=setupButton(rail,name,146,12,-38-(i-1)*49,function()showPage(index)end,true,subtitles[i])
     end
     local general, macro, rank, dungeon, classes, nameplates = unpack(pages)
-    local function option(page, key, label, y, hint, x)
+    local function option(page, key, label, y, hint, x, width)
         local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
         check:SetPoint("TOPLEFT", x or 14, controlY(y))
         check:SetSize(30, 30)
         local text = check:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         text:SetPoint("LEFT", check, "RIGHT", 5, 0)
-        text:SetFont(STANDARD_TEXT_FONT or "Fonts/FRIZQT__.TTF",14,"")
+        settingsFont(text,14)
+        text:SetJustifyH("LEFT")
+        if width then
+            text:SetWidth(width-35)
+            text:SetWordWrap(true)
+        end
         text:SetText(label)
         check:SetScript("OnClick", function(self)
             if key == "pingWithMarker" and AT.SetMarkerPing then
@@ -308,7 +324,7 @@ local function buildPanel()
             updateState()
         end)
         if check.SetHitRectInsets and text.GetStringWidth then
-            check:SetHitRectInsets(0, -(5+text:GetStringWidth()), 0, 0)
+            check:SetHitRectInsets(0, -(width and width-30 or 5+text:GetStringWidth()), 0, 0)
         end
         AT.AttachSettingsTooltip(check, label, hint)
         checks[key] = check
@@ -414,6 +430,7 @@ local function buildPanel()
         "Requests up to 45 yards from WoW when the friendly pet list is in use outdoors. This uses WoW's general nameplate range. The game can still hide nameplates sooner.",341)
     local petCount=shellText(smartBuff,"Friendly pets (0)",20,controlY(-263)-3,12,{.85,.77,.65})
     local petNames=CreateFrame("EditBox",nil,smartBuff,"InputBoxTemplate")
+    AT.ScaleSettingsInput(petNames)
     petNames:SetPoint("TOPLEFT",150,controlY(-260)-1)
     petNames:SetSize(242,27);petNames:SetAutoFocus(false);petNames:SetMaxLetters(800)
     local function loadPetNames()
@@ -536,22 +553,39 @@ local function buildPanel()
     markerStatus = makeText(macro, "GameFontHighlightSmall", -149, "")
     targetStatus = makeText(macro, "GameFontHighlightSmall", -172, "")
 
-    option(rank, "questHUDEnabled", "Enable Rank Quest", -2, "Show the movable, zone-organized Rank Quest panel and hide the stock quest display.")
-    option(rank, "autoFocus", "Automatically focus the closest quest", -30, "Track the closest eligible quest in your current zone. A manually selected quest or map waypoint takes priority.")
-    option(rank, "hideCompleted", "Untrack ready-to-turn-in quests", -58, "Remove finished quests from the tracked list, except your manually tracked quest or current nearby turn-in. Quests remain in your log.")
-    option(rank, "showQuestRoute", "Show minimap walking route", -86, "Draw a route toward your tracked quest or waypoint on the minimap and world map when routing is available.")
-    option(rank, "routeStraightFallback", "Straight-Line Fallback", -114, "Show an estimated straight line when no walking path is available. Turn this off to show only solved paths on both maps.")
-    option(rank, "questPartyProgress", "Quest Party Progress", -142, "Show the party progress Blizzard reports on hover, and keep shared quests visible while a party member still needs objectives.")
-    option(rank, "questLeftoverMarks", "Mark leftover quest items in bags", -170, "Shows a trash badge for verified leftovers and an amber badge for items from a quest you dropped. Keep amber items if you plan to retry the quest. Never deletes anything.")
-    option(rank, "rankQuestDropRates", "Show item drop rates", -198, "Show available drop-rate estimates next to item objectives. Unknown rates are hidden.")
-    option(rank, "questStartItemAlert", "Quest-starting item popup", -226, "Shows the icon for a newly acquired quest-starting item above your character. Click to open the quest offer, or right-click to dismiss.")
-    option(rank, "rankQuestPartyAnnouncements", "Announce quest completion in party chat", -254,
+    -- Keep both columns inside the settings page even when the shell scales to fit.
+    local rankLeft,rankRight,rankColumnWidth=14,307,268
+    shellText(rank,"Tracking & routes",19,controlY(-2)-3,15)
+    shellText(rank,"Quest information",312,controlY(-2)-3,15)
+    local function rankOption(column,row,key,label,hint)
+        option(rank,key,label,-25-(row-1)*28,hint,column,rankColumnWidth)
+    end
+    rankOption(rankLeft, 1, "questHUDEnabled", "Enable Rank Quest",
+        "Show the movable, zone-organized Rank Quest panel and hide the stock quest display.")
+    rankOption(rankLeft, 2, "autoFocus", "Automatically focus the closest quest",
+        "Track the closest eligible quest in your current zone. A manually selected quest or map waypoint takes priority.")
+    rankOption(rankLeft, 3, "hideCompleted", "Untrack ready-to-turn-in quests",
+        "Remove finished quests from the tracked list, except your manually tracked quest or current nearby turn-in. Quests remain in your log.")
+    rankOption(rankLeft, 4, "showQuestRoute", "Show minimap walking route",
+        "Draw a route toward your tracked quest or waypoint on the minimap and world map when routing is available.")
+    rankOption(rankLeft, 5, "routeStraightFallback", "Straight-Line Fallback",
+        "Show an estimated straight line when no walking path is available. Turn this off to show only solved paths on both maps.")
+    rankOption(rankRight, 1, "questPartyProgress", "Quest Party Progress",
+        "Show the party progress Blizzard reports on hover, and keep shared quests visible while a party member still needs objectives.")
+    rankOption(rankRight, 2, "rankQuestPartyAnnouncements", "Announce quest completion in party chat",
         "Announces any completed quest to your party, with your Primary marker in front. Also shows kill and collection milestones on unfinished quests. On by default.")
-    option(rank, "rankQuestLegacyDropRates", "Use Classic drop rates", -282, "Fill gaps with estimates for matching Classic quests and items. Forever data takes priority. Requires Show item drop rates.")
-    status = makeText(rank, "GameFontHighlightSmall", -314, "")
+    rankOption(rankRight, 3, "questLeftoverMarks", "Mark leftover quest items in bags",
+        "Shows a trash badge for verified leftovers and an amber badge for items from a quest you dropped. Keep amber items if you plan to retry the quest. Never deletes anything.")
+    rankOption(rankRight, 4, "questStartItemAlert", "Quest-starting item popup",
+        "Shows the icon for a newly acquired quest-starting item above your character. Click to open the quest offer, or right-click to dismiss.")
+    rankOption(rankRight, 5, "rankQuestDropRates", "Show item drop rates",
+        "Show available drop-rate estimates next to item objectives. Unknown rates are hidden.")
+    rankOption(rankRight, 6, "rankQuestLegacyDropRates", "Use Classic drop rates",
+        "Fill gaps with estimates for matching Classic quests and items. Forever data takes priority. Requires Show item drop rates.")
+    status = makeText(rank, "GameFontHighlightSmall", -207, "")
     status:SetTextColor(.86,.72,.46)
-    makeText(rank, "GameFontHighlightSmall", -347, "Right-click a quest to exclude it from automatic tracking.")
-    makeText(rank, "GameFontDisableSmall", -368, "Ctrl-click quest titles to number them. /at order lists them.")
+    makeText(rank, "GameFontHighlightSmall", -233, "Right-click a quest to exclude it from automatic tracking.")
+    makeText(rank, "GameFontDisableSmall", -254, "Ctrl-click quest titles to number them. /at order lists them.")
 
     option(dungeon, "dungeonPositionEnabled", "Enable dungeon maps", -2, "Enable NQT's dungeon map features and their settings.")
     option(dungeon, "dungeonPositionAutoOpen", "Open automatically in a dungeon", -30, "Open the NQT dungeon map when you enter a supported instance.")

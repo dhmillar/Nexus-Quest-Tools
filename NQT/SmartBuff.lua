@@ -763,6 +763,7 @@ function AT.OpenSmartBuffSetup(prefill)
 
         AT.SettingsText(named,"Character name",19,-84,14)
         local input=CreateFrame("EditBox",nil,named,"InputBoxTemplate")
+        AT.ScaleSettingsInput(input)
         input:SetSize(284,29);input:SetPoint("TOPLEFT",23,-106);input:SetAutoFocus(false);input:SetMaxLetters(96)
         AT.SettingsText(named,"Enter First Last or First-Last.",19,-147,13,{.78,.72,.61})
         AT.SettingsText(named,"Current override",19,-184,14)

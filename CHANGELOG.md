@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.365 - 2026-11-28
+
+- Grouped Rank Quest settings into two columns: Tracking & routes and Quest information.
+- Reduced settings text by 20% without shrinking the controls or the settings window.
+
 ## 1.5.364 - 2026-11-28
 
 - Updated standalone terrain for Eastern Kingdoms, Kalimdor and Zephras Isle from verified Shortest Path Forever 1.50.1 data. Rebuilt dry-route connectivity and landmark indexes; no external routing addon required.
