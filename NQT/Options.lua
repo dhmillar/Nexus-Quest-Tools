@@ -85,7 +85,41 @@ local function shellText(parent,caption,x,y,points,tint)
     t:SetTextColor(unpack(tint or titleColor));t:SetJustifyH("LEFT");t:SetText(caption)
     return t
 end
-local function setupButton(parent,label,w,x,y,action,rail)
+function AT.AttachSettingsTooltip(control, title, help, anchor)
+    if control.SetMotionScriptsWhileDisabled then control:SetMotionScriptsWhileDisabled(true) end
+    local function hide(self)
+        if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end
+    control:HookScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        local heading = type(title) == "function" and title(self) or title
+        GameTooltip:SetOwner(self, anchor or "ANCHOR_RIGHT")
+        GameTooltip:SetText(heading)
+        GameTooltip:AddLine(help, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    control:HookScript("OnLeave", hide)
+    control:HookScript("OnHide", hide)
+end
+
+local buttonHelp = {
+    X = "Close NQT Settings. Changes are applied as you make them.",
+    ["- Size"] = "Make the Smart Buff reminder 10 percentage points smaller.",
+    ["+ Size"] = "Make the Smart Buff reminder 10 percentage points larger.",
+    ["Reset reminder"] = "Restore the default size, position, and appearance of the Smart Buff reminder.",
+    ["Place Smart Buff macro"] = "Pick up the Smart Buff macro, then click an empty action-bar slot. Each press can cast one spell.",
+    ["Blessing assignments"] = "Choose default Paladin blessings by class and overrides for individual characters.",
+    Add = "Add the names in the box without removing any saved pet names.",
+    ["Save list"] = "Replace the friendly pet list with the names in the box. Save an empty box to clear the list.",
+    ["Primary marker: Skull"] = "Choose the raid marker used by Smart Target, the primary marker macro, and Rank Quest party announcements.",
+    ["Open Dungeon Map"] = "Open NQT's dungeon map for your current instance.",
+    ["Minimap check"] = "Print a diagnostic message in chat about the dungeon minimap.",
+    ["Place recall macro"] = "Pick up the Auto Track macro. Place it on an empty action-bar slot to recall your saved enemy.",
+    ["Place primary macro"] = "Pick up the action-bar macro that marks your current enemy with your primary raid marker, and pings if enabled.",
+    ["Place mouseover Ping"] = "Pick up the action-bar macro that sends an Attack ping for the enemy under your mouse.",
+    ["Place secondary marker"] = "Pick up the action-bar macro that applies your secondary raid marker to the enemy under your mouse.",
+}
+local function setupButton(parent,label,w,x,y,action,rail,help)
     local b=CreateFrame("Button",nil,parent,"BackdropTemplate")
     b:SetSize(w,rail and 42 or 32)
     b:SetPoint("TOPLEFT",x,rail and y or controlY(y))
@@ -108,6 +142,7 @@ local function setupButton(parent,label,w,x,y,action,rail)
     b:SetScript("OnClick",action)
     b:SetScript("OnEnter",function(self) self:SetBackdropBorderColor(.85,.66,.35,1) end)
     b:SetScript("OnLeave",function(self) self:SetNQTSelected(self.nqtSelected==true) end)
+    AT.AttachSettingsTooltip(b, function(self) return self:GetText() or label end, help or buttonHelp[label])
     return b
 end
 
@@ -234,7 +269,7 @@ local function buildPanel()
         shellText(page,name,18,-15,20)
         if i~=5 then shellText(page,subtitles[i],19,-42,13,{.78,.72,.61}) end
         pages[i]=page
-        tabs[i]=setupButton(rail,name,146,12,-38-(i-1)*49,function()showPage(index)end,true)
+        tabs[i]=setupButton(rail,name,146,12,-38-(i-1)*49,function()showPage(index)end,true,subtitles[i])
     end
     local general, macro, rank, dungeon, classes, nameplates = unpack(pages)
     local function option(page, key, label, y, hint, x)
@@ -257,24 +292,16 @@ local function buildPanel()
             if (key == "questStartItemAlert" or key == "enabled") and AT.RefreshQuestStartItemAlert then AT.RefreshQuestStartItemAlert() end
             updateState()
         end)
-        if hint then
-            check:HookScript("OnEnter", function(self)
-                if not GameTooltip then return end
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetText(label)
-                GameTooltip:AddLine(hint, 1, 1, 1, true)
-                GameTooltip:Show()
-            end)
-            check:HookScript("OnLeave", function(self)
-                if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-            end)
+        if check.SetHitRectInsets and text.GetStringWidth then
+            check:SetHitRectInsets(0, -(5+text:GetStringWidth()), 0, 0)
         end
+        AT.AttachSettingsTooltip(check, label, hint)
         checks[key] = check
     end
-    option(general, "enabled", "Enable Nexus Quest Tools", -2)
-    option(general, "autoFocus", "Automatically focus the closest quest", -30)
-    option(general, "hideCompleted", "Untrack ready-to-turn-in quests", -58)
-    option(general, "showQuestRoute", "Show minimap walking route", -86)
+    option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
+    option(general, "autoFocus", "Automatically focus the closest quest", -30, "Track the closest eligible quest in your current zone. A manually selected quest or map waypoint takes priority.")
+    option(general, "hideCompleted", "Untrack ready-to-turn-in quests", -58, "Remove finished quests from the tracked list, except your manually tracked quest or current nearby turn-in. Quests remain in your log.")
+    option(general, "showQuestRoute", "Show minimap walking route", -86, "Draw a route toward your tracked quest or waypoint on the minimap and world map when routing is available.")
     local function card(y,height,name)
         local bg=classes:CreateTexture(nil,"BACKGROUND")
         bg:SetPoint("TOPLEFT",12,y);bg:SetPoint("TOPRIGHT",-12,y)
@@ -301,7 +328,7 @@ local function buildPanel()
     setupButton(classes,"Reset reminder",140,419,-113,function()
         if AT.ResetSmartBuffAppearance then AT.ResetSmartBuffAppearance();refreshPanel() end
     end)
-    option(classes,"smartBuffIconOnly","Icon only",-113,nil,273)
+    option(classes,"smartBuffIconOnly","Icon only",-113,"Show the Smart Buff spell icon without reminder text.",273)
     option(classes, "hunterDeadzone", "Hunter Deadzone", -203,
         "Shows a crossed-out bow when your current enemy is in melee range during Hunter combat and Auto Shot is not in range.")
     deadzonePreviewButton = setupButton(classes, "Preview / Move", 158, 397, -202, function()
@@ -309,7 +336,7 @@ local function buildPanel()
             AT.SetHunterDeadzonePreview(not AT.IsHunterDeadzonePreview())
             refreshPanel()
         end
-    end)
+    end,false,"Show a sample deadzone warning. Drag it where you want it, then click Done Moving.")
     deadzonePreviewHint = makeText(classes, "GameFontDisableSmall", -236, "Drag the bow to move it, then click Done Moving.")
     deadzonePreviewHint:Hide()
     classes:HookScript("OnHide", function()
@@ -322,7 +349,7 @@ local function buildPanel()
         "Shows missing buffs for your class. Turning off reminders does not disable the Hunter action-bar macro.")
     buffPreviewButton = setupButton(classes,"Preview / Move",158,397,-3,function()
         if AT.SetSmartBuffPreview then AT.SetSmartBuffPreview(not AT.IsSmartBuffPreview());refreshPanel() end
-    end)
+    end,false,"Show a sample Smart Buff reminder. Drag it where you want it, then click Done Moving.")
     setupButton(classes,"Place Smart Buff macro",172,18,-41,function()
         if not AT.PickupSmartBuffMacro then return end
         local ok,why=AT.PickupSmartBuffMacro()
@@ -337,7 +364,7 @@ local function buildPanel()
     end
     makeText(classes,"GameFontHighlightSmall",-79,"One cast per press. Hunters: Shift + macro for Monkey in combat.")
     option(classes,"petBarShowPercent","Show %",-294,"Show the health percentage on both your pet and named friendly pets.",111)
-    local function petSlider(key,title,x,minimum,maximum,default)
+    local function petSlider(key,title,x,minimum,maximum,default,help)
         local value=shellText(classes,title,x,controlY(-292),12,{.83,.75,.63})
         local slider=CreateFrame("Slider",nil,classes,"BackdropTemplate")
         slider:SetOrientation("HORIZONTAL")
@@ -349,13 +376,14 @@ local function buildPanel()
         local function label(n)value:SetText(title..": "..n.." px")end
         local first=math.floor(math.min(maximum,math.max(minimum,tonumber(AT.db[key]) or default))+.5)
         slider:SetValue(first);label(first)
+        AT.AttachSettingsTooltip(slider, "Pet Bar "..title:lower(), help)
         slider:SetScript("OnValueChanged",function(_,n)
             n=math.floor(n+.5);label(n)
             if AT.db[key]~=n then AT.db[key]=n;if AT.RefreshPetBar then AT.RefreshPetBar() end end
         end)
     end
-    petSlider("petBarWidth","Width",258,32,160,74)
-    petSlider("petBarHeight","Height",416,4,24,8)
+    petSlider("petBarWidth","Width",258,32,160,74,"Change how wide your pet and named friendly pet health bars are.")
+    petSlider("petBarHeight","Height",416,4,24,8,"Change the thickness of your pet and named friendly pet health bars.")
     option(classes,"petBarExtendedRange","Extended range",-275,
         "Requests up to 45 yards from WoW when the friendly pet list is in use outdoors. This uses WoW's general nameplate range. The game can still hide nameplates sooner.",341)
     local petCount=shellText(classes,"Friendly pets (0)",20,controlY(-330)-3,12,{.85,.77,.65})
@@ -373,14 +401,8 @@ local function buildPanel()
     end
     petNames:SetScript("OnEnterPressed",function()savePetNames(true)end)
     petNames:SetScript("OnEscapePressed",function(self)self:SetText(AT.db.petBarFriendlyNames or "");self:ClearFocus()end)
-    petNames:SetScript("OnEnter",function(self)
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self,"ANCHOR_TOP")
-        GameTooltip:SetText("Friendly pet names")
-        GameTooltip:AddLine("Use Add (or Enter) to keep saved names and add the names you type. Use Save list to replace the list after editing it. Separate multiple names with commas. Saved names survive reload.",1,1,1,true)
-        GameTooltip:Show()
-    end)
-    petNames:SetScript("OnLeave",function(self)if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+    AT.AttachSettingsTooltip(petNames, "Friendly pet names",
+        "Separate names with commas. Use Add or Enter to keep saved names, or Save list to replace them.", "ANCHOR_TOP")
     classes:HookScript("OnShow",loadPetNames)
     loadPetNames()
     setupButton(classes,"Add",59,400,-326,function()savePetNames(true)end)
@@ -390,7 +412,7 @@ local function buildPanel()
         "Use a clean, class-colored name above friendly player characters. Only replaces nameplates WoW allows NQT to change.")
     option(nameplates, "friendlyBars", "Friendly Bars", -107,
         "Use a slim, class-colored health bar above friendly player characters. Enable Friendly Names as well to show both.")
-    local function sizeSlider(key,caption,y,minimum,maximum,step,fallback,suffix,refresh,x,width,page)
+    local function sizeSlider(key,caption,y,minimum,maximum,step,fallback,suffix,help,refresh,x,width,page)
         page=page or nameplates
         x,width=x or 300,width or 220
         local value=makeText(page,"GameFontHighlightSmall",y,caption)
@@ -406,6 +428,7 @@ local function buildPanel()
         local function formatValue(v) value:SetText(caption..": "..math.floor(v+.5)..suffix) end
         local start=math.min(maximum,math.max(minimum,tonumber(AT.db[key]) or fallback))
         slider:SetValue(start);formatValue(start)
+        AT.AttachSettingsTooltip(slider, caption, help)
         slider:SetScript("OnValueChanged",function(_,v)
             v=math.floor(v+.5)
             formatValue(v)
@@ -415,25 +438,25 @@ local function buildPanel()
             if apply then apply() end
         end)
     end
-    sizeSlider("vendorNameSize","Vendor name",-10,8,26,1,12," pt",AT.RefreshVendorIconSizes,250,142)
-    sizeSlider("vendorIconSize","Vendor icon",-10,16,64,1,34," px",AT.RefreshVendorIconSizes,405,142)
-    sizeSlider("friendlyNameSize","Name size",-59,10,26,1,16," pt")
-    sizeSlider("friendlyBarWidth","Bar width",-105,32,160,1,64," px")
-    sizeSlider("friendlyBarHeight","Bar height",-146,4,26,1,9," px")
+    sizeSlider("vendorNameSize","Vendor name",-10,8,26,1,12," pt","Change the size of the names above vendors and trainers.",AT.RefreshVendorIconSizes,250,142)
+    sizeSlider("vendorIconSize","Vendor icon",-10,16,64,1,34," px","Change the size of the service icons above vendors and trainers.",AT.RefreshVendorIconSizes,405,142)
+    sizeSlider("friendlyNameSize","Name size",-59,10,26,1,16," pt","Change the font size of the class-colored friendly player names.")
+    sizeSlider("friendlyBarWidth","Bar width",-105,32,160,1,64," px","Change how wide friendly player health bars are.")
+    sizeSlider("friendlyBarHeight","Bar height",-146,4,26,1,9," px","Change the thickness of friendly player health bars.")
     makeText(nameplates,"GameFontDisableSmall",-186,"Friendly player styling applies outdoors. Vendor and enemy settings are separate.")
     option(nameplates, "enemyPlayerNames", "Enemy Player Names", -228,
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and the Horde badge require an available plate. Enemy mobs are unchanged.")
     option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-124,
         "Keep Nearby Services on screen. Use the minus button to minimize it, or turn this setting off to close it.")
-    sizeSlider("townServicesScale","Nearby Services scale",-170,60,150,1,100,"%",AT.RefreshTownServicesWindow,19,220,general)
-    sizeSlider("townServicesOpacity","Background opacity",-215,0,100,1,98,"%",AT.RefreshTownServicesWindow,19,220,general)
+    sizeSlider("townServicesScale","Nearby Services scale",-170,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)
+    sizeSlider("townServicesOpacity","Background opacity",-215,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,19,220,general)
     status = makeText(general, "GameFontHighlightSmall", -264, "")
     status:SetTextColor(.86,.72,.46)
 
-    option(macro, "quietTarget", "Mute target macro sounds", -2)
-    option(macro, "pressSkull", "Raid marker on Smart Target press", -30, "Your existing stock action-bar shortcut automatically runs Smart Target out of combat. You can also bind Smart Target directly.")
-    option(macro, "nextMobHint", "Highlight next visible untagged mob", -58)
-    option(macro, "pingWithMarker", "Ping when placing marker", -86)
+    option(macro, "quietTarget", "Mute target macro sounds", -2, "Suppress the game's error sounds while the Auto Track target macro runs.")
+    option(macro, "pressSkull", "Raid marker on Smart Target press", -30, "Apply your primary raid marker to the enemy found by Smart Target out of combat, when WoW allows it.")
+    option(macro, "nextMobHint", "Highlight next visible untagged mob", -58, "Highlight a visible enemy matching your saved target that has not been tagged by another player.")
+    option(macro, "pingWithMarker", "Ping when placing marker", -86, "Add an Attack ping when Smart Target places a raid marker, if the client supports it.")
     primaryChoice = setupButton(macro, "Primary marker: Skull", 300, 18, -118, choosePrimary)
     markerStatus = makeText(macro, "GameFontHighlightSmall", -149, "")
     targetStatus = makeText(macro, "GameFontHighlightSmall", -172, "")
@@ -449,9 +472,9 @@ local function buildPanel()
     makeText(rank, "GameFontHighlightSmall", -265, "Right-click a quest to exclude it from automatic tracking.")
     makeText(rank, "GameFontDisableSmall", -286, "Ctrl-click quest titles to number them. /at order lists them.")
 
-    option(dungeon, "dungeonPositionEnabled", "Enable dungeon maps", -2)
-    option(dungeon, "dungeonPositionAutoOpen", "Open automatically in a dungeon", -30)
-    option(dungeon, "dungeonPositionShowSelf", "Show my position", -58)
+    option(dungeon, "dungeonPositionEnabled", "Enable dungeon maps", -2, "Enable NQT's dungeon map features and their settings.")
+    option(dungeon, "dungeonPositionAutoOpen", "Open automatically in a dungeon", -30, "Open the NQT dungeon map when you enter a supported instance.")
+    option(dungeon, "dungeonPositionShowSelf", "Show my position", -58, "Show your position on the dungeon map when the game provides usable coordinates.")
     option(dungeon, "dungeonPositionShowParty", "Show party positions", -86, "Only shows positions that the game makes available.")
     option(dungeon, "dungeonMapMinimap", "Show minimap on dungeon map", -114,
         "When you open the dungeon map with your normal map key, dock the real minimap. Ctrl-drag it to save a different spot. Closing the map restores your regular minimap.")

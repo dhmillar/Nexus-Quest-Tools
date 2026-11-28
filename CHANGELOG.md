@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.337 - 2026-11-28
+
+- Added or clarified hover help for every NQT Settings control across all six tabs and the Paladin blessing assignments window, including sliders and action buttons.
+
 ## 1.5.336 - 2026-11-28
 
 - Removed the remaining automatic quest-start icons, their Rank Quest setting, and NQT's duplicate route-end crosshair. Existing profiles cannot re-enable these icons. NQT does not draw quest or service icon overlays on either map.

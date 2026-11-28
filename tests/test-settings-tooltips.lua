@@ -1,0 +1,83 @@
+-- Exercise every current settings control using the actual /nqt window.
+local AT={db={enabled=true,minimapAngle=0},char={}}
+UISpecialFrames={};SlashCmdList={}
+C_Timer={NewTicker=function()end}
+function UnitClass()return "Paladin","PALADIN" end
+MenuUtil={CreateContextMenu=function()end}
+local frames={}
+local function frame(kind,name,parent)
+ local f={kind=kind,name=name,parent=parent,hooks={},scripts={},shown=true}
+ local function noop()end
+ setmetatable(f,{__index=function()return noop end})
+ function f:GetName()return self.name end
+ function f:CreateFontString()return frame("Font")end
+ function f:CreateTexture()return frame("Texture")end
+ function f:SetText(s)self.value=s end
+ function f:GetText()return rawget(self,"value")end
+ function f:GetStringWidth()return 120 end
+ function f:GetWidth()return 1400 end
+ function f:GetHeight()return 900 end
+ function f:GetFrameLevel()return 3 end
+ function f:SetScript(k,v)self.scripts[k]=v end
+ function f:HookScript(k,v)
+  self.hooks[k]=self.hooks[k] or {}
+  table.insert(self.hooks[k],v)
+ end
+ function f:Fire(k)
+  if self.scripts[k] then self.scripts[k](self) end
+  for _,h in ipairs(self.hooks[k] or {})do h(self) end
+ end
+ function f:SetShown(v)
+  if self.shown==v then return end
+  self.shown=v;self:Fire(v and "OnShow" or "OnHide")
+ end
+ function f:Show()self:SetShown(true)end
+ function f:Hide()self:SetShown(false)end
+ function f:IsShown()return self.shown end
+ function f:SetEnabled(v)self.enabled=v end
+ function f:SetMotionScriptsWhileDisabled(v)self.motionDisabled=v end
+ return f
+end
+UIParent=frame("Root");Minimap=frame("Minimap")
+function CreateFrame(kind,name,parent)
+ local f=frame(kind,name,parent)
+ table.insert(frames,f)
+ return f
+end
+GameTooltip={lines={}}
+function GameTooltip:SetOwner(frame)self.owner=frame;self.lines={}end
+function GameTooltip:SetText(s)assert(type(s)=="string" and #s>0);self.title=s end
+function GameTooltip:AddLine(s)assert(type(s)=="string" and #s>10);table.insert(self.lines,s)end
+function GameTooltip:IsOwned(frame)return self.owner==frame end
+function GameTooltip:Show()self.shown=true end
+function GameTooltip:Hide()self.shown=false;self.owner=nil end
+assert(loadfile("NQT/SmartBuff.lua"))("NQT",AT)
+assert(loadfile("NQT/Options.lua"))("NQT",AT)
+AT.InitOptions()
+SlashCmdList.NEXUSQUESTTOOLSETTINGS("")
+assert(AT.OpenSmartBuffSetup())
+local function under(f,name)
+ while f do
+  if f.name==name then return true end
+  f=rawget(f,"parent")
+ end
+end
+local counts,buff={},0
+local captions={}
+for _,f in ipairs(frames)do
+ if f.kind=="Button" or f.kind=="CheckButton" or f.kind=="EditBox" or f.kind=="Slider" then
+  if under(f,"AutoTrackOptionsFrame") or under(f,"NQTBlessingSetup") then
+   assert(f.motionDisabled==true)
+   f:Fire("OnEnter")
+   assert(GameTooltip.shown and GameTooltip:IsOwned(f) and #GameTooltip.lines==1)
+   captions[GameTooltip.title]=GameTooltip.lines[1]
+   f:Fire("OnHide");assert(not GameTooltip.shown)
+   f:Fire("OnEnter");f:Fire("OnLeave");assert(not GameTooltip.shown)
+   if under(f,"NQTBlessingSetup") then buff=buff+1 else counts[f.kind]=(counts[f.kind] or 0)+1 end
+  end
+ end
+end
+assert(counts.CheckButton>=25 and counts.Slider==9 and counts.EditBox==1 and counts.Button>=22 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
+assert(captions["Show my position"] and captions["Mute target macro sounds"] and captions["Saved overrides"])
+assert(captions["Place primary macro"]:find("current enemy",1,true))
+print("PASS every settings control has nonempty hover help across six tabs, nine sliders, and Paladin assignments; tooltips clear on leave and hide")

@@ -640,6 +640,10 @@ function AT.OpenSmartBuffSetup(prefill)
         setup:SetBackdropColor(.027,.048,.059,.985);setup:SetBackdropBorderColor(.28,.67,.65,1)
         if UISpecialFrames then table.insert(UISpecialFrames,"NQTBlessingSetup") end
         local close=CreateFrame("Button",nil,setup,"UIPanelCloseButton");close:SetPoint("TOPRIGHT",-4,-4)
+        local function help(control,title,detail)
+            if AT.AttachSettingsTooltip then AT.AttachSettingsTooltip(control,title,detail) end
+        end
+        help(close,"Close blessing assignments","Close this window. Your changes are already saved.")
         local function line(txt,x,y,style)
             local l=setup:CreateFontString(nil,"OVERLAY",style or "GameFontHighlightSmall")
             l:SetPoint("TOPLEFT",x,y);l:SetText(txt);return l
@@ -659,6 +663,7 @@ function AT.OpenSmartBuffSetup(prefill)
             local b=btn("",215,145,y,function(self)
                 selectBlessing(self,label,function(key) AT.SetSmartBuffAssignment(class,nil,key);refresh(self) end,"Reset to default")
             end)
+            help(b,label.." blessing","Choose the default blessing for this class. A saved character override takes priority.")
             b:HookScript("OnShow",function(self) refresh(self) end);refresh(b)
         end
         line("Named overrides  |  take priority over class",17,-282,"GameFontNormal")
@@ -677,8 +682,10 @@ function AT.OpenSmartBuffSetup(prefill)
                 else message:SetText("Could not save the override.") end
             end)
         end)
+        help(input,"Character name","Enter a character name as First Last or First-Last, then choose Blessing.")
+        help(assign,"Blessing","Choose or reset the blessing override for the named character.")
         input:SetScript("OnEnterPressed",function()assign:Click()end)
-        btn("Saved",67,302,-304,function(self)
+        local saved=btn("Saved",67,302,-304,function(self)
             MenuUtil.CreateContextMenu(self,function(_,root)
                 root:CreateTitle("Saved overrides")
                 local cfg=config()
@@ -693,6 +700,7 @@ function AT.OpenSmartBuffSetup(prefill)
                 end
             end)
         end)
+        help(saved,"Saved overrides","Load an existing named override into the name field so you can view, change, or reset it.")
     end
     if prefill then setup:Show();setup.editName(prefill)
     else setup:SetShown(not setup:IsShown()) end
