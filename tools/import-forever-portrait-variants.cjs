@@ -44,6 +44,7 @@ const out=[start,"-- Exact Forever creature profiles: Efficient Games, CC BY 4.0
  "-- https://efficient.games | https://creativecommons.org/licenses/by/4.0/",
  "-- A representative of the common top-weight native variants, or one explicit model.",
  "-- Unweighted sets must agree across at least two distinct client builds.",
+ "-- Updated builds 71037, 71091 and 71139: https://github.com/JIVESCORP/eg-link-output-wowf/tree/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf",
  "-- Never override a base model, map to different creature IDs, or use hidden credit units.",
  "db.CreaturePortraitVariants={"];
 let found=0,added=0;

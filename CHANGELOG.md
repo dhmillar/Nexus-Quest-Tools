@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.352 - 2026-11-28
+
+- Added 48 exact Forever creature portraits, including new quest target identities such as Headsplitter and Haggard Bones. Portraits and mob profiles resolve before you target the creature.
+
 ## 1.5.351 - 2026-11-28
 
 - Manually tracked quests can use an exact, unfinished recorded objective in a nearby outdoor zone when no local observation exists. Native waypoints still take priority.

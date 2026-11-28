@@ -182,7 +182,7 @@ local nameIndex, namesByKey, displaysByKey
 local function indexed(wanted)
     if not nameIndex then
         nameIndex,namesByKey,displaysByKey={},{},{}
-        for id,row in pairs(AT.QuestMobData and AT.QuestMobData.creatures or {}) do
+        local function add(id,row)
             local name=normalize(row[1])
             if name then
                 nameIndex[name]=nameIndex[name]==nil and id or false
@@ -193,6 +193,11 @@ local function indexed(wanted)
                 if displaysByKey[name]==nil then displaysByKey[name]=display
                 elseif displaysByKey[name]~=display then displaysByKey[name]=false end
             end
+        end
+        local base=AT.QuestMobData and AT.QuestMobData.creatures or {}
+        for id,row in pairs(base) do add(id,row) end
+        for id,row in pairs(AT.NQTDB and AT.NQTDB.CreaturePortraitVariants or {}) do
+            if not base[id] then add(id,row) end
         end
     end
     return nameIndex[wanted] or nil

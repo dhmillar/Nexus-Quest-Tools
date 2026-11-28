@@ -31,7 +31,7 @@ for q,quest in pairs(AT.ForeverLevelGuideQuests) do
         if kind==1 and type(id)=="number" and id>0 and not killed[id] then
             killed[id]=true
             kill=kill+1
-            local mob=mobData.creatures[id] or (AT.ClassicQuestCreatureProfiles and AT.ClassicQuestCreatureProfiles[id])
+            local mob=mobData.creatures[id] or (AT.NQTDB.CreaturePortraitVariants and AT.NQTDB.CreaturePortraitVariants[id]) or (AT.ClassicQuestCreatureProfiles and AT.ClassicQuestCreatureProfiles[id])
             local name,resolved
             if mob and mob[1] then name,resolved=AT.GetQuestKillMobName(q,{type="monster",npcID=id},mob[1].." slain: 0/1")
             else name,resolved=AT.GetQuestKillMobName(q,{type="monster",npcID=id},"Kill target: 0/1") end
