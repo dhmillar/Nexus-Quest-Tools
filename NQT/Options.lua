@@ -700,6 +700,7 @@ function AT.InitOptions()
                 provider_missing="No compatible walking-route provider is loaded for this map.",
                 objective_missing="No usable objective coordinates on this walking map.",
                 interior="Route hidden in an interior or uncertain floor.",
+                not_walking="Walking route paused while swimming, flying, or riding a flight path.",
                 position="Waiting for a reliable player position.",
                 arrival="Route hidden inside the objective area.",
                 disabled="Walking GPS is disabled.",

@@ -394,3 +394,25 @@ do
     completed[2662]=true;update(false)
     print("PASS Marin #7564 with no readable icon or native map offer: first offer, in-progress, turn-in, gated follow-up, chain completed")
 end
+
+do
+    local a,angler=npc(60,"Katoom the Angler",nil)
+    local b,neutral=npc(61,"Baelann Swiftcurrent",nil)
+    local c,subtitle=npc(62,"The Old Angler","Fishing Instructor")
+    local d,ordinary=npc(63,"The Old Fisherman","Fisherman")
+    local e,alias=npc(64,"Baelann Swiftcurrent",nil)
+    local oldGUID,oldFaction=UnitGUID,UnitFactionGroup
+    local ids={[a]=14740,[b]=257008,[e]=889999}
+    local side="Alliance"
+    function UnitFactionGroup() return side end
+    function UnitGUID(token) return ids[token] and ("Creature-0-0-0-0-"..ids[token].."-00001") or oldGUID(token) end
+    for _,token in ipairs({a,b,c,d,e}) do event:event("NAME_PLATE_UNIT_ADDED",token) end
+    assert(not overlays[angler],"do not grant an opposing-faction service")
+    check(neutral,"Trade_Fishing")
+    check(subtitle,"Trade_Fishing")
+    assert(not overlays[ordinary] and not overlays[alias],"a bare title or same-name decoy is not training evidence")
+    side="Horde";event:event("NAME_PLATE_UNIT_ADDED",a);check(angler,"Trade_Fishing")
+    assert(not overlays[angler].labels and not overlays[neutral].labels,"native names stay untouched")
+    UnitGUID,UnitFactionGroup=oldGUID,oldFaction
+    print("PASS known fishing trainer IDs without subtitles, explicit instructor titles, and non-trainer exclusions")
+end

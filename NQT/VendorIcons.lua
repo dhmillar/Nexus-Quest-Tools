@@ -33,6 +33,8 @@ local art={
 }
 local classes={"death knight","demon hunter","warrior","paladin","hunter","rogue","priest","shaman","mage","warlock","druid","monk","evoker"}
 local professions={"first aid","alchemy","blacksmithing","cooking","enchanting","engineering","fishing","herbalism","leatherworking","mining","skinning","tailoring","jewelcrafting","inscription"}
+local professionKinds={}
+for _,kind in ipairs(professions) do professionKinds[kind]=true end
 local function plain(v)
     return not issecretvalue or not issecretvalue(v)
 end
@@ -91,10 +93,13 @@ local function classify(title,name,known)
         for i=2,#row do if has(row[i]) then match=true;break end end
         if match then roles[#roles+1]=row[1];break end
     end
-    local trainer=has("trainer") or has("master")
+    local namedFishing=has("fishing instructor") or has("fishing master")
+        or has("angling trainer") or has("angling instructor") or has("master fisherman")
+    local trainer=has("trainer") or has("master") or namedFishing
     if trainer or knownClass or knownProf then
         local typed
-        if not knownProf or knownClass then
+        if namedFishing then roles[#roles+1]="fishing";typed=true end
+        if not typed and (not knownProf or knownClass) then
             for _,k in ipairs(classes) do
                 if context(k) then roles[#roles+1]=k;typed=true;break end
             end
@@ -247,22 +252,36 @@ local function withMerchantRole(roles,repair)
     elseif #roles==0 then roles[1]="vendor" end
     return roles
 end
-local specialistTown
+local specialistTown,townProfessions
 local function verifiedTownSpecialty(id,allowed)
     if not id then return end
     if not specialistTown then
-        specialistTown={}
+        specialistTown,townProfessions={},{}
         for _,r in ipairs(AT.TownServiceData or {}) do
             local role=r.role
-            if role=="profession" then role=clean(r.group) end
+            if role=="profession" then
+                role=clean(r.group)
+                if professionKinds[role] and r.id then
+                    local records=townProfessions[r.id] or {}
+                    records[#records+1]={role,r.faction}
+                    townProfessions[r.id]=records
+                end
+            end
             if role=="vendor" and r.group=="Recipes and Spices" then role="recipes" end
             if role=="portal" or role=="pet" or role=="riding" or role=="cooking" or role=="recipes" then
                 specialistTown[r.id]={role,r.faction}
             end
         end
     end
+    local profession
+    for _,r in ipairs(townProfessions[id] or {}) do
+        if allowed(r[2]) then
+            if profession and profession~=r[1] then profession=nil;break end
+            profession=r[1]
+        end
+    end
     local r=specialistTown[id]
-    return r and allowed(r[2]) and r[1]
+    return r and allowed(r[2]) and r[1],profession
 end
 local function matchRole(token,plate,guid)
     local tooltip=C_TooltipInfo
@@ -304,17 +323,25 @@ local function matchRole(token,plate,guid)
     if id then faction=safe(UnitFactionGroup,"player") end
     if visibleName=="" and verified then visibleName=textOnly(verified[1]) end
     if visibleTitle=="" and verified then visibleTitle=textOnly(verified[2]) end
-    local function withLabels(roles)
-        return roles,visibleName,visibleTitle
-    end
     local trainers=AT.NQTDB and AT.NQTDB.VerifiedTrainerServices
     local trainer=id and trainers and trainers[id]
     local function allowed(side)
         return side==0 or side==1 and faction=="Alliance" or side==2 and faction=="Horde"
     end
-    local specialty=verifiedTownSpecialty(id,allowed)
+    local specialty,profession=verifiedTownSpecialty(id,allowed)
+    local function withLabels(roles)
+        if profession then
+            -- Town trainer identity is independent of a vendor record and
+            -- remains usable even if the client does not expose a subtitle.
+            for i=#roles,1,-1 do
+                if roles[i]==profession or roles[i]=="profession" then table.remove(roles,i) end
+            end
+            table.insert(roles,1,profession)
+        end
+        return roles,visibleName,visibleTitle
+    end
     if trainer and allowed(trainer[3]) and art[trainer[2]] then
-        local role=specialty or trainer[2]
+        local role=profession or specialty or trainer[2]
         if role=="class" or role=="profession" then
             -- An exact open trainer window supplies the service kind even
             -- when the source export lacks the specialty. Honor a live

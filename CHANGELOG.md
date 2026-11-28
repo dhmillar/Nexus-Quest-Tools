@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.367 - 2026-11-28
+
+- Verified 15 additional NPC objective identities across 10 quests, with matching Level Guide and Rank Quest portraits.
+- Added exact item requirements and rewards for four more held-only class gear quests, keyed by quest ID.
+- Walking routes pause during swimming, flying, and taxi travel without losing the destination. Added Teldrassil safety coverage; unsupported starts are not treated as walkable.
+- Show the fishing icon for verified fishing trainers even when WoW omits their title. Ordinary fishermen are not marked as trainers.
+
 ## 1.5.366 - 2026-11-28
 
 - Level Guide separates visible, held, and cataloged dungeon quests. In-range dungeons now appear in For You, and available game-reported quest XP affects ranking even with fewer than three rewards.

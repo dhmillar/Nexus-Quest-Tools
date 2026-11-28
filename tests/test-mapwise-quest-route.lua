@@ -153,6 +153,9 @@ WorldMapFrame.ScrollContainer=nil
 AT.RenderWorldQuestRoute("offmesh",-1,direct)
 assert(native.shown and native.parts[1].shown and native.legendText=="DIRECT TO SERVICE")
 assert(native.parts[1].color[1]==.25 and native.parts[1].color[3]==1,"direct service bearing is blue")
+AT.RenderWorldQuestRoute("not_walking",-1,direct)
+assert(not native.shown and not overlay.shown,"paused travel cannot reuse a service bearing on either world map")
+assert(AT.GetSelectedUserWaypoint()==waypoint,"travel never clears a selected waypoint")
 scope=false
 AT.RenderWorldQuestRoute("no_quest",nil,nil)
 assert(not native.shown and not overlay.shown)

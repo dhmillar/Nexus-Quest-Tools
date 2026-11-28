@@ -295,7 +295,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
     local map=WorldMapFrame
     if not (CreateFrame and C_Map and finite(quest) and (quest>0 or waypoint))
-        or status=="arrival" or status=="disabled" or status=="no_quest" then
+        or status=="arrival" or status=="disabled" or status=="no_quest" or status=="not_walking" then
         AT.HideWorldQuestRoute()
         return
     end

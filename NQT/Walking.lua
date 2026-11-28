@@ -27,6 +27,16 @@ local function safe(fn,...)
     if ok then return a,b,c end
 end
 
+local function travelSuspension()
+    local function yes(fn,...)
+        local v=safe(fn,...)
+        return clean(v) and v==true
+    end
+    if yes(IsInInstance) then return "interior" end
+    if yes(IsSwimming) or yes(IsFlying) or yes(UnitOnTaxi,"player") then return "not_walking" end
+end
+AT.GetWalkingTravelSuspension=travelSuspension
+
 -- On Forever a native pin can still be placed after Blizzard switches which
 -- thing is super-tracked. Placement, not super-tracking, owns navigation.
 function AT.GetNativeUserWaypoint()
@@ -108,7 +118,6 @@ function AT.ClearNavigationWaypoint()
 end
 
 local function waypointDistance(pin)
-    if safe(IsInInstance)==true or safe(UnitOnTaxi,"player")==true or safe(IsFlying)==true then return end
     local map=C_Map
     local id=safe(map and map.GetBestMapForUnit,"player")
     if not finite(id) then return end
@@ -135,7 +144,7 @@ end
 -- A cross-wall detour is not arrival, even if the pin is close in a straight
 -- line. Without a verified path, require the player to reach the pin itself.
 function AT.WaypointArrivalReached(point,yards)
-    if not finite(yards) or yards>8 then return false end
+    if not finite(yards) or yards>8 or travelSuspension() then return false end
     local remaining=safe(AT.GetWaypointWalkingDistance,point)
     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
     if known then return remaining>=0 and remaining<=10 end
@@ -233,7 +242,7 @@ function AT.ReplanQuestWalking(path)
 end
 
 local function valid(job)
-    if state ~= job or not active(job.quest) or isTurnIn(job.quest)~=job.turnIn then return false end
+    if state ~= job or not active(job.quest) or isTurnIn(job.quest)~=job.turnIn or travelSuspension() then return false end
     local api, nav = apiForWalking(job.from, job.quest,true,job.key)
     if api ~= job.api or nav ~= job.nav then return false end
     if C_Map and C_Map.GetBestMapForUnit then
@@ -522,6 +531,11 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
         AT.CancelQuestWalking()
         return nil,nil,"position"
+    end
+    local suspended=travelSuspension()
+    if suspended then
+        AT.CancelQuestWalking()
+        return nil,nil,suspended
     end
     local cache = currentTargets(quest, from.map)
     local saved=lastPublished

@@ -26,7 +26,7 @@ for q,links in pairs(AT.NQTDB.WitnessedObjectPickups)do
   allPickups=allPickups+1
  end
 end
-assert(allNpc==20 and allPickups==37)
+assert(allNpc==35 and allPickups==37)
 active[92514]={{text="Speak with the Innkeeper: 0/1",type="event",objectiveID=468024,finished=false}}
 local a,live=AT.GetLevelGuideObjectiveRows(92514)
 assert(live and #a==1 and a[1].npc==254089 and a[1].display==guideInn.display)
@@ -46,6 +46,16 @@ active[99130]={{type="item",text="Blood: 0/6",itemID=286215,numRequired=6,finish
  {type="item",text="Petals: 4/18",itemID=286214,numRequired=18,finished=false}}
 a,live=AT.GetLevelGuideObjectiveRows(99130)
 assert(live and a[1].source~="Overgrown Duskweed" and a[2].source=="Overgrown Duskweed" and a[2].text=="Petals: 4/18")
+-- New pinned objective identities work even when the text is not the NPC name.
+local other={text="Travel to Theramore and find the mysterious merchant.: 0/1",type="event",objectiveID=448779,finished=false}
+local merchant,mID,display=AT.GetQuestObjectiveNPC(81764,other,other.text)
+assert(type(merchant)=="string" and mID==221575 and display>0)
+active[81764]={other}
+local rows,synced=AT.GetLevelGuideObjectiveRows(81764)
+assert(synced and rows[1].npc==221575 and rows[1].display==display)
+other.objectiveID=448780
+assert(not AT.GetQuestObjectiveNPC(81764,other,other.text),"mismatched objective ID must not identify a character")
+assert(not AT.GetQuestObjectiveNPC(81765,other,other.text),"do not reuse another quest's generic description")
 locale="deDE";active[92514]=nil
 a=AT.GetLevelGuideObjectiveRows(92514)
 for _,r in ipairs(a)do assert(r.npc~=254089,"English cache not leaked")end

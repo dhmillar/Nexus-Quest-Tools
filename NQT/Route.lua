@@ -124,6 +124,8 @@ local function rotateEnabled()
 end
 
 local function data(quest)
+    local suspended=call(AT.GetWalkingTravelSuspension)
+    if suspended then return nil,suspended end
     local maps = C_Map
     if not (maps and maps.GetBestMapForUnit and maps.GetPlayerMapPosition) then return nil,"position" end
     if not scopeTurnIn and not scopeGuide and not scopeWaypoint and type(GetTaskInfo) == "function" then
@@ -560,7 +562,7 @@ local function setHudLabel(region,text)
 end
 
 local function distanceStatus()
-    if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" then return end
+    if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" then return end
     if routeStatus=="arrival" then return end
     if (routeStatus=="routed" or routeStatus=="road") and travelDetail and finite(travelDetail.remain) then
         distanceSource="walking path"; return travelDetail.remain,false
@@ -650,7 +652,7 @@ local function drawBearing()
     if bearing then bearing:Hide() end
     bearingStatus="hidden (" .. (routeStatus or "no status") .. ")"
     if AT.db and AT.db.routeStraightFallback==false then return end
-    if routeStatus=="arrival" or routeStatus=="disabled"
+    if routeStatus=="arrival" or routeStatus=="disabled" or routeStatus=="not_walking"
         or routeStatus=="routed" or routeStatus=="road" or not finite(statusQuest) then return end
     local m=metaFor(statusQuest)
     if routeStatus=="interior" and not m.service then return end
@@ -754,8 +756,9 @@ local function draw()
     if not ok or not d then
         routeStatus=reason or "position"
         taskArrivalAt=nil
-        if routeStatus~="interior" and holdPainted(quest) then return end
-        if routeStatus=="interior" then
+        local blocked=routeStatus=="interior" or routeStatus=="not_walking"
+        if not blocked and holdPainted(quest) then return end
+        if blocked then
             if AT.CancelQuestWalking then AT.CancelQuestWalking() end
             arrival,positionLost=nil,nil
             lastWalkAt,lastWalkMap=nil,nil

@@ -110,7 +110,7 @@ goal={517,1598.5};assert(not walk());drain()
 dest=1999;local r,_,why=walk();assert(not r and why=="objective_missing")
 dest=1421;tw=1;assert(not walk());drain()
 r,_,why=walk();assert(not r and why=="offmesh")
-tw=0;inside=true;r,_,why=walk();assert(not r and (why=="objective_missing" or why=="provider_missing"),tostring(why))
+tw=0;inside=true;r,_,why=walk();assert(not r and why=="interior",tostring(why))
 inside=false;goal={518,1599.7};assert(not walk())
 goal=nil;drain();assert(AT.GetWalkingNavigationID()==q and not walk(),"late computation cannot republish a cleared waypoint")
 goal={518,1599.7}

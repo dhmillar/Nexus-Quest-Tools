@@ -6005,48 +6005,70 @@ db.TargetedItemApproaches={
 -- END NQTDB targeted item approaches
 -- BEGIN NQTDB native-only quest details (generated)
 -- Efficient Games World of Warcraft: Forever build 71139, CC BY 4.0.
--- https://github.com/JIVESCORP/eg-link-output-wowf/blob/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf/1.60.1.71139/quests.enUS.json
+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139/quests.enUS.json
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- These IDs are native-only: no quest-giver, availability or automatic route asserted.
 db.NativeQuestDetails={
  [8951]={58,60,1537,81,"55155555b1354c4d",7,2,0,"Anthion's Parting Words",{{2,16715,1},{2,16719,1},{2,16718,1}}},
+ [9000]={58,60,1537,81,"55155555b1354c4d",2,2,0,"Saving the Best for Last",{{2,16677,1},{2,16674,1}}},
+ [9001]={58,60,1537,81,"55155555b1354c4d",2,2,0,"Saving the Best for Last",{{2,16686,1},{2,16688,1}}},
  [9008]={58,60,1637,81,"aa2aaaaa4e0ab3b2",2,2,0,"Saving the Best for Last",{{2,16677,1},{2,16674,1}}},
+ [9010]={58,60,1637,81,"aa2aaaaa4e0ab3b2",2,2,0,"Saving the Best for Last",{{2,16707,1},{2,16721,1}}},
  [9012]={58,60,1637,81,"aa2aaaaa4e0ab3b2",2,2,0,"Saving the Best for Last",{{2,16698,1},{2,16700,1}}},
+ [9014]={58,60,1637,81,"aa2aaaaa4e0ab3b2",2,2,0,"Saving the Best for Last",{{2,16686,1},{2,16688,1}}},
  [9205]={55,60,139,0,"ffffffffffffffff",0,1,0,"Craftsman's Writ - Plated Armorfish",{{2,22623,1},{2,13890,30}}},
  [84196]={58,60,1537,81,"55155555b1354c4d",2,2,0,"Saving the Best for Last",{{2,16677,1},{2,16674,1}}},
 }
 db.NativeQuestItemFacts={
  [8951]={58,60,{16715,1},{16719,1},{16718,1}},
+ [9000]={58,60,{16677,1},{16674,1}},
+ [9001]={58,60,{16686,1},{16688,1}},
  [9008]={58,60,{16677,1},{16674,1}},
+ [9010]={58,60,{16707,1},{16721,1}},
  [9012]={58,60,{16698,1},{16700,1}},
+ [9014]={58,60,{16686,1},{16688,1}},
  [9205]={55,60,{22623,1},{13890,30}},
  [84196]={58,60,{16677,1},{16674,1}},
 }
 db.NativeQuestRewards={
  [8951]={[2]={{22107,1},{22111,1},{22112,1}}},
+ [9000]={[2]={{22013,1},{22060,1}}},
+ [9001]={[2]={{22065,1},{22069,1}}},
  [9008]={[2]={{22013,1},{22060,1}}},
+ [9010]={[2]={{22005,1},{22009,1}}},
  [9012]={[2]={{22074,1},{22075,1}}},
+ [9014]={[2]={{22065,1},{22069,1}}},
  [9205]={[3]={{22524,1},{22523,1}},[5]={{529,3}}},
  [84196]={[2]={{226887,1},{226886,1}}},
 }
 -- END NQTDB native-only quest details
 -- BEGIN NQTDB exact interaction objectives (generated)
 -- From Efficient Games build 1.60.1.71139 quest-cache facts (CC BY 4.0).
--- https://github.com/JIVESCORP/eg-link-output-wowf/blob/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf/1.60.1.71139/quests.enUS.json
+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139/quests.enUS.json
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Exact quest objective ID, creature ID, and canonical English objective label.
 db.ExactInteractionObjectives={
+ [78261]={{477011,4086,"Find Veenix"}},
+ [79945]={{446867,5492,"Report back to Katherine the Pure"}},
+ [81764]={{448779,221575,"Travel to Theramore and find the mysterious merchant."}},
  [90750]={{472779,251320,"Speak with the worker"}},
+ [91209]={{462329,246152,"Report to Shari Stilwell in Brill"}},
  [91294]={{462436,246389,"Speak with Hilda the Breaker"},{462437,246393,"Speak with Jorin Croge"},{462438,246394,"Speak with Ander Solliden"},{462439,246378,"Speak with Danitha Morr"}},
+ [91697]={{463240,256650,"Elder Pinespeaker met"},{470295,256627,"Elder Mistpaw met"}},
  [92514]={{464991,251902,"Speak with Illaya Amberwind"},{468024,254089,"Speak with the Innkeeper"}},
  [92679]={{465404,252800,"Find Aamelia Windfield"}},
  [92947]={{465935,253576,"Report to Hyusaa Quickbreeze"}},
+ [93461]={{466633,251903,"Speak with Rathiril Sunlance"},{468023,254089,"Speak with the Innkeeper"}},
  [93615]={{466998,255685,"Solstice found"},{467060,255771,"Whisperfur found"},{467061,255773,"Brie found"}},
  [93739]={{479025,10540,"Speak with Vol'jin"},{479026,3057,"Speak with Cairne Bloodhoof"}},
  [93836]={{467567,252476,"Speak with Talaanis Shadowsong"}},
+ [93926]={{467938,252155,"Check in on the Western Watchtower in the Shen'dar Highlands"}},
  [93963]={{479018,7937,"Speak with High Tinker Mekkatorque"},{479019,2784,"Speak with King Magni Bronzebeard"},{479020,7999,"Speak with Tyrande Whisperwind"}},
+ [94369]={{468449,252476,"Speak with Talaanis Shadowsong"}},
  [94887]={{469306,257250,"Marshal Ryan found"}},
+ [95194]={{470472,260146,"Find Shaw's Agent in Theramore"}},
  [95647]={{471712,262681,"Learn what happened to Ardin Grassman"}},
+ [96997]={{474689,267357,"Red Skeletal Horse"},{474690,267364,"Brown Skeletal Horse"},{474691,267358,"Blue Skeletal Horse"},{474740,267354,"Black Skeletal Horse"}},
 }
 -- END NQTDB exact interaction objectives
 -- BEGIN NQTDB exact duplicate approaches (generated)
