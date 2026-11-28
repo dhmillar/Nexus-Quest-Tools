@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.364 - 2026-11-28
+
+- Updated standalone terrain for Eastern Kingdoms, Kalimdor and Zephras Isle from verified Shortest Path Forever 1.50.1 data. Rebuilt dry-route connectivity and landmark indexes; no external routing addon required.
+- Nine quest objectives gain current Forever observed drop rates (four were blank, five previously relied on Classic).
+- Added verified Moonkin Avatar identification for Wisdom of the Guardians. No guessed portrait.
+
 ## 1.5.363 - 2026-11-28
 
 - Vendor nameplates keep the stock name height in all quest states. Accepting or turning in a quest only repositions the vendor icon.

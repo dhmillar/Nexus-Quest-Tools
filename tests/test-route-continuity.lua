@@ -47,12 +47,17 @@ for i=1,40 do
  refresh(10,0)
  assert(AT.lastStatus=="routed" and AT.snap and count==1,"smooth route should not relaunch while progressing along it")
 end
-refresh(0,14) -- Nearby enough to finish displaying old path while a replacement starts.
-assert(count==1)
-refresh(0,0);assert(count==2 and AT.lastStatus=="routed","begin a replacement once no longer close to the path")
+refresh(0,49)
+assert(count==1 and AT.lastStatus=="routed","keep the verified route inside 50 yards")
+refresh(0,1)
+assert(count==1 and AT.lastStatus=="routed","50 yards is inclusive")
+refresh(0,1)
+assert(count==1 and AT.lastStatus=="replan","once outside, reject the old line before launching again")
+refresh(0,0)
+assert(count==2,"next refresh starts the replacement")
 local replacement=pending
-refresh(0,14)
-assert(count==2 and cancelled==0 and AT.lastStatus=="replan","drop rejected geometry without cancelling an in-flight replacement")
+refresh(0,4)
+assert(count==2 and cancelled==0,"moving farther off the rejected line must not cancel a replacement")
 replacement();refresh()
 assert(AT.lastStatus=="routed" and AT.snap and count==2)
 dest={map=19,x=.87,y=.5}

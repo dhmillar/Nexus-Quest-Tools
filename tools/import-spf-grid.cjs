@@ -1,6 +1,8 @@
 "use strict";
 const fs=require("node:fs"), z=require("node:zlib"), path=require("node:path");
 const [src,out,arg,...extra]=process.argv.slice(2);
+const version = extra.find(a=>a.startsWith("--source-version="))?.split("=")[1] ?? "1.49.2";
+if(!["1.49.2","1.50.1"].includes(version))throw Error("unsupported source release");
 const transit=extra.includes("--layer-transit");
 const centerline=extra.includes("--centerline");
 const flags2=extra.includes("--separate-transit-flags");
@@ -11,6 +13,8 @@ if(![0,1,2991].includes(world))throw Error("unsupported world");
 const prefix="Nav"+world;
 const A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const text=fs.readFileSync(path.join(src,prefix+".lua"),"utf8");
+const build=+text.match(/Source: local wowf 1\.60\.1\.(\d+),/)?.[1];
+if(build!==(version==="1.50.1"?71139:71037))throw Error("unexpected terrain build for source release");
 const readField=k=>+text.match(new RegExp("\\b"+k+"\\s*=\\s*(-?\\d+)\\s*,"))?.[1];
 const [cx,cy,nx,ny,n,h]=["cx0","cy0","nx","ny","cells","zstep"].map(readField);
 if(!text.includes("ShortestPathForeverPathData["+world+"]")||readField("format")!==4||readField("floorFormat")!==1||
@@ -224,22 +228,22 @@ if(world!==2991){
   return pieces.join("");
  }
  const lines=["-- SPDX-License-Identifier: GPL-3.0-or-later",
- "-- Derived dry ground grid from Shortest Path Forever v1.49.2; see RouteData.Notice.md.",
+ "-- Derived dry ground grid from Shortest Path Forever v"+version+"; see RouteData.Notice.md.",
  "local _,AT=...","AT.NQTDB=AT.NQTDB or {}","AT.NQTDB.RouteWorlds=AT.NQTDB.RouteWorlds or {}",
  "AT.NQTDB.RouteWorlds["+world+"]={world="+world+",cells="+n+",nx="+nx+",ny="+ny+",tx="+cx+",ty="+cy+",",
- ' navigationBuild=71037, codec="nq1", '+(transit?'layerTransit=true, ':'')+(centerline?'centerline=true, ':'')+(flags2?'endpointFlags2=true, ':'')+'tiles={'];
+ ' navigationBuild='+build+', codec="nq1", '+(transit?'layerTransit=true, ':'')+(centerline?'centerline=true, ':'')+(flags2?'endpointFlags2=true, ':'')+'tiles={'];
  for(const [key,bin] of Object.entries(payload))lines.push(" ["+key+"]="+JSON.stringify(encode(bin))+",");
  lines.push(" }}","");
  fs.writeFileSync(out,lines.join("\n"));
  console.log({world,tiles:Object.keys(payload).length,nodes,layerNodes,centerOnlyNodes,narrowEdges,edges,bytes:fs.statSync(out).size});
 }else{
 const lua=s=>'"'+[...s].map(b=>"\\"+String(b).padStart(3,"0")).join("")+'"';
-const lines=["-- SPDX-License-Identifier: GPL-3.0-or-later","-- Derived from Shortest Path Forever v1.49.2 by cjber and contributors.",
+const lines=["-- SPDX-License-Identifier: GPL-3.0-or-later","-- Derived from Shortest Path Forever v"+version+" by cjber and contributors.",
  "-- https://github.com/cjber/shortest-path-forever ; source and license details in RouteData.Notice.md.",
  "-- NQT conversion: dry reciprocal base steps only. This module contains derived grid facts, not upstream code.",
  "local _,AT=...","AT.NQTDB=AT.NQTDB or {}","AT.NQTDB.RouteTiles={",
  " world=2991, cells="+n+", nx="+nx+", ny="+ny+", tx="+cx+", ty="+cy+",",
- " navigationBuild=71037, "+(transit?"layerTransit=true, ":"")+(centerline?"centerline=true, ":"")+(flags2?"endpointFlags2=true, ":"")+"tiles={"];
+ " navigationBuild="+build+", "+(transit?"layerTransit=true, ":"")+(centerline?"centerline=true, ":"")+(flags2?"endpointFlags2=true, ":"")+"tiles={"];
 for(const [key,b] of Object.entries(payload)){
  const fragments=[];
  for(let i=0;i<b.length;i+=1500)fragments.push(lua(b.subarray(i,i+1500)));

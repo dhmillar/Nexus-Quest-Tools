@@ -6516,6 +6516,9 @@ AT.QuestMobData={ creatures={
     [221575]={"Elrick",0,0,"",118686},
     [221656]={"Stern-faced Bar Patron",0,0,""},
     [221740]={"Calefactus the Unleashed",50,50,"elite"},
+    -- Exact quest #81924 objective 2: matching death and gain at the same position, Forever 71139.
+    -- Data from Efficient Games, CC BY 4.0: https://github.com/JIVESCORP/eg-link-output-wowf/tree/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139
+    [221933]={"Moonkin Avatar",50,50,"normal"},
     [221935]={"Treant Avatar",50,50,"normal"},
     [221985]={"Tyrisius",40,40,"normal",118930},
     [222233]={"Ohk'zi",43,43,"elite",11558},

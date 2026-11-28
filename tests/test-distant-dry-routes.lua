@@ -41,7 +41,7 @@ local function check(world,sx,sy,gx,gy,expected)
  assert(merged,"witness must include a compacted segment")
  print(("PASS %.0f yd bounded exact walking path in %d timer slices on world %d"):format(result.yards,n,w))
 end
-check(0,-8869.4,-161.5,-10455.1,-3281.9,8079.5)
+check(0,-8869.4,-161.5,-10455.1,-3281.9,8072.5)
 check(1,-1731.7,3184.7,-897.7,-3765.6,11317.5)
 
 
@@ -85,7 +85,7 @@ local function paced(world,sx,sy,gx,gy,expected,isPin)
  assert(math.abs(got.yards-expected)<1)
  print(("PASS exact %.0f yd %s in %.1f modeled seconds at 15 fps without restarting"):format(got.yards,isPin and "waypoint" or "quest path",now))
 end
-paced(0,-8869.4,-161.5,-10455.1,-3281.9,8079.5,true)
+paced(0,-8869.4,-161.5,-10455.1,-3281.9,8072.5,true)
 paced(1,-1731.7,3184.7,-897.7,-3765.6,11317.5,false)
 
 -- Change one pin without moving or allowing a previously queued callback

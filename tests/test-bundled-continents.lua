@@ -328,6 +328,12 @@ local narrow=fromWorld(201,spawnX,spawnY)
 assert(not AT.GetBundledWalkingAPI(narrow) and AT.CanCarryBundledCenterline(narrow))
 assert(AT.GetFocusedQuestWalkingPath(liveQuest,narrow,440,1000)==preserved)
 spawnY=spawnY+3.7
-assert(not AT.GetFocusedQuestWalkingPath(liveQuest,fromWorld(201,spawnX,spawnY),440,1000),"do not carry the path off its verified line")
-assert(not AT.GetFocusedQuestWalkingPath(liveQuest,narrow,440,1000),"don't resurrect the path after mismatched position")
+local drift=fromWorld(201,spawnX,spawnY)
+-- The coordinator holds a solved path for the renderer to check against
+-- its 50-yard limit. A narrow off-center point still cannot start a job.
+assert(not AT.GetBundledWalkingAPI(drift))
+assert(AT.GetFocusedQuestWalkingPath(liveQuest,drift,440,1000)==preserved)
+AT.ReplanQuestWalking(preserved)
+assert(not AT.GetFocusedQuestWalkingPath(liveQuest,drift,440,1000))
+assert(not AT.GetFocusedQuestWalkingPath(liveQuest,narrow,440,1000),"don't resurrect a path rejected by the renderer")
 print("PASS established route stays visible across a nearby dry centerline without starting from an unverified point")
