@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.356 - 2026-11-28
+
+- Nearby Services lays out results before resetting scroll, ignores unavailable scroll bounds, and recovers when map position becomes available again. Category browsing still leaves waypoints unchanged.
+
 ## 1.5.355 - 2026-11-28
 
 - Draw walking routes on OpenMap’s active map canvas in combat and restore the normal canvas after combat. NQT does not change the protected quest pins that cause OpenMap’s separate map-opening warning.

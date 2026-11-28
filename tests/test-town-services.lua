@@ -75,6 +75,14 @@ local function frame(kind,name,parent)
     function f:SetShown(show)self.show=show end
     function f:SetResizable(yes)self.resize=yes end
     function f:SetEnabled(yes)self.enabled=yes end
+    function f:SetScrollChild(child)self.scrollChild=child end
+    function f:SetVerticalScroll(y)
+        assert(self:IsShown() and self.scrollChild:GetHeight()>1,
+            "do not scroll the hidden or unlaid-out results pane")
+        self.scroll=y
+    end
+    function f:GetVerticalScrollRange()return self.range end
+    function f:GetVerticalScroll()return self.scroll or 0 end
     function f:SetDesaturated(yes)self.desaturated=yes end
     function f:SetAlpha(a)self.alpha=a end
     function f:SetBackdropColor(r,g,b,a)self.background={r,g,b,a} end
@@ -85,7 +93,7 @@ local function frame(kind,name,parent)
     function f:CreateFontString()return frame("FontString",nil,self)end
     function f:CreateTexture()return frame("Texture",nil,self)end
     for _,n in ipairs({"SetFont","SetBackdrop","SetBackdropBorderColor","SetJustifyH",
-        "ClearAllPoints","SetVerticalScroll","SetScrollChild","EnableMouseWheel","EnableMouse","SetFrameStrata",
+        "ClearAllPoints","EnableMouseWheel","EnableMouse","SetFrameStrata",
         "SetClampedToScreen","SetMovable","SetResizeBounds","RegisterForDrag","SetWordWrap","SetAllPoints"})do f[n]=noop end
     frames[#frames+1]=f
     return f
@@ -163,6 +171,13 @@ assert(button("Repair").enabled and not button("Repair").ico.desaturated)
 assert(not button("Class Trainers"))
 click("Repair")
 assert(not AT.GetTownServiceWaypoint() and not pin and not super,"browsing never creates a waypoint")
+local pane=button("Closer in the same world").parent.parent
+assert(pane.scroll==0)
+pane.scripts.OnMouseWheel(pane,-1) -- native range briefly unavailable after layout
+assert(pane.scroll==0)
+pane.range=100
+pane.scripts.OnMouseWheel(pane,-1)
+assert(pane.scroll==65)
 local nearestButton=assert(button("Closer in the same world"))
 local fartherButton=assert(button("Neighbor repair"))
 assert(nearestButton.distance.text=="40 yd" and fartherButton.distance.text=="180 yd"
@@ -481,4 +496,58 @@ do
     assert(not button("Profession Trainers") and not button("Village Alchemist") and AT.GetTownServiceWaypoint(),
         "the nearby list updates with movement without clearing a waypoint the user already chose")
     print("PASS local categories and results follow movement, faction, and world without replacing manual navigation")
+end
+
+do
+    -- Exercise the real panel with the bundled Feralas corpus, beyond
+    -- Feathermoon, and with position data missing and then recovering.
+    local data={db={enabled=true,townServicesScale=150,townServicesDock=true}}
+    assert(loadfile("NQT/ForeverTownPins.lua"))("NQT",data)
+    assert(loadfile("NQT/NQTDB.lua"))("NQT",data)
+    assert(loadfile("NQT/QuestMobData.lua"))("NQT",data)
+    assert(loadfile("NQT/TownServices.lua"))("NQT",data)
+    local realPos,realInfo=C_Map.GetPlayerMapPosition,C_Map.GetMapInfo
+    C_Map.GetMapInfo=function(m) if m==1444 then return {mapType=3,name="Feralas"} end return realInfo(m) end
+    local unreadable=false
+    C_Map.GetPlayerMapPosition=function(m) if not unreadable then return realPos(m) end end
+    pin,super,map,x,y=nil,false,1444,.50,.55
+    local firstFrame=#frames
+    data.ToggleTownServices()
+    local feralas
+    for i=firstFrame+1,#frames do if frames[i].name=="NQTTownServicesPanel" then feralas=frames[i] end end
+    assert(feralas and feralas:IsShown())
+    local function inPanel(name)
+        for i=firstFrame+1,#frames do
+            local f=frames[i]
+            if f.kind=="Button" and f.title and f.title.text==name then
+                local p=f
+                while p and p:IsShown() do if p==feralas then return f end;p=p.parent end
+            end
+        end
+    end
+    local browsed=0
+    for _,p in ipairs({{.50,.55},{.62,.52},{.72,.46}}) do
+        x,y=p[1],p[2]
+        feralas.scripts.OnUpdate(feralas,1.3)
+        for _,cat in ipairs({"Innkeeper","Repair","Food and Drink","General Goods","Vendor","Flight Masters"}) do
+            local b=inPanel(cat)
+            if b and b.enabled then
+                b.scripts.OnClick(b)
+                assert(not pin and not data.GetTownServiceWaypoint(),"Feralas browsing must never set a pin")
+                browsed=browsed+1
+            end
+        end
+    end
+    assert(browsed>=3)
+    local old=inPanel("Repair") or inPanel("Vendor")
+    assert(old and old.enabled)
+    unreadable=true
+    old.scripts.OnClick(old)
+    assert(not pin and not data.GetTownServiceWaypoint())
+    assert(not inPanel("Repair") and not inPanel("Vendor"))
+    feralas.scripts.OnUpdate(feralas,1.3)
+    unreadable=false
+    feralas.scripts.OnUpdate(feralas,1.3)
+    assert(inPanel("Repair") or inPanel("Vendor"),"nearby categories recover when map data returns")
+    print("PASS bundled Feralas categories, no pin during browsing, and unavailable position recovery")
 end

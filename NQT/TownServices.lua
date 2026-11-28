@@ -238,10 +238,11 @@ function AT.GetTownServiceContext()
     return map,capital,zone,x,y,instance
 end
 local query
+local emptyServices={} -- Reuse while position is unavailable; do not redraw on every poll.
 local observedMerchants,merchantOrder={},{}
 local function queryServices()
     local bestMap,capital,_,_,px,py,instance,map=player()
-    if not finite(map) or instance or not capital and not px then return {} end
+    if not finite(map) or instance or not capital and not px then return emptyServices end
     local faction=side()
     local now=call(GetTime)
     if query and query.map==map and query.bestMap==bestMap and query.capital==capital
@@ -363,8 +364,7 @@ end
 local function inGroup(r,filter)
     return filter=="" or clean(r.group)==filter or clean(r.name):find(filter,1,true)
 end
-function AT.FindTownServices(role,group)
-    local lists=queryServices()
+local function findServices(lists,role,group)
     local out,seen={},{}
     local filter=clean(group)
     local function collect(rows)
@@ -414,6 +414,10 @@ function AT.FindTownServices(role,group)
         collect(supplements)
     end
     return out
+end
+
+function AT.FindTownServices(role,group)
+    return findServices(queryServices(),role,group)
 end
 
 local classHex={WARRIOR="c79c6e",PALADIN="f58cba",HUNTER="abd473",ROGUE="fff569",
@@ -680,7 +684,11 @@ local function scroll(parent)
     child:SetSize(1,1);f:SetScrollChild(child)
     f:EnableMouseWheel(true)
     f:SetScript("OnMouseWheel",function(self,delta)
-        self:SetVerticalScroll(math.max(0,math.min(self:GetVerticalScrollRange(),self:GetVerticalScroll()-delta*65)))
+        local limit=call(self.GetVerticalScrollRange,self)
+        local offset=call(self.GetVerticalScroll,self)
+        if finite(delta) and finite(limit) and limit>0 and finite(offset) then
+            self:SetVerticalScroll(math.max(0,math.min(limit,offset-delta*65)))
+        end
     end)
     return f,child
 end
@@ -805,9 +813,10 @@ local function fitHeight(optionCount,resultCount)
     layoutChanging=nil
     if dockEnabled() and state().fullDock then anchorWindow() end
 end
+local resetResultsScroll,lastRenderedLists
 local function choose(role,group)
     selected,selectedGroup=role,group
-    if listScroll then listScroll:SetVerticalScroll(0) end
+    resetResultsScroll=true
     render()
 end
 render=function()
@@ -818,12 +827,13 @@ render=function()
         showUnavailable=false
     end
     local lists=queryServices()
+    lastRenderedLists=lists
     local loc=townName(capital,zone,lists)
     title:SetText(loc)
     subtitle:SetText(capital and "Town Services | City directory" or "Town Services | Waypoints")
     topControls()
     if collapsed then return end
-    if selected then results=AT.FindTownServices(selected,selectedGroup) end
+    if selected then results=findServices(lists,selected,selectedGroup) end
     local showingResults=selected~=nil and results~=nil and #results>0
     layoutColumns(showingResults)
     local width=window:GetWidth()
@@ -964,6 +974,12 @@ render=function()
     end
     for i=shown+1,#resultButtons do resultButtons[i]:Hide() end
     listBody:SetHeight(math.max(1,shown*39))
+    -- Scroll ranges belong to the laid-out child. During the first
+    -- selection the list was hidden and had no live scroll extent.
+    if showingResults and resetResultsScroll then
+        listScroll:SetVerticalScroll(0)
+        resetResultsScroll=nil
+    end
     status:ClearAllPoints()
     status:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",1,7)
     status:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",showingResults and -67 or -13,7)
@@ -1084,9 +1100,7 @@ local function setup()
         updateAt=updateAt+elapsed
         if updateAt<1.25 then return end
         updateAt=0
-        local prior=query and query.lists
-        local current=queryServices()
-        if current~=prior then render() end
+        if queryServices()~=lastRenderedLists then render() end
     end)
     window:SetScript("OnHide",function()window:StopMovingOrSizing()end)
     window:Hide()
@@ -1106,7 +1120,6 @@ local function setup()
         if e=="ZONE_CHANGED" or e=="ZONE_CHANGED_NEW_AREA" or e=="PLAYER_ENTERING_WORLD" or e=="ZONE_CHANGED_INDOORS" then
             query=nil
             if tracked and call(IsInInstance)==true then stopTrack(false) end
-            if selected and window:IsShown() then results=AT.FindTownServices(selected,selectedGroup) end
             render()
         end
     end)
