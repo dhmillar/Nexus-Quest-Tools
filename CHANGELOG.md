@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.346 - 2026-11-28
+
+- Removed the Open Dungeon Map and Minimap check buttons from Dungeons settings. Your map key still opens the dungeon map, and /nqt minimap still prints diagnostics.
+
 ## 1.5.345 - 2026-11-28
 
 - Moved closest-quest focus, ready-to-turn-in untracking, and the minimap walking route toggle to Rank Quest. NQT Settings opens 30% larger when the screen has room, and scales to fit smaller windows.

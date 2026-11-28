@@ -117,8 +117,6 @@ local buttonHelp = {
     Add = "Add the names in the box without removing any saved pet names.",
     ["Save list"] = "Replace the friendly pet list with the names in the box. Save an empty box to clear the list.",
     ["Primary marker: Skull"] = "Choose the raid marker used by Smart Target, the primary marker macro, and Rank Quest party announcements.",
-    ["Open Dungeon Map"] = "Open NQT's dungeon map for your current instance.",
-    ["Minimap check"] = "Print a diagnostic message in chat about the dungeon minimap.",
     ["Place recall macro"] = "Pick up the Auto Track macro. Place it on an empty action-bar slot to recall your saved enemy.",
     ["Place primary macro"] = "Pick up the action-bar macro that marks your current enemy with your primary raid marker, and pings if enabled.",
     ["Place mouseover Ping"] = "Pick up the action-bar macro that sends an Attack ping for the enemy under your mouse.",
@@ -514,18 +512,11 @@ local function buildPanel()
     option(dungeon, "dungeonPositionShowParty", "Show party positions", -86, "Only shows positions that the game makes available.")
     option(dungeon, "dungeonMapMinimap", "Show minimap on dungeon map", -114,
         "When you open the dungeon map with your normal map key, dock the real minimap. Ctrl-drag it to save a different spot. Closing the map restores your regular minimap.")
-    setupButton(dungeon, "Open Dungeon Map", 166, 18, -151, function()
-        if AT.OpenDungeonPositionMap then AT.OpenDungeonPositionMap() end
-    end)
-    local function showMinimapCheck()
-        AT.Say(AT.CheckDungeonMinimapRender and AT.CheckDungeonMinimapRender() or "Dungeon minimap check is not loaded.")
-    end
-    setupButton(dungeon, "Minimap check", 140, 196, -151, showMinimapCheck)
-    option(dungeon, "bossAutoMark", "Boss Target Marking", -190,
+    option(dungeon, "bossAutoMark", "Boss Target Marking", -151,
         "Inside an instance, your Auto Track action-bar macro or Smart Target key selects and marks a detected boss out of combat. Uses all eight marks in order, starting with Skull and X; does not replace the saved mob.")
-    option(dungeon, "bossMarkPing", "Also ping the boss", -218,
+    option(dungeon, "bossMarkPing", "Also ping the boss", -179,
         "Include an Attack ping on the same macro press when the client allows it.")
-    makeText(dungeon, "GameFontHighlightSmall", -249, "Uses your existing macro. Enemy nameplates help.")
+    makeText(dungeon, "GameFontHighlightSmall", -210, "Uses your existing macro. Enemy nameplates help.")
     setupButton(macro, "Place recall macro", 151, 18, -192, function()
         if InCombatLockdown() then AT.Say("Leave combat before setting up the target macro."); return end
         if AT.PickupTargetMacro then

@@ -68,10 +68,11 @@ end
 local counts,buff={},0
 local serviceToggle
 local captions,optionsByName={},{}
-local settingsFrame,rankTab
+local settingsFrame,rankTab,dungeonsTab
 for _,f in ipairs(frames) do
     if f.name=="AutoTrackOptionsFrame" then settingsFrame=f end
     if f.kind=="Button" and f:GetText()=="Rank Quest" then rankTab=f end
+    if f.kind=="Button" and f:GetText()=="Dungeons" then dungeonsTab=f end
 end
 assert(settingsFrame and settingsFrame.scale==1.3 and rankTab)
 for _,f in ipairs(frames)do
@@ -89,7 +90,7 @@ for _,f in ipairs(frames)do
   end
  end
 end
-assert(counts.CheckButton>=25 and counts.Slider==9 and counts.EditBox==1 and counts.Button>=22 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
+assert(counts.CheckButton>=25 and counts.Slider==9 and counts.EditBox==1 and counts.Button>=20 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
 assert(captions["Show my position"] and captions["Mute target macro sounds"] and captions["Saved overrides"])
 assert(captions["Place primary macro"]:find("current enemy",1,true))
 local resets=0
@@ -103,6 +104,21 @@ for _,name in ipairs(moved) do assert(not optionsByName[name].parent:IsShown(),"
 rankTab:Fire("OnClick")
 for _,name in ipairs(moved) do assert(optionsByName[name].parent:IsShown(),"settings accessible in Rank Quest") end
 assert(not serviceToggle.parent:IsShown())
+assert(dungeonsTab)
+dungeonsTab:Fire("OnClick")
+assert(not captions["Open Dungeon Map"] and not captions["Minimap check"])
+for _, f in ipairs(frames) do
+    assert(f:GetText()~="Open Dungeon Map" and f:GetText()~="Minimap check")
+end
+for _, name in ipairs({"Show minimap on dungeon map","Boss Target Marking","Also ping the boss"}) do
+    assert(optionsByName[name].parent:IsShown(),name.." remains available in Dungeons")
+end
+local minimapReport
+function AT.Say(message)minimapReport=message end
+function AT.CheckDungeonMinimapRender()return "Minimap diagnostic report" end
+SlashCmdList.NEXUSQUESTTOOLSETTINGS("minimap")
+assert(minimapReport=="Minimap diagnostic report","slash diagnostic still works")
+print("PASS Dungeons buttons removed, other controls and slash diagnostic preserved")
 settingsFrame:Hide()
 UIParent.GetWidth=function()return 900 end
 UIParent.GetHeight=function()return 700 end
