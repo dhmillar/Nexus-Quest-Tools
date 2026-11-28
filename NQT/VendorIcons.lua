@@ -215,7 +215,7 @@ local function clear(token)
     if old then
         overlays[token]=nil
         if old.token==token then
-            old.token=nil
+            old.token,old.stockNameY=nil,nil
             old.frame:Hide()
             restore(old)
         end
@@ -523,7 +523,7 @@ end
 local function besideQuestMarker(entry)
     if entry.labelName=="" then return false end
     local marker=liveQuestMarker(entry.plate)
-    if marker then return true,marker end
+    if marker then return true end
     local idx=markerIndex()
     return idx.ids[entry.npcID]==true or idx.names[clean(entry.labelName)]==true
 end
@@ -540,7 +540,7 @@ local function stockNameOffset(entry,name)
                 and safe(label.IsShown,label)==true and clean(safe(label.GetText,label))==wanted then
                 local b,h,s=safe(label.GetBottom,label),safe(label.GetHeight,label),safe(label.GetEffectiveScale,label)
                 if type(b)=="number" and type(h)=="number" and type(s)=="number" and h>0 then
-                    local offset=((b+h/2)*s-y*ps)/fs
+                    local offset=((b+h/2)*s-(y+2)*ps)/fs
                     if offset==offset and math.abs(offset)<96 then return offset end
                 end
             end
@@ -558,33 +558,13 @@ local function paint(entry,roles,name,title)
     label:SetFont(font,points,"OUTLINE")
     sub:SetFont(font,math.max(7,points-1),"OUTLINE")
     label:ClearAllPoints();sub:ClearAllPoints()
-    local beside,marker=besideQuestMarker(entry)
+    local beside=besideQuestMarker(entry)
     sub:SetText(title~="" and ("<"..title..">") or "")
-    if beside then
-        -- Move the whole name/icon row, not Blizzard's quest marker.
-        -- Reserve space for the full icon, including at its largest size.
-        local stock=stockNameOffset(entry,name)
-        local half=stock and (points+3)/2 or math.max(size+3,points+3)/2
-        local top=stock and stock+half or -6
-        if marker then
-            local b=safe(marker.GetBottom,marker)
-            local y=safe(entry.plate.GetTop,entry.plate)
-            local ms=safe(marker.GetEffectiveScale,marker)
-            local ps=safe(entry.plate.GetEffectiveScale,entry.plate)
-            local fs=safe(f.GetEffectiveScale,f)
-            if type(b)=="number" and type(y)=="number" and type(ms)=="number"
-                and type(ps)=="number" and type(fs)=="number" and fs>0 then
-                local offset=(b*ms-y*ps)/fs
-                if offset==offset and math.abs(offset)<96 then top=math.min(top,offset-6) end
-            end
-        end
-        label:SetPoint("CENTER",f,"BOTTOM",0,top-half)
-        sub:SetPoint("TOP",label,"BOTTOM",0,-1)
-    else
-        sub:SetPoint("BOTTOM",f,"BOTTOM",0,0)
-        if title~="" and name~="" then label:SetPoint("BOTTOM",sub,"TOP",0,1)
-        else label:SetPoint("BOTTOM",f,"BOTTOM",0,0) end
-    end
+    -- Hold the native height even if that region becomes temporarily
+    -- unreadable after accepting a quest. The icon alone changes anchors.
+    entry.stockNameY=stockNameOffset(entry,name) or entry.stockNameY
+    label:SetPoint("CENTER",f,"BOTTOM",0,entry.stockNameY or -28)
+    sub:SetPoint("TOP",label,"BOTTOM",0,-1)
     if title~="" and name~="" then sub:Show() else sub:Hide() end
     label:SetText(name or "")
     local root=f
@@ -625,7 +605,7 @@ local function update(token)
     paint(entry,roles,entry.labelName,entry.labelTitle)
     local previous=overlays[token]
     if previous and previous~=entry then
-        previous.token=nil
+        previous.token,previous.stockNameY=nil,nil
         previous.frame:Hide()
         restore(previous)
     end

@@ -330,12 +330,8 @@ do
     local function hasSide(expected)
         assert(f.shown and f.borders[1].point[2]==f.labels[1])
         assert(f.borders[1].point[3]==(expected and "LEFT" or "TOP"))
-        if expected then
-            assert(f.labels[1].point[1]=="CENTER" and f.labels[1].point[5]+f.borders[1].h/2<=-6)
-            assert(f.labels[2].point[1]=="TOP" and f.labels[2].point[2]==f.labels[1])
-        else
-            assert(f.labels[1].point[1]=="BOTTOM","ordinary name placement restored")
-        end
+        assert(f.labels[1].point[1]=="CENTER")
+        assert(f.labels[2].point[1]=="TOP" and f.labels[2].point[2]==f.labels[1])
     end
     hasSide(true)
     local marker=plate.UnitFrame.QuestIcon
@@ -344,19 +340,21 @@ do
     plate.GetTop=function()return 80 end
     plate.GetEffectiveScale=function()return 1 end
     f.GetEffectiveScale=function()return 1 end
+    local before=f.labels[1].point[5]
     AT.db.vendorIconSize=64
     AT.RefreshVendorIconSizes()
-    assert(f.labels[1].point[5]+f.borders[1].h/2<=-16,"large icon clears measured marker bottom")
+    assert(f.labels[1].point[5]==before,"icon size never moves the name")
     AT.db.vendorIconSize=34
     local stock={IsShown=function()return true end,GetText=function()return "Questing Smith" end,
         GetBottom=function()return 36 end,GetHeight=function()return 12 end,GetEffectiveScale=function()return 1 end}
     plate.UnitFrame.name=stock
     AT.RefreshVendorIconSizes()
-    assert(f.labels[1].point[5]==-38,"preserve the verified native name position under the marker")
+    assert(f.labels[1].point[5]==-40,"preserve the verified native name position under the marker")
     plate.UnitFrame.name=nil
     AT.RefreshVendorIconSizes()
     atlas="Quest-TurnIn";event:update(.4);hasSide(true)
     atlas="Quest-Objective";event:update(.4);hasSide(false)
+    assert(f.labels[1].point[5]==-40,"losing the quest marker moves only the vendor icon")
     markerVisible=false
     liveOffer=true;event:event("QUEST_LOG_UPDATE");event:update(.4);hasSide(true)
     liveOffer=false;ready=true;event:event("QUEST_LOG_UPDATE");event:update(.4);hasSide(true)

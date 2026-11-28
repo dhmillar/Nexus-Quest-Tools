@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.363 - 2026-11-28
+
+- Vendor nameplates keep the stock name height in all quest states. Accepting or turning in a quest only repositions the vendor icon.
+
 ## 1.5.362 - 2026-11-28
 
 - Preserve the original NPC name height when it can be read, keeping the vendor icon to its left and the quest marker clear.
