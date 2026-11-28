@@ -605,12 +605,6 @@ local function makeBearing()
     dotFrame.core=dotFrame:CreateLine(nil,"OVERLAY")
     dotFrame.core:SetThickness(1.4)
     dotFrame:Hide()
-    if dotFrame.CreateFontString then
-        local label=dotFrame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
-        label:SetPoint("BOTTOM",dotFrame,"BOTTOM",0,17)
-        label:SetTextColor(1,.66,.29,.96)
-        label:SetText("DIRECT BEARING ONLY")
-    end
     bearing=dotFrame
 end
 

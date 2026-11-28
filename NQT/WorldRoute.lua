@@ -388,7 +388,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         local ax,ay=project(from.map,from.x,from.y,id,true)
         local bx,by=project(dst.map,dst.x,dst.y,id,true)
         if ax and bx and line(1,w,h,ax,ay,bx,by,false,turnIn,artScale) then
-            used,x,y,text=1,bx,by,"DIRECT BEARING ONLY  |  NO WALKING PATH"
+            used,x,y=1,bx,by
         end
     end
     if used==0 then
@@ -420,7 +420,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                     if finite(px) and finite(py) then
                         if line(1,w,h,px,py,x,y,false,turnIn,artScale) then
                             used=1
-                            text=provenance=="recorded NPC location" and "DIRECTION TO RECORDED NPC  |  NOT A WALKING ROUTE" or "ESTIMATED DIRECTION  |  NOT A WALKING ROUTE"
+                            text=nil
                         end
                     end
                 end
@@ -439,13 +439,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         if turnIn then pin:SetTextColor(.32,1,.22) else pin:SetTextColor(1,.85,.13) end
         pin:Show()
     else pin:Hide() end
-    if text then
-        legend:SetText(text)
-        if text:find("DIRECT BEARING",1,true) or text:find("NOT A WALKING ROUTE",1,true) then
-            legend:SetTextColor(1,.66,.29)
-        elseif turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end
-        overlay:Show()
-    else
-        overlay:Hide()
-    end
+    legend:SetText(text or "")
+    if turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end
+    if text or used>0 then overlay:Show() else overlay:Hide() end
 end

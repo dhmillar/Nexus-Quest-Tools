@@ -42,7 +42,7 @@ for _,f in ipairs(frames) do
 end
 assert(meter and meter.shown and bearing and bearing.shown,"keep yards and directional guidance")
 assert(not bearing.dashes and bearing.core.x==0 and bearing.core.y==0 and bearing.core.endX>0, "render one uninterrupted bearing from center")
-assert(bearing.label.text=="DIRECT BEARING ONLY" and AT.snapshot.bearing)
+assert(not bearing.label and AT.snapshot.bearing,"no bearing caption; world snapshot remains")
 assert(AT.snapshot.from.x==.5 and AT.snapshot.target.x==.75)
 function GetCVarBool() return true end
 AT.RefreshQuestRoute()

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.327 - 2026-11-28
+
+- Removed the direct-bearing captions from the minimap and world map. The amber bearing, distance, and /at gps diagnostics are unchanged.
+
 ## 1.5.326 - 2026-11-28
 
 - Rank Quest honors the game's Ready for turn-in status for each party member and clears previously reported incomplete counts immediately. The row and tooltip refresh together.
