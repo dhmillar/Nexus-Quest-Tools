@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.349 - 2026-11-28
+
+- Moved Pet Bar, size and percentage controls, extended range, and the friendly pet list to Classes > Smart Buff. Hunter Deadzone stays under Hunter.
+
 ## 1.5.348 - 2026-11-28
 
 - Blessing Assignments now matches NQT Settings. Class defaults, named overrides, and the blessing menus show the actual spell icons.

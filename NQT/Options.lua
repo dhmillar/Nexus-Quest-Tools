@@ -316,8 +316,8 @@ local function buildPanel()
     option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
     local classNames={"Smart Buff","Hunter","Paladin","Warlock"}
     local classHelp={
-        "Configure shared buff reminders and place the Smart Buff macro.",
-        "Set up Hunter Deadzone and pet health bars.",
+        "Configure shared buff reminders, the Smart Buff macro, and pet health bars.",
+        "Set up the Hunter Deadzone warning.",
         "Choose blessing assignments for your Paladin.",
         "Choose a weapon-stone reminder for your Warlock.",
     }
@@ -385,32 +385,16 @@ local function buildPanel()
         if AT.SetSmartBuffPreview then AT.SetSmartBuffPreview(false) end
     end)
 
-    card(hunter,-43,133,"Hunter tools")
-    option(hunter, "hunterDeadzone", "Hunter Deadzone", -2,
-        "Shows a crossed-out bow when your current enemy is in melee range during Hunter combat and Auto Shot is not in range.")
-    deadzonePreviewButton = setupButton(hunter, "Preview / Move", 158, 397, -3, function()
-        if AT.SetHunterDeadzonePreview and AT.IsHunterDeadzonePreview then
-            AT.SetHunterDeadzonePreview(not AT.IsHunterDeadzonePreview())
-            refreshPanel()
-        end
-    end,false,"Show a sample deadzone warning. Drag it where you want it, then click Done Moving.")
-    deadzonePreviewHint = makeText(hunter, "GameFontDisableSmall", -32, "Drag the bow to move it, then click Done Moving.")
-    deadzonePreviewHint:Hide()
-    makeText(hunter,"GameFontHighlightSmall",-58,"In combat, hold Shift with the Smart Buff macro for Aspect of the Monkey.")
-    hunter:HookScript("OnHide",function()
-        if AT.SetHunterDeadzonePreview then AT.SetHunterDeadzonePreview(false) end
-    end)
-
-    card(hunter,-192,157,"Pet health")
-    makeText(hunter,"GameFontHighlightSmall",-127,"Pet Bar is available to every class.")
-    option(hunter, "petBarEnabled", "Pet Bar", -151,
+    card(smartBuff,-260,161,"Pet health")
+    makeText(smartBuff,"GameFontHighlightSmall",-185,"Pet Bar is available to every class.")
+    option(smartBuff, "petBarEnabled", "Pet Bar", -209,
         "Follows your active pet when the game exposes its nameplate. Never anchors to the player or shows a stationary fallback. Bright green at 50% and above, red below 50%.")
-    option(hunter,"petBarShowPercent","Show %",-151,"Show the health percentage on both your pet and named friendly pets.",111)
+    option(smartBuff,"petBarShowPercent","Show %",-209,"Show the health percentage on both your pet and named friendly pets.",111)
     local function petSlider(key,title,x,minimum,maximum,default,help)
-        local value=shellText(hunter,title,x,controlY(-149),12,{.83,.75,.63})
-        local slider=CreateFrame("Slider",nil,hunter,"BackdropTemplate")
+        local value=shellText(smartBuff,title,x,controlY(-207),12,{.83,.75,.63})
+        local slider=CreateFrame("Slider",nil,smartBuff,"BackdropTemplate")
         slider:SetOrientation("HORIZONTAL")
-        slider:SetPoint("TOPLEFT",x,controlY(-163));slider:SetSize(133,10)
+        slider:SetPoint("TOPLEFT",x,controlY(-221));slider:SetSize(133,10)
         surface(slider,.09,.075,.055)
         slider:SetThumbTexture("Interface/Buttons/UI-SliderBar-Button-Horizontal")
         slider:SetMinMaxValues(minimum,maximum);slider:SetValueStep(1)
@@ -426,11 +410,11 @@ local function buildPanel()
     end
     petSlider("petBarWidth","Width",258,32,160,74,"Change how wide your pet and named friendly pet health bars are.")
     petSlider("petBarHeight","Height",416,4,24,8,"Change the thickness of your pet and named friendly pet health bars.")
-    option(hunter,"petBarExtendedRange","Extended range",-126,
+    option(smartBuff,"petBarExtendedRange","Extended range",-184,
         "Requests up to 45 yards from WoW when the friendly pet list is in use outdoors. This uses WoW's general nameplate range. The game can still hide nameplates sooner.",341)
-    local petCount=shellText(hunter,"Friendly pets (0)",20,controlY(-205)-3,12,{.85,.77,.65})
-    local petNames=CreateFrame("EditBox",nil,hunter,"InputBoxTemplate")
-    petNames:SetPoint("TOPLEFT",150,controlY(-202)-1)
+    local petCount=shellText(smartBuff,"Friendly pets (0)",20,controlY(-263)-3,12,{.85,.77,.65})
+    local petNames=CreateFrame("EditBox",nil,smartBuff,"InputBoxTemplate")
+    petNames:SetPoint("TOPLEFT",150,controlY(-260)-1)
     petNames:SetSize(242,27);petNames:SetAutoFocus(false);petNames:SetMaxLetters(800)
     local function loadPetNames()
         petNames:SetText(AT.db.petBarFriendlyNames or "")
@@ -445,10 +429,26 @@ local function buildPanel()
     petNames:SetScript("OnEscapePressed",function(self)self:SetText(AT.db.petBarFriendlyNames or "");self:ClearFocus()end)
     AT.AttachSettingsTooltip(petNames, "Friendly pet names",
         "Separate names with commas. Use Add or Enter to keep saved names, or Save list to replace them.", "ANCHOR_TOP")
-    hunter:HookScript("OnShow",loadPetNames)
+    smartBuff:HookScript("OnShow",loadPetNames)
     loadPetNames()
-    setupButton(hunter,"Add",59,400,-201,function()savePetNames(true)end)
-    setupButton(hunter,"Save list",91,468,-201,function()savePetNames(false)end)
+    setupButton(smartBuff,"Add",59,400,-259,function()savePetNames(true)end)
+    setupButton(smartBuff,"Save list",91,468,-259,function()savePetNames(false)end)
+
+    card(hunter,-43,133,"Hunter tools")
+    option(hunter, "hunterDeadzone", "Hunter Deadzone", -2,
+        "Shows a crossed-out bow when your current enemy is in melee range during Hunter combat and Auto Shot is not in range.")
+    deadzonePreviewButton = setupButton(hunter, "Preview / Move", 158, 397, -3, function()
+        if AT.SetHunterDeadzonePreview and AT.IsHunterDeadzonePreview then
+            AT.SetHunterDeadzonePreview(not AT.IsHunterDeadzonePreview())
+            refreshPanel()
+        end
+    end,false,"Show a sample deadzone warning. Drag it where you want it, then click Done Moving.")
+    deadzonePreviewHint = makeText(hunter, "GameFontDisableSmall", -32, "Drag the bow to move it, then click Done Moving.")
+    deadzonePreviewHint:Hide()
+    makeText(hunter,"GameFontHighlightSmall",-58,"In combat, hold Shift with the Smart Buff macro for Aspect of the Monkey.")
+    hunter:HookScript("OnHide",function()
+        if AT.SetHunterDeadzonePreview then AT.SetHunterDeadzonePreview(false) end
+    end)
 
     card(paladin,-43,139,"Blessing setup")
     makeText(paladin,"GameFontHighlightSmall",-2,"Set default blessings by class and add overrides for specific characters.")

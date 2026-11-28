@@ -113,5 +113,5 @@ assert(rail==buttons.General.parent and rail~=panel and rail.parent==panel,"shar
 buttons.Classes.scripts.OnClick()
 assert(buttons.Classes.nqtSelected and not buttons.General.nqtSelected)
 assert(buttons["Icon only"] and buttons["+ Size"] and buttons["- Size"] and buttons["Reset reminder"])
-assert(buttons["Hunter Deadzone"].parent==buttons["Pet Bar"].parent and buttons["Pet Bar"].parent~=buttons["Icon only"].parent)
+assert(buttons["Hunter Deadzone"].parent~=buttons["Pet Bar"].parent and buttons["Pet Bar"].parent==buttons["Icon only"].parent)
 print("PASS: large settings shell, category rail, and all editable reminder controls in Classes")

@@ -159,7 +159,7 @@ print("PASS shared blessing window shell, spell icons, class defaults, and save/
 button("General"):Fire("OnClick")
 local counts,buff={},0
 local serviceToggle
-local captions,optionsByName={},{}
+local captions,optionsByName,controlsByName={},{},{}
 local settingsFrame,rankTab,dungeonsTab
 for _,f in ipairs(frames) do
     if f.name=="AutoTrackOptionsFrame" then settingsFrame=f end
@@ -174,6 +174,7 @@ for _,f in ipairs(frames)do
    f:Fire("OnEnter")
    assert(GameTooltip.shown and GameTooltip:IsOwned(f) and #GameTooltip.lines==1)
    captions[GameTooltip.title]=GameTooltip.lines[1]
+   controlsByName[GameTooltip.title]=f
    if f.kind=="CheckButton" then optionsByName[GameTooltip.title]=f end
    if GameTooltip.title=="Enable Nearby Services Window" then serviceToggle=f end
    f:Fire("OnHide");assert(not GameTooltip.shown)
@@ -219,7 +220,15 @@ assert(math.abs(settingsFrame.scale-876/800)<.0001,"scale caps to the actual ava
 print("PASS settings help coverage, Rank Quest option placement, 130% sizing and small-screen cap")
 
 classes:Fire("OnClick")
-selected(hunter,{optionsByName["Hunter Deadzone"],optionsByName["Pet Bar"]},{macro,blessings,stone})
+local petControls={}
+for _,name in ipairs({"Pet Bar","Show %","Extended range","Pet Bar width","Pet Bar height","Friendly pet names","Add","Save list"}) do
+ local control=assert(controlsByName[name],name)
+ assert(control.parent==macro.parent,name.." belongs on Smart Buff")
+ assert(control.point[3]>-429,name.." must fit in the shared tab")
+ petControls[#petControls+1]=control
+end
+selected(smart,petControls,{optionsByName["Hunter Deadzone"],blessings,stone})
+selected(hunter,{optionsByName["Hunter Deadzone"]},petControls)
 local bowPreview=assert(button("Preview / Move",optionsByName["Hunter Deadzone"].parent))
 local bow=false
 function AT.IsHunterDeadzonePreview()return bow end
