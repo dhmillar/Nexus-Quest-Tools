@@ -1,12 +1,25 @@
 local _,AT=...
 local base="Interface\\Icons\\"
 local art={
-    innkeeper="INV_Misc_Key_03", vendor="INV_Misc_Bag_10", reagent="INV_Misc_Dust_02", repair="Trade_BlackSmithing",
+    innkeeper="INV_Misc_Rune_01", vendor="INV_Misc_Bag_10", reagent="INV_Misc_Dust_02", repair="Trade_BlackSmithing",
     ammo="INV_Ammo_Bullet_01", arrows="INV_Ammo_Arrow_02", weapon="INV_Sword_04",
+    stable="Ability_Hunter_BeastCall", food="INV_Misc_Food_11", drink="INV_Drink_07",
+    bags="INV_Misc_Bag_08", armor="INV_Chest_Chain_05", cloth="INV_Chest_Cloth_21",
+    leatherarmor="INV_Chest_Leather_08", shield="INV_Shield_04", poison="Ability_Poisons",
+    explosives="INV_Misc_Bomb_01", mount="Ability_Mount_RidingHorse", petgoods="INV_Box_PetCarrier_01",
+    trade="INV_Crate_01", recipes="INV_Scroll_03", clothgoods="INV_Fabric_Linen_01",
+    gems="INV_Misc_Gem_Ruby_01", herbs="INV_Misc_Herb_07", potions="INV_Potion_51",
+    enchantinggoods="INV_Enchant_DustStrange", smithgoods="INV_Hammer_20",
+    leathergoods="INV_Misc_LeatherScrap_03", mininggoods="INV_Pick_02",
+    arcane="INV_Misc_Orb_01", books="INV_Misc_Book_09", tabard="INV_Shirt_GuildTabard_01",
+    demon="Spell_Shadow_SummonVoidWalker",
+    holiday="INV_Holiday_Christmas_Present_01", pvp="INV_BannerPVP_02",
+    flight="Ability_Mount_Gryphon_01", bank="INV_Misc_Coin_02", auction="INV_Misc_Coin_01",
+    transmog="INV_Misc_PocketWatch_01", guildbank="INV_Misc_Bag_07",
     fishvendor="INV_Misc_Fish_02", fishingsupplies="Trade_Fishing",
     class="INV_Misc_Book_11", profession="INV_Misc_Gear_01",
-    warrior="Ability_Warrior_BattleShout", paladin="Spell_Holy_HolyBolt",
-    hunter="Ability_Hunter_AimedShot", rogue="Ability_Rogue_SliceDice",
+    warrior="INV_Sword_27", paladin="Spell_Holy_HolyBolt",
+    hunter="INV_Weapon_Bow_07", rogue="Ability_Rogue_SliceDice",
     priest="Spell_Holy_PowerWordShield", shaman="Spell_Nature_BloodLust",
     mage="Spell_Frost_FrostBolt02", warlock="Spell_Shadow_DeathCoil",
     druid="Spell_Nature_Regeneration", ["death knight"]="Spell_Deathknight_ClassIcon",
@@ -34,6 +47,10 @@ local function clean(s)
     if not plain(s) or type(s)~="string" or #s>160 then return "" end
     return (s:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("^%s*<?%s*",""):gsub("%s*>?%s*$",""):lower())
 end
+local function textOnly(s)
+    if not plain(s) or type(s)~="string" or #s>160 then return "" end
+    return (s:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("^%s*<?%s*",""):gsub("%s*>?%s*$",""))
+end
 local function word(s,key)
     return s:find("%f[%a]"..key.."%f[%A]")~=nil
 end
@@ -41,7 +58,7 @@ local services
 local function serviceNames()
     if services then return services end
     services={}
-    local kinds={[2]="innkeeper",[3]="repair",[4]="class",[5]="profession",[6]="vendor",[11]="weapon"}
+    local kinds={[1]="flight",[2]="innkeeper",[3]="repair",[4]="class",[5]="profession",[6]="vendor",[8]="bank",[9]="auction",[10]="stable",[11]="weapon",[14]="guildbank",[15]="transmog"}
     for _,rows in pairs(AT.LevelGuideNPCServices or {}) do
         for _,r in ipairs(rows) do
             local kind,name=kinds[r[1]],clean(r[5])
@@ -61,6 +78,18 @@ local function classify(title,name,known)
     local knownProf=known and known.profession
     local weapon=has("weapon trainer") or has("weapon master") or known and known.weapon
     if weapon then roles[#roles+1]="weapon" end
+    if has("demon trainer") then roles[#roles+1]="demon" end
+    local secondary={
+        {"stable","stable master","stable keeper"},
+        {"flight","flight master","gryphon master","wind rider master","bat handler","hippogryph master"},
+        {"guildbank","guild banker","guild bank"}, {"bank","banker"}, {"auction","auctioneer"},
+        {"transmog","transmogrifier"}
+    }
+    for _,row in ipairs(secondary) do
+        local match=known and known[row[1]]
+        for i=2,#row do if has(row[i]) then match=true;break end end
+        if match then roles[#roles+1]=row[1];break end
+    end
     local trainer=has("trainer") or has("master")
     if trainer or knownClass or knownProf then
         local typed
@@ -74,7 +103,7 @@ local function classify(title,name,known)
                 if context(k) then roles[#roles+1]=k;typed=true;break end
             end
         end
-        if not typed and not weapon then
+        if not typed and not weapon and not has("demon trainer") then
             if knownProf or has("profession trainer") then roles[#roles+1]="profession"
             elseif knownClass or has("class trainer") then roles[#roles+1]="class"
             elseif has("trainer") then roles[#roles+1]="profession" end
@@ -83,17 +112,53 @@ local function classify(title,name,known)
     local innkeeper=context("innkeeper") or context("inn keeper") or known and known.innkeeper
     if innkeeper then roles[#roles+1]="innkeeper" end
     local reagent=context("reagent") or context("reagents")
-    local bullets=context("ammunition") or context("ammo") or context("gunsmith") or context("gun merchant")
-    local arrows=context("bowyer") or context("fletcher") or context("arrows") or context("quivers")
+    local bullets=context("ammunition") or context("ammo") or context("gunsmith") or context("gun merchant") or context("guns merchant")
+    local arrows=context("bowyer") or context("fletcher") or context("arrows") or context("quivers") or has("bow & arrow merchant") or has("bow & gun merchant")
     local repair=context("repair") or context("repairs") or known and known.repair
     local vendor=has("vendor") or has("merchant") or has("supplies") or has("goods") or has("provisions")
-        or has("quartermaster") or has("dealer") or known and known.vendor
+        or has("quartermaster") or has("dealer") or has("trader") or has("supplier") or has("salesman") or known and known.vendor
     if reagent then roles[#roles+1]="reagent"
     elseif arrows then roles[#roles+1]="arrows"
     elseif bullets then roles[#roles+1]="ammo"
-    elseif has("fishing supplies") then roles[#roles+1]="fishingsupplies"
-    elseif has("fish vendor") then roles[#roles+1]="fishvendor"
-    elseif vendor and not repair and not innkeeper then roles[#roles+1]="vendor" end
+    elseif has("fishing supplies") or has("fishing supplier") then roles[#roles+1]="fishingsupplies"
+    elseif has("fish vendor") or has("fishmonger") or has("fish merchant") then roles[#roles+1]="fishvendor"
+    else
+        local types={
+            {"food","food and drink","food & drink","food vendor","baker","butcher","meat vendor","bread vendor","cheese vendor","fruit vendor","mushroom vendor","food merchant","cookery supplies","cooking supplier","cooking supplies","bread merchant","mushroom merchant"},
+            {"drink","drink vendor","beverage vendor","bartender","wine vendor","wine merchant","brewer","waitress","vintner"},
+            {"cloth","cloth armor","clothier","robes","cloth armour","cloth & leather armor","light armor","hatter"},
+            {"leatherarmor","leather armor","leather armour"},
+            {"armor","armor","armorer","armour","armourer","chainmail","mail armor","plate armor","heavy armor","armorsmith","armorcrafter"},
+            {"shield","shield","shields","shieldcrafter"},
+            {"weapon","weapons","weapon merchant","weapon vendor","weaponsmith","sword merchant","staff merchant","wand merchant","axe merchant","mace merchant","dagger merchant","bow merchant","staff vendor","wand vendor","mace & staff merchant","maces & staves","macecrafter","axecrafter","ranged weapon salesman"},
+            {"poison","poison","poisons"}, {"explosives","explosives","fireworks","engineering supplies","engineering supplier","engineering & general goods supplier"},
+            {"petgoods","pet supplies","pet vendor","pet merchant","companion vendor","snake vendor","prairie dog vendor"},
+            {"mount","mount merchant","mount vendor","horse breeder","ram breeder","saber handler","kodo vendor","wolf breeder","raptor handler"},
+            {"bags","bag vendor","bag merchant","bag seller","bagmaker","bags"},
+            {"recipes","recipe vendor","recipes","patterns","plans"},
+            {"clothgoods","tailoring supplies","cloth supplies","fabric vendor"},
+            {"leathergoods","leatherworking supplies","leather supplies","skinning supplies"},
+            {"gems","gem vendor","gem merchant","jewelcrafting supplies"},
+            {"potions","alchemy supplies","potion vendor","potions"},
+            {"herbs","herbalism supplies","herb vendor","herbal supplies","herbalism supplier"},
+            {"enchantinggoods","enchanting supplies","enchanting vendor"},
+            {"smithgoods","blacksmithing supplies","smithing supplies","blacksmithing supplier","blacksmith"}, {"mininggoods","mining supplies","mining supplier"},
+            {"holiday","holiday vendor","festival vendor","festive supplies"},
+            {"arcane","arcane goods vendor"}, {"books","book dealer"}, {"tabard","tabard vendor"},
+            {"pvp","pvp vendor","honor vendor","arena vendor","battleground quartermaster","supply officer","darkspear raiders quartermaster"},
+            {"trade","trade supplies","trade goods","artisan supplies","crafting supplies","trade supplier","tradesman","tradeswoman","basket weaver","lumberjack"},
+        }
+        local typed=false
+        for _,row in ipairs(types) do
+            if not (row[1]=="weapon" and weapon) then
+                for i=2,#row do
+                    if has(row[i]) then roles[#roles+1]=row[1];typed=true;break end
+                end
+            end
+            if typed then break end
+        end
+        if not typed and vendor and not repair and not innkeeper then roles[#roles+1]="vendor" end
+    end
     if repair then roles[#roles+1]="repair" end
     return roles
 end
@@ -102,6 +167,46 @@ local function active()
 end
 local overlays,epochs={},{}
 local eventFrame
+local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
+local ownedKeys,applying={},false
+local function syncAvailability()
+    local db=AT.db
+    if not db or applying or safe(InCombatLockdown)==true then return end
+    local get=C_CVar and C_CVar.GetCVar or GetCVar
+    local set=C_CVar and C_CVar.SetCVar or SetCVar
+    if not get or not set then return end
+    local want=active() and safe(IsInInstance)~=true
+    local lease=type(db.vendorNameplateLease)=="table" and db.vendorNameplateLease or {}
+    applying=true
+    for _,key in ipairs(cvarKeys) do
+        local value=safe(get,key)
+        if lease[key]==true then
+            if value=="0" then lease[key]=nil
+            elseif value=="1" and not want then
+                safe(set,key,"0")
+                if safe(get,key)=="0" then lease[key]=nil end
+            end
+        end
+        if want and value=="0" and not ownedKeys[key] then
+            safe(set,key,"1")
+            if safe(get,key)=="1" then lease[key]=true;ownedKeys[key]=true end
+        end
+    end
+    if not want then ownedKeys={} end
+    db.vendorNameplateLease=next(lease) and lease or nil
+    applying=false
+end
+
+local function restore(entry)
+    local previous=entry.mask
+    if not previous then return end
+    entry.mask=nil
+    if safe(entry.plate.IsForbidden,entry.plate)~=false then return end
+    for region,alpha in pairs(previous) do
+        if (not region.IsForbidden or safe(region.IsForbidden,region)==false)
+            and safe(region.GetAlpha,region)==0 then safe(region.SetAlpha,region,alpha) end
+    end
+end
 local function clear(token)
     epochs[token]=(epochs[token] or 0)+1
     local old=overlays[token]
@@ -110,6 +215,7 @@ local function clear(token)
         if old.token==token then
             old.token=nil
             old.frame:Hide()
+            restore(old)
         end
     end
 end
@@ -138,7 +244,7 @@ local function displayedTitle(frame,name)
     if shownName~="" and name~="" and shownName~=name then return "" end
     local label=frame.ActorTitleSpecial
     if not plain(label) or not label or safe(label.IsShown,label)~=true then return "" end
-    return clean(safe(label.GetText,label))
+    return textOnly(safe(label.GetText,label))
 end
 local function creatureID(guid)
     return plain(guid) and type(guid)=="string" and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
@@ -150,7 +256,7 @@ local function withMerchantRole(roles,repair)
     elseif #roles==0 then roles[1]="vendor" end
     return roles
 end
-local function labelRole(token,plate,guid)
+local function matchRole(token,plate,guid)
     local tooltip=C_TooltipInfo
     local offset=safe(C_CVar and C_CVar.GetCVar or GetCVar,"colorblindMode")
     local index=tonumber(offset)==1 and 3 or 2
@@ -165,13 +271,34 @@ local function labelRole(token,plate,guid)
         if v==name or v:find("^level%s") or v:find("^quest:") then return "" end
         return v
     end
-    local subtitle=title(field(field(lines,index),"leftText"))
+    local visibleName=textOnly(safe(UnitName,token))
+    if visibleName=="" then visibleName=textOnly(first) end
+    local shownTitle=field(field(lines,index),"leftText")
+    local subtitle=title(shownTitle)
+    if subtitle=="" and guid and tooltip and tooltip.GetHyperlink then
+        local hit=safe(tooltip.GetHyperlink,"unit:"..guid)
+        shownTitle=field(field(field(hit,"lines"),index),"leftText")
+        subtitle=title(shownTitle)
+    end
+    if subtitle=="" then
+        for _,f in ipairs({plate,plate.unitFramePlater or plate,plate.UnitFrame or plate}) do
+            shownTitle=displayedTitle(f,name)
+            subtitle=title(shownTitle)
+            if subtitle~="" then break end
+        end
+    end
+    local visibleTitle=subtitle~="" and textOnly(shownTitle) or ""
     local id=creatureID(guid)
     local witnessed=id and seenMerchants[id]
     local catalog=AT.NQTDB and AT.NQTDB.VerifiedVendorServices
     local verified=id and catalog and catalog[id]
     local faction
     if id then faction=safe(UnitFactionGroup,"player") end
+    if visibleName=="" and verified then visibleName=textOnly(verified[1]) end
+    if visibleTitle=="" and verified then visibleTitle=textOnly(verified[2]) end
+    local function withLabels(roles)
+        return roles,visibleName,visibleTitle
+    end
     local trainers=AT.NQTDB and AT.NQTDB.VerifiedTrainerServices
     local trainer=id and trainers and trainers[id]
     local function allowed(side)
@@ -192,7 +319,8 @@ local function labelRole(token,plate,guid)
         if witnessed or verified and allowed(verified[3]) then
             roles[2]=(witnessed and witnessed.repair or verified and verified[4]) and "repair" or "vendor"
         end
-        return roles
+        if visibleName=="" then visibleName=textOnly(trainer[1]) end
+        return withLabels(roles)
     elseif trainer and (faction=="Alliance" or faction=="Horde") then
         return {}
     end
@@ -210,38 +338,26 @@ local function labelRole(token,plate,guid)
         if #roles==0 and catalogVendor then
             roles=classify(clean(catalogVendor[2]),clean(catalogVendor[1]),{vendor=true,repair=catalogVendor[4]})
         end
-        return withMerchantRole(roles,witnessed.repair or catalogVendor and catalogVendor[4])
+        return withLabels(withMerchantRole(roles,witnessed.repair or catalogVendor and catalogVendor[4]))
     end
     if verified then
         if allowed(verified[3]) then
             -- A discovered merchant ID works even when tooltip title/name data
             -- is unavailable. Classes/subtypes still use real service titles.
             local roles=ensureInn(classify(subtitle,name,nil))
-            if #roles==0 then roles=classify(clean(verified[2]),clean(verified[1]),{vendor=true,repair=verified[4]}) end
+            if #roles==0 or (#roles==1 and roles[1]=="vendor") then
+                roles=classify(clean(verified[2]),clean(verified[1]),{vendor=true,repair=verified[4]})
+            end
             if #roles==0 then roles[1]="vendor" end
             if verified[4] then
                 local shown=false
                 for _,role in ipairs(roles) do if role=="repair" then shown=true;break end end
                 if not shown then roles[#roles+1]="repair" end
             end
-            return roles
+            return withLabels(roles)
         elseif faction=="Alliance" or faction=="Horde" then return {} end
     end
-    local roles=classify(subtitle,name,known)
-    if #roles>0 then return roles end
-    if guid and tooltip and tooltip.GetHyperlink then
-        local h=safe(tooltip.GetHyperlink,"unit:"..guid)
-        local ht=title(field(field(field(h,"lines"),index),"leftText"))
-        roles=classify(ht,name,known)
-        if #roles>0 then return roles end
-    end
-    -- Optional visual fallback, never a Plater API call or dependency.
-    -- Unit has already been confirmed to be a non-player friendly NPC.
-    for _,f in ipairs({plate,plate.unitFramePlater or plate,plate.UnitFrame or plate}) do
-        roles=classify(title(displayedTitle(f,name)),name,known)
-        if #roles>0 then return roles end
-    end
-    return roles
+    return withLabels(classify(subtitle,name,known))
 end
 local plateCache=setmetatable({},{__mode="k"})
 local function frameFor(plate)
@@ -256,64 +372,100 @@ local function frameFor(plate)
     for i=1,3 do
         local border=f:CreateTexture(nil,"BACKGROUND")
         border:SetColorTexture(.12,.075,.02,.94)
-        border:SetSize(46,46); border:SetPoint("LEFT",f,"LEFT",(i-1)*49,0)
         local icon=f:CreateTexture(nil,"ARTWORK")
-        icon:SetSize(42,42);icon:SetPoint("CENTER",border)
+        icon:SetPoint("CENTER",border)
         icon:SetTexCoord(.07,.93,.07,.93)
         icons[i]={border=border,icon=icon}
     end
-    local item={frame=f,icons=icons,plate=plate}
+    local name=f:CreateFontString(nil,"OVERLAY","GameFontNormal")
+    local title=f:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
+    name:SetTextColor(.37,1,.30)
+    title:SetTextColor(1,.82,.12)
+    local item={frame=f,icons=icons,plate=plate,name=name,title=title}
     plateCache[plate]=item
     return item
 end
--- Follow the real name region, not the plate's top edge. Some nameplate
--- addons populate their label one tick later; otherwise use the native plate
--- as the positional anchor. Never borrow name art from a recycled unit.
-local function position(entry,plate,token)
-    local name=clean(safe(UnitName,token))
-    local function usable(region)
-        if not plain(region) or type(region)~="table" or not region.GetText
-            or region.IsForbidden and safe(region.IsForbidden,region)~=false
-            or region.IsShown and safe(region.IsShown,region)~=true then return end
-        local shown=clean(safe(region.GetText,region))
-        if name~="" and shown==name then return region end
+local function number(v,low,high,default)
+    if not plain(v) or type(v)~="number" or v~=v or v==math.huge or v==-math.huge then return default end
+    return math.max(low,math.min(high,math.floor(v+.5)))
+end
+local function maskLabels(entry)
+    local plate=entry.plate
+    local previous=entry.mask or {}
+    entry.mask=previous
+    local function dim(region)
+        if not plain(region) or type(region)~="table" or region==plate
+            or region.IsForbidden and safe(region.IsForbidden,region)~=false then return end
+        local alpha=safe(region.GetAlpha,region)
+        if type(alpha)=="number" and alpha>0 and region.SetAlpha and pcall(region.SetAlpha,region,0) then
+            if safe(region.GetAlpha,region)==0 then previous[region]=alpha end
+        end
     end
-    local function candidate(unitFrame)
-        if not plain(unitFrame) or type(unitFrame)~="table" or unitFrame.IsForbidden
-            and safe(unitFrame.IsForbidden,unitFrame)~=false then return end
-        return usable(unitFrame.ActorNameSpecial) or usable(unitFrame.name)
-            or usable(unitFrame.Name) or usable(unitFrame.NameText)
+    local function fields(frame)
+        if not plain(frame) or type(frame)~="table" or frame.IsForbidden and safe(frame.IsForbidden,frame)~=false then return end
+        for _,key in ipairs({"name","Name","nameText","NameText","unitName","title","Title","subtitle",
+            "ActorNameSpecial","ActorTitleSpecial","healthBar","HealthBar"}) do dim(frame[key]) end
     end
-    local label=candidate(plate.unitFramePlater) or candidate(plate.UnitFrame) or candidate(plate)
+    fields(plate)
+    fields(plate.UnitFrame)
+    fields(plate.unitFramePlater)
+end
+local function paint(entry,roles,name,title)
     local f=entry.frame
-    f:ClearAllPoints()
-    if label and pcall(f.SetPoint,f,"RIGHT",label,"LEFT",-6,0) then return true end
-    return pcall(f.SetPoint,f,"RIGHT",plate,"LEFT",-5,0)
+    local points=number(AT.db.vendorNameSize,8,26,12)
+    local size=number(AT.db.vendorIconSize,16,64,34)
+    f:SetSize(1,1)
+    local label,sub=entry.name,entry.title
+    local font=STANDARD_TEXT_FONT or "Fonts/FRIZQT__.TTF"
+    label:SetFont(font,points,"OUTLINE")
+    sub:SetFont(font,math.max(7,points-1),"OUTLINE")
+    label:ClearAllPoints();sub:ClearAllPoints()
+    sub:SetPoint("BOTTOM",f,"BOTTOM",0,0)
+    sub:SetText(title~="" and ("<"..title..">") or "")
+    if title~="" and name~="" then
+        sub:Show();label:SetPoint("BOTTOM",sub,"TOP",0,1)
+    else
+        sub:Hide();label:SetPoint("BOTTOM",f,"BOTTOM",0,0)
+    end
+    label:SetText(name or "")
+    local root=f
+    if name~="" then label:Show();root=label else label:Hide() end
+    local n=math.min(3,#roles)
+    for i,c in ipairs(entry.icons) do
+        if i<=n then
+            c.border:SetSize(size+3,size+3)
+            c.border:ClearAllPoints()
+            c.border:SetPoint("BOTTOM",root,"TOP",(i-(n+1)/2)*(size+6),4)
+            c.icon:SetSize(size,size)
+            if c.icon:SetTexture(base..art[roles[i]])==false then c.icon:SetTexture(base..art.vendor) end
+            c.icon:Show();c.border:Show()
+        else c.icon:Hide();c.border:Hide() end
+    end
+    if name~="" then maskLabels(entry) else restore(entry) end
 end
 local function update(token)
     if not active() or not tokenOK(token) then return false end
     local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
-    if not plate or safe(plate.IsForbidden,plate)~=false then return false end
+    if not plate or safe(plate.IsForbidden,plate)~=false or plate.IsVisible and safe(plate.IsVisible,plate)~=true then return false end
     -- Evict a previous pool owner before classification, even when the
     -- replacement is not a vendor. Also invalidate that owner's retries.
     local cached=plateCache[plate]
     if cached and cached.token and cached.token~=token then clear(cached.token) end
     local npc,guid=isNPC(token)
     if not npc then return false end
-    local roles=labelRole(token,plate,guid)
+    local roles,name,title=matchRole(token,plate,guid)
     if #roles==0 then return false end
     local entry=frameFor(plate)
-    if not entry or not position(entry,plate,token) then return false end
-    local n=math.min(3,#roles)
-    entry.frame:SetSize(46+(n-1)*49,46)
-    for i,c in ipairs(entry.icons) do
-        if i<=n then c.icon:SetTexture(base..art[roles[i]]);c.icon:Show();c.border:Show()
-        else c.icon:Hide();c.border:Hide() end
-    end
+    if not entry then return false end
+    entry.frame:ClearAllPoints()
+    if not pcall(entry.frame.SetPoint,entry.frame,"BOTTOM",plate,"TOP",0,2) then return false end
+    entry.roles,entry.labelName,entry.labelTitle=roles,name or "",title or ""
+    paint(entry,roles,entry.labelName,entry.labelTitle)
     local previous=overlays[token]
     if previous and previous~=entry then
         previous.token=nil
         previous.frame:Hide()
+        restore(previous)
     end
     overlays[token]=entry
     entry.token=token
@@ -347,14 +499,25 @@ local function added(token)
     update(token)
     if C_Timer and C_Timer.After then
         C_Timer.After(.35,function()
-            if epochs[token]~=generation or not active() or update(token) then return end
+            if epochs[token]~=generation or not active() then return end
+            if not update(token) and overlays[token] then clear(token);return end
             C_Timer.After(1,function()
                 if epochs[token]==generation and active() then update(token) end
             end)
         end)
     end
 end
+function AT.RefreshVendorIconSizes()
+    if not active() then return end
+    for token,entry in pairs(overlays) do
+        if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
+            and safe(entry.plate.IsForbidden,entry.plate)==false then
+            paint(entry,entry.roles,entry.labelName,entry.labelTitle)
+        end
+    end
+end
 function AT.RefreshVendorIcons()
+    syncAvailability()
     for token in pairs(epochs) do clear(token) end
     if not active() or not C_NamePlate then return end
     local unmatched,seen={},{}
@@ -395,11 +558,13 @@ function AT.InitVendorIcons()
     eventFrame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
     eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
     eventFrame:RegisterEvent("MERCHANT_SHOW")
+    eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
     eventFrame:SetScript("OnEvent",function(_,event,token)
         if event=="NAME_PLATE_UNIT_ADDED" then added(token)
         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then clear(token)
         elseif event=="PLAYER_ENTERING_WORLD" then AT.RefreshVendorIcons()
-        elseif event=="MERCHANT_SHOW" then observeMerchant() end
+        elseif event=="MERCHANT_SHOW" then observeMerchant()
+        elseif event=="PLAYER_REGEN_ENABLED" then syncAvailability() end
     end)
     if type(SlashCmdList)=="table" then
         SLASH_NQTVENDORS1="/nqtvendors"
@@ -415,5 +580,12 @@ function AT.InitVendorIcons()
         end
     end
     AT.RefreshVendorIcons()
-    if C_Timer and C_Timer.After then C_Timer.After(1,function() if active() then AT.RefreshVendorIcons() end end) end
+    if C_Timer and C_Timer.After then C_Timer.After(1,function()
+        if active() then
+            -- Plater and other options can apply saved startup CVars after NQT.
+            -- Make one retry at startup, not a perpetual setting tug-of-war.
+            ownedKeys={}
+            AT.RefreshVendorIcons()
+        end
+    end) end
 end

@@ -385,18 +385,19 @@ local function buildPanel()
     loadPetNames()
     setupButton(classes,"Add",59,400,-326,function()savePetNames(true)end)
     setupButton(classes,"Save list",91,468,-326,function()savePetNames(false)end)
-    option(general, "vendorIcons", "Vendor Icons", -114, "Show large service icons next to nearby vendors, innkeepers, and trainers when WoW exposes their nameplates. Does not change nameplate settings.")
+    option(general, "vendorIcons", "Vendor Icons", -114, "Show colored names, service titles, and overhead icons for vendors and trainers with usable nameplates. Enables WoW friendly NPC nameplates when needed and restores settings it changed when turned off.")
     option(general, "friendlyNames", "Friendly Names", -148,
         "Use a clean, class-colored name above friendly player characters. Only replaces nameplates WoW allows NQT to change.")
     option(general, "friendlyBars", "Friendly Bars", -194,
         "Use a slim, class-colored health bar above friendly player characters. Enable Friendly Names as well to show both.")
-    local function friendlySlider(key,caption,y,minimum,maximum,step,fallback,suffix)
+    local function friendlySlider(key,caption,y,minimum,maximum,step,fallback,suffix,refresh,x,width)
+        x,width=x or 300,width or 220
         local value=makeText(general,"GameFontHighlightSmall",y,caption)
-        value:ClearAllPoints();value:SetPoint("TOPLEFT",300,controlY(y));value:SetWidth(225)
+        value:ClearAllPoints();value:SetPoint("TOPLEFT",x,controlY(y));value:SetWidth(width+5)
         local slider=CreateFrame("Slider",nil,general,"BackdropTemplate")
         if not slider.SetOrientation then return end
         slider:SetOrientation("HORIZONTAL")
-        slider:SetPoint("TOPLEFT",300,controlY(y-18));slider:SetSize(220,11)
+        slider:SetPoint("TOPLEFT",x,controlY(y-18));slider:SetSize(width,11)
         surface(slider,.09,.075,.055)
         slider:SetThumbTexture("Interface/Buttons/UI-SliderBar-Button-Horizontal")
         slider:SetMinMaxValues(minimum,maximum);slider:SetValueStep(step)
@@ -409,9 +410,12 @@ local function buildPanel()
             formatValue(v)
             if AT.db[key]==v then return end
             AT.db[key]=v
-            if AT.RefreshFriendlyDisplay then AT.RefreshFriendlyDisplay() end
+            local apply=refresh or AT.RefreshFriendlyDisplay
+            if apply then apply() end
         end)
     end
+    friendlySlider("vendorNameSize","Vendor name",-106,8,26,1,12," pt",AT.RefreshVendorIconSizes,282,110)
+    friendlySlider("vendorIconSize","Vendor icon",-106,16,64,1,34," px",AT.RefreshVendorIconSizes,409,110)
     friendlySlider("friendlyNameSize","Name size",-146,10,26,1,16," pt")
     friendlySlider("friendlyBarWidth","Bar width",-192,32,160,1,64," px")
     friendlySlider("friendlyBarHeight","Bar height",-233,4,26,1,9," px")

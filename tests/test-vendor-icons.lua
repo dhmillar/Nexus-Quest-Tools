@@ -1,17 +1,27 @@
 local AT={db={},LevelGuideNPCServices={[20]={{3,0,.5,.5,"John Smith"},{6,0,.4,.4,"Serena"},{4,0,.3,.3,"Alda"}}}}
 local npcs,plates,overlays,queue={},{},{},{}
 local event
+local cvars,combat,instance={nameplateShowFriendlyNpcs="0",nameplateShowFriends="0"},false,false
+function GetCVar(k)return cvars[k] end
+function SetCVar(k,v) assert(not combat);cvars[k]=v end
+function InCombatLockdown()return combat end
+function IsInInstance()return instance end
 UIParent={}
 local function no()end
 local function texture()
-    return {SetSize=function(self,w,h)self.w,self.h=w,h end,SetPoint=no,SetTexCoord=no,SetColorTexture=no,
+    return {SetSize=function(self,w,h)self.w,self.h=w,h end,SetPoint=function(self,edge,owner,point,x,y)self.point={edge,owner,point,x,y}end,
+        ClearAllPoints=no,SetTexCoord=no,SetColorTexture=no,SetTextColor=no,
+        SetFont=function(self,_,sz)self.fontSize=sz end,SetText=function(self,s)self.text=s end,
         Show=function(self)self.shown=true end,Hide=function(self)self.shown=false end,
         SetTexture=function(self,value)self.texture=value end}
 end
 function CreateFrame(_,_,parent)
     local f={parent=parent,SetPoint=function(self,_,owner) if owner then self.anchor=owner;overlays[owner]=self end end,ClearAllPoints=no,EnableMouse=no,SetFrameLevel=no,SetSize=no,arts={},RegisterEvent=no,
         Show=function(self)self.shown=true end,Hide=function(self)self.shown=false end,
-        CreateTexture=function(self,_,kind)local t=texture();if kind=="ARTWORK" then self.arts[#self.arts+1]=t end;return t end,
+        CreateTexture=function(self,_,kind)local t=texture();if kind=="ARTWORK" then self.arts[#self.arts+1]=t else self.borders=self.borders or {};self.borders[#self.borders+1]=t end;return t end,
+        CreateFontString=function(self)
+          local t=texture();self.labels=self.labels or {};self.labels[#self.labels+1]=t;return t
+        end,
         SetScript=function(self,_,script)self.event=script end}
     if not parent then event=f end
     return f
@@ -42,6 +52,7 @@ C_TooltipInfo={GetUnit=function(token)
     return {lines={{leftText=n.name},{leftText=n.title},{leftText="Quest: vendor trainer repair"}}}
 end}
 C_NamePlate={GetNamePlateForUnit=function(t)return plates[t] end,GetNamePlates=function()
+    if cvars.nameplateShowFriendlyNpcs~="1" or cvars.nameplateShowFriends~="1" then return {} end
     local result={}
     for _,p in pairs(plates) do result[#result+1]=p end
     return result
@@ -51,7 +62,7 @@ local function check(plate,icon,num)
     local f=overlays[plate];assert(f and f.shown,"no overlay")
     assert(f.parent==UIParent and f.anchor==plate,"must attach without inheriting nameplate opacity")
     local art=f.arts[num or 1]
-    assert(art.shown and art.w==42 and art.texture:match(icon.."$"),art.texture or "texture missing")
+    assert(art.shown and art.w==(AT.db.vendorIconSize or 34) and art.texture:match(icon.."$"),art.texture or "texture missing")
 end
 local rem,p=npc(1,"Ruben","Trade Supplies")
 local _,p2=npc(2,"Lynnia","Reagents & Repairs")
@@ -83,10 +94,13 @@ local old=UnitGUID
 function UnitGUID(t) if t=="nameplate17" then return "Creature-0-0-0-0-89-00003" end return old(t) end
 assert(loadfile("NQT/VendorIcons.lua"))("NQT",AT)
 AT.InitVendorIcons()
-check(savanne,"Trade_Fishing");check(harklane.unitFramePlater.ActorNameSpecial,"INV_Misc_Fish_02");assert(not overlays[recycled])
-check(p,"INV_Misc_Bag_10")
+assert(cvars.nameplateShowFriendlyNpcs=="1" and cvars.nameplateShowFriends=="1","NQT exposes friendly NPC anchors without Plater")
+check(savanne,"Trade_Fishing");check(harklane,"INV_Misc_Fish_02");assert(not overlays[recycled])
+check(p,"INV_Crate_01")
+assert(overlays[p].labels[1].text=="Ruben" and overlays[p].labels[2].text=="<Trade Supplies>")
+assert(overlays[p].borders[1].point[2]==overlays[p].labels[1] and overlays[p].borders[1].point[3]=="TOP" and overlays[p].borders[1].point[4]==0)
 check(p2,"INV_Misc_Dust_02");check(p2,"Trade_BlackSmithing",2)
-check(p3,"Ability_Hunter_AimedShot")
+check(p3,"INV_Weapon_Bow_07")
 check(p4,"Trade_Engineering")
 check(p5,"INV_Ammo_Bullet_01");check(p6,"INV_Ammo_Arrow_02")
 check(known,"Trade_BlackSmithing");check(sec,"Trade_Alchemy")
@@ -96,11 +110,12 @@ retryUnit.title="Tailoring Trainer"
 for _,fn in ipairs(queue) do fn() end
 check(delayed,"Trade_Tailoring")
 event:event("NAME_PLATE_UNIT_REMOVED",rem);assert(not overlays[p].shown)
-event:event("NAME_PLATE_UNIT_ADDED",rem);check(p,"INV_Misc_Bag_10")
+event:event("NAME_PLATE_UNIT_ADDED",rem);check(p,"INV_Crate_01")
 AT.db.vendorIcons=false;AT.RefreshVendorIcons()
+assert(cvars.nameplateShowFriendlyNpcs=="0" and cvars.nameplateShowFriends=="0","restore the switches NQT changed")
 for _,f in pairs(overlays) do assert(not f.shown) end
 AT.db.vendorIcons=true;AT.RefreshVendorIcons()
-check(p,"INV_Misc_Bag_10")
+check(p,"INV_Crate_01")
 AT.db.enabled=false;AT.RefreshVendorIcons();assert(not overlays[p].shown)
 print("PASS overhead vendor icons default on, service roles, plate visibility and recycling, per-option disable, protected frames ignored")
 local verified,fake,repair
@@ -190,7 +205,8 @@ bare.unitToken=nil
 stale.unitToken=bareToken
 nonVendor.unitToken=nil
 local cvarWrites,reads=0,0
-function SetCVar()cvarWrites=cvarWrites+1 end
+local origSet=SetCVar
+function SetCVar(...)cvarWrites=cvarWrites+1;return origSet(...)end
 local lookup=C_NamePlate.GetNamePlateForUnit
 C_NamePlate.GetNamePlateForUnit=function(t)reads=reads+1;return lookup(t) end
 AT.RefreshVendorIcons()
@@ -232,11 +248,38 @@ innByTitle.UnitFrame={name=titleLabel}
 local staleLabel={GetText=function()return "Some Other NPC" end,IsShown=function()return true end}
 innByID.unitFramePlater={ActorNameSpecial=staleLabel}
 AT.RefreshVendorIcons()
-assert(overlays[titleLabel] and overlays[titleLabel].shown,"icon should follow the visible name")
-assert(overlays[titleLabel].arts[1].texture:match("INV_Misc_Key_03$"))
-check(innByName,"INV_Misc_Key_03")
-check(innByID,"INV_Misc_Key_03")
-assert(not overlays[staleLabel] and not overlays[invalidInn])
+check(innByTitle,"INV_Misc_Rune_01")
+check(innByName,"INV_Misc_Rune_01")
+check(innByID,"INV_Misc_Rune_01")
+assert(not overlays[titleLabel] and not overlays[staleLabel] and not overlays[invalidInn])
 event:event("NAME_PLATE_UNIT_REMOVED","nameplate37")
-assert(not overlays[titleLabel].shown)
+assert(not overlays[innByTitle].shown)
 print("PASS innkeeper service via subtitle, NPC name, or verified ID; aligns with live name and excludes stale name and hostile NPC")
+
+local stockName={alpha=1,GetAlpha=function(self)return self.alpha end,SetAlpha=function(self,v)self.alpha=v end}
+local nativeName={alpha=.7,GetAlpha=stockName.GetAlpha,SetAlpha=stockName.SetAlpha}
+local food,foodPlate=npc(41,"Mardrack Greenwell","<Food & Drink>")
+local stable,stablePlate=npc(42,"Ainarius","<Stable Master>")
+local cloth,clothPlate=npc(43,"Dulciea Frostmoon","<Cloth Armor Merchant>")
+local war,warPlate=npc(44,"A Warrior Trainer","Warrior Trainer")
+foodPlate.UnitFrame={name=stockName,healthBar=nativeName}
+for _,t in ipairs({food,stable,cloth,war})do event:event("NAME_PLATE_UNIT_ADDED",t)end
+check(foodPlate,"INV_Misc_Food_11");check(stablePlate,"Ability_Hunter_BeastCall")
+check(clothPlate,"INV_Chest_Cloth_21");check(warPlate,"INV_Sword_27")
+assert(stockName.alpha==0 and nativeName.alpha==0,"replace stock name and health bar, not the native plate")
+local f=overlays[foodPlate]
+AT.db.vendorNameSize,AT.db.vendorIconSize=18,57
+AT.RefreshVendorIconSizes()
+check(foodPlate,"INV_Misc_Food_11")
+assert(f.labels[1].fontSize==18 and f.labels[2].fontSize==17)
+event:event("NAME_PLATE_UNIT_REMOVED",food)
+assert(stockName.alpha==1 and nativeName.alpha==.7 and not f.shown,"native artwork restored on plate removal")
+AT.db.vendorIcons=false; AT.RefreshVendorIcons()
+cvars.nameplateShowFriends="1" -- user or another addon already turned this on
+combat=true; AT.db.vendorIcons=true; AT.RefreshVendorIcons()
+assert(cvars.nameplateShowFriendlyNpcs=="0","do not touch restricted settings in combat")
+combat=false; event:event("PLAYER_REGEN_ENABLED")
+assert(cvars.nameplateShowFriendlyNpcs=="1")
+AT.db.vendorIcons=false; AT.RefreshVendorIcons()
+assert(cvars.nameplateShowFriendlyNpcs=="0" and cvars.nameplateShowFriends=="1","leave pre-enabled client setting alone")
+print("PASS Plater-free NPC anchors, centered type-specific service icons, separate sliders and native restoration")

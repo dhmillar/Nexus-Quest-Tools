@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.329 - 2026-11-28
+
+- Vendor Icons now supplies its own green NPC name, gold service title, and centered overhead icon without requiring Plater. General has separate Vendor name and Vendor icon size sliders.
+- Expanded distinct service art, including a hearthstone for inns, an anvil for repairs, a bow and sword for Hunter and Warrior trainers, and dedicated art for food, drink, stables, and vendor specialties.
+
 ## 1.5.328 - 2026-11-28
 
 - Kept verified walking routes visible while quest map points refresh, and stopped brief route gaps from flashing a straight line.
