@@ -1,5 +1,5 @@
 local _, AT = ...
-local overlay, canvas, pin, legend, lines
+local overlay, canvas, legend, lines
 local projectedPath, projectedMap, points
 local stitch,viewBounds,mapWise,mapWiseKey
 local surfaces={}
@@ -162,25 +162,17 @@ local function setup(parent)
     if overlay then overlay:Hide() end
     canvas=parent
     local saved=surfaces[parent]
-    if saved then overlay,lines,pin,legend=unpack(saved);return end
+    if saved then overlay,lines,legend=unpack(saved);return end
     overlay=CreateFrame("Frame",nil,canvas)
     lines={}
     overlay:SetAllPoints(canvas)
     overlay:EnableMouse(false)
     overlay:SetFrameLevel(canvas:GetFrameLevel()+15)
-    pin=overlay:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
-    pin:SetShadowOffset(1,-1)
-    pin:SetText("+")
     legend=overlay:CreateFontString(nil,"OVERLAY","GameFontHighlight")
     legend:SetPoint("TOP",canvas,"TOP",0,-15)
     legend:SetShadowOffset(1,-1)
-    surfaces[parent]={overlay,lines,pin,legend}
+    surfaces[parent]={overlay,lines,legend}
     overlay:Hide()
-end
-
-local function inView(x,y)
-    return finite(x) and finite(y) and x>=viewBounds[1] and x<=viewBounds[2]
-        and y>=viewBounds[3] and y<=viewBounds[4]
 end
 
 local function objective(quest,id,guide)
@@ -406,13 +398,6 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                 local _,_,_,provenance=call(AT.GetQuestRouteDisplayPoint,quest)
                 if provenance=="recorded NPC location" then text=text.."  |  RECORDED NPC" end
             end
-            if snapshot.selected then
-                local p=snapshot.selected
-                x,y=project(p.map,p.x,p.y,id,false)
-            else
-                x,y=at(last)
-            end
-            if not inView(x,y) then x,y=nil,nil end
         end
     else
         projectedPath,projectedMap,points=nil,nil,nil
@@ -422,7 +407,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         local ax,ay=project(from.map,from.x,from.y,id,true)
         local bx,by=project(dst.map,dst.x,dst.y,id,true)
         if ax and bx and line(1,w,h,ax,ay,bx,by,false,turnIn,artScale) then
-            used,x,y=1,bx,by
+            used=1
         end
     end
     if used==0 then
@@ -467,12 +452,6 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             hidden:Hide();hidden.autoTrackGlow:Hide();hidden.nqtShown=false
         end
     end
-    if inView(x,y) then
-        pin:ClearAllPoints()
-        pin:SetPoint("CENTER",canvas,"TOPLEFT",x*w,-y*h)
-        if turnIn then pin:SetTextColor(.32,1,.22) else pin:SetTextColor(1,.85,.13) end
-        pin:Show()
-    else pin:Hide() end
     legend:SetText(text or "")
     if turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end
     if text or used>0 then overlay:Show() else overlay:Hide() end

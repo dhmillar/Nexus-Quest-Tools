@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.336 - 2026-11-28
+
+- Removed the remaining automatic quest-start icons, their Rank Quest setting, and NQT's duplicate route-end crosshair. Existing profiles cannot re-enable these icons. NQT does not draw quest or service icon overlays on either map.
+- Route lines, the minimap menu button, cursor coordinates, manually placed waypoints, and markers drawn by WoW or other addons are unchanged.
+
 ## 1.5.335 - 2026-11-28
 
 - Placed waypoints keep control of the route until cleared or reached, even when Blizzard stops super-tracking them. Rank Quest resumes after the pin is gone. A manual quest selection made while routing to a pin is retained.

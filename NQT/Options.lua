@@ -216,7 +216,7 @@ local function buildPanel()
     shellText(rail,"CATEGORIES",14,-14,12,{.82,.69,.48})
     local names={"General","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates"}
     local subtitles={"Core behavior and navigation.","Targeting, pings, and action-bar shortcuts.",
-        "Quest tracking, drops, map pins, and party progress.","Instance maps, the live minimap, and boss markers.",
+        "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates."}
     local pages,tabs={},{}
     local function showPage(which)
@@ -246,7 +246,6 @@ local function buildPanel()
         text:SetFont(STANDARD_TEXT_FONT or "Fonts/FRIZQT__.TTF",14,"")
         text:SetText(label)
         check:SetScript("OnClick", function(self)
-            if key == "showQuestMapPins" and AT.RefreshQuestMapPins then AT.RefreshQuestMapPins() end
             if key == "pingWithMarker" and AT.SetMarkerPing then
                 local ok, why = AT.SetMarkerPing(self:GetChecked() and true or false)
                 if not ok and why then AT.Say(why) end
@@ -443,11 +442,10 @@ local function buildPanel()
     option(rank, "questPartyProgress", "Quest Party Progress", -30, "Show the party progress Blizzard reports on hover, and keep shared quests visible while a party member still needs objectives.")
     option(rank, "questLeftoverMarks", "Mark leftover quest items in bags", -58, "Shows a trash badge for verified leftovers and an amber badge for items from a quest you dropped. Keep amber items if you plan to retry the quest. Never deletes anything.")
     option(rank, "rankQuestDropRates", "Show item drop rates", -86, "Show available drop-rate estimates next to item objectives. Unknown rates are hidden.")
-    option(rank, "showQuestMapPins", "Show quest start icons on the world map", -114, "Adds exclamation marks for available and recorded quest starts only. No service, objective or minimap icons are added.")
-    option(rank, "questStartItemAlert", "Quest-starting item popup", -142, "Shows the icon for a newly acquired quest-starting item above your character. Click to open the quest offer, or right-click to dismiss.")
-    option(rank, "rankQuestPartyAnnouncements", "Announce quest completion in party chat", -170,
+    option(rank, "questStartItemAlert", "Quest-starting item popup", -114, "Shows the icon for a newly acquired quest-starting item above your character. Click to open the quest offer, or right-click to dismiss.")
+    option(rank, "rankQuestPartyAnnouncements", "Announce quest completion in party chat", -142,
         "Announces any completed quest to your party, with your Primary marker in front. Also shows kill and collection milestones on unfinished quests. On by default.")
-    option(rank, "rankQuestLegacyDropRates", "Use Classic drop rates", -198, "Fill gaps with estimates for matching Classic quests and items. Forever data takes priority. Requires Show item drop rates.")
+    option(rank, "rankQuestLegacyDropRates", "Use Classic drop rates", -170, "Fill gaps with estimates for matching Classic quests and items. Forever data takes priority. Requires Show item drop rates.")
     makeText(rank, "GameFontHighlightSmall", -265, "Right-click a quest to exclude it from automatic tracking.")
     makeText(rank, "GameFontDisableSmall", -286, "Ctrl-click quest titles to number them. /at order lists them.")
 

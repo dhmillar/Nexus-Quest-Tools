@@ -43,7 +43,6 @@ local defaults = {
     bossMarkPing = false,
     questPartyProgress = true,
     rankQuestPartyAnnouncements = true,
-    showQuestMapPins = true,
     rankQuestDropRates = true,
     rankQuestLegacyDropRates = true,
     questLeftoverMarks = false,
@@ -132,7 +131,7 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Rank Quest", AT.InitQuestHUD)
         safeInit("Quest party sync", AT.InitQuestPartySync)
         safeInit("Quest party announcements", AT.InitRankQuestAnnouncements)
-        safeInit("Standalone map pins", AT.InitQuestMapPins)
+        safeInit("Map cursor coordinates", AT.InitMapCoordinates)
         safeInit("Quest leftover bag marks", AT.InitQuestLeftovers)
         safeInit("Bag quest links", AT.InitBagQuestLink)
         safeInit("Quest-starting item alerts", AT.InitQuestStartItemAlert)
