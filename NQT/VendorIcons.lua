@@ -455,6 +455,82 @@ local function liveQuestMarker(plate)
     return false
 end
 
+local questSizes,pendingQuestSizes={},false
+local function questScale()
+    local d=AT.db
+    return d and d.enabled~=false and number(d.rankQuestNPCIconScale,100,250,100) or 100
+end
+local function sizeWritable(frame)
+    return frame and safe(frame.IsForbidden,frame)==false and safe(frame.IsProtected,frame)~=true
+end
+local function questIconWritable(icon,plate)
+    if not sizeWritable(plate) or type(icon)~="table"
+        or safe(icon.IsForbidden,icon)==true or safe(icon.IsProtected,icon)==true then return end
+    local parent=safe(icon.GetParent,icon)
+    -- Textures can lack their own restriction methods; require their parent
+    -- to be an accessible UI frame and never alter the parent itself.
+    return sizeWritable(parent) and type(icon.SetSize)=="function" and type(icon.GetSize)=="function"
+end
+local function questIconSize(icon)
+    local ok,w,h=pcall(icon.GetSize,icon)
+    if ok and plain(w) and plain(h) and type(w)=="number" and type(h)=="number"
+        and w>0 and h>0 and w<=640 and h<=640 then return w,h end
+end
+function AT.RefreshRankQuestNPCIconSizes()
+    if not C_NamePlate or (questScale()==100 and not next(questSizes)) then return 0 end
+    if safe(InCombatLockdown)==true then return 0 end
+    local scale=questScale()
+    local seen,count={},0
+    if scale~=100 and safe(IsInInstance)==false then
+        local list=safe(C_NamePlate.GetNamePlates)
+        for _,plate in ipairs(type(list)=="table" and list or {}) do
+            if sizeWritable(plate) then
+                local token=field(plate,"namePlateUnitToken") or field(plate,"unitToken") or field(field(plate,"UnitFrame"),"unit")
+                if tokenOK(token) and safe(C_NamePlate.GetNamePlateForUnit,token)==plate and isNPC(token) then
+                    local icon=liveQuestMarker(plate)
+                    if questIconWritable(icon,plate) then
+                        local w,h=questIconSize(icon)
+                        if w and (questSizes[icon] or (w<=256 and h<=256)) then
+                            local old=questSizes[icon]
+                            local bw,bh=w,h
+                            if old and math.abs(old.appliedW-w)<.05 and math.abs(old.appliedH-h)<.05 then
+                                bw,bh=old.w,old.h
+                            end
+                            local nw,nh=math.min(640,bw*scale/100),math.min(640,bh*scale/100)
+                            if (math.abs(nw-w)<.05 and math.abs(nh-h)<.05) or pcall(icon.SetSize,icon,nw,nh) then
+                                questSizes[icon]={plate=plate,w=bw,h=bh,appliedW=nw,appliedH=nh}
+                                seen[icon]=true;count=count+1
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    for icon,old in pairs(questSizes) do
+        if not seen[icon] then
+            if questIconWritable(icon,old.plate) then
+                local w,h=questIconSize(icon)
+                if w and math.abs(old.appliedW-w)<.05 and math.abs(old.appliedH-h)<.05 then
+                    pcall(icon.SetSize,icon,old.w,old.h)
+                end
+                questSizes[icon]=nil
+            end
+        end
+    end
+    return count
+end
+local function queueQuestIconSizes()
+    if questScale()==100 and not next(questSizes) then return end
+    if pendingQuestSizes then return end
+    if not (C_Timer and C_Timer.After) then AT.RefreshRankQuestNPCIconSizes();return end
+    pendingQuestSizes=true
+    C_Timer.After(.2,function()
+        pendingQuestSizes=false
+        AT.RefreshRankQuestNPCIconSizes()
+    end)
+end
+
 local function markerIndex()
     local m,q=C_Map,C_QuestLog
     local map=safe(m and m.GetBestMapForUnit,"player")
@@ -648,6 +724,7 @@ function AT.RefreshVendorIconSizes()
 end
 function AT.RefreshVendorIcons()
     syncAvailability()
+    AT.RefreshRankQuestNPCIconSizes()
     for token in pairs(epochs) do clear(token) end
     if not active() or not C_NamePlate then return end
     local unmatched,seen={},{}
@@ -707,6 +784,7 @@ function AT.InitVendorIcons()
         end
     end)
     eventFrame:SetScript("OnEvent",function(_,event,token)
+        if event~="MERCHANT_SHOW" then queueQuestIconSizes() end
         if event=="NAME_PLATE_UNIT_ADDED" then added(token)
         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then clear(token)
         elseif event=="PLAYER_ENTERING_WORLD" then questMarkers=nil;AT.RefreshVendorIcons()
@@ -715,6 +793,12 @@ function AT.InitVendorIcons()
         else questMarkers=nil end
     end)
     if type(SlashCmdList)=="table" then
+        SLASH_NQTQUESTICONS1="/nqtquesticons"
+        SlashCmdList.NQTQUESTICONS=function()
+            local count=AT.RefreshRankQuestNPCIconSizes()
+            local msg=("NPC Quest Icon Size: %d%%; %d visible editable quest icons resized. WoW-drawn overhead symbols are unchanged."):format(questScale(),count)
+            if AT.Say then AT.Say(msg) else print(msg) end
+        end
         SLASH_NQTVENDORS1="/nqtvendors"
         SlashCmdList.NQTVENDORS=function()
             local count,withIcon=0,0

@@ -17,12 +17,22 @@ function CreateFrame(_,_,parent)
     end
     function f:SetPoint(a,b,c,dx,dy) self.anchor={a,b,c,dx,dy} end
     function f:CreateFontString() local l=region();self.label=l;return l end
+    function f:IsShown() return self.shown end
     function f:Show() self.shown=true end
     function f:Hide() self.shown=false end
     frames[#frames+1]=f
     return f
 end
 Minimap={GetWidth=function()return 170 end,GetHeight=function()return 170 end,GetFrameLevel=function()return 1 end}
+local function artwork(atlas,t)
+    return {alpha=.8,GetParent=function()return Minimap end,GetAtlas=function()return atlas end,
+        GetTexture=function()return t end,GetAlpha=function(self)return self.alpha end,
+        SetAlpha=function(self,a)self.alpha=a end}
+end
+local questArrow=artwork("MiniMap-QuestArrow")
+local playerArrow=artwork("MiniMap-PlayerArrow")
+local fileQuestArrow=artwork(nil,"Interface\\Minimap\\MiniMap-QuestArrow.blp")
+function Minimap:GetRegions()return questArrow,playerArrow,fileQuestArrow end
 C_Map={GetBestMapForUnit=function()return 20 end,
     GetPlayerMapPosition=function()return {GetXY=function()return x,.5 end} end,
     GetMapWorldSize=function()return 1000,1000 end,
@@ -44,9 +54,28 @@ assert(meter and meter.shown and bearing and bearing.shown,"keep yards and direc
 assert(not bearing.dashes and bearing.core.x==0 and bearing.core.y==0 and bearing.core.endX>0, "render one uninterrupted bearing from center")
 assert(not bearing.label and AT.snapshot.bearing,"no bearing caption; world snapshot remains")
 assert(AT.snapshot.from.x==.5 and AT.snapshot.target.x==.75)
+assert(questArrow.alpha==0 and fileQuestArrow.alpha==0 and playerArrow.alpha==.8)
+local point=AT.GetFocusedQuestRoutePoint
+C_Minimap={GetViewRadius=function()return 150 end}
+AT.GetFocusedQuestRoutePoint=function()return 981,20,.75,.75 end
+t=t+1;AT.RefreshQuestRoute()
+assert(math.abs(math.sqrt(bearing.core.endX^2+bearing.core.endY^2)-84)<.001,"round guidance reaches the rim")
+function GetMinimapShape()return "SQUARE" end
+t=t+1;AT.RefreshQuestRoute()
+assert(math.abs(bearing.core.endX-84)<.001 and math.abs(bearing.core.endY+84)<.001,"square guidance reaches its corner")
+AT.GetFocusedQuestWalkingPath=function()
+ return {waypoints={{map=20,x=.5,y=.5},{map=20,x=.75,y=.75}},yards=353.6},{map=20,x=.75,y=.75},"routed"
+end
+t=t+1;AT.RefreshQuestRoute()
+local endX,endY=drawn[#drawn].endX,drawn[#drawn].endY
+assert(AT.worldStatus=="routed" and math.abs(endX-84)<.001 and math.abs(endY+84)<.001,"the real route uses square clipping too")
+AT.GetFocusedQuestWalkingPath=nil
+AT.GetFocusedQuestRoutePoint=point
+GetMinimapShape=nil;C_Minimap=nil;t=t+3;AT.RefreshQuestRoute()
 AT.db.routeStraightFallback=false
 AT.RefreshQuestRoute()
 assert(not bearing.shown and not AT.snapshot and meter.shown,"fallback Off hides only the estimated line")
+assert(questArrow.alpha==.8 and fileQuestArrow.alpha==.8 and playerArrow.alpha==.8)
 AT.db.routeStraightFallback=true
 AT.RefreshQuestRoute()
 assert(bearing.shown and AT.snapshot.bearing,"fallback On immediately restores the estimate")

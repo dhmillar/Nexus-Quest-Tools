@@ -236,7 +236,28 @@ local function offset(d, i)
     if x then return relative(d, x, y) end
 end
 
-local function clip(ax, ay, bx, by, yardRadius)
+local function minimapBounds(w,h,yards)
+    if not finite(w) or not finite(h) or math.min(w,h)<42 or not finite(yards) or yards<=0 then return end
+    local radius=math.min(w,h)*.5
+    local scale=radius/yards
+    local shape=call(GetMinimapShape)
+    if ordinary(shape) and shape=="SQUARE" then return scale,(w*.5-1)/scale,(h*.5-1)/scale end
+    return scale,(radius-1)/scale
+end
+
+local function clip(ax, ay, bx, by, yardRadius, yLimit)
+    if yLimit then
+        local low,high=0,1
+        local function slab(a,b,r)
+            local delta=b-a
+            if math.abs(delta)<.000001 then return math.abs(a)<=r end
+            local x,y=(-r-a)/delta,(r-a)/delta
+            low,high=math.max(low,math.min(x,y)),math.min(high,math.max(x,y))
+            return low<high
+        end
+        if not slab(ax,bx,yardRadius) or not slab(ay,by,yLimit) then return end
+        return ax+(bx-ax)*low,ay+(by-ay)*low,ax+(bx-ax)*high,ay+(by-ay)*high
+    end
     local dx, dy = bx-ax, by-ay
     local aa = dx*dx + dy*dy
     if aa <= .01 then return end
@@ -345,7 +366,7 @@ local function detailedProgress(d,candidate,fraction,best,count,remain)
     elseif not remain and count-candidate<=32 then remain=total end
     return {remain=remain,turn=turn,toTurn=toTurn}
 end
-local function walk(d, radius, yardRadius)
+local function walk(d, scale, xLimit, yLimit)
     if d.path ~= currentPath then
         currentPath,cursor,currentProjectionMap=d.path,1,nil
         trimSegment,trimFraction=nil,nil
@@ -417,14 +438,14 @@ local function walk(d, radius, yardRadius)
     end
     candidate,fraction=trimSegment,trimFraction
     mapRoute={path=d.path, selected=d.selected, segment=candidate, fraction=fraction, quest=d.quest}
-    if not radius then return end -- World-map snapshot does not need a drawable minimap.
-    local used, scale = 0, radius/yardRadius
+    if not scale then return end -- World-map snapshot does not need a drawable minimap.
+    local used = 0
     local ax,ay=offset(d,candidate)
     for i=candidate,math.min(count-1,candidate+renderLimit-1) do
         local bx,by=offset(d,i+1)
         if ax and bx then
             if i==candidate then ax,ay=ax+(bx-ax)*fraction,ay+(by-ay)*fraction end
-            local x1,y1,x2,y2=clip(ax,ay,bx,by,yardRadius)
+            local x1,y1,x2,y2=clip(ax,ay,bx,by,xLimit,yLimit)
             if x1 then
                 used=used+1
                 place(lineFor(used),x1*scale,y1*scale,x2*scale,y2*scale)
@@ -675,13 +696,16 @@ local function drawBearing()
     end
     local w,h=Minimap:GetWidth(),Minimap:GetHeight()
     if not finite(w) or not finite(h) or math.min(w,h)<42 then return end
-    local r=math.min(w,h)*.42
-    local display=math.min(.93*r, math.max(6,distance/viewYards()*r))
+    local scale,xLimit,yLimit=minimapBounds(w,h,viewYards())
+    if not scale then return end
+    local display=math.max(6/scale,distance)
     local east,north=dx,-dy
     local vx=(east*math.cos(heading)+north*math.sin(heading))/distance
     local vy=(-east*math.sin(heading)+north*math.cos(heading))/distance
     -- Keep estimates distinct by color/diagnostics, not by breaking the line.
-    local px,py=display*vx,display*vy
+    local _,_,ex,ey=clip(0,0,display*vx,display*vy,xLimit,yLimit)
+    if not ex then return end
+    local px,py=ex*scale,ey*scale
     for i,region in ipairs({bearing.glow,bearing.core}) do
         local alpha=i==1 and .22 or .84
         if scopeWaypoint then region:SetColorTexture(.25,.65,1,alpha)
@@ -788,8 +812,8 @@ local function draw()
     taskArrivalAt=nil
     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
     local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
-    local radius=d.minimapProjection and finite(width) and finite(height) and math.min(width,height)*.43
-    if not radius or radius<18 then radius=nil end
+    local minimapScale,xLimit,yLimit
+    if d.minimapProjection then minimapScale,xLimit,yLimit=minimapBounds(width,height,viewYards()) end
     -- No route, no geometry. Do not draw a compass bearing through a wall.
     if not d.path then
         -- A single display POI can be absent even when the walking planner
@@ -803,7 +827,7 @@ local function draw()
         painted=nil
         hide(); return
     end
-    local count=walk(d,radius,viewYards())
+    local count=walk(d,minimapScale,xLimit,yLimit)
     if count==0 then
         painted,currentPath=nil,nil
         routeStatus=steadyStatus("arrival",d.origin.map)
@@ -849,6 +873,42 @@ function AT.GetQuestRouteStatus()
         bearingStatus or "unavailable",drawFailure and ("; rendering error: " .. drawFailure) or "")
     return routeStatus,not scopeWaypoint and statusQuest or nil,details,selectionSource
 end
+-- Only the exposed quest-arrow artwork on the minimap is eligible. Do not
+-- toggle quest tracking, replace a shared blip sheet, or touch the player arrow.
+local hiddenQuestArrows=setmetatable({},{__mode="k"})
+local function stockQuestArrow(art)
+    if not ordinary(art) or not art or not ordinary(Minimap) then return end
+    if call(art.GetParent,art)~=Minimap or call(Minimap.IsForbidden,Minimap)==true
+        or call(art.IsForbidden,art)==true or call(art.IsProtected,art)==true then return end
+    local atlas=call(art.GetAtlas,art)
+    if ordinary(atlas) and type(atlas)=="string" and atlas:lower()=="minimap-questarrow" then return true end
+    local path=call(art.GetTexture,art)
+    if not ordinary(path) or type(path)~="string" then return false end
+    path=path:lower():gsub(string.char(92),"/")
+    return path=="interface/minimap/minimap-questarrow" or path=="interface/minimap/minimap-questarrow.blp"
+end
+local function updateStockQuestArrow()
+    if not Minimap or call(InCombatLockdown)==true then return end
+    local active=not scopeWaypoint and not scopeGuide and finite(statusQuest) and
+        (call(frame and frame.IsShown,frame)==true or call(bearing and bearing.IsShown,bearing)==true)
+    for art,prior in pairs(hiddenQuestArrows) do
+        if not active or not stockQuestArrow(art) then
+            if call(art.IsForbidden,art)~=true and call(art.IsProtected,art)~=true and call(art.GetAlpha,art)==0 then
+                call(art.SetAlpha,art,prior)
+            end
+            hiddenQuestArrows[art]=nil
+        end
+    end
+    if not active or type(Minimap.GetRegions)~="function" or call(Minimap.IsForbidden,Minimap)==true then return end
+    for _,art in ipairs({Minimap:GetRegions()}) do
+        if stockQuestArrow(art) then
+            local alpha=call(art.GetAlpha,art)
+            if finite(alpha) and alpha>0 and type(art.SetAlpha)=="function" and pcall(art.SetAlpha,art,0)
+                and call(art.GetAlpha,art)==0 then hiddenQuestArrows[art]=alpha end
+        end
+    end
+end
+
 local function refresh()
     local perf=AT.PerfBegin and AT.PerfBegin()
     distanceSource,drawFailure=nil,nil
@@ -866,6 +926,7 @@ local function refresh()
         bearingStatus="bearing render error"
         if ordinary(why) and type(why)=="string" then drawFailure=why:sub(1,140) end
     end
+    pcall(updateStockQuestArrow)
     if AT.RenderWorldQuestRoute then
         local mapOK,mapError=pcall(AT.RenderWorldQuestRoute, routeStatus, statusQuest, mapRoute)
         if not mapOK and ordinary(mapError) and type(mapError)=="string" then
@@ -891,7 +952,10 @@ function AT.InitQuestRoute()
     pcall(makeMeter)
     pcall(makeBearing)
     local observer = CreateFrame("Frame")
-    if observer.RegisterEvent then pcall(observer.RegisterEvent,observer,"USER_WAYPOINT_UPDATED") end
+    if observer.RegisterEvent then
+        pcall(observer.RegisterEvent,observer,"USER_WAYPOINT_UPDATED")
+        pcall(observer.RegisterEvent,observer,"PLAYER_REGEN_ENABLED")
+    end
     observer:SetScript("OnEvent",function()
         if C_Timer and C_Timer.After then C_Timer.After(0,refresh) end
     end)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.383 - 2026-11-28
+
+- Add the NPC Quest Icon Size slider under Rank Quest for editable outdoor nameplate quest markers, with stock size at 100%. Native world symbols, maps and protected plates are unchanged.
+- Draw routes to the visible minimap rim, including square corners. Hide only the exposed stock quest arrow while NQT is showing quest guidance; tracking and the player arrow are unchanged.
+
 ## 1.5.382 - 2026-11-28
 
 - Fix four Mulgore detour routes at the same search budget without adding shortcuts.

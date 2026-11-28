@@ -189,7 +189,7 @@ for _,f in ipairs(frames)do
   end
  end
 end
-assert(counts.CheckButton>=25 and counts.Slider==8 and counts.EditBox==1 and counts.Button>=20 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
+assert(counts.CheckButton>=25 and counts.Slider==9 and counts.EditBox==1 and counts.Button>=20 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
 assert(captions["Show my position"] and captions["Mute target macro sounds"] and captions["Saved overrides"])
 assert(captions["Place primary macro"]:find("current enemy",1,true))
 assert(not controlsByName["Vendor name"] and controlsByName["Vendor icon"] and captions["Vendor Icons"]:find("original NPC name",1,true))
@@ -209,6 +209,11 @@ for _,name in ipairs(moved) do assert(not optionsByName[name].parent:IsShown(),"
 rankTab:Fire("OnClick")
 for _,name in ipairs(moved) do assert(optionsByName[name].parent:IsShown(),"settings accessible in Rank Quest") end
 assert(not serviceToggle.parent:IsShown())
+local npcQuestIconSlider=assert(controlsByName["NPC Quest Icon Size"])
+assert(npcQuestIconSlider.kind=="Slider" and npcQuestIconSlider.parent:IsShown()
+ and npcQuestIconSlider.min==100 and npcQuestIconSlider.max==250 and captions["NPC Quest Icon Size"]:find("overhead",1,true))
+npcQuestIconSlider.scripts.OnValueChanged(npcQuestIconSlider,175)
+assert(AT.db.rankQuestNPCIconScale==175)
 local tracking={"Enable Rank Quest","Automatically focus the closest quest","Untrack ready-to-turn-in quests","Show minimap walking route","Straight-Line Fallback"}
 local details={"Quest Party Progress","Announce quest completion in party chat","Mark leftover quest items in bags","Quest-starting item popup","Show item drop rates","Use Classic drop rates"}
 local function checkColumn(names,x)
