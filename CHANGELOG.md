@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.380 - 2026-11-28
+
+- Restore dry approach points previously dropped during sampling. Nearby moving turn-in NPCs can use a fresh, exact in-game sighting when no native map pin is available; no last-seen pin is used after the NPC disappears.
+- Add exact targets for Restless Souls and two same-name quest NPC cases. Rank Quest clicks select a verified nearby unit without attacking or using a spell or item.
+- Show the Twilight Champion key source on both scout rescue quests without changing rescue progress text.
+
 ## 1.5.379 - 2026-11-28
 
 - More standalone walking routes for eligible kill, loot and object objectives, and two Ashenvale turn-ins. Adds corroborated dry approach positions, not new NPC spawn locations; keeps native POIs first.

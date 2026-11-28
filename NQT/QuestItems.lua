@@ -47,16 +47,39 @@ local function clear(button)
     button:SetAttribute("type1",nil)
     button:SetAttribute("item1",nil)
     button:SetAttribute("macrotext1",nil)
+    button:SetAttribute("unit",nil)
+    button:SetAttribute("nqtIdentity1",nil)
+end
+local identityActions={soul="Egan's Blaster target",exact="Verified quest NPC"}
+local function verifiedNearbyUnit(npc)
+    -- Query visible units only on hardware click, never scan world units on a timer.
+    if call(SpellIsTargeting)~=false or call(CursorHasItem)~=false then return end
+    local function verified(unit)
+        if call(UnitExists,unit)~=true or call(UnitIsDeadOrGhost,unit)~=false then return end
+        local guid=call(UnitGUID,unit)
+        local id=readable(guid,"string") and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+        if id==npc then return unit end
+    end
+    for _,unit in ipairs({"target","focus","mouseover"}) do
+        if verified(unit) then return unit end
+    end
+    local plates=call(C_NamePlate and C_NamePlate.GetNamePlates)
+    if not readable(plates,"table") then return end
+    for i=1,math.min(#plates,64) do
+        local plate=plates[i]
+        local ok,unit=pcall(function() return plate.namePlateUnitToken end)
+        if ok and readable(unit,"string") and unit:match("^nameplate%d+$") and verified(unit) then return unit end
+    end
 end
 local targetOnlyActions={capture="Capture target",recruit="Recruitment target",heal="Healing target",corpse="Quest remains"}
 local function tooltip(button)
     local binding=button.bound
     if not binding or not GameTooltip then return end
     GameTooltip:SetOwner(button,"ANCHOR_LEFT")
-    if binding.kind=="macro" then
+    if binding.kind then
         GameTooltip:SetText(binding.name)
-        local actionLabel=targetOnlyActions[binding.objectiveAction]
-        GameTooltip:AddLine(actionLabel and (actionLabel.." - Click to select out of combat") or binding.vendorItem and "Vendor (NPC) · Click to target, mark, and ping" or "Click to target, mark with a diamond, and ping",.54,.95,.73)
+        local actionLabel=identityActions[binding.objectiveAction] or targetOnlyActions[binding.objectiveAction]
+        GameTooltip:AddLine(actionLabel and (actionLabel..(binding.kind=="target" and " - Click to select a verified nearby unit out of combat" or " - Click to select out of combat")) or binding.vendorItem and "Vendor (NPC) · Click to target, mark, and ping" or "Click to target, mark with a diamond, and ping",.54,.95,.73)
         GameTooltip:Show()
         return
     end
@@ -68,7 +91,7 @@ local function matchingRect(b)
     local l,y,w,h=rect(b.tile)
     local vl,vy,vw,vh=rect(viewport)
     if not (l and vl) then return end
-    if b.kind=="macro" then
+    if b.kind then
         local left,bottom=math.max(l,vl),math.max(y,vy)
         local right,top=math.min(l+w,vl+vw),math.min(y+h,vy+vh)
         if right>left and top>bottom then return left,bottom,right-left,top-bottom end
@@ -109,7 +132,7 @@ end
 function AT.RefreshRankQuestItemCooldowns()
     local now=call(GetTime)
     for _,b in ipairs(targets) do
-        if b.kind~="macro" and b.tile.cooldownText then
+        if not b.kind and b.tile.cooldownText then
             local left
             if not suspended and finite(now) and matchingRect(b) then left=cooldownFor(b,now) end
             local label
@@ -142,7 +165,7 @@ AT.GetRankQuestNPCMacro=npcMacro
 
 local function validate(b)
     if not b or not b.row or b.row.partyOnly or b.row.qid~=b.qid then return false end
-    if b.kind=="macro" then
+    if b.kind then
         if b.vendorItem then
             if not C_QuestLog or call(C_QuestLog.IsOnQuest,b.qid)~=true
                 or call(C_QuestLog.ReadyForTurnIn,b.qid)==true or b.tile.questId~=b.qid
@@ -157,8 +180,19 @@ local function validate(b)
             local objectives=call(C_QuestLog.GetQuestObjectives,b.qid)
             local o=readable(objectives,"table") and objectives[b.npcObjective]
             if not readable(o,"table") or not readable(o.finished,"boolean") or o.finished then return false end
+            if b.objectiveAction=="soul" then
+                local choices=call(AT.GetQuestObjectiveTargetChoices,b.qid,o,o.text)
+                for _,choice in ipairs(choices or {}) do
+                    if choice.name==b.name and choice.npc==b.npcID and choice.action=="soul" then
+                        return b.kind=="target" and b.token==choice.npc
+                    end
+                end
+                return false
+            end
             local name,npc,_,action=call(AT.GetQuestObjectiveNPC,b.qid,o,o.text)
-            return npc==b.npcID and action==b.objectiveAction and npcMacro(name,true,action)==b.token
+            if npc~=b.npcID or name~=b.name or action~=b.objectiveAction then return false end
+            if action=="exact" then return b.kind=="target" and b.token==npc end
+            return npcMacro(name,true,action)==b.token
         end
         if b.row.turnInLabel~=b.tile or b.row.turnInName~=b.name
             or not C_QuestLog or call(C_QuestLog.IsOnQuest,b.qid)~=true then return false end
@@ -181,6 +215,8 @@ local function newButton()
             self:SetAttribute("type1", nil)
             self:SetAttribute("item1", nil)
             self:SetAttribute("macrotext1", nil)
+            self:SetAttribute("nqtIdentity1", nil)
+            self:SetAttribute("unit", nil)
             self:Hide()
         end
     ]])
@@ -191,7 +227,21 @@ local function newButton()
         local b=self.bound
         local l,y,w,h
         if b and not suspended then l,y,w,h=matchingRect(b) end
-        if not (l and b.l==l and b.y==y and b.w==w and b.h==h and call(validate,b)==true) then clear(self) end
+        if not (l and b.l==l and b.y==y and b.w==w and b.h==h and call(validate,b)==true) then
+            clear(self);return
+        end
+        if b.kind=="target" then
+            local unit=verifiedNearbyUnit(b.npcID)
+            self:SetAttribute("unit",unit)
+            self:SetAttribute("type1",unit and "target" or nil)
+        end
+    end)
+    btn:SetScript("PostClick",function(self)
+        local b=self.bound
+        if not locked() and b and b.kind=="target" then
+            self:SetAttribute("type1",nil)
+            self:SetAttribute("unit",nil)
+        end
     end)
     btn:SetScript("OnEnter",tooltip)
     btn:SetScript("OnLeave",function(self)
@@ -223,7 +273,7 @@ function AT.SyncRankQuestItemButtons()
             if not btn then btn=newButton();pool[used]=btn end
             if btn then
                 local active=btn.bound
-                local attr=b.kind=="macro" and "macrotext1" or "item1"
+                local attr=b.kind=="target" and "nqtIdentity1" or b.kind=="macro" and "macrotext1" or "item1"
                 if active~=b or b.l~=l or b.y~=y or b.w~=w or b.h~=h
                     or not btn:IsShown() or btn:GetAttribute(attr)~=b.token then
                     clear(btn)
@@ -234,7 +284,7 @@ function AT.SyncRankQuestItemButtons()
                         btn:SetSize(w,h)
                         local level=call(b.tile.GetFrameLevel,b.tile) or call(b.row.GetFrameLevel,b.row)
                         if finite(level) then btn:SetFrameLevel(level+2) end
-                        btn:SetAttribute("type1",b.kind or "item")
+                        if b.kind~="target" then btn:SetAttribute("type1",b.kind or "item") end
                         btn:SetAttribute(attr,b.token)
                         btn.bound=b
                         btn:Show()
@@ -265,9 +315,10 @@ function AT.SetRankQuestItemTargets(rows,scroll,callback)
             local function npcTargets(buttons)
                 for _,tile in ipairs(buttons or {}) do
                     if tile.questId==row.qid and (tile.vendorItem or tile.npcObjective) then
-                        local token=npcMacro(tile.mobName,true,tile.objectiveAction)
+                        local identity=identityActions[tile.objectiveAction] and tile.npcID
+                        local token=identity or npcMacro(tile.mobName,true,tile.objectiveAction)
                         if token then
-                            targets[#targets+1]={row=row,tile=tile,token=token,kind="macro",
+                            targets[#targets+1]={row=row,tile=tile,token=token,kind=identity and "target" or "macro",
                                 name=tile.mobName,qid=row.qid,vendorItem=tile.vendorItem,npcObjective=tile.npcObjective,npcID=tile.npcID,objectiveAction=tile.objectiveAction}
                         end
                     end

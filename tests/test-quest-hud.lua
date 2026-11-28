@@ -837,6 +837,35 @@ do
   print("PASS both Alcaz Prison story branches resolve Blazeroar's combat and keep note separate")
 end
 
+do
+  local q=5282
+  local old,oldLocale,oldTarget,oldChoices,d=entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestObjectiveTargetChoices,dest[q]
+  local orig=C_QuestLog.GetQuestObjectives
+  local db={}
+  for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",db)end
+  GetLocale=function()return "enUS"end
+  AT.SetQuestMobTarget=function()error("Soul-stage rows never set an attack macro")end
+  AT.GetQuestObjectiveTargetChoices=db.GetQuestObjectiveTargetChoices
+  entries[5]={questID=q,title="The Restless Souls"};dest[q]=1
+  local o={type="monster",objectiveID=382541,npcID=11122,text="0/15 Souls Freed",finished=false}
+  C_QuestLog.GetQuestObjectives=function(quest)if quest==q then return {o} end return orig(quest) end
+  AT.RefreshQuestHUD()
+  local r=assert(find("The Restless Souls"))
+  assert(r.objectives[1].text==o.text,"native progress stays intact")
+  local expected={"Ghostly Citizen","Spectral Citizen","Restless Soul"}
+  for i,name in ipairs(expected) do
+    local icon,hit=r.objectiveMobIcons[i],r.objectiveMobHits[i]
+    assert(icon.mobName==name and hit.mobName==name and hit.npcObjective==1 and hit.objectiveAction=="soul")
+    assert(r.objectives[i+1].text:find(name,1,true))
+    hit.scripts.OnClick(hit,"LeftButton")
+  end
+  o.finished=true;AT.RefreshQuestHUD()
+  for _,h in ipairs(r.objectiveMobHits)do assert(not h.shown and not h.objectiveAction)end
+  entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestObjectiveTargetChoices,dest[q]=old,oldLocale,oldTarget,oldChoices,d
+  C_QuestLog.GetQuestObjectives=orig;AT.RefreshQuestHUD()
+  print("PASS real Rank Quest Restless Souls shows native progress and all three exact, non-attacking stage buttons")
+end
+
 local hud=objs[1]
 assert(hud.shown and find("Acquired in Stranglethorn") and find("A flight to Duskwood") and not find("Only in Duskwood"))
 local row=find("Acquired in Stranglethorn")

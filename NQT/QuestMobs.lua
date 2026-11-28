@@ -206,6 +206,34 @@ end
 -- Do not use giver/turn-in names or zone text to infer an objective NPC.
 local npcObjectiveOverrides={[94887]={["marshal ryan"]=257250}}
 local npcObjectiveKinds={monster=true,event=true,interact=true,npc=true,talk=true,talkTo=true,escort=true,object=true,area=true,progressbar=true}
+-- Explicit Forever quest instructions require using Egan's Blaster first on either citizen, then on the released soul.
+local questTargetChoices={
+    [5282]={382541,11122,"souls freed",{
+        {10385,"Use Egan's Blaster first"},
+        {10384,"Use Egan's Blaster first"},
+        {11122,"Use Egan's Blaster again"},
+    }},
+}
+function AT.GetQuestObjectiveTargetChoices(qid,objective,label)
+    if not english() or not pos(qid) or not public(objective,"table") then return end
+    local r=questTargetChoices[qid]
+    local kind=objective.type
+    if not r or not public(kind,"string") or kind~="monster" then return end
+    local line=cleanObjective(label)
+    if not line or line:gsub("[%.!]+$","")~=r[3] then return end
+    for _,field in ipairs({"objectiveID","objectiveId","npcID","creatureID","monsterID"}) do
+        local v=objective[field]
+        local want=(field=="objectiveID" or field=="objectiveId") and r[1] or r[2]
+        if not public(v,"nil") and (not pos(v) or v~=want) then return end
+    end
+    local choices={}
+    for _,step in ipairs(r[4]) do
+        local actor=mob(step[1])
+        if not actor then return end
+        choices[#choices+1]={name=actor[1],npc=step[1],display=actor[5],instruction=step[2],action="soul"}
+    end
+    return choices
+end
 local npcPrefixes={"find","found","locate","located","seek out","meet","speak to","speak with","talk to","talk with","report to","return to","rescue","free","escort","protect","aid","help","interact with","check on"}
 local npcSuffixes={"found","located","met","spoken to","talked to","reported to","rescued","freed","escorted","protected","helped","aided","interacted with","checked on"}
 function AT.GetQuestObjectiveNPC(qid,objective,label)
@@ -274,6 +302,9 @@ end
 -- and item-use witnesses, Efficient Games CC BY 4.0:
 -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf
 local combatSources={
+    -- Both field-rescue quests explicitly source their cage keys from Twilight Champions.
+    [94748]={469111,272737,"rog'mar scout rescued",{256799}},
+    [94888]={469299,272737,"farholde scouts rescued",{256799}},
     -- The Forever tincture instructions require weakening either of these two named beasts.
     [86812]={457452,236987,"satyrweed tincture tested",{8761,6378}},
     -- Both Forever quest pages link the story label directly to encounter boss Blazeroar (255702).

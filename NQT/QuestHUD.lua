@@ -1510,7 +1510,7 @@ end
 AT.GetRankQuestDropRateSuffix=objectiveDropSuffix
 
 local objectiveMobTip
-local targetOnlyLabels={capture={"Capture","Capture target"},recruit={"Recruit","Recruitment target"},heal={"Heal","Healing target"},corpse={"Find","Quest remains"}}
+local targetOnlyLabels={soul={"Target","Egan's Blaster target"},exact={"NPC","Verified quest NPC"},capture={"Capture","Capture target"},recruit={"Recruit","Recruitment target"},heal={"Heal","Healing target"},corpse={"Find","Quest remains"}}
 local function liveMobPortrait(owner,texture)
     if not is(owner.mobName,"string") or not SetPortraitTexture then return false end
     local liveName=call(UnitName,"target")
@@ -1605,7 +1605,7 @@ local function showObjectiveMobTip(owner)
     tip:ClearAllPoints();tip:SetPoint("BOTTOMLEFT",owner,"TOPRIGHT",6,6)
     tip.mob:SetText(name)
     local actionLabel=targetOnlyLabels[owner.objectiveAction]
-    tip.instruction:SetText(actionLabel and (actionLabel[2].." - Click to select out of combat") or owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
+    tip.instruction:SetText(actionLabel and (actionLabel[2]..((owner.objectiveAction=="exact" or owner.objectiveAction=="soul") and " - Click to select a verified nearby unit out of combat" or " - Click to select out of combat")) or owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
     local pixels=call(tip.mob.GetUnboundedStringWidth,tip.mob)
     local labelWidth=math.max(120,math.min(225,is(pixels,"number") and pixels or 175))
     tip.mob:SetWidth(labelWidth)
@@ -1842,9 +1842,15 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 local combatNames,combatIDs
                 if not item and not done then combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label) end
                 local findNpc,findId,findDisplay,objectiveAction
+                local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
                 if not item and not done then findNpc,findId,findDisplay,objectiveAction=call(AT.GetQuestObjectiveNPC,row.id,o,label) end
                 if vendor then addObjectiveWithNPC(label,vendor,npc,display,item,done)
                 elseif combatNames then addObjectiveWithMobs(bullet..label,combatNames,done,nil,combatIDs)
+                elseif choices then
+                    add(bullet..label,0)
+                    for _,choice in ipairs(choices) do
+                        addObjectiveWithNPC(choice.name.." ("..choice.instruction..")",choice.name,choice.npc,choice.display,nil,done,objectiveIndex,choice.action)
+                    end
                 elseif findNpc then addObjectiveWithNPC(label,findNpc,findId,findDisplay,nil,done,objectiveIndex,objectiveAction)
                 elseif kill then addObjectiveWithMobs(bullet..label,{kill},done,nil,killNpc)
                 elseif names and #names>0 then addObjectiveWithMobs(bullet..label,names,done,item)

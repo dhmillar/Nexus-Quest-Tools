@@ -1220,6 +1220,78 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone)
     return points,offZone
 end
 
+-- For a moving finisher, a session-local sighting is stronger than a fixed historical pin.
+-- Only inspect already-exposed units for the currently tracked quest; there is no nameplate
+-- scan, stale position cache, interaction command or route to an unverified patrol location.
+local lastMeasuredFinisher
+local function liveMovingHandIn(id,map,ctx)
+    local rs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+    if not rs or #rs<2 or #rs>16 or not M or not M.GetMapPosFromWorldPos or not UnitPosition or
+        not completed(id) or call(Q.IsOnQuest,id)~=true or call(IsInInstance)~=false or zoneID(map)~=map then return end
+    local faction=call(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or nil
+    if not side then return end
+    local npc,samples=nil,0
+    for _,r in ipairs(rs) do
+        if r[6]==0 or r[6]==side then
+            if r[1]~=map or r[4]~=1 or not validID(r[5]) or not xyValid(r[2],r[3]) or npc and npc~=r[5] then return end
+            npc=r[5];samples=samples+1
+        end
+    end
+    if not npc or samples<2 then return end
+    local function exposedPosition(u)
+        local ok,x,y,z,w=pcall(UnitPosition,u)
+        if ok and finite(x) and finite(y) and finite(z) and finite(w) then return x,y,z,w end
+    end
+    local match,selected
+    for _,u in ipairs({"npc","target","mouseover"}) do
+        if call(UnitExists,u)==true and call(UnitIsVisible,u)==true and call(UnitIsDeadOrGhost,u)==false and
+            call(UnitPlayerControlled,u)==false and call(UnitIsFriend,"player",u)==true then
+            local g=call(UnitGUID,u)
+            if isType(g,"string") and tonumber(g:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))==npc then
+                if match and match~=g then return end
+                match,selected=g,u
+            end
+        end
+    end
+    if not selected then return end
+    local cx,cy,cz,cw=exposedPosition("player");local tx,ty,tz,tw=exposedPosition(selected)
+    local w,px,py=getPlayerWorld(ctx)
+    if not cx or not tx or w==nil or w~=cw or w~=tw or math.abs(tz-cz)>15 or (tx-cx)^2+(ty-cy)^2>120^2 then return end
+    -- Some clients expose differently oriented world coordinates. Don't guess their convention.
+    if (cx-px)^2+(cy-py)^2>2^2 then return end
+    local near=false
+    for _,r in ipairs(rs) do
+        if r[6]==0 or r[6]==side then
+            local rw,rx,ry=worldPosition(map,r[2],r[3])
+            if rw==w and (rx-tx)^2+(ry-ty)^2<=90^2 then near=true;break end
+        end
+    end
+    if not near then
+        local refs=AT.NQTDB and AT.NQTDB.LiveFinisherSightChecks
+        local extra=refs and refs[id]
+        if extra and extra[1]==map and extra[2]==npc and (extra[3]==0 or extra[3]==side) then
+            for _,v in ipairs(extra[4]) do
+                local ew,ex,ey=worldPosition(map,v[1],v[2])
+                if ew==w and (ex-tx)^2+(ey-ty)^2<=90^2 then near=true;break end
+            end
+        end
+    end
+    if not near then return end
+    local targetMap,pos=call(M.GetMapPosFromWorldPos,w,call(CreateVector2D,tx,ty),map)
+    if targetMap~=map or not pos then return end
+    local x,y=call(pos.GetXY,pos)
+    if not xyValid(x,y) then return end
+    local rw,rx,ry=worldPosition(map,x,y)
+    if rw==w and (rx-tx)^2+(ry-ty)^2<=1 and call(UnitGUID,selected)==match then
+        local now=call(GetTime);local old=lastMeasuredFinisher
+        if finite(now) and old and old.q==id and old.m==map and old.g==match and now>=old.at and now-old.at<=3 and
+            (tx-old.tx)^2+(ty-old.ty)^2<=3^2 then return map,old.x,old.y end
+        if finite(now) then lastMeasuredFinisher={q=id,m=map,g=match,at=now,x=x,y=y,tx=tx,ty=ty} end
+        return map,x,y
+    end
+end
+
 function AT.GetFocusedQuestRouteTargets(mapID)
     local id,source = AT.GetQuestNavigationID()
     if not id then return end
@@ -1253,6 +1325,10 @@ function AT.GetFocusedQuestRouteTargets(mapID)
     end
     if AT.IsQuestTurnInNavigation(id) then
         local m,x,y=AT.GetQuestTurnInPoint(id,mapID)
+        if not m then
+            m,x,y=liveMovingHandIn(id,mapID,ctx)
+            if m then capture(x,y,m);if targets[1] then targets[1].liveFinisher=true end;return id,targets,backups end
+        end
         if m then capture(x,y,m) end
         -- Only an independently verified same-quest turn-in near the native
         -- destination can back up a hand-in. Never substitute an objective.

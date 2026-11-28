@@ -6100,7 +6100,9 @@ db.ExactInteractionObjectives={
  [92947]={{465935,253576,"Report to Hyusaa Quickbreeze"}},
  [93016]={{465957,253471,"Speak with Mordent Evenshade",253623}},
  [93044]={{466600,253713,"Speak with Mulara",254930}},
+ [93058]={{466020,254825,"Gelkis Captive rescued",254825,"exact"}},
  [93461]={{466633,251903,"Speak with Rathiril Sunlance"},{468023,254089,"Speak with the Innkeeper"}},
+ [93567]={{466751,265375,"Veteran's story told",255777,"exact"}},
  [93615]={{466998,255685,"Solstice found"},{467060,255771,"Whisperfur found"},{467061,255773,"Brie found"}},
  [93739]={{479025,10540,"Speak with Vol'jin"},{479026,3057,"Speak with Cairne Bloodhoof"}},
  [93836]={{467567,252476,"Speak with Talaanis Shadowsong"}},
@@ -6494,3 +6496,41 @@ for q,rs in pairs(supplemental) do
 end
 end
 -- END NQTDB corroborated object item approaches
+-- BEGIN NQTDB dry objective sample recovery (generated)
+-- Dry progress samples lost to coordinate-bucket deduplication; exact same build, stored row and objective.
+-- Efficient Games Forever observations (CC BY 4.0): https://efficient.games
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/main/data/wowf | https://creativecommons.org/licenses/by/4.0/
+-- Existing native/recorded goals remain; these are additional real progress positions, never straight connectors.
+do
+local recovery={
+ {77,1,"item",8684,10,{{1425,0.5733,0.4332},{1425,0.601,0.4248},{1425,0.5739,0.4117},{1425,0.5769,0.3861}},{{1425,0.5792,0.3852}}},
+ {586,3,"monster",783,4,{{1434,0.4785,0.4325},{1434,0.4804,0.4252}},{{1434,0.4785,0.4299},{1434,0.4756,0.4256}}},
+ {745,2,"monster",2950,8,{{1412,0.3294,0.6624},{1412,0.3623,0.6548},{1412,0.3436,0.6398},{1412,0.3284,0.639}},{{1412,0.3639,0.6465}}},
+ {746,1,"item",4703,5,{{1412,0.331,0.547}},{{1412,0.3315,0.546}}},
+ {764,1,"monster",2978,14,{{1412,0.5771,0.5521},{1412,0.5863,0.516},{1412,0.6032,0.501},{1412,0.6057,0.4994}},{{1412,0.6086,0.4974},{1412,0.6095,0.4961}}},
+ {827,1,"item",4871,6,{{1411,0.5365,0.1},{1411,0.5386,0.0902},{1411,0.5472,0.0886},{1411,0.5174,0.1058},{1411,0.514,0.0863}},{{1411,0.5263,0.0814}}},
+ {6521,1,"item",17009,1,{{1413,0.4626,0.9042}},{{1413,0.4623,0.9033}}},
+ {92517,1,"monster",251918,10,{{2521,0.4834,0.3866},{2521,0.4883,0.3725},{2521,0.5015,0.3583},{2521,0.493,0.3564},{2521,0.5075,0.3363},{2521,0.499,0.3362},{2521,0.4788,0.3889},{2521,0.4756,0.3735}},{{2521,0.4752,0.383},{2521,0.4772,0.3817}}},
+ {92544,2,"monster",251448,4,{{2521,0.3704,0.3396},{2521,0.3693,0.3181}},{{2521,0.367,0.3156}}},
+ {96825,1,"item",275718,8,{{1411,0.4487,0.5049},{1411,0.4364,0.5046},{1411,0.4914,0.4934},{1411,0.4776,0.487},{1411,0.4952,0.4768},{1411,0.4469,0.4966}},{{1411,0.4707,0.497},{1411,0.4652,0.4906}}},
+}
+for _,a in ipairs(recovery) do
+ local original=db.ObjectiveSpots[a[1]];original=original and original[a[2]]
+ if original and original[1]==a[3] and original[2]==a[4] and original[3]==a[5] and #original[4]==#a[6] then
+  local same=true
+  for i,p in ipairs(a[6]) do local r=original[4][i];if r[1]~=p[1] or r[2]~=p[2] or r[3]~=p[3] then same=false;break end end
+  if same then for _,p in ipairs(a[7]) do original[4][#original[4]+1]=p end end
+ end
+end
+end
+-- END NQTDB dry objective sample recovery
+-- BEGIN NQTDB mobile finisher sight checks (generated)
+-- Additional witnessed finisher sightings, exclusively for validating a current live unit position.
+-- Never use these positions as a static route destination. Efficient Games Forever, CC BY 4.0.
+-- https://efficient.games | https://github.com/JIVESCORP/eg-link-output-wowf/tree/main/data/wowf | https://creativecommons.org/licenses/by/4.0/
+db.LiveFinisherSightChecks={
+ [843]={1413,3341,2,{{0.4611,0.8132}}},
+ [846]={1413,3341,2,{{0.4611,0.8132}}},
+ [849]={1413,3341,2,{{0.4611,0.8132}}},
+}
+-- END NQTDB mobile finisher sight checks

@@ -438,7 +438,7 @@ currentTargets = function(quest, map, force)
     local turnIn=isTurnIn(quest)
     -- The same quest ID (even at identical coordinates) can change stage
     -- while a path is being calculated. Never show the old objective route.
-    if not force and candidateCache and candidateCache.turnIn==turnIn and candidateCache.quest == quest and candidateCache.map == map
+    if not force and candidateCache and not candidateCache.liveFinisher and candidateCache.turnIn==turnIn and candidateCache.quest == quest and candidateCache.map == map
         and time() < candidateCache.at + SAMPLE_SECONDS then return candidateCache end
     local ok,id,points,backup = pcall(AT.GetFocusedQuestRouteTargets,map)
     if not ok or id~=quest or type(points)~="table" then points,backup={},nil end
@@ -456,12 +456,13 @@ currentTargets = function(quest, map, force)
         end
     end
     local now=time()
-    if #list==0 and lastGoodTargets and lastGoodTargets.quest==quest and lastGoodTargets.map==map and lastGoodTargets.turnIn==turnIn
+    if #list==0 and lastGoodTargets and not lastGoodTargets.liveFinisher and lastGoodTargets.quest==quest and lastGoodTargets.map==map and lastGoodTargets.turnIn==turnIn
         and now-lastGoodTargets.at < 2 then
         candidateCache={quest=quest,map=map,at=now,turnIn=turnIn,points=lastGoodTargets.points,backups=lastGoodTargets.backups,key=lastGoodTargets.key,stale=true}
         return candidateCache
     end
     candidateCache = {quest=quest, map=map, at=now, turnIn=turnIn, points=list, backups=backups, key=table.concat(signature, "|")}
+    candidateCache.liveFinisher=#list==1 and list[1].liveFinisher==true
     if #list>0 then lastGoodTargets=candidateCache end
     return candidateCache
 end

@@ -1401,6 +1401,11 @@ function AT.GetLevelGuideObjectiveRows(qid)
                     npc=isKill and (resolved or nativeNPC) or talkID,item=item,mob=knownMob or talk,done=done},catalog,qid)
                 if positive(portrait) then r.display=portrait end
                 lines[#lines+1]=r
+                local choices=not done and kind~="item" and safe(AT.GetQuestObjectiveTargetChoices,qid,o,value)
+                for _,choice in ipairs(choices or {}) do
+                    lines[#lines+1]=objectiveIcon({text=choice.name.." ("..choice.instruction..")",
+                        kind="other",npc=choice.npc,mob=choice.name,display=choice.display},catalog,qid)
+                end
             end
         end
     end
