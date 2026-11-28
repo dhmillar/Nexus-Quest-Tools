@@ -84,7 +84,7 @@ assert(overlay.shown and not overlay.parts[1].shown and not overlay.parts[2].sho
 assert(overlay.legendText=="TURN-IN LOCATION  |  PLANNING WALKING ROUTE")
 AT.RenderWorldQuestRoute("offmesh",20,nil)
 assert(overlay.shown and overlay.parts[1].shown and not overlay.parts[2].shown)
-assert(math.abs(overlay.parts[1].endX-50)<.00001 and overlay.parts[1].color[2]==.66)
+assert(math.abs(overlay.parts[1].endX-50)<.00001 and overlay.parts[1].color[2]==1 and overlay.parts[1].color[1]==.32)
 assert(overlay.legendText=="","an unobstructed fallback line no longer carries a caption")
 local bearing={quest=20,bearing=true,from={map=120,x=.2,y=.2},target={map=120,x=.8,y=.8}}
 AT.RenderWorldQuestRoute("offmesh",20,bearing)

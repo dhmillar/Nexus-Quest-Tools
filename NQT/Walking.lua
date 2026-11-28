@@ -390,6 +390,19 @@ local function canCarryRouteBoundary(from,now)
     return false
 end
 
+-- Extra POIs and backup points can appear or disappear as the map updates.
+-- Keep the verified path if its actual destination is still supplied, so an
+-- async refresh of the surrounding candidates does not replace it with a bearing.
+local function includesTarget(cache,target)
+    if not target then return false end
+    local function inList(points)
+        for _,p in ipairs(points) do
+            if p.map==target.map and p.x==target.x and p.y==target.y then return true end
+        end
+    end
+    return inList(cache.points) or inList(cache.backups)
+end
+
 function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
@@ -411,8 +424,11 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         return nil,nil,"objective_missing"
     end
     local now = time()
-    if lastPublished and (lastPublished.quest~=quest
-        or lastPublished.key~=cache.key or lastPublished.api~=api or lastPublished.nav~=nav) then lastPublished=nil end
+    if lastPublished and (lastPublished.quest~=quest or lastPublished.turnIn~=cache.turnIn
+        or lastPublished.api~=api or lastPublished.nav~=nav
+        or (lastPublished.key~=cache.key and (lastPublished.map~=from.map or not includesTarget(cache,lastPublished.target)))) then
+        lastPublished=nil
+    end
     if lastPublished and lastPublished.map~=from.map then
         if not road and state and state.path==lastPublished.path
             and not state.cancel and canCarryRouteBoundary(from,now) then
@@ -458,7 +474,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         state.path,state.waitingPath=state.waitingPath,nil
     end
     if state and state.path and (not lastPublished or lastPublished.path~=state.path) then
-        lastPublished={path=state.path,target=state.best,quest=quest,map=from.map,key=cache.key,api=api,nav=nav}
+        lastPublished={path=state.path,target=state.best,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav}
     end
     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
     return nil,nil,state and state.failure or "planning"

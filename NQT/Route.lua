@@ -6,6 +6,7 @@ local currentPath, cursor, projected, arrival, currentProjectionMap
 local scopeQuest, scopeTurnIn, scopeGuide, scopeWaypoint, positionLost, routeStatus, statusQuest
 local meter, metadata, travelDetail, measure, mapRoute
 local bearing, bearingStatus, distanceSource, selectionSource, drawFailure
+local lastWalkAt,lastWalkMap
 
 local function ordinary(value)
     return not issecretvalue or not issecretvalue(value)
@@ -641,7 +642,8 @@ local function drawBearing()
     local px,py=display*vx,display*vy
     for i,region in ipairs({bearing.glow,bearing.core}) do
         local alpha=i==1 and .22 or .84
-        region:SetColorTexture(1,.66,.29,alpha)
+        if scopeTurnIn then region:SetColorTexture(.27,1,.32,alpha)
+        else region:SetColorTexture(1,.66,.29,alpha) end
         region:SetStartPoint("CENTER",bearing,0,0)
         region:SetEndPoint("CENTER",bearing,px,py)
         region:Show()
@@ -650,11 +652,27 @@ local function drawBearing()
     bearing:Show()
 end
 
+local function steadyStatus(status,map)
+    local now=GetTime and GetTime() or 0
+    if status=="routed" or status=="road" then
+        lastWalkAt,lastWalkMap=now,map
+    elseif map~=lastWalkMap or (status=="arrival" or status=="interior" or status=="turnin_missing" or status=="objective_missing") then
+        lastWalkAt,lastWalkMap=nil,nil
+    elseif not scopeWaypoint and lastWalkAt and now>=lastWalkAt and now-lastWalkAt<1.8
+        and status~="planning" and status~="loading" then
+        -- Do not flash a straight shortcut when a walking sample briefly
+        -- drops out. Never hold geometry for a stale or uncertain position.
+        return "replan"
+    end
+    return status
+end
+
 local function draw()
     travelDetail,mapRoute=nil,nil
     if not (frame and Minimap and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,nil,nil,nil,nil,nil
+        lastWalkAt,lastWalkMap=nil,nil
         routeStatus,statusQuest = "disabled",nil
         hide(); return
     end
@@ -668,6 +686,7 @@ local function draw()
     if quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,quest,turnIn,guide,waypoint,nil
+        lastWalkAt,lastWalkMap=nil,nil
     end
     statusQuest=quest
     if not waypoint and (not finite(quest) or quest<=0) then routeStatus="no_quest"; hide(); return end
@@ -677,6 +696,7 @@ local function draw()
         if routeStatus=="interior" then
             if AT.CancelQuestWalking then AT.CancelQuestWalking() end
             arrival,positionLost=nil,nil
+            lastWalkAt,lastWalkMap=nil,nil
         else
             -- Quest and map are unchanged. Hide until we know where we are;
             -- a brief API gap should not throw away a valid route or async job.
@@ -691,6 +711,7 @@ local function draw()
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival=nil
         routeStatus="arrival"
+        lastWalkAt,lastWalkMap=nil,nil
         hide(); return
     end
     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
@@ -706,14 +727,18 @@ local function draw()
         routeStatus=d.reason or (AT.GetFocusedQuestWalkingPath and "planning" or "provider_missing")
         if turnIn and (d.reason=="objective_missing" or not AT.GetFocusedQuestWalkingPath)
             and not metaFor(quest).map then routeStatus="turnin_missing" end
+        routeStatus=steadyStatus(routeStatus,d.origin.map)
         hide(); return
     end
     local count=walk(d,radius,viewYards())
-    if not count or count==0 then routeStatus=count==0 and "arrival" or (mapRoute and (d.path.roadAware and "road" or "routed") or "replan"); hide(); return end
-    routeStatus=d.path.roadAware and "road" or "routed"
+    if not count or count==0 then
+        routeStatus=steadyStatus(count==0 and "arrival" or (mapRoute and (d.path.roadAware and "road" or "routed") or "replan"),d.origin.map)
+        hide(); return
+    end
+    routeStatus=steadyStatus(d.path.roadAware and "road" or "routed",d.origin.map)
     clearLines(count+1)
     if caption then
-        caption:SetText(d.path.nearbyApproach and "WALK TO NEARBY APPROACH" or scopeWaypoint and "WALK TO WAYPOINT" or d.path.roadAware and "ROAD-AWARE WALK" or "WALK ROUTE")
+        caption:SetText(scopeWaypoint and "WALK TO WAYPOINT" or d.path.roadAware and "ROAD-AWARE WALK" or "WALK ROUTE")
         if scopeTurnIn then caption:SetTextColor(.31,1,.35,.9) else caption:SetTextColor(1,.88,.19,.9) end
     end
     frame:Show()

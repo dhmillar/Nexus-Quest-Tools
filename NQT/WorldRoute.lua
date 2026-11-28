@@ -125,7 +125,7 @@ local function line(i,w,h,ax,ay,bx,by,isRoute,turnIn,artScale)
         glow:SetThickness(4/artScale)
         region.nqtScale=artScale
     end
-    local style=isRoute and (turnIn and 2 or 1) or 0
+    local style=turnIn and 2 or isRoute and 1 or 0
     if region.nqtStyle~=style then
         if style==2 then
             region:SetColorTexture(.32,1,.22,1)
@@ -367,7 +367,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             a,b=u,v
         end
         if used>0 then
-            text=(path.nearbyApproach and "WALK TO NEARBY APPROACH" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
+            text=(waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
             if turnIn then
                 local _,_,_,provenance=call(AT.GetQuestRouteDisplayPoint,quest)
                 if provenance=="recorded NPC location" then text=text.."  |  RECORDED NPC" end

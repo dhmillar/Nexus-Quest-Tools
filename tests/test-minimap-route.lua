@@ -4,7 +4,7 @@ local frames,drawn={},{}
 local function nothing() end
 local function region()
     return {SetText=function(self,v) self.text=v end,SetPoint=nothing,ClearAllPoints=nothing,SetTextColor=nothing,
-        SetThickness=nothing,SetColorTexture=nothing,
+        SetThickness=nothing,SetColorTexture=function(self,r,g,b)self.rgb={r,g,b}end,
         SetStartPoint=function(self,_,_,x,y)self.x=x;self.y=y end,
         SetEndPoint=function(self,_,_,x,y)self.endX=x;self.endY=y end,
         Show=function(self)self.shown=true end,Hide=function(self)self.shown=false end}
@@ -105,6 +105,29 @@ AT.GetFocusedQuestWalkingPath=goodTurnInPlanner
 t=t+1;AT.RefreshQuestRoute()
 assert(AT.worldStatus=="routed" and AT.snapshot.path)
 print("PASS turn-in routing respects the verified planner before display coordinates or direct arrival")
+
+local function unavailable()return nil,nil,"offmesh"end
+AT.GetFocusedQuestWalkingPath=unavailable
+for i=1,4 do
+    t=t+.3;AT.RefreshQuestRoute()
+    assert(AT.worldStatus=="replan" and not bearing.shown and not AT.snapshot,
+        "a transient drop in walking geometry never flashes the direct line")
+end
+AT.GetFocusedQuestWalkingPath=goodTurnInPlanner
+t=t+.3;AT.RefreshQuestRoute()
+assert(AT.worldStatus=="routed" and AT.snapshot.path)
+AT.GetFocusedQuestWalkingPath=unavailable
+t=t+2;AT.RefreshQuestRoute()
+assert(bearing.shown and AT.snapshot.bearing and bearing.core.rgb[2]==1 and bearing.core.rgb[1]<.5,
+    "a sustained gap still gives green turn-in guidance")
+AT.GetFocusedQuestWalkingPath=function()
+    local path,p,s=goodTurnInPlanner()
+    path.nearbyApproach=true
+    return path,p,s
+end
+AT.RefreshQuestRoute()
+assert(frames[1].label.text=="WALK ROUTE","nearby approaches use the normal route caption")
+
 
 
 local scope=true

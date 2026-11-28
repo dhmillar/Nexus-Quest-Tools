@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.328 - 2026-11-28
+
+- Kept verified walking routes visible while quest map points refresh, and stopped brief route gaps from flashing a straight line.
+- Straight guidance to a turn-in is green on both maps. Nearby approaches use the normal walking label.
+
 ## 1.5.327 - 2026-11-28
 
 - Removed the direct-bearing captions from the minimap and world map. The amber bearing, distance, and /at gps diagnostics are unchanged.

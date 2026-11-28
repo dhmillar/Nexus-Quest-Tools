@@ -23,13 +23,13 @@ function CreateFrame()
     overlay={SetAllPoints=noop,EnableMouse=noop,SetFrameLevel=noop,
         Show=function(self) self.visible=true end,Hide=function(self) self.visible=false end}
     function overlay:CreateLine(_,layer)
-        local l={SetThickness=noop,SetColorTexture=noop,SetStartPoint=function(self,_,_,x,y)self.start={x,y}end,
+        local l={SetThickness=noop,SetColorTexture=function(self,r,g,b)self.rgb={r,g,b}end,SetStartPoint=function(self,_,_,x,y)self.start={x,y}end,
             SetEndPoint=function(self,_,_,x,y)self.finish={x,y}end,
             Show=function(self)self.visible=true end,Hide=function(self)self.visible=false end}
         if layer=="OVERLAY" then segments[#segments+1]=l end
         return l
     end
-    function overlay:CreateFontString() return {SetShadowOffset=noop,SetText=noop,SetPoint=noop,
+    function overlay:CreateFontString() return {SetShadowOffset=noop,SetText=function(_,txt)overlay.lastText=txt end,SetPoint=noop,
         SetTextColor=noop,ClearAllPoints=noop,Show=noop,Hide=noop} end
     return overlay
 end
@@ -79,6 +79,13 @@ visible=true
 AT.RenderWorldQuestRoute("nodata",quest,{quest=quest,bearing=true,from=player,target=goal})
 assert(overlay.visible and segments[1].visible and not segments[2].visible)
 assert(math.abs(segments[1].finish[1]-810)<.00001,"shared bearing projects across zones")
+function AT.IsQuestTurnInNavigation()return true end
+AT.RenderWorldQuestRoute("nodata",quest,{quest=quest,bearing=true,from=player,target=goal})
+assert(segments[1].rgb[2]==1 and segments[1].rgb[1]<.5,"straight turn-in line is green")
+result.nearbyApproach=true
+AT.RenderWorldQuestRoute("routed",quest,{path=result,selected=goal,quest=quest,segment=1,fraction=0})
+assert(overlay.lastText=="WALKING ROUTE","the world map does not show the nearby approach label")
+result.nearbyApproach=nil
 AT.RenderWorldQuestRoute("arrival",quest,nil)
 assert(not overlay.visible)
 assert(spf.started==0,"do not call the external provider even when installed")

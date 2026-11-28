@@ -40,3 +40,28 @@ assert(not refresh({map=19,x=.5,y=.2}) and attempts==5,"moving cannot bypass gen
 now,ok=9,true
 assert(refresh({map=19,x=.5,y=.2}) and attempts==6)
 print("PASS route failures back off for the exact problem, recover after movement or a changed objective, and respect client cooldowns")
+
+-- Candidate POIs can change during walking without moving the selected point.
+AT.CancelQuestWalking()
+local candidates={goal}
+local pending
+engine.WalkBestPath=function(_,at,goals,cb)
+ pending=function()cb({waypoints={at,goals[1]},targetIndex=1,yards=100,navVersion="atlas"}) end
+ return function()pending=nil end
+end
+function AT.GetFocusedQuestRouteTargets()return 3,candidates end
+now=20
+assert(not refresh());pending()
+local path=assert(refresh())
+local extra={map=19,x=.82,y=.81}
+candidates={{map=goal.map,x=goal.x,y=goal.y},extra}
+now=21
+assert(refresh()==path,"keep the verified route while refreshing other candidates")
+pending()
+assert(refresh()~=path,"publish the new verified walking path when ready")
+candidates={extra}
+now=22
+assert(not refresh(),"do not keep the old walk if its objective is actually removed")
+pending()
+assert(refresh())
+print("PASS verified walking line survives candidate refresh, but not removal of its destination")
