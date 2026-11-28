@@ -6785,3 +6785,37 @@ for q,rs in pairs(new) do
 end
 end
 -- END NQTDB cross-source loot terrain
+
+-- BEGIN NQTDB opposing faction settlement avoidance (generated)
+-- Faction capitals: Blizzard WoW Classic Primer / signed Forever world charts.
+-- Town footprints: selected settlement anchors, Efficient Games (https://efficient.games), CC BY 4.0.
+-- Dated NPC inputs: https://github.com/JIVESCORP/eg-link-output-wowf/tree/main/data/wowf
+-- World-space boxes with safety buffers, not precise political boundaries or aggression ranges.
+-- faction, min world X/Y, max world X/Y. Faction is 1 Alliance, 2 Horde.
+db.FactionSettlementHazards={
+ [0]={
+  {1,-9185,-45,-7965,1753}, -- Stormwind (1453)
+  {1,-5127,-1535,-4539,-683}, -- Ironforge (1455)
+  {2,1207,-117,1908,904}, -- Undercity (1458)
+  {1,-9528,-45,-9401,137}, -- Goldshire (1429)
+  {1,-9312,-2216,-9164,-2082}, -- Lakeshire (1433)
+  {1,-5440,-3032,-5301,-2883}, -- Thelsamar (1432)
+  {1,-919,-630,-792,-459}, -- Southshore (1424)
+  {1,-1303,-2580,-1164,-2452}, -- Refuge Pointe (1417)
+  {2,2200,183,2412,499}, -- Brill (1420)
+  {2,413,1472,574,1699}, -- The Sepulcher (1421)
+  {2,-94,-1001,64,-795}, -- Tarren Mill (1424)
+ },
+ [1]={
+  {1,9502,1850,10269,2969}, -- Darnassus (1457)
+  {2,1308,-5114,2304,-3650}, -- Orgrimmar (1454)
+  {2,-1576,-558,-819,547}, -- Thunder Bluff (1456)
+  {1,9741,902,9874,1040}, -- Dolanaar (1438)
+  {1,2700,-374,2884,-223}, -- Astranaar (1440)
+  {2,182,-4875,448,-4556}, -- Razor Hill (1411)
+  {2,-502,-2767,-343,-2534}, -- Crossroads (1413)
+  {2,-2451,-2053,-2312,-1836}, -- Camp Taurajo (1413)
+  {2,-2424,-463,-2226,-288}, -- Bloodhoof Village (1412)
+ },
+}
+-- END NQTDB opposing faction settlement avoidance

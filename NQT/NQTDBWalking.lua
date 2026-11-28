@@ -94,6 +94,80 @@ local function project(point)
     local x,y=call(v.GetXY,v)
     if finite(x) and finite(y) then return world,x,y end
 end
+-- Indexed once per table/world/faction, never scan all settlements in an A* relaxation.
+-- Unknown faction is conservative: it must not be treated as friendly to both.
+local hazardData,hazardIndices
+local function playerSide()
+    local side=call(UnitFactionGroup,"player")
+    if issecretvalue and issecretvalue(side) then return 0 end
+    return side=="Alliance" and 1 or side=="Horde" and 2 or 0
+end
+local function bucket(tx,ty) return tx*256+ty end
+local function factionHazards(world)
+    local src=AT.NQTDB and AT.NQTDB.FactionSettlementHazards
+    if not src or not src[world] then return end
+    if src~=hazardData then hazardData,hazardIndices=src,{} end
+    local side=playerSide()
+    local key=world*4+side
+    if hazardIndices[key] then return hazardIndices[key] end
+    local index={rows={},buckets={}}
+    for _,r in ipairs(src[world]) do
+        if r[1]~=side then
+            index.rows[#index.rows+1]=r
+            -- Margin also indexes the adjacent tile for a one-cell diagonal.
+            for x=floor((r[2]-16)/TILE),floor((r[4]+16)/TILE) do
+                for y=floor((r[3]-16)/TILE),floor((r[5]+16)/TILE) do
+                    local k=bucket(x,y)
+                    local rows=index.buckets[k] or {}
+                    rows[#rows+1]=r;index.buckets[k]=rows
+                end
+            end
+        end
+    end
+    hazardIndices[key]=index
+    return index
+end
+local function intersects(rows,x,y,X,Y)
+    for _,r in ipairs(rows) do
+        if math.max(x,X)>=r[2] and math.min(x,X)<=r[4]
+            and math.max(y,Y)>=r[3] and math.min(y,Y)<=r[5] then
+            -- Closed rectangle slab intersection, including tangency and
+            -- positive-length diagonal corner crossings.
+            local enter,exit=0,1
+            if X~=x then
+                local a,b=(r[2]-x)/(X-x),(r[4]-x)/(X-x)
+                enter,exit=math.max(enter,math.min(a,b)),math.min(exit,math.max(a,b))
+            end
+            if Y~=y then
+                local a,b=(r[3]-y)/(Y-y),(r[5]-y)/(Y-y)
+                enter,exit=math.max(enter,math.min(a,b)),math.min(exit,math.max(a,b))
+            end
+            if enter<=exit then return true end
+        end
+    end
+    return false
+end
+-- One shared policy for solver endcaps, minimap fallback and world-map fallback.
+-- Without comparable coordinates there is no evidence that a direct line is safe.
+function AT.IsFactionWalkSegmentSafe(from,to)
+    if not(AT.NQTDB and AT.NQTDB.FactionSettlementHazards) then return true end
+    local w,x,y=project(from)
+    local v,X,Y=project(to)
+    if not w or w~=v then return false end
+    local h=factionHazards(w)
+    return not h or not intersects(h.rows,x,y,X,Y)
+end
+local function cellCenter(D,x,y)
+    return (D.tx+(x+.5)/D.cells)*TILE,(D.ty+(y+.5)/D.cells)*TILE
+end
+local function approachSafe(D,h,p,x,y)
+    if not h then return true end
+    local w,px,py=project(p)
+    if w~=D.world then return false end
+    local X,Y=cellCenter(D,x,y)
+    local b=h.buckets[bucket(floor(px/TILE),floor(py/TILE))]
+    return not b or not intersects(b,px,py,X,Y)
+end
 local function data(point)
     local world=project(point)
     local db=AT.NQTDB
@@ -188,6 +262,8 @@ local function transform(D,point,checkHeight,asOrigin)
 end
 local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
     local W=D.ny*D.cells
+    local h=factionHazards(D.world)
+    local lastTileX,lastTileY,rows
     local function encode(x,y)return x*W+y end
     local function unpackKey(k)return floor(k/W),k%W end
     local lowX,highX,lowY,highY=tx,tx,ty,ty
@@ -401,6 +477,13 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
                 local x,y=unpackKey(k)
                 local mask=bits(D,x,y)
                 local links=mask and allowedLinks[mask]
+                if links and h then
+                    local tileX,tileY=floor(x/D.cells),floor(y/D.cells)
+                    if tileX~=lastTileX or tileY~=lastTileY then
+                        lastTileX,lastTileY=tileX,tileY
+                        rows=h.buckets[bucket(D.tx+tileX,D.ty+tileY)]
+                    end
+                end
                 if links then for slot=1,#links do
                     local d=links[slot]
                     local X,Y=x+dx[d],y+dy[d]
@@ -409,9 +492,17 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
                     -- Reject already dominated relaxations before reading
                     -- the terrain tile; improving moves still check it.
                     if (old==nil or v<old) and bits(D,X,Y) then
-                        g[nextKey]=v
-                        if not estimateOnly then parents[nextKey]=k end
-                        push(nextKey,v,v+heuristic(X,Y))
+                        local safe=true
+                        if rows then
+                            local wx,wy=cellCenter(D,x,y)
+                            local u,v=cellCenter(D,X,Y)
+                            safe=not intersects(rows,wx,wy,u,v)
+                        end
+                        if safe then
+                            g[nextKey]=v
+                            if not estimateOnly then parents[nextKey]=k end
+                            push(nextKey,v,v+heuristic(X,Y))
+                        end
                     end
                 end end
             end
@@ -422,11 +513,13 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
     return function()cancelled=true end
 end
 local verified=setmetatable({},{__mode="k"})
-local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,NavVersion=function()return "NQTDB-dry-multiworld-1" end}
+local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,NavVersion=function()return "NQTDB-dry-multiworld-faction-1" end}
 function api.EstimateWalks(_,from,targets,callback,onWork)
     local D=data(from)
     local sx,sy=transform(D,from,true,true)
     if not sx then return nil,"offmesh" end
+    local h=factionHazards(D.world)
+    if not approachSafe(D,h,from,sx,sy) then return nil,"hostile_settlement" end
     local now=call(GetTime)
     if finite(now) then verified[from]={sx,sy,now,D} end
     local result,estimated,i,stop,cancel={},{},0,nil,nil
@@ -438,7 +531,7 @@ function api.EstimateWalks(_,from,targets,callback,onWork)
         local target=targets[i]
         if not target then callback(result);return end
         local x,y=transform(D,target,false)
-        if not x then result[i]=false;C_Timer.After(0,nextGoal);return end
+        if not x or not approachSafe(D,h,target,x,y) then result[i]=false;C_Timer.After(0,nextGoal);return end
         local cell=x*stride+y
         local prior=estimated[cell]
         if prior~=nil then result[i]=prior;C_Timer.After(0,nextGoal);return end
@@ -586,6 +679,8 @@ function api.WalkPath(_,from,to,callback,onWork)
     local D,sx,sy=startCell(from)
     local tx,ty=transform(D,to,false)
     if not(sx and tx) then return nil,"offmesh" end
+    local h=factionHazards(D.world)
+    if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty) then return nil,"hostile_settlement" end
     if differentComponent(D,sx,sy,tx,ty) then return nil,"unreachable" end
     return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork)
 end
@@ -593,6 +688,9 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
     local D,sx,sy=startCell(from)
     if not sx then return nil,"offmesh" end
     if #targets>256 then return nil,"budget" end
+    local h=factionHazards(D.world)
+    if not approachSafe(D,h,from,sx,sy) then return nil,"hostile_settlement" end
+    local hostileTarget
     local goals,seen,i,cancel,stopped,projectable={},{},0
     local stride=D.ny*D.cells
     local retries=0
@@ -620,12 +718,13 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
             i=i+1
             local target=targets[i]
             if not target then
-                if #goals==0 then callback(nil,projectable and "unreachable" or "offmesh");return end
+                if #goals==0 then callback(nil,projectable and "unreachable" or hostileTarget and "hostile_settlement" or "offmesh");return end
                 plan()
                 return
             end
             local x,y=transform(D,target,false)
-            if x then
+            if x and not approachSafe(D,h,target,x,y) then hostileTarget=true
+            elseif x then
                 projectable=true
                 local cell=x*stride+y
                 -- Multiple pins in one terrain cell share one graph destination.
@@ -646,6 +745,8 @@ end
 function api.WalkApproachPath(_,from,targets,callback,onWork)
     local D,sx,sy=startCell(from)
     if not sx then return nil,"offmesh" end
+    local h=factionHazards(D.world)
+    if not approachSafe(D,h,from,sx,sy) then return nil,"hostile_settlement" end
     local goals,seen,index,cancel,stopped={},{},0
     local step=TILE/D.cells
     local stride=D.ny*D.cells
@@ -674,7 +775,8 @@ function api.WalkApproachPath(_,from,targets,callback,onWork)
                         local d=(x-cx)^2+(y-cy)^2
                         if d<=16^2 then
                             local m,_,layer,only=bits(D,i,j)
-                            if m and not layer and not only and not differentComponent(D,sx,sy,i,j) then
+                            if m and not layer and not only and not differentComponent(D,sx,sy,i,j)
+                                and approachSafe(D,h,target,i,j) then
                                 closest[#closest+1]={i,j,d}
                             end
                         end

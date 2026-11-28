@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.384 - 2026-11-28
+
+- Detour quest and waypoint walks around verified opposing-faction settlements. Covers six capitals and 14 guarded towns; does not draw a straight fallback through a protected footprint. Friendly and neutral areas are not blocked.
+
 ## 1.5.383 - 2026-11-28
 
 - Add the NPC Quest Icon Size slider under Rank Quest for editable outdoor nameplate quest markers, with stock size at 100%. Native world symbols, maps and protected plates are unchanged.

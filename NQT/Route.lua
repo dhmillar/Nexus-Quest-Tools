@@ -673,7 +673,7 @@ local function drawBearing()
     if bearing then bearing:Hide() end
     bearingStatus="hidden (" .. (routeStatus or "no status") .. ")"
     if AT.db and AT.db.routeStraightFallback==false then return end
-    if routeStatus=="arrival" or routeStatus=="disabled" or routeStatus=="not_walking"
+    if routeStatus=="arrival" or routeStatus=="disabled" or routeStatus=="not_walking" or routeStatus=="hostile_settlement"
         or routeStatus=="routed" or routeStatus=="road" or not finite(statusQuest) then return end
     local m=metaFor(statusQuest)
     if routeStatus=="interior" and not m.service then return end
@@ -682,7 +682,11 @@ local function drawBearing()
     if not m.map then bearingStatus="no objective coordinates"; return end
     local distance,dx,dy,origin=yardEstimate(m)
     if not finite(distance) or distance<=0 then bearingStatus="no shared outdoor map position"; return end
-    mapRoute={quest=statusQuest,bearing=true,service=m.service,from=origin,target={map=m.map,x=m.x,y=m.y}}
+    local target={map=m.map,x=m.x,y=m.y}
+    if AT.IsFactionWalkSegmentSafe and not AT.IsFactionWalkSegmentSafe(origin,target) then
+        bearingStatus="hostile settlement";return
+    end
+    mapRoute={quest=statusQuest,bearing=true,service=m.service,from=origin,target=target}
     if not bearing then bearingStatus="overlay unavailable"; return end
     local rotating=rotateEnabled()
     if not ordinary(rotating) or type(rotating)~="boolean" then bearingStatus="rotation setting unavailable"; return end

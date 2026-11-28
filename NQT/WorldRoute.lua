@@ -206,7 +206,7 @@ local function objective(quest,id,guide)
         local ok,q,m,x,y=pcall(AT.GetLevelGuideRoutePoint)
         if ok and finite(q) and q==quest and finite(m) and fraction(x,y) then
             local px,py=project(m,x,y,id,false)
-            if finite(px) and finite(py) and (stitch or mapWise or fraction(px,py)) then return px,py,m end
+            if finite(px) and finite(py) and (stitch or mapWise or fraction(px,py)) then return px,py,m,nil,{map=m,x=x,y=y} end
         end
         return
     end
@@ -214,7 +214,7 @@ local function objective(quest,id,guide)
         local m,x,y,provenance=call(AT.GetQuestTurnInPoint,quest,id)
         if finite(m) and fraction(x,y) then
             local px,py=project(m,x,y,id,false)
-            if finite(px) and finite(py) and (stitch or mapWise or fraction(px,py)) then return px,py,m,provenance end
+            if finite(px) and finite(py) and (stitch or mapWise or fraction(px,py)) then return px,py,m,provenance,{map=m,x=x,y=y} end
         end
         return
     end
@@ -223,19 +223,19 @@ local function objective(quest,id,guide)
     local q=C_QuestLog
     if not stitch and not mapWise and q and q.GetNextWaypointForMap then
         local x,y=call(q.GetNextWaypointForMap,quest,id)
-        if fraction(x,y) then return x,y,id end
+        if fraction(x,y) then return x,y,id,nil,{map=id,x=x,y=y} end
     end
     if not stitch and not mapWise and AT.GetNativeQuestRoutePointForMap then
         local x,y=AT.GetNativeQuestRoutePointForMap(quest,id)
-        if fraction(x,y) then return x,y,id end
+        if fraction(x,y) then return x,y,id,nil,{map=id,x=x,y=y} end
     end
     if AT.GetQuestRouteDisplayPoint or AT.GetFocusedQuestRoutePoint then
         local qid,m,x,y
         if AT.GetQuestRouteDisplayPoint then qid=quest; m,x,y=AT.GetQuestRouteDisplayPoint(quest)
         else qid,m,x,y=AT.GetFocusedQuestRoutePoint() end
         if finite(qid) and qid==quest and fraction(x,y) then
-            x,y=project(m,x,y,id,false)
-            if finite(x) and finite(y) and (stitch or mapWise or fraction(x,y)) then return x,y,m end
+            local px,py=project(m,x,y,id,false)
+            if finite(px) and finite(py) and (stitch or mapWise or fraction(px,py)) then return px,py,m,nil,{map=m,x=x,y=y} end
         end
     end
     if q and q.GetQuestsOnMap then
@@ -245,7 +245,7 @@ local function objective(quest,id,guide)
                 if clean(p) and type(p)=="table" and finite(p.questID) and p.questID==quest
                     and fraction(p.x,p.y) then
                     local x,y=project(id,p.x,p.y,id,false)
-                    if finite(x) and finite(y) then return x,y,id end
+                    if finite(x) and finite(y) then return x,y,id,nil,{map=id,x=p.x,y=p.y} end
                 end
             end
         end
@@ -433,18 +433,19 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         local from,dst=snapshot.from,snapshot.target
         local ax,ay=project(from.map,from.x,from.y,id,true)
         local bx,by=project(dst.map,dst.x,dst.y,id,true)
-        if ax and bx and line(1,w,h,ax,ay,bx,by,false,turnIn,artScale,waypoint) then
+        if ax and bx and (not AT.IsFactionWalkSegmentSafe or AT.IsFactionWalkSegmentSafe(from,dst))
+            and line(1,w,h,ax,ay,bx,by,false,turnIn,artScale,waypoint) then
             used=1
             if snapshot.service then text="DIRECT TO SERVICE" end
         end
     end
     if used==0 then
-        local source,provenance
+        local source,provenance,destination
         if waypoint then
             local p=call(AT.GetSelectedUserWaypoint)
             if p then x,y=project(p.map,p.x,p.y,id,false) end
         else
-            x,y,source,provenance=objective(quest,id,guide)
+            x,y,source,provenance,destination=objective(quest,id,guide)
         end
         if x then
             local calculating=status=="planning" or status=="replan" or status=="loading"
@@ -460,13 +461,15 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             end
             -- A verified route can be completely offscreen or briefly
             -- fail projection. Never substitute a straight line for it.
-            if allowBearing and status~="routed" and status~="road" and not calculating and not waypoint and status~="interior"
+            if allowBearing and status~="routed" and status~="road" and not calculating and not waypoint and status~="interior" and status~="hostile_settlement"
                 and finite(player) and comparable and outdoor(player)
                 and not (IsIndoors and IsIndoors()) and C_Map.GetPlayerMapPosition then
                 local p=C_Map.GetPlayerMapPosition(player,"player")
                 if clean(p) and p then
                     local px,py=p:GetXY()
-                    if fraction(px,py) then px,py=project(player,px,py,id,false) else px,py=nil,nil end
+                    if fraction(px,py) and (not AT.IsFactionWalkSegmentSafe or AT.IsFactionWalkSegmentSafe({map=player,x=px,y=py},destination)) then
+                        px,py=project(player,px,py,id,false)
+                    else px,py=nil,nil end
                     if finite(px) and finite(py) then
                         if line(1,w,h,px,py,x,y,false,turnIn,artScale) then
                             used=1

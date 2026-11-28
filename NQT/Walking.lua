@@ -303,6 +303,14 @@ local function acceptPath(job,path,why)
         for _, point in ipairs(path.waypoints) do
             if not goodPlace(point) then fail(job, "invalid"); return end
         end
+        if job.road and AT.IsFactionWalkSegmentSafe then
+            local previous=job.from
+            for _,point in ipairs(path.waypoints) do
+                if not AT.IsFactionWalkSegmentSafe(previous,point) then fail(job,"hostile_settlement");return end
+                previous=point
+            end
+            if job.best and not AT.IsFactionWalkSegmentSafe(previous,job.best) then fail(job,"hostile_settlement");return end
+        end
         path.roadAware = job.road == true and path.roadAware == true
         if job.usingBackup then
             if job.turnIn then path.verifiedTurnInApproach=true else path.observedApproach=true end
@@ -342,7 +350,7 @@ local function tryNearbyApproach(job,why)
 end
 local function tryVerifiedBackup(job,why)
     if job.usingBackup or #job.backups==0
-        or (why~="offmesh" and why~="unreachable" and why~="projection") then return false end
+        or (why~="offmesh" and why~="unreachable" and why~="projection" and why~="hostile_settlement") then return false end
     job.usingBackup=true
     job.targets=job.backups
     job.best,job.cost=nil,nil
@@ -553,6 +561,10 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     if suspended then
         AT.CancelQuestWalking()
         return nil,nil,suspended
+    end
+    if AT.IsFactionWalkSegmentSafe and not AT.IsFactionWalkSegmentSafe(from,from) then
+        AT.CancelQuestWalking()
+        return nil,nil,"hostile_settlement"
     end
     local cache = currentTargets(quest, from.map)
     local saved=lastPublished
