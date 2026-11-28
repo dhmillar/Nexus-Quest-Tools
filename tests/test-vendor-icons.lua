@@ -95,7 +95,11 @@ function UnitGUID(t) if t=="nameplate17" then return "Creature-0-0-0-0-89-00003"
 assert(loadfile("NQT/ForeverTownPins.lua"))("NQT",AT)
 assert(loadfile("NQT/VendorIcons.lua"))("NQT",AT)
 AT.InitVendorIcons()
-assert(cvars.nameplateShowFriendlyNpcs=="1" and cvars.nameplateShowFriends=="1","NQT exposes friendly NPC anchors without Plater")
+assert(cvars.nameplateShowFriendlyNpcs=="0" and cvars.nameplateShowFriends=="0","default must not shift stock NPC positions")
+cvars.nameplateShowFriends="1" -- user enables native friendly nameplates independently
+AT.db.vendorIconsExpandNPCs=true
+AT.RefreshVendorIcons()
+assert(cvars.nameplateShowFriendlyNpcs=="1" and cvars.nameplateShowFriends=="1","explicit expansion exposes more NPC anchors")
 check(savanne,"INV_Fishingpole_02");check(harklane,"INV_Misc_Fish_02");assert(not overlays[recycled])
 check(p,"INV_Crate_01")
 assert(not overlays[p].labels and overlays[p].borders[1].point[2]==overlays[p] and overlays[p].borders[1].point[3]=="TOP" and overlays[p].borders[1].point[4]==0)
@@ -112,7 +116,7 @@ check(delayed,"Trade_Tailoring")
 event:event("NAME_PLATE_UNIT_REMOVED",rem);assert(not overlays[p].shown)
 event:event("NAME_PLATE_UNIT_ADDED",rem);check(p,"INV_Crate_01")
 AT.db.vendorIcons=false;AT.RefreshVendorIcons()
-assert(cvars.nameplateShowFriendlyNpcs=="0" and cvars.nameplateShowFriends=="0","restore the switches NQT changed")
+assert(cvars.nameplateShowFriendlyNpcs=="0" and cvars.nameplateShowFriends=="1","restore only the NPC switch NQT changed")
 for _,f in pairs(overlays) do assert(not f.shown) end
 AT.db.vendorIcons=true;AT.RefreshVendorIcons()
 check(p,"INV_Crate_01")
@@ -415,4 +419,20 @@ do
     assert(not overlays[angler].labels and not overlays[neutral].labels,"native names stay untouched")
     UnitGUID,UnitFactionGroup=oldGUID,oldFaction
     print("PASS known fishing trainer IDs without subtitles, explicit instructor titles, and non-trainer exclusions")
+end
+
+do
+    AT.db.vendorIcons=true;AT.db.vendorIconsExpandNPCs=nil
+    cvars.nameplateShowFriendlyNpcs,cvars.nameplateShowFriends="1","1"
+    AT.db.vendorNameplateLease={nameplateShowFriendlyNpcs=true,nameplateShowFriends=true}
+    AT.db.friendlyNames=true
+    AT.RefreshVendorIcons()
+    assert(cvars.nameplateShowFriendlyNpcs=="0" and cvars.nameplateShowFriends=="1")
+    assert(not AT.db.vendorNameplateLease and AT.db.friendlyDisplayLease==true)
+    AT.db.friendlyNames=false;AT.db.friendlyDisplayLease=nil
+    cvars.nameplateShowFriendlyNpcs="1" -- user-owned native option remains on
+    AT.RefreshVendorIcons()
+    assert(cvars.nameplateShowFriendlyNpcs=="1" and not AT.db.vendorNameplateLease)
+    check(p,"INV_Crate_01")
+    print("PASS legacy NPC lease restores stock position settings and leaves user-owned plates visible")
 end

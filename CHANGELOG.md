@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.370 - 2026-11-28
+
+- Vendor icons now use existing nameplates by default, undo older addon-owned switches that raised native NPC names, and preserve separately enabled friendly player plates. Expand vendor icon coverage is opt-in.
+
 ## 1.5.369 - 2026-11-28
 
 - Restored two exact portrait macro targets for Drawing Down the Malevolent, preserving creature identity checks.

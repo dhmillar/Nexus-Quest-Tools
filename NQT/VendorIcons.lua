@@ -182,19 +182,27 @@ local function syncAvailability()
     local get=C_CVar and C_CVar.GetCVar or GetCVar
     local set=C_CVar and C_CVar.SetCVar or SetCVar
     if not get or not set then return end
-    local want=active() and safe(IsInInstance)~=true
+    local want=active() and db.vendorIconsExpandNPCs==true and safe(IsInInstance)~=true
     local lease=type(db.vendorNameplateLease)=="table" and db.vendorNameplateLease or {}
     applying=true
     for _,key in ipairs(cvarKeys) do
         local value=safe(get,key)
+        -- Vendor icons do not own the global friendly player-nameplate switch.
+        -- Migrate the old lease without disturbing Friendly Names or Bars.
+        local manage=want and key=="nameplateShowFriendlyNpcs"
+        if key=="nameplateShowFriends" and lease[key]==true and value=="1"
+            and db.enabled~=false and (db.friendlyNames==true or db.friendlyBars==true) then
+            db.friendlyDisplayLease=true
+            lease[key]=nil
+        end
         if lease[key]==true then
             if value=="0" then lease[key]=nil
-            elseif value=="1" and not want then
+            elseif value=="1" and not manage then
                 safe(set,key,"0")
                 if safe(get,key)=="0" then lease[key]=nil end
             end
         end
-        if want and value=="0" and not ownedKeys[key] then
+        if manage and value=="0" and not ownedKeys[key] then
             safe(set,key,"1")
             if safe(get,key)=="1" then lease[key]=true;ownedKeys[key]=true end
         end

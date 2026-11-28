@@ -11,6 +11,7 @@ local defaults = {
     showQuestRoute = true,
     routeStraightFallback = true,
     vendorIcons = true,
+    vendorIconsExpandNPCs = false,
     townServicesAlwaysShow = false,
     townServicesOpacity = 98,
     townServicesScale = 100,

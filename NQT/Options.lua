@@ -498,7 +498,7 @@ local function buildPanel()
             choose(nextStone[AT.GetSmartBuffWarlockStone()] or "off")
         end
     end,false,"Choose Spellstone, Firestone, or Off for all your Warlocks. Smart Buff reminds you when the selected weapon enhancement is missing. It never uses a stone automatically.")
-    option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. The original NPC name, title and quest marker stay where WoW puts them. Enables friendly NPC nameplates when needed and restores settings it changed when turned off.")
+    option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. The original NPC name, title and quest marker stay where WoW puts them. Uses existing nameplates by default.")
     option(nameplates, "friendlyNames", "Friendly Names", -61,
         "Use a clean, class-colored name above friendly player characters. Only replaces nameplates WoW allows NQT to change.")
     option(nameplates, "friendlyBars", "Friendly Bars", -107,
@@ -536,6 +536,8 @@ local function buildPanel()
     makeText(nameplates,"GameFontDisableSmall",-186,"Friendly player styling applies outdoors. Vendor and enemy settings are separate.")
     option(nameplates, "enemyPlayerNames", "Enemy Player Names", -228,
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and the Horde badge require an available plate. Enemy mobs are unchanged.")
+    option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-260,
+        "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. This can change where WoW draws friendly NPC names. Leave it off to preserve stock positioning. Friendly nameplates must also be enabled in WoW.")
     option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-40,
         "Keep Nearby Services on screen. Use the minus button to minimize it. Turn this off and back on to reset its position.")
     sizeSlider("townServicesScale","Nearby Services scale",-85,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)
