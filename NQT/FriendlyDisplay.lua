@@ -193,9 +193,9 @@ local function clear(u)
     if f then if f.owner==u then f:Hide(); f.owner=nil end;visual[u]=nil end
     for region,s in pairs(mask) do if s.u==u then unmask(region) end end
 end
-local function fontSize(v)
-    if not finite(v) then return 16 end
-    return math.min(26,math.max(10,math.floor(v+.5)))
+local function fontSize(v,enemy)
+    if not finite(v) or (enemy and v==0) then return 16 end
+    return math.min(26,math.max(enemy and 10 or 1,math.floor(v+.5)))
 end
 local function dimension(v,min,max,default)
     if not finite(v) then return default end
@@ -303,17 +303,18 @@ local function update(u)
     end
     local d=AT.db
     local wantedBars=style=="friend" and d.friendlyBars==true
-    local n=(style=="enemy" or d.friendlyNames==true) and nameText(u)
+    local hideName=style=="friend" and d.friendlyNames==true and d.friendlyNameSize==0
+    local n=(style=="enemy" or d.friendlyNames==true and not hideName) and nameText(u)
     local names=type(n)=="string" and n~=""
-    if not names and not wantedBars then clear(u);return end
+    if not names and not wantedBars and not hideName then clear(u);return end
     local f=attach(plate)
     if not f then clear(u);return end
     local bars=wantedBars and paintHealth(f.bar,u)
-    if not names and not bars then clear(u);return end
+    if not names and not bars and not hideName then clear(u);return end
     if visual[u] and visual[u]~=f then clear(u) end
     visual[u],current[u],f.owner=f,style,u
     if names then
-        f.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\ARIALN.TTF",fontSize(d.friendlyNameSize),"OUTLINE")
+        f.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\ARIALN.TTF",fontSize(d.friendlyNameSize,style=="enemy"),"OUTLINE")
         f.name:SetText(n);f.name:SetTextColor(c.r,c.g,c.b)
         f.name:ClearAllPoints()
         f.name:SetPoint("BOTTOM",bars and f.bar or f,bars and "TOP" or "BOTTOM",0,bars and 2 or 0)
@@ -323,7 +324,7 @@ local function update(u)
         f.bar:SetStatusBarColor(c.r,c.g,c.b)
     end
     local horde=style=="enemy" and names and safe(UnitFactionGroup,u)=="Horde"
-    if horde then local sz=fontSize(d.friendlyNameSize);f.horde:SetSize(sz,sz) end
+    if horde then local sz=fontSize(d.friendlyNameSize,style=="enemy");f.horde:SetSize(sz,sz) end
     f.horde:SetShown(horde);f.name:SetShown(names);f.bar:SetShown(bars);f:Show()
     if style=="enemy" then maskEnemyName(plate,u) else maskPlate(plate,u) end
 end

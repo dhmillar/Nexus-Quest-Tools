@@ -514,7 +514,7 @@ local function buildPanel()
     end
     sizeSlider("vendorNameSize","Vendor name",-10,8,26,1,12," pt","Change the size of the names above vendors and trainers.",AT.RefreshVendorIconSizes,250,142)
     sizeSlider("vendorIconSize","Vendor icon",-10,16,64,1,34," px","Change the size of the service icons above vendors and trainers.",AT.RefreshVendorIconSizes,405,142)
-    sizeSlider("friendlyNameSize","Name size",-59,10,26,1,16," pt","Change the font size of the class-colored friendly player names.")
+    sizeSlider("friendlyNameSize","Name size",-59,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
     sizeSlider("friendlyBarWidth","Bar width",-105,32,160,1,64," px","Change how wide friendly player health bars are.")
     sizeSlider("friendlyBarHeight","Bar height",-146,4,26,1,9," px","Change the thickness of friendly player health bars.")
     makeText(nameplates,"GameFontDisableSmall",-186,"Friendly player styling applies outdoors. Vendor and enemy settings are separate.")

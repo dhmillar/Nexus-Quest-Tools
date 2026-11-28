@@ -46,6 +46,7 @@ local function frame(kind,name,parent)
  function f:IsShown()return self.shown end
  function f:SetEnabled(v)self.enabled=v end
  function f:SetScale(v)self.scale=v end
+ function f:SetMinMaxValues(lo,hi)self.min,self.max=lo,hi end
  function f:GetChecked()return rawget(self,"checked") end
  function f:SetChecked(v)self.checked=v end
  function f:SetMotionScriptsWhileDisabled(v)self.motionDisabled=v end
@@ -186,6 +187,11 @@ end
 assert(counts.CheckButton>=25 and counts.Slider==9 and counts.EditBox==1 and counts.Button>=20 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
 assert(captions["Show my position"] and captions["Mute target macro sounds"] and captions["Saved overrides"])
 assert(captions["Place primary macro"]:find("current enemy",1,true))
+local friendlySlider=controlsByName["Name size"]
+assert(friendlySlider.kind=="Slider" and friendlySlider.min==0 and friendlySlider.max==26)
+AT.db.friendlyNames=true;AT.db.friendlyBars=true
+friendlySlider.scripts.OnValueChanged(friendlySlider,0)
+assert(AT.db.friendlyNameSize==0 and AT.db.friendlyNames and AT.db.friendlyBars)
 local resets=0
 function AT.ResetTownServicesPosition()resets=resets+1 end
 assert(serviceToggle)

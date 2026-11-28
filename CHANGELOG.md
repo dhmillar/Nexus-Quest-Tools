@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.350 - 2026-11-28
+
+- Friendly player name size can now go to 0 to hide names without disabling Friendly Names or Friendly Bars.
+
 ## 1.5.349 - 2026-11-28
 
 - Moved Pet Bar, size and percentage controls, extended range, and the friendly pet list to Classes > Smart Buff. Hunter Deadzone stays under Hunter.
