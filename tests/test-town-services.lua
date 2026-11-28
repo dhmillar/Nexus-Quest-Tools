@@ -20,11 +20,15 @@ C_Map={
     GetBestMapForUnit=function()return map end,
     GetMapInfo=function(id)
         if id==500 then return {mapType=5,parentMapID=1453,name="Mage Quarter"} end
+        if id==501 then return {mapType=5,parentMapID=1444,name="Feathermoon Stronghold"} end
         return {mapType=3,name="Mock "..id}
     end,
-    GetPlayerMapPosition=function()return v(x,y)end,
+    GetPlayerMapPosition=function(m)
+        if m==501 then return end
+        return v(x,y)
+    end,
     GetMapWorldSize=function()return 1000,1000 end,
-    GetWorldPosFromMapPos=function(id,p) local a,b=p:GetXY();return id==40 and 7 or 1,v(a*1000,b*1000) end,
+    GetWorldPosFromMapPos=function(id,p) local a,b=p:GetXY();return (id==40 or id==1444) and 7 or 1,v(a*1000,b*1000) end,
     CanSetUserWaypointOnMap=function()return nativeAllowed end,
     SetUserWaypoint=function(p)pin=p end,GetUserWaypoint=function()return pin end,ClearUserWaypoint=function()pin=nil;super=false end,
 }
@@ -32,6 +36,8 @@ UiMapPoint={CreateFromCoordinates=function(id,a,b)return {uiMapID=id,position=v(
 C_SuperTrack={SetSuperTrackedUserWaypoint=function(s)super=s end,IsSuperTrackingUserWaypoint=function()return super end,
     GetSuperTrackedQuestID=function()return quest end}
 function IsInInstance()return inInstance end
+function GetSubZoneText()return map==501 and "Feathermoon Stronghold" or "" end
+function GetRealZoneText()return map==501 and "Feralas" or "" end
 function UnitFactionGroup()return "Alliance" end
 Enum={UIMapType={Zone=3,Micro=5},FlightPathState={Current=0,Reachable=1,Unreachable=2}}
 C_TaxiMap={GetTaxiNodesForMap=function(id)
@@ -52,19 +58,25 @@ local function frame(kind,name,parent)
     function f:GetHeight()return self.h end
     function f:GetCenter()return self.x,self.y end
     function f:SetPoint(...) self.point={...} end
+    function f:SetTexture(t)self.texture=t end
     function f:SetText(t)self.text=t end
     function f:IsShown()return self.show end
     function f:Show()self.show=true end
     function f:Hide()self.show=false;if self.scripts.OnHide then self.scripts.OnHide(self) end end
     function f:SetShown(show)self.show=show end
     function f:SetResizable(yes)self.resize=yes end
+    function f:SetEnabled(yes)self.enabled=yes end
+    function f:SetDesaturated(yes)self.desaturated=yes end
+    function f:SetAlpha(a)self.alpha=a end
+    function f:SetBackdropColor(r,g,b,a)self.background={r,g,b,a} end
+    function f:SetTextColor(...) self.color={...} end
     function f:StartMoving()self.moving=true end
     function f:StartSizing()self.sizing=true end
     function f:StopMovingOrSizing()self.moving,self.sizing=false,false end
     function f:CreateFontString()return frame("FontString",nil,self)end
     function f:CreateTexture()return frame("Texture",nil,self)end
-    for _,n in ipairs({"SetFont","SetBackdrop","SetBackdropColor","SetBackdropBorderColor","SetTextColor","SetJustifyH",
-        "SetTexture","ClearAllPoints","SetVerticalScroll","SetScrollChild","EnableMouseWheel","EnableMouse","SetFrameStrata",
+    for _,n in ipairs({"SetFont","SetBackdrop","SetBackdropBorderColor","SetJustifyH",
+        "ClearAllPoints","SetVerticalScroll","SetScrollChild","EnableMouseWheel","EnableMouse","SetFrameStrata",
         "SetClampedToScreen","SetMovable","SetResizeBounds","RegisterForDrag","SetWordWrap","SetAllPoints"})do f[n]=noop end
     frames[#frames+1]=f
     return f
@@ -76,13 +88,23 @@ local function fire(e)
 end
 local function button(s)
     for _,f in ipairs(frames) do
-        if f.kind=="Button" and f.title and f.title.text==s and f:IsShown() then return f end
+        if f.kind=="Button" and f.title and f.title.text==s then
+            local p=f
+            while p and p:IsShown() do p=p.parent end
+            if not p then return f end
+        end
     end
 end
 local function click(s)
     local b=assert(button(s),s);b.scripts.OnClick(b)
 end
 
+local verified={}
+assert(loadfile("NQT/ForeverTownPins.lua"))("NQT",verified)
+for _,r in ipairs(verified.TownServiceData) do
+    if r.id==7736 or r.id==7942 then table.insert(AT.TownServiceData,r) end
+end
+AT.db.townServicesWindow={w=492,h=454,x=207,y=100}
 assert(loadfile("NQT/TownServices.lua"))("NQT",AT)
 local nearby=AT.FindTownServices("repair")
 assert(#nearby==2 and nearby[1].name=="Closer in the same world" and math.abs(nearby[1].distance-40)<1e-7)
@@ -92,8 +114,17 @@ assert(AT.FindTownServices("flight")[1].name=="Verified Flight Node")
 AT.ToggleTownServices()
 local main
 for _,f in ipairs(frames) do if f.name=="NQTTownServicesPanel" then main=f end end
-assert(main and main:IsShown() and main.resize)
+assert(main and main:IsShown() and main.resize and main.w==226 and main.h==286,
+    "old two-column window size migrates but keeps its location")
+assert(main.point[4]==207 and main.point[5]==100)
+assert(button("General Goods").ico.texture=="Interface\\Icons\\INV_Crate_01","uses existing crate art")
 assert(button("Innkeeper") and button("Repair") and button("Food and Drink") and button("General Goods") and button("Vendor") and button("Flight Masters"))
+local function header(text)
+    for _,f in ipairs(frames) do if f.kind=="FontString" and f.text==text then return f end end
+end
+assert(header("Nearby Services") and not button("Innkeeper").enabled and button("Innkeeper").ico.desaturated
+    and button("Innkeeper").title.color[1]==.40,"no town or destination does not imply an available button")
+assert(button("Repair").enabled and not button("Repair").ico.desaturated)
 assert(not button("Class Trainer"))
 click("Repair")
 assert(AT.GetTownServiceWaypoint().name=="Closer in the same world" and pin.uiMapID==11 and super)
@@ -102,15 +133,16 @@ function AT.GetQuestNavigationID()return 82,"guide" end
 assert(AT.GetWalkingNavigationID()==-1,"town pick overrides a previously tracked guide giver")
 click("Clear waypoint")
 assert(pin==nil and AT.GetTownServiceWaypoint()==nil and AT.GetWalkingNavigationID()==82)
-main:SetSize(535,460);main.x,main.y=276,121
+main:SetSize(270,395);main.x,main.y=276,121
 click("-");assert(not main.resize and main.h==42)
-click("+");assert(main.resize and main.w==535 and main.h==460 and main.x==276 and main.y==121)
+click("+");assert(main.resize and main.w==270 and main.h==395 and main.x==276 and main.y==121)
 assert(AT.db.townServicesWindow.x==276)
 map=500;fire("ZONE_CHANGED")
 local _,cap=AT.GetTownServiceContext()
-assert(cap==1453 and button("Class Trainer") and button("Mage") and button("Stormwind Harbor"))
+assert(cap==1453 and header("Stormwind City") and button("Class Trainer") and button("Mage") and button("Stormwind Harbor"))
+assert(not button("Stormwind Harbor").enabled,"unresolved capital guard choices remain grey and disabled")
 click("Mage")
-assert(button("Stormwind Mage") and not button("Stormwind Rogue") and not AT.GetTownServiceWaypoint())
+assert(button("Stormwind Mage") and button("Back") and not button("Class Trainer") and not button("Stormwind Rogue") and not AT.GetTownServiceWaypoint())
 nativeAllowed=false
 click("Stormwind Mage")
 assert(AT.GetTownServiceWaypoint().map==1453 and not pin)
@@ -118,13 +150,41 @@ fire("USER_WAYPOINT_UPDATED")
 assert(AT.GetTownServiceWaypoint(),"an unchanged stock event does not clear an addon-only waypoint")
 quest=7;fire("SUPER_TRACKING_CHANGED")
 assert(not AT.GetTownServiceWaypoint(),"a new native quest selection overrides an addon-only waypoint")
+click("Back")
+assert(button("Class Trainer") and not button("Stormwind Mage"))
 click("Stormwind Harbor")
 assert(not AT.GetTownServiceWaypoint(),"unverified service does not guess")
 map=10;fire("ZONE_CHANGED_NEW_AREA")
 assert(button("Repair") and not button("Class Trainer"))
 click("Flight Masters")
 assert(AT.GetTownServiceWaypoint().name=="Verified Flight Node")
+map,x,y,nativeAllowed=501,.307,.434,true
+fire("ZONE_CHANGED_INDOORS")
+local live=AT.FindTownServices("general")
+assert(header("Feathermoon Stronghold") and button("General Goods").enabled and button("Innkeeper").enabled)
+assert(live[1] and live[1].name=="Faralorn" and live[1].map==1444 and live[1].distance<1,
+    "Feathermoon submap with no position recovers the native Feralas chart and exact General Supplies destination")
+click("General Goods")
+assert(AT.GetTownServiceWaypoint().name=="Faralorn" and not button("Back"))
+click("Innkeeper")
+assert(AT.GetTownServiceWaypoint().name=="Innkeeper Shyria" and pin.uiMapID==1444)
+assert(button("Vendor") and not button("Innkeeper Shyria"))
 inInstance=true;fire("PLAYER_ENTERING_WORLD")
 assert(not AT.GetTownServiceWaypoint() and #AT.FindTownServices("flight")==0)
+inInstance=false
+click("X");assert(not main:IsShown())
+AT.db.townServicesAlwaysShow=true
+AT.db.townServicesOpacity=55
+AT.RefreshTownServicesWindow()
+assert(main:IsShown() and not button("X") and button("-") and main.background[4]==.55)
+click("-")
+AT.RefreshTownServicesWindow()
+assert(main.h==42 and button("+") and not button("X"),"appearance refresh does not unminimize")
+AT.RefreshTownServicesWindow()
+assert(main.h==42)
+AT.db.townServicesAlwaysShow=false
+AT.RefreshTownServicesWindow()
+assert(button("X") and button("+") and AT.db.townServicesWindow.min)
+click("X");assert(not main:IsShown())
 print("PASS Town Services: actual window entry, major-city guard topics, six local options, cross-map nearest, faction/world gates, native and addon waypoints, move/resize/minimize and clear")
 

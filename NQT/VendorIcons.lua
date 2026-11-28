@@ -1,7 +1,7 @@
 local _,AT=...
 local base="Interface\\Icons\\"
 local art={
-    innkeeper="INV_Misc_Rune_01", vendor="INV_Misc_Bag_10", general="INV_Misc_Box_01", reagent="INV_Misc_Dust_02", repair="Trade_BlackSmithing",
+    innkeeper="INV_Misc_Rune_01", vendor="INV_Misc_Bag_10", general="INV_Crate_01", reagent="INV_Misc_Dust_02", repair="Trade_BlackSmithing",
     ammo="INV_Ammo_Bullet_01", arrows="INV_Ammo_Arrow_02", weapon="INV_Sword_04",
     portal="Spell_Arcane_PortalStormWind", pet="Ability_Hunter_Pet_Wolf", riding="Spell_Nature_Swiftness",
     stable="Ability_Hunter_BeastCall", food="INV_Misc_Food_11", drink="INV_Drink_07",

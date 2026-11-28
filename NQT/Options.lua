@@ -52,6 +52,7 @@ local function updateState()
     if AT.RefreshHunterDeadzone then AT.RefreshHunterDeadzone() end
     if AT.RefreshPetBar then AT.RefreshPetBar() end
     if AT.RefreshVendorIcons then AT.RefreshVendorIcons() end
+    if AT.RefreshTownServicesWindow then AT.RefreshTownServicesWindow() end
     if AT.RefreshFriendlyDisplay then AT.RefreshFriendlyDisplay() end
     if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
     refreshPanel()
@@ -390,11 +391,12 @@ local function buildPanel()
         "Use a clean, class-colored name above friendly player characters. Only replaces nameplates WoW allows NQT to change.")
     option(nameplates, "friendlyBars", "Friendly Bars", -107,
         "Use a slim, class-colored health bar above friendly player characters. Enable Friendly Names as well to show both.")
-    local function friendlySlider(key,caption,y,minimum,maximum,step,fallback,suffix,refresh,x,width)
+    local function sizeSlider(key,caption,y,minimum,maximum,step,fallback,suffix,refresh,x,width,page)
+        page=page or nameplates
         x,width=x or 300,width or 220
-        local value=makeText(nameplates,"GameFontHighlightSmall",y,caption)
+        local value=makeText(page,"GameFontHighlightSmall",y,caption)
         value:ClearAllPoints();value:SetPoint("TOPLEFT",x,controlY(y));value:SetWidth(width+5)
-        local slider=CreateFrame("Slider",nil,nameplates,"BackdropTemplate")
+        local slider=CreateFrame("Slider",nil,page,"BackdropTemplate")
         if not slider.SetOrientation then return end
         slider:SetOrientation("HORIZONTAL")
         slider:SetPoint("TOPLEFT",x,controlY(y-18));slider:SetSize(width,11)
@@ -414,15 +416,18 @@ local function buildPanel()
             if apply then apply() end
         end)
     end
-    friendlySlider("vendorNameSize","Vendor name",-10,8,26,1,12," pt",AT.RefreshVendorIconSizes,250,142)
-    friendlySlider("vendorIconSize","Vendor icon",-10,16,64,1,34," px",AT.RefreshVendorIconSizes,405,142)
-    friendlySlider("friendlyNameSize","Name size",-59,10,26,1,16," pt")
-    friendlySlider("friendlyBarWidth","Bar width",-105,32,160,1,64," px")
-    friendlySlider("friendlyBarHeight","Bar height",-146,4,26,1,9," px")
+    sizeSlider("vendorNameSize","Vendor name",-10,8,26,1,12," pt",AT.RefreshVendorIconSizes,250,142)
+    sizeSlider("vendorIconSize","Vendor icon",-10,16,64,1,34," px",AT.RefreshVendorIconSizes,405,142)
+    sizeSlider("friendlyNameSize","Name size",-59,10,26,1,16," pt")
+    sizeSlider("friendlyBarWidth","Bar width",-105,32,160,1,64," px")
+    sizeSlider("friendlyBarHeight","Bar height",-146,4,26,1,9," px")
     makeText(nameplates,"GameFontDisableSmall",-186,"Friendly player styling applies outdoors. Vendor and enemy settings are separate.")
     option(nameplates, "enemyPlayerNames", "Enemy Player Names", -228,
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and the Horde badge require an available plate. Enemy mobs are unchanged.")
-    status = makeText(general, "GameFontHighlightSmall", -132, "")
+    option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-124,
+        "Keep Nearby Services on screen. Use the minus button to minimize it, or turn this setting off to close it.")
+    sizeSlider("townServicesOpacity","Background opacity",-170,20,100,1,98,"%",AT.RefreshTownServicesWindow,19,220,general)
+    status = makeText(general, "GameFontHighlightSmall", -219, "")
     status:SetTextColor(.86,.72,.46)
 
     option(macro, "quietTarget", "Mute target macro sounds", -2)

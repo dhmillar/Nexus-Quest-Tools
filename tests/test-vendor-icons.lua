@@ -212,7 +212,7 @@ function SetCVar(...)cvarWrites=cvarWrites+1;return origSet(...)end
 local lookup=C_NamePlate.GetNamePlateForUnit
 C_NamePlate.GetNamePlateForUnit=function(t)reads=reads+1;return lookup(t) end
 AT.RefreshVendorIcons()
-check(bare,"INV_Misc_Box_01");check(stale,"Trade_Engineering")
+check(bare,"INV_Crate_01");check(stale,"Trade_Engineering")
 assert(not overlays[nonVendor] and cvarWrites==0 and reads<=120,"bounded initial recovery with player and settings safeguards")
 event:event("NAME_PLATE_UNIT_REMOVED",bareToken);assert(not overlays[bare].shown)
 print("PASS rediscovered stock vendor/trainer frames with missing and stale tokens, without changing nameplate settings")
@@ -222,7 +222,7 @@ print("PASS rediscovered stock vendor/trainer frames with missing and stale toke
 local oldToken,shared=npc(34,"First Vendor","General Goods")
 local newToken=npc(35,"Second Vendor","Reagents")
 event:event("NAME_PLATE_UNIT_ADDED",oldToken)
-check(shared,"INV_Misc_Box_01")
+check(shared,"INV_Crate_01")
 plates[oldToken]=nil;plates[newToken]=shared
 event:event("NAME_PLATE_UNIT_ADDED",newToken)
 check(shared,"INV_Misc_Dust_02")

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.331 - 2026-11-28
+
+- Rebuilt Rank Quest's exact dungeon catalog: 398 quests, 402 memberships, and all 28 dungeon families represented. Correctly handles shared quests, renamed wings, and outdoor-only chain steps.
+- Nearby Services is now a compact single-column, movable, resizable, minimizable panel. It shows the town name where known, greys out unavailable services, and retains its position and size.
+- New General options keep Nearby Services on screen and control the background opacity. The pinned panel keeps the minus button and hides the close button.
+- Added Faralorn and Innkeeper Shyria in Feathermoon Stronghold; General Goods/Supplies now uses stock crate artwork instead of the blank texture.
+
 ## 1.5.330 - 2026-11-28
 
 - Added a Nameplates settings tab for Vendor Icons, Friendly Names, Friendly Bars and Enemy Player Names, with their size controls.

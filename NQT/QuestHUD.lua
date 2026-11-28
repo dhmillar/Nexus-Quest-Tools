@@ -126,7 +126,7 @@ local function playerDungeon(rawMap)
         end
         return root,call(AT.ForeverDungeonName,nil,name) or name,true
     end
-    if root then return root,name,true end
+    if root then return root,call(AT.ForeverDungeonName,nil,name) or name,true end
 end
 local function nativeDungeonIndex()
     local map=call(M and M.GetBestMapForUnit,"player")
@@ -173,8 +173,13 @@ end
 local function dungeonFor(row,index,poiName,currentName)
     if call(AT.IsForeverOutdoorQuest,row.id)==true then return end
     -- Exact Forever quest IDs outrank generic client tags and pickup headers.
-    local verified=call(AT.ForeverDungeonForQuest,row.id)
-    if verified then return verified end
+    local verified=call(AT.ForeverDungeonsForQuest,row.id)
+    if is(verified,"table") and #verified>0 then
+        local preferred=call(AT.ForeverDungeonName,nil,currentName) or currentName
+        return call(AT.ForeverDungeonForQuest,row.id,preferred),verified
+    end
+    local legacy=call(AT.ForeverDungeonForQuest,row.id)
+    if legacy then return legacy end
     local tag=field(call(Q.GetQuestTagInfo,row.id),"tagID")
     local tags=Enum and Enum.QuestTag
     if tags and (tag~=nil and (tag==tags.Raid or tag==tags.Raid10 or tag==tags.Raid25 or tag==tags.HeroicRaid)) then return end
@@ -185,7 +190,7 @@ local function dungeonFor(row,index,poiName,currentName)
     local _,destination=nativeDungeon(row.targetMap)
     if destination and index[destination]~=false then return canonical(destination) end
     -- Exact dungeon-map POIs are valid evidence; a generic dungeon tag is not.
-    if poiName and index[poiName]~=false then return poiName end
+    if poiName and index[poiName]~=false then return canonical(poiName) end
     -- New instances can be absent from the native Dungeon UI-map index.
     -- An exact, known quest-log header still identifies the instance.
     if known~=false then return call(AT.ForeverDungeonName,nil,row.header) end
@@ -335,6 +340,11 @@ local function build(zoneID,zoneName)
             existing.kind=kind
         end
     end
+    local function associateDungeon(name,row)
+        local bucket=result.dungeons[name]
+        if not bucket then bucket={key=name,name=name,rows={}};result.dungeons[name]=bucket end
+        bucket.rows[row.id]={row=row,kind="dungeon"}
+    end
     local ownLog,nativeTotal=allQuestLog()
     for qid,source in pairs(ownLog) do
         local entry,header,i=source.info,source.header,source.index
@@ -366,12 +376,11 @@ local function build(zoneID,zoneName)
                 local target=call(Q.GetNextWaypoint,qid)
                 row.destination=zone(target)
                 row.targetMap=target
-                local instance=dungeonFor(row,nameIndex,insidePOI[qid] and instanceName or nil,instanceName)
+                local instance,memberships=dungeonFor(row,nameIndex,insidePOI[qid] and instanceName or nil,instanceName)
                 if instance then
                     row.dungeon=instance
-                    local bucket=result.dungeons[instance]
-                    if not bucket then bucket={key=instance,name=instance,rows={}};result.dungeons[instance]=bucket end
-                    bucket.rows[qid]={row=row,kind="dungeon"}
+                    row.dungeons=memberships or {instance}
+                    for _,name in ipairs(row.dungeons) do associateDungeon(name,row) end
                 end
                 local accepted=origins[qid]
                 local origin=not id(accepted) and bundledOrigin(qid)
@@ -410,9 +419,7 @@ local function build(zoneID,zoneName)
                 for key,bucket in pairs(result.zones) do
                     if bucket.rows[qid] then memberships[key]={name=bucket.name,kind=bucket.rows[qid].kind} end
                 end
-                local instance
-                for name,bucket in pairs(result.dungeons) do if bucket.rows[qid] then instance=name; break end end
-                nextRetention[qid]={row=row,memberships=memberships,instance=instance}
+                nextRetention[qid]={row=row,memberships=memberships,instances=row.dungeons}
             end
         end
         for qid,held in pairs(partyRetained) do
@@ -425,12 +432,7 @@ local function build(zoneID,zoneName)
                     row.turnedIn=partyTurnedIn[qid]==true
                     result.rows[qid]=row
                     for key,membership in pairs(held.memberships) do associate(key,membership.name,row,membership.kind) end
-                    if held.instance then
-                        local name=held.instance
-                        local bucket=result.dungeons[name]
-                        if not bucket then bucket={key=name,name=name,rows={}};result.dungeons[name]=bucket end
-                        bucket.rows[qid]={row=row,kind="dungeon"}
-                    end
+                    for _,name in ipairs(held.instances or {}) do associateDungeon(name,row) end
                     keep[qid]=true
                     nextRetention[qid]=held
                 end
@@ -2222,7 +2224,7 @@ local function groupQuestEntries(result,entries,scope)
         end
         for qid,e in pairs(bucket.rows) do
             local rank=priority or (zoneBranchPriority[e.kind] or 0)
-            local exactDungeon=prefix=="dungeon" and call(AT.ForeverDungeonForQuest,qid)==name
+            local exactDungeon=prefix=="dungeon" and call(AT.ForeverDungeonForQuest,qid,name)==name
             local old=best[qid]
             if not old or exactDungeon and not old.exactDungeon
                 or exactDungeon==old.exactDungeon and (hits>old.hits or (hits==old.hits and

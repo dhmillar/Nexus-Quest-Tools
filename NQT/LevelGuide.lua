@@ -659,6 +659,18 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if p.kind=="dungeon" then score.fits=score.availableHere and (p.inBand or level>=p.lo and level<=p.hi) end
                     score.efficiency=score.potential/sqrt(score.work)
                     p.quests[#p.quests+1]=score
+                    if p.kind=="dungeon" then
+                        for _,name in ipairs(safe(AT.ForeverDungeonsForQuest,q) or {}) do
+                            local also=dungeons[dungeonKey(name)]
+                            if also and also~=p then
+                                local copy={}
+                                for k,v in pairs(score) do copy[k]=v end
+                                copy.giver=chooseGiver(q,also,side,nativeStarts[q] or observedStarts[q])
+                                copy.fits=copy.availableHere and (also.inBand or level>=also.lo and level<=also.hi)
+                                also.quests[#also.quests+1]=copy
+                            end
+                        end
+                    end
                 end
             end
         end

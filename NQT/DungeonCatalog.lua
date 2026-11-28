@@ -1,22 +1,42 @@
 local _,AT=...
--- The nine Forever launch dungeons. Instance IDs are not UI-map IDs.
--- Quest membership was audited against the installed DungeonJournal 2.1.5
--- (including updates) and QuestieDB 1.1.6. Store identifiers only.
+-- Exact membership plus independently confirmed prerequisites that start
+-- inside. IDs only: updated Forever Dungeon Journal data and the bundled
+-- Forever quest cache (with its exact dungeon category and dungeon tag).
+-- Instance IDs are not UI-map IDs or quest-category IDs.
 local catalog={
+    [389]={"Ragefire Chasm",{5722,5723,5724,5725,5728,5761}},
+    [36]={"Deadmines",{166,167,168,214,373,1654,2040,92753}},
+    [43]={"Wailing Caverns",{914,959,962,1486,1487,1491,6981}},
+    [33]={"Shadowfang Keep",{1013,1014,1098,1654,1740,78307}},
+    [34]={"Stockade",{377,378,386,387,388,391}},
+    [48]={"Blackfathom Deeps",{971,1198,1199,1200,1275,1654,1740,6561,6563,6564,6565,6921,6922}},
+    [90]={"Gnomeregan",{2841,2904,2922,2924,2926,2928,2929,2930,2945,2948,2950,2951,2962}},
+    [47]={"Razorfen Kraul",{1101,1102,1109,1142,1144,1221,6522,79442,96016}},
+    [189]={"Scarlet Monastery",{1048,1049,1050,1051,1053,1113,1160,1951,78699,79946,79963,79970,96800}},
+    [129]={"Razorfen Downs",{3341,3523,3525,3636,6521,6626,96773,97196}},
+    [70]={"Uldaman",{17,704,709,721,722,1139,1360,1956,2200,2201,2202,2204,2240,2278,2279,2280,2283,2284,2339,2341,2342,2361,2398,2418,2439}},
+    [209]={"Zul'Farrak",{2768,2769,2770,2846,2861,2864,2865,2936,2991,3042,3527,80411,82084,96770,96775}},
+    [349]={"Maraudon",{7028,7029,7041,7044,7046,7064,7065,7066,7067,7068,7070,81790,93404,96776}},
+    [109]={"Sunken Temple",{1445,1446,1475,3373,3446,3447,3528,4143,4146,8232,8236,8250,8253,8254,8257,8413,8418,8422,8425,9053}},
+    [230]={"Blackrock Depths",{3801,3802,3907,3981,3982,4001,4003,4004,4024,4063,4081,4082,4083,4123,4126,4132,4134,4136,4201,4241,4242,4263,4264,4282,4286,4322,4341,4342,4361,4362,4363,7201,7604,7848,9015,81790,82062,97197}},
+    [229]={"Blackrock Spire",{4701,4724,4729,4734,4735,4742,4743,4764,4766,4768,4769,4788,4862,4866,4867,4903,4974,4981,4982,4983,5001,5002,5047,5081,5089,5102,5127,5160,6502,6569,6602,7761,8966,8989,8995}},
+    [429]={"Dire Maul",{1193,1318,5247,5250,5518,5525,5526,5528,7441,7461,7462,7463,7481,7482,7483,7484,7485,7488,7489,7498,7499,7500,7501,7502,7503,7504,7505,7506,7507,7508,7631,7643,7703,7877,8948,8949,8950,8967,8990,84548,84549,84550,84555,98830}},
+    [329]={"Stratholme",{5122,5125,5212,5213,5214,5243,5251,5262,5263,5281,5282,5463,5848,6163,8945,8968,8991}},
+    [289]={"Scholomance",{4771,5341,5343,5382,5383,5384,5466,5515,5529,5531,5582,7629,7647,8258,8969,8992,97169}},
     [3065]={"Hall of Thanes",{96393,96394,96395,96403,98423}},
     [2999]={"Ruins of Lordaeron",{92401,92415,92421,92422,95189,95195,95204,95216,95250,97288}},
-    [2998]={"Excavation Site: Wetlands",{95646,95647,95682,95697,95772,95795,95809,98815,98823,98824}},
+    [2998]={"Excavation Site: Wetlands",{95646,95647,95664,95682,95697,95772,95795,95809,98815,98823,98824}},
     [2959]={"City of Dalaran",{92456,92457,92458,92489,96984,96986,96987,96988}},
     [2970]={"The Drowned City",{95775,95776,95787,95788,95789,95791,95798,95799,96078,96774,97130}},
-    [3039]={"Krol'dok Stronghold",{94968,94972,94974,94975,94981,94982,94983,94984,94998,96771}},
+    [3039]={"Krol'dok Stronghold",{94968,94972,94973,94974,94975,94980,94981,94982,94983,94984,94998,96771}},
     [2994]={"Alcaz Prison",{95262,95263,95309,95454,95483,96332,96334,96335,96337,96376,96377,96381,96772}},
     [2974]={"Blackmaw Hold",{92065,92066,92067,92069,92070,92343,92344,96246,97173,97198,97327,99187}},
     [3001]={"Shaper's Terrace",{95790,95924,95925,95926,95928,97049}},
 }
--- Blizzard Nov. 17 hotfix explicitly removed dungeon membership.
-function AT.IsForeverOutdoorQuest(questID)
-    return questID==93604
-end
+-- Related chain steps whose pickup and objective are outside an instance,
+-- synthetic journal entries, and Blizzard's explicit outdoor correction.
+local outdoors={}
+for _,qid in ipairs({707,1394,1489,1490,1782,1806,1848,2440,2843,3765,4002,4121,4122,4128,4133,4299,4324,4907,5961,6141,6562,7492,7494,8151,8233,8415,8417,9030,9063,93604,95140,98325}) do outdoors[qid]=true end
 local quests,names={},{}
 local function ordinary(value)
     return not issecretvalue or not issecretvalue(value)
@@ -28,18 +48,42 @@ end
 for _,entry in pairs(catalog) do
     names[key(entry[1])]=entry[1]
     for _,qid in ipairs(entry[2]) do
-        if quests[qid]==nil then quests[qid]=entry[1]
-        elseif quests[qid]~=entry[1] then quests[qid]=false end
+        assert(not outdoors[qid],"dungeon exclusion conflict")
+        local list=quests[qid]
+        if not list then list={};quests[qid]=list end
+        list[#list+1]=entry[1]
     end
 end
-names["excavation site"]="Excavation Site: Wetlands"
+for _,list in pairs(quests) do table.sort(list) end
+local aliases={
+    ["excavation site"]="Excavation Site: Wetlands",
+    ["temple of atal'hakkar"]="Sunken Temple",["atal'hakkar"]="Sunken Temple",
+    ["lower blackrock spire"]="Blackrock Spire",["upper blackrock spire"]="Blackrock Spire",
+    ["blackrock spire: lower"]="Blackrock Spire",["blackrock spire: upper"]="Blackrock Spire",
+    ["scarlet monastery: graveyard"]="Scarlet Monastery",["scarlet monastery: library"]="Scarlet Monastery",
+    ["scarlet monastery: armory"]="Scarlet Monastery",["scarlet monastery: armoury"]="Scarlet Monastery",
+    ["scarlet monastery: cathedral"]="Scarlet Monastery",
+    ["dire maul: east"]="Dire Maul",["dire maul: north"]="Dire Maul",["dire maul: west"]="Dire Maul",
+    ["stratholme: living"]="Stratholme",["stratholme: undead"]="Stratholme",
+    ["stratholme: service entrance"]="Stratholme",["stockades"]="Stockade",
+}
+for alias,name in pairs(aliases) do names[alias]=name end
 
 function AT.ForeverDungeonName(instanceID,name)
     local entry=ordinary(instanceID) and catalog[instanceID]
     return entry and entry[1] or names[key(name)]
 end
-function AT.ForeverDungeonForQuest(questID)
-    if ordinary(questID) then return quests[questID] or nil end
+function AT.IsForeverOutdoorQuest(questID)
+    return ordinary(questID) and outdoors[questID]==true
+end
+function AT.ForeverDungeonsForQuest(questID)
+    if ordinary(questID) then return quests[questID] end
+end
+function AT.ForeverDungeonForQuest(questID,preferred)
+    local list=AT.ForeverDungeonsForQuest(questID)
+    if not list then return end
+    if preferred then for _,name in ipairs(list) do if name==preferred then return name end end end
+    return list[1]
 end
 
 -- Stock boss names/creature IDs from WoW Forever, cross-checked with DungeonJournal 2.1.5.

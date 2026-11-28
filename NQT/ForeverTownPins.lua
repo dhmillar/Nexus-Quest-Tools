@@ -9617,3 +9617,22 @@ AT.TownGuardMenu={
  },
 }
 -- END NQT town service destinations
+
+-- Feathermoon Stronghold: NQT user's in-game evidence plus Forever Scout
+-- shop inventories and sightings from multiple players confirm the identities.
+-- These approximate approaches are cross-checked against the projected NPC
+-- spawn reference, rather than precision inferred from a rounded sighting:
+-- https://guide.wow4ever.se/en/npc/7942 ; https://guide.wow4ever.se/en/npc/7736
+-- https://forever-tavern.com/npcs/classic/7942-faralorn/
+-- https://forever-tavern.com/npcs/classic/7736-innkeeper-shyria/
+do
+    local function add(id,name,x,y,...)
+        for i=1,select("#",...) do
+            AT.TownServiceData[#AT.TownServiceData+1]={
+                map=1444,id=id,name=name,role=select(i,...),x=x,y=y,faction=1,
+            }
+        end
+    end
+    add(7942,"Faralorn",.3065,.434,"general","vendor")
+    add(7736,"Innkeeper Shyria",.310,.435,"innkeeper","vendor","food")
+end

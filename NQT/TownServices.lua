@@ -10,7 +10,7 @@ cityNames.stormwind=1453
 local categories={
     {"flight","Flight Masters","Ability_Mount_Gryphon_01"},{"innkeeper","Innkeepers","INV_Misc_Rune_01"},
     {"repair","Repair","Trade_BlackSmithing"},{"food","Food and Drink","INV_Misc_Food_11"},
-    {"general","General Goods","INV_Misc_Box_01"},{"vendor","Vendors","INV_Crate_01"},
+    {"general","General Goods","INV_Crate_01"},{"vendor","Vendors","INV_Misc_Bag_10"},
     {"bank","Banks","INV_Misc_Coin_02"},{"auction","Auction Houses","INV_Misc_Coin_01"},
     {"mailbox","Mailboxes","INV_Letter_15"},{"class","Class Trainers","INV_Misc_Book_11"},
     {"profession","Profession Trainers","INV_Misc_Gear_01"},{"weapon","Weapon Masters","INV_Sword_04"},
@@ -158,17 +158,31 @@ local function dataset()
     index={rows=list,byMap=byMap}
     return index
 end
+local function chartPosition(map)
+    local pos=finite(map) and call(C_Map and C_Map.GetPlayerMapPosition,map,"player")
+    local x,y
+    if pos then x,y=call(pos.GetXY,pos) end
+    if point(map,x,y) then return x,y end
+end
 local function player()
     local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
     local instance=call(IsInInstance)
     local capital,info=city(map)
     local area=call(C_Map and C_Map.GetMapInfo,map)
     local name=field(area,"name")
-    local pos=finite(map) and call(C_Map and C_Map.GetPlayerMapPosition,map,"player")
-    local x,y
-    if pos then x,y=call(pos.GetXY,pos) end
-    if not point(map,x,y) then x,y=nil,nil end
-    return map,capital,info,name,x,y,instance
+    local x,y=chartPosition(map)
+    local chart=map
+    -- A settlement/subzone map can be the best UI map yet have no
+    -- coordinates. Ask the game for the same player's parent-chart point.
+    for _=1,6 do
+        if x then break end
+        local parent=field(call(C_Map and C_Map.GetMapInfo,chart),"parentMapID")
+        local parentInfo=finite(parent) and call(C_Map and C_Map.GetMapInfo,parent)
+        if not finite(parent) or parent==chart or not placeKinds[field(parentInfo,"mapType")] then break end
+        chart=parent
+        x,y=chartPosition(chart)
+    end
+    return map,capital,info,name,x,y,instance,chart
 end
 local function addNativeFlights(rows,map,faction)
     local nodes=call(C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap,map)
@@ -198,77 +212,134 @@ function AT.GetTownServiceContext()
     local map,capital,_,zone,x,y,instance=player()
     return map,capital,zone,x,y,instance
 end
-function AT.FindTownServices(role,group)
-    local map,capital,_,_,px,py,instance=player()
-    if not finite(map) or instance or not byRole[role] then return {} end
-    if not capital then
-        local valid=false
-        for _,i in ipairs(localOrder) do if categories[i][1]==role then valid=true;break end end
-        if not valid then return {} end
-    end
-    if not capital and not px then return {} end
+local query
+local function queryServices()
+    local bestMap,capital,_,_,px,py,instance,map=player()
+    if not finite(map) or instance or not capital and not px then return {} end
+    local faction=side()
+    local now=call(GetTime)
+    if query and query.map==map and query.bestMap==bestMap and query.capital==capital
+        and query.px==px and query.py==py and query.faction==faction
+        and (not finite(now) or not finite(query.at) or now-query.at<15) then return query.lists end
+    local localRoles={}
+    for _,i in ipairs(localOrder) do localRoles[categories[i][1]]=true end
     local here,wx,wy=world(map,px,py)
     local width,height=call(C_Map and C_Map.GetMapWorldSize,map)
-    local faction=side()
     local data=dataset()
-    local out,seen,places={},{},{}
-    local filter=clean(group)
+    local lists,places={},{}
+    local parentOrigins={}
+    local current=bestMap
+    for _=1,6 do
+        local parent=field(call(C_Map and C_Map.GetMapInfo,current),"parentMapID")
+        local info=finite(parent) and call(C_Map and C_Map.GetMapInfo,parent)
+        if not finite(parent) or parent==current or not placeKinds[field(info,"mapType")] then break end
+        local x,y=chartPosition(parent)
+        if x then parentOrigins[parent]={x,y} end
+        current=parent
+    end
     local function consider(r)
-        if not inFaction(r,faction) or (r.role~=role and not (role=="vendor" and (r.shop or aliases[r.role]=="vendor"))) then return end
-        if filter~="" and clean(r.group)~=filter and not clean(r.name):find(filter,1,true) then return end
+        if not inFaction(r,faction) or not capital and not localRoles[r.role] and not r.shop and aliases[r.role]~="vendor" then return end
         local cap=r.city or places[r.map]
         if cap==nil then cap=city(r.map) or false; places[r.map]=cap end
         local eligible=capital and cap==capital or not capital and (not cap or r.map==map)
         if not eligible then return end
-        local d
-        if r.map==map and px and finite(width) and width>0 and finite(height) and height>0 then
-            d=math.sqrt(((px-r.x)*width)^2+((py-r.y)*height)^2)
+        local d,x0,y0,w,h
+        if r.map==map then x0,y0,w,h=px,py,width,height
+        elseif parentOrigins[r.map] then
+            x0,y0=unpack(parentOrigins[r.map])
+            w,h=call(C_Map and C_Map.GetMapWorldSize,r.map)
+        end
+        if x0 and finite(w) and w>0 and finite(h) and h>0 then
+            d=math.sqrt(((x0-r.x)*w)^2+((y0-r.y)*h)^2)
         elseif here then
             local id,x,y=world(r.map,r.x,r.y)
             if id==here then d=math.sqrt((x-wx)^2+(y-wy)^2) end
         end
         local rank=d
-        if not capital and r.map==map and not d then
-            -- Rank nearby same-chart positions even when the client cannot
-            -- measure this map. Do not convert the fractions into yards.
-            rank=1800+math.sqrt((px-r.x)^2+(py-r.y)^2)
+        if not capital and x0 and not d then
+            -- Rank same-chart positions without misrepresenting fractions as yards.
+            rank=1800+math.sqrt((x0-r.x)^2+(y0-r.y)^2)
         end
-        if not capital and r.map~=map and (not d or d>1800) then return end
+        if not capital and not x0 and (not d or d>1800) then return end
         if not capital and d and d>1800 then return end
-        local k=r.id and r.id>0 and ("I:"..r.id) or ("N:"..clean(r.name))
-        if r.role=="mailbox" then k=k..":"..r.map..":"..math.floor(r.x*160)..":"..math.floor(r.y*160) end
-        local old=seen[k]
-        if old and (old.rank<=(rank or math.huge)) then return end
-        local result={map=r.map,x=r.x,y=r.y,name=r.name,role=r.role,group=r.group,distance=d,rank=rank or math.huge}
-        if old then out[old.index]=result;result.index=old.index
-        else out[#out+1]=result;result.index=#out end
-        seen[k]=result
+        local result={map=r.map,id=r.id,x=r.x,y=r.y,name=r.name,role=r.role,group=r.group,distance=d,rank=rank or math.huge}
+        local function collect(kind)
+            local rows=lists[kind] or {};lists[kind]=rows
+            rows[#rows+1]=result
+        end
+        if capital or localRoles[r.role] then collect(r.role) end
+        if r.role~="vendor" and (r.shop or aliases[r.role]=="vendor") then collect("vendor") end
     end
     -- Skip unrelated maps before testing hundreds of normalized rows.
     for m,rows in pairs(data.byMap) do
         local info=call(C_Map and C_Map.GetMapInfo,m)
         local mcap=city(m) or false;places[m]=mcap
-        if m==map or (capital and mcap==capital) or (not capital and here and not mcap and (not info or placeKinds[field(info,"mapType")])) then
+        if m==map or parentOrigins[m] or (capital and mcap==capital) or (not capital and here and not mcap and (not info or placeKinds[field(info,"mapType")])) then
             local id=here and world(m,.5,.5)
-            if m==map or capital or id==here then for _,r in ipairs(rows) do consider(r) end end
+            if m==map or parentOrigins[m] or capital or id==here then for _,r in ipairs(rows) do consider(r) end end
         elseif capital then
             for _,r in ipairs(rows) do if r.city==capital then consider(r) end end
         end
     end
-    if role=="flight" then
+    do
         local native={}
         addNativeFlights(native,map,faction)
+        for m in pairs(parentOrigins) do if m~=map and m~=capital then addNativeFlights(native,m,faction) end end
         if capital and capital~=map then addNativeFlights(native,capital,faction) end
         for _,r in ipairs(native) do consider(r) end
     end
-    table.sort(out,function(a,b)
+    local function nearer(a,b)
         if a.rank~=b.rank then return a.rank<b.rank end
         if a.name~=b.name then return a.name<b.name end
         if a.map~=b.map then return a.map<b.map end
         if a.x~=b.x then return a.x<b.x end
         return a.y<b.y
-    end)
+    end
+    for _,rows in pairs(lists) do table.sort(rows,nearer) end
+    query={map=map,bestMap=bestMap,capital=capital,px=px,py=py,faction=faction,lists=lists,at=now}
+    return lists
+end
+local function inGroup(r,filter)
+    return filter=="" or clean(r.group)==filter or clean(r.name):find(filter,1,true)
+end
+function AT.FindTownServices(role,group)
+    local lists=queryServices()
+    local out,seen={},{}
+    local filter=clean(group)
+    for _,r in ipairs(lists[role] or {}) do
+        if inGroup(r,filter) then
+            local k=r.id and r.id>0 and ("I:"..r.id) or ("N:"..clean(r.name))
+            if r.role=="mailbox" then k=k..":"..r.map..":"..math.floor(r.x*160)..":"..math.floor(r.y*160) end
+            if not seen[k] then out[#out+1]=r;seen[k]=true end
+        end
+    end
     return out
+end
+
+local function townName(capital,zone,lists)
+    if capital and cities[capital] then return cities[capital].name end
+    local sub=call(GetSubZoneText)
+    local function bounded(name) return type(name)=="string" and #name<=100 and clean(name)~="" end
+    local origin=call(GetRealZoneText)
+    if not bounded(sub) or clean(sub)==clean(origin) then sub=nil end
+    local label=sub or bounded(zone) and zone or nil
+    if not label then return "Nearby Services" end
+    local knowsTown=false
+    local normalized=clean(label)
+    for _,name in ipairs({"stronghold","village","camp"," outpost","harbor"," harbour","crossroads"," hold"," lodge",
+        " refuge","station","landing"," town"," keep"," mill","sanctuary"," watch"," post"}) do
+        if normalized:find(name,1,true) then knowsTown=true;break end
+    end
+    local count=0
+    for _,role in ipairs({"innkeeper","repair","food","general","vendor","flight"}) do
+        local first=lists[role] and lists[role][1]
+        if first and first.distance and first.distance<=185 then count=count+1 end
+    end
+    -- Broad zone labels (e.g. Feralas) do not identify a town. A genuine
+    -- subzone name near a covered service, or a strong cluster at that
+    -- subzone, is enough to provide an informative location title.
+    if count>0 and knowsTown or sub and count>=2 then return label end
+    return "Nearby Services"
 end
 
 local tracked,settingWaypoint
@@ -328,7 +399,18 @@ function AT.TrackTownService(r)
     return true
 end
 
-local window,body,title,subtitle,status,catScroll,catBody,listScroll,listBody,grip,minimize,clearButton
+local window,body,title,subtitle,status,catScroll,catBody,listScroll,listBody,grip,minimize,clearButton,backButton,closeButton
+local function pinned()
+    return AT.db and AT.db.enabled~=false and AT.db.townServicesAlwaysShow==true
+end
+local function appearance()
+    local alpha=AT.db and AT.db.townServicesOpacity
+    if not finite(alpha) then alpha=98 end
+    window:SetBackdropColor(.061,.050,.034,math.max(20,math.min(100,alpha))/100)
+    closeButton:SetShown(not pinned())
+    minimize:ClearAllPoints()
+    minimize:SetPoint("TOPRIGHT",pinned() and -9 or -40,-8)
+end
 local categoryButtons,resultButtons={},{}
 local selected,selectedGroup,collapsed,activeMap,activeCapital,results
 local solid="Interface\\Buttons\\WHITE8X8"
@@ -379,8 +461,9 @@ local function remember()
 end
 local function dimensions()
     local d=state()
-    local w=finite(d.w) and math.max(350,math.min(640,d.w)) or 492
-    local h=finite(d.h) and math.max(250,math.min(760,d.h)) or 454
+    local _,capital=AT.GetTownServiceContext()
+    local w=finite(d.w) and math.max(200,math.min(350,d.w)) or 226
+    local h=finite(d.h) and math.max(240,math.min(680,d.h)) or capital and 405 or 286
     return w,h
 end
 local function choose(role,group,activateNearest)
@@ -397,16 +480,19 @@ render=function()
     if map~=activeMap or capital~=activeCapital then
         activeMap,activeCapital,selected,selectedGroup,results=map,capital,nil,nil,nil
     end
-    local loc=capital and cities[capital].name or type(zone)=="string" and zone or "Location unavailable"
-    title:SetText("Town Services")
-    subtitle:SetText(loc..(capital and "  •  City directory" or "  •  Nearby services"))
+    local lists=queryServices()
+    local loc=townName(capital,zone,lists)
+    title:SetText(loc)
+    subtitle:SetText(capital and "Town Services | City directory" or "Town Services | Waypoints")
     if collapsed then return end
-    local width=math.max(350,window:GetWidth())
-    local railWidth=math.max(133,math.min(186,math.floor(width*.35)))
-    catScroll:SetWidth(railWidth)
-    catBody:SetWidth(railWidth)
-    local resultWidth=math.max(155,width-railWidth-40)
-    listBody:SetWidth(resultWidth)
+    local column=math.max(178,window:GetWidth()-24)
+    local showingResults=activeCapital~=nil and selected~=nil
+    if showingResults then results=AT.FindTownServices(selected,selectedGroup) end
+    catScroll:SetShown(not showingResults)
+    listScroll:SetShown(showingResults)
+    backButton:SetShown(showingResults)
+    catBody:SetWidth(column)
+    listBody:SetWidth(column)
     local options={}
     local guard=AT.TownGuardMenu and AT.TownGuardMenu[activeCapital or 0]
     if activeCapital then
@@ -426,23 +512,39 @@ render=function()
         local cat=options[i]
         local b=categoryButtons[i]
         if not b then
-            b=button(catBody,"",function(self)choose(self.role,self.group,true)end);categoryButtons[i]=b
+            b=button(catBody,"",function(self)
+                if self.available then choose(self.role,self.group,true) end
+            end);categoryButtons[i]=b
             b:SetPoint("TOPLEFT",0,-(i-1)*27);b:SetHeight(24)
             local ico=b:CreateTexture(nil,"ARTWORK");ico:SetSize(15,15);ico:SetPoint("LEFT",5,0)
             b.ico=ico
             b.title:ClearAllPoints();b.title:SetPoint("LEFT",25,0)
         end
-        b:SetWidth(railWidth-4);b.role,b.group=cat[1],cat[4]
+        b:SetWidth(column-4);b.role,b.group=cat[1],cat[4]
         b.title:SetText(not activeCapital and mode[cat[1]] or cat[2])
         b.title:ClearAllPoints();b.title:SetPoint("LEFT",cat[5] and 34 or 25,0)
-        b.title:SetWidth(railWidth-(cat[5] and 40 or 31))
+        b.title:SetWidth(column-(cat[5] and 40 or 31))
         if b.title.SetWordWrap then b.title:SetWordWrap(false) end
-        b.title:SetTextColor(selected==cat[1] and selectedGroup==cat[4] and 1 or .86,.76,.47)
-        b.ico:SetTexture("Interface\\Icons\\"..cat[3]);b:Show()
+        local available=false
+        local filter=clean(cat[4])
+        for _,r in ipairs(lists[cat[1]] or {}) do if inGroup(r,filter) then available=true;break end end
+        b.available=available
+        b:SetEnabled(available)
+        if available then
+            b.title:SetTextColor(selected==cat[1] and selectedGroup==cat[4] and 1 or .86,.76,.47)
+            b:SetBackdropColor(.11,.081,.051,.98)
+        else
+            b.title:SetTextColor(.40,.40,.40)
+            b:SetBackdropColor(.075,.075,.075,.96)
+        end
+        b.ico:SetTexture("Interface\\Icons\\"..cat[3])
+        b.ico:SetDesaturated(not available)
+        b.ico:SetAlpha(available and 1 or .45)
+        b:Show()
     end
     for i=#options+1,#categoryButtons do categoryButtons[i]:Hide() end
     catBody:SetHeight(math.max(1,#options*27))
-    local list=results or {}
+    local list=showingResults and results or {}
     local shown=math.min(#list,140)
     for i=1,shown do
         local r=list[i]
@@ -453,7 +555,7 @@ render=function()
             b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7,-5)
             b.detail=label(b,"",9);b.detail:SetPoint("BOTTOMLEFT",7,5);b.detail:SetTextColor(.75,.73,.65)
         end
-        b:SetWidth(resultWidth-3);b.title:SetWidth(resultWidth-17);b.detail:SetWidth(resultWidth-17)
+        b:SetWidth(column-3);b.title:SetWidth(column-17);b.detail:SetWidth(column-17)
         if b.title.SetWordWrap then b.title:SetWordWrap(false);b.detail:SetWordWrap(false) end
         b.result=r
         b.title:SetText(r.name)
@@ -467,8 +569,8 @@ render=function()
     listBody:SetHeight(math.max(1,shown*39))
     clearButton:SetShown(tracked~=nil)
     if tracked then status:SetText("Tracking: "..(tracked.name or "Town service"))
-    elseif selected and shown==0 then status:SetText("No verified destination for this service nearby.")
-    elseif not selected then status:SetText("Choose a service to find a waypoint.")
+    elseif selected and (not results or #results==0) then status:SetText("No verified destination nearby.")
+    elseif not selected then status:SetText("Choose a service for a waypoint.")
     else status:SetText(shown.." "..(shown==1 and "destination" or "destinations").." · Click to track") end
 end
 local function showCollapsed(value)
@@ -479,12 +581,12 @@ local function showCollapsed(value)
     local w,h=dimensions()
     if collapsed then
         window:SetResizable(false)
-        if window.SetResizeBounds then window:SetResizeBounds(242,42,640,760) end
-        window:SetSize(270,42)
+        if window.SetResizeBounds then window:SetResizeBounds(200,42,350,680) end
+        window:SetSize(w,42)
     else
         if not wasCollapsed then remember() end
         window:SetSize(w,h);window:SetResizable(true)
-        if window.SetResizeBounds then window:SetResizeBounds(350,250,640,760) end
+        if window.SetResizeBounds then window:SetResizeBounds(200,240,350,680) end
     end
     minimize.title:SetText(collapsed and "+" or "-")
     body:SetShown(not collapsed);subtitle:SetShown(not collapsed)
@@ -494,6 +596,7 @@ local function setup()
     if window then return true end
     if not CreateFrame or not UIParent then return end
     local d=state()
+    if d.layout~=2 then d.w,d.h,d.layout=nil,nil,2 end
     local w,h=dimensions()
     window=CreateFrame("Frame","NQTTownServicesPanel",UIParent,"BackdropTemplate")
     backdrop(window,.061,.050,.034)
@@ -507,18 +610,29 @@ local function setup()
     header:SetScript("OnDragStart",function()window:StartMoving()end)
     header:SetScript("OnDragStop",function()window:StopMovingOrSizing();remember()end)
     local ico=header:CreateTexture(nil,"ARTWORK");ico:SetSize(22,22);ico:SetPoint("LEFT",10,0);ico:SetTexture("Interface\\Icons\\INV_Crate_01")
-    title=label(header,"Town Services",15,true);title:SetPoint("LEFT",40,0)
+    title=label(header,"Town Services",13,true)
+    title:SetPoint("LEFT",40,0);title:SetPoint("RIGHT",-2,0)
+    if title.SetWordWrap then title:SetWordWrap(false) end
     minimize=button(window,"-",function()showCollapsed(not collapsed)end)
     minimize:SetPoint("TOPRIGHT",-40,-8);minimize:SetSize(26,25)
-    local close=button(window,"X",function()remember();window:Hide()end)
-    close:SetPoint("TOPRIGHT",-9,-8);close:SetSize(26,25)
+    closeButton=button(window,"X",function()
+        if pinned() then return end
+        remember();window:Hide()
+    end)
+    closeButton:SetPoint("TOPRIGHT",-9,-8);closeButton:SetSize(26,25)
+    appearance()
     subtitle=label(window,"",11,true);subtitle:SetPoint("TOPLEFT",13,-46)
     body=CreateFrame("Frame",nil,window)
     body:SetPoint("TOPLEFT",11,-68);body:SetPoint("BOTTOMRIGHT",-12,11)
     catScroll,catBody=scroll(body);listScroll,listBody=scroll(body)
-    catScroll:SetPoint("TOPLEFT");catScroll:SetPoint("BOTTOMLEFT",0,30)
-    listScroll:SetPoint("TOPLEFT",catScroll,"TOPRIGHT",8,0);listScroll:SetPoint("BOTTOMRIGHT",-4,30)
-    status=label(body,"",10);status:SetPoint("BOTTOMLEFT",1,6);status:SetPoint("BOTTOMRIGHT",-104,6)
+    catScroll:SetPoint("TOPLEFT");catScroll:SetPoint("BOTTOMRIGHT",-2,48)
+    listScroll:SetPoint("TOPLEFT");listScroll:SetPoint("BOTTOMRIGHT",-2,48)
+    status=label(body,"",10);status:SetPoint("BOTTOMLEFT",1,29);status:SetPoint("BOTTOMRIGHT",-3,29)
+    backButton=button(body,"Back",function()
+        selected,selectedGroup,results=nil,nil,nil
+        render()
+    end)
+    backButton:SetPoint("BOTTOMLEFT",0,0);backButton:SetSize(53,23);backButton:Hide()
     if status.SetWordWrap then status:SetWordWrap(false) end
     clearButton=button(body,"Clear waypoint",function()stopTrack(true)end)
     clearButton:SetPoint("BOTTOMRIGHT",-12,0);clearButton:SetSize(89,23)
@@ -531,6 +645,16 @@ local function setup()
     grip:SetScript("OnDragStart",function()if not collapsed then window:StartSizing("BOTTOMRIGHT") end end)
     grip:SetScript("OnDragStop",function()window:StopMovingOrSizing();remember()end)
     window:SetScript("OnSizeChanged",function() if body and not collapsed then render() end end)
+    local updateAt=0
+    window:SetScript("OnUpdate",function(_,elapsed)
+        if collapsed then return end
+        updateAt=updateAt+elapsed
+        if updateAt<1.25 then return end
+        updateAt=0
+        local prior=query and query.lists
+        local current=queryServices()
+        if current~=prior then render() end
+    end)
     window:SetScript("OnHide",function()window:StopMovingOrSizing()end)
     window:Hide()
     showCollapsed(d.min==true)
@@ -547,6 +671,7 @@ local function setup()
                 or finite(quest) and quest>0 and quest~=tracked.quest then stopTrack(false) end
         end
         if e=="ZONE_CHANGED" or e=="ZONE_CHANGED_NEW_AREA" or e=="PLAYER_ENTERING_WORLD" or e=="ZONE_CHANGED_INDOORS" then
+            query=nil
             if tracked and call(IsInInstance)==true then stopTrack(false) end
             if selected and window:IsShown() then results=AT.FindTownServices(selected,selectedGroup) end
             render()
@@ -554,12 +679,30 @@ local function setup()
     end)
     return true
 end
-function AT.ToggleTownServices()
-    if not setup() then return end
-    if window:IsShown() then remember();window:Hide()
-    else
-        activeMap,activeCapital,selected,selectedGroup,results=nil,nil,nil,nil,nil
-        window:Show()
-        render()
+local function show()
+    activeMap,activeCapital,selected,selectedGroup,results=nil,nil,nil,nil,nil
+    query=nil
+    window:Show()
+    render()
+end
+function AT.RefreshTownServicesWindow()
+    if AT.db and AT.db.enabled==false then
+        if window and window:IsShown() then remember();window:Hide() end
+        return
     end
+    if not window and (not pinned() or not setup()) then return end
+    appearance()
+    if pinned() and not window:IsShown() then show()
+    else render() end
+end
+function AT.ToggleTownServices()
+    if AT.db and AT.db.enabled==false or not setup() then return end
+    appearance()
+    if window:IsShown() then
+        if pinned() then
+            if collapsed then showCollapsed(false) end
+            return
+        end
+        remember();window:Hide()
+    else show() end
 end

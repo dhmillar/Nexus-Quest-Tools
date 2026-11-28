@@ -2697,8 +2697,8 @@ do
     local ids={{isHeader=true,title="Stranglethorn Vale"},{questID=701,title="Zone share"},
         {questID=95789,title="Shady Saltseers"},{questID=95309,title="Alcaz quest"},
         {questID=702,title="Unshareable"},{questID=703,title="Hidden",isHidden=true},
-        {isHeader=true,title="Duskwood"},{questID=704,title="Other zone"}}
-    local picked,group,blocked,done=704,true,nil
+        {isHeader=true,title="Duskwood"},{questID=970004,title="Other zone"}}
+    local picked,group,blocked,done=970004,true,nil
     local queue,attempts,notices={},{},{}
     local now=100
     local held={party1={},party2={}}
@@ -2746,9 +2746,9 @@ do
         option.scripts.OnClick(option)
         while #queue>0 do local fn=table.remove(queue,1);now=now+4;fn() end
         assert(table.concat(attempts,",")==expected,table.concat(attempts,",").." != "..expected)
-        assert(picked==704,"quest list selection must be restored")
+        assert(picked==970004,"quest list selection must be restored")
     end
-    runBatch("Share All Quests","701,95789,95309,704")
+    runBatch("Share All Quests","701,95789,95309,970004")
     AT.BrowseQuestHUD(2)
     runBatch("Share Zone Quests","701,95789,95309")
     runBatch("Share All Dungeon Quests","95789,95309")
@@ -2779,9 +2779,9 @@ do
     AT.GetShareQuestStart=function(q)
         if q==95789 then return "Starts at: Dockmaster  |  Riverglades 35.2, 41.0" end
     end
-    AT.char.zoneQuestOrigins[704]=nil
+    AT.char.zoneQuestOrigins[970004]=nil
     local priorWP=C_QuestLog.GetNextWaypoint
-    C_QuestLog.GetNextWaypoint=function(q) if q==704 then return 2,.5,.5 end if priorWP then return priorWP(q) end end
+    C_QuestLog.GetNextWaypoint=function(q) if q==970004 then return 2,.5,.5 end if priorWP then return priorWP(q) end end
     find("Share Verify").scripts.OnClick()
     local startSeen,unknownSeen
     for _,obj in ipairs(objs) do
@@ -2789,7 +2789,7 @@ do
             startSeen=true
             assert(obj.title:GetText()=="[41] Shady Saltseers" and obj.source:GetText():find("Dockmaster",1,true))
             assert(obj.detail:GetText():find("Kara-A",1,true))
-        elseif obj.qid==704 and obj.source and obj:IsVisible() then
+        elseif obj.qid==970004 and obj.source and obj:IsVisible() then
             unknownSeen=true
             assert(obj.source:GetText()=="Start location unknown  |  Objective: Duskwood","an objective is not a pickup location")
         end
@@ -2801,7 +2801,7 @@ do
         end
     end
     assert(not offer(701) and not offer(95309),"known held plus unavailable party member is not a confirmed candidate")
-    assert(offer(95789) and offer(704),"verified missing quest gets its own Share button")
+    assert(offer(95789) and offer(970004),"verified missing quest gets its own Share button")
     local b=offer(95789);b.scripts.OnClick()
     assert(attempts[1]==95789 and not offer(95789),"pending offer is not offered twice")
     local function pendingRow(q)
@@ -2816,19 +2816,19 @@ do
     assert(not offer(95789) and not pendingRow(95789),"accepted quest drops from the list on refresh")
     ERR_QUEST_PUSH_INVALID_S="%s is not eligible for that quest."
     ERR_QUEST_PUSH_ALREADY_DONE_S="%1$s has completed that quest."
-    b=offer(704);b.scripts.OnClick()
-    assert(attempts[2]==704)
+    b=offer(970004);b.scripts.OnClick()
+    assert(attempts[2]==970004)
     watch.scripts.OnEvent(watch,"UI_ERROR_MESSAGE",461,"Kara-A has completed that quest.")
     assert(notices[#notices]:find("Kara-A already completed",1,true))
     now=now+30;areaTick()
-    assert(not offer(704),"reported completed quest stays off the list beyond pending expiry")
+    assert(not offer(970004),"reported completed quest stays off the list beyond pending expiry")
     assert(not offer(95789),"accepted quest stays off after pending expiry")
     held.party1[95309]=false
     areaTick();b=assert(offer(95309));b.scripts.OnClick()
     watch.scripts.OnEvent(watch,"CHAT_MSG_SYSTEM","Kara-A is not eligible for that quest.")
     assert(notices[#notices]:find("Kara-A is not eligible",1,true))
     now=now+30;areaTick();assert(not offer(95309))
-    assert(picked==704)
+    assert(picked==970004)
     print("PASS Share Verify buttons: confirmed missing only, live accept, localized completion and ineligibility feedback, suppression, and selection restoration")
 
     now=now+30
@@ -2871,4 +2871,62 @@ do
     assert(not inlineArrow() and inlineText(row,"Kara-A  1/3"),"accepted party member returns to progress display")
     print("PASS inline party share respects toggle, shows readable red missing status, sends through native share and restores accepted progress")
     print("PASS bulk quest sharing through the green toolbar menu: all scopes, no hidden quests, native eligibility, pacing, selection restore, blocked and cancelled")
+end
+
+do
+    -- Exact IDs must work outside the instance with outdoor/missing headers,
+    -- no native map hints, and no external journal addon loaded.
+    local base=entries
+    local doneBefore=IsInInstance
+    local beforeWP=C_QuestLog.GetNextWaypoint
+    local beforeTags=C_QuestLog.GetQuestTagInfo
+    local beforeTotal=C_QuestLog.GetNumQuestLogEntries
+    local beforeInfo=C_QuestLog.GetInfo
+    local idCount,pairCount,groupCount=0,0,0
+    local groups={}
+    local supported={}
+    for q=1,100000 do
+        local memberships=AT.ForeverDungeonsForQuest(q)
+        if memberships then
+            idCount=idCount+1
+            supported[#supported+1]=q
+            for _,g in ipairs(memberships) do
+                if not groups[g] then groups[g]=true;groupCount=groupCount+1 end
+                pairCount=pairCount+1
+            end
+        end
+    end
+    assert(idCount==398 and pairCount==402 and groupCount==28)
+    IsInInstance=function()return false,"none"end
+    C_QuestLog.GetNextWaypoint=function()return 1 end
+    C_QuestLog.GetQuestTagInfo=function()return nil end
+    C_QuestLog.GetNumQuestLogEntries=function()return #entries end
+    C_QuestLog.GetInfo=function(i)return entries[i] end
+    for i=1,#supported,30 do
+        entries={{isHeader=true,title="Wrong outdoor section"}}
+        for j=i,math.min(i+29,#supported) do
+            local q=supported[j];entries[#entries+1]={questID=q,title="Catalog quest "..q}
+        end
+        local m=AT.BuildQuestHUDModel(1,"Test zone")
+        for _,entry in ipairs(entries) do if entry.questID then
+            for _,group in ipairs(AT.ForeverDungeonsForQuest(entry.questID)) do
+                assert(m.dungeons[group] and m.dungeons[group].rows[entry.questID],"unfiled dungeon quest "..entry.questID)
+            end
+        end end
+    end
+    assert(AT.ForeverDungeonForQuest(94973)=="Krol'dok Stronghold")
+    assert(AT.ForeverDungeonForQuest(95664)=="Excavation Site: Wetlands")
+    assert(AT.ForeverDungeonForQuest(6522)=="Razorfen Kraul")
+    assert(AT.ForeverDungeonForQuest(1654,"Blackfathom Deeps")=="Blackfathom Deeps")
+    assert(AT.ForeverDungeonForQuest(1654,"Shadowfang Keep")=="Shadowfang Keep")
+    assert(AT.ForeverDungeonForQuest(1740,"Shadowfang Keep")=="Shadowfang Keep")
+    assert(AT.ForeverDungeonForQuest(81790,"Maraudon")=="Maraudon")
+    assert(not AT.ForeverDungeonForQuest(1806) and AT.IsForeverOutdoorQuest(1806))
+    assert(not AT.ForeverDungeonForQuest(95140) and AT.IsForeverOutdoorQuest(95140))
+    assert(AT.ForeverDungeonName(34,"Localized client label")=="Stockade")
+    assert(AT.ForeverDungeonName(nil,"Dire Maul: East")=="Dire Maul")
+    assert(AT.ForeverDungeonName(nil,"The Temple of Atal'Hakkar")=="Sunken Temple")
+    entries,IsInInstance,C_QuestLog.GetNextWaypoint,C_QuestLog.GetQuestTagInfo=base,doneBefore,beforeWP,beforeTags
+    C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo=beforeTotal,beforeInfo
+    print("PASS 398 exact quests file in their 28 dungeon families from any zone; 402 memberships, wings, multi-dungeon quests and outdoor exclusions")
 end
