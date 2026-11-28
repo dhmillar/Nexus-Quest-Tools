@@ -99,7 +99,8 @@ assert(AT.worldStatus=="turnin_missing" and not AT.snapshot and not bearing.show
 AT.GetFocusedQuestRoutePoint=goodTurnInPoint
 AT.GetFocusedQuestWalkingPath=function()return nil,nil,"planning" end
 t=t+1;AT.RefreshQuestRoute()
-assert(AT.worldStatus=="planning","six yards in a straight line is not proof of arrival while planning")
+assert(AT.worldStatus=="planning" and not bearing.shown and not AT.snapshot,
+ "planning neither draws a direct shortcut nor treats proximity as arrival")
 AT.GetFocusedQuestWalkingPath=goodTurnInPlanner
 t=t+1;AT.RefreshQuestRoute()
 assert(AT.worldStatus=="routed" and AT.snapshot.path)

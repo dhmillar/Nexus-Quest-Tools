@@ -367,7 +367,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             a,b=u,v
         end
         if used>0 then
-            text=(waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
+            text=(path.nearbyApproach and "WALK TO NEARBY APPROACH" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
             if turnIn then
                 local _,_,_,provenance=call(AT.GetQuestRouteDisplayPoint,quest)
                 if provenance=="recorded NPC location" then text=text.."  |  RECORDED NPC" end
@@ -400,7 +400,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             x,y,source,provenance=objective(quest,id,guide)
         end
         if x then
-            text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE") .. "  |  NO WALKING LINE ON THIS MAP"
+            local calculating=status=="planning" or status=="replan" or status=="loading"
+            text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE") .. (calculating and "  |  PLANNING WALKING ROUTE" or "  |  NO WALKING LINE ON THIS MAP")
             local player=call(C_Map.GetBestMapForUnit,"player")
             local comparable=player==source
             -- A cross-zone turn-in may be visible on a shared parent map.
@@ -410,7 +411,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                 local kinds=Enum and Enum.UIMapType
                 comparable=mapWise~=nil or root and (root.mapType==(kinds and kinds.Continent or 2))
             end
-            if not waypoint and status~="interior" and finite(player) and comparable and outdoor(player)
+            if not calculating and not waypoint and status~="interior" and finite(player) and comparable and outdoor(player)
                 and not (IsIndoors and IsIndoors()) and C_Map.GetPlayerMapPosition then
                 local p=C_Map.GetPlayerMapPosition(player,"player")
                 if clean(p) and p then

@@ -187,6 +187,20 @@ local function acceptPath(job,path,why)
         if latest.stale then job.waitingPath = path else job.path = path end
 end
 local chooseWalkingPath
+local function tryNearbyApproach(job,why)
+    if job.nearbyTried or job.road or type(job.api.WalkApproachPath)~="function"
+        or (why~="offmesh" and why~="unreachable") then return false end
+    job.nearbyTried=true
+    local original=job.primaryTargets
+    request(job,job.api.WalkApproachPath,original,function(path,reason)
+        job.best=type(path)=="table" and finite(path.targetIndex) and original[path.targetIndex] or nil
+        if not job.best then fail(job,reason or why);return end
+        -- The line stops at the graph cell. Keep the original quest marker.
+        job.usingBackup=false
+        acceptPath(job,path,reason)
+    end)
+    return true
+end
 local function tryVerifiedBackup(job,why)
     if job.usingBackup or #job.backups==0
         or (why~="offmesh" and why~="unreachable" and why~="projection") then return false end
@@ -198,14 +212,14 @@ local function tryVerifiedBackup(job,why)
 end
 
 local function failDestination(job,why)
-    if not tryVerifiedBackup(job,why) then fail(job,why) end
+    if not tryVerifiedBackup(job,why) and not tryNearbyApproach(job,why) then fail(job,why) end
     return true -- request() must not apply its default failure a second time.
 end
 
 local function requestPath(job)
     if not job.best then failDestination(job,"unreachable"); return end
     request(job,job.api.WalkPath,job.best,function(path,why)
-        if not tryVerifiedBackup(job,why) then acceptPath(job,path,why) end
+        if not tryVerifiedBackup(job,why) and not tryNearbyApproach(job,why) then acceptPath(job,path,why) end
     end,function(why) return failDestination(job,why) end)
 end
 
@@ -256,11 +270,11 @@ chooseWalkingPath = function(job)
         return true
     end
     request(job,job.api.WalkBestPath,job.targets,function(path,why)
-        if budget(why) or tryVerifiedBackup(job,why) then return end
+        if budget(why) or tryVerifiedBackup(job,why) or tryNearbyApproach(job,why) then return end
         if type(path)=="table" and finite(path.targetIndex) then job.best=job.targets[path.targetIndex] end
         if not job.best then fail(job,why);return end
         acceptPath(job,path,why)
-    end,function(why) return budget(why) or tryVerifiedBackup(job,why) end)
+    end,function(why) return budget(why) or tryVerifiedBackup(job,why) or tryNearbyApproach(job,why) end)
 end
 
 currentTargets = function(quest, map, force)
@@ -430,7 +444,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     if not state and not cache.stale then
         local turnIn=cache.turnIn
         state = {quest=quest, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
-            started=now, phase=0, road=road,width=width,height=height}
+            started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points}
         if #cache.points==1 and (turnIn or quest==WAYPOINT_ID) and (#cache.backups==0 or type(api.WalkBestPath)~="function") then
             state.best=cache.points[1]
             requestPath(state)

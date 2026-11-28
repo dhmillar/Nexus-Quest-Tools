@@ -251,7 +251,7 @@ local function insideObjectiveArea(d, x, y, distance)
         same = dx*dx + dy*dy <= 4
     end
     -- A turn-in NPC or waypoint is a point, not a 35-yard objective area.
-    local limit = (scopeTurnIn or scopeWaypoint) and (same and 12 or 8) or (same and leaveAreaYards or enterAreaYards)
+    local limit = (scopeTurnIn or scopeWaypoint or d.path.nearbyApproach) and (same and 12 or 8) or (same and leaveAreaYards or enterAreaYards)
     if distance > limit then
         arrival = nil
         return false
@@ -618,7 +618,8 @@ local function drawBearing()
     if bearing then bearing:Hide() end
     bearingStatus="hidden (" .. (routeStatus or "no status") .. ")"
     if scopeWaypoint or routeStatus=="arrival" or routeStatus=="interior" or routeStatus=="disabled"
-        or routeStatus=="routed" or routeStatus=="road" or not finite(statusQuest) then return end
+        or routeStatus=="routed" or routeStatus=="road" or routeStatus=="planning"
+        or routeStatus=="replan" or routeStatus=="loading" or not finite(statusQuest) then return end
     local m=metaFor(statusQuest)
     if not m.map then bearingStatus="no objective coordinates"; return end
     local distance,dx,dy,origin=yardEstimate(m)
@@ -708,7 +709,7 @@ local function draw()
         -- found an exact or verified alternate hand-in. Only label it
         -- missing when the planner also has no objective. A short bearing
         -- across a wall is not enough to prove arrival while planning.
-        routeStatus=d.reason or "planning"
+        routeStatus=d.reason or (AT.GetFocusedQuestWalkingPath and "planning" or "provider_missing")
         if turnIn and (d.reason=="objective_missing" or not AT.GetFocusedQuestWalkingPath)
             and not metaFor(quest).map then routeStatus="turnin_missing" end
         hide(); return
@@ -718,7 +719,7 @@ local function draw()
     routeStatus=d.path.roadAware and "road" or "routed"
     clearLines(count+1)
     if caption then
-        caption:SetText(scopeWaypoint and "WALK TO WAYPOINT" or d.path.roadAware and "ROAD-AWARE WALK" or "WALK ROUTE")
+        caption:SetText(d.path.nearbyApproach and "WALK TO NEARBY APPROACH" or scopeWaypoint and "WALK TO WAYPOINT" or d.path.roadAware and "ROAD-AWARE WALK" or "WALK ROUTE")
         if scopeTurnIn then caption:SetTextColor(.31,1,.35,.9) else caption:SetTextColor(1,.88,.19,.9) end
     end
     frame:Show()

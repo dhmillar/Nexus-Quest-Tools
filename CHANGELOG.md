@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.325 - 2026-11-28
+
+- Routes no longer draw a straight bearing while the terrain search is working. If a quest or waypoint pin sits slightly off the dry grid, NQT can navigate to a verified nearby approach, label it as such, and leave the actual destination marker in place.
+
 ## 1.5.324 - 2026-11-28
 
 - Enemy Player Names now enables WoW's player-only floating names as a fallback without changing enemy mob settings. When the client exposes a usable plate, NQT still uses class colors and a Horde badge when confirmed. Added support for usable battleground and arena plates and expanded /nqtenemy diagnostics.

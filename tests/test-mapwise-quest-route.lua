@@ -80,6 +80,9 @@ assert(overlay.shown and overlay.parts[1].shown,"visible MapWise must not depend
 AT.GetQuestTurnInPoint=function()return 121,.2,.35 end
 C_Map.GetPlayerMapPosition=function()return CreateVector2D(.2,.2) end
 AT.RenderWorldQuestRoute("planning",20,nil)
+assert(overlay.shown and not overlay.parts[1].shown and not overlay.parts[2].shown)
+assert(overlay.legendText=="TURN-IN LOCATION  |  PLANNING WALKING ROUTE")
+AT.RenderWorldQuestRoute("offmesh",20,nil)
 assert(overlay.shown and overlay.parts[1].shown and not overlay.parts[2].shown)
 assert(math.abs(overlay.parts[1].endX-50)<.00001 and overlay.parts[1].color[2]==.66)
 assert(overlay.legendText=="ESTIMATED DIRECTION  |  NOT A WALKING ROUTE")
@@ -117,7 +120,7 @@ turnIn=false
 AT.RenderWorldQuestRoute("routed",20,route)
 assert(layer.legendText=="WALK TO QUEST START")
 AT.RenderWorldQuestRoute("planning",20,nil)
-assert(layer.legendText=="QUEST START  |  NO WALKING LINE ON THIS MAP","keep selected giver when terrain route is unavailable")
+assert(layer.legendText=="QUEST START  |  PLANNING WALKING ROUTE","keep selected giver when terrain route is unavailable")
 print("PASS Level Guide world overlay preserves explicit quest-giver destination")
 
 -- A tracked user waypoint shares routed geometry on stock and MapWise,

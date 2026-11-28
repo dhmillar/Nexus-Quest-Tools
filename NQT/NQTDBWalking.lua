@@ -596,6 +596,62 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
     C_Timer.After(0,collect)
     return function() stopped=true;if cancel then cancel() end end
 end
+-- Only use a nearby dry endpoint when the original pin has no usable cell.
+-- This gives directions to an approach, never an unverified final crossing.
+function api.WalkApproachPath(_,from,targets,callback,onWork)
+    local D,sx,sy=startCell(from)
+    if not sx then return nil,"offmesh" end
+    local goals,seen,index,cancel,stopped={},{},0
+    local step=TILE/D.cells
+    local stride=D.ny*D.cells
+    local function collect()
+        if stopped then return end
+        if onWork then onWork() end
+        for _=1,8 do
+            index=index+1
+            local target=index<=256 and targets[index]
+            if not target then
+                if #goals==0 then callback(nil,"offmesh");return end
+                cancel=beginPath(D,sx,sy,nil,nil,from,targets,function(route,why)
+                    if route then route.nearbyApproach=true end
+                    callback(route,why)
+                end,goals,onWork)
+                return
+            end
+            local world,x,y=project(target)
+            if world==D.world then
+                local X,Y=floor(x/step-D.tx*D.cells),floor(y/step-D.ty*D.cells)
+                local mask,_,stacked,narrow=bits(D,X,Y)
+                if not stacked and (not mask or narrow) then
+                    local closest={}
+                    for i=X-2,X+2 do for j=Y-2,Y+2 do
+                        local cx,cy=(D.tx*D.cells+i+.5)*step,(D.ty*D.cells+j+.5)*step
+                        local d=(x-cx)^2+(y-cy)^2
+                        if d<=16^2 then
+                            local m,_,layer,only=bits(D,i,j)
+                            if m and not layer and not only and not differentComponent(D,sx,sy,i,j) then
+                                closest[#closest+1]={i,j,d}
+                            end
+                        end
+                    end end
+                    table.sort(closest,function(a,b)
+                        if a[3]~=b[3] then return a[3]<b[3] end
+                        if a[1]~=b[1] then return a[1]<b[1] end
+                        return a[2]<b[2]
+                    end)
+                    for _,p in ipairs(closest) do
+                        if #goals>=256 or p[3]>(sqrt(closest[1][3])+step/2)^2 then break end
+                        local k=p[1]*stride+p[2]
+                        if not seen[k] then seen[k]=true;goals[#goals+1]={p[1],p[2],index} end
+                    end
+                end
+            end
+        end
+        C_Timer.After(0,collect)
+    end
+    C_Timer.After(0,collect)
+    return function() stopped=true;if cancel then cancel() end end
+end
 local function eligible(origin)
     local D=data(origin)
     if not D or not C_Timer or type(C_Timer.After)~="function" or not C_Map or not C_Map.GetMapPosFromWorldPos then return end
