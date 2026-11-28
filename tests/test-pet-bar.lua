@@ -297,7 +297,7 @@ listed={other,enemy,npc,sameNamePlayer,sameNameNPC,named2,unnamed}
 local applied=AT.SetFriendlyPetBarNames(" CAT, cat,, Other Name ")
 assert(applied=="CAT, Other Name" and AT.db.petBarEnabled==false)
 local namedWatcher=watcher
-assert(namedWatcher~=ownWatcher and other.UnitFrame.a==.72)
+assert(namedWatcher~=ownWatcher and other.UnitFrame.a==0)
 assert(barsByPlate[other].value==49 and barsByPlate[other].red and barsByPlate[other].petName.text=="Cat")
 assert(barsByPlate[named2].value==75 and barsByPlate[named2].green==1)
 assert(not barsByPlate[enemy] and not barsByPlate[sameNamePlayer] and not barsByPlate[sameNameNPC] and not barsByPlate[unnamed])
@@ -312,7 +312,7 @@ teamHealth.nameplate9=10
 namedWatcher.onUpdate(namedWatcher,.15)
 assert(barsByPlate[other].value==10 and barsByPlate[other].red and barsByPlate[other].label.text=="")
 namedWatcher.onEvent(namedWatcher,"NAME_PLATE_UNIT_REMOVED","nameplate9")
-assert(not barsByPlate[other].shown and not barsByPlate[other].point)
+assert(not barsByPlate[other].shown and not barsByPlate[other].point and other.UnitFrame.a==.72)
 listed={named2,unnamed}
 names.nameplate17="Not Cat"
 namedWatcher.onUpdate(namedWatcher,.15)
@@ -370,3 +370,46 @@ assert(loadfile("NQT/PetBar.lua"))("NQT",fresh)
 fresh.InitPetBar()
 assert(fresh.GetFriendlyPetBarCount()==2 and barsByPlate[other].shown and barsByPlate[named2].shown,"saved distinct names restored at init")
 print("PASS per-name Add keeps saved settings; two different saved pets restored at startup; supported range request, clamp and reversible lease")
+
+
+-- Duplicate native/Plater visuals must be replaced only for the confirmed pet.
+local baseStock=stock(.79)
+local platerHealth=stock(.86)
+local platerName=stock(.92)
+local platerParent=stock(.83)
+local restricted=stock(.76,true)
+platerParent.healthBar=platerHealth
+platerParent.actorLevel=restricted
+platerParent.unitName=platerName
+other.UnitFrame,other.unitFramePlater=baseStock,platerParent
+local byToken={}
+function hooksecurefunc(o,k,fn)
+    local old=o[k]
+    o[k]=function(self,...)
+        old(self,...)
+        fn(self,...)
+    end
+    byToken[o]=true
+end
+fresh.RefreshPetBar()
+assert(baseStock.a==0 and platerHealth.a==0 and platerName.a==0 and byToken[platerHealth])
+assert(platerParent.a==.83 and restricted.a==.76 and enemy.UnitFrame.a==.9 and npc.UnitFrame.a==.8)
+platerHealth:SetAlpha(.64)
+assert(platerHealth.a==0,"Plater alpha updates cannot flash the duplicate health bar")
+teamHealth.nameplate9=nil
+watcher.onUpdate(watcher,.15)
+assert(baseStock.a==.79 and platerHealth.a==.64 and platerName.a==.92,"leave native visuals when custom health is not displayable")
+teamHealth.nameplate9=49
+watcher.onUpdate(watcher,.15)
+assert(baseStock.a==0 and platerHealth.a==0 and platerName.a==0)
+names.nameplate9="Different pet"
+platerHealth:SetAlpha(.58)
+assert(platerHealth.a==.58,"never suppress a recycled nameplate after it stops matching")
+watcher.onUpdate(watcher,.15)
+assert(baseStock.a==.79 and platerHealth.a==.58 and platerName.a==.92)
+names.nameplate9="Cat"
+watcher.onUpdate(watcher,.15)
+assert(platerHealth.a==0 and baseStock.a==0)
+fresh.SetFriendlyPetBarNames("")
+assert(platerHealth.a==.58 and baseStock.a==.79 and platerName.a==.92)
+print("PASS named pet duplicate health/name art suppression and safe restoration, including Plater alpha updates, missing health, restricted art, and recycle")

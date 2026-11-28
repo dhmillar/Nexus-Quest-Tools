@@ -5,6 +5,7 @@ local healthColorCurve,renderStatus,followElapsed
 local masked={}
 local namedDriver,namedElapsed
 local namedBars,namedCache={},setmetatable({},{__mode="k"})
+local namedMasks,namedHooks,namedWriting={},setmetatable({},{__mode="k"})
 local settingMode,leasePending,writing,rangeMode
 local modernPetCVar="nameplateShowFriendlyPlayerPets"
 local legacyPetCVar="nameplateShowFriendlyPets"
@@ -136,6 +137,7 @@ local function hideStockArt(plate,token)
     if not outdoor() or not usable(plate) then return end
     if type(token)~="string" or (issecretvalue and issecretvalue(token)) then return end
     local frame=plate.UnitFrame
+    if frame and namedMasks[frame] then return end
     if frame and masked[frame] and masked[frame].token~=token then restoreArt(frame) end
     local own=ownsUnit(token)
     if not own then
@@ -361,10 +363,83 @@ local function matchNamed(token,plate)
     local key=nameKey(name)
     if key and namesWanted[key] then return name end
 end
+local function allowNamedArt(region,plate)
+    if (issecretvalue and issecretvalue(region)) or type(region)~="table" or region==plate
+        or type(region.SetAlpha)~="function" then return false end
+    if region.IsForbidden then return safe(region.IsForbidden,region)==false end
+    local parent=safe(region.GetParent,region)
+    return parent and safe(parent.IsForbidden,parent)==false
+end
+local function writeNamedAlpha(region,value)
+    namedWriting=region
+    safe(region.SetAlpha,region,value)
+    namedWriting=nil
+end
+local function releaseNamedArt(region,state)
+    if namedMasks[region]~=state then return end
+    namedMasks[region]=nil
+    state.entry.art[region]=nil
+    if allowNamedArt(region,state.entry.plate) and safe(region.GetAlpha,region)==0 then
+        writeNamedAlpha(region,state.alpha)
+    end
+end
+local function releaseNamedArts(entry)
+    for region,state in pairs(entry.art) do releaseNamedArt(region,state) end
+end
+local function hideNamedArt(entry,region)
+    if not allowNamedArt(region,entry.plate) then return end
+    local s=namedMasks[region]
+    if s and s.entry~=entry then releaseNamedArt(region,s);s=nil end
+    local alpha=safe(region.GetAlpha,region)
+    if not finite(alpha) then return end
+    local inherited=masked[region]
+    if inherited and inherited.token==entry.token then
+        masked[region]=nil
+        alpha=alpha==0 and inherited.alpha or alpha
+    end
+    if not s then
+        s={entry=entry,alpha=alpha}
+        entry.art[region],namedMasks[region]=s,s
+    elseif alpha>0 then s.alpha=alpha end
+    if safe(region.GetAlpha,region)~=0 then writeNamedAlpha(region,0) end
+    if hooksecurefunc and not namedHooks[region] then
+        namedHooks[region]=pcall(hooksecurefunc,region,"SetAlpha",function(self,newAlpha)
+            local state=namedMasks[self]
+            if namedWriting==self or not state or (issecretvalue and issecretvalue(newAlpha))
+                or type(newAlpha)~="number" or not finite(newAlpha) or newAlpha<=0 then return end
+            local owner=state.entry
+            if not matchNamed(owner.token,owner.plate) then return end
+            state.alpha=newAlpha
+            writeNamedAlpha(self,0)
+        end) or nil
+    end
+end
+local function replaceNamedArt(entry)
+    if not outdoor() then releaseNamedArts(entry);return end
+    local p=entry.plate
+    local stock,custom=p.UnitFrame,p.unitFramePlater
+    if issecretvalue and issecretvalue(custom) then custom=nil end
+    if (not issecretvalue or not issecretvalue(stock)) and stock~=custom then hideNamedArt(entry,stock) end
+    -- Leave the native anchor and Plater's parent opacity alone. Only cover
+    -- the attached health/name/level art for this exact matching pet.
+    hideNamedArt(entry,p.ActorNameSpecial)
+    hideNamedArt(entry,p.ActorTitleSpecial)
+    hideNamedArt(entry,p.unitName)
+    if (not issecretvalue or not issecretvalue(custom)) and type(custom)=="table" then
+        hideNamedArt(entry,custom.healthBar)
+        hideNamedArt(entry,custom.HealthBar)
+        hideNamedArt(entry,custom.ActorNameSpecial)
+        hideNamedArt(entry,custom.ActorTitleSpecial)
+        hideNamedArt(entry,custom.unitName)
+        hideNamedArt(entry,custom.nameText)
+        hideNamedArt(entry,custom.actorLevel)
+    end
+end
 local function dropNamed(plate)
     local entry=namedBars[plate]
     if not entry then return end
     namedBars[plate]=nil
+    releaseNamedArts(entry)
     entry.display:Hide()
     entry.display:ClearAllPoints()
 end
@@ -381,19 +456,20 @@ local function updateNamed(token,plate)
             display=newBar
             namedCache[plate]=display
         end
-        e={display=display,token=token}
+        e={display=display,token=token,plate=plate,art={}}
         namedBars[plate]=e
     end
     local d=e.display
     if not screenAnchor(plate,d) then
         if e.screen~=false then
             d:ClearAllPoints()
-            if not pcall(d.SetPoint,d,"BOTTOM",plate,"TOP",0,2) then d:Hide();return end
+            if not pcall(d.SetPoint,d,"BOTTOM",plate,"TOP",0,2) then releaseNamedArts(e);d:Hide();return end
             e.screen=false
         end
     else e.screen=true end
-    if not paintHealth(d,token,read(UnitHealth,token,"number"),read(UnitHealthMax,token,"number")) then d:Hide();return end
+    if not paintHealth(d,token,read(UnitHealth,token,"number"),read(UnitHealthMax,token,"number")) then releaseNamedArts(e);d:Hide();return end
     if e.name~=name then d.petName:SetText(name);e.name=name end
+    replaceNamedArt(e)
     d:Show()
 end
 local function syncNamed(wanted)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.322 - 2026-11-28
+
+- Fixed duplicate friendly pet bars when the stock or attached Plater health bar also draws. NQT replaces only the matching pet visuals outdoors while its own bar is usable and restores the original visuals when it goes away.
+
 ## 1.5.321 - 2026-11-28
 
 - Classes → Pet health: Add accumulates exact friendly pet names without dropping saved entries; Save list replaces the saved list. Optional Extended range requests up to 45 yards outdoors, respects the client cap and restores the setting when disabled.
