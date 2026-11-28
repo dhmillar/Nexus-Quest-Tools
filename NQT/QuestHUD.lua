@@ -1517,7 +1517,9 @@ local function liveMobPortrait(owner,texture)
     local isPlayer=call(UnitIsPlayer,"target")
     if not is(isPlayer,"boolean") or isPlayer then return false end
     local matches
-    if owner.vendorItem or owner.npcObjective then
+    if owner.objectiveAction=="capture" then
+        matches=true -- exact creature GUID check below; capture can be neutral or hostile
+    elseif owner.vendorItem or owner.npcObjective then
         matches=call(UnitIsFriend,"player","target")
     else
         matches=call(UnitCanAttack,"player","target")
@@ -1601,7 +1603,7 @@ local function showObjectiveMobTip(owner)
     tip.owner=owner
     tip:ClearAllPoints();tip:SetPoint("BOTTOMLEFT",owner,"TOPRIGHT",6,6)
     tip.mob:SetText(name)
-    tip.instruction:SetText(owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
+    tip.instruction:SetText(owner.objectiveAction=="capture" and "Capture target - Click to select out of combat" or owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
     local pixels=call(tip.mob.GetUnboundedStringWidth,tip.mob)
     local labelWidth=math.max(120,math.min(225,is(pixels,"number") and pixels or 175))
     tip.mob:SetWidth(labelWidth)
@@ -1634,17 +1636,17 @@ local function setObjectiveMob(button,qid,name,overflow,vendor,sourceItem,explic
     if vendor then display,npc=vendor.display,vendor.npc
     elseif name then display,npc=call(AT.GetQuestMobDisplayID,name,true,qid,sourceItem,explicitNPC) end
     if button.questId~=qid or button.mobName~=name or button.displayID~=display
-        or button.vendorItem~=(vendor and vendor.item) or button.npcObjective~=(vendor and vendor.objective) or button.npcID~=npc or button.dropItem~=sourceItem then
+        or button.objectiveAction~=(vendor and vendor.action) or button.vendorItem~=(vendor and vendor.item) or button.npcObjective~=(vendor and vendor.objective) or button.npcID~=npc or button.dropItem~=sourceItem then
         hideObjectiveMobTip(button)
     end
     button.questId,button.mobName,button.overflow,button.displayID,button.npcID=qid,name,overflow,display,npc
-    button.vendorItem,button.npcObjective,button.dropItem=vendor and vendor.item,vendor and vendor.objective,sourceItem
+    button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=vendor and vendor.item,vendor and vendor.objective,sourceItem,vendor and vendor.action
 end
 local function resetObjectiveMobButtons(buttons,first)
     for i=first or 1,#buttons do
         local button=buttons[i]
         hideObjectiveMobTip(button)
-        button.questId,button.mobName,button.overflow,button.displayID,button.npcID,button.vendorItem,button.npcObjective,button.dropItem=nil,nil,nil,nil,nil,nil,nil,nil
+        button.questId,button.mobName,button.overflow,button.displayID,button.npcID,button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=nil,nil,nil,nil,nil,nil,nil,nil,nil
         button:Hide()
     end
 end
@@ -1772,13 +1774,13 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
         if overflow then addObjectiveMobIcon(nil,overflow,12+direct*stride,y) end
         height=math.max(height,y+math.ceil(units/cols)*stride+2)
     end
-    local function addObjectiveWithNPC(label,name,npc,display,item,done,objectiveIndex)
+    local function addObjectiveWithNPC(label,name,npc,display,item,done,objectiveIndex,action)
         local indent=inlineMobSize+7
         local f,y,h
-        label="(NPC)  "..label
+        label=(action=="capture" and "(Capture)  " or "(NPC)  ")..label
         if done then f,y,h=add(label,indent,.64,.78,.68)
         else f,y,h=add(label,indent) end
-        local vendor={item=item,npc=npc,display=display,objective=objectiveIndex}
+        local vendor={item=item,npc=npc,display=display,objective=objectiveIndex,action=action}
         addObjectiveMobIcon(name,nil,12,y,vendor)
         addObjectiveMobHit(f,name,indent,y,h,vendor)
         height=math.max(height,y+inlineMobSize+3)
@@ -1836,11 +1838,11 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 local names=call(AT.GetQuestDropMobNames,item,row.id)
                 local combatNames,combatIDs
                 if not item and not done then combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label) end
-                local findNpc,findId,findDisplay
-                if not item and not done then findNpc,findId,findDisplay=call(AT.GetQuestObjectiveNPC,row.id,o,label) end
+                local findNpc,findId,findDisplay,objectiveAction
+                if not item and not done then findNpc,findId,findDisplay,objectiveAction=call(AT.GetQuestObjectiveNPC,row.id,o,label) end
                 if vendor then addObjectiveWithNPC(label,vendor,npc,display,item,done)
                 elseif combatNames then addObjectiveWithMobs(bullet..label,combatNames,done,nil,combatIDs)
-                elseif findNpc then addObjectiveWithNPC(label,findNpc,findId,findDisplay,nil,done,objectiveIndex)
+                elseif findNpc then addObjectiveWithNPC(label,findNpc,findId,findDisplay,nil,done,objectiveIndex,objectiveAction)
                 elseif kill then addObjectiveWithMobs(bullet..label,{kill},done,nil,killNpc)
                 elseif names and #names>0 then addObjectiveWithMobs(bullet..label,names,done,item)
                 elseif done then add(bullet..label,0,.64,.78,.68)

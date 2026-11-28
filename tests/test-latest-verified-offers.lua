@@ -13,7 +13,7 @@ for _,r in ipairs({
  {1382,1443,"Captain Pentigast"},{1385,1443,"Captain Pentigast"},{1598,1429,"Drusilla La Salle"},
  {2924,1455,"Klockmort Spannerspan"},{92834,2521,"Elaadrin Evengale"},{92860,2521,"Elaadrin Evengale"},
  {93224,1443,"Captain Pentigast"},{94369,2521,"Elaadrin Evengale"},{96085,2548,"Sister Rowland"},
- {98197,1437,"Valstag Ironjaw"},{98815,1437,"James Halloran"},
+ {93089,2521,"Talaanis Shadowsong"},{93835,2521,"Valennia Stormfist"},{98197,1437,"Valstag Ironjaw"},{98815,1437,"James Halloran"},
 }) do
  local q,map,name=unpack(r)
  side="Alliance"
@@ -23,5 +23,6 @@ for _,r in ipairs({
  local other=AT.GetShareQuestStart(q,map)
  assert(not other or not other:find(name,1,true),q)
 end
-assert(not AT.LevelGuideMoreOffers[93089] and not AT.LevelGuideMoreOffers[93835],"unwitnessed faction not assumed neutral")
-print("PASS 14 exact latest quest-giver starts reach the real guide, without cross-faction leakage or unsupported neutral records")
+
+print("PASS 16 exact latest quest-giver starts reach the real guide, without cross-faction leakage or unsupported neutral records")
+

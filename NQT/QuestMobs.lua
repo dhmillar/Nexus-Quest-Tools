@@ -230,7 +230,7 @@ function AT.GetQuestObjectiveNPC(qid,objective,label)
                 if not public(v,"nil") and (not pos(v) or (v~=fact[2] and v~=fact[4])) then return end
             end
             local row=mob(fact[2])
-            if row then return row[1],fact[2],row[5] end
+            if row then return row[1],fact[2],row[5],fact[5] end
             return
         end
     end

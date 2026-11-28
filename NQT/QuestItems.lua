@@ -54,7 +54,7 @@ local function tooltip(button)
     GameTooltip:SetOwner(button,"ANCHOR_LEFT")
     if binding.kind=="macro" then
         GameTooltip:SetText(binding.name)
-        GameTooltip:AddLine(binding.vendorItem and "Vendor (NPC) · Click to target, mark, and ping" or "Click to target, mark with a diamond, and ping",.54,.95,.73)
+        GameTooltip:AddLine(binding.objectiveAction=="capture" and "Capture target - Click to select out of combat" or binding.vendorItem and "Vendor (NPC) · Click to target, mark, and ping" or "Click to target, mark with a diamond, and ping",.54,.95,.73)
         GameTooltip:Show()
         return
     end
@@ -120,11 +120,14 @@ function AT.RefreshRankQuestItemCooldowns()
         end
     end
 end
-local function npcMacro(name,vendor)
+local function npcMacro(name,vendor,action)
     if not readable(name,"string") or #name==0 or #name>80 or name:match("^%s") or name:match("%s$")
         or name:find("[%c%[%];/|]") then return end
     -- Clear first so an unsuccessful lookup cannot mark the previous target.
     -- Let WoW enforce its own targeting, distance, and marker permissions.
+    if action=="capture" then
+        return "/cleartarget\n/targetexact "..name.."\n/targetlasttarget [noexists][dead]"
+    end
     if vendor then
         -- Neutral NPCs may be neither assistable nor attackable. Test
         -- that the new target exists, is alive, and is not hostile.
@@ -148,12 +151,12 @@ local function validate(b)
         if b.npcObjective then
             if not C_QuestLog or call(C_QuestLog.IsOnQuest,b.qid)~=true
                 or call(C_QuestLog.ReadyForTurnIn,b.qid)==true or b.tile.questId~=b.qid
-                or b.tile.npcObjective~=b.npcObjective or b.tile.npcID~=b.npcID or b.tile.mobName~=b.name then return false end
+                or b.tile.npcObjective~=b.npcObjective or b.tile.objectiveAction~=b.objectiveAction or b.tile.npcID~=b.npcID or b.tile.mobName~=b.name then return false end
             local objectives=call(C_QuestLog.GetQuestObjectives,b.qid)
             local o=readable(objectives,"table") and objectives[b.npcObjective]
             if not readable(o,"table") or not readable(o.finished,"boolean") or o.finished then return false end
-            local name,npc=call(AT.GetQuestObjectiveNPC,b.qid,o,o.text)
-            return npc==b.npcID and npcMacro(name,true)==b.token
+            local name,npc,_,action=call(AT.GetQuestObjectiveNPC,b.qid,o,o.text)
+            return npc==b.npcID and action==b.objectiveAction and npcMacro(name,true,action)==b.token
         end
         if b.row.turnInLabel~=b.tile or b.row.turnInName~=b.name
             or not C_QuestLog or call(C_QuestLog.IsOnQuest,b.qid)~=true then return false end
@@ -260,10 +263,10 @@ function AT.SetRankQuestItemTargets(rows,scroll,callback)
             local function npcTargets(buttons)
                 for _,tile in ipairs(buttons or {}) do
                     if tile.questId==row.qid and (tile.vendorItem or tile.npcObjective) then
-                        local token=npcMacro(tile.mobName,true)
+                        local token=npcMacro(tile.mobName,true,tile.objectiveAction)
                         if token then
                             targets[#targets+1]={row=row,tile=tile,token=token,kind="macro",
-                                name=tile.mobName,qid=row.qid,vendorItem=tile.vendorItem,npcObjective=tile.npcObjective,npcID=tile.npcID}
+                                name=tile.mobName,qid=row.qid,vendorItem=tile.vendorItem,npcObjective=tile.npcObjective,npcID=tile.npcID,objectiveAction=tile.objectiveAction}
                         end
                     end
                 end

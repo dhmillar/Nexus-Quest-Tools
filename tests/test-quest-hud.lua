@@ -723,6 +723,38 @@ do
     AT.RefreshQuestHUD()
     print("PASS exact abbreviated kill labels, real portraits and click targets; contradictory native identities rejected")
 end
+do
+  local q=2118
+  local old,oldLocale,oldTarget,oldResolver,d=entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestObjectiveNPC,dest[q]
+  local orig=C_QuestLog.GetQuestObjectives
+  local db={}
+  for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+  GetLocale=function()return "enUS"end
+  AT.SetQuestMobTarget=function()error("Capture cannot set an attack macro")end
+  AT.GetQuestObjectiveNPC=db.GetQuestObjectiveNPC
+  entries[5]={questID=q,title="Plagued Lands"}
+  dest[q]=1
+  local credit=11836
+  C_QuestLog.GetQuestObjectives=function(quest)
+    if quest==q then return {{type="monster",objectiveID=381874,npcID=credit,text="Rabid Thistle Bear captured: 0/1",finished=false}} end
+    return orig(quest)
+  end
+  AT.RefreshQuestHUD()
+  local r=assert(find("Plagued Lands"))
+  local icon=r.objectiveMobIcons[1]
+  local hit=r.objectiveMobHits[1]
+  assert(r.objectives[1].text=="(Capture)  Rabid Thistle Bear captured: 0/1")
+  assert(icon.displayID==8840 and icon.npcID==2164 and icon.objectiveAction=="capture")
+  assert(hit.npcObjective==1 and hit.objectiveAction=="capture" and hit.shown)
+  hit.scripts.OnClick(hit,"LeftButton")
+  credit=2165;AT.RefreshQuestHUD()
+  assert(not hit.shown and not hit.objectiveAction and not icon.shown,"hide and reset recycled capture action on contradictory live ID")
+  entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestObjectiveNPC,dest[q]=old,oldLocale,oldTarget,oldResolver,d
+  C_QuestLog.GetQuestObjectives=orig
+  AT.RefreshQuestHUD()
+  print("PASS actual Rank Quest renders Capture portrait/text and never configures the kill macro")
+end
+
 local hud=objs[1]
 assert(hud.shown and find("Acquired in Stranglethorn") and find("A flight to Duskwood") and not find("Only in Duskwood"))
 local row=find("Acquired in Stranglethorn")
@@ -3039,3 +3071,4 @@ do
     C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo=beforeTotal,beforeInfo
     print("PASS 402 exact quests file in their 28 dungeon families from any zone; 410 memberships, wings, multi-dungeon quests and outdoor exclusions")
 end
+

@@ -6057,14 +6057,17 @@ db.NativeQuestRewards={
 -- From Efficient Games build 1.60.1.71139 quest-cache facts (CC BY 4.0).
 -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139/quests.enUS.json
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
--- Exact quest objective ID, creature ID, canonical English objective label, and optional validated credit ID.
+-- Exact quest objective ID, creature ID, canonical English objective label, and optional validated credit ID plus optional action.
 db.ExactInteractionObjectives={
+ [2118]={{381874,2164,"Rabid Thistle Bear captured",11836,"capture"}},
+ [4185]={{476332,1749,"Advice from Lady Prestor",269760}},
  [5621]={{382626,12429,"Heal and fortify Sentinel Shaya"}},
  [5624]={{382847,12423,"Heal and fortify Guard Roberts"}},
  [5625]={{382849,12427,"Heal and fortify Mountaineer Dolf"}},
  [5648]={{382607,12430,"Heal and fortify Grunt Kor'ja"}},
  [5650]={{383114,12428,"Heal and fortify Deathguard Kel"}},
  [5727]={{480284,3216,"Gauge Neeru Fireblade's reaction"}},
+ [6661]={{383359,13016,"Rats captured",13017,"capture"}},
  [8746]={{384764,15664,"Find Metzen the Reindeer and rescue him"}},
  [8762]={{381589,15664,"Find Metzen the Reindeer and rescue him"}},
  [8945]={{381321,16031,"Ysida freed"}},
@@ -6072,8 +6075,17 @@ db.ExactInteractionObjectives={
  [79495]={{446337,15664,"Find Metzen the Reindeer and rescue him"}},
  [79945]={{446867,5492,"Report back to Katherine the Pure"}},
  [79946]={{446962,5492,"Learn more about Aeonas from Katherine",218238}},
+ [81745]={{448737,221210,"Rescue Kroll Mountainshade"}},
+ [81747]={{448739,221216,"Rescue Elenora Marshwalker"}},
  [81764]={{448779,221575,"Travel to Theramore and find the mysterious merchant."}},
  [81765]={{448780,221575,"Speak with Elrick and learn more"}},
+ [81783]={{448818,221270,"Rescue Alyssian Windcaller"}},
+ [81784]={{448819,221268,"Rescue Doran Dreambough"}},
+ [81851]={{448890,221336,"Rescue Serlina Starbright"}},
+ [81852]={{448891,221337,"Rescue Veanna Cloudsleeper"}},
+ [81872]={{448933,221395,"Rescue Mellias Earthtender"}},
+ [81873]={{448934,221398,"Rescue Nerene Brooksinger"}},
+ [81874]={{448935,221399,"Rescue Jamniss Treemender"}},
  [90750]={{472779,251320,"Speak with the worker"}},
  [90902]={{461780,259377,"Injured Deathguard healed"}},
  [91209]={{462329,246152,"Report to Shari Stilwell in Brill"}},

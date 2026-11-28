@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.375 - 2026-11-28
+
+- Add verified quest interaction names for nine Nightmare rescue NPCs, without guessing their portraits, and resolve The True Masters' advice objective to Lady Katrana Prestor.
+- Add two Alliance quest start references on Zephras Isle for What Comes Next and Confront Lorthuna.
+- Add explicit, target-only capture actions for Plagued Lands and Deeprun Rat Roundup; capture item use stays separate.
+
 ## 1.5.374 - 2026-11-28
 
 - Add eight confirmed quest interaction targets: Elrick, Ysida Harmon, Mordent Evenshade, Katherine the Pure, Ott, Felflick, Enho Runehoof, and Maruke.
