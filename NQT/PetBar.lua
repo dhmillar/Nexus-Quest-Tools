@@ -521,7 +521,7 @@ local function scheduleBootstrap()
         C_Timer.After(delay,function()
             if bootstrapGeneration~=generation or not AT.db or AT.db.enabled==false or (AT.db.petBarEnabled~=true and not next(namesWanted)) then return end
             -- Other nameplate addons can apply their saved CVars after PLAYER_ENTERING_WORLD.
-            if (AT.db.petBarEnabled==true and read(UnitExists,"pet","boolean")==true or outdoor() and next(namesWanted))
+            if outdoor() and (read(UnitExists,"pet","boolean")==true or next(namesWanted))
                 and (getPetCVar(modernPetCVar) or getPetCVar(legacyPetCVar))=="0" then settingMode=nil end
             AT.RefreshPetBar()
         end)
@@ -593,14 +593,13 @@ function AT.RefreshPetBar()
     local enabled=addonEnabled and AT.db.petBarEnabled==true
     namesWanted=nameList(addonEnabled and AT.db.petBarFriendlyNames)
     local named=next(namesWanted)~=nil and C_NamePlate~=nil
-    -- Keep the native pet category enabled across loading screens when our
-    -- own pet is active. This never enables friendly players or NPCs and
-    -- does not grant access to an instance-protected plate.
-    local ownWanted=enabled and read(UnitExists,"pet","boolean")==true or false
+    -- The native pet category is not a substitute for an inaccessible
+    -- overhead bar in instances. Release only the setting NQT enabled.
+    local ownWanted=enabled and outdoor() and read(UnitExists,"pet","boolean")==true or false
     syncPetCVar(ownWanted or named and outdoor())
     syncNamedRange(named and outdoor() and AT.db.petBarExtendedRange==true)
     syncNamed(named)
-    if not ownWanted or not outdoor() then restoreAllArt() end
+    if not ownWanted then restoreAllArt() end
     if not enabled and not named then
         bootstrapGeneration=(bootstrapGeneration or 0)+1
         if not leasePending and not (AT.db and AT.db.petBarRangeLease and isCombat()) then events:UnregisterAllEvents();listening=nil end

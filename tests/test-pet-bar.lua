@@ -192,7 +192,10 @@ cv.nameplateShowFriendlyPlayerPets="0"
 AT.db.petBarEnabled=true;AT.RefreshPetBar()
 local beforeDungeonCVars=#writes
 instance=true;watcher.onEvent(watcher,"PLAYER_ENTERING_WORLD")
-assert(cv.nameplateShowFriendlyPlayerPets=="1" and #writes==beforeDungeonCVars,"do not turn off the category on entry")
+assert(cv.nameplateShowFriendlyPlayerPets=="0" and #writes==beforeDungeonCVars+1,"release NQT’s outdoor lease on entering a dungeon")
+assert(not bar.shown and not bar.point,"do not create a default pet plate in the dungeon")
+cv.nameplateShowFriendlyPlayerPets="1" -- A separate setting owner enabled pet plates.
+AT.RefreshPetBar()
 assert(bar.shown and bar.point[4]==367,"a usable pet plate still gets the overhead bar in a dungeon")
 replacement.forbidden=true
 watcher.onUpdate(watcher,.05)
@@ -217,11 +220,11 @@ assert(not bar.shown and not bar.point,"hide immediately on nameplate removal")
 sample.present=false
 watcher.onEvent(watcher,"UNIT_PET","player")
 assert(not bar.shown and not bar.point,"hide the dungeon bar when the pet is dismissed")
-assert(cv.nameplateShowFriendlyPlayerPets=="0","restore the native category when the pet is dismissed")
+assert(cv.nameplateShowFriendlyPlayerPets=="1","do not undo another addon’s or player’s setting")
 sample.present=true
 watcher.onEvent(watcher,"UNIT_PET","player")
 assert(not bar.shown and not bar.point,"without an exposed new pet plate there is no fake anchor")
-assert(cv.nameplateShowFriendlyPlayerPets=="1" and #writes==beforeDungeonCVars+2,"a resummon restores only the native pet category")
+assert(cv.nameplateShowFriendlyPlayerPets=="1" and #writes==beforeDungeonCVars+1,"no pet setting writes on dismiss or resummon in the dungeon")
 assert(cv.nameplateShowFriendlyPlayers=="0" and cv.nameplateShowFriendlyNpcs=="0" and cv.nameplateShowFriends=="0")
 local ownPlayerPlate=plate("player")
 local unidentifiedPlate=plate(nil)

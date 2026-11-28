@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.378 - 2026-11-28
+
+- Stop NQT from enabling the default friendly pet nameplate in dungeons. Keep the custom Pet Bar outside and leave friendly-player nameplates unchanged.
+
 ## 1.5.377 - 2026-11-28
 
 - Keep WoW’s friendly pet nameplate setting active for your Pet Bar when entering a dungeon. The custom bar follows only a confirmed, accessible pet nameplate; protected plates remain under WoW’s control.
