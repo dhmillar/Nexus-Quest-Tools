@@ -1126,7 +1126,7 @@ local function liveObjectiveID(id,o,kind)
     return validID(found) and found or nil,false
 end
 
-function AT.GetObservedQuestObjectiveSpots(id,map)
+function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone)
     local db=AT.NQTDB
     local refs=db and db.ObjectiveSpots and db.ObjectiveSpots[id]
     local objects=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[id]
@@ -1173,7 +1173,7 @@ function AT.GetObservedQuestObjectiveSpots(id,map)
             b[#b+1]={typed=typed,blocked=blocked,unfinished=field(o,"finished")==false}
         end
     end
-    local points={}
+    local points,offZone={},{}
     for _,entry in ipairs(rows) do
         local r,key=entry.record,entry.key
         local b=buckets[key]
@@ -1189,12 +1189,16 @@ function AT.GetObservedQuestObjectiveSpots(id,map)
             if matches==1 and exact.unfinished
                 or not entry.requireIdentity and not matches and #b==1 and counts[key]==1 and not only.blocked and not only.typed and only.unfinished then
                 for _,p in ipairs(r[4]) do
-                    if p[1]==map and xyValid(p[2],p[3]) then points[#points+1]=p end
+                    if xyValid(p[2],p[3]) then
+                        if p[1]==map then points[#points+1]=p
+                        -- Counts alone are never enough to route across a zone boundary.
+                        elseif allowOffZone and matches==1 and exact.unfinished then offZone[#offZone+1]=p end
+                    end
                 end
             end
         end
     end
-    return points
+    return points,offZone
 end
 
 function AT.GetFocusedQuestRouteTargets(mapID)
@@ -1261,7 +1265,36 @@ function AT.GetFocusedQuestRouteTargets(mapID)
         if field(poi, "questID") == id then capture(field(poi, "x"), field(poi, "y")) end
     end
     local into=#targets==0 and targets or backups
-    for _,p in ipairs(AT.GetObservedQuestObjectiveSpots(id,mapID) or {}) do capture(p[2],p[3],p[1],into) end
+    -- Only explicitly tracked quests may use another zone's recorded
+    -- objectives. Automatic focus and the ordinary quest display stay local.
+    local explicit=source=="hud" or source=="order" or (source=="selected" and id~=ownedSuper)
+    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit)
+    for _,p in ipairs(localSpots or {}) do capture(p[2],p[3],p[1],into) end
+    if explicit and #(localSpots or {})==0 and offZone and #offZone>0 then
+        local world,px,py=getPlayerWorld(ctx)
+        if world~=nil then
+            local nearby,eligible={},{}
+            for _,p in ipairs(offZone) do
+                local map,x,y=p[1],p[2],p[3]
+                local key=map..":"..x..":"..y
+                if not eligible[key] and not seen[key] and zoneID(map)==map then
+                    eligible[key]=true
+                    local w,wx,wy=worldPosition(map,x,y)
+                    if w==world then
+                        local ds=(wx-px)^2+(wy-py)^2
+                        if ds<=1600^2 then nearby[#nearby+1]={p=p,ds=ds,key=key} end
+                    end
+                end
+            end
+            table.sort(nearby,function(a,b)return a.ds==b.ds and a.key<b.key or a.ds<b.ds end)
+            -- Bound the multi-goal search; the walking engine still verifies
+            -- every candidate and determines which is actually reachable.
+            for i=1,math.min(12,#nearby) do
+                local p=nearby[i].p
+                capture(p[2],p[3],p[1],into)
+            end
+        end
+    end
     local function rank(a,b)
         if a.map~=b.map then
             if a.map==mapID then return true end

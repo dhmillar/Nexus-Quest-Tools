@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.351 - 2026-11-28
+
+- Manually tracked quests can use an exact, unfinished recorded objective in a nearby outdoor zone when no local observation exists. Native waypoints still take priority.
+- Rank Quest recognizes name-only kill objectives when the quest data confirms the target. Added six verified creature portraits, including the Gelkis Captive.
+- Added seven quest-specific solo drop estimates and one separate party estimate from qualifying Forever loot observations. Unverified rates stay blank.
+
 ## 1.5.350 - 2026-11-28
 
 - Friendly player name size can now go to 0 to hide names without disabling Friendly Names or Friendly Bars.

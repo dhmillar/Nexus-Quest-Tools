@@ -294,34 +294,41 @@ function AT.GetQuestKillMobName(qid,objective,label)
     end
     local exact=data and data.killLabels[qid] and data.killLabels[qid][line]
     if exact then local e=mob(exact);return e and e[1],exact end
-    if not subject then return end
-    local names=data and data.questMobs[qid]
-    local found
+    -- Some live monster objectives give only a creature name and count.
+    -- Resolve those labels against this quest's exact listed targets only.
+    local bare=not subject
+    subject=subject or line
+    local names=not bare and data and data.questMobs[qid]
+    local found,foundID,conflict
     for _,id in ipairs(names or {}) do
         local e=mob(id)
         if e and matches(e[1],subject) then
             if found and found~=e[1] then return end
-            found=e[1]
+            if foundID and foundID~=id then conflict=true end
+            found,foundID=e[1],id
         end
     end
-    if found then return found end
+    if found and not conflict then return found,foundID end
     -- The exported Forever objectives name the precise target IDs even if
     -- the older label index has no entry for this quest.
     local live=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
     local checked={}
-    local named,resolved
+    local named,resolved,ambiguous
     for _,o in ipairs(live and live[10] or {}) do
         local npc=o[2]
         if o[1]==1 and pos(npc) and not checked[npc] then
             checked[npc]=true
             local e=mob(npc)
             if e and matches(e[1],subject) then
-                if resolved and resolved~=npc then return end
+                if named and named~=e[1] then return end
+                if resolved and resolved~=npc then ambiguous=true end
                 named,resolved=e[1],npc
             end
         end
     end
-    if named then return named,resolved end
+    if named then return named,not ambiguous and resolved or nil end
+    if found then return found end
+    if bare then return end
     -- A live objective explicitly calling for a kill can safely use an
     -- exact unique database name. Never turn an unknown plural into a name.
     indexed(subject)

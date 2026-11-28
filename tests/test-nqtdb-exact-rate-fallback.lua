@@ -21,6 +21,13 @@ grouped=false
 AT.ForeverPublicDropWindows[92551]={[252760]={[0]={.19,.19}}}
 assert(suffix(92551,252760)==" (19%)","do not override compatible existing evidence")
 AT.ForeverPublicDropWindows[92551]=nil
+assert(suffix(91755,247892)==" (75%)","current solo evidence from build 71037")
+assert(suffix(92609,253341)==" (42%)","current solo evidence from build 71091")
+assert(suffix(97539,278225)==" (35%)","solo estimate includes observed empty deaths")
+grouped=true
+assert(suffix(97539,278225)==" (33%)","use the distinct party windows, not the solo estimate")
+assert(suffix(91755,247892)=="","do not extend newly added solo evidence to parties")
+grouped=false
 local n=0
 for q,items in pairs(AT.NQTDB.ExactQuestCorpseRates)do
     for i in pairs(items) do
@@ -28,5 +35,5 @@ for q,items in pairs(AT.NQTDB.ExactQuestCorpseRates)do
         n=n+1
     end
 end
-assert(n==10)
-print("PASS 10 exact Forever solo estimates, rates-only display, normalized corpse counts, native priority, mode/quest identity and Classic toggle")
+assert(n==17)
+print("PASS 17 exact Forever solo estimates and one separate party estimate, rates-only display, normalized corpse counts, native priority, mode/quest identity and Classic toggle")

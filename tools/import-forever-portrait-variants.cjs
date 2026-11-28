@@ -2,7 +2,7 @@
 const fs=require("node:fs"),path=require("node:path");
 const [profiles,nqt]=process.argv.slice(2);
 const read=f=>fs.readFileSync(path.join(nqt,f),"utf8").replace(/\r\n/g,"\n");
-const quests=read("LevelGuideData.lua"), mobs=read("QuestMobData.lua"), db=read("NQTDB.lua");
+const quests=read("LevelGuideData.lua"), mobs=read("QuestMobData.lua"), db=fs.readFileSync(path.join(nqt,"NQTDB.lua"),"utf8");
 const killIDs=new Set([...quests.matchAll(/\{1,(\d+),\d+\}/g)].map(m=>+m[1]));
 const prior=new Map();
 for(const l of mobs.split("\n")){
@@ -27,13 +27,15 @@ for(const build of fs.readdirSync(profiles).sort()){
   const all=variants.length===(p.displays??[]).length;
   if(!all||!variants.length){conflicting.add(k);continue;}
   const top=Math.max(...variants.map(x=>x.probability));
-  if(variants.length>1&&top===0){conflicting.add(k);continue;}
+  const unweighted=variants.length>1&&top===0;
   const choices=new Set(variants.filter(v=>v.probability===top).map(v=>v.displayId));
   const seen=records.get(k);
   if(seen){
-   if(seen.name!==p.name){conflicting.add(k);continue;}
+   if(seen.name!==p.name||seen.unweighted!==unweighted||
+      (unweighted&&(seen.top.size!==choices.size||[...choices].some(x=>!seen.top.has(x))))){conflicting.add(k);continue;}
+   seen.builds++;
    for(const n of seen.top)if(!choices.has(n))seen.top.delete(n);
-  }else records.set(k,{name:p.name,top:choices});
+  }else records.set(k,{name:p.name,top:choices,unweighted,builds:1});
  }
 }
 const start="-- BEGIN NQTDB creature portrait variants (generated)", end="-- END NQTDB creature portrait variants";
@@ -41,17 +43,24 @@ const out=[start,"-- Exact Forever creature profiles: Efficient Games, CC BY 4.0
  "-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf",
  "-- https://efficient.games | https://creativecommons.org/licenses/by/4.0/",
  "-- A representative of the common top-weight native variants, or one explicit model.",
+ "-- Unweighted sets must agree across at least two distinct client builds.",
  "-- Never override a base model, map to different creature IDs, or use hidden credit units.",
  "db.CreaturePortraitVariants={"];
 let found=0,added=0;
 for(const [k,r] of [...records].sort((a,b)=>a[0]-b[0])){
- if(conflicting.has(k)||!r.top.size)continue;
+ if(conflicting.has(k)||!r.top.size||r.unweighted&&r.builds<2)continue;
  const display=Math.min(...r.top);
  out.push(" ["+k+"]={"+JSON.stringify(r.name)+","+display+"},");
  found++;if(!prior.has(k))added++;
 }
 if(!found)throw Error("No qualified profiles");
-out.push("}",end,"");
-const base=db.replace(new RegExp(start.replace(/[()]/g,"\\$&")+"\n[\\s\\S]*?"+end+"\n"),"");
-fs.writeFileSync(path.join(nqt,"NQTDB.lua"),base+out.join("\n"));
+out.push("}",end);
+const a=db.indexOf(start),b=db.indexOf(end);
+if((a<0)!==(b<0)||a>=0&&b<a)throw Error("Incomplete portrait section");
+if(a>=0){
+ const newline=db.slice(a,b).includes("\r\n")?"\r\n":"\n";
+ fs.writeFileSync(path.join(nqt,"NQTDB.lua"),db.slice(0,a)+out.join(newline)+db.slice(b+end.length));
+}else{
+ fs.writeFileSync(path.join(nqt,"NQTDB.lua"),db+out.join("\n")+"\n");
+}
 console.log(JSON.stringify({profiles:found,newNames:added,conflicts:conflicting.size}));

@@ -4573,6 +4573,7 @@ db.CorroboratedTurnInLabels={
 -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- A representative of the common top-weight native variants, or one explicit model.
+-- Unweighted sets must agree across at least two distinct client builds.
 -- Never override a base model, map to different creature IDs, or use hidden credit units.
 db.CreaturePortraitVariants={
  [68]={"Stormwind City Guard",3167},
@@ -4658,6 +4659,7 @@ db.CreaturePortraitVariants={
  [4275]={"Archmage Arugal",2353},
  [4290]={"Scarlet Guardsman",2511},
  [4304]={"Scarlet Tracking Hound",2709},
+ [4306]={"Scarlet Torturer",2607},
  [4308]={"Unfettered Spirit",5430},
  [4329]={"Firemane Scout",143},
  [4331]={"Firemane Ash Tail",8249},
@@ -4721,6 +4723,8 @@ db.CreaturePortraitVariants={
  [4667]={"Burning Blade Shadowmage",4705},
  [4668]={"Burning Blade Summoner",4709},
  [4687]={"Deepstrider Searcher",10039},
+ [4700]={"Aged Kodo",1232},
+ [4702]={"Ancient Kodo",2767},
  [4705]={"Burning Blade Invoker",4707},
  [4716]={"Slitherblade Tidehunter",11267},
  [4718]={"Slitherblade Oracle",6750},
@@ -4793,6 +4797,7 @@ db.CreaturePortraitVariants={
  [5495]={"Ursula Deline",3291},
  [5496]={"Sandahl",3286},
  [5520]={"Spackle Thornberry",3316},
+ [5523]={"War Party Kodo",6269},
  [5570]={"Bruuk Barleybeard",3458},
  [5602]={"Khan Shaka",9427},
  [5643]={"Tyranis Malem",3790},
@@ -4843,6 +4848,7 @@ db.CreaturePortraitVariants={
  [6213]={"Irradiated Invader",990},
  [6215]={"Chomper",4906},
  [6220]={"Irradiated Horror",4907},
+ [6224]={"Leprous Machinesmith",6936},
  [6225]={"Mechano-Tank",5926},
  [6226]={"Mechano-Flamewalker",6890},
  [6227]={"Mechano-Frostwalker",6891},
@@ -5262,6 +5268,7 @@ db.CreaturePortraitVariants={
  [253215]={"Ravasaur Matriarch",143340},
  [253282]={"Shriekling Fledgling",139491},
  [253283]={"Shriekling Matriarch",139493},
+ [253431]={"Gelkis Captive",9420},
  [255697]={"Shen'dralar Scholar",14393},
  [255830]={"Malevolent Storm",139139},
  [255833]={"Rohash",139156},
@@ -5339,17 +5346,25 @@ db.CreaturePortraitVariants={
 -- BEGIN NQTDB exact quest corpse rates (generated)
 -- Exact quest-conditioned rate evidence from Efficient Games Forever, CC BY 4.0.
 -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/DATASETS.md#loot
+-- Updated 71037, 71091, and 71139 exports: https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/DATASETS.md#loot
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Current-mode estimates only: {npc,drops,windows,nonempty known deaths,known deaths,build}.
 db.ExactQuestCorpseRates={
+ [91755]={[247892]={[0]={{248395,10,12,17,19,71037}}}},
  [92551]={[252760]={[0]={{252068,10,16,16,16,70959}}}},
+ [92609]={[253341]={[0]={{249053,7,17,18,18,71091}}}},
  [92909]={[255010]={[0]={{36,4,30,30,30,70790}}}},
+ [92960]={[271220]={[0]={{249230,6,13,19,19,71091}}}},
+ [93319]={[257945]={[0]={{251918,10,17,17,17,70959}}}},
+ [93740]={[255658]={[0]={{270201,10,31,31,31,70959}}}},
  [94842]={[267266]={[0]={{258573,6,12,12,12,71139}}}},
  [95121]={[268345]={[0]={{255901,6,13,13,13,70938},{256807,5,12,12,12,71139}}}},
  [95261]={[268632]={[0]={{263307,10,24,33,33,71139}}}},
  [95317]={[274396]={[0]={{260422,11,18,18,18,71037}}}},
  [95380]={[273008]={[0]={{243509,8,23,23,23,71037}}}},
  [97009]={[276100]={[0]={{249230,12,19,32,36,71091}}}},
+ [97539]={[278225]={[0]={{2565,8,16,11,16,70938}},[1]={{2565,7,15,11,16,70938}}}},
+ [97558]={[278242]={[0]={{1553,8,14,14,15,70450}}}},
  [98407]={[280911]={[0]={{712,4,13,12,12,70862}}}},
  [99152]={[286259]={[0]={{260428,5,13,13,13,71037}}}},
 }
