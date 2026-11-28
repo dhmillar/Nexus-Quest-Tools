@@ -484,7 +484,8 @@ function AT.GetQuestRouteDisplayPoint(quest)
 end
 
 local function yardEstimate(meta)
-    if not meta.map or (IsIndoors and IsIndoors()) or (IsInInstance and IsInInstance()) or not C_Map then return end
+    if not meta.map or (not meta.service and IsIndoors and IsIndoors())
+        or (IsInInstance and IsInInstance()) or not C_Map then return end
     local source=C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     if not finite(source) then return end
     local function outdoor(map)
@@ -516,9 +517,9 @@ local function yardEstimate(meta)
     local dx,dy
     if source==meta.map then
         local w,h=routeMapSize(source)
-        if not (finite(w) and finite(h) and w>0 and h>0) then return end
-        dx,dy=(meta.x-px)*w,(meta.y-py)*h
-    elseif CreateVector2D and C_Map.GetWorldPosFromMapPos then
+        if finite(w) and finite(h) and w>0 and h>0 then dx,dy=(meta.x-px)*w,(meta.y-py)*h end
+    end
+    if not dx and CreateVector2D and C_Map.GetWorldPosFromMapPos then
         local a,ap=C_Map.GetWorldPosFromMapPos(source,CreateVector2D(px,py))
         local b,bp=C_Map.GetWorldPosFromMapPos(meta.map,CreateVector2D(meta.x,meta.y))
         if not finite(a) or not finite(b) or a~=b or not ordinary(ap) or not ordinary(bp) or not ap or not bp then return end
@@ -527,9 +528,8 @@ local function yardEstimate(meta)
         local bx,by=bp:GetXY()
         if not (finite(ax) and finite(ay) and finite(bx) and finite(by)) then return end
         dx,dy=ay-by,ax-bx
-    else
-        return
     end
+    if not dx then return end
     return math.sqrt(dx*dx+dy*dy),dx,dy,{map=source,x=px,y=py}
 end
 local function setHudLabel(region,text)

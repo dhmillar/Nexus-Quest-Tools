@@ -59,8 +59,9 @@ end
 
 function AT.GetSelectedUserWaypoint()
     local pin=AT.GetNativeUserWaypoint()
-    if nativePresent(pin) then return pin end
-    return townWaypoint()
+    -- A hidden native position is not a reason to discard the exact
+    -- service coordinates the player selected.
+    return pin or townWaypoint()
 end
 
 function AT.HasNavigationWaypoint()

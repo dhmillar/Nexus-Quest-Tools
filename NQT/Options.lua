@@ -454,7 +454,9 @@ local function buildPanel()
         "Keep Nearby Services on screen. Use the minus button to minimize it. Turn this off and back on to reset its position.")
     sizeSlider("townServicesScale","Nearby Services scale",-170,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)
     sizeSlider("townServicesOpacity","Background opacity",-215,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,19,220,general)
-    status = makeText(general, "GameFontHighlightSmall", -264, "")
+    option(general,"townServicesDock","Dock Nearby Services to screen edge",-264,
+        "Snap Nearby Services to the nearest screen edge when you finish dragging it. The expanded and minimized positions are saved separately.")
+    status = makeText(general, "GameFontHighlightSmall", -296, "")
     status:SetTextColor(.86,.72,.46)
 
     option(macro, "quietTarget", "Mute target macro sounds", -2, "Suppress the game's error sounds while the Auto Track target macro runs.")

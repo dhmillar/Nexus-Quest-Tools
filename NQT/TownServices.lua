@@ -159,7 +159,10 @@ local function dataset()
             for _,r in ipairs(rows) do
                 local role=guideRoles[r[1]]
                 if role=="vendor" then role=classOfTitle(r[5]) or role end
-                add(map,nil,r[5],role,r[3],r[4],r[2],nil,nil,role=="vendor")
+                local id=r[6]
+                local trainer=(db.VerifiedTrainerServices or {})[id]
+                local group=trainer and (role=="class" or role=="profession") and trainer[2] or nil
+                add(map,id,r[5],role,r[3],r[4],r[2],group,nil,role=="vendor")
             end
         end
     end
@@ -390,7 +393,25 @@ function AT.FindTownServices(role,group)
         end
     end
     collect(lists[role])
-    if #out==0 and lists.classicReferences then collect(lists.classicReferences[role]) end
+    local currentCount=#out
+    local refs=lists.classicReferences and lists.classicReferences[role]
+    if refs then
+        -- A current result proves only that one NPC, not the entire category.
+        -- Keep other corroborated Classic locations available for manual use.
+        local supplements={}
+        for _,r in ipairs(refs) do
+            local duplicate=false
+            for i=1,currentCount do
+                local p=out[i]
+                if r.id==p.id or (not p.id and clean(r.name)==clean(p.name)
+                    and p.map==r.map and (p.x-r.x)^2+(p.y-r.y)^2<=.02^2) then
+                    duplicate=true;break
+                end
+            end
+            if not duplicate then supplements[#supplements+1]=r end
+        end
+        collect(supplements)
+    end
     return out
 end
 
@@ -443,7 +464,11 @@ local function ownedPin(current)
 end
 function AT.GetTownServiceWaypoint()
     if not tracked or AT.db and AT.db.enabled==false or call(IsInInstance)==true then return end
-    if same(tracked,tracked.stock) and not same(tracked,nativeWaypoint()) then return end
+    if same(tracked,tracked.stock) then
+        local live=nativeWaypoint()
+        if live and not same(tracked,live) then return end
+        if not live and call(C_Map and C_Map.HasUserWaypoint)~=true then return end
+    end
     return tracked
 end
 local render
@@ -654,11 +679,41 @@ end
 local function defaultAnchor()
     return math.min(300,UIParent:GetWidth()*.22)+113,169
 end
+local function dockEnabled()
+    return AT.db and AT.db.townServicesDock==true
+end
+local function anchorKeys()
+    if collapsed then return "right","top","dock" end
+    return "fullRight","fullTop","fullDock"
+end
+local function screenBounds()
+    local w,h=UIParent:GetWidth(),UIParent:GetHeight()
+    if finite(w) and finite(h) and w>0 and h>0 then return w/2,h/2 end
+end
+local function dockPosition(edge,right,top,ratio)
+    local sx,sy=screenBounds()
+    if not sx then return right,top end
+    local w,h=window:GetWidth()*ratio,window:GetHeight()*ratio
+    local gap=8
+    local leftmost=-sx+gap+w
+    local rightmost=sx-gap
+    local bottommost=-sy+gap+h
+    local topmost=sy-gap
+    if edge=="LEFT" then right=leftmost
+    elseif edge=="RIGHT" then right=rightmost
+    elseif edge=="BOTTOM" then top=bottommost
+    elseif edge=="TOP" then top=topmost
+    else return right,top end
+    return math.min(rightmost,math.max(leftmost,right)),math.min(topmost,math.max(bottommost,top))
+end
 anchorWindow=function()
     local d=state()
+    local rk,tk,dk=anchorKeys()
     local right,top=defaultAnchor()
-    if finite(d.right) and finite(d.top) then right,top=d.right,d.top end
+    if finite(d[rk]) and finite(d[tk]) then right,top=d[rk],d[tk]
+    elseif collapsed and finite(d.fullRight) and finite(d.fullTop) then right,top=d.fullRight,d.fullTop end
     local ratio=windowRatio()
+    if dockEnabled() then right,top=dockPosition(d[dk],right,top,ratio) end
     window:ClearAllPoints()
     window:SetPoint("TOPRIGHT",UIParent,"CENTER",right/ratio,top/ratio)
 end
@@ -668,8 +723,20 @@ local function rememberPosition()
     if finite(cx) and finite(cy) and finite(px) and finite(py) then
         local ratio=windowRatio()
         local d=state()
-        d.right=(cx+window:GetWidth()/2)*ratio-px
-        d.top=(cy+window:GetHeight()/2)*ratio-py
+        local rk,tk,dk=anchorKeys()
+        local w,h=window:GetWidth()*ratio,window:GetHeight()*ratio
+        local right,top=cx*ratio+w/2-px,cy*ratio+h/2-py
+        d[dk]=nil
+        local sx,sy=screenBounds()
+        if dockEnabled() and sx then
+            local gaps={{"LEFT",math.abs(right-w+sx)},{"RIGHT",math.abs(sx-right)},
+                {"BOTTOM",math.abs(top-h+sy)},{"TOP",math.abs(sy-top)}}
+            local best=gaps[1]
+            for i=2,#gaps do if gaps[i][2]<best[2] then best=gaps[i] end end
+            d[dk]=best[1]
+            right,top=dockPosition(d[dk],right,top,ratio)
+        end
+        d[rk],d[tk]=right,top
     end
 end
 local function remember()
@@ -697,6 +764,7 @@ local function layoutColumns(showResults)
     if window.SetResizeBounds then window:SetResizeBounds(wide and 360 or 200,240,wide and 640 or 350,680) end
     window:SetWidth(width)
     layoutChanging=nil
+    if dockEnabled() and state().fullDock then anchorWindow() end
 end
 local function fitHeight(optionCount,resultCount)
     local scale=call(window.GetScale,window)
@@ -714,6 +782,7 @@ local function fitHeight(optionCount,resultCount)
     if window.SetResizeBounds then window:SetResizeBounds(wide and 360 or 200,240,wide and 640 or 350,cap) end
     if window:GetHeight()~=goal then window:SetHeight(goal) end
     layoutChanging=nil
+    if dockEnabled() and state().fullDock then anchorWindow() end
 end
 local function choose(role,group,activateNearest)
     selected,selectedGroup=role,group
@@ -763,6 +832,28 @@ render=function()
         for _,r in ipairs(type(guard)=="table" and guard or {}) do
             local c=byRole[r.role=="officers" and "officer" or r.role]
             if c then options[#options+1]={c[1],r.label or c[2],c[3],r.group,r.submenu};included[c[1]]=true end
+        end
+        -- The observed guard menu is not a complete list of individual
+        -- specialties. Add specialty filters only when a destination exists.
+        local displayed={}
+        for _,c in ipairs(options) do displayed[c[1]..":"..clean(c[4])]=true end
+        for _,role in ipairs({"class","profession"}) do
+            local groups={}
+            for _,rows in ipairs({lists[role] or {},lists.classicReferences and lists.classicReferences[role] or {}}) do
+                for _,r in ipairs(rows) do
+                    local group=clean(r.group)
+                    if group~="" and group~=role and not displayed[role..":"..group] then
+                        groups[group]=r.group:lower():gsub("(%a)([%w]*)",function(a,b) return a:upper()..b end)
+                    end
+                end
+            end
+            local ordered={}
+            for k in pairs(groups) do ordered[#ordered+1]=k end
+            table.sort(ordered)
+            for _,k in ipairs(ordered) do
+                local c=byRole[role]
+                options[#options+1]={role,groups[k],c[3],groups[k],true}
+            end
         end
         -- Keep the requested base services even when guards omit a topic.
         for _,i in ipairs(localOrder) do local c=categories[i];if not included[c[1]] then options[#options+1]=c;included[c[1]]=true end end
@@ -898,6 +989,10 @@ local function setup()
         local scale=math.max(60,math.min(150,tonumber(AT.db.townServicesScale) or 100))/100
         d.right,d.top=d.x+w*scale/2,d.y+(d.min and 42 or h)*scale/2
     end
+    if d.positionLayout~=2 then
+        if not d.min and finite(d.right) and finite(d.top) then d.fullRight,d.fullTop=d.right,d.top end
+        d.positionLayout=2
+    end
     d.x,d.y=nil,nil
     anchorWindow()
     window:SetFrameStrata("DIALOG")
@@ -908,7 +1003,8 @@ local function setup()
     header:SetScript("OnDragStart",function()window:StartMoving()end)
     header:SetScript("OnDragStop",function()
         window:StopMovingOrSizing()
-        if collapsed then rememberPosition();anchorWindow() end
+        rememberPosition()
+        anchorWindow()
     end)
     local ico=header:CreateTexture(nil,"ARTWORK");ico:SetSize(22,22);ico:SetPoint("LEFT",10,0);ico:SetTexture("Interface\\Icons\\INV_Crate_01")
     title=label(header,"Town Services",13,true)
@@ -958,7 +1054,10 @@ local function setup()
     texture:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
     grip:RegisterForDrag("LeftButton")
     grip:SetScript("OnDragStart",function()if not collapsed then window:StartSizing("BOTTOMRIGHT") end end)
-    grip:SetScript("OnDragStop",function()window:StopMovingOrSizing();remember()end)
+    grip:SetScript("OnDragStop",function()
+        window:StopMovingOrSizing();remember()
+        if dockEnabled() and state().fullDock then anchorWindow() end
+    end)
     window:SetScript("OnSizeChanged",function() if body and not collapsed and not layoutChanging then render() end end)
     local updateAt=0
     window:SetScript("OnUpdate",function(_,elapsed)
@@ -979,8 +1078,9 @@ local function setup()
     events:SetScript("OnEvent",function(_,e)
         if not settingWaypoint and (e=="USER_WAYPOINT_UPDATED" or e=="SUPER_TRACKING_CHANGED") then
             local marker=nativeWaypoint()
-            ownedPin(marker)
-            if tracked and e=="USER_WAYPOINT_UPDATED"
+            local hasUnreadable=not marker and call(C_Map and C_Map.HasUserWaypoint)==true
+            if not hasUnreadable then ownedPin(marker) end
+            if tracked and e=="USER_WAYPOINT_UPDATED" and not hasUnreadable
                 and ((marker or tracked.stock) and not same(marker,tracked.stock)) then stopTrack(false)
             elseif window:IsShown() then topControls() end
         end
@@ -1002,7 +1102,7 @@ local function show()
 end
 function AT.ResetTownServicesPosition()
     local d=state()
-    d.x,d.y,d.right,d.top=nil,nil,nil,nil
+    d.x,d.y,d.right,d.top,d.fullRight,d.fullTop,d.dock,d.fullDock=nil,nil,nil,nil,nil,nil,nil,nil
     if window then anchorWindow() end
 end
 function AT.RefreshTownServicesWindow()

@@ -136,7 +136,8 @@ assert(nearby[1] and not nearby[1].classicReference,"verified service beats a cl
 map=501
 assert(AT.FindTownServices("flight")[1].classicReference,"native player point on parent chart permits matching reference")
 map=10
-assert(#nearby==2 and nearby[1].name=="Closer in the same world" and math.abs(nearby[1].distance-40)<1e-7)
+assert(#nearby==3 and nearby[1].name=="Closer in the same world" and math.abs(nearby[1].distance-40)<1e-7
+    and nearby[3].classicReference,"current results keep their rank; distinct historical references remain available")
 assert(AT.FindTownServices("vendor")[1].name=="General provisions")
 assert(not AT.FindTownServices("class")[1],"no capital menu outside a city")
 assert(AT.FindTownServices("flight")[1].name=="Verified Flight Node")
@@ -194,8 +195,22 @@ assert(remembered.right==411 and remembered.top==142)
 click("+");assert(main.resize and main.w==270 and main.h==395)
 -- An expanded drag or screen clamp must not overwrite the minimized anchor.
 dragTo(133,-36)
+local expandedRight,expandedTop=remembered.fullRight,remembered.fullTop
+assert(expandedRight==268 and expandedTop==-36+main.h/2)
 click("-");assert(main.point[4]==411 and main.point[5]==142)
-click("+");assert(remembered.right==411 and remembered.top==142)
+click("+");assert(main.point[4]==expandedRight and main.point[5]==expandedTop)
+assert(remembered.right==411 and remembered.top==142)
+AT.db.townServicesDock=true
+dragTo(-656,50)
+assert(remembered.fullDock=="LEFT" and main.point[4]==-800+8+main.w)
+click("-");dragTo(651,45)
+assert(remembered.dock=="RIGHT" and main.point[4]==792)
+click("+");assert(main.point[4]==-800+8+main.w and remembered.fullDock=="LEFT")
+click("-");assert(main.point[4]==792)
+click("+")
+AT.db.townServicesDock=false
+dragTo(220,160)
+assert(remembered.fullDock==nil and main.point[4]==220+main.w/2)
 map=500;fire("ZONE_CHANGED")
 local _,cap=AT.GetTownServiceContext()
 assert(cap==1453 and header("Stormwind City") and button("Class Trainer") and button("Mage") and not button("Stormwind Harbor"))
@@ -267,6 +282,13 @@ do
     local original={map=10,x=.69,y=.5,name="Previous service"}
     map,x,y,nativeAllowed=10,.5,.5,true
     assert(not main:IsShown() and AT.TrackTownService(goal) and pin)
+    local getter=C_Map.GetUserWaypoint
+    C_Map.HasUserWaypoint=function()return pin~=nil end
+    C_Map.GetUserWaypoint=function()return nil end
+    fire("USER_WAYPOINT_UPDATED")
+    assert(AT.GetSelectedUserWaypoint().name==goal.name,"use exact chosen service coordinates when Blizzard reports a pin but hides its position")
+    C_Map.GetUserWaypoint=getter
+    C_Map.HasUserWaypoint=nil
     tick()
     assert(AT.GetTownServiceWaypoint(),"do not clear outside the arrival radius")
     x=.534

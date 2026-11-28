@@ -12,6 +12,11 @@ const classes=["Demon Hunter","Death Knight","Druid","Hunter","Mage","Monk","Pal
 const profs=["Alchemy","Blacksmithing","Cooking","Enchanting","Engineering","First Aid","Fishing","Herbalism","Inscription","Jewelcrafting","Leatherworking","Mining","Skinning","Tailoring"];
 const specialTrainers={2492:"portal",5957:"portal",5958:"portal",2879:"pet",3702:"pet",258930:"pet",4773:"riding",7953:"riding",2818:"Cooking"};
 const roleGroup=(s,names)=>names.find(x=>new RegExp("\\b"+x+"\\b","i").test(s));
+// The NPC subtitle can name the occupation rather than the skill.
+const tradeAlias=[["Alchemy",/\balchemist\b/i],["Blacksmithing",/\bblacksmith\b/i],
+ ["Enchanting",/\benchanter\b/i],["Engineering",/\bengineer\b/i],["Leatherworking",/\bleatherworker\b/i],
+ ["Tailoring",/\btailor\b/i],["Herbalism",/\bherbalist\b/i],["Mining",/\bminer\b/i],["Skinning",/\bskinner\b/i]];
+const tradeTitle=s=>tradeAlias.find(([,re])=>re.test(s))?.[0];
 const food=/\b(food(?: and drinks?| & drinks?)?|meat vendor|bread (vendor|merchant)|cheese vendor|potable|baker|butcher|drink vendor|fruit vendor|bartender|cook|vintner|brewer|waitress|mushroom (vendor|merchant)|fish(?:ing)? (vendor|merchant))\b/i;
 const general=/\b(general (goods|supplies|provisions)|provisions vendor)\b/i;
 const specialization=[
@@ -100,13 +105,18 @@ for(const f of fs.readdirSync(npcDir).filter(x=>/^1\.60\.1\.\d+-npcs\.json$/.tes
   if(/\bzeppelin master$/i.test(title))add("transit","Zeppelin");
   // Known exact role subtitle plus a positioned Forever interaction remains
   // useful when nobody opened that service window in the collected build.
-  if(profile&&/\btrainer\b/i.test(title)&&!/\b(poison|demon) trainer\b/i.test(title)){
+  if(profile&&(/\btrainer\b/i.test(title)||observedRoles.has("Trainer"))&&!/\b(poison|demon) trainer\b/i.test(title)){
    const special=specialTrainers[id];
    if(special&&["portal","pet","riding","weapon"].includes(special))add(special);
    else if(/\bweapon (master|trainer)\b/i.test(title))add("weapon");
+   else if(/\bportal trainer\b/i.test(title))add("portal");
+   else if(/\bpet trainer\b/i.test(title))add("pet");
+   else if(/\briding (trainer|instructor)\b/i.test(title))add("riding");
    else if(roleGroup(title,classes))add("class",roleGroup(title,classes));
-   else if(roleGroup(title,profs))add("profession",roleGroup(title,profs));
+   else if(roleGroup(title,profs)||tradeTitle(title))add("profession",roleGroup(title,profs)||tradeTitle(title));
   }
+  // A captured native merchant interaction already establishes the role;
+  // an inventory snapshot is additional evidence, not a prerequisite.
   const vendor=v.vendors?.[id];
   if(observedRoles.has("Merchant")&&vendor){
    shopEvidence.add(id);
@@ -122,6 +132,13 @@ for(const f of fs.readdirSync(npcDir).filter(x=>/^1\.60\.1\.\d+-npcs\.json$/.tes
     if(/\binnkeeper\b/i.test(shop))add("innkeeper",undefined,samples);
    }else rejectedShops.add(id);
   }
+  if(observedRoles.has("Merchant")&&profile&&(!vendor||!vendor.visits)
+      &&(faction!==undefined||pts.every(p=>capital[p.uiMap]))) {
+   add("vendor",specialization.find(([,re])=>re.test(title))?.[0]);
+   if(food.test(title+" "+name)&&!/cooking (supplier|supplies)/i.test(title))add("food");
+   if(general.test(title))add("general");
+   if(/\binnkeeper\b/i.test(title+" "+name))add("innkeeper");
+  }
   const trainer=t.trainers?.[id];
   if(observedRoles.has("Trainer")&&trainer){
    const services=Object.values(trainer.services??{}).filter(s=>s.spellId>0&&s.sources>0);
@@ -130,7 +147,7 @@ for(const f of fs.readdirSync(npcDir).filter(x=>/^1\.60\.1\.\d+-npcs\.json$/.tes
     const hint=specialTrainers[id]??(/weapon (master|trainer)/i.test(title)?"weapon":null);
     if(["portal","pet","riding","weapon"].includes(hint))add(hint,undefined,samples);
     else{
-     const category=roleGroup(title,profs)??roleGroup(hint??"",profs)??(new Set(services.map(r=>r.skill).filter(s=>profs.includes(s))).size===1?services.map(r=>r.skill).find(s=>profs.includes(s)):undefined);
+     const category=roleGroup(title,profs)??tradeTitle(title)??roleGroup(hint??"",profs)??(new Set(services.map(r=>r.skill).filter(s=>profs.includes(s))).size===1?services.map(r=>r.skill).find(s=>profs.includes(s)):undefined);
      const group=roleGroup(title,classes);
      if(category||trainer.tradeskill===true)add("profession",category,samples);
      else if(trainer.trainerType===0&&trainer.tradeskill===false)add("class",group,samples);

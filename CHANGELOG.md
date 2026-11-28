@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.339 - 2026-11-28
+
+- Darnassus now includes all five class and nine profession choices shown by its Forever guards. Re-audited the service dataset across six capitals and 48 zones, adding trainer and merchant destinations, and show distinct labeled Classic references alongside current sightings instead of hiding them.
+- Nearby Services saves the expanded and minimized positions separately. The optional General setting docks either state to its closest edge when dragged.
+- Keep routing to the chosen service when WoW temporarily hides the native pin coordinates. A labeled direct bearing is available from readable city coordinates indoors, without fabricating a path in an instance.
+
 ## 1.5.338 - 2026-11-28
 
 - Nearby Services shows a labeled direct line while a walk is being planned or when no walking path is available, and switches to a real walking route when one is found.

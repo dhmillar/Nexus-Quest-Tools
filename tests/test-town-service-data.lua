@@ -49,7 +49,14 @@ local function menu(map,role,group)
 end
 assert(count(AT.TownGuardMenu)==5 and not AT.TownGuardMenu[1457],
     "there is no observed Darnassus menu snapshot; do not fabricate guard evidence")
-assert(#AT.TownClassicGuardMenu[1457]==11)
+local darnClasses,darnProfessions=0,0
+for _,r in ipairs(AT.TownClassicGuardMenu[1457]) do
+    if r.submenu and r.role=="class" then darnClasses=darnClasses+1 end
+    if r.submenu and r.role=="profession" then darnProfessions=darnProfessions+1 end
+end
+assert(darnClasses==5 and darnProfessions==9,"player's live Darnassus guard menus are reflected")
+assert(byID[11042].profession.group=="Alchemy" and byID[4213].profession.group=="Enchanting"
+    and byID[4159].profession.group=="Tailoring" and byID[4165].portal and byID[4753].riding)
 assert(byID[4172].vendor.name=="Anadyia" and byID[4175].vendor.name=="Vinasia" and byID[4234].vendor.name=="Andrus")
 assert(byID[6735].innkeeper.name=="Innkeeper Saelienne" and byID[10056].stable.name=="Alassin"
     and byID[11866].weapon.name=="Ilyenia Moonfire" and byID[4241].general and byID[4229].general and byID[4220].reagent)

@@ -1,8 +1,8 @@
 "use strict";
 // Import independently corroborated NPC identities as explicitly historical fallback locations.
-// node tools/import-classic-town-reference.cjs <classic.sql.gz> <npcs-dir> <creatures/data/wowf> [--write]
+// node tools/import-classic-town-reference.cjs <classic.sql.gz> <npcs-dir> <creatures/data/wowf> [--write] [scout-corroboration.json]
 const fs=require("node:fs"),path=require("node:path"),zlib=require("node:zlib"),crypto=require("node:crypto");
-const [source,npcs,profiles,mode]=process.argv.slice(2);
+const [source,npcs,profiles,mode,scoutFile]=process.argv.slice(2);
 if(!profiles)throw Error("Expected Classic SQL, Forever NPC exports, and Forever creature profile exports");
 const packed=path.join(__dirname,"../NQT/ForeverTownPins.lua"),before=fs.readFileSync(packed,"utf8");
 const gz=fs.readFileSync(source);
@@ -30,6 +30,11 @@ const special={2492:"portal",5957:"portal",5958:"portal",2879:"pet",3702:"pet",2
 const classes=["Druid","Hunter","Mage","Paladin","Priest","Rogue","Shaman","Warlock","Warrior"];
 const profs=["Alchemy","Blacksmithing","Cooking","Enchanting","Engineering","First Aid","Fishing","Herbalism","Leatherworking","Mining","Skinning","Tailoring"];
 const group=(s,list)=>list.find(x=>new RegExp("\\b"+x+"\\b","i").test(s||""));
+// The NPC subtitle can name the occupation rather than the skill.
+const tradeAlias=[["Alchemy",/\balchemist\b/i],["Blacksmithing",/\bblacksmith\b/i],
+ ["Enchanting",/\benchanter\b/i],["Engineering",/\bengineer\b/i],["Leatherworking",/\bleatherworker\b/i],
+ ["Tailoring",/\btailor\b/i],["Herbalism",/\bherbalist\b/i],["Mining",/\bminer\b/i],["Skinning",/\bskinner\b/i]];
+const tradeTitle=s=>tradeAlias.find(([,re])=>re.test(s))?.[0];
 const nativeRole={4:"vendor",8:"flight",128:"innkeeper",256:"bank",512:"guild",2048:"battlemaster",4096:"auction",8192:"stable",16384:"repair"};
 const atlas=new Map(),current=new Map(),sides=new Map(),factionIDs=new Map(),contemporary=new Map();
 const points=p=>p&&[0,1].includes(p.instance)&&p.uiMap>=1400&&p.uiMap<=1459&&p.mapX>0&&p.mapX<1&&p.mapY>0&&p.mapY<1&&Number.isFinite(p.worldX)&&Number.isFinite(p.worldY);
@@ -78,6 +83,11 @@ for(const [map,ps] of atlas){
  if(x&&y)charts.push({map,continent:ps[0].instance,x,y,area:Math.abs(x[1]*y[1])});
 }
 charts.sort((a,b)=>a.area-b.area);
+const corroborated=new Map();
+if(scoutFile)for(const r of JSON.parse(fs.readFileSync(scoutFile,"utf8"))){
+ if(!Number.isInteger(r.id)||!caps[r.map]&&!(r.map>=1400&&r.map<=1458)||!safeName(r.name))throw Error("Invalid corroboration");
+ const rows=corroborated.get(r.id)??[];rows.push(r);corroborated.set(r.id,rows);
+}
 const who=new Map;
 for(const c of records("creature_template")){
  if(c.length<26||!Number.isSafeInteger(c[0]))throw Error("Classic creature schema mismatch");
@@ -86,19 +96,23 @@ for(const c of records("creature_template")){
   const sidesForFaction=factionIDs.get(c[9])??factionIDs.set(c[9],new Map()).get(c[9]);
   for(const side of sides.get(c[0]))(sidesForFaction.get(side)??sidesForFaction.set(side,new Set()).get(side)).add(c[0]);
  }
- if(current.has(c[0])&&clean(current.get(c[0]).name)===clean(c[1])&&c[12]===7&&(c[17]&0x02010000)===0&&!(c[19]&128)&&c[16]>1)who.set(c[0],c);
+ const r=current.get(c[0]), observed=corroborated.get(c[0])?.filter(o=>clean(o.name)===clean(c[1]))??[];
+ if((r&&clean(r.name)===clean(c[1])||observed.length)&&c[12]===7&&(c[17]&0x02010000)===0&&!(c[19]&128)&&c[16]>1){
+  if(!r||clean(r.name)!==clean(c[1]))c.scout=observed;
+  who.set(c[0],c);
+ }
 }
 const idsPresent=new Map;
 for(const m of before.split("-- BEGIN NQT Classic town service references (generated)")[0].matchAll(/\{map=(\d+),id=(\d+),name="(?:\\.|[^"\\])*",role="([a-z]+)"/g)){
  (idsPresent.get(+m[2])??idsPresent.set(+m[2],new Set()).get(+m[2])).add(m[3]);
 }
-for(const manuallyConfirmed of [7736,7942])idsPresent.set(manuallyConfirmed,new Set(["vendor","innkeeper","food","general"]));
+for(const [id,roles] of [[7736,["vendor","innkeeper","food"]],[7942,["vendor","general"]],[10293,["vendor","repair"]]])idsPresent.set(id,new Set(roles));
 for(const [id,p] of who){
  const faction=sides.get(id)??new Set(), fs=factionIDs.get(p[9]);
  if(faction.size>1||fs&&fs.size>1){who.delete(id);continue;}
  if(faction.size===1) p.side=[...faction][0];
  else if(fs?.size===1&&[...fs.values()][0].size>=2) p.side=[...fs.keys()][0];
- else {who.delete(id);continue;}
+ else if(!p.scout&&!corroborated.has(id)){who.delete(id);continue;}
 }
 const refs=[], matches=new Map(),conflicts=new Set();
 for(const c of records("creature")){
@@ -112,9 +126,12 @@ for(const c of records("creature")){
  if(seen&&!seen.some(p=>p.instance===world&&Math.hypot(p.worldX-wx,p.worldY-wy)<=45)){
   conflicts.add(id);continue;
  }
- const ch=matching[0];
- const n=who.get(id), fresher=current.get(id), text=fresher.title||n[2]||"", fl=n[16];
- if(caps[ch.map]&&n.side!==0&&n.side!==caps[ch.map])continue;
+ const n=who.get(id), fresher=current.get(id), text=fresher?.title||n[2]||"", fl=n[16];
+ const evidence=n.scout??corroborated.get(id);
+ const ch=n.scout||n.side===undefined?matching.find(m=>evidence?.some(o=>o.map===m.map)):matching[0];
+ if(!ch)continue;
+ const faction=n.side??caps[ch.map];
+ if(faction===undefined||caps[ch.map]&&faction!==0&&faction!==caps[ch.map])continue;
  const row=[];
  for(const [bit,role] of Object.entries(nativeRole))if(fl&bit)row.push([role]);
  if(fl&4){
@@ -123,16 +140,19 @@ for(const c of records("creature")){
   if(/\b(reagents?|reagent supplies)\b/i.test(text))row.push(["reagent"]);
  }
  if(fl&16){
-  const klass=group(text,classes), prof=group(text,profs), extra=special[id];
+  const klass=group(text,classes), prof=group(text,profs)||tradeTitle(text), extra=special[id];
   if(/weapon (trainer|master)/i.test(text))row.push(["weapon"]);
+  else if(/\bportal trainer\b/i.test(text))row.push(["portal"]);
+  else if(/\bpet trainer\b/i.test(text))row.push(["pet"]);
+  else if(/\briding (trainer|instructor)\b/i.test(text))row.push(["riding"]);
   else if(extra&&/^(portal|pet|riding)$/.test(extra))row.push([extra]);
   else if(prof||extra==="Cooking")row.push(["profession",prof||extra]);
   else if(klass)row.push(["class",klass]);
  }
  for(const [role,group] of row){
-  if(idsPresent.get(id)?.has(role))continue;
+  if(idsPresent.get(id)?.has(role)||n.scout&&!n.scout.some(r=>r.map===ch.map&&r.role===role))continue;
   const key=id+":"+role+":"+ch.map;
-  if(!matches.has(key))matches.set(key,{id,role,group,map:ch.map,side:n.side,name:fresher.name,x:ch.u,y:ch.v});
+  if(!matches.has(key))matches.set(key,{id,role,group,map:ch.map,side:faction,name:fresher?.name??n[1],x:ch.u,y:ch.v});
  }
 }
 refs.push(...matches.values());
@@ -141,8 +161,9 @@ const control=charts.find(x=>x.map===1444);
 const a="-- BEGIN NQT Classic town service references (generated)",b="-- END NQT Classic town service references";
 const lines=[a,"-- Historical spawn references from CMaNGOS Classic DB 1.12 (GPL-3.0; see ClassicDB.LICENSE.md and ClassicDB.COPYRIGHT.md).",
  "-- https://github.com/cmangos/classic-db ; Forever names and map chart observations Efficient Games, CC BY 4.0.",
- "-- Reprojection uses validated chart scale/offset. Identity and supported faction cross-checked; current spawn/service is NOT established.",
+ "-- Reprojection uses validated chart scale/offset. Identity and supported faction cross-checked; the waypoint itself is a historical spawn, not a current sighting.",
  "AT.TownServiceClassicReference={"];
+if(scoutFile)lines.splice(4,0,"-- Exact additional ID/zone/role corroboration: Forever Scout players (CC BY 4.0), https://guide.wow4ever.se/en/npc.");
 for(const r of refs){
  const x=r.x.toFixed(4),y=r.y.toFixed(4);
  lines.push(" {map="+r.map+",id="+r.id+",name="+JSON.stringify(r.name)+",role="+JSON.stringify(r.role)+",x="+x+",y="+y+",faction="+r.side+(r.group?",group="+JSON.stringify(r.group):"")+"},");

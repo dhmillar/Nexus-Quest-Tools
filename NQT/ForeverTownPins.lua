@@ -9222,6 +9222,7 @@ AT.TownServiceData={
  {map=1457,id=4156,name="Astaia",role="profession",x=0.4764,y=0.5677,faction=1,city=1457,group="Fishing"},
  {map=1457,id=4164,name="Cylania",role="repair",x=0.5898,y=0.4604,faction=1,city=1457},
  {map=1457,id=4164,name="Cylania",role="vendor",x=0.5898,y=0.4604,faction=1,city=1457,group="Armor"},
+ {map=1457,id=4165,name="Elissa Dumas",role="portal",x=0.4054,y=0.8251,faction=1,city=1457},
  {map=1457,id=4167,name="Dendrythis",role="food",x=0.445,y=0.1904,faction=1,city=1457},
  {map=1457,id=4167,name="Dendrythis",role="vendor",x=0.445,y=0.1904,faction=1,city=1457},
  {map=1457,id=4168,name="Elynna",role="vendor",x=0.646,y=0.2212,faction=1,city=1457,group="Tailoring Supplies"},
@@ -9425,6 +9426,7 @@ AT.TownServiceData={
  {map=2521,id=257422,name="Railee Thriceforged",role="vendor",x=0.5897,y=0.7539,faction=0,group="Weapons"},
  {map=2521,id=265756,name="Genn Fairweather",role="class",x=0.5381,y=0.8132,faction=0},
  {map=2521,id=265756,name="Genn Fairweather",role="repair",x=0.5381,y=0.8132,faction=0},
+ {map=2521,id=265756,name="Genn Fairweather",role="riding",x=0.5381,y=0.8132,faction=0},
  {map=2521,id=265756,name="Genn Fairweather",role="vendor",x=0.5381,y=0.8132,faction=0},
  {map=2521,id=271465,name="Falfaan Halfwind",role="repair",x=0.5945,y=0.7578,faction=0},
  {map=2521,id=271465,name="Falfaan Halfwind",role="vendor",x=0.5945,y=0.7578,faction=0,group="Weapons"},
@@ -9618,7 +9620,8 @@ AT.TownGuardMenu={
 }
 -- END NQT town service destinations
 
--- Blizzard Classic Darnassus city tour: authentic guard categories, not a verified Forever guard transcript.
+-- Main categories: Blizzard Classic city tour. Trainer submenus:
+-- current WoW Forever Darnassus Sentinel menu, player screenshots 2026-11-28.
 -- https://news.blizzard.com/en-us/article/23149531/wow-classic-city-tour-darnassus
 AT.TownClassicGuardMenu={[1457]={
  {role="auction",label="Auction House"},
@@ -9633,6 +9636,15 @@ AT.TownClassicGuardMenu={[1457]={
  {role="class",label="Class Trainers"},
  {role="profession",label="Profession Trainers"},
 }}
+do
+    local menu=AT.TownClassicGuardMenu[1457]
+    for _,set in ipairs({
+        {"class","Druid","Hunter","Priest","Rogue","Warrior"},
+        {"profession","Alchemy","Cooking","Enchanting","First Aid","Fishing","Herbalism","Leatherworking","Skinning","Tailoring"},
+    }) do
+        for i=2,#set do menu[#menu+1]={role=set[1],label=set[i],group=set[i],submenu=true} end
+    end
+end
 -- Current Forever Scout sightings/interactions (rounded map anchors; CC BY 4.0):
 -- https://guide.wow4ever.se/en/npc/6735
 -- https://guide.wow4ever.se/en/npc/11866
@@ -9688,10 +9700,108 @@ AT.TownServiceData[#AT.TownServiceData+1]={
     map=1427,id=14624,name="Master Smith Burninate",role="vendor",x=.388,y=.285,faction=0,
 }
 
+-- BEGIN NQT verified trainer approaches 339
+-- Current WoW Forever player sightings under Forever Scout CC BY 4.0;
+-- rounded approaches, not precision NPC coordinates.
+-- https://guide.wow4ever.se/en/api-docs ; https://creativecommons.org/licenses/by/4.0/
+-- https://guide.wow4ever.se/en/npc/4159
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4159,name="Me'lynn",role="profession",x=0.61,y=0.23,faction=1,city=1457,group="Tailoring"}
+-- https://guide.wow4ever.se/en/npc/4160
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4160,name="Ainethil",role="profession",x=0.54,y=0.21,faction=1,city=1457,group="Alchemy"}
+-- https://guide.wow4ever.se/en/npc/4213
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4213,name="Taladan",role="profession",x=0.6,y=0.12,faction=1,city=1457,group="Enchanting"}
+-- https://guide.wow4ever.se/en/npc/4753
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4753,name="Jartsam",role="riding",x=0.38,y=0.16,faction=1,city=1457}
+-- https://guide.wow4ever.se/en/npc/11041
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=11041,name="Milla Fairancora",role="profession",x=0.55,y=0.21,faction=1,city=1457,group="Alchemy"}
+-- https://guide.wow4ever.se/en/npc/11042
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=11042,name="Sylvanna Forestmoon",role="profession",x=0.56,y=0.24,faction=1,city=1457,group="Alchemy"}
+-- https://guide.wow4ever.se/en/npc/11050
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=11050,name="Trianna",role="profession",x=0.63,y=0.22,faction=1,city=1457,group="Tailoring"}
+-- https://guide.wow4ever.se/en/npc/11070
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=11070,name="Lalina Summermoon",role="profession",x=0.6,y=0.12,faction=1,city=1457,group="Enchanting"}
+-- https://guide.wow4ever.se/en/npc/11083
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=11083,name="Darianna",role="profession",x=0.65,y=0.21,faction=1,city=1457,group="Leatherworking"}
+-- END NQT verified trainer approaches 339
+
+-- BEGIN NQT capital service audit approaches 339
+-- Rounded current approach spots reported by Forever Scout players; CC BY 4.0.
+-- https://guide.wow4ever.se/en/api-docs ; https://creativecommons.org/licenses/by/4.0/
+-- https://guide.wow4ever.se/en/npc/7232
+AT.TownServiceData[#AT.TownServiceData+1]={map=1453,id=7232,name="Borgus Steelhand",role="profession",x=0.6,y=0.34,faction=1,city=1453,group="Blacksmithing"}
+-- https://guide.wow4ever.se/en/npc/5492
+AT.TownServiceData[#AT.TownServiceData+1]={map=1453,id=5492,name="Katherine the Pure",role="class",x=0.49,y=0.49,faction=1,city=1453,group="Paladin"}
+-- https://guide.wow4ever.se/en/npc/12777
+AT.TownServiceData[#AT.TownServiceData+1]={map=1453,id=12777,name="Captain Dirgehammer",role="vendor",x=0.76,y=0.67,faction=1,city=1453,group="Reputation and PvP"}
+-- https://guide.wow4ever.se/en/npc/12777
+AT.TownServiceData[#AT.TownServiceData+1]={map=1453,id=12777,name="Captain Dirgehammer",role="pvp",x=0.76,y=0.67,faction=1,city=1453}
+-- https://guide.wow4ever.se/en/npc/12782
+AT.TownServiceData[#AT.TownServiceData+1]={map=1453,id=12782,name="Captain O'Neal",role="vendor",x=0.75,y=0.67,faction=1,city=1453,group="Reputation and PvP"}
+-- https://guide.wow4ever.se/en/npc/12782
+AT.TownServiceData[#AT.TownServiceData+1]={map=1453,id=12782,name="Captain O'Neal",role="pvp",x=0.75,y=0.67,faction=1,city=1453}
+-- https://guide.wow4ever.se/en/npc/12784
+AT.TownServiceData[#AT.TownServiceData+1]={map=1453,id=12784,name="Lieutenant Jackspring",role="vendor",x=0.75,y=0.67,faction=1,city=1453}
+-- https://guide.wow4ever.se/en/npc/12784
+AT.TownServiceData[#AT.TownServiceData+1]={map=1453,id=12784,name="Lieutenant Jackspring",role="reagent",x=0.75,y=0.67,faction=1,city=1453}
+-- https://guide.wow4ever.se/en/npc/12783
+AT.TownServiceData[#AT.TownServiceData+1]={map=1453,id=12783,name="Lieutenant Karter",role="vendor",x=0.75,y=0.67,faction=1,city=1453}
+-- https://guide.wow4ever.se/en/npc/12781
+AT.TownServiceData[#AT.TownServiceData+1]={map=1453,id=12781,name="Master Sergeant Biggins",role="vendor",x=0.76,y=0.66,faction=1,city=1453,group="Reputation and PvP"}
+-- https://guide.wow4ever.se/en/npc/12781
+AT.TownServiceData[#AT.TownServiceData+1]={map=1453,id=12781,name="Master Sergeant Biggins",role="pvp",x=0.76,y=0.66,faction=1,city=1453}
+-- https://guide.wow4ever.se/en/npc/12785
+AT.TownServiceData[#AT.TownServiceData+1]={map=1453,id=12785,name="Sergeant Major Clate",role="vendor",x=0.76,y=0.67,faction=1,city=1453}
+-- https://guide.wow4ever.se/en/npc/12785
+AT.TownServiceData[#AT.TownServiceData+1]={map=1453,id=12785,name="Sergeant Major Clate",role="food",x=0.76,y=0.67,faction=1,city=1453}
+-- https://guide.wow4ever.se/en/npc/11178
+AT.TownServiceData[#AT.TownServiceData+1]={map=1454,id=11178,name="Borgosh Corebender",role="profession",x=0.79,y=0.23,faction=2,city=1454,group="Blacksmithing"}
+-- https://guide.wow4ever.se/en/npc/7231
+AT.TownServiceData[#AT.TownServiceData+1]={map=1454,id=7231,name="Kelgruk Bloodaxe",role="profession",x=0.81,y=0.19,faction=2,city=1454,group="Blacksmithing"}
+-- https://guide.wow4ever.se/en/npc/11177
+AT.TownServiceData[#AT.TownServiceData+1]={map=1454,id=11177,name="Okothos Ironrager",role="profession",x=0.8,y=0.24,faction=2,city=1454,group="Blacksmithing"}
+-- https://guide.wow4ever.se/en/npc/7230
+AT.TownServiceData[#AT.TownServiceData+1]={map=1454,id=7230,name="Shayis Steelfury",role="profession",x=0.8,y=0.24,faction=2,city=1454,group="Blacksmithing"}
+-- https://guide.wow4ever.se/en/npc/12793
+AT.TownServiceData[#AT.TownServiceData+1]={map=1454,id=12793,name="Brave Stonehide",role="vendor",x=0.38,y=0.64,faction=2,city=1454,group="Reputation and PvP"}
+-- https://guide.wow4ever.se/en/npc/12793
+AT.TownServiceData[#AT.TownServiceData+1]={map=1454,id=12793,name="Brave Stonehide",role="pvp",x=0.38,y=0.64,faction=2,city=1454}
+-- https://guide.wow4ever.se/en/npc/12792
+AT.TownServiceData[#AT.TownServiceData+1]={map=1454,id=12792,name="Lady Palanseer",role="vendor",x=0.38,y=0.64,faction=2,city=1454,group="Reputation and PvP"}
+-- https://guide.wow4ever.se/en/npc/12792
+AT.TownServiceData[#AT.TownServiceData+1]={map=1454,id=12792,name="Lady Palanseer",role="pvp",x=0.38,y=0.64,faction=2,city=1454}
+-- https://guide.wow4ever.se/en/npc/12796
+AT.TownServiceData[#AT.TownServiceData+1]={map=1454,id=12796,name="Raider Bork",role="vendor",x=0.39,y=0.65,faction=2,city=1454,group="Reputation and PvP"}
+-- https://guide.wow4ever.se/en/npc/12796
+AT.TownServiceData[#AT.TownServiceData+1]={map=1454,id=12796,name="Raider Bork",role="pvp",x=0.39,y=0.65,faction=2,city=1454}
+-- https://guide.wow4ever.se/en/npc/14581
+AT.TownServiceData[#AT.TownServiceData+1]={map=1454,id=14581,name="Sergeant Thunderhorn",role="vendor",x=0.38,y=0.64,faction=2,city=1454,group="Reputation and PvP"}
+-- https://guide.wow4ever.se/en/npc/14581
+AT.TownServiceData[#AT.TownServiceData+1]={map=1454,id=14581,name="Sergeant Thunderhorn",role="pvp",x=0.38,y=0.64,faction=2,city=1454}
+-- https://guide.wow4ever.se/en/npc/258098
+AT.TownServiceData[#AT.TownServiceData+1]={map=1455,id=258098,name="Eldrun Stormbreaker",role="class",x=0.48,y=0.12,faction=1,city=1455,group="Shaman"}
+-- https://guide.wow4ever.se/en/npc/5164
+AT.TownServiceData[#AT.TownServiceData+1]={map=1455,id=5164,name="Grumnus Steelshaper",role="profession",x=0.5,y=0.43,faction=1,city=1455,group="Blacksmithing"}
+-- https://guide.wow4ever.se/en/npc/258785
+AT.TownServiceData[#AT.TownServiceData+1]={map=1455,id=258785,name="High Priestess Mims",role="class",x=0.25,y=0.1,faction=1,city=1455,group="Priest"}
+-- https://guide.wow4ever.se/en/npc/11146
+AT.TownServiceData[#AT.TownServiceData+1]={map=1455,id=11146,name="Ironus Coldsteel",role="profession",x=0.51,y=0.43,faction=1,city=1455,group="Blacksmithing"}
+-- https://guide.wow4ever.se/en/npc/258548
+AT.TownServiceData[#AT.TownServiceData+1]={map=1455,id=258548,name="Ellie Stonebrow",role="vendor",x=0.44,y=0.28,faction=1,city=1455}
+-- https://guide.wow4ever.se/en/npc/4566
+AT.TownServiceData[#AT.TownServiceData+1]={map=1458,id=4566,name="Kaelystia Hatebringer",role="class",x=0.85,y=0.15,faction=2,city=1458,group="Mage"}
+-- https://guide.wow4ever.se/en/npc/5698
+AT.TownServiceData[#AT.TownServiceData+1]={map=1458,id=5698,name="Joanna Whitehall",role="vendor",x=0.52,y=0.41,faction=2,city=1458}
+-- https://guide.wow4ever.se/en/npc/5732
+AT.TownServiceData[#AT.TownServiceData+1]={map=1458,id=5732,name="Apothecary Katrina",role="vendor",x=0.65,y=0.65,faction=2,city=1458}
+-- https://guide.wow4ever.se/en/npc/246344
+AT.TownServiceData[#AT.TownServiceData+1]={map=1456,id=246344,name="Alodan the Hopeful",role="class",x=0.24,y=0.14,faction=2,city=1456,group="Paladin"}
+-- END NQT capital service audit approaches 339
+
 -- BEGIN NQT Classic town service references (generated)
 -- Historical spawn references from CMaNGOS Classic DB 1.12 (GPL-3.0; see ClassicDB.LICENSE.md and ClassicDB.COPYRIGHT.md).
 -- https://github.com/cmangos/classic-db ; Forever names and map chart observations Efficient Games, CC BY 4.0.
--- Reprojection uses validated chart scale/offset. Identity and supported faction cross-checked; current spawn/service is NOT established.
+-- Reprojection uses validated chart scale/offset. Identity and supported faction cross-checked; the waypoint itself is a historical spawn, not a current sighting.
+-- Exact additional ID/zone/role corroboration: Forever Scout players (CC BY 4.0), https://guide.wow4ever.se/en/npc.
 AT.TownServiceClassicReference={
  {map=1411,id=3160,name="Huklah",role="repair",x=0.4061,y=0.6780,faction=2},
  {map=1411,id=3160,name="Huklah",role="vendor",x=0.4061,y=0.6780,faction=2},
@@ -9701,10 +9811,13 @@ AT.TownServiceClassicReference={
  {map=1411,id=3443,name="Grub",role="vendor",x=0.1929,y=0.6648,faction=2},
  {map=1411,id=3477,name="Hraq",role="repair",x=0.1126,y=0.6106,faction=2},
  {map=1411,id=3477,name="Hraq",role="vendor",x=0.1126,y=0.6106,faction=2},
+ {map=1411,id=3478,name="Traugh",role="profession",x=0.1159,y=0.6097,faction=2,group="Blacksmithing"},
  {map=1411,id=3483,name="Jahan Hawkwing",role="repair",x=0.1142,y=0.6123,faction=2},
  {map=1411,id=3483,name="Jahan Hawkwing",role="vendor",x=0.1142,y=0.6123,faction=2},
+ {map=1411,id=3484,name="Kil'hala",role="profession",x=0.1332,y=0.6632,faction=2,group="Tailoring"},
  {map=1411,id=3487,name="Kalyimah Stormcloud",role="vendor",x=0.1344,y=0.6693,faction=2},
  {map=1411,id=3490,name="Hula'mahi",role="reagent",x=0.1177,y=0.6345,faction=2},
+ {map=1411,id=3620,name="Harruk",role="pet",x=0.5203,y=0.4355,faction=2},
  {map=1411,id=3706,name="Tai'jin",role="class",x=0.5426,y=0.4294,faction=2,group="Priest"},
  {map=1411,id=3707,name="Ken'jai",role="class",x=0.4236,y=0.6882,faction=2,group="Priest"},
  {map=1411,id=3934,name="Innkeeper Boorand Plainswind",role="food",x=0.1291,y=0.6285,faction=2},
@@ -9718,6 +9831,7 @@ AT.TownServiceClassicReference={
  {map=1412,id=3062,name="Meela Dawnstrider",role="class",x=0.4459,y=0.7656,faction=2,group="Shaman"},
  {map=1412,id=3064,name="Gennia Runetotem",role="class",x=0.4748,y=0.6295,faction=2,group="Druid"},
  {map=1412,id=3066,name="Narm Skychaser",role="class",x=0.4740,y=0.6255,faction=2,group="Shaman"},
+ {map=1412,id=3069,name="Chaw Stronghide",role="profession",x=0.4494,y=0.6146,faction=2,group="Leatherworking"},
  {map=1412,id=3073,name="Marjak Keenblade",role="repair",x=0.4379,y=0.7784,faction=2},
  {map=1412,id=3073,name="Marjak Keenblade",role="vendor",x=0.4379,y=0.7784,faction=2},
  {map=1412,id=3077,name="Mahnott Roughwound",role="repair",x=0.4512,y=0.6209,faction=2},
@@ -9731,13 +9845,18 @@ AT.TownServiceClassicReference={
  {map=1412,id=3081,name="Wunna Darkmane",role="vendor",x=0.4556,y=0.6173,faction=2},
  {map=1412,id=3685,name="Harb Clawhoof",role="innkeeper",x=0.4665,y=0.6208,faction=2},
  {map=1412,id=3685,name="Harb Clawhoof",role="vendor",x=0.4665,y=0.6208,faction=2},
+ {map=1412,id=3688,name="Reban Freerunner",role="pet",x=0.4683,y=0.5968,faction=2},
+ {map=1412,id=3690,name="Kar Stormsinger",role="riding",x=0.4678,y=0.6198,faction=2},
  {map=1412,id=3883,name="Moodan Sungrain",role="food",x=0.4428,y=0.7819,faction=2},
  {map=1412,id=3883,name="Moodan Sungrain",role="vendor",x=0.4428,y=0.7819,faction=2},
  {map=1412,id=3884,name="Jhawna Oatwind",role="food",x=0.4677,y=0.6450,faction=2},
  {map=1412,id=3884,name="Jhawna Oatwind",role="vendor",x=0.4677,y=0.6450,faction=2},
+ {map=1412,id=6290,name="Yonn Deepcut",role="profession",x=0.4497,y=0.6140,faction=2,group="Skinning"},
  {map=1412,id=6747,name="Innkeeper Kauth",role="food",x=0.4593,y=0.6416,faction=2},
  {map=1412,id=10050,name="Seikwa",role="stable",x=0.4605,y=0.6355,faction=2},
  {map=1416,id=2388,name="Innkeeper Shay",role="food",x=0.6163,y=0.8068,faction=2},
+ {map=1416,id=2390,name="Aranae Venomblood",role="profession",x=0.6041,y=0.8124,faction=2,group="Herbalism"},
+ {map=1416,id=2391,name="Serge Hinott",role="profession",x=0.6031,y=0.8086,faction=2,group="Alchemy"},
  {map=1416,id=10057,name="Theodore Mont Claire",role="stable",x=0.6109,y=0.8145,faction=2},
  {map=1416,id=11056,name="Alchemist Arbington",role="vendor",x=0.7861,y=0.2865,faction=1},
  {map=1416,id=12596,name="Bibilfaz Featherwhistle",role="flight",x=0.7901,y=0.3062,faction=1},
@@ -9754,14 +9873,17 @@ AT.TownServiceClassicReference={
  {map=1417,id=9976,name="Tharlidun",role="stable",x=0.7393,y=0.3313,faction=2},
  {map=1417,id=15351,name="Alliance Brigadier General",role="vendor",x=0.4565,y=0.4575,faction=1},
  {map=1418,id=2910,name="Prospector Ryedol",role="vendor",x=0.5342,y=0.4339,faction=1},
+ {map=1418,id=7867,name="Thorkaf Dragoneye",role="profession",x=0.6270,y=0.5740,faction=2,group="Leatherworking"},
  {map=1418,id=9356,name="Innkeeper Shul'kar",role="food",x=0.0282,y=0.4586,faction=2},
  {map=1418,id=10058,name="Greth",role="stable",x=0.0366,y=0.4758,faction=2},
+ {map=1420,id=2114,name="Faruza",role="profession",x=0.5979,y=0.5212,faction=2,group="Herbalism"},
  {map=1420,id=2119,name="Dannal Stern",role="class",x=0.3269,y=0.6556,faction=2,group="Warrior"},
  {map=1420,id=2122,name="David Trias",role="class",x=0.3253,y=0.6566,faction=2,group="Rogue"},
  {map=1420,id=2126,name="Maximillion",role="class",x=0.3091,y=0.6634,faction=2,group="Warlock"},
  {map=1420,id=2127,name="Rupert Boch",role="class",x=0.6159,y=0.5240,faction=2,group="Warlock"},
  {map=1420,id=2130,name="Marion Call",role="class",x=0.6175,y=0.5200,faction=2,group="Rogue"},
  {map=1420,id=2131,name="Austil de Mon",role="class",x=0.6185,y=0.5254,faction=2,group="Warrior"},
+ {map=1420,id=2132,name="Carolai Anise",role="profession",x=0.5944,y=0.5219,faction=2,group="Alchemy"},
  {map=1420,id=2135,name="Abe Winters",role="repair",x=0.6022,y=0.5310,faction=2},
  {map=1420,id=2135,name="Abe Winters",role="vendor",x=0.6022,y=0.5310,faction=2},
  {map=1420,id=4731,name="Zachariah Post",role="innkeeper",x=0.5987,y=0.5268,faction=2},
@@ -9780,6 +9902,8 @@ AT.TownServiceClassicReference={
  {map=1421,id=3532,name="Pyrewood Leatherworker",role="vendor",x=0.4395,y=0.7410,faction=1},
  {map=1421,id=3553,name="Sebastian Meloche",role="repair",x=0.4333,y=0.4135,faction=2},
  {map=1421,id=3553,name="Sebastian Meloche",role="vendor",x=0.4333,y=0.4135,faction=2},
+ {map=1421,id=3555,name="Johan Focht",role="profession",x=0.4341,y=0.4045,faction=2,group="Mining"},
+ {map=1421,id=3557,name="Guillaume Sorouy",role="profession",x=0.4320,y=0.4108,faction=2,group="Blacksmithing"},
  {map=1421,id=5758,name="Leo Sarn",role="vendor",x=0.5389,y=0.8221,faction=2},
  {map=1421,id=6739,name="Innkeeper Bates",role="food",x=0.4318,y=0.4128,faction=2},
  {map=1421,id=9979,name="Sarah Goode",role="stable",x=0.4345,y=0.4118,faction=2},
@@ -9792,6 +9916,7 @@ AT.TownServiceClassicReference={
  {map=1424,id=2805,name="Deneb Walker",role="vendor",x=0.9075,y=0.9119,faction=1},
  {map=1424,id=3542,name="Jaysin Lanyda",role="reagent",x=0.5082,y=0.5902,faction=1},
  {map=1424,id=3542,name="Jaysin Lanyda",role="vendor",x=0.5082,y=0.5902,faction=1},
+ {map=1424,id=7869,name="Brumn Winterhoof",role="profession",x=0.9222,y=0.7573,faction=2,group="Leatherworking"},
  {map=1425,id=14731,name="Lard",role="food",x=0.7814,y=0.8138,faction=2},
  {map=1425,id=14739,name="Mystic Yayo'jin",role="reagent",x=0.7880,y=0.7825,faction=2},
  {map=1425,id=14741,name="Huntsman Markhor",role="stable",x=0.7916,y=0.7953,faction=2},
@@ -9804,6 +9929,7 @@ AT.TownServiceClassicReference={
  {map=1429,id=459,name="Drusilla La Salle",role="class",x=0.4987,y=0.4265,faction=1,group="Warlock"},
  {map=1429,id=465,name="Barkeep Dobbins",role="food",x=0.4400,y=0.6569,faction=1},
  {map=1429,id=465,name="Barkeep Dobbins",role="vendor",x=0.4400,y=0.6569,faction=1},
+ {map=1429,id=514,name="Smith Argus",role="profession",x=0.4171,y=0.6554,faction=1,group="Blacksmithing"},
  {map=1429,id=844,name="Antonio Perelli",role="vendor",x=0.7812,y=0.7296,faction=1},
  {map=1429,id=896,name="Veldan Lightfoot",role="repair",x=0.2518,y=0.7389,faction=1},
  {map=1429,id=896,name="Veldan Lightfoot",role="vendor",x=0.2518,y=0.7389,faction=1},
@@ -9825,9 +9951,11 @@ AT.TownServiceClassicReference={
  {map=1429,id=1645,name="Quartermaster Hicks",role="vendor",x=0.2537,y=0.7400,faction=1},
  {map=1429,id=3937,name="Kira Songshine",role="food",x=0.4246,y=0.6605,faction=1},
  {map=1429,id=3937,name="Kira Songshine",role="vendor",x=0.4246,y=0.6605,faction=1},
+ {map=1429,id=4732,name="Randal Hunter",role="riding",x=0.8432,y=0.6487,faction=1},
  {map=1429,id=6367,name="Donni Anthania",role="vendor",x=0.4422,y=0.5344,faction=1},
  {map=1429,id=6373,name="Dane Winslow",role="vendor",x=0.5005,y=0.4269,faction=1},
  {map=1429,id=6374,name="Cylina Darkheart",role="vendor",x=0.4440,y=0.6599,faction=1},
+ {map=1429,id=11072,name="Kitta Firewind",role="profession",x=0.6493,y=0.7071,faction=1,group="Enchanting"},
  {map=1431,id=228,name="Avette Fellwood",role="repair",x=0.7303,y=0.4442,faction=1},
  {map=1431,id=228,name="Avette Fellwood",role="vendor",x=0.7303,y=0.4442,faction=1},
  {map=1431,id=894,name="Homer Stonefield",role="food",x=0.1731,y=0.0788,faction=1},
@@ -9836,23 +9964,38 @@ AT.TownServiceClassicReference={
  {map=1431,id=1672,name="Lohgan Eva",role="vendor",x=0.7571,y=0.4456,faction=1},
  {map=1431,id=1673,name="Alyssa Eva",role="reagent",x=0.7628,y=0.4527,faction=1},
  {map=1431,id=1673,name="Alyssa Eva",role="vendor",x=0.7628,y=0.4527,faction=1},
+ {map=1431,id=1676,name="Finbus Geargrind",role="profession",x=0.7738,y=0.4882,faction=1,group="Engineering"},
  {map=1431,id=2668,name="Danielle Zipstitch",role="vendor",x=0.7587,y=0.4556,faction=1},
  {map=1431,id=2669,name="Sheri Zipstitch",role="vendor",x=0.7568,y=0.4557,faction=1},
  {map=1431,id=3133,name="Herble Baubbletump",role="vendor",x=0.7799,y=0.4833,faction=1},
  {map=1431,id=3135,name="Malissa",role="vendor",x=0.7944,y=0.4433,faction=1},
+ {map=1431,id=3136,name="Clarise Gnarltree",role="profession",x=0.7400,y=0.4855,faction=1,group="Blacksmithing"},
  {map=1431,id=3137,name="Matt Johnson",role="profession",x=0.7405,y=0.4962,faction=1,group="Mining"},
  {map=1431,id=3138,name="Scott Carevin",role="vendor",x=0.7583,y=0.4870,faction=1},
  {map=1431,id=6790,name="Innkeeper Trelayne",role="food",x=0.7387,y=0.4441,faction=1},
  {map=1432,id=167,name="Morhan Coppertongue",role="repair",x=0.3402,y=0.4654,faction=1},
  {map=1432,id=167,name="Morhan Coppertongue",role="vendor",x=0.3402,y=0.4654,faction=1},
+ {map=1432,id=372,name="Karm Ironquill",role="vendor",x=0.3713,y=0.4716,faction=1},
+ {map=1432,id=954,name="Kat Sampson",role="vendor",x=0.8265,y=0.6411,faction=1},
  {map=1432,id=1362,name="Gothor Brumn",role="repair",x=0.2413,y=0.1820,faction=1},
  {map=1432,id=1362,name="Gothor Brumn",role="vendor",x=0.2413,y=0.1820,faction=1},
+ {map=1432,id=1469,name="Vrok Blunderblast",role="vendor",x=0.3583,y=0.4345,faction=1},
+ {map=1432,id=1470,name="Ghak Healtouch",role="profession",x=0.3707,y=0.4938,faction=1,group="Alchemy"},
+ {map=1432,id=1473,name="Kali Healtouch",role="profession",x=0.3647,y=0.4854,faction=1,group="Herbalism"},
+ {map=1432,id=1474,name="Rann Flamespinner",role="vendor",x=0.3594,y=0.4587,faction=1},
+ {map=1432,id=1681,name="Brock Stoneseeker",role="profession",x=0.3702,y=0.4780,faction=1,group="Mining"},
  {map=1432,id=1684,name="Khara Deepwater",role="vendor",x=0.4028,y=0.3928,faction=1},
+ {map=1432,id=1685,name="Xandar Goodbeard",role="vendor",x=0.8247,y=0.6335,faction=1},
+ {map=1432,id=1686,name="Irene Sureshot",role="vendor",x=0.8315,y=0.6342,faction=1},
+ {map=1432,id=1687,name="Cliff Hadin",role="vendor",x=0.8303,y=0.6296,faction=1},
+ {map=1432,id=3290,name="Deek Fizzlebizz",role="profession",x=0.4591,y=0.1344,faction=1,group="Engineering"},
  {map=1432,id=3291,name="Greishan Ironstove",role="vendor",x=0.2555,y=0.1183,faction=1},
+ {map=1432,id=3545,name="Claude Erksine",role="pet",x=0.8223,y=0.6284,faction=1},
  {map=1432,id=3948,name="Honni Goldenoat",role="food",x=0.3532,y=0.4973,faction=1},
  {map=1432,id=3948,name="Honni Goldenoat",role="vendor",x=0.3532,y=0.4973,faction=1},
  {map=1432,id=6734,name="Innkeeper Hearthstove",role="food",x=0.3553,y=0.4840,faction=1},
  {map=1432,id=9989,name="Lina Hearthstove",role="stable",x=0.3464,y=0.4809,faction=1},
+ {map=1432,id=10930,name="Dargh Trueaim",role="class",x=0.8239,y=0.6240,faction=1,group="Hunter"},
  {map=1433,id=790,name="Karen Taylor",role="vendor",x=0.2481,y=0.4736,faction=1},
  {map=1433,id=793,name="Kara Adams",role="repair",x=0.2548,y=0.4646,faction=1},
  {map=1433,id=793,name="Kara Adams",role="vendor",x=0.2548,y=0.4646,faction=1},
@@ -9871,7 +10014,10 @@ AT.TownServiceClassicReference={
  {map=1434,id=1381,name="Krakk",role="repair",x=0.3257,y=0.2795,faction=2},
  {map=1434,id=1381,name="Krakk",role="vendor",x=0.3257,y=0.2795,faction=2},
  {map=1434,id=1404,name="Kragg",role="class",x=0.3123,y=0.2868,faction=2,group="Hunter"},
+ {map=1434,id=2856,name="Angrun",role="profession",x=0.3225,y=0.2743,faction=2,group="Herbalism"},
+ {map=1434,id=3624,name="Zudd",role="pet",x=0.3111,y=0.2894,faction=2},
  {map=1434,id=5814,name="Innkeeper Thulbek",role="food",x=0.3149,y=0.2975,faction=2},
+ {map=1434,id=7871,name="Se'Jib",role="profession",x=0.3655,y=0.3409,faction=2,group="Leatherworking"},
  {map=1434,id=16094,name="Durik",role="stable",x=0.3187,y=0.2950,faction=2},
  {map=1435,id=980,name="Grimnal",role="repair",x=0.4508,y=0.5043,faction=2},
  {map=1435,id=980,name="Grimnal",role="vendor",x=0.4508,y=0.5043,faction=2},
@@ -9882,6 +10028,7 @@ AT.TownServiceClassicReference={
  {map=1435,id=987,name="Ogromm",role="class",x=0.4727,y=0.5343,faction=2,group="Hunter"},
  {map=1435,id=988,name="Kartosh",role="class",x=0.4865,y=0.5564,faction=2,group="Warlock"},
  {map=1435,id=989,name="Banalash",role="vendor",x=0.4477,y=0.5663,faction=2},
+ {map=1435,id=3622,name="Grokor",role="pet",x=0.4735,y=0.5289,faction=2},
  {map=1435,id=6930,name="Innkeeper Karakul",role="food",x=0.4516,y=0.5666,faction=2},
  {map=1435,id=8176,name="Gharash",role="repair",x=0.4547,y=0.5141,faction=2},
  {map=1435,id=8176,name="Gharash",role="vendor",x=0.4547,y=0.5141,faction=2},
@@ -9908,16 +10055,26 @@ AT.TownServiceClassicReference={
  {map=1437,id=4963,name="Mikhail",role="food",x=0.1060,y=0.6077,faction=1},
  {map=1437,id=4963,name="Mikhail",role="vendor",x=0.1060,y=0.6077,faction=1},
  {map=1437,id=10046,name="Bethaine Flinthammer",role="stable",x=0.1053,y=0.5973,faction=1},
+ {map=1438,id=3306,name="Keldas",role="pet",x=0.5679,y=0.5978,faction=1},
+ {map=1438,id=3587,name="Lyrai",role="vendor",x=0.5952,y=0.4091,faction=1},
+ {map=1438,id=3593,name="Alyissia",role="class",x=0.5964,y=0.3844,faction=1,group="Warrior"},
+ {map=1438,id=3594,name="Frahun Shadewhisper",role="class",x=0.5964,y=0.3866,faction=1,group="Rogue"},
+ {map=1438,id=3595,name="Shanda",role="class",x=0.5917,y=0.4044,faction=1,group="Priest"},
+ {map=1438,id=3597,name="Mardant Strongoak",role="class",x=0.5863,y=0.4029,faction=1,group="Druid"},
  {map=1438,id=3598,name="Kyra Windblade",role="class",x=0.5622,y=0.5920,faction=1,group="Warrior"},
  {map=1438,id=3599,name="Jannok Breezesong",role="class",x=0.5638,y=0.6014,faction=1,group="Rogue"},
  {map=1438,id=3602,name="Kal",role="class",x=0.5595,y=0.6156,faction=1,group="Druid"},
+ {map=1438,id=3606,name="Alanna Raveneye",role="profession",x=0.3671,y=0.3416,faction=1,group="Enchanting"},
  {map=1438,id=3609,name="Shalomon",role="repair",x=0.5631,y=0.5949,faction=1},
  {map=1438,id=3609,name="Shalomon",role="vendor",x=0.5631,y=0.5949,faction=1},
  {map=1438,id=3611,name="Brannol Eaglemoon",role="vendor",x=0.5612,y=0.6025,faction=1},
  {map=1438,id=3613,name="Meri Ironweave",role="repair",x=0.5629,y=0.5938,faction=1},
  {map=1438,id=3613,name="Meri Ironweave",role="vendor",x=0.5629,y=0.5938,faction=1},
+ {map=1438,id=6287,name="Radnaal Maneweaver",role="profession",x=0.4209,y=0.4996,faction=1,group="Skinning"},
  {map=1438,id=6736,name="Innkeeper Keldamyr",role="food",x=0.5562,y=0.5979,faction=1},
  {map=1438,id=6736,name="Innkeeper Keldamyr",role="vendor",x=0.5562,y=0.5979,faction=1},
+ {map=1439,id=4194,name="Ullanna",role="vendor",x=0.4380,y=0.7636,faction=1},
+ {map=1439,id=4195,name="Tiyani",role="vendor",x=0.4369,y=0.7664,faction=1},
  {map=1440,id=12196,name="Innkeeper Kaylisk",role="food",x=0.7399,y=0.6065,faction=2},
  {map=1440,id=15131,name="Qeeju",role="stable",x=0.7338,y=0.6102,faction=2},
  {map=1441,id=1695,name="Rendow",role="repair",x=0.0761,y=0.1790,faction=1},
@@ -9929,6 +10086,7 @@ AT.TownServiceClassicReference={
  {map=1441,id=9551,name="Starn",role="vendor",x=0.4489,y=0.5068,faction=2},
  {map=1441,id=11116,name="Innkeeper Abeqwa",role="food",x=0.4607,y=0.5152,faction=2},
  {map=1441,id=11117,name="Awenasa",role="stable",x=0.4577,y=0.5107,faction=2},
+ {map=1442,id=3698,name="Bolyun",role="pet",x=0.5288,y=0.1693,faction=1},
  {map=1442,id=3951,name="Bhaldaran Ravenshade",role="repair",x=0.9103,y=0.2548,faction=1},
  {map=1442,id=3951,name="Bhaldaran Ravenshade",role="vendor",x=0.9103,y=0.2548,faction=1},
  {map=1442,id=3952,name="Aeolynn",role="repair",x=0.7237,y=0.0452,faction=1},
@@ -9943,6 +10101,8 @@ AT.TownServiceClassicReference={
  {map=1442,id=3960,name="Ulthaan",role="food",x=0.9071,y=0.2473,faction=1},
  {map=1442,id=3960,name="Ulthaan",role="vendor",x=0.9071,y=0.2473,faction=1},
  {map=1442,id=3963,name="Danlaar Nightstride",role="class",x=0.9087,y=0.2627,faction=1,group="Hunter"},
+ {map=1442,id=3964,name="Kylanna",role="profession",x=0.9171,y=0.2529,faction=1,group="Alchemy"},
+ {map=1442,id=3965,name="Cylania Rootstalker",role="profession",x=0.9151,y=0.2536,faction=1,group="Herbalism"},
  {map=1442,id=3969,name="Fahran Silentblade",role="vendor",x=0.7475,y=0.0445,faction=1},
  {map=1442,id=3970,name="Llana",role="reagent",x=0.7297,y=0.0327,faction=1},
  {map=1442,id=3970,name="Llana",role="vendor",x=0.7297,y=0.0327,faction=1},
@@ -9950,7 +10110,9 @@ AT.TownServiceClassicReference={
  {map=1442,id=4084,name="Chylina",role="vendor",x=0.3548,y=0.0617,faction=1},
  {map=1442,id=4188,name="Illyanie",role="repair",x=0.3559,y=0.0735,faction=1},
  {map=1442,id=4188,name="Illyanie",role="vendor",x=0.3559,y=0.0735,faction=1},
+ {map=1442,id=4320,name="Caelyb",role="pet",x=0.9038,y=0.2512,faction=1},
  {map=1442,id=4407,name="Teloren",role="flight",x=0.3644,y=0.0718,faction=1},
+ {map=1442,id=6288,name="Jayla",role="profession",x=0.9068,y=0.2549,faction=1,group="Skinning"},
  {map=1442,id=6738,name="Innkeeper Kimlya",role="food",x=0.7534,y=0.0416,faction=1},
  {map=1442,id=6738,name="Innkeeper Kimlya",role="innkeeper",x=0.7534,y=0.0416,faction=1},
  {map=1442,id=6738,name="Innkeeper Kimlya",role="vendor",x=0.7534,y=0.0416,faction=1},
@@ -9963,24 +10125,40 @@ AT.TownServiceClassicReference={
  {map=1442,id=16458,name="Innkeeper Faralia",role="food",x=0.3579,y=0.0574,faction=1},
  {map=1442,id=16458,name="Innkeeper Faralia",role="innkeeper",x=0.3579,y=0.0574,faction=1},
  {map=1442,id=16458,name="Innkeeper Faralia",role="vendor",x=0.3579,y=0.0574,faction=1},
+ {map=1443,id=1322,name="Maxton Strang",role="vendor",x=0.6793,y=0.0831,faction=1},
  {map=1443,id=8150,name="Janet Hommers",role="food",x=0.6619,y=0.0657,faction=1},
  {map=1443,id=8150,name="Janet Hommers",role="vendor",x=0.6619,y=0.0657,faction=1},
  {map=1443,id=8152,name="Harnor",role="food",x=0.5120,y=0.5327,faction=2},
  {map=1443,id=8152,name="Harnor",role="vendor",x=0.5120,y=0.5327,faction=2},
  {map=1443,id=9636,name="Kireena",role="vendor",x=0.5098,y=0.5355,faction=2},
+ {map=1443,id=11103,name="Innkeeper Lyshaerya",role="innkeeper",x=0.6628,y=0.0655,faction=1},
+ {map=1443,id=11103,name="Innkeeper Lyshaerya",role="vendor",x=0.6628,y=0.0655,faction=1},
+ {map=1443,id=11104,name="Shelgrayn",role="stable",x=0.6561,y=0.0784,faction=1},
  {map=1443,id=11105,name="Aboda",role="stable",x=0.2490,y=0.6867,faction=2},
  {map=1443,id=11106,name="Innkeeper Sikewa",role="food",x=0.2409,y=0.6821,faction=2},
  {map=1443,id=12030,name="Malux",role="profession",x=0.2324,y=0.6972,faction=2,group="Skinning"},
+ {map=1443,id=12960,name="Christi Galvanis",role="vendor",x=0.6661,y=0.0697,faction=1},
  {map=1444,id=3500,name="Tarhus",role="reagent",x=0.7464,y=0.4491,faction=2},
  {map=1444,id=3500,name="Tarhus",role="vendor",x=0.7464,y=0.4491,faction=2},
+ {map=1444,id=3700,name="Jadenvis Seawatcher",role="vendor",x=0.3091,y=0.4209,faction=1},
  {map=1444,id=7737,name="Innkeeper Greul",role="food",x=0.7481,y=0.4518,faction=2},
+ {map=1444,id=7852,name="Pratt McGrubben",role="vendor",x=0.3063,y=0.4271,faction=1},
+ {map=1444,id=7941,name="Mardrack Greenwell",role="vendor",x=0.3104,y=0.4312,faction=1},
+ {map=1444,id=7943,name="Harklane",role="vendor",x=0.3102,y=0.4625,faction=1},
+ {map=1444,id=7945,name="Savanne",role="vendor",x=0.3108,y=0.4614,faction=1},
  {map=1444,id=7947,name="Vivianna",role="vendor",x=0.3130,y=0.4346,faction=1},
+ {map=1444,id=7948,name="Kylanna Windwhisper",role="profession",x=0.3262,y=0.4378,faction=1,group="Alchemy"},
+ {map=1444,id=7949,name="Xylinnia Starshine",role="profession",x=0.3154,y=0.4425,faction=1,group="Enchanting"},
+ {map=1444,id=8019,name="Fyldren Moonfeather",role="flight",x=0.3023,y=0.4325,faction=1},
  {map=1444,id=8146,name="Ruw",role="profession",x=0.7598,y=0.4333,faction=2,group="Herbalism"},
+ {map=1444,id=8157,name="Logannas",role="vendor",x=0.3266,y=0.4403,faction=1},
  {map=1444,id=9548,name="Cawind Trueaim",role="repair",x=0.7494,y=0.4571,faction=2},
  {map=1444,id=9548,name="Cawind Trueaim",role="vendor",x=0.7494,y=0.4571,faction=2},
  {map=1444,id=9986,name="Shyrka Wolfrunner",role="stable",x=0.7449,y=0.4327,faction=2},
+ {map=1445,id=3703,name="Krulmoo Fullmoon",role="profession",x=0.1802,y=0.1060,faction=2,group="Leatherworking"},
  {map=1445,id=4883,name="Krak",role="repair",x=0.3640,y=0.3085,faction=2},
  {map=1445,id=4883,name="Krak",role="vendor",x=0.3640,y=0.3085,faction=2},
+ {map=1445,id=4889,name="Torq Ironblast",role="vendor",x=0.6751,y=0.4797,faction=1},
  {map=1445,id=7714,name="Innkeeper Byula",role="food",x=0.1944,y=0.0980,faction=2},
  {map=1445,id=9552,name="Zanara",role="repair",x=0.3550,y=0.3009,faction=2},
  {map=1445,id=9552,name="Zanara",role="vendor",x=0.3550,y=0.3009,faction=2},
@@ -10001,10 +10179,13 @@ AT.TownServiceClassicReference={
  {map=1448,id=4189,name="Valdaron",role="vendor",x=0.2085,y=0.1494,faction=1},
  {map=1448,id=4190,name="Kyndri",role="food",x=0.1943,y=0.1950,faction=1},
  {map=1448,id=4190,name="Kyndri",role="vendor",x=0.1943,y=0.1950,faction=1},
+ {map=1448,id=4193,name="Grondal Moonbreeze",role="profession",x=0.2095,y=0.1486,faction=1,group="Tailoring"},
  {map=1448,id=6298,name="Thelgrum Stonehammer",role="vendor",x=0.2093,y=0.1562,faction=1},
+ {map=1448,id=6299,name="Delfrum Flintbeard",role="profession",x=0.2089,y=0.1532,faction=1,group="Blacksmithing"},
  {map=1448,id=6737,name="Innkeeper Shaussiy",role="food",x=0.1959,y=0.1896,faction=1},
  {map=1448,id=10379,name="Altsoba Ragetotem",role="repair",x=0.3481,y=0.5316,faction=2},
  {map=1448,id=10379,name="Altsoba Ragetotem",role="vendor",x=0.3481,y=0.5316,faction=2},
+ {map=1448,id=11037,name="Jenna Lemkenilli",role="profession",x=0.2102,y=0.1554,faction=1,group="Engineering"},
  {map=1448,id=11900,name="Brakkar",role="flight",x=0.3444,y=0.5396,faction=2},
  {map=1450,id=10897,name="Sindrayl",role="flight",x=0.4810,y=0.6734,faction=1},
  {map=1452,id=11138,name="Maethrya",role="flight",x=0.6233,y=0.3661,faction=1},
@@ -10017,6 +10198,8 @@ AT.TownServiceClassicReference={
  {map=1453,id=914,name="Ander Germaine",role="class",x=0.8019,y=0.6126,faction=1,group="Warrior"},
  {map=1453,id=918,name="Osborne the Night Man",role="class",x=0.7743,y=0.6531,faction=1,group="Rogue"},
  {map=1453,id=928,name="Lord Grayson Shadowbreaker",role="class",x=0.4843,y=0.5022,faction=1,group="Paladin"},
+ {map=1453,id=957,name="Dane Lindgren",role="profession",x=0.6412,y=0.3702,faction=1,group="Blacksmithing"},
+ {map=1453,id=1215,name="Alchemist Mallory",role="profession",x=0.9038,y=0.9152,faction=1,group="Alchemy"},
  {map=1453,id=1218,name="Herbalist Pomeroy",role="profession",x=0.9061,y=0.9187,faction=1,group="Herbalism"},
  {map=1453,id=1275,name="Kyra Boucher",role="reagent",x=0.6311,y=0.7494,faction=1},
  {map=1453,id=1275,name="Kyra Boucher",role="vendor",x=0.6311,y=0.7494,faction=1},
@@ -10047,6 +10230,7 @@ AT.TownServiceClassicReference={
  {map=1453,id=1315,name="Allan Hafgan",role="repair",x=0.5301,y=0.7490,faction=1},
  {map=1453,id=1315,name="Allan Hafgan",role="vendor",x=0.5301,y=0.7490,faction=1},
  {map=1453,id=1316,name="Adair Gilroy",role="vendor",x=0.5183,y=0.7508,faction=1},
+ {map=1453,id=1317,name="Lucan Cordell",role="profession",x=0.5290,y=0.7446,faction=1,group="Enchanting"},
  {map=1453,id=1319,name="Bryan Cross",role="repair",x=0.6919,y=0.5764,faction=1},
  {map=1453,id=1319,name="Bryan Cross",role="vendor",x=0.6919,y=0.5764,faction=1},
  {map=1453,id=1324,name="Heinrich Stone",role="repair",x=0.7722,y=0.5737,faction=1},
@@ -10060,6 +10244,7 @@ AT.TownServiceClassicReference={
  {map=1453,id=1339,name="Mayda Thane",role="vendor",x=0.7169,y=0.5819,faction=1},
  {map=1453,id=1341,name="Wilhelm Strang",role="repair",x=0.7751,y=0.6130,faction=1},
  {map=1453,id=1341,name="Wilhelm Strang",role="vendor",x=0.7751,y=0.6130,faction=1},
+ {map=1453,id=1346,name="Georgio Bolero",role="profession",x=0.5308,y=0.8135,faction=1,group="Tailoring"},
  {map=1453,id=1348,name="Gregory Ardus",role="repair",x=0.4812,y=0.5511,faction=1},
  {map=1453,id=1348,name="Gregory Ardus",role="vendor",x=0.4812,y=0.5511,faction=1},
  {map=1453,id=1349,name="Agustus Moulaine",role="repair",x=0.5351,y=0.5756,faction=1},
@@ -10068,6 +10253,7 @@ AT.TownServiceClassicReference={
  {map=1453,id=1350,name="Theresa Moulaine",role="vendor",x=0.5321,y=0.5793,faction=1},
  {map=1453,id=1351,name="Brother Cassius",role="reagent",x=0.5333,y=0.4530,faction=1},
  {map=1453,id=2327,name="Shaina Fuller",role="profession",x=0.5300,y=0.4468,faction=1,group="First Aid"},
+ {map=1453,id=2485,name="Larimaine Purdue",role="portal",x=0.5038,y=0.8599,faction=1},
  {map=1453,id=3518,name="Thomas Miller",role="food",x=0.6791,y=0.7216,faction=1},
  {map=1453,id=3518,name="Thomas Miller",role="vendor",x=0.6791,y=0.7216,faction=1},
  {map=1453,id=4974,name="Aldwin Laughlin",role="guild",x=0.6380,y=0.7678,faction=1},
@@ -10083,18 +10269,26 @@ AT.TownServiceClassicReference={
  {map=1453,id=5495,name="Ursula Deline",role="class",x=0.3989,y=0.8419,faction=1,group="Warlock"},
  {map=1453,id=5496,name="Sandahl",role="class",x=0.3966,y=0.8574,faction=1,group="Warlock"},
  {map=1453,id=5497,name="Jennea Cannon",role="class",x=0.4956,y=0.8580,faction=1,group="Mage"},
+ {map=1453,id=5499,name="Lilyssia Nightbreeze",role="profession",x=0.5566,y=0.8609,faction=1,group="Alchemy"},
+ {map=1453,id=5500,name="Tel'Athir",role="profession",x=0.5547,y=0.8565,faction=1,group="Alchemy"},
  {map=1453,id=5502,name="Shylamiir",role="profession",x=0.3150,y=0.6260,faction=1,group="Herbalism"},
  {map=1453,id=5503,name="Eldraeith",role="vendor",x=0.5578,y=0.8529,faction=1},
+ {map=1453,id=5504,name="Sheldras Moontree",role="class",x=0.3585,y=0.6738,faction=1,group="Druid"},
+ {map=1453,id=5505,name="Theridran",role="class",x=0.3611,y=0.6439,faction=1,group="Druid"},
+ {map=1453,id=5506,name="Maldryn",role="class",x=0.3444,y=0.6518,faction=1,group="Druid"},
  {map=1453,id=5509,name="Kathrum Axehand",role="repair",x=0.5930,y=0.3382,faction=1},
  {map=1453,id=5509,name="Kathrum Axehand",role="vendor",x=0.5930,y=0.3382,faction=1},
  {map=1453,id=5510,name="Thulman Flintcrag",role="repair",x=0.6195,y=0.3656,faction=1},
  {map=1453,id=5510,name="Thulman Flintcrag",role="vendor",x=0.6195,y=0.3656,faction=1},
+ {map=1453,id=5511,name="Therum Deepforge",role="profession",x=0.6365,y=0.3701,faction=1,group="Blacksmithing"},
  {map=1453,id=5517,name="Thorfin Stoneshield",role="class",x=0.6800,y=0.3600,faction=1,group="Hunter"},
  {map=1453,id=5520,name="Spackle Thornberry",role="vendor",x=0.3954,y=0.8453,faction=1},
  {map=1453,id=5566,name="Tannysa",role="profession",x=0.5429,y=0.8410,faction=1,group="Herbalism"},
  {map=1453,id=6740,name="Innkeeper Allison",role="food",x=0.6039,y=0.7528,faction=1},
  {map=1453,id=8666,name="Lil Timmy",role="vendor",x=0.4665,y=0.5573,faction=1},
+ {map=1453,id=9584,name="Jalane Ayrole",role="profession",x=0.4035,y=0.8462,faction=1,group="Tailoring"},
  {map=1453,id=9977,name="Sylista",role="stable",x=0.4257,y=0.6407,faction=1},
+ {map=1453,id=11397,name="Nara Meideros",role="class",x=0.3568,y=0.6318,faction=1,group="Priest"},
  {map=1453,id=12805,name="Officer Areyn",role="repair",x=0.7677,y=0.6590,faction=1},
  {map=1453,id=12805,name="Officer Areyn",role="vendor",x=0.7677,y=0.6590,faction=1},
  {map=1453,id=13283,name="Lord Tony Romano",role="class",x=0.8028,y=0.6858,faction=1,group="Rogue"},
@@ -10132,6 +10326,7 @@ AT.TownServiceClassicReference={
  {map=1454,id=3360,name="Koru",role="vendor",x=0.8148,y=0.1874,faction=2},
  {map=1454,id=3361,name="Shoma",role="repair",x=0.8158,y=0.1887,faction=2},
  {map=1454,id=3361,name="Shoma",role="vendor",x=0.8158,y=0.1887,faction=2},
+ {map=1454,id=3362,name="Ogunaro Wolfrunner",role="innkeeper",x=0.6938,y=0.1224,faction=2},
  {map=1454,id=3369,name="Gotri",role="vendor",x=0.5881,y=0.5273,faction=2},
  {map=1454,id=3401,name="Shenthul",role="class",x=0.4305,y=0.5374,faction=2,group="Rogue"},
  {map=1454,id=3405,name="Zeal'aya",role="vendor",x=0.5497,y=0.3945,faction=2},
@@ -10139,8 +10334,10 @@ AT.TownServiceClassicReference={
  {map=1454,id=3407,name="Sian'dur",role="class",x=0.6796,y=0.1780,faction=2,group="Hunter"},
  {map=1454,id=3408,name="Zel'mak",role="class",x=0.8037,y=0.2950,faction=2,group="Warrior"},
  {map=1454,id=3410,name="Jin'sora",role="vendor",x=0.7809,y=0.3846,faction=2},
+ {map=1454,id=3890,name="Brakgul Deathbringer",role="battlemaster",x=0.7939,y=0.3031,faction=2},
  {map=1454,id=4043,name="Galthuk",role="repair",x=0.8229,y=0.1886,faction=2},
  {map=1454,id=4043,name="Galthuk",role="vendor",x=0.8229,y=0.1886,faction=2},
+ {map=1454,id=4752,name="Kildar",role="riding",x=0.6941,y=0.1310,faction=2},
  {map=1454,id=5816,name="Katis",role="repair",x=0.4418,y=0.4844,faction=2},
  {map=1454,id=5816,name="Katis",role="vendor",x=0.4418,y=0.4844,faction=2},
  {map=1454,id=5994,name="Zayus",role="class",x=0.3573,y=0.8690,faction=2,group="Priest"},
@@ -10149,12 +10346,20 @@ AT.TownServiceClassicReference={
  {map=1454,id=6929,name="Innkeeper Gryshka",role="food",x=0.5410,y=0.6841,faction=2},
  {map=1454,id=7231,name="Kelgruk Bloodaxe",role="vendor",x=0.8195,y=0.1802,faction=2},
  {map=1454,id=9988,name="Xon'cha",role="stable",x=0.7036,y=0.1502,faction=2},
+ {map=1454,id=10088,name="Xao'tsu",role="pet",x=0.6632,y=0.1481,faction=2},
+ {map=1454,id=10266,name="Ug'thok",role="profession",x=0.8077,y=0.2370,faction=2,group="Blacksmithing"},
+ {map=1454,id=11017,name="Roxxik",role="profession",x=0.7617,y=0.2518,faction=2,group="Engineering"},
  {map=1454,id=12799,name="Sergeant Ba'sha",role="repair",x=0.4147,y=0.6860,faction=2},
  {map=1454,id=12799,name="Sergeant Ba'sha",role="vendor",x=0.4147,y=0.6860,faction=2},
+ {map=1455,id=1246,name="Vosur Brakthel",role="profession",x=0.6634,y=0.5568,faction=1,group="Alchemy"},
+ {map=1455,id=1466,name="Gretta Finespindle",role="profession",x=0.3881,y=0.3288,faction=1,group="Leatherworking"},
+ {map=1455,id=1703,name="Uthrar Threx",role="profession",x=0.4382,y=0.2786,faction=1,group="Tailoring"},
  {map=1455,id=1901,name="Kelstrum Stonebreaker",role="class",x=0.6697,y=0.9014,faction=1,group="Warrior"},
  {map=1455,id=2460,name="Barnum Stonemantle",role="bank",x=0.3497,y=0.5841,faction=1},
+ {map=1455,id=2489,name="Milstaff Stormeye",role="portal",x=0.2550,y=0.0708,faction=1},
  {map=1455,id=4254,name="Geofram Bouldertoe",role="profession",x=0.5000,y=0.2630,faction=1,group="Mining"},
  {map=1455,id=4256,name="Golnir Bouldertoe",role="vendor",x=0.5152,y=0.2631,faction=1},
+ {map=1455,id=4258,name="Bengus Deepforge",role="profession",x=0.5255,y=0.4146,faction=1,group="Blacksmithing"},
  {map=1455,id=5049,name="Lyesa Steelbrow",role="vendor",x=0.3631,y=0.8546,faction=1},
  {map=1455,id=5099,name="Soleil Stonemantle",role="bank",x=0.3682,y=0.6186,faction=1},
  {map=1455,id=5100,name="Fillius Fizzlespinner",role="vendor",x=0.3814,y=0.7369,faction=1},
@@ -10176,7 +10381,9 @@ AT.TownServiceClassicReference={
  {map=1455,id=5111,name="Innkeeper Firebrew",role="innkeeper",x=0.1815,y=0.5145,faction=1},
  {map=1455,id=5111,name="Innkeeper Firebrew",role="vendor",x=0.1815,y=0.5145,faction=1},
  {map=1455,id=5112,name="Gwenna Firebrew",role="vendor",x=0.1864,y=0.5176,faction=1},
+ {map=1455,id=5113,name="Kelv Sternhammer",role="class",x=0.7034,y=0.9065,faction=1,group="Warrior"},
  {map=1455,id=5114,name="Bilban Tosslespanner",role="class",x=0.6590,y=0.8840,faction=1,group="Warrior"},
+ {map=1455,id=5115,name="Daera Brightspear",role="class",x=0.7097,y=0.8980,faction=1,group="Hunter"},
  {map=1455,id=5116,name="Olmin Burningbeard",role="class",x=0.7089,y=0.8361,faction=1,group="Hunter"},
  {map=1455,id=5117,name="Regnus Thundergranite",role="class",x=0.6988,y=0.8289,faction=1,group="Hunter"},
  {map=1455,id=5119,name="Hegnar Swiftaxe",role="repair",x=0.6219,y=0.8816,faction=1},
@@ -10193,30 +10400,51 @@ AT.TownServiceClassicReference={
  {map=1455,id=5125,name="Dolkin Craghelm",role="vendor",x=0.5386,y=0.8789,faction=1},
  {map=1455,id=5126,name="Olthran Craghelm",role="repair",x=0.5486,y=0.8740,faction=1},
  {map=1455,id=5126,name="Olthran Craghelm",role="vendor",x=0.5486,y=0.8740,faction=1},
+ {map=1455,id=5127,name="Fimble Finespindle",role="profession",x=0.4024,y=0.3368,faction=1,group="Leatherworking"},
  {map=1455,id=5129,name="Lissyphus Finespindle",role="repair",x=0.5470,y=0.8797,faction=1},
  {map=1455,id=5129,name="Lissyphus Finespindle",role="vendor",x=0.5470,y=0.8797,faction=1},
  {map=1455,id=5130,name="Jondor Steelbrow",role="guild",x=0.3590,y=0.8471,faction=1},
  {map=1455,id=5132,name="Pithwick",role="vendor",x=0.3802,y=0.7474,faction=1},
+ {map=1455,id=5133,name="Harick Boulderdrum",role="vendor",x=0.2313,y=0.1594,faction=1},
  {map=1455,id=5137,name="Reyna Stonebranch",role="profession",x=0.5590,y=0.5913,faction=1,group="Herbalism"},
  {map=1455,id=5138,name="Gwina Stonebranch",role="vendor",x=0.5508,y=0.5951,faction=1},
  {map=1455,id=5140,name="Edris Barleybeard",role="vendor",x=0.7225,y=0.7579,faction=1},
+ {map=1455,id=5141,name="Theodrus Frostbeard",role="class",x=0.2408,y=0.0842,faction=1,group="Priest"},
+ {map=1455,id=5142,name="Braenna Flintcrag",role="class",x=0.2442,y=0.0918,faction=1,group="Priest"},
+ {map=1455,id=5143,name="Toldren Deepiron",role="class",x=0.2521,y=0.1076,faction=1,group="Priest"},
+ {map=1455,id=5144,name="Bink",role="class",x=0.2725,y=0.0831,faction=1,group="Mage"},
+ {map=1455,id=5145,name="Juli Stormkettle",role="class",x=0.2630,y=0.0677,faction=1,group="Mage"},
+ {map=1455,id=5146,name="Nittlebur Sparkfizzle",role="class",x=0.2593,y=0.0618,faction=1,group="Mage"},
+ {map=1455,id=5147,name="Valgar Highforge",role="class",x=0.2371,y=0.0510,faction=1,group="Paladin"},
+ {map=1455,id=5148,name="Beldruk Doombrow",role="class",x=0.2455,y=0.0448,faction=1,group="Paladin"},
+ {map=1455,id=5149,name="Brandur Ironhammer",role="class",x=0.2313,y=0.0615,faction=1,group="Paladin"},
  {map=1455,id=5150,name="Nissa Firestone",role="profession",x=0.5509,y=0.5826,faction=1,group="First Aid"},
  {map=1455,id=5151,name="Ginny Longberry",role="reagent",x=0.3133,y=0.2780,faction=1},
  {map=1455,id=5151,name="Ginny Longberry",role="vendor",x=0.3133,y=0.2780,faction=1},
+ {map=1455,id=5153,name="Jormund Stonebrow",role="profession",x=0.4315,y=0.2936,faction=1,group="Tailoring"},
  {map=1455,id=5154,name="Poranna Snowbraid",role="vendor",x=0.4294,y=0.2831,faction=1},
+ {map=1455,id=5157,name="Gimble Thistlefuzz",role="profession",x=0.5977,y=0.4545,faction=1,group="Enchanting"},
  {map=1455,id=5158,name="Tilli Thistlefuzz",role="vendor",x=0.6103,y=0.4400,faction=1},
  {map=1455,id=5159,name="Daryl Riknussun",role="profession",x=0.6008,y=0.3643,faction=1,group="Cooking"},
  {map=1455,id=5160,name="Emrul Riknussun",role="vendor",x=0.5988,y=0.3738,faction=1},
+ {map=1455,id=5161,name="Grimnur Stonebrand",role="profession",x=0.4807,y=0.0692,faction=1,group="Fishing"},
  {map=1455,id=5162,name="Tansy Puddlefizz",role="vendor",x=0.4818,y=0.0652,faction=1},
  {map=1455,id=5165,name="Hulfdan Blackbeard",role="class",x=0.5196,y=0.1485,faction=1,group="Rogue"},
  {map=1455,id=5166,name="Ormyr Flinteye",role="class",x=0.5289,y=0.1501,faction=1,group="Rogue"},
  {map=1455,id=5167,name="Fenthwick",role="class",x=0.5151,y=0.1533,faction=1,group="Rogue"},
  {map=1455,id=5169,name="Tynnus Venomsprout",role="vendor",x=0.5295,y=0.1372,faction=1},
+ {map=1455,id=5171,name="Thistleheart",role="class",x=0.5109,y=0.0662,faction=1,group="Warlock"},
+ {map=1455,id=5172,name="Briarthorn",role="class",x=0.5035,y=0.0566,faction=1,group="Warlock"},
+ {map=1455,id=5174,name="Springspindle Fizzlegear",role="profession",x=0.6846,y=0.4354,faction=1,group="Engineering"},
+ {map=1455,id=5177,name="Tally Berryfizz",role="profession",x=0.6662,y=0.5568,faction=1,group="Alchemy"},
  {map=1455,id=5178,name="Soolie Berryfizz",role="vendor",x=0.6624,y=0.5452,faction=1},
  {map=1455,id=5569,name="Fizzlebang Booms",role="vendor",x=0.7357,y=0.5335,faction=1},
  {map=1455,id=5570,name="Bruuk Barleybeard",role="food",x=0.7252,y=0.7695,faction=1},
  {map=1455,id=5570,name="Bruuk Barleybeard",role="vendor",x=0.7252,y=0.7695,faction=1},
  {map=1455,id=6291,name="Balthus Stoneflayer",role="profession",x=0.3986,y=0.3250,faction=1,group="Skinning"},
+ {map=1455,id=6382,name="Jubahl Corpseseeker",role="vendor",x=0.5270,y=0.0608,faction=1},
+ {map=1455,id=7312,name="Dink",role="class",x=0.2717,y=0.0858,faction=1,group="Mage"},
+ {map=1455,id=7944,name="Tinkmaster Overspark",role="profession",x=0.6955,y=0.5033,faction=1,group="Engineering"},
  {map=1455,id=7976,name="Thalgus Thunderfist",role="repair",x=0.6155,y=0.8943,faction=1},
  {map=1455,id=7976,name="Thalgus Thunderfist",role="vendor",x=0.6155,y=0.8943,faction=1},
  {map=1455,id=7978,name="Bimble Longberry",role="food",x=0.2684,y=0.2775,faction=1},
@@ -10225,8 +10453,17 @@ AT.TownServiceClassicReference={
  {map=1455,id=8681,name="Outfitter Eric",role="vendor",x=0.4337,y=0.2931,faction=1},
  {map=1455,id=9099,name="Sraaz",role="vendor",x=0.5580,y=0.3559,faction=1},
  {map=1455,id=9984,name="Ulbrek Firehand",role="stable",x=0.6930,y=0.8358,faction=1},
+ {map=1455,id=10090,name="Belia Thundergranite",role="pet",x=0.7086,y=0.8583,faction=1},
+ {map=1455,id=10276,name="Rotgath Stonebeard",role="profession",x=0.5236,y=0.4256,faction=1,group="Blacksmithing"},
+ {map=1455,id=10277,name="Groum Stonebeard",role="profession",x=0.5226,y=0.4194,faction=1,group="Blacksmithing"},
+ {map=1455,id=11029,name="Trixie Quikswitch",role="profession",x=0.6748,y=0.4291,faction=1,group="Engineering"},
+ {map=1455,id=11065,name="Thonys Pillarstone",role="profession",x=0.6028,y=0.4537,faction=1,group="Enchanting"},
+ {map=1455,id=11406,name="High Priest Rohan",role="class",x=0.2473,y=0.0816,faction=1,group="Priest"},
  {map=1456,id=2996,name="Torn",role="bank",x=0.4763,y=0.5858,faction=2},
  {map=1456,id=3002,name="Kurm Stonehoof",role="vendor",x=0.3435,y=0.5656,faction=2},
+ {map=1456,id=3004,name="Tepa",role="profession",x=0.4452,y=0.4535,faction=2,group="Tailoring"},
+ {map=1456,id=3009,name="Bena Winterhoof",role="profession",x=0.4662,y=0.3317,faction=2,group="Alchemy"},
+ {map=1456,id=3011,name="Teg Dawnstrider",role="profession",x=0.4491,y=0.3749,faction=2,group="Enchanting"},
  {map=1456,id=3019,name="Delgo Ragetotem",role="repair",x=0.5407,y=0.5723,faction=2},
  {map=1456,id=3019,name="Delgo Ragetotem",role="vendor",x=0.5407,y=0.5723,faction=2},
  {map=1456,id=3021,name="Kard Ragetotem",role="repair",x=0.5298,y=0.5663,faction=2},
@@ -10246,6 +10483,10 @@ AT.TownServiceClassicReference={
  {map=1456,id=8361,name="Chepi",role="reagent",x=0.3638,y=0.5485,faction=2},
  {map=1456,id=9087,name="Bashana Runetotem",role="innkeeper",x=0.7106,y=0.3419,faction=2},
  {map=1456,id=10054,name="Bulrug",role="stable",x=0.4509,y=0.6023,faction=2},
+ {map=1456,id=10086,name="Hesuwa Thunderhorn",role="pet",x=0.5408,y=0.8399,faction=2},
+ {map=1456,id=10278,name="Thrag Stonehoof",role="profession",x=0.3943,y=0.5666,faction=2,group="Blacksmithing"},
+ {map=1456,id=11051,name="Vhan",role="profession",x=0.4426,y=0.4434,faction=2,group="Tailoring"},
+ {map=1456,id=11071,name="Mot Dawnstrider",role="profession",x=0.4461,y=0.3850,faction=2,group="Enchanting"},
  {map=1457,id=3561,name="Kyrai",role="vendor",x=0.3254,y=0.1973,faction=1},
  {map=1457,id=3562,name="Alaindia",role="reagent",x=0.3899,y=0.7425,faction=1},
  {map=1457,id=4087,name="Arias'ta Bladesinger",role="class",x=0.5871,y=0.3490,faction=1,group="Warrior"},
@@ -10283,6 +10524,7 @@ AT.TownServiceClassicReference={
  {map=1457,id=6292,name="Eladriel",role="profession",x=0.6414,y=0.2226,faction=1,group="Skinning"},
  {map=1457,id=7315,name="Darnath Bladesinger",role="class",x=0.5894,y=0.3535,faction=1,group="Warrior"},
  {map=1457,id=8665,name="Shylenai",role="vendor",x=0.6964,y=0.4590,faction=1},
+ {map=1457,id=10089,name="Silvaria",role="pet",x=0.4247,y=0.0917,faction=1},
  {map=1457,id=15351,name="Alliance Brigadier General",role="vendor",x=0.5800,y=0.3418,faction=1},
  {map=1457,id=15678,name="Auctioneer Silva'las",role="auction",x=0.5731,y=0.5356,faction=1},
  {map=1457,id=15679,name="Auctioneer Cazarez",role="auction",x=0.5559,y=0.5245,faction=1},
@@ -10298,11 +10540,13 @@ AT.TownServiceClassicReference={
  {map=1458,id=4570,name="Sydney Upton",role="repair",x=0.6946,y=0.2744,faction=2},
  {map=1458,id=4570,name="Sydney Upton",role="vendor",x=0.6946,y=0.2744,faction=2},
  {map=1458,id=4575,name="Hannah Akeley",role="reagent",x=0.8278,y=0.1583,faction=2},
+ {map=1458,id=4578,name="Josephine Lister",role="profession",x=0.8666,y=0.2208,faction=2,group="Tailoring"},
  {map=1458,id=4580,name="Lucille Castleton",role="repair",x=0.7118,y=0.2959,faction=2},
  {map=1458,id=4580,name="Lucille Castleton",role="vendor",x=0.7118,y=0.2959,faction=2},
  {map=1458,id=4582,name="Carolyn Ward",role="class",x=0.8386,y=0.7207,faction=2,group="Rogue"},
  {map=1458,id=4583,name="Miles Dexter",role="class",x=0.8522,y=0.7157,faction=2,group="Rogue"},
  {map=1458,id=4584,name="Gregory Charles",role="class",x=0.8489,y=0.7353,faction=2,group="Rogue"},
+ {map=1458,id=4588,name="Arthur Moore",role="profession",x=0.7018,y=0.5742,faction=2,group="Leatherworking"},
  {map=1458,id=4590,name="Jonathan Chambers",role="vendor",x=0.6925,y=0.6121,faction=2},
  {map=1458,id=4592,name="Nathaniel Steenwick",role="repair",x=0.7749,y=0.4963,faction=2},
  {map=1458,id=4592,name="Nathaniel Steenwick",role="vendor",x=0.7749,y=0.4963,faction=2},

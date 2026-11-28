@@ -1,0 +1,2820 @@
+{
+  "asOf": "2026-11-28",
+  "source": "https://guide.wow4ever.se/en/npc",
+  "methodology": "Exact NPC ID, service role and known chart or capital association; Classic locations are not current observations. An unmapped chart must be checked separately. Prior supplemental guide rows without NPC IDs are not counted. This audits one independent source, not the entire live server.",
+  "totals": {
+    "zones": 48,
+    "npcRoleRows": 1658,
+    "current": 767,
+    "classic": 439,
+    "idMatchUnmappedZone": 72,
+    "missing": 380
+  },
+  "zones": [
+    {
+      "zone": "Stormwind City",
+      "map": 1453,
+      "npcRoleRows": 119,
+      "current": 49,
+      "classic": 65,
+      "idMatchUnmappedZone": 0,
+      "missing": 5,
+      "gaps": [
+        {
+          "id": 2879,
+          "name": "Karrina Mekenda",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 14481,
+          "name": "Emmithue Smails",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 13436,
+          "name": "Guchie Jinglepocket",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 13435,
+          "name": "Khole Jinglepocket",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 1294,
+          "name": "Aldric Moore",
+          "role": "stable",
+          "evidence": "import"
+        }
+      ]
+    },
+    {
+      "zone": "Orgrimmar",
+      "map": 1454,
+      "npcRoleRows": 114,
+      "current": 75,
+      "classic": 31,
+      "idMatchUnmappedZone": 0,
+      "missing": 8,
+      "gaps": [
+        {
+          "id": 10088,
+          "name": "Xao'tsu",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 14480,
+          "name": "Alowicious Czervik",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 12795,
+          "name": "First Sergeant Hola'mahi",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 13418,
+          "name": "Kaymard Copperpinch",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 13420,
+          "name": "Penney Copperpinch",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 15354,
+          "name": "Rachelle Gothena",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 12794,
+          "name": "Stone Guard Zarg",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3890,
+          "name": "Brakgul Deathbringer",
+          "role": "stable",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "npcRoleRows": 108,
+      "current": 18,
+      "classic": 83,
+      "idMatchUnmappedZone": 0,
+      "missing": 7,
+      "gaps": [
+        {
+          "id": 5173,
+          "name": "Alexander Calder",
+          "role": "class",
+          "evidence": "classic"
+        },
+        {
+          "id": 10090,
+          "name": "Belia Thundergranite",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 15353,
+          "name": "Katrina Shimmerstar",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 13434,
+          "name": "Macey Jinglepocket",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 13433,
+          "name": "Wulmort Jinglepocket",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 2461,
+          "name": "Bailey Stonemantle",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 14982,
+          "name": "Lylandris",
+          "role": "stable",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Undercity",
+      "map": 1458,
+      "npcRoleRows": 90,
+      "current": 63,
+      "classic": 24,
+      "idMatchUnmappedZone": 0,
+      "missing": 3,
+      "gaps": [
+        {
+          "id": 4606,
+          "name": "Aelthalyste",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 13430,
+          "name": "Jaycrue Copperpinch",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 13429,
+          "name": "Nardstrum Copperpinch",
+          "role": "vendor",
+          "evidence": "classic"
+        }
+      ]
+    },
+    {
+      "zone": "Zephras Isle",
+      "map": null,
+      "npcRoleRows": 71,
+      "current": 0,
+      "classic": 0,
+      "idMatchUnmappedZone": 45,
+      "missing": 26,
+      "gaps": [
+        {
+          "id": 251913,
+          "name": "Aedi Thriceforged",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 251389,
+          "name": "Akeri Duskblade",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 252373,
+          "name": "Anathamaas Aetherwind",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 251964,
+          "name": "Blademaster Ren",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 251379,
+          "name": "Dorii Brightwhisper",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 257004,
+          "name": "Eaysaa Brightgust",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 257004,
+          "name": "Eaysaa Brightgust",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 254084,
+          "name": "Elayaa Easewind",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 252376,
+          "name": "Emerii Tallgust",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 253004,
+          "name": "Iaadaria Bitterwind",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 253004,
+          "name": "Iaadaria Bitterwind",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 257024,
+          "name": "Mendalass Tattermend",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 257022,
+          "name": "Messana Crestwind",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 257022,
+          "name": "Messana Crestwind",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 257020,
+          "name": "Nasalanna Windsinger",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 257020,
+          "name": "Nasalanna Windsinger",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 257019,
+          "name": "Nyassa Swiftdraught",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 252380,
+          "name": "Othesia Evengale",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 252380,
+          "name": "Othesia Evengale",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 251991,
+          "name": "Taleen Shimmerthread",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 251991,
+          "name": "Taleen Shimmerthread",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 257005,
+          "name": "Valiena Swiftgale",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 257005,
+          "name": "Valiena Swiftgale",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 254151,
+          "name": "Vayn Moongaze",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 254358,
+          "name": "Veena Vericloud",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 254082,
+          "name": "Aarnor Galestrike",
+          "role": "auction",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "The Barrens",
+      "map": 1413,
+      "npcRoleRows": 61,
+      "current": 42,
+      "classic": 0,
+      "idMatchUnmappedZone": 0,
+      "missing": 19,
+      "gaps": [
+        {
+          "id": 3484,
+          "name": "Kil'hala",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3703,
+          "name": "Krulmoo Fullmoon",
+          "role": "profession",
+          "evidence": "import"
+        },
+        {
+          "id": 6251,
+          "name": "Strahad Farsan",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3494,
+          "name": "Tinkerwiz",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3478,
+          "name": "Traugh",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 8738,
+          "name": "Vazario Linkgrease",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 5784,
+          "name": "Waldor",
+          "role": "profession",
+          "evidence": "classic"
+        },
+        {
+          "id": 248196,
+          "name": "Apothecary Durelle",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 256575,
+          "name": "Basket of Textile Supplies",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 256384,
+          "name": "Gishah",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 14964,
+          "name": "Hecht Copperpinch",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 3477,
+          "name": "Hraq",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3483,
+          "name": "Jahan Hawkwing",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 5783,
+          "name": "Kalldan Felmoon",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 3487,
+          "name": "Kalyimah Stormcloud",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 5871,
+          "name": "Larhka",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3499,
+          "name": "Ranik",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 5797,
+          "name": "Aean Swiftriver",
+          "role": "flight",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 5851,
+          "name": "Captain Gerogg Hammertoe",
+          "role": "flight",
+          "evidence": "import"
+        }
+      ]
+    },
+    {
+      "zone": "Elwynn Forest",
+      "map": 1429,
+      "npcRoleRows": 68,
+      "current": 34,
+      "classic": 25,
+      "idMatchUnmappedZone": 0,
+      "missing": 9,
+      "gaps": [
+        {
+          "id": 1215,
+          "name": "Alchemist Mallory",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1218,
+          "name": "Herbalist Pomeroy",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 258930,
+          "name": "Isaac Chan",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1651,
+          "name": "Lee Brown",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 14860,
+          "name": "Flik",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 894,
+          "name": "Homer Stonefield",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 14846,
+          "name": "Lhara",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 14847,
+          "name": "Professor Thaddeus Paleo",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 6367,
+          "name": "Donni Anthania",
+          "role": "stable",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "npcRoleRows": 59,
+      "current": 1,
+      "classic": 0,
+      "idMatchUnmappedZone": 0,
+      "missing": 58,
+      "gaps": [
+        {
+          "id": 460,
+          "name": "Alamar Grimm",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1232,
+          "name": "Azar Stronghammer",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 7954,
+          "name": "Binjy Featherwhistle",
+          "role": "riding",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 837,
+          "name": "Branstock Khalder",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 267336,
+          "name": "Brighid Stormflayer",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 267336,
+          "name": "Brighid Stormflayer",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 926,
+          "name": "Bromos Grummner",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1702,
+          "name": "Bronk Guzzlegear",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1701,
+          "name": "Dank Drizzlecut",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 267338,
+          "name": "Emrys Flintbeard",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 5612,
+          "name": "Gimrizz Shadowcog",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1229,
+          "name": "Granis Swiftaxe",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1699,
+          "name": "Gremlock Pilsnor",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1231,
+          "name": "Grif Wildheart",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1234,
+          "name": "Hogral Bakkan",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 258113,
+          "name": "Ingrid Dunwald",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1228,
+          "name": "Magis Sparkmantle",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 944,
+          "name": "Marryk Nurribit",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1226,
+          "name": "Maxan Anvol",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1700,
+          "name": "Paxton Ganter",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 2878,
+          "name": "Peria Lamenur",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 2878,
+          "name": "Peria Lamenur",
+          "role": "pet",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 267337,
+          "name": "Sally Swiftwrench",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 267337,
+          "name": "Sally Swiftwrench",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 916,
+          "name": "Solm Hargrin",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 257446,
+          "name": "Teo Hammerstorm",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 2326,
+          "name": "Thamner Pol",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 895,
+          "name": "Thorgas Grimson",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 912,
+          "name": "Thran Khorman",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1241,
+          "name": "Tognus Flintfire",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4772,
+          "name": "Ultham Ironhorn",
+          "role": "riding",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 5392,
+          "name": "Yarr Hammerstone",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 829,
+          "name": "Adlin Pridedrift",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1240,
+          "name": "Boran Ironclink",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3162,
+          "name": "Burdrak Harglhelm",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 6328,
+          "name": "Dannie Fizzwizzle",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 836,
+          "name": "Durnan Furcutter",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1698,
+          "name": "Frast Dokner",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1238,
+          "name": "Gamili Frosthide",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1692,
+          "name": "Golorn Frostbeard",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1273,
+          "name": "Grawn Thromwyn",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 8508,
+          "name": "Gretta Ganter",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1104,
+          "name": "Grundel Harkin",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1243,
+          "name": "Hegnar Rumbleshot",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1247,
+          "name": "Innkeeper Belm",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1247,
+          "name": "Innkeeper Belm",
+          "role": "innkeeper",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1237,
+          "name": "Kazan Mogosh",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1697,
+          "name": "Keeg Gibn",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1691,
+          "name": "Kreg Bilmn",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1694,
+          "name": "Loslor Rudge",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 2683,
+          "name": "Namdo Bizzfizzle",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 945,
+          "name": "Rybrad Coldbank",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1690,
+          "name": "Thrawn Boltar",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3177,
+          "name": "Turuk Amberstill",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1261,
+          "name": "Veron Amberstill",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1261,
+          "name": "Veron Amberstill",
+          "role": "innkeeper",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 6376,
+          "name": "Wren Darkspring",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 7955,
+          "name": "Milli Featherwhistle",
+          "role": "innkeeper",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Riverglades",
+      "map": null,
+      "npcRoleRows": 33,
+      "current": 0,
+      "classic": 0,
+      "idMatchUnmappedZone": 27,
+      "missing": 6,
+      "gaps": [
+        {
+          "id": 255891,
+          "name": "Grungle",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 260562,
+          "name": "Melbin Powderfuse",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 263384,
+          "name": "Mister Graphed",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 260570,
+          "name": "Stitch Pinwizzle",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 257059,
+          "name": "Chub'chob",
+          "role": "flight",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 260560,
+          "name": "Krikshank",
+          "role": "stable",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Thunder Bluff",
+      "map": 1456,
+      "npcRoleRows": 77,
+      "current": 56,
+      "classic": 18,
+      "idMatchUnmappedZone": 0,
+      "missing": 3,
+      "gaps": [
+        {
+          "id": 10086,
+          "name": "Hesuwa Thunderhorn",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 13432,
+          "name": "Seersa Copperpinch",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 246344,
+          "name": "Alodan the Hopeful",
+          "role": "stable",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Stranglethorn Vale",
+      "map": 1434,
+      "npcRoleRows": 60,
+      "current": 38,
+      "classic": 5,
+      "idMatchUnmappedZone": 0,
+      "missing": 17,
+      "gaps": [
+        {
+          "id": 908,
+          "name": "Flora Silverwind",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 2627,
+          "name": "Grarnik Goodstitch",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1411,
+          "name": "Ian Strom",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 2837,
+          "name": "Jaxin Chong",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1382,
+          "name": "Mudduk",
+          "role": "profession",
+          "evidence": "classic"
+        },
+        {
+          "id": 7406,
+          "name": "Oglethorpe Obnoticus",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 2838,
+          "name": "Crazk Sparks",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 2687,
+          "name": "Gnaz Blunderflame",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 2840,
+          "name": "Kizz Bluntstrike",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 8679,
+          "name": "Knaz Blunderflame",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 2849,
+          "name": "Qixdi Goodstitch",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 14921,
+          "name": "Rin'wosho the Trader",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 2842,
+          "name": "Wigcik",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 2670,
+          "name": "Xizk Goodstitch",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 9858,
+          "name": "Auctioneer Kresky",
+          "role": "auction",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 9559,
+          "name": "Grizzlowe",
+          "role": "flight",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1381,
+          "name": "Krakk",
+          "role": "flight",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Darnassus",
+      "map": 1457,
+      "npcRoleRows": 67,
+      "current": 41,
+      "classic": 26,
+      "idMatchUnmappedZone": 0,
+      "missing": 0,
+      "gaps": []
+    },
+    {
+      "zone": "Tirisfal Glades",
+      "map": 1420,
+      "npcRoleRows": 47,
+      "current": 33,
+      "classic": 11,
+      "idMatchUnmappedZone": 0,
+      "missing": 3,
+      "gaps": [
+        {
+          "id": 5690,
+          "name": "Clyde Kellen",
+          "role": "profession",
+          "evidence": "classic"
+        },
+        {
+          "id": 267326,
+          "name": "Florence Nightshade",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 267324,
+          "name": "Margaret Weaver",
+          "role": "vendor",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Ashenvale",
+      "map": 1440,
+      "npcRoleRows": 37,
+      "current": 11,
+      "classic": 0,
+      "idMatchUnmappedZone": 0,
+      "missing": 26,
+      "gaps": [
+        {
+          "id": 3698,
+          "name": "Bolyun",
+          "role": "pet",
+          "evidence": "classic"
+        },
+        {
+          "id": 4320,
+          "name": "Caelyb",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4320,
+          "name": "Caelyb",
+          "role": "pet",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3965,
+          "name": "Cylania Rootstalker",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3963,
+          "name": "Danlaar Nightstride",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 6288,
+          "name": "Jayla",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 12961,
+          "name": "Kil'Hiwana",
+          "role": "profession",
+          "evidence": "classic"
+        },
+        {
+          "id": 3964,
+          "name": "Kylanna",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3952,
+          "name": "Aeolynn",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3951,
+          "name": "Bhaldaran Ravenshade",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3969,
+          "name": "Fahran Silentblade",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 14963,
+          "name": "Gapp Jinglepocket",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 3956,
+          "name": "Harklan Moongrove",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 14753,
+          "name": "Illiyana Moonblaze",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 6738,
+          "name": "Innkeeper Kimlya",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 6738,
+          "name": "Innkeeper Kimlya",
+          "role": "innkeeper",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3958,
+          "name": "Lardan",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3970,
+          "name": "Llana",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3959,
+          "name": "Nantar",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3955,
+          "name": "Shandrina",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3953,
+          "name": "Tandaan Lightmane",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3960,
+          "name": "Ulthaan",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 11137,
+          "name": "Xai'ander",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 185403,
+          "name": "Cyriden Farseeker",
+          "role": "flight",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3915,
+          "name": "Dagri",
+          "role": "stable",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 15131,
+          "name": "Qeeju",
+          "role": "flight",
+          "evidence": "import"
+        }
+      ]
+    },
+    {
+      "zone": "Hillsbrad Foothills",
+      "map": 1424,
+      "npcRoleRows": 32,
+      "current": 22,
+      "classic": 5,
+      "idMatchUnmappedZone": 0,
+      "missing": 5,
+      "gaps": [
+        {
+          "id": 2367,
+          "name": "Donald Rabonne",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 2264,
+          "name": "Hillsbrad Tailor",
+          "role": "profession",
+          "evidence": "classic"
+        },
+        {
+          "id": 2391,
+          "name": "Serge Hinott",
+          "role": "profession",
+          "evidence": "import"
+        },
+        {
+          "id": 2698,
+          "name": "George Candarte",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 2378,
+          "name": "Kundric Zanden",
+          "role": "stable",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Durotar",
+      "map": 1411,
+      "npcRoleRows": 53,
+      "current": 44,
+      "classic": 7,
+      "idMatchUnmappedZone": 0,
+      "missing": 2,
+      "gaps": [
+        {
+          "id": 267328,
+          "name": "Norzsh",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 267328,
+          "name": "Norzsh",
+          "role": "vendor",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Dustwallow Marsh",
+      "map": 1445,
+      "npcRoleRows": 27,
+      "current": 5,
+      "classic": 2,
+      "idMatchUnmappedZone": 0,
+      "missing": 20,
+      "gaps": [
+        {
+          "id": 4900,
+          "name": "Alchemist Narett",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4898,
+          "name": "Brant Jasperbloom",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 8140,
+          "name": "Brother Karman",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 8141,
+          "name": "Captain Evencane",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 12939,
+          "name": "Doctor Gustaf VanHowzen",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 11052,
+          "name": "Timothy Worthington",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4893,
+          "name": "Bartender Lillian",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4896,
+          "name": "Charity Mipsy",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4894,
+          "name": "Craig Nollward",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4891,
+          "name": "Dwane Wertle",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4886,
+          "name": "Hans Weston",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4897,
+          "name": "Helenia Olden",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 6272,
+          "name": "Innkeeper Janene",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 6272,
+          "name": "Innkeeper Janene",
+          "role": "innkeeper",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4892,
+          "name": "Jensen Farran",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4888,
+          "name": "Marie Holdston",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4890,
+          "name": "Piter Verance",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4899,
+          "name": "Uma Bartulm",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4321,
+          "name": "Baldruc",
+          "role": "flight",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 5095,
+          "name": "Captain Andrews",
+          "role": "stable",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Alterac Mountains",
+      "map": 1416,
+      "npcRoleRows": 22,
+      "current": 4,
+      "classic": 1,
+      "idMatchUnmappedZone": 0,
+      "missing": 17,
+      "gaps": [
+        {
+          "id": 270459,
+          "name": "Alfina Nightgaze",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 6707,
+          "name": "Fahrad",
+          "role": "class",
+          "evidence": "classic"
+        },
+        {
+          "id": 252084,
+          "name": "Katherine Lee",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 251978,
+          "name": "Vanessa Sellers",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 252019,
+          "name": "Abra Cadabra",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 28989,
+          "name": "Aemara",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 32631,
+          "name": "Alfred Copperworth",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 29547,
+          "name": "Applebough",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 2480,
+          "name": "Bro'kin",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 252083,
+          "name": "Derek Odds",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 28776,
+          "name": "Elizabeth Ross",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 252020,
+          "name": "Jack Findle",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 14961,
+          "name": "Mirvyna Jinglepocket",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 2684,
+          "name": "Rizz Loosebolt",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 6779,
+          "name": "Smudge Thunderwood",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 275626,
+          "name": "Walther Whiteford",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 6777,
+          "name": "Zan Shivsproket",
+          "role": "vendor",
+          "evidence": "classic"
+        }
+      ]
+    },
+    {
+      "zone": "Mulgore",
+      "map": 1412,
+      "npcRoleRows": 34,
+      "current": 15,
+      "classic": 15,
+      "idMatchUnmappedZone": 0,
+      "missing": 4,
+      "gaps": [
+        {
+          "id": 267332,
+          "name": "Garan Sunstrider",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3067,
+          "name": "Pyall Silentstride",
+          "role": "profession",
+          "evidence": "classic"
+        },
+        {
+          "id": 10993,
+          "name": "Twizwick Sprocketgrind",
+          "role": "profession",
+          "evidence": "classic"
+        },
+        {
+          "id": 5938,
+          "name": "Uthan Stillwater",
+          "role": "profession",
+          "evidence": "classic"
+        }
+      ]
+    },
+    {
+      "zone": "Teldrassil",
+      "map": 1438,
+      "npcRoleRows": 40,
+      "current": 22,
+      "classic": 15,
+      "idMatchUnmappedZone": 0,
+      "missing": 3,
+      "gaps": [
+        {
+          "id": 3607,
+          "name": "Androl Oakhand",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 267334,
+          "name": "Fanorran Stilloak",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 267334,
+          "name": "Fanorran Stilloak",
+          "role": "vendor",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Loch Modan",
+      "map": 1432,
+      "npcRoleRows": 27,
+      "current": 7,
+      "classic": 18,
+      "idMatchUnmappedZone": 0,
+      "missing": 2,
+      "gaps": [
+        {
+          "id": 3545,
+          "name": "Claude Erksine",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1683,
+          "name": "Warg Deepwater",
+          "role": "profession",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Redridge Mountains",
+      "map": 1433,
+      "npcRoleRows": 39,
+      "current": 17,
+      "classic": 11,
+      "idMatchUnmappedZone": 0,
+      "missing": 11,
+      "gaps": [
+        {
+          "id": 256738,
+          "name": "Basket of Alchemy Goods",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 256741,
+          "name": "Basket of Textile Supplies",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 256740,
+          "name": "Crate of Enchanting Supplies",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 256733,
+          "name": "Fritz Fizzle",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 256736,
+          "name": "Huey Sunnydale",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 256735,
+          "name": "Mivin Shadowweave",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 256729,
+          "name": "Nina Surefire",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 256730,
+          "name": "Stondry Darkhammer",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 256389,
+          "name": "Tamelyn Aldridge",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 258878,
+          "name": "Auctioneer Quickcoin",
+          "role": "auction",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 256742,
+          "name": "Dianne Softstep",
+          "role": "stable",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Wetlands",
+      "map": 1437,
+      "npcRoleRows": 24,
+      "current": 13,
+      "classic": 10,
+      "idMatchUnmappedZone": 0,
+      "missing": 1,
+      "gaps": [
+        {
+          "id": 10046,
+          "name": "Bethaine Flinthammer",
+          "role": "flight",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Desolace",
+      "map": 1443,
+      "npcRoleRows": 25,
+      "current": 13,
+      "classic": 9,
+      "idMatchUnmappedZone": 0,
+      "missing": 3,
+      "gaps": [
+        {
+          "id": 8153,
+          "name": "Narv Hidecrafter",
+          "role": "profession",
+          "evidence": "classic"
+        },
+        {
+          "id": 12246,
+          "name": "Super-Seller 680",
+          "role": "vendor",
+          "evidence": "reported"
+        },
+        {
+          "id": 11105,
+          "name": "Aboda",
+          "role": "flight",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Arathi Highlands",
+      "map": 1417,
+      "npcRoleRows": 24,
+      "current": 13,
+      "classic": 4,
+      "idMatchUnmappedZone": 0,
+      "missing": 7,
+      "gaps": [
+        {
+          "id": 7869,
+          "name": "Brumn Winterhoof",
+          "role": "profession",
+          "evidence": "import"
+        },
+        {
+          "id": 12920,
+          "name": "Doctor Gregory Victor",
+          "role": "profession",
+          "evidence": "import"
+        },
+        {
+          "id": 2805,
+          "name": "Deneb Walker",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 15125,
+          "name": "Kosco Copperpinch",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 15127,
+          "name": "Samuel Hawke",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 15124,
+          "name": "Targot Jinglepocket",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 257296,
+          "name": "Muggol Breezebeard",
+          "role": "flight",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Duskwood",
+      "map": 1431,
+      "npcRoleRows": 22,
+      "current": 7,
+      "classic": 12,
+      "idMatchUnmappedZone": 0,
+      "missing": 3,
+      "gaps": [
+        {
+          "id": 2481,
+          "name": "Bliztik",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 271,
+          "name": "Ambassador Berrybuck",
+          "role": "flight",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 10038,
+          "name": "Night Watch Guard",
+          "role": "stable",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Feralas",
+      "map": 1444,
+      "npcRoleRows": 35,
+      "current": 11,
+      "classic": 13,
+      "idMatchUnmappedZone": 0,
+      "missing": 11,
+      "gaps": [
+        {
+          "id": 7946,
+          "name": "Brannock",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 7870,
+          "name": "Caryssia Moonhunter",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 6576,
+          "name": "Brienna Starglow",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 10293,
+          "name": "Dulciea Frostmoon",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 7942,
+          "name": "Faralorn",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 7775,
+          "name": "Gregan Brewspewer",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 7736,
+          "name": "Innkeeper Shyria",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 7736,
+          "name": "Innkeeper Shyria",
+          "role": "innkeeper",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 1695,
+          "name": "Rendow",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 14637,
+          "name": "Zorbin Fandazzle",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 9986,
+          "name": "Shyrka Wolfrunner",
+          "role": "flight",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Darkshore",
+      "map": 1439,
+      "npcRoleRows": 27,
+      "current": 15,
+      "classic": 2,
+      "idMatchUnmappedZone": 0,
+      "missing": 10,
+      "gaps": [
+        {
+          "id": 3702,
+          "name": "Alanndarian Nightsong",
+          "role": "class",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 6299,
+          "name": "Delfrum Flintbeard",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4193,
+          "name": "Grondal Moonbreeze",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 11037,
+          "name": "Jenna Lemkenilli",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4187,
+          "name": "Harlon Thornguard",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4190,
+          "name": "Kyndri",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4186,
+          "name": "Mavralyn",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 242498,
+          "name": "Reagent Bot",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 6298,
+          "name": "Thelgrum Stonehammer",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 4189,
+          "name": "Valdaron",
+          "role": "vendor",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Thousand Needles",
+      "map": 1441,
+      "npcRoleRows": 15,
+      "current": 12,
+      "classic": 1,
+      "idMatchUnmappedZone": 0,
+      "missing": 2,
+      "gaps": [
+        {
+          "id": 4453,
+          "name": "Wizzle Brassbolts",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 11117,
+          "name": "Awenasa",
+          "role": "flight",
+          "evidence": "import"
+        }
+      ]
+    },
+    {
+      "zone": "Westfall",
+      "map": 1436,
+      "npcRoleRows": 12,
+      "current": 10,
+      "classic": 1,
+      "idMatchUnmappedZone": 0,
+      "missing": 1,
+      "gaps": [
+        {
+          "id": 253280,
+          "name": "Jasper Fel",
+          "role": "stable",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Tanaris",
+      "map": 1446,
+      "npcRoleRows": 18,
+      "current": 13,
+      "classic": 1,
+      "idMatchUnmappedZone": 0,
+      "missing": 4,
+      "gaps": [
+        {
+          "id": 8736,
+          "name": "Buzzek Bracketswing",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 8126,
+          "name": "Nixx Sprocketspring",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 8131,
+          "name": "Blizrik Buckshot",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 15165,
+          "name": "Haughty Modiste",
+          "role": "vendor",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Silverpine Forest",
+      "map": 1421,
+      "npcRoleRows": 21,
+      "current": 12,
+      "classic": 5,
+      "idMatchUnmappedZone": 0,
+      "missing": 4,
+      "gaps": [
+        {
+          "id": 3530,
+          "name": "Pyrewood Tailor",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3577,
+          "name": "Dalaran Brewmaster",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 3578,
+          "name": "Dalaran Miner",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 3534,
+          "name": "Wallace the Blind",
+          "role": "vendor",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Swamp of Sorrows",
+      "map": 1435,
+      "npcRoleRows": 18,
+      "current": 9,
+      "classic": 9,
+      "idMatchUnmappedZone": 0,
+      "missing": 0,
+      "gaps": []
+    },
+    {
+      "zone": "Winterspring",
+      "map": 1452,
+      "npcRoleRows": 15,
+      "current": 6,
+      "classic": 0,
+      "idMatchUnmappedZone": 0,
+      "missing": 9,
+      "gaps": [
+        {
+          "id": 11187,
+          "name": "Himmik",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 11186,
+          "name": "Lunnix Sprocketslip",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 2303,
+          "name": "Lyranne Feathersong",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 2084,
+          "name": "Natheril Raincaller",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 3779,
+          "name": "Syurana",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 16015,
+          "name": "Vi'el",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 11184,
+          "name": "Wixxrak",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 11119,
+          "name": "Azzleby",
+          "role": "flight",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 11182,
+          "name": "Nixxrak",
+          "role": "flight",
+          "evidence": "import"
+        }
+      ]
+    },
+    {
+      "zone": "The Hinterlands",
+      "map": 1425,
+      "npcRoleRows": 19,
+      "current": 9,
+      "classic": 1,
+      "idMatchUnmappedZone": 0,
+      "missing": 9,
+      "gaps": [
+        {
+          "id": 11097,
+          "name": "Drakk Stonehand",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 12958,
+          "name": "Gigget Zipcoil",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 8161,
+          "name": "Harggan",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 7744,
+          "name": "Innkeeper Thulfram",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 7744,
+          "name": "Innkeeper Thulfram",
+          "role": "innkeeper",
+          "evidence": "classic"
+        },
+        {
+          "id": 8160,
+          "name": "Nioma",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 2688,
+          "name": "Ruppo Zipcoil",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 4782,
+          "name": "Truk Wildbeard",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 8018,
+          "name": "Guthrum Thunderfist",
+          "role": "flight",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Stonetalon Mountains",
+      "map": 1442,
+      "npcRoleRows": 17,
+      "current": 11,
+      "classic": 4,
+      "idMatchUnmappedZone": 0,
+      "missing": 2,
+      "gaps": [
+        {
+          "id": 4086,
+          "name": "Veenix",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 10048,
+          "name": "Gereck",
+          "role": "flight",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Eastern Plaguelands",
+      "map": 1423,
+      "npcRoleRows": 9,
+      "current": 1,
+      "classic": 0,
+      "idMatchUnmappedZone": 0,
+      "missing": 8,
+      "gaps": [
+        {
+          "id": 12384,
+          "name": "Augustus the Touched",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 11038,
+          "name": "Caretaker Alen",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 16376,
+          "name": "Craftsman Wilhelm",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 16256,
+          "name": "Jessica Chambers",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 16256,
+          "name": "Jessica Chambers",
+          "role": "innkeeper",
+          "evidence": "classic"
+        },
+        {
+          "id": 11536,
+          "name": "Quartermaster Miranda Breechlock",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 12636,
+          "name": "Georgia",
+          "role": "flight",
+          "evidence": "classic"
+        },
+        {
+          "id": 12617,
+          "name": "Khaelyn Steelwing",
+          "role": "flight",
+          "evidence": "classic"
+        }
+      ]
+    },
+    {
+      "zone": "Silithus",
+      "map": 1451,
+      "npcRoleRows": 11,
+      "current": 0,
+      "classic": 0,
+      "idMatchUnmappedZone": 0,
+      "missing": 11,
+      "gaps": [
+        {
+          "id": 15293,
+          "name": "Aendel Windspear",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 15174,
+          "name": "Calandrath",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 15174,
+          "name": "Calandrath",
+          "role": "innkeeper",
+          "evidence": "classic"
+        },
+        {
+          "id": 16543,
+          "name": "Garon Hutchins",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 15419,
+          "name": "Kania",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 15175,
+          "name": "Khur Hornstriker",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 15179,
+          "name": "Mishta",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 15176,
+          "name": "Vargus",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 12956,
+          "name": "Zannok Hidepiercer",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 15177,
+          "name": "Cloud Skydancer",
+          "role": "flight",
+          "evidence": "classic"
+        },
+        {
+          "id": 15178,
+          "name": "Runk Windtamer",
+          "role": "flight",
+          "evidence": "classic"
+        }
+      ]
+    },
+    {
+      "zone": "Western Plaguelands",
+      "map": 1422,
+      "npcRoleRows": 7,
+      "current": 0,
+      "classic": 0,
+      "idMatchUnmappedZone": 0,
+      "missing": 7,
+      "gaps": [
+        {
+          "id": 10856,
+          "name": "Argent Quartermaster Hasana",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 10857,
+          "name": "Argent Quartermaster Lightspark",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 11287,
+          "name": "Baker Masterson",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 12942,
+          "name": "Leonard Porter",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 11278,
+          "name": "Magnus Frostwake",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 12943,
+          "name": "Werg Thickblade",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 11194,
+          "name": "Argent Defender",
+          "role": "flight",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Azshara",
+      "map": 1447,
+      "npcRoleRows": 9,
+      "current": 2,
+      "classic": 2,
+      "idMatchUnmappedZone": 0,
+      "missing": 5,
+      "gaps": [
+        {
+          "id": 7866,
+          "name": "Peter Galen",
+          "role": "profession",
+          "evidence": "classic"
+        },
+        {
+          "id": 12957,
+          "name": "Blimo Gadgetspring",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 8678,
+          "name": "Jubie Gadgetspring",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 240482,
+          "name": "Berdun Cliffbrew",
+          "role": "innkeeper",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 10361,
+          "name": "Gruul Darkblade",
+          "role": "flight",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Felwood",
+      "map": 1448,
+      "npcRoleRows": 7,
+      "current": 0,
+      "classic": 1,
+      "idMatchUnmappedZone": 0,
+      "missing": 6,
+      "gaps": [
+        {
+          "id": 9465,
+          "name": "Golhine the Hooded",
+          "role": "class",
+          "evidence": "classic"
+        },
+        {
+          "id": 5501,
+          "name": "Kaerbrus",
+          "role": "class",
+          "evidence": "classic"
+        },
+        {
+          "id": 543,
+          "name": "Nalesette Wildbringer",
+          "role": "pet",
+          "evidence": "classic"
+        },
+        {
+          "id": 2803,
+          "name": "Malygen",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 10379,
+          "name": "Altsoba Ragetotem",
+          "role": "flight",
+          "evidence": "import"
+        },
+        {
+          "id": 11024,
+          "name": "Della",
+          "role": "flight",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Badlands",
+      "map": 1418,
+      "npcRoleRows": 8,
+      "current": 6,
+      "classic": 2,
+      "idMatchUnmappedZone": 0,
+      "missing": 0,
+      "gaps": []
+    },
+    {
+      "zone": "Moonglade",
+      "map": 1450,
+      "npcRoleRows": 12,
+      "current": 4,
+      "classic": 0,
+      "idMatchUnmappedZone": 0,
+      "missing": 8,
+      "gaps": [
+        {
+          "id": 12025,
+          "name": "Malvor",
+          "role": "profession",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 12019,
+          "name": "Dargon",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 12022,
+          "name": "Lorelae Wintersong",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 12024,
+          "name": "Meliri",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 12026,
+          "name": "My'lanna",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 12029,
+          "name": "Narianna",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 11798,
+          "name": "Bunthen Plainswind",
+          "role": "flight",
+          "evidence": "import"
+        },
+        {
+          "id": 4184,
+          "name": "Geenia Sunshadow",
+          "role": "flight",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Burning Steppes",
+      "map": 1428,
+      "npcRoleRows": 6,
+      "current": 1,
+      "classic": 0,
+      "idMatchUnmappedZone": 0,
+      "missing": 5,
+      "gaps": [
+        {
+          "id": 1296,
+          "name": "Felder Stover",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 3298,
+          "name": "Gabrielle Chase",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 9544,
+          "name": "Yuka Screwspigot",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 2299,
+          "name": "Borgus Stoutarm",
+          "role": "flight",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 259901,
+          "name": "Igthar Forgefury",
+          "role": "flight",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Un'Goro Crater",
+      "map": 1449,
+      "npcRoleRows": 3,
+      "current": 2,
+      "classic": 0,
+      "idMatchUnmappedZone": 0,
+      "missing": 1,
+      "gaps": [
+        {
+          "id": 12959,
+          "name": "Nergal",
+          "role": "vendor",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Shen'dralas",
+      "map": null,
+      "npcRoleRows": 1,
+      "current": 0,
+      "classic": 0,
+      "idMatchUnmappedZone": 0,
+      "missing": 1,
+      "gaps": [
+        {
+          "id": 255705,
+          "name": "Kerelle",
+          "role": "vendor",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Searing Gorge",
+      "map": 1427,
+      "npcRoleRows": 5,
+      "current": 0,
+      "classic": 0,
+      "idMatchUnmappedZone": 0,
+      "missing": 5,
+      "gaps": [
+        {
+          "id": 7868,
+          "name": "Sarah Tanner",
+          "role": "profession",
+          "evidence": "classic"
+        },
+        {
+          "id": 11703,
+          "name": "Graw Cornerstone",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 14624,
+          "name": "Master Smith Burninate",
+          "role": "vendor",
+          "evidence": "confirmed"
+        },
+        {
+          "id": 14628,
+          "name": "Evonice Sootsmoker",
+          "role": "flight",
+          "evidence": "import"
+        },
+        {
+          "id": 2941,
+          "name": "Lanie Reed",
+          "role": "flight",
+          "evidence": "confirmed"
+        }
+      ]
+    },
+    {
+      "zone": "Blasted Lands",
+      "map": 1419,
+      "npcRoleRows": 3,
+      "current": 0,
+      "classic": 0,
+      "idMatchUnmappedZone": 0,
+      "missing": 3,
+      "gaps": [
+        {
+          "id": 3546,
+          "name": "Bernie Heisten",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 8178,
+          "name": "Nina Lightbrew",
+          "role": "vendor",
+          "evidence": "classic"
+        },
+        {
+          "id": 8609,
+          "name": "Alexandra Constantine",
+          "role": "flight",
+          "evidence": "confirmed"
+        }
+      ]
+    }
+  ]
+}

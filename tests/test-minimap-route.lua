@@ -149,6 +149,14 @@ assert(AT.worldStatus=="planning" and bearing.shown and AT.snapshot.service and 
 AT.GetFocusedQuestWalkingPath=function()return nil,nil,"offmesh" end
 AT.RefreshQuestRoute()
 assert(AT.worldStatus=="offmesh" and bearing.shown and AT.snapshot.service)
+IsIndoors=function()return true end
+AT.RefreshQuestRoute()
+assert(AT.worldStatus=="interior" and bearing.shown and AT.snapshot.service,
+    "a shop in a city building can still give direction from readable city coordinates")
+IsInInstance=function()return true end
+AT.RefreshQuestRoute()
+assert(not bearing.shown and not AT.snapshot,"no city bearing is fabricated inside an instance")
+IsIndoors=nil;IsInInstance=nil
 AT.IsActiveTownServiceWaypoint=nil
 scope=false
 AT.RefreshQuestRoute()
