@@ -711,16 +711,13 @@ local function dockPosition(edge,right,top,ratio)
     local sx,sy=screenBounds()
     if not sx then return right,top end
     local w,h=window:GetWidth()*ratio,window:GetHeight()*ratio
-    local gap=8
-    local leftmost=-sx+gap+w
-    local rightmost=sx-gap
-    local bottommost=-sy+gap+h
-    local topmost=sy-gap
-    if edge=="LEFT" then right=leftmost
-    elseif edge=="RIGHT" then right=rightmost
-    elseif edge=="BOTTOM" then top=bottommost
-    elseif edge=="TOP" then top=topmost
-    else return right,top end
+    local leftmost,rightmost=math.min(sx,-sx+w),sx
+    local bottommost,topmost=math.min(sy,-sy+h),sy
+    if type(edge)~="string" then return right,top end
+    if edge=="LEFT" or edge=="TOPLEFT" or edge=="BOTTOMLEFT" then right=leftmost
+    elseif edge=="RIGHT" or edge=="TOPRIGHT" or edge=="BOTTOMRIGHT" then right=rightmost end
+    if edge=="BOTTOM" or edge=="BOTTOMLEFT" or edge=="BOTTOMRIGHT" then top=bottommost
+    elseif edge=="TOP" or edge=="TOPLEFT" or edge=="TOPRIGHT" then top=topmost end
     return math.min(rightmost,math.max(leftmost,right)),math.min(topmost,math.max(bottommost,top))
 end
 anchorWindow=function()
@@ -746,11 +743,17 @@ local function rememberPosition()
         d[dk]=nil
         local sx,sy=screenBounds()
         if dockEnabled() and sx then
-            local gaps={{"LEFT",math.abs(right-w+sx)},{"RIGHT",math.abs(sx-right)},
-                {"BOTTOM",math.abs(top-h+sy)},{"TOP",math.abs(sy-top)}}
-            local best=gaps[1]
-            for i=2,#gaps do if gaps[i][2]<best[2] then best=gaps[i] end end
-            d[dk]=best[1]
+            local left,rightGap=math.abs(right-w+sx),math.abs(sx-right)
+            local bottom,topGap=math.abs(top-h+sy),math.abs(sy-top)
+            local horizontal=left<=rightGap and "LEFT" or "RIGHT"
+            local vertical=bottom<=topGap and "BOTTOM" or "TOP"
+            local nearX,nearY=math.min(left,rightGap),math.min(bottom,topGap)
+            local cornerThreshold=28
+            if nearX<=cornerThreshold and nearY<=cornerThreshold then
+                d[dk]=vertical..horizontal
+            else
+                d[dk]=nearX<=nearY and horizontal or vertical
+            end
             right,top=dockPosition(d[dk],right,top,ratio)
         end
         d[rk],d[tk]=right,top

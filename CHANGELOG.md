@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.341 - 2026-11-28
+
+- Nearby Services docks flush to the screen edge instead of leaving a gutter. Dragging close to a corner snaps both edges, with separate dock positions for the expanded and minimized panel.
+
 ## 1.5.340 - 2026-11-28
 
 - Nearby Services keeps one Class Trainers category and one Profession Trainers category. Trainer specialties appear in the NPC results, and class names use WoW class colors.

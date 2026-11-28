@@ -455,7 +455,7 @@ local function buildPanel()
     sizeSlider("townServicesScale","Nearby Services scale",-170,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)
     sizeSlider("townServicesOpacity","Background opacity",-215,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,19,220,general)
     option(general,"townServicesDock","Dock Nearby Services to screen edge",-264,
-        "Snap Nearby Services to the nearest screen edge when you finish dragging it. The expanded and minimized positions are saved separately.")
+        "Snap Nearby Services flush to the nearest edge, or both edges when dragged to a corner. Expanded and minimized positions are saved separately.")
     status = makeText(general, "GameFontHighlightSmall", -296, "")
     status:SetTextColor(.86,.72,.46)
 
