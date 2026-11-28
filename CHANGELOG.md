@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.330 - 2026-11-28
+
+- Added a Nameplates settings tab for Vendor Icons, Friendly Names, Friendly Bars and Enemy Player Names, with their size controls.
+- Added a crate button to Rank Quest. Town Services opens as a movable, resizable and minimizable panel, uses recorded capital guard topics where available, and offers nearest innkeeper, repair, food and drink, general goods, vendor and flight-master waypoints outside capitals.
+- Added 1,275 observed service destinations across 45 maps, including 513 merchants. Five capital guard menus were observed. Unverified locations are not guessed.
+- General supplies now use a provision box, with distinct art for portal, pet and riding trainers, recipes, and fishing supplies.
+
 ## 1.5.329 - 2026-11-28
 
 - Vendor Icons now supplies its own green NPC name, gold service title, and centered overhead icon without requiring Plater. General has separate Vendor name and Vendor icon size sliders.

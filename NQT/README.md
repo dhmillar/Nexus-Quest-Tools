@@ -1,9 +1,16 @@
-# Nexus Quest Tools 1.5.329
+# Nexus Quest Tools 1.5.330
 For World of Warcraft: Forever 1.60.1 (interface 16001). Uses the Blizzard quest tracker and a native character-specific action-bar macro. Quest data and tracking are standalone; Questie and QuestieDB are not used.
 
 **Rank Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Rank Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.
 
 Quest-starting item popup (Rank Quest settings, on by default): when you acquire an item that starts an eligible quest, click its icon above your character to open the standard offer. The icon clears as soon as you accept. Right-click to dismiss without accepting. The addon does not accept quests for you.
+
+## Town Services and Nameplates
+Click the crate in the Rank Quest toolbar to open Town Services. Drag its title to move it, use the bottom-right grip to resize, or click the minus to keep a small title bar. In a capital, select a guard topic and then a destination. Outside a capital, a service button selects the nearest verified match. The panel includes Flight Masters. Use Clear waypoint to return to normal quest navigation.
+
+The directory includes observed coordinates, faction filters and supported live flight paths. A topic with no verified location stays listed without creating a waypoint. This does not guarantee every guard destination or every shop in the game.
+
+The Nameplates settings tab has Vendor Icons, Friendly Names, Friendly Bars, Enemy Player Names and independent size controls.
 
 ## Install or update
 Install this build as Interface/AddOns/NQT with NQT.toc directly inside it. For upgrades from AutoTrack, follow the repository migration instructions.

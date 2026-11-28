@@ -213,10 +213,10 @@ local function buildPanel()
     rail:SetPoint("TOPLEFT",16,-86);rail:SetPoint("BOTTOMLEFT",16,16);rail:SetWidth(170)
     surface(rail,.063,.056,.044)
     shellText(rail,"CATEGORIES",14,-14,12,{.82,.69,.48})
-    local names={"General","Auto Macro","Rank Quest","Dungeons","Classes"}
+    local names={"General","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates"}
     local subtitles={"Core behavior and navigation.","Targeting, pings, and action-bar shortcuts.",
         "Quest tracking, drops, map pins, and party progress.","Instance maps, the live minimap, and boss markers.",
-        "Buff reminders, Hunter Deadzone, and the Pet Bar."}
+        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates."}
     local pages,tabs={},{}
     local function showPage(which)
         for i,page in ipairs(pages) do
@@ -235,7 +235,7 @@ local function buildPanel()
         pages[i]=page
         tabs[i]=setupButton(rail,name,146,12,-38-(i-1)*49,function()showPage(index)end,true)
     end
-    local general, macro, rank, dungeon, classes = unpack(pages)
+    local general, macro, rank, dungeon, classes, nameplates = unpack(pages)
     local function option(page, key, label, y, hint, x)
         local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
         check:SetPoint("TOPLEFT", x or 14, controlY(y))
@@ -385,16 +385,16 @@ local function buildPanel()
     loadPetNames()
     setupButton(classes,"Add",59,400,-326,function()savePetNames(true)end)
     setupButton(classes,"Save list",91,468,-326,function()savePetNames(false)end)
-    option(general, "vendorIcons", "Vendor Icons", -114, "Show colored names, service titles, and overhead icons for vendors and trainers with usable nameplates. Enables WoW friendly NPC nameplates when needed and restores settings it changed when turned off.")
-    option(general, "friendlyNames", "Friendly Names", -148,
+    option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show colored names, service titles, and overhead icons for vendors and trainers with usable nameplates. Enables WoW friendly NPC nameplates when needed and restores settings it changed when turned off.")
+    option(nameplates, "friendlyNames", "Friendly Names", -61,
         "Use a clean, class-colored name above friendly player characters. Only replaces nameplates WoW allows NQT to change.")
-    option(general, "friendlyBars", "Friendly Bars", -194,
+    option(nameplates, "friendlyBars", "Friendly Bars", -107,
         "Use a slim, class-colored health bar above friendly player characters. Enable Friendly Names as well to show both.")
     local function friendlySlider(key,caption,y,minimum,maximum,step,fallback,suffix,refresh,x,width)
         x,width=x or 300,width or 220
-        local value=makeText(general,"GameFontHighlightSmall",y,caption)
+        local value=makeText(nameplates,"GameFontHighlightSmall",y,caption)
         value:ClearAllPoints();value:SetPoint("TOPLEFT",x,controlY(y));value:SetWidth(width+5)
-        local slider=CreateFrame("Slider",nil,general,"BackdropTemplate")
+        local slider=CreateFrame("Slider",nil,nameplates,"BackdropTemplate")
         if not slider.SetOrientation then return end
         slider:SetOrientation("HORIZONTAL")
         slider:SetPoint("TOPLEFT",x,controlY(y-18));slider:SetSize(width,11)
@@ -414,15 +414,15 @@ local function buildPanel()
             if apply then apply() end
         end)
     end
-    friendlySlider("vendorNameSize","Vendor name",-106,8,26,1,12," pt",AT.RefreshVendorIconSizes,282,110)
-    friendlySlider("vendorIconSize","Vendor icon",-106,16,64,1,34," px",AT.RefreshVendorIconSizes,409,110)
-    friendlySlider("friendlyNameSize","Name size",-146,10,26,1,16," pt")
-    friendlySlider("friendlyBarWidth","Bar width",-192,32,160,1,64," px")
-    friendlySlider("friendlyBarHeight","Bar height",-233,4,26,1,9," px")
-    makeText(general,"GameFontDisableSmall",-272,"These replace friendly player plates outdoors only. Enemy and NPC plates stay unchanged.")
-    option(general, "enemyPlayerNames", "Enemy Player Names", -306,
+    friendlySlider("vendorNameSize","Vendor name",-10,8,26,1,12," pt",AT.RefreshVendorIconSizes,250,142)
+    friendlySlider("vendorIconSize","Vendor icon",-10,16,64,1,34," px",AT.RefreshVendorIconSizes,405,142)
+    friendlySlider("friendlyNameSize","Name size",-59,10,26,1,16," pt")
+    friendlySlider("friendlyBarWidth","Bar width",-105,32,160,1,64," px")
+    friendlySlider("friendlyBarHeight","Bar height",-146,4,26,1,9," px")
+    makeText(nameplates,"GameFontDisableSmall",-186,"Friendly player styling applies outdoors. Vendor and enemy settings are separate.")
+    option(nameplates, "enemyPlayerNames", "Enemy Player Names", -228,
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and the Horde badge require an available plate. Enemy mobs are unchanged.")
-    status = makeText(general, "GameFontHighlightSmall", -350, "")
+    status = makeText(general, "GameFontHighlightSmall", -132, "")
     status:SetTextColor(.86,.72,.46)
 
     option(macro, "quietTarget", "Mute target macro sounds", -2)

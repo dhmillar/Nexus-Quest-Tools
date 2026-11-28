@@ -2367,7 +2367,7 @@ local function arrange()
     local minimum=82+offset*4
     hud.statusFilter:SetWidth(is(statusWidth,"number") and math.max(minimum,math.ceil(statusWidth+14)) or minimum)
     local partyEnabled=not AT.db or AT.db.questPartyProgress~=false
-    for _,control in ipairs({hud.palette,hud.statusFilter,hud.smaller,hud.larger,hud.zoneButton,hud.guideButton,hud.shareButton}) do
+    for _,control in ipairs({hud.palette,hud.statusFilter,hud.smaller,hud.larger,hud.zoneButton,hud.guideButton,hud.shareButton,hud.townButton}) do
         control:SetShown(toolbarOpen)
     end
     hud.shareMenu:SetShown(toolbarOpen and shareOpen==true)
@@ -3174,6 +3174,24 @@ function AT.InitQuestHUD()
         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
     hud.shareButton=shareButton
+    local townButton=button(body,"",0,0,22,20,function()
+        if popupOpen or shareOpen then popupOpen,shareOpen=false,false;arrange() end
+        call(AT.ToggleTownServices)
+    end)
+    townButton:ClearAllPoints();townButton:SetPoint("RIGHT",shareButton,"LEFT",-4,0)
+    local townIcon=townButton:CreateTexture(nil,"ARTWORK")
+    townIcon:SetSize(16,16);townIcon:SetPoint("CENTER");townIcon:SetTexCoord(.07,.93,.07,.93)
+    townIcon:SetTexture("Interface\\Icons\\INV_Crate_01")
+    townButton:SetScript("OnEnter",function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Town Services")
+        GameTooltip:AddLine("Find nearby shops and city services. Click a service to set a waypoint.",.82,.89,.83,true)
+        GameTooltip:Show()
+    end)
+    townButton:SetScript("OnLeave",function(self)
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    hud.townButton=townButton
     local shareMenu=CreateFrame("Frame",nil,body)
     shareMenu:SetSize(192,99);shareMenu:SetPoint("TOPRIGHT",shareButton,"BOTTOMRIGHT",0,-3)
     shareMenu:SetClampedToScreen(true);shareMenu:EnableMouse(true);shareMenu:SetFrameStrata("HIGH")
@@ -3196,9 +3214,9 @@ function AT.InitQuestHUD()
     shareChoice("Share Verify",-74,Share.open)
     hud.cancelShares=shareChoice("Stop Sharing",-97,function() stopSharing("Sharing cancelled") end)
     shareMenu:Hide()
-    more:ClearAllPoints();more:SetPoint("RIGHT",shareButton,"LEFT",-4,0)
+    more:ClearAllPoints();more:SetPoint("RIGHT",townButton,"LEFT",-4,0)
     less:ClearAllPoints();less:SetPoint("RIGHT",more,"LEFT",-4,0)
-    for _,control in ipairs({collapse,palette,statusFilter,partyToggle,less,more,shareButton,guideButton,zoneButton}) do
+    for _,control in ipairs({collapse,palette,statusFilter,partyToggle,less,more,townButton,shareButton,guideButton,zoneButton}) do
         control:RegisterForClicks("LeftButtonUp")
         if control.SetFrameLevel and header.GetFrameLevel then control:SetFrameLevel(header:GetFrameLevel()+2) end
     end

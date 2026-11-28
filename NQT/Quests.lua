@@ -649,6 +649,7 @@ function AT.GetQuestHUDManualFocus()
     end
 end
 local function yieldNativeWaypoint()
+    if AT.UntrackTownService then AT.UntrackTownService(false) end
     if S and AT.GetSelectedUserWaypoint and AT.GetSelectedUserWaypoint() then
         -- Selecting a quest is explicit. Keep the placed pin, but stop
         -- super-tracking it so the quest selection takes effect at once.

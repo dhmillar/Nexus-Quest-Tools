@@ -1933,17 +1933,19 @@ for _,style in ipairs({"Map","Minimal"}) do
     assert(not find("Dungeons"),"only one filter control")
     local oldWidth,oldFont=hud:GetWidth(),AT.db.questHUDFontOffset
     hud:SetWidth(358);AT.db.questHUDFontOffset=5;AT.RefreshQuestHUD()
-    local shareButton=plus.anchor[2]; local guideButton=shareButton.anchor[2]
+    local townButton=plus.anchor[2];local shareButton=townButton.anchor[2];local guideButton=shareButton.anchor[2]
     assert(plus.anchor[1]=="RIGHT" and plus.anchor[3]=="LEFT" and plus.anchor[4]<0 and plus.anchor[5]==0)
     assert(guideButton.anchor[2]==zoneButton and guideButton.anchor[3]=="LEFT")
     local openedGuide=false;AT.ToggleLevelGuide=function() openedGuide=true end
     guideButton.scripts.OnClick(guideButton);assert(openedGuide);AT.ToggleLevelGuide=nil
+    local openedTown=false;AT.ToggleTownServices=function() openedTown=true end
+    townButton.scripts.OnClick(townButton);assert(openedTown);AT.ToggleTownServices=nil
     assert(minus.anchor[1]=="RIGHT" and minus.anchor[2]==plus and minus.anchor[3]=="LEFT" and minus.anchor[4]<0 and minus.anchor[5]==0)
     assert(zoneButton.anchor[5]==-35)
-    for _,b in ipairs({minus,plus,zoneButton,guideButton,shareButton}) do
+    for _,b in ipairs({minus,plus,zoneButton,guideButton,shareButton,townButton}) do
         assert(b:GetFrameLevel()>2 and b.label:GetUnboundedStringWidth()<b:GetWidth())
     end
-    assert(358-13-zoneButton.w-5-guideButton.w-4-shareButton.w-4-plus.w-4-minus.w>90,"count area stays clear")
+    assert(358-13-zoneButton.w-5-guideButton.w-4-shareButton.w-4-townButton.w-4-plus.w-4-minus.w>70,"count area stays clear")
     minus.scripts.OnClick(minus);assert(AT.db.questHUDFontOffset==4)
     plus.scripts.OnClick(plus);assert(AT.db.questHUDFontOffset==5)
     hud:SetWidth(oldWidth);AT.db.questHUDFontOffset=oldFont;AT.RefreshQuestHUD()

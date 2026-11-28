@@ -22,6 +22,10 @@ local function clean(v)
 end
 
 function AT.GetSelectedUserWaypoint()
+    if AT.GetTownServiceWaypoint then
+        local town=AT.GetTownServiceWaypoint()
+        if goodPlace(town) then return town end
+    end
     local map,track=C_Map,C_SuperTrack
     if not (map and type(map.GetUserWaypoint)=="function" and track
         and type(track.IsSuperTrackingUserWaypoint)=="function") then return end
@@ -43,6 +47,7 @@ function AT.GetWalkingNavigationID()
     local source=AT.GetQuestNavigationID or AT.GetFocusedQuestID
     local id,kind
     if source then id,kind=source() end
+    if AT.GetTownServiceWaypoint and AT.GetTownServiceWaypoint() then return WAYPOINT_ID,"waypoint" end
     if kind=="guide" then return id,kind end
     if AT.GetSelectedUserWaypoint() then return WAYPOINT_ID,"waypoint" end
     return id,kind

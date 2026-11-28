@@ -1,22 +1,23 @@
 local _,AT=...
 local base="Interface\\Icons\\"
 local art={
-    innkeeper="INV_Misc_Rune_01", vendor="INV_Misc_Bag_10", reagent="INV_Misc_Dust_02", repair="Trade_BlackSmithing",
+    innkeeper="INV_Misc_Rune_01", vendor="INV_Misc_Bag_10", general="INV_Misc_Box_01", reagent="INV_Misc_Dust_02", repair="Trade_BlackSmithing",
     ammo="INV_Ammo_Bullet_01", arrows="INV_Ammo_Arrow_02", weapon="INV_Sword_04",
+    portal="Spell_Arcane_PortalStormWind", pet="Ability_Hunter_Pet_Wolf", riding="Spell_Nature_Swiftness",
     stable="Ability_Hunter_BeastCall", food="INV_Misc_Food_11", drink="INV_Drink_07",
     bags="INV_Misc_Bag_08", armor="INV_Chest_Chain_05", cloth="INV_Chest_Cloth_21",
     leatherarmor="INV_Chest_Leather_08", shield="INV_Shield_04", poison="Ability_Poisons",
     explosives="INV_Misc_Bomb_01", mount="Ability_Mount_RidingHorse", petgoods="INV_Box_PetCarrier_01",
     trade="INV_Crate_01", recipes="INV_Scroll_03", clothgoods="INV_Fabric_Linen_01",
     gems="INV_Misc_Gem_Ruby_01", herbs="INV_Misc_Herb_07", potions="INV_Potion_51",
-    enchantinggoods="INV_Enchant_DustStrange", smithgoods="INV_Hammer_20",
+    enchantinggoods="INV_Enchant_DustStrange", smithgoods="INV_Ingot_02",
     leathergoods="INV_Misc_LeatherScrap_03", mininggoods="INV_Pick_02",
     arcane="INV_Misc_Orb_01", books="INV_Misc_Book_09", tabard="INV_Shirt_GuildTabard_01",
     demon="Spell_Shadow_SummonVoidWalker",
     holiday="INV_Holiday_Christmas_Present_01", pvp="INV_BannerPVP_02",
     flight="Ability_Mount_Gryphon_01", bank="INV_Misc_Coin_02", auction="INV_Misc_Coin_01",
     transmog="INV_Misc_PocketWatch_01", guildbank="INV_Misc_Bag_07",
-    fishvendor="INV_Misc_Fish_02", fishingsupplies="Trade_Fishing",
+    fishvendor="INV_Misc_Fish_02", fishingsupplies="INV_Fishingpole_02",
     class="INV_Misc_Book_11", profession="INV_Misc_Gear_01",
     warrior="INV_Sword_27", paladin="Spell_Holy_HolyBolt",
     hunter="INV_Weapon_Bow_07", rogue="Ability_Rogue_SliceDice",
@@ -24,7 +25,7 @@ local art={
     mage="Spell_Frost_FrostBolt02", warlock="Spell_Shadow_DeathCoil",
     druid="Spell_Nature_Regeneration", ["death knight"]="Spell_Deathknight_ClassIcon",
     monk="ClassIcon_Monk", ["demon hunter"]="ClassIcon_DemonHunter", evoker="ClassIcon_Evoker",
-    alchemy="Trade_Alchemy", blacksmithing="Trade_BlackSmithing", cooking="INV_Misc_Food_15",
+    alchemy="Trade_Alchemy", blacksmithing="INV_Hammer_20", cooking="INV_Misc_Food_15",
     enchanting="Trade_Engraving", engineering="Trade_Engineering", ["first aid"]="Spell_Holy_SealOfSacrifice",
     fishing="Trade_Fishing", herbalism="Trade_Herbalism", leatherworking="Trade_LeatherWorking",
     mining="Trade_Mining", skinning="INV_Misc_Pelt_Wolf_01", tailoring="Trade_Tailoring",
@@ -124,7 +125,7 @@ local function classify(title,name,known)
     elseif has("fish vendor") or has("fishmonger") or has("fish merchant") then roles[#roles+1]="fishvendor"
     else
         local types={
-            {"food","food and drink","food & drink","food vendor","baker","butcher","meat vendor","bread vendor","cheese vendor","fruit vendor","mushroom vendor","food merchant","cookery supplies","cooking supplier","cooking supplies","bread merchant","mushroom merchant"},
+            {"food","food and drink","food and drinks","food & drink","food & drinks","food vendor","baker","butcher","meat vendor","bread vendor","cheese vendor","fruit vendor","mushroom vendor","food merchant","cookery supplies","cooking supplier","cooking supplies","bread merchant","mushroom merchant"},
             {"drink","drink vendor","beverage vendor","bartender","wine vendor","wine merchant","brewer","waitress","vintner"},
             {"cloth","cloth armor","clothier","robes","cloth armour","cloth & leather armor","light armor","hatter"},
             {"leatherarmor","leather armor","leather armour"},
@@ -146,6 +147,7 @@ local function classify(title,name,known)
             {"holiday","holiday vendor","festival vendor","festive supplies"},
             {"arcane","arcane goods vendor"}, {"books","book dealer"}, {"tabard","tabard vendor"},
             {"pvp","pvp vendor","honor vendor","arena vendor","battleground quartermaster","supply officer","darkspear raiders quartermaster"},
+            {"general","general supplies","general goods","general merchandise"},
             {"trade","trade supplies","trade goods","artisan supplies","crafting supplies","trade supplier","tradesman","tradeswoman","basket weaver","lumberjack"},
         }
         local typed=false
@@ -256,6 +258,23 @@ local function withMerchantRole(roles,repair)
     elseif #roles==0 then roles[1]="vendor" end
     return roles
 end
+local specialistTown
+local function verifiedTownSpecialty(id,allowed)
+    if not id then return end
+    if not specialistTown then
+        specialistTown={}
+        for _,r in ipairs(AT.TownServiceData or {}) do
+            local role=r.role
+            if role=="profession" then role=clean(r.group) end
+            if role=="vendor" and r.group=="Recipes and Spices" then role="recipes" end
+            if role=="portal" or role=="pet" or role=="riding" or role=="cooking" or role=="recipes" then
+                specialistTown[r.id]={role,r.faction}
+            end
+        end
+    end
+    local r=specialistTown[id]
+    return r and allowed(r[2]) and r[1]
+end
 local function matchRole(token,plate,guid)
     local tooltip=C_TooltipInfo
     local offset=safe(C_CVar and C_CVar.GetCVar or GetCVar,"colorblindMode")
@@ -304,8 +323,9 @@ local function matchRole(token,plate,guid)
     local function allowed(side)
         return side==0 or side==1 and faction=="Alliance" or side==2 and faction=="Horde"
     end
+    local specialty=verifiedTownSpecialty(id,allowed)
     if trainer and allowed(trainer[3]) and art[trainer[2]] then
-        local role=trainer[2]
+        local role=specialty or trainer[2]
         if role=="class" or role=="profession" then
             -- An exact open trainer window supplies the service kind even
             -- when the source export lacks the specialty. Honor a live
@@ -348,7 +368,8 @@ local function matchRole(token,plate,guid)
             if #roles==0 or (#roles==1 and roles[1]=="vendor") then
                 roles=classify(clean(verified[2]),clean(verified[1]),{vendor=true,repair=verified[4]})
             end
-            if #roles==0 then roles[1]="vendor" end
+            if #roles==0 then roles[1]=specialty or "vendor"
+            elseif #roles==1 and roles[1]=="vendor" and specialty then roles[1]=specialty end
             if verified[4] then
                 local shown=false
                 for _,role in ipairs(roles) do if role=="repair" then shown=true;break end end

@@ -92,10 +92,11 @@ function C_TooltipInfo.GetHyperlink(link)
 end
 local old=UnitGUID
 function UnitGUID(t) if t=="nameplate17" then return "Creature-0-0-0-0-89-00003" end return old(t) end
+assert(loadfile("NQT/ForeverTownPins.lua"))("NQT",AT)
 assert(loadfile("NQT/VendorIcons.lua"))("NQT",AT)
 AT.InitVendorIcons()
 assert(cvars.nameplateShowFriendlyNpcs=="1" and cvars.nameplateShowFriends=="1","NQT exposes friendly NPC anchors without Plater")
-check(savanne,"Trade_Fishing");check(harklane,"INV_Misc_Fish_02");assert(not overlays[recycled])
+check(savanne,"INV_Fishingpole_02");check(harklane,"INV_Misc_Fish_02");assert(not overlays[recycled])
 check(p,"INV_Crate_01")
 assert(overlays[p].labels[1].text=="Ruben" and overlays[p].labels[2].text=="<Trade Supplies>")
 assert(overlays[p].borders[1].point[2]==overlays[p].labels[1] and overlays[p].borders[1].point[3]=="TOP" and overlays[p].borders[1].point[4]==0)
@@ -129,6 +130,7 @@ assert(not db[256575],"a Basket of Textile Supplies is not an NPC")
 assert(db[272437][2]=="Reagent Vendor" and db[263440][4])
 local faction="Alliance"
 function UnitFactionGroup()return faction end
+-- Load exact observed role data before first classification with an ID.
 local pre=UnitGUID
 function UnitGUID(t)
     if t=="nameplate20" then return "Creature-0-0-0-0-272437-00121" end
@@ -159,7 +161,7 @@ AT.RefreshVendorIcons()
 check(rogue,"Ability_Rogue_SliceDice")
 assert(not overlays[smith] and not overlays[weapon] and not overlays[decoy])
 faction="Alliance";AT.RefreshVendorIcons()
-check(smith,"Trade_BlackSmithing");check(weapon,"INV_Sword_04")
+check(smith,"INV_Hammer_20");check(weapon,"INV_Sword_04")
 assert(not overlays[rogue].shown and not overlays[decoy])
 print("PASS actual verified trainer ID art without a subtitle: rogue, blacksmith, weapon trainer, faction and same-name decoy")
 
@@ -210,7 +212,7 @@ function SetCVar(...)cvarWrites=cvarWrites+1;return origSet(...)end
 local lookup=C_NamePlate.GetNamePlateForUnit
 C_NamePlate.GetNamePlateForUnit=function(t)reads=reads+1;return lookup(t) end
 AT.RefreshVendorIcons()
-check(bare,"INV_Misc_Bag_10");check(stale,"Trade_Engineering")
+check(bare,"INV_Misc_Box_01");check(stale,"Trade_Engineering")
 assert(not overlays[nonVendor] and cvarWrites==0 and reads<=120,"bounded initial recovery with player and settings safeguards")
 event:event("NAME_PLATE_UNIT_REMOVED",bareToken);assert(not overlays[bare].shown)
 print("PASS rediscovered stock vendor/trainer frames with missing and stale tokens, without changing nameplate settings")
@@ -220,7 +222,7 @@ print("PASS rediscovered stock vendor/trainer frames with missing and stale toke
 local oldToken,shared=npc(34,"First Vendor","General Goods")
 local newToken=npc(35,"Second Vendor","Reagents")
 event:event("NAME_PLATE_UNIT_ADDED",oldToken)
-check(shared,"INV_Misc_Bag_10")
+check(shared,"INV_Misc_Box_01")
 plates[oldToken]=nil;plates[newToken]=shared
 event:event("NAME_PLATE_UNIT_ADDED",newToken)
 check(shared,"INV_Misc_Dust_02")
@@ -283,3 +285,21 @@ assert(cvars.nameplateShowFriendlyNpcs=="1")
 AT.db.vendorIcons=false; AT.RefreshVendorIcons()
 assert(cvars.nameplateShowFriendlyNpcs=="0" and cvars.nameplateShowFriends=="1","leave pre-enabled client setting alone")
 print("PASS Plater-free NPC anchors, centered type-specific service icons, separate sliders and native restoration")
+
+local petTrainer,petTrainerPlate=npc(45,"Karrina Mekenda",nil)
+local rider,riderPlate=npc(46,"Velma Warnam",nil)
+local portal,portalPlate=npc(47,"Lexington Mortaim",nil)
+local stocker,stockerPlate=npc(48,"Kalsey Sanden",nil)
+local wental,wentalPlate=npc(49,"Bartender Wental","Food and Drinks")
+local earlier=UnitGUID
+function UnitGUID(t)
+    local id=({[petTrainer]=2879,[rider]=4773,[portal]=2492,[stocker]=256731,[wental]=5620})[t]
+    return id and ("Creature-0-0-0-0-"..id.."-00033") or earlier(t)
+end
+AT.db.vendorIcons=true;AT.RefreshVendorIcons()
+check(petTrainerPlate,"Ability_Hunter_Pet_Wolf")
+check(stockerPlate,"INV_Scroll_03");check(wentalPlate,"INV_Misc_Food_11")
+faction="Horde";AT.RefreshVendorIcons()
+check(riderPlate,"Spell_Nature_Swiftness");check(portalPlate,"Spell_Arcane_PortalStormWind")
+assert(not overlays[petTrainerPlate].shown)
+print("PASS exact role data picks distinct pet, portal, riding, recipe and plural food art even when client subtitles are absent")

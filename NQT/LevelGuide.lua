@@ -1199,6 +1199,7 @@ function AT.TrackLevelGuideGiver(q)
         if render then render() end
         return true
     end
+    if AT.UntrackTownService then AT.UntrackTownService(true) end
     local pointAPI=_G.UiMapPoint or _G.MapPoint
     local native
     settingWaypoint=true
