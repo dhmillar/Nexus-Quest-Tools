@@ -6707,6 +6707,9 @@ local new={
  [7862]={[1]={"monster",2643,20,{{1425,0.6457,0.7197},{1425,0.6693,0.7235}},nil,384012},[2]={"monster",2645,20,{{1425,0.6112,0.6958},{1425,0.6391,0.7437},{1425,0.6498,0.7513},{1425,0.6628,0.7514},{1425,0.6764,0.7549},{1425,0.6468,0.809}},nil,384013},[3]={"monster",2646,20,{{1425,0.6066,0.6652},{1425,0.6058,0.685},{1425,0.6074,0.7186}},nil,384014},[4]={"monster",2647,20,{{1425,0.6019,0.7003},{1425,0.5805,0.7186},{1425,0.6046,0.7195},{1425,0.6407,0.8296}},nil,384015}},
  [8461]={[1]={"monster",7156,6,{{1448,0.6178,0.0709},{1448,0.6251,0.0728},{1448,0.6373,0.0885}},nil,384141},[2]={"monster",7157,6,{{1448,0.6261,0.0698},{1448,0.619,0.0708}},nil,384142},[3]={"monster",7158,6,{{1448,0.6366,0.0646},{1448,0.6262,0.0712},{1448,0.6354,0.0815}},nil,384143}},
  [8464]={[2]={"monster",7440,8,{{1452,0.3102,0.3578},{1452,0.3002,0.3642}},nil,384294},[3]={"monster",7438,8,{{1452,0.6819,0.3757},{1452,0.654,0.3771},{1452,0.6626,0.3838}},nil,384295}},
+ [93584]={[1]={"monster",249551,10,{{2482,0.7658,0.3235},{2482,0.7799,0.3285},{2482,0.75,0.3959},{2482,0.7387,0.3989},{2482,0.7202,0.4159},{2482,0.7376,0.4238}},nil,470403},[2]={"monster",264570,10,{{2482,0.6864,0.2346},{2482,0.7676,0.3246},{2482,0.7213,0.4259},{2482,0.7279,0.4438}},nil,472977}},
+ [93826]={[1]={"monster",252116,8,{{2482,0.3812,0.6715},{2482,0.3504,0.6736},{2482,0.3265,0.832}},nil,467536},[2]={"monster",252096,8,{{2482,0.3929,0.6723},{2482,0.3546,0.6819},{2482,0.3258,0.6888},{2482,0.3708,0.7069},{2482,0.3045,0.7997}},nil,469614}},
+ [94614]={[1]={"monster",258574,8,{{2548,0.5124,0.765},{2548,0.5062,0.7819}},nil,468989},[2]={"monster",258573,8,{{2548,0.5072,0.7694},{2548,0.5089,0.7831}},nil,468990}},
 }
 for q,rs in pairs(new) do
  local t=db.ExactDuplicateApproaches[q] or {};db.ExactDuplicateApproaches[q]=t
@@ -6714,3 +6717,71 @@ for q,rs in pairs(new) do
 end
 end
 -- END NQTDB multi-encounter creature approaches
+-- BEGIN NQTDB faction hand-in approaches (generated)
+-- Corroborated player interaction stands, not NPC spawn coordinates. Efficient Games Forever (CC BY 4.0):
+-- https://github.com/JIVESCORP/eg-link-output-wowf | https://creativecommons.org/licenses/by/4.0/
+db.FactionHandInApproaches={
+ [885]={[2]={1413,0.4481,0.5914,3387,2,{{0.4489,0.5909}},"Jorn Skyseer"}},
+ [6581]={[2]={1440,0.7308,0.6161,12724,2,{{0.7314,0.6149}},"Pixel"}},
+ [91899]={[2]={1413,0.5015,0.2935,256386,2,{{0.5016,0.2936}},"Dokimi"}},
+ [91900]={[2]={1413,0.5013,0.2933,256386,2,{{0.5016,0.2936}},"Dokimi"}},
+}
+-- END NQTDB faction hand-in approaches
+-- BEGIN NQTDB dry loot fallback sites (generated)
+-- Actual independently corroborated source/quest acquisition positions (Efficient Games Forever, CC BY 4.0).
+-- https://github.com/JIVESCORP/eg-link-output-wowf | https://creativecommons.org/licenses/by/4.0/
+do
+local evidence={
+ {808,1,4864,1,{{1411,0.6747,0.8794}},{{1411,0.675,0.8779}}},
+ {834,1,4918,5,{{1411,0.516,0.2767},{1411,0.4997,0.2681},{1411,0.5045,0.2536},{1411,0.497,0.2428},{1411,0.4909,0.2249}},{{1411,0.5078,0.2601}}},
+ {852,1,5025,1,{{1413,0.4799,0.3979},{1456,0.4691,0.58}},{{1413,0.4539,0.4097}}},
+ {2979,1,9371,1,{{1444,0.5771,0.6999}},{{1444,0.5966,0.6791}}},
+ {92747,1,254676,8,{{1436,0.4461,0.7075},{1436,0.4211,0.696},{1436,0.4438,0.6811},{1436,0.4193,0.6752},{1436,0.4349,0.6704}},{{1436,0.416,0.6703}}},
+ {95882,1,268581,1,{{2548,0.7573,0.348}},{{2548,0.7548,0.3426}}},
+ {97253,1,277331,5,{{1413,0.6137,0.4423},{1413,0.6208,0.4408},{1413,0.622,0.4399}},{{1413,0.6228,0.4389},{1413,0.6197,0.4523}}},
+}
+for _,a in ipairs(evidence) do
+ local q=db.ObjectiveSpots[a[1]];local r=q and q[a[2]]
+ if r and r[1]=="item" and r[2]==a[3] and r[3]==a[4] and #r[4]==#a[5] then
+  local same=true;for i,p in ipairs(a[5]) do local old=r[4][i];if old[1]~=p[1] or old[2]~=p[2] or old[3]~=p[3] then same=false;break end end
+  if same then for _,p in ipairs(a[6]) do r[4][#r[4]+1]=p end end
+ end
+end
+end
+-- END NQTDB dry loot fallback sites
+-- BEGIN NQTDB cross-source creature terrain (generated)
+-- Adapted from Efficient Games (https://efficient.games), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf
+-- Classic comparison: CMaNGOS Classic-DB commit 04bc47631b680b99cdfeee88488dafb5e871c207 (GPL-3.0); see ClassicDB.COPYRIGHT.md. Only measured Forever approach points are emitted.
+-- Recorded Forever approach: exact live quest identity, same-build creature encounter and credit were independently cross-checked against the pinned Classic dry-world spawn. Not a static spawn or a drop rate.
+do
+local new={
+ [255]={[3]={"monster",1179,4,{{1432,0.6928,0.2435}},nil,380216}},
+ [303]={[3]={"monster",1052,5,{{1437,0.4775,0.1668}},nil,380152}},
+ [457]={[1]={"monster",2032,7,{{1438,0.6259,0.3824}},nil,381326}},
+ [1426]={[2]={"monster",750,10,{{1435,0.8499,0.8729}},nil,383664}},
+}
+for q,rs in pairs(new) do
+ local t=db.ExactDuplicateApproaches[q] or {};db.ExactDuplicateApproaches[q]=t
+ for i,r in pairs(rs) do if not t[i] then t[i]=r end end
+end
+end
+-- END NQTDB cross-source creature terrain
+-- BEGIN NQTDB cross-source loot terrain (generated)
+-- Adapted from Efficient Games (https://efficient.games), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf
+-- Classic comparison: CMaNGOS Classic-DB commit 04bc47631b680b99cdfeee88488dafb5e871c207 (GPL-3.0); see ClassicDB.COPYRIGHT.md. Only measured Forever approach points are emitted.
+-- Recorded Forever approach: exact live quest identity, same-build creature encounter and credit were independently cross-checked against the pinned Classic dry-world spawn. Not a static spawn or a drop rate.
+do
+local new={
+ [488]={[1]={"item",3409,3,{{1438,0.6294,0.6078}},nil,380604},[3]={"item",3412,3,{{1438,0.5966,0.5982}},nil,380606}},
+ [1058]={[2]={"item",5584,5,{{1442,0.321,0.1159}},nil,380919}},
+ [3521]={[3]={"item",10640,1,{{1438,0.5722,0.3256}},nil,382370}},
+ [79361]={[1]={"item",274046,5,{{1445,0.5779,0.1027}},nil,446120},[2]={"item",274045,5,{{1435,0.507,0.3192}},nil,473221}},
+}
+for q,rs in pairs(new) do
+ local t=db.ExactDuplicateApproaches[q] or {};db.ExactDuplicateApproaches[q]=t
+ for i,r in pairs(rs) do if not t[i] then t[i]=r end end
+end
+end
+-- END NQTDB cross-source loot terrain

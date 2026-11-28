@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.382 - 2026-11-28
+
+- Fix four Mulgore detour routes at the same search budget without adding shortcuts.
+- Add verified dry objective and faction-specific turn-in approaches. If no native or reliable static destination exists, allow routing to a verified visible nearby and untapped creature without selecting it. Clear the route on loss of sight.
+- Add Ur'dan's vendor hint for Xorothian Stardust. Treat both Confront Lorthuna variants as scripted encounters, without guessing a target or changing quest progress.
+
 ## 1.5.381 - 2026-11-28
 
 - Restore 19 drop-source portraits when verified same-name sources share the same model. Do not claim a specific creature ID.

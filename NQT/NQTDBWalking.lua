@@ -221,6 +221,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
     local function region(x,y)
         return floor(x/atlas.step)*atlas.groups+floor(y/atlas.step)+1
     end
+    local extra
     local function rangeAt(index)
         local r=atlas.ranges[index]
         if type(r)=="table" then return r end
@@ -231,9 +232,32 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
             if not (digits[a] and digits[b] and digits[c] and digits[d]) then return end
             out[#out+1]=((digits[a]*64+digits[b])*64+digits[c])*64+digits[d]
         end
+        if extra then
+            local band=extra.runs[floor((index-1)/atlas.groups)]
+            local near,indexIn
+            local stride=4*extra.n
+            if band then for j=1,#band,2 do
+                local offset=(index-band[j])*stride
+                if offset<0 then break end
+                if offset+stride<=#band[j+1] then near,indexIn=band[j+1],offset+1;break end
+            end end
+            for j=0,2*extra.n-1 do
+                local v=extra.cap
+                if near then
+                    local a,b=near:byte(indexIn+2*j,indexIn+2*j+1)
+                    if not(digits[a] and digits[b]) then return end
+                    v=digits[a]*64+digits[b]
+                end
+                out[#out+1]=v*extra.quantum
+            end
+        end
         return out
     end
     if atlas and group==atlas.component then
+        -- Enable extra lower bounds only near the signed mesa approaches. They
+        -- never add a walk edge or modify the scheduling/expansion limits.
+        local e=atlas.extra
+        if e and abs(sx-e.centerX)<=e.radius and abs(sy-e.centerY)<=e.radius then extra=e end
         local function include(x,y)
             if component(D,x,y)~=group then atlas=nil;return end
             local r=rangeAt(region(x,y))

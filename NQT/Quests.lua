@@ -1303,6 +1303,84 @@ local function liveMovingHandIn(id,map,ctx)
     end
 end
 
+-- No map POI or static approach: a directly visible hostile may supply its own live
+-- location, but only for an unfinished, exact numbered monster in the current quest.
+-- Cache candidate unit tokens briefly, never positions or hidden identifiers.
+local plateSightCache,lastMeasuredMonster
+local function liveQuestMonster(id,map,ctx)
+    if not M or not M.GetMapPosFromWorldPos or not UnitPosition or not Q or
+        call(IsInInstance)~=false or zoneID(map)~=map or call(Q.IsOnQuest,id)~=true or completed(id) then return end
+    local template=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
+    local live=call(Q.GetQuestObjectives,id)
+    if not template or type(template[10])~="table" or not isType(live,"table") then return end
+    local wanted={}
+    for _,o in ipairs(live) do
+        if field(o,"type")=="monster" and field(o,"finished")==false then
+            local entity,invalid=liveObjectiveID(id,o,"monster")
+            local required=field(o,"numRequired")
+            if entity and not invalid and validID(required) then
+                local matches=0
+                for _,r in ipairs(template[10]) do
+                    if r[1]==1 and r[2]==entity and r[3]==required then matches=matches+1 end
+                end
+                if matches==1 then wanted[entity]=true end
+            end
+        end
+    end
+    if not next(wanted) then return end
+    local function entityFor(u)
+        local guid=call(UnitGUID,u)
+        if isType(guid,"string") then return tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")),guid end
+    end
+    local function pos(u)
+        local ok,x,y,z,w=pcall(UnitPosition,u)
+        if ok and finite(x) and finite(y) and finite(z) and finite(w) then return x,y,z,w end
+    end
+    local x,y,z,w=pos("player");local world,px,py=getPlayerWorld(ctx)
+    if not x or w~=world or not finite(px) or not finite(py) or (x-px)^2+(y-py)^2>4 then return end
+    local best,distance,guid,unit,measuredX,measuredY
+    local function consider(u)
+        local n,g=entityFor(u)
+        if not n or not wanted[n] or call(UnitExists,u)~=true or call(UnitIsVisible,u)~=true or
+            call(UnitIsDeadOrGhost,u)~=false or call(UnitPlayerControlled,u)~=false or
+            call(UnitCanAttack,"player",u)~=true or call(UnitIsTapDenied,u)~=false then return end
+        local tx,ty,tz,tw=pos(u);if not tx or tw~=world or math.abs(z-tz)>12 then return end
+        local ds=(tx-x)^2+(ty-y)^2;if ds>120^2 or distance and (ds>distance or ds==distance and g>=guid) then return end
+        local targetMap,p=call(M.GetMapPosFromWorldPos,world,call(CreateVector2D,tx,ty),map)
+        if targetMap~=map or not p then return end
+        local ux,uy=call(p.GetXY,p);if not xyValid(ux,uy) then return end
+        local rw,rx,ry=worldPosition(map,ux,uy)
+        if rw==world and (rx-tx)^2+(ry-ty)^2<=1 and call(UnitGUID,u)==g then
+            best,distance,guid,unit,measuredX,measuredY={map,ux,uy},ds,g,u,tx,ty
+        end
+    end
+    consider("target");consider("mouseover")
+    local now=call(GetTime)
+    if finite(now) and C_NamePlate and type(C_NamePlate.GetNamePlates)=="function" then
+        local old=plateSightCache
+        if not old or old.quest~=id or old.map~=map or now<old.at or now-old.at>=.5 then
+            old={quest=id,map=map,at=now,units={}};plateSightCache=old
+            local plates=call(C_NamePlate.GetNamePlates)
+            if isType(plates,"table") then for i=1,40 do
+                local plate=field(plates,i);if not plate then break end
+                local u=field(plate,"namePlateUnitToken")
+                if isType(u,"string") and u:match("^nameplate%d+$") then
+                    local n=entityFor(u);if n and wanted[n] then old.units[#old.units+1]=u end
+                end
+            end end
+        end
+        for _,u in ipairs(old.units) do consider(u) end
+    end
+    if best and call(UnitGUID,unit)==guid then
+        -- Smooth sub-cell motion only after verifying the same unit again right now.
+        local old=lastMeasuredMonster
+        if finite(now) and old and old.id==id and old.map==map and old.guid==guid and now>=old.at and now-old.at<=2 and
+            (old.wx-measuredX)^2+(old.wy-measuredY)^2<=2^2 then return map,old.x,old.y end
+        if finite(now) then lastMeasuredMonster={id=id,map=map,guid=guid,at=now,x=best[2],y=best[3],wx=measuredX,wy=measuredY} end
+        return best[1],best[2],best[3]
+    end
+end
+
 function AT.GetFocusedQuestRouteTargets(mapID)
     local id,source = AT.GetQuestNavigationID()
     if not id then return end
@@ -1360,6 +1438,19 @@ function AT.GetFocusedQuestRouteTargets(mapID)
                 local alt=AT.NQTDB and AT.NQTDB.StationaryHandInApproaches and AT.NQTDB.StationaryHandInApproaches[id]
                 local raw=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
                 local first=raw and #raw==1 and raw[1]
+                if not alt and raw and AT.NQTDB and AT.NQTDB.FactionHandInApproaches then
+                    local faction=call(UnitFactionGroup,"player")
+                    local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or nil
+                    local options=AT.NQTDB.FactionHandInApproaches[id]
+                    local candidate=side and options and options[side]
+                    if candidate then
+                        -- Select exactly one published finisher for this side, even when the
+                        -- opposite side finishes this quest in another zone. No cross-side pin.
+                        local match,count=nil,0
+                        for _,r in ipairs(raw) do if r[6]==side then count=count+1;match=r end end
+                        if count==1 and match[7]==candidate[7] then alt,first=candidate,match end
+                    end
+                end
                 if alt and first and m==alt[1] and first[1]==m and first[2]==alt[2] and first[3]==alt[3]
                     and first[4]==1 and first[5]==alt[4] and first[6]==alt[5] then
                     local faction=call(UnitFactionGroup,"player")
@@ -1417,6 +1508,10 @@ function AT.GetFocusedQuestRouteTargets(mapID)
                 capture(p[2],p[3],p[1],into)
             end
         end
+    end
+    if #targets==0 and #backups==0 then
+        local m,x,y=liveQuestMonster(id,mapID,ctx)
+        if m then capture(x,y,m);if targets[1] then targets[1].liveObjective=true end end
     end
     local function rank(a,b)
         if a.map~=b.map then

@@ -186,6 +186,7 @@ local function readObjectives(q,data,held)
             local line=field(o,"text")
             local ty=field(o,"type")
             local kind=objectiveType(ty,line)
+            if safe(AT.IsScriptedQuestObjective,q,o,line) then kind=3 end
             ordinal[kind]=ordinal[kind]+1
             local backup=byKind[kind][ordinal[kind]]
             local a,b
@@ -206,7 +207,8 @@ local function readObjectives(q,data,held)
         return out
     end
     for _,r in ipairs(catalog) do
-        add(r[1],r[2],r[3],r[3])
+        local scripted=r[1]==1 and safe(AT.IsScriptedQuestObjective,q,{type="monster",npcID=r[2]})
+        add(scripted and 3 or r[1],scripted and 0 or r[2],r[3],r[3])
     end
     return out
 end
@@ -1392,8 +1394,9 @@ function AT.GetLevelGuideObjectiveRows(qid)
                     resolved=combatIDs[knownMob]
                     nativeNPC=nil -- never use the credit creature as portrait fallback
                 end
-                local isKill=combatNames~=nil or kind=="kill" or kind=="monster" and (knownMob or
-                    subject:lower():match("%s+slain$") or subject:lower():match("^kill%s") or subject:lower():match("^defeat%s"))
+                local scripted=safe(AT.IsScriptedQuestObjective,qid,o,value)
+                local isKill=not scripted and (combatNames~=nil or kind=="kill" or kind=="monster" and (knownMob or
+                    subject:lower():match("%s+slain$") or subject:lower():match("^kill%s") or subject:lower():match("^defeat%s")))
                 local item=kind=="item" and (safe(AT.ResolveRankQuestObjectiveItem,qid,o,value)
                     or field(o,"itemID") or field(o,"itemId") or safe(AT.GetKnownQuestDropItem,qid,subject))
                 local done=field(o,"finished")==true
@@ -1418,16 +1421,19 @@ function AT.GetLevelGuideObjectiveRows(qid)
         local kind,id,n=unpack(o)
         if (kind==1 or kind==2) and positive(n) then
             local name
-            if kind==1 and positive(id) then
+            local scripted=kind==1 and safe(AT.IsScriptedQuestObjective,qid,{type="monster",npcID=id})
+            if scripted then
+                name=english and "Confront Lorthuna" or safe(C_QuestLog and C_QuestLog.GetTitleForQuestID,qid)
+            elseif kind==1 and positive(id) then
                 local entry=english and catalog and catalog[id]
                 name=safe(C_CreatureInfo and C_CreatureInfo.GetCreatureName,id)
                     or entry and entry[1]
             elseif kind==2 and positive(id) then
                 name=objectiveItemName(id)
             end
-            local line=("%s: 0/%d"):format(validName(name) and name or kind==1 and "Kills" or "Collect",n)
-            lines[#lines+1]=objectiveIcon({text=line,kind=kind==1 and "kill" or "collect",
-                npc=kind==1 and id or nil,item=kind==2 and id or nil,mob=kind==1 and name or nil},catalog,qid)
+            local line=("%s: 0/%d"):format(validName(name) and name or scripted and "Objective" or kind==1 and "Kills" or "Collect",n)
+            lines[#lines+1]=objectiveIcon({text=line,kind=scripted and "other" or kind==1 and "kill" or "collect",
+                npc=not scripted and kind==1 and id or nil,item=kind==2 and id or nil,mob=not scripted and kind==1 and name or nil},catalog,qid)
         end
     end
     -- The client does not always supply objective details for quests not in the log.

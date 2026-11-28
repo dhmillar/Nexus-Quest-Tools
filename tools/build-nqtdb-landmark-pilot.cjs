@@ -74,6 +74,8 @@ function axis(hash,axes){
  const x=Math.floor(hash/axes.width),y=hash%axes.width;
  return Math.floor(x/TILE)*axes.groups+Math.floor(y/TILE)+1;
 }
+module.exports={regionMask,find,axis,encode};
+if(require.main===module){
 const index=fs.readFileSync(path.join(root,"NQTDBDryComponents.lua"),"utf8");
 const lines=["-- SPDX-License-Identifier: GPL-3.0-or-later","-- Lower bounds from NQTDB exact dry walking topology.","local _,AT=...","AT.NQTDB.DryLandmarks={"];
 for(const world of (worldArg?[+worldArg]:[0,1])){
@@ -112,3 +114,5 @@ for(const world of (worldArg?[+worldArg]:[0,1])){
 }
 lines.push("}","");
 fs.writeFileSync(target,lines.join("\n"));
+if(!worldArg||+worldArg===1)require("./build-nqtdb-detour-landmarks.cjs").augment(root,target);
+}

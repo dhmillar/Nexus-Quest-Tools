@@ -44,6 +44,8 @@ local questVendors={
     [116]={[1939]={465,"Barkeep Dobbins",1},[1941]={277,"Roberto Pupellyverbos",1},[1942]={274,"Barkeep Hann",1}},
     [288]={[2594]={1464,"Innkeeper Helbrek",1}},
     [619]={[4595]={2832,"Nixxrax Fillamug",0}},
+    -- Forever #7625 explicitly names the merchant; no model or entrance is inferred.
+    [7625]={[18687]={14522,"Ur'dan",0}},
     [79236]={[4600]={2832,"Nixxrax Fillamug",0}},
     [81790]={[220168]={9499,"Plugger Spazzring",0}},
     [97583]={[278265]={4612,"Boyle",2}},
@@ -293,9 +295,29 @@ function AT.GetQuestObjectiveTargetChoices(qid,objective,label)
     end
     return choices
 end
+-- Both factions describe a scripted encounter, not a kill of the credit creature.
+-- Keep progress native; this guard does not test the portal or infer completion.
+local scriptedObjectives={[92646]=466100,[93835]=467563}
+function AT.IsScriptedQuestObjective(qid,objective,label)
+    local expected=pos(qid) and scriptedObjectives[qid]
+    if not expected or not public(objective,"table") then return false end
+    local kind=objective.type
+    if not public(kind,"string") or (kind~="monster" and kind~="kill" and kind~="event") then return false end
+    local found=false
+    for _,key in ipairs({"objectiveID","objectiveId","npcID","creatureID","monsterID","objectId"}) do
+        local v=objective[key]
+        if not public(v,"nil") then
+            if not pos(v) or v~=((key=="objectiveID" or key=="objectiveId") and expected or 256634) then return false end
+            found=true
+        end
+    end
+    local name=cleanObjective(label)
+    return found or english() and name and name:gsub("[%.!]+$","")=="confront lorthuna" or false
+end
 local npcPrefixes={"find","found","locate","located","seek out","meet","speak to","speak with","talk to","talk with","report to","return to","rescue","free","escort","protect","aid","help","interact with","check on"}
 local npcSuffixes={"found","located","met","spoken to","talked to","reported to","rescued","freed","escorted","protected","helped","aided","interacted with","checked on"}
 function AT.GetQuestObjectiveNPC(qid,objective,label)
+    if AT.IsScriptedQuestObjective(qid,objective,label) then return end
     local locale=GetLocale and GetLocale()
     if (locale~="enUS" and locale~="enGB") or not pos(qid) or not public(objective,"table") then return end
     local kind=objective.type
@@ -393,6 +415,7 @@ local combatBranches={
     },
 }
 function AT.GetQuestCombatSources(qid,objective,label)
+    if AT.IsScriptedQuestObjective(qid,objective,label) then return end
     if not english() or not pos(qid) or not public(objective,"table") then return end
 
     local kind=objective.type
@@ -425,6 +448,7 @@ function AT.GetQuestCombatSources(qid,objective,label)
 end
 
 function AT.GetQuestKillMobName(qid,objective,label)
+    if AT.IsScriptedQuestObjective(qid,objective,label) then return end
     if not english() or not pos(qid) or not public(objective,"table") then return end
     local kind=objective.type
     if not public(kind,"string") or (kind~="monster" and kind~="kill") then return end
