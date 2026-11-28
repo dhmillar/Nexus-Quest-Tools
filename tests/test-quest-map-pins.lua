@@ -79,13 +79,13 @@ local function expect(list,kind,quest)
 end
 local p=AT.GetStandaloneMapPins(1433)
 assert(expect(p,"start",10) and not expect(p,"start",11))
-assert(expect(p,"objective",20) and expect(p,"objective",23) and not expect(p,"objective",24))
-assert(expect(p,"turnin",21) and not expect(p,"turnin",22))
-assert(expect(p,1).x==.35 and expect(p,2).title=="Live taxi" and expect(p,3) and expect(p,5) and not expect(p,4))
-local taxis=0;for _,a in ipairs(p)do if a.kind==2 then taxis=taxis+1 end end;assert(taxis==1,"avoid observed and native flight duplicates")
-faction="Horde";assert(expect(AT.GetStandaloneMapPins(1433),1).x==.36);faction="Alliance"
-AT.db.showObservedQuestGivers=true
-assert(expect(AT.GetStandaloneMapPins(1433),4).report=="observed")
+assert(not expect(p,"objective",20) and not expect(p,"turnin",21))
+for _,entry in ipairs(p) do assert(entry.kind=="start" and entry.quest,"only quest starts can enter the overlay") end
+AT.db.showObservedQuestGivers=true -- obsolete setting left in an existing profile
+faction="Horde"
+local h=AT.GetStandaloneMapPins(1433)
+assert(expect(h,"start",17) and not expect(h,"start",15) and not expect(h,4))
+faction="Alliance"
 AT.InitQuestMapPins()
 local driver=frames[1]
 local function tick()driver.evt.OnUpdate(driver,.4)end
@@ -96,7 +96,8 @@ assert(world and world.shown)
 local marks={}
 for _,x in ipairs(frames) do
  assert(x.parent~=Minimap,"no minimap pin frames should be created")
- if x.parent==world and x.atPin and x.atPin.quest then
+ if x.parent==world and x.atPin then
+  assert(x.atPin.kind=="start" and x.atPin.quest,"only quest-start exclamation marks render")
   marks[x.atPin.quest]=true
  end
 end
@@ -111,4 +112,4 @@ questie=true;tick();assert(world.shown,"Questie loaded must not suppress NQT wor
 questie=false;AT.db.showQuestMapPins=false;tick();assert(not world.shown)
 AT.db.showQuestMapPins=true;tick();assert(world.shown)
 WorldMapFrame.shown=false;tick();assert(not world.shown)
-print("PASS world-map-only starts and service pins, zero minimap frames, native dedupe, level, faction and completion filtering")
+print("PASS world-map-only quest starts with no service or duplicate quest markers, zero minimap frames, native dedupe, level, faction and completion filtering")

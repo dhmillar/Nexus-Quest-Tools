@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.335 - 2026-11-28
+
+- Placed waypoints keep control of the route until cleared or reached, even when Blizzard stops super-tracking them. Rank Quest resumes after the pin is gone. A manual quest selection made while routing to a pin is retained.
+- Added Clear Waypoint to the world map and expanded the Nearby Services header action to clear any active map waypoint, including while minimized.
+- Nearby Services hides unavailable rows behind a thin toggle with a count, and moves newly available services into the main list. Corrected Darnassus names, duplicate NPCs, guard categories and service locations.
+- Removed extra NQT world-map icons for services and quest objectives. NQT still shows optional quest-start exclamation marks and the active route. Native map icons are untouched.
+
 ## 1.5.334 - 2026-11-28
 
 - Added Dulciea Frostmoon as a Feathermoon repair and vendor destination. Nearby Services learns about additional merchants and repair services for the current session when you open their native shop.

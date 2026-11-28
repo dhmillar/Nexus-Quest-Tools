@@ -9229,10 +9229,10 @@ AT.TownServiceData={
  {map=1457,id=4169,name="Jaeana",role="vendor",x=0.6202,y=0.5605,faction=1,city=1457},
  {map=1457,id=4170,name="Ellandrieth",role="general",x=0.6448,y=0.5301,faction=1,city=1457},
  {map=1457,id=4170,name="Ellandrieth",role="vendor",x=0.6448,y=0.5301,faction=1,city=1457},
- {map=1457,id=4172,name="아나디야",role="repair",x=0.5556,y=0.8959,faction=1,city=1457},
- {map=1457,id=4172,name="아나디야",role="vendor",x=0.5556,y=0.8959,faction=1,city=1457},
- {map=1457,id=4175,name="비나시아",role="repair",x=0.6044,y=0.723,faction=1,city=1457},
- {map=1457,id=4175,name="비나시아",role="vendor",x=0.6044,y=0.723,faction=1,city=1457},
+ {map=1457,id=4172,name="Anadyia",role="repair",x=0.5556,y=0.8959,faction=1,city=1457},
+ {map=1457,id=4172,name="Anadyia",role="vendor",x=0.5556,y=0.8959,faction=1,city=1457},
+ {map=1457,id=4175,name="Vinasia",role="repair",x=0.6044,y=0.723,faction=1,city=1457},
+ {map=1457,id=4175,name="Vinasia",role="vendor",x=0.6044,y=0.723,faction=1,city=1457},
  {map=1457,id=4204,name="Firodren Mooncaller",role="profession",x=0.4806,y=0.6838,faction=1,city=1457,group="Herbalism"},
  {map=1457,id=4209,name="Garryeth",role="bank",x=0.3993,y=0.4204,faction=1,city=1457},
  {map=1457,id=4210,name="Alegorn",role="profession",x=0.4937,y=0.2107,faction=1,city=1457,group="Cooking"},
@@ -9243,8 +9243,8 @@ AT.TownServiceData={
  {map=1457,id=4222,name="Voloren",role="vendor",x=0.4692,y=0.5662,faction=1,city=1457,group="Fishing Supplies"},
  {map=1457,id=4223,name="Fyldan",role="vendor",x=0.4881,y=0.2128,faction=1,city=1457,group="Recipes and Spices"},
  {map=1457,id=4225,name="Saenorion",role="vendor",x=0.6388,y=0.2217,faction=1,city=1457,group="Leatherworking Supplies"},
- {map=1457,id=4234,name="안드루스",role="repair",x=0.5572,y=0.8874,faction=1,city=1457},
- {map=1457,id=4234,name="안드루스",role="vendor",x=0.5572,y=0.8874,faction=1,city=1457},
+ {map=1457,id=4234,name="Andrus",role="repair",x=0.5572,y=0.8874,faction=1,city=1457},
+ {map=1457,id=4234,name="Andrus",role="vendor",x=0.5572,y=0.8874,faction=1,city=1457},
  {map=1457,id=8669,name="Auctioneer Tolon",role="auction",x=0.5661,y=0.5209,faction=1,city=1457},
  {map=1457,id=8723,name="Auctioneer Golothas",role="auction",x=0.565,y=0.54,faction=1,city=1457},
  {map=1457,id=11081,name="Faldron",role="profession",x=0.6453,y=0.2138,faction=1,city=1457,group="Leatherworking"},
@@ -9617,6 +9617,43 @@ AT.TownGuardMenu={
  },
 }
 -- END NQT town service destinations
+
+-- Blizzard Classic Darnassus city tour: authentic guard categories, not a verified Forever guard transcript.
+-- https://news.blizzard.com/en-us/article/23149531/wow-classic-city-tour-darnassus
+AT.TownClassicGuardMenu={[1457]={
+ {role="auction",label="Auction House"},
+ {role="bank",label="Bank"},
+ {role="flight",label="Hippogryph Master"},
+ {role="guild",label="Guild Master"},
+ {role="mailbox",label="Mailbox"},
+ {role="innkeeper",label="The Inn"},
+ {role="stable",label="Stable Master"},
+ {role="weapon",label="Weapon Master"},
+ {role="battlemaster",label="Battlemasters"},
+ {role="class",label="Class Trainers"},
+ {role="profession",label="Profession Trainers"},
+}}
+-- Current Forever Scout sightings/interactions (rounded map anchors; CC BY 4.0):
+-- https://guide.wow4ever.se/en/npc/6735
+-- https://guide.wow4ever.se/en/npc/11866
+-- https://guide.wow4ever.se/en/npc/10056
+-- https://guide.wow4ever.se/en/npc/4241
+-- https://guide.wow4ever.se/en/npc/4229
+-- https://guide.wow4ever.se/en/npc/4232
+-- https://guide.wow4ever.se/en/npc/4220
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=6735,name="Innkeeper Saelienne",role="innkeeper",x=0.67,y=0.16,faction=1,city=1457}
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=6735,name="Innkeeper Saelienne",role="food",x=0.67,y=0.16,faction=1,city=1457}
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=6735,name="Innkeeper Saelienne",role="vendor",x=0.67,y=0.16,faction=1,city=1457}
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=11866,name="Ilyenia Moonfire",role="weapon",x=0.58,y=0.47,faction=1,city=1457}
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=10056,name="Alassin",role="stable",x=0.35,y=0.11,faction=1,city=1457}
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4241,name="Mydrannul",role="general",x=0.71,y=0.45,faction=1,city=1457}
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4241,name="Mydrannul",role="vendor",x=0.71,y=0.45,faction=1,city=1457}
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4229,name="Mythrin'dir",role="general",x=0.61,y=0.18,faction=1,city=1457}
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4229,name="Mythrin'dir",role="vendor",x=0.61,y=0.18,faction=1,city=1457}
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4232,name="Glorandiir",role="vendor",x=0.64,y=0.59,faction=1,city=1457}
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4220,name="Cyroen",role="reagent",x=0.34,y=0.1,faction=1,city=1457}
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4220,name="Cyroen",role="vendor",x=0.34,y=0.1,faction=1,city=1457}
+
 
 -- Feathermoon Stronghold: NQT user's in-game evidence plus Forever Scout
 -- shop inventories and sightings from multiple players confirm the identities.
@@ -10233,30 +10270,19 @@ AT.TownServiceClassicReference={
  {map=1457,id=4217,name="Mathrengyl Bearwalker",role="vendor",x=0.3537,y=0.0840,faction=1},
  {map=1457,id=4218,name="Denatharion",role="class",x=0.3477,y=0.0737,faction=1,group="Druid"},
  {map=1457,id=4219,name="Fylerian Nightwing",role="class",x=0.3351,y=0.0835,faction=1,group="Druid"},
- {map=1457,id=4220,name="Cyroen",role="reagent",x=0.3385,y=0.0951,faction=1},
- {map=1457,id=4220,name="Cyroen",role="vendor",x=0.3385,y=0.0951,faction=1},
  {map=1457,id=4226,name="Ulthir",role="vendor",x=0.5584,y=0.2447,faction=1},
  {map=1457,id=4228,name="Vaean",role="vendor",x=0.5857,y=0.1472,faction=1},
- {map=1457,id=4229,name="Mythrin'dir",role="vendor",x=0.6096,y=0.1767,faction=1},
  {map=1457,id=4230,name="Yldan",role="vendor",x=0.6526,y=0.5303,faction=1},
  {map=1457,id=4231,name="Kieran",role="repair",x=0.6499,y=0.6021,faction=1},
  {map=1457,id=4231,name="Kieran",role="vendor",x=0.6499,y=0.6021,faction=1},
- {map=1457,id=4232,name="Glorandiir",role="vendor",x=0.6420,y=0.5907,faction=1},
  {map=1457,id=4233,name="Mythidan",role="vendor",x=0.6519,y=0.6072,faction=1},
  {map=1457,id=4235,name="Turian",role="vendor",x=0.6267,y=0.6559,faction=1},
- {map=1457,id=4241,name="Mydrannul",role="general",x=0.7068,y=0.4538,faction=1},
- {map=1457,id=4241,name="Mydrannul",role="vendor",x=0.7068,y=0.4538,faction=1},
  {map=1457,id=4730,name="Lelanai",role="innkeeper",x=0.3828,y=0.1536,faction=1},
  {map=1457,id=4730,name="Lelanai",role="vendor",x=0.3828,y=0.1536,faction=1},
  {map=1457,id=5191,name="Shalumon",role="vendor",x=0.7040,y=0.2340,faction=1},
  {map=1457,id=6292,name="Eladriel",role="profession",x=0.6414,y=0.2226,faction=1,group="Skinning"},
- {map=1457,id=6735,name="Innkeeper Saelienne",role="food",x=0.6742,y=0.1564,faction=1},
- {map=1457,id=6735,name="Innkeeper Saelienne",role="innkeeper",x=0.6742,y=0.1564,faction=1},
- {map=1457,id=6735,name="Innkeeper Saelienne",role="vendor",x=0.6742,y=0.1564,faction=1},
  {map=1457,id=7315,name="Darnath Bladesinger",role="class",x=0.5894,y=0.3535,faction=1,group="Warrior"},
  {map=1457,id=8665,name="Shylenai",role="vendor",x=0.6964,y=0.4590,faction=1},
- {map=1457,id=10056,name="Alassin",role="stable",x=0.3927,y=0.1005,faction=1},
- {map=1457,id=11866,name="Ilyenia Moonfire",role="weapon",x=0.5756,y=0.4673,faction=1},
  {map=1457,id=15351,name="Alliance Brigadier General",role="vendor",x=0.5800,y=0.3418,faction=1},
  {map=1457,id=15678,name="Auctioneer Silva'las",role="auction",x=0.5731,y=0.5356,faction=1},
  {map=1457,id=15679,name="Auctioneer Cazarez",role="auction",x=0.5559,y=0.5245,faction=1},

@@ -4,6 +4,7 @@ local AT={db={enabled=true,showQuestRoute=true},char={}}
 local home,dest,x,y=1420,1421,547.3,1593.1
 local q,selected,inside,secret=777,false,false,{}
 local goal={518,1599.7}
+local exposePin=true
 local tw=0
 local function vec(a,b)return {GetXY=function()return a,b end}end
 local function mp(a,b)return (a-x)/42000+.5,(b-y)/42000+.5 end
@@ -23,7 +24,7 @@ C_Map={
  GetPlayerMapPosition=function()return vec(.5,.5) end,
  GetMapWorldSize=function()return 42000,42000 end,
  GetMapInfo=function(m)return {mapType=m==1999 and 4 or 3}end,
- GetUserWaypoint=function()if goal then return {uiMapID=dest,position=vec(mp(goal[1],goal[2]))} end end,
+ GetUserWaypoint=function()if exposePin and goal then return {uiMapID=dest,position=vec(mp(goal[1],goal[2]))} end end,
  GetWorldPosFromMapPos=function(m,p)local a,b=p:GetXY();return m==home and 0 or tw,vec(x+(a-.5)*42000,y+(b-.5)*42000)end,
  GetMapPosFromWorldPos=function(_,p,m)local a,b=p:GetXY();return m,vec(mp(a,b))end,
 }
@@ -34,8 +35,8 @@ function AT.GetFocusedQuestRouteTargets()error("waypoints cannot use quest desti
 for _,f in ipairs({"NQTDBRouteWorld0","NQTDBDryComponents","NQTDBDryLandmarks","NQTDBWalking","Walking"})do
  assert(loadfile("NQT/"..f..".lua"))("NQT",AT)
 end
-assert(AT.GetWalkingNavigationID()==q,"a placed pin must also be selected")
-selected=secret;assert(AT.GetWalkingNavigationID()==q)
+assert(AT.GetWalkingNavigationID()==-1,"a placed pin wins even without native super-tracking")
+selected=secret;assert(AT.GetWalkingNavigationID()==-1,"secret native super-tracking does not displace a placed pin")
 selected=true
 local key,kind=AT.GetWalkingNavigationID()
 assert(key~=q and kind=="waypoint")
@@ -114,12 +115,14 @@ inside=false;goal={518,1599.7};assert(not walk())
 goal=nil;drain();assert(AT.GetWalkingNavigationID()==q and not walk(),"late computation cannot republish a cleared waypoint")
 goal={518,1599.7}
 function AT.GetQuestNavigationID()return q,"guide" end
+function AT.IsLevelGuideNativeWaypoint()return true end
+function AT.GetLevelGuideRoutePoint()return q,dest,mp(goal[1],goal[2]) end
 assert(AT.GetWalkingNavigationID()==q,"Level Guide's own native pin must remain a quest-giver route")
 print("PASS native tracked waypoint routes across two zone maps on real bundled terrain, rejects ambiguous/remote/instance pins, cancels a cleared pin, preserves Level Guide")
 
 -- Axis coordinates differ between both map canvases. Reuse terrain and
 -- renderer fixtures, but now drive three independent quest scopes.
-selected=false;goal={493,1607};bumpWorld=0;tw=0
+selected=false;exposePin=false;goal={493,1607};bumpWorld=0;tw=0
 local navSource,ready="hud",false
 function AT.GetQuestNavigationID()return q,navSource end
 function AT.IsQuestTurnInNavigation(id)return id==q and ready end

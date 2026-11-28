@@ -7,18 +7,8 @@ local worldButtons={}
 local dirty=true
 local requestedLines={}
 local ticker=.35
-local service={ [1]="Innkeeper",[2]="Flight master",[3]="Mailbox",[4]="Observed quest giver" }
-local symbols={
-    start={"!",1,.77,.2}, objective={"•",.52,.86,1}, turnin={"?",1,.87,.37},
-    [1]={"H",.65,1,.59},[2]={"F",.63,.85,1},[3]={"M",1,.79,.56},
-    [4]={"!",.75,.75,.71}, [5]={"◆",.85,.7,1},
-}
 local worldTemplates={"QuestPinTemplate","QuestOfferPinTemplate","QuestBonusObjectivePinTemplate",
     "TaskPOIPinTemplate","WorldMap_WorldQuestPinTemplate"}
-local poiByAtlas={
-    ["poi-inn"]=1, ["innkeeper"]=1, ["poi-mailbox"]=3, ["mailbox"]=3,
-    ["poi-meetingstone"]=5, ["meetingstone"]=5, ["poi-meeting-stone"]=5,
-}
 local function plain(v) return not issecretvalue or not issecretvalue(v) end
 local function is(v,t) return plain(v) and type(v)==t end
 local function num(x) return is(x,"number") and x==x and abs(x)<math.huge end
@@ -36,10 +26,6 @@ end
 local function exact(fn,...)
     if type(fn)~="function" then return end
     local ok,a=pcall(fn,...);if ok and plain(a) then return a end
-end
-local function vec(v)
-    if not is(v,"table") and not is(v,"userdata") then return end
-    return read(v.GetXY,v)
 end
 local function enabled()
     return AT.db and AT.db.enabled~=false and AT.db.showQuestMapPins~=false
@@ -105,99 +91,8 @@ local function startPoints(map,includeKnown)
     return points
 end
 
-local function snapshot(map)
-    local list,seen={},{}
-    if not id(map) then return list end
-    local fed={}
-    local function add(kind,x,y,name,token,report)
-        if not coord(x,y) or #list>=175 then return end
-        local key=tostring(kind)..":"..(token or (floor(x*10000)..":"..floor(y*10000)))
-        if seen[key] then return end
-        seen[key]=true;list[#list+1]={kind=kind,x=x,y=y,title=name,quest=type(kind)=="string" and token or nil,report=report}
-    end
-    for _,p in ipairs(startPoints(map,true)) do
-        add("start",p.x,p.y,p.title,p.quest,p.known and "known-start" or nil)
-    end
-    local quests=read(Q and Q.GetQuestsOnMap,map)
-    if is(quests,"table") then
-        for _,p in ipairs(quests) do
-            local q=field(p,"questID")
-            if id(q) then
-                local x,y=field(p,"x"),field(p,"y")
-                local held=exact(Q.IsOnQuest,q)
-                if field(p,"isQuestStart")==true and held~=true and exact(Q.IsQuestFlaggedCompleted,q)~=true then
-                    add("start",x,y,title(q),q)
-                elseif held==true and field(p,"isQuestStart")==false then
-                    local ready=exact(Q.ReadyForTurnIn,q)
-                    if field(p,"inProgress")==true and ready~=true then
-                        if coord(x,y) then fed[q]=true;add("objective",x,y,title(q),q) end
-                    elseif field(p,"inProgress")==false and ready==true then
-                        add("turnin",x,y,title(q),q)
-                    end
-                end
-            end
-        end
-    end
-    local entries=read(Q and Q.GetNumQuestLogEntries)
-    if id(entries) then
-        for i=1,math.min(entries,200) do
-            local info=read(Q.GetInfo,i)
-            local q=field(info,"questID")
-            if id(q) and not fed[q] and field(info,"isHeader")==false and field(info,"isHidden")~=true
-                and exact(Q.IsOnQuest,q)==true and exact(Q.ReadyForTurnIn,q)~=true then
-                local x,y=read(Q.GetNextWaypointForMap,q,map)
-                add("objective",x,y,title(q),q)
-            end
-        end
-    end
-    local taxiPoints={}
-    local taxi=read(C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap,map)
-    if is(taxi,"table") then
-        for _,node in ipairs(taxi) do
-            local x,y=vec(field(node,"position"))
-            local label=field(node,"name")
-            if coord(x,y) then
-                taxiPoints[#taxiPoints+1]={x,y}
-                add(2,x,y,is(label,"string") and label or service[2],field(node,"nodeID"))
-            end
-        end
-    end
-    local area=read(C_AreaPoiInfo and C_AreaPoiInfo.GetAreaPOIForMap,map)
-    if is(area,"table") then
-        for _,key in ipairs(area) do
-            if id(key) then
-                local p=read(C_AreaPoiInfo.GetAreaPOIInfo,map,key)
-                local atlas=field(p,"atlasName")
-                local kind=is(atlas,"string") and poiByAtlas[atlas:lower()]
-                if kind then
-                    local x,y=vec(field(p,"position"));local label=field(p,"name")
-                    add(kind,x,y,is(label,"string") and label or service[kind] or "Meeting stone",key)
-                end
-            end
-        end
-    end
-    local faction=read(UnitFactionGroup,"player")
-    local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
-    local pack=AT.ObservedTownPins
-    for _,p in ipairs(pack and pack[map] or {}) do
-        local kind,key,access,x,y=unpack(p)
-        if (access==0 or access==side) and (kind~=4 or AT.db and AT.db.showObservedQuestGivers==true) then
-            local nearby=false
-            if kind==2 then
-                for _,c in ipairs(taxiPoints) do
-                    if abs(c[1]-x)<.015 and abs(c[2]-y)<.015 then nearby=true;break end
-                end
-            end
-            if not nearby then
-                add(kind,x,y,service[kind],key,"observed")
-            end
-        end
-    end
-    return list
-end
-AT.GetStandaloneMapPins=snapshot
+AT.GetStandaloneMapPins=function(map) return startPoints(map,true) end
 
-local meanings={ start="Available quest", objective="Active objective", turnin="Ready to turn in",[5]="Meeting stone" }
 local function hidePool(pool)
     for _,b in ipairs(pool) do b:Hide();b.atPin=nil end
 end
@@ -221,12 +116,10 @@ local function makeButton(overlay,pool,i,mouse)
                 local p=self.atPin
                 if not p or not GameTooltip then return end
                 GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(p.title)
-                GameTooltip:AddLine((meanings[p.kind] or service[p.kind]) or "",.87,.79,.64)
+                GameTooltip:AddLine("Available quest",.87,.79,.64)
                 GameTooltip:AddLine(("%.1f, %.1f"):format(p.x*100,p.y*100),.82,.85,.9)
-                if p.report=="known-start" then
+                if p.known then
                     GameTooltip:AddLine("Recorded quest start. Eligibility may vary.",.82,.85,.9,true)
-                elseif p.report then
-                    GameTooltip:AddLine(p.kind==4 and "Previously observed here. Availability not verified." or "Approximate interaction location; access may vary.",.82,.85,.9,true)
                 end
                 GameTooltip:Show()
             end)
@@ -241,10 +134,10 @@ local function makeButton(overlay,pool,i,mouse)
 end
 local function put(overlay,pool,i,p,anchor,dx,dy,mouse)
     local b=makeButton(overlay,pool,i,mouse)
-    local s=symbols[p.kind]
+    local r,g,a=1,.77,.2
     b.atPin=p
-    b.glyph:SetText(s[1]);b.glyph:SetTextColor(s[2],s[3],s[4])
-    b.rim:SetColorTexture(s[2]*.68,s[3]*.68,s[4]*.68,.95)
+    b.glyph:SetText("!");b.glyph:SetTextColor(r,g,a)
+    b.rim:SetColorTexture(r*.68,g*.68,a*.68,.95)
     b:ClearAllPoints();b:SetPoint("CENTER",overlay,anchor,dx,dy);b:Show()
 end
 local function mapCoordinates(map)
@@ -305,8 +198,8 @@ local function worldMapTick()
         end)
     end
     local n=0
-    for _,p in ipairs(snapshot(mapID)) do
-        if not p.quest or not native[p.quest] then
+    for _,p in ipairs(AT.GetStandaloneMapPins(mapID)) do
+        if not native[p.quest] then
             n=n+1;put(world,worldButtons,n,p,"TOPLEFT",p.x*w,-p.y*h,true)
         end
     end

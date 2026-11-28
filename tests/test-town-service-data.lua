@@ -49,6 +49,10 @@ local function menu(map,role,group)
 end
 assert(count(AT.TownGuardMenu)==5 and not AT.TownGuardMenu[1457],
     "there is no observed Darnassus menu snapshot; do not fabricate guard evidence")
+assert(#AT.TownClassicGuardMenu[1457]==11)
+assert(byID[4172].vendor.name=="Anadyia" and byID[4175].vendor.name=="Vinasia" and byID[4234].vendor.name=="Andrus")
+assert(byID[6735].innkeeper.name=="Innkeeper Saelienne" and byID[10056].stable.name=="Alassin"
+    and byID[11866].weapon.name=="Ilyenia Moonfire" and byID[4241].general and byID[4229].general and byID[4220].reagent)
 assert(menu(1453,"harbor") and menu(1453,"officer") and menu(1453,"gallery")==nil)
 assert(menu(1455,"transit","Deeprun Tram").submenu~=true)
 assert(menu(1454,"profession","Cooking").submenu==true)

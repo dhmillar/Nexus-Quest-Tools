@@ -648,20 +648,11 @@ function AT.GetQuestHUDManualFocus()
         return manualHUDQuest
     end
 end
-local function yieldNativeWaypoint()
-    if AT.UntrackTownService then AT.UntrackTownService(false) end
-    if S and AT.GetSelectedUserWaypoint and AT.GetSelectedUserWaypoint() then
-        -- Selecting a quest is explicit. Keep the placed pin, but stop
-        -- super-tracking it so the quest selection takes effect at once.
-        call(S.SetSuperTrackedUserWaypoint,false)
-    end
-end
 function AT.ToggleQuestHUDManualFocus(id)
     if manualHUDQuest==id and validID(id) then
         retiringManual,manualHUDQuest,manualWasReady,manualFromMap=manualHUDQuest,nil,nil,nil
     elseif manualEligible(id) then
         manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),nil
-        yieldNativeWaypoint()
     else return false end
     AT.RefreshQuests()
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
@@ -672,7 +663,6 @@ end
 -- selection; closing the map must not cancel explicit navigation.
 function AT.FocusQuestFromWorldMap(id)
     if not manualEligible(id,true) then return false end
-    yieldNativeWaypoint()
     if manualHUDQuest==id and manualFromMap and AT.GetQuestHUDManualFocus() then
         if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
         return true
@@ -687,9 +677,9 @@ local function run()
     local db = AT.db
     if not db or not Q or (InCombatLockdown and InCombatLockdown()) then return end
     if not db.enabled then manualHUDQuest,manualWasReady,retiringManual,manualFromMap=nil,nil,nil,nil; release(); return end
-    if AT.GetSelectedUserWaypoint and AT.GetSelectedUserWaypoint() then return end
-    if AT.GetLevelGuideRoutePoint and call(AT.GetLevelGuideRoutePoint)
-        and not (manualFromMap and AT.GetQuestHUDManualFocus()) then return end
+    local hasWaypoint=AT.HasPriorityWaypoint or AT.GetSelectedUserWaypoint
+    if hasWaypoint and hasWaypoint() then return end
+    if AT.GetLevelGuideRoutePoint and call(AT.GetLevelGuideRoutePoint) then return end
     if manualHUDQuest and not AT.GetQuestHUDManualFocus() then
         retiringManual,manualHUDQuest,manualWasReady,manualFromMap=manualHUDQuest,nil,nil,nil
     end
@@ -796,10 +786,10 @@ end
 -- watch list is full or the UI watch API has not caught up with the queue.
 function AT.GetQuestNavigationID()
     if not Q or not AT.db or not AT.db.enabled then return end
-    local mapManual=manualFromMap and AT.GetQuestHUDManualFocus()
-    if mapManual then return mapManual,"hud" end
     local guideQuest=call(AT.GetLevelGuideRoutePoint)
     if validID(guideQuest) then return guideQuest,"guide" end
+    local mapManual=manualFromMap and AT.GetQuestHUDManualFocus()
+    if mapManual then return mapManual,"hud" end
     local manual=AT.GetQuestHUDManualFocus()
     if manual then return manual,"hud" end
     local order = trackingOrder()
@@ -1437,7 +1427,7 @@ function AT.InitQuests()
         "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_MAP_CHANGED",
         "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA",
         "QUEST_ACCEPTED", "QUEST_COMPLETE", "QUEST_FINISHED", "QUEST_LOG_UPDATE",
-        "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED",
+        "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "USER_WAYPOINT_UPDATED",
     }
     for _, e in ipairs(events) do pcall(frame.RegisterEvent, frame, e) end
     C_Timer.NewTicker(1.5, AT.RefreshQuests)

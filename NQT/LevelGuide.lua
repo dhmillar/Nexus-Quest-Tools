@@ -1189,6 +1189,13 @@ local function stopGiver(clear)
     refreshRoute()
     if render then render() end
 end
+function AT.IsLevelGuideNativeWaypoint(point)
+    local g=trackedGiver
+    return point and g and g.native and sameWaypoint(g) or false
+end
+function AT.UntrackLevelGuideWaypoint()
+    if trackedGiver then stopGiver(false) end
+end
 function AT.GetLevelGuideRoutePoint()
     local g=trackedGiver
     if not g or g.pickup then return end
@@ -2377,10 +2384,9 @@ local function buildWindow()
             if (event=="QUEST_ACCEPTED" and ((positive(second) and second or qid)==tracking.id))
                 or (event=="QUEST_TURNED_IN" and qid==tracking.id) then stopGiver(true)
             elseif event=="USER_WAYPOINT_UPDATED" and tracking.native and not sameWaypoint(tracking) then stopGiver(false)
-            elseif event=="SUPER_TRACKING_CHANGED" then
+            elseif event=="SUPER_TRACKING_CHANGED" and not tracking.native then
                 local selected=safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
-                if tracking.native and safe(C_SuperTrack and C_SuperTrack.IsSuperTrackingUserWaypoint)==false
-                    or positive(selected) and selected~=tracking.prior then stopGiver(false) end
+                if positive(selected) and selected~=tracking.prior then stopGiver(false) end
             end
         end
         if event=="QUEST_TURNED_IN" and positive(qid) and AT.char then

@@ -2,7 +2,7 @@ local AT={}
 assert(loadfile("NQT/ForeverTownPins.lua"))("NQT",AT)
 local exact,refs,roles,maps={},AT.TownServiceClassicReference,{},{ }
 for _,p in ipairs(AT.TownServiceData) do exact[p.id..":"..p.role]=true end
-assert(type(refs)=="table" and #refs>=630)
+assert(type(refs)=="table" and #refs>=620)
 local function count(t)local n=0;for _ in pairs(t) do n=n+1 end;return n end
 local ids,placed={},{}
 for _,p in ipairs(refs) do
@@ -17,7 +17,7 @@ for _,p in ipairs(refs) do
 end
 assert(count(maps)>=34 and count(ids)>=465)
 assert(placed["5111:innkeeper:1455"].faction==1 and placed["5111:innkeeper:1455"].x>.16 and placed["5111:innkeeper:1455"].x<.21,"Ironforge Innkeeper Firebrew")
-assert(placed["10056:stable:1457"].faction==1,"Darnassus stable master Alassin")
+assert(exact["10056:stable"],"Alassin upgraded from Classic to a current Forever sighting")
 assert(not placed["7942:vendor:1444"] and not placed["7736:innkeeper:1444"],"never substitute a confirmed Feathermoon pin")
 assert(roles.stable and roles.class and roles.profession and roles.bank and roles.flight and roles.innkeeper)
 print(("PASS %d historical reference rows for %d exact IDs on %d calibrated zone maps"):format(#refs,count(ids),count(maps)))

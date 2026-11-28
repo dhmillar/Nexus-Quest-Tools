@@ -238,7 +238,41 @@ function AT.HideWorldQuestRoute()
     if overlay then overlay:Hide() end
 end
 
+local waypointControl,waypointHost
+function AT.UpdateWorldWaypointControl()
+    local map=WorldMapFrame
+    local _,m=mapWiseSurface(map)
+    local host=m and m.view or map
+    local show=AT.db and AT.db.enabled~=false and CreateFrame and UIParent
+        and host and call(host.IsVisible,host) and call(AT.HasNavigationWaypoint)
+    if not show then
+        if waypointControl then waypointControl:Hide() end
+        return
+    end
+    if not waypointControl then
+        waypointControl=CreateFrame("Button",nil,host,"UIPanelButtonTemplate")
+        waypointControl:SetSize(122,23)
+        waypointControl:SetText("Clear Waypoint")
+        waypointControl:SetScript("OnClick",function()
+            if call(AT.ClearNavigationWaypoint)~=true then
+                if UIErrorsFrame then call(UIErrorsFrame.AddMessage,UIErrorsFrame,"Couldn't clear the waypoint. Try again.",1,.3,.2) end
+            end
+            AT.UpdateWorldWaypointControl()
+        end)
+    end
+    if waypointHost~=host then
+        waypointHost=host
+        waypointControl:SetParent(host)
+        waypointControl:SetFrameStrata("TOOLTIP")
+        waypointControl:SetFrameLevel(host:GetFrameLevel()+10)
+        waypointControl:ClearAllPoints()
+        waypointControl:SetPoint("BOTTOMRIGHT",host,"BOTTOMRIGHT",-24,39)
+    end
+    waypointControl:Show()
+end
+
 function AT.RenderWorldQuestRoute(status,quest,snapshot)
+    AT.UpdateWorldWaypointControl()
     local nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
     local map=WorldMapFrame

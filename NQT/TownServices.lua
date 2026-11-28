@@ -100,12 +100,23 @@ local function classOfTitle(title)
 end
 local aliases={food="vendor",general="vendor",ammunition="vendor",reagent="vendor",weapons="vendor",armor="vendor"}
 local index
+local function displayName(name)
+    if type(name)~="string" or name=="" or name:match("^%?+$") then return end
+    local locale=call(GetLocale) or "enUS"
+    -- The Western client fonts cannot render unrelated East Asian samples.
+    if locale~="koKR" and locale~="zhCN" and locale~="zhTW" and name:find("[\227-\237]") then return end
+    return name
+end
 local function dataset()
     if index then return index end
-    local list,byMap,seen={}, {}, {}
+    local list,byMap,seen,exactNames={}, {}, {}, {}
+    for _,r in ipairs(AT.TownServiceData or {}) do
+        if r.id and not r.object and displayName(r.name) then exactNames[r.id]=r.name end
+    end
     local function add(map,id,name,role,x,y,faction,group,capital,shop)
         if not byRole[role] or not point(map,x,y) then return end
-        if type(name)~="string" or name=="" then
+        name=exactNames[id] or displayName(name) or (id and displayName(nameFor(id)))
+        if not name then
             if not id or id==0 then return end
             name=byRole[role][2].." #"..id
         end
@@ -353,13 +364,30 @@ function AT.FindTownServices(role,group)
     local out,seen={},{}
     local filter=clean(group)
     local function collect(rows)
-    for _,r in ipairs(rows or {}) do
-        if inGroup(r,filter) then
-            local k=r.id and r.id>0 and ("I:"..r.id) or ("N:"..clean(r.name))
-            if r.role=="mailbox" then k=k..":"..r.map..":"..math.floor(r.x*160)..":"..math.floor(r.y*160) end
-            if not seen[k] then out[#out+1]=r;seen[k]=true end
+        local named={}
+        for _,r in ipairs(rows or {}) do
+            if r.id and r.id>0 and r.role~="mailbox" and inGroup(r,filter) then
+                local k=clean(r.name)
+                local points=named[k] or {};named[k]=points;points[#points+1]=r
+            end
         end
-    end
+        for _,r in ipairs(rows or {}) do
+            if inGroup(r,filter) then
+                local hasID=r.id and r.id>0
+                local name=clean(r.name)
+                local k=hasID and ("I:"..r.id) or ("N:"..name)
+                if not hasID or r.role=="mailbox" then
+                    k=k..":"..r.map..":"..math.floor(r.x*160)..":"..math.floor(r.y*160)
+                end
+                local duplicate=false
+                if not hasID and r.role~="mailbox" then
+                    for _,p in ipairs(named[name] or {}) do
+                        if p.map==r.map and (p.x-r.x)^2+(p.y-r.y)^2<=.012^2 then duplicate=true;break end
+                    end
+                end
+                if not duplicate and not seen[k] then out[#out+1]=r;seen[k]=true end
+            end
+        end
     end
     collect(lists[role])
     if #out==0 and lists.classicReferences then collect(lists.classicReferences[role]) end
@@ -415,6 +443,7 @@ local function ownedPin(current)
 end
 function AT.GetTownServiceWaypoint()
     if not tracked or AT.db and AT.db.enabled==false or call(IsInInstance)==true then return end
+    if same(tracked,tracked.stock) and not same(tracked,nativeWaypoint()) then return end
     return tracked
 end
 local render
@@ -538,8 +567,6 @@ function AT.TrackTownService(r)
     tracked={map=r.map,x=r.x,y=r.y,name=r.name}
     if same(r,native) then call(C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint,true) end
     tracked.stock=native
-    tracked.super=call(C_SuperTrack and C_SuperTrack.IsSuperTrackingUserWaypoint)
-    tracked.quest=call(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
     settingWaypoint=nil
     watchArrival(tracked)
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
@@ -553,6 +580,7 @@ local function pinned()
 end
 local function topControls()
     local hasWaypoint=tracked~=nil or ownedPin(nativeWaypoint())~=nil
+        or AT.HasNavigationWaypoint and AT.HasNavigationWaypoint()
     clearButton:SetShown(hasWaypoint)
     local right=pinned() and 39 or 70
     header:ClearAllPoints()
@@ -573,6 +601,7 @@ local function appearance()
 end
 local categoryButtons,resultButtons={},{}
 local selected,selectedGroup,collapsed,activeMap,activeCapital,results
+local showUnavailable=false
 local wide,layoutChanging,autoHeight,heightSignature
 local solid="Interface\\Buttons\\WHITE8X8"
 local function backdrop(f,r,g,b)
@@ -677,6 +706,7 @@ render=function()
     local map,capital,zone=AT.GetTownServiceContext()
     if map~=activeMap or capital~=activeCapital then
         activeMap,activeCapital,selected,selectedGroup,results=map,capital,nil,nil,nil
+        showUnavailable=false
     end
     local lists=queryServices()
     local loc=townName(capital,zone,lists)
@@ -703,6 +733,9 @@ render=function()
     listBody:SetWidth(resultColumn)
     local options={}
     local guard=AT.TownGuardMenu and AT.TownGuardMenu[activeCapital or 0]
+    local classicGuard=not guard and AT.TownClassicGuardMenu and AT.TownClassicGuardMenu[activeCapital or 0]
+    guard=guard or classicGuard
+    if classicGuard then subtitle:SetText("Town Services | Classic guard topics") end
     if activeCapital then
         local included={}
         for _,r in ipairs(type(guard)=="table" and guard or {}) do
@@ -715,47 +748,64 @@ render=function()
             for _,c in ipairs(categories) do if not included[c[1]] then options[#options+1]=c end end
         end
     else for _,i in ipairs(localOrder) do options[#options+1]=categories[i] end end
-    fitHeight(#options,showingResults and math.min(#results,140) or 0)
-    local mode={innkeeper="Innkeeper",food="Food and Drink",general="General Goods",vendor="Vendor"}
-    for i=1,#options do
-        local cat=options[i]
-        local b=categoryButtons[i]
-        if not b then
-            b=button(catBody,"",function(self)
-                if self.available then choose(self.role,self.group,true) end
-            end);categoryButtons[i]=b
-            b:SetPoint("TOPLEFT",0,-(i-1)*27);b:SetHeight(24)
-            local ico=b:CreateTexture(nil,"ARTWORK");ico:SetSize(15,15);ico:SetPoint("LEFT",5,0)
-            b.ico=ico
-            b.title:ClearAllPoints();b.title:SetPoint("LEFT",25,0)
-        end
-        b:SetWidth(column-4);b.role,b.group=cat[1],cat[4]
-        b.title:SetText(not activeCapital and mode[cat[1]] or cat[2])
-        b.title:ClearAllPoints();b.title:SetPoint("LEFT",cat[5] and 34 or 25,0)
-        b.title:SetWidth(column-(cat[5] and 40 or 31))
-        if b.title.SetWordWrap then b.title:SetWordWrap(false) end
-        local available=false
+    local live,unavailable={},{}
+    for _,cat in ipairs(options) do
         local filter=clean(cat[4])
+        local available=false
         for _,r in ipairs(lists[cat[1]] or {}) do if inGroup(r,filter) then available=true;break end end
         if not available and lists.classicReferences then
             for _,r in ipairs(lists.classicReferences[cat[1]] or {}) do if inGroup(r,filter) then available=true;break end end
         end
+        local set=available and live or unavailable
+        set[#set+1]={cat=cat,available=available}
+    end
+    if #unavailable>0 then
+        if showUnavailable then for _,r in ipairs(unavailable) do live[#live+1]=r end end
+        live[#live+1]={cat={"",("%s unavailable (%d)"):format(showUnavailable and "Hide" or "Show",#unavailable)},
+            toggle=true,available=true}
+    end
+    fitHeight(#live,showingResults and math.min(#results,140) or 0)
+    local mode={innkeeper="Innkeeper",food="Food and Drink",general="General Goods",vendor="Vendor"}
+    for i,entry in ipairs(live) do
+        local cat=entry.cat
+        local b=categoryButtons[i]
+        if not b then
+            b=button(catBody,"",function(self)
+                if self.toggle then showUnavailable=not showUnavailable;render()
+                elseif self.available then choose(self.role,self.group,true) end
+            end);categoryButtons[i]=b
+            b:SetPoint("TOPLEFT",0,-(i-1)*27)
+            local ico=b:CreateTexture(nil,"ARTWORK");ico:SetSize(15,15);ico:SetPoint("LEFT",5,0)
+            b.ico=ico
+            b.title:ClearAllPoints();b.title:SetPoint("LEFT",25,0)
+        end
+        b:SetWidth(column-4);b:SetHeight(entry.toggle and 19 or 24)
+        b.role,b.group,b.toggle=cat[1],cat[4],entry.toggle
+        b.title:SetText(not activeCapital and mode[cat[1]] or cat[2])
+        b.title:ClearAllPoints();b.title:SetPoint("LEFT",entry.toggle and 7 or cat[5] and 34 or 25,0)
+        b.title:SetWidth(column-(cat[5] and 40 or 31))
+        if b.title.SetWordWrap then b.title:SetWordWrap(false) end
+        local available=entry.available
         b.available=available
         b:SetEnabled(available)
-        if available then
+        if entry.toggle then
+            b.title:SetTextColor(.62,.60,.53)
+            b:SetBackdropColor(.075,.075,.075,.96)
+        elseif available then
             b.title:SetTextColor(selected==cat[1] and selectedGroup==cat[4] and 1 or .86,.76,.47)
             b:SetBackdropColor(.11,.081,.051,.98)
         else
             b.title:SetTextColor(.40,.40,.40)
             b:SetBackdropColor(.075,.075,.075,.96)
         end
-        b.ico:SetTexture("Interface\\Icons\\"..cat[3])
+        b.ico:SetShown(not entry.toggle)
+        if cat[3] then b.ico:SetTexture("Interface\\Icons\\"..cat[3]) end
         b.ico:SetDesaturated(not available)
         b.ico:SetAlpha(available and 1 or .45)
         b:Show()
     end
-    for i=#options+1,#categoryButtons do categoryButtons[i]:Hide() end
-    catBody:SetHeight(math.max(1,#options*27))
+    for i=#live+1,#categoryButtons do categoryButtons[i]:Hide() end
+    catBody:SetHeight(math.max(1,#live*27))
     local list=showingResults and results or {}
     local shown=math.min(#list,140)
     for i=1,shown do
@@ -840,7 +890,10 @@ local function setup()
         remember();window:Hide()
     end)
     closeButton:SetPoint("TOPRIGHT",-9,-8);closeButton:SetSize(26,25)
-    clearButton=button(window,"Clear waypoint",function()stopTrack(true)end)
+    clearButton=button(window,"Clear waypoint",function()
+        if AT.ClearNavigationWaypoint then AT.ClearNavigationWaypoint() else stopTrack(true) end
+        topControls()
+    end)
     clearButton:SetPoint("RIGHT",minimize,"LEFT",-4,0);clearButton:SetSize(25,25)
     clearButton.title:Hide()
     local clearIcon=clearButton:CreateTexture(nil,"ARTWORK")
@@ -896,11 +949,8 @@ local function setup()
         if not settingWaypoint and (e=="USER_WAYPOINT_UPDATED" or e=="SUPER_TRACKING_CHANGED") then
             local marker=nativeWaypoint()
             ownedPin(marker)
-            local super=call(C_SuperTrack and C_SuperTrack.IsSuperTrackingUserWaypoint)
-            local quest=call(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
-            if tracked and ((marker or tracked.stock) and not same(marker,tracked.stock)
-                or super~=nil and tracked.super~=nil and super~=tracked.super
-                or finite(quest) and quest>0 and quest~=tracked.quest) then stopTrack(false)
+            if tracked and e=="USER_WAYPOINT_UPDATED"
+                and ((marker or tracked.stock) and not same(marker,tracked.stock)) then stopTrack(false)
             elseif window:IsShown() then topControls() end
         end
         if e=="ZONE_CHANGED" or e=="ZONE_CHANGED_NEW_AREA" or e=="PLAYER_ENTERING_WORLD" or e=="ZONE_CHANGED_INDOORS" then

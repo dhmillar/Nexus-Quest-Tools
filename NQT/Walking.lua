@@ -21,18 +21,17 @@ local function clean(v)
     return not issecretvalue or not issecretvalue(v)
 end
 
-function AT.GetSelectedUserWaypoint()
-    if AT.GetTownServiceWaypoint then
-        local town=AT.GetTownServiceWaypoint()
-        if goodPlace(town) then return town end
-    end
-    local map,track=C_Map,C_SuperTrack
-    if not (map and type(map.GetUserWaypoint)=="function" and track
-        and type(track.IsSuperTrackingUserWaypoint)=="function") then return end
+local function safe(fn,...)
+    if type(fn)~="function" then return end
+    local ok,a,b,c=pcall(fn,...)
+    if ok then return a,b,c end
+end
+
+-- On Forever a native pin can still be placed after Blizzard switches which
+-- thing is super-tracked. Placement, not super-tracking, owns navigation.
+function AT.GetNativeUserWaypoint()
     local ok,id,x,y=pcall(function()
-        local selected=track.IsSuperTrackingUserWaypoint()
-        if not clean(selected) or selected~=true then return end
-        local pin=map.GetUserWaypoint()
+        local pin=C_Map and C_Map.GetUserWaypoint and C_Map.GetUserWaypoint()
         if not clean(pin) or not pin then return end
         local pos=pin.position
         if not clean(pos) or not pos then return end
@@ -43,14 +42,113 @@ function AT.GetSelectedUserWaypoint()
     if ok and goodPlace(point) then return point end
 end
 
+local function nativePresent(point)
+    return point~=nil or safe(C_Map and C_Map.HasUserWaypoint)==true
+end
+
+local function townWaypoint()
+    local p=safe(AT.GetTownServiceWaypoint)
+    if goodPlace(p) then return p end
+end
+
+function AT.GetSelectedUserWaypoint()
+    local pin=AT.GetNativeUserWaypoint()
+    if nativePresent(pin) then return pin end
+    return townWaypoint()
+end
+
+function AT.HasNavigationWaypoint()
+    return nativePresent(AT.GetNativeUserWaypoint()) or townWaypoint()~=nil
+        or safe(AT.GetLevelGuideRoutePoint)~=nil
+end
+
+function AT.HasPriorityWaypoint()
+    return nativePresent(AT.GetNativeUserWaypoint()) or townWaypoint()~=nil
+end
+
 function AT.GetWalkingNavigationID()
+    local pin=AT.GetNativeUserWaypoint()
     local source=AT.GetQuestNavigationID or AT.GetFocusedQuestID
-    local id,kind
-    if source then id,kind=source() end
-    if AT.GetTownServiceWaypoint and AT.GetTownServiceWaypoint() then return WAYPOINT_ID,"waypoint" end
-    if kind=="guide" then return id,kind end
-    if AT.GetSelectedUserWaypoint() then return WAYPOINT_ID,"waypoint" end
-    return id,kind
+    if nativePresent(pin) then
+        local guide=safe(AT.IsLevelGuideNativeWaypoint,pin)
+        if guide then
+            local id=safe(AT.GetLevelGuideRoutePoint)
+            if finite(id) and id>0 then return id,"guide" end
+        end
+        return WAYPOINT_ID,"waypoint"
+    end
+    if townWaypoint() then return WAYPOINT_ID,"waypoint" end
+    if source then return source() end
+end
+
+local clearing,arrivalPin,arrivalSamples
+function AT.ClearNavigationWaypoint()
+    if clearing then return false end
+    clearing=true
+    if nativePresent(AT.GetNativeUserWaypoint()) then
+        safe(C_Map and C_Map.ClearUserWaypoint)
+        if nativePresent(AT.GetNativeUserWaypoint()) then
+            clearing=nil
+            return false
+        end
+    end
+    safe(AT.UntrackTownService,true)
+    safe(AT.UntrackLevelGuideWaypoint)
+    arrivalPin,arrivalSamples,clearing=nil,nil,nil
+    safe(AT.RefreshQuests)
+    safe(AT.RefreshQuestRoute)
+    return true
+end
+
+local function waypointDistance(pin)
+    if safe(IsInInstance)==true or safe(UnitOnTaxi,"player")==true or safe(IsFlying)==true then return end
+    local map=C_Map
+    local id=safe(map and map.GetBestMapForUnit,"player")
+    if not finite(id) then return end
+    local me=safe(map.GetPlayerMapPosition,id,"player")
+    local x,y=safe(me and clean(me) and me.GetXY,me)
+    if not goodPlace({map=id,x=x,y=y}) then return end
+    if id==pin.map then
+        local w,h=safe(map.GetMapWorldSize,id)
+        if finite(w) and finite(h) and w>0 and h>0 then
+            return math.sqrt(((x-pin.x)*w)^2+((y-pin.y)*h)^2)
+        end
+    end
+    if not CreateVector2D then return end
+    local w1,p1=safe(map.GetWorldPosFromMapPos,id,me)
+    local w2,p2=safe(map.GetWorldPosFromMapPos,pin.map,CreateVector2D(pin.x,pin.y))
+    if not finite(w1) or not finite(w2) or w1~=w2 then return end
+    local ax,ay=safe(p1 and clean(p1) and p1.GetXY,p1)
+    local bx,by=safe(p2 and clean(p2) and p2.GetXY,p2)
+    if finite(ax) and finite(ay) and finite(bx) and finite(by) then
+        return math.sqrt((ax-bx)^2+(ay-by)^2)
+    end
+end
+
+-- A cross-wall detour is not arrival, even if the pin is close in a straight
+-- line. Without a verified path, require the player to reach the pin itself.
+function AT.UpdateNativeWaypointArrival()
+    if not AT.db or AT.db.enabled==false or clearing then return end
+    local pin=AT.GetNativeUserWaypoint()
+    if pin then
+        local yards=waypointDistance(pin)
+        if finite(yards) and yards<=8 then
+            local remaining=safe(AT.GetWaypointWalkingDistance,pin)
+            local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
+            if (known and remaining>=0 and remaining<=10) or (not known and yards<=3) then
+                if not arrivalPin or pin.map~=arrivalPin.map or pin.x~=arrivalPin.x or pin.y~=arrivalPin.y then
+                    arrivalSamples=0
+                end
+                arrivalPin=pin;arrivalSamples=(arrivalSamples or 0)+1
+                if arrivalSamples>=2 then
+                    arrivalSamples=0
+                    return AT.ClearNavigationWaypoint()
+                end
+                return
+            end
+        end
+    end
+    arrivalPin,arrivalSamples=nil,nil
 end
 
 local function time()

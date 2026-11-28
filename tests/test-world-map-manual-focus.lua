@@ -105,7 +105,7 @@ print("PASS native world-map pin and log row preserve explicit turn-in tracking 
 -- Placing and explicitly selecting a pin yields native auto-focus without
 -- deleting the pin; a later actual quest selection restores quest routing.
 assert(loadfile("NQT/Walking.lua"))("NQT",AT)
-local selected=true
+local selected=false
 local waypoint={uiMapID=1,position={GetXY=function()return .7,.8 end}}
 C_Map.GetUserWaypoint=function()return waypoint end
 C_SuperTrack.IsSuperTrackingUserWaypoint=function()return selected end
@@ -115,5 +115,7 @@ AT.RefreshQuests()
 local _,origin=AT.GetWalkingNavigationID()
 assert(current==0 and origin=="waypoint","periodic auto-focus must not steal a tracked waypoint")
 assert(AT.FocusQuestFromWorldMap(12))
-assert(not selected and AT.GetWalkingNavigationID()==12 and C_Map.GetUserWaypoint()==waypoint)
-print("PASS native auto-focus respects the user's tracked waypoint; clicking a quest stops tracking, not placement")
+assert(not selected and AT.GetWalkingNavigationID()==-1 and C_Map.GetUserWaypoint()==waypoint)
+C_Map.ClearUserWaypoint=function()waypoint=nil end
+assert(AT.ClearNavigationWaypoint() and AT.GetWalkingNavigationID()==12)
+print("PASS placed waypoint wins during native auto-focus and quest clicks, then resumes the requested quest when cleared")

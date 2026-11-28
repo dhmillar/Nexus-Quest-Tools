@@ -1,6 +1,7 @@
 local AT={db={enabled=true},TownServiceData={
     {map=10,id=11,name="Far local shop",role="vendor",x=.81,y=.5,faction=0},
     {map=10,id=12,name="General provisions",role="general",x=.58,y=.5,faction=1},
+    {map=10,id=31,name="Local grocer",role="food",x=.59,y=.5,faction=1},
     {map=10,id=13,name="Wrong faction repair",role="repair",x=.51,y=.5,faction=2},
     {map=10,id=14,name="Neighbor repair",role="repair",x=.68,y=.5,faction=1},
     {map=11,id=15,name="Closer in the same world",role="repair",x=.54,y=.5,faction=1},
@@ -100,12 +101,23 @@ end
 local function click(s)
     local b=assert(button(s),s);b.scripts.OnClick(b)
 end
+local function unavailable(prefix)
+    for n=1,60 do
+        local b=button(("%s unavailable (%d)"):format(prefix,n))
+        if b then return b end
+    end
+end
+local function toggleUnavailable(prefix)
+    local b=assert(unavailable(prefix));b.scripts.OnClick(b)
+end
 
 local verified={}
 assert(loadfile("NQT/ForeverTownPins.lua"))("NQT",verified)
 for _,r in ipairs(verified.TownServiceData) do
-    if r.id==7736 or r.id==7942 or r.id==10293 then table.insert(AT.TownServiceData,r) end
+    if r.id==7736 or r.id==7942 or r.id==10293 or r.city==1457 then table.insert(AT.TownServiceData,r) end
 end
+AT.TownClassicGuardMenu=verified.TownClassicGuardMenu
+AT.LevelGuideNPCServices={[1457]={{6,1,.5900,.4605,"Cylania"},{6,1,.5556,.8959,"아나디야"}}}
 AT.TownServiceClassicReference={
     {map=10,id=101,name="Historical inn",role="innkeeper",x=.55,y=.5,faction=0},
     {map=10,id=102,name="Historical repair",role="repair",x=.51,y=.5,faction=0},
@@ -174,7 +186,9 @@ click("+");assert(main.resize and main.w==270 and main.h==395 and main.x==276 an
 assert(AT.db.townServicesWindow.x==276)
 map=500;fire("ZONE_CHANGED")
 local _,cap=AT.GetTownServiceContext()
-assert(cap==1453 and header("Stormwind City") and button("Class Trainer") and button("Mage") and button("Stormwind Harbor"))
+assert(cap==1453 and header("Stormwind City") and button("Class Trainer") and button("Mage") and not button("Stormwind Harbor"))
+assert(unavailable("Show"),"unavailable services start hidden")
+toggleUnavailable("Show")
 assert(not button("Stormwind Harbor").enabled,"unresolved capital guard choices remain grey and disabled")
 click("Mage")
 assert(button("Stormwind Mage") and button("Back") and button("Class Trainer") and not button("Stormwind Rogue") and not AT.GetTownServiceWaypoint())
@@ -185,7 +199,9 @@ assert(AT.GetTownServiceWaypoint().map==1453 and not pin)
 fire("USER_WAYPOINT_UPDATED")
 assert(AT.GetTownServiceWaypoint(),"an unchanged stock event does not clear an addon-only waypoint")
 quest=7;fire("SUPER_TRACKING_CHANGED")
-assert(not AT.GetTownServiceWaypoint(),"a new native quest selection overrides an addon-only waypoint")
+assert(AT.GetTownServiceWaypoint() and AT.GetWalkingNavigationID()==-1,"a native quest selection cannot replace an active addon waypoint")
+click("Clear waypoint")
+assert(not AT.GetTownServiceWaypoint())
 click("Back")
 assert(button("Class Trainer") and not button("Stormwind Mage") and main.w==270,"hide results and return to the saved narrow width")
 click("Stormwind Harbor")
@@ -299,8 +315,10 @@ do
     pin=UiMapPoint.CreateFromCoordinates(10,.7,.5)
     AT.char.townServicePin={map=10,x=.62,y=.5}
     AT.RefreshTownServicesWindow()
-    assert(pin and not AT.char.townServicePin and not button("Clear waypoint"),"a changed manual pin is never considered owned")
-    print("PASS header clear removes active and retained owned service pins without touching quest or manual waypoints")
+    assert(pin and not AT.char.townServicePin and button("Clear waypoint"),"a changed manual pin is not owned but can be cleared explicitly")
+    click("Clear waypoint")
+    assert(not pin and not button("Clear waypoint"),"explicit clear includes manual pins")
+    print("PASS header clear removes active and retained service pins and explicitly selected manual pins")
 end
 
 
@@ -332,8 +350,25 @@ do
         AT.TownGuardMenu[1453][#AT.TownGuardMenu[1453]+1]={role="class",label="Guard topic "..i,group="other "..i}
     end
     map=500;fire("ZONE_CHANGED_NEW_AREA")
+    assert(main.h<800 and unavailable("Show"),"hidden unavailable services do not consume panel height")
+    toggleUnavailable("Show")
     assert(main.h>800 and main.h<1000,"town list should auto-fit a tall category set within the screen")
     map=10;fire("ZONE_CHANGED_NEW_AREA")
     assert(main.h==286,"a shorter area returns to compact height")
     print("PASS repair discovery including delayed merchant API, right-aligned nearest-first distances, and auto-fit by city size")
+end
+
+do
+    map,x,y=1457,.60,.45
+    fire("ZONE_CHANGED_NEW_AREA")
+    assert(header("Darnassus") and header("Town Services | Classic guard topics"))
+    assert(button("The Inn") and button("Stable Master") and button("Weapon Master"))
+    toggleUnavailable("Show")
+    assert(not button("Zeppelin") and not button("Deeprun Tram") and not button("Transportation"),
+        "unrelated transit options never enter the Darnassus directory")
+    local seen={}
+    for _,r in ipairs(AT.FindTownServices("vendor")) do seen[r.name]=(seen[r.name] or 0)+1 end
+    assert(seen.Cylania==1 and seen.Anadyia==1 and seen.Vinasia==1 and seen.Andrus==1 and not seen["아나디야"],
+        "duplicate legacy map pins and mixed locales cannot leak into Darnassus results")
+    print("PASS Darnassus Classic topics, current role sightings, and canonical name/identity")
 end

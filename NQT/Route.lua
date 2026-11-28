@@ -807,15 +807,21 @@ function AT.InitQuestRoute()
     pcall(makeMeter)
     pcall(makeBearing)
     local observer = CreateFrame("Frame")
+    if observer.RegisterEvent then pcall(observer.RegisterEvent,observer,"USER_WAYPOINT_UPDATED") end
+    observer:SetScript("OnEvent",function()
+        if C_Timer and C_Timer.After then C_Timer.After(0,refresh) end
+    end)
     observer:SetScript("OnUpdate", function(_, dt)
-        if not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false then
-            if routeStatus~="disabled" then refresh() end
-            return
-        end
         elapsed = elapsed + dt
         if elapsed < refreshPeriod then return end
         elapsed = 0
-        refresh()
+        if not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false then
+            if routeStatus~="disabled" then refresh() end
+            if AT.UpdateWorldWaypointControl then pcall(AT.UpdateWorldWaypointControl) end
+        else
+            refresh()
+        end
+        if AT.UpdateNativeWaypointArrival then pcall(AT.UpdateNativeWaypointArrival) end
     end)
     refresh()
 end

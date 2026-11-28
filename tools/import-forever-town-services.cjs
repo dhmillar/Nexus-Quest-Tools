@@ -54,6 +54,10 @@ for(const b of fs.readdirSync(profilesDir).sort()){
  }
 }
 const knownSide=new Map(),seen=[],guard=new Map(),builds=[],shopEvidence=new Set(),rejectedShops=new Set();
+// Exact creature-template ID names from the pinned Classic enUS reference
+// (CMaNGOS classic-db, see ClassicDB.LICENSE.md). Only canonical display
+// names are substituted; positions/services come from observed Forever rows.
+const enUSByID={4172:"Anadyia",4175:"Vinasia",4234:"Andrus"};
 for(const f of fs.readdirSync(npcDir).filter(x=>/^1\.60\.1\.\d+-npcs\.json$/.test(x)).sort()){
  const b=f.split("-")[0]; builds.push(b);
  const n=load(npcDir,f,b,"npcs");
@@ -66,7 +70,7 @@ for(const f of fs.readdirSync(npcDir).filter(x=>/^1\.60\.1\.\d+-npcs\.json$/.tes
   if(!pts.length)continue;
   const observedRoles=new Set(npc.interactions??[]);
   let profile=profiles.get(id);
-  const name=profile?.name??npc.name,title=profile?.title??"", rawGroups=Object.values(npc.options??{}).map(r=>r.name).filter(validName);
+  const name=profile?.name??enUSByID[id]??npc.name,title=profile?.title??"", rawGroups=Object.values(npc.options??{}).map(r=>r.name).filter(validName);
   if(!validName(name)||/^(?:basket|crate|chest|sack|barrel|package|bottle|box) (?:of|with)\b/i.test(name)||badBody.has(id))continue;
   for(const city of new Set(pts.map(p=>p.uiMap))){
    if(capital[city]?.[2]!==Number(id))continue;
