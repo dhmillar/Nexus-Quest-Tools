@@ -265,3 +265,66 @@ AT.db.petBarEnabled=false
 AT.RefreshPetBar()
 for _,key in ipairs(writes) do assert(key=="nameplateShowFriendlyPlayerPets") end
 print("PASS Pet Bar: bright green and red threshold, exact pet anchor, pet-only category lease and restoration, confirmed friendly pet filtering and instance guards")
+
+
+local ownWatcher,ownBar=watcher,bar
+local sameNamePlayer,sameNameNPC,named2,unnamed=plate("nameplate15"),plate("nameplate16"),plate("nameplate17"),plate("nameplate18")
+local names={nameplate9="Cat",nameplate10="Cat",nameplate15="Cat",nameplate16="Cat",nameplate17="Cat",nameplate18="Catalyst"}
+local teamHealth={nameplate9=49,nameplate17=75,nameplate18=100}
+local g=UnitGUID
+function UnitGUID(token)
+    if token=="nameplate17" or token=="nameplate18" then return "Pet-0-0-0-0-22-"..token end
+    return g(token)
+end
+function UnitIsPlayer(token)return token=="nameplate15" end
+function UnitIsOtherPlayersPet(token)return token=="nameplate9" or token=="nameplate10" end
+function UnitCanAttack(_,token)return token=="nameplate10" end
+function UnitName(token)return token=="pet" and sample.name or names[token] end
+function UnitHealth(token)return token=="pet" and sample.health or teamHealth[token] end
+function UnitHealthMax(token)return 100 end
+local barsByPlate={}
+local originalCreate=CreateFrame
+function CreateFrame(kind,...)
+    local f=originalCreate(kind,...)
+    if kind=="StatusBar" then
+        local setPoint=f.SetPoint
+        function f:SetPoint(point,owner,...)setPoint(self,point,owner,...);if owner~=UIParent then barsByPlate[owner]=self end end
+    end
+    return f
+end
+sample.present=false
+listed={other,enemy,npc,sameNamePlayer,sameNameNPC,named2,unnamed}
+local applied=AT.SetFriendlyPetBarNames(" CAT, cat,, Other Name ")
+assert(applied=="CAT, Other Name" and AT.db.petBarEnabled==false)
+local namedWatcher=watcher
+assert(namedWatcher~=ownWatcher and other.UnitFrame.a==.72)
+assert(barsByPlate[other].value==49 and barsByPlate[other].red and barsByPlate[other].petName.text=="Cat")
+assert(barsByPlate[named2].value==75 and barsByPlate[named2].green==1)
+assert(not barsByPlate[enemy] and not barsByPlate[sameNamePlayer] and not barsByPlate[sameNameNPC] and not barsByPlate[unnamed])
+AT.db.petBarShowPercent=false
+AT.db.petBarWidth=112
+AT.db.petBarHeight=14
+teamHealth.nameplate9=70
+AT.RefreshPetBar()
+assert(barsByPlate[other].value==70 and barsByPlate[other].label.text=="" and barsByPlate[other].width==112 and barsByPlate[other].height==14)
+assert(barsByPlate[named2].label.text=="" and barsByPlate[named2].width==112 and barsByPlate[named2].height==14)
+teamHealth.nameplate9=10
+namedWatcher.onUpdate(namedWatcher,.15)
+assert(barsByPlate[other].value==10 and barsByPlate[other].red and barsByPlate[other].label.text=="")
+namedWatcher.onEvent(namedWatcher,"NAME_PLATE_UNIT_REMOVED","nameplate9")
+assert(not barsByPlate[other].shown and not barsByPlate[other].point)
+listed={named2,unnamed}
+names.nameplate17="Not Cat"
+namedWatcher.onUpdate(namedWatcher,.15)
+assert(not barsByPlate[named2].shown and not barsByPlate[named2].point)
+AT.SetFriendlyPetBarNames("")
+assert(cv.nameplateShowFriendlyPlayerPets=="0" and not namedWatcher.onUpdate and not next(namedWatcher.events))
+sample.present=true; sample.name="Ash"; sample.health=81
+direct=stockPet;listed={stockPet}
+AT.db.petBarEnabled=true
+AT.RefreshPetBar()
+assert(ownBar.shown and ownBar.value==81 and ownBar.width==112 and ownBar.height==14 and ownBar.label.text=="","appearance settings apply to own pet too")
+AT.db.petBarShowPercent=true
+AT.RefreshPetBar()
+assert(ownBar.label.text=="81%")
+print("PASS named friendly pets: optional exact list, multiple matches, update/removal, enemy and same-name NPC/player exclusion, and shared size/percentage settings")

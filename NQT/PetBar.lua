@@ -3,6 +3,8 @@ local bar,events,listening,anchoredPlate,anchoredToken
 local tokenHint,removedPlate,recheck,bootstrapGeneration,cvarRetried
 local healthColorCurve,renderStatus,followElapsed
 local masked={}
+local namedDriver,namedElapsed
+local namedBars,namedCache={},setmetatable({},{__mode="k"})
 local settingMode,leasePending,writing
 local modernPetCVar="nameplateShowFriendlyPlayerPets"
 local legacyPetCVar="nameplateShowFriendlyPets"
@@ -208,7 +210,8 @@ local function createBar()
     bar:Hide()
     return bar
 end
-local function screenAnchor(plate)
+local function screenAnchor(plate,display)
+    display=display or bar
     if not usable(plate) then return false end
     local x,y=safe(plate.GetCenter,plate),safe(plate.GetTop,plate)
     local scale,root=safe(plate.GetEffectiveScale,plate),safe(UIParent.GetEffectiveScale,UIParent)
@@ -217,8 +220,8 @@ local function screenAnchor(plate)
         and finite(w) and finite(h)) then return false end
     x,y=x*scale/root,y*scale/root+3
     if x<0 or x>w or y<0 or y>h then return false end
-    bar:ClearAllPoints()
-    bar:SetPoint("BOTTOM",UIParent,"BOTTOMLEFT",x,y)
+    display:ClearAllPoints()
+    display:SetPoint("BOTTOM",UIParent,"BOTTOMLEFT",x,y)
     return true
 end
 local function bindToPlate(plate,token)
@@ -242,7 +245,17 @@ local function bindToPlate(plate,token)
     anchoredPlate,anchoredToken=plate,token
     return true
 end
-local function paintNativeHealth()
+local function applyAppearance(display)
+    local d=AT.db or {}
+    local w=math.floor(math.max(32,math.min(160,tonumber(d.petBarWidth) or 74))+.5)
+    local h=math.floor(math.max(4,math.min(24,tonumber(d.petBarHeight) or 8))+.5)
+    if display.petWidth~=w or display.petHeight~=h then
+        display:SetSize(w,h)
+        display.petWidth,display.petHeight=w,h
+    end
+    return d.petBarShowPercent~=false
+end
+local function paintNativeHealth(display,unit,showPercent)
     if type(UnitHealthPercent)~="function" or not CurveConstants or not CurveConstants.ScaleTo100 then return false end
     return pcall(function()
         if not healthColorCurve then
@@ -253,24 +266,154 @@ local function paintNativeHealth()
             healthColorCurve=curve
         end
         -- Use the client display surfaces without converting restricted values in Lua.
-        local color=UnitHealthPercent("pet",false,healthColorCurve)
-        local percent=UnitHealthPercent("pet",false,CurveConstants.ScaleTo100)
-        bar:SetStatusBarColor(color:GetRGBA())
-        bar:SetValue(percent)
-        if not pcall(bar.label.SetFormattedText,bar.label,"%.0f%%",percent) then bar.label:SetText("") end
+        local color=UnitHealthPercent(unit,false,healthColorCurve)
+        local percent=UnitHealthPercent(unit,false,CurveConstants.ScaleTo100)
+        display:SetStatusBarColor(color:GetRGBA())
+        display:SetValue(percent)
+        if not showPercent or not pcall(display.label.SetFormattedText,display.label,"%.0f%%",percent) then display.label:SetText("") end
         local r,g,b,a=color:GetRGBA()
-        for _,edge in ipairs(bar.edge) do pcall(edge.SetColorTexture,edge,r,g,b,a) end
+        for _,edge in ipairs(display.edge) do pcall(edge.SetColorTexture,edge,r,g,b,a) end
     end)
 end
+local function paintHealth(display,unit,health,maximum)
+    local showPercent=applyAppearance(display)
+    if finite(health) and finite(maximum) and maximum>0 then
+        local percent=100*(math.max(0,math.min(maximum,health))/maximum)
+        local low=percent<50
+        if low then display:SetStatusBarColor(.79,.12,.16)
+        else display:SetStatusBarColor(.19,1,.20) end
+        for _,edge in ipairs(display.edge) do
+            if low then edge:SetColorTexture(.85,.26,.27,.95)
+            else edge:SetColorTexture(.26,.51,.37,.95) end
+        end
+        display:SetValue(percent)
+        display.label:SetText(showPercent and ("%d%%"):format(math.floor(percent)) or "")
+        return true
+    end
+    return paintNativeHealth(display,unit,showPercent)
+end
+
+local function nameKey(s)
+    if type(s)~="string" or (issecretvalue and issecretvalue(s)) then return end
+    s=s:match("^%s*(.-)%s*$")
+    if s~="" and #s<=64 and not s:find("[%c|]") then return (strlower or string.lower)(s) end
+end
+local function nameList(raw)
+    local found,names={},{}
+    if type(raw)~="string" then return found,names end
+    for part in raw:sub(1,800):gmatch("[^,]+") do
+        local key=nameKey(part)
+        if key and not found[key] then
+            names[#names+1]=part:match("^%s*(.-)%s*$")
+            found[key]=true
+            if #names==12 then break end
+        end
+    end
+    return found,names
+end
+function AT.SetFriendlyPetBarNames(raw)
+    local _,names=nameList(raw)
+    AT.db.petBarFriendlyNames=table.concat(names,", ")
+    AT.RefreshPetBar()
+    return AT.db.petBarFriendlyNames
+end
+local namesWanted={}
+local function matchNamed(token,plate)
+    if not usable(plate) or plateToken(plate)~=token or ownsUnit(token)
+        or safe(UnitIsPlayer,token)==true or safe(UnitCanAttack,"player",token)==true
+        or safe(UnitIsFriend,"player",token)~=true then return end
+    local guid=read(UnitGUID,token,"string")
+    if not (safe(UnitIsOtherPlayersPet,token)==true or guid and guid:match("^Pet%-")) then return end
+    if safe(C_NamePlate.GetNamePlateForUnit,token)~=plate then return end
+    local name=read(UnitName,token,"string")
+    local key=nameKey(name)
+    if key and namesWanted[key] then return name end
+end
+local function dropNamed(plate)
+    local entry=namedBars[plate]
+    if not entry then return end
+    namedBars[plate]=nil
+    entry.display:Hide()
+    entry.display:ClearAllPoints()
+end
+local function updateNamed(token,plate)
+    local name=matchNamed(token,plate)
+    if not name then dropNamed(plate);return end
+    local e=namedBars[plate]
+    if not e or e.token~=token then
+        dropNamed(plate)
+        local display=namedCache[plate]
+        if not display then
+            local ok,newBar=pcall(createBar)
+            if not ok then return end
+            display=newBar
+            namedCache[plate]=display
+        end
+        e={display=display,token=token}
+        namedBars[plate]=e
+    end
+    local d=e.display
+    if not screenAnchor(plate,d) then
+        if e.screen~=false then
+            d:ClearAllPoints()
+            if not pcall(d.SetPoint,d,"BOTTOM",plate,"TOP",0,2) then d:Hide();return end
+            e.screen=false
+        end
+    else e.screen=true end
+    if not paintHealth(d,token,read(UnitHealth,token,"number"),read(UnitHealthMax,token,"number")) then d:Hide();return end
+    if e.name~=name then d.petName:SetText(name);e.name=name end
+    d:Show()
+end
+local function syncNamed(wanted)
+    if not wanted then
+        for plate in pairs(namedBars) do dropNamed(plate) end
+        if namedDriver then namedDriver:UnregisterAllEvents();namedDriver:SetScript("OnUpdate",nil) end
+        return
+    end
+    if not namedDriver then
+        namedDriver=CreateFrame("Frame")
+        namedDriver:SetScript("OnEvent",function(_,event,token)
+            if type(token)~="string" or issecretvalue and issecretvalue(token) then return end
+            if event=="NAME_PLATE_UNIT_REMOVED" then
+                for plate,e in pairs(namedBars) do if e.token==token then dropNamed(plate) end end
+            else
+                local p=safe(C_NamePlate.GetNamePlateForUnit,token)
+                if p then updateNamed(token,p) end
+            end
+        end)
+    end
+    namedDriver:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+    namedDriver:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+    local function scan()
+        local list=safe(C_NamePlate.GetNamePlates)
+        local seen={}
+        if type(list)=="table" then
+            for _,plate in ipairs(list) do
+                if usable(plate) then
+                    local token=plateToken(plate)
+                    if token then seen[plate]=true;updateNamed(token,plate) end
+                end
+            end
+        end
+        for plate in pairs(namedBars) do if not seen[plate] then dropNamed(plate) end end
+    end
+    namedElapsed=0
+    namedDriver:SetScript("OnUpdate",function(_,dt)
+        namedElapsed=namedElapsed+dt
+        if namedElapsed>=.12 then namedElapsed=0;scan() end
+    end)
+    scan()
+end
+
 local function scheduleBootstrap()
-    if not (C_Timer and C_Timer.After and AT.db and AT.db.enabled~=false and AT.db.petBarEnabled==true) then return end
+    if not (C_Timer and C_Timer.After and AT.db and AT.db.enabled~=false and (AT.db.petBarEnabled==true or next(namesWanted))) then return end
     local generation=(bootstrapGeneration or 0)+1
     bootstrapGeneration=generation
     for _,delay in ipairs({.15,.6,1.5,4}) do
         C_Timer.After(delay,function()
-            if bootstrapGeneration~=generation or not AT.db or AT.db.enabled==false or AT.db.petBarEnabled~=true then return end
+            if bootstrapGeneration~=generation or not AT.db or AT.db.enabled==false or (AT.db.petBarEnabled~=true and not next(namesWanted)) then return end
             -- Other nameplate addons can apply their saved CVars after PLAYER_ENTERING_WORLD.
-            if outdoor() and read(UnitExists,"pet","boolean")==true
+            if outdoor() and (read(UnitExists,"pet","boolean")==true or next(namesWanted))
                 and (getPetCVar(modernPetCVar) or getPetCVar(legacyPetCVar))=="0" then settingMode=nil end
             AT.RefreshPetBar()
         end)
@@ -291,6 +434,7 @@ local function petEvent(_,event,unit)
     elseif event=="PLAYER_LOGOUT" then
         bootstrapGeneration=nil
         syncPetCVar(false)
+        syncNamed(false)
         restoreAllArt()
         return
     elseif event=="PLAYER_REGEN_ENABLED" then
@@ -298,7 +442,7 @@ local function petEvent(_,event,unit)
         return
     elseif event=="NAME_PLATE_UNIT_ADDED" then
         if not ownsUnit(unit) then
-            if C_NamePlate and read(UnitExists,"pet","boolean")==true then
+            if AT.db.petBarEnabled==true and C_NamePlate and read(UnitExists,"pet","boolean")==true then
                 local candidate=safe(C_NamePlate.GetNamePlateForUnit,unit)
                 if usable(candidate) and confirmedToken(candidate) then
                     AT.RefreshPetBar()
@@ -328,7 +472,7 @@ local function petEvent(_,event,unit)
         detach()
         restoreAllArt()
         AT.RefreshPetBar()
-        if outdoor() and read(UnitExists,"pet","boolean")==true then filterExistingPlates() end
+        if AT.db.petBarEnabled==true and outdoor() and read(UnitExists,"pet","boolean")==true then filterExistingPlates() end
         scheduleBootstrap()
     elseif (event=="UNIT_HEALTH" or event=="UNIT_MAXHEALTH" or event=="UNIT_NAME_UPDATE") and unit=="pet" then
         AT.RefreshPetBar()
@@ -336,11 +480,15 @@ local function petEvent(_,event,unit)
 end
 function AT.RefreshPetBar()
     if not events or writing then return end
-    local enabled=AT.db and AT.db.enabled~=false and AT.db.petBarEnabled==true
-    local wanted=enabled and outdoor() and read(UnitExists,"pet","boolean")==true or false
-    syncPetCVar(wanted)
-    if not wanted then restoreAllArt() end
-    if not enabled then
+    local addonEnabled=AT.db and AT.db.enabled~=false
+    local enabled=addonEnabled and AT.db.petBarEnabled==true
+    namesWanted=nameList(addonEnabled and AT.db.petBarFriendlyNames)
+    local named=next(namesWanted)~=nil and C_NamePlate~=nil
+    local ownWanted=enabled and outdoor() and read(UnitExists,"pet","boolean")==true or false
+    syncPetCVar(ownWanted or named and outdoor())
+    syncNamed(named)
+    if not ownWanted then restoreAllArt() end
+    if not enabled and not named then
         bootstrapGeneration=(bootstrapGeneration or 0)+1
         if not leasePending then events:UnregisterAllEvents();listening=nil end
         detach()
@@ -359,9 +507,9 @@ function AT.RefreshPetBar()
         events:RegisterUnitEvent("UNIT_HEALTH","pet")
         events:RegisterUnitEvent("UNIT_MAXHEALTH","pet")
         listening=true
-        if wanted then filterExistingPlates() end
+        if ownWanted then filterExistingPlates() end
     end
-    if read(UnitExists,"pet","boolean")~=true then
+    if not enabled or read(UnitExists,"pet","boolean")~=true then
         detach()
         return
     end
@@ -375,18 +523,7 @@ function AT.RefreshPetBar()
         bar=made
     end
     if not bindToPlate(plate,token) then renderStatus="could not position the bar";return end
-    if finite(health) and finite(maximum) and maximum>0 then
-        local percent=100*(math.max(0,math.min(maximum,health))/maximum)
-        local low=percent<50
-        if low then bar:SetStatusBarColor(.79,.12,.16)
-        else bar:SetStatusBarColor(.19,1,.20) end
-        for _,edge in ipairs(bar.edge) do
-            if low then edge:SetColorTexture(.85,.26,.27,.95)
-            else edge:SetColorTexture(.26,.51,.37,.95) end
-        end
-        bar:SetValue(percent)
-        bar.label:SetText(("%d%%"):format(math.floor(percent)))
-    elseif not paintNativeHealth() then
+    if not paintHealth(bar,"pet",health,maximum) then
         detach()
         renderStatus="WoW did not supply a displayable health value"
         return

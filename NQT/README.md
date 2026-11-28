@@ -1,4 +1,4 @@
-# Nexus Quest Tools 1.5.319
+# Nexus Quest Tools 1.5.320
 For World of Warcraft: Forever 1.60.1 (interface 16001). Uses the Blizzard quest tracker and a native character-specific action-bar macro. Quest data and tracking are standalone; Questie and QuestieDB are not used.
 
 **Rank Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Rank Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.
@@ -341,3 +341,7 @@ Rank Quest can name documented loot objects for exact objectives previously miss
 
 The **likely quest start** references are a distinct section. They match a single Classic-DB quest starter against the same Forever quest ID, title and level, and use an independent observed position for that exact entity. Native and checked start sources take priority. The relationships come from the pinned CMaNGOS Classic-DB SQL under GPL-3.0-only (see ClassicDB.LICENSE.md and ClassicDB.COPYRIGHT.md); observed Forever locations and names remain attributed to Efficient Games under CC BY 4.0. Rebuild with `node tools/import-classic-start-references.cjs classic.sql.gz forever-npc-exports NQT`. This does not turn a historical reference into a recorded Forever offer or a turn-in.
 NQTDB is an internal NQT catalog, not a second addon or a Questie dependency. The supplemental records in NQTDB.lua adapt [Efficient Games Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They include quest interaction points, quest-item uses with observed progress, and outdoor positions where quest objective progress was recorded. Route destinations use these observations only when native pins are missing and held quest requirements match. They are approach points, not a terrain or transportation graph.
+
+## Friendly pet health bars
+
+In Classes → Pet health, enter exact friendly pet names separated by commas and choose Apply. Matching pets can show an overhead bar even when you do not have a pet of your own. Show % and the Width and Height sliders apply to both your own pet and named friendly pets. Bars require a usable WoW nameplate.

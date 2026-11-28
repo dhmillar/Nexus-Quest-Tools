@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.320 - 2026-11-28
+
+- Classes → Pet health: add exact friendly pet names such as Cat to show their overhead health bars, even without an active pet of your own. Show %, Width, and Height apply to both own and named pet bars.
+
 ## 1.5.319 - 2026-11-28
 
 - Vendor Icons recognize innkeepers by title and verified Forever NPC IDs and place a gold key beside their names. Vendor and trainer icons now line up beside the visible name when WoW exposes it, with a nameplate fallback. No nameplate settings are changed.

@@ -336,7 +336,47 @@ local function buildPanel()
         end)
     end
     makeText(classes,"GameFontHighlightSmall",-79,"One cast per press. Hunters: Shift + macro for Monkey in combat.")
-    makeText(classes,"GameFontDisableSmall",-325,"A slim overhead bar shows the health of your active pet.")
+    option(classes,"petBarShowPercent","Show %",-294,"Show the health percentage on both your pet and named friendly pets.",111)
+    local function petSlider(key,title,x,minimum,maximum,default)
+        local value=shellText(classes,title,x,controlY(-292),12,{.83,.75,.63})
+        local slider=CreateFrame("Slider",nil,classes,"BackdropTemplate")
+        slider:SetOrientation("HORIZONTAL")
+        slider:SetPoint("TOPLEFT",x,controlY(-306));slider:SetSize(133,10)
+        surface(slider,.09,.075,.055)
+        slider:SetThumbTexture("Interface/Buttons/UI-SliderBar-Button-Horizontal")
+        slider:SetMinMaxValues(minimum,maximum);slider:SetValueStep(1)
+        if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+        local function label(n)value:SetText(title..": "..n.." px")end
+        local first=math.floor(math.min(maximum,math.max(minimum,tonumber(AT.db[key]) or default))+.5)
+        slider:SetValue(first);label(first)
+        slider:SetScript("OnValueChanged",function(_,n)
+            n=math.floor(n+.5);label(n)
+            if AT.db[key]~=n then AT.db[key]=n;if AT.RefreshPetBar then AT.RefreshPetBar() end end
+        end)
+    end
+    petSlider("petBarWidth","Width",258,32,160,74)
+    petSlider("petBarHeight","Height",416,4,24,8)
+    shellText(classes,"Friendly pet names",20,controlY(-330)-3,12,{.85,.77,.65})
+    local petNames=CreateFrame("EditBox",nil,classes,"InputBoxTemplate")
+    petNames:SetPoint("TOPLEFT",150,controlY(-327)-1)
+    petNames:SetSize(304,27);petNames:SetAutoFocus(false);petNames:SetMaxLetters(800)
+    local function savePetNames()
+        if AT.SetFriendlyPetBarNames then petNames:SetText(AT.SetFriendlyPetBarNames(petNames:GetText())) end
+        petNames:ClearFocus()
+    end
+    petNames:SetScript("OnEnterPressed",savePetNames)
+    petNames:SetScript("OnEscapePressed",function(self)self:SetText(AT.db.petBarFriendlyNames or "");self:ClearFocus()end)
+    petNames:SetScript("OnEnter",function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self,"ANCHOR_TOP")
+        GameTooltip:SetText("Friendly pet names")
+        GameTooltip:AddLine("Enter exact names, separated by commas, then Apply. Clear the field and Apply to turn this off. You do not need a pet of your own.",1,1,1,true)
+        GameTooltip:Show()
+    end)
+    petNames:SetScript("OnLeave",function(self)if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+    classes:HookScript("OnShow",function()petNames:SetText(AT.db.petBarFriendlyNames or "")end)
+    petNames:SetText(AT.db.petBarFriendlyNames or "")
+    setupButton(classes,"Apply",91,468,-326,savePetNames)
     option(general, "vendorIcons", "Vendor Icons", -114, "Show large service icons next to nearby vendors, innkeepers, and trainers when WoW exposes their nameplates. Does not change nameplate settings.")
     option(general, "friendlyNames", "Friendly Names", -148,
         "Use a clean, class-colored name above friendly player characters. Only replaces nameplates WoW allows NQT to change.")
