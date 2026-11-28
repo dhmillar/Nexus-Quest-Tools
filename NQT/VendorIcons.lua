@@ -443,12 +443,12 @@ local function liveQuestMarker(plate)
                 if type(atlas)=="string" then
                     atlas=atlas:lower()
                     if atlas:match("^quest%-available") or atlas:match("^quest%-turnin") or atlas=="quest-recurring-available"
-                        or atlas=="quest-recurring-turnin" or atlas:match("^quest%-legendary%-available") or atlas:match("^quest%-complete") then return true end
+                        or atlas=="quest-recurring-turnin" or atlas:match("^quest%-legendary%-available") or atlas:match("^quest%-complete") then return icon end
                 end
                 if type(texture)=="string" then
                     local asset=texture:lower():match("([^/\\]+)$")
                     if asset=="availablequesticon" or asset=="activequesticon" or asset=="availablelegendaryquesticon"
-                        or asset=="availablequesticon.blp" or asset=="activequesticon.blp" then return true end
+                        or asset=="availablequesticon.blp" or asset=="activequesticon.blp" then return icon end
                 end
             end
         end
@@ -522,7 +522,8 @@ end
 
 local function besideQuestMarker(entry)
     if entry.labelName=="" then return false end
-    if liveQuestMarker(entry.plate) then return true end
+    local marker=liveQuestMarker(entry.plate)
+    if marker then return true,marker end
     local idx=markerIndex()
     return idx.ids[entry.npcID]==true or idx.names[clean(entry.labelName)]==true
 end
@@ -537,18 +538,36 @@ local function paint(entry,roles,name,title)
     label:SetFont(font,points,"OUTLINE")
     sub:SetFont(font,math.max(7,points-1),"OUTLINE")
     label:ClearAllPoints();sub:ClearAllPoints()
-    sub:SetPoint("BOTTOM",f,"BOTTOM",0,0)
+    local beside,marker=besideQuestMarker(entry)
     sub:SetText(title~="" and ("<"..title..">") or "")
-    if title~="" and name~="" then
-        sub:Show();label:SetPoint("BOTTOM",sub,"TOP",0,1)
+    if beside then
+        -- Move the whole name/icon row, not Blizzard's quest marker.
+        -- Reserve space for the full icon, including at its largest size.
+        local top=-6
+        if marker then
+            local b=safe(marker.GetBottom,marker)
+            local y=safe(entry.plate.GetTop,entry.plate)
+            local ms=safe(marker.GetEffectiveScale,marker)
+            local ps=safe(entry.plate.GetEffectiveScale,entry.plate)
+            local fs=safe(f.GetEffectiveScale,f)
+            if type(b)=="number" and type(y)=="number" and type(ms)=="number"
+                and type(ps)=="number" and type(fs)=="number" and fs>0 then
+                local offset=(b*ms-y*ps)/fs
+                if offset==offset and math.abs(offset)<96 then top=math.min(top,offset-6) end
+            end
+        end
+        label:SetPoint("CENTER",f,"BOTTOM",0,top-math.max(size+3,points+3)/2)
+        sub:SetPoint("TOP",label,"BOTTOM",0,-1)
     else
-        sub:Hide();label:SetPoint("BOTTOM",f,"BOTTOM",0,0)
+        sub:SetPoint("BOTTOM",f,"BOTTOM",0,0)
+        if title~="" and name~="" then label:SetPoint("BOTTOM",sub,"TOP",0,1)
+        else label:SetPoint("BOTTOM",f,"BOTTOM",0,0) end
     end
+    if title~="" and name~="" then sub:Show() else sub:Hide() end
     label:SetText(name or "")
     local root=f
     if name~="" then label:Show();root=label else label:Hide() end
     local n=math.min(3,#roles)
-    local beside=besideQuestMarker(entry)
     entry.beside=beside
     for i,c in ipairs(entry.icons) do
         if i<=n then

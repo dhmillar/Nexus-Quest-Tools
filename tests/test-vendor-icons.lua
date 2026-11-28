@@ -330,8 +330,25 @@ do
     local function hasSide(expected)
         assert(f.shown and f.borders[1].point[2]==f.labels[1])
         assert(f.borders[1].point[3]==(expected and "LEFT" or "TOP"))
+        if expected then
+            assert(f.labels[1].point[1]=="CENTER" and f.labels[1].point[5]+f.borders[1].h/2<=-6)
+            assert(f.labels[2].point[1]=="TOP" and f.labels[2].point[2]==f.labels[1])
+        else
+            assert(f.labels[1].point[1]=="BOTTOM","ordinary name placement restored")
+        end
     end
     hasSide(true)
+    local marker=plate.UnitFrame.QuestIcon
+    marker.GetBottom=function()return 70 end
+    marker.GetEffectiveScale=function()return 1 end
+    plate.GetTop=function()return 80 end
+    plate.GetEffectiveScale=function()return 1 end
+    f.GetEffectiveScale=function()return 1 end
+    AT.db.vendorIconSize=64
+    AT.RefreshVendorIconSizes()
+    assert(f.labels[1].point[5]+f.borders[1].h/2<=-16,"large icon clears measured marker bottom")
+    AT.db.vendorIconSize=34
+    AT.RefreshVendorIconSizes()
     atlas="Quest-TurnIn";event:update(.4);hasSide(true)
     atlas="Quest-Objective";event:update(.4);hasSide(false)
     markerVisible=false

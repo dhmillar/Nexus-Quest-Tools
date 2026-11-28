@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.361 - 2026-11-28
+
+- Lower the vendor name and icon together when a quest marker is active, leaving space for both offer and turn-in markers.
+
 ## 1.5.360 - 2026-11-28
 
 - Detects Marin Noggenfogger’s quest offers and turn-ins even when WoW does not expose his overhead marker. Also checks native quest lines and bundled verified turn-ins for other vendor NPCs.
