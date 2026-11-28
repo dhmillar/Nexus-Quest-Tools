@@ -9,6 +9,8 @@ local AT={db={enabled=true},TownServiceData={
     {map=1453,id=20,name="City Flights",role="flight",x=.6,y=.6,faction=1},
     {map=1453,id=21,name="Stormwind Mage",role="class",group="Mage",x=.56,y=.6,faction=1},
     {map=1453,id=22,name="Stormwind Rogue",role="class",group="Rogue",x=.51,y=.6,faction=1},
+    {map=1453,id=141,name="Stormwind Artisan",role="profession",group="Tailoring",x=.53,y=.6,faction=1},
+    {map=1453,id=142,name="Stormwind Apothecary",role="profession",group="Alchemy",x=.54,y=.6,faction=1},
     {map=1454,id=23,name="Orgrimmar Mage",role="class",group="Mage",x=.5,y=.51,faction=2},
     {map=1453,id=24,name="City inn",role="innkeeper",x=.58,y=.6,faction=1},
     {map=1453,id=25,name="City Inn wrong faction",role="innkeeper",x=.52,y=.5,faction=2},
@@ -154,7 +156,7 @@ local function header(text)
 end
 assert(header("Nearby Services") and button("Innkeeper").enabled)
 assert(button("Repair").enabled and not button("Repair").ico.desaturated)
-assert(not button("Class Trainer"))
+assert(not button("Class Trainers"))
 click("Repair")
 assert(AT.GetTownServiceWaypoint().name=="Closer in the same world" and pin.uiMapID==11 and super)
 local nearestButton=assert(button("Closer in the same world"))
@@ -213,13 +215,20 @@ dragTo(220,160)
 assert(remembered.fullDock==nil and main.point[4]==220+main.w/2)
 map=500;fire("ZONE_CHANGED")
 local _,cap=AT.GetTownServiceContext()
-assert(cap==1453 and header("Stormwind City") and button("Class Trainer") and button("Mage") and not button("Stormwind Harbor"))
+assert(cap==1453 and header("Stormwind City") and button("Class Trainers") and not button("Mage") and not button("Rogue") and not button("Stormwind Harbor"))
 assert(unavailable("Show"),"unavailable services start hidden")
 toggleUnavailable("Show")
 assert(not button("Stormwind Harbor").enabled,"unresolved capital guard choices remain grey and disabled")
-click("Mage")
-assert(button("Stormwind Mage") and button("Back") and button("Class Trainer") and not button("Stormwind Rogue") and not AT.GetTownServiceWaypoint())
-assert(main.w>350 and button("Stormwind Mage").parent~=button("Class Trainer").parent,"results expand alongside the categories")
+click("Class Trainers")
+assert(button("Stormwind Mage") and button("Back") and button("Class Trainers") and button("Stormwind Rogue") and not AT.GetTownServiceWaypoint())
+assert(main.w>350 and button("Stormwind Mage").parent~=button("Class Trainers").parent,"results expand alongside the categories")
+assert(button("Stormwind Mage").detail.text:find("|cff69ccf0Mage|r Trainer",1,true))
+assert(button("Stormwind Rogue").detail.text:find("|cffffff69Rogue|r Trainer",1,true)
+    or button("Stormwind Rogue").detail.text:find("|cfffff569Rogue|r Trainer",1,true))
+RAID_CLASS_COLORS={ROGUE={r=1,g=.96,b=.41}}
+fire("ZONE_CHANGED_INDOORS")
+assert(button("Stormwind Rogue").detail.text:find("|cfffff569Rogue|r Trainer",1,true))
+RAID_CLASS_COLORS=nil
 nativeAllowed=false
 click("Stormwind Mage")
 assert(AT.GetTownServiceWaypoint().map==1453 and not pin)
@@ -230,11 +239,17 @@ assert(AT.GetTownServiceWaypoint() and AT.GetWalkingNavigationID()==-1,"a native
 click("Clear waypoint")
 assert(not AT.GetTownServiceWaypoint())
 click("Back")
-assert(button("Class Trainer") and not button("Stormwind Mage") and main.w==270,"hide results and return to the saved narrow width")
+assert(button("Class Trainers") and not button("Stormwind Mage") and main.w==270,"hide results and return to the saved narrow width")
+assert(button("Profession Trainers") and not button("Alchemy") and not button("Tailoring"))
+click("Profession Trainers")
+assert(button("Stormwind Artisan").detail.text:find("Tailoring",1,true))
+assert(button("Stormwind Apothecary").detail.text:find("Alchemy",1,true))
+assert(not button("Stormwind Mage") and not AT.GetTownServiceWaypoint())
+click("Back")
 click("Stormwind Harbor")
 assert(not AT.GetTownServiceWaypoint(),"unverified service does not guess")
 map=10;fire("ZONE_CHANGED_NEW_AREA")
-assert(button("Repair") and not button("Class Trainer"))
+assert(button("Repair") and not button("Class Trainers"))
 click("Flight Masters")
 assert(AT.GetTownServiceWaypoint().name=="Verified Flight Node")
 map,x,y,nativeAllowed=501,.307,.434,true
@@ -393,7 +408,7 @@ do
     if button("+") then click("+") end
     AT.db.townServicesWindow.h=nil
     for i=1,24 do
-        AT.TownGuardMenu[1453][#AT.TownGuardMenu[1453]+1]={role="class",label="Guard topic "..i,group="other "..i}
+        AT.TownGuardMenu[1453][#AT.TownGuardMenu[1453]+1]={role="transit",label="Guard topic "..i,group="other "..i}
     end
     map=500;fire("ZONE_CHANGED_NEW_AREA")
     assert(main.h<800 and unavailable("Show"),"hidden unavailable services do not consume panel height")
@@ -409,6 +424,7 @@ do
     fire("ZONE_CHANGED_NEW_AREA")
     assert(header("Darnassus") and header("Town Services | Classic guard topics"))
     assert(button("The Inn") and button("Stable Master") and button("Weapon Master"))
+    assert(not button("Druid") and not button("Alchemy"),"trainer subclasses never become category buttons")
     toggleUnavailable("Show")
     assert(not button("Zeppelin") and not button("Deeprun Tram") and not button("Transportation"),
         "unrelated transit options never enter the Darnassus directory")

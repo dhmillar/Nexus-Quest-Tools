@@ -415,6 +415,23 @@ function AT.FindTownServices(role,group)
     return out
 end
 
+local classHex={WARRIOR="c79c6e",PALADIN="f58cba",HUNTER="abd473",ROGUE="fff569",
+    PRIEST="ffffff",SHAMAN="0070de",MAGE="69ccf0",WARLOCK="9482c9",DRUID="ff7d0a",
+    DEATHKNIGHT="c41e3a",MONK="00ff96",DEMONHUNTER="a330c9",EVOKER="33937f"}
+local function trainerSpecialty(r)
+    if (r.role~="class" and r.role~="profession") or type(r.group)~="string" then return end
+    local name=r.group:lower():gsub("(%a)([%w]*)",function(a,b) return a:upper()..b end)
+    if name=="" or name=="Class" or name=="Profession" then return end
+    if r.role=="profession" then return name end
+    local token=name:upper():gsub("%s+","")
+    local color=RAID_CLASS_COLORS and RAID_CLASS_COLORS[token]
+    local rgb=classHex[token]
+    if color and finite(color.r) and finite(color.g) and finite(color.b) then
+        local function byte(n) return math.floor(math.max(0,math.min(1,n))*255+.5) end
+        rgb=("%02x%02x%02x"):format(byte(color.r),byte(color.g),byte(color.b))
+    end
+    return (rgb and ("|cff"..rgb..name.."|r") or name).." Trainer"
+end
 local function townName(capital,zone,lists)
     if capital and cities[capital] then return cities[capital].name end
     local sub=call(GetSubZoneText)
@@ -831,29 +848,19 @@ render=function()
         local included={}
         for _,r in ipairs(type(guard)=="table" and guard or {}) do
             local c=byRole[r.role=="officers" and "officer" or r.role]
-            if c then options[#options+1]={c[1],r.label or c[2],c[3],r.group,r.submenu};included[c[1]]=true end
-        end
-        -- The observed guard menu is not a complete list of individual
-        -- specialties. Add specialty filters only when a destination exists.
-        local displayed={}
-        for _,c in ipairs(options) do displayed[c[1]..":"..clean(c[4])]=true end
-        for _,role in ipairs({"class","profession"}) do
-            local groups={}
-            for _,rows in ipairs({lists[role] or {},lists.classicReferences and lists.classicReferences[role] or {}}) do
-                for _,r in ipairs(rows) do
-                    local group=clean(r.group)
-                    if group~="" and group~=role and not displayed[role..":"..group] then
-                        groups[group]=r.group:lower():gsub("(%a)([%w]*)",function(a,b) return a:upper()..b end)
-                    end
+            if c then
+                local role=c[1]
+                if role=="class" or role=="profession" then
+                    if not included[role] then options[#options+1]=c end
+                else
+                    options[#options+1]={role,r.label or c[2],c[3],r.group,r.submenu}
                 end
+                included[role]=true
             end
-            local ordered={}
-            for k in pairs(groups) do ordered[#ordered+1]=k end
-            table.sort(ordered)
-            for _,k in ipairs(ordered) do
-                local c=byRole[role]
-                options[#options+1]={role,groups[k],c[3],groups[k],true}
-            end
+        end
+        -- Trainer specialties describe results; they are not navigation categories.
+        for _,role in ipairs({"class","profession"}) do
+            if not included[role] then options[#options+1]=byRole[role];included[role]=true end
         end
         -- Keep the requested base services even when guards omit a topic.
         for _,i in ipairs(localOrder) do local c=categories[i];if not included[c[1]] then options[#options+1]=c;included[c[1]]=true end end
@@ -939,8 +946,10 @@ render=function()
         b.title:SetText(r.name)
         local destination=call(C_Map and C_Map.GetMapInfo,r.map)
         local area=r.map~=map and field(destination,"name")
-        b.detail:SetText((r.classicReference and "Classic location: " or "")..("%.1f, %.1f"):format(r.x*100,r.y*100)
-            ..(type(area)=="string" and ("  ·  "..area) or r.group and ("  ·  "..r.group) or ""))
+        local specialty=trainerSpecialty(r)
+        b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
+            ..("%.1f, %.1f"):format(r.x*100,r.y*100)
+            ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
         b:Show()
     end
     for i=shown+1,#resultButtons do resultButtons[i]:Hide() end

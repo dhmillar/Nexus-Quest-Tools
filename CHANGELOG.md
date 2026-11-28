@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.340 - 2026-11-28
+
+- Nearby Services keeps one Class Trainers category and one Profession Trainers category. Trainer specialties appear in the NPC results, and class names use WoW class colors.
+
 ## 1.5.339 - 2026-11-28
 
 - Darnassus now includes all five class and nine profession choices shown by its Forever guards. Re-audited the service dataset across six capitals and 48 zones, adding trainer and merchant destinations, and show distinct labeled Classic references alongside current sightings instead of hiding them.
