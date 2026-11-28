@@ -197,9 +197,10 @@ local function choosePrimary(self)
     end
 end
 
+local PANEL_WIDTH,PANEL_HEIGHT,PANEL_SCALE=800,592,1.30
 local function buildPanel()
     panel = CreateFrame("Frame", "AutoTrackOptionsFrame", UIParent, "BackdropTemplate")
-    panel:SetSize(800, 592)
+    panel:SetSize(PANEL_WIDTH, PANEL_HEIGHT)
     panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     panel:SetFrameStrata("DIALOG")
     panel:SetClampedToScreen(true)
@@ -218,7 +219,7 @@ local function buildPanel()
     panel:SetScript("OnShow", function()
         local w,h=UIParent:GetWidth(),UIParent:GetHeight()
         if type(w)=="number" and w>320 and type(h)=="number" and h>240 then
-            panel:SetScale(math.min(1,(w-24)/800,(h-24)/592))
+            panel:SetScale(math.min(PANEL_SCALE,(w-24)/PANEL_WIDTH,(h-24)/PANEL_HEIGHT))
         end
         panel:ClearAllPoints()
         panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -308,9 +309,6 @@ local function buildPanel()
         checks[key] = check
     end
     option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
-    option(general, "autoFocus", "Automatically focus the closest quest", -30, "Track the closest eligible quest in your current zone. A manually selected quest or map waypoint takes priority.")
-    option(general, "hideCompleted", "Untrack ready-to-turn-in quests", -58, "Remove finished quests from the tracked list, except your manually tracked quest or current nearby turn-in. Quests remain in your log.")
-    option(general, "showQuestRoute", "Show minimap walking route", -86, "Draw a route toward your tracked quest or waypoint on the minimap and world map when routing is available.")
     local function card(y,height,name)
         local bg=classes:CreateTexture(nil,"BACKGROUND")
         bg:SetPoint("TOPLEFT",12,y);bg:SetPoint("TOPRIGHT",-12,y)
@@ -478,14 +476,13 @@ local function buildPanel()
     makeText(nameplates,"GameFontDisableSmall",-186,"Friendly player styling applies outdoors. Vendor and enemy settings are separate.")
     option(nameplates, "enemyPlayerNames", "Enemy Player Names", -228,
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and the Horde badge require an available plate. Enemy mobs are unchanged.")
-    option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-124,
+    option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-40,
         "Keep Nearby Services on screen. Use the minus button to minimize it. Turn this off and back on to reset its position.")
-    sizeSlider("townServicesScale","Nearby Services scale",-170,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)
-    sizeSlider("townServicesOpacity","Background opacity",-215,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,19,220,general)
-    option(general,"townServicesDock","Dock Nearby Services to screen edge",-264,
+    sizeSlider("townServicesScale","Nearby Services scale",-85,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)
+    sizeSlider("townServicesOpacity","Background opacity",-130,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,19,220,general)
+    option(general,"townServicesDock","Dock Nearby Services to screen edge",-178,
         "Snap Nearby Services flush to the nearest edge, or both edges when dragged to a corner. Expanded and minimized positions are saved separately.")
-    status = makeText(general, "GameFontHighlightSmall", -296, "")
-    status:SetTextColor(.86,.72,.46)
+
 
     option(macro, "quietTarget", "Mute target macro sounds", -2, "Suppress the game's error sounds while the Auto Track target macro runs.")
     option(macro, "pressSkull", "Raid marker on Smart Target press", -30, "Apply your primary raid marker to the enemy found by Smart Target out of combat, when WoW allows it.")
@@ -496,15 +493,20 @@ local function buildPanel()
     targetStatus = makeText(macro, "GameFontHighlightSmall", -172, "")
 
     option(rank, "questHUDEnabled", "Enable Rank Quest", -2, "Show the movable, zone-organized Rank Quest panel and hide the stock quest display.")
-    option(rank, "questPartyProgress", "Quest Party Progress", -30, "Show the party progress Blizzard reports on hover, and keep shared quests visible while a party member still needs objectives.")
-    option(rank, "questLeftoverMarks", "Mark leftover quest items in bags", -58, "Shows a trash badge for verified leftovers and an amber badge for items from a quest you dropped. Keep amber items if you plan to retry the quest. Never deletes anything.")
-    option(rank, "rankQuestDropRates", "Show item drop rates", -86, "Show available drop-rate estimates next to item objectives. Unknown rates are hidden.")
-    option(rank, "questStartItemAlert", "Quest-starting item popup", -114, "Shows the icon for a newly acquired quest-starting item above your character. Click to open the quest offer, or right-click to dismiss.")
-    option(rank, "rankQuestPartyAnnouncements", "Announce quest completion in party chat", -142,
+    option(rank, "autoFocus", "Automatically focus the closest quest", -30, "Track the closest eligible quest in your current zone. A manually selected quest or map waypoint takes priority.")
+    option(rank, "hideCompleted", "Untrack ready-to-turn-in quests", -58, "Remove finished quests from the tracked list, except your manually tracked quest or current nearby turn-in. Quests remain in your log.")
+    option(rank, "showQuestRoute", "Show minimap walking route", -86, "Draw a route toward your tracked quest or waypoint on the minimap and world map when routing is available.")
+    option(rank, "questPartyProgress", "Quest Party Progress", -114, "Show the party progress Blizzard reports on hover, and keep shared quests visible while a party member still needs objectives.")
+    option(rank, "questLeftoverMarks", "Mark leftover quest items in bags", -142, "Shows a trash badge for verified leftovers and an amber badge for items from a quest you dropped. Keep amber items if you plan to retry the quest. Never deletes anything.")
+    option(rank, "rankQuestDropRates", "Show item drop rates", -170, "Show available drop-rate estimates next to item objectives. Unknown rates are hidden.")
+    option(rank, "questStartItemAlert", "Quest-starting item popup", -198, "Shows the icon for a newly acquired quest-starting item above your character. Click to open the quest offer, or right-click to dismiss.")
+    option(rank, "rankQuestPartyAnnouncements", "Announce quest completion in party chat", -226,
         "Announces any completed quest to your party, with your Primary marker in front. Also shows kill and collection milestones on unfinished quests. On by default.")
-    option(rank, "rankQuestLegacyDropRates", "Use Classic drop rates", -170, "Fill gaps with estimates for matching Classic quests and items. Forever data takes priority. Requires Show item drop rates.")
-    makeText(rank, "GameFontHighlightSmall", -265, "Right-click a quest to exclude it from automatic tracking.")
-    makeText(rank, "GameFontDisableSmall", -286, "Ctrl-click quest titles to number them. /at order lists them.")
+    option(rank, "rankQuestLegacyDropRates", "Use Classic drop rates", -254, "Fill gaps with estimates for matching Classic quests and items. Forever data takes priority. Requires Show item drop rates.")
+    status = makeText(rank, "GameFontHighlightSmall", -286, "")
+    status:SetTextColor(.86,.72,.46)
+    makeText(rank, "GameFontHighlightSmall", -319, "Right-click a quest to exclude it from automatic tracking.")
+    makeText(rank, "GameFontDisableSmall", -340, "Ctrl-click quest titles to number them. /at order lists them.")
 
     option(dungeon, "dungeonPositionEnabled", "Enable dungeon maps", -2, "Enable NQT's dungeon map features and their settings.")
     option(dungeon, "dungeonPositionAutoOpen", "Open automatically in a dungeon", -30, "Open the NQT dungeon map when you enter a supported instance.")

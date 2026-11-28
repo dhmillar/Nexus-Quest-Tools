@@ -35,6 +35,7 @@ local function frame(kind,name,parent)
  function f:Hide()self:SetShown(false)end
  function f:IsShown()return self.shown end
  function f:SetEnabled(v)self.enabled=v end
+ function f:SetScale(v)self.scale=v end
  function f:GetChecked()return rawget(self,"checked") end
  function f:SetChecked(v)self.checked=v end
  function f:SetMotionScriptsWhileDisabled(v)self.motionDisabled=v end
@@ -66,7 +67,13 @@ local function under(f,name)
 end
 local counts,buff={},0
 local serviceToggle
-local captions={}
+local captions,optionsByName={},{}
+local settingsFrame,rankTab
+for _,f in ipairs(frames) do
+    if f.name=="AutoTrackOptionsFrame" then settingsFrame=f end
+    if f.kind=="Button" and f:GetText()=="Rank Quest" then rankTab=f end
+end
+assert(settingsFrame and settingsFrame.scale==1.3 and rankTab)
 for _,f in ipairs(frames)do
  if f.kind=="Button" or f.kind=="CheckButton" or f.kind=="EditBox" or f.kind=="Slider" then
   if under(f,"AutoTrackOptionsFrame") or under(f,"NQTBlessingSetup") then
@@ -74,6 +81,7 @@ for _,f in ipairs(frames)do
    f:Fire("OnEnter")
    assert(GameTooltip.shown and GameTooltip:IsOwned(f) and #GameTooltip.lines==1)
    captions[GameTooltip.title]=GameTooltip.lines[1]
+   if f.kind=="CheckButton" then optionsByName[GameTooltip.title]=f end
    if GameTooltip.title=="Enable Nearby Services Window" then serviceToggle=f end
    f:Fire("OnHide");assert(not GameTooltip.shown)
    f:Fire("OnEnter");f:Fire("OnLeave");assert(not GameTooltip.shown)
@@ -90,7 +98,17 @@ assert(serviceToggle)
 serviceToggle:SetChecked(true);serviceToggle:Fire("OnClick");assert(resets==1)
 serviceToggle:SetChecked(false);serviceToggle:Fire("OnClick");assert(resets==1)
 serviceToggle:SetChecked(true);serviceToggle:Fire("OnClick");assert(resets==2)
-print("PASS every settings control has nonempty hover help across six tabs, nine sliders, and Paladin assignments; tooltips clear on leave and hide")
+local moved={"Automatically focus the closest quest","Untrack ready-to-turn-in quests","Show minimap walking route"}
+for _,name in ipairs(moved) do assert(not optionsByName[name].parent:IsShown(),"no moved setting in General") end
+rankTab:Fire("OnClick")
+for _,name in ipairs(moved) do assert(optionsByName[name].parent:IsShown(),"settings accessible in Rank Quest") end
+assert(not serviceToggle.parent:IsShown())
+settingsFrame:Hide()
+UIParent.GetWidth=function()return 900 end
+UIParent.GetHeight=function()return 700 end
+SlashCmdList.NEXUSQUESTTOOLSETTINGS("")
+assert(math.abs(settingsFrame.scale-876/800)<.0001,"scale caps to the actual available screen")
+print("PASS settings help coverage, Rank Quest option placement, 130% sizing and small-screen cap")
 
 do
     for _,f in ipairs(frames) do assert(f:GetText()~="Weapon stone: Off","other classes do not see the stone preference") end

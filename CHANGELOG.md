@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.345 - 2026-11-28
+
+- Moved closest-quest focus, ready-to-turn-in untracking, and the minimap walking route toggle to Rank Quest. NQT Settings opens 30% larger when the screen has room, and scales to fit smaller windows.
+
 ## 1.5.344 - 2026-11-28
 
 - Warlocks can choose Spellstone, Firestone, or Off under Classes > Smart Buff. The reminder notices all ranks of the chosen weapon enhancement and says whether to conjure a stone or apply one from the bags. It never spends a Soul Shard or applies a stone automatically.
