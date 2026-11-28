@@ -210,3 +210,49 @@ assert(not horde.shown and nativeNames=="1" and plates.nameplate2.UnitFrame.name
 AT.db.enemyPlayerNames=false; AT.RefreshFriendlyDisplay()
 assert(nativeNames=="1" and nativeWrites==before)
 print("PASS native player-only name fallback, lease restoration, targeting refresh, and non-forbidden PvP plates; no mob CVars changed")
+
+-- Protected dungeon layouts are requested through player-specific settings,
+-- not by accessing protected nameplate regions.
+local prevGet,prevSet=C_CVar.GetCVar,C_CVar.SetCVar
+local show="nameplateShowFriendlyPlayers"
+local only="nameplateShowOnlyNameForFriendlyPlayerUnits"
+local colors="nameplateUseClassColorForFriendlyPlayerUnitNames"
+local initial={[show]="0",[only]="0",[colors]="0"}
+local cv={[show]="0",[only]="0",[colors]="0"}
+local nWrites=0
+C_CVar.GetCVar=function(k) if initial[k] then return cv[k] end;return prevGet(k) end
+C_CVar.SetCVar=function(k,v)
+ if not initial[k] then return prevSet(k,v) end
+ assert(not combat);assert(cv[k]~=nil,"unsupported key must not be written")
+ cv[k]=v;nWrites=nWrites+1
+end
+AT.db.enemyPlayerNames=false
+AT.db.friendlyNames=true;AT.db.friendlyNameSize=16;AT.db.friendlyBars=false
+indoors,instanceType=true,"party"
+combat=true
+local frameCount=#frames
+event:OnEvent("PLAYER_ENTERING_WORLD")
+assert(nWrites==0 and cv[only]=="0")
+combat=false
+event:OnEvent("PLAYER_REGEN_ENABLED")
+assert(cv[show]=="1" and cv[only]=="1" and cv[colors]=="1")
+assert(#frames==frameCount and not orange.shown and plates.nameplate1.UnitFrame.alpha==1)
+AT.db.friendlyBars=true;AT.RefreshFriendlyDisplay()
+assert(cv[only]=="0" and cv[colors]=="1")
+cv[colors]="0" -- player/another addon changes the native option
+event:OnEvent("GROUP_ROSTER_UPDATE")
+assert(cv[colors]=="0","do not fight another owner of the CVar")
+indoors,instanceType=false,"none"
+event:OnEvent("PLAYER_ENTERING_WORLD")
+assert(cv[show]=="0" and cv[only]=="0" and cv[colors]=="0" and not AT.db.friendlyDungeonLease)
+assert(range=="45")
+-- Unsupported client options are skipped; support can be partial.
+cv[only]=nil
+indoors,instanceType=true,"raid";AT.db.friendlyBars=false
+event:OnEvent("PLAYER_ENTERING_WORLD")
+assert(cv[only]==nil and cv[show]=="1" and cv[colors]=="1")
+AT.db.friendlyNames=false;AT.RefreshFriendlyDisplay()
+assert(cv[show]=="0" and cv[colors]=="0" and not AT.db.friendlyDungeonLease)
+print("PASS dungeon and raid native controls, no custom instance anchors, combat defer, unsupported controls and external changes")
+
+

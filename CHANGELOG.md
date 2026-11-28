@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.376 - 2026-11-28
+
+- Use supported Blizzard friendly-player name and health-bar settings in dungeons and raids rather than replacing protected plates. Respect user and addon changes; restore untouched originals out of combat. Do not change friendly NPC placement.
+
 ## 1.5.375 - 2026-11-28
 
 - Add verified quest interaction names for nine Nightmare rescue NPCs, without guessing their portraits, and resolve The True Masters' advice objective to Lady Katrana Prestor.

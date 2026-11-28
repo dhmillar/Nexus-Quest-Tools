@@ -500,7 +500,7 @@ local function buildPanel()
     end,false,"Choose Spellstone, Firestone, or Off for all your Warlocks. Smart Buff reminds you when the selected weapon enhancement is missing. It never uses a stone automatically.")
     option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. The original NPC name, title and quest marker stay where WoW puts them. Uses existing nameplates by default.")
     option(nameplates, "friendlyNames", "Friendly Names", -61,
-        "Use a clean, class-colored name above friendly player characters. Only replaces nameplates WoW allows NQT to change.")
+        "Use class-colored friendly player names. In dungeons and raids, use WoW’s native options when supported; the custom name size only applies outdoors.")
     option(nameplates, "friendlyBars", "Friendly Bars", -107,
         "Use a slim, class-colored health bar above friendly player characters. Enable Friendly Names as well to show both.")
     local function sizeSlider(key,caption,y,minimum,maximum,step,fallback,suffix,help,refresh,x,width,page)
@@ -533,7 +533,7 @@ local function buildPanel()
     sizeSlider("friendlyNameSize","Name size",-59,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
     sizeSlider("friendlyBarWidth","Bar width",-105,32,160,1,64," px","Change how wide friendly player health bars are.")
     sizeSlider("friendlyBarHeight","Bar height",-146,4,26,1,9," px","Change the thickness of friendly player health bars.")
-    makeText(nameplates,"GameFontDisableSmall",-186,"Friendly player styling applies outdoors. Vendor and enemy settings are separate.")
+    makeText(nameplates,"GameFontDisableSmall",-186,"Custom friendly styling applies outdoors. Dungeons and raids use native settings when supported.")
     option(nameplates, "enemyPlayerNames", "Enemy Player Names", -228,
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and the Horde badge require an available plate. Enemy mobs are unchanged.")
     option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-260,

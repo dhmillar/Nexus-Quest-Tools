@@ -123,6 +123,46 @@ local function syncVisibility(active)
     writing=nil
     if setting()==value then db.friendlyDisplayLease=(value=="1") or nil end
 end
+-- Use only Blizzard's player-specific native controls on protected plates.
+-- No addon regions, visibility hooks, or anchor edits inside these instances.
+local dungeonPlayerCVars={"nameplateShowFriendlyPlayers",
+    "nameplateShowOnlyNameForFriendlyPlayerUnits","nameplateUseClassColorForFriendlyPlayerUnitNames"}
+local yieldedDungeonKeys={}
+local function syncDungeonNative()
+    if writing or safe(InCombatLockdown)==true then return end
+    local d=AT.db
+    if not d then return end
+    local inside,kind=call(IsInInstance)
+    local names=d.friendlyNames==true and d.friendlyNameSize~=0
+    local bars=d.friendlyBars==true
+    local active=inside==true and (kind=="party" or kind=="raid") and friendOn() and (names or bars)
+    local desired={"1",bars and "0" or "1",names and "1" or nil}
+    local lease=type(d.friendlyDungeonLease)=="table" and d.friendlyDungeonLease or {}
+    local set=C_CVar and C_CVar.SetCVar or SetCVar
+    if not set then return end
+    for i,cvar in ipairs(dungeonPlayerCVars) do
+        local old=setting(cvar)
+        local before=lease[cvar]
+        local valid=type(before)=="table" and (before.prior=="0" or before.prior=="1")
+            and (before.applied=="0" or before.applied=="1")
+        local target=active and desired[i] or nil
+        if valid and old~=before.applied then
+            -- Another addon or the player changed it: yield until next visit.
+            lease[cvar]=nil;valid=false;yieldedDungeonKeys[cvar]=true
+        end
+        if not target then
+            if valid then
+                writing=true;safe(set,cvar,before.prior);writing=false
+                if setting(cvar)==before.prior then lease[cvar]=nil end
+            else lease[cvar]=nil end
+        elseif (old=="0" or old=="1") and old~=target and not yieldedDungeonKeys[cvar] then
+            writing=true;safe(set,cvar,target);writing=false
+            if setting(cvar)==target then lease[cvar]={prior=valid and before.prior or old,applied=target} end
+        end
+    end
+    if not active then yieldedDungeonKeys={} end
+    d.friendlyDungeonLease=next(lease) and lease or nil
+end
 local function syncEnemyNames()
     if writing or safe(InCombatLockdown)==true then return end
     local d=AT.db
@@ -333,6 +373,7 @@ function AT.RefreshFriendlyDisplay()
     local friendlyHere=outdoor() and friendOn()
     local show=friendlyHere or (enemyOn() and enemyArea())
     syncVisibility(friendlyHere)
+    syncDungeonNative()
     syncEnemyNames()
     syncRange(show and outdoor())
     if not show then
