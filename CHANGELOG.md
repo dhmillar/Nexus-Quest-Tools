@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.377 - 2026-11-28
+
+- Keep WoW’s friendly pet nameplate setting active for your Pet Bar when entering a dungeon. The custom bar follows only a confirmed, accessible pet nameplate; protected plates remain under WoW’s control.
+
 ## 1.5.376 - 2026-11-28
 
 - Use supported Blizzard friendly-player name and health-bar settings in dungeons and raids rather than replacing protected plates. Respect user and addon changes; restore untouched originals out of combat. Do not change friendly NPC placement.

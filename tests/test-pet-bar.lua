@@ -11,15 +11,20 @@ local function plate(token)
 end
 local mine,other=plate("nameplate7"),plate("nameplate9")
 local direct,listed,ownership=mine,{other,mine},"nameplate7"
+local cv,instance
 C_NamePlate={
     GetNamePlateForUnit=function(token)
+        if instance and cv.nameplateShowFriendlyPlayerPets~="1" then return end
         if token=="pet" then return direct end
         for _,f in ipairs(listed) do if f.namePlateUnitToken==token then return f end end
     end,
-    GetNamePlates=function()return listed end,
+    GetNamePlates=function()
+        if instance and cv.nameplateShowFriendlyPlayerPets~="1" then return {} end
+        return listed
+    end,
 }
 function UnitIsUnit(a,b)return a=="pet" and b==ownership end
-local cv={nameplateShowFriendlyPlayerPets="0",nameplateShowFriendlyPlayers="0",nameplateShowFriendlyNpcs="0",nameplateShowFriends="0"}
+cv={nameplateShowFriendlyPlayerPets="0",nameplateShowFriendlyPlayers="0",nameplateShowFriendlyNpcs="0",nameplateShowFriends="0"}
 local writes={}
 local timers={}
 C_Timer={After=function(delay,callback)timers[#timers+1]={delay,callback}end}
@@ -27,7 +32,8 @@ C_CVar={
     GetCVar=function(k)return cv[k] end,
     SetCVar=function(k,v) writes[#writes+1]=k;cv[k]=v end,
 }
-local combat,instance=false,false
+local combat=false
+instance=false
 function InCombatLockdown()return combat end
 function IsInInstance()return instance end
 function UnitGUID(u)
@@ -186,7 +192,7 @@ cv.nameplateShowFriendlyPlayerPets="0"
 AT.db.petBarEnabled=true;AT.RefreshPetBar()
 local beforeDungeonCVars=#writes
 instance=true;watcher.onEvent(watcher,"PLAYER_ENTERING_WORLD")
-assert(cv.nameplateShowFriendlyPlayerPets=="0" and #writes==beforeDungeonCVars+1,"only release the outdoor lease")
+assert(cv.nameplateShowFriendlyPlayerPets=="1" and #writes==beforeDungeonCVars,"do not turn off the category on entry")
 assert(bar.shown and bar.point[4]==367,"a usable pet plate still gets the overhead bar in a dungeon")
 replacement.forbidden=true
 watcher.onUpdate(watcher,.05)
@@ -211,10 +217,12 @@ assert(not bar.shown and not bar.point,"hide immediately on nameplate removal")
 sample.present=false
 watcher.onEvent(watcher,"UNIT_PET","player")
 assert(not bar.shown and not bar.point,"hide the dungeon bar when the pet is dismissed")
+assert(cv.nameplateShowFriendlyPlayerPets=="0","restore the native category when the pet is dismissed")
 sample.present=true
 watcher.onEvent(watcher,"UNIT_PET","player")
 assert(not bar.shown and not bar.point,"without an exposed new pet plate there is no fake anchor")
-assert(cv.nameplateShowFriendlyPlayerPets=="0" and #writes==beforeDungeonCVars+1,"no CVar enforcement or other plates in a dungeon")
+assert(cv.nameplateShowFriendlyPlayerPets=="1" and #writes==beforeDungeonCVars+2,"a resummon restores only the native pet category")
+assert(cv.nameplateShowFriendlyPlayers=="0" and cv.nameplateShowFriendlyNpcs=="0" and cv.nameplateShowFriends=="0")
 local ownPlayerPlate=plate("player")
 local unidentifiedPlate=plate(nil)
 direct=ownPlayerPlate;listed={ownPlayerPlate,other}
