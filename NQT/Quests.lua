@@ -1507,7 +1507,7 @@ function AT.GetFocusedQuestRouteTargets(mapID)
     if explicit and #(localSpots or {})==0 and offZone and #offZone>0 then
         local world,px,py=getPlayerWorld(ctx)
         if world~=nil then
-            local nearby,eligible={},{}
+            local nearby,eligible,distant={},{},{}
             for _,p in ipairs(offZone) do
                 local map,x,y=p[1],p[2],p[3]
                 local key=map..":"..x..":"..y
@@ -1516,14 +1516,19 @@ function AT.GetFocusedQuestRouteTargets(mapID)
                     local w,wx,wy=worldPosition(map,x,y)
                     if w==world then
                         local ds=(wx-px)^2+(wy-py)^2
-                        if ds<=1600^2 then nearby[#nearby+1]={p=p,ds=ds,key=key} end
+                        if ds<=1600^2 then nearby[#nearby+1]={p=p,ds=ds,key=key}
+                        elseif ds<=8192^2 then distant[#distant+1]={p=p,ds=ds,key=key} end
                     end
                 end
             end
+            -- Only explicit tracking reaches this branch. Prefer nearby
+            -- candidates and cap distant alternatives before the graph solve.
+            local maxGoals=12
+            if #nearby==0 then nearby=distant;maxGoals=6 end
             table.sort(nearby,function(a,b)return a.ds==b.ds and a.key<b.key or a.ds<b.ds end)
             -- Bound the multi-goal search; the walking engine still verifies
             -- every candidate and determines which is actually reachable.
-            for i=1,math.min(12,#nearby) do
+            for i=1,math.min(maxGoals,#nearby) do
                 local p=nearby[i].p
                 capture(p[2],p[3],p[1],into)
             end

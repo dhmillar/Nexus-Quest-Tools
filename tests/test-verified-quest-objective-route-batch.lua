@@ -57,3 +57,17 @@ live={object(3644,nil,nil,true)};check()
 live={object(3644,nil,nil,false,2)};check()
 print("PASS NQTDB verified item and named object route sites for quests 849, 953, 2178, 2882 and 3881")
 
+
+quest,map=95984,2548
+live={item(271778,1)}
+assert(#assert(AT.GetObservedQuestObjectiveSpots(quest,map))==5)
+live={item(271779,1)};check()
+quest,map=99141,1420
+live={item(286200,1),item(286201,1,true),item(286202,1)}
+local dialog=assert(AT.GetObservedQuestObjectiveSpots(quest,map))
+assert(#dialog==2 and dialog[1][2]==.5822,"only the unfinished exact Dillinger dialogue counts")
+live={item(286200,1,true),item(286201,1)}
+dialog=assert(AT.GetObservedQuestObjectiveSpots(quest,map))
+assert(#dialog==2 and dialog[1][2]==.6532,"Kristof stays separate")
+live={item(286202,1)};check() -- no invented static pin for Gordo
+print("PASS Song of the Strider and the two exact stationary Patience dialogue sites")

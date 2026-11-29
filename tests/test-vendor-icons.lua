@@ -456,7 +456,8 @@ do
         btn.attrs={};btn.scripts={}
         function btn:SetFrameStrata() end
         function btn:SetMouseClickEnabled(value) self.mouseClick=value end
-        function btn:SetMouseMotionEnabled(value) self.mouseMotion=value end
+        function btn:EnableMouse(value) self.mouse=value end
+        function btn:SetPassThroughButtons(button) self.pass=button end
         function btn:RegisterForClicks(...) self.clicks={...} end
         function btn:SetAttribute(k,v) self.attrs[k]=v end
         function btn:SetScript(k,fn) self.scripts[k]=fn end
@@ -466,7 +467,7 @@ do
     function RegisterStateDriver(btn,state,condition)
         assert(state=="nqtnpccombat" and condition=="[combat] locked; free")
         assert(btn.attrs["_onstate-nqtnpccombat"]:match('self:Hide'))
-        assert(btn.mouseClick==true and btn.mouseMotion==false,"icon stays clickable without hover focus")
+        assert(btn.mouseClick==true and btn.mouse==true and btn.pass=="RightButton","secure left click and native right-click pass-through")
     end
     function SpellIsTargeting() return false end
     function CursorHasItem() return false end
@@ -488,13 +489,22 @@ do
     assert(#f.borders==3 and stock.shown,"leave only the native quest marker, even with a stale setting")
     function f:IsVisible() return self.shown end
     function q:IsVisible() return self.shown end
-    function q:GetRect() return 400,200,52,52 end
+    local drift=0
+    function q:GetRect() return 400+drift,200,52,52 end
     event:update(.1)
     local hit
     for _,button in ipairs(secure) do if button.npcToken==token then hit=button end end
     assert(hit and hit.shown and hit.parent==UIParent and hit.clicks[1]=="LeftButtonUp")
+    function UIParent:GetEffectiveScale()return 1 end
+    local rx,ry=432,217
+    function GetCursorPosition()return rx,ry end
+    drift=1.1
     hit.scripts.PreClick(hit)
-    assert(hit.attrs.type1=="target" and hit.attrs.unit==token)
+    assert(hit.attrs.type1=="target" and hit.attrs.unit==token,"small movement cannot drop a valid click")
+    rx=395
+    hit.scripts.PreClick(hit)
+    assert(not hit.attrs.type1,"reject an old hitbox when the cursor is no longer on the visible icon")
+    rx=432
     hit.scripts.PostClick(hit)
     assert(not hit.attrs.type1 and not hit.attrs.unit)
     guid="Creature-0-0-0-0-7407-02000" -- same name and NPC template, different spawn
@@ -668,11 +678,18 @@ do
         local original=label.SetAlpha
         function label:SetAlpha(a) original(self,a);fn(self,a) end
     end
-    local backup=native("Marvon Rivetseeker",28,"OUTLINE")
-    function backup:IsShown() return false end
+    local backup=native("Marvon Rivet...",28,"OUTLINE")
+    local backupShown,backupOnShow=false
+    function backup:IsShown() return backupShown end
+    function backup:Hide() backupShown=false end
+    function backup:Show() backupShown=true;if backupOnShow then backupOnShow(self) end end
+    function backup:HookScript(key,fn)assert(key=="OnShow");backupOnShow=fn end
     stock.UnitFrame.Name=backup
     checkStock(4)
     assert(alphaHooks[backup] and alphaHooks[stockName],"both exact native names are watched before hover")
+    assert(backupOnShow,"watch alternate native show paths that never call SetAlpha")
+    backup:Show()
+    assert(not backup:IsShown(),"never let the native abbreviated backup appear")
     stockName:SetAlpha(.75)
     backup:SetAlpha(.65)
     assert(stockName.alpha==0 and backup.alpha==0 and activeName()==fixedName,"no stock text can flash between NQT updates")
@@ -814,7 +831,7 @@ do
     noCaption=false;checkStock(4)
     assert(not independent.shown,"restore the normal marker once the fixed name returns")
     event:event("NAME_PLATE_UNIT_REMOVED",marvon);event:update(.15)
-    assert(wrapper.alpha==.95 and raidIcon.alpha==.8 and questMark.alpha==1 and backup.alpha==.45,
+    assert(wrapper.alpha==.95 and raidIcon.alpha==.8 and questMark.alpha==1 and backup.alpha==.45 and backup:IsShown(),
         "retire the centered marker and restore stock art on recycled plates")
     print("PASS NPC raid marker remains centered when close plate replaces or withholds its name")
     print("PASS native stock NPC text cannot flash between refreshes; protected and retired labels are restored")
@@ -844,8 +861,14 @@ do
         return f
     end
     local id,plate=npc(95,"Close Plate Marshal")
-    plate.UnitFrame={unit=id}
+    local tiny=texture()
+    tiny.alpha,tiny.shown=1,true
+    function tiny:GetText() return "Close Plate Mar..." end
+    function tiny:GetAlpha() return self.alpha end
+    function tiny:SetAlpha(n) self.alpha=n end
+    plate.UnitFrame={unit=id,name=tiny}
     AT.RefreshVendorIcons()
+    assert(not tiny:IsShown() and tiny.alpha==0,"a live compact label must also be hidden when NQT owns only the fallback caption")
     assert(cvars.UnitNameFriendlySpecialNPCName=="0" and cvars.UnitNameInteractiveNPC=="0")
     for _,name in ipairs({"UnitNameNPC","UnitNameHostleNPC","ShowQuestUnitCircles","UnitNameFriendlyPlayerName"}) do
         assert(cvars[name]==vanilla[name],"do not edit unrelated stock caption controls")

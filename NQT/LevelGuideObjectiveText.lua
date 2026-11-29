@@ -5082,3 +5082,6 @@ AT.LevelGuideInteractionDetails={
  [99367]={{"Swift Brown Steed",1},{"Swift Palomino",1},{"Swift White Steed",1}},
 }
 -- END generated numbered non-kill, non-item objectives
+
+-- Efficient Games, CC BY 4.0: Forever 1.60.1.70790, 70862, 70938 (typed criteriaTree objective text).
+AT.LevelGuideInteractionDetails[96607]={{"Sit near the campfire",1},{"Gain the Boosted Rest buff",1}}

@@ -7405,3 +7405,72 @@ db.ExactDuplicateApproaches[771]={
 
 -- Forever 71037 WANTED: Jai'vhanel approach: exact item credit with matched creature 270196, Efficient Games CC BY 4.0.
 db.ExactDuplicateApproaches[98025]={[1]={"item",281038,1,{{1439,.4478,.5796}},nil,476762}}
+
+-- BEGIN 71139 signed surveyed dry links for native pins
+do
+ db.MapPinDryLinks=db.MapPinDryLinks or {}
+ local r=db.MapPinDryLinks[0]
+ if not r then r={build="71139",charts={},rows={}};db.MapPinDryLinks[0]=r end
+ if r.build=="71139" then
+  r.charts[1431]=true; r.charts[1434]=true; r.charts[1436]=true
+  r.rows[#r.rows+1]={-1544,-42,-1544,-36, {{-12286.458333333,-330.208333333},{-12286.458333333,-282.291666667}}, nil, {23,964}, {{-1548,-116,-1304,238},{-1548,-116,-1304,238}}}
+ end
+end
+do
+ db.MapPinDryLinks=db.MapPinDryLinks or {}
+ local r=db.MapPinDryLinks[1]
+ if not r then r={build="71139",charts={},rows={}};db.MapPinDryLinks[1]=r end
+ if r.build=="71139" then
+  r.charts[1412]=true; r.charts[1442]=true; r.charts[1443]=true
+  r.rows[#r.rows+1]={54,51,53,58, {{434.375000000,409.375000000},{434.375000000,411.458333333},{436.458333333,411.458333333},{436.458333333,426.041666667},{432.291666667,426.041666667},{432.291666667,428.125000000},{430.208333333,428.125000000},{430.208333333,430.208333333},{428.125000000,430.208333333},{428.125000000,436.458333333},{426.041666667,436.458333333},{426.041666667,465.625000000}}, nil, {5422,13091}, {{-126,-88,153,201},{-126,-88,153,201}}}
+ end
+end
+do
+ db.MapPinDryLinks=db.MapPinDryLinks or {}
+ local r=db.MapPinDryLinks[1]
+ if not r then r={build="71139",charts={},rows={}};db.MapPinDryLinks[1]=r end
+ if r.build=="71139" then
+  r.charts[1413]=true; r.charts[1441]=true
+  r.rows[#r.rows+1]={-556,-244,-563,-252, {{-4421.875000000,-1938.541666667},{-4421.875000000,-1980.208333333},{-4423.958333333,-1980.208333333},{-4423.958333333,-1982.291666667},{-4426.041666667,-1982.291666667},{-4426.041666667,-1984.375000000},{-4428.125000000,-1984.375000000},{-4428.125000000,-1986.458333333},{-4430.208333333,-1986.458333333},{-4430.208333333,-1992.708333333},{-4432.291666667,-1992.708333333},{-4432.291666667,-1994.791666667},{-4434.375000000,-1994.791666667},{-4434.375000000,-1996.875000000},{-4436.458333333,-1996.875000000},{-4436.458333333,-2001.041666667},{-4478.125000000,-2001.041666667}}, nil, {5422,6759}, {{-641,-377,-459,-170},{-641,-377,-459,-170}}}
+ end
+end
+-- END signed surveyed dry links for native pins
+
+-- Efficient Games (https://efficient.games), CC BY 4.0. Same-build 1.60.1.71037 typed quest, item credit and matching creature observations.
+db.ExactDuplicateApproaches[4503]={
+ [1]={"item",11830,8,{{1449,0.2896,0.7147},{1449,0.7144,0.6863},{1449,0.2824,0.6282},{1449,0.2847,0.5708},{1449,0.6284,0.356},{1449,0.5188,0.1904},{1449,0.4992,0.1864}},nil,382683},
+ [2]={"item",11831,8,{{1449,0.559,0.8929},{1449,0.5598,0.8749},{1449,0.2395,0.6065},{1449,0.2714,0.5878},{1449,0.372,0.4534},{1449,0.3413,0.4459}},nil,382684},
+}
+db.ExactDuplicateApproaches[91923]={
+ [1]={"item",282028,1,{{2482,0.6378,0.7031}},nil,463696},
+}
+
+-- Efficient Games (https://efficient.games), CC BY 4.0: paired Forever 1.60.1.70790/70862/70938 quests.enUS + objectives.
+-- These criteria credit positions are for Eleanor's campfire specifically, not for every campfire.
+-- 0 means no WorldObject GUID/template; only a native objective record or its exact enUS label is meaningful here.
+db.ExactDuplicateApproaches[96607]={
+ [1]={"object",0,1,{{1420,.5719,.5541},{1420,.5714,.5545},{1420,.5724,.5555}},nil,473701,"Sit near the campfire"},
+ [2]={"object",0,1,{{1420,.5719,.5541},{1420,.5714,.5545},{1420,.5724,.5555}},nil,473702,"Gain the Boosted Rest buff"},
+}
+
+
+-- WoW Forever build 71139: exact objective #471752; loot item #271778
+-- recorded from Roving Tallstrider #263348. Five chart points below are
+-- same-build positive sightings of that exact creature, not its patrol bounds.
+-- Efficient Games (https://efficient.games), CC BY 4.0.
+-- https://creativecommons.org/licenses/by/4.0/
+do
+local refs=db.ExactDuplicateApproaches
+refs[95984]=refs[95984] or {}
+refs[95984][1]=refs[95984][1] or {"item",271778,1,{{2548,0.6299,0.6398},{2548,0.6541,0.6323},{2548,0.5891,0.6115},{2548,0.6541,0.6027},{2548,0.5844,0.6000}},nil,471752}
+end
+
+-- Efficient Games, CC BY 4.0, https://efficient.games. Forever builds 70862/70938 (Dillinger) and 70862/70959 (Kristof).
+-- Numerically matched, witnessed dialogue credit and independently observed NPC sites, 71139 objective identities.
+-- Do NOT assign a static position to the third objective: Gordo patrols.
+do
+local r=db.ExactDuplicateApproaches
+r[99141]=r[99141] or {}
+r[99141][1]=r[99141][1] or {"item",286200,1,{{1420,.5822,.5156},{1420,.5816,.5151}},nil,479429}
+r[99141][2]=r[99141][2] or {"item",286201,1,{{1420,.6532,.6018},{1420,.6526,.6011}},nil,479430}
+end

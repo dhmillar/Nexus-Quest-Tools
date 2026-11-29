@@ -577,8 +577,15 @@ local function stockNameRegion(entry,collect,stable)
     local first
     local function accept(label)
         local owned=stable and label==entry.lastName and compactLabels[label]
-        if type(label)~="table" or safe(label.IsForbidden,label)==true
-            or clean(safe(label.GetText,label))~=wanted then return end
+        if type(label)~="table" or safe(label.IsForbidden,label)==true then return end
+        local native=clean(safe(label.GetText,label))
+        if native~=wanted then
+            -- A stock compact plate may already supply abbreviated text.
+            -- Suppress it only as an alternate, never use it as our caption.
+            local prefix=native:match("^(.-)%.%.%.$") or native:match("^(.-)\226\128\166$")
+            if collect and prefix and #prefix>=5 and wanted:sub(1,#prefix)==prefix then collect[label]=true end
+            return
+        end
         -- Keep exact native backup names in the mask even while hidden.
         -- They can be selected by the client before our next refresh.
         if collect then collect[label]=true end
@@ -590,6 +597,9 @@ local function stockNameRegion(entry,collect,stable)
     -- Keep the same visual when native hover switches or hides its font string.
     -- The caller has already verified this plate and NPC are still live.
     if stable and entry.lastName then accept(entry.lastName) end
+    if collect and entry.discoveredNames then
+        for label in pairs(entry.discoveredNames) do if not accept(label) and not collect[label] then entry.discoveredNames[label]=nil end end
+    end
     if accept(field(plate,"CurrentUnitNameString")) and not collect then return first end
     local stock=field(plate,"UnitFrame") or plate
     local custom=field(plate,"unitFramePlater") or field(plate,"unitFrame") or plate
@@ -606,7 +616,8 @@ local function stockNameRegion(entry,collect,stable)
             end
         end
     end
-    if not first then
+    if not first or collect and entry.aliasOwner~=first then
+        if collect and first then entry.aliasOwner=first end
         -- Some stock skins use anonymous font strings under their name/health
         -- containers. Match the unit's exact text, never a generic region.
         for owner in pairs(visited) do
@@ -617,7 +628,12 @@ local function stockNameRegion(entry,collect,stable)
                     for i=1,math.min(select("#",...),32) do
                         local region=select(i,...)
                         if plain(region) and type(region)=="table" and safe(region.GetObjectType,region)=="FontString" then
-                            if accept(region) and not collect then return end
+                            local found=accept(region)
+                            if found and not collect then return end
+                            if collect and collect[region] then
+                                entry.discoveredNames=entry.discoveredNames or {}
+                                entry.discoveredNames[region]=true
+                            end
                         end
                     end
                 end
@@ -700,31 +716,65 @@ end
 
 -- Anchor our text to the NPC's screen position, but not to its scale.
 -- Never hide a stock region unless its replacement was drawn successfully.
+-- The native show path can repaint a label without calling SetAlpha.
+-- Only hide identity-checked font strings NQT is currently replacing.
+local function nameOwnerStillMatches(label,owner)
+    return owner and compactActive() and safe(label.IsForbidden,label)~=true and safe(label.IsProtected,label)~=true
+        and (not label.CanBeAccessedInContext or safe(label.CanBeAccessedInContext,label)==true)
+        and safe(C_NamePlate.GetNamePlateForUnit,owner.token)==owner.plate
+        and (not owner.guid or safe(UnitGUID,owner.token)==owner.guid)
+        and nameEntries[owner.token] and nameEntries[owner.token].plate==owner.plate
+        and clean(safe(label.GetText,label))==owner.wanted
+end
+local function suppressStockName(label,owner)
+    if not nameOwnerStillMatches(label,owner) or type(label.Hide)~="function"
+        or safe(label.IsShown,label)~=true then return end
+    if pcall(label.Hide,label) and safe(label.IsShown,label)==false then owner.hidden=true end
+end
+local function releaseStockName(label)
+    local owner=nameLease[label]
+    nameLease[label]=nil -- the original Show and SetAlpha hooks now do nothing
+    if owner and owner.hidden and safe(label.IsShown,label)==false
+        and safe(label.IsForbidden,label)~=true and safe(label.IsProtected,label)~=true
+        and (not label.CanBeAccessedInContext or safe(label.CanBeAccessedInContext,label)==true) then
+        safe(label.Show,label)
+    end
+end
 local function holdStockName(label,token,plate)
-    if type(hooksecurefunc)~="function" or type(label.SetAlpha)~="function"
-        or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
+    if type(label.SetAlpha)~="function" or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
         or label.CanBeAccessedInContext and safe(label.CanBeAccessedInContext,label)~=true then return end
     local wanted=clean(safe(label.GetText,label))
     if wanted=="" then return end
     local previous=nameLease[label]
     if not previous or previous.token~=token or previous.plate~=plate or previous.wanted~=wanted then
+        releaseStockName(label)
         nameLease[label]={token=token,plate=plate,wanted=wanted,guid=safe(UnitGUID,token)}
     end
-    if nameHooked[label] then return end
-    nameHooked[label]=pcall(hooksecurefunc,label,"SetAlpha",function(self,alpha)
-        if not plain(alpha) or type(alpha)~="number" or not (alpha>0 and alpha<=1) then return end
-        local owner=nameLease[self]
-        if not owner or not compactActive() or safe(self.IsForbidden,self)==true or safe(self.IsProtected,self)==true
-            or self.CanBeAccessedInContext and safe(self.CanBeAccessedInContext,self)~=true
-            or safe(C_NamePlate.GetNamePlateForUnit,owner.token)~=owner.plate
-            or owner.guid and safe(UnitGUID,owner.token)~=owner.guid
-            or not nameEntries[owner.token] or nameEntries[owner.token].plate~=owner.plate
-            or clean(safe(self.GetText,self))~=owner.wanted then return end
-        local replacement=compactLabels[self]
-        if pcall(self.SetAlpha,self,0) and safe(self.GetAlpha,self)==0 then
-            if replacement then replacement.alpha=alpha else mutedStock[self]=alpha end
+    if not nameHooked[label] and type(hooksecurefunc)=="function" then
+        nameHooked[label]=pcall(hooksecurefunc,label,"SetAlpha",function(self,alpha)
+            if not plain(alpha) or type(alpha)~="number" or not (alpha>0 and alpha<=1)
+                or not nameOwnerStillMatches(self,nameLease[self]) then return end
+            local replacement=compactLabels[self]
+            if pcall(self.SetAlpha,self,0) and safe(self.GetAlpha,self)==0 then
+                if replacement then replacement.alpha=alpha else mutedStock[self]=alpha end
+            end
+        end)
+        local function onShow(self) suppressStockName(self,nameLease[self]) end
+        local attached=false
+        if type(label.HookScript)=="function" then
+            local ok,result=pcall(label.HookScript,label,"OnShow",onShow)
+            attached=ok and result~=false
         end
-    end)
+        if not attached then
+            if type(label.Show)=="function" then pcall(hooksecurefunc,label,"Show",onShow) end
+            if type(label.SetShown)=="function" then
+                pcall(hooksecurefunc,label,"SetShown",function(self,shown)
+                    if plain(shown) and shown==true then onShow(self) end
+                end)
+            end
+        end
+    end
+    suppressStockName(label,nameLease[label])
 end
 local function muteDuplicate(label)
     if safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true then return end
@@ -734,7 +784,7 @@ local function muteDuplicate(label)
         and safe(label.GetAlpha,label)==0 then mutedStock[label]=alpha end
 end
 local function releaseDuplicate(label)
-    nameLease[label]=nil
+    releaseStockName(label)
     if safe(label.GetAlpha,label)==0 then
         if safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true then return end
         if not pcall(label.SetAlpha,label,mutedStock[label]) then return end
@@ -742,7 +792,7 @@ local function releaseDuplicate(label)
     mutedStock[label]=nil
 end
 local function releaseCompact(label)
-    nameLease[label]=nil
+    releaseStockName(label)
     local row=compactLabels[label]
     if not row then return end
     row.frame:Hide()
@@ -986,8 +1036,9 @@ local function syncCompactNames()
     local combat=safe(InCombatLockdown)==true
     if compactActive() then
         local size=number(AT.db.friendlyNPCNameSize,7,24,10)
-        local lease=AT.db.vendorWorldCaptionLease
-        local backupCaptions=replaceWorldCaptions() and type(lease)=="table" and next(lease)
+        local get=C_CVar and C_CVar.GetCVar or GetCVar
+        local backupCaptions=replaceWorldCaptions()
+            and (safe(get,"UnitNameFriendlySpecialNPCName")=="0" or safe(get,"UnitNameInteractiveNPC")=="0")
         for token,e in pairs(nameEntries) do
             local attack=safe(UnitCanAttack,"player",token)
             local reaction=attack==nil and safe(UnitReaction,token,"player")
@@ -1048,6 +1099,10 @@ local function syncCompactNames()
                         local actual=textOnly(safe(UnitName,token))
                         if actual==e.labelName and drawFallbackCaption(e.plate,actual,size,bar) then
                             captionSeen[e.plate]=true
+                            for label in pairs(candidates) do
+                                duplicates[label],ownedNames[label]=true,true
+                                holdStockName(label,token,e.plate)
+                            end
                         end
                     end
                     if not raidRow then raidRow=independentRaid[e.plate];raidSeen[e.plate]=true end
@@ -1060,12 +1115,12 @@ local function syncCompactNames()
     for plate,row in pairs(independentRaid) do
         if not raidSeen[plate] and row.marker then row.marker:Hide() end
     end
-    for label in pairs(nameLease) do if not ownedNames[label] then nameLease[label]=nil end end
+    for label in pairs(nameLease) do if not ownedNames[label] then releaseStockName(label) end end
     for label in pairs(compactLabels) do
         if not seen[label] then
             local lease=ownedNames[label] and nameLease[label]
             releaseCompact(label)
-            if lease then nameLease[label]=lease end
+            if lease then nameLease[label]=lease;suppressStockName(label,lease) end
         end
     end
     for label in pairs(mutedStock) do
@@ -1259,17 +1314,24 @@ local function clickUnit(entry,token)
     local npc,guid=isNPC(token)
     return npc and guid==entry.guid and token or nil
 end
+local function safeCursor()
+    if type(GetCursorPosition)~="function" then return end
+    local ok,x,y=pcall(GetCursorPosition)
+    local scale=safe(UIParent and UIParent.GetEffectiveScale,UIParent)
+    if ok and plain(x) and plain(y) and type(x)=="number" and type(y)=="number"
+        and type(scale)=="number" and scale>0 and x==x and y==y then return x/scale,y/scale end
+end
 local function makeClickButton()
     local b=safe(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
     if not b then return end
     b:Hide()
     b:SetFrameStrata("MEDIUM")
     b:SetFrameLevel(7)
-    if type(b.SetMouseClickEnabled)=="function" and type(b.SetMouseMotionEnabled)=="function" then
-        -- Click the service icon without taking motion focus from the world.
-        b:SetMouseClickEnabled(true)
-        b:SetMouseMotionEnabled(false)
-    else b:EnableMouse(true) end
+    b:EnableMouse(true)
+    if type(b.SetMouseClickEnabled)=="function" then b:SetMouseClickEnabled(true) end
+    -- Forever's native right-click interacts with the NPC under the cursor.
+    -- The addon cannot call the protected InteractUnit action itself.
+    if type(b.SetPassThroughButtons)=="function" then pcall(b.SetPassThroughButtons,b,"RightButton") end
     b:RegisterForClicks("LeftButtonUp")
     b:SetAttribute("useOnKeyDown",false)
     b:SetAttribute("_onstate-nqtnpccombat", [[
@@ -1287,7 +1349,13 @@ local function makeClickButton()
         if safe(SpellIsTargeting)~=false or safe(CursorHasItem)~=false
             or safe(IsModifiedClick)==true then return end
         local l,y,w,h=clickRect(self.art)
-        if not l or l~=self.l or y~=self.y or w~=self.w or h~=self.h then return end
+        if not l then return end
+        local px,py=safeCursor()
+        if px then
+            -- The moving nameplate may have shifted by a fraction between
+            -- refresh and click; authorize only if the icon is still hit.
+            if px<l or px>l+w or py<y or py>y+h then return end
+        elseif math.abs(l-self.l)>.75 or math.abs(y-self.y)>.75 or math.abs(w-self.w)>.75 or math.abs(h-self.h)>.75 then return end
         local token=clickUnit(self.entry,self.npcToken)
         if token then
             self:SetAttribute("unit",token)

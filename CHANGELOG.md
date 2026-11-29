@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.458 - 2026-11-29
+
+- Add three terrain-verified waypoint links and more quest objective routes. Keep manually selected distant quest objectives in range of the walker. Suppress native compact NPC labels on show and restore accurate vendor-icon targeting and native right-click pass-through.
+
 ## 1.5.457 - 2026-11-29
 
 - Add verified objective routes for seven more quests and correct six exact quest-start labels. Keep unverified cave floors and blocked stages on the audit backlog.
