@@ -397,7 +397,8 @@ end
 
 local function requestPath(job)
     if not job.best then failDestination(job,"unreachable"); return end
-    request(job,job.api.WalkPath,job.best,function(path,why)
+    local method=job.quest==WAYPOINT_ID and not job.road and job.api.WalkPinnedPath or job.api.WalkPath
+    request(job,method,job.best,function(path,why)
         if not tryVerifiedBackup(job,why) and not tryNearbyApproach(job,why) then acceptPath(job,path,why) end
     end,function(why) return failDestination(job,why) end)
 end

@@ -23,3 +23,19 @@ This audit separates a missing quest location from an unsolved or unsafe route. 
 
 The observed-stage preflight can be rerun with `node tools/audit-nqtdb-route-legs.cjs <observations-directory> NQT <report.json>`. Lua planner replays are separate and use `tools/exercise-nqtdb-route-legs.lua`. Terrain and observation attribution is in the addon notices.
 
+
+## v1.5.456 delivery
+
+- The tracked-pin engine now connects the independently certified pirate-coast and volcanic-ash approaches to the existing regional pass. It can also use the proven Eastern Crystal Pylon link. In the scoped matrix, all 142 previously solved rows were retained at no greater path length and 56 more solved. The 214 representative dry-ground rows are now 194 solved, 20 unproven far-south cases. An additional 24 difficult endpoint controls and 2 interior controls are tracked separately. Thirty dry rows went from unreachable to solved; another 26 previously reached the search budget. No direct bearing was substituted.
+- Added verified active objective approaches for Revenge of Gann, The Fall of Ameth'Aran, Easy Strider Living, Cuergo's Gold and Expedition Salvation. Each site needs matching unfinished quest objective evidence. These are new verified legs, not proof of every leg for those quests.
+- The held-quest resolver now rejects native pins explicitly marked as starts or turn-ins while the quest is in progress. A current objective marker and legacy markers without a stage flag still work, and tested kill-objective sites are no longer preempted.
+
+
+## Parallel catalog pass
+
+The four shards are quest ID modulo four, not geographic guesses. That keeps a quest with multiple zones in exactly one ownership ledger while allowing a shared terrain graph. The inventory validator checked all 5,600 bundled IDs exactly once: 1,296 / 1,504 / 1,441 / 1,359. Twelve additional IDs were recorded as candidates, not added to the playable denominator without confirmation.
+
+Inventory completion does not mean route completion. Each quest has independent rows for start, objectives and turn-in, plus exact identity, availability, faction, usable chart and floor, and route evidence. The map-pin workstream has its own matrix so its successes cannot hide missing quest coverage. **Do not report a single route-coverage percentage** until no eligible stage is missing a required test, and all excluded stages have evidence explaining why they are not applicable.
+
+Validate the shard files with `node tools/check-quest-route-shards.cjs NQT q0.jsonl q1.jsonl q2.jsonl q3.tsv`. This rejects missing catalog IDs, duplicate IDs and cross-shard assignments; it treats noncatalog IDs as evidence candidates only.
+

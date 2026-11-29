@@ -7332,3 +7332,48 @@ do
  end
 end
 -- END NQTDB Tanaris / Un'Goro verified regional gateway
+
+-- BEGIN 71139 exact dry gateways for Tanaris/Un'Goro manual pins
+-- Verify baked WALK/slope-WALK on every section; no general bridge chain.
+do
+ local base=db.LocalDryContours and db.LocalDryContours[1]
+ if base and base.build=="71139" then
+  local r={
+ {-1031,-647,-1039,-644, {{-8203.125000000,-5146.875000000},{-8209.375000000,-5146.875000000},{-8209.375000000,-5126.041666667},{-8211.458333333,-5126.041666667},{-8211.458333333,-5119.791666667},{-8213.541666667,-5119.791666667},{-8213.541666667,-5121.875000000},{-8215.625000000,-5121.875000000},{-8215.625000000,-5123.958333333},{-8228.125000000,-5123.958333333},{-8228.125000000,-5126.041666667},{-8267.708333333,-5126.041666667},{-8267.708333333,-5121.875000000}}, nil, {2234,979}},
+ {-891,-177,-887,-177, {{-7088.541666667,-1405.208333333},{-7088.541666667,-1426.041666667},{-7030.208333333,-1426.041666667},{-7030.208333333,-1423.958333333},{-7026.041666667,-1423.958333333},{-7026.041666667,-1419.791666667},{-7019.791666667,-1419.791666667},{-7019.791666667,-1407.291666667},{-7021.875000000,-1407.291666667},{-7021.875000000,-1401.041666667},{-7040.625000000,-1401.041666667},{-7040.625000000,-1403.125000000},{-7042.708333333,-1403.125000000},{-7042.708333333,-1405.208333333},{-7057.291666667,-1405.208333333}}, nil, {3328,2211}},
+  }
+  for _,v in ipairs(base.rows) do
+   local g=v[7]
+   if g and (g[1]==979 and g[2]==2211 and v[1]==-1047 and v[2]==-261 and v[3]==-1016 and v[4]==-264
+      or g[1]==2211 and g[2]==3350 and v[1]==-917 and v[2]==-289 and v[3]==-904 and v[4]==-306) then
+    r[#r+1]=v
+   end
+  end
+  if #r==4 then db.MapPinDryLinks={[1]={build="71139",charts={[1446]=true,[1449]=true},rows=r}} end
+ end
+end
+-- END Tanaris/Un'Goro manual pin gateways
+
+-- Observed objective gains; positions are not guaranteed spawn locations.
+-- Efficient Games (CC BY 4.0), Forever 1.60.1.71139 gain and matching NPC loot:
+-- 2178 item 5469 at NPC 2321; 2882 item 9275 at NPCs 7899/7901.
+db.ObjectiveSpots[2178]={[1]={"item",5469,5,{{1439,.4533,.4177}}}}
+db.ObjectiveSpots[2882]={[1]={"item",9275,1,{{1446,.5568,.9216}}}}
+
+-- Expedition Salvation: exact crate pickups, observed in 1.60.1.71037.
+-- The 71139 quest catalog independently matches both item IDs and quantities.
+db.ExactDuplicateApproaches[3881]={
+ [1]={"item",11113,1,{{1449,.6840,.3657}}},
+ [2]={"item",11112,1,{{1449,.3849,.6624}}},
+}
+
+-- Data from Efficient Games https://efficient.games, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+-- Forever build 71037, actual object progress samples; build 71139 DB2 independently identifies object, credit ID and enUS text by index.
+db.ExactDuplicateApproaches[953]={
+ [1]={"object",17188,1,{{1439,.4335,.5862}},nil,381131,"Read the Lay of Ameth'Aran"},
+ [2]={"object",17189,1,{{1439,.4259,.6318}},nil,381132,"Read the Fall of Ameth'Aran"},
+}
+-- 70862 and 70959 each recorded credit, not the location of the flying machine itself.
+db.ExactDuplicateApproaches[849]={
+ [1]={"object",3644,1,{{1413,.4693,.8484},{1413,.4699,.8558},{1413,.4643,.8482}},nil,380666,"Bael Modan Flying Machine destroyed"}
+}

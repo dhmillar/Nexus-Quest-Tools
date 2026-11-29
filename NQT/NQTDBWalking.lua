@@ -970,6 +970,167 @@ function api.WalkPath(_,from,to,callback,onWork)
     if not ok then return nil,"unreachable" end
     return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours)
 end
+-- Exact manual pins can span several independently proven terrain gates.
+-- Solve each same-component foot leg with its own existing atlas/budget.
+-- The user and pin are never moved to an intermediate anchor.
+function api.WalkPinnedPath(owner,from,to,callback,onWork)
+    local D=data(from)
+    local db=AT.NQTDB and AT.NQTDB.MapPinDryLinks
+    local domain=D and db and db[D.world]
+    local _,build=call(GetBuildInfo)
+    if not (domain and type(domain.charts)=="table" and from and to
+        and domain.charts[from.map] and domain.charts[to.map] and domain.build==build
+        and D.navigationBuild==tonumber(build) and D.cells==67 and D.endpointFlags2) then
+        return api.WalkPath(owner,from,to,callback,onWork)
+    end
+    local saved=verified[from]
+    local _,sx,sy=startCell(from)
+    local tx,ty=transform(D,to,false)
+    -- Preserve the unchanged caller handoff if this is not one of the
+    -- exact connected pin groups. Do not synthesize a new live snapshot.
+    local function existing()
+        verified[from]=saved
+        return api.WalkPath(owner,from,to,callback,onWork)
+    end
+    if not (sx and tx) then return existing() end
+    local startGroup,goalGroup=component(D,sx,sy),component(D,tx,ty)
+    if not startGroup or not goalGroup or startGroup==goalGroup then return existing() end
+    local h,side=factionHazards(D.world),playerSide()
+    if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty)
+        or cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
+    local minX,minY=D.tx*D.cells,D.ty*D.cells
+    local graph={}
+    local function proofCell(x,y,g)
+        local mask,_,layer,narrow=bits(D,x,y)
+        return mask and not layer and not narrow and component(D,x,y)==g
+    end
+    local function edge(src,dst,A,B,X,Y,raw,reverse)
+        local x,y=cellCenter(D,A,B)
+        local u,v=cellCenter(D,X,Y)
+        local path={{x,y,0}}
+        local yards=0
+        local function vertex(U,V)
+            if not finite(U) or not finite(V) or h and intersects(h.rows,x,y,U,V) then return false end
+            local distance=sqrt((U-x)^2+(V-y)^2)
+            if distance>.00001 then
+                yards=yards+distance
+                path[#path+1]={U,V,yards}
+                x,y=U,V
+            end
+            return true
+        end
+        for i=1,#raw do
+            local e=raw[reverse and #raw+1-i or i]
+            if not vertex(e[1],e[2]) then return end
+        end
+        if not vertex(u,v) then return end
+        graph[src]=graph[src] or {}
+        graph[src][#graph[src]+1]={dst,A,B,X,Y,path}
+    end
+    local function inScope(box,x,y)
+        return type(box)=="table" and finite(box[1]) and finite(box[2]) and finite(box[3]) and finite(box[4])
+            and x+minX>=box[1] and x+minX<=box[3] and y+minY>=box[2] and y+minY<=box[4]
+    end
+    for _,r in ipairs(domain.rows or {}) do
+        local g=r[7]
+        local x,y,X,Y=r[1]-minX,r[2]-minY,r[3]-minX,r[4]-minY
+        local region=r[8]
+        local function applies(box,a,b,group)
+            return inScope(box,a,b) and (startGroup~=group or inScope(box,sx,sy))
+                and (goalGroup~=group or inScope(box,tx,ty))
+        end
+        if g and g[1]~=g[2] and (not r[6] or r[6]==side)
+            and (not region or type(region)=="table" and applies(region[1],x,y,g[1]) and applies(region[2],X,Y,g[2]))
+            and proofCell(x,y,g[1]) and proofCell(X,Y,g[2])
+            and not cutSeparated(D,x,y,X,Y) then
+            edge(g[1],g[2],x,y,X,Y,r[5],false)
+            edge(g[2],g[1],X,Y,x,y,r[5],true)
+        end
+    end
+    local chain,used={},{}
+    local function reach(group)
+        if group==goalGroup then return true end
+        if #chain>=3 then return false end
+        used[group]=true
+        for _,v in ipairs(graph[group] or {}) do
+            if not used[v[1]] then
+                chain[#chain+1]=v
+                if reach(v[1]) then return true end
+                chain[#chain]=nil
+            end
+        end
+        used[group]=nil
+        return false
+    end
+    if not reach(startGroup) then return existing() end
+    local cancelled,sub,section=false,nil,1
+    local points,cumulative={},{}
+    local distance=0
+    local hint=mapCandidates(from,to)
+    local function append(p,cost)
+        if #points>0 and cost<=cumulative[#cumulative]+.00001 then return end
+        points[#points+1]=p
+        cumulative[#cumulative+1]=cost
+    end
+    local function fail(reason)
+        if not cancelled then callback(nil,reason) end
+    end
+    local function nextSection()
+        if cancelled then return end
+        local r=chain[section]
+        local x,y=r and r[2] or tx,r and r[3] or ty
+        if cutSeparated(D,sx,sy,x,y) then fail("hostile_settlement");return end
+        sub=beginPath(D,sx,sy,x,y,from,{to},function(path,why)
+            if cancelled then return end
+            if not path then fail(why);return end
+            local offset,p=distance,1
+            local function copy()
+                if cancelled then return end
+                if onWork then onWork() end
+                for _=1,64 do
+                    local v=path.waypoints[p]
+                    if not v then break end
+                    append(v,offset+path.cumulativeYards[p]);p=p+1
+                end
+                if path.waypoints[p] then C_Timer.After(0,copy);return end
+                distance=offset+path.yards
+                if not r then
+                    callback({waypoints=points,cumulativeYards=cumulative,yards=cumulative[#cumulative],
+                        navVersion=api.NavVersion(),roadAware=false,targetIndex=1})
+                    return
+                end
+                local j=2 -- the existing path ends at the gate's first anchor
+                local function projectGate()
+                    if cancelled then return end
+                    if onWork then onWork() end
+                    for _=1,24 do
+                        local v=r[6][j]
+                        if not v then
+                            distance=cumulative[#cumulative]
+                            sx,sy,section=r[4],r[5],section+1
+                            nextSection()
+                            return
+                        end
+                        local out
+                        for _,m in ipairs(hint) do
+                            out=projectOut(D.world,v[1],v[2],m)
+                            if out then break end
+                        end
+                        if not out then fail("projection");return end
+                        append(out,distance+v[3]);j=j+1
+                    end
+                    C_Timer.After(0,projectGate)
+                end
+                projectGate()
+            end
+            copy()
+        end,nil,onWork)
+    end
+    nextSection()
+    return function() cancelled=true;if sub then sub() end end
+end
+
+
 function api.WalkBestPath(_,from,targets,callback,onWork)
     local D,sx,sy=startCell(from)
     if not sx then return nil,"offmesh" end

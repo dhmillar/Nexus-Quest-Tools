@@ -1494,7 +1494,9 @@ function AT.GetFocusedQuestRouteTargets(mapID)
     local waypointMap, x, y = call(Q.GetNextWaypoint, id)
     if validID(waypointMap) then capture(x,y,waypointMap) end
     for _, poi in ipairs(ctx.points or {}) do
-        if field(poi, "questID") == id then capture(field(poi, "x"), field(poi, "y")) end
+        if field(poi,"questID")==id and field(poi,"isQuestStart")~=true and field(poi,"inProgress")~=false then
+            capture(field(poi,"x"),field(poi,"y"))
+        end
     end
     local into=#targets==0 and targets or backups
     -- Only explicitly tracked quests may use another zone's recorded

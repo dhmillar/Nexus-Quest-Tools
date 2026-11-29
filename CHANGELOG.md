@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.456 - 2026-11-29
+
+- Improve manual waypoint routes across Tanaris and Un’Goro with two verified terrain links and faster scoped searches. Add confirmed item and object objective routes for five quests, and stop routing active quests to start or turn-in map pins.
+
 ## 1.5.455 - 2026-11-29
 
 - In expanded NPC nameplates mode, replace the separate game-world friendly and interactive captions. Anchor raid marks to the NPC overhead plate instead of the shifting health-bar layout.
