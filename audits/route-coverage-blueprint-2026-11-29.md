@@ -117,3 +117,7 @@ New walking destinations for Mazzranache (#766, three verified collection slots)
 ### v1.5.487: Northern Mulgore to Stonetalon detour reduction
 
 For one narrowly scoped pair of 71139 endpoint cells, signed dry corridor evidence shortens the verified native-pin route from 5,539.250 to 2,413.622 yards (56.4%). Both directions and factions retain their exact selected pins on both maps. If the shorter route is blocked by a faction rule, the prior legal route remains. In the staged 536-row A/B, 532 outcomes are unchanged and four intended cases improve. No wider chart coverage or indoor cave support is implied.
+
+### v1.5.488: Wetlands and Loch Modan native-pin links
+
+Nine build-71139 outdoor walking links restore 70 of 72 scoped pin replays through both renderers while preserving their exact pins. Two hostile-faction Menethil Harbor cases remain blocked. The staged A/B kept all 536 previous outcomes unchanged. This does not establish zone-wide coverage.

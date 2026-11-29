@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.488 - 2026-11-29
+
+- Restore verified outdoor pin routes in Wetlands and Loch Modan without routing through hostile Menethil Harbor.
+
 ## 1.5.487 - 2026-11-29
 
 - Shorten a verified Mulgore to Stonetalon pin route by 56 percent while preserving the original destination and faction-safe fallback.
