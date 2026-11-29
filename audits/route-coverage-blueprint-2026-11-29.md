@@ -104,3 +104,8 @@ Miner's Fortune (#896) now has verified dry objective routing from a recorded Ra
 ### v1.5.484: Swamp of Sorrows lowland contour coverage
 
 Seven independently verified walkable ground connectors restore 44 previously unreachable native-pin test cases and shorten 12 existing paths by 19.75 to 217.32 yards. The exact original map pin stays in place and the line draws on both map surfaces. The staged comparison kept all 480 prior cases unchanged. Wet-floor, cliff, hostile, older-build, instance and projection checks remain in place.
+
+### v1.5.485: Additional quest stages and dry approaches
+
+- Solver-tested kill objectives for #408, #5156, #92516 and #93362. Three return replays passed for #5156 and #92516; the #408 hand-in remains off the mesh. #93362 uses an observed kill-credit position, not a claimed current spawn.
+- #4383 and #567 now preserve and route toward their verified Western Crystal Pylon and Horde wanted board anchors, respectively. Walking stops on a nearby dry approach; that does not count as arrival at the original object.

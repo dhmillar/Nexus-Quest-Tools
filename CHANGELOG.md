@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.485 - 2026-11-29
+
+- Add four tested quest objective route sets and verified approaches for two quest objects without moving their pins.
+
 ## 1.5.484 - 2026-11-29
 
 - Restore 44 and shorten 12 tested Swamp of Sorrows map-pin routes without moving their destinations.

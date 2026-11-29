@@ -9133,3 +9133,26 @@ do
   r.rows[#r.rows+1]={-1245,-513,-1251,-512, {{-9907.291666667,-4080.208333333},{-9938.541666667,-4080.208333333},{-9938.541666667,-4073.958333333},{-9955.208333333,-4073.958333333},{-9955.208333333,-4071.875000000}}, nil, {23,3271}, {{-1320,-568,-1209,-443},{-1320,-568,-1209,-443}}} -- swamp-3271
  end
 end
+
+
+-- Efficient Games (https://efficient.games), CC BY 4.0 1.60.1.71037, actual object #164956 sighting.
+-- Preserve the fixed interaction point; nearby terrain paths are not arrivals.
+AT.NQTDB.VerifiedCompletionTurnIns[4383]={{1449,.2392,.5942,2,164956,0,"Western Crystal Pylon"}}
+
+
+-- Recorded kill-credit player position, Efficient Games CC BY 4.0 (70938 / 71091).
+-- Current 71139 catalog confirms creature and count; this is not a spawn estimate.
+db.ObjectiveSpots[93362]=db.ObjectiveSpots[93362] or {}; db.ObjectiveSpots[93362][2]=db.ObjectiveSpots[93362][2] or {"monster",254567,4,{{2652,0.6639,0.6753}},nil,466494}
+
+
+-- Efficient Games CC BY 4.0: exact historical kill-credit sightings; 71139 objective identities unchanged.
+do
+local refs=db.ExactDuplicateApproaches
+refs[408]=refs[408] or {}
+refs[408][2]=refs[408][2] or {"monster",1530,8,{{1420,0.5189,0.2732}},nil,380399}
+refs[5156]=refs[5156] or {}
+refs[5156][1]=refs[5156][1] or {"monster",9878,2,{{1448,0.4048,0.4298},{1448,0.4055,0.3912}},nil,382612}
+refs[5156][2]=refs[5156][2] or {"monster",9879,2,{{1448,0.4117,0.4349},{1448,0.4154,0.397}},nil,382613}
+refs[92516]=refs[92516] or {}
+refs[92516][3]=refs[92516][3] or {"monster",251261,1,{{2521,0.3473,0.5167}},nil,464910}
+end

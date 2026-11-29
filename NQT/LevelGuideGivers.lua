@@ -5420,3 +5420,8 @@ AT.LevelGuideMoreOffers={
  [98815]={{1437,0.0852,0.5581,1,2094,"James Halloran",0}},
 -- END NQT latest verified offer supplement
 }
+
+
+-- One guarded Horde board site: two explicitly observed offer gameObjects 2008/556669,
+-- equal visible names, 1.30 yd apart in Hillsbrad. No NPC, no quest target command.
+AT.LevelGuideQuestGivers[567]={{1424,.6249,.1974,2,2008,"Dangerous!",1}}
