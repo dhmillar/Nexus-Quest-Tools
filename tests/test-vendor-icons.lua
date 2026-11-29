@@ -680,7 +680,7 @@ do
         if f.shown and f.labels[1] and f.labels[1].text=="Marvon Rivetseeker" then
             marker=f.borders and f.borders[1]
             assert(marker and marker.shown and marker.w==44 and marker.h==44 and marker.raidIndex==4)
-            assert(marker.point[1]=="BOTTOM" and marker.point[2]==f.labels[1] and marker.point[3]=="TOP" and marker.point[4]==0)
+            assert(marker.point[1]=="BOTTOM" and marker.point[2]==stockBar and marker.point[3]=="TOP" and marker.point[4]==0)
         end
     end
     assert(marker and raidIcon.alpha==0 and questMark.alpha==1)
@@ -773,6 +773,29 @@ do
     raidIndex=nil;visible=false
     event:event("RAID_TARGET_UPDATE")
     assert(not visual.shown and wrapper.alpha==.95,"unmark restores only the stock container")
+    -- Up close, Forever can replace rendered NPC text before its new
+    -- font is available. The active marker must remain centered on the
+    -- same unit and never fall back to the native left-hand position.
+    local noCaption=false
+    function stockName:GetText() return not noCaption and "Marvon Rivetseeker" or "" end
+    function raidIcon:IsProtected() return false end
+    visible=true;raidIndex=7;noCaption=true
+    event:update(.15)
+    local independent
+    for _,f in ipairs(frames) do
+        if f.borders and f.borders[1].shown then
+            assert(not independent,"text and plate must never draw duplicate markers")
+            independent=f.borders[1]
+        end
+    end
+    assert(independent and independent.raidIndex==7 and independent.point[2]==stockBar
+        and independent.point[1]=="BOTTOM" and independent.point[4]==0 and wrapper.alpha==0)
+    noCaption=false;checkStock(4)
+    assert(not independent.shown,"restore the normal marker once the fixed name returns")
+    event:event("NAME_PLATE_UNIT_REMOVED",marvon);event:update(.15)
+    assert(wrapper.alpha==.95 and raidIcon.alpha==.8 and questMark.alpha==1,
+        "retire the centered marker and restore stock art on recycled plates")
+    print("PASS NPC raid marker remains centered when close plate replaces or withholds its name")
     print("PASS stock friendly NPC name stays fixed; health bar and Forever level badge hide and restore")
     print("PASS fixed UIParent NPC names and subtitles remain the same at 3x camera scale; hover and restore work")
 end

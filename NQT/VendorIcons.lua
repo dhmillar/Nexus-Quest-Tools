@@ -785,9 +785,12 @@ local function drawCompact(label,points,x,y,above,anchor,underBar)
     row.frame:Show()
     return row.text
 end
-local function syncNPCRaidMarker(row,token,plate,seen)
-    if not seen then if row.marker then row.marker:Hide() end;return end
-    local function clearMarker() if row.marker then row.marker:Hide() end end
+-- The native near plate and farther world label can swap independently of
+-- the raid icon. Keep a fallback that belongs to the NPC plate, not its text.
+local independentRaid=setmetatable({},{__mode="k"})
+local function syncNPCRaidMarker(row,token,plate,seen,bar)
+    local function clearMarker() if row and row.marker then row.marker:Hide() end end
+    if not seen then return clearMarker() end
     local index=safe(GetRaidTargetIndex,token)
     if type(index)~="number" or index<1 or index>8 or index%1~=0 then index=nil end
     local stock=field(plate,"UnitFrame") or plate
@@ -821,12 +824,34 @@ local function syncNPCRaidMarker(row,token,plate,seen)
         and canMute(frame) and frame or nil
     if not container and (not canMute(source)
         or not (safe(source.IsVisible or source.IsShown,source)==true or mutedStock[source])) then return clearMarker() end
+    if not row then
+        if not UIParent then return end
+        local holder=safe(CreateFrame,"Frame",nil,UIParent)
+        if not holder then return end
+        holder:EnableMouse(false)
+        if holder.SetFrameStrata then holder:SetFrameStrata("MEDIUM") end
+        holder:SetFrameLevel(8)
+        row={frame=holder}
+        independentRaid[plate]=row
+    end
     if not row.marker then
         local tex=row.frame:CreateTexture(nil,"OVERLAY",nil,1)
-        tex:SetPoint("BOTTOM",row.text,"TOP",0,3)
         tex:Hide()
         row.marker=tex
         row.markerSize=nil
+    end
+    local preferred=bar or row.text or plate
+    if row.markerPreferred~=preferred then
+        local function attach(anchor)
+            row.marker:ClearAllPoints()
+            local ok,result=pcall(row.marker.SetPoint,row.marker,"BOTTOM",anchor,"TOP",0,3)
+            return ok and result~=false
+        end
+        if not attach(preferred) and (preferred==plate or not attach(plate)) then
+            row.markerPreferred=nil
+            return clearMarker()
+        end
+        row.markerPreferred=preferred
     end
     local size=44
     if size~=row.markerSize then row.marker:SetSize(size,size);row.markerSize=size end
@@ -874,7 +899,7 @@ local function syncNPCRaidMarker(row,token,plate,seen)
     else clearMarker() end
 end
 local function syncCompactNames()
-    local seen,duplicates={},{}
+    local seen,duplicates,raidSeen={},{},{}
     local combat=safe(InCombatLockdown)==true
     if compactActive() then
         local size=number(AT.db.friendlyNPCNameSize,7,24,10)
@@ -882,6 +907,7 @@ local function syncCompactNames()
             local attack=safe(UnitCanAttack,"player",token)
             local reaction=attack==nil and safe(UnitReaction,token,"player")
             local friendly=attack==false or attack==0 or type(reaction)=="number" and reaction>=5
+                or attack==nil and safe(UnitIsFriend,"player",token)==true
             local stock=field(e.plate,"UnitFrame")
             local editable=not combat or friendly and safe(e.plate.IsProtected,e.plate)~=true
                 and (not stock or safe(stock.IsProtected,stock)~=true)
@@ -889,6 +915,8 @@ local function syncCompactNames()
                 and safe(e.plate.IsForbidden,e.plate)==false and safe(e.plate.IsVisible,e.plate)~=false and isNPC(token,true) then
                 if e.labelName=="" then e.labelName=textOnly(safe(UnitName,token)) end
                 local candidates={}
+                local bar=friendly and stockHealthRegions(e.plate) or nil
+                local raidRow
                 local name=stockNameRegion(e,candidates,true)
                 local title=name and stockTitleRegion(e)
                 if name then
@@ -899,7 +927,6 @@ local function syncCompactNames()
                     e.lastName,e.lastTitle=name,title
                 end
                 if name then
-                    local bar=friendly and stockHealthRegions(e.plate) or nil
                     local x,y
                     if not bar then x,y=screenCenter(name) end
                     -- Some Forever/Plater text can still be anchored even when WoW
@@ -919,11 +946,18 @@ local function syncCompactNames()
                         -- itself (which also owns quest marks and interaction).
                         -- Leave attackable neutral units, pets and players alone.
                         if friendly then stockHealthRegions(e.plate,duplicates) end
-                        syncNPCRaidMarker(compactLabels[name],token,e.plate,friendly and duplicates or nil)
+                        raidRow=compactLabels[name]
                     end
                 end
+                if friendly then
+                    if not raidRow then raidRow=independentRaid[e.plate];raidSeen[e.plate]=true end
+                    syncNPCRaidMarker(raidRow,token,e.plate,duplicates,bar)
+                elseif raidRow then syncNPCRaidMarker(raidRow,token,e.plate) end
             end
         end
+    end
+    for plate,row in pairs(independentRaid) do
+        if not raidSeen[plate] and row.marker then row.marker:Hide() end
     end
     for label in pairs(compactLabels) do if not seen[label] then releaseCompact(label) end end
     for label in pairs(mutedStock) do
@@ -937,7 +971,10 @@ AT.RefreshCompactNPCNames=syncCompactNames
 local function vendorNameAnchor(entry)
     local e=nameEntries[entry.token]
     local row=e and e.plate==entry.plate and compactLabels[e.lastName]
-    return row and row.text or stockNameRegion(entry),row and row.marker and safe(row.marker.IsShown,row.marker)==true
+    local own=independentRaid[entry.plate]
+    local marked=(row and row.marker and safe(row.marker.IsShown,row.marker)==true)
+        or (own and own.marker and safe(own.marker.IsShown,own.marker)==true)
+    return row and row.text or stockNameRegion(entry),marked
 end
 
 local function paint(entry,beside,label,marked)

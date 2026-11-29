@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.451 - 2026-11-29
+
+- Center the friendly NPC raid marker on the unit nameplate and keep it drawn when the close-range layout replaces the name.
+
 ## 1.5.450 - 2026-11-29
 
 - Keep Town Services in General settings while the Rank Quest toolbar uses its former space for Abandon Quests.
