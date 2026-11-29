@@ -68,7 +68,7 @@ function UnitCanAttack(_,u)return players[u].attack==true end
 function UnitIsUnit()return false end
 function UnitClass(u)return "Class",players[u].class end
 function UnitName(u)return players[u].name,players[u].surname end
-function UnitFactionGroup(u)return players[u].faction end
+function UnitFactionGroup(u)if u=="player" then return "Alliance" end;return players[u] and players[u].faction end
 function UnitHealth(u)return players[u].hp end
 function UnitHealthMax()return 100 end
 RAID_CLASS_COLORS={DRUID={r=1,g=.49,b=.04},MAGE={r=.25,g=.78,b=.92}}
@@ -291,3 +291,21 @@ assert(cv[show]=="0" and not AT.db.enemyNeutralPlateLease)
 print("PASS yellow player with incomplete token, exact target/mouseover association, both faction badges, recycled and NPC plates, player-only CVar restoration")
 
 
+
+-- A yellow unflagged player can have an unreadable faction query but still
+-- expose a known playable race. Use that evidence only in the overworld.
+players.nameplate2={name="Neutral",surname="Orc",class="MAGE",player=true,faction=secret,attack=false}
+plates.nameplate2.shown=true
+mine="Alliance";indoors=false;instanceType="none"
+function UnitRace(u) if u=="nameplate2" then return "Orc","Orc",2 end end
+AT.db.enemyPlayerNames=true;AT.RefreshFriendlyDisplay()
+local orc=assert(find("Neutral Orc"))
+assert(orc.shown and orc.horde.shown and orc.horde.texture:find("UI%-PVP%-Horde") and orc.horde.width>=18)
+players.nameplate2.faction="Alliance"
+event:OnUpdate(.6)
+assert(not orc.horde.shown,"native faction takes precedence over race")
+players.nameplate2.faction=secret
+indoors=true;instanceType="pvp"
+AT.RefreshFriendlyDisplay()
+assert(not orc.shown,"do not infer teams from race inside a PvP instance")
+print("PASS unflagged Horde badge uses verified race fallback outdoors and updates when native faction becomes known")

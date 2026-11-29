@@ -661,6 +661,27 @@ do
     end
     checkStock(4)
     local fixedName=activeName()
+    local alphaHooks={}
+    function hooksecurefunc(label,method,fn)
+        assert(method=="SetAlpha")
+        alphaHooks[label]=fn
+        local original=label.SetAlpha
+        function label:SetAlpha(a) original(self,a);fn(self,a) end
+    end
+    local backup=native("Marvon Rivetseeker",28,"OUTLINE")
+    function backup:IsShown() return false end
+    stock.UnitFrame.Name=backup
+    checkStock(4)
+    assert(alphaHooks[backup] and alphaHooks[stockName],"both exact native names are watched before hover")
+    stockName:SetAlpha(.75)
+    backup:SetAlpha(.65)
+    assert(stockName.alpha==0 and backup.alpha==0 and activeName()==fixedName,"no stock text can flash between NQT updates")
+    function backup:IsProtected() return true end
+    backup:SetAlpha(.45)
+    assert(backup.alpha==.45,"never suppress protected stock artwork")
+    function backup:IsProtected() return false end
+    checkStock(4)
+
     function stockName:IsShown() return false end
     stock.CurrentUnitNameString=hoverLabel
     function stockName:GetTextColor() return 1,1,1 end
@@ -793,9 +814,10 @@ do
     noCaption=false;checkStock(4)
     assert(not independent.shown,"restore the normal marker once the fixed name returns")
     event:event("NAME_PLATE_UNIT_REMOVED",marvon);event:update(.15)
-    assert(wrapper.alpha==.95 and raidIcon.alpha==.8 and questMark.alpha==1,
+    assert(wrapper.alpha==.95 and raidIcon.alpha==.8 and questMark.alpha==1 and backup.alpha==.45,
         "retire the centered marker and restore stock art on recycled plates")
     print("PASS NPC raid marker remains centered when close plate replaces or withholds its name")
+    print("PASS native stock NPC text cannot flash between refreshes; protected and retired labels are restored")
     print("PASS stock friendly NPC name stays fixed; health bar and Forever level badge hide and restore")
     print("PASS fixed UIParent NPC names and subtitles remain the same at 3x camera scale; hover and restore work")
 end

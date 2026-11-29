@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.453 - 2026-11-29
+
+- Restore faction badges for unflagged opposing players and prevent native NPC name text from flashing between refreshes.
+
 ## 1.5.452 - 2026-11-29
 
 - Show zone, objective progress, and ready-to-turn-in status in Abandon Quests, with 25% larger text.

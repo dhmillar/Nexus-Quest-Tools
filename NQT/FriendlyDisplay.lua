@@ -55,10 +55,24 @@ end
 local function eligiblePlayer(u)
     return safe(UnitExists,u)==true and safe(UnitIsPlayer,u)==true and safe(UnitIsUnit,u,"player")~=true
 end
+local raceFaction={
+    Human="Alliance",Dwarf="Alliance",NightElf="Alliance",Gnome="Alliance",
+    Orc="Horde",Scourge="Horde",Tauren="Horde",Troll="Horde",
+}
+local function faction(u)
+    local side=safe(UnitFactionGroup,u)
+    if side=="Alliance" or side=="Horde" then return side end
+    -- Unflagged overworld tokens can lack the faction query while still
+    -- reporting their playable race. Use only faction-locked Forever races,
+    -- and never make that inference in a battleground, arena, or dungeon.
+    if outdoor() and (u=="player" or eligiblePlayer(u)) then
+        local _,race=call(UnitRace,u)
+        return raceFaction[race]
+    end
+end
 local function otherFaction(u)
-    local mine,theirs=safe(UnitFactionGroup,"player"),safe(UnitFactionGroup,u)
-    local function known(side) return side=="Alliance" or side=="Horde" end
-    return known(mine) and known(theirs) and mine~=theirs
+    local mine,theirs=faction("player"),faction(u)
+    return mine~=nil and theirs~=nil and mine~=theirs
 end
 local function enemyPlayer(u)
     if not eligiblePlayer(u) or safe(UnitInParty,u)==true or safe(UnitInRaid,u) then return false end
@@ -267,7 +281,7 @@ end
 local function clear(u)
     current[u]=nil
     local f=visual[u]
-    if f then if f.owner==u then f:Hide(); f.owner=nil end;visual[u]=nil end
+    if f then if f.owner==u then f:Hide();f.horde:Hide();f.owner=nil end;visual[u]=nil end
     for region,s in pairs(mask) do if s.u==u then unmask(region) end end
 end
 local function fontSize(v,enemy)
@@ -364,6 +378,30 @@ local function maskEnemyName(plate,u)
     hideArt(plate.unitName,plate,u)
     hideArt(plate.nameText,plate,u)
 end
+local function syncEnemyBadge(f,style,source,u)
+    if style~="enemy" then f.horde:Hide();return end
+    local side,mine=faction(source),faction("player")
+    if not side and source~=u then side=faction(u) end
+    if not side then
+        local plate=safe(nameplate.GetNamePlateForUnit,u)
+        for _,alias in ipairs({"target","mouseover"}) do
+            if eligiblePlayer(alias) and (safe(nameplate.GetNamePlateForUnit,alias)==plate or safe(UnitIsUnit,u,alias)==true) then
+                side=faction(alias)
+                if side then break end
+            end
+        end
+    end
+    local show=side~=nil and mine~=nil and side~=mine
+    if show then
+        local size=math.max(18,fontSize(AT.db.friendlyNameSize,true)+4)
+        if side~=f.badgeSide then
+            f.horde:SetTexture(side=="Horde" and "Interface\\TargetingFrame\\UI-PVP-Horde" or "Interface\\TargetingFrame\\UI-PVP-Alliance")
+            f.badgeSide=side
+        end
+        if size~=f.badgeSize then f.horde:SetSize(size,size);f.badgeSize=size end
+    end
+    f.horde:SetShown(show)
+end
 local function update(u)
     local plate=safe(nameplate.GetNamePlateForUnit,u)
     if not available(plate) then clear(u);return end
@@ -400,15 +438,8 @@ local function update(u)
         f.bar:SetSize(dimension(d.friendlyBarWidth,32,160,64),dimension(d.friendlyBarHeight,4,26,9))
         f.bar:SetStatusBarColor(c.r,c.g,c.b)
     end
-    local side=style=="enemy" and names and safe(UnitFactionGroup,source)
-    local mine=safe(UnitFactionGroup,"player")
-    local badge=(side=="Horde" and mine~="Horde") or (side=="Alliance" and mine=="Horde")
-    if badge then
-        local sz=fontSize(d.friendlyNameSize,true)
-        f.horde:SetSize(sz,sz)
-        f.horde:SetTexture(side=="Horde" and "Interface\\TargetingFrame\\UI-PVP-Horde" or "Interface\\TargetingFrame\\UI-PVP-Alliance")
-    end
-    f.horde:SetShown(badge);f.name:SetShown(names);f.bar:SetShown(bars);f:Show()
+    syncEnemyBadge(f,style,source,u)
+    f.name:SetShown(names);f.bar:SetShown(bars);f:Show()
     if style=="enemy" then maskEnemyName(plate,u) else maskPlate(plate,u) end
 end
 function AT.RefreshFriendlyDisplay()
@@ -494,8 +525,9 @@ function AT.InitFriendlyDisplay()
         for u in pairs(current) do
             local f=visual[u]
             local p=safe(nameplate.GetNamePlateForUnit,u)
-            if not available(p) or pools[p]~=f or mode(u,p)~=current[u] then clear(u)
-            elseif current[u]=="enemy" then maskEnemyName(p,u)
+            local style,source=mode(u,p)
+            if not available(p) or pools[p]~=f or style~=current[u] then clear(u)
+            elseif style=="enemy" then syncEnemyBadge(f,style,source,u);maskEnemyName(p,u)
             else maskPlate(p,u) end
         end
     end)

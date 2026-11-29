@@ -539,6 +539,7 @@ end
 -- Plater can switch between multiple strings on the same plate. Follow its
 -- active string first, then verified aliases; never select an unrelated region.
 local nameKeys={"CurrentUnitNameString","ActorNameSpecial","name","Name","NameText","nameText","unitName","UnitName","NameFontString"}
+local nameLease,nameHooked=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
 local function stockNameRegion(entry,collect,stable)
     local plate=entry.plate
     local wanted=clean(entry.labelName)
@@ -547,11 +548,13 @@ local function stockNameRegion(entry,collect,stable)
     local function accept(label)
         local owned=stable and label==entry.lastName and compactLabels[label]
         if type(label)~="table" or safe(label.IsForbidden,label)==true
-            or not owned and safe(label.IsVisible or label.IsShown,label)~=true
-            or safe(label.GetAlpha,label)==0 and not compactLabels[label] and not mutedStock[label]
             or clean(safe(label.GetText,label))~=wanted then return end
-        if not first then first=label end
+        -- Keep exact native backup names in the mask even while hidden.
+        -- They can be selected by the client before our next refresh.
         if collect then collect[label]=true end
+        if not owned and (safe(label.IsVisible or label.IsShown,label)~=true
+            or safe(label.GetAlpha,label)==0 and not compactLabels[label] and not mutedStock[label]) then return end
+        if not first then first=label end
         return true
     end
     -- Keep the same visual when native hover switches or hides its font string.
@@ -667,6 +670,32 @@ end
 
 -- Anchor our text to the NPC's screen position, but not to its scale.
 -- Never hide a stock region unless its replacement was drawn successfully.
+local function holdStockName(label,token,plate)
+    if type(hooksecurefunc)~="function" or type(label.SetAlpha)~="function"
+        or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
+        or label.CanBeAccessedInContext and safe(label.CanBeAccessedInContext,label)~=true then return end
+    local wanted=clean(safe(label.GetText,label))
+    if wanted=="" then return end
+    local previous=nameLease[label]
+    if not previous or previous.token~=token or previous.plate~=plate or previous.wanted~=wanted then
+        nameLease[label]={token=token,plate=plate,wanted=wanted,guid=safe(UnitGUID,token)}
+    end
+    if nameHooked[label] then return end
+    nameHooked[label]=pcall(hooksecurefunc,label,"SetAlpha",function(self,alpha)
+        if not plain(alpha) or type(alpha)~="number" or not (alpha>0 and alpha<=1) then return end
+        local owner=nameLease[self]
+        if not owner or not compactActive() or safe(self.IsForbidden,self)==true or safe(self.IsProtected,self)==true
+            or self.CanBeAccessedInContext and safe(self.CanBeAccessedInContext,self)~=true
+            or safe(C_NamePlate.GetNamePlateForUnit,owner.token)~=owner.plate
+            or owner.guid and safe(UnitGUID,owner.token)~=owner.guid
+            or not nameEntries[owner.token] or nameEntries[owner.token].plate~=owner.plate
+            or clean(safe(self.GetText,self))~=owner.wanted then return end
+        local replacement=compactLabels[self]
+        if pcall(self.SetAlpha,self,0) and safe(self.GetAlpha,self)==0 then
+            if replacement then replacement.alpha=alpha else mutedStock[self]=alpha end
+        end
+    end)
+end
 local function muteDuplicate(label)
     if safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true then return end
     local alpha=safe(label.GetAlpha,label)
@@ -675,6 +704,7 @@ local function muteDuplicate(label)
         and safe(label.GetAlpha,label)==0 then mutedStock[label]=alpha end
 end
 local function releaseDuplicate(label)
+    nameLease[label]=nil
     if safe(label.GetAlpha,label)==0 then
         if safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true then return end
         if not pcall(label.SetAlpha,label,mutedStock[label]) then return end
@@ -682,6 +712,7 @@ local function releaseDuplicate(label)
     mutedStock[label]=nil
 end
 local function releaseCompact(label)
+    nameLease[label]=nil
     local row=compactLabels[label]
     if not row then return end
     row.frame:Hide()
@@ -899,7 +930,7 @@ local function syncNPCRaidMarker(row,token,plate,seen,bar)
     else clearMarker() end
 end
 local function syncCompactNames()
-    local seen,duplicates,raidSeen={},{},{}
+    local seen,duplicates,raidSeen,ownedNames={},{},{},{}
     local combat=safe(InCombatLockdown)==true
     if compactActive() then
         local size=number(AT.db.friendlyNPCNameSize,7,24,10)
@@ -939,9 +970,18 @@ local function syncCompactNames()
                         drawn=drawCompact(name,size,nil,nil,nil,name)
                     end
                     if drawn then
-                        seen[name]=true
-                        for label in pairs(candidates) do if label~=name then duplicates[label]=true end end
-                        if title and title~=name and drawCompact(title,size-1,nil,nil,drawn) then seen[title]=true end
+                        seen[name],ownedNames[name]=true,true
+                        holdStockName(name,token,e.plate)
+                        for label in pairs(candidates) do
+                            if label~=name then
+                                duplicates[label],ownedNames[label]=true,true
+                                holdStockName(label,token,e.plate)
+                            end
+                        end
+                        if title and title~=name and drawCompact(title,size-1,nil,nil,drawn) then
+                            seen[title],ownedNames[title]=true,true
+                            holdStockName(title,token,e.plate)
+                        end
                         -- Suppress only NPC health artwork, never the plate
                         -- itself (which also owns quest marks and interaction).
                         -- Leave attackable neutral units, pets and players alone.
@@ -959,7 +999,14 @@ local function syncCompactNames()
     for plate,row in pairs(independentRaid) do
         if not raidSeen[plate] and row.marker then row.marker:Hide() end
     end
-    for label in pairs(compactLabels) do if not seen[label] then releaseCompact(label) end end
+    for label in pairs(nameLease) do if not ownedNames[label] then nameLease[label]=nil end end
+    for label in pairs(compactLabels) do
+        if not seen[label] then
+            local lease=ownedNames[label] and nameLease[label]
+            releaseCompact(label)
+            if lease then nameLease[label]=lease end
+        end
+    end
     for label in pairs(mutedStock) do
         if not duplicates[label] or seen[label] then releaseDuplicate(label) end
     end
