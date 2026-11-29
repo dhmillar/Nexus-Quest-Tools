@@ -100,3 +100,7 @@ Miner's Fortune (#896) now has verified dry objective routing from a recorded Ra
 - #873 reaches a verified dry hand-in approach (46.40 yards from the test origin, stopping 16.26 yards from the original NPC pin). The adapter is scoped to the exact quest, hand-in phase, actor, chart, faction rules and build 71139. Original pin stays intact. The staged paired replay preserved the geometry of all 989 prior successful routes.
 - #93430 and #95378 gain exact field objective routes. #6127 and #1535 keep exact water-sample pins and can lead to verified dry approaches; an approach does not imply the objective is already reached. #92684 adds a roaming-actor label but still requires live position for a route.
 - Scrimshank cave egress is not shipped. Offline geometry distinguishes the safe deep corridor from an overlapping upper floor. The available stock 2D chart cannot distinguish those floors, and the client has not been verified to expose trustworthy live Z.
+
+### v1.5.484: Swamp of Sorrows lowland contour coverage
+
+Seven independently verified walkable ground connectors restore 44 previously unreachable native-pin test cases and shorten 12 existing paths by 19.75 to 217.32 yards. The exact original map pin stays in place and the line draws on both map surfaces. The staged comparison kept all 480 prior cases unchanged. Wet-floor, cliff, hostile, older-build, instance and projection checks remain in place.

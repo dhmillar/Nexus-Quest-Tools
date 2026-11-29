@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.484 - 2026-11-29
+
+- Restore 44 and shorten 12 tested Swamp of Sorrows map-pin routes without moving their destinations.
+
 ## 1.5.483 - 2026-11-29
 
 - Add verified objective routes in Swamp of Sorrows and Hyjal and guarded dry approaches for three Barrens quests. Preserve the exact original pins.
