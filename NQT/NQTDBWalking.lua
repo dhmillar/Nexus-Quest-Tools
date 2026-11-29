@@ -281,9 +281,9 @@ local function transform(D,point,checkHeight,asOrigin)
     if checkHeight and not confirmOrigin(world,x,y,z,point.map) then return end
     return X,Y
 end
--- Optional, small exact-build local graph edges between existing connected dry
--- cells. Every contour records the real foot geometry instead of drawing its
--- abstract shortcut as a line. Long-distance heuristics are untouched.
+-- Local contours only add exact-build, independently certified foot paths.
+-- A group ID is a necessary identity check, never a substitute for searching
+-- the verified path between its anchors and respecting the current faction.
 local function localContours(D,sx,sy,tx,ty,goals,bridgesOnly)
     local source=AT.NQTDB and AT.NQTDB.LocalDryContours
     source=source and source[D.world]
@@ -292,73 +292,143 @@ local function localContours(D,sx,sy,tx,ty,goals,bridgesOnly)
     if source.build~=build or D.navigationBuild~=tonumber(build) or D.cells~=67 or not D.endpointFlags2 then return end
     local step=TILE/D.cells
     local radius=550/step
+    -- The old test measured center-to-center even though each checked
+    -- endpoint can be half a coarse cell from its centre. Use one cell
+    -- of quantization allowance, only for exact cross-partition proofs.
+    local bridgeRadius=radius+1
     local W=D.ny*D.cells
     local rows,h,side={},factionHazards(D.world),playerSide()
-    local originGroup
-    local function nearby(x,y,a,b) return abs(x-a)<=radius and abs(y-b)<=radius end
+    local originGroup,targets
+    local bridges,starts,used={},{},{}
+    local minX,minY=D.tx*D.cells,D.ty*D.cells
+    local function nearby(x,y,a,b,range)
+        return abs(x-a)<=range and abs(y-b)<=range
+    end
+    local function add(k,edge)
+        rows[k]=rows[k] or {}
+        rows[k][#rows[k]+1]=edge
+    end
+    local function pack(e,i,j,I,J,reverse)
+        local x,y=cellCenter(D,i,j)
+        local tx,ty=cellCenter(D,I,J)
+        local vertices,cost={},0
+        local function vertex(X,Y,store)
+            if h and intersects(h.rows,x,y,X,Y) then return false end
+            cost=cost+sqrt((X-x)^2+(Y-y)^2)/step*UNIT
+            if store then vertices[#vertices+1]={X,Y,cost} end
+            x,y=X,Y
+            return true
+        end
+        local m=#e[5]
+        for q=1,m do
+            local v=e[5][reverse and m+1-q or q]
+            if not vertex(v[1],v[2],true) then return end
+        end
+        if not vertex(tx,ty,false) then return end
+        return {I*W+J,math.ceil(cost),vertices}
+    end
+    local function collectTargets()
+        targets={}
+        originGroup=component(D,sx,sy)
+        if not originGroup then return end
+        local sourceNear
+        for _,e in ipairs(source.rows) do
+            local proof=e[7]
+            if proof and (not e[6] or e[6]==side) and
+                ((proof[1]==originGroup and nearby(sx,sy,e[1]-minX,e[2]-minY,bridgeRadius))
+                or (proof[2]==originGroup and nearby(sx,sy,e[3]-minX,e[4]-minY,bridgeRadius))) then
+                sourceNear=true
+                break
+            end
+        end
+        if not sourceNear then return end
+        local function candidate(x,y)
+            local g=component(D,x,y)
+            if g and g~=originGroup then
+                targets[g]=targets[g] or {}
+                targets[g][#targets[g]+1]={x,y}
+            end
+        end
+        if goals then for _,g in ipairs(goals) do candidate(g[1],g[2]) end
+        else candidate(tx,ty) end
+    end
+    local function nearFinish(group,x,y)
+        local r=targets[group]
+        if r then for _,g in ipairs(r) do
+            if nearby(x,y,g[1],g[2],bridgeRadius) then return true end
+        end end
+        return false
+    end
+    local function register(src,dest,x,y,X,Y,proof)
+        local start=src==originGroup and nearby(sx,sy,x,y,bridgeRadius)
+        local finish=nearFinish(dest,X,Y)
+        if not start and not finish then return end
+        local e={dest,x,y,X,Y,finish,proof}
+        if start then starts[#starts+1]=e end
+        if finish then
+            bridges[src]=bridges[src] or {}
+            bridges[src][#bridges[src]+1]=e
+        end
+    end
     for _,e in ipairs(source.rows) do
         local bridge=e[7]
-        local a,b,A,B=e[1]-D.tx*D.cells,e[2]-D.ty*D.cells,e[3]-D.tx*D.cells,e[4]-D.ty*D.cells
-        if (bridge or not bridgesOnly) and (not e[6] or e[6]==side)
-            and (nearby(sx,sy,a,b) or nearby(sx,sy,A,B)) then
-            local localGoals=true
+        if (bridge or not bridgesOnly) and (not e[6] or e[6]==side) then
+            local a,b,A,B=e[1]-minX,e[2]-minY,e[3]-minX,e[4]-minY
             if bridge then
-                -- Only admit an independently certified pair of neighboring
-                -- partitions. Do not let a short bridge join arbitrary
-                -- disconnected requests, or activate it on a stale graph.
-                originGroup=originGroup or component(D,sx,sy) or false
-                local group,fromX,fromY,endX,endY
-                if originGroup==bridge[1] then group,fromX,fromY,endX,endY=bridge[2],a,b,A,B
-                elseif originGroup==bridge[2] then group,fromX,fromY,endX,endY=bridge[1],A,B,a,b end
-                localGoals=false
-                if group and nearby(sx,sy,fromX,fromY) then
-                    local function verifiedGoal(x,y)
-                        return nearby(x,y,endX,endY) and component(D,x,y)==group
+                if not targets then collectTargets() end
+                -- Limit considered edges to those entering from near the
+                -- origin, or leaving close to an actual goal. From these
+                -- only use a direct proof or two local neighboring proofs.
+                local relevant=next(targets) and
+                    ((originGroup==bridge[1] and nearby(sx,sy,a,b,bridgeRadius))
+                    or (originGroup==bridge[2] and nearby(sx,sy,A,B,bridgeRadius))
+                    or nearFinish(bridge[1],a,b) or nearFinish(bridge[2],A,B))
+                if relevant and bridge[1]~=bridge[2] and component(D,a,b)==bridge[1]
+                    and component(D,A,B)==bridge[2] and bits(D,a,b) and bits(D,A,B)
+                    and not cutSeparated(D,a,b,A,B) then
+                    local f,r=pack(e,a,b,A,B,false),pack(e,A,B,a,b,true)
+                    if f and r then
+                        local proof={a*W+b,A*W+B,f,r}
+                        register(bridge[1],bridge[2],a,b,A,B,proof)
+                        register(bridge[2],bridge[1],A,B,a,b,proof)
                     end
-                    if goals then
-                        for _,g in ipairs(goals) do
-                            if verifiedGoal(g[1],g[2]) then localGoals=true;break end
-                        end
-                    else localGoals=verifiedGoal(tx,ty) end
                 end
-            elseif goals then
-                for _,g in ipairs(goals) do
-                    if not nearby(g[1],g[2],a,b) and not nearby(g[1],g[2],A,B) then localGoals=false;break end
-                end
-            else localGoals=nearby(tx,ty,a,b) or nearby(tx,ty,A,B) end
-            local ag=localGoals and component(D,a,b)
-            local bg=ag and component(D,A,B)
-            local matches=ag and bg and ((bridge and ag~=bg and bridge[1]==ag and bridge[2]==bg)
-                or (not bridge and ag==bg))
-            if matches and bits(D,a,b) and bits(D,A,B) and not cutSeparated(D,a,b,A,B) then
-                local function pack(i,j,I,J,reverse)
-                    local x,y=cellCenter(D,i,j)
-                    local tx,ty=cellCenter(D,I,J)
-                    local vertices,cost={},0
-                    local function add(X,Y,store)
-                        if h and intersects(h.rows,x,y,X,Y) then return false end
-                        cost=cost+sqrt((X-x)^2+(Y-y)^2)/step*UNIT
-                        if store then vertices[#vertices+1]={X,Y,cost} end
-                        x,y=X,Y
-                        return true
+            elseif nearby(sx,sy,a,b,radius) or nearby(sx,sy,A,B,radius) then
+                local localGoals=true
+                if goals then
+                    for _,g in ipairs(goals) do
+                        if not nearby(g[1],g[2],a,b,radius) and not nearby(g[1],g[2],A,B,radius) then localGoals=false;break end
                     end
-                    local m=#e[5]
-                    for q=1,m do
-                        local v=e[5][reverse and m+1-q or q]
-                        if not add(v[1],v[2],true) then return end
-                    end
-                    if not add(tx,ty,false) then return end
-                    local from=i*W+j
-                    rows[from]=rows[from] or {}
-                    rows[from][#rows[from]+1]={I*W+J,math.ceil(cost),vertices}
+                else localGoals=nearby(tx,ty,a,b,radius) or nearby(tx,ty,A,B,radius) end
+                local ag=localGoals and component(D,a,b)
+                if ag and ag==component(D,A,B) and bits(D,a,b) and bits(D,A,B) and not cutSeparated(D,a,b,A,B) then
+                    local f,r=pack(e,a,b,A,B,false),pack(e,A,B,a,b,true)
+                    if f then add(a*W+b,f) end
+                    if r then add(A*W+B,r) end
                 end
-                pack(a,b,A,B,false)
-                pack(A,B,a,b,true)
             end
         end
     end
-    if next(rows) then return rows end
+    local needsBridge
+    local function include(p)
+        if not used[p] then
+            used[p]=true
+            add(p[1],p[3]);add(p[2],p[4])
+            needsBridge=true
+        end
+    end
+    for _,a in ipairs(starts) do
+        if a[6] then include(a[7]) end
+        for _,b in ipairs(bridges[a[1]] or {}) do
+            if nearby(a[4],a[5],b[2],b[3],bridgeRadius)
+                and not cutSeparated(D,a[4],a[5],b[2],b[3]) then
+                include(a[7]);include(b[7])
+            end
+        end
+    end
+    if next(rows) then return rows,needsBridge end
 end
+
 local function connectedOrBridged(D,sx,sy,x,y)
     if not differentComponent(D,sx,sy,x,y) then return true end
     return localContours(D,sx,sy,x,y,nil,true)~=nil
@@ -366,7 +436,8 @@ end
 local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipContours)
     local W=D.ny*D.cells
     local h=factionHazards(D.world)
-    local contours=not skipContours and localContours(D,sx,sy,tx,ty,goals)
+    local contours,needsBridge
+    if not skipContours then contours,needsBridge=localContours(D,sx,sy,tx,ty,goals) end
     local via=contours and not estimateOnly and {}
     local lastTileX,lastTileY,rows,avoided
     local function encode(x,y)return x*W+y end
@@ -565,7 +636,9 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
             -- Fine contours are a local optimization, never a reason to lose
             -- a valid long signed route. Fall back to original ALT on a
             -- bounded unsuccessful local search, preserving cancellation.
-            if contours and visits>=18000 then
+            -- Dropping an essential bridge cannot answer this request.
+            -- Continue the same search within the existing overall cap.
+            if contours and not needsBridge and visits>=18000 then
                 done=true
                 baseSearch=search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,true)
                 return

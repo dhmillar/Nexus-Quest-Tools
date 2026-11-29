@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.427 - 2026-11-29
+
+- Fix valid walking routes that stop at a verified terrain connection, including paths through two nearby connections and long searches that need a connection. Replays restore 59 distinct directional routes in Riverglades, Swamp of Sorrows, and Dustwallow Marsh.
+
 ## 1.5.426 - 2026-11-29
 
 - Remove duplicate overhead quest symbols and their settings. WoW's native quest marks are untouched.
