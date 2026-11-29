@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.436 - 2026-11-29
+
+- Move friendly NPC names closer to the model by anchoring to the bottom of the hidden stock health bar. Keep the text size independent of camera zoom and leave native quest markers untouched.
+
+- Hide the friendly NPC level badge on alternate nameplate layouts too, including the badge's independently drawn number and border.
+
 ## 1.5.435 - 2026-11-29
 
 - Make the green locked-item corner icon 50% larger without changing lock behavior.

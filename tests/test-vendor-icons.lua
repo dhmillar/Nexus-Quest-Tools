@@ -604,9 +604,12 @@ do
     function stockName:GetObjectType() return "FontString" end
     function stockName:GetCenter() return 310/scale,140/scale+100*scale end
     local questMark={alpha=1}
-    local stockBar,levelBadge=native("",0,""),native("40",10,"")
+    local stockBar,levelBadge=native("",0,""),native("",0,"")
+    local levelText,levelBorder=native("40",10,""),native("",0,"")
+    function levelBadge:GetRegions() return levelText,levelBorder end
+    stock.LevelBadge=levelBadge -- alternate client: attached directly to the plate
     stock.UnitFrame={NameContainer={GetRegions=function() return questMark,stockName end},
-        HealthBarsContainer=stockBar,LevelFrame=levelBadge,QuestIcon=questMark}
+        HealthBarsContainer=stockBar,QuestIcon=questMark}
     local excluded={}
     for index,kind in ipairs({"player","pet","neutral","hostile"}) do
         local id,plate=npc(78+index,"Other "..kind,nil,{[kind]=true})
@@ -621,13 +624,13 @@ do
     local function checkStock(zoom)
         scale=zoom
         event:update(.15)
-        assert(stockName.alpha==0 and stockBar.alpha==0 and levelBadge.alpha==0 and questMark.alpha==1)
+        assert(stockName.alpha==0 and stockBar.alpha==0 and levelBadge.alpha==0 and levelText.alpha==0 and levelBorder.alpha==0 and questMark.alpha==1)
         local copies=0
         for _,f in ipairs(frames) do
             if f.shown and f.labels[1] and f.labels[1].text=="Marvon Rivetseeker" then
                 assert(f.labels[1].fontSize==10 and f.parent==UIParent)
                 local anchor=f.labels[1].point
-                assert(anchor[1]=="TOP" and anchor[2]==stockBar and anchor[3]=="TOP" and anchor[5]==-1,
+                assert(anchor[1]=="TOP" and anchor[2]==stockBar and anchor[3]=="BOTTOM" and anchor[5]==-5,
                     "camera-dependent native text position cannot lift NQT text above the old bar")
                 copies=copies+1
             end
@@ -641,7 +644,7 @@ do
     checkStock(.5)
     event:event("NAME_PLATE_UNIT_REMOVED",marvon)
     event:update(.15)
-    assert(stockName.alpha==.8 and stockBar.alpha==.65 and levelBadge.alpha==.8 and questMark.alpha==1)
+    assert(stockName.alpha==.8 and stockBar.alpha==.65 and levelBadge.alpha==.8 and levelText.alpha==.8 and levelBorder.alpha==.8 and questMark.alpha==1)
     print("PASS stock friendly NPC name stays fixed through zoom; only its health bar hides and restores")
     print("PASS fixed UIParent NPC names and subtitles remain the same at 3x camera scale; hover and restore work")
 end

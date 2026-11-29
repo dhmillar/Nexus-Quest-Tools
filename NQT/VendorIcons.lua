@@ -598,13 +598,31 @@ local function stockHealthRegions(plate,seen)
     -- Blizzard's level badge is a sibling of the health bar; hiding
     -- the bar alone does not remove the number or its background art.
     if seen then
-        local badge=field(stock,"LevelFrame") or field(stock,"levelFrame")
-        if badge and type(field(badge,"SetAlpha"))=="function" then
-            seen[badge]=true
-        else
-            for _,key in ipairs({"LevelText","levelText","LevelBadge","levelBadge","LevelBorder","levelBorder"}) do
-                local part=field(stock,key)
-                if part and type(field(part,"SetAlpha"))=="function" then seen[part]=true end
+        local function add(part)
+            if part and type(field(part,"SetAlpha"))=="function" then seen[part]=true end
+        end
+        for _,owner in ipairs({stock,plate}) do
+            for _,key in ipairs({"LevelFrame","levelFrame","LevelBadge","levelBadge","UnitLevelFrame","unitLevelFrame"}) do
+                local badge=field(owner,key)
+                if badge then
+                    add(badge)
+                    -- Some skins draw the badge's text and texture with
+                    -- ignoreParentAlpha. Lease those exact regions too.
+                    local regions=field(badge,"GetRegions")
+                    if type(regions)=="function" and safe(badge.IsForbidden,badge)~=true then
+                        local function collect(ok,...)
+                            if ok then for i=1,math.min(select("#",...),16) do
+                                local part=select(i,...)
+                                if plain(part) then add(part) end
+                            end end
+                        end
+                        collect(pcall(regions,badge))
+                    end
+                    add(field(badge,"LevelText"));add(field(badge,"levelText"))
+                end
+            end
+            for _,key in ipairs({"LevelText","levelText","LevelBorder","levelBorder","LevelBackground","levelBackground"}) do
+                add(field(owner,key))
             end
         end
     end
@@ -727,9 +745,9 @@ local function drawCompact(label,points,x,y,above,anchor,underBar)
         if above then
             anchored=pcall(row.text.SetPoint,row.text,"TOP",above,"BOTTOM",0,-3)
         elseif underBar then
-            -- Draw down from the old bar's top edge. Camera-driven name
-            -- offsets and taller text cannot push the line up into ! or ?.
-            anchored=pcall(row.text.SetPoint,row.text,"TOP",underBar,"TOP",0,-1)
+            -- The lower edge of the hidden bar is closer to the NPC's
+            -- head. Text extends down from it and stays clear of ! and ?.
+            anchored=pcall(row.text.SetPoint,row.text,"TOP",underBar,"BOTTOM",0,-5)
         elseif anchor then
             anchored=pcall(row.text.SetPoint,row.text,"CENTER",anchor,"CENTER",0,0)
         else
