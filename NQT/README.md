@@ -377,3 +377,5 @@ Shift-right-click a quest item in your bags to filter Rank Quest to matching act
 ### Overhead Quest Icons
 
 In Nameplates, use Overhead Quest Icons and the Quest icon size slider to show and resize the game's ! and ? symbols independently of Vendor Icons. They use the same NPC nameplate anchors as service icons. If WoW doesn't expose an NPC nameplate, NQT cannot draw an icon over that NPC. The stock name and quest marker are not moved.
+
+Left-click an overhead quest or service icon out of combat to target the matching NPC while its nameplate is available. It selects the NPC; interact with them normally once in range.

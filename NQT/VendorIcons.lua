@@ -31,28 +31,6 @@ local art={
     mining="Trade_Mining", skinning="INV_Misc_Pelt_Wolf_01", tailoring="Trade_Tailoring",
     jewelcrafting="INV_Misc_Gem_01", inscription="INV_Inscription_Tradeskill01",
 }
--- NQT-authored cutouts. Unlike inventory artwork, these have no tile baked in.
-local glyphs={}
-for cell,roles in pairs({
-    [0]="vendor bags guildbank", [1]="general trade petgoods tabard clothgoods smithgoods leathergoods",
-    [2]="repair blacksmithing", [3]="innkeeper portal riding stable mount",
-    [4]="reagent potions alchemy poison explosives enchantinggoods enchanting",
-    [5]="weapon warrior rogue death-knight demon-hunter", [6]="ammo arrows hunter",
-    [7]="class profession recipes books inscription", [8]="food cooking",
-    [9]="drink", [10]="gems jewelcrafting arcane mage transmog",
-    [11]="herbs herbalism druid", [12]="pet warlock demon leatherworking skinning",
-    [13]="fishvendor fishingsupplies fishing", [14]="engineering mining mininggoods",
-    [15]="bank auction armor cloth leatherarmor shield pvp holiday paladin priest shaman first-aid monk evoker tailoring",
-}) do
-    for role in roles:gmatch("%S+") do glyphs[role:gsub("-"," ")]=cell end
-end
-local function applyServiceGlyph(icon,role)
-    local cell=glyphs[role] or 0
-    if icon:SetTexture("Interface\\AddOns\\NQT\\OverheadGlyphs") == false then return false end
-    local x,y=cell%4,math.floor(cell/4)
-    icon:SetTexCoord(x/4,(x+1)/4,y/4,(y+1)/4)
-    return true
-end
 local classes={"death knight","demon hunter","warrior","paladin","hunter","rogue","priest","shaman","mage","warlock","druid","monk","evoker"}
 local professions={"first aid","alchemy","blacksmithing","cooking","enchanting","engineering","fishing","herbalism","leatherworking","mining","skinning","tailoring","jewelcrafting","inscription"}
 local professionKinds={}
@@ -252,18 +230,20 @@ end
 local function tokenOK(token)
     return plain(token) and type(token)=="string" and token:match("^nameplate%d+$")~=nil
 end
-local function isNPC(token)
+local function isNPC(token,allowNeutral)
     local function yes(v)return v==true or v==1 end
     local attack=safe(UnitCanAttack,"player",token)
+    local reaction=safe(UnitReaction,token,"player")
+    local neutral=allowNeutral and reaction==4
     if not yes(safe(UnitExists,token)) or yes(safe(UnitIsPlayer,token))
         or yes(safe(UnitIsDeadOrGhost,token)) or yes(safe(UnitIsDead,token))
-        or yes(attack) or yes(safe(UnitPlayerControlled,token)) then return false end
+        or yes(attack) and not neutral or yes(safe(UnitPlayerControlled,token)) then return false end
     local g=safe(UnitGUID,token)
-    local reaction=safe(UnitReaction,token,"player")
     local friendly=attack==false or yes(safe(UnitIsFriend,"player",token))
         or type(reaction)=="number" and reaction>=4
     if not friendly then return false end
     if type(g)=="string" then return g:match("^Creature%-") or g:match("^Vehicle%-"),g end
+    if neutral and yes(attack) then return false end -- attackable neutrals require a real creature GUID
     return safe(UnitIsPlayer,token)==false and safe(UnitPlayerControlled,token)==false
         and type(reaction)=="number" and reaction>=4
 end
@@ -442,7 +422,7 @@ local function frameFor(plate)
     local icons={}
     for i=1,3 do
         local border=f:CreateTexture(nil,"BACKGROUND")
-        border:SetColorTexture(0,0,0,0)
+        border:SetColorTexture(.12,.075,.02,.94)
         local icon=f:CreateTexture(nil,"ARTWORK")
         icon:SetPoint("CENTER",border)
         icon:SetTexCoord(.07,.93,.07,.93)
@@ -604,7 +584,7 @@ local function paint(entry,beside,label,kind)
                 end
             end
             c.icon:SetSize(drawn,drawn)
-            if not (AT.SetFlightMasterIcon and AT.SetFlightMasterIcon(c.icon,roles[i]=="flight")) and not applyServiceGlyph(c.icon,roles[i]) then
+            if not (AT.SetFlightMasterIcon and AT.SetFlightMasterIcon(c.icon,roles[i]=="flight")) then
                 c.icon:SetTexCoord(.07,.93,.07,.93)
                 if c.icon:SetTexture(base..art[roles[i]])==false then c.icon:SetTexture(base..art.vendor) end
             end
@@ -617,8 +597,8 @@ local function paint(entry,beside,label,kind)
         local qsize=number(AT.db.overheadQuestIconSize,14,64,34)
         marker:SetSize(qsize,qsize)
         marker:ClearAllPoints()
-        if not label or not pcall(marker.SetPoint,marker,"LEFT",label,"RIGHT",5,0) then
-            marker:SetPoint("LEFT",f,"CENTER",inset+5,-28)
+        if not label or not pcall(marker.SetPoint,marker,"BOTTOM",label,"TOP",0,4) then
+            marker:SetPoint("BOTTOM",f,"TOP",0,4)
         end
         marker:SetTexCoord(0,1,0,1)
         marker:SetTexture(kind=="ready" and "Interface\\GossipFrame\\ActiveQuestIcon" or "Interface\\GossipFrame\\AvailableQuestIcon")
@@ -634,10 +614,10 @@ local function update(token)
     -- replacement is not a vendor. Also invalidate that owner's retries.
     local cached=plateCache[plate]
     if cached and cached.token and cached.token~=token then clear(cached.token) end
-    local npc,guid=isNPC(token)
+    local npc,guid=isNPC(token,questActive())
     if not npc then return false end
     local roles,name
-    if active() then roles,name=matchRole(token,plate,guid)
+    if active() and isNPC(token) then roles,name=matchRole(token,plate,guid)
     else roles,name={},textOnly(safe(UnitName,token)) end
     if #roles==0 and not questActive() then return false end
     local entry=frameFor(plate)
@@ -645,7 +625,7 @@ local function update(token)
     entry.frame:ClearAllPoints()
     if not pcall(entry.frame.SetPoint,entry.frame,"BOTTOM",plate,"TOP",0,2) then return false end
     entry.roles,entry.labelName=roles,name or ""
-    entry.npcID=creatureID(guid)
+    entry.npcID,entry.guid=creatureID(guid),guid
     local beside,kind=questMarkerState(entry)
     paint(entry,beside,stockNameRegion(entry),kind)
     local previous=overlays[token]
@@ -737,6 +717,95 @@ function AT.RefreshVendorIcons()
         end
     end
 end
+-- An independent secure hitbox follows the drawn art, never parents to a
+-- protected nameplate. Authorize targeting only during the actual click.
+local clickPool,clickElapsed={},0
+local function clickRect(art)
+    if not art or type(art.GetRect)~="function" or safe(art.IsVisible or art.IsShown,art)~=true then return end
+    local ok,l,b,w,h=pcall(art.GetRect,art)
+    if not ok or not plain(l) or not plain(b) or not plain(w) or not plain(h)
+        or type(l)~="number" or type(b)~="number" or type(w)~="number" or type(h)~="number"
+        or not (w>0 and h>0 and math.abs(l)<20000 and math.abs(b)<20000 and w<150 and h<150) then return end
+    return l,b,w,h
+end
+local function clickUnit(entry,token)
+    if not entry or entry.token~=token or not entry.guid or not anyActive()
+        or safe(C_NamePlate.GetNamePlateForUnit,token)~=entry.plate
+        or safe(entry.plate.IsForbidden,entry.plate)~=false then return end
+    local npc,guid=isNPC(token,questActive())
+    return npc and guid==entry.guid and token or nil
+end
+local function makeClickButton()
+    local b=safe(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
+    if not b then return end
+    b:Hide()
+    b:SetFrameStrata("MEDIUM")
+    b:SetFrameLevel(7)
+    b:EnableMouse(true)
+    b:RegisterForClicks("LeftButtonUp")
+    b:SetAttribute("useOnKeyDown",false)
+    b:SetAttribute("_onstate-nqtnpccombat", [[
+        if newstate == "locked" then
+            self:SetAttribute("type1",nil)
+            self:SetAttribute("unit",nil)
+            self:Hide()
+        end
+    ]])
+    if not pcall(RegisterStateDriver,b,"nqtnpccombat","[combat] locked; free") then return end
+    b:SetScript("PreClick",function(self)
+        if safe(InCombatLockdown)~=false then return end
+        self:SetAttribute("type1",nil)
+        self:SetAttribute("unit",nil)
+        if safe(SpellIsTargeting)~=false or safe(CursorHasItem)~=false
+            or safe(IsModifiedClick)==true then return end
+        local l,y,w,h=clickRect(self.art)
+        if not l or l~=self.l or y~=self.y or w~=self.w or h~=self.h then return end
+        local token=clickUnit(self.entry,self.npcToken)
+        if token then
+            self:SetAttribute("unit",token)
+            self:SetAttribute("type1","target")
+        end
+    end)
+    b:SetScript("PostClick",function(self)
+        if safe(InCombatLockdown)~=false then return end
+        self:SetAttribute("type1",nil)
+        self:SetAttribute("unit",nil)
+    end)
+    return b
+end
+local function syncClickButtons()
+    if safe(InCombatLockdown)~=false or type(RegisterStateDriver)~="function" then return end
+    local n=0
+    local function bind(art,entry,token)
+        if n>=40 then return end
+        local l,y,w,h=clickRect(art)
+        if not l then return end
+        local b=clickPool[n+1] or makeClickButton()
+        if not b then return end
+        n=n+1
+        clickPool[n]=b
+        b.art,b.entry,b.npcToken=art,entry,token
+        if b.l~=l or b.y~=y or b.w~=w or b.h~=h then
+            b.l,b.y,b.w,b.h=l,y,w,h
+            b:ClearAllPoints()
+            b:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",l,y)
+            b:SetSize(w,h)
+        end
+        b:Show()
+    end
+    for token,entry in pairs(overlays) do
+        if n>=40 then break end
+        if entry.guid and entry.token==token and safe(entry.frame.IsVisible,entry.frame)==true then
+            if questActive() then bind(entry.questArt,entry,token) end
+            if active() then for _,card in ipairs(entry.icons) do bind(card.icon,entry,token) end end
+        end
+    end
+    for i=n+1,#clickPool do
+        local b=clickPool[i]
+        b.entry,b.art,b.npcToken=nil,nil,nil
+        b:Hide()
+    end
+end
 function AT.InitVendorIcons()
     if eventFrame or not C_NamePlate or not CreateFrame then return end
     eventFrame=CreateFrame("Frame")
@@ -750,6 +819,10 @@ function AT.InitVendorIcons()
     end
     local elapsed=0
     eventFrame:SetScript("OnUpdate",function(_,dt)
+        if next(overlays) or #clickPool>0 then
+            clickElapsed=clickElapsed+dt
+            if clickElapsed>=.08 then clickElapsed=0;syncClickButtons() end
+        end
         if not anyActive() or not next(overlays) then return end
         elapsed=elapsed+dt
         if elapsed<.4 then return end

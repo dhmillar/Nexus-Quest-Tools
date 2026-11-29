@@ -8,13 +8,12 @@ function InCombatLockdown()return combat end
 function IsInInstance()return instance end
 UIParent={}
 local function no()end
-local atlasEnabled=false
 local function texture()
     return {SetSize=function(self,w,h)self.w,self.h=w,h end,SetPoint=function(self,edge,owner,point,x,y)self.point={edge,owner,point,x,y}end,
         ClearAllPoints=no,SetTexCoord=function(self,...)self.uv={...}end,SetVertexColor=function(self,...)self.tint={...}end,SetColorTexture=no,SetTextColor=no,
         SetFont=function(self,_,sz)self.fontSize=sz end,SetText=function(self,s)self.text=s end,
         Show=function(self)self.shown=true end,Hide=function(self)self.shown=false end,
-        SetTexture=function(self,value) if value:match("OverheadGlyphs$") and not atlasEnabled then return false end;self.texture=value;return true end}
+        SetTexture=function(self,value)self.texture=value;return true end}
 end
 function CreateFrame(_,_,parent)
     local f={parent=parent,SetPoint=function(self,_,owner) if owner then self.anchor=owner;overlays[owner]=self end end,ClearAllPoints=no,EnableMouse=no,SetFrameLevel=no,SetSize=no,arts={},RegisterEvent=no,
@@ -38,9 +37,9 @@ end
 function UnitExists(t)return npcs[t]~=nil end
 function UnitIsPlayer(t)if not npcs[t].flags.legacy then return npcs[t].flags.player==true end end
 function UnitIsDeadOrGhost(t)if not npcs[t].flags.legacy then return npcs[t].flags.dead==true end end
-function UnitCanAttack(_,t)return npcs[t].flags.hostile==true end
+function UnitCanAttack(_,t)return npcs[t].flags.hostile==true or npcs[t].flags.neutral==true end
 function UnitPlayerControlled(t)return npcs[t].flags.playerPet==true end
-function UnitReaction(t)return npcs[t].flags.hostile and 3 or 5 end
+function UnitReaction(t)return npcs[t].flags.hostile and 3 or npcs[t].flags.neutral and 4 or 5 end
 function UnitName(t)return npcs[t].name end
 local SECRET={}
 function issecretvalue(v)return v==SECRET end
@@ -449,7 +448,7 @@ do
 end
 
 do
-    local token,plate=npc(75,"Quest Keeper",nil)
+    local token,plate=npc(75,"Quest Keeper",nil,{neutral=true})
     local art=texture()
     art.shown=true
     function art:IsShown() return self.shown end
@@ -464,7 +463,7 @@ do
     local f=assert(overlays[plate])
     local q=f.borders[4]
     assert(f.shown and f.parent==UIParent and q.shown and q.w==52 and q.texture:match("AvailableQuestIcon$"))
-    assert(art.shown and q.point[1]=="LEFT","do not replace or move stock icons")
+    assert(art.shown and q.point[1]=="BOTTOM","do not replace or move stock icons")
     atlas="quest-turnin"
     event:update(.5)
     assert(q.shown and q.texture:match("ActiveQuestIcon$"))
@@ -472,9 +471,65 @@ do
     event:update(.5)
     assert(not q.shown and not f.shown)
     AT.db.vendorIcons=true
-    atlasEnabled=true
     event:event("NAME_PLATE_UNIT_ADDED",rem)
     local vendorGlyph=overlays[p].arts[1]
-    assert(vendorGlyph.texture:match("OverheadGlyphs$") and math.abs((vendorGlyph.uv[2]-vendorGlyph.uv[1])-.25)<.001)
-    print("PASS scalable transparent quest overlays without vendor roles, live offer/hand-in changes, and transparent service atlas")
+    assert(vendorGlyph.texture:match("INV_Crate_01$") and vendorGlyph.uv[1]==.07)
+    print("PASS scalable transparent neutral-NPC quest overlays without vendor roles, live offer/hand-in changes, and restored vendor artwork")
+end
+
+do
+    local baseCreate=CreateFrame
+    local secure={}
+    function CreateFrame(ty,name,parent,template)
+        if ty~="Button" or not template then return baseCreate(ty,name,parent) end
+        local btn=baseCreate(ty,name,parent)
+        btn.attrs={};btn.scripts={}
+        function btn:SetFrameStrata() end
+        function btn:RegisterForClicks(...) self.clicks={...} end
+        function btn:SetAttribute(k,v) self.attrs[k]=v end
+        function btn:SetScript(k,fn) self.scripts[k]=fn end
+        secure[#secure+1]=btn
+        return btn
+    end
+    function RegisterStateDriver(btn,state,condition)
+        assert(state=="nqtnpccombat" and condition=="[combat] locked; free")
+        assert(btn.attrs["_onstate-nqtnpccombat"]:match('self:Hide'))
+    end
+    function SpellIsTargeting() return false end
+    function CursorHasItem() return false end
+    local token,plate,unit=npc(76,"Chief Engineer Bilgewhizzle",nil,{neutral=true})
+    local readGuid=UnitGUID
+    local guid="Creature-0-0-0-0-7407-01000"
+    function UnitGUID(u) if u==token then return guid end return readGuid(u) end
+    local stock=texture()
+    stock.shown=true
+    function stock:IsShown() return self.shown end
+    function stock:GetAtlas() return "quest-turnin" end
+    plate.QuestIcon=stock
+    event:event("NAME_PLATE_UNIT_ADDED",token)
+    local f=assert(overlays[plate])
+    local q=f.borders[4]
+    function f:IsVisible() return self.shown end
+    function q:IsVisible() return self.shown end
+    function q:GetRect() return 400,200,52,52 end
+    event:update(.1)
+    local hit
+    for _,button in ipairs(secure) do if button.npcToken==token then hit=button end end
+    assert(hit and hit.shown and hit.parent==UIParent and hit.clicks[1]=="LeftButtonUp")
+    hit.scripts.PreClick(hit)
+    assert(hit.attrs.type1=="target" and hit.attrs.unit==token)
+    hit.scripts.PostClick(hit)
+    assert(not hit.attrs.type1 and not hit.attrs.unit)
+    guid="Creature-0-0-0-0-7407-02000" -- same name and NPC template, different spawn
+    hit.scripts.PreClick(hit)
+    assert(not hit.attrs.type1,"never target a recycled spawn")
+    guid="Creature-0-0-0-0-7407-01000"
+    combat=true;hit.scripts.PreClick(hit)
+    assert(not hit.attrs.type1,"no insecure combat retargeting")
+    combat=false;stock.shown=false;event:update(.5)
+    hit.scripts.PreClick(hit)
+    assert(not hit.attrs.type1,"old hitbox cannot target when its art is gone")
+    event:update(.1)
+    assert(not hit.shown)
+    print("PASS above-head neutral quest mark and exact secure click target; recycled GUID, hidden art and combat rejected")
 end

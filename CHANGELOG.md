@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.424 - 2026-11-29
+
+- Restore the original vendor and trainer icon artwork. Center the transparent quest symbols above NPC names and include confirmed quest marks on neutral NPCs.
+- Let a left-click on an overhead icon select its exact NPC out of combat, even outside interaction range. The icon does not open dialogue or guess from a name.
+
 ## 1.5.423 - 2026-11-29
 
 - Add scalable overhead quest symbols with transparent backgrounds. Use the same NPC anchor as service icons for wall visibility when WoW supplies a nameplate.
