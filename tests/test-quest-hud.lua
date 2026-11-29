@@ -1318,6 +1318,28 @@ do
     assert(qrow.item.shown and not qrow.itemTiles[2].shown,"unknown alternate runtime spell is not clickable")
     AT.NQTDB,AT.ForeverObservedQuestUses,C_Container=oldDB,nil,priorBags
     print("PASS Rank Quest uses either confirmed possessed Khan gem and rejects a wrong spell")
+    -- The quest itself remains the native source of objective progress.
+    -- Simulate the character with an uncached/no native special-item button.
+    local trackedKit=assert(gemDB.NQTDB.QuestUses[91772][1])
+    assert(trackedKit[1]==247970 and trackedKit[2]==1246031)
+    local actualEntry,oldDest,savedContainer=entries[5],dest[91772],C_Container
+    entries[5]={questID=91772,title="Shhh! We're Hunting Kobolds"};dest[91772]=1
+    AT.NQTDB=gemDB.NQTDB
+    C_Container=nil
+    local oldOnQuest=C_QuestLog.IsOnQuest
+    C_QuestLog.IsOnQuest=function(q)if q==91772 then return true end if oldOnQuest then return oldOnQuest(q) end end
+    local heldKit,kitSpell=true,1246031
+    C_Item={GetItemIconByID=function()return 132995 end,
+        GetItemCount=function(i)return i==247970 and heldKit and 1 or 0 end,
+        GetItemSpell=function(i)if i==247970 then return "Track Kobolds",kitSpell end end}
+    AT.RefreshQuestHUD()
+    local kitrow=assert(find("Shhh! We're Hunting Kobolds"))
+    assert(kitrow.item.shown and kitrow.item.link=="item:247970")
+    kitSpell=1;AT.RefreshQuestHUD();assert(not kitrow.item.shown)
+    kitSpell=1246031;heldKit=false;AT.RefreshQuestHUD();assert(not kitrow.item.shown)
+    print("PASS real Rank Quest draws the Kobold Tracking Kit only while held with the exact on-use spell")
+    entries[5],dest[91772],C_Container,AT.NQTDB,C_QuestLog.IsOnQuest=actualEntry,oldDest,savedContainer,oldDB,oldOnQuest
+
 
     -- Another character has no native special-item button or bundled entry.
     -- Repair cold spell metadata and show only a game-linked, usable held item.

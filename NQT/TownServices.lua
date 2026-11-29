@@ -939,7 +939,9 @@ render=function()
             b:SetBackdropColor(.075,.075,.075,.96)
         end
         b.ico:SetShown(not entry.toggle)
-        if cat[3] and not (cat[1]=="flight" and AT.SetFlightMasterIcon and AT.SetFlightMasterIcon(b.ico)) then
+        local side=cat[1]=="flight" and 17 or 15
+        b.ico:SetSize(side,side)
+        if cat[3] and not (AT.SetFlightMasterIcon and AT.SetFlightMasterIcon(b.ico,cat[1]=="flight")) then
             if b.ico.SetTexCoord then b.ico:SetTexCoord(0,1,0,1) end
             b.ico:SetTexture("Interface\\Icons\\"..cat[3])
         end

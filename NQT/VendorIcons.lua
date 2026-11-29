@@ -548,27 +548,31 @@ local function paint(entry,beside,label)
     local size=number(AT.db.vendorIconSize,16,64,34)
     f:SetSize(1,1)
     local n=math.min(3,#roles)
+    local flightSize=math.floor(size*1.14+.5)
+    local span=size
+    for i=1,n do if roles[i]=="flight" then span=flightSize;break end end
     entry.beside,entry.nameRegion=beside,label
     -- Some stock nameplates draw their name in the client, with no Lua
     -- region. Move only our icons aside with a conservative width estimate.
     local inset=math.max(30,#entry.labelName*5)
     for i,c in ipairs(entry.icons) do
         if i<=n then
-            c.border:SetSize(size+3,size+3)
+            local drawn=roles[i]=="flight" and flightSize or size
+            c.border:SetSize(drawn+3,drawn+3)
             c.border:ClearAllPoints()
             if beside then
-                local x=-6-(n-i)*(size+6)
+                local x=-6-(n-i)*(span+6)
                 if not label or not pcall(c.border.SetPoint,c.border,"RIGHT",label,"LEFT",x,0) then
                     c.border:SetPoint("RIGHT",f,"CENTER",x-inset,-28)
                 end
             else
-                local x=(i-(n+1)/2)*(size+6)
+                local x=(i-(n+1)/2)*(span+6)
                 if not label or not pcall(c.border.SetPoint,c.border,"BOTTOM",label,"TOP",x,4) then
                     c.border:SetPoint("BOTTOM",f,"TOP",x,4)
                 end
             end
-            c.icon:SetSize(size,size)
-            if not (roles[i]=="flight" and AT.SetFlightMasterIcon and AT.SetFlightMasterIcon(c.icon)) then
+            c.icon:SetSize(drawn,drawn)
+            if not (AT.SetFlightMasterIcon and AT.SetFlightMasterIcon(c.icon,roles[i]=="flight")) then
                 c.icon:SetTexCoord(.07,.93,.07,.93)
                 if c.icon:SetTexture(base..art[roles[i]])==false then c.icon:SetTexture(base..art.vendor) end
             end

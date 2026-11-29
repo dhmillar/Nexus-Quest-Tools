@@ -1,11 +1,14 @@
 local name, AT = ...
 
--- Stock green flight discovery boot in Forever 1.60.1's native minimap
--- art. Reference the installed texture; do not bundle Blizzard artwork.
-function AT.SetFlightMasterIcon(texture)
-    local applied=texture:SetTexture("Interface\\Minimap\\ObjectIconsAtlas")
+-- Use the stock winged flight-master boot, not the wingless discovery
+-- tile. The original art fills its 32px texture; keep all of the wing.
+function AT.SetFlightMasterIcon(texture, flight)
+    if texture.SetVertexColor then texture:SetVertexColor(1,1,1) end
+    if not flight then return false end
+    local applied=texture:SetTexture("Interface\\Minimap\\Tracking\\FlightMaster")
     if applied==false then return false end
-    texture:SetTexCoord(717/1024,751/1024,548/1024,581/1024)
+    texture:SetTexCoord(0,1,0,1)
+    if texture.SetVertexColor then texture:SetVertexColor(.55,1,.48) end
     return true
 end
 local defaults = {

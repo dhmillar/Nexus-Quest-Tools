@@ -1068,7 +1068,9 @@ local function drawGuideMap(frame)
                 frame.serviceMarks[i]=icon
             end
             icon.service=g
-            local applied=g.kind==1 and safe(AT.SetFlightMasterIcon,icon.picture)
+            local side=g.kind==1 and 18 or 16
+            icon.picture:SetSize(side,side)
+            local applied=safe(AT.SetFlightMasterIcon,icon.picture,g.kind==1)
             if not applied then
                 icon.picture:SetTexCoord(0,1,0,1)
                 applied=safe(icon.picture.SetTexture,icon.picture,npcIcons[g.kind][3])

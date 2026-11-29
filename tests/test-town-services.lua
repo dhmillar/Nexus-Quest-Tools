@@ -165,8 +165,8 @@ assert(main and main:IsShown() and main.resize and main.w==226 and main.h==286,
 assert(main.point[1]=="TOPRIGHT" and main.point[4]==320 and main.point[5]==243)
 assert(button("General Goods").ico.texture=="Interface\\Icons\\INV_Crate_01","uses existing crate art")
 assert(button("Innkeeper") and button("Repair") and button("Food and Drink") and button("General Goods") and button("Vendor") and button("Flight Masters"))
-assert(button("Flight Masters").ico.texture=="Interface\\Minimap\\ObjectIconsAtlas"
-    and button("Flight Masters").ico.uv[1]==717/1024)
+assert(button("Flight Masters").ico.texture=="Interface\\Minimap\\Tracking\\FlightMaster"
+    and button("Flight Masters").ico.uv[1]==0 and button("Flight Masters").ico.w>button("General Goods").ico.w)
 local function header(text)
     for _,f in ipairs(frames) do if f.kind=="FontString" and f.text==text then return f end end
 end

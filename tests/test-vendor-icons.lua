@@ -10,7 +10,7 @@ UIParent={}
 local function no()end
 local function texture()
     return {SetSize=function(self,w,h)self.w,self.h=w,h end,SetPoint=function(self,edge,owner,point,x,y)self.point={edge,owner,point,x,y}end,
-        ClearAllPoints=no,SetTexCoord=function(self,...)self.uv={...}end,SetColorTexture=no,SetTextColor=no,
+        ClearAllPoints=no,SetTexCoord=function(self,...)self.uv={...}end,SetVertexColor=function(self,...)self.tint={...}end,SetColorTexture=no,SetTextColor=no,
         SetFont=function(self,_,sz)self.fontSize=sz end,SetText=function(self,s)self.text=s end,
         Show=function(self)self.shown=true end,Hide=function(self)self.shown=false end,
         SetTexture=function(self,value)self.texture=value end}
@@ -104,13 +104,14 @@ AT.RefreshVendorIcons()
 assert(cvars.nameplateShowFriendlyNpcs=="1" and cvars.nameplateShowFriends=="1","explicit expansion exposes more NPC anchors")
 check(savanne,"INV_Fishingpole_02");check(harklane,"INV_Misc_Fish_02");assert(not overlays[recycled])
 check(p,"INV_Crate_01")
-check(flightPlate,"ObjectIconsAtlas")
-assert(overlays[flightPlate].arts[1].uv[1]==717/1024,"uses verified green boot region")
+local boot=overlays[flightPlate].arts[1]
+assert(boot.texture:match("Tracking\\FlightMaster$") and boot.shown)
+assert(boot.w>overlays[p].arts[1].w and boot.uv[1]==0 and boot.uv[2]==1 and boot.tint[2]>boot.tint[1])
 flightUnit.title="General Goods"
 event:event("NAME_PLATE_UNIT_REMOVED",flightToken)
 event:event("NAME_PLATE_UNIT_ADDED",flightToken)
 check(flightPlate,"INV_Crate_01")
-assert(overlays[flightPlate].arts[1].uv[1]==.07,"restores crop when a pooled icon is reused")
+assert(boot.uv[1]==.07 and boot.tint[1]==1,"restores crop and white tint when the icon is reused")
 assert(not overlays[p].labels and overlays[p].borders[1].point[2]==overlays[p] and overlays[p].borders[1].point[3]=="TOP" and overlays[p].borders[1].point[4]==0)
 check(p2,"INV_Misc_Dust_02");check(p2,"Trade_BlackSmithing",2)
 check(p3,"INV_Weapon_Bow_07")

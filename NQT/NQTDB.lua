@@ -51,6 +51,7 @@ db.TurnIns={
 }
 db.QuestUses={
  [7067]={{17761,21957}},
+ [91772]={{247970,1246031}}, -- Native Kobold Tracking Kit; verify spell and possession before drawing.
  [93404]={{258296,1265776}},
 }
 db.ObjectiveSpots={

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.394 - 2026-11-29
+
+- Replace the plain green flight boot with the stock winged boot tinted green. Increase its icon size while respecting the Nameplates size slider.
+- Show the Kobold Tracking Kit use button in Rank Quest when the exact item is held and verified.
+
 ## 1.5.393 - 2026-11-29
 
 - Use WoW’s green flight-path boot for overhead flight master icons, Nearby Services, and the optional Level Guide flight pins.
