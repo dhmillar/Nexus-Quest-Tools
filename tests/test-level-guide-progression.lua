@@ -47,9 +47,9 @@ offers[1446]={{questID=10,isQuestStart=true}}
 local p=area()
 assert(find(p.quests,10) and find(p.lockedChains,110) and not find(p.quests,110))
 local r=A.SummarizeLevelGuideArea(p,p.quests,"forYou")
-assert(r.availableXP==5000 and r.laterXP==500 and r.chain==1 and r.locked==1)
+assert(r.availableXP==5000 and r.laterXP==500 and r.chain==0 and r.locked==1)
 completed[10]=true;p=area();r=A.SummarizeLevelGuideArea(p,p.quests,"forYou")
-assert(not find(p.quests,10) and find(p.quests,110).chain and r.availableXP==500 and r.laterXP==0 and r.chain==1)
+assert(not find(p.quests,10) and find(p.quests,110).chain and r.availableXP==0 and r.laterXP==0 and r.chain==0 and r.leads==1)
 completed[10]=nil;offers[1446][2]={questID=110,isQuestStart=true};p=area()
 assert(find(p.quests,110).status=="Pick up" and not find(p.lockedChains,110))
 assert(A.SummarizeLevelGuideArea(p,p.quests,"forYou").availableXP==5500)
@@ -58,5 +58,5 @@ assert(not find(p.quests,110) and not find(p.lockedChains,110))
 local f={id=32,chain=true,kind="other",fits=true,estimatedXP=100,variantKey="variant"}
 local g={id=33,chain=true,kind="other",fits=true,estimatedXP=200,variantKey="variant"}
 r=A.SummarizeLevelGuideArea({lockedChains={f,g}},{},"forYou")
-assert(r.chain==1 and r.locked==1 and r.laterEstimated)
+assert(r.chain==0 and r.locked==1 and r.laterEstimated)
 print("PASS zone-only For You; 59 exact level thresholds; measured/estimated XP, chain progression, dedup and live offers")

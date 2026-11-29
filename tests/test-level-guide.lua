@@ -257,7 +257,7 @@ g.npcChecks[15]:SetChecked(true);g.npcChecks[15].scripts.OnClick(g.npcChecks[15]
 g.npcChecks[15]:SetChecked(false);g.npcChecks[15].scripts.OnClick(g.npcChecks[15])
 g.npcButton.scripts.OnClick()
 g.badges[1].scripts.OnClick()
-assert(g.questKind=="kill" and g.heroName.text=="Westfall" and g.heroFact.text:find("3 matching",1,true))
+assert(g.questKind=="kill" and g.heroName.text=="Westfall" and g.heroFact.text:find("3 confirmed matches",1,true))
 for _,row in ipairs(g.quests) do if row.record then assert(row.record.kind=="kill") end end
 g.badges[1].scripts.OnClick()
 assert(not g.questKind and g.heroFact.text:find("4 confirmed quests",1,true))
@@ -324,7 +324,7 @@ g.tabs.dungeons.scripts.OnClick()
 g.search:SetText("Deadmines")
 assert(g.quests[1].shown and g.quests[1].name.text:find("Deadmines passage",1,true) and not g.quests[2].shown)
 assert(g.areas[1].index.text=="")
-assert(g.heroFact.text=="1 shown  |  0 in log  |  2 cataloged")
+assert(g.heroFact.text=="1 confirmed  |  0 in log  |  2 cataloged")
 assert(g.heroXP.text:find("725 XP",1,true) and g.mapBand.text=="LEVELS 17-26",g.mapBand.text)
 local playerXP=0
 UnitXP=function()return playerXP end
@@ -518,14 +518,9 @@ for _,q in ipairs(drowned.quests) do
     assert(real.ForeverDungeonForQuest(q.id)=="The Drowned City")
 end
 local routes=real.FilterLevelGuide(offline,"forYou")
-assert(#routes>0 and routes[1].score>0,"recorded starts give a ranked plan without native offers")
-for _,p in ipairs(routes) do
-    assert(p.available==0 and p.count==0 and p.leads>0 and p.total==p.leads)
-    for _,q in ipairs(p.quests) do
-        assert(not q.fits or (q.status=="Recorded start" and not q.confirmed and q.giver and not q.giver.startReference))
-    end
-end
-print("PASS real catalog with no active quests or Questie: ranked zones, eligible dungeon coverage, and strict membership")
+assert(#routes==0,"no ranked zones without native offers or held quests")
+assert(#real.FilterLevelGuide(offline,"zones")>0)
+print("PASS real catalog without Questie: unverified leads do not rank, manual browsing and strict dungeon membership remain")
 assert(real.IsForeverOutdoorQuest(93604)==true)
 local razorfen=place(real.BuildLevelGuide(43,1),"Razorfen Downs")
 for _,q in ipairs(razorfen.quests) do assert(q.id~=93604) end
@@ -768,16 +763,11 @@ do
     w.inQuestLog:SetChecked(true);w.inQuestLog.scripts.OnClick(w.inQuestLog)
     w.tabs.forYou.scripts.OnClick()
     real.RefreshLevelGuide()
-    assert(w.heroName:GetText()~="No matching areas" and w.areas[1].index:GetText()=="01")
-    assert(w.mapButton:IsShown() and w.heroFact:GetText():find("recorded start",1,true))
-    assert(w.areas[1].total:GetText():match("^%d+ starts$") and w.areas[1].chain:GetText():match("^%d+ chain$"))
+    assert(w.heroName:GetText()~="No matching areas" and w.areas[1].index:GetText()=="")
+    assert(w.mapButton:IsShown() and w.heroFact:GetText()=="No confirmed pickups right now")
     assert(w.areas[1]:GetHeight()==30 and w.areaPanel:GetHeight()==w.art:GetHeight())
     assert(w.areas[1].name.fontSize>=14*1.15-.1 and w.heroXP.fontSize>=14*1.15-.1)
-    assert(w.quests[1].record.status=="Recorded start" and w.quests[1].detail:GetText():find("Recorded start",1,true))
-    local first=w.quests[1].record.id
-    w.scripts.OnEvent(w,"QUEST_TURNED_IN",first)
-    for _,row in ipairs(w.quests) do assert(not row.record or row.record.id~=first) end
-    assert(w.heroName:GetText()~="No matching areas" and w.areas[1].index:GetText()=="01")
+    assert(not w.quests[1]:IsShown() and w.heroXP:GetText()=="")
     local named,more=real.LevelGuideQuestGivers,real.LevelGuideMoreOffers
     real.LevelGuideQuestGivers,real.LevelGuideMoreOffers=nil,nil
     real.RefreshLevelGuide()

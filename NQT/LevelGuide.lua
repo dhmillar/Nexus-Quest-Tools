@@ -988,14 +988,14 @@ function AT.BuildLevelGuide(playerLevel,size)
     local exactSum,relativeSum,sampled=0,0,{}
     for _,p in ipairs(places) do
         for _,q in ipairs(p.quests) do
-            if (q.fits or q.availableHere) and q.exactXP and q.potential>0 and not sampled[q.id] then
+            if q.confirmed and (q.fits or q.availableHere) and q.exactXP and q.potential>0 and not sampled[q.id] then
                 exactSum=exactSum+q.exactXP;relativeSum=relativeSum+q.potential;sampled[q.id]=true
             end
         end
     end
     local ratio=relativeSum>0 and exactSum/relativeSum
     for _,p in ipairs(places) do
-        p.count,p.leads,p.xpPotential,p.score,p.available,p.leadScore=0,0,0,0,0,0
+        p.count,p.leads,p.xpPotential,p.score,p.available=0,0,0,0,0
         p.exactXP,p.xpKnown=0,0
         local census=dungeonCensus[p]
         p.catalogCount=census and census.total or 0
@@ -1028,20 +1028,17 @@ function AT.BuildLevelGuide(playerLevel,size)
                 else
                     p.leads=p.leads+1
                     p.leadMix[q.kind]=p.leadMix[q.kind]+1
-                    p.leadScore=p.leadScore+(q.efficiency+q.potential*.10)*.72
                 end
             end
         end
         -- Reward both volume and speed. Travel and the party wait are not measured.
-        p.score=p.score+p.xpPotential*.10+p.leadScore
-        p.total=p.count+p.leads
+        p.score=p.score+p.xpPotential*.10
+        p.total=p.count
         if p.kind=="dungeon" and not p.inBand then p.score=0 end
     end
     table.sort(places,function(a,b)
         if a.score~=b.score then return a.score>b.score end
         if a.here~=b.here then return a.here end
-        if a.leadScore~=b.leadScore then return a.leadScore>b.leadScore end
-        if a.leads~=b.leads then return a.leads>b.leads end
         return a.name<b.name
     end)
     return {level=level,size=size,places=places}
@@ -1434,7 +1431,6 @@ function AT.FilterLevelGuide(result,mode,name,lo,hi)
         table.sort(rows,function(a,b)
             if mode=="dungeons" and a.inBand~=b.inBand then return a.inBand end
             if mode=="dungeons" and a.inBand and a.score~=b.score then return a.score>b.score end
-            if mode=="dungeons" and a.inBand and a.leadScore~=b.leadScore then return a.leadScore>b.leadScore end
             if (a.lo or 61)~=(b.lo or 61) then return (a.lo or 61)<(b.lo or 61) end
             return a.name<b.name
         end)
@@ -1874,14 +1870,14 @@ local function currentQuestView(p,mode,hideHeld)
     local out={}
     for _,q in ipairs(p.quests) do
         if not (hideHeld and (q.status=="In log" or q.status=="Turn in"))
-            and (mode=="forYou" and q.fits or mode~="forYou" and q.availableHere) then out[#out+1]=q end
+            and (mode=="forYou" and q.confirmed and q.fits or mode~="forYou" and q.availableHere) then out[#out+1]=q end
     end
     return out
 end
 -- Summaries honor the displayed filters and do not count a held or unlocked
 -- chain step twice; only separately counted locked steps go in the later total.
 function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
-    local r={starts=0,unclassified=0,chain=0,locked=0,availableXP=0,laterXP=0,unknown=0,laterUnknown=0,estimated=false,laterEstimated=false}
+    local r={starts=0,unclassified=0,chain=0,confirmed=0,leads=0,locked=0,availableXP=0,laterXP=0,unknown=0,laterUnknown=0,estimated=false,laterEstimated=false}
     local ids,variants={},{}
     local function reward(q,later)
         if q.id then ids[q.id]=true end
@@ -1896,15 +1892,20 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
         end
     end
     for _,q in ipairs(rows) do
-        if q.chain then r.chain=r.chain+1
-        elseif q.status=="Pick up" or q.status=="Recorded start" then r.starts=r.starts+1
-        else r.unclassified=r.unclassified+1 end
-        reward(q,false)
+        if q.confirmed then
+            r.confirmed=r.confirmed+1
+            if q.chain then r.chain=r.chain+1
+            elseif q.status=="Pick up" then r.starts=r.starts+1
+            else r.unclassified=r.unclassified+1 end
+            reward(q,false)
+        else
+            r.leads=r.leads+1
+        end
     end
     for _,q in ipairs(p.lockedChains or {}) do
         if not ids[q.id] and not (q.variantKey and variants[q.variantKey]) and (not kind or kind==q.kind)
             and (mode=="forYou" and q.fits or mode~="forYou" and q.availableHere) then
-            r.chain=r.chain+1;r.locked=r.locked+1;reward(q,true)
+            r.locked=r.locked+1;reward(q,true)
         end
     end
     return r
@@ -1955,7 +1956,7 @@ local function renderAreaReward(w,level)
             if endLevel>level then rewards=rewards..(" (level %d)"):format(endLevel) end
         end
     end
-    if sum and sum.locked>0 then
+    if sum and sum.confirmed>0 and sum.locked>0 then
         local later=level>=60 and "0 XP" or xpText(sum.laterXP,sum.laterUnknown,sum.laterEstimated)
         rewards=rewards..(rewards~="" and "  |  " or "")..("%d follow-ups: %s later"):format(sum.locked,later)
     end
@@ -1987,7 +1988,7 @@ render=function()
         local score=p.score
         if w.hideHeld or w.questKind then
             score=0
-            for _,q in ipairs(views[p.id]) do score=score+(q.efficiency+q.potential*.10)*(q.confirmed and 1 or .72) end
+            for _,q in ipairs(views[p.id]) do if q.confirmed then score=score+q.efficiency+q.potential*.10 end end
         end
         visibleScores[p.id]=score
         if w.mode=="forYou" and #views[p.id]==0 then table.remove(entries,i) end
@@ -2037,17 +2038,17 @@ render=function()
         if q.status=="Turn in" then turnIns=turnIns+1 end
         if q.id==w.selectedQuest then selectedQuest=q end
     end
-    for _,q in ipairs(chosen and tabsByPlace[chosen.id] or {}) do mix[q.kind]=mix[q.kind]+1 end
+    for _,q in ipairs(chosen and tabsByPlace[chosen.id] or {}) do if q.confirmed then mix[q.kind]=mix[q.kind]+1 end end
     if not selectedQuest then w.selectedQuest=nil end
-    local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ("%d matching quests"):format(total)
+    local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ("%d confirmed matches"):format(total-recorded)
         or ("%d confirmed quests"):format(total-recorded)) or ""
     if chosen and chosen.kind=="dungeon" then
-        fact=("%d shown  |  %d in log  |  %d cataloged"):format(total,chosen.heldCount,chosen.catalogCount)
+        fact=("%d confirmed  |  %d in log  |  %d cataloged"):format(total-recorded,chosen.heldCount,chosen.catalogCount)
     elseif offers>0 then fact=fact..("  |  %d ready to pick up"):format(offers) end
-    if recorded>0 then fact=fact..("  |  %d recorded start%s"):format(recorded,recorded==1 and "" or "s") end
+    if recorded>0 then fact=fact..("  |  %d unverified lead%s"):format(recorded,recorded==1 and "" or "s") end
     w.heroFact:SetText(fact)
     local sum=not browseOnly and chosen and summaries[chosen.id]
-    w.rewardSummary,w.rewardQuestCount=sum,total
+    w.rewardSummary,w.rewardQuestCount=sum,total-recorded
     renderAreaReward(w,result.level)
     local selectedStart=selectedQuest and selectedQuest.giver
     local dest=selectedStart and positive(selectedStart.map) and validPoint(selectedStart.x,selectedStart.y) and selectedStart or nil
@@ -2056,7 +2057,7 @@ render=function()
     else
         w.heroAction:SetText(browseOnly and (w.hideHeld and "Uncheck In Quest Log to include quests you already hold." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
-            or recorded>0 and "Recorded starts match your level; check the giver for availability."
+            or recorded>0 and "Unverified leads are not confirmed pickups."
             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
             or suggestion(nil))
     end
@@ -2136,7 +2137,7 @@ render=function()
                 local sum=summaries[p.id]
             row.summary=browseOnly and nil or sum
             row.total:SetText(sum and not browseOnly and ("%d starts"):format(sum.starts) or "")
-            row.chain:SetText(sum and not browseOnly and ("%d chain"):format(sum.chain) or "")
+            row.chain:SetText(sum and not browseOnly and ("%d chains"):format(sum.chain) or "")
             local relative=(entries[1] and visibleScores[entries[1].id] or 0)
             row.bar:SetWidth(max(1,min(1,visibleScores[p.id]/max(1,relative))*(w.areaWidth-42)))
             row.bar:SetShown(visibleScores[p.id]>0)
@@ -2166,7 +2167,7 @@ render=function()
                 row.detail:SetText(row.detail:GetText().."  |  Start not recorded")
             end
             if q.chain then row.detail:SetText("Follow-up  |  "..row.detail:GetText())
-            elseif not q.confirmed then row.detail:SetText("Recorded start  |  "..row.detail:GetText()) end
+            elseif not q.confirmed then row.detail:SetText("Unverified lead  |  "..row.detail:GetText()) end
             if q.exactXP then row.detail:SetText(("%d XP  |  "):format(q.exactXP)..row.detail:GetText())
             elseif q.estimatedXP then row.detail:SetText(("Est. %d XP  |  "):format(q.estimatedXP)..row.detail:GetText()) end
             local selected=canTrack and trackedGiver and trackedGiver.id==q.id

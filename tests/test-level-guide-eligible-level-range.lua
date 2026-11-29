@@ -12,10 +12,16 @@ function UnitClass()return "Hunter","HUNTER",3 end
 C_Map={GetBestMapForUnit=function()return 1446 end}
 C_QuestLog={
  GetQuestsOnMap=function(map)
-    if map==1446 then return {{questID=107,isQuestStart=true},{questID=111,isQuestStart=true}} end
+    if map==1446 then
+        local out={}
+        for q=101,111 do
+            if q~=109 or done[108] then out[#out+1]={questID=q,isQuestStart=true} end
+        end
+        return out
+    end
  end,
  IsQuestFlaggedCompleted=function(q)return done[q]==true end,
- IsQuestTrivial=function(q)return q==104 end,
+ IsQuestTrivial=function(q)if q==104 then return true end end,
  GetQuestRewardXP=function(q)
      getRewardCalls[q]=(getRewardCalls[q] or 0)+1
      return q==102 and 4200 or q==101 and 1700 or 2000
@@ -54,7 +60,7 @@ for size=1,3 do
  local ids,t=state(size)
  assert(ids[101] and ids[102] and ids[108] and not ids[103] and not ids[104] and not ids[105]
      and not ids[106] and not ids[107] and not ids[109] and not ids[110] and not ids[111])
- assert(t.starts==3 and t.chain==1 and t.locked==1 and t.availableXP==7900 and t.laterXP==2000)
+ assert(t.starts==3 and t.chain==0 and t.locked==1 and t.availableXP==7900 and t.laterXP==2000)
 end
 assert(not getRewardCalls[103] and not getRewardCalls[104] and not getRewardCalls[110],"no reward lookup for known gray or no-XP quests")
 local ids,t
@@ -74,6 +80,7 @@ end
 C_QuestLog.GetQuestDifficultyLevel=function(q)
  if q==113 then return 52 end
 end
+C_QuestLog.IsQuestTrivial=function(q)if q==112 or q==113 then return false elseif q==104 then return true end end
 A.ForeverLevelGuideQuests[112]=quest(20,29)
 A.ForeverLevelGuideQuests[112][9]="Actual native offer, stale catalog gray"
 A.ForeverLevelGuideQuests[113]=quest(20,25)

@@ -49,7 +49,7 @@ legacy={[189]=true,[190]=1,["191"]=true,[192]=192,[195]=false}
 modern={[1]=193,[4]=194}
 local p,rows=result()
 for q=189,194 do assert(not rows[q],"turned-in quest counted: "..q) end
-assert(rows[195] and rows[195].fits and p.total==1,"genuine recorded start should remain, gray should not rank")
+assert(rows[195] and rows[195].fits and p.leads==1 and p.total==0,"genuine recorded start should remain, gray should not rank")
 assert(rows[196] and rows[196].lowXP,"recorded gray quest must not trust an uncached native false")
 local done,total=A.GetZoneQuestProgress(1434)
 assert(done==6 and total==8,"zone progress and Level Guide must use the same history")

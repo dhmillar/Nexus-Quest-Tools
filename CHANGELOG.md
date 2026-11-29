@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.475 - 2026-11-29
+
+- Level Guide ranks only game-reported offers and held quests. Unverified catalog leads stay separate in Explore, and locked follow-ups no longer count as available chains or XP.
+
 ## 1.5.474 - 2026-11-29
 
 - Use both Forever quest completion histories and keep turn-ins recorded even with Level Guide closed. Prevent completed quests from inflating area recommendations.
