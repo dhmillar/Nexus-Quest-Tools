@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.499 - 2026-11-29
+
+- Clear stale world-map route art when switching maps and hide routes outside the viewport. Restore the Treasure Hunting Pirate portrait and two verified Kurzen loot-source labels.
+
 ## 1.5.498 - 2026-11-29
 
 - Fix Level Guide held quests and ready turn-ins and allow explicit stage-aware tracking without replacing existing navigation.

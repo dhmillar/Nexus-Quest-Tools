@@ -11089,3 +11089,8 @@ AT.ObservedQuestCorpseSources={
  [99156]={[286326]={276020}},
  [99257]={[286647]={252711}},
 }
+
+-- Efficient Games current 71139 creature_details (CC BY 4.0): exact live NPC 7899
+-- has four positive variants; 6959 is its unique highest-weight representative.
+-- This is creature art, not a source/rate or a claim about the instance's skin.
+AT.QuestMobData.creatures[7899]=AT.QuestMobData.creatures[7899] or {"Treasure Hunting Pirate",0,0,"",6959}

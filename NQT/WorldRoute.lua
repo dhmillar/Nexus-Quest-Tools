@@ -222,7 +222,7 @@ local function setup(parent)
         saved={nextOverlay,{},nextLegend}
         surfaces[parent]=saved
     end
-    if overlay then call(overlay.Hide,overlay) end
+    if overlay then AT.HideWorldQuestRoute() end
     canvas=parent
     overlay,lines,legend=unpack(saved)
     return true
@@ -497,10 +497,14 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                     left,right=math.max(0,left),math.min(1,right)
                     top,bottom=math.max(0,top),math.min(1,bottom)
                 end
-                if right>left and bottom>top then
-                    viewBounds={left,right,top,bottom}
-                    artScale=math.max(1,cs/ps)
+                -- A measured empty intersection is not an unknown viewport.
+                -- Do not fall back to painting the entire canvas during a pan.
+                if right<=left or bottom<=top then
+                    AT.HideWorldQuestRoute()
+                    return
                 end
+                viewBounds={left,right,top,bottom}
+                artScale=math.max(1,cs/ps)
             end
         end
     end

@@ -6295,6 +6295,10 @@ db.ObservedTurnInNames={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Verified object labels, never a drop rate, exact spawn or targetable NPC.
 db.WitnessedObjectPickups={
+ -- Exact quest/object loot, Efficient Games CC BY 4.0 70888/70959/71037;
+ -- object identity independently confirmed by Forever Scout. Labels only.
+ [204]={[2634]={263,"Kurzen Supplies"}},
+ [97047]={[216617]={424002,"Kurzen Supply Crate"}},
  -- Exact targeted object loot observations, checked against active Forever item objectives.
  [1013]={[6283]={36738,"The Book of Ur"}},
  [93407]={[263227]={617435,"Thorn Bush"}},

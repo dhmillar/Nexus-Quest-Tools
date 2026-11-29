@@ -183,3 +183,22 @@ The confirmed nearby cave mouth still has multiple exposed layers at the same XY
 A 422.917-yard reciprocal contour restores 96 previously failing Feralas pin cases drawn on both maps. All 164 prior Feralas guarded and coastal results stay unchanged. The direct contour works for both factions; the separate two-hop relay stays Horde-only. Six corresponding failures are fixed in the broader 284-case pin census; the other 278 rows are identical. The new offline release gate requires explicit review for restored cases and rejects regressions, geometry changes, and hostile-case changes.
 
 Winterfall Activity (#8464) now finds a walking destination for the missing Winterfall Shaman objective when held and unfinished. Tested both ways from Salfa at 3,156.39 yards. The other two objective slots and native waypoint priority are unchanged.
+
+### v1.5.499: quest log and routing audit refresh
+
+See the [full quest-log and routing gap review](quest-route-gap-review-2026-11-29.md) for the measured baseline, Shortest Path Forever comparison, priority lanes and acceptance criteria. This supersedes the historical headline counts without discarding earlier scoped evidence.
+
+- Fixed stale world-map route art on map-style changes and drawing when the native map viewport has no intersection with the map canvas. Opening or returning to a valid view can still render the route. All 284 native-pin fixtures and 2,000 paired caller outcomes stayed byte-identical.
+- Added the Treasure Hunting Pirate portrait for Cuergo's Gold (#2882), and verified object-source labels for Bad Medicine (#204) and Cook in the Cage (#97047). No drop rates, paths, marker coordinates or targeting behavior were changed by those quest data edits.
+- Added a 54-result Tanaris/Un'Goro turn-in regression (34 routed, 20 withheld). Added Zephras controls covering verified Horde turn-ins, wrong-faction exclusion, and exact live identification of a moving Aamelia Windfield. Neither test represents full zone coverage.
+
+### v1.5.498 baseline: standalone quest and routing gap review
+
+See the [quest log and routing gap review](quest-route-gap-review-2026-11-29.md) for current scope, methods, detailed Shortest Path Forever comparison, ranked work and release gates. This is not a Level Guide feature audit.
+
+- **Rank Quest:** 5,600 bundled quest IDs; the evidence union has 5,644, including 44 native-only candidates pending availability classification. Exact Questie-off runtime lookup finds 902 names and 894 portraits over 1,021 nominal kill pairs; 1,350 named combat/capture sources and 1,340 portraits over 4,449 collection pairs. The independent 261 live-caption snapshot leaves 70 unclassified, not 70 known missing mobs. The drop UI has 4,448 distinct quest/item pairs in its own cohort: 381 solo suffixes, 363 grouped, 1,313 gain the optional Classic fallback in solo, 2,753 no audited suffix. Lack of a suffix isn't necessarily a missing rate; verify whether the objective is actually random loot.
+- **Active quests:** exact .498 on the existing 1,000 paired dry-connected quest fixtures (269 quest IDs / 36 charts): standalone 415 exact, 236 alternate, 40 verified approach, 224 missing matched destinations, 85 faction refusals. Injected native: 836 exact, 162 refused as hostile, two budget limits. The 145 native-exact/standalone-missing cases are investigation leads, not 145 established data bugs. A separate Tanaris/Un'Goro ready-turn-in audit found 17/27 verified paths in each mode; do not combine its denominator with that corpus.
+- **Map pins and Shortest Path Forever:** 178 routes, 72 unreachable, 32 expected hostile refusals and two budget cases in 284 exact NQT outdoor replays. In a matched offline SPF 1.51.1 height-aware run, only 43 unreachable rows and two budget rows have an upstream route without recorded wet cost, not automatically safe or live-discriminable. Keep physical floors, known entrance/transport transitions, faction rules and both actual renderers as separate gates. The 46/51 independently validated outdoor chart candidates are not a game-wide route pass count.
+- **First checked fixes after the baseline:** stale world-map captions between map hosts and clipped hosts drawing full-canvas routes; one exact Cuergo pirate portrait and two exact Kurzen object-source labels. Scope does not alter routing geometry or drop rates. All 284 pin and 2,000 paired quest-caller rows unchanged in the next tested candidate; 13 scoped regression suites passed.
+
+
