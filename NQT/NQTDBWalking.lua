@@ -300,9 +300,19 @@ local function localContours(D,sx,sy,tx,ty,goals,bridgesOnly)
     local rows,h,side={},factionHazards(D.world),playerSide()
     local originGroup,targets
     local bridges,starts,used={},{},{}
+    local regionalProofs={}
     local minX,minY=D.tx*D.cells,D.ty*D.cells
     local function nearby(x,y,a,b,range)
         return abs(x-a)<=range and abs(y-b)<=range
+    end
+    local function inRegion(box,x,y)
+        if type(box)~="table" or not (finite(box[1]) and finite(box[2]) and finite(box[3]) and finite(box[4])) then return false end
+        local X,Y=x+minX,y+minY
+        return X>=box[1] and Y>=box[2] and X<=box[3] and Y<=box[4]
+    end
+    local function bridgeNear(box,x,y,a,b)
+        if box then return inRegion(box,x,y) end
+        return nearby(x,y,a,b,bridgeRadius)
     end
     local function add(k,edge)
         rows[k]=rows[k] or {}
@@ -333,10 +343,10 @@ local function localContours(D,sx,sy,tx,ty,goals,bridgesOnly)
         if not originGroup then return end
         local sourceNear
         for _,e in ipairs(source.rows) do
-            local proof=e[7]
+            local proof,region=e[7],e[8]
             if proof and (not e[6] or e[6]==side) and
-                ((proof[1]==originGroup and nearby(sx,sy,e[1]-minX,e[2]-minY,bridgeRadius))
-                or (proof[2]==originGroup and nearby(sx,sy,e[3]-minX,e[4]-minY,bridgeRadius))) then
+                ((proof[1]==originGroup and bridgeNear(region and region[1],sx,sy,e[1]-minX,e[2]-minY))
+                or (proof[2]==originGroup and bridgeNear(region and region[2],sx,sy,e[3]-minX,e[4]-minY))) then
                 sourceNear=true
                 break
             end
@@ -352,10 +362,10 @@ local function localContours(D,sx,sy,tx,ty,goals,bridgesOnly)
         if goals then for _,g in ipairs(goals) do candidate(g[1],g[2]) end
         else candidate(tx,ty) end
     end
-    local function nearFinish(group,x,y)
+    local function nearFinish(group,x,y,box)
         local r=targets[group]
         if r then for _,g in ipairs(r) do
-            if nearby(x,y,g[1],g[2],bridgeRadius) then return true end
+            if bridgeNear(box,g[1],g[2],x,y) then return true end
         end end
         return false
     end
@@ -376,21 +386,35 @@ local function localContours(D,sx,sy,tx,ty,goals,bridgesOnly)
             local a,b,A,B=e[1]-minX,e[2]-minY,e[3]-minX,e[4]-minY
             if bridge then
                 if not targets then collectTargets() end
+                local region=e[8]
+                local boxesOK=region and region[1] and region[2]
+                    and inRegion(region[1],a,b) and inRegion(region[2],A,B)
+                local regionalForward=boxesOK and originGroup==bridge[1]
+                    and inRegion(region[1],sx,sy) and nearFinish(bridge[2],A,B,region[2])
+                local regionalReverse=boxesOK and originGroup==bridge[2]
+                    and inRegion(region[2],sx,sy) and nearFinish(bridge[1],a,b,region[1])
                 -- Limit considered edges to those entering from near the
                 -- origin, or leaving close to an actual goal. From these
                 -- only use a direct proof or two local neighboring proofs.
-                local relevant=next(targets) and
+                -- Regional proofs are scoped to an exact group pair and their
+                -- two independently witnessed chart footprints. They are
+                -- never a global radius increase or part of a speculative chain.
+                local relevant=next(targets) and (regionalForward or regionalReverse or not region and
                     ((originGroup==bridge[1] and nearby(sx,sy,a,b,bridgeRadius))
                     or (originGroup==bridge[2] and nearby(sx,sy,A,B,bridgeRadius))
-                    or nearFinish(bridge[1],a,b) or nearFinish(bridge[2],A,B))
+                    or nearFinish(bridge[1],a,b) or nearFinish(bridge[2],A,B)))
                 if relevant and bridge[1]~=bridge[2] and component(D,a,b)==bridge[1]
                     and component(D,A,B)==bridge[2] and bits(D,a,b) and bits(D,A,B)
                     and not cutSeparated(D,a,b,A,B) then
                     local f,r=pack(e,a,b,A,B,false),pack(e,A,B,a,b,true)
                     if f and r then
                         local proof={a*W+b,A*W+B,f,r}
-                        register(bridge[1],bridge[2],a,b,A,B,proof)
-                        register(bridge[2],bridge[1],A,B,a,b,proof)
+                        if region then
+                            regionalProofs[#regionalProofs+1]={proof,regionalForward and {proof[1],proof[2],f[2]} or {proof[2],proof[1],r[2]}}
+                        else
+                            register(bridge[1],bridge[2],a,b,A,B,proof)
+                            register(bridge[2],bridge[1],A,B,a,b,proof)
+                        end
                     end
                 end
             elseif nearby(sx,sy,a,b,radius) or nearby(sx,sy,A,B,radius) then
@@ -409,14 +433,17 @@ local function localContours(D,sx,sy,tx,ty,goals,bridgesOnly)
             end
         end
     end
-    local needsBridge
+    local needsBridge,acceptedBridges
+    acceptedBridges=0
     local function include(p)
         if not used[p] then
             used[p]=true
             add(p[1],p[3]);add(p[2],p[4])
             needsBridge=true
+            acceptedBridges=acceptedBridges+1
         end
     end
+    for _,p in ipairs(regionalProofs) do include(p[1]) end
     for _,a in ipairs(starts) do
         if a[6] then include(a[7]) end
         for _,b in ipairs(bridges[a[1]] or {}) do
@@ -426,7 +453,22 @@ local function localContours(D,sx,sy,tx,ty,goals,bridgesOnly)
             end
         end
     end
-    if next(rows) then return rows,needsBridge end
+    if next(rows) then
+        if #regionalProofs>0 then rows.regional=true end
+        if not goals and #regionalProofs==1 and acceptedBridges==1 then
+            local route=regionalProofs[1][2]
+            rows.regionalGate=route
+            local p=regionalProofs[1][1]
+            -- Only reuse the base graph landmark bounds when the gate is
+            -- the sole injected edge. A same-side contour can invalidate ALT.
+            local sole=true
+            for k,list in pairs(rows) do
+                if type(k)=="number" and (k~=p[1] and k~=p[2] or #list~=1) then sole=false;break end
+            end
+            route[4]=sole
+        end
+        return rows,needsBridge
+    end
 end
 
 local function connectedOrBridged(D,sx,sy,x,y)
@@ -462,7 +504,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
             highY=not highY and y or math.max(highY,y)
         end
     else cells[encode(tx,ty)]=1 end
-    local limit=MAX_VISITS
+    local limit=contours and contours.regional and KNOWN_CONNECTED_VISITS or MAX_VISITS
     local group=component(D,sx,sy)
     if group then
         if goals then
@@ -473,7 +515,8 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
     end
     local atlas=AT.NQTDB and AT.NQTDB.DryLandmarks
     -- Existing ALT bounds assumed no contour edges. Use a geometric lower bound locally.
-    atlas=not contours and atlas and atlas[D.world]
+    local gate=contours and contours.regionalGate
+    atlas=(not contours or gate and gate[4]) and atlas and atlas[D.world]
     local destinations,regionScores={},{}
     -- With a few goals, keep their intervals separate. The union can
     -- bridge an entire watershed and remove useful bounds in between.
@@ -561,10 +604,33 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
     -- Keep the constant-work bounding box for large search sets.
     local max,min=math.max,math.min
     local function octile(X,Y)
-        if contours then return UNIT*sqrt(X*X+Y*Y) end
+        if contours and not (gate and gate[4]) then return UNIT*sqrt(X*X+Y*Y) end
         return UNIT*max(X,Y)+(DIAG-UNIT)*min(X,Y)
     end
-    local function heuristic(x,y)
+    local crossed=gate and {}
+    local entryX,entryY,remainingAfter,entryIntervals,entryBounds
+    if gate then
+        entryX,entryY=unpackKey(gate[1])
+        local exitX,exitY=unpackKey(gate[2])
+        local remaining=max(octile(abs(tx-exitX),abs(ty-exitY)),lowerBound(exitX,exitY))
+        remainingAfter=gate[3]+remaining
+        if atlas then entryIntervals,entryBounds=rangeAt(region(entryX,entryY)),{} end
+    end
+    local function heuristic(x,y,afterGate)
+        -- With one admitted cross-partition proof, an exact target in the
+        -- other partition must use this gate. Regular and local same-group
+        -- edges stay on their original side; Euclidean bounds stay valid
+        -- even with those local shortcuts. No global landmark assumption.
+        if gate and not afterGate then
+            local before=octile(abs(entryX-x),abs(entryY-y))
+            if entryBounds then
+                local k=region(x,y)
+                local v=entryBounds[k]
+                if v==nil then v=intervalBound(rangeAt(k),entryIntervals);entryBounds[k]=v end
+                before=max(before,v)
+            end
+            return before+remainingAfter
+        end
         local geometric
         if perGoal then
             local bounds=atlas and lowerBound(x,y)
@@ -704,7 +770,9 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
                         if safe then
                             g[nextKey]=v
                             if not estimateOnly then parents[nextKey]=k;if via then via[nextKey]=nil end end
-                            push(nextKey,v,v+heuristic(X,Y))
+                            local afterGate=crossed and crossed[k]
+                            if afterGate then crossed[nextKey]=true end
+                            push(nextKey,v,v+heuristic(X,Y,afterGate))
                         end
                     end
                 end end
@@ -714,7 +782,9 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
                         g[dest]=v
                         if via then parents[dest],via[dest]=k,edge[3] end
                         local X,Y=unpackKey(dest)
-                        push(dest,v,v+heuristic(X,Y))
+                        local afterGate=gate and (dest==gate[2] or dest~=gate[1] and crossed[k])
+                        if crossed then crossed[dest]=afterGate or nil end
+                        push(dest,v,v+heuristic(X,Y,afterGate))
                     end
                 end end
             end

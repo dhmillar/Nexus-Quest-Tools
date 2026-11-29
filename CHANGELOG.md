@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.454 - 2026-11-29
+
+- Restore verified walking routes across the Tanaris and Un'Goro boundary using the standalone terrain data. Keep the selected pin and draw the same path on the minimap and world map.
+
 ## 1.5.453 - 2026-11-29
 
 - Restore faction badges for unflagged opposing players and prevent native NPC name text from flashing between refreshes.
