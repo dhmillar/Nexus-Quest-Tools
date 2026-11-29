@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.490 - 2026-11-29
+
+- Restore the verified Hinterlands mainland to Revantusk coast connection for quest routing and map pins, plus verified origins for three Hinterlands quests.
+
 ## 1.5.489 - 2026-11-29
 
 - Restore verified outdoor pin routes in Azshara while preserving faction safeguards at Valormok.
