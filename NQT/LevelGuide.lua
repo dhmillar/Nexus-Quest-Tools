@@ -488,14 +488,16 @@ function AT.BuildLevelGuide(playerLevel,size)
         seen[q][p.id]=p
         candidates[q]=true
     end
-    local observedStarts={}
+    local observedStarts,gossipOffers={},{}
     local function pinStarts(list,p,questLines,nativeMap)
         if type(list)~="table" then return end
         for _,v in ipairs(list) do
             local q=field(v,"questID")
             local actual=field(v,"startMapID")
             if field(v,"isQuestStart")==true and field(v,"isHidden")~=true and field(v,"inProgress")~=true
-                and (not questLines or not positive(actual) or actual==p.map) then
+                and field(v,"isOnQuest")~=true and field(v,"isAccountCompleted")~=true
+                and (not positive(actual) or actual==p.map)
+                and (not questLines or positive(actual)) then
                 pin(q,p,live)
                 local x,y=field(v,"x"),field(v,"y")
                 if positive(q) and positive(nativeMap) and validPoint(x,y) and not nativeStarts[q] then
@@ -510,6 +512,24 @@ function AT.BuildLevelGuide(playerLevel,size)
     end
     for map,p in pairs(dungeonMaps) do
         pinStarts(safe(Q and Q.GetQuestsOnMap,map),p,false,map)
+    end
+    -- Only query the NPC offer list while its gossip window is actually
+    -- open. Never cache a conversation or suppose an old catalog entry is
+    -- a server offer; availability can change after acceptance or phasing.
+    local gossip = _G.GossipFrame
+    if safe(gossip and gossip.IsShown,gossip)==true then
+        local area=zones[outdoor(current) or current] or dungeonMaps[current]
+        local npcName=safe(UnitName,"npc")
+        if area and validName(npcName) then
+            local offers=safe(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
+            for _,entry in ipairs(type(offers)=="table" and offers or {}) do
+                local id=field(entry,"questID")
+                if positive(id) and field(entry,"isIgnored")~=true and field(entry,"isTrivial")~=true then
+                    pin(id,area,live)
+                    gossipOffers[id]={level=field(entry,"questLevel"),title=field(entry,"title"),name=npcName}
+                end
+            end
+        end
     end
     for map,starts in pairs(AT.ObservedQuestStarts or {}) do
         local root=outdoor(map) or (zones[map] and map)
@@ -593,7 +613,8 @@ function AT.BuildLevelGuide(playerLevel,size)
             d=native and native[q]
         end
         local liveStart=live[q]
-        local qLevel=h and h.level or d and d[2]
+        local gossipOffer=gossipOffers[q]
+        local qLevel=h and h.level or gossipOffer and gossipOffer.level or d and d[2]
         if not positive(qLevel) and (h or liveStart) then
             qLevel=safe(Q and Q.GetQuestDifficultyLevel,q)
         end
@@ -659,9 +680,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                 end
                 local isDone=done(q)
                 local raceOkay=not d or AT.QuestCatalogRaceAllows(d[5],race) and maskHas(recordedClassMask[q] or d[8],class)
-                -- Some native lists include opposing faction offers. Keep
-                -- explicit faction gates, but do not let a stale inferred
-                -- race alone override an explicit native offer.
+                -- Exact catalog restrictions remain positive exclusions.
+                -- The absence of a restriction is not proof of an offer.
                 local factionOkay=not d or AT.QuestCatalogRaceAllows(d[5],nil,side)
                 local factionRule=bundledFaction[q] or dungeonFaction[q]
                 if factionRule and factionRule~="Both" and factionRule~=faction and side>0 then factionOkay=false end
@@ -682,17 +702,26 @@ function AT.BuildLevelGuide(playerLevel,size)
                         if also and also~=p then record(also) end
                     end
                 end
-                if isDone~=true and factionOkay and (h or liveStart or raceOkay and eligible and plausible
-                    and (not AT.RecordedQuestPrerequisitesMet or AT.RecordedQuestPrerequisitesMet(q,done))) then
+                local liveOffer=liveStart and factionOkay and raceOkay and eligible and level>=minLevel
+                    and (not AT.RecordedQuestPrerequisitesMet or AT.RecordedQuestPrerequisitesMet(q,done))
+                -- Held quests have already passed acquisition checks. Keep their
+                -- progress and hand-ins separate from new pickups.
+                if isDone~=true and (h or liveOffer) then
                     local status=h and ((ready[q] or safe(Q and Q.ReadyForTurnIn,q)==true) and "Turn in" or "In log")
-                        or liveStart and "Pick up" or "In range"
-                    local qname=h and h.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
+                        or "Pick up"
+                    local qname=h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
                         queryReward=positive(qLevel) and qLevel>level-6 and level>=minLevel
                             and (qLevel<=level+size+2 or p.kind=="dungeon" and level>=p.lo and level<=p.hi)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
                     score.giver=chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q])
+                    if gossipOffer and not nativeStarts[q] and (not score.giver
+                        or not validName(score.giver.name) or lower(score.giver.name)~=lower(gossipOffer.name)) then
+                        -- Gossip proves this actor is offering the quest, but
+                        -- cannot turn another catalog actor's coordinates into a pin.
+                        score.giver={name=gossipOffer.name}
+                    end
                     if d then
                         local ids,seen={},{}
                         for _,item in ipairs(d[10] or {}) do
@@ -706,14 +735,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                             score.variantKey=lower(qname):gsub("%s+"," ")..":"..table.concat(ids,",")
                         end
                     end
-                    score.confirmed=h~=nil or liveStart~=nil
-                    score.eligible=isDone==false or score.confirmed
+                    score.confirmed=true
+                    score.eligible=true
                     score.verifiedLevel=positive(qLevel)
                     local trivial=level==reported and safe(Q and Q.IsQuestTrivial,q)==true
                     local xpTooLow=trivial or (score.verifiedLevel and score.level<=level-6) or q==1878
                     score.lowXP=xpTooLow
                     score.availableHere=not xpTooLow and score.eligible and (h~=nil or level>=minLevel
-                        and (liveStart~=nil or minLevel>0 or score.verifiedLevel and score.level<=level))
+                        and (liveOffer~=nil or minLevel>0 or score.verifiedLevel and score.level<=level))
                     score.fits=not xpTooLow and score.verifiedLevel and (h~=nil or level>=minLevel)
                         and (status=="Turn in" or score.level>=level-6 and score.level<=level+size+2)
                     if p.kind=="dungeon" then score.fits=score.availableHere and level>=p.lo and level<=p.hi end
@@ -800,16 +829,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if q.exactXP then p.exactXP=p.exactXP+q.exactXP;p.xpKnown=p.xpKnown+1 end
                     p.xpPotential=p.xpPotential+q.potential
                     p.score=p.score+q.efficiency
-                elseif q.eligible then
-                    p.leads=p.leads+1
-                    p.leadMix[q.kind]=p.leadMix[q.kind]+1
-                    p.leadScore=p.leadScore+q.efficiency+q.potential*.10
+
                 end
             end
         end
         -- Reward both volume and speed. Travel and the party wait are not measured.
-        p.score=p.score+p.xpPotential*.10+p.leadScore*.72
-        p.total=p.count+p.leads
+        p.score=p.score+p.xpPotential*.10
+        p.total=p.count
         if p.kind=="dungeon" and not p.inBand then p.score=0 end
     end
     table.sort(places,function(a,b)
@@ -1334,9 +1360,8 @@ local function suggestion(p)
     if not p then return "Pick a different area or adjust your filters." end
     if p.mix.turnin>0 then return ("Turn in %d quest%s first, then pick up the next batch."):format(p.mix.turnin,p.mix.turnin==1 and "" or "s") end
     if p.available>0 then return ("Start with %d quest%s ready to pick up."):format(p.available,p.available==1 and "" or "s") end
-    if p.leadMix.kill>=3 and p.leadMix.kill>=p.leadMix.collect then return "Start with the kill quests and group them by route." end
     if p.total>0 then return "Start with short quests; save slow drops for last." end
-    return p.kind=="dungeon" and "No dungeon quests to pick up at your level." or "No matching unfinished quests at your level."
+    return "No quests confirmed here. Check a quest giver or open the zone map."
 end
 local caption={kill="Kill",collect="Collect",mixed="Mixed",other="Other"}
 local function rateLine(q)
@@ -1726,7 +1751,7 @@ render=function()
     end
     for _,q in ipairs(chosen and tabsByPlace[chosen.id] or {}) do mix[q.kind]=mix[q.kind]+1 end
     if not selectedQuest then w.selectedQuest=nil end
-    local fact=chosen and (w.questKind and ("%d matching quests"):format(total) or ("%d quests at your level"):format(total)) or ""
+    local fact=chosen and (w.questKind and ("%d matching quests"):format(total) or ("%d confirmed quests"):format(total)) or ""
     if chosen and chosen.kind=="dungeon" then
         fact=("%d shown  |  %d in log  |  %d cataloged"):format(total,chosen.heldCount,chosen.catalogCount)
     elseif offers>0 then fact=fact..("  |  %d ready to pick up"):format(offers) end
@@ -1819,7 +1844,7 @@ render=function()
         end
     end
     w.questOffset=max(1,min(max(1,#list-questLimit+1),w.questOffset))
-    w.questEmpty:SetText(w.questKind and "No quests match this type." or "No unfinished quests found here.")
+    w.questEmpty:SetText(w.questKind and "No quests match this type." or "No eligible quests confirmed here.")
     w.questEmpty:SetShown(#list==0)
     for i,row in ipairs(w.quests) do
         local q=i<=questLimit and list[w.questOffset+i-1] or nil
@@ -2496,7 +2521,7 @@ local function buildWindow()
     end)
     layout()
     for _,e in ipairs({"PLAYER_LEVEL_UP","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
-        "QUEST_COMPLETE","QUEST_DATA_LOAD_RESULT","QUESTLINE_UPDATE","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE"}) do
+        "QUEST_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_DATA_LOAD_RESULT","QUESTLINE_UPDATE","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE"}) do
         pcall(w.RegisterEvent,w,e)
     end
     return w

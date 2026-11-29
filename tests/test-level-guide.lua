@@ -86,15 +86,15 @@ local function place(r,name)
 end
 local solo=AT.BuildLevelGuide()
 local west=place(solo,"Westfall");local red=place(solo,"Redridge Mountains")
-assert(west.count==4 and west.available==1 and west.leads==2 and west.total==6,"include quests outside log without calling party reminders held")
+assert(west.count==4 and west.available==1 and west.leads==0 and west.total==4,"include quests outside log without calling party reminders held")
 assert(west.mix.kill==3 and west.mix.collect==1 and west.mix.turnin==1 and west.xpKnown==1 and west.exactXP==375)
 assert(red.count==3 and red.mix.collect==2 and red.mix.kill==1 and red.mix.turnin==1 and red.lowDrops==1 and red.score<west.score)
 assert(place(solo,"Frontier").count==1 and place(solo,"Frontier").lo==20)
 local dungeon=place(solo,"Deadmines")
 assert(dungeon.count==1 and dungeon.artMap==6100)
 for _,q in ipairs(dungeon.quests) do assert(q.id~=113 and q.id~=117) end
-assert(dungeon.quests[1].id==109 and not dungeon.quests[2].availableHere)
-assert(place(solo,"Stockade").quests[1].id==117)
+assert(dungeon.quests[1].id==109 and #dungeon.quests==1)
+assert(#place(solo,"Stockade").quests==0)
 local sparseScore=AT.ScoreLevelGuideQuest(115,AT.ForeverLevelGuideQuests[115],20,1,{status="In log",held=true})
 assert(sparseScore.kind=="collect" and sparseScore.items==5 and sparseScore.kills==0 and sparseScore.lowRate==.1)
 local shadowScore=AT.ScoreLevelGuideQuest(116,AT.ForeverLevelGuideQuests[116],20,1,{status="Turn in",held=true})
@@ -196,16 +196,17 @@ function WorldMapFrame:Raise() self.raised=true end
 done[101]=false;playerLevel=20
 AT.ToggleLevelGuide()
 local g=assert(env.NQTLevelGuide)
+g.selection="zone:1436";AT.RefreshLevelGuide()
 assert(g:IsShown() and g.heroName.text=="Westfall")
 assert(g.heroTop.text=="" and g.headerSub.text:find("Level 20",1,true))
 assert(g.inQuestLog:GetChecked() and g.hideHeld)
-assert(g.badges[1].label.text=="2 Kill" and g.heroFact.text:find("3 quests",1,true))
+assert(g.badges[1].label.text=="1 Kill" and g.heroFact.text:find("1 confirmed quest",1,true))
 for _,row in ipairs(g.quests) do
     assert(not row.record or row.record.status~="In log" and row.record.status~="Turn in")
 end
 g.inQuestLog:SetChecked(false);g.inQuestLog.scripts.OnClick(g.inQuestLog)
 assert(not g.hideHeld and AT.char.levelGuideHideHeld==false)
-assert(g.badges[1].label.text=="4 Kill" and g.heroFact.text:find("6 quests",1,true))
+assert(g.badges[1].label.text=="3 Kill" and g.heroFact.text:find("4 confirmed quests",1,true))
 assert(math.abs(g.art:GetWidth()/g.canvas:GetWidth()-.50)<.03 and g.art:GetHeight()>300)
 assert(g.badges[1]:GetWidth()>=77 and g.badges[1]:GetHeight()==28 and not g.badges[1].indicator and not g.badges[1].bar)
 assert(g.quests[1].mouseWheel and not g.quests[1].wheelPropagates and g.areas[1].mouseWheel and not g.areas[1].wheelPropagates)
@@ -256,10 +257,10 @@ g.npcChecks[15]:SetChecked(true);g.npcChecks[15].scripts.OnClick(g.npcChecks[15]
 g.npcChecks[15]:SetChecked(false);g.npcChecks[15].scripts.OnClick(g.npcChecks[15])
 g.npcButton.scripts.OnClick()
 g.badges[1].scripts.OnClick()
-assert(g.questKind=="kill" and g.heroName.text=="Westfall" and g.heroFact.text:find("4 matching",1,true))
+assert(g.questKind=="kill" and g.heroName.text=="Westfall" and g.heroFact.text:find("3 matching",1,true))
 for _,row in ipairs(g.quests) do if row.record then assert(row.record.kind=="kill") end end
 g.badges[1].scripts.OnClick()
-assert(not g.questKind and g.heroFact.text:find("6 quests",1,true))
+assert(not g.questKind and g.heroFact.text:find("4 confirmed quests",1,true))
 assert(g.art.startMarks[1] and g.art.startMarks[1].shown)
 assert(#g.art.tiles==4 and not g.art.fallback.shown and g.art.tiles[2].texture==9 and not openToMap)
 local detail=g.art.tiles[4]
@@ -368,14 +369,14 @@ AT.LevelGuideItemStarts={[118]={30002,{{1436,.4,.55,.08,2,601,"Loot barrel"}}}}
 local function found(id,name)
     for _,v in ipairs(place(AT.BuildLevelGuide(),name).quests) do if v.id==id then return v end end
 end
-assert(found(118,"Westfall").giver.pickup,"an item quest missing zone metadata must remain discoverable in its one observed start zone")
+assert(not found(118,"Westfall"),"a cataloged item drop is not an NPC or live quest offer")
 AT.LevelGuideItemStarts[118][2][2]={1433,.4,.55,.08,2,602,"Alternate loot barrel"}
 assert(not found(118,"Westfall"),"cannot put an uncategorized quest into an arbitrary zone on a multi-zone item")
 AT.ForeverLevelGuideQuests[118]=levelRecord(20,40,"Neutral turn-in is not its start",{{2,30002,1}})
 AT.LevelGuideItemStarts=nil
 AT.ForeverVerifiedEndpointReferences={[118]={{1436,.45,.55,1,602,0,"Only Accepts Turn-in"}}}
 local turnIn=found(118,"Westfall")
-assert(turnIn and not turnIn.giver,"neutral turn-ins are not Alliance quest starts")
+assert(not turnIn,"neutral turn-ins are not Alliance quest starts or availability evidence")
 AT.ForeverVerifiedEndpointReferences=nil
 AT.ForeverLevelGuideQuests[118]=rawNoArea
 g.search:SetText("Drowned City")
@@ -501,13 +502,12 @@ print("PASS standalone catalog: 5,600 quest records; named Forever dungeon refer
 assert(loadfile("NQT/LevelGuide.lua"))("NQT",real)
 local offline=real.BuildLevelGuide(36,1)
 local drowned=place(offline,"The Drowned City")
-assert(drowned.leads>=3 and drowned.count==0)
+assert(drowned.leads==0 and drowned.count==0 and drowned.catalogCount>=3)
 for _,q in ipairs(drowned.quests) do
     assert(real.ForeverDungeonForQuest(q.id)=="The Drowned City")
 end
 local routes=real.FilterLevelGuide(offline,"forYou")
-assert(#routes>8 and routes[1].total>=8 and routes[1].leads>0,
-    "a standalone, empty-log character must see and rank full-catalog options")
+assert(#routes==0,"no live evidence means no recommended pickups")
 print("PASS real catalog with no active quests or Questie: ranked zones, eligible dungeon coverage, and strict membership")
 assert(real.IsForeverOutdoorQuest(93604)==true)
 local razorfen=place(real.BuildLevelGuide(43,1),"Razorfen Downs")
@@ -533,7 +533,7 @@ AT.ForeverLevelGuideQuests[122]=levelRecord(22,40,"Westfall cull",{{1,505,14}})
 AT.ForeverLevelGuideQuests[123]=levelRecord(20,40,"Gray by client",{{1,507,2}})
 AT.ForeverLevelGuideQuests[124]=levelRecord(20,40,"Wrong faction native offer",{{1,508,2}},1,"aa2aaaaa4e0ab3b2")
 playerLevel,done[101]=20,false
-offers[1436][#offers[1436]+1]=124
+for id=121,124 do offers[1436][#offers[1436]+1]=id end
 C_QuestLog.IsQuestTrivial=function(id) return id==123 end
 assert(loadfile("NQT/LevelGuide.lua"))("NQT",AT)
 local w=place(AT.BuildLevelGuide(20,1),"Westfall")
@@ -541,7 +541,7 @@ local seen={}
 for _,q in ipairs(w.quests) do seen[q.id]=q end
 assert(seen[101] and not seen[121] and seen[122] and seen[123] and not seen[123].fits and not seen[123].availableHere and not seen[124])
 print("PASS giver data, native tracking lifecycle, alternate-level dedup, faction and native gray filtering")
-names[1453]="Stormwind City"
+names[1453]="Stormwind City";offers[1453]={117}
 local savedGivers=AT.LevelGuideQuestGivers
 AT.LevelGuideQuestGivers={[117]={{1453,.5,.6,1,711,"Stormwind Quest Giver",0}}}
 local stock=place(AT.BuildLevelGuide(24,1),"Stockade")
@@ -561,6 +561,7 @@ assert(river.rangeKnown and river.lo==35 and river.hi==45)
 local previousFaction,previousRace=UnitFactionGroup,UnitRace
 UnitFactionGroup=function() return "Horde" end
 UnitRace=function() return "Orc","Orc",2 end
+offers[2548]={93971}
 local hordeRiver=place(real.BuildLevelGuide(45,1),"Riverglades")
 local report
 for _,q in ipairs(hordeRiver.quests) do if q.id==93971 then report=q end end
@@ -648,6 +649,7 @@ for q,i in pairs({[95189]=268579,[95204]=275521}) do
     assert(a[1]==i and a[2][1][1]==0 and a[2][1][5]==2 and a[2][1][8]=="Ruins of Lordaeron")
     assert(not real.TrackLevelGuideGiver({id=q,giver={pickup=true,map=0,x=0,y=0}}),"no invented pin from room text")
 end
+offers[2548]={94885}
 local rg=place(real.BuildLevelGuide(40,1),"Riverglades")
 local log
 for _,row in ipairs(rg.quests) do if row.id==94885 then log=row end end
@@ -729,3 +731,10 @@ do
     AT.LevelGuideItemStarts,UnitFactionGroup,GetLocale=prior,initialSide,initialLocale
     print("PASS Share Verify source lookup: exact giver, outdoor dungeon start, approximate item area, faction and locale")
 end
+
+
+
+
+
+
+

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.459 - 2026-11-29
+
+- Count only confirmed pickup offers in Level Guide, respecting faction, race, class, level, prerequisites and completion. Keep held quests, turn-ins and catalog counts separate.
+
 ## 1.5.458 - 2026-11-29
 
 - Add three terrain-verified waypoint links and more quest objective routes. Keep manually selected distant quest objectives in range of the walker. Suppress native compact NPC labels on show and restore accurate vendor-icon targeting and native right-click pass-through.

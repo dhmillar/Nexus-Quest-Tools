@@ -2,7 +2,7 @@
 local AT={char={}}
 local playerLevel=46
 local side,class,done,held,offers,xp="Alliance",3,{},{},{},{}
-local rewardReads={}
+local rewardReads={}; local zoneOffers={}
 function UnitLevel()return playerLevel end
 function UnitFactionGroup()return side end
 function UnitClass()return "Test","TEST",class end
@@ -18,7 +18,7 @@ C_QuestLog={
  GetQuestDifficultyLevel=function()return 46 end,
  GetQuestTagInfo=function(id)if id==200012 then return {tagID=81} end end,
  GetTitleForQuestID=function()return "Verified dungeon starter" end,
- GetQuestsOnMap=function(id)return id==50001 and offers or {} end,
+ GetQuestsOnMap=function(id)return id==50001 and offers or id==1446 and zoneOffers or {} end,
  GetQuestRewardXP=function(id)rewardReads[id]=(rewardReads[id] or 0)+1;return xp[id] end,
 }
 function AT.GetLevelGuideQuestLog()return held end
@@ -35,6 +35,7 @@ end
 held[2768]={title="Divino-matic Rod",level=47}
 held[3042]={title="Troll Temper",level=45}
 done[2846]=true
+for _,id in ipairs({96770,96775,80411,82084,2769,2991}) do offers[#offers+1]={questID=id,isQuestStart=true} end
 local branch=place(AT.BuildLevelGuide(),"Zul'Farrak")
 assert(branch.catalogCount==15 and branch.heldCount==2 and branch.total<branch.catalogCount)
 assert(quest(branch,96770) and not quest(branch,96775))
@@ -63,7 +64,8 @@ AT.ForeverLevelGuideQuests={
  [211001]={40,46,1176,81,"ffffffffffffffff",5,1,0,"First discovery",{{1,999,2}}},
  [211002]={40,46,440,0,"ffffffffffffffff",5,1,0,"Second discovery",{{1,999,2}}},
 }
-offers,held,done={}, {}, {}
+offers,held,done={{questID=211001,isQuestStart=true}}, {}, {}
+zoneOffers={{questID=211002,isQuestStart=true}}
 xp={[211001]=4700,[211002]=900}
 local function checkOrdering(expected)
  rewardReads={}
@@ -73,8 +75,9 @@ local function checkOrdering(expected)
  assert(#rows==2 and rows[1].name==expected)
  assert(rewardReads[211001]==1 and rewardReads[211002]==1)
  assert(quest(dungeon,211001).exactXP==xp[211001] and quest(zone,211002).exactXP==xp[211002])
- assert(quest(dungeon,211001).status=="In range" and quest(zone,211002).status=="In range")
+ assert(quest(dungeon,211001).status=="Pick up" and quest(zone,211002).status=="Pick up")
 end
 checkOrdering("Zul'Farrak");xp[211001],xp[211002]=900,4700;checkOrdering("Tanaris")
 print("PASS Zul'Farrak census, held quest counts, faction and class gates, native dungeon POIs, cross-dungeon weeklies, and two-sample XP ranking")
+
 
