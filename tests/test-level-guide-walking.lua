@@ -58,3 +58,44 @@ assert(AT.TrackLevelGuideGiver(dungeon))
 assert(AT.TrackLevelGuideGiver({id=q,giver={map=dest,x=a,y=b,pickup=true}}))
 assert(not AT.GetQuestNavigationID(),"item-start area is not an NPC start waypoint")
 print("PASS actual Level Guide tracking drives the independent terrain engine; priority, remote-world, dungeon and cancellation guards")
+
+-- A native pin can be placed without being super-tracked. It still has
+-- priority. Verify Track + Resume Auto through the real guide and quest APIs.
+assert(AT.TrackLevelGuideGiver({id=q,giver={map=dest,x=a,y=b,pickup=true}}))
+local writes,clears,sets=0,0,0
+UiMapPoint={CreateFromCoordinates=function(map,x,y)return {uiMapID=map,position=vec(x,y)}end}
+local manual=UiMapPoint.CreateFromCoordinates(here,.6,.7)
+local pin=manual
+C_Map.GetUserWaypoint=function()return pin end
+C_Map.HasUserWaypoint=function()return pin~=nil end
+C_Map.SetUserWaypoint=function(p)writes=writes+1;pin=p end
+C_Map.ClearUserWaypoint=function()clears=clears+1;pin=nil end
+C_SuperTrack.SetSuperTrackedUserWaypoint=function()sets=sets+1 end
+assert(not AT.TrackLevelGuideGiver(start),"Track must not replace a placed user pin")
+assert(AT.ResumeNearestQuestTracking())
+assert(pin==manual and writes==0 and clears==0 and sets==0 and select(2,AT.GetWalkingNavigationID())=="waypoint")
+C_Map.GetUserWaypoint=function()return nil end
+assert(not AT.TrackLevelGuideGiver(start) and writes==0,"native presence without readable coordinates still blocks")
+C_Map.GetUserWaypoint=function()return pin end
+pin=nil
+AT.GetTownServiceWaypoint=function()return {map=here,x=.7,y=.6} end
+assert(not AT.TrackLevelGuideGiver(start) and writes==0,"do not replace the service waypoint")
+AT.GetTownServiceWaypoint=nil
+OpenMapAPI={major=1,version=5}
+OpenMap={GetModule=function()return {WaypointPoint=function()return here,.4,.5,true end}end}
+assert(not AT.TrackLevelGuideGiver(start) and writes==0,"do not replace the OpenMap waypoint")
+OpenMap,OpenMapAPI=nil,nil
+C_Map.HasUserWaypoint=function()error("unavailable")end
+assert(not AT.TrackLevelGuideGiver(start) and writes==0,"don't write over an unknown native waypoint")
+C_Map.HasUserWaypoint=function()return pin~=nil end
+assert(AT.TrackLevelGuideGiver(start))
+assert(writes==1 and sets==1 and AT.GetLevelGuideRoutePoint()==q and pin.uiMapID==dest)
+local other={id=q+1,giver={map=here,x=.8,y=.9,name="Other giver"}}
+assert(AT.TrackLevelGuideGiver(other) and writes==2 and AT.GetLevelGuideRoutePoint()==q+1)
+assert(AT.TrackLevelGuideGiver(other) and not pin and clears>=1 and not AT.GetLevelGuideRoutePoint())
+assert(AT.TrackLevelGuideGiver(start))
+pin=manual
+local priorClears=clears
+assert(AT.TrackLevelGuideGiver(start) and pin==manual and clears==priorClears,"Stop only clears a matching guide-owned pin")
+print("PASS Level Guide Track and Resume Auto preserve external pins; guide-owned replace and Stop still work")
+

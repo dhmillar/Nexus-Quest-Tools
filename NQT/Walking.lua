@@ -111,8 +111,8 @@ function AT.HasNavigationWaypoint()
     return nativePresent(AT.GetNativeUserWaypoint()) or townWaypoint()~=nil or safe(AT.GetLevelGuideRoutePoint)~=nil
 end
 
-function AT.HasPriorityWaypoint()
-    return nativePresent(AT.GetNativeUserWaypoint()) or openMapWaypoint()~=nil or townWaypoint()~=nil
+function AT.HasPriorityWaypoint(ignoreNative)
+    return (ignoreNative~=true and nativePresent(AT.GetNativeUserWaypoint())) or openMapWaypoint()~=nil or townWaypoint()~=nil
 end
 
 function AT.GetWalkingNavigationID()

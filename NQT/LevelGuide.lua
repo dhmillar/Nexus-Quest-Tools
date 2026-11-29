@@ -1544,11 +1544,30 @@ function AT.GetActiveLevelGuideObject()
     local g=trackedGiver
     return g and not g.pickup and g.object or nil
 end
+local function giverWaypointBlock()
+    if safe(AT.HasPriorityWaypoint,true)==true or safe(AT.GetTownServiceWaypoint) then return "waypoint" end
+    if trackedGiver and trackedGiver.native and sameWaypoint(trackedGiver) then return end
+    local known=false
+    if M and type(M.GetUserWaypoint)=="function" then
+        local ok,pin=pcall(M.GetUserWaypoint)
+        if not ok or not plain(pin) then return "unavailable" end
+        if pin~=nil then return "waypoint" end
+        known=true
+    end
+    if M and type(M.HasUserWaypoint)=="function" then
+        local present=safe(M.HasUserWaypoint)
+        if present==true then return "waypoint" end
+        if present~=false then return "unavailable" end
+        known=true
+    end
+    if M and type(M.SetUserWaypoint)=="function" and not known then return "unavailable" end
+end
 function AT.TrackLevelGuideGiver(q)
     local g=q and q.status~="In log" and q.status~="Turn in" and q.giver
     if not g or not positive(g.map) or not validPoint(g.x,g.y) then return false end
     if InCombatLockdown and InCombatLockdown() then return false end
     if trackedGiver and trackedGiver.id==q.id then stopGiver(true);return true end
+    if not g.pickup and giverWaypointBlock() then return false end
     if trackedGiver and trackedGiver.native and sameWaypoint(trackedGiver) then safe(M and M.ClearUserWaypoint) end
     if g.pickup then
         trackedGiver={id=q.id,pickup=true}
@@ -1561,7 +1580,6 @@ function AT.TrackLevelGuideGiver(q)
         if render then render() end
         return true
     end
-    if AT.UntrackTownService then AT.UntrackTownService(true) end
     local pointAPI=_G.UiMapPoint or _G.MapPoint
     local native
     settingWaypoint=true
@@ -2759,7 +2777,13 @@ local function buildWindow()
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
             GameTooltip:SetText(g.pickup and "Track pickup area" or "Track quest start")
             GameTooltip:AddLine(startDescription(g),.88,.88,.88,true)
-            GameTooltip:AddLine(g.pickup and "Highlights the pickup area." or "Sets a waypoint to the quest start.",.85,.85,.85,true)
+            local selected=trackedGiver and trackedGiver.id==q.id
+            local block=not selected and not g.pickup and giverWaypointBlock()
+            local detail=selected and "Stop tracking this start." or g.pickup and "Highlights the pickup area."
+                or block=="waypoint" and "Your existing waypoint stays active. Clear it first to track this start."
+                or block=="unavailable" and "The game cannot verify your current waypoint."
+                or "Sets a waypoint to the quest start."
+            GameTooltip:AddLine(detail,.85,.85,.85,true)
             GameTooltip:Show()
         end)
         row.waypoint:SetScript("OnLeave",function(self)

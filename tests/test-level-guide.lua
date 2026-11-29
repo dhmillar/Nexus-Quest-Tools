@@ -302,6 +302,11 @@ for _,tile in ipairs(g.art.tiles) do
 end
 g.art.scripts.OnMouseWheel(g.art,-20)
 assert(g.art.zoom==1 and g.art.mapGeometry.w==beforeWidth)
+local userPin=UiMapPoint.CreateFromCoordinates(1433,.2,.3)
+activeWaypoint=userPin
+giverRow.waypoint.scripts.OnClick()
+assert(activeWaypoint==userPin and not waypointTracked and not AT.GetLevelGuideRoutePoint())
+activeWaypoint=nil
 giverRow.waypoint.scripts.OnClick()
 assert(waypointTracked and activeWaypoint.uiMapID==1436 and AT.GetLevelGuideRoutePoint()==101)
 g.scripts.OnEvent(g,"QUEST_ACCEPTED",5,101)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.502 - 2026-11-29
+
+- Preserve existing map pins when using Level Guide Track on a quest start. Stop only clears a matching guide-owned pin.
+
 ## 1.5.501 - 2026-11-29
 
 - Add a circular arrow beside Rank Quest search to resume tracking the closest eligible quest. It pauses numbered quest order without deleting it and leaves active map pins alone.
