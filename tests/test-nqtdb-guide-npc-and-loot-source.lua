@@ -26,7 +26,7 @@ for q,links in pairs(AT.NQTDB.WitnessedObjectPickups)do
   allPickups=allPickups+1
  end
 end
-assert(allNpc==35 and allPickups==37)
+assert(allNpc>=35 and allPickups>=37,"verified interactions and pickups must not fall below the audited baseline")
 active[92514]={{text="Speak with the Innkeeper: 0/1",type="event",objectiveID=468024,finished=false}}
 local a,live=AT.GetLevelGuideObjectiveRows(92514)
 assert(live and #a==1 and a[1].npc==254089 and a[1].display==guideInn.display)

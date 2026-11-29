@@ -8,7 +8,7 @@ C_QuestLog={GetNumQuestLogEntries=function()return 0,1 end,
 C_Container={GetContainerItemID=function()return 13890 end,
     GetContainerItemQuestInfo=function()return {isQuestItem=false,isActive=false}end}
 C_Item={GetItemNameByID=function()return "Plated Armorfish" end}
-IsControlKeyDown=function()return true end
+IsShiftKeyDown=function()return true end
 AT.SearchRankQuestItem=function(q,item)found={q,item} end
 CreateFrame=function()return {RegisterEvent=function()end,SetScript=function()end} end
 local b={GetBagID=function()return 0 end,GetID=function()return 1 end,
@@ -17,13 +17,13 @@ ContainerFrameCombinedBags={EnumerateValidItems=function()return ipairs({b}) end
 for _,name in ipairs({"ForeverQuestFacts","NQTDB","QuestLeftovers"})do
     assert(loadfile("NQT/"..name..".lua"))("NQT",AT)
 end
-AT.InitBagQuestLink()
-b.click(b,"LeftButton")
+
+AT.OpenBagQuestLink(b,"RightButton")
 assert(not found and not AT.GetForeverObjectiveQuests(13890),"unheld native-only backlink never appears in the global discard index")
-on=secret;b.click(b,"LeftButton");assert(not found)
-on=true;b.click(b,"LeftButton");assert(found and found[1]==9205 and found[2]=="Plated Armorfish")
+on=secret;AT.OpenBagQuestLink(b,"RightButton");assert(not found)
+on=true;AT.OpenBagQuestLink(b,"RightButton");assert(found and found[1]==9205 and found[2]=="Plated Armorfish")
 found=nil;live={{type="item",itemID=99999}}
-b.click(b,"LeftButton");assert(not found,"complete native objective metadata rejects a stale fallback")
+AT.OpenBagQuestLink(b,"RightButton");assert(not found,"complete native objective metadata rejects a stale fallback")
 live={{type="item",text="Plated Armorfish: 2/30"}}
-b.click(b,"LeftButton");assert(found and found[1]==9205,"missing live item ID does not block verified held backlink")
-print("PASS native-only Plated Armorfish Ctrl-click across collapsed log; hold/secret/decoy/discard guards")
+AT.OpenBagQuestLink(b,"RightButton");assert(found and found[1]==9205,"missing live item ID does not block verified held backlink")
+print("PASS native-only Plated Armorfish Shift-right-click across collapsed log; hold/secret/decoy/discard guards")

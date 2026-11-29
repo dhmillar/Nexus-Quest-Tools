@@ -30,7 +30,7 @@ function CreateFrame(_,_,parent)
         if layer=="OVERLAY" then segments[#segments+1]=l end
         return l
     end
-    function overlay:CreateFontString() return {SetShadowOffset=noop,SetText=function(_,txt)overlay.lastText=txt end,SetPoint=noop,
+    function overlay:CreateFontString() return {SetShadowOffset=noop,SetText=function(_,txt) surfaces[parent].overlay.lastText=txt end,SetPoint=noop,
         SetTextColor=noop,ClearAllPoints=noop,Show=noop,Hide=noop} end
     surfaces[parent]={overlay=overlay,segments=segments}
     return overlay
@@ -181,3 +181,71 @@ AT.RenderWorldQuestRoute("routed",quest,args)
 assert(native.overlay.visible,"an unavailable optional API must not suppress the native route")
 
 print("PASS standalone road provider, full cross-zone walking path, shared bearing and OpenMap surface transitions")
+
+-- A map opening during a provider transition must not index absent geometry.
+AT.RenderWorldQuestRoute("routed",quest,{quest=quest,segment=1,fraction=0})
+assert(not native.overlay.visible and native.overlay.lastText=="","missing completed route geometry is hidden")
+AT.RenderWorldQuestRoute("nodata",quest,{quest=quest,bearing=true})
+AT.RenderWorldQuestRoute("no_quest",nil,nil)
+assert(not native.overlay.visible and native.overlay.lastText=="","no route or usable bearing stays quiet")
+print("PASS incomplete and missing route shapes stay quiet on map open")
+
+-- Transit advice works without fabricating a straight route or changing the target.
+MapWise=nil;OpenMap=nil;OpenMapAPI=nil
+visible=true;continent=true;quest=18
+function AT.GetWalkingNavigationID() return quest,"waypoint" end
+local activePin={map=21,x=.65,y=.55}
+AT.GetSelectedUserWaypoint=function()return activePin end
+AT.db.routeStraightFallback=false
+function C_Map.GetPlayerMapPosition()return vec(.2,.6)end
+local calls=0
+AT.GetFlightRouteAdvice=function(from,to)
+    calls=calls+1
+    assert(from.map==20 and from.x==.2 and to==activePin)
+    if to.x==.65 then return {instruction="Flight option: board at Sentinel Hill, fly to Darkshire."} end
+end
+AT.RenderWorldQuestRoute("nodata",quest,nil)
+assert(native.overlay.visible and native.overlay.lastText:find("Sentinel Hill"))
+assert(not native.segments[1].visible,"no transit suggestion is drawn as a walking line")
+AT.RenderWorldQuestRoute("nodata",quest,nil)
+assert(calls==1,"limit repeated flight calculations for an unchanged goal")
+activePin={map=21,x=.7,y=.55}
+AT.RenderWorldQuestRoute("nodata",quest,nil)
+assert(calls==2 and not native.overlay.visible,"changing a waypoint cannot keep stale advice")
+activePin={map=21,x=.65,y=.55}
+AT.RenderWorldQuestRoute("nodata",quest,nil)
+assert(native.overlay.visible)
+AT.db.showQuestFlightAdvice=false
+AT.RenderWorldQuestRoute("nodata",quest,nil)
+assert(not native.overlay.visible and calls==3,"flight advice can be disabled")
+print("PASS flight options in the world map with no bogus route and immediate invalidation")
+
+AT.db.showQuestFlightAdvice=true
+AT.db.routeStraightFallback=true
+quest=95144
+function AT.GetWalkingNavigationID() return quest end
+local finish={map=21,x=.65,y=.55}
+local bearing={quest=quest,bearing=true,from={map=20,x=.2,y=.6},target=finish}
+AT.GetQuestRouteDisplayPoint=function() return 21,.65,.55 end
+AT.GetFerryRouteAdvice=function(origin,dest,id)
+    assert(id==95144 and origin.map==20 and dest==finish)
+    return {mode="ferry",instruction="Take the ferry to Powderfuse Port"}
+end
+AT.RenderWorldQuestRoute("nodata",quest,bearing)
+assert(native.overlay.visible and native.overlay.lastText:find("Powderfuse")
+    and not native.segments[1].visible,"ferry cannot be shown with a cross-water walking bearing")
+print("PASS ferry renders instructions rather than a direct walking line even with bearing enabled")
+quest=95296
+AT.GetQuestRouteDisplayPoint=function() end
+AT.GetFerryRouteAdviceGoal=function(origin,id)
+    assert(origin.map==20 and id==95296)
+    return finish
+end
+AT.GetFerryRouteAdvice=function(origin,dest,id)
+    assert(origin.map==20 and dest==finish and id==95296)
+    return {mode="ferry",instruction="Take the ferry to Steamwheedle Port"}
+end
+AT.RenderWorldQuestRoute("nodata",quest,nil)
+assert(native.overlay.visible and native.overlay.lastText:find("Steamwheedle"))
+assert(not native.segments[1].visible,"a missing objective pin does not invent walking geometry")
+print("PASS ferry advice works before the game exposes a customs objective pin")

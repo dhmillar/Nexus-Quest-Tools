@@ -248,7 +248,7 @@ local function hint(tip,bag,slot)
                 local relation=role==1 and "Reward from " or role==2 and "Provided by " or ""
                 append(relation..title.." (#"..qid.."): "..status,.88,.92,.93,true)
             end
-            if selected and AT.SearchRankQuestItem then append("Ctrl-click to find this quest in Rank Quest.",.67,.85,.83,true) end
+            if selected and AT.SearchRankQuestItem then append("Shift-right-click to find linked quests in Rank Quest.",.67,.85,.83,true) end
         elseif item then
             local info=call(C_Container.GetContainerItemQuestInfo,bag,slot)
             if field(info,"isQuestItem")==true then
@@ -373,7 +373,7 @@ function AT.InitQuestLeftovers()
     AT.RefreshQuestLeftovers()
 end
 
--- Ctrl-click quest links for stock bags.
+-- Shift-right-click quest links through the bag input shield.
 do
 local _,AT=...
 local function clean(v) return not issecretvalue or not issecretvalue(v) end
@@ -501,64 +501,27 @@ local function associatedQuest(bag,slot)
 end
 
 bagQuestLinks=associatedQuest
-local hookedButtons=setmetatable({},{__mode="k"})
-local hookedFrames=setmetatable({},{__mode="k"})
-local function onClick(button,mouse,down)
-    if mouse~="LeftButton" or down==true or not AT.db or AT.db.enabled==false
-        or call(IsControlKeyDown)~=true or call(IsShiftKeyDown)==true or call(IsAltKeyDown)==true
-        or call(InCombatLockdown)==true
-        or call(CursorHasItem)==true or call(SpellIsTargeting)==true then return end
+function AT.IsBagQuestLinkGesture(mouse,down)
+    return mouse=="RightButton" and down~=true and AT.db and AT.db.enabled~=false
+        and type(AT.SearchRankQuestItem)=="function"
+        and call(IsShiftKeyDown)==true and call(IsControlKeyDown)~=true and call(IsAltKeyDown)~=true
+        and call(InCombatLockdown)~=true
+        and call(CursorHasItem)~=true and call(SpellIsTargeting)~=true
+end
+function AT.CanOpenBagQuestLink(bag,slot)
+    local quest,refs=associatedQuest(bag,slot)
+    return quest~=nil or (refs and next(refs)~=nil)
+end
+function AT.OpenBagQuestLink(button,mouse,down)
+    if not AT.IsBagQuestLinkGesture(mouse,down) then return end
     local bag,slot=call(button.GetBagID,button),call(button.GetID,button)
     local quest,refs,item=associatedQuest(bag,slot)
-    if quest and AT.SearchRankQuestItem then
+    if quest then
         AT.SearchRankQuestItem(quest,call(C_Item and C_Item.GetItemNameByID,item))
-    elseif refs and next(refs) and AT.Say then
-        AT.Say("No linked quest is in your log. Hover the item to see the known quest links.")
+        return true
+    elseif refs and next(refs) then
+        if AT.Say then AT.Say("No linked quest is in your log. Hover the item to see the known quest links.") end
+        return true
     end
 end
-local function installButton(button)
-    if not button or hookedButtons[button] or type(button.HookScript)~="function"
-        or type(button.GetBagID)~="function" or type(button.GetID)~="function" then return end
-    if pcall(button.HookScript,button,"OnClick",onClick) then hookedButtons[button]=true end
-end
-local function refreshFrame(frame)
-    if not frame or call(InCombatLockdown)==true then return end
-    if type(frame.EnumerateValidItems)=="function" then
-        for _,button in frame:EnumerateValidItems() do installButton(button) end
-    end
-    local name=call(frame.GetName,frame)
-    if kind(name,"string") then
-        for i=1,160 do
-            local button=_G[name.."Item"..i]
-            if button then installButton(button) end
-        end
-    end
-end
-local function installFrame(frame)
-    if not frame then return end
-    if not hookedFrames[frame] then
-        local hook=function() refreshFrame(frame) end
-        local post=type(frame.HookScript)=="function" and pcall(frame.HookScript,frame,"OnShow",hook)
-        if hooksecurefunc and type(frame.UpdateItems)=="function" then
-            post=pcall(hooksecurefunc,frame,"UpdateItems",hook) or post
-        end
-        if post then hookedFrames[frame]=true end
-    end
-    refreshFrame(frame)
-end
-local function refresh()
-    if call(InCombatLockdown)==true then return end
-    eachCustomBagButton(installButton)
-    installFrame(_G.ContainerFrameCombinedBags)
-    for i=1,(NUM_CONTAINER_FRAMES or 13) do installFrame(_G["ContainerFrame"..i]) end
-end
-function AT.InitBagQuestLink()
-    local frame=CreateFrame("Frame")
-    for _,event in ipairs({"ADDON_LOADED","BAG_OPEN","BAG_UPDATE_DELAYED","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD"}) do
-        pcall(frame.RegisterEvent,frame,event)
-    end
-    frame:SetScript("OnEvent",refresh)
-    refresh()
-end
-
 end

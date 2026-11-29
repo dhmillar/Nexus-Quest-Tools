@@ -1,7 +1,7 @@
 local _, AT = ...
 local frame, lines, elapsed = nil, nil, 0
 local refreshPeriod, enterAreaYards, leaveAreaYards = 0.3, 35, 52
-local previewYards, renderLimit, offPathYards = 90, 30, 50
+local previewYards, minimapScanBudget, offPathYards = 90, 256, 50
 local currentPath, cursor, projected, arrival, currentProjectionMap
 local scopeQuest, scopeTurnIn, scopeGuide, scopeWaypoint, positionLost, routeStatus, statusQuest
 local meter, metadata, travelDetail, measure, mapRoute
@@ -441,7 +441,9 @@ local function walk(d, scale, xLimit, yLimit)
     if not scale then return end -- World-map snapshot does not need a drawable minimap.
     local used = 0
     local ax,ay=offset(d,candidate)
-    for i=candidate,math.min(count-1,candidate+renderLimit-1) do
+    -- Dense paths can have many short, verified edges before the rim.
+    -- Walk the actual polyline until it exits rather than ending after 30 edges.
+    for i=candidate,math.min(count-1,candidate+minimapScanBudget-1) do
         local bx,by=offset(d,i+1)
         if ax and bx then
             if i==candidate then
@@ -468,6 +470,9 @@ local function walk(d, scale, xLimit, yLimit)
             if x1 then
                 used=used+1
                 place(lineFor(used),x1*scale,y1*scale,x2*scale,y2*scale)
+                -- No need to project the distant part of the route. Keep the
+                -- final verified segment clipped to the mask, without a shortcut.
+                if math.abs(x2-bx)>1e-6 or math.abs(y2-by)>1e-6 then break end
             end
         end
         -- A bad projection breaks only its adjoining segments. Never join
@@ -950,11 +955,6 @@ local function refresh()
         if ordinary(why) and type(why)=="string" then drawFailure=why:sub(1,140) end
     end
     pcall(updateStockQuestArrow)
-    if AT.SetRouteQuestArrowSuppressed then
-        local usingLine=not scopeWaypoint and not scopeGuide and mapRoute and statusQuest
-            and (routeStatus=="routed" or routeStatus=="road") and call(frame and frame.IsShown,frame)==true
-        pcall(AT.SetRouteQuestArrowSuppressed,usingLine and statusQuest or nil)
-    end
     if AT.RenderWorldQuestRoute then
         local mapOK,mapError=pcall(AT.RenderWorldQuestRoute, routeStatus, statusQuest, mapRoute)
         if not mapOK and ordinary(mapError) and type(mapError)=="string" then

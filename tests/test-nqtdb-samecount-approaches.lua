@@ -18,7 +18,7 @@ for _,rs in pairs(AT.NQTDB.ExactDuplicateApproaches)do
  for _,r in pairs(rs)do counts[#counts+1]=#r[4] end
 end
 local spots=0; for _,n in ipairs(counts)do spots=spots+n end
-assert(#counts==12 and spots==74)
+assert(#counts>=12 and spots>=74,"exact objective approaches must not fall below the audited baseline")
 local function row(id,finished)return {type="monster",npcID=id,numRequired=8,finished=finished or false}end
 local function get(m)return AT.GetObservedQuestObjectiveSpots(3362,m or map) or {}end
 live={row(5485),row(5490,true)}

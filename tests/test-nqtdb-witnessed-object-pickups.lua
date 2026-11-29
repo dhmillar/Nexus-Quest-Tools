@@ -45,7 +45,7 @@ local expected={
  {99143,286209,694785,"Junk Pile"}
 }
 for _,r in ipairs(expected)do
- local q,i,id,name=table.unpack(r)
+ local q,i,id,name=(table.unpack or unpack)(r)
  local got,n=AT.GetQuestLootObjectName(q,i)
  assert(got==name and n==id)
  assert(not AT.GetQuestLootObjectName(1,i),"object source cannot be guessed just from an item ID")

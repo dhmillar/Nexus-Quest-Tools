@@ -16,7 +16,7 @@ local facts=AT.NQTDB.ObservedTurnInNames
 local seen=0
 for q,v in pairs(facts)do
  local spot=AT.ObservedQuestTurnIns[q][1]
- local m,x,y,kind,id,faction,name=table.unpack(spot)
+ local m,x,y,kind,id,faction,name=(table.unpack or unpack)(spot)
  assert(kind==1 and id==v[1] and name=="")
  side=faction==2 and "Horde" or "Alliance";map=m
  local a,b,c,s,click=AT.GetReadyQuestTurnInPoint(q)

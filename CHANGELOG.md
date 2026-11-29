@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.422 - 2026-11-29
+
+- Let the minimap walking line follow the full visible path through dense terrain, all the way to the edge. Stop the route overlay from changing native quest tracking, so quest areas and WaypointUI stay steady.
+- Restore 58 previously failing outdoor route replays using 28 verified terrain connections. Improve two Elwynn walking approaches.
+- Add optional guidance for known flight connections and verified Riverglades ferry deliveries. NQT never books a flight or boards transport.
+- Add 37 verified quest-item pickup sources. Correct English macro names and fill in verified portraits. Don't label supplied quest items as quest starters.
+- Fix Pet Bar health sometimes sticking at 50%. Use Shift-right-click on a quest item to filter Rank Quest, leaving Ctrl-right-click for bag locks.
+- Add three Coldridge Valley profession trainers and two supply vendors.
+
 ## 1.5.421 - 2026-11-29
 
 - Apply the compact Group Finder table to both native flat listings and collapsible Players/Groups lists. Compact rows no longer depend on a listing having a playstyle label.

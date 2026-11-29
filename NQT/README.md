@@ -367,3 +367,9 @@ NQTDB is an internal NQT catalog, not a second addon or a Questie dependency. Th
 ## Friendly pet health bars
 
 In Classes → Pet health, enter one or more exact friendly pet names (separated by commas) and choose Add to keep any previously saved names. Save list replaces the stored list, including when it is empty. Extended range is optional and requests up to 45 yards using the general outdoor nameplate setting in WoW. WoW can still stop supplying an individual pet nameplate sooner. Matching pets can show an overhead bar even when you do not have a pet of your own. Show % and the Width and Height sliders apply to both your own pet and named friendly pets. Bars require a usable WoW nameplate.
+
+### Quest routing and bag shortcuts
+
+With routing on, Rank Quest can suggest a discovered flight connection or a verified Riverglades ferry crossing. Speak to a flight master normally to learn the available connections. NQT suggests transport, but never books or boards it.
+
+Shift-right-click a quest item in your bags to filter Rank Quest to matching active quests. Ctrl-right-click still toggles an exact item lock.

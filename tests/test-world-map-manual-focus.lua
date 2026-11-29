@@ -79,23 +79,13 @@ open=false;current=0 -- native map clears selection
 assert(AT.GetQuestNavigationID()==12 and AT.IsQuestTurnInNavigation(12))
 AT.RefreshQuests()
 assert(current==12 and watch[12])
-C_SuperTrack.IsSuperTrackingQuest=function()return current>0 end
-AT.SetRouteQuestArrowSuppressed(12)
-assert(current==0 and watch[12] and AT.GetQuestNavigationID()==12,"gold arrow removed without dropping the watch or explicit quest")
-AT.RefreshQuests()
-assert(current==0,"native map-owned quest does not immediately restore its gold arrow")
-C_SuperTrack.IsSuperTrackingMapPin=function()return true end
-AT.SetRouteQuestArrowSuppressed(nil)
-assert(current==0,"do not trample an active native map pin")
-C_SuperTrack.IsSuperTrackingMapPin=nil
-AT.SetRouteQuestArrowSuppressed(nil)
-assert(current==12,"return native arrow only when NQT loses its route")
-AT.SetRouteQuestArrowSuppressed(12)
+-- A later clear or selection from a native tracking consumer is not
+-- reasserted on every polling tick.
+current=0
+for _=1,10 do AT.RefreshQuests();assert(current==0 and AT.GetQuestNavigationID()==12) end
 current=13
-AT.SetRouteQuestArrowSuppressed(nil)
-assert(current==13,"do not overwrite a newer native selection")
-AT.RefreshQuests()
-assert(current==12)
+for _=1,10 do AT.RefreshQuests();assert(current==13 and AT.GetQuestNavigationID()==12) end
+current=12
 
 local id,map,x,y=AT.GetFocusedQuestRoutePoint()
 assert(id==12 and map==1 and x==.1 and y==.2)
@@ -105,7 +95,7 @@ pin:OnClick("RightButton")
 assert(AT.GetQuestNavigationID()==12)
 shift=true;pin:OnClick("LeftButton");shift=false
 AT.RefreshQuests()
-assert(AT.GetQuestHUDManualFocus()==12 and current==12)
+assert(AT.GetQuestHUDManualFocus()==12 and current==13,"native modifier selection is not fought by the route poll")
 QuestPOIButton_OnClick(pin,"LeftButton")
 assert(AT.GetQuestHUDManualFocus()==13)
 held[13]=nil;frames[1].event(frames[1],"QUEST_TURNED_IN",13);drain()

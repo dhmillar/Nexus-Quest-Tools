@@ -57,7 +57,7 @@ local function fraction(x,y)
     return finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
 end
 local function mapKind(id)
-    local info=C_Map.GetMapInfo and C_Map.GetMapInfo(id)
+    local info=C_Map and call(C_Map.GetMapInfo,id)
     if clean(info) and type(info)=="table" and finite(info.mapType) then return info.mapType,info.parentMapID end
 end
 local function outdoor(id)
@@ -254,6 +254,14 @@ end
 
 function AT.HideWorldQuestRoute()
     if overlay then overlay:Hide() end
+    if lines then
+        for _,line in ipairs(lines) do
+            if line.nqtShown then
+                line:Hide();line.autoTrackGlow:Hide();line.nqtShown=false
+            end
+        end
+    end
+    if legend then legend:SetText("") end
 end
 
 local waypointControl,waypointHost
@@ -289,8 +297,74 @@ function AT.UpdateWorldWaypointControl()
     waypointControl:Show()
 end
 
+-- Travel advice is an optional step, not walking geometry. It never
+-- changes the selected quest, waypoint, native taxi selection, or route line.
+local lastFlight
+function AT.GetTravelAdvicePoints(quest,kind,snapshot)
+    if not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
+        or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
+    local playerMap=call(C_Map.GetBestMapForUnit,"player")
+    if not finite(playerMap) or not outdoor(playerMap) then return end
+    local p=call(C_Map.GetPlayerMapPosition,playerMap,"player")
+    local px,py
+    if clean(p) and p then px,py=call(p.GetXY,p) end
+    if not fraction(px,py) then return end
+    local target
+    if kind=="waypoint" then
+        target=call(AT.GetSelectedUserWaypoint)
+    elseif clean(snapshot) and type(snapshot)=="table" and snapshot.quest==quest then
+        target=snapshot.selected or snapshot.target
+    end
+    if not target then
+        local m,x,y
+        if kind=="guide" then
+            local q
+            q,m,x,y=call(AT.GetLevelGuideRoutePoint)
+            if q~=quest then return end
+        elseif call(AT.IsQuestTurnInNavigation,quest)==true then
+            m,x,y=call(AT.GetQuestTurnInPoint,quest,playerMap)
+        else
+            m,x,y=call(AT.GetQuestRouteDisplayPoint,quest)
+        end
+        target={map=m,x=x,y=y}
+    end
+    local origin={map=playerMap,x=px,y=py}
+    if kind~="waypoint" and kind~="guide" and clean(target) and type(target)=="table"
+        and not (finite(target.map) and fraction(target.x,target.y)) then
+        target=call(AT.GetFerryRouteAdviceGoal,origin,quest) or target
+    end
+    if not clean(target) or type(target)~="table" or not finite(target.map)
+        or not fraction(target.x,target.y) or not outdoor(target.map) then return end
+    return origin,target
+end
+
+local function flightInstruction(status,quest,kind,snapshot)
+    if not AT.GetFlightRouteAdvice or (AT.db and AT.db.showQuestFlightAdvice==false)
+        or status=="interior" or status=="hostile_settlement" then return end
+    local origin,target=AT.GetTravelAdvicePoints(quest,kind,snapshot)
+    if not origin then return end
+    local playerMap=origin.map
+    local now=call(GetTime) or 0
+    local current=lastFlight
+    if current and current.quest==quest and current.kind==kind and current.map==playerMap
+        and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
+        and now>=current.at and now-current.at<.8 then return current.text,current.ferry end
+    lastFlight={quest=quest,kind=kind,map=playerMap,status=status,at=now,goalMap=target.map,x=target.x,y=target.y}
+    local advice
+    if kind~="waypoint" and kind~="guide" then
+        advice=call(AT.GetFerryRouteAdvice,origin,target,quest)
+    end
+    if not advice then advice=call(AT.GetFlightRouteAdvice,origin,target) end
+    if clean(advice) and type(advice)=="table" and clean(advice.instruction)
+        and type(advice.instruction)=="string" and advice.instruction~="" then
+        lastFlight.text=advice.instruction
+        lastFlight.ferry=advice.mode=="ferry"
+        return lastFlight.text,lastFlight.ferry
+    end
+end
+
 function AT.RenderWorldQuestRoute(status,quest,snapshot)
-    AT.UpdateWorldWaypointControl()
+    call(AT.UpdateWorldWaypointControl)
     local nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
     local map=WorldMapFrame
@@ -308,8 +382,22 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local parent=m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
     if not finite(id) or not parent then AT.HideWorldQuestRoute(); return end
     local sizeHost=m and m.canvas or parent
-    local w,h=sizeHost:GetWidth(),sizeHost:GetHeight()
+    local w,h=call(sizeHost.GetWidth,sizeHost),call(sizeHost.GetHeight,sizeHost)
     if not finite(w) or not finite(h) or w<1 or h<1 then AT.HideWorldQuestRoute(); return end
+    local walk=(status=="routed" or status=="road") and clean(snapshot) and type(snapshot)=="table"
+        and clean(snapshot.path) and type(snapshot.path)=="table" and clean(snapshot.path.waypoints)
+        and type(snapshot.path.waypoints)=="table" and finite(snapshot.segment)
+        and snapshot.segment%1==0 and snapshot.segment>=1 and snapshot.segment<#snapshot.path.waypoints
+        and finite(snapshot.fraction) and snapshot.fraction>=0 and snapshot.fraction<=1
+        and finite(snapshot.quest) and snapshot.quest==quest
+    local flight,ferry=flightInstruction(status,quest,kind,snapshot)
+    local allowBearing=not ferry and (not AT.db or AT.db.routeStraightFallback~=false)
+    local calculating=status=="planning" or status=="replan" or status=="loading"
+    if (status=="routed" or status=="road") and not walk
+        or not walk and not allowBearing and not calculating and not flight then
+        AT.HideWorldQuestRoute()
+        return
+    end
     local changedSurface=parent~=canvas
     setup(parent)
     local nextKey=m and (tostring(parent)..":"..tostring(db.map)..":"..tostring(db.mode)..":"..tostring(m.active)
@@ -364,10 +452,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     legend:ClearAllPoints()
     legend:SetPoint("TOP",canvas,"TOPLEFT",w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
     local used,x,y,text=0
-    local allowBearing=not AT.db or AT.db.routeStraightFallback~=false
     local guide=finite(nav) and nav==quest and kind=="guide"
     local turnIn=not waypoint and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest)
-    if snapshot and snapshot.quest==quest and (status=="routed" or status=="road") then
+    if walk then
         local path=snapshot.path
         if path~=projectedPath or id~=projectedMap then
             projectedPath,projectedMap,points=path,id,{}
@@ -376,6 +463,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         local now=GetTime and GetTime() or 0
         local function attempt(i)
             local pt=path.waypoints[i]
+            if not clean(pt) or type(pt)~="table" then return end
             local u,v=project(pt.map,pt.x,pt.y,id,true,points)
             if u then points[i]={u,v}; return points[i] end
             if not mapWise then
@@ -429,10 +517,14 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     else
         projectedPath,projectedMap,points=nil,nil,nil
     end
-    if allowBearing and used==0 and snapshot and snapshot.quest==quest and snapshot.bearing then
+    if allowBearing and used==0 and clean(snapshot) and type(snapshot)=="table" and finite(snapshot.quest)
+        and snapshot.quest==quest and clean(snapshot.bearing) and snapshot.bearing==true then
         local from,dst=snapshot.from,snapshot.target
-        local ax,ay=project(from.map,from.x,from.y,id,true)
-        local bx,by=project(dst.map,dst.x,dst.y,id,true)
+        local ax,ay,bx,by
+        if clean(from) and type(from)=="table" and clean(dst) and type(dst)=="table" then
+            ax,ay=project(from.map,from.x,from.y,id,true)
+            bx,by=project(dst.map,dst.x,dst.y,id,true)
+        end
         if ax and bx and (not AT.IsFactionWalkSegmentSafe or AT.IsFactionWalkSegmentSafe(from,dst))
             and line(1,w,h,ax,ay,bx,by,false,turnIn,artScale,waypoint) then
             used=1
@@ -448,7 +540,6 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             x,y,source,provenance,destination=objective(quest,id,guide)
         end
         if x then
-            local calculating=status=="planning" or status=="replan" or status=="loading"
             -- No-route overlays are silent; keep native pins and routing unchanged.
             if calculating then
                 text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE").."  |  PLANNING WALKING ROUTE"
@@ -467,10 +558,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             if allowBearing and status~="routed" and status~="road" and not calculating and not waypoint and status~="interior" and status~="hostile_settlement"
                 and finite(player) and comparable and outdoor(player)
                 and not (IsIndoors and IsIndoors()) and C_Map.GetPlayerMapPosition then
-                local p=C_Map.GetPlayerMapPosition(player,"player")
-                if clean(p) and p then
-                    local px,py=p:GetXY()
-                    if fraction(px,py) and (not AT.IsFactionWalkSegmentSafe or AT.IsFactionWalkSegmentSafe({map=player,x=px,y=py},destination)) then
+                local p=call(C_Map.GetPlayerMapPosition,player,"player")
+                if clean(p) and p and type(p.GetXY)=="function" then
+                    local px,py=call(p.GetXY,p)
+                    if fraction(px,py) and (not AT.IsFactionWalkSegmentSafe or destination and call(AT.IsFactionWalkSegmentSafe,{map=player,x=px,y=py},destination)==true) then
                         px,py=project(player,px,py,id,false)
                     else px,py=nil,nil end
                     if finite(px) and finite(py) then
@@ -489,8 +580,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             hidden:Hide();hidden.autoTrackGlow:Hide();hidden.nqtShown=false
         end
     end
+    text=flight or text
     legend:SetText(text or "")
-    if waypoint then legend:SetTextColor(.40,.75,1)
+    if flight then legend:SetTextColor(.62,.88,1)
+    elseif waypoint then legend:SetTextColor(.40,.75,1)
     elseif turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end
     if text or used>0 then overlay:Show() else overlay:Hide() end
 end

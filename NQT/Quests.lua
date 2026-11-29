@@ -3,6 +3,7 @@ local Q, M, S = C_QuestLog, C_Map, C_SuperTrack
 local ENTER_YARDS, EXIT_YARDS, ORDER_LIMIT = 100, 125, 10
 local focus, ownedWatch, ownedSuper, lastNear, focusFromOrder, running, queued, initialized
 local manualHUDQuest, manualWasReady, retiringManual, manualFromMap
+local restoreMapQuestOnce
 local focusTurnIn, observedTurnIn, resolveTurnInPoint, recordedTurnInPoint
 
 local function ordinary(v)
@@ -151,38 +152,6 @@ local function getSuper()
     return S and call(S.GetSuperTrackedQuestID)
 end
 
--- The engine's gold arrow is not a Lua region on all Forever clients.
--- Suppress it only when NQT owns that selection and is drawing a walking line.
-local routeArrowQuest,routeArrowBusy
-function AT.SetRouteQuestArrowSuppressed(id)
-    if not S or routeArrowBusy or call(InCombatLockdown)==true then return end
-    local current=getSuper()
-    if current==nil then return end
-    local other
-    for _,name in ipairs({"IsSuperTrackingUserWaypoint","IsSuperTrackingMapPin","IsSuperTrackingCorpse","IsSuperTrackingContent"}) do
-        if call(S[name])==true then other=true;break end
-    end
-    if other then return end
-    if routeArrowQuest and (id~=routeArrowQuest or current~=0) then
-        local old=routeArrowQuest
-        routeArrowQuest=nil
-        if current==0 and focus==old and ownedSuper==old then
-            routeArrowBusy=true
-            call(S.SetSuperTrackedQuestID,old)
-            routeArrowBusy=nil
-        end
-        return
-    end
-    if routeArrowQuest or not id or id~=focus or id~=ownedSuper or current~=id
-        or call(S.IsSuperTrackingQuest)~=true then return end
-    local kinds=Enum and Enum.SuperTrackingType
-    if kinds and kinds.Quest~=nil and call(S.GetHighestPrioritySuperTrackingType)~=kinds.Quest then return end
-    routeArrowBusy=true
-    call(S.SetSuperTrackedQuestID,0)
-    if getSuper()==0 then routeArrowQuest=id end
-    routeArrowBusy=nil
-end
-
 local function save()
     if type(AT.char) ~= "table" then return end
     AT.char.questFocus = focus
@@ -195,7 +164,6 @@ end
 local function release()
     local id = focus
     if not id then return end
-    if routeArrowQuest==id then routeArrowQuest=nil end
     if ownedSuper == id and S and getSuper() == id then
         call(S.SetSuperTrackedQuestID, 0)
     end
@@ -696,6 +664,7 @@ end
 -- selection; closing the map must not cancel explicit navigation.
 function AT.FocusQuestFromWorldMap(id)
     if not manualEligible(id,true) then return false end
+    restoreMapQuestOnce=id
     if manualHUDQuest==id and manualFromMap and AT.GetQuestHUDManualFocus() then
         if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
         return true
@@ -737,8 +706,14 @@ local function run()
             focusTurnIn=nil
             if focusFromOrder then focusFromOrder=nil;save() end
             if S and manualFromMap then
-                if routeArrowQuest~=focus and getSuper()~=focus then call(S.SetSuperTrackedQuestID,focus) end
-                if getSuper()==focus and ownedSuper~=focus then ownedSuper=focus;save() end
+                local selected=getSuper()
+                -- Native map close can clear its selection. Restore it once;
+                -- never fight another consumer of native tracking on a timer.
+                if restoreMapQuestOnce==focus and call(WorldMapFrame and WorldMapFrame.IsShown,WorldMapFrame)~=true then
+                    restoreMapQuestOnce=nil
+                    if selected==0 then call(S.SetSuperTrackedQuestID,focus);selected=getSuper() end
+                end
+                if selected==focus and ownedSuper~=focus then ownedSuper=focus;save() end
             end
         end
         -- Explicit intent remains the GPS destination even when a full

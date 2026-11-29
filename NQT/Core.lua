@@ -21,6 +21,7 @@ local defaults = {
     nextMobHint = true,
     reacquireEachPress = false,
     showQuestRoute = true,
+    showQuestFlightAdvice = true,
     routeStraightFallback = true,
     vendorIcons = true,
     vendorIconsExpandNPCs = false,

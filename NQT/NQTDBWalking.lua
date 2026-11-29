@@ -284,7 +284,7 @@ end
 -- Optional, small exact-build local graph edges between existing connected dry
 -- cells. Every contour records the real foot geometry instead of drawing its
 -- abstract shortcut as a line. Long-distance heuristics are untouched.
-local function localContours(D,sx,sy,tx,ty,goals)
+local function localContours(D,sx,sy,tx,ty,goals,bridgesOnly)
     local source=AT.NQTDB and AT.NQTDB.LocalDryContours
     source=source and source[D.world]
     if not source then return end
@@ -294,19 +294,43 @@ local function localContours(D,sx,sy,tx,ty,goals)
     local radius=550/step
     local W=D.ny*D.cells
     local rows,h,side={},factionHazards(D.world),playerSide()
+    local originGroup
     local function nearby(x,y,a,b) return abs(x-a)<=radius and abs(y-b)<=radius end
     for _,e in ipairs(source.rows) do
+        local bridge=e[7]
         local a,b,A,B=e[1]-D.tx*D.cells,e[2]-D.ty*D.cells,e[3]-D.tx*D.cells,e[4]-D.ty*D.cells
-        if (not e[6] or e[6]==side) and (nearby(sx,sy,a,b) or nearby(sx,sy,A,B)) then
+        if (bridge or not bridgesOnly) and (not e[6] or e[6]==side)
+            and (nearby(sx,sy,a,b) or nearby(sx,sy,A,B)) then
             local localGoals=true
-            if goals then
+            if bridge then
+                -- Only admit an independently certified pair of neighboring
+                -- partitions. Do not let a short bridge join arbitrary
+                -- disconnected requests, or activate it on a stale graph.
+                originGroup=originGroup or component(D,sx,sy) or false
+                local group,fromX,fromY,endX,endY
+                if originGroup==bridge[1] then group,fromX,fromY,endX,endY=bridge[2],a,b,A,B
+                elseif originGroup==bridge[2] then group,fromX,fromY,endX,endY=bridge[1],A,B,a,b end
+                localGoals=false
+                if group and nearby(sx,sy,fromX,fromY) then
+                    local function verifiedGoal(x,y)
+                        return nearby(x,y,endX,endY) and component(D,x,y)==group
+                    end
+                    if goals then
+                        for _,g in ipairs(goals) do
+                            if verifiedGoal(g[1],g[2]) then localGoals=true;break end
+                        end
+                    else localGoals=verifiedGoal(tx,ty) end
+                end
+            elseif goals then
                 for _,g in ipairs(goals) do
                     if not nearby(g[1],g[2],a,b) and not nearby(g[1],g[2],A,B) then localGoals=false;break end
                 end
             else localGoals=nearby(tx,ty,a,b) or nearby(tx,ty,A,B) end
             local ag=localGoals and component(D,a,b)
-            if ag and ag==component(D,A,B) and bits(D,a,b) and bits(D,A,B)
-                and not cutSeparated(D,a,b,A,B) then
+            local bg=ag and component(D,A,B)
+            local matches=ag and bg and ((bridge and ag~=bg and bridge[1]==ag and bridge[2]==bg)
+                or (not bridge and ag==bg))
+            if matches and bits(D,a,b) and bits(D,A,B) and not cutSeparated(D,a,b,A,B) then
                 local function pack(i,j,I,J,reverse)
                     local x,y=cellCenter(D,i,j)
                     local tx,ty=cellCenter(D,I,J)
@@ -334,6 +358,10 @@ local function localContours(D,sx,sy,tx,ty,goals)
         end
     end
     if next(rows) then return rows end
+end
+local function connectedOrBridged(D,sx,sy,x,y)
+    if not differentComponent(D,sx,sy,x,y) then return true end
+    return localContours(D,sx,sy,x,y,nil,true)~=nil
 end
 local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipContours)
     local W=D.ny*D.cells
@@ -639,7 +667,7 @@ function api.EstimateWalks(_,from,targets,callback,onWork)
         local cell=x*stride+y
         local prior=estimated[cell]
         if prior~=nil then result[i]=prior;C_Timer.After(0,nextGoal);return end
-        if cutSeparated(D,sx,sy,x,y) or differentComponent(D,sx,sy,x,y) then
+        if cutSeparated(D,sx,sy,x,y) or not connectedOrBridged(D,sx,sy,x,y) then
             result[i],estimated[cell]=false,false
             C_Timer.After(0,nextGoal);return
         end
@@ -786,7 +814,7 @@ function api.WalkPath(_,from,to,callback,onWork)
     local h=factionHazards(D.world)
     if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty) then return nil,"hostile_settlement" end
     if cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
-    if differentComponent(D,sx,sy,tx,ty) then return nil,"unreachable" end
+    if not connectedOrBridged(D,sx,sy,tx,ty) then return nil,"unreachable" end
     return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork)
 end
 function api.WalkBestPath(_,from,targets,callback,onWork)
@@ -836,7 +864,7 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
                 -- Retain the first caller index (the previous exact tie behavior).
                 if not seen[cell] then
                     seen[cell]=true
-                    if not differentComponent(D,sx,sy,x,y) then goals[#goals+1]={x,y,i} end
+                    if connectedOrBridged(D,sx,sy,x,y) then goals[#goals+1]={x,y,i} end
                 end
             end
         end
@@ -881,7 +909,7 @@ function api.WalkApproachPath(_,from,targets,callback,onWork)
                         local d=(x-cx)^2+(y-cy)^2
                         if d<=16^2 then
                             local m,_,layer,only=bits(D,i,j)
-                            if m and not layer and not only and not differentComponent(D,sx,sy,i,j)
+                            if m and not layer and not only and connectedOrBridged(D,sx,sy,i,j)
                                 and approachSafe(D,h,target,i,j) then
                                 if cutSeparated(D,sx,sy,i,j) then hostileTarget=true
                                 else closest[#closest+1]={i,j,d} end

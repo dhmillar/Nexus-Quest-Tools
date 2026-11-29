@@ -7,7 +7,7 @@ for _,f in ipairs({"LevelGuideData","QuestMobData","NQTDB","QuestMobs","LevelGui
 end
 for _,v in ipairs({
     {81765,448780,221575,"Speak with Elrick and learn more","Elrick",118686},
-    {8945,381321,16031,"Ysida freed","Ysida Harmon",nil},
+    {8945,381321,16031,"Ysida freed","Ysida Harmon",15967},
 }) do
     local q,oid,id,label,n,art=unpack(v)
     active[q]={{type="monster",objectiveID=oid,npcID=id,text=label..": 0/1",finished=false}}

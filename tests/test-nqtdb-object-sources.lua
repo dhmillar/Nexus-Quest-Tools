@@ -22,6 +22,11 @@ for q,items in pairs(AT.NQTDB.NamedObjectPickups) do
         n=n+1
     end
 end
+local ashes,remains=AT.GetQuestLootObjectName(92335,253239)
+assert(ashes=="Azgalor's Remains" and remains==650227)
+assert(not AT.GetQuestLootObjectName(92334,253239))
+assert(not AT.GetQuestLootObjectName(92335,253240))
+assert(AT.GetRankQuestDropRateSuffix(92335,253239)=="","single-object witness cannot imply a rate")
 local name,id=AT.GetQuestLootObjectName(95775,270308)
 assert(name=="The First Tablet of I'lalai" and id==642943)
 assert(not AT.GetQuestLootObjectName(95776,270308))

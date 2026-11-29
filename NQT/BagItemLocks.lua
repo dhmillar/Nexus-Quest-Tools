@@ -74,7 +74,8 @@ local function shields(button)
         else f:RegisterForClicks("RightButtonUp","LeftButtonUp");f:RegisterForDrag("LeftButton","RightButton") end
         f:SetScript("OnDragStart",function() end)
         f:SetScript("OnReceiveDrag",function() end)
-        f:SetScript("OnClick",function(_,mouse)
+        f:SetScript("OnClick",function(_,mouse,down)
+            if AT.OpenBagQuestLink and AT.OpenBagQuestLink(button,mouse,down) then return end
             if not active() or mouse~="RightButton" or not ctrl()
                 or safe(CursorHasItem)==true or safe(SpellIsTargeting)==true then return end
             local guid=identity(button)
@@ -160,25 +161,30 @@ local function eachVisible(fn)
     return visited
 end
 function AT.RefreshBagItemLocks()
-    if not active() then
+    local locking=active()
+    local linking=AT.IsBagQuestLinkGesture and AT.CanOpenBagQuestLink
+        and AT.IsBagQuestLinkGesture("RightButton",false)
+    if not locking and not linking then
         for _,row in pairs(armed) do row.block:Hide();row.toggle:Hide() end
         return
     end
-    local modified=ctrl()
-    local db=locks()
-    if not modified and not next(db) and not next(armed) then return end
+    local modified=locking and ctrl()
+    local db=locking and locks() or {}
+    if not modified and not linking and not next(db) and not next(armed) then return end
     local seen=eachVisible(function(button)
-        local guid,bag,idx=identity(button)
+        local guid,bag,idx
+        if locking then guid,bag,idx=identity(button) else bag,idx=slot(button) end
+        local questCapture=linking and bag~=nil and AT.CanOpenBagQuestLink(bag,idx)
         local row=armed[button]
         local locked=guid and db[guid]==true
         local pendingHold=not guid and bag~=nil and row and row.bag==bag and row.idx==idx
             and row.lastLocked and db[row.lastLocked]==true
-        if not row and (locked or modified and bag~=nil) and safe(InCombatLockdown)~=true then row=shields(button) end
+        if not row and (locked or questCapture or modified and bag~=nil) and safe(InCombatLockdown)~=true then row=shields(button) end
         if not row then return end
         if not pendingHold then row.lastLocked=locked and guid or nil end
         row.bag,row.idx=bag,idx
         if locked or pendingHold then row.toggle:Hide();row.block:Show()
-        elseif modified and bag~=nil then row.block:Hide();row.toggle:Show()
+        elseif questCapture or modified and bag~=nil then row.block:Hide();row.toggle:Show()
         else row.block:Hide();row.toggle:Hide() end
     end)
     for button,row in pairs(armed) do
@@ -186,7 +192,7 @@ function AT.RefreshBagItemLocks()
     end
 end
 local function refreshSoon()
-    if queued or not active() or not C_Timer or not C_Timer.After then return end
+    if queued or not AT.db or AT.db.enabled==false or not C_Timer or not C_Timer.After then return end
     queued=true
     C_Timer.After(0,function()
         queued=nil

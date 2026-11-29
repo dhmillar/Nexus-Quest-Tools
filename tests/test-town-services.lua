@@ -555,3 +555,39 @@ do
     assert(inPanel("Repair") or inPanel("Vendor"),"nearby categories recover when map data returns")
     print("PASS bundled Feralas categories, no pin during browsing, and unavailable position recovery")
 end
+
+do
+    local data={db={enabled=true}}
+    assert(loadfile("NQT/ForeverTownPins.lua"))("NQT",data)
+    assert(loadfile("NQT/NQTDB.lua"))("NQT",data)
+    assert(loadfile("NQT/QuestMobData.lua"))("NQT",data)
+    assert(loadfile("NQT/TownServices.lua"))("NQT",data)
+    local faction="Alliance"
+    function UnitFactionGroup() return faction end
+    map,x,y=1426,.29,.68
+    local function count(rows,id)
+        local n=0
+        for _,r in ipairs(rows) do
+            if r.id==id then
+                assert(r.map==1426 and r.distance and r.distance<25)
+                n=n+1
+            end
+        end
+        return n
+    end
+    local vendors=data.FindTownServices("vendor")
+    for spec,id in pairs({Skinning=267336,Mining=267337,Herbalism=267338}) do
+        local list=data.FindTownServices("profession",spec)
+        assert(count(list,id)==1,"missing or duplicated "..spec)
+        for _,r in ipairs(list) do
+            assert(r.id<267336 or r.id>267338 or r.id==id,"wrong specialty")
+        end
+    end
+    assert(count(vendors,267336)==1 and count(vendors,267337)==1 and count(vendors,267338)==0)
+    faction="Horde"
+    assert(count(data.FindTownServices("profession"),267336)==0 and count(data.FindTownServices("vendor"),267337)==0)
+    faction="Alliance"
+    x,y=.99,.05
+    assert(count(data.FindTownServices("profession"),267338)==0,"local trainer category respects distance")
+    print("PASS Coldridge Valley specialty, dual services, distance and faction")
+end

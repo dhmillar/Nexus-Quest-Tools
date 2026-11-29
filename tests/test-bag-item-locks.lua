@@ -150,5 +150,34 @@ assert(not active(bgr) and AT.char.lockedBagItemGUIDs["Item-6-bgr"] and not AT.c
 ids[3][4]="Item-6-bgr";event("BAG_UPDATE_DELAYED")
 ids[3][4]=nil;C_Container.HasContainerItem=oldHas;event("BAG_UPDATE_DELAYED")
 assert(not active(bgr),"known empty is never shielded")
+-- Use the real quest gesture and lookup while testing the input shields.
+assert(loadfile("NQT/QuestLeftovers.lua"))("NQT",AT)
+local selected
+AT.SearchRankQuestItem=function(q) selected=q end
+C_QuestLog={GetNumQuestLogEntries=function()return 0,1 end,IsOnQuest=function(q)return q==999 end}
+C_Container.GetContainerItemID=function(b,i) return b==1 and i==2 and 12345 or nil end
+C_Container.GetContainerItemQuestInfo=function(b,i)
+ if b==1 and i==2 then return {isQuestItem=true,isActive=true,questID=999} end
+end
+local lockedCustom=assert(active(custom))
+shift=true;event("MODIFIER_STATE_CHANGED","LSHIFT")
+assert(active(custom)==lockedCustom and not active(first))
+lockedCustom.handlers.OnClick(lockedCustom,"RightButton")
+assert(selected==999 and AT.char.lockedBagItemGUIDs["Item-6-custom"],"filter works on a locked item without unlocking it")
+selected=nil
+ctrl=true;event("MODIFIER_STATE_CHANGED","LCTRL")
+lockedCustom.handlers.OnClick(lockedCustom,"RightButton")
+assert(not selected and AT.char.lockedBagItemGUIDs["Item-6-custom"],"mixed modifiers trigger neither action")
+ctrl=false;AT.db.bagItemLocks=false;AT.RefreshBagItemLocks()
+local questShield=assert(active(custom),"quest lookup does not depend on locks setting")
+assert(questShield.pass[1]=="LeftButton" and not active(first))
+questShield.handlers.OnClick(questShield,"LeftButton")
+questShield.handlers.OnClick(questShield,"RightButton",true)
+assert(not selected)
+questShield.handlers.OnClick(questShield,"RightButton",false)
+assert(selected==999)
+shift=false;event("MODIFIER_STATE_CHANGED","LSHIFT")
+assert(not active(custom),"ordinary unlocked clicks still reach the original button")
+print("PASS Shift-right quest filter, lock coexistence and unrelated item pass-through")
 print("PASS Ctrl-right lock, Ctrl-left pass-through, green corner, exact GUID after a move, standard/custom slots, protected click/drag and opt-out")
 

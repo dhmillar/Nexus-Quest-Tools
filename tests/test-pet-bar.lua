@@ -124,6 +124,11 @@ end
 health(10,"target");assert(bar.value==100)
 health(50);assert(bar.value==50 and not bar.red)
 health(49.9);assert(bar.red and bar.label.text=="49%")
+sample.health=38
+watcher.onUpdate(watcher,.18);assert(bar.value==38 and bar.label.text=="38%" and bar.red)
+sample.health=71
+watcher.onUpdate(watcher,.18);assert(bar.value==71 and bar.label.text=="71%" and not bar.red)
+
 health(0);assert(bar.value==0 and bar.red and bar.label.text=="0%")
 sample.maximum=50;sample.health=30
 watcher.onEvent(watcher,"UNIT_MAXHEALTH","pet");assert(bar.value==60 and not bar.red)
@@ -165,6 +170,14 @@ function UnitHealthPercent(unit,predicted,curve)
 end
 function bar.label:SetFormattedText(fmt,value)assert(value==secretPercent and fmt=="%.0f%%");self.text="native" end
 health(secret);assert(bar.shown and bar.value==secretPercent and bar.red and bar.label.text=="native")
+local unitPercent=UnitHealthPercent
+function UnitHealthPercent(unit,predicted,curve)
+    if curve==CurveConstants.ScaleTo100 then return 27 end
+    error("curve service unavailable")
+end
+watcher.onUpdate(watcher,.18);assert(bar.shown and bar.value==27 and bar.red and bar.label.text=="27%")
+UnitHealthPercent=unitPercent
+
 replacement.GetCenter=function()return 345 end
 replacement.GetTop=function()return 270 end
 replacement.GetEffectiveScale=function()return 1 end

@@ -1,7 +1,8 @@
 local _,AT=...
 local bar,events,listening,anchoredPlate,anchoredToken
 local tokenHint,removedPlate,recheck,bootstrapGeneration,cvarRetried
-local healthColorCurve,renderStatus,followElapsed
+local healthColorCurve,renderStatus,followElapsed,healthElapsed
+local refreshOwnHealth,ownHealthReady
 local masked={}
 local namedDriver,namedElapsed
 local namedBars,namedCache={},setmetatable({},{__mode="k"})
@@ -203,7 +204,7 @@ local function detach()
         bar:ClearAllPoints()
         events:SetScript("OnUpdate",nil)
     end
-    anchoredPlate,anchoredToken=nil,nil
+    anchoredPlate,anchoredToken,ownHealthReady=nil,nil,nil
 end
 local function createBar()
     local bar=CreateFrame("StatusBar",nil,UIParent)
@@ -259,16 +260,29 @@ local function bindToPlate(plate,token)
     -- A UIParent child cannot inherit the stock nameplate's hidden art.
     local followsCoordinates=screenAnchor(plate)
     if not followsCoordinates and not pcall(bar.SetPoint,bar,"BOTTOM",plate,"TOP",0,2) then return false end
-    followElapsed=0
+    followElapsed,healthElapsed,ownHealthReady=0,0,nil
     events:SetScript("OnUpdate",function(_,dt)
-        followElapsed=followElapsed+dt
+        followElapsed,healthElapsed=followElapsed+dt,healthElapsed+dt
         if followElapsed<.04 then return end
         followElapsed=0
         local currentToken=usable(plate) and confirmedToken(plate)
         if not usable(plate) or not ownsUnit(currentToken) then
             if not outdoor() then AT.RefreshPetBar()
             else bar:Hide();restorePetLabels() end
-        elseif not followsCoordinates or screenAnchor(plate) then bar:Show()
+        elseif not followsCoordinates or screenAnchor(plate) then
+            -- Keep health fresh even when the pet-token event is missed.
+            if healthElapsed>=.16 then
+                healthElapsed=0
+                local wasReady=ownHealthReady
+                local ready=refreshOwnHealth()
+                if ready and not wasReady then
+                    bar.petName:SetText(read(UnitName,"pet","string") or "")
+                    hideStockArt(plate,anchoredToken or "pet")
+                elseif not ready and wasReady then
+                    restorePetLabels()
+                end
+            end
+            if ownHealthReady then bar:Show() else bar:Hide() end
         else bar:Hide() end
     end)
     anchoredPlate,anchoredToken=plate,token
@@ -284,9 +298,19 @@ local function applyAppearance(display)
     end
     return d.petBarShowPercent~=false
 end
+local paintPublicPercent
 local function paintNativeHealth(display,unit,showPercent)
     if type(UnitHealthPercent)~="function" or not CurveConstants or not CurveConstants.ScaleTo100 then return false end
-    return pcall(function()
+    local ok,percent=pcall(UnitHealthPercent,unit,false,CurveConstants.ScaleTo100)
+    if not ok then return false end
+    if not (issecretvalue and issecretvalue(percent)) then
+        return type(percent)=="number" and finite(percent) and paintPublicPercent(display,percent,showPercent)
+    end
+    -- Color and numeric display are independent; a curve failure is not
+    -- a reason to retain a stale health value.
+    if not pcall(display.SetValue,display,percent) then return false end
+    if not showPercent or not pcall(display.label.SetFormattedText,display.label,"%.0f%%",percent) then display.label:SetText("") end
+    local colorOK=pcall(function()
         if not healthColorCurve then
             local curve=C_CurveUtil.CreateColorCurve()
             curve:SetType(Enum.LuaCurveType.Step)
@@ -296,30 +320,42 @@ local function paintNativeHealth(display,unit,showPercent)
         end
         -- Use the client display surfaces without converting restricted values in Lua.
         local color=UnitHealthPercent(unit,false,healthColorCurve)
-        local percent=UnitHealthPercent(unit,false,CurveConstants.ScaleTo100)
         display:SetStatusBarColor(color:GetRGBA())
-        display:SetValue(percent)
-        if not showPercent or not pcall(display.label.SetFormattedText,display.label,"%.0f%%",percent) then display.label:SetText("") end
         local r,g,b,a=color:GetRGBA()
         for _,edge in ipairs(display.edge) do pcall(edge.SetColorTexture,edge,r,g,b,a) end
     end)
+    if not colorOK then
+        display:SetStatusBarColor(.67,.67,.67)
+        for _,edge in ipairs(display.edge) do edge:SetColorTexture(.48,.48,.48,.95) end
+    end
+    return true
+end
+paintPublicPercent=function(display,percent,showPercent)
+    percent=math.max(0,math.min(100,percent))
+    local low=percent<50
+    if low then display:SetStatusBarColor(.79,.12,.16)
+    else display:SetStatusBarColor(.19,1,.20) end
+    for _,edge in ipairs(display.edge) do
+        if low then edge:SetColorTexture(.85,.26,.27,.95)
+        else edge:SetColorTexture(.26,.51,.37,.95) end
+    end
+    display:SetValue(percent)
+    display.label:SetText(showPercent and ("%d%%"):format(math.floor(percent)) or "")
+    return true
 end
 local function paintHealth(display,unit,health,maximum)
     local showPercent=applyAppearance(display)
     if finite(health) and finite(maximum) and maximum>0 then
-        local percent=100*(math.max(0,math.min(maximum,health))/maximum)
-        local low=percent<50
-        if low then display:SetStatusBarColor(.79,.12,.16)
-        else display:SetStatusBarColor(.19,1,.20) end
-        for _,edge in ipairs(display.edge) do
-            if low then edge:SetColorTexture(.85,.26,.27,.95)
-            else edge:SetColorTexture(.26,.51,.37,.95) end
-        end
-        display:SetValue(percent)
-        display.label:SetText(showPercent and ("%d%%"):format(math.floor(percent)) or "")
-        return true
+        return paintPublicPercent(display,100*(math.max(0,math.min(maximum,health))/maximum),showPercent)
     end
     return paintNativeHealth(display,unit,showPercent)
+end
+refreshOwnHealth=function()
+    local health=read(UnitHealth,"pet","number")
+    local maximum=read(UnitHealthMax,"pet","number")
+    ownHealthReady=paintHealth(bar,"pet",health,maximum)==true
+    renderStatus=not ownHealthReady and "WoW did not supply a displayable health value" or nil
+    return ownHealthReady
 end
 
 local function nameKey(s)
@@ -627,17 +663,15 @@ function AT.RefreshPetBar()
     end
     local plate,token=petPlate()
     if not plate then detach();return end
-    local health=read(UnitHealth,"pet","number")
-    local maximum=read(UnitHealthMax,"pet","number")
     if not bar then
         local ok,made=pcall(createBar)
         if not ok then renderStatus="could not create the bar";return end
         bar=made
     end
     if not bindToPlate(plate,token) then renderStatus="could not position the bar";return end
-    if not paintHealth(bar,"pet",health,maximum) then
-        detach()
-        renderStatus="WoW did not supply a displayable health value"
+    if not refreshOwnHealth() then
+        bar:Hide()
+        restorePetLabels()
         return
     end
     bar.petName:SetText(read(UnitName,"pet","string") or "")

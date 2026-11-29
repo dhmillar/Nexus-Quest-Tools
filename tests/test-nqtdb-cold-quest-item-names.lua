@@ -23,7 +23,7 @@ local names=AT.NQTDB.CurrentColdQuestItemNames
 local fixed,mobs,rates=0,0,0
 for q,fs in pairs(AT.ForeverQuestFacts)do
  for j=3,#fs do
-  local i,n=table.unpack(fs[j])
+  local i,n=(table.unpack or unpack)(fs[j])
   if names[i] then
    local obj={type="item",numRequired=n}
    local label=names[i]..": 0/"..n

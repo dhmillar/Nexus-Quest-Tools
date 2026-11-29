@@ -26,18 +26,18 @@ C_Timer={After=function()end}
 local tooltip=nil
 GameTooltip={SetBagItem=function()end,AddLine=function(self,t) self.out=(self.out or "")..t.."\n" end}
 function hooksecurefunc(_,key,cb) if key=="SetBagItem" then tooltip=cb end end
-local click,chosen
-local bagbtn={GetBagID=function() return 0 end,GetID=function()return 1 end,HookScript=function(_,_,fn)click=fn end}
+local chosen
+local bagbtn={GetBagID=function() return 0 end,GetID=function()return 1 end}
 ContainerFrameCombinedBags={EnumerateValidItems=function()return ipairs({bagbtn}) end}
-function IsControlKeyDown()return true end
+function IsShiftKeyDown()return true end
 function IsModifiedClick()return true end
 function InCombatLockdown()return false end
 AT.SearchRankQuestItem=function(id)chosen=id end
 assert(loadfile("NQT/QuestLeftovers.lua"))("NQT",AT)
-AT.InitBagQuestLink()
+
 AT.InitQuestLeftovers()
 local function press(expected)
- chosen=nil; click(bagbtn,"LeftButton",false)
+ chosen=nil; AT.OpenBagQuestLink(bagbtn,"RightButton",false)
  assert(chosen==expected,("wanted %s got %s"):format(tostring(expected),tostring(chosen)))
 end
 held[44]=true; info={isQuestItem=true,isActive=true,questID=44}
@@ -69,7 +69,7 @@ assert(not AT.GetLeftoverQuestBagHint(0,1),"positive objective data cannot autho
 local originalLookup=AT.GetForeverObjectiveQuests
 AT.GetForeverObjectiveQuests=function(item) if item==16305 then return {[2]=true,[3]=true,[4]=true} end end
 held[3]=true;held[4]=false
-chosen=nil;click(bagbtn,"LeftButton",false)
+chosen=nil;AT.OpenBagQuestLink(bagbtn,"RightButton",false)
 assert(type(chosen)=="table" and chosen[2] and chosen[3] and not chosen[4],"all verified held matches should reach Rank Quest")
 held[3]=false;AT.GetForeverObjectiveQuests=originalLookup
 held[2]=false;press(nil)
@@ -167,3 +167,24 @@ assert(AT.ForeverQuestItemOrigins[22622][9204]==2 and AT.ForeverProtectedQuestIt
 local cast=AT.ForeverObservedQuestUses[94843][1]
 assert(cast[1]==266161 and cast[2]==1277808)
 print("PASS build 71139 quest facts and successful item cast evidence")
+
+assert(loadfile("NQT/ForeverTownPins.lua"))("NQT",AT)
+assert(loadfile("NQT/LevelGuideGivers.lua"))("NQT",AT)
+assert(not AT.LevelGuideItemStarts[95144],"provided crate does not start Overseas Delivery")
+assert(AT.ForeverQuestItemOrigins[276065][95144]==2,"crate still protected as provided inventory")
+assert(AT.LevelGuideQuestGivers[95144][1][5]==7733,"preserve quest eligibility and Innkeeper Fizzgrimble")
+ready[95144]=true; held[95144]=true
+local fm,fx,fy,fn=AT.GetReadyQuestTurnInPoint(95144)
+assert(fm==2548 and math.abs(fx-.7708)<.002 and math.abs(fy-.5285)<.002 and fn=="Friz Frazzlespark")
+held[95144]=false
+assert(not AT.GetReadyQuestTurnInPoint(95144))
+print("PASS Overseas Delivery real bundled turn-in with no native pin, plus provided-item classification")
+for _,row in ipairs({{95296,268811,1446,"Wharfmaster Steamfizzle"},{95383,268811,1446,"Tazzik"},{95472,268805,2548,"Friz Frazzlespark"}}) do
+    local q,item,map,name=unpack(row)
+    assert(not AT.LevelGuideItemStarts[q],"must not advertise a supplied item as a dropped starter")
+    assert(AT.ForeverQuestItemOrigins[item][q]==2,"supplied item must still be protected")
+    held[q],ready[q]=true,true
+    local m,x,y,n=AT.GetReadyQuestTurnInPoint(q)
+    assert(m==map and n==name and x>0 and y>0,"exact bundled turn-in endpoint")
+end
+print("PASS supplied item classification and no-native-pin turn-ins for all three delivery quests")

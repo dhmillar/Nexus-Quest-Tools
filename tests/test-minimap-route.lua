@@ -455,3 +455,56 @@ do
     assert(AT.worldStatus=="arrival" and not AT.snapshot and not frames[1].shown,"confirmed arrival clears the route")
     print("PASS continuous route trim around a corner, backtracking jitter, brief missing position/heading, false arrival and destination change")
 end
+
+-- Dense terrain paths must use the real bend after the old 30-edge
+-- limit, not a fabricated straight extension or the direct fallback.
+do
+    inside=false
+    local points={}
+    for i=0,100 do
+        points[#points+1]={map=chart,x=.5+i*.0005,y=.5+(i%2)*.0002}
+    end
+    points[#points+1]={map=chart,x=.55,y=.35}
+    local path={waypoints=points,yards=400}
+    local target=points[#points]
+    function AT.GetWalkingNavigationID()return 983,"manual" end
+    function AT.GetFocusedQuestWalkingPath()return path,target,"routed" end
+    function C_Map.GetPlayerMapPosition()return vec(.5,.5) end
+    function C_Map.GetMapWorldSize()return 1000,1000 end
+    C_Minimap={GetViewRadius=function()return 100 end}
+    AT.db.routeStraightFallback=false
+    local function reaches(shape,expectedX,expectedY)
+        GetMinimapShape=function()return shape end
+        t=t+.3
+        AT.RefreshQuestRoute()
+        assert(AT.worldStatus=="routed" and AT.snapshot.path==path and not bearing.shown)
+        local final
+        for _,l in ipairs(drawn) do if l.autoTrackGlow and l.shown then final=l end end
+        assert(final and math.abs(final.endX-expectedX)<.01 and math.abs(final.endY-expectedY)<.01,
+            shape.." dense walking route should follow the real bend to the rim")
+    end
+    reaches("SQUARE",42.5,84)
+    reaches("ROUND",42.5,math.sqrt(84^2-42.5^2))
+    -- A verified destination already in view must not be dragged to the rim.
+    local close={map=chart,x=.55,y=.45}
+    path={waypoints={points[1],close},yards=71}
+    target=close
+    reaches("ROUND",42.5,42.5)
+    print("PASS dense walking routes reach both minimap rims and preserve visible destinations")
+end
+
+-- The renderer can hide exposed arrow artwork, never the selection
+-- WaypointUI and world-map quest shading both depend on.
+do
+    local writes, visible=0,false
+    AT.SetRouteQuestArrowSuppressed=function() writes=writes+1 end
+    WorldMapFrame={IsShown=function()return visible end}
+    for i=1,20 do
+        visible=i%4<2
+        t=t+.3
+        AT.RefreshQuestRoute()
+        assert(AT.snapshot and AT.worldStatus=="routed")
+        assert(writes==0,"route refresh must never toggle native quest tracking, with or without the map")
+    end
+    print("PASS route rendering never pulses native tracking or the selected quest area")
+end
