@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.388 - 2026-11-29
+
+- Add 38 verified walking shortcuts across 13 outdoor charts, including Dun Morogh, the Wetlands, Arathi and Dustwallow. Preserve faction avoidance and block swimming.
+- Identify three missing Un'Goro quest item sources as world objects rather than vendors or creature loot.
+
 ## 1.5.387 - 2026-11-29
 
 - Expand opposing-faction routing protection to 39 verified settlements. Suppress guidance when Southern Watch or Shadowprey leaves no proven walk around. Neutral ports remain unchanged.

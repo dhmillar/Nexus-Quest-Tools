@@ -30,7 +30,8 @@ function AT.GetFocusedQuestRouteTargets()return goq,points end
 for _,n in ipairs({"NQTDB","NQTDBRouteWorld1","NQTDBDryComponents","NQTDBDryLandmarks","NQTDBWalking","Walking"})do
  assert(loadfile("NQT/"..n..".lua"))("NQT",AT)
 end
-for i,goal in ipairs(AT.NQTDB.LocalDryContours[1].rows)do
+for i=1,8 do
+ local goal=assert(AT.NQTDB.LocalDryContours[1].rows[i])
  local tab={84.5261,131.2248,145.2591,127.3710,139.7815,142.9260,113.7241,97.2365}
  for reverse=0,1 do
   local a=(reverse==1 and 3 or 1);local b=(reverse==1 and 1 or 3);local step=1600/3/67

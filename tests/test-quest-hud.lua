@@ -627,6 +627,18 @@ do
     assert(offer.objectives[2].text:find("Duskweed Petal: 4/18",1,true))
     assert(offer.objectives[2].text:find("Loot: Overgrown Duskweed",1,true))
     assert(not offer.objectives[2].text:find("%%") and not offer.objectives[1].text:find("Overgrown Duskweed",1,true))
+    entries[5]={questID=4290,title="The Fare of Lar'korwi"}
+    dest[4290]=1
+    C_QuestLog.GetQuestObjectives=function(q)
+        if q==4290 then return {{type="item",itemID=11504,numRequired=1,text="Piece of Threshadon Carcass: 0/1"}} end
+        return priorObjectives(q)
+    end
+    AT.RefreshQuestHUD()
+    local carcass=assert(find("The Fare of Lar'korwi"))
+    assert(carcass.objectives[1].text:find("Loot: Fresh Threshadon Carcass",1,true))
+    assert(not carcass.objectives[1].text:find("%%"))
+    assert(not carcass.objectiveMobHits[1] or not carcass.objectiveMobHits[1].shown)
+    dest[4290]=nil
     entries[5]=visited;dest[99130]=nil
 
     AT.NQTDB,GetLocale,C_QuestLog.GetQuestObjectives=priorDB,priorLocale,priorObjectives

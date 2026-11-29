@@ -305,7 +305,8 @@ local function localContours(D,sx,sy,tx,ty,goals)
                 end
             else localGoals=nearby(tx,ty,a,b) or nearby(tx,ty,A,B) end
             local ag=localGoals and component(D,a,b)
-            if ag and ag==component(D,A,B) and bits(D,a,b) and bits(D,A,B) then
+            if ag and ag==component(D,A,B) and bits(D,a,b) and bits(D,A,B)
+                and not cutSeparated(D,a,b,A,B) then
                 local function pack(i,j,I,J,reverse)
                     local x,y=cellCenter(D,i,j)
                     local tx,ty=cellCenter(D,I,J)
@@ -334,10 +335,10 @@ local function localContours(D,sx,sy,tx,ty,goals)
     end
     if next(rows) then return rows end
 end
-local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
+local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipContours)
     local W=D.ny*D.cells
     local h=factionHazards(D.world)
-    local contours=localContours(D,sx,sy,tx,ty,goals)
+    local contours=not skipContours and localContours(D,sx,sy,tx,ty,goals)
     local via=contours and not estimateOnly and {}
     local lastTileX,lastTileY,rows,avoided
     local function encode(x,y)return x*W+y end
@@ -515,7 +516,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
         limit=DISTANT_CONNECTED_VISITS
     end
     push(source,0,initial)
-    local done,cancelled,visits
+    local done,cancelled,visits,baseSearch
     visits=0
     local function finish(a,b,c,d)
         done=true
@@ -533,6 +534,14 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
             -- If no dry detour exists, do not restore a straight bearing
             -- just because the XY chord misses terrain and guard boundaries.
             if #heap==0 then return finish(nil,avoided and "hostile_settlement" or "unreachable") end
+            -- Fine contours are a local optimization, never a reason to lose
+            -- a valid long signed route. Fall back to original ALT on a
+            -- bounded unsuccessful local search, preserving cancellation.
+            if contours and visits>=18000 then
+                done=true
+                baseSearch=search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,true)
+                return
+            end
             if visits>=limit then return finish(nil,"budget") end
             local row=pop()
             local k,c=row[1],row[2]
@@ -605,7 +614,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
         C_Timer.After(0,tick)
     end
     C_Timer.After(0,tick)
-    return function()cancelled=true end
+    return function()cancelled=true;if baseSearch then baseSearch() end end
 end
 local verified=setmetatable({},{__mode="k"})
 local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,NavVersion=function()return "NQTDB-dry-multiworld-faction-1" end}
