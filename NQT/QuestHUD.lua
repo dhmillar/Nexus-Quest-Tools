@@ -2443,7 +2443,12 @@ local function arrange()
     hud.search:SetPoint("TOPLEFT",hud.body,"TOPLEFT",13,-82+headerSpace)
     hud.search:SetPoint("TOPRIGHT",hud.body,"TOPRIGHT",-13,-82+headerSpace)
     hud.count:ClearAllPoints()
-    hud.count:SetPoint("TOPLEFT",hud.body,"TOPLEFT",13,-82+contentShift)
+    hud.count:SetPoint("TOPRIGHT",hud.body,"TOPRIGHT",-13,-82+contentShift)
+    hud.zoneProgress:ClearAllPoints()
+    hud.zoneProgress:SetPoint("TOPLEFT",hud.body,"TOPLEFT",13,-82+contentShift)
+    local progressZone=id(viewedZone) and viewedZone or not model.currentDungeon and model.current
+    local done,total=call(AT.GetZoneQuestProgress,progressZone)
+    hud.zoneProgress:SetText(is(done,"number") and is(total,"number") and ("%d/%d Zone Quests"):format(done,total) or "")
     color(hud.searchBack,a.map and .10 or .045,a.map and .065 or .055,a.map and .035 or .065,.94)
     for _,control in ipairs({hud.palette,hud.statusFilter,hud.collapse,hud.smaller,hud.larger,hud.zoneButton,hud.guideButton,hud.tab}) do
         applyTypography(control.label,a,10,"GameFontHighlightSmall")
@@ -2474,6 +2479,7 @@ local function arrange()
     hud.partyToggle.icon:SetAlpha(inlineParty and 1 or .67)
     applyTypography(hud.eyebrow,a,toolbarOpen and 10 or 18,toolbarOpen and "GameFontHighlightSmall" or a.font,not toolbarOpen)
     applyTypography(hud.count,a,10,"GameFontDisableSmall")
+    applyTypography(hud.zoneProgress,a,10,"GameFontDisableSmall")
     applyTypography(hud.empty,a,10,"GameFontHighlightSmall")
     color(hud.zoneButton.fill,popupOpen and .23 or .11,popupOpen and .33 or .17,.21,.96)
     hud.scroll:ClearAllPoints()
@@ -3161,7 +3167,10 @@ function AT.InitQuestHUD()
     search:SetScript("OnEnterPressed",function(self) self:ClearFocus();dismissEmptySearch(self) end)
     hud.zoneName=text(header,"GameFontNormalLarge");hud.zoneName:SetPoint("TOPLEFT",13,-58)
     hud.zoneName:SetWordWrap(false)
-    hud.count=text(body,"GameFontDisableSmall");hud.count:SetPoint("TOPLEFT",13,-82)
+    hud.count=text(body,"GameFontDisableSmall");hud.count:SetPoint("TOPRIGHT",-13,-82)
+    hud.count:SetJustifyH("RIGHT");hud.count:SetWordWrap(false)
+    hud.zoneProgress=text(body,"GameFontDisableSmall");hud.zoneProgress:SetPoint("TOPLEFT",13,-82)
+    hud.zoneProgress:SetJustifyH("LEFT");hud.zoneProgress:SetWordWrap(false)
     local function toggle()
         if call(AT.IsRankQuestItemLayoutLocked) then return end
         AT.db.questHUDCollapsed=not AT.db.questHUDCollapsed
@@ -3409,6 +3418,8 @@ function AT.InitQuestHUD()
         end
         if event=="GROUP_ROSTER_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" then Share.refresh() end
         if not AT.char then return end
+        if event=="QUEST_TURNED_IN" and id(first) then call(AT.InvalidateZoneQuestProgress,first)
+        elseif event=="PLAYER_ENTERING_WORLD" then call(AT.InvalidateZoneQuestProgress) end
         if event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" then logDirty=true end
         if (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) then
             noteRemoval(first)

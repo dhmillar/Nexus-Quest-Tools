@@ -1530,14 +1530,14 @@ do
     for _,o in ipairs(objs) do
         if o.parent==body then
             for _,f in ipairs(o.child) do
-                if f.points and f.points.TOPLEFT and f.points.TOPLEFT[5]==-82 then count=f end
+                if f.points and f.points.TOPRIGHT and f.points.TOPRIGHT[5]==-82 then count=f end
             end
             if o.kind=="ScrollFrame" and o.points and o.points.TOPLEFT and o.points.TOPLEFT[5]==-102 then scroll=o end
         end
     end
     -- The count itself is a font string created on the body.
     for _,f in ipairs(body.child) do
-        if f.points and f.points.TOPLEFT and f.points.TOPLEFT[5]==-82 then count=f end
+        if f.points and f.points.TOPRIGHT and f.points.TOPRIGHT[5]==-82 then count=f end
     end
     assert(count and scroll)
     local originalWidth,originalTheme,originalFont=panel:GetWidth(),AT.db.questHUDTheme,AT.db.questHUDFontOffset
@@ -1552,10 +1552,10 @@ do
             toggle.scripts.OnClick(toggle)
             assert(search.shown and search.focused and not toggle.shown and not clear.shown)
             assert(title:GetText()=="Stranglethorn Vale" and title:GetWidth()==width-26)
-            assert(82+search:GetHeight()+6 == -count.points.TOPLEFT[5])
+            assert(82+search:GetHeight()+6 == -count.points.TOPRIGHT[5])
             assert(-scroll.points.TOPLEFT[5] == 102+search:GetHeight()+6)
             search.scripts.OnEscapePressed(search)
-            assert(not search.shown and toggle.shown and count.points.TOPLEFT[5]==-82 and scroll.points.TOPLEFT[5]==-102)
+            assert(not search.shown and toggle.shown and count.points.TOPRIGHT[5]==-82 and scroll.points.TOPLEFT[5]==-102)
         end
     end
     panel:SetWidth(originalWidth)
@@ -3438,4 +3438,30 @@ do
     C_Item,C_Container,AT.IsQuestReadyForTurnIn,IsInInstance=oldItem,oldBags,oldReady,oldInstance
     AT.NQTDB,AT.SetRankQuestItemTargets=oldNQTDB,oldTargets
     print("PASS Wandering Shay: clickable owned bell with completed pickup and unfinished escort; no native special item; wrong spell, cold data, item loss and completed quest")
+end
+
+do
+    local before,prevInst=AT.GetZoneQuestProgress,IsInInstance
+    IsInInstance=function()return false,"none" end
+    AT.db.questHUDEnabled,AT.db.questHUDCollapsed=true,false
+    AT.GetZoneQuestProgress=function(z) if z==1 then return 7,21 elseif z==2 then return 2,8 end end
+    map=1;AT.RefreshQuestHUD();AT.BrowseQuestHUD(nil)
+    local body=assert(find("7/21 Zone Quests"))
+    local left,right
+    for _,f in ipairs(body.child) do
+        if f:GetText()=="7/21 Zone Quests" then left=f
+        elseif f:GetText() and f:GetText():match("^%d+/%d+ Quests$") then right=f end
+    end
+    if not left or not right then
+        local frame=assert(find("7/21 Zone Quests"))
+        for _,f in ipairs(frame.child) do
+            if f:GetText()=="7/21 Zone Quests" then left=f
+            elseif f:GetText() and f:GetText():match("^%d+/%d+ Quests$") then right=f end
+        end
+    end
+    assert(left and right and left.points.TOPLEFT[4]==13 and right.points.TOPRIGHT[4]==-13)
+    AT.BrowseQuestHUD(2)
+    assert(left:GetText()=="2/8 Zone Quests" and right:GetText():match("^%d+/%d+ Quests$"))
+    AT.GetZoneQuestProgress,IsInInstance=before,prevInst
+    print("PASS Rank Quest: zone completion left and existing quest-log count right")
 end

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.464 - 2026-11-29
+
+- Add a separate completed Zone Quests count to Rank Quest. Keep Level Guide zones and maps usable when no new pickups are confirmed, without suggesting unavailable quests.
+
 ## 1.5.463 - 2026-11-29
 
 - Restore verified walking approaches at five previously failing Tanaris and Un-Goro pin sites while keeping the actual clicked pin and arrival behavior unchanged.

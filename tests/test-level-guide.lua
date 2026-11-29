@@ -738,3 +738,24 @@ end
 
 
 
+
+do
+    local w=env.NQTLevelGuide
+    assert(w and w:IsShown())
+    local oldPins,oldLog,oldEvidence=C_QuestLog.GetQuestsOnMap,real.GetLevelGuideQuestLog,C_QuestLine
+    local oldLogCount=C_QuestLog.GetNumQuestLogEntries
+    C_QuestLog.GetQuestsOnMap=function()return {} end
+    C_QuestLog.GetNumQuestLogEntries=function()return 0 end
+    real.GetLevelGuideQuestLog=function()return {} end
+    C_QuestLine=nil
+    w.inQuestLog:SetChecked(true);w.inQuestLog.scripts.OnClick(w.inQuestLog)
+    w.tabs.forYou.scripts.OnClick()
+    real.RefreshLevelGuide()
+    assert(w.heroName:GetText()~="No matching areas" and w.heroTop:GetText()=="BROWSE ZONES")
+    assert(w.heroFact:GetText()=="No confirmed pickups right now" and w.areas[1]:IsShown()
+        and w.mapButton:IsShown() and not w.quests[1]:IsShown())
+    w.tabs.zones.scripts.OnClick();assert(w.areas[1]:IsShown() and w.mapButton:IsShown())
+    C_QuestLog.GetQuestsOnMap,real.GetLevelGuideQuestLog,C_QuestLine=oldPins,oldLog,oldEvidence
+    C_QuestLog.GetNumQuestLogEntries=oldLogCount
+    print("PASS new Level Guide stays usable with no confirmed pickups, exposes zone and map without unverified offers")
+end

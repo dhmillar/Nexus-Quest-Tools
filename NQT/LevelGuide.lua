@@ -235,6 +235,8 @@ local partyDrops={[94617]={[265738]=true},[99257]={[286647]=true}}
 -- These class-only offers omit a class mask in the raw quest export.
 -- Forever Dungeon Journal's Zul'Farrak records identify the Rogue and Mage routes.
 local recordedClassMask={[80411]=8,[82084]=128}
+local bundledFaction={[2769]="Alliance",[2936]="Horde",[2991]="Alliance",
+    [96770]="Alliance",[96775]="Horde"}
 function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     local qLevel=(positive(info.level) and info.level) or data and data[2] or level
     local kills,items,other,unknown,collectionWork=0,0,0,0,0
@@ -343,6 +345,67 @@ local function mapSet()
         end
     end
     return places,zones,categories,dungeonAreas,dungeons,map,areasByName,dungeonMaps
+end
+-- Rank Quest's geography census is intentionally independent of For You:
+-- a pickup need not be available right now to count toward zone completion.
+local zoneCensus,zoneCensusData,zoneCompleted
+local zoneHandedIn={}
+function AT.InvalidateZoneQuestProgress(q)
+    if positive(q) then zoneHandedIn[q]=true;if zoneCompleted then zoneCompleted[q]=true end
+    else zoneCompleted=nil;zoneCensus=nil end
+end
+function AT.GetZoneQuestProgress(map)
+    if not positive(map) then return end
+    local data=AT.ForeverLevelGuideQuests
+    if type(data)~="table" or not next(data) then return end
+    if not zoneCensus or zoneCensusData~=data then
+        local _,zones,areas,inst,_,_,named=mapSet()
+        local mapped={}
+        zoneCensus,zoneCensusData={},data
+        for q,d in pairs(data) do
+            local area,tag=d[3],d[4]
+            if plausibleQuest(q,d[9]) and positive(area) and not inst[area] and tag~=81
+                and tag~=62 and tag~=41 and tag~=83 and tag~=84 and tag~=85 and tag~=88 and tag~=89
+                and (safe(AT.IsForeverOutdoorQuest,q)==true or not safe(AT.ForeverDungeonForQuest,q)) then
+                if mapped[area]==nil then
+                    local name=safe(M and M.GetAreaInfo,area)
+                    local namedMap=validName(name) and named[key(name)]
+                    mapped[area]=areas[area] or namedMap and zones[namedMap] or false
+                end
+                local p=mapped[area]
+                if p then
+                    local list=zoneCensus[p.map]
+                    if not list then list={};zoneCensus[p.map]=list end
+                    list[#list+1]=q
+                end
+            end
+        end
+    end
+    if not zoneCompleted then
+        local native=safe(Q and Q.GetAllCompletedQuestIDs)
+        if type(native)=="table" then
+            zoneCompleted={}
+            for _,q in ipairs(native) do if positive(q) then zoneCompleted[q]=true end end
+        end
+    end
+    local _,_,race=safe(UnitRace,"player")
+    local _,_,class=safe(UnitClass,"player")
+    local faction=safe(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
+    local done,total=0,0
+    local ledger=AT.char and AT.char.levelGuideTurnIns
+    for _,q in ipairs(zoneCensus[map] or {}) do
+        local d=data[q]
+        local completion=zoneHandedIn[q] or ledger and ledger[q]==true
+            or (zoneCompleted and zoneCompleted[q] or not zoneCompleted and safe(Q and Q.IsQuestFlaggedCompleted,q)==true)
+        if completion or (not bundledFaction[q] or side<0 or bundledFaction[q]==faction)
+            and AT.QuestCatalogRaceAllows(d[5],race,side) and maskHas(recordedClassMask[q] or d[8],class)
+            and safe(Q and Q.IsQuestDisabledForSession,q)~=true then
+            total=total+1
+            if completion then done=done+1 end
+        end
+    end
+    return done,total
 end
 local function validPoint(x,y)
     return number(x) and number(y) and x<=1 and y<=1 and (x>0 or y>0)
@@ -455,9 +518,6 @@ function AT.BuildLevelGuide(playerLevel,size)
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
     local journal=field(_G.ForeverDungeonJournal_NS,"DB")
-    -- Preserve these unambiguous faction gates even without the optional journal.
-    local bundledFaction={[2769]="Alliance",[2936]="Horde",[2991]="Alliance",
-        [96770]="Alliance",[96775]="Horde"}
     local dungeonFaction={}
     for _,entry in pairs(type(journal)=="table" and journal or {}) do
         local quests=field(entry,"quests")
@@ -1723,6 +1783,20 @@ render=function()
             return originalOrder[a.id]<originalOrder[b.id]
         end)
     end
+    -- The client may only publish offers for a loaded map or open gossip,
+    -- and the default In Quest Log switch can hide all known held quests.
+    -- In either case keep the actual zone map/browser usable without
+    -- presenting catalog-only or currently locked pickups as available.
+    local browseOnly=w.mode=="forYou" and #entries==0
+    if browseOnly then
+        entries=AT.FilterLevelGuide(result,"zones","",1,60)
+        table.sort(entries,function(a,b)
+            if a.here~=b.here then return a.here end
+            if a.inBand~=b.inBand then return a.inBand end
+            return a.name<b.name
+        end)
+        for _,p in ipairs(entries) do views[p.id],tabsByPlace[p.id],visibleScores[p.id]={},{},0 end
+    end
     local top=entries[1]
     local chosen,where
     for i,p in ipairs(entries) do if p.id==w.selection then chosen,where=p,i;break end end
@@ -1733,7 +1807,7 @@ render=function()
     w.followSelection=nil
     w.areaOffset=max(1,min(max(1,#entries-areaLimit+1),w.areaOffset))
     w.headerSub:SetText(("Level %d"):format(result.level))
-    w.heroTop:SetText(w.mode=="zones" and "EXPLORE A ZONE" or w.mode=="dungeons" and "PLAN A DUNGEON RUN" or "")
+    w.heroTop:SetText(browseOnly and "BROWSE ZONES" or w.mode=="zones" and "EXPLORE A ZONE" or w.mode=="dungeons" and "PLAN A DUNGEON RUN" or "")
     w.heroName:SetText(chosen and chosen.name or "No matching areas")
     local band=chosen and range(chosen)
     local here=chosen and chosen.here and chosen.kind=="zone"
@@ -1751,7 +1825,7 @@ render=function()
     end
     for _,q in ipairs(chosen and tabsByPlace[chosen.id] or {}) do mix[q.kind]=mix[q.kind]+1 end
     if not selectedQuest then w.selectedQuest=nil end
-    local fact=chosen and (w.questKind and ("%d matching quests"):format(total) or ("%d confirmed quests"):format(total)) or ""
+    local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ("%d matching quests"):format(total) or ("%d confirmed quests"):format(total)) or ""
     if chosen and chosen.kind=="dungeon" then
         fact=("%d shown  |  %d in log  |  %d cataloged"):format(total,chosen.heldCount,chosen.catalogCount)
     elseif offers>0 then fact=fact..("  |  %d ready to pick up"):format(offers) end
@@ -1762,7 +1836,7 @@ render=function()
     if selectedQuest then
         w.heroAction:SetText(startDescription(selectedStart))
     else
-        w.heroAction:SetText(not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
+        w.heroAction:SetText(browseOnly and (w.hideHeld and "Uncheck In Quest Log to include quests you already hold." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
             or suggestion(nil))
@@ -1825,8 +1899,8 @@ render=function()
             local areaBand=range(p)
             local here=p.here and p.kind=="zone"
             row.detail:SetText((areaBand and ("Levels "..areaBand) or "")..(here and (areaBand and "   |   Here now" or "Here now") or ""))
-                        row.index:SetText(w.mode=="forYou" and ("%02d"):format(idx) or "")
-            local inset=w.mode=="forYou" and 25 or 8
+                        row.index:SetText(w.mode=="forYou" and not browseOnly and ("%02d"):format(idx) or "")
+            local inset=w.mode=="forYou" and not browseOnly and 25 or 8
             row.name:ClearAllPoints();row.name:SetPoint("TOPLEFT",inset,-3)
             fitLine(row.name,w.areaWidth-inset-40)
             row.detail:ClearAllPoints();row.detail:SetPoint("TOPLEFT",inset,-17)
@@ -1835,7 +1909,7 @@ render=function()
                 row.detail:SetText(row.detail:GetText().."  |  Dungeon")
                 fitLine(row.detail,w.areaWidth-inset-36)
             end
-            row.total:SetText(tostring(#views[p.id]))
+            row.total:SetText(browseOnly and "" or tostring(#views[p.id]))
             local relative=(entries[1] and visibleScores[entries[1].id] or 0)
             row.bar:SetWidth(max(1,min(1,visibleScores[p.id]/max(1,relative))*(w.areaWidth-42)))
             row.bar:SetShown(visibleScores[p.id]>0)
@@ -1844,7 +1918,7 @@ render=function()
         end
     end
     w.questOffset=max(1,min(max(1,#list-questLimit+1),w.questOffset))
-    w.questEmpty:SetText(w.questKind and "No quests match this type." or "No eligible quests confirmed here.")
+    w.questEmpty:SetText(browseOnly and "No confirmed quests to list here." or w.questKind and "No quests match this type." or "No eligible quests confirmed here.")
     w.questEmpty:SetShown(#list==0)
     for i,row in ipairs(w.quests) do
         local q=i<=questLimit and list[w.questOffset+i-1] or nil
@@ -2521,7 +2595,7 @@ local function buildWindow()
     end)
     layout()
     for _,e in ipairs({"PLAYER_LEVEL_UP","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
-        "QUEST_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_DATA_LOAD_RESULT","QUESTLINE_UPDATE","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE"}) do
+        "QUEST_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE"}) do
         pcall(w.RegisterEvent,w,e)
     end
     return w
