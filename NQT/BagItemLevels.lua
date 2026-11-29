@@ -4,7 +4,10 @@ local frames = setmetatable({}, {__mode = "k"})
 local requested, pending = {}, {}
 local generation = 0
 local eventFrame, scheduled
-local customCore
+local customCore, merchantFrame, merchantHooks
+local bgrFrames=setmetatable({}, {__mode="k"})
+local merchantEntries=setmetatable({}, {__mode="k"})
+local merchantClosed=false
 
 local function is(v, kind)
     return (not issecretvalue or not issecretvalue(v)) and type(v) == kind
@@ -183,25 +186,95 @@ local function visitCustomBags()
         end
     end
 end
+local function clearMerchant()
+    for _,entry in pairs(merchantEntries) do clear(entry) end
+end
+local function paintMerchant()
+    local frame=_G.MerchantFrame
+    if not enabled() or merchantClosed or not frame or call(frame.IsShown,frame)~=true or frame.selectedTab~=1 then
+        clearMerchant()
+        return
+    end
+    local perPage,count=MERCHANT_ITEMS_PER_PAGE,call(GetMerchantNumItems)
+    if not is(perPage,"number") or perPage<1 or perPage>50 or not is(count,"number") or count<1 then clearMerchant();return end
+    local seen={}
+    for slot=1,perPage do
+        local button=_G["MerchantItem"..slot.."ItemButton"]
+        local index=button and call(button.GetID,button)
+        if button and call(button.IsShown,button)==true and is(index,"number") and index>=1 and index<=count then
+            seen[button]=true
+            local entry=merchantEntries[button] or {}
+            merchantEntries[button]=entry
+            local link=call(GetMerchantItemLink,index)
+            local itemID=call(GetMerchantItemID,index)
+            entry.level=nil
+            if is(link,"string") and link:find("|Hitem:",1,true) then
+                local id,_,_,equip=call(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,link)
+                itemID=is(id,"number") and id or itemID
+                if not is(equip,"string") then waitForData(itemID)
+                elseif gear[equip] then
+                    local _,_,q=call(C_Item and C_Item.GetItemInfo or GetItemInfo,link)
+                    local level=call(C_Item and C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo,link)
+                    if is(q,"number") and q>=2 and is(level,"number") and level>0 then
+                        entry.level,entry.quality=level,q
+                    elseif not is(q,"number") or (q>=2 and not is(level,"number")) then waitForData(itemID) end
+                end
+            else waitForData(itemID) end
+            render(button,entry)
+        end
+    end
+    for button,entry in pairs(merchantEntries) do if not seen[button] then clear(entry) end end
+end
+local function hookMerchant()
+    local frame=_G.MerchantFrame
+    if frame and frame~=merchantFrame and type(frame.HookScript)=="function" then
+        pcall(frame.HookScript,frame,"OnHide",clearMerchant)
+        merchantFrame=frame
+    end
+    if hooksecurefunc and not merchantHooks and type(_G.MerchantFrame_UpdateMerchantInfo)=="function" then
+        local ok=pcall(hooksecurefunc,"MerchantFrame_UpdateMerchantInfo",refreshSoon)
+        if type(_G.MerchantFrame_UpdateBuybackInfo)=="function" then
+            pcall(hooksecurefunc,"MerchantFrame_UpdateBuybackInfo",clearMerchant)
+        end
+        merchantHooks=ok
+    end
+end
 function AT.RefreshBagItemLevels()
     if not enabled() then
         pending, requested = {}, {}
         for _, entry in pairs(buttons) do clear(entry) end
+        clearMerchant()
         return
     end
     pending = {}
     visitFrame(_G.ContainerFrameCombinedBags)
     for i = 1, (NUM_CONTAINER_FRAMES or 13) do visitFrame(_G["ContainerFrame" .. i]) end
     visitCustomBags()
+    if AT.VisitBaganatorBackpacks and AT.VisitBaganatorBagButtons then
+        AT.VisitBaganatorBackpacks(function(frame)
+            if bgrFrames[frame] or call(InCombatLockdown) then return end
+            local hooked=hooksecurefunc and type(frame.OnFinished)=="function" and
+                pcall(hooksecurefunc,frame,"OnFinished",refreshSoon)
+            if type(frame.HookScript)=="function" then
+                hooked=pcall(frame.HookScript,frame,"OnShow",refreshSoon) or hooked
+            end
+            bgrFrames[frame]=hooked or nil
+        end)
+        AT.VisitBaganatorBagButtons(visit)
+    end
+    paintMerchant()
 end
 function AT.InitBagItemLevels()
     if eventFrame then return end
     eventFrame = CreateFrame("Frame")
     for _, event in ipairs({"ADDON_LOADED", "BAG_OPEN", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED",
-        "PLAYER_ENTERING_WORLD", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "PLAYER_LEVEL_UP"}) do
+        "PLAYER_ENTERING_WORLD", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "PLAYER_LEVEL_UP",
+        "MERCHANT_SHOW","MERCHANT_CLOSED","MERCHANT_UPDATE"}) do
         pcall(eventFrame.RegisterEvent, eventFrame, event)
     end
     eventFrame:SetScript("OnEvent", function(_, event, itemID)
+        if event=="MERCHANT_CLOSED" then merchantClosed=true;clearMerchant();return end
+        if event=="MERCHANT_SHOW" then merchantClosed=false;hookMerchant() end
         if not enabled() then return end
         if event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
             if not is(itemID, "number") or not pending[itemID] then return end

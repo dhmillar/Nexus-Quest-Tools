@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.392 - 2026-11-29
+
+- Support Ctrl-right-click locks and gear item levels in Baganator’s live category and single backpack views. Exclude offline bags and banks. Keep the shield on a previously verified lock during a temporary loss of item identity; recheck before unlocking.
+- Show rarity-colored item levels on uncommon and better gear in the merchant shop. Clear labels when changing tabs or leaving the shop.
+
 ## 1.5.391 - 2026-11-29
 
 - Improve faction badges on yellow, unflagged opposing players. Request native player-only plates and use matching target or mouseover data when the plate’s unit data is incomplete. Leave NPCs and the shared enemy-unit setting alone.

@@ -98,6 +98,32 @@ local function shields(button)
     return row
 end
 
+-- The public skin registry identifies live backpack views without scanning
+-- every UI frame or touching cached alts, banks, or other vendor storage.
+function AT.VisitBaganatorBackpacks(visit)
+    local bags=_G.Baganator
+    local skin=bags and bags.API and bags.API.Skins
+    local entries=skin and safe(skin.GetAllFrames)
+    if type(entries)~="table" then return end
+    for _,detail in ipairs(entries) do
+        if detail.regionType=="ButtonFrame" and detail.tags and detail.tags[1]=="backpack" and detail.region then
+            visit(detail.region)
+        end
+    end
+end
+function AT.VisitBaganatorBagButtons(visit)
+    AT.VisitBaganatorBackpacks(function(frame)
+        local pool=frame.liveItemButtonPool
+        if frame.isLive~=true or safe(frame.IsVisible,frame)~=true
+            or not pool or type(pool.EnumerateActive)~="function" then return end
+        pcall(function()
+            for button in pool:EnumerateActive() do
+                if not button.isDummy and safe(button.IsVisible,button)==true and slot(button)~=nil then visit(button) end
+            end
+        end)
+    end)
+end
+
 local function eachVisible(fn)
     local visited={}
     local function visit(button)
@@ -130,6 +156,7 @@ local function eachVisible(fn)
             end
         end
     end
+    AT.VisitBaganatorBagButtons(visit)
     return visited
 end
 function AT.RefreshBagItemLocks()
@@ -141,12 +168,16 @@ function AT.RefreshBagItemLocks()
     local db=locks()
     if not modified and not next(db) and not next(armed) then return end
     local seen=eachVisible(function(button)
-        local guid,bag=identity(button)
-        local locked=guid and db[guid]==true
+        local guid,bag,idx=identity(button)
         local row=armed[button]
+        local locked=guid and db[guid]==true
+        local pendingHold=not guid and bag~=nil and row and row.bag==bag and row.idx==idx
+            and row.lastLocked and db[row.lastLocked]==true
         if not row and (locked or modified and bag~=nil) and safe(InCombatLockdown)~=true then row=shields(button) end
         if not row then return end
-        if locked then row.toggle:Hide();row.block:Show()
+        if not pendingHold then row.lastLocked=locked and guid or nil end
+        row.bag,row.idx=bag,idx
+        if locked or pendingHold then row.toggle:Hide();row.block:Show()
         elseif modified and bag~=nil then row.block:Hide();row.toggle:Show()
         else row.block:Hide();row.toggle:Hide() end
     end)
@@ -170,14 +201,17 @@ local function hookBags()
             pcall(frame.HookScript,frame,"OnShow",refreshSoon)
             pcall(frame.HookScript,frame,"OnHide",refreshSoon)
         end
-        if hooksecurefunc and type(frame.UpdateItems)=="function" then
-            pcall(hooksecurefunc,frame,"UpdateItems",refreshSoon)
+        if hooksecurefunc then
+            for _,method in ipairs({"UpdateItems","OnFinished"}) do
+                if type(frame[method])=="function" then pcall(hooksecurefunc,frame,method,refreshSoon) end
+            end
         end
         observedFrames[frame]=true
     end
     watch(_G.ContainerFrameCombinedBags)
     for i=1,(NUM_CONTAINER_FRAMES or 13) do watch(_G["ContainerFrame"..i]) end
     watch(_G.BagsMainFrame)
+    AT.VisitBaganatorBackpacks(watch)
     local core=_G.EnhanceQoL and _G.EnhanceQoL.Bags and _G.EnhanceQoL.Bags.Core
     if core and not observedCore[core] and hooksecurefunc and type(core.AssignStableButtonsToLayout)=="function" then
         observedCore[core]=pcall(hooksecurefunc,core,"AssignStableButtonsToLayout",refreshSoon)
@@ -201,5 +235,22 @@ function AT.InitBagItemLocks()
     end)
     hookBags()
     AT.RefreshBagItemLocks()
+    if type(SlashCmdList)=="table" then
+        SLASH_NQTBAGCHECK1="/nqtbagcheck"
+        SlashCmdList.NQTBAGCHECK=function()
+            hookBags()
+            AT.RefreshBagItemLocks()
+            local visible,baganator,known,blocked,unavailable=0,0,0,0,0
+            AT.VisitBaganatorBagButtons(function()baganator=baganator+1 end)
+            eachVisible(function(button)
+                visible=visible+1
+                if identity(button) then known=known+1 end
+                if armed[button] and safe(armed[button].block.IsShown,armed[button].block)==true then blocked=blocked+1 end
+                if unsupported[button] then unavailable=unavailable+1 end
+            end)
+            say(("Bag locks %s. Visible slots %d (Baganator %d), readable item IDs %d, shielded %d, unsupported controls %d."):format(
+                active() and "on" or "off",visible,baganator,known,blocked,unavailable))
+        end
+    end
 end
 

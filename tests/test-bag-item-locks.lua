@@ -117,5 +117,38 @@ local lock=assert(active(late))
 assert(lock.art and not lock.pass and lock.drags[1]=="LeftButton")
 ctrl=false;event("MODIFIER_STATE_CHANGED","LCTRL");tick()
 assert(active(late)==lock,"ordinary vendor click and drag stay shielded after Ctrl release")
+local bgr,cached,bankBgr=bag(3,4),bag(3,5),bag(3,6)
+ids[3]={[4]="Item-6-bgr",[5]="Item-6-cache",[6]="Item-6-bank"}
+local function view(button,isLive)
+ local v={isLive=isLive,IsVisible=function()return true end,OnFinished=function()end}
+ v.liveItemButtonPool={EnumerateActive=function()return next,{[button]=true},nil end}
+ return v
+end
+local liveView=view(bgr,true)
+Baganator={API={Skins={GetAllFrames=function()return {
+ {regionType="ButtonFrame",tags={"backpack"},region=liveView},
+ {regionType="ButtonFrame",tags={"bank"},region=view(bankBgr,true)},
+ {regionType="ButtonFrame",tags={"backpack"},region=view(cached,false)},
+} end}}}
+event("ADDON_LOADED","Baganator")
+ctrl=true;event("MODIFIER_STATE_CHANGED","LCTRL")
+local b=assert(active(bgr),"Baganator live category item gets the lock input")
+assert(not active(cached) and not active(bankBgr))
+b.handlers.OnClick(b,"RightButton")
+local bShield=assert(active(bgr))
+assert(bShield.art)
+ctrl=false;event("MODIFIER_STATE_CHANGED","LCTRL");tick()
+local oldHas=C_Container.HasContainerItem
+C_Container.HasContainerItem=function(bag,i) if bag==3 and i==4 then return true end;return oldHas(bag,i) end
+ids[3][4]=nil
+liveView.OnFinished();tick()
+assert(active(bgr)==bShield,"temporary GUID loss on occupied slot retains shield")
+ids[3][4]="Item-6-bgr";event("BAG_UPDATE_DELAYED")
+assert(active(bgr)==bShield,"matching item remains protected")
+ids[3][4]="Item-6-replacement";event("BAG_UPDATE_DELAYED")
+assert(not active(bgr) and AT.char.lockedBagItemGUIDs["Item-6-bgr"] and not AT.char.lockedBagItemGUIDs["Item-6-replacement"])
+ids[3][4]="Item-6-bgr";event("BAG_UPDATE_DELAYED")
+ids[3][4]=nil;C_Container.HasContainerItem=oldHas;event("BAG_UPDATE_DELAYED")
+assert(not active(bgr),"known empty is never shielded")
 print("PASS Ctrl-right lock, Ctrl-left pass-through, green corner, exact GUID after a move, standard/custom slots, protected click/drag and opt-out")
 

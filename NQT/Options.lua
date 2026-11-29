@@ -551,7 +551,7 @@ local function buildPanel()
     option(bags,"bagItemLocks","Lock Bag Items",-2,
         "Ctrl-right-click an item to toggle a green lock. A locked slot blocks manual clicks and drags in supported bags. Unlock before moving or using it. Bulk sellers, macros, and other inventory tools can bypass this protection.")
     option(bags,"bagItemLevels","Show Gear Item Levels",-30,
-        "Show each gear item's item level at the bottom center of its bag slot, colored by item quality.")
+        "Show item levels at the bottom center of gear icons, colored by rarity. Includes uncommon and better gear sold by vendors.")
     makeText(bags,"GameFontDisableSmall",-69,"Locks protect supported bags from manual clicks and drags, not bulk sales.")
     option(macro, "quietTarget", "Mute target macro sounds", -2, "Suppress the game's error sounds while the Auto Track target macro runs.")
     option(macro, "pressSkull", "Raid marker on Smart Target press", -30, "Apply your primary raid marker to the enemy found by Smart Target out of combat, when WoW allows it.")
