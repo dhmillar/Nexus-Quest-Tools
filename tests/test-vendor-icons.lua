@@ -842,6 +842,65 @@ do
     event:event("NAME_PLATE_UNIT_REMOVED",marvon);event:update(.15)
     assert(wrapper.alpha==.95 and raidIcon.alpha==.8 and questMark.alpha==1 and backup.alpha==.45 and backup:IsShown(),
         "retire the centered marker and restore stock art on recycled plates")
+    -- The near layout can use a separate lower-case wrapper (or Plater's
+    -- custom marker); the old lookup left its skull 75 px left of our caption.
+    local remote,near=native("",0,""),native("",0,"")
+    local custom={RaidTargetIcon=near}
+    local layoutClose=false
+    function remote:IsShown() return not layoutClose end
+    function near:IsShown() return layoutClose end
+    stock.UnitFrame.RaidTargetFrame={RaidTargetIcon=remote}
+    stock.unitFramePlater={PlaterRaidTargetFrame=custom}
+    function UnitIsUnit(a,b)return a==marvon and b=="target" end
+    plates.target=stock
+    function GetRaidTargetIndex(unit)
+        if unit==marvon and not layoutClose then return 8 end
+        if unit=="target" and layoutClose then return 8 end
+    end
+    event:event("NAME_PLATE_UNIT_ADDED",marvon)
+    event:event("RAID_TARGET_UPDATE")
+    local function centered()
+        local visual
+        for _,f in ipairs(frames) do
+            if f.shown and f.labels[1] and f.labels[1].text=="Marvon Rivetseeker" then
+                for _,icon in ipairs(f.borders or {}) do if icon.shown then
+                    assert(not visual);visual=icon
+                    assert(icon.point[1]=="BOTTOM" and icon.point[2]==f.labels[1]
+                        and icon.point[3]=="TOP" and icon.point[4]==0 and icon.w==44)
+                end end
+            end
+        end
+        return visual
+    end
+    assert(centered().raidIndex==8 and remote.alpha==0 and near.alpha==.8)
+    layoutClose=true
+    event:event("RAID_TARGET_UPDATE")
+    assert(centered().raidIndex==8 and remote.alpha==.8 and near.alpha==0,
+        "close mark uses the target alias only when it is the exact same plate and unit")
+    local actualHelper=SetRaidTargetIconTexture
+    function UnitIsUnit()return false end
+    event:event("RAID_TARGET_UPDATE")
+    assert(not centered() and near.alpha==.8,"same plate handle is not sufficient proof of the target's identity")
+    function GetRaidTargetIndex(unit) if unit==marvon then return SECRET end end
+    function SetRaidTargetIconTexture(texture,index)
+        assert(index==SECRET,"forward opaque index only to the native texture helper")
+        texture.raidIndex=8
+    end
+    event:event("RAID_TARGET_UPDATE")
+    assert(centered().raidIndex==8 and near.alpha==0)
+    function SetRaidTargetIconTexture()error("restricted on this build")end
+    event:event("RAID_TARGET_UPDATE")
+    assert(not centered() and near.alpha==.8,"failed native render retains the stock icon")
+    SetRaidTargetIconTexture=actualHelper
+    function GetRaidTargetIndex(unit) if unit==marvon then return 8 end end
+    function remote:IsShown()return true end
+    event:event("RAID_TARGET_UPDATE")
+    assert(centered() and remote.alpha==0 and near.alpha==0,"both verified skins are masked, exactly one icon drawn")
+    plates.target=nil
+    event:event("NAME_PLATE_UNIT_REMOVED",marvon)
+    event:update(.15)
+    assert(not centered() and remote.alpha==.8 and near.alpha==.8)
+    print("PASS near/far raid marker ownership, target identity, opaque Blizzard art, one centered icon and stock restoration")
     print("PASS NPC raid marker remains centered when close plate replaces or withholds its name")
     print("PASS native stock NPC text cannot flash between refreshes; protected and retired labels are restored")
     print("PASS stock friendly NPC name stays fixed; health bar and Forever level badge hide and restore")

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.470 - 2026-11-29
+
+- Fix friendly NPC raid marker placement across near and far nameplate layouts. Center a single marker over the visible name and preserve stock art when the client does not allow a safe replacement.
+
 ## 1.5.469 - 2026-11-29
 
 - Restore dynamic Level Guide rankings and quest counts when the game does not publish map offers. Confirmed pickups stay separate from recorded starts, and rankings update with quest progress, level and eligibility.

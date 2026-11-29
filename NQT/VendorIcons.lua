@@ -844,6 +844,7 @@ local function drawCompact(label,points,x,y,above,anchor,underBar)
             if frame.SetFrameStrata then frame:SetFrameStrata("MEDIUM") end
             frame:SetFrameLevel(6)
             row={frame=frame,text=frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")}
+            if row.text.SetJustifyH then row.text:SetJustifyH("CENTER") end
         end
         if row.marker then row.marker:Hide() end
         row.x,row.y,row.above,row.anchor,row.underBar=nil,nil,nil,nil,nil
@@ -900,42 +901,80 @@ end
 -- during the near/far layout transition. Prefer our actually rendered
 -- caption; use the exact plate only when no caption is available.
 local independentRaid=setmetatable({},{__mode="k"})
+local function raidIndexFor(token,plate)
+    local function read(unit)
+        if type(GetRaidTargetIndex)~="function" then return end
+        local ok,index=pcall(GetRaidTargetIndex,unit)
+        if not ok then return end
+        -- Only pass an opaque index directly to Blizzard's texture helper.
+        -- Do not compare, format, persist or derive numbers from it.
+        if not plain(index) then return index,true end
+        if type(index)=="number" and index>=1 and index<=8 and index%1==0 then return index,false end
+    end
+    local index,opaque=read(token)
+    if plain(index) and index then return index,false end
+    if safe(C_NamePlate.GetNamePlateForUnit,"target")==plate and safe(UnitIsUnit,token,"target")==true then
+        local target,targetOpaque=read("target")
+        if plain(target) and target then return target,false end
+        if targetOpaque and not opaque then return target,true end
+    end
+    return index,opaque
+end
 local function syncNPCRaidMarker(row,token,plate,seen,caption)
     local function clearMarker() if row and row.marker then row.marker:Hide() end end
     if not seen then return clearMarker() end
-    local index=safe(GetRaidTargetIndex,token)
-    if type(index)~="number" or index<1 or index>8 or index%1~=0 then index=nil end
+    local index,opaque=raidIndexFor(token,plate)
+    local hasIndex=opaque or index~=nil
     local stock=field(plate,"UnitFrame") or plate
-    local frame=field(stock,"RaidTargetFrame") or field(plate,"RaidTargetFrame") or stock
-    if frame~=stock and (safe(frame.IsForbidden,frame)==true or safe(frame.IsVisible or frame.IsShown,frame)==false) and not index then return clearMarker() end
-    local source=field(frame,"RaidTargetIcon") or field(frame,"raidTargetIcon") or field(frame,"Icon") or field(frame,"icon")
-        or field(stock,"RaidTargetIcon") or field(stock,"raidTargetIcon") or field(plate,"raidTargetIcon")
-    if not source and frame~=stock then
-        local function findTexture(ok,...)
-            if not ok then return end
-            for i=1,math.min(select("#",...),12) do
-                local part=select(i,...)
-                if plain(part) and type(part)=="table" and safe(part.GetObjectType,part)=="Texture"
-                    and safe(part.IsVisible or part.IsShown,part)==true then return part end
-            end
-        end
-        if safe(frame.IsForbidden,frame)~=true and type(frame.GetRegions)=="function" then source=findTexture(pcall(frame.GetRegions,frame)) end
-        source=source or frame
+    local custom=field(plate,"unitFramePlater") or field(plate,"unitFrame") or stock
+    local sources,regions={},{}
+    local function visible(region)
+        return safe(region.IsVisible or region.IsShown,region)
     end
     local function canMute(region)
-        if not region or safe(region.IsForbidden,region)==true or safe(region.IsProtected,region)==true
-            or type(region.SetAlpha)~="function" then return false end
-        if type(region.CanBeAccessedInContext)=="function" and safe(region.CanBeAccessedInContext,region)~=true then return false end
-        local alpha=safe(region.GetAlpha,region)
-        return type(alpha)=="number" and (alpha>0 or mutedStock[region]~=nil)
+        return region and safe(region.IsForbidden,region)~=true and safe(region.IsProtected,region)~=true
+            and type(region.SetAlpha)=="function"
+            and (not region.CanBeAccessedInContext or safe(region.CanBeAccessedInContext,region)==true)
+            and type(safe(region.GetAlpha,region))=="number"
     end
-    -- Like other replacement nameplates, keep drawing independent of stock
-    -- texture state. Hide only the verified native raid-marker container.
-    -- Its Forever template's child inherits its alpha.
-    local container=frame~=stock and frame~=plate and index
-        and canMute(frame) and frame or nil
-    if not container and (not canMute(source)
-        or not (safe(source.IsVisible or source.IsShown,source)==true or mutedStock[source])) then return clearMarker() end
+    local unmanaged
+    local function consider(frame,root)
+        if not frame or regions[frame] then return end
+        regions[frame]=true
+        local source=field(frame,"RaidTargetIcon") or field(frame,"raidTargetIcon")
+            or (not root and (field(frame,"Icon") or field(frame,"icon")))
+        if not source and not root and safe(frame.IsForbidden,frame)~=true and type(frame.GetRegions)=="function" then
+            local function inspect(ok,...)
+                if not ok then return end
+                for i=1,math.min(select("#",...),12) do
+                    local part=select(i,...)
+                    if plain(part) and type(part)=="table" and safe(part.GetObjectType,part)=="Texture"
+                        and visible(part)==true then return part end
+                end
+            end
+            source=inspect(pcall(frame.GetRegions,frame))
+        end
+        if root and not source then return end
+        source=source or frame
+        local artVisible=visible(source)
+        local live=visible(frame)~=false and artVisible~=false and
+            (artVisible==true or mutedStock[source] or mutedStock[frame])
+        if not live and not (hasIndex and artVisible~=false and visible(frame)==nil and canMute(frame)) then return end
+        local container=not root and source~=frame and canMute(frame) and frame or nil
+        local hide=container or canMute(source) and source or nil
+        if not hide then unmanaged=true;return end
+        sources[#sources+1]={hide=hide,source=source,container=container}
+    end
+    for _,owner in ipairs({stock,plate,custom}) do
+        -- The native/Plater close layout may put the marker on a different
+        -- owner from the far layout. Never select generic root icon regions.
+        consider(field(owner,"RaidTargetFrame"),false)
+        consider(field(owner,"raidTargetFrame"),false)
+        consider(field(owner,"PlaterRaidTargetFrame"),false)
+        consider(owner,true)
+    end
+    consider(field(plate,"RaidTarget"),false)
+    if unmanaged or #sources==0 then return clearMarker() end
     if not row then
         if not UIParent then return end
         local holder=safe(CreateFrame,"Frame",nil,UIParent)
@@ -967,51 +1006,56 @@ local function syncNPCRaidMarker(row,token,plate,seen,caption)
     local size=44
     if size~=row.markerSize then row.marker:SetSize(size,size);row.markerSize=size end
     local painted=false
-    if index and type(SetRaidTargetIconTexture)=="function" then
+    if hasIndex and type(SetRaidTargetIconTexture)=="function" then
         row.marker:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
+        row.marker:SetTexCoord(0,0,0,0)
         local ok,result=pcall(SetRaidTargetIconTexture,row.marker,index)
         painted=ok and result~=false
     end
-    if not painted and index then
+    if not painted and hasIndex and not opaque then
         local applied,result=pcall(row.marker.SetTexture,row.marker,"Interface\\TargetingFrame\\UI-RaidTargetingIcon_"..index)
         if applied and result~=false then painted=pcall(row.marker.SetTexCoord,row.marker,0,1,0,1) end
     end
     if not painted then
-        -- Forever can withhold the unit's raid index even though the stock
-        -- marker is visible. Copy only the active stock mark's art and UVs.
-        local atlas=safe(source.GetAtlas,source)
-        if type(atlas)=="string" and atlas~="" and type(row.marker.SetAtlas)=="function" then
-            local ok,result=pcall(row.marker.SetAtlas,row.marker,atlas,false)
-            painted=ok and result~=false
-        elseif type(source.GetTexCoord)=="function" then
-            local texture=safe(source.GetTexture,source)
-            if type(texture)~="string" and type(texture)~="number" then return clearMarker() end
-            local function copyUV(ok,...)
-                local count=select("#",...)
-                if not ok or count~=4 and count~=8 then return false end
-                for i=1,count do
-                    local value=select(i,...)
-                    if not plain(value) or type(value)~="number" or value<0 or value>1 or value~=value then return false end
+        -- Only transfer ordinary atlas/texture coordinates from identified
+        -- native artwork. Do not infer a mark from a generic plate icon.
+        local function copy(source)
+            local atlas=safe(source.GetAtlas,source)
+            if type(atlas)=="string" and atlas~="" and type(row.marker.SetAtlas)=="function" then
+                local ok,result=pcall(row.marker.SetAtlas,row.marker,atlas,false)
+                return ok and result~=false
+            elseif type(source.GetTexCoord)=="function" then
+                local texture=safe(source.GetTexture,source)
+                if type(texture)~="string" and type(texture)~="number" then return false end
+                local function copyUV(ok,...)
+                    local count=select("#",...)
+                    if not ok or count~=4 and count~=8 then return false end
+                    for i=1,count do
+                        local value=select(i,...)
+                        if not plain(value) or type(value)~="number" or value<0 or value>1 or value~=value then return false end
+                    end
+                    if row.marker:SetTexture(texture)==false then return false end
+                    return pcall(row.marker.SetTexCoord,row.marker,...)
                 end
-                if row.marker:SetTexture(texture)==false then return false end
-                return pcall(row.marker.SetTexCoord,row.marker,...)
+                return copyUV(pcall(source.GetTexCoord,source))
             end
-            painted=copyUV(pcall(source.GetTexCoord,source))
         end
+        for _,part in ipairs(sources) do if copy(part.source) then painted=true;break end end
     end
     if not painted then return clearMarker() end
-    local hidden=container or source
-    muteDuplicate(hidden)
-    if mutedStock[hidden] and safe(hidden.GetAlpha,hidden)==0 then
-        seen[hidden]=true
-        -- Some skins opt out of their parent's alpha; mask the exact
-        -- sprite too where allowed, never the entire native nameplate.
-        if container and source~=container and canMute(source) then
-            muteDuplicate(source)
-            if mutedStock[source] then seen[source]=true end
+    local masked={}
+    for _,part in ipairs(sources) do
+        local hidden=part.hide
+        muteDuplicate(hidden)
+        if safe(hidden.GetAlpha,hidden)~=0 then return clearMarker() end
+        if mutedStock[hidden] then masked[hidden]=true end
+        if part.container and part.source~=hidden and canMute(part.source) then
+            muteDuplicate(part.source)
+            if mutedStock[part.source] then masked[part.source]=true end
         end
-        row.marker:Show()
-    else clearMarker() end
+    end
+    for region in pairs(masked) do seen[region]=true end
+    row.marker:Show()
 end
 local captionFallback=setmetatable({},{__mode="k"})
 local function drawFallbackCaption(plate,caption,size,bar)
@@ -1023,6 +1067,7 @@ local function drawFallbackCaption(plate,caption,size,bar)
         frame:EnableMouse(false);frame:SetFrameLevel(6)
         if frame.SetFrameStrata then frame:SetFrameStrata("MEDIUM") end
         item={frame=frame,text=frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")}
+        if item.text.SetJustifyH then item.text:SetJustifyH("CENTER") end
         captionFallback[plate]=item
     end
     local anchor=bar or plate
@@ -1421,6 +1466,7 @@ function AT.InitVendorIcons()
     eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
     eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
     eventFrame:RegisterEvent("RAID_TARGET_UPDATE")
+    eventFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
     for _,e in ipairs({"QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_TURNED_IN","QUEST_REMOVED","ZONE_CHANGED_NEW_AREA"}) do
         pcall(eventFrame.RegisterEvent,eventFrame,e)
     end
@@ -1453,7 +1499,7 @@ function AT.InitVendorIcons()
         elseif event=="PLAYER_ENTERING_WORLD" then questMarkers=nil;AT.RefreshVendorIcons()
         elseif event=="MERCHANT_SHOW" then observeMerchant()
         elseif event=="PLAYER_REGEN_ENABLED" then syncAvailability();syncCompactNames()
-        elseif event=="PLAYER_REGEN_DISABLED" or event=="RAID_TARGET_UPDATE" then syncCompactNames()
+        elseif event=="PLAYER_REGEN_DISABLED" or event=="RAID_TARGET_UPDATE" or event=="PLAYER_TARGET_CHANGED" then syncCompactNames()
         else questMarkers=nil end
     end)
     if type(SlashCmdList)=="table" then
