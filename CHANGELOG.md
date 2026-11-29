@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.486 - 2026-11-29
+
+- Keep Level Guide starts and chains counters visible when there are no confirmed offers. Add four verified quest objective paths in Mulgore and Felwood.
+
 ## 1.5.485 - 2026-11-29
 
 - Add four tested quest objective route sets and verified approaches for two quest objects without moving their pins.

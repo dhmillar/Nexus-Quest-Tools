@@ -2011,7 +2011,10 @@ render=function()
             if a.inBand~=b.inBand then return a.inBand end
             return a.name<b.name
         end)
-        for _,p in ipairs(entries) do views[p.id],tabsByPlace[p.id],visibleScores[p.id]={},{},0 end
+        for _,p in ipairs(entries) do
+            views[p.id],tabsByPlace[p.id],visibleScores[p.id]={},{},0
+            summaries[p.id]=AT.SummarizeLevelGuideArea(p,views[p.id],w.mode,w.questKind)
+        end
     end
     local top=entries[1]
     local chosen,where
@@ -2128,16 +2131,16 @@ render=function()
             local areaBand=range(p)
             local here=p.here and p.kind=="zone"
             row.detail:SetText((areaBand and ("Levels "..areaBand) or "")..(here and (areaBand and "   |   Here now" or "Here now") or ""))
-                        row.index:SetText(w.mode=="forYou" and not browseOnly and ("%02d"):format(idx) or "")
+            row.index:SetText(w.mode=="forYou" and not browseOnly and ("%02d"):format(idx) or "")
             local inset=w.mode=="forYou" and not browseOnly and 25 or 8
             row.name:ClearAllPoints();row.name:SetPoint("TOPLEFT",inset,-3)
             fitLine(row.name,w.areaWidth-inset-68)
             row.detail:ClearAllPoints();row.detail:SetPoint("TOPLEFT",inset,-17)
             row.detail:SetWordWrap(false);fitLine(row.detail,w.areaWidth-inset-68)
-                local sum=summaries[p.id]
-            row.summary=browseOnly and nil or sum
-            row.total:SetText(sum and not browseOnly and ("%d starts"):format(sum.starts) or "")
-            row.chain:SetText(sum and not browseOnly and ("%d chains"):format(sum.chain) or "")
+            local sum=summaries[p.id]
+            row.summary=sum
+            row.total:SetText(sum and ("%d start%s"):format(sum.starts,sum.starts==1 and "" or "s") or "")
+            row.chain:SetText(sum and ("%d chain%s"):format(sum.chain,sum.chain==1 and "" or "s") or "")
             local relative=(entries[1] and visibleScores[entries[1].id] or 0)
             row.bar:SetWidth(max(1,min(1,visibleScores[p.id]/max(1,relative))*(w.areaWidth-42)))
             row.bar:SetShown(visibleScores[p.id]>0)
@@ -2610,9 +2613,14 @@ local function buildWindow()
             local v=self.summary
             if not self.place or not v or not GameTooltip then return end
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self.place.name)
-            GameTooltip:AddLine(("%d starts without a documented predecessor"):format(v.starts),.8,.9,.9)
-            GameTooltip:AddLine(("%d documented follow-ups (%d still locked)"):format(v.chain,v.locked),.8,.9,.9)
-            if v.unclassified>0 then GameTooltip:AddLine(("%d held quests with no documented chain data"):format(v.unclassified),.8,.9,.9) end
+            GameTooltip:AddLine(("%d confirmed starts"):format(v.starts),.8,.9,.9)
+            GameTooltip:AddLine(("%d confirmed chain quests"):format(v.chain),.8,.9,.9)
+            if v.unclassified>0 then GameTooltip:AddLine(("%d held quests without a documented chain"):format(v.unclassified),.8,.9,.9) end
+            if v.locked>0 then GameTooltip:AddLine(("%d locked follow-ups, not counted"):format(v.locked),.74,.72,.67) end
+            if v.leads>0 then GameTooltip:AddLine(("%d unverified leads, not counted"):format(v.leads),.74,.72,.67) end
+            if v.confirmed==0 then
+                GameTooltip:AddLine("No quests confirmed with the current filters. Counts update as WoW reports offers.",.74,.72,.67,true)
+            end
             GameTooltip:Show()
         end)
         row:SetScript("OnLeave",function(self)

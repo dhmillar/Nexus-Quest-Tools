@@ -109,3 +109,7 @@ Seven independently verified walkable ground connectors restore 44 previously un
 
 - Solver-tested kill objectives for #408, #5156, #92516 and #93362. Three return replays passed for #5156 and #92516; the #408 hand-in remains off the mesh. #93362 uses an observed kill-credit position, not a claimed current spawn.
 - #4383 and #567 now preserve and route toward their verified Western Crystal Pylon and Horde wanted board anchors, respectively. Walking stops on a nearby dry approach; that does not count as arrival at the original object.
+
+### v1.5.486: Verified Mulgore and Felwood objective sites
+
+New walking destinations for Mazzranache (#766, three verified collection slots) and A Husband's Last Battle (#6162, one). Coverage is for the stated objective sites and scoped replay origins, not the full surrounding regions.

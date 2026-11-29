@@ -768,6 +768,13 @@ do
     assert(w.areas[1]:GetHeight()==30 and w.areaPanel:GetHeight()==w.art:GetHeight())
     assert(w.areas[1].name.fontSize>=14*1.15-.1 and w.heroXP.fontSize>=14*1.15-.1)
     assert(not w.quests[1]:IsShown() and w.heroXP:GetText()=="")
+    for _,row in ipairs(w.areas) do
+        if row:IsShown() then
+            assert(row.total:GetText()=="0 starts" and row.chain:GetText()=="0 chains" and row.summary.confirmed==0,
+                "fallback must keep visible zero counters without ranking or inventing pickups")
+        end
+    end
+    assert(not w.areas[1].bar:IsShown())
     local named,more=real.LevelGuideQuestGivers,real.LevelGuideMoreOffers
     real.LevelGuideQuestGivers,real.LevelGuideMoreOffers=nil,nil
     real.RefreshLevelGuide()
@@ -775,6 +782,17 @@ do
     assert(w.heroFact:GetText()=="No confirmed pickups right now" and w.areas[1]:IsShown()
         and w.mapButton:IsShown() and not w.quests[1]:IsShown())
     w.tabs.zones.scripts.OnClick();assert(w.areas[1]:IsShown() and w.mapButton:IsShown())
+    assert(w.areas[1].total:GetText()=="0 starts" and w.areas[1].chain:GetText()=="0 chains")
+    local id=80121
+    local former=real.ForeverLevelGuideQuests[id]
+    real.ForeverLevelGuideQuests[id]={1,36,440,0,"ffffffffffffffff",0,1,0,"Fresh Tanaris offer",{}}
+    C_QuestLog.GetQuestsOnMap=function(m) if m==1446 then return {{questID=id,isQuestStart=true,startMapID=1446}} end end
+    w.tabs.forYou.scripts.OnClick()
+    real.RefreshLevelGuide()
+    assert(w.heroTop:GetText()~="BROWSE ZONES")
+    assert(w.areas[1].total:GetText()=="1 start" and w.areas[1].chain:GetText()=="0 chains",
+        "counts must return to confirmed positives as soon as new offers are read")
+    real.ForeverLevelGuideQuests[id]=former
     real.LevelGuideQuestGivers,real.LevelGuideMoreOffers=named,more
     C_QuestLog.GetQuestsOnMap,real.GetLevelGuideQuestLog,C_QuestLine=oldPins,oldLog,oldEvidence
     C_QuestLog.GetNumQuestLogEntries=oldLogCount

@@ -9156,3 +9156,11 @@ refs[5156][2]=refs[5156][2] or {"monster",9879,2,{{1448,0.4117,0.4349},{1448,0.4
 refs[92516]=refs[92516] or {}
 refs[92516][3]=refs[92516][3] or {"monster",251261,1,{{2521,0.3473,0.5167}},nil,464910}
 end
+
+
+-- Efficient Games CC BY 4.0, 70938/70959 positional quest credit and typed item loot.
+-- Exact objective IDs stable across historical builds; 71139 catalog confirms item and amount.
+db.ObjectiveSpots[766]=db.ObjectiveSpots[766] or {}; db.ObjectiveSpots[766][1]=db.ObjectiveSpots[766][1] or {"item",4804,1,{{1412,0.3783,0.7084}},nil,381163}
+db.ObjectiveSpots[766]=db.ObjectiveSpots[766] or {}; db.ObjectiveSpots[766][2]=db.ObjectiveSpots[766][2] or {"item",4805,1,{{1412,0.4267,0.4872}},nil,381164}
+db.ObjectiveSpots[766]=db.ObjectiveSpots[766] or {}; db.ObjectiveSpots[766][3]=db.ObjectiveSpots[766][3] or {"item",4806,1,{{1412,0.4159,0.6159}},nil,381165}
+db.ObjectiveSpots[6162]=db.ObjectiveSpots[6162] or {}; db.ObjectiveSpots[6162][1]=db.ObjectiveSpots[6162][1] or {"item",15879,1,{{1448,0.4818,0.9379}},nil,383463}
