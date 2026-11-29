@@ -2764,7 +2764,7 @@ for _,theme in ipairs({"Map","Minimal"}) do
     clickButton(theme)
 end
 AT.db.questPartyProgress=false;AT.RefreshQuestHUD()
-assert(not find("Forest hidden quest"),"disable clears party retention and normal solo completion wins")
+assert(find("Forest hidden quest") and find("Completed"),"when party tracking is off, the held ready quest appears in the automatic Completed view")
 AT.db.questPartyProgress=true;now=now+1;AT.RefreshQuestHUD()
 assert(find("Forest hidden quest"))
 sections[1].quests={}
@@ -3011,7 +3011,7 @@ for _,name in ipairs({"Map","Minimal"}) do
     liveReport=false;now=now+1;AT.RefreshQuestHUD()
     assert(inlineText(find("Forest hidden quest"),"Kara-A  6/7 (last reported)") and not inlineText(find("Forest hidden quest"),"remaining -"))
     AT.db.questPartyProgress=false;AT.RefreshQuestHUD()
-    assert(not person.shown and not find("Forest hidden quest"))
+    assert(not person.shown and find("Forest hidden quest") and find("Completed"))
     AT.db.questPartyProgress=true;liveReport=true;current[1],current[3]=4,0;now=now+1;AT.RefreshQuestHUD()
     quest=find("Forest hidden quest")
     assert(not inlineText(quest,"My wolves") and inlineText(quest,"Kara-A  4/7"))
@@ -3471,4 +3471,34 @@ do
     assert(left:GetText()=="7/21 Zone Quests","returning to Current restores outdoor progress")
     AT.GetZoneQuestProgress,IsInInstance=before,prevInst
     print("PASS Rank Quest: zone completion left and existing quest-log count right")
+end
+do
+    local oldEntries,oldMap,oldInstance=entries,map,IsInInstance
+    local oldN,oldI,oldO=C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.IsOnQuest
+    local oldReady,oldWP,oldNav=AT.IsQuestReadyForTurnIn,C_QuestLog.GetNextWaypoint,AT.GetQuestNavigationID
+    local flags={[701001]=false,[701002]=true}
+    local a,b={questID=701001,title="Last local task"},{questID=701002,title="Local hand-in"}
+    entries={{isHeader=true,title=names[1]},a,b}
+    map=1;IsInInstance=function()return false,"none" end
+    AT.GetQuestNavigationID=function()end
+    AT.IsQuestReadyForTurnIn=function(q)return flags[q] end
+    C_QuestLog.GetNumQuestLogEntries=function()return #entries end
+    C_QuestLog.GetInfo=function(i)return entries[i] end
+    C_QuestLog.IsOnQuest=function(q)for _,r in ipairs(entries) do if r.questID==q then return true end end return false end
+    C_QuestLog.GetNextWaypoint=function(q)if flags[q]~=nil then return 1,.5,.5 end end
+    AT.RefreshQuestHUD();AT.BrowseQuestHUD(nil)
+    if find("Completed") then clickButton("Completed") end
+    assert(find("In Progress") and find("Last local task") and not find("Local hand-in"))
+    flags[701001]=true;AT.RefreshQuestHUD()
+    assert(find("Completed") and find("Last local task") and find("Local hand-in"),"last progress objective becomes ready without changing scope")
+    table.remove(entries,2);AT.RefreshQuestHUD()
+    assert(find("Completed") and find("Local hand-in"))
+    flags[701001]=false;entries[#entries+1]=a;AT.RefreshQuestHUD()
+    assert(find("In Progress") and find("Last local task") and not find("Local hand-in"),"a new in-progress quest restores normal view")
+    table.remove(entries,3);AT.RefreshQuestHUD();assert(find("Completed") and find("Local hand-in"))
+    table.remove(entries,2);AT.RefreshQuestHUD();assert(find("In Progress"),"no quests remain")
+    entries,map,IsInInstance=oldEntries,oldMap,oldInstance
+    C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.IsOnQuest=oldN,oldI,oldO
+    AT.IsQuestReadyForTurnIn,C_QuestLog.GetNextWaypoint,AT.GetQuestNavigationID=oldReady,oldWP,oldNav
+    print("PASS Current Zone automatically shows turn-ins until done; new in-progress quest restores normal view")
 end

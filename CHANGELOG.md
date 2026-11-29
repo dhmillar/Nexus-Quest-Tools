@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.467 - 2026-11-29
+
+- Rank Quest automatically switches to Completed when a zone has only turn-ins left. Add a verified Bloodstained Satchel hand-in route for The Missing Scholar.
+
 ## 1.5.466 - 2026-11-29
 
 - Restore walking coverage at verified northern pin sites in Winterspring and Hyjal and for the Breaking the Keystone objective and return.

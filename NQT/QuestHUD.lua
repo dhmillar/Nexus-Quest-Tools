@@ -5,6 +5,7 @@ local initialPaintPending
 local ALL_ZONES,ALL_DUNGEONS,QUEST_ITEMS={},{},{}
 local popupOpen,completedView,toolbarOpen=false,false,false
 local preferredCompleted,resolveStatusOnSelection=false,false
+local emptyProgressZone,showingZoneTurnIns
 local visibleAutoTurnIn,renderedNavigationID
 local selectedDungeon
 local shareOpen,shareJob
@@ -2348,7 +2349,7 @@ local function arrange()
     local automaticTurnIn=source=="nearby-turn-in" and activeID or nil
     renderedNavigationID=activeID
     if automaticTurnIn~=visibleAutoTurnIn then
-        if viewedZone~=QUEST_ITEMS then completedView=automaticTurnIn~=nil end
+        if viewedZone~=QUEST_ITEMS then completedView=automaticTurnIn~=nil or showingZoneTurnIns==true end
         resolveStatusOnSelection=false
         visibleAutoTurnIn=automaticTurnIn
     end
@@ -2405,6 +2406,30 @@ local function arrange()
         end
     end
     if itemView then selected={key=QUEST_ITEMS,name="Quest Items",rows=itemRows} end
+    -- Recheck outdoor scope whenever the quest model changes, not just
+    -- after choosing a filter. Search, bags and dungeon lists remain separate.
+    local scope=not searching and not selectedDungeon and not model.currentDungeon
+        and selected and not allZones and not itemView and id(selected.key) and selected.key or nil
+    local hasProgress,hasReady=false,false
+    if scope then
+        for _,entry in pairs(selected.rows) do
+            hasProgress=hasProgress or inProgress(entry.row)
+            hasReady=hasReady or readyToTurnIn(entry.row)
+            if hasProgress and hasReady then break end
+        end
+    end
+    local noProgress=scope~=nil and not hasProgress and hasReady
+    if scope~=emptyProgressZone or showingZoneTurnIns~=noProgress then
+        if showingZoneTurnIns and not noProgress and not automaticTurnIn then
+            completedView=preferredCompleted
+            hud.scroll:SetVerticalScroll(0)
+        end
+        showingZoneTurnIns=noProgress
+        emptyProgressZone=scope
+        if noProgress then
+            completedView=true;hud.scroll:SetVerticalScroll(0)
+        end
+    end
     if resolveStatusOnSelection then
         resolveStatusOnSelection=false
         local anyProgress,anyReady=false,false

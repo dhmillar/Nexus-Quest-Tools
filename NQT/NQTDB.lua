@@ -4427,6 +4427,7 @@ db.ClassicStarts={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Use only for held quests ready to hand in; WoW's own marker always wins.
 db.VerifiedCompletionTurnIns={
+ [92727]={{2521,.5331,.7209,2,581822,1,"Bloodstained Satchel"}}, -- Exact Alliance object hand-in; Efficient Games 70959 CC BY 4.0.
  [93443]={{2548,0.7708,0.5285,1,255897,1,"Friz Frazzlespark"}}, -- 1.60.1.71139
  [94369]={{2521,0.6622,0.7662,1,252476,1,"Talaanis Shadowsong"}}, -- 1.60.1.71139
  [94617]={{2548,0.5493,0.7298,1,258317,1,"Benjy Wheeler"}}, -- 1.60.1.71139
