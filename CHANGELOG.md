@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.386 - 2026-11-29
+
+- Route to OpenMap-only waypoints and use the native pin projection when the original coordinates are temporarily unreadable. A failed pin no longer delays a different pin. Do not modify OpenMap or bypass protected map calls.
+- Restore eight verified foot connections in Dustwallow Marsh. Keep deep or unverified water excluded.
+
 ## 1.5.385 - 2026-11-29
 
 - Remove the NPC Quest Icon Size slider and resize behavior. WoW controls the original quest icons; vendor icon size is unchanged.

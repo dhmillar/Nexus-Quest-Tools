@@ -260,9 +260,64 @@ local function transform(D,point,checkHeight,asOrigin)
     if checkHeight and not confirmOrigin(world,x,y,z,point.map) then return end
     return X,Y
 end
+-- Optional, small exact-build local graph edges between existing connected dry
+-- cells. Every contour records the real foot geometry instead of drawing its
+-- abstract shortcut as a line. Long-distance heuristics are untouched.
+local function localContours(D,sx,sy,tx,ty,goals)
+    local source=AT.NQTDB and AT.NQTDB.LocalDryContours
+    source=source and source[D.world]
+    if not source then return end
+    local _,build=call(GetBuildInfo)
+    if source.build~=build or D.navigationBuild~=tonumber(build) or D.cells~=67 or not D.endpointFlags2 then return end
+    local step=TILE/D.cells
+    local radius=550/step
+    local W=D.ny*D.cells
+    local rows,h={},factionHazards(D.world)
+    local function nearby(x,y,a,b) return abs(x-a)<=radius and abs(y-b)<=radius end
+    for _,e in ipairs(source.rows) do
+        local a,b,A,B=e[1]-D.tx*D.cells,e[2]-D.ty*D.cells,e[3]-D.tx*D.cells,e[4]-D.ty*D.cells
+        if nearby(sx,sy,a,b) or nearby(sx,sy,A,B) then
+            local localGoals=true
+            if goals then
+                for _,g in ipairs(goals) do
+                    if not nearby(g[1],g[2],a,b) and not nearby(g[1],g[2],A,B) then localGoals=false;break end
+                end
+            else localGoals=nearby(tx,ty,a,b) or nearby(tx,ty,A,B) end
+            local ag=localGoals and component(D,a,b)
+            if ag and ag==component(D,A,B) and bits(D,a,b) and bits(D,A,B) then
+                local function pack(i,j,I,J,reverse)
+                    local x,y=cellCenter(D,i,j)
+                    local tx,ty=cellCenter(D,I,J)
+                    local vertices,cost={},0
+                    local function add(X,Y,store)
+                        if h and intersects(h.rows,x,y,X,Y) then return false end
+                        cost=cost+sqrt((X-x)^2+(Y-y)^2)/step*UNIT
+                        if store then vertices[#vertices+1]={X,Y,cost} end
+                        x,y=X,Y
+                        return true
+                    end
+                    local m=#e[5]
+                    for q=1,m do
+                        local v=e[5][reverse and m+1-q or q]
+                        if not add(v[1],v[2],true) then return end
+                    end
+                    if not add(tx,ty,false) then return end
+                    local from=i*W+j
+                    rows[from]=rows[from] or {}
+                    rows[from][#rows[from]+1]={I*W+J,math.ceil(cost),vertices}
+                end
+                pack(a,b,A,B,false)
+                pack(A,B,a,b,true)
+            end
+        end
+    end
+    if next(rows) then return rows end
+end
 local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
     local W=D.ny*D.cells
     local h=factionHazards(D.world)
+    local contours=localContours(D,sx,sy,tx,ty,goals)
+    local via=contours and not estimateOnly and {}
     local lastTileX,lastTileY,rows
     local function encode(x,y)return x*W+y end
     local function unpackKey(k)return floor(k/W),k%W end
@@ -289,7 +344,8 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
         elseif component(D,tx,ty)==group then limit=KNOWN_CONNECTED_VISITS end
     end
     local atlas=AT.NQTDB and AT.NQTDB.DryLandmarks
-    atlas=atlas and atlas[D.world]
+    -- Existing ALT bounds assumed no contour edges. Use a geometric lower bound locally.
+    atlas=not contours and atlas and atlas[D.world]
     local destinations,regionScores={},{}
     -- With a few goals, keep their intervals separate. The union can
     -- bridge an entire watershed and remove useful bounds in between.
@@ -377,6 +433,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
     -- Keep the constant-work bounding box for large search sets.
     local max,min=math.max,math.min
     local function octile(X,Y)
+        if contours then return UNIT*sqrt(X*X+Y*Y) end
         return UNIT*max(X,Y)+(DIAG-UNIT)*min(X,Y)
     end
     local function heuristic(x,y)
@@ -468,6 +525,11 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
                         for step=1,512 do
                             local prev=parents[k]
                             if not prev then return finish(keys,c/UNIT*TILE/D.cells,winner,vertexCosts) end
+                            local outline=via and via[k]
+                            if outline then for i=#outline,1,-1 do
+                                local v=outline[i]
+                                keys[#keys+1]=v;vertexCosts[#keys]=g[prev]+v[3]
+                            end end
                             keys[#keys+1]=prev;vertexCosts[#keys]=g[prev];k=prev
                         end
                         C_Timer.After(0,trace)
@@ -500,9 +562,18 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
                         end
                         if safe then
                             g[nextKey]=v
-                            if not estimateOnly then parents[nextKey]=k end
+                            if not estimateOnly then parents[nextKey]=k;if via then via[nextKey]=nil end end
                             push(nextKey,v,v+heuristic(X,Y))
                         end
+                    end
+                end end
+                if contours and contours[k] then for _,edge in ipairs(contours[k]) do
+                    local dest,v=edge[1],c+edge[2]
+                    if not g[dest] or v<g[dest] then
+                        g[dest]=v
+                        if via then parents[dest],via[dest]=k,edge[3] end
+                        local X,Y=unpackKey(dest)
+                        push(dest,v,v+heuristic(X,Y))
                     end
                 end end
             end
@@ -616,17 +687,17 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork)
                 end
                 local k=keys[i]
                 local nextIndex=i-1
-                if #keys>512 and i>=3 then
+                if #keys>512 and i>=3 and type(k)=="number" and type(keys[i-1])=="number" then
                     -- Merge identical directions only, following already validated
                     -- edges. Keep periodic vertices and never skip a turn.
                     local delta=keys[i-1]-k
                     for j=i-2,math.max(1,i-48),-1 do
-                        if keys[j]-keys[j+1]~=delta then break end
+                        if type(keys[j])~="number" or keys[j]-keys[j+1]~=delta then break end
                         nextIndex=j
                     end
                 end
-                local x=(D.tx+(floor(k/W)+.5)/D.cells)*TILE
-                local y=(D.ty+(k%W+.5)/D.cells)*TILE
+                local x,y
+                if type(k)=="table" then x,y=k[1],k[2] else x,y=cellCenter(D,floor(k/W),k%W) end
                 local point=projectOut(D.world,x,y,lastHint)
                 if not point then
                     for _,hint in ipairs(candidates) do

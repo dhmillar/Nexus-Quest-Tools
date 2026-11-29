@@ -216,3 +216,33 @@ local exact=atStart()
 assert(exact.yards==handIn.yards and #exact.waypoints>2,
  "without the native width getter, verified cardinal scales must render the same actual dry route")
 print("PASS native width loading is not a blocker for a verified real terrain route")
+
+-- OpenMap can show a local pin while Blizzard reports no native waypoint.
+-- The active OpenMap waypoint, not its decorative markers, drives both surfaces.
+selected=false;exposePin=false;curMap=home;inside=false;px,py=x,y
+AT.IsLevelGuideNativeWaypoint=nil
+local own=true
+local showNative=false
+local paperX,paperY=cardinalCoords(518,1599.7)
+local module={WaypointPoint=function()return dest,paperX,paperY,own end}
+OpenMapAPI={major=1,version=5}
+OpenMap={GetModule=function(_,key) if key=="worldmap" then return module end end}
+C_Map.HasUserWaypoint=function()return showNative end
+assert(AT.HasPriorityWaypoint() and AT.GetWalkingNavigationID()==-1)
+AT.CancelQuestWalking();AT.RefreshQuestRoute();drain();AT.RefreshQuestRoute()
+assert(AT.snapshot and AT.snapshot.path and AT.snapshot.selected.map==dest and AT.snapshot.selected.x==paperX)
+-- No addon-local fallback can hijack a native waypoint awaiting its coordinates.
+showNative=true;C_Map.GetUserWaypointPositionForMap=function(m)
+ assert(m==home);return vec(cardinalCoords(517,1598.5))
+end
+local projected=assert(AT.GetSelectedUserWaypoint())
+assert(projected.map==home and projected.x~=paperX)
+AT.CancelQuestWalking();AT.RefreshQuestRoute();drain();AT.RefreshQuestRoute()
+assert(AT.snapshot and AT.snapshot.path and AT.snapshot.selected.x==projected.x)
+C_Map.GetUserWaypointPositionForMap=function()return vec(0,0)end
+assert(not AT.GetSelectedUserWaypoint(),"no placeholder or outdated OpenMap pin while native pin is unreadable")
+AT.RefreshQuestRoute();assert(not AT.snapshot)
+showNative=false;own=false
+assert(not AT.HasPriorityWaypoint() and AT.GetWalkingNavigationID()==q)
+print("PASS OpenMap's active local pin and read-only native chart projection; precedence and clear guards")
+

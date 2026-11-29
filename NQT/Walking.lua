@@ -56,6 +56,39 @@ local function nativePresent(point)
     return point~=nil or safe(C_Map and C_Map.HasUserWaypoint)==true
 end
 
+-- Some client states expose only the playable chart's projection of the
+-- native pin. Requery the current pin rather than keeping old coordinates.
+local function projectedNativeWaypoint()
+    local map=C_Map
+    if not map or not nativePresent() or safe(IsInInstance)==true then return end
+    local id=safe(map.GetBestMapForUnit,"player")
+    if not finite(id) then return end
+    local info=safe(map.GetMapInfo,id)
+    local kinds=Enum and Enum.UIMapType
+    if not clean(info) or type(info)~="table" or not finite(info.mapType)
+        or info.mapType~=(kinds and kinds.Zone or 3) then return end
+    local v=safe(map.GetUserWaypointPositionForMap,id)
+    if not clean(v) or not v then return end
+    local x,y=safe(v.GetXY,v)
+    local p={map=id,x=x,y=y}
+    -- (0,0) is used for unavailable projections on some client charts.
+    if goodPlace(p) and (x~=0 or y~=0) and nativePresent() then return p end
+end
+
+-- OpenMap can draw its own manual waypoint even when Blizzard never
+-- receives one. Read only that exact active destination, not its POI pins.
+local function openMapWaypoint()
+    local api,addon=OpenMapAPI,OpenMap
+    if not clean(api) or type(api)~="table" or not clean(api.major) or api.major~=1
+        or not finite(api.version) or api.version<5 or not clean(addon) or type(addon)~="table" then return end
+    local mod=safe(addon.GetModule,addon,"worldmap",true)
+    if not clean(mod) or type(mod)~="table" then return end
+    if type(mod.WaypointPoint)~="function" then return end
+    local ok,id,x,y,own=pcall(mod.WaypointPoint)
+    local p={map=id,x=x,y=y}
+    if ok and clean(own) and own==true and goodPlace(p) and (x~=0 or y~=0) then return p,mod end
+end
+
 local function townWaypoint()
     local p=safe(AT.GetTownServiceWaypoint)
     if goodPlace(p) then return p end
@@ -71,16 +104,15 @@ function AT.GetSelectedUserWaypoint()
     local pin=AT.GetNativeUserWaypoint()
     -- A hidden native position is not a reason to discard the exact
     -- service coordinates the player selected.
-    return pin or townWaypoint()
+    return pin or projectedNativeWaypoint() or (not nativePresent() and openMapWaypoint()) or townWaypoint()
 end
 
 function AT.HasNavigationWaypoint()
-    return nativePresent(AT.GetNativeUserWaypoint()) or townWaypoint()~=nil
-        or safe(AT.GetLevelGuideRoutePoint)~=nil
+    return nativePresent(AT.GetNativeUserWaypoint()) or townWaypoint()~=nil or safe(AT.GetLevelGuideRoutePoint)~=nil
 end
 
 function AT.HasPriorityWaypoint()
-    return nativePresent(AT.GetNativeUserWaypoint()) or townWaypoint()~=nil
+    return nativePresent(AT.GetNativeUserWaypoint()) or openMapWaypoint()~=nil or townWaypoint()~=nil
 end
 
 function AT.GetWalkingNavigationID()
@@ -94,7 +126,7 @@ function AT.GetWalkingNavigationID()
         end
         return WAYPOINT_ID,"waypoint"
     end
-    if townWaypoint() then return WAYPOINT_ID,"waypoint" end
+    if openMapWaypoint() or townWaypoint() then return WAYPOINT_ID,"waypoint" end
     if source then return source() end
 end
 
@@ -181,8 +213,8 @@ end
 
 local spatialFailure={offmesh=true,unreachable=true,projection=true,budget=true}
 local function sameFailedStart(failure,from,key)
-    if not spatialFailure[failure.reason] then return true end
     if key~=failure.key then return false end
+    if not spatialFailure[failure.reason] then return true end
     local dx=(from.x-failure.from.x)*failure.width
     local dy=(from.y-failure.from.y)*failure.height
     return dx*dx+dy*dy<=24^2
