@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.448 - 2026-11-29
+
+- Skip outdoor route rendering on cave maps with no route, clear stale geometry, and avoid restricted canvas measurements on world-map open.
+
 ## 1.5.447 - 2026-11-29
 
 - Remove NPC hover reactions: keep one steady label across native name swaps and tint changes. Draw the raid marker above the name without changing Blizzard’s marker layout.

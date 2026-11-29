@@ -12,8 +12,21 @@ local function finite(v)
 end
 local function call(fn,...)
     if type(fn)~="function" then return end
-    local ok,a,b,c=pcall(fn,...)
-    if ok then return a,b,c end
+    local ok,a,b,c,d=pcall(fn,...)
+    if not ok then return end
+    if not clean(a) then a=nil end
+    if not clean(b) then b=nil end
+    if not clean(c) then c=nil end
+    if not clean(d) then d=nil end
+    return a,b,c,d
+end
+-- A pcall cannot prevent a protected measurement from emitting a client
+-- warning. Check the live surface before attempting any frame geometry.
+local function measurable(frame)
+    return clean(frame) and frame
+        and call(frame.IsForbidden,frame)~=true
+        and (not frame.CanBeAccessedInContext or call(frame.CanBeAccessedInContext,frame)==true)
+        and (not frame.IsAnchoringRestricted or call(frame.IsAnchoringRestricted,frame)==false)
 end
 -- MapWise replaces the world-map projection with its own terrain/paper
 -- canvas. Reuse its exposed projection; do not change its current journey.
@@ -193,7 +206,8 @@ local function setup(parent)
     lines={}
     overlay:SetAllPoints(canvas)
     overlay:EnableMouse(false)
-    overlay:SetFrameLevel(canvas:GetFrameLevel()+15)
+    local base=call(canvas.GetFrameLevel,canvas)
+    overlay:SetFrameLevel((finite(base) and base or 0)+15)
     legend=overlay:CreateFontString(nil,"OVERLAY","GameFontHighlight")
     legend:SetPoint("TOP",canvas,"TOP",0,-15)
     legend:SetShadowOffset(1,-1)
@@ -266,15 +280,19 @@ end
 
 local waypointControl,waypointHost
 function AT.UpdateWorldWaypointControl()
-    local map=WorldMapFrame
-    local _,m=mapWiseSurface(map)
-    local host=m and m.view or map
-    local show=AT.db and AT.db.enabled~=false and CreateFrame and UIParent
-        and host and call(host.IsVisible,host) and call(AT.HasNavigationWaypoint)
-    if not show then
+    if not (AT.db and AT.db.enabled~=false and CreateFrame and UIParent
+        and call(AT.HasNavigationWaypoint)==true) then
         if waypointControl then waypointControl:Hide() end
         return
     end
+    local map=WorldMapFrame
+    local _,m=mapWiseSurface(map)
+    local host=m and m.view or map
+    if not (measurable(host) and call(host.IsVisible,host)==true) then
+        if waypointControl then waypointControl:Hide() end
+        return
+    end
+    if call(InCombatLockdown)==true and (not waypointControl or waypointHost~=host) then return end
     if not waypointControl then
         waypointControl=CreateFrame("Button",nil,host,"UIPanelButtonTemplate")
         waypointControl:SetSize(122,23)
@@ -290,7 +308,8 @@ function AT.UpdateWorldWaypointControl()
         waypointHost=host
         waypointControl:SetParent(host)
         waypointControl:SetFrameStrata("TOOLTIP")
-        waypointControl:SetFrameLevel(host:GetFrameLevel()+10)
+        local hostLevel=call(host.GetFrameLevel,host)
+        waypointControl:SetFrameLevel((finite(hostLevel) and hostLevel or 0)+10)
         waypointControl:ClearAllPoints()
         waypointControl:SetPoint("BOTTOMRIGHT",host,"BOTTOMRIGHT",-24,39)
     end
@@ -364,10 +383,19 @@ local function flightInstruction(status,quest,kind,snapshot)
 end
 
 function AT.RenderWorldQuestRoute(status,quest,snapshot)
-    call(AT.UpdateWorldWaypointControl)
     local nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
     local map=WorldMapFrame
+    -- Cave/instance routes have no outdoor geometry. Do not query map
+    -- providers, inspect the canvas, or create an overlay just to hide it.
+    -- Preserve the explicit Nearby Services exception if it has a bearing.
+    local serviceBearing=waypoint and clean(snapshot) and type(snapshot)=="table"
+        and clean(snapshot.service) and snapshot.service and clean(snapshot.bearing) and snapshot.bearing==true
+    call(AT.UpdateWorldWaypointControl)
+    if status=="interior" and not serviceBearing then
+        AT.HideWorldQuestRoute()
+        return
+    end
     if not (CreateFrame and C_Map and finite(quest) and (quest>0 or waypoint))
         or status=="arrival" or status=="disabled" or status=="no_quest" or status=="not_walking" then
         AT.HideWorldQuestRoute()
@@ -378,10 +406,17 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if not mw and not nativeVisible then AT.HideWorldQuestRoute(); return end
     local id=map and call(map.GetMapID,map)
     if not finite(id) and m then id=call(C_Map.GetBestMapForUnit,"player") end
+    if not finite(id) then AT.HideWorldQuestRoute();return end
+    local kinds=Enum and Enum.UIMapType
+    local kindOnMap=mapKind(id)
+    if kindOnMap==(kinds and kinds.Dungeon or 4) or kindOnMap==(kinds and kinds.Micro or 5) then
+        AT.HideWorldQuestRoute()
+        return
+    end
     local nextStitch,ownCanvas,ownPort,pinLevel=openMapSurface(map,r~=nil)
     local parent=m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
-    if not finite(id) or not parent then AT.HideWorldQuestRoute(); return end
     local sizeHost=m and m.canvas or parent
+    if not measurable(parent) or not measurable(sizeHost) then AT.HideWorldQuestRoute();return end
     local w,h=call(sizeHost.GetWidth,sizeHost),call(sizeHost.GetHeight,sizeHost)
     if not finite(w) or not finite(h) or w<1 or h<1 then AT.HideWorldQuestRoute(); return end
     local walk=(status=="routed" or status=="road") and clean(snapshot) and type(snapshot)=="table"
@@ -412,7 +447,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     end
     viewBounds={0,1,0,1}
     local port=ownPort or (map and map.ScrollContainer)
-    local level=canvas:GetFrameLevel()+15
+    local canvasLevel=call(canvas.GetFrameLevel,canvas)
+    local level=(finite(canvasLevel) and canvasLevel or 0)+15
     local artScale=1
     if m then
         local rect,scale=call(m.Viewport,m)
@@ -426,10 +462,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         local art=stitch and call(stitch.ArtTopLevel)
         if finite(art) then level=math.max(level,art+2) end
         if ownCanvas and finite(pinLevel) then level=math.max(level,pinLevel+1) end
-        if port and port.GetRect and port.GetEffectiveScale and canvas.GetRect and canvas.GetEffectiveScale then
-            local l,b,pw,ph=port:GetRect()
-            local cl,cb,_,ch=canvas:GetRect()
-            local ps,cs=port:GetEffectiveScale(),canvas:GetEffectiveScale()
+        if measurable(port) and measurable(canvas) then
+            local l,b,pw,ph=call(port.GetRect,port)
+            local cl,cb,_,ch=call(canvas.GetRect,canvas)
+            local ps,cs=call(port.GetEffectiveScale,port),call(canvas.GetEffectiveScale,canvas)
             if finite(l) and finite(b) and finite(pw) and finite(ph) and pw>0 and ph>0
                 and finite(cl) and finite(cb) and finite(ch) and finite(ps) and ps>0 and finite(cs) and cs>0 then
                 local left,right=(l*ps-cl*cs)/(w*cs),((l+pw)*ps-cl*cs)/(w*cs)

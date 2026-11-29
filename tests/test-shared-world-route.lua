@@ -249,3 +249,37 @@ AT.RenderWorldQuestRoute("nodata",quest,nil)
 assert(native.overlay.visible and native.overlay.lastText:find("Steamwheedle"))
 assert(not native.segments[1].visible,"a missing objective pin does not invent walking geometry")
 print("PASS ferry advice works before the game exposes a customs objective pin")
+
+-- A tracked objective may still exist while the player is inside a
+-- Tanaris cave. Opening the map must not activate route projections,
+-- create a canvas, measure it, or re-use the last outdoor route.
+local mapReads,measurements=0,0
+local oldMap=WorldMapFrame
+local guardedCanvas={
+    IsAnchoringRestricted=function() return true end,
+    GetWidth=function() measurements=measurements+1;error("restricted geometry") end,
+    GetHeight=function() measurements=measurements+1;error("restricted geometry") end,
+    GetRect=function() measurements=measurements+1;error("restricted geometry") end,
+}
+local chart=71
+WorldMapFrame={
+    IsVisible=function() mapReads=mapReads+1;return true end,
+    GetMapID=function()return chart end,
+    GetCanvas=function()return guardedCanvas end,
+}
+OpenMapAPI={major=1,version=5,IsStitched=function() mapReads=mapReads+1;return false end,
+    CanvasFromWorldPos=function()error("cannot project the cave")end}
+AT.RenderWorldQuestRoute("interior",quest,nil)
+assert(mapReads==0 and measurements==0 and not native.overlay.visible and native.overlay.lastText=="")
+AT.db.routeStraightFallback=false
+AT.RenderWorldQuestRoute("nodata",quest,nil)
+assert(measurements==0 and not surfaces[guardedCanvas],"never measure a restricted map canvas")
+chart=9971
+local mapInfo=C_Map.GetMapInfo
+C_Map.GetMapInfo=function(id)if id==9971 then return {mapType=5,parentMapID=71} end;return mapInfo(id) end
+local original=WorldMapFrame.GetCanvas
+WorldMapFrame.GetCanvas=function() measurements=measurements+1;return original() end
+AT.RenderWorldQuestRoute("nodata",quest,nil)
+assert(measurements==0,"a micro-map must not request outdoor route art, even with an unknown planner result")
+WorldMapFrame=oldMap
+print("PASS no-route cave open is inert; restricted and micro-map canvases bypass outdoor draw")
