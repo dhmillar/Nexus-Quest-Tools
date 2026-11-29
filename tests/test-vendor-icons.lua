@@ -522,7 +522,15 @@ do
             size=v;writes=writes+1;return true
         end,
     }
-    plate.UnitFrame={Name=label}
+    local titleSize=21
+    local title={
+        IsShown=function()return true end,
+        GetText=function()return "<Gadgetzan Water Co.>" end,
+        GetEffectiveScale=function()return scale end,
+        GetFont=function()return "Fonts\\FRIZQT__.TTF",titleSize,"" end,
+        SetFont=function(_,_,v)titleSize=v;return true end,
+    }
+    plate.unitFrame={Name=label,ActorTitleSpecial=title}
     function UIParent:GetEffectiveScale()return 1 end
     function IsInInstance()return instanceOn end
     AT.db.enabled=true
@@ -530,12 +538,12 @@ do
     AT.db.compactNPCNames=true
     event:event("NAME_PLATE_UNIT_ADDED",token)
     event:update(.15)
-    assert(size==10 and not overlays[plate],"compact names are independent of vendor art")
+    assert(size==10 and titleSize==9 and not overlays[plate],"compact names are independent of vendor art")
     local count=writes;event:update(.15);assert(writes==count)
     scale=2;event:update(.15);assert(size==5,"screen size stays compact when the plate scales up")
-    hovered=true;event:update(.15);assert(size==9,"hover grows the name, not the quest symbol")
+    hovered=true;event:update(.15);assert(size==9 and titleSize==8,"hover grows the name, not the quest symbol")
     combat=true;hovered=false;event:update(.2);assert(size==9)
-    combat=false;instanceOn=true;event:update(.15);assert(size==22,"restore stock font outside feature scope")
+    combat=false;instanceOn=true;event:update(.15);assert(size==22 and titleSize==21,"restore stock font outside feature scope")
     instanceOn=false;event:update(.15);assert(size==5)
     size=19 -- another addon intentionally changed the font before disable
     AT.db.compactNPCNames=false;AT.RefreshVendorIcons()

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.428 - 2026-11-29
+
+- Keep both lines of supported NPC nameplates compact and enlarge them together on hover; detect the additional unit-frame layout. Native quest symbols stay unchanged.
+
 ## 1.5.427 - 2026-11-29
 
 - Fix valid walking routes that stop at a verified terrain connection, including paths through two nearby connections and long searches that need a connection. Replays restore 59 distinct directional routes in Riverglades, Swamp of Sorrows, and Dustwallow Marsh.

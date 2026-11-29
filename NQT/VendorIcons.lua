@@ -543,12 +543,26 @@ local function stockNameRegion(entry)
     local plate=entry.plate
     local wanted=clean(entry.labelName)
     if wanted=="" then return end
-    for _,owner in ipairs({field(plate,"UnitFrame") or plate,plate,field(plate,"unitFramePlater") or plate}) do
+    for _,owner in ipairs({field(plate,"UnitFrame") or plate,plate,field(plate,"unitFramePlater") or plate,field(plate,"unitFrame") or plate}) do
         for _,key in ipairs({"name","Name","NameText","nameText","unitName","ActorNameSpecial"}) do
             local label=field(owner,key)
             if type(label)=="table" and (not label.IsForbidden or safe(label.IsForbidden,label)==false)
                 and safe(label.IsVisible or label.IsShown,label)==true and safe(label.GetAlpha,label)~=0
                 and clean(safe(label.GetText,label))==wanted then return label end
+        end
+    end
+end
+
+local function stockTitleRegion(entry)
+    local plate=entry.plate
+    for _,owner in ipairs({field(plate,"UnitFrame") or plate,plate,field(plate,"unitFramePlater") or plate,field(plate,"unitFrame") or plate}) do
+        for _,key in ipairs({"ActorTitleSpecial","Subtitle","subtitle","TitleText","titleText","unitSubtitle"}) do
+            local label=field(owner,key)
+            if type(label)=="table" and (not label.IsForbidden or safe(label.IsForbidden,label)==false)
+                and safe(label.IsVisible or label.IsShown,label)==true and safe(label.GetAlpha,label)~=0 then
+                local title=clean(safe(label.GetText,label))
+                if title~="" and title~=clean(entry.labelName) then return label end
+            end
         end
     end
 end
@@ -579,23 +593,30 @@ local function syncCompactNames()
         for token,e in pairs(nameEntries) do
             if safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate and safe(e.plate.IsForbidden,e.plate)==false
                 and isNPC(token,true) then
-                local label=stockNameRegion(e)
-                local path,size,flags=fontOf(label)
-                if path and not seen[label] then
-                    seen[label]=true
-                    local old=fonts[label]
-                    local hovered=safe(UnitIsUnit,"mouseover",token)==true or safe(label.IsMouseOver,label)==true
-                    local scale=safe(label.GetEffectiveScale,label)
-                    local ui=safe(UIParent and UIParent.GetEffectiveScale,UIParent)
-                    local ratio=type(scale)=="number" and scale>0 and type(ui)=="number" and ui>0 and scale/ui or 1
-                    local base=size
-                    if old and path==old.path and flags==old.flags and size==old.applied then base=old.size end
-                    local want=number((hovered and 17 or 10)/ratio,5,40,10)
-                    if math.abs(want-size)>.01 then
-                        local ok,result=pcall(label.SetFont,label,path,want,flags)
-                        if ok and result~=false then fonts[label]={path=path,size=base,flags=flags,applied=want} end
-                    elseif old and (path~=old.path or flags~=old.flags or size~=old.applied) then fonts[label]=nil end
+                local name=stockNameRegion(e)
+                local title=name and stockTitleRegion(e)
+                local hovered=safe(UnitIsUnit,"mouseover",token)==true
+                    or (name and safe(name.IsMouseOver,name)==true)
+                    or (title and safe(title.IsMouseOver,title)==true)
+                local function adjust(label,subtitle)
+                    local path,size,flags=fontOf(label)
+                    if path and not seen[label] then
+                        seen[label]=true
+                        local old=fonts[label]
+                        local scale=safe(label.GetEffectiveScale,label)
+                        local ui=safe(UIParent and UIParent.GetEffectiveScale,UIParent)
+                        local ratio=type(scale)=="number" and scale>0 and type(ui)=="number" and ui>0 and scale/ui or 1
+                        local base=size
+                        if old and path==old.path and flags==old.flags and size==old.applied then base=old.size end
+                        local want=number(((hovered and 17 or 10)-(subtitle and 1 or 0))/ratio,5,40,10)
+                        if math.abs(want-size)>.01 then
+                            local ok,result=pcall(label.SetFont,label,path,want,flags)
+                            if ok and result~=false then fonts[label]={path=path,size=base,flags=flags,applied=want} end
+                        elseif old and (path~=old.path or flags~=old.flags or size~=old.applied) then fonts[label]=nil end
+                    end
                 end
+                adjust(name,false)
+                adjust(title,true)
             end
         end
     end
