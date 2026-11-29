@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.483 - 2026-11-29
+
+- Add verified objective routes in Swamp of Sorrows and Hyjal and guarded dry approaches for three Barrens quests. Preserve the exact original pins.
+
 ## 1.5.482 - 2026-11-29
 
 - Restore two verified objective routes in Ratchet and Alterac without moving the existing turn-ins.

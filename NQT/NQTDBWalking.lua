@@ -1451,6 +1451,41 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
 end
 -- Only use a nearby dry endpoint when the original pin has no usable cell.
 -- This gives directions to an approach, never an unverified final crossing.
+
+-- Only an exact, recorded, non-roaming hand-in may use these proof-backed dry anchors.
+local function certifiedTurnInAnchor(D,target,x,y)
+    local all=AT.NQTDB and AT.NQTDB.Q1CertifiedTurnInAnchors
+    if not all or D.cells~=67 or D.navigationBuild~=71139 or not D.endpointFlags2 then return end
+    local _,build=call(GetBuildInfo)
+    if build~="71139" then return end
+    local id,source=call(AT.GetWalkingNavigationID)
+    if not finite(id) or source=="waypoint" or source=="guide" or call(AT.IsQuestTurnInNavigation,id)~=true then return end
+    local r=all[id]
+    if not r or r[1]~=target.map or (x-r[2])^2+(y-r[3])^2>.65^2 then return end
+    local f=call(UnitFactionGroup,"player")
+    if r[5]~=0 and (f=="Alliance" and 1 or f=="Horde" and 2 or 0)~=r[5] then return end
+    local rows=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+    if not rows or #rows~=1 then return end
+    local o=rows[1]
+    if o[1]~=target.map or o[4]~=1 or o[5]~=r[4] or o[6]~=r[5] then return end
+    local w,ox,oy=project({map=o[1],x=o[2],y=o[3]})
+    if w~=D.world or (ox-r[2])^2+(oy-r[3])^2>.65^2 then return end
+    local step=TILE/D.cells
+    local i,j=floor(r[6]/step-D.tx*D.cells),floor(r[7]/step-D.ty*D.cells)
+    local m,_,layer,narrow=bits(D,i,j)
+    if not m or layer or narrow then return end
+    local h=factionHazards(D.world)
+    if h then
+        for ax=floor(math.min(x,r[6])/TILE),floor(math.max(x,r[6])/TILE) do
+            for ay=floor(math.min(y,r[7])/TILE),floor(math.max(y,r[7])/TILE) do
+                local field=h.buckets[bucket(ax,ay)]
+                if field and intersects(field,x,y,r[6],r[7]) then return end
+            end
+        end
+    end
+    return i,j
+end
+
 function api.WalkApproachPath(_,from,targets,callback,onWork)
     local D,sx,sy,witness=startCell(from)
     if not sx then return nil,"offmesh" end
@@ -1478,6 +1513,7 @@ function api.WalkApproachPath(_,from,targets,callback,onWork)
             if world==D.world then
                 local X,Y=floor(x/step-D.tx*D.cells),floor(y/step-D.ty*D.cells)
                 local mask,_,stacked,narrow=bits(D,X,Y)
+                local initial=#goals
                 if not stacked and (not mask or narrow) then
                     local closest={}
                     for i=X-2,X+2 do for j=Y-2,Y+2 do
@@ -1501,6 +1537,13 @@ function api.WalkApproachPath(_,from,targets,callback,onWork)
                         if #goals>=256 or p[3]>(sqrt(closest[1][3])+step/2)^2 then break end
                         local k=p[1]*stride+p[2]
                         if not seen[k] then seen[k]=true;goals[#goals+1]={p[1],p[2],index} end
+                    end
+                end
+                if not stacked and #goals==initial and #goals<256 then
+                    local i,j=certifiedTurnInAnchor(D,target,x,y)
+                    if i and connectedOrBridged(D,sx,sy,i,j) and approachSafe(D,h,target,i,j) then
+                        if cutSeparated(D,sx,sy,i,j) then hostileTarget=true
+                        else local k=i*stride+j; if not seen[k] then seen[k]=true;goals[#goals+1]={i,j,index} end end
                     end
                 end
             end

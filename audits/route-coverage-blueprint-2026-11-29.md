@@ -94,3 +94,9 @@ Separate objective data restores tested walks for quests #38, #633, #94897, #793
 ### v1.5.482: Ratchet and Alterac objectives
 
 Miner's Fortune (#896) now has verified dry objective routing from a recorded Ratchet origin to the Venture Co. Overseer area (2,410.77 yards in that replay). The Wharfmaster turn-in is still off the walking mesh; its existing waypoint is unchanged. Elixir of Suffering (#496, slot 2) can reach the verified Alterac collection point locally in 27.18 yards. The earlier Hillsbrad route and safe readied turn-in approach still pass unchanged.
+
+### v1.5.483: Verified hand-in approach and field routes
+
+- #873 reaches a verified dry hand-in approach (46.40 yards from the test origin, stopping 16.26 yards from the original NPC pin). The adapter is scoped to the exact quest, hand-in phase, actor, chart, faction rules and build 71139. Original pin stays intact. The staged paired replay preserved the geometry of all 989 prior successful routes.
+- #93430 and #95378 gain exact field objective routes. #6127 and #1535 keep exact water-sample pins and can lead to verified dry approaches; an approach does not imply the objective is already reached. #92684 adds a roaming-actor label but still requires live position for a route.
+- Scrimshank cave egress is not shipped. Offline geometry distinguishes the safe deep corridor from an overlapping upper floor. The available stock 2D chart cannot distinguish those floors, and the client has not been verified to expose trustworthy live Z.

@@ -9,6 +9,8 @@ AT.NQTDB=db
 -- CC BY 4.0 Forever NPC #13717 offer/take records in builds 70938/71139.
 -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf/1.60.1.71139/npcs.json
 db.RoamingTurnInIdentities={
+ -- Efficient Games, CC BY 4.0: exact 70790 and 71037 offers/takes span the same actor’s patrol.
+ [92684]={2521,252800,"Aamelia Windfield","Gustberry Lowlands",0},
  [7067]={1443,13717,"Centaur Pariah","Southern Desolace",0},
 }
 -- Exact positive prerequisites, verified from the observed Forever chain:
@@ -9086,4 +9088,32 @@ do
 local refs=db.ExactDuplicateApproaches
 refs[896]=refs[896] or {}
 refs[896][1]=refs[896][1] or {"item",5097,1,{{1413,.6156,.0553},{1413,.6188,.0535},{1413,.6167,.0494},{1413,.6153,.0452},{1413,.6188,.0312}},nil,380720}
+end
+
+
+do
+-- Exact 71139 local terrain witness: single unroofed dry span, reciprocal cardinal WALK.
+-- Original fixed NPC turn-in is not moved. Coordinates are independent replay evidence.
+AT.NQTDB.Q1CertifiedTurnInAnchors={
+ [873]={1413,-1352.1425685058528,-4051.9099483398277,3388,0,-1341.2935323383085,-4039.800995024876},
+}
+end
+
+
+do
+-- Efficient Games CC BY 4.0: observed quest-linked loot and objective credit, 70938/71037.
+-- Current 71139 catalog confirms the item and count.
+db.ObjectiveSpots[93430]=db.ObjectiveSpots[93430] or {}; db.ObjectiveSpots[93430][1]=db.ObjectiveSpots[93430][1] or {"item",258530,1,{{1435,0.5621,0.3151}},nil,466557}
+db.ObjectiveSpots[95378]=db.ObjectiveSpots[95378] or {}; db.ObjectiveSpots[95378][1]=db.ObjectiveSpots[95378][1] or {"item",273291,1,{{2482,0.4593,0.6842}},nil,470465}
+db.ObjectiveSpots[95378]=db.ObjectiveSpots[95378] or {}; db.ObjectiveSpots[95378][2]=db.ObjectiveSpots[95378][2] or {"item",273292,1,{{2482,0.4482,0.6921}},nil,472569}
+end
+
+
+do
+-- Efficient Games (https://efficient.games), CC BY 4.0. Exact game item-use/credit coordinates, preserved as pins.
+-- Gates prove a terrain approach to the water, not the final yards or quest completion.
+db.ExactDuplicateApproaches[6127]=db.ExactDuplicateApproaches[6127] or {}
+db.ExactDuplicateApproaches[6127][1]={"item",15843,1,{{1413,.4842,.1899}},nil,380443} -- 70790, item use 15842
+db.ExactDuplicateApproaches[1535]=db.ExactDuplicateApproaches[1535] or {}
+db.ExactDuplicateApproaches[1535][1]={"item",7769,1,{{1413,.442,.7689}},nil,381534} -- 70862, item use 7766
 end
