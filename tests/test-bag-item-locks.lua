@@ -3,7 +3,7 @@ local ctrl,shift,alt,inCombat=false,false,false,false
 local bank,visible={},{true}
 local ids={[0]={[1]="Item-6-1",[2]="Item-6-2"},[1]={[1]="Item-6-3"}}
 local region={}
-function region:SetSize(w,h)self.w=w end
+function region:SetSize(w,h)self.w,self.h=w,h end
 function region:SetPoint(...) self.pt={...} end
 function region:SetTexture(path) self.texture=path end
 function region:SetVertexColor(r,g,b)self.rgb={r,g,b} end
@@ -70,7 +70,7 @@ local capture=assert(active(first))
 assert(capture.pass[1]=="LeftButton" and not capture.art and not active(bankSlot))
 capture.handlers.OnClick(capture,"RightButton")
 local shield=assert(active(first))
-assert(shield.art.pt[1]=="TOPRIGHT" and shield.art.rgb[2]==1 and shield.art.texture:find("Lock"))
+assert(shield.art.w==19.5 and shield.art.h==19.5 and shield.art.pt[1]=="TOPRIGHT" and shield.art.rgb[2]==1 and shield.art.texture:find("Lock"))
 ctrl=false;event("MODIFIER_STATE_CHANGED","LCTRL")
 assert(active(first)==shield and not active(second))
 shield.handlers.OnClick(shield,"RightButton");shield.handlers.OnDragStart(shield);shield.handlers.OnReceiveDrag(shield)

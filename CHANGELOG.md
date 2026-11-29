@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.435 - 2026-11-29
+
+- Make the green locked-item corner icon 50% larger without changing lock behavior.
+
 ## 1.5.434 - 2026-11-29
 
 - Hide the stock friendly NPC level badge alongside the health bar.

@@ -91,7 +91,7 @@ local function shields(button)
         f:Hide()
     end
     local icon=block:CreateTexture(nil,"OVERLAY",nil,7)
-    icon:SetSize(13,13);icon:SetPoint("TOPRIGHT",block,"TOPRIGHT",-1,-1)
+    icon:SetSize(19.5,19.5);icon:SetPoint("TOPRIGHT",block,"TOPRIGHT",-1,-1)
     icon:SetTexture("Interface\\Buttons\\LockButton-Locked-Up")
     icon:SetVertexColor(.33,1,.38)
     local row={toggle=toggle,block=block}
