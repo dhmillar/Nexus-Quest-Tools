@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.478 - 2026-11-29
+
+- Restore five verified standalone quest objective routes and three tested returns: quests #496, #552, #4292, #94615 and #96255.
+
 ## 1.5.477 - 2026-11-29
 
 - Add four verified walking links covering 40 formerly unreachable Silverpine and central Feralas map-pin replays, without moving the selected pin or relaxing terrain and faction checks.

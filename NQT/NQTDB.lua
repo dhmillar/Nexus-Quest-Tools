@@ -8859,3 +8859,26 @@ do
   r.rows[#r.rows+1]={-492,18,-491,15, {{-3911.458333333,146.875000000},{-3911.458333333,138.541666667},{-3905.208333333,138.541666667},{-3905.208333333,136.458333333},{-3903.125000000,136.458333333},{-3903.125000000,123.958333333},{-3905.208333333,123.958333333}}, nil, {8123,8263}, {{-546,-39,-437,72},{-546,-39,-437,72}}}
  end
 end
+
+-- Historical Efficient Games CC BY 4.0 70790/70888/71037 exact corpse and credit.
+-- Latest 71139 matches exact objective IDs, item IDs and quantities.
+-- Positive actor witnesses and dry terrain are verified for these exact sites.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf
+do
+local refs=db.ExactDuplicateApproaches
+refs[552]=refs[552] or {}
+refs[552][1]=refs[552][1] or {"item",3708,1,{{1424,0.4638,0.3302}},nil,380523}
+refs[4292]=refs[4292] or {}
+refs[4292][1]=refs[4292][1] or {"item",11510,1,{{1449,0.7909,0.5003}},nil,383244}
+refs[496]=refs[496] or {}
+refs[496][2]=refs[496][2] or {"item",3477,1,{{1424,0.6533,0.0625}},nil,380600}
+end
+
+-- Numerically exact observed objective credit, same floor and map.
+-- Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0.
+-- 94615: 70862/71091 typed criterion and 71139 credit at Wheeler's Grange.
+-- 96255: 71091 typed criterion and creature death within 1.44 yd of credit.
+db.ExactDuplicateApproaches[94615] = db.ExactDuplicateApproaches[94615] or {}
+db.ExactDuplicateApproaches[94615][1] = {"item",267223,1,{{2548,.5422,.7792}},nil,469543}
+db.ExactDuplicateApproaches[96255] = db.ExactDuplicateApproaches[96255] or {}
+db.ExactDuplicateApproaches[96255][1] = {"monster",264306,1,{{2482,.4069,.7851}},nil,472650}

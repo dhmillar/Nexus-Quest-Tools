@@ -63,3 +63,11 @@ Validate the shard files with `node tools/check-quest-route-shards.cjs NQT q0.js
 Four verified reciprocal dry links in Forever build 71139 close isolated terrain pockets: two in Silverpine and two in central Feralas. The 40 targeted replay cases now find a walking path on both map renderers and preserve the exact selected waypoint. The same replay failed before the data change. The staged baseline comparison left 592 existing route replays unchanged. On the release source, the shared world map, minimap, surveyed pin seams, Tanaris/Un'Goro, and Feralas suites passed, including wrong-floor, cliff, unavailable projection, and hostile-area controls.
 
 This does not add an Arathi/Hinterlands, Alterac/Silverpine, or Mulgore/Feralas mainland shortcut and does not cover unmapped cave floors. It is independent of OpenMap's in-combat pin input error.
+
+### v1.5.478: Verified quest objectives and return legs
+
+- #552 and #4292: standalone objective and return paths traced in both directions without Blizzard objective points.
+- #496, objective 2: exact outbound to the witnessed location; return verified to the safe approach at Lydon, not an exact endpoint.
+- #94615 and #96255: matched exact objective identity and verified walkable objective approaches. Negative controls reject unrelated or already completed objectives; no inferred cave floor or invented shortcut.
+
+These are five verified objective fixes, not a complete census of all routes for those quests. The replay exercises the actual quest resolver and standalone walking engine and uses simulated client inputs.
