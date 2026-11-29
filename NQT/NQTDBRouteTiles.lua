@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- Derived from Shortest Path Forever v1.50.1 by cjber and contributors.
+-- Derived from Shortest Path Forever v1.51.1 by cjber and contributors.
 -- https://github.com/cjber/shortest-path-forever ; source and license details in RouteData.Notice.md.
 -- NQT conversion: dry reciprocal base steps only. This module contains derived grid facts, not upstream code.
 local _,AT=...

@@ -2,7 +2,7 @@
 const fs=require("node:fs"), z=require("node:zlib"), path=require("node:path");
 const [src,out,arg,...extra]=process.argv.slice(2);
 const version = extra.find(a=>a.startsWith("--source-version="))?.split("=")[1] ?? "1.49.2";
-if(!["1.49.2","1.50.1"].includes(version))throw Error("unsupported source release");
+if(!["1.49.2","1.50.1","1.51.1"].includes(version))throw Error("unsupported source release");
 const transit=extra.includes("--layer-transit");
 const centerline=extra.includes("--centerline");
 const flags2=extra.includes("--separate-transit-flags");
@@ -10,11 +10,12 @@ const explain=extra.find(a=>!a.startsWith("--"));
 if(centerline&&!transit||flags2&&!centerline)throw Error("centerline requires transit guards");
 const world=arg===undefined?2991:Number(arg);
 if(![0,1,2991].includes(world))throw Error("unsupported world");
+if(version==="1.51.1")require("node:child_process").execFileSync(process.execPath,[path.join(__dirname,"verify-spf-nav-source.cjs"),src,version]);
 const prefix="Nav"+world;
 const A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const text=fs.readFileSync(path.join(src,prefix+".lua"),"utf8");
 const build=+text.match(/Source: local wowf 1\.60\.1\.(\d+),/)?.[1];
-if(build!==(version==="1.50.1"?71139:71037))throw Error("unexpected terrain build for source release");
+if(build!==(version==="1.49.2"?71037:71139))throw Error("unexpected terrain build for source release");
 const readField=k=>+text.match(new RegExp("\\b"+k+"\\s*=\\s*(-?\\d+)\\s*,"))?.[1];
 const [cx,cy,nx,ny,n,h]=["cx0","cy0","nx","ny","cells","zstep"].map(readField);
 if(!text.includes("ShortestPathForeverPathData["+world+"]")||readField("format")!==4||readField("floorFormat")!==1||

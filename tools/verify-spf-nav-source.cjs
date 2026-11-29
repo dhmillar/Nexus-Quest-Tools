@@ -1,6 +1,10 @@
 const fs=require("fs"),crypto=require("crypto"),path=require("path");
-const ref=Object.fromEntries(fs.readFileSync(path.join(__dirname,"spf-1.50.1-nav-blobs.tsv"),"utf8").trim().split(/\r?\n/).map(row=>row.split("\t")));
-const dir=process.argv[2];
+const [dir, version = "1.50.1"] = process.argv.slice(2);
+if (!dir || !["1.50.1", "1.51.1"].includes(version)) throw Error("usage: verify-spf-nav-source.cjs NAV_DIR [1.50.1|1.51.1]");
+const rows=fs.readFileSync(path.join(__dirname,"spf-"+version+"-nav-blobs.tsv"),"utf8").trim().split(/\r?\n/).map(row=>row.split("\t"));
+if (rows.some(([file,hash])=>!/^Nav\/Nav(?:0|1|2991)(?:_\d+)?\.lua$/.test(file) || !/^[0-9a-f]{40}$/.test(hash)) || new Set(rows.map(([f])=>f)).size!==rows.length) throw Error("invalid pinned blob manifest");
+const ref=Object.fromEntries(rows);
+
 let failed=[];
 const names=fs.readdirSync(dir).filter(f=>/^Nav(?:0|1|2991)(?:_\d+)?\.lua$/.test(f));
 if(names.length!==Object.keys(ref).length || Object.keys(ref).some(p=>!names.includes(path.basename(p))))throw Error("source file set mismatch");
