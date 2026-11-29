@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.487 - 2026-11-29
+
+- Shorten a verified Mulgore to Stonetalon pin route by 56 percent while preserving the original destination and faction-safe fallback.
+
 ## 1.5.486 - 2026-11-29
 
 - Keep Level Guide starts and chains counters visible when there are no confirmed offers. Add four verified quest objective paths in Mulgore and Felwood.

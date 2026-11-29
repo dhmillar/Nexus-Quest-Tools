@@ -113,3 +113,7 @@ Seven independently verified walkable ground connectors restore 44 previously un
 ### v1.5.486: Verified Mulgore and Felwood objective sites
 
 New walking destinations for Mazzranache (#766, three verified collection slots) and A Husband's Last Battle (#6162, one). Coverage is for the stated objective sites and scoped replay origins, not the full surrounding regions.
+
+### v1.5.487: Northern Mulgore to Stonetalon detour reduction
+
+For one narrowly scoped pair of 71139 endpoint cells, signed dry corridor evidence shortens the verified native-pin route from 5,539.250 to 2,413.622 yards (56.4%). Both directions and factions retain their exact selected pins on both maps. If the shorter route is blocked by a faction rule, the prior legal route remains. In the staged 536-row A/B, 532 outcomes are unchanged and four intended cases improve. No wider chart coverage or indoor cave support is implied.
