@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.460 - 2026-11-29
+
+- Keep Rank Quest Current Zone from importing foreign quests through stale map pins or pickup history. Add verified walking coverage for quest objectives and map pins across Arathi, Hillsbrad, Mulgore, Shen’dralas, Durotar and the Barrens.
+
 ## 1.5.459 - 2026-11-29
 
 - Count only confirmed pickup offers in Level Guide, respecting faction, race, class, level, prerequisites and completion. Keep held quests, turn-ins and catalog counts separate.

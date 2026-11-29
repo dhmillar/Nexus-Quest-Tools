@@ -53,7 +53,9 @@ local function zone(map)
     end
 end
 local function playerZone()
-    return zone(call(M and M.GetBestMapForUnit,"player"))
+    local map=call(M and M.GetBestMapForUnit,"player")
+    local area,name=zone(map)
+    return area,name,map
 end
 local function mapName(map)
     return field(call(M and M.GetMapInfo,map),"name")
@@ -85,8 +87,11 @@ local function nearbyPOIs(zoneID)
     if is(source,"table") then
         for _,p in ipairs(source) do
             local qid,x,y=field(p,"questID"),field(p,"x"),field(p,"y")
-            if id(qid) and is(x,"number") and is(y,"number") and x>=0 and x<=1 and y>=0 and y<=1
-                and (x~=0 or y~=0) then ids[qid]=true end
+            local map=field(p,"uiMapID") or field(p,"mapID")
+            local belongs=field(p,"isMapTransition")~=true and (not id(map) or map==zoneID or zone(map)==zoneID)
+            if belongs and field(p,"isQuestStart")~=true
+                and id(qid) and is(x,"number") and is(y,"number") and x>=0 and x<=1 and y>=0 and y<=1
+                and (x~=0 or y~=0) then ids[qid]=p end
         end
     end
     return ids
@@ -300,7 +305,7 @@ local function nativeZoneNames()
     return names
 end
 
-local function build(zoneID,zoneName)
+local function build(zoneID,zoneName,playerMap)
     local result={zones={},rows={},dungeons={},current=zoneID,total=0}
     if not Q then return result end
     local zonesByName,associated={},{}
@@ -312,7 +317,7 @@ local function build(zoneID,zoneName)
     for key,value in pairs(nativeZoneNames()) do zonesByName[key]=value end
     local poi=nearbyPOIs(zoneID)
     local nameIndex=nativeDungeonIndex()
-    local rawMap=call(M and M.GetBestMapForUnit,"player")
+    local rawMap=playerMap or call(M and M.GetBestMapForUnit,"player")
     local instanceMap,instanceName,insideDungeon=playerDungeon(rawMap)
     local insidePOI=instanceMap and nearbyPOIs(instanceMap) or {}
     if instanceMap and id(rawMap) and rawMap~=instanceMap then
@@ -444,6 +449,41 @@ local function build(zoneID,zoneName)
     end
     if insideDungeon then
         result.currentDungeon=(instanceName and result.dungeons[instanceName]) or {name=instanceName or "Dungeon",rows={}}
+    elseif zoneID then
+        -- Unlike the explicit browsing buckets, Current must not import a
+        -- foreign log section through an acceptance history or a projected POI.
+        local localRows={key=zoneID,name=zoneName or mapName(zoneID) or "Zone",rows={}}
+        result.currentOutdoor=localRows
+        local function coordinates(x,y)
+            return is(x,"number") and is(y,"number") and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
+        end
+        for qid,membership in pairs(result.zones[zoneID].rows) do
+            local row=membership.row
+            local category=is(row.header,"string") and zonesByName[row.header]
+            local nativeMap=zone(call(Q.GetQuestUiMapID,qid,false))
+            local foreign=category and category~=zoneID
+                or nativeMap and nativeMap~=zoneID
+                or row.destination and row.destination~=zoneID and category~=zoneID and row.origin~=zoneID
+            local exactLocal=false
+            if foreign and not row.partyOnly then
+                if row.complete then
+                    local m,x,y=call(AT.GetReadyQuestTurnInPoint,qid,zoneID)
+                    exactLocal=zone(m)==zoneID and coordinates(x,y)
+                else
+                    local m,x,y=call(Q.GetNextWaypoint,qid)
+                    exactLocal=zone(m)==zoneID and coordinates(x,y)
+                    -- A POI returned for a requested map may be projected from
+                    -- the active world map. Only an explicit local record
+                    -- can override a known foreign category.
+                    local p=poi[qid]
+                    local pm=field(p,"uiMapID") or field(p,"mapID")
+                    if not exactLocal and id(pm) and zone(pm)==zoneID and field(p,"inProgress")==true then
+                        exactLocal=true
+                    end
+                end
+            end
+            if not foreign or exactLocal then localRows.rows[qid]=membership end
+        end
     end
     return result
 end
@@ -611,10 +651,10 @@ function Share.attempt(q,title,memberGUID)
 end
 
 function Share.snapshot(scope,includePending)
-    local z,name=playerZone()
+    local z,name,map=playerZone()
     if logCache and not logCache.full then logDirty=true end
-    local snapshot=build(z,name)
-    local bucket=snapshot.currentDungeon or snapshot.zones[z]
+    local snapshot=build(z,name,map)
+    local bucket=snapshot.currentDungeon or snapshot.currentOutdoor
     local roster,rows,unknown=Share.roster(),{},false
     for q,row in pairs(snapshot.rows) do
         local matches=scope=="all" or scope=="dungeons" and row.dungeon or scope=="zone" and bucket and bucket.rows[q]
@@ -2120,7 +2160,7 @@ local function arrangeZonesMenu(theme,offset,allZones,itemCount)
     for _,bucket in pairs(model.dungeons) do
         allDungeonCount=allDungeonCount+ownedCount(bucket,seenDungeons)
     end
-    local counts={ownedCount(model.currentDungeon or model.zones[model.current]),model.total,allDungeonCount}
+    local counts={ownedCount(model.currentDungeon or model.currentOutdoor),model.total,allDungeonCount}
     local choices={not selectedDungeon and not viewedZone,allZones,selectedDungeon==ALL_DUNGEONS}
     for i,option in ipairs(hud.scopeRows) do
         option:ClearAllPoints()
@@ -2344,7 +2384,8 @@ local function arrange()
     if selectedDungeon and selectedDungeon~=ALL_DUNGEONS and not model.dungeons[selectedDungeon] then selectedDungeon=nil end
     local allZones=not selectedDungeon and viewedZone==ALL_ZONES
     local currentDungeonView=not selectedDungeon and not viewedZone and model.currentDungeon
-    local selected=selectedDungeon and model.dungeons[selectedDungeon] or currentDungeonView or model.zones[viewedZone] or model.zones[model.current]
+    local selected=selectedDungeon and model.dungeons[selectedDungeon] or currentDungeonView
+        or model.zones[viewedZone] or model.currentOutdoor
     if selectedDungeon==ALL_DUNGEONS then
         selected={key=ALL_DUNGEONS,name="All Dungeons",rows={}}
         for _,dungeon in pairs(model.dungeons) do
@@ -2461,7 +2502,10 @@ local function arrange()
     if automaticTurnIn and completedView and not searching and not viewedZone and not selectedDungeon then
         local row=model.rows[automaticTurnIn]
         if row and readyToTurnIn(row) and not (selected and selected.rows[automaticTurnIn]) then
-            entries[#entries+1]={row=row,kind="unassigned"}
+            local m=call(AT.GetReadyQuestTurnInPoint,automaticTurnIn,model.current)
+            if not model.currentOutdoor or zone(m)==model.current then
+                entries[#entries+1]={row=row,kind="unassigned"}
+            end
         end
     end
     table.sort(entries,function(a,b)
@@ -2875,18 +2919,19 @@ function AT.RefreshQuestHUD()
         popupOpen,toolbarOpen,shareOpen=false,false,false; stopSharing(); if Share.window then Share.window:Hide() end; selectedDungeon=nil; hud:Hide(); observedObjectives,highlights,partyRetained,partyTurnedIn={},{},{},{}; stopQuestHover(); AT.SyncBlizzardQuestHUD(); return
     end
     local wasShown=hud:IsShown()
-    local pos,name=playerZone()
-    local _,dungeon,insideDungeon=playerDungeon(call(M and M.GetBestMapForUnit,"player"))
+    local pos,name,rawMap=playerZone()
+    local _,dungeon,insideDungeon=playerDungeon(rawMap)
     local instanceKey=insideDungeon and (dungeon or true)
     if pos~=currentZone or instanceKey~=currentDungeon then
         currentZone,currentDungeon=pos,instanceKey
         if viewedZone~=ALL_ZONES then viewedZone=nil end
+        if selectedDungeon~=ALL_DUNGEONS then selectedDungeon=nil end
         popupOpen=false
         hud.zoneMenuScroll:SetVerticalScroll(0)
         hud.scroll:SetVerticalScroll(0)
     end
     local perf=AT.PerfBegin and AT.PerfBegin()
-    model=build(pos,name)
+    model=build(pos,name,rawMap)
     if hover and tooltipTicker and call(AT.IsQuestPartyProgressActive)~=true then stopQuestHover() end
     refreshHighlights(true)
     hud.body:SetShown(not AT.db.questHUDCollapsed)

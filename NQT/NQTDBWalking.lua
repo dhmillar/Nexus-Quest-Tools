@@ -970,6 +970,56 @@ function api.WalkPath(_,from,to,callback,onWork)
     if not ok then return nil,"unreachable" end
     return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours)
 end
+-- Direction is a search order, never a new terrain edge. Ordinary dry
+-- group adjacency, contours and faction cuts used here are reciprocal.
+local function reverseWitness(D,from,to,sx,sy,tx,ty,build)
+    local all=AT.NQTDB and AT.NQTDB.MapPinReverseSearch
+    local current=all and all[D.world]
+    if not current or current.build~=build or D.navigationBuild~=tonumber(build)
+        or D.cells~=67 or not D.endpointFlags2 then return false end
+    local X,Y=D.tx*D.cells,D.ty*D.cells
+    for _,r in ipairs(current.rows or {}) do
+        if r[1]==from.map and r[2]==to.map and r[4]==sx+X and r[5]==sy+Y
+            and r[6]==tx+X and r[7]==ty+Y
+            and component(D,sx,sy)==r[3] and component(D,tx,ty)==r[3] then return true end
+    end
+    return false
+end
+
+local function solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork)
+    local stopped,job=false,nil
+    job=beginPath(D,tx,ty,sx,sy,to,{from},function(path,why)
+        if stopped then return end
+        if not path then
+            -- This proved orientation is a preference only. If its search
+            -- now exhausts a budget, preserve the normal caller's attempt.
+            if why=="budget" then job=beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork)
+            else callback(nil,why) end
+            return
+        end
+        local n=#path.waypoints
+        local points,costs={},{}
+        local function copy()
+            if stopped then return end
+            if onWork then onWork() end
+            for _=1,64 do
+                if n<1 then
+                    path.waypoints,path.cumulativeYards=points,costs
+                    callback(path)
+                    return
+                end
+                points[#points+1]=path.waypoints[n]
+                costs[#costs+1]=path.yards-path.cumulativeYards[n]
+                n=n-1
+            end
+            C_Timer.After(0,copy)
+        end
+        copy()
+    end,nil,onWork)
+    return function() stopped=true;if job then job() end end
+end
+
+
 -- Exact manual pins can span several independently proven terrain gates.
 -- Solve each same-component foot leg with its own existing atlas/budget.
 -- The user and pin are never moved to an intermediate anchor.
@@ -978,11 +1028,18 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
     local db=AT.NQTDB and AT.NQTDB.MapPinDryLinks
     local domain=D and db and db[D.world]
     local _,build=call(GetBuildInfo)
-    if not (domain and type(domain.charts)=="table" and from and to
+    local domainOK=domain and type(domain.charts)=="table" and from and to
         and domain.charts[from.map] and domain.charts[to.map] and domain.build==build
-        and D.navigationBuild==tonumber(build) and D.cells==67 and D.endpointFlags2) then
-        return api.WalkPath(owner,from,to,callback,onWork)
+        and D.navigationBuild==tonumber(build) and D.cells==67 and D.endpointFlags2
+    local allowReverse
+    local byWorld=AT.NQTDB and AT.NQTDB.MapPinReverseSearch
+    local config=D and byWorld and byWorld[D.world]
+    if config and config.build==build and from and to then
+        for _,r in ipairs(config.rows or {}) do
+            if r[1]==from.map and r[2]==to.map then allowReverse=true;break end
+        end
     end
+    if not (domainOK or allowReverse) then return api.WalkPath(owner,from,to,callback,onWork) end
     local saved=verified[from]
     local _,sx,sy=startCell(from)
     local tx,ty=transform(D,to,false)
@@ -993,6 +1050,13 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         return api.WalkPath(owner,from,to,callback,onWork)
     end
     if not (sx and tx) then return existing() end
+    if allowReverse and reverseWitness(D,from,to,sx,sy,tx,ty,build) then
+        local h=factionHazards(D.world)
+        if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty)
+            or cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
+        return solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork)
+    end
+    if not domainOK then return existing() end
     local startGroup,goalGroup=component(D,sx,sy),component(D,tx,ty)
     if not startGroup or not goalGroup or startGroup==goalGroup then return existing() end
     local h,side=factionHazards(D.world),playerSide()

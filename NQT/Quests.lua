@@ -1226,7 +1226,7 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
             local only=b[1]
             local marked=matches==1 and exact or nil
             if not marked and not entry.requireIdentity and not matches and #b==1 and counts[key]==1
-                and not only.blocked and not only.typed then marked=only end
+                and not only.blocked and not only.typed and (not validID(r[6]) or not only.invalidRecord and not only.record) then marked=only end
             if marked and (marked.unfinished or byObjective) then
                 for _,p in ipairs(r[4]) do
                     if xyValid(p[2],p[3]) then
@@ -1333,15 +1333,27 @@ local function liveQuestMonster(id,map,ctx)
     if not template or type(template[10])~="table" or not isType(live,"table") then return end
     local wanted={}
     for _,o in ipairs(live) do
-        if field(o,"type")=="monster" and field(o,"finished")==false then
-            local entity,invalid=liveObjectiveID(id,o,"monster")
+        local kind=field(o,"type")
+        if (kind=="monster" or kind=="item") and field(o,"finished")==false then
+            local entity,invalid=liveObjectiveID(id,o,kind)
             local required=field(o,"numRequired")
             if entity and not invalid and validID(required) then
                 local matches=0
                 for _,r in ipairs(template[10]) do
-                    if r[1]==1 and r[2]==entity and r[3]==required then matches=matches+1 end
+                    if r[1]==(kind=="item" and 2 or 1) and r[2]==entity and r[3]==required then matches=matches+1 end
                 end
-                if matches==1 then wanted[entity]=true end
+                if matches==1 then
+                    if kind=="monster" then wanted[entity]=true
+                    else
+                        -- Only Forever-observed corpse drops for this exact held quest+item.
+                        -- Never infer a monster from the name of a vendor, object or quest item.
+                        local sources=AT.ObservedQuestCorpseSources and AT.ObservedQuestCorpseSources[id]
+                        local npcs=sources and sources[entity]
+                        if type(npcs)=="table" and #npcs<=16 then
+                            for _,npc in ipairs(npcs) do if validID(npc) then wanted[npc]=true end end
+                        end
+                    end
+                end
             end
         end
     end

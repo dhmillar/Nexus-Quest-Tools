@@ -7474,3 +7474,100 @@ r[99141]=r[99141] or {}
 r[99141][1]=r[99141][1] or {"item",286200,1,{{1420,.5822,.5156},{1420,.5816,.5151}},nil,479429}
 r[99141][2]=r[99141][2] or {"item",286201,1,{{1420,.6532,.6018},{1420,.6526,.6011}},nil,479430}
 end
+
+-- Separated in-game charts: use the successful reciprocal search order
+-- only for the observed Mulgore to Shen'dralas native pin cell pair.
+-- Same world, prevalidated ordinary dry component; no new route or Z.
+db.MapPinReverseSearch={[1]={build="71139",rows={{1412,2652,5422,-386,8,-363,75}}}}
+
+
+-- Efficient Games (https://efficient.games), CC BY 4.0; pinned same-build typed quest, creature and objective credit at each witnessed site.
+db.ExactDuplicateApproaches[527]=db.ExactDuplicateApproaches[527] or {}
+db.ExactDuplicateApproaches[527][3]={"monster",232,1,{{1424,0.3274,0.3571}},nil,381337} -- 1.60.1.70790; source NPC #232
+db.ExactDuplicateApproaches[323]=db.ExactDuplicateApproaches[323] or {}
+db.ExactDuplicateApproaches[323][2]={"monster",787,3,{{1431,0.1553,0.3624}},nil,380324} -- 1.60.1.70938; source NPC #787
+db.ExactDuplicateApproaches[255]=db.ExactDuplicateApproaches[255] or {}
+db.ExactDuplicateApproaches[255][2]={"monster",1180,4,{{1432,0.7275,0.2474}},nil,380215} -- 1.60.1.70959; source NPC #1180
+db.ExactDuplicateApproaches[963]=db.ExactDuplicateApproaches[963] or {}
+db.ExactDuplicateApproaches[963][1]={"item",5382,1,{{1439,0.4366,0.5977}},nil,380826} -- 1.60.1.71037; source NPC #3667
+db.ExactDuplicateApproaches[95379]=db.ExactDuplicateApproaches[95379] or {}
+db.ExactDuplicateApproaches[95379][1]={"monster",260440,1,{{2482,0.4899,0.6912}},nil,470467} -- 1.60.1.71037; source NPC #260440
+
+-- CC BY 4.0 Efficient Games https://efficient.games/. Exact item credit and corroborated NPC observations.
+do
+local refs=db.ExactDuplicateApproaches
+refs[1205]=refs[1205] or {}; refs[1205][1]=refs[1205][1] or {"item",5945,1,{{1445,0.4633,0.5517}},nil,381287}
+end
+
+-- CC BY 4.0 Efficient Games https://efficient.games/. Exact item credit and corroborated NPC observations.
+do
+local refs=db.ExactDuplicateApproaches
+refs[1373]=refs[1373] or {}; refs[1373][1]=refs[1373][1] or {"item",6190,1,{{1435,0.6555,0.2023}},nil,381229}
+refs[1713]=refs[1713] or {}; refs[1713][1]=refs[1713][1] or {"item",6894,1,{{1416,0.8066,0.6153}},nil,381796}
+refs[92317]=refs[92317] or {}; refs[92317][1]=refs[92317][1] or {"item",272973,1,{{2482,0.2269,0.5126}},nil,472526}
+refs[99257]=refs[99257] or {}; refs[99257][1]=refs[99257][1] or {"item",286647,1,{{2652,0.4482,0.3576}},nil,479766}
+end
+
+-- Efficient Games (https://efficient.games) CC BY 4.0: Forever data, builds 70840, 70938 and 70790 respectively.
+-- 529: quest 380626 is an actual kill per Q529 native log; exact 2404 NPC presence at same point as the kill.
+-- Also exact recovered shipment 3564 (object 1736) at third credit. Second kill already available on release.
+-- 91733: exact typed current quest-row / named objects and actual observed same-index pickup positions.
+-- 929: exact use of provided Jade Phial 5619, spell 6609, progressed 380692 at same coordinates as observed gain.
+do
+local r=db.ExactDuplicateApproaches
+r[529]=r[529] or {}
+r[529][1]=r[529][1] or {"monster",2404,1,{{1424,.3356,.4453}},nil,380626}
+r[529][3]=r[529][3] or {"item",3564,1,{{1424,.3205,.4572}},nil,380628}
+r[91733]=r[91733] or {}
+r[91733][1]=r[91733][1] or {"item",247817,1,{{1429,.7679,.8262}},nil,463348}
+r[91733][2]=r[91733][2] or {"item",247813,1,{{1429,.7447,.7635}},nil,463349}
+r[91733][3]=r[91733][3] or {"item",247818,1,{{1429,.7717,.8686}},nil,463350}
+local u=db.TargetedItemApproaches
+u[929]=u[929] or {}
+u[929][1]=u[929][1] or {"item",5639,1,{{1438,.6335,.5818}},5619,380692}
+end
+
+
+-- BEGIN 71139 Arathi-Hillsbrad dry link for native pins
+do
+ db.MapPinDryLinks=db.MapPinDryLinks or {}
+ local r=db.MapPinDryLinks[0]
+ if not r then r={build="71139",charts={},rows={}};db.MapPinDryLinks[0]=r end
+ if r.build=="71139" then
+  r.charts[1417]=true; r.charts[1424]=true
+  r.rows[#r.rows+1]={-191,-228,-194,-228, {{-1515.625000000,-1811.458333333},{-1540.625000000,-1811.458333333}}, nil, {10661,12686}, {{-289,-332,-66,-57},{-289,-332,-66,-57}}}
+ end
+end
+-- END Arathi-Hillsbrad dry link for native pins
+
+
+
+-- BEGIN 71139 Durotar / Barrens dry relay for native pins
+do
+ db.MapPinDryLinks=db.MapPinDryLinks or {}
+ local r=db.MapPinDryLinks[1]
+ if not r then r={build="71139",charts={},rows={}};db.MapPinDryLinks[1]=r end
+ if r.build=="71139" then
+  r.charts[1411]=true; r.charts[1413]=true
+  r.rows[#r.rows+1]={108,-520,109,-525, {{863.541666667,-4134.375000000},{686.458333333,-4134.375000000},{686.458333333,-4130.208333333},{646.875000000,-4130.208333333},{646.875000000,-4036.458333333},{798.958333333,-4036.458333333},{798.958333333,-4038.541666667},{801.041666667,-4038.541666667},{801.041666667,-4040.625000000},{805.208333333,-4040.625000000},{805.208333333,-4053.125000000},{848.958333333,-4053.125000000},{848.958333333,-4051.041666667},{851.041666667,-4051.041666667},{851.041666667,-4048.958333333},{853.125000000,-4048.958333333},{853.125000000,-4040.625000000},{886.458333333,-4040.625000000},{886.458333333,-4042.708333333},{888.541666667,-4042.708333333},{888.541666667,-4044.791666667},{890.625000000,-4044.791666667},{890.625000000,-4046.875000000},{892.708333333,-4046.875000000},{892.708333333,-4048.958333333},{894.791666667,-4048.958333333},{894.791666667,-4051.041666667},{896.875000000,-4051.041666667},{896.875000000,-4057.291666667},{919.791666667,-4057.291666667},{919.791666667,-4059.375000000},{921.875000000,-4059.375000000},{921.875000000,-4061.458333333},{923.958333333,-4061.458333333},{923.958333333,-4063.541666667},{936.458333333,-4063.541666667},{936.458333333,-4065.625000000},{938.541666667,-4065.625000000},{938.541666667,-4067.708333333},{944.791666667,-4067.708333333},{944.791666667,-4069.791666667},{946.875000000,-4069.791666667},{946.875000000,-4071.875000000},{948.958333333,-4071.875000000},{948.958333333,-4171.875000000},{892.708333333,-4171.875000000},{892.708333333,-4173.958333333},{890.625000000,-4173.958333333},{890.625000000,-4176.041666667},{871.875000000,-4176.041666667}}, nil, {5422,13632}, {{26,-620,238,-336},{26,-620,238,-336}}}
+ end
+end
+-- END Durotar / Barrens dry relay for native pins
+
+
+-- Efficient Games CC BY 4.0: exact historical objective credit and confirmed mob source,
+-- exact typed record retained in Forever build 71139; ground qualified on shipped mesh.
+do
+local refs=db.ExactDuplicateApproaches
+refs[692]=refs[692] or {}
+refs[692][1]=refs[692][1] or {"item",4518,1,{{1418,0.5359,0.8195},{1418,0.5335,0.8171}},nil,380663}
+refs[692][2]=refs[692][2] or {"item",4519,1,{{1418,0.5338,0.8093},{1418,0.533,0.8057}},nil,380664}
+refs[692][3]=refs[692][3] or {"item",4520,1,{{1418,0.5366,0.8388}},nil,380665}
+refs[756]=refs[756] or {}
+refs[756][1]=refs[756][1] or {"item",4801,6,{{1412,0.5873,0.6089},{1412,0.5358,0.6005},{1412,0.5597,0.509},{1412,0.5501,0.5035},{1412,0.5574,0.4992}},nil,380907}
+refs[756][2]=refs[756][2] or {"item",4802,6,{{1412,0.5612,0.5912},{1412,0.5435,0.5659},{1412,0.5472,0.5582}},nil,380908}
+refs[780]=refs[780] or {}
+refs[780][1]=refs[780][1] or {"item",4848,8,{{1412,0.558,0.875},{1412,0.5614,0.865},{1412,0.5509,0.86},{1412,0.5475,0.8609},{1412,0.6081,0.7917}},nil,380629}
+refs[780][2]=refs[780][2] or {"item",4849,8,{{1412,0.558,0.875},{1412,0.5519,0.8691},{1412,0.5509,0.86},{1412,0.5475,0.8609},{1412,0.6081,0.7917}},nil,380630}
+
+end

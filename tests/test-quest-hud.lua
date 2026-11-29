@@ -3319,3 +3319,71 @@ end
 
 
 
+
+do
+    local oldMap,oldChildren,oldUIMap=C_Map.GetMapInfo,C_Map.GetMapChildrenInfo,C_QuestLog.GetQuestUiMapID
+    local oldPOI,oldWaypoint,oldReady=C_QuestLog.GetQuestsOnMap,C_QuestLog.GetNextWaypoint,C_QuestLog.ReadyForTurnIn
+    local oldBuildReady=AT.IsQuestReadyForTurnIn
+    local oldFinish=AT.GetReadyQuestTurnInPoint
+    local nEntries,getEntry=C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo
+    C_QuestLog.GetNumQuestLogEntries=function()return #entries end
+    C_QuestLog.GetInfo=function(i)return entries[i] end
+    local log,origins=entries,AT.char.zoneQuestOrigins
+    local feralas,ungoro=1444,1449
+    C_Map.GetMapInfo=function(m)
+        if m==feralas then return {mapType=3,name="Feralas",parentMapID=1414} end
+        if m==ungoro then return {mapType=3,name="Un'Goro Crater",parentMapID=1414} end
+        if m==998 then return {mapType=5,name="Cave",parentMapID=feralas} end
+        return oldMap(m)
+    end
+    C_Map.GetMapChildrenInfo=function()
+        return {{mapID=feralas,name="Feralas"},{mapID=ungoro,name="Un'Goro Crater"}}
+    end
+    entries={{isHeader=true,title="Un'Goro Crater"},{questID=700001,title="Remote stale POI"},
+        {questID=700002,title="Cross-zone but local work"},{questID=700003,title="Projected transition"},
+        {questID=700004,title="Finish only in Un'Goro"},{questID=700005,title="Finish here in Feralas"},
+        {isHeader=true,title="Feralas"},{questID=700006,title="Feralas log fallback"},
+        {isHeader=true,title="Miscellaneous"},{questID=700007,title="POI only, mismatched chart"}}
+    AT.char.zoneQuestOrigins={[700001]=feralas,[700004]=feralas,[700005]=feralas}
+    C_QuestLog.GetNextWaypoint=function(q)
+        if q==700001 or q==700004 or q==700005 then return ungoro,.42,.61 end
+        if q==700002 then return 998,.45,.51 end
+    end
+    C_QuestLog.GetQuestsOnMap=function(m)
+        if m==feralas then
+            return {{questID=700001,x=.2,y=.3,inProgress=true},
+                {questID=700003,x=.2,y=.3,inProgress=true,isMapTransition=true,uiMapID=feralas},
+                {questID=700007,x=.2,y=.3,inProgress=true,uiMapID=ungoro}}
+        end
+        return {}
+    end
+    C_QuestLog.GetQuestUiMapID=function(q) if q==700001 or q==700007 then return ungoro end end
+    AT.IsQuestReadyForTurnIn=function(q) return q==700004 or q==700005 end
+    AT.GetReadyQuestTurnInPoint=function(q)
+        if q==700004 then return ungoro,.61,.5 end
+        if q==700005 then return feralas,.62,.5 end
+    end
+    local oldInstance=IsInInstance
+    IsInInstance=function()return false,"none" end
+    map=998
+    local result=AT.BuildQuestHUDModel(feralas,"Feralas",map)
+    local here=result.currentOutdoor.rows
+    assert(not here[700001] and here[700002] and not here[700003] and not here[700004] and here[700005]
+        and here[700006] and not here[700007],"The Current list should honor the actual quest stage and map")
+    assert(result.zones[ungoro].rows[700001] and result.zones[ungoro].rows[700003] and result.total==7)
+    AT.BrowseQuestHUD(nil)
+    AT.RefreshQuestHUD()
+    assert(find("Feralas") and find("Cross-zone but local work") and find("Feralas log fallback") and not find("Remote stale POI"))
+    map=ungoro
+    startupWatcher.scripts.OnEvent(startupWatcher,"ZONE_CHANGED_NEW_AREA")
+    AT.RefreshQuestHUD()
+    assert(find("Un'Goro Crater") and find("Remote stale POI") and not find("Feralas log fallback"))
+    map=998;AT.RefreshQuestHUD()
+    assert(find("Feralas") and not find("Remote stale POI"))
+    entries,AT.char.zoneQuestOrigins=log,origins
+    C_Map.GetMapInfo,C_Map.GetMapChildrenInfo,C_QuestLog.GetQuestUiMapID=oldMap,oldChildren,oldUIMap
+    C_QuestLog.GetQuestsOnMap,C_QuestLog.GetNextWaypoint,C_QuestLog.ReadyForTurnIn=oldPOI,oldWaypoint,oldReady
+    AT.GetReadyQuestTurnInPoint,AT.IsQuestReadyForTurnIn=oldFinish,oldBuildReady
+    IsInInstance=oldInstance
+    print("PASS Current Zone Feralas/Un'Goro: stale POIs, wrong chart, recorded pickup, local cross-zone objective, turn-in and return crossing")
+end
