@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.497 - 2026-11-29
+
+- Restore verified Feralas ridge routes without weakening faction restrictions and add the Winterfall Shaman quest destination.
+
 ## 1.5.496 - 2026-11-29
 
 - Add the verified outdoor staging walk for Scrimshank Redemption without moving the quest marker or guessing the cave floor.

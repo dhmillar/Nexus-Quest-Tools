@@ -177,3 +177,9 @@ Verified a 156.25-yard reciprocal lower-ravine connection on the current outdoor
 For the held, unfinished Scrimshank Redemption quest (#10), the 71139 solver can route to a verified outdoor staging point in Tanaris. The original quest objective remains unchanged. Both map layers show the staging route only; the line disappears upon reaching that point, with no quest-arrival or pin-clear event. No route is drawn from the point through the cave. Verified that another active pin takes precedence, wrong objective and chart inputs are rejected, and prior pin census results are unchanged.
 
 The confirmed nearby cave mouth still has multiple exposed layers at the same XY, so it is not a safe replacement goal. The Great Lift likewise has independently dry nearby approaches but same-XY stops 129 yards apart; boarding/exit seams and reliable floor identity are not yet established. Revantusk tests confirm twelve existing approaches across native and standalone calls, with 58 remaining off-mesh outcomes. No unsupported routes were added for those cases.
+
+### v1.5.497: Feralas inner ridge and Winterfall Shaman
+
+A 422.917-yard reciprocal contour restores 96 previously failing Feralas pin cases drawn on both maps. All 164 prior Feralas guarded and coastal results stay unchanged. The direct contour works for both factions; the separate two-hop relay stays Horde-only. Six corresponding failures are fixed in the broader 284-case pin census; the other 278 rows are identical. The new offline release gate requires explicit review for restored cases and rejects regressions, geometry changes, and hostile-case changes.
+
+Winterfall Activity (#8464) now finds a walking destination for the missing Winterfall Shaman objective when held and unfinished. Tested both ways from Salfa at 3,156.39 yards. The other two objective slots and native waypoint priority are unchanged.
