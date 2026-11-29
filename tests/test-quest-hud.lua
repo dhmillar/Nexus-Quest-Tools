@@ -67,6 +67,7 @@ local function object()
     for _,k in ipairs({"SetAllPoints","SetFrameStrata","SetMovable","SetResizable","SetClampedToScreen","SetResizeBounds",
        "RegisterForClicks","RegisterForDrag","RegisterEvent","EnableMouse","SetColorTexture","SetJustifyH",
        "SetWordWrap","SetTexCoord","ClearAllPoints","SetAlpha","SetScrollChild","SetAutoFocus","SetMaxLetters","SetFontObject","SetTextInsets","SetVertexColor"}) do o[k]=noop end
+    function o:SetVertexColor(...) self.vertexColor={...} end
     function o:ClearFocus() self.focused=false end
     function o:HasFocus() return self.focused==true end
     function o:GetParent() return self.parent end
@@ -1524,7 +1525,7 @@ do
     end
     assert(toggle and clear and reset and reset.shown and toggle.shown and not search.shown and not clear.shown)
     assert(reset.points.RIGHT[2]==toggle and reset.points.RIGHT[3]=="LEFT" and reset.points.RIGHT[4]==-4)
-    assert(reset.h==toggle.h)
+    assert(reset.h==toggle.h and reset.icon.w==18 and reset.icon.h==18)
     local priorResume,priorTooltip=AT.ResumeNearestQuestTracking,GameTooltip
     local clicked=0
     AT.ResumeNearestQuestTracking=function()clicked=clicked+1;return true end
@@ -1565,6 +1566,8 @@ do
         AT.db.questHUDFontOffset=5
         for _,width in ipairs({358,414,630}) do
             panel:SetWidth(width); AT.RefreshQuestHUD()
+            local r,g,b=unpack(reset.icon.vertexColor)
+            assert(g>r and g>b and g>.9,"reset arrow stays bright green across themes")
             assert(title:GetWidth()==width-26-toggle:GetWidth()-reset:GetWidth()-10)
             assert(13+title:GetWidth()+6==width-13-toggle:GetWidth()-reset:GetWidth()-4)
             assert(title:GetUnboundedStringWidth()<=title:GetWidth(),"Stranglethorn Vale must fit at minimum width and largest test font")
