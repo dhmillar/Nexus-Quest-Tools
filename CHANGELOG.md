@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.473 - 2026-11-29
+
+- Honor live quest difficulty when catalog levels are stale. Clarify current-level XP totals and label partial level projections as estimates.
+
 ## 1.5.472 - 2026-11-29
 
 - Count eligible unfinished Level Guide quests above or below the player level. Use the client gray threshold rather than a fixed six-level cutoff, and include these quests in zone rankings and XP totals.

@@ -65,3 +65,22 @@ greenRange=11
 ids=state(1)
 assert(ids[101] and ids[103],"uses widening live gray threshold")
 print("PASS actual level eligibility and counted XP, wide green range, higher-level offers, group invariance, level-up, chain unlock, and rejection gates")
+local priorPins=C_QuestLog.GetQuestsOnMap
+C_QuestLog.GetQuestsOnMap=function(map)
+ local pins=priorPins(map) or {}
+ if map==1446 then pins[#pins+1]={questID=112,isQuestStart=true};pins[#pins+1]={questID=113,isQuestStart=true} end
+ return pins
+end
+C_QuestLog.GetQuestDifficultyLevel=function(q)
+ if q==113 then return 52 end
+end
+A.ForeverLevelGuideQuests[112]=quest(20,29)
+A.ForeverLevelGuideQuests[112][9]="Actual native offer, stale catalog gray"
+A.ForeverLevelGuideQuests[113]=quest(20,25)
+A.ForeverLevelGuideQuests[113][9]="Native level overrides catalog"
+A.ForeverLevelGuideQuests[114]=quest(20,29)
+A.ForeverLevelGuideQuests[114][9]="Cold catalog gray"
+A.LevelGuideQuestGivers[114]={{1446,.5,.5,0,314,"Giver"}}
+ids,t=state(1)
+assert(ids[112] and ids[113] and not ids[114],"live not-trivial and native level outrank stale catalog but not on unloaded rows")
+print("PASS a live not-trivial offer survives stale bundled levels, with the offline gray guard retained")

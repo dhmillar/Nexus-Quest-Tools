@@ -553,9 +553,13 @@ function AT.BuildLevelGuide(playerLevel,size)
     -- The live client owns the gray threshold. Use a widening Classic-style
     -- estimate only when the API is absent or the requested level is hypothetical.
     if not number(greenRange) or greenRange>30 then greenRange=5+floor(level/10) end
-    local function trivial(q,qLevel)
-        return (level==reported and safe(Q and Q.IsQuestTrivial,q)==true)
-            or (positive(qLevel) and qLevel<level-greenRange)
+    local function trivial(q,qLevel,clientKnown)
+        local native=level==reported and safe(Q and Q.IsQuestTrivial,q)
+        if native==true then return true end
+        -- Only trust a negative answer for an explicit client offer or log
+        -- entry; an absent quest may report false before its data is loaded.
+        if clientKnown and level==reported and native==false then return false end
+        return positive(qLevel) and qLevel<level-greenRange
     end
     local _,_,race=safe(UnitRace,"player")
     local _,_,class=safe(UnitClass,"player")
@@ -732,8 +736,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         local liveStart=live[q]
         local gossipOffer=gossipOffers[q]
         local qLevel=h and h.level or gossipOffer and gossipOffer.level or d and d[2]
-        if not positive(qLevel) and (h or liveStart) then
-            qLevel=safe(Q and Q.GetQuestDifficultyLevel,q)
+        if not positive(h and h.level) and not positive(gossipOffer and gossipOffer.level) and (h or liveStart) then
+            local currentQuestLevel=safe(Q and Q.GetQuestDifficultyLevel,q)
+            if positive(currentQuestLevel) then qLevel=currentQuestLevel end
         end
         local minLevel=d and d[1] or 0
         if q==97290 and side==2 then minLevel=15 end
@@ -852,7 +857,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
                     local qname=h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
-                    local xpTooLow=trivial(q,qLevel) or q==1878 or (d and d[7]==0)
+                    local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer~=nil) or q==1878 or (d and d[7]==0)
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
                         queryReward=not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
@@ -1903,11 +1908,11 @@ local function renderAreaReward(w,level)
     local rewards=""
     if sum and w.rewardQuestCount>0 then
         local currentXP=level>=60 and 0 or sum.availableXP
-        rewards="Area total: "..xpText(currentXP,level>=60 and 0 or sum.unknown,sum.estimated)
+        rewards="XP at current level: "..xpText(currentXP,level>=60 and 0 or sum.unknown,sum.estimated)
         local gain,endLevel,full=AT.ProjectLevelGuideLevels(level,currentXP,safe(UnitXP,"player"),safe(UnitXPMax,"player"))
         if gain and (currentXP>0 or level>=60) then
             local partial=not full or sum.unknown>0
-            rewards=rewards..("  |  %s%.1f levels"):format(partial and "At least " or "~",gain)
+            rewards=rewards..("  |  Est. %.1f levels%s"):format(gain,partial and " (partial)" or "")
             if endLevel>level then rewards=rewards..(" (level %d)"):format(endLevel) end
         end
     end
