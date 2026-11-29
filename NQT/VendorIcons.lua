@@ -691,8 +691,14 @@ local function releaseCompact(label)
     freeLabels[#freeLabels+1]=row
     compactLabels[label]=nil
 end
+local function measurementAllowed(region)
+    if not region then return false end
+    if type(region.IsAnchoringRestricted)=="function" and safe(region.IsAnchoringRestricted,region)~=false then return false end
+    if type(region.CanBeAccessedInContext)=="function" and safe(region.CanBeAccessedInContext,region)~=true then return false end
+    return true
+end
 local function screenCenter(label)
-    if not label or type(label.GetCenter)~="function" then return end
+    if not measurementAllowed(label) or type(label.GetCenter)~="function" then return end
     local ok,x,y=pcall(label.GetCenter,label)
     local scale=safe(label.GetEffectiveScale,label)
     local ui=safe(UIParent and UIParent.GetEffectiveScale,UIParent)
@@ -804,7 +810,7 @@ local function setRaidPoints(frame,points)
     for _,point in ipairs(points) do frame:SetPoint(point[1],point[2],point[3],point[4],point[5]) end
 end
 local function tryNativeRaidMark(frame,label,seen)
-    if not frame or safe(frame.IsForbidden,frame)==true or safe(frame.IsProtected,frame)==true
+    if not measurementAllowed(frame) or safe(frame.IsForbidden,frame)==true or safe(frame.IsProtected,frame)==true
         or type(frame.ClearAllPoints)~="function" or type(frame.SetPoint)~="function"
         or type(frame.GetPoint)~="function" or type(frame.SetSize)~="function" then return false end
     local width,height=safe(frame.GetWidth,frame),safe(frame.GetHeight,frame)
@@ -846,7 +852,7 @@ local function tryNativeRaidMark(frame,label,seen)
 end
 local function restoreNativeRaidMarks(seen)
     for frame,state in pairs(nativeRaidMarks) do
-        if not seen[frame] and safe(frame.IsForbidden,frame)~=true and safe(frame.IsProtected,frame)~=true then
+        if not seen[frame] and measurementAllowed(frame) and safe(frame.IsForbidden,frame)~=true and safe(frame.IsProtected,frame)~=true then
             local point=raidPoint(frame,1)
             if point and point[1]=="BOTTOM" and point[2]==state.label and point[3]=="TOP" and point[4]==0 and point[5]==3 then
                 pcall(setRaidPoints,frame,state.points)
@@ -892,8 +898,8 @@ local function syncNPCRaidMarker(row,token,plate,seen,nativeSeen)
         row.marker=tex
         row.markerSize=nil
     end
-    local width=safe(source.GetWidth,source)
-    local size=type(width)=="number" and width>0 and math.max(28,math.min(48,width*2)) or 36
+    local width=measurementAllowed(source) and safe(source.GetWidth,source)
+    local size=type(width)=="number" and width>0 and math.max(28,math.min(48,width*2)) or 44
     if size~=row.markerSize then row.marker:SetSize(size,size);row.markerSize=size end
     local painted=false
     if index and type(SetRaidTargetIconTexture)=="function" then

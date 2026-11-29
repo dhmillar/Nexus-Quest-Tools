@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.443 - 2026-11-29
+
+- Avoid measuring or moving restricted Forever nameplate regions. Where the stock icon artwork can be hidden without restrictions, use the centered marker at twice the standard size without querying stock geometry.
+
 ## 1.5.442 - 2026-11-29
 
 - Move and resize Forever's native friendly NPC raid marker frame directly so marker visibility and assignments remain controlled by the game.

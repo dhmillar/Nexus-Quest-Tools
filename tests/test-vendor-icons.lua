@@ -715,6 +715,21 @@ do
     assert(stockName.alpha==.75 and stockBar.alpha==.65 and levelBadge.alpha==.8 and levelText.alpha==.8 and levelBorder.alpha==.8 and questMark.alpha==1)
     assert(foreverBadge.alpha==.8 and foreverNumber.alpha==.8 and foreverTrim.alpha==.8)
     assert(wrapper.w==22 and wrapper.h==22 and wrapper.points[1][1]=="RIGHT" and wrapper.points[1][2]==stockBar)
+    local attempted=0
+    function wrapper:IsAnchoringRestricted() return true end
+    function wrapper:GetPoint() attempted=attempted+1;error("Can't measure restricted regions") end
+    function raidIcon:IsAnchoringRestricted() return true end
+    function raidIcon:GetWidth() attempted=attempted+1;error("Can't measure restricted regions") end
+    raidIndex=7
+    event:event("NAME_PLATE_UNIT_ADDED",marvon)
+    event:event("RAID_TARGET_UPDATE")
+    checkStock(4)
+    assert(attempted==0 and wrapper.w==22 and wrapper.points[1][1]=="RIGHT","never measure or move a restricted native marker")
+    local visual
+    for _,f in ipairs(frames) do
+        if f.shown and f.labels[1] and f.labels[1].text=="Marvon Rivetseeker" then visual=f.borders and f.borders[1] end
+    end
+    assert(visual and visual.shown and visual.raidIndex==7 and visual.w==44 and raidIcon.alpha==0)
     print("PASS stock friendly NPC name stays fixed; health bar and Forever level badge hide and restore")
     print("PASS fixed UIParent NPC names and subtitles remain the same at 3x camera scale; hover and restore work")
 end
