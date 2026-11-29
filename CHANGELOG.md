@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.491 - 2026-11-29
+
+- Add a verified Final Death encounter route and return without guessing a fixed location for roaming quest NPCs.
+
 ## 1.5.490 - 2026-11-29
 
 - Restore the verified Hinterlands mainland to Revantusk coast connection for quest routing and map pins, plus verified origins for three Hinterlands quests.
