@@ -573,7 +573,7 @@ local function buildPanel()
     option(nameplates, "enemyPlayerNames", "Enemy Player Names", -276,
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and faction badges require an editable player nameplate. Enemy mobs are unchanged.")
     option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-308,
-        "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. This can change where WoW draws friendly NPC names. Leave it off to preserve stock positioning. Friendly nameplates must also be enabled in WoW.")
+        "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. NQT replaces the game’s tracked and interactive NPC captions while this is enabled. Leave it off to preserve WoW’s stock caption settings. Friendly nameplates must also be enabled in WoW.")
     option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-40,
         "Show Town Services without a Rank Quest toolbar button. Use the minus button to minimize it, or turn this off to hide it.")
     sizeSlider("townServicesScale","Nearby Services scale",-85,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)

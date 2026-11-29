@@ -701,7 +701,7 @@ do
         if f.shown and f.labels[1] and f.labels[1].text=="Marvon Rivetseeker" then
             marker=f.borders and f.borders[1]
             assert(marker and marker.shown and marker.w==44 and marker.h==44 and marker.raidIndex==4)
-            assert(marker.point[1]=="BOTTOM" and marker.point[2]==stockBar and marker.point[3]=="TOP" and marker.point[4]==0)
+            assert(marker.point[1]=="BOTTOM" and marker.point[2]==stock and marker.point[3]=="TOP" and marker.point[4]==0)
         end
     end
     assert(marker and raidIcon.alpha==0 and questMark.alpha==1)
@@ -809,7 +809,7 @@ do
             independent=f.borders[1]
         end
     end
-    assert(independent and independent.raidIndex==7 and independent.point[2]==stockBar
+    assert(independent and independent.raidIndex==7 and independent.point[2]==stock
         and independent.point[1]=="BOTTOM" and independent.point[4]==0 and wrapper.alpha==0)
     noCaption=false;checkStock(4)
     assert(not independent.shown,"restore the normal marker once the fixed name returns")
@@ -820,4 +820,49 @@ do
     print("PASS native stock NPC text cannot flash between refreshes; protected and retired labels are restored")
     print("PASS stock friendly NPC name stays fixed; health bar and Forever level badge hide and restore")
     print("PASS fixed UIParent NPC names and subtitles remain the same at 3x camera scale; hover and restore work")
+end
+
+do
+    local vanilla={
+        UnitNameFriendlySpecialNPCName="1",UnitNameInteractiveNPC="1",
+        UnitNameNPC="1",UnitNameHostleNPC="1",ShowQuestUnitCircles="1",UnitNameFriendlyPlayerName="1",
+    }
+    for name,v in pairs(vanilla) do cvars[name]=v end
+    AT.db.vendorIcons=true
+    AT.db.vendorIconsExpandNPCs=false
+    AT.RefreshVendorIcons()
+    assert(cvars.UnitNameFriendlySpecialNPCName=="1" and cvars.UnitNameInteractiveNPC=="1")
+    AT.db.vendorIconsExpandNPCs=true
+    local framesForWorldCaption={}
+    local spawn=CreateFrame
+    function CreateFrame(...)
+        local args={...}
+        local f=spawn(...)
+        if args[1]=="Frame" and args[3]==UIParent then
+            framesForWorldCaption[#framesForWorldCaption+1]=f
+        end
+        return f
+    end
+    local id,plate=npc(95,"Close Plate Marshal")
+    plate.UnitFrame={unit=id}
+    AT.RefreshVendorIcons()
+    assert(cvars.UnitNameFriendlySpecialNPCName=="0" and cvars.UnitNameInteractiveNPC=="0")
+    for _,name in ipairs({"UnitNameNPC","UnitNameHostleNPC","ShowQuestUnitCircles","UnitNameFriendlyPlayerName"}) do
+        assert(cvars[name]==vanilla[name],"do not edit unrelated stock caption controls")
+    end
+    local labels=0
+    for _,frame in ipairs(framesForWorldCaption or {}) do
+        if frame.shown and frame.labels and frame.labels[1].text=="Close Plate Marshal" then labels=labels+1 end
+    end
+    assert(labels==1,"can draw NQT name even when stock text isn't available")
+    cvars.UnitNameInteractiveNPC="1" -- someone explicitly changed it
+    AT.RefreshVendorIcons()
+    assert(cvars.UnitNameInteractiveNPC=="1","yield to an external settings change")
+    AT.db.vendorIcons=false
+    AT.RefreshVendorIcons()
+    assert(cvars.UnitNameFriendlySpecialNPCName=="1" and cvars.UnitNameInteractiveNPC=="1")
+    assert(not AT.db.vendorWorldCaptionLease)
+    for _,frame in ipairs(framesForWorldCaption) do assert(not frame.shown,"clear the dedicated NPC fallback") end
+    event:event("NAME_PLATE_UNIT_REMOVED",id)
+    print("PASS scoped stock friendly world-caption settings, no NPC hover, readable fixed replacement, and external-change restoration")
 end

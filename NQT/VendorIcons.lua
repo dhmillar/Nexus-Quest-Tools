@@ -179,7 +179,17 @@ local overlays,epochs={},{}
 local nameEntries,compactLabels,freeLabels,mutedStock={},{},{},{}
 local eventFrame
 local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
+-- These are the game-world friendly/interactive captions, separate from
+-- the Lua nameplate font strings. Do not change the all-NPC, hostile,
+-- quest-circle or player name switches.
+local worldCaptionKeys={"UnitNameFriendlySpecialNPCName","UnitNameInteractiveNPC"}
+local worldOwned={}
 local ownedKeys,applying={},false
+local function replaceWorldCaptions()
+    local get=C_CVar and C_CVar.GetCVar or GetCVar
+    return compactActive() and AT.db.vendorIconsExpandNPCs==true
+        and safe(get,"nameplateShowFriendlyNpcs")=="1"
+end
 local function syncAvailability()
     local db=AT.db
     if not db or applying or safe(InCombatLockdown)==true then return end
@@ -213,6 +223,26 @@ local function syncAvailability()
     end
     if not want then ownedKeys={} end
     db.vendorNameplateLease=next(lease) and lease or nil
+    local replace=replaceWorldCaptions()
+    local captions=type(db.vendorWorldCaptionLease)=="table" and db.vendorWorldCaptionLease or {}
+    for _,key in ipairs(worldCaptionKeys) do
+        local value=safe(get,key)
+        if captions[key]==true then
+            if value=="1" then
+                captions[key]=nil
+                worldOwned[key]=true -- the player or another addon took ownership
+            elseif value=="0" and not replace then
+                safe(set,key,"1")
+                if safe(get,key)=="1" then captions[key]=nil end
+            end
+        end
+        if replace and value=="1" and not worldOwned[key] then
+            safe(set,key,"0")
+            if safe(get,key)=="0" then captions[key],worldOwned[key]=true,true end
+        end
+    end
+    if not replace then worldOwned={} end
+    db.vendorWorldCaptionLease=next(captions) and captions or nil
     applying=false
 end
 
@@ -819,7 +849,7 @@ end
 -- The native near plate and farther world label can swap independently of
 -- the raid icon. Keep a fallback that belongs to the NPC plate, not its text.
 local independentRaid=setmetatable({},{__mode="k"})
-local function syncNPCRaidMarker(row,token,plate,seen,bar)
+local function syncNPCRaidMarker(row,token,plate,seen)
     local function clearMarker() if row and row.marker then row.marker:Hide() end end
     if not seen then return clearMarker() end
     local index=safe(GetRaidTargetIndex,token)
@@ -871,18 +901,13 @@ local function syncNPCRaidMarker(row,token,plate,seen,bar)
         row.marker=tex
         row.markerSize=nil
     end
-    local preferred=bar or row.text or plate
-    if row.markerPreferred~=preferred then
-        local function attach(anchor)
-            row.marker:ClearAllPoints()
-            local ok,result=pcall(row.marker.SetPoint,row.marker,"BOTTOM",anchor,"TOP",0,3)
-            return ok and result~=false
-        end
-        if not attach(preferred) and (preferred==plate or not attach(plate)) then
-            row.markerPreferred=nil
-            return clearMarker()
-        end
-        row.markerPreferred=preferred
+    -- The native health-bar container shifts sideways when the client
+    -- swaps layouts. Anchor to the real overhead plate like service icons.
+    if row.markerPlate~=plate then
+        row.marker:ClearAllPoints()
+        local ok,result=pcall(row.marker.SetPoint,row.marker,"BOTTOM",plate,"TOP",0,3)
+        if not ok or result==false then row.markerPlate=nil;return clearMarker() end
+        row.markerPlate=plate
     end
     local size=44
     if size~=row.markerSize then row.marker:SetSize(size,size);row.markerSize=size end
@@ -929,11 +954,40 @@ local function syncNPCRaidMarker(row,token,plate,seen,bar)
         row.marker:Show()
     else clearMarker() end
 end
+local captionFallback=setmetatable({},{__mode="k"})
+local function drawFallbackCaption(plate,caption,size,bar)
+    if not UIParent or caption=="" then return end
+    local item=captionFallback[plate]
+    if not item then
+        local frame=safe(CreateFrame,"Frame",nil,UIParent)
+        if not frame then return end
+        frame:EnableMouse(false);frame:SetFrameLevel(6)
+        if frame.SetFrameStrata then frame:SetFrameStrata("MEDIUM") end
+        item={frame=frame,text=frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")}
+        captionFallback[plate]=item
+    end
+    local anchor=bar or plate
+    if item.anchor~=anchor then
+        item.text:ClearAllPoints()
+        local ok,result=pcall(item.text.SetPoint,item.text,"TOP",anchor,"BOTTOM",0,bar and -5 or 1)
+        if not ok or result==false then item.anchor=nil;item.frame:Hide();return end
+        item.anchor=anchor
+    end
+    if item.size~=size then
+        item.text:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",size,"OUTLINE")
+        item.text:SetTextColor(.20,1,.25);item.size=size
+    end
+    if item.caption~=caption then item.text:SetText(caption);item.caption=caption end
+    item.frame:Show()
+    return item.text
+end
 local function syncCompactNames()
-    local seen,duplicates,raidSeen,ownedNames={},{},{},{}
+    local seen,duplicates,raidSeen,ownedNames,captionSeen={},{},{},{},{}
     local combat=safe(InCombatLockdown)==true
     if compactActive() then
         local size=number(AT.db.friendlyNPCNameSize,7,24,10)
+        local lease=AT.db.vendorWorldCaptionLease
+        local backupCaptions=replaceWorldCaptions() and type(lease)=="table" and next(lease)
         for token,e in pairs(nameEntries) do
             local attack=safe(UnitCanAttack,"player",token)
             local reaction=attack==nil and safe(UnitReaction,token,"player")
@@ -990,12 +1044,19 @@ local function syncCompactNames()
                     end
                 end
                 if friendly then
+                    if not raidRow and backupCaptions then
+                        local actual=textOnly(safe(UnitName,token))
+                        if actual==e.labelName and drawFallbackCaption(e.plate,actual,size,bar) then
+                            captionSeen[e.plate]=true
+                        end
+                    end
                     if not raidRow then raidRow=independentRaid[e.plate];raidSeen[e.plate]=true end
-                    syncNPCRaidMarker(raidRow,token,e.plate,duplicates,bar)
+                    syncNPCRaidMarker(raidRow,token,e.plate,duplicates)
                 elseif raidRow then syncNPCRaidMarker(raidRow,token,e.plate) end
             end
         end
     end
+    for plate,row in pairs(captionFallback) do if not captionSeen[plate] then row.frame:Hide() end end
     for plate,row in pairs(independentRaid) do
         if not raidSeen[plate] and row.marker then row.marker:Hide() end
     end
@@ -1021,7 +1082,8 @@ local function vendorNameAnchor(entry)
     local own=independentRaid[entry.plate]
     local marked=(row and row.marker and safe(row.marker.IsShown,row.marker)==true)
         or (own and own.marker and safe(own.marker.IsShown,own.marker)==true)
-    return row and row.text or stockNameRegion(entry),marked
+    local fallback=captionFallback[entry.plate]
+    return row and row.text or fallback and safe(fallback.frame.IsShown,fallback.frame)==true and fallback.text or stockNameRegion(entry),marked
 end
 
 local function paint(entry,beside,label,marked)

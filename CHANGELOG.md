@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.455 - 2026-11-29
+
+- In expanded NPC nameplates mode, replace the separate game-world friendly and interactive captions. Anchor raid marks to the NPC overhead plate instead of the shifting health-bar layout.
+
 ## 1.5.454 - 2026-11-29
 
 - Restore verified walking routes across the Tanaris and Un'Goro boundary using the standalone terrain data. Keep the selected pin and draw the same path on the minimap and world map.
