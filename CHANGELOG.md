@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.5.420 - 2026-11-29
+
+- Color a dungeon name green only when the player or leader's reported location matches that dungeon's entrance zone. Keep other, unknown, and ambiguous listings gray.
+
+## 1.5.419 - 2026-11-29
+
+- Keep Group Finder results below the role totals. Give the totals strip an opaque backing and preserve the separation when the native scrollbar resets the results anchors.
+
+## 1.5.418 - 2026-11-29
+
+- Resize all four Create Listing category bars with the Group Finder window, keeping their original height and click behavior.
+
+## 1.5.417 - 2026-11-29
+
+- Increase dungeon and reported location text in Group Finder rows by 10%.
+
+## 1.5.416 - 2026-11-29
+
+- Give Group Finder an opaque backing above normal world overlays so world nameplates and markers do not bleed through its pages.
+
+## 1.5.415 - 2026-11-29
+
+- Color dungeon labels green and show the player or group leader's reported location beside them when WoW provides it.
+
+## 1.5.414 - 2026-11-29
+
+- Add Enable Home Filter under Dungeon Finder Tools. Choose Group Browser, Create Listing, or Who List for a fresh open. Group Browser can start in Dungeons, Quests & Zones, Battlegrounds, or Custom.
+
+- Outline the selected Group Finder listing in gold without covering its text.
+
+## 1.5.413 - 2026-11-29
+
+- Enlarge Group Finder header controls and text by 20%, with more room above the results. Replace role button boxes with larger clickable icons and text.
+
 ## 1.5.412 - 2026-11-29
 
 - Style the Group Finder role totals like NQT Settings, with a gold selected indicator and native role icons to the left of each label.

@@ -46,12 +46,29 @@ local function areaMatches(zone,value)
     return zone[name] or zone[name:match("^(.-)%s+%(.+%)$") or ""]
         or zone[name:match("^(.-)%s+%-%s+.+$") or ""] or false
 end
+local function addZoneName(locations,name)
+    local key=zoneName(name)
+    if key~="" then locations[key]=true end
+end
+local function addZoneLocations(locations,zoneID)
+    local map=C_Map
+    local types=Enum and Enum.UIMapType
+    local microType=types and types.Micro or 5
+    if zoneID and map then
+        addZoneName(locations,field(call(map.GetMapInfo,zoneID),"name"))
+        local children=call(map.GetMapChildrenInfo,zoneID,microType,true)
+        if type(children)=="table" then
+            for _,entry in ipairs(children) do addZoneName(locations,field(entry,"name")) end
+        end
+    end
+    if zoneID==1446 or locations.tanaris then
+        for area,name in pairs(tanarisAreas) do addZoneName(locations,call(map and map.GetAreaInfo,area) or name) end
+        addZoneName(locations,"Zul'Farrak Entrance")
+    end
+end
 local function currentZone()
     local locations={}
-    local function add(name)
-        local key=zoneName(name)
-        if key~="" then locations[key]=true end
-    end
+    local function add(name) addZoneName(locations,name) end
     add(call(GetRealZoneText))
     add(call(GetZoneText))
     add(call(GetSubZoneText))
@@ -68,18 +85,17 @@ local function currentZone()
         id=field(info,"parentMapID")
         if not id or id<=0 then break end
     end
-    if zoneID then
-        local children=call(map.GetMapChildrenInfo,zoneID,microType,true)
-        if type(children)=="table" then
-            for _,entry in ipairs(children) do add(field(entry,"name")) end
-        end
-    end
-    -- Some outdoor AreaTable names have no separate UI map (e.g. Gadgetzan).
-    if zoneID==1446 or locations.tanaris then
-        for area,name in pairs(tanarisAreas) do add(call(map and map.GetAreaInfo,area) or name) end
-        add("Zul'Farrak Entrance")
-    end
+    addZoneLocations(locations,zoneID)
     return locations
+end
+local function inDungeonZone(dungeon,area)
+    if not area or not dungeon then return false end
+    local mapID,zone=call(AT.GetDungeonEntranceZone,dungeon.name)
+    if type(mapID)~="number" and type(zone)~="string" then return false end
+    local locations={}
+    addZoneName(locations,zone)
+    addZoneLocations(locations,mapID)
+    return areaMatches(locations,area)
 end
 local function className(k)
     return (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[k]) or k:sub(1,1)..k:sub(2):lower()
@@ -341,6 +357,94 @@ local function adjustRow(row,compact)
         label:SetJustifyH(saved[7])
     end
 end
+local rowOutlines=setmetatable({},{__mode="k"})
+local function restoreRowOutline(row,data)
+    if data.alpha~=nil then row.Selected:SetAlpha(data.alpha);data.alpha=nil end
+    for _,line in ipairs(data.lines) do line:Hide() end
+end
+local function selectRowOutline(row,selected)
+    local stock=row.Selected
+    if not stock or not stock.GetAlpha or not row.CreateTexture then return end
+    local data=rowOutlines[row]
+    if not selected or not enabled() then
+        if data then restoreRowOutline(row,data) end
+        return
+    end
+    if not data then
+        data={lines={}};rowOutlines[row]=data
+        local function edge(horizontal,start,finish,x1,y1,x2,y2)
+            local tex=row:CreateTexture(nil,"OVERLAY")
+            tex:SetColorTexture(.89,.67,.29,.95)
+            tex:SetPoint(start,row,start,x1,y1);tex:SetPoint(finish,row,finish,x2,y2)
+            if horizontal then tex:SetHeight(1.4) else tex:SetWidth(1.4) end
+            data.lines[#data.lines+1]=tex
+        end
+        edge(true,"TOPLEFT","TOPRIGHT",4,-2,-4,-2)
+        edge(true,"BOTTOMLEFT","BOTTOMRIGHT",4,2,-4,2)
+        edge(false,"TOPLEFT","BOTTOMLEFT",4,-2,4,2)
+        edge(false,"TOPRIGHT","BOTTOMRIGHT",-4,-2,-4,2)
+    end
+    if data.alpha==nil then data.alpha=stock:GetAlpha() end
+    stock:SetAlpha(0)
+    for _,line in ipairs(data.lines) do line:Show() end
+end
+local rowLocations=setmetatable({},{__mode="k"})
+local function enlargeRowFont(text)
+    local font,size,flags=text:GetFont()
+    if type(font)~="string" or type(size)~="number" or size<=0 then return end
+    text:SetFont(font,size*1.10,flags or "")
+    return {font,size,flags or ""}
+end
+local function clearRowLocation(row,state,restoreColor)
+    state.zone:Hide()
+    if restoreColor and state.color then row.ActivityName:SetTextColor(unpack(state.color)) end
+    if state.font then row.ActivityName:SetFont(unpack(state.font));state.font=nil end
+    state.color=nil
+end
+local function decorateDungeonRow(row)
+    local name=row.ActivityName
+    if not name or not row.DataDisplay or not row.CreateFontString then return end
+    local state=rowLocations[row]
+    local id=row.resultID
+    if not enabled() or not isDungeonBrowse(hookBrowse) or not public(id) or type(id)~="number"
+        or not row:IsShown() then
+        if state then clearRowLocation(row,state,false) end
+        return
+    end
+    local result=call(C_LFGList.GetSearchResultInfo,id)
+    local dungeons=activityList(result,{})
+    if field(result,"isDelisted")~=false or #dungeons==0 then
+        if state then clearRowLocation(row,state,false) end
+        return
+    end
+    if not state then
+        local zone=row:CreateFontString(nil,"ARTWORK","GameFontHighlightSmall")
+        zone:SetJustifyH("LEFT")
+        zone:SetWordWrap(false)
+        zone:SetMaxLines(1)
+        zone:SetTextColor(.78,.83,.88)
+        enlargeRowFont(zone)
+        zone:SetPoint("LEFT",name,"RIGHT",9,0)
+        zone:SetPoint("RIGHT",row.DataDisplay,"LEFT",-8,0)
+        state={zone=zone};rowLocations[row]=state
+    end
+    if not state.font then state.font=enlargeRowFont(name) end
+    state.color={name:GetTextColor()}
+    local leader=call(C_LFGList.GetSearchResultLeaderInfo,id)
+    local count=field(result,"numMembers")
+    local member=count==1 and call(C_LFGList.GetSearchResultPlayerInfo,id,1) or nil
+    local area=listingArea(id,leader,member)
+    if #dungeons==1 and inDungeonZone(dungeons[1],area) then
+        name:SetTextColor(.43,.91,.49)
+    else
+        local gray=GRAY_FONT_COLOR
+        name:SetTextColor(gray and gray.r or .61,gray and gray.g or .61,gray and gray.b or .61)
+    end
+    state.zone:SetText(area or "")
+    -- Leave the native role icons and group counts unobstructed.
+    local right,left=call(name.GetRight,name),call(row.DataDisplay.GetLeft,row.DataDisplay)
+    state.zone:SetShown(area~=nil and (type(right)~="number" or type(left)~="number" or left-right>=39))
+end
 local function applyDensity(browse,compact)
     local view=call(browse.ScrollBox.GetView,browse.ScrollBox)
     if not view or not view.SetElementExtentCalculator or not view.GetElementExtentCalculator
@@ -358,29 +462,66 @@ local function applyDensity(browse,compact)
         for row in pairs(compactRows) do adjustRow(row,false) end
     end
 end
-local HEADER_EXTRA=48
-local RESULTS_EXTRA=41
+local HEADER_SCALE=1.2
+local HEADER_EXTRA=68
+local RESULTS_TOP=-160
+local resultAnchors=setmetatable({},{__mode="k"})
+local stockHeaderScales=setmetatable({},{__mode="k"})
+local function scaleStockHeader(browse,show)
+    for _,key in ipairs({"CategoryDropdown","ActivityDropdown","RefreshButton","OptionsButton"}) do
+        local widget=browse[key]
+        if (type(widget)=="table" or type(widget)=="userdata") and type(widget.GetScale)=="function" and type(widget.SetScale)=="function" then
+            local original=stockHeaderScales[widget]
+            if show and not original then
+                original=call(widget.GetScale,widget)
+                if type(original)=="number" and original>0 then
+                    stockHeaderScales[widget]=original
+                    widget:SetScale(original*HEADER_SCALE)
+                end
+            elseif not show and original then
+                stockHeaderScales[widget]=nil
+                widget:SetScale(original)
+            end
+        end
+    end
+end
 local function layoutHeader(browse,show)
     local bg,box=browse.BackgroundArt,browse.ScrollBox
-    if not bg or not bg.GetNumPoints or not box.GetPoint then return end
-    local point,relative,relativePoint,x,y=bg:GetPoint(1)
-    if point=="TOPLEFT" and type(y)=="number" and (y==-80 or y==-80-HEADER_EXTRA) then
-        local target=show and -80-HEADER_EXTRA or -80
-        if y~=target then bg:SetPoint(point,relative or browse,relativePoint,x,target) end
+    if call(InCombatLockdown)==true or not box or not box.GetNumPoints then return end
+    if bg and bg.GetPoint then
+        local point,relative,relativePoint,x,y=bg:GetPoint(1)
+        if point=="TOPLEFT" and type(y)=="number" and (y==-80 or y==-80-HEADER_EXTRA) then
+            local target=show and -80-HEADER_EXTRA or -80
+            if y~=target then bg:SetPoint(point,relative or browse,relativePoint,x,target) end
+        end
     end
-    -- The native scrollbar resets the list anchors when it appears/disappears.
-    -- Reapply the offset only to that native anchor, not to other addons' layouts.
-    local p,r,rp,dx,dy=box:GetPoint(1)
-    local base=box.AnchorOffsetTop
-    if p=="TOPLEFT" and r==browse and type(base)=="number" and (dy==base or dy==base-RESULTS_EXTRA) then
-        local target=show and base-RESULTS_EXTRA or base
-        if dy~=target then box:SetPoint(p,r,rp,dx,target) end
+
+    -- Forever can anchor TOPLEFT to the decorative bar, the implicit parent,
+    -- or the Browse page as its scrollbar changes. Replace only the vertical
+    -- position of that corner, preserving the native right/bottom anchors.
+    for i=1,box:GetNumPoints() do
+        local p,r,rp,x,y=box:GetPoint(i)
+        if p=="TOPLEFT" then
+            local owned=r==browse and rp=="TOPLEFT" and y==RESULTS_TOP
+            if show and not owned then
+                resultAnchors[box]={p,r,rp,x,y}
+                local inset=type(box.AnchorOffsetLeft)=="number" and box.AnchorOffsetLeft or 7
+                if (not r or r==browse) and rp=="TOPLEFT" and type(x)=="number" then inset=x end
+                box:SetPoint("TOPLEFT",browse,"TOPLEFT",inset,RESULTS_TOP)
+            elseif not show and resultAnchors[box] then
+                local original=resultAnchors[box]
+                resultAnchors[box]=nil
+                if owned then box:SetPoint(unpack(original,1,5)) end
+            end
+            break
+        end
     end
 end
 local function updateButtons(browse)
     if not panel or hookBrowse~=browse then return end
     local show=enabled() and isDungeonBrowse(browse)
     layoutHeader(browse,show)
+    scaleStockHeader(browse,show)
     panel:SetShown(show)
     panel.ready:SetShown(show)
     panel.ready:SetEnabled(show and readyRow(browse)~=nil)
@@ -482,25 +623,25 @@ local function menuSetup(b,options,get,set)
 end
 local function makeControls(browse)
     local f=CreateFrame("Frame",nil,browse)
-    f:SetHeight(22)
-    f:SetPoint("TOPLEFT",browse,"TOPLEFT",16,-72)
-    f:SetPoint("TOPRIGHT",browse,"TOPRIGHT",-16,-72)
+    f:SetHeight(26)
+    f:SetPoint("TOPLEFT",browse,"TOPLEFT",16,-84)
+    f:SetPoint("TOPRIGHT",browse,"TOPRIGHT",-16,-84)
     f:SetFrameLevel(browse.ScrollBox:GetFrameLevel()+4)
     f:Hide()
     local function dropdown(w,x)
         local b=CreateFrame("DropdownButton",nil,f,"WowStyle1DropdownTemplate")
-        b:SetWidth(w);b:SetPoint("LEFT",f,"LEFT",x,0)
+        b:SetScale(HEADER_SCALE);b:SetWidth(w);b:SetPoint("LEFT",f,"LEFT",x,0)
         return b
     end
     local search=CreateFrame("EditBox",nil,f,"SearchBoxTemplate")
-    search:SetHeight(20)
+    search:SetScale(HEADER_SCALE);search:SetHeight(20)
     search:SetAutoFocus(false);search:SetMaxLetters(80)
     if search.Instructions then search.Instructions:SetText("Search") end
     search:HookScript("OnTextChanged",function(self) query=self:GetText();requestRefresh() end)
     search:HookScript("OnEnterPressed",function(self)self:ClearFocus()end)
     f.role=dropdown(100,0);f.class=dropdown(114,106)
     local zone=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
-    zone:SetSize(20,20)
+    zone:SetScale(HEADER_SCALE);zone:SetSize(20,20)
     if browse.RefreshButton then zone:SetPoint("LEFT",browse.RefreshButton,"RIGHT",4,0)
     else zone:SetPoint("TOPRIGHT",browse,"TOPRIGHT",-56,-45) end
     search:SetPoint("LEFT",f.class,"RIGHT",8,0)
@@ -520,32 +661,28 @@ local function makeControls(browse)
     zone:SetScript("OnLeave",function()if GameTooltip then GameTooltip:Hide()end end)
     f.zone=zone
     f.search=search
+    local totalsBacking=f:CreateTexture(nil,"BACKGROUND")
+    totalsBacking:SetPoint("TOPLEFT",browse,"TOPLEFT",9,-112)
+    totalsBacking:SetPoint("BOTTOMRIGHT",browse,"TOPRIGHT",-9,-150)
+    totalsBacking:SetColorTexture(.073,.051,.032,1)
+    f.totalsBacking=totalsBacking
     f.totals={}
     for i,spec in ipairs(roleTotals) do
         local key,label=spec[1],spec[2]
-        local button=CreateFrame("Button",nil,f,"BackdropTemplate")
-        button:SetSize(105,20)
+        local button=CreateFrame("Button",nil,f)
+        button:SetScale(HEADER_SCALE);button:SetSize(108,20)
         button:SetPoint("TOP",f,"TOP",(i-2)*112,-28)
-        -- Same dark bronze surface and selection stripe as NQT Settings.
-        local art="Interface\\Buttons\\WHITE8X8"
-        button:SetBackdrop({bgFile=art,edgeFile=art,edgeSize=1,insets={left=1,right=1,top=1,bottom=1}})
-        local stripe=button:CreateTexture(nil,"OVERLAY")
-        stripe:SetPoint("TOPLEFT",button,"TOPLEFT",1,-1)
-        stripe:SetPoint("BOTTOMLEFT",button,"BOTTOMLEFT",1,1)
-        stripe:SetWidth(3);stripe:SetColorTexture(.92,.70,.35,1)
         local icon=button:CreateTexture(nil,"ARTWORK")
-        icon:SetSize(15,15);icon:SetPoint("LEFT",button,"LEFT",11,0);icon:SetAtlas(spec[3],false)
-        local caption=button:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+        icon:SetSize(19,19);icon:SetPoint("LEFT",button,"LEFT",5,0);icon:SetAtlas(spec[3],false)
+        local caption=button:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
         caption:SetPoint("LEFT",icon,"RIGHT",5,0)
         button:SetFontString(caption)
         function button:SetNQTSelected(selected)
             self.nqtSelected=selected
-            self:SetBackdropColor(selected and .24 or .093,selected and .17 or .081,selected and .086 or .060,1)
-            self:SetBackdropBorderColor(selected and .76 or .39,selected and .58 or .31,selected and .31 or .20,1)
-            caption:SetTextColor(.94,.87,.73)
-            stripe:SetShown(selected)
+            if selected then caption:SetTextColor(1,.80,.37)
+            else caption:SetTextColor(.96,.92,.84) end
         end
-        button:SetScript("OnEnter",function(self) self:SetBackdropBorderColor(.85,.66,.35,1) end)
+        button:SetScript("OnEnter",function() caption:SetTextColor(1,1,1) end)
         button:SetScript("OnLeave",function(self) self:SetNQTSelected(self.nqtSelected) end)
         button:SetNQTSelected(false)
         button:SetText(label .. ": --")
@@ -601,10 +738,62 @@ end
 local function numeric(v)
     return type(v)=="number" and v==v and v~=math.huge and v~=-math.huge
 end
+local categoryBars=setmetatable({},{__mode="k"})
+local function fitCategoryBars(view,windowWidth)
+    local entries=view and view.CategoryButtons
+    if not previousLayout or type(entries)~="table" or not numeric(windowWidth) or windowWidth<100 then return end
+    local width=windowWidth-48
+    for _,button in ipairs(entries) do
+        if layoutAllowed(button) and type(button.SetWidth)=="function" then
+            local saved=categoryBars[button]
+            if not saved then
+                local original=call(button.GetWidth,button)
+                if numeric(original) and original>0 then
+                    saved={width=original,regions={}}
+                    local seen={}
+                    for _,region in pairs({button.Cover,button.HighlightTexture,call(button.GetPushedTexture,button)}) do
+                        if (type(region)=="table" or type(region)=="userdata") and not seen[region] then
+                            seen[region]=true
+                            local w=call(region.GetWidth,region)
+                            if numeric(w) and w>0 and type(region.SetWidth)=="function" then
+                                saved.regions[#saved.regions+1]={art=region,width=w}
+                            end
+                        end
+                    end
+                    categoryBars[button]=saved
+                end
+            end
+            if saved then
+                button:SetWidth(width)
+                for _,region in ipairs(saved.regions) do
+                    region.art:SetWidth(math.max(1,width+region.width-saved.width))
+                end
+            end
+        end
+    end
+end
+local function restoreCategoryBars()
+    for button,saved in pairs(categoryBars) do
+        button:SetWidth(saved.width)
+        for _,region in ipairs(saved.regions) do region.art:SetWidth(region.width) end
+        categoryBars[button]=nil
+    end
+end
 local function makeHost()
     local shell=CreateFrame("Frame","NQTDungeonFinderWindow",UIParent)
     shell.sizing,shell.moving=false,false
     shell:Hide();shell:SetResizable(true);shell:SetMovable(true);shell:SetClampedToScreen(true)
+    -- Native page artwork stays on top; the backing hides the world without
+    -- altering any player's nameplate settings or visibility outside the pane.
+    local backing=shell:CreateTexture(nil,"BACKGROUND")
+    backing:SetPoint("TOPLEFT",shell,"TOPLEFT",3,-3)
+    backing:SetPoint("BOTTOMRIGHT",shell,"BOTTOMRIGHT",-3,3)
+    backing:SetColorTexture(.034,.028,.021,1)
+    shell.backing=backing
+    shell:SetScript("OnSizeChanged",function(_,width)
+        local listing=LFGListingFrame
+        if listing then fitCategoryBars(listing.CategoryView,width) end
+    end)
     local grip=CreateFrame("Button",nil,shell)
     grip:SetSize(18,18);grip:SetPoint("BOTTOMRIGHT",-3,4)
     grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
@@ -679,6 +868,7 @@ local function restoreHost()
     host.grip:Hide();host.titleDrag:Hide();host.stop()
     if not layoutAllowed(stock) then return end
     local saved=previousLayout;previousLayout=nil
+    restoreCategoryBars()
     for i=#saved.parts,1,-1 do
         local part=saved.parts[i]
         pcall(putPart,part,part.parent)
@@ -712,9 +902,8 @@ local function hostFinder(stock)
         if part and not register(part,false) then return end
     end
     host=host or makeHost()
-    -- Native Refresh ends at x=411 at default control widths. Reserve
-    -- enough room after it for the checkbox and label at the smallest size.
-    local minW=math.max(w,math.min(493,uiWidth-48))
+    -- Reserve space for the 120% native toolbar and In Zone at minimum width.
+    local minW=math.max(w,math.min(596,uiWidth-48))
     local maxW=math.max(minW,math.min(1000,uiWidth-86))
     local maxH=math.max(h,math.min(1050,uiHeight-38))
     if not host.SetResizeBounds then return end
@@ -731,7 +920,9 @@ local function hostFinder(stock)
         math.max(0,math.min(numeric(x) and x or left,uiWidth-nextW-46)),
         math.min(uiHeight,math.max(numeric(y) and y or top,nextH+4)))
     host:SetSize(nextW,nextH)
-    host:SetFrameStrata(call(stock.GetFrameStrata,stock) or "MEDIUM")
+    local strata=call(stock.GetFrameStrata,stock)
+    local aboveWorld={HIGH=true,DIALOG=true,FULLSCREEN=true,FULLSCREEN_DIALOG=true,TOOLTIP=true}
+    host:SetFrameStrata(aboveWorld[strata] and strata or "HIGH")
     host:SetFrameLevel(call(stock.GetFrameLevel,stock) or 1)
     host:Show()
     previousLayout={parts=parts,alpha=call(stock.GetAlpha,stock),mouse=call(stock.IsMouseEnabled,stock)}
@@ -743,6 +934,7 @@ local function hostFinder(stock)
         host.titleDrag:SetFrameLevel(host:GetFrameLevel()+29)
         host.titleDrag:Show()
         host.grip:Show()
+        if LFGListingFrame then fitCategoryBars(LFGListingFrame.CategoryView,host:GetWidth()) end
     end)
     if not ok then restoreHost() end
 end
@@ -755,11 +947,79 @@ local function scheduleHost(stock)
     end
     if C_Timer and C_Timer.After then C_Timer.After(0,run) else run() end
 end
+local homeTabs={browser=2,listing=1,who=3}
+local homeCategoryNames={
+    dungeons={dungeons=true,dungeon=true},
+    quests={["quests zones"]=true,["quests and zones"]=true,["questing zones"]=true,["questing and zones"]=true,questing=true},
+    battlegrounds={battlegrounds=true,battleground=true},
+    custom={custom=true},
+}
+local function homeTab()
+    if enabled() and AT.db.dungeonFinderHomeEnabled==true then
+        return homeTabs[AT.db.dungeonFinderHomeTab] or 2
+    end
+end
+local function homeCategory()
+    local key=AT.db.dungeonFinderHomeCategory
+    local accepted=homeCategoryNames[key] or homeCategoryNames.dungeons
+    local ids=call(C_LFGList.GetAvailableCategories)
+    if type(ids)~="table" then return end
+    local fallback
+    for _,id in ipairs(ids) do
+        if public(id) and type(id)=="number" then
+            local info=call(C_LFGList.GetLfgCategoryInfo,id)
+            local name=zoneName(field(info,"name")):gsub("%s*&%s*"," "):gsub("%s+"," ")
+            if accepted[name] then return id end
+            if id==2 then fallback=id end
+        end
+    end
+    if accepted==homeCategoryNames.dungeons then return fallback end
+end
+local function applyHomeCategory()
+    local browse=LFGBrowseFrame
+    local drop=browse and browse.CategoryDropdown
+    local id=homeCategory()
+    if not id or not drop or type(drop.SetValue)~="function"
+        or type(LFGBrowseCategoryButton_OnClick)~="function" then return end
+    local activities=nativeActivityIDs(browse)
+    if call(drop.GetValue,drop)==id and (not activities or #activities==0)
+        and (browse.searching or ((browse.totalResults or 0)>0 and not browse.searchFailed)) then return end
+    drop:SetValue(id)
+    LFGBrowseCategoryButton_OnClick()
+end
+local function showHome(stock,tab)
+    if not tab or not stock or not stock:IsShown() or not layoutAllowed(stock) then return end
+    if stock.selectedTab~=tab then call(LFGVanilla_ShowFrame,tab) end
+    if tab==2 then applyHomeCategory() end
+end
 local function connectHost(stock)
     if layoutStock==stock then return end
     layoutStock=stock
-    stock:HookScript("OnShow",function(self)if enabled() then scheduleHost(self) end end)
-    stock:HookScript("OnHide",function(self)if self==layoutStock then restoreHost() end end)
+    local opening
+    stock:HookScript("OnShow",function(self)
+        if enabled() then scheduleHost(self) end
+        if homeTab() then
+            local token={}
+            opening=token
+            if C_Timer and C_Timer.After then
+                C_Timer.After(0,function() if opening==token then opening=nil end end)
+            end
+        end
+    end)
+    stock:HookScript("OnHide",function(self)
+        opening=nil
+        if self==layoutStock then restoreHost() end
+    end)
+    -- Native keyboard and micro-button toggles finish before applying the
+    -- default. Direct tab clicks and explicit ShowFrame deep links retain
+    -- their requested destination.
+    if type(LFGVanilla_ToggleFrame)=="function" then
+        hooksecurefunc("LFGVanilla_ToggleFrame",function()
+            if not opening then return end
+            opening=nil
+            showHome(stock,homeTab())
+        end)
+    end
     if type(LFGVanilla_ShowFrame)=="function" then
         hooksecurefunc("LFGVanilla_ShowFrame",function()
             if enabled() and stock==layoutStock then scheduleHost(stock) end
@@ -776,9 +1036,19 @@ local function bind()
         or call(InCombatLockdown)==true or call(parent.IsForbidden,parent)==true or call(browse.IsForbidden,browse)==true then return end
     connectHost(parent)
     if hookBrowse==browse then return end
+    if type(LFGListingCategorySelection_UpdateCategoryButtons)=="function" then
+        hooksecurefunc("LFGListingCategorySelection_UpdateCategoryButtons",function(view)
+            if host and LFGListingFrame and view==LFGListingFrame.CategoryView then
+                fitCategoryBars(view,host:GetWidth())
+            end
+        end)
+    end
     hookBrowse=browse
     panel=makeControls(browse);panel.extent=false
     applyDensity(browse,true)
+    if type(LFGBrowseSearchEntry_SetSelection)=="function" then
+        hooksecurefunc("LFGBrowseSearchEntry_SetSelection",selectRowOutline)
+    end
     if type(LFGBrowseSearchEntry_Update)=="function" then
         hooksecurefunc("LFGBrowseSearchEntry_Update",function(row)
             local getData=row.GetElementData
@@ -786,6 +1056,7 @@ local function bind()
             local data=field(node,"data")
             if field(data,"category") and panel and panel.extent and enabled() then adjustRow(row,true)
             elseif compactRows[row] then adjustRow(row,false) end
+            decorateDungeonRow(row)
         end)
     end
     if browse.ScrollBar and browse.ScrollBar.HookScript then
@@ -814,8 +1085,13 @@ function AT.OpenDungeonFinderTools()
     if not hookBrowse or type(LFGVanilla_ShowFrame)~="function" then
         AT.Say("WoW Forever's Group Finder is unavailable right now.");return
     end
-    call(LFGVanilla_ShowFrame,LFGPARENT_BROWSING_TAB_INDEX or 2)
-    refreshBrowse()
+    local wasShown=LFGParentFrame:IsShown()
+    local preferred=homeTab()
+    if wasShown and preferred then return end
+    local tab=preferred or LFGPARENT_BROWSING_TAB_INDEX or 2
+    call(LFGVanilla_ShowFrame,tab)
+    if not wasShown and homeTab()==2 then showHome(LFGParentFrame,tab) end
+    if tab==2 then refreshBrowse() end
 end
 function AT.RefreshDungeonFinderTools()
     local before=active
@@ -828,6 +1104,9 @@ function AT.RefreshDungeonFinderTools()
         applyDensity(hookBrowse,active)
         if not active then
             layoutHeader(hookBrowse,false)
+            scaleStockHeader(hookBrowse,false)
+            for row,data in pairs(rowOutlines) do restoreRowOutline(row,data) end
+            for row,state in pairs(rowLocations) do clearRowLocation(row,state,true) end
             panel:Hide();panel.ready:Hide();panel.empty:Hide()
         end
     end

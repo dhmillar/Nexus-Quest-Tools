@@ -1,6 +1,13 @@
 local _, AT = ...
 local panel, minimapButton, checks, status, targetStatus, primaryChoice, markerStatus
 local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton
+local homeTabButton,homeCategoryButton
+local finderTabs={{"browser","Group Browser"},{"listing","Create Listing"},{"who","Who List"}}
+local finderCategories={{"dungeons","Dungeons"},{"quests","Quests & Zones"},{"battlegrounds","Battlegrounds"},{"custom","Custom"}}
+local function finderChoice(choices,key)
+    for _,choice in ipairs(choices) do if choice[1]==key then return choice[2] end end
+    return choices[1][2]
+end
 local stoneNames={off="Off",spellstone="Spellstone",firestone="Firestone"}
 local titleColor={.97,.81,.50}
 local function controlY(y) return -73+math.floor(y*1.18) end
@@ -23,6 +30,14 @@ local function refreshPanel()
         local subDungeon = key == "dungeonMapMinimap" or key == "dungeonPositionAutoOpen" or key == "dungeonPositionShowSelf" or key == "dungeonPositionShowParty"
         check:SetEnabled(key == "enabled" or AT.db.enabled and (not subDungeon or AT.db.dungeonPositionEnabled == true)
             and (key ~= "bossMarkPing" or AT.db.bossAutoMark == true))
+    end
+    if homeTabButton then
+        local show=AT.db.enabled and AT.db.dungeonFinderTools and AT.db.dungeonFinderHomeEnabled
+        checks.dungeonFinderHomeEnabled:SetEnabled(not not (AT.db.enabled and AT.db.dungeonFinderTools))
+        homeTabButton:SetShown(not not show)
+        homeTabButton:SetText("Default tab: "..finderChoice(finderTabs,AT.db.dungeonFinderHomeTab))
+        homeCategoryButton:SetShown(not not (show and finderChoice(finderTabs,AT.db.dungeonFinderHomeTab)=="Group Browser"))
+        homeCategoryButton:SetText("Default category: "..finderChoice(finderCategories,AT.db.dungeonFinderHomeCategory))
     end
     if deadzonePreviewButton then
         local preview = AT.IsHunterDeadzonePreview and AT.IsHunterDeadzonePreview()
@@ -551,11 +566,38 @@ local function buildPanel()
 
     option(finder,"dungeonFinderTools","Enable Dungeon Finder Tools",-2,
         "Add role, class, name and dungeon filters directly to WoW Group Finder Browse.")
-    setupButton(finder,"Open Dungeon Finder Tools",226,18,-44,function()
+    option(finder,"dungeonFinderHomeEnabled","Enable Home Filter",-30,
+        "Choose which tab to open whenever you freshly open Group Finder. Group Browser can start in a specific category.")
+    local function homePick(key,choices)
+        return function(self)
+            local function select(value) AT.db[key]=value;refreshPanel() end
+            if MenuUtil and MenuUtil.CreateContextMenu then
+                MenuUtil.CreateContextMenu(self,function(_,root)
+                    for _,entry in ipairs(choices) do
+                        local value,name=entry[1],entry[2]
+                        root:CreateRadio(name,function()
+                            return finderChoice(choices,AT.db[key])==name
+                        end,function() select(value) end)
+                    end
+                end)
+            else
+                for index,entry in ipairs(choices) do
+                    if entry[2]==finderChoice(choices,AT.db[key]) then
+                        select(choices[index%#choices+1][1]);break
+                    end
+                end
+            end
+        end
+    end
+    homeTabButton=setupButton(finder,"Default tab: Group Browser",253,22,-65,
+        homePick("dungeonFinderHomeTab",finderTabs),false,"Choose Group Browser, Create Listing, or Who List.")
+    homeCategoryButton=setupButton(finder,"Default category: Dungeons",253,22,-100,
+        homePick("dungeonFinderHomeCategory",finderCategories),false,"Choose which category Group Browser searches when opened.")
+    setupButton(finder,"Open Dungeon Finder Tools",226,18,-153,function()
         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end
     end,false,"Open Group Finder with native pages and NQT's resize grip in the bottom-right corner.")
-    makeText(finder,"GameFontHighlightSmall",-94,"Run a dungeon search, then narrow solo players inside the original Browse tab.")
-    makeText(finder,"GameFontDisableSmall",-120,"Both selectors start on All. Ask to join sends one whisper only on click.")
+    makeText(finder,"GameFontHighlightSmall",-199,"Run a dungeon search, then narrow solo players inside the original Browse tab.")
+    makeText(finder,"GameFontDisableSmall",-225,"Both selectors start on All. Ask to join sends one whisper only on click.")
     option(bags,"bagItemLocks","Lock Bag Items",-2,
         "Ctrl-right-click an item to toggle a green lock. A locked slot blocks manual clicks and drags in supported bags. Unlock before moving or using it. Bulk sellers, macros, and other inventory tools can bypass this protection.")
     option(bags,"bagItemLevels","Show Gear Item Levels",-30,

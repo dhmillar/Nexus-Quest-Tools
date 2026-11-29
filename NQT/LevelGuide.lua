@@ -81,6 +81,22 @@ local byAlias={["the stockade"]="stockade",["the deadmines"]="deadmines",
     ["lower blackrock spire"]="blackrock spire",["upper blackrock spire"]="blackrock spire",
     ["excavation site"]="excavation site: wetlands"}
 local function dungeonKey(s) return byAlias[lower(s)] or key(s) end
+function AT.GetDungeonEntranceZone(name)
+    if not validName(name) then return end
+    local wanted=dungeonKey(name)
+    if wanted=="blackfathom deeps" then return 1440,"Ashenvale" end
+    for _,family in ipairs({"scarlet monastery","maraudon","dire maul","stratholme"}) do
+        if wanted:match("^"..family.."[%s:%-]") then wanted=family;break end
+    end
+    for _,entry in ipairs(instanceDefs) do
+        if dungeonKey(entry[4])==wanted then
+            if entry[5]==0 and wanted=="krol'dok stronghold" then return nil,"Riverglades" end
+            for _,zone in ipairs(classicZones) do
+                if zone[2]==entry[5] then return zone[2],zone[5] end
+            end
+        end
+    end
+end
 local function mapInfo(map) return positive(map) and safe(M and M.GetMapInfo,map) end
 local function outdoor(map)
     for _=1,10 do

@@ -11,6 +11,10 @@ local function frame(kind,name,parent)
         local methods={
             CreateFontString=function(self)return frame("font",nil,self)end,
             CreateTexture=function(self)return frame("texture",nil,self)end,
+            SetScale=function(self,s)self.scale=s end,GetScale=function(self)return rawget(self,"scale") or 1 end,
+            SetFont=function(self,...)self.font={...}end,GetFont=function(self)return unpack(rawget(self,"font") or {"test.ttf",10,""})end,
+            SetColorTexture=function(self,...)self.colorTexture={...}end,
+            SetTextColor=function(self,...)self.textColor={...}end,GetTextColor=function(self)return unpack(rawget(self,"textColor") or {1,1,1,1})end,
             SetAtlas=function(self,v)self.atlas=v end,
             SetText=function(self,s)self.text=s end,GetText=function(self)return self.text end,
             SetParent=function(self,p)self.parent=p end,GetParent=function(self)return self.parent end,
@@ -25,18 +29,18 @@ local function frame(kind,name,parent)
             SetJustifyH=function(self,v)self.justify=v end,GetJustifyH=function(self)return rawget(self,"justify") or "LEFT" end,
             SetChecked=function(self,v)self.checked=v end,GetChecked=function(self)return self.checked end,
             GetNumPoints=function(self)return #self.points end,GetPoint=function(self,i)return unpack(self.points[i]) end,
-            SetSize=function(self,w,h)self.w,self.h=w,h end,
+            SetSize=function(self,w,h)self.w,self.h=w,h;if self.scripts.OnSizeChanged then self.scripts.OnSizeChanged(self,w,h) end end,
             GetWidth=function(self)if #self.points==2 and self.points[1][2]==self.parent then return self.parent:GetWidth() end return self.w end,
             GetHeight=function(self)if #self.points==2 and self.points[1][2]==self.parent then return self.parent:GetHeight() end return self.h end,
-            GetLeft=function(self)return self.left end,GetTop=function(self)return self.top end,
+            GetRight=function(self)return rawget(self,"right") end,GetLeft=function(self)return self.left end,GetTop=function(self)return self.top end,
             GetEffectiveScale=function()return 1 end,
-            GetFrameLevel=function()return 10 end,GetFrameStrata=function()return "MEDIUM" end,
+            GetFrameLevel=function()return 10 end,GetFrameStrata=function(self)return rawget(self,"strata") or "MEDIUM" end,SetFrameStrata=function(self,v)self.strata=v end,
             SetResizeBounds=function(self,...)self.bounds={...}end,
             SetWidth=function(self,w)self.w=w end,SetHeight=function(self,h)self.h=h end,
             StartMoving=function(self)self.drag="move" end,
             StartSizing=function(self,direction)self.drag=direction end,
             StopMovingOrSizing=function(self)self.drag=nil end,
-            Show=function(self)if not self.shown then self.shown=true;if self.scripts.OnShow then self.scripts.OnShow(self) end end end,
+            Show=function(self)if not self.shown then self.shown=true;if self.scripts.OnShow then self.scripts.OnShow(self) end;if self.hooks.OnShow then self.hooks.OnShow(self) end end end,
             Hide=function(self)if self.shown then self.shown=false;if self.scripts.OnHide then self.scripts.OnHide(self) end;if self.hooks.OnHide then self.hooks.OnHide(self) end end end,
             SetShown=function(self,b)if b then self:Show() else self:Hide() end end,
             SetEnabled=function(self,b)self.enabled=b end,IsEnabled=function(self)return self.enabled end,
@@ -59,15 +63,41 @@ for _,k in ipairs({"Tab1","Tab2","Tab3","ListingTab","BrowsingTab","WhoListingTa
 LFGParentFrame.ListingTab=frame("Frame",nil,LFGParentFrame)
 LFGParentFrame.ListingTab:SetPoint("TOPLEFT",LFGParentFrame,"TOPRIGHT",0,-60)
 LFGListingFrame=frame("Frame",nil,LFGParentFrame);LFGListingFrame:Hide()
+local categoryView=frame("Frame",nil,LFGListingFrame)
+LFGListingFrame.CategoryView=categoryView
+categoryView.CategoryButtons={}
+local function categoryBar()
+    local b=frame("Button",nil,categoryView);b:SetSize(412,58)
+    b.Cover=frame("Texture",nil,b);b.Cover:SetWidth(408)
+    b.HighlightTexture=frame("Texture",nil,b);b.HighlightTexture:SetWidth(412)
+    categoryView.CategoryButtons[#categoryView.CategoryButtons+1]=b
+    return b
+end
+local bar=categoryBar()
+function LFGListingCategorySelection_UpdateCategoryButtons(view) end
 LFGWhoListFrame=frame("Frame",nil,LFGParentFrame);LFGWhoListFrame:Hide()
 LFGParentFramePortrait=frame("Frame",nil,LFGParentFrame)
 LFGParentFramePortrait:SetPoint("CENTER",LFGParentFrame,"TOPLEFT",25,-22)
 HideUIPanel=function(frame)frame:Hide() end
 LFGBrowseFrame=frame("Frame",nil,LFGParentFrame)
 LFGBrowseFrame.searching=false;LFGBrowseFrame.searchFailed=false
-function LFGVanilla_ShowFrame(tab) assert(tab==2);LFGParentFrame:Show();LFGBrowseFrame:Show() end
+function LFGVanilla_ShowFrame(tab)
+    LFGParentFrame:Show()
+    LFGParentFrame.selectedTab=tab
+    LFGBrowseFrame:SetShown(tab==2)
+    LFGListingFrame:SetShown(tab==1)
+    LFGWhoListFrame:SetShown(tab==3)
+end
+function LFGVanilla_ToggleFrame()
+    if LFGParentFrame:IsShown() then LFGParentFrame:Hide() else LFGVanilla_ShowFrame(2) end
+end
 local refreshed=0
 function LFGBrowse_DoSearch() refreshed=refreshed+1;LFGBrowseFrame.searching=true end
+function LFGBrowseCategoryButton_OnClick()
+    LFGBrowseFrame.ActivityDropdown.selectedValues={}
+    LFGBrowse_DoSearch()
+end
+function LFGBrowseSearchEntry_SetSelection(self,selected) self.Selected:SetShown(selected) end
 local menus={}
 MenuUtil={CreateContextMenu=function(_,init)
     menus={};init(nil,{CreateRadio=function(_,s,checked,select)menus[s]={checked=checked,select=select}end})
@@ -99,6 +129,10 @@ C_ChatInfo={
     InChatMessagingLockdown=function()return locked end,
     SendChatMessage=function(...)sent[#sent+1]={...};return true end
 }
+function AT.GetDungeonEntranceZone(name)
+    if name=="Zul'Farrak" then return 1446,"Tanaris" end
+    if name=="Maraudon" then return 1443,"Desolace" end
+end
 local zone="Tanaris"
 function GetRealZoneText() return zone end
 local playerAreas={[1]="Tanaris (Gadgetzan)",[2]="Feralas",[3]="The Noxious Lair",[5]="Zul\226\128\153Farrak"}
@@ -107,7 +141,7 @@ C_LFGList={
     GetFilteredSearchResults=function()return #allIDs,allIDs end,
     GetActiveEntryInfo=function()return own end,
     GetActivityInfoTable=function(id)
-        return {categoryID=id==99 and 3 or 2,fullName=({[13]="Blackmaw Hold",[14]="Scarlet Monastery", [99]="Onyxia"})[id]}
+        return {categoryID=id==99 and 3 or 2,fullName=({[13]="Blackmaw Hold",[14]="Scarlet Monastery", [42]="Zul\'Farrak", [43]="Maraudon", [99]="Onyxia"})[id]}
     end,
     GetSearchResultInfo=function(id)
         local a=item[id]; return {numMembers=a[1],leaderName=a[2],hasSelf=a[3],isDelisted=a[4],activityIDs=a[5],age=a[6]}
@@ -151,6 +185,10 @@ function hooksecurefunc(o,k,hook)
     local old=o[k];o[k]=function(self,...)old(self,...);hook(self,...)end
 end
 local browse=LFGBrowseFrame
+C_LFGList.GetAvailableCategories=function()return {2,11,25,99} end
+C_LFGList.GetLfgCategoryInfo=function(id)
+    return {name=({[2]="Dungeons",[11]="Quests & Zones",[25]="Battlegrounds",[99]="Custom"})[id]}
+end
 browse.ScrollBar=false
 browse.RefreshButton=frame("Button",nil,browse)
 local view={}
@@ -158,17 +196,18 @@ function view:SetElementExtentCalculator(f) self.calculate=f end
 function view:GetElementExtentCalculator() return self.calculate end
 function view:HasElementExtent() return false end
 function view:GetTemplateExtentFromElementData(node) return node.extent end
-function LFGBrowseSearchEntry_Update() end
+function LFGBrowseSearchEntry_Update(row) row.ActivityName:SetTextColor(.61,.61,.61,1) end
 browse.BackgroundArt=frame("Texture",nil,browse)
 browse.BackgroundArt:SetPoint("TOPLEFT",browse,"TOPLEFT",4,-80)
 browse.BackgroundArt:SetPoint("BOTTOMRIGHT",browse,"BOTTOMRIGHT",-4,3)
 local stock
 browse.results=false
 browse.ActivityDropdown=false
-browse.CategoryDropdown={GetValue=function(self)return self.value end,value=2}
+browse.CategoryDropdown={GetValue=function(self)return self.value end,SetValue=function(self,v)self.value=v end,value=2}
 browse.ScrollBox=frame("Frame",nil,browse)
 browse.ScrollBox.AnchorOffsetTop=-112
-browse.ScrollBox:SetPoint("TOPLEFT",browse,"TOPLEFT",7,-112)
+local nativeBar=frame("Texture",nil,browse)
+browse.ScrollBox:SetPoint("TOPLEFT",nativeBar,"TOPLEFT",0,10)
 browse.ScrollBox:SetPoint("BOTTOMRIGHT",browse,"BOTTOMRIGHT",-22,40)
 browse.ScrollBox.GetView=function() return view end
 browse.ScrollBox.SetDataProvider=function(self,p)self.provider=p end
@@ -204,11 +243,15 @@ end
 AT.InitDungeonFinderTools()
 local shell=assert(NQTDungeonFinderWindow)
 local grip=shell.grip
+assert(shell:GetFrameStrata()=="HIGH" and LFGParentFrame:GetFrameStrata()=="MEDIUM")
+assert(shell.backing.colorTexture[4]==1 and shell.backing:GetNumPoints()==2)
+assert(select(2,shell.backing:GetPoint(1))==shell and select(2,shell.backing:GetPoint(2))==shell)
 assert(LFGParentFrame:GetParent()==UIParent and LFGParentFrame:GetAlpha()==0 and not LFGParentFrame:IsMouseEnabled())
 assert(LFGBrowseFrame:GetParent()==shell and LFGListingFrame:GetParent()==shell and LFGWhoListFrame:GetParent()==shell)
 assert(LFGParentFramePortrait:GetParent()==shell and select(2,LFGParentFrame.ListingTab:GetPoint(1))==shell)
 assert(shell.shown and grip.shown and not LFGListingFrame.shown and not LFGWhoListFrame.shown)
-assert(shell.bounds[1]==493 and shell.bounds[2]==530)
+assert(shell.bounds[1]==596 and shell.bounds[2]==530)
+assert(bar:GetWidth()==548 and bar.Cover:GetWidth()==544 and bar:GetHeight()==58)
 assert(shell.titleDrag.shown)
 shell.titleDrag.scripts.OnDragStart()
 assert(shell.drag=="move")
@@ -218,12 +261,17 @@ assert(AT.db.dungeonFinderWindow.x==220 and AT.db.dungeonFinderWindow.y==790 and
 grip.scripts.OnDragStart()
 assert(shell.drag=="BOTTOMRIGHT")
 shell:SetSize(640,680)
+assert(bar:GetWidth()==592 and bar.Cover:GetWidth()==588)
+local lateBar=categoryBar()
+LFGListingCategorySelection_UpdateCategoryButtons(categoryView)
+assert(lateBar:GetWidth()==592 and lateBar.HighlightTexture:GetWidth()==592)
 assert(LFGBrowseFrame:GetWidth()==640 and LFGBrowseFrame:GetHeight()==680)
 assert(LFGParentFrame:GetWidth()==457 and LFGParentFrame:GetHeight()==530,"stock controller is never resized")
 grip.scripts.OnDragStop()
 assert(not rawget(shell,"drag") and AT.db.dungeonFinderWindow.w==640 and AT.db.dungeonFinderWindow.h==680)
 shell.close:Click()
 assert(not shell.shown and not LFGParentFrame.shown and LFGBrowseFrame:GetParent()==LFGParentFrame)
+assert(bar:GetWidth()==412 and bar.Cover:GetWidth()==408 and lateBar:GetWidth()==412)
 assert(LFGParentFrame:GetAlpha()==1 and LFGParentFrame:IsMouseEnabled())
 LFGVanilla_ShowFrame(2)
 assert(shell.shown and LFGBrowseFrame:GetParent()==shell and shell:GetWidth()==640 and shell:GetHeight()==680)
@@ -236,7 +284,13 @@ for _,w in ipairs(browse.children) do
 end
 assert(controls and ready and not NQTDungeonFinderTools)
 assert(controls.role:GetWidth()==100 and controls.class:GetWidth()==114)
-assert(select(5,browse.BackgroundArt:GetPoint(1))==-128 and select(5,browse.ScrollBox:GetPoint(1))==-153)
+assert(select(5,browse.BackgroundArt:GetPoint(1))==-148 and select(5,browse.ScrollBox:GetPoint(1))==-160)
+assert(select(2,browse.ScrollBox:GetPoint(1))==browse and select(5,browse.ScrollBox:GetPoint(2))==40)
+assert(controls.totalsBacking.colorTexture[4]==1 and select(5,controls.totalsBacking:GetPoint(2))==-150)
+-- Simulate the native scrollbar reapplying implicit-parent anchors.
+browse.ScrollBox:SetPoint("TOPLEFT",nil,"TOPLEFT",7,-112)
+browse:UpdateButtonState()
+assert(select(5,browse.ScrollBox:GetPoint(1))==-160)
 assert(view.calculate(1,{data={category=1},extent=72})==44)
 assert(view.calculate(1,{data={dividerType=1},extent=36})==36)
 local listing=frame("Button",nil,browse.ScrollBox)
@@ -255,7 +309,9 @@ assert(point=="LEFT" and relative==controls.class and controls.search:GetNumPoin
 assert(select(2,controls.search:GetPoint(2))==controls)
 local anchor,parent,_,inset=controls.zone:GetPoint(1)
 assert(anchor=="LEFT" and parent==browse.RefreshButton and inset==4)
-assert(72+28+20<128,"both addon rows must sit above the results area")
+assert(84+(28+20)*1.2<148,"both addon rows must sit above the results area")
+assert(browse.RefreshButton:GetScale()==1.2 and controls.search:GetScale()==1.2)
+assert(controls.role:GetScale()==1.2 and controls.class:GetScale()==1.2 and controls.zone:GetScale()==1.2)
 GameTooltip={
     SetOwner=function() end, Show=function() end,
     SetText=function(_,s,...) assert(type(s)=="string" and select("#",...)==0,"Forever uses the text-only tooltip overload here") end,
@@ -269,9 +325,10 @@ assert(browse.SendMessageButton==originalMessage and browse.GroupInviteButton==o
 assert(controls.totals.TANK:GetText()=="Tanks: 3")
 for key,atlas in pairs({TANK="tank",DAMAGER="dps",HEALER="heal"}) do
     local b=controls.totals[key]
-    assert(b.template=="BackdropTemplate")
-    local icon=b.children[2]
-    assert(icon.atlas=="groupfinder-icon-role-large-"..atlas and select(2,b.children[3]:GetPoint(1))==icon)
+    assert(rawget(b,"template")==nil and b:GetScale()==1.2)
+    local icon=b.children[1]
+    assert(icon.atlas=="groupfinder-icon-role-large-"..atlas and icon:GetWidth()==19)
+    assert(select(2,b.children[2]:GetPoint(1))==icon)
 end
 assert(controls.totals.DAMAGER:GetText()=="DPS: 4")
 assert(controls.totals.HEALER:GetText()=="Healers: 2")
@@ -296,7 +353,7 @@ controls.role.menu["All roles"].select()
 controls.class.menu["All classes"].select()
 assert(browse.ScrollBox.provider==stock)
 browse.CategoryDropdown.value=3;browse:UpdateResults()
-assert(not controls.shown and not ready.shown and browse.ScrollBox.provider==stock)
+assert(browse.RefreshButton:GetScale()==1 and not controls.shown and not ready.shown and browse.ScrollBox.provider==stock)
 browse.CategoryDropdown.value=2;browse:UpdateResults()
 assert(controls.shown and ready.shown)
 assert(not controls.zone:GetChecked())
@@ -345,11 +402,73 @@ assert(not ready:IsEnabled() and #sent==1,"two plausible dungeons cannot send")
 browse.ActivityDropdown.selectedValues={14};browse:UpdateButtonState();assert(ready:IsEnabled())
 ready:Click()
 assert(#sent==2 and sent[2][4]=="Strong Tarin-MyRealm" and sent[2][1]=="Hi! Are you ready to join a group for Scarlet Monastery?")
+-- Home Filter applies on fresh toggles and preserves a manual switch.
+AT.db.dungeonFinderHomeEnabled=true
+AT.db.dungeonFinderHomeTab="listing"
+LFGVanilla_ToggleFrame();LFGVanilla_ToggleFrame()
+assert(LFGParentFrame.selectedTab==1 and LFGListingFrame.shown)
+LFGVanilla_ShowFrame(3)
+assert(LFGParentFrame.selectedTab==3,"explicit tab choice wins")
+AT.db.dungeonFinderHomeTab="who"
+LFGVanilla_ToggleFrame();LFGVanilla_ToggleFrame()
+assert(LFGParentFrame.selectedTab==3 and LFGWhoListFrame.shown)
+AT.db.dungeonFinderHomeTab="browser"
+for _,pair in ipairs({{"quests",11},{"battlegrounds",25},{"custom",99},{"dungeons",2}}) do
+    AT.db.dungeonFinderHomeCategory=pair[1]
+    local before=refreshed
+    browse.searching=false
+    LFGVanilla_ToggleFrame();LFGVanilla_ToggleFrame()
+    assert(LFGParentFrame.selectedTab==2 and browse.CategoryDropdown.value==pair[2] and refreshed==before+1)
+end
+browse.searching=false
+listing.DataDisplay=frame("Frame",nil,listing);listing.DataDisplay.left=250
+listing.ActivityName.right=100
+listing.resultID=1
+item[1][5]={42}
+LFGBrowseSearchEntry_Update(listing)
+local zoneLabel=listing.children[#listing.children]
+assert(zoneLabel:GetText()=="Tanaris (Gadgetzan)" and zoneLabel.shown)
+assert(select(2,zoneLabel:GetPoint(1))==listing.ActivityName and select(2,zoneLabel:GetPoint(2))==listing.DataDisplay)
+assert(select(2,listing.ActivityName:GetTextColor())==.91)
+assert(select(2,listing.ActivityName:GetFont())==11 and select(2,zoneLabel:GetFont())==11)
+playerAreas[1]="Gadgetzan"
+LFGBrowseSearchEntry_Update(listing)
+assert(select(2,listing.ActivityName:GetTextColor())==.91)
+item[1][5]={43}
+LFGBrowseSearchEntry_Update(listing)
+assert(select(2,listing.ActivityName:GetTextColor())==.61,"Tanaris player is not in Maraudon's zone")
+item[1][5]={42,43}
+LFGBrowseSearchEntry_Update(listing)
+assert(select(2,listing.ActivityName:GetTextColor())==.61,"mixed dungeon listings have no single destination")
+item[1][5]={42}
+playerAreas[1]=nil
+LFGBrowseSearchEntry_Update(listing)
+assert(select(2,listing.ActivityName:GetTextColor())==.61)
+assert(not zoneLabel.shown and zoneLabel:GetText()=="")
+assert(select(2,listing.ActivityName:GetFont())==11,"row refresh must not compound the font scale")
+playerAreas[1]="Tanaris"
+listing.DataDisplay.left=125
+LFGBrowseSearchEntry_Update(listing)
+assert(not zoneLabel.shown,"no overdraw when the native role region is close")
+listing.DataDisplay.left=250
+LFGBrowseSearchEntry_Update(listing)
+assert(zoneLabel.shown)
+local outlineRow=frame("Button",nil,browse)
+outlineRow.Selected=frame("texture",nil,outlineRow);outlineRow.Selected:SetAlpha(.65)
+LFGBrowseSearchEntry_SetSelection(outlineRow,true)
+assert(outlineRow.Selected:GetAlpha()==0 and #outlineRow.children==5 and outlineRow.children[2].shown)
+LFGBrowseSearchEntry_SetSelection(outlineRow,false)
+assert(outlineRow.Selected:GetAlpha()==.65 and not outlineRow.children[2].shown)
+LFGBrowseSearchEntry_SetSelection(outlineRow,true)
 AT.db.dungeonFinderTools=false;AT.RefreshDungeonFinderTools()
-assert(not controls.shown and not ready.shown and browse.ScrollBox.provider==stock)
+assert(outlineRow.Selected:GetAlpha()==.65 and not outlineRow.children[2].shown)
+assert(not zoneLabel.shown and select(2,listing.ActivityName:GetTextColor())==.61)
+assert(select(2,listing.ActivityName:GetFont())==10)
+assert(browse.RefreshButton:GetScale()==1 and not controls.shown and not ready.shown and browse.ScrollBox.provider==stock)
 assert(not view.calculate and select(5,listing.PartyIcon:GetPoint(1))==-14)
 assert(label:GetNumPoints()==1 and label:GetJustifyH()=="LEFT" and select(2,label:GetPoint(1))==listing.ActivityName)
 assert(select(5,browse.BackgroundArt:GetPoint(1))==-80 and select(5,browse.ScrollBox:GetPoint(1))==-112)
+assert(select(2,browse.ScrollBox:GetPoint(1))==nil)
 assert(not shell.shown and LFGParentFrame:GetNumPoints()==1 and LFGBrowseFrame:GetParent()==LFGParentFrame)
 assert(LFGListingFrame:GetParent()==LFGParentFrame and LFGWhoListFrame:GetParent()==LFGParentFrame)
 assert(select(2,LFGParentFrame.ListingTab:GetPoint(1))==LFGParentFrame)
