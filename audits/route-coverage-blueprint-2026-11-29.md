@@ -77,3 +77,11 @@ These are five verified objective fixes, not a complete census of all routes for
 - New tested objective points for #98, #470, #736, #744, #778, #1058, #3128, #5155, #82084, #92446 and #92466. Tests require the matching unfinished objective and preserve other objective slots. Field-only coverage for #744, #3128 and #82084 does not certify their hand-ins or other inter-zone legs.
 - #4381 and #4385 now have an exact Northern Crystal Pylon return at 238.57 yards in the controlled path for both factions. The fallback is not used for those quests' outbound objectives.
 - No geometry was added for unresolved multi-floor cave endpoints, blocked off-mesh sites, or mobile NPCs with unresolved positions.
+
+### v1.5.480: Tanaris exterior and Un'Goro rim
+
+Six more build-71139 dry walking links, including a separately verified Tanaris mainland to Un'Goro rim seam. They restore 52 map-pin replays (28 Tanaris exterior and 24 cross-zone rim) on both map renderers without changing the clicked pins. Existing tested passes, blocked cliffs, noisy positions, instances, and unknown cave floors remain covered by regressions. This is not an indoor cave link.
+
+Separate objective data restores tested walks for quests #38, #633, #94897, #79362 and #79366. Verify only the indicated unfinished stages, and preserve the route refusal where the live objective does not match or the game gives no usable terrain data.
+
+#744: a separate verified Horde city walk reaches the correct hand-in in Thunder Bluff. The Mulgore field-to-city lift remains unverified.

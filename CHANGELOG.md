@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.480 - 2026-11-29
+
+- Restore 52 tested Tanaris exterior and Ungoro rim map-pin cases and add five verified quest objective stages and one hand-in without relying on native objective points.
+
 ## 1.5.479 - 2026-11-29
 
 - Add verified standalone objective or turn-in routing for 13 additional quests, preserving existing stages and keeping unsupported terrain out of the walking path.
