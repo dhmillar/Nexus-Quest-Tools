@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.479 - 2026-11-29
+
+- Add verified standalone objective or turn-in routing for 13 additional quests, preserving existing stages and keeping unsupported terrain out of the walking path.
+
 ## 1.5.478 - 2026-11-29
 
 - Restore five verified standalone quest objective routes and three tested returns: quests #496, #552, #4292, #94615 and #96255.

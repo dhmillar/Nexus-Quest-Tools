@@ -8882,3 +8882,82 @@ db.ExactDuplicateApproaches[94615] = db.ExactDuplicateApproaches[94615] or {}
 db.ExactDuplicateApproaches[94615][1] = {"item",267223,1,{{2548,.5422,.7792}},nil,469543}
 db.ExactDuplicateApproaches[96255] = db.ExactDuplicateApproaches[96255] or {}
 db.ExactDuplicateApproaches[96255][1] = {"monster",264306,1,{{2482,.4069,.7851}},nil,472650}
+
+
+do
+-- Efficient Games CC BY 4.0 (https://efficient.games): exact historical quest
+-- corpse, credit and actor witnesses match current 71139 typed item objective.
+-- Field destinations only; canonical hand-in remains separate and untouched.
+local refs=AT.NQTDB.ExactDuplicateApproaches
+refs[744]=refs[744] or {}
+refs[744][1]=refs[744][1] or {"item",4752,6,{{1412,0.3249,0.3522},{1412,0.3237,0.3473},{1412,0.3297,0.3444},{1412,0.3401,0.3374},{1412,0.319,0.3313},{1412,0.3332,0.3026}},nil,380827}
+refs[744][2]=refs[744][2] or {"item",4753,6,{{1412,0.3301,0.3588},{1412,0.3192,0.3462},{1412,0.3185,0.3452},{1412,0.3294,0.3399},{1412,0.3236,0.3366},{1412,0.3347,0.3143}},nil,380828}
+refs[3128]=refs[3128] or {}
+refs[3128][1]=refs[3128][1] or {"item",9590,2,{{1444,0.4407,0.2458}},nil,382280}
+refs[3128][2]=refs[3128][2] or {"item",9589,6,{{1444,0.4724,0.2511}},nil,382281}
+end
+
+
+do
+-- Efficient Games, CC BY 4.0 (https://efficient.games).
+-- Build 71091 exact Grel'borg credit and corpse; 71139 objective unchanged.
+local refs=AT.NQTDB.ExactDuplicateApproaches
+refs[736]=refs[736] or {}
+refs[736][1]=refs[736][1] or {"item",4646,1,{{1416,0.3919,0.5116}},nil,380651}
+end
+
+
+do
+-- Object 164955 is the hand-in for both quests in the Forever Questie cross-reference.
+-- Exact object position independently recorded by Efficient Games: build 1.60.1.71037, CC BY 4.0, https://efficient.games/.
+AT.NQTDB.VerifiedCompletionTurnIns[4381]={{1449,.5656,.1221,2,164955,0,"Northern Crystal Pylon"}}
+AT.NQTDB.VerifiedCompletionTurnIns[4385]={{1449,.5656,.1221,2,164955,0,"Northern Crystal Pylon"}}
+end
+
+
+do
+-- 71037 and 70959 Efficient Games, CC BY 4.0 (https://efficient.games):
+-- exact quest-conditioned loot and objective credit; item and criteria match build 71139.
+AT.NQTDB.ObjectiveSpots[470]={[1]={"item",3349,1,{{1437,.4496,.263}},nil,380636}}
+end
+
+
+do
+AT.NQTDB.ObjectiveSpots[98]={[1]={"item",3629,1,{{1431,.7776,.3435}},nil,380114}}
+end
+
+
+do
+-- Efficient Games (https://efficient.games), CC BY 4.0; Forever 1.60.1.70959.
+-- Three corroborated outdoor kill-credit points for Jaedenar Hound #7125.
+db.ExactDuplicateApproaches[5155]=db.ExactDuplicateApproaches[5155] or {}
+db.ExactDuplicateApproaches[5155][1]={"monster",7125,4,{{1448,.3477,.5986},{1448,.3872,.5875},{1448,.3486,.6005}},nil,382595}
+end
+
+
+do
+-- Efficient Games, CC BY 4.0 (https://efficient.games).
+-- 70959: exact quest-conditioned corpse #2927, confirmed related item.
+-- Same recorded creature at four dry Hinterlands positions; preserve
+-- separate city hand-ins and the other two class-quest objectives.
+local refs=AT.NQTDB.ExactDuplicateApproaches
+refs[82084]=refs[82084] or {}
+refs[82084][1]=refs[82084][1] or {"item",221359,1,{{1425,0.2643,0.5669},{1425,0.2691,0.5633},{1425,0.2846,0.5382},{1425,0.2865,0.5374}},nil,449288}
+end
+
+
+-- Exact quest-conditioned Efficient Games combat and credit pairs (CC BY 4.0):
+-- https://efficient.games/. Item, amount and objective IDs match build 71139.
+do
+ local add={
+ [778]={[1]={"item",4847,1,{{1418,0.2615,0.4622}},nil,380804}},
+ [92466]={[1]={"item",251924,1,{{2521,0.4775,0.2115}},nil,464775}},
+ [92446]={[1]={"item",251781,1,{{2482,0.3645,0.6854}},nil,464725}},
+ [1058]={[1]={"item",5582,5,{{1442,0.3661,0.1884}},nil,380918}},
+ }
+ for q,slots in pairs(add) do
+  local bySlot=db.ObjectiveSpots[q] or {}
+  for slot,row in pairs(slots) do if not bySlot[slot] then bySlot[slot]=row end end
+  db.ObjectiveSpots[q]=bySlot
+ end
+end

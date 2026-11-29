@@ -71,3 +71,9 @@ This does not add an Arathi/Hinterlands, Alterac/Silverpine, or Mulgore/Feralas 
 - #94615 and #96255: matched exact objective identity and verified walkable objective approaches. Negative controls reject unrelated or already completed objectives; no inferred cave floor or invented shortcut.
 
 These are five verified objective fixes, not a complete census of all routes for those quests. The replay exercises the actual quest resolver and standalone walking engine and uses simulated client inputs.
+
+### v1.5.479: Additional exact route targets
+
+- New tested objective points for #98, #470, #736, #744, #778, #1058, #3128, #5155, #82084, #92446 and #92466. Tests require the matching unfinished objective and preserve other objective slots. Field-only coverage for #744, #3128 and #82084 does not certify their hand-ins or other inter-zone legs.
+- #4381 and #4385 now have an exact Northern Crystal Pylon return at 238.57 yards in the controlled path for both factions. The fallback is not used for those quests' outbound objectives.
+- No geometry was added for unresolved multi-floor cave endpoints, blocked off-mesh sites, or mobile NPCs with unresolved positions.
