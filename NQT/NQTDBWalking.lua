@@ -221,6 +221,27 @@ local function differentComponent(D,sx,sy,tx,ty)
     local a,b=component(D,sx,sy),component(D,tx,ty)
     return a and b and a~=b
 end
+-- The exact cut avoids trying hundreds of thousands of dry cells when
+-- Southern Watch closes the only signed exit of a horde route pocket.
+local function cutSeparated(D,sx,sy,x,y)
+    local c=AT.NQTDB and AT.NQTDB.SouthernWatchDryCut
+    if not c or D.world~=0 or c.proof~=D.topologyProof or c.nx~=D.nx*D.cells or c.ny~=D.ny*D.cells then return false end
+    local a,b=c.rows[sx],c.rows[x]
+    if not a and not b then return false end
+    local function inside(r,p)
+        if r then for i=1,#r,2 do
+            if p<r[i] then break end
+            if p<=r[i+1] then return true end
+        end end
+        return false
+    end
+    if inside(a,sy)==inside(b,y) then return false end
+    local h=factionHazards(D.world)
+    if h then for _,r in ipairs(h.rows) do
+        if r[1]==1 and r[2]==-8978 and r[3]==-3871 and r[4]==-8822 and r[5]==-3597 then return true end
+    end end
+    return false -- No proof when the footprint or terrain revision changes.
+end
 local function confirmOrigin(world,x,y,z,map)
     local px,py,az,area=call(UnitPosition,"player")
     if finite(area) and area~=world then return false end
@@ -318,7 +339,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
     local h=factionHazards(D.world)
     local contours=localContours(D,sx,sy,tx,ty,goals)
     local via=contours and not estimateOnly and {}
-    local lastTileX,lastTileY,rows
+    local lastTileX,lastTileY,rows,avoided
     local function encode(x,y)return x*W+y end
     local function unpackKey(k)return floor(k/W),k%W end
     local lowX,highX,lowY,highY=tx,tx,ty,ty
@@ -509,7 +530,9 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
                 local now=call(debugprofilestop)
                 if finite(now) and now-start>1.5 then break end
             end
-            if #heap==0 then return finish(nil,"unreachable") end
+            -- If no dry detour exists, do not restore a straight bearing
+            -- just because the XY chord misses terrain and guard boundaries.
+            if #heap==0 then return finish(nil,avoided and "hostile_settlement" or "unreachable") end
             if visits>=limit then return finish(nil,"budget") end
             local row=pop()
             local k,c=row[1],row[2]
@@ -560,6 +583,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork)
                             local u,v=cellCenter(D,X,Y)
                             safe=not intersects(rows,wx,wy,u,v)
                         end
+                        if not safe then avoided=true end
                         if safe then
                             g[nextKey]=v
                             if not estimateOnly then parents[nextKey]=k;if via then via[nextKey]=nil end end
@@ -606,7 +630,7 @@ function api.EstimateWalks(_,from,targets,callback,onWork)
         local cell=x*stride+y
         local prior=estimated[cell]
         if prior~=nil then result[i]=prior;C_Timer.After(0,nextGoal);return end
-        if differentComponent(D,sx,sy,x,y) then
+        if cutSeparated(D,sx,sy,x,y) or differentComponent(D,sx,sy,x,y) then
             result[i],estimated[cell]=false,false
             C_Timer.After(0,nextGoal);return
         end
@@ -752,6 +776,7 @@ function api.WalkPath(_,from,to,callback,onWork)
     if not(sx and tx) then return nil,"offmesh" end
     local h=factionHazards(D.world)
     if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty) then return nil,"hostile_settlement" end
+    if cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
     if differentComponent(D,sx,sy,tx,ty) then return nil,"unreachable" end
     return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork)
 end
@@ -794,7 +819,7 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
                 return
             end
             local x,y=transform(D,target,false)
-            if x and not approachSafe(D,h,target,x,y) then hostileTarget=true
+            if x and (not approachSafe(D,h,target,x,y) or cutSeparated(D,sx,sy,x,y)) then hostileTarget=true
             elseif x then
                 projectable=true
                 local cell=x*stride+y
@@ -818,6 +843,7 @@ function api.WalkApproachPath(_,from,targets,callback,onWork)
     if not sx then return nil,"offmesh" end
     local h=factionHazards(D.world)
     if not approachSafe(D,h,from,sx,sy) then return nil,"hostile_settlement" end
+    local hostileTarget
     local goals,seen,index,cancel,stopped={},{},0
     local step=TILE/D.cells
     local stride=D.ny*D.cells
@@ -828,7 +854,7 @@ function api.WalkApproachPath(_,from,targets,callback,onWork)
             index=index+1
             local target=index<=256 and targets[index]
             if not target then
-                if #goals==0 then callback(nil,"offmesh");return end
+                if #goals==0 then callback(nil,hostileTarget and "hostile_settlement" or "offmesh");return end
                 cancel=beginPath(D,sx,sy,nil,nil,from,targets,function(route,why)
                     if route then route.nearbyApproach=true end
                     callback(route,why)
@@ -848,7 +874,8 @@ function api.WalkApproachPath(_,from,targets,callback,onWork)
                             local m,_,layer,only=bits(D,i,j)
                             if m and not layer and not only and not differentComponent(D,sx,sy,i,j)
                                 and approachSafe(D,h,target,i,j) then
-                                closest[#closest+1]={i,j,d}
+                                if cutSeparated(D,sx,sy,i,j) then hostileTarget=true
+                                else closest[#closest+1]={i,j,d} end
                             end
                         end
                     end end

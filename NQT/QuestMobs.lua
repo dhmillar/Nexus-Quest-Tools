@@ -316,12 +316,49 @@ function AT.IsScriptedQuestObjective(qid,objective,label)
 end
 local npcPrefixes={"find","found","locate","located","seek out","meet","speak to","speak with","talk to","talk with","report to","return to","rescue","free","escort","protect","aid","help","interact with","check on"}
 local npcSuffixes={"found","located","met","spoken to","talked to","reported to","rescued","freed","escorted","protected","helped","aided","interacted with","checked on"}
+-- Patience awards these reports through dialogue, not kills or a vendor.
+-- Exact current 71139 objective/item pairs and the three named Forever actors.
+local reportSources={[99141]={
+    {479429,286200,"dillinger's report",1496},
+    {479430,286201,"kristof's report",251001},
+    {479431,286202,"gordo's report",10666},
+},[6543]={
+    {383641,16764,"warsong scout update",12862},
+    {383642,16763,"warsong runner update",12863},
+    {383643,16765,"warsong outrider update",12864},
+}}
+function AT.HasQuestDialogueItems(qid) return pos(qid) and reportSources[qid]~=nil end
+local function reportNPC(qid,objective,label)
+    local sources=reportSources[qid]
+    if not public(objective.finished,"boolean") or objective.finished then return end
+    local cleaned=cleanObjective(label)
+    local namedItem
+    for _,r in ipairs(sources) do if cleaned==r[3] then namedItem=r[2] end end
+    for _,r in ipairs(sources) do
+        local matches=cleaned==r[3]
+        local mismatch=false
+        for _,field in ipairs({"objectiveID","objectiveId","itemID","itemId","objectID","objectId"}) do
+            local v=objective[field]
+            if not public(v,"nil") then
+                local wanted=(field=="objectiveID" or field=="objectiveId") and r[1] or r[2]
+                if not pos(v) or v~=wanted then mismatch=true;break end
+                matches=true
+            end
+        end
+        if matches and not mismatch and (not namedItem or namedItem==r[2]) then
+            local npc=mob(r[4])
+            if npc then return npc[1],r[4],npc[5],"exact" end
+        end
+    end
+end
 function AT.GetQuestObjectiveNPC(qid,objective,label)
     if AT.IsScriptedQuestObjective(qid,objective,label) then return end
     local locale=GetLocale and GetLocale()
     if (locale~="enUS" and locale~="enGB") or not pos(qid) or not public(objective,"table") then return end
     local kind=objective.type
-    if not public(kind,"string") or not npcObjectiveKinds[kind] then return end
+    if not public(kind,"string") then return end
+    if reportSources[qid] and kind=="item" then return reportNPC(qid,objective,label) end
+    if not npcObjectiveKinds[kind] then return end
     local line=cleanObjective(label)
     if not line or line=="" then return end
     line=line:gsub("[%.!]+$","")

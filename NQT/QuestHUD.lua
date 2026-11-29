@@ -1834,18 +1834,21 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
             if is(label,"string") and label~="" then
                 local kill,killNpc=call(AT.GetQuestKillMobName,row.id,o,label)
                 local item=objectiveDropItem(row.id,o,label)
-                local vendor,npc,display=call(AT.GetQuestObjectiveVendor,row.id,item)
-                if not vendor and AT.db.rankQuestDropRates~=false and item then
+                local done=field(o,"finished")==true
+                local findNpc,findId,findDisplay,objectiveAction
+                if not done and (not item or call(AT.HasQuestDialogueItems,row.id)) then
+                    findNpc,findId,findDisplay,objectiveAction=call(AT.GetQuestObjectiveNPC,row.id,o,label)
+                end
+                local vendor,npc,display
+                if not findNpc then vendor,npc,display=call(AT.GetQuestObjectiveVendor,row.id,item) end
+                if not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
                     label=label..objectiveDropSuffix(row.id,item)
                 end
-                local done=field(o,"finished")==true
                 local bullet=done and not theme.minimal and "|cff8bd1a2+|r " or ""
                 local names=call(AT.GetQuestDropMobNames,item,row.id)
                 local combatNames,combatIDs
                 if not item and not done then combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label) end
-                local findNpc,findId,findDisplay,objectiveAction
                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
-                if not item and not done then findNpc,findId,findDisplay,objectiveAction=call(AT.GetQuestObjectiveNPC,row.id,o,label) end
                 if vendor then addObjectiveWithNPC(label,vendor,npc,display,item,done)
                 elseif combatNames then addObjectiveWithMobs(bullet..label,combatNames,done,nil,combatIDs)
                 elseif choices then

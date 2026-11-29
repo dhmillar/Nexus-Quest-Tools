@@ -4,6 +4,8 @@ local world,chart,side,px,py,quest,look,pin,now
 local charts={
  [1429]={0,-10254.166015625,-1935.4166259766,-7939.5830078125,1535.4166259766},
  [1411]={1,-1716.6666259766,-7249.9995117188,1808.3332519531,-1962.4998779297},
+ [1443]={1,-2545.8332519531,-262.5,452.08331298828,4233.3330078125},
+ [2548]={0,-9700.0,-6741.666015625,-6466.666015625,-1891.666015625},
  [1453]={0,-9154.169921875,-14.58399963379,-7995.830078125,1722.9200439453},
 }
 local function v(x,y)return {GetXY=function()return x,y end}end
@@ -63,4 +65,25 @@ local center=point(1453,-8500,820)
 side="Alliance";assert(AT.IsFactionWalkSegmentSafe(center,center))
 side="Horde";assert(not AT.IsFactionWalkSegmentSafe(center,center))
 side=nil;assert(not AT.IsFactionWalkSegmentSafe(center,center))
-print("PASS real friendly / hostile detours, native pins, hostile origins and hostile capitals")
+-- Shadowprey coastal leg: the geometric segment misses the rectangle, but
+-- every connected dry walking exit crosses its hazard (no invented swim path).
+world,chart=1,1443
+local x,y,X,Y=-1595.5,3075.4,-1877.3,3020.7
+side="Alliance";assert(AT.IsFactionWalkSegmentSafe(point(chart,x,y),point(chart,X,Y)))
+local path,_,status=plan(x,y,X,Y,"Alliance",true)
+assert(not path and status=="hostile_settlement","missing dry detour failed unsafe")
+path,_,status=plan(x,y,X,Y,"Horde",true);assert(path and status=="routed","friendly coastal route broken")
+-- The two real Horde-origin Riverglades legs have targets in a 6,958-cell
+-- cut pocket. The use-once exact topology certificate must not schedule
+-- hundreds of thousands of doomed graph visits or affect Alliance travel.
+world,chart=0,2548
+for _,a in ipairs({{-8353.5,-3419.4,-8378.1,-3718.4},{-8327.7,-3414.7,-8385.5,-3710.2}})do
+ px,py,side=a[1],a[2],"Horde"
+ local from,to=point(chart,px,py),point(chart,a[3],a[4])
+ local api=AT.GetBundledWalkingAPI(from);assert(api)
+ local token,reason=api.WalkPath(nil,from,to,function()error("unproven detour")end)
+ assert(not token and reason=="hostile_settlement" and not queue[1],"exact cut is a constant-time rejection")
+ local f,_,fs=plan(a[1],a[2],a[3],a[4],"Alliance",true)
+ assert(f and fs=="routed","friendly return was suppressed")
+end
+print("PASS real faction detours, pins, Shadowprey/Southern Watch cuts, hostile origins and capitals")

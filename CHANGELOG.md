@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.387 - 2026-11-29
+
+- Expand opposing-faction routing protection to 39 verified settlements. Suppress guidance when Southern Watch or Shadowprey leaves no proven walk around. Neutral ports remain unchanged.
+- Add exact target-only handoffs for Patience and The Warsong Reports, and a standalone verified turn-in for Snargl's Snout.
+
 ## 1.5.386 - 2026-11-29
 
 - Route to OpenMap-only waypoints and use the native pin projection when the original coordinates are temporarily unreadable. A failed pin no longer delays a different pin. Do not modify OpenMap or bypass protected map calls.

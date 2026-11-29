@@ -938,6 +938,31 @@ do
   AT.RefreshQuestHUD()
   print("PASS actual Rank Quest only displays missing verified incense ingredients and keeps the native quest progress")
 end
+do
+  local q=99141
+  local old,loc,d,api,resolve=entries[5],GetLocale,dest[q],C_QuestLog.GetQuestObjectives,AT.GetQuestObjectiveNPC
+  local s={}
+  for _,f in ipairs({"QuestMobData","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+  local has=AT.HasQuestDialogueItems
+  AT.HasQuestDialogueItems=s.HasQuestDialogueItems
+  AT.GetQuestObjectiveNPC=s.GetQuestObjectiveNPC
+  GetLocale=function()return "enUS" end
+  entries[5]={questID=q,title="Patience"};dest[q]=1
+  local o={type="item",finished=false,objectiveID=479429,itemID=286200,text="0/1 Dillinger's Report"}
+  C_QuestLog.GetQuestObjectives=function(id) if id==q then return {o} end return api(id) end
+  AT.RefreshQuestHUD()
+  local row=assert(find("Patience"))
+  assert(row.objectiveMobIcons[1].npcID==1496 and row.objectiveMobIcons[1].displayID==2855)
+  assert(row.objectiveMobHits[1].objectiveAction=="exact" and not row.objectiveMobHits[1].vendorItem)
+  assert(row.objectives[1].text=="(NPC)  0/1 Dillinger's Report")
+  o.finished=true;o.text="1/1 Dillinger's Report";AT.RefreshQuestHUD()
+  assert(not row.objectiveMobHits[1].shown and not row.objectiveMobIcons[1].shown)
+  entries[5],GetLocale,dest[q],C_QuestLog.GetQuestObjectives,AT.GetQuestObjectiveNPC=old,loc,d,api,resolve
+  AT.RefreshQuestHUD()
+  AT.HasQuestDialogueItems=has
+  print("PASS actual Rank Quest dialogue report shows an exact portrait and removes the hitbox when finished")
+end
+
 
 local hud=objs[1]
 assert(hud.shown and find("Acquired in Stranglethorn") and find("A flight to Duskwood") and not find("Only in Duskwood"))
