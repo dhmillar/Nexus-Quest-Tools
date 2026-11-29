@@ -349,7 +349,7 @@ local function journalQuestStart(q,side)
 end
 local function chooseItemStart(q,p,side)
     local r=AT.LevelGuideItemStarts and AT.LevelGuideItemStarts[q]
-    if not r then return end
+    if not r or r[3] and r[3]~=side then return end
     local best,bestRank
     local function visible(a) return not a[9] or a[9]==0 or a[9]==side end
     for _,a in ipairs(r[2]) do
@@ -362,7 +362,7 @@ local function chooseItemStart(q,p,side)
         local evidence=witnesses and witnesses[q]
         local locale=safe(GetLocale)
         if evidence and evidence[1]==r[1] and (locale=="enUS" or locale=="enGB") then
-            -- The exact drop and dungeon are known; its pickup position is
+            -- The drop and area are known; the precise pickup position is
             -- not. Do not use a dungeon entrance or an outdoor placeholder.
             return {pickup=true,item=r[1],sourceKind=evidence[2],source=evidence[3],
                 sourceName=evidence[4],sourceArea=evidence[5],areas={}}

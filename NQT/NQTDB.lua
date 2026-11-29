@@ -4562,6 +4562,10 @@ db.NamedObjectPickups={
 -- SQL SHA-256 4f92db520868ab4e566726f68b5b2e380ae781209beaf22237b4f7f04600d0c0; notices in ClassicDB.COPYRIGHT.md and ClassicDB.LICENSE.md.
 -- A witnessed pickup without a confirmed location is never a route point or a probability.
 db.ItemStarterWitnesses={
+ -- Forever starter observations: https://www.wowhead.com/forever/item=266889/komuks-warmaul
+ -- https://db.icy-veins.com/wow-forever/items/249698
+ [94926]={266889,1,259056,"Komuk","Riverglades"},
+ [92070]={249698,1,nil,"enemies including Felfire Imp","Blackmaw Hold"},
  [5582]={13920,1,10678,"Plagued Hatchling","Scholomance",289}, -- 1.60.1.71139
 }
 -- END NQTDB unmappable starter witnesses

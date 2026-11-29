@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.396 - 2026-11-29
+
+- Add verified item pickup sources for Drop the Hammer and A Lost Memento to the Level Guide and Share Verify. Existing turn-ins are unchanged; no unverified pickup pins or drop rates are added.
+
 ## 1.5.395 - 2026-11-29
 
 - Remove the large “No walking line on this map” message from the world map and MapWise. Route drawing, pins, and navigation remain unchanged.

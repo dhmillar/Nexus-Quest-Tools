@@ -1969,6 +1969,9 @@ AT.LevelGuideQuestGivers={
 -- (Brambleblade coordinates from the Forever UrGameTips walkthrough); Forever Quest Log item 270888 vendor table.
 -- Pickup kind 3 is vendor; optional field 9 gates an individual pickup spot by faction.
 AT.LevelGuideItemStarts={
+ -- Typed Forever item records and observed acquisition. Named areas only; no route points.
+ [94926]={266889,{},1},
+ [92070]={249698,{}},
  [2882]={9254,{{0,0,0,0,4,11438,"three map fragments from Pirate's Footlockers","Lost Rigger Cove, Tanaris"}}}, -- Forever client item starter and observed source
  [2]={16305,{{1440,0.7549,0.6746,0.0461,1,12676,"Sharptalon"}}},
  [8]={7628,{}},
