@@ -177,7 +177,7 @@ local function compactActive()
 end
 local function working() return active() or compactActive() end
 local overlays,epochs={},{}
-local nameEntries,fonts={},setmetatable({},{__mode="k"})
+local nameEntries,compactLabels,freeLabels={},{},{}
 local eventFrame
 local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
 local ownedKeys,applying={},false
@@ -547,7 +547,7 @@ local function stockNameRegion(entry)
         for _,key in ipairs({"name","Name","NameText","nameText","unitName","ActorNameSpecial"}) do
             local label=field(owner,key)
             if type(label)=="table" and (not label.IsForbidden or safe(label.IsForbidden,label)==false)
-                and safe(label.IsVisible or label.IsShown,label)==true and safe(label.GetAlpha,label)~=0
+                and safe(label.IsVisible or label.IsShown,label)==true and (safe(label.GetAlpha,label)~=0 or compactLabels[label])
                 and clean(safe(label.GetText,label))==wanted then return label end
         end
     end
@@ -559,7 +559,7 @@ local function stockTitleRegion(entry)
         for _,key in ipairs({"ActorTitleSpecial","Subtitle","subtitle","TitleText","titleText","unitSubtitle"}) do
             local label=field(owner,key)
             if type(label)=="table" and (not label.IsForbidden or safe(label.IsForbidden,label)==false)
-                and safe(label.IsVisible or label.IsShown,label)==true and safe(label.GetAlpha,label)~=0 then
+                and safe(label.IsVisible or label.IsShown,label)==true and (safe(label.GetAlpha,label)~=0 or compactLabels[label]) then
                 local title=clean(safe(label.GetText,label))
                 if title~="" and title~=clean(entry.labelName) then return label end
             end
@@ -567,61 +567,99 @@ local function stockTitleRegion(entry)
     end
 end
 
--- Keep only the exposed label small. The game owns world-space names
--- and quest indicators that are not supplied as editable UI regions.
-local function fontOf(label)
-    if not label or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
-        or type(label.GetFont)~="function" or type(label.SetFont)~="function" then return end
-    local ok,path,size,flags=pcall(label.GetFont,label)
-    if ok and plain(path) and plain(size) and plain(flags) and type(path)=="string"
-        and type(size)=="number" and size>0 and size<100 then return path,size,flags or "" end
-end
-local function releaseFont(label)
-    local old=fonts[label]
-    if not old then return end
-    local path,size,flags=fontOf(label)
-    if path==old.path and size==old.applied and flags==old.flags then
-        local ok,result=pcall(label.SetFont,label,path,old.size,flags)
+-- Anchor our text to the NPC's screen position, but not to its scale.
+-- Never hide a stock region unless its replacement was drawn successfully.
+local function releaseCompact(label)
+    local row=compactLabels[label]
+    if not row then return end
+    if safe(label.GetAlpha,label)==0 and safe(label.IsForbidden,label)~=true and safe(label.IsProtected,label)~=true then
+        local ok,result=pcall(label.SetAlpha,label,row.alpha)
         if not ok or result==false then return end
     end
-    fonts[label]=nil
+    row.frame:Hide()
+    row.text:ClearAllPoints()
+    freeLabels[#freeLabels+1]=row
+    compactLabels[label]=nil
+end
+local function drawCompact(label,points)
+    if not UIParent or not label or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
+        or type(label.GetFont)~="function" or type(label.SetAlpha)~="function" then return end
+    local caption=safe(label.GetText,label)
+    if type(caption)~="string" or caption=="" then return end
+    local ok,path,_,flags=pcall(label.GetFont,label)
+    if not ok or not plain(path) or not plain(flags) or type(path)~="string" then return end
+    flags=flags or ""
+    local alpha=safe(label.GetAlpha,label)
+    if type(alpha)~="number" then return end
+    local row=compactLabels[label]
+    if not row then
+        if alpha<=0 then return end
+        row=table.remove(freeLabels)
+        if not row then
+            local frame=safe(CreateFrame,"Frame",nil,UIParent)
+            if not frame then return end
+            frame:Hide()
+            frame:EnableMouse(false)
+            if frame.SetFrameStrata then frame:SetFrameStrata("MEDIUM") end
+            frame:SetFrameLevel(6)
+            row={frame=frame,text=frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")}
+        end
+        row.text:ClearAllPoints()
+        if not pcall(row.text.SetPoint,row.text,"CENTER",label,"CENTER",0,0) then
+            freeLabels[#freeLabels+1]=row;return
+        end
+    end
+    if row.points~=points or row.path~=path or row.flags~=flags then
+        local drawn,result=pcall(row.text.SetFont,row.text,path,points,flags)
+        if not drawn or result==false then
+            if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
+            return
+        end
+        row.points,row.path,row.flags=points,path,flags
+    end
+    if row.caption~=caption then row.text:SetText(caption);row.caption=caption end
+    if type(label.GetTextColor)=="function" then
+        local color,r,g,b=pcall(label.GetTextColor,label)
+        if color and plain(r) and plain(g) and plain(b) and type(r)=="number" and type(g)=="number" and type(b)=="number" then
+            row.text:SetTextColor(r,g,b)
+        end
+    end
+    if alpha>0 then
+        local hidden=pcall(label.SetAlpha,label,0)
+        if not hidden or safe(label.GetAlpha,label)~=0 then
+            if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
+            return
+        end
+        row.alpha=alpha
+    end
+    compactLabels[label]=row
+    row.frame:Show()
+    return true
 end
 local function syncCompactNames()
-    if safe(InCombatLockdown)==true then return end
     local seen={}
-    if compactActive() then
+    if compactActive() and safe(InCombatLockdown)~=true then
+        local size=number(AT.db.friendlyNPCNameSize,7,24,10)
+        local expanded=math.max(17,size+6)
         for token,e in pairs(nameEntries) do
             if safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate and safe(e.plate.IsForbidden,e.plate)==false
                 and isNPC(token,true) then
                 local name=stockNameRegion(e)
                 local title=name and stockTitleRegion(e)
                 local hovered=safe(UnitIsUnit,"mouseover",token)==true
-                    or (name and safe(name.IsMouseOver,name)==true)
-                    or (title and safe(title.IsMouseOver,title)==true)
-                local function adjust(label,subtitle)
-                    local path,size,flags=fontOf(label)
-                    if path and not seen[label] then
-                        seen[label]=true
-                        local old=fonts[label]
-                        local scale=safe(label.GetEffectiveScale,label)
-                        local ui=safe(UIParent and UIParent.GetEffectiveScale,UIParent)
-                        local ratio=type(scale)=="number" and scale>0 and type(ui)=="number" and ui>0 and scale/ui or 1
-                        local base=size
-                        if old and path==old.path and flags==old.flags and size==old.applied then base=old.size end
-                        local want=number(((hovered and 17 or 10)-(subtitle and 1 or 0))/ratio,5,40,10)
-                        if math.abs(want-size)>.01 then
-                            local ok,result=pcall(label.SetFont,label,path,want,flags)
-                            if ok and result~=false then fonts[label]={path=path,size=base,flags=flags,applied=want} end
-                        elseif old and (path~=old.path or flags~=old.flags or size~=old.applied) then fonts[label]=nil end
-                    end
+                    or (name and (safe(name.IsMouseOver,name)==true or safe(MouseIsOver,name)==true))
+                    or (title and (safe(title.IsMouseOver,title)==true or safe(MouseIsOver,title)==true))
+                if name and drawCompact(name,hovered and expanded or size) then
+                    seen[name]=true
+                    if title and title~=name and drawCompact(title,(hovered and expanded or size)-1) then seen[title]=true end
                 end
-                adjust(name,false)
-                adjust(title,true)
             end
         end
     end
-    for label in pairs(fonts) do if not seen[label] then releaseFont(label) end end
+    for label in pairs(compactLabels) do if not seen[label] then releaseCompact(label) end end
 end
+
+AT.RefreshCompactNPCNames=syncCompactNames
 
 local function paint(entry,beside,label)
     local f,roles=entry.frame,entry.roles
@@ -879,7 +917,7 @@ function AT.InitVendorIcons()
             clickElapsed=clickElapsed+dt
             if clickElapsed>=.08 then clickElapsed=0;syncClickButtons() end
         end
-        if next(nameEntries) or next(fonts) then
+        if next(nameEntries) or next(compactLabels) then
             nameElapsed=nameElapsed+dt
             if nameElapsed>=.13 then nameElapsed=0;syncCompactNames() end
         end

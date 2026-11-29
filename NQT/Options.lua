@@ -558,6 +558,8 @@ local function buildPanel()
         "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. This can change where WoW draws friendly NPC names. Leave it off to preserve stock positioning. Friendly nameplates must also be enabled in WoW.")
     option(nameplates,"compactNPCNames","Compact NPC names",-310,
         "Keep editable outdoor NPC nameplates small and enlarge them on hover. Native world-space names and quest symbols are not changed.")
+    sizeSlider("friendlyNPCNameSize","Friendly NPC Names",-308,7,24,1,10," pt",
+        "Set the fixed size of friendly NPC names and subtitles when Compact NPC names is enabled. Hovering makes them larger.",AT.RefreshCompactNPCNames,300,220)
     option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-40,
         "Keep Nearby Services on screen. Use the minus button to minimize it. Turn this off and back on to reset its position.")
     sizeSlider("townServicesScale","Nearby Services scale",-85,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)

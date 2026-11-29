@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.429 - 2026-11-29
+
+- Draw compact NPC names and subtitles at a fixed screen size, separate from camera zoom. Add a Friendly NPC Names size slider under Nameplates; both lines still enlarge on hover.
+- Avoid checking the same verified footpath twice within a single route request. Route results and safety checks are unchanged.
+
 ## 1.5.428 - 2026-11-29
 
 - Keep both lines of supported NPC nameplates compact and enlarge them together on hover; detect the additional unit-frame layout. Native quest symbols stay unchanged.

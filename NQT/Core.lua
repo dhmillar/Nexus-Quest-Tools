@@ -31,6 +31,7 @@ local defaults = {
     townServicesDock = false,
     vendorIconSize = 34,
     compactNPCNames = true,
+    friendlyNPCNameSize = 10,
     friendlyNames = false,
     enemyPlayerNames = false,
     friendlyBars = false,

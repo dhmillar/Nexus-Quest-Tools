@@ -433,11 +433,18 @@ local function connectedOrBridged(D,sx,sy,x,y)
     if not differentComponent(D,sx,sy,x,y) then return true end
     return localContours(D,sx,sy,x,y,nil,true)~=nil
 end
-local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipContours)
+local function exactConnection(D,sx,sy,x,y)
+    if not differentComponent(D,sx,sy,x,y) then return true end
+    local contours,bridged=localContours(D,sx,sy,x,y)
+    if bridged then return true,contours end
+    return false
+end
+local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipContours,validated)
     local W=D.ny*D.cells
     local h=factionHazards(D.world)
     local contours,needsBridge
-    if not skipContours then contours,needsBridge=localContours(D,sx,sy,tx,ty,goals) end
+    if validated then contours,needsBridge=validated,true
+    elseif not skipContours then contours,needsBridge=localContours(D,sx,sy,tx,ty,goals) end
     local via=contours and not estimateOnly and {}
     local lastTileX,lastTileY,rows,avoided
     local function encode(x,y)return x*W+y end
@@ -740,7 +747,9 @@ function api.EstimateWalks(_,from,targets,callback,onWork)
         local cell=x*stride+y
         local prior=estimated[cell]
         if prior~=nil then result[i]=prior;C_Timer.After(0,nextGoal);return end
-        if cutSeparated(D,sx,sy,x,y) or not connectedOrBridged(D,sx,sy,x,y) then
+        local ok,contours
+        if not cutSeparated(D,sx,sy,x,y) then ok,contours=exactConnection(D,sx,sy,x,y) end
+        if not ok then
             result[i],estimated[cell]=false,false
             C_Timer.After(0,nextGoal);return
         end
@@ -749,7 +758,7 @@ function api.EstimateWalks(_,from,targets,callback,onWork)
             local cost=keys and yards or false
             result[i],estimated[cell]=cost,cost
             C_Timer.After(0,nextGoal)
-        end,true,nil,onWork)
+        end,true,nil,onWork,nil,contours)
     end
     C_Timer.After(0,nextGoal)
     return function()stop=true;if cancel then cancel()end end
@@ -799,7 +808,7 @@ local function startCell(from)
     verified[from]=nil
     return D,sx,sy
 end
-local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork)
+local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours)
     local stopped
     local cancel=search(D,sx,sy,tx,ty,function(keys,yards,winner,vertexCosts)
         if not keys then callback(nil,yards);return end
@@ -877,7 +886,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork)
             C_Timer.After(0,projectBatch)
         end
         projectBatch()
-    end,false,goals,onWork)
+    end,false,goals,onWork,nil,verifiedContours)
     return function() stopped=true;cancel() end
 end
 function api.WalkPath(_,from,to,callback,onWork)
@@ -887,8 +896,9 @@ function api.WalkPath(_,from,to,callback,onWork)
     local h=factionHazards(D.world)
     if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty) then return nil,"hostile_settlement" end
     if cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
-    if not connectedOrBridged(D,sx,sy,tx,ty) then return nil,"unreachable" end
-    return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork)
+    local ok,contours=exactConnection(D,sx,sy,tx,ty)
+    if not ok then return nil,"unreachable" end
+    return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours)
 end
 function api.WalkBestPath(_,from,targets,callback,onWork)
     local D,sx,sy=startCell(from)

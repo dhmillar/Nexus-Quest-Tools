@@ -510,43 +510,55 @@ end
 
 do
     local token,plate=npc(77,"Compact Test",nil,{neutral=true})
-    local size,scale,hovered,instanceOn,writes=22,1,false,false,0
-    local label={
-        IsShown=function()return true end,
-        IsMouseOver=function()return hovered end,
-        GetText=function()return "Compact Test" end,
-        GetEffectiveScale=function()return scale end,
-        GetFont=function()return "Fonts\\FRIZQT__.TTF",size,"OUTLINE" end,
-        SetFont=function(_,path,v,flags)
-            assert(path=="Fonts\\FRIZQT__.TTF" and flags=="OUTLINE")
-            size=v;writes=writes+1;return true
-        end,
-    }
-    local titleSize=21
-    local title={
-        IsShown=function()return true end,
-        GetText=function()return "<Gadgetzan Water Co.>" end,
-        GetEffectiveScale=function()return scale end,
-        GetFont=function()return "Fonts\\FRIZQT__.TTF",titleSize,"" end,
-        SetFont=function(_,_,v)titleSize=v;return true end,
-    }
-    plate.unitFrame={Name=label,ActorTitleSpecial=title}
-    function UIParent:GetEffectiveScale()return 1 end
+    local scale,hovered,instanceOn=1,false,false
+    local function native(caption,pt,flags)
+        local label={alpha=.8}
+        function label:IsShown() return true end
+        function label:IsMouseOver() return hovered end
+        function label:GetText() return caption end
+        function label:GetEffectiveScale() return scale end
+        function label:GetFont() return "Fonts\\FRIZQT__.TTF",pt,flags end
+        function label:GetAlpha() return self.alpha end
+        function label:SetAlpha(v) self.alpha=v end
+        return label
+    end
+    local name=native("Compact Test",22,"OUTLINE")
+    local title=native("<Gadgetzan Water Co.>",21,"")
+    plate.unitFrame={Name=name,ActorTitleSpecial=title}
+    local frames={}
+    local oldCreate=CreateFrame
+    function CreateFrame(ty,n,p,t)
+        local f=oldCreate(ty,n,p,t)
+        if ty=="Frame" and p==UIParent then frames[#frames+1]=f end
+        return f
+    end
     function IsInInstance()return instanceOn end
     AT.db.enabled=true
     AT.db.vendorIcons=false
     AT.db.compactNPCNames=true
     event:event("NAME_PLATE_UNIT_ADDED",token)
     event:update(.15)
-    assert(size==10 and titleSize==9 and not overlays[plate],"compact names are independent of vendor art")
-    local count=writes;event:update(.15);assert(writes==count)
-    scale=2;event:update(.15);assert(size==5,"screen size stays compact when the plate scales up")
-    hovered=true;event:update(.15);assert(size==9 and titleSize==8,"hover grows the name, not the quest symbol")
-    combat=true;hovered=false;event:update(.2);assert(size==9)
-    combat=false;instanceOn=true;event:update(.15);assert(size==22 and titleSize==21,"restore stock font outside feature scope")
-    instanceOn=false;event:update(.15);assert(size==5)
-    size=19 -- another addon intentionally changed the font before disable
+    local one,two=frames[1],frames[2]
+    assert(one.parent==UIParent and two.parent==UIParent and one.shown and two.shown)
+    assert(one.labels[1].fontSize==10 and two.labels[1].fontSize==9 and not overlays[plate])
+    assert(name.alpha==0 and title.alpha==0,"draw one copy of each line")
+    scale=3;event:update(.15)
+    assert(one.labels[1].fontSize==10 and two.labels[1].fontSize==9,"screen sizes are independent of world plate scale")
+    hovered=true;event:update(.15)
+    assert(one.labels[1].fontSize==17 and two.labels[1].fontSize==16)
+    AT.db.friendlyNPCNameSize=15
+    AT.RefreshCompactNPCNames()
+    assert(one.labels[1].fontSize==21 and two.labels[1].fontSize==20)
+    hovered=false;event:update(.15)
+    assert(one.labels[1].fontSize==15 and two.labels[1].fontSize==14)
+    combat=true;event:update(.15)
+    assert(not one.shown and not two.shown and name.alpha==.8 and title.alpha==.8)
+    combat=false;instanceOn=true;event:update(.15)
+    assert(name.alpha==.8 and title.alpha==.8)
+    instanceOn=false;event:update(.15)
+    assert(name.alpha==0 and title.alpha==0)
+    name.alpha=.4
     AT.db.compactNPCNames=false;AT.RefreshVendorIcons()
-    assert(size==19,"do not restore over a more recent third-party font")
-    print("PASS compact editable neutral NPC labels compensate scale, enlarge on hover, and restore safely")
+    assert(name.alpha==.4 and title.alpha==.8,"restore the original title but preserve a newer name alpha")
+    print("PASS fixed UIParent NPC names and subtitles remain the same at 3x camera scale; hover and restore work")
 end
