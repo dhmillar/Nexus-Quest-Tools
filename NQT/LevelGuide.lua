@@ -273,7 +273,7 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     if info.status=="Turn in" then work=2 end
     local delta=level-qLevel
     local scale=delta<=3 and 1 or max(.16,1-(delta-3)*.15)
-    local apiXP=(info.status~="In range" or info.queryReward) and safe(Q and Q.GetQuestRewardXP,q)
+    local apiXP=info.queryReward~=false and (info.status~="In range" or info.queryReward) and safe(Q and Q.GetQuestRewardXP,q)
     local relative=(qLevel+7)^1.25*(data and tierWeight[data[6]] or .77)*(data and data[7] or 1)*scale
     -- The first-time quest with the same name (#1707) still gives XP.
     if q==1878 then relative,apiXP=0,nil end
@@ -549,6 +549,14 @@ function AT.BuildLevelGuide(playerLevel,size)
     local reported=safe(UnitLevel,"player")
     local level=positive(playerLevel) and min(60,floor(playerLevel)) or positive(reported) and min(60,floor(reported)) or 1
     size=positive(size) and max(1,min(3,floor(size))) or 1
+    local greenRange=level==reported and safe(GetQuestGreenRange)
+    -- The live client owns the gray threshold. Use a widening Classic-style
+    -- estimate only when the API is absent or the requested level is hypothetical.
+    if not number(greenRange) or greenRange>30 then greenRange=5+floor(level/10) end
+    local function trivial(q,qLevel)
+        return (level==reported and safe(Q and Q.IsQuestTrivial,q)==true)
+            or (positive(qLevel) and qLevel<level-greenRange)
+    end
     local _,_,race=safe(UnitRace,"player")
     local _,_,class=safe(UnitClass,"player")
     local faction=safe(UnitFactionGroup,"player")
@@ -844,9 +852,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
                     local qname=h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
+                    local xpTooLow=trivial(q,qLevel) or q==1878 or (d and d[7]==0)
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
-                        queryReward=positive(qLevel) and qLevel>level-6 and level>=minLevel
-                            and (qLevel<=level+size+2 or p.kind=="dungeon" and level>=p.lo and level<=p.hi)})
+                        queryReward=not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
                     score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q])
                     if gossipOffer and not nativeStarts[q] and (not score.giver
@@ -873,13 +881,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.confirmed=not (recordedGiver or locked)
                     score.eligible=true
                     score.verifiedLevel=positive(qLevel)
-                    local trivial=level==reported and safe(Q and Q.IsQuestTrivial,q)==true
-                    local xpTooLow=trivial or (score.verifiedLevel and score.level<=level-6) or q==1878
-                    score.lowXP=xpTooLow
-                    score.availableHere=not xpTooLow and score.eligible and (h~=nil or level>=minLevel
-                        and (liveOffer~=nil or minLevel>0 or score.verifiedLevel and score.level<=level))
-                    score.fits=not xpTooLow and score.verifiedLevel and (h~=nil or level>=minLevel)
-                        and (status=="Turn in" or score.level>=level-6 and score.level<=level+size+2)
+                    score.lowXP=xpTooLow and true or false
+                    -- Quest level describes difficulty and XP, not whether you
+                    -- can pick it up. Actual minimum level and prerequisite
+                    -- checks above apply equally to higher and lower quests.
+                    score.availableHere=not xpTooLow and (h~=nil or liveOffer~=nil or level>=minLevel)
+                    score.fits=score.availableHere
                     if p.kind=="dungeon" then score.fits=score.availableHere and level>=p.lo and level<=p.hi end
                     score.efficiency=score.potential/sqrt(score.work)
                     if score.locked then

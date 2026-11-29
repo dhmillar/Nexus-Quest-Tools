@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.472 - 2026-11-29
+
+- Count eligible unfinished Level Guide quests above or below the player level. Use the client gray threshold rather than a fixed six-level cutoff, and include these quests in zone rankings and XP totals.
+
 ## 1.5.471 - 2026-11-29
 
 - Keep the Level Guide For You page outdoors. Increase text size, extend the area pane, and show stacked quest starts and documented follow-ups. Add area XP totals, projected level gain, and a level band on the map.

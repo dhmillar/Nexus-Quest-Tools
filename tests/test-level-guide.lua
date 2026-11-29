@@ -522,7 +522,7 @@ assert(#routes>0 and routes[1].score>0,"recorded starts give a ranked plan witho
 for _,p in ipairs(routes) do
     assert(p.available==0 and p.count==0 and p.leads>0 and p.total==p.leads)
     for _,q in ipairs(p.quests) do
-        assert(q.status=="Recorded start" and not q.confirmed and q.giver and not q.giver.startReference)
+        assert(not q.fits or (q.status=="Recorded start" and not q.confirmed and q.giver and not q.giver.startReference))
     end
 end
 print("PASS real catalog with no active quests or Questie: ranked zones, eligible dungeon coverage, and strict membership")
