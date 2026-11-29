@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.434 - 2026-11-29
+
+- Hide the stock friendly NPC level badge alongside the health bar.
+- Anchor the fixed-size friendly NPC name to the old health bar instead of the moving native text. Draw the name and subtitle downward so enlarging them cannot lift them into the quest marker.
+
 ## 1.5.433 - 2026-11-29
 
 - With Vendor Icons enabled, render readable stock friendly NPC names at the selected fixed size and hide only their stock health-bar artwork. Keep quest markers, pet and player bars, and hostile plates unchanged.

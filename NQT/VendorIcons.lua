@@ -595,16 +595,36 @@ end
 local function stockHealthRegions(plate,seen)
     local stock=field(plate,"UnitFrame")
     if not stock or safe(stock.IsForbidden,stock)==true then return end
+    -- Blizzard's level badge is a sibling of the health bar; hiding
+    -- the bar alone does not remove the number or its background art.
+    if seen then
+        local badge=field(stock,"LevelFrame") or field(stock,"levelFrame")
+        if badge and type(field(badge,"SetAlpha"))=="function" then
+            seen[badge]=true
+        else
+            for _,key in ipairs({"LevelText","levelText","LevelBadge","levelBadge","LevelBorder","levelBorder"}) do
+                local part=field(stock,key)
+                if part and type(field(part,"SetAlpha"))=="function" then seen[part]=true end
+            end
+        end
+    end
     local group=field(stock,"HealthBarsContainer")
     if group and type(field(group,"SetAlpha"))=="function" and safe(group.IsForbidden,group)~=true
         and safe(group.IsProtected,group)~=true and type(safe(group.GetAlpha,group))=="number" then
-        seen[group]=true
+        if seen then seen[group]=true end
+        return group
     else
         -- Older stock frames expose the bar and its artwork separately.
+        local anchor
         for _,key in ipairs({"healthBar","HealthBar","healthBarBorder","HealthBarBorder","healthBarBackground","HealthBarBackground"}) do
             local part=field(stock,key)
-            if part and type(field(part,"SetAlpha"))=="function" then seen[part]=true end
+            if part and type(field(part,"SetAlpha"))=="function"
+                and safe(part.IsForbidden,part)~=true and safe(part.IsProtected,part)~=true then
+                if seen then seen[part]=true end
+                if not anchor and (key=="healthBar" or key=="HealthBar") then anchor=part end
+            end
         end
+        return anchor
     end
 end
 
@@ -676,8 +696,8 @@ local function cursorOnLabels(label,title,x,y,ui,size)
     local dx,dy=cx/ui-x,cy/ui-y
     return math.abs(dx)<=width*.5+4 and dy<=size*.55+3 and dy>=-(title and size*1.6+5 or size*.55+3)
 end
-local function drawCompact(label,points,x,y,above,anchor)
-    if not UIParent or not label or not (above or anchor or x and y) or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
+local function drawCompact(label,points,x,y,above,anchor,underBar)
+    if not UIParent or not label or not (above or anchor or underBar or x and y) or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
         or type(label.GetFont)~="function" or type(label.SetAlpha)~="function" then return end
     local caption=safe(label.GetText,label)
     if type(caption)~="string" or caption=="" then return end
@@ -699,13 +719,17 @@ local function drawCompact(label,points,x,y,above,anchor)
             frame:SetFrameLevel(6)
             row={frame=frame,text=frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")}
         end
-        row.x,row.y,row.above,row.anchor=nil,nil,nil,nil
+        row.x,row.y,row.above,row.anchor,row.underBar=nil,nil,nil,nil,nil
     end
-    if row.x~=x or row.y~=y or row.above~=above or row.anchor~=anchor then
+    if row.x~=x or row.y~=y or row.above~=above or row.anchor~=anchor or row.underBar~=underBar then
         row.text:ClearAllPoints()
         local anchored
         if above then
             anchored=pcall(row.text.SetPoint,row.text,"TOP",above,"BOTTOM",0,-3)
+        elseif underBar then
+            -- Draw down from the old bar's top edge. Camera-driven name
+            -- offsets and taller text cannot push the line up into ! or ?.
+            anchored=pcall(row.text.SetPoint,row.text,"TOP",underBar,"TOP",0,-1)
         elseif anchor then
             anchored=pcall(row.text.SetPoint,row.text,"CENTER",anchor,"CENTER",0,0)
         else
@@ -715,7 +739,7 @@ local function drawCompact(label,points,x,y,above,anchor)
             if not compactLabels[label] then freeLabels[#freeLabels+1]=row end
             return
         end
-        row.x,row.y,row.above,row.anchor=x,y,above,anchor
+        row.x,row.y,row.above,row.anchor,row.underBar=x,y,above,anchor,underBar
     end
     if row.points~=points or row.path~=path or row.flags~=flags then
         local drawn,result=pcall(row.text.SetFont,row.text,path,points,flags)
@@ -756,17 +780,24 @@ local function syncCompactNames()
                 local candidates={}
                 local name=stockNameRegion(e,candidates)
                 local title=name and stockTitleRegion(e)
-                local x,y,ui=screenCenter(name)
                 if name then
+                    local attack=safe(UnitCanAttack,"player",token)
+                    local friendly=attack==false or attack==0
+                    local bar=friendly and stockHealthRegions(e.plate) or nil
+                    local x,y,ui
+                    if not bar then x,y,ui=screenCenter(name) end
                     -- Some Forever/Plater text can still be anchored even when WoW
                     -- withholds its numerical screen position or effective scale.
-                    local anchor=not x and name or nil
+                    local anchor=not bar and not x and name or nil
                     local hx,hy,hs=x,y,ui
                     if not hx and compactLabels[name] then hx,hy,hs=screenCenter(compactLabels[name].text) end
                     local hovered=cursorOnLabels(name,title,hx,hy,hs,size)
                     -- A previously muted alternate can become Plater's active label.
                     if mutedStock[name] then releaseDuplicate(name) end
-                    local drawn=drawCompact(name,hovered and expanded or size,x,y,nil,anchor)
+                    local drawn=drawCompact(name,hovered and expanded or size,x,y,nil,anchor,bar)
+                    if not drawn and bar then
+                        drawn=drawCompact(name,size,nil,nil,nil,name)
+                    end
                     if drawn then
                         seen[name]=true
                         for label in pairs(candidates) do if label~=name then duplicates[label]=true end end
@@ -774,8 +805,7 @@ local function syncCompactNames()
                         -- Suppress only NPC health artwork, never the plate
                         -- itself (which also owns quest marks and interaction).
                         -- Leave attackable neutral units, pets and players alone.
-                        local attack=safe(UnitCanAttack,"player",token)
-                        if attack==false or attack==0 then stockHealthRegions(e.plate,duplicates) end
+                        if friendly then stockHealthRegions(e.plate,duplicates) end
                     end
                 end
             end
@@ -1089,7 +1119,7 @@ function AT.InitVendorIcons()
                 local name=stockNameRegion(e)
                 local row=name and compactLabels[name]
                 if row then
-                    state=("NQT label active (%s anchor, %d pt)"):format(row.anchor and "relative" or "screen",row.points)
+                    state=("NQT label active (%s anchor, %d pt)"):format(row.underBar and "bar-edge" or row.anchor and "relative" or "screen",row.points)
                 elseif name then
                     state=screenCenter(name) and "stock label found; NQT label not drawn" or "stock label found; screen coordinates unavailable"
                 else state="no editable text on this nameplate" end
