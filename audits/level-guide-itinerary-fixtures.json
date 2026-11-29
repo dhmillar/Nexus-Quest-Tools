@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "referenceClient": "1.60.1.71139",
+  "availabilityAuthority": "native_live_evidence_for_current_character",
+  "defaultUnknownPolicy": "show as unconfirmed below actionable steps; never count as offered",
+  "scenarios": [
+    {
+      "id": "alliance-elwynn-tracking",
+      "character": {"faction": "Alliance", "level": 4, "mapId": 1429},
+      "nodes": [
+        {"quest":91758,"title":"Follow That Kobold!","minLevel":1,"questLevel":4,"giver":[1429,197,1],"handIn":[1429,248415,1],"role":"dialogue_handoff","nextHint":91772},
+        {"quest":91772,"title":"Shhh! We're Hunting Kobolds","minLevel":1,"questLevel":4,"giver":[1429,248415,1],"handIn":[1429,240,1],"role":"tracked_object_sequence","questItem":247970,"itemSpell":1246031,"objective":[463417,563442,6],"nextHint":91775},
+        {"quest":91775,"title":"Book Return","minLevel":1,"questLevel":6,"giver":[1429,240,1],"handIn":[1429,240,1],"role":"collection_followup","nextHint":91777}
+      ],
+      "guaranteedHardEdges": [],
+      "organization": {"mainFlow":[91758,91772,91775],"edgeType":"current native nextQuestId, sequence hint only"},
+      "cases": [
+        {"state":{"held":[91758],"ready":[91758],"offered":[],"complete":[]},"first":{"quest":91758,"action":"turn_in","target":248415},"futureOnly":[91772,91775]},
+        {"state":{"held":[],"ready":[],"offered":[91772],"complete":[91758]},"first":{"quest":91772,"action":"accept","target":248415},"futureOnly":[91775]},
+        {"state":{"held":[91772],"ready":[],"offered":[],"complete":[91758],"itemPossession":{"247970":true},"objectiveProgress":{"463417":[0,6]}},"first":{"quest":91772,"action":"continue_objective"},"noClaims":["exact next checkpoint","all steps share the same pin","auto-use item"]},
+        {"state":{"held":[91772],"ready":[91772],"offered":[],"complete":[91758]},"first":{"quest":91772,"action":"turn_in","target":240},"futureOnly":[91775]}
+      ]
+    },
+    {
+      "id": "horde-zephras-dialogue",
+      "character": {"faction":"Horde","level":9,"mapId":2521},
+      "nodes": [
+        {"quest":92700,"title":"The Grand Skyseer","minLevel":4,"questLevel":9,"giver":[2521,252383,0],"handIn":[2521,251968,2],"role":"dialogue_handoff"},
+        {"quest":92708,"title":"A Grand Adventure","minLevel":7,"questLevel":12,"giver":[2521,251968,2],"handIn":[2521,251968,2],"role":"friendly_dialogue","objective":[478339,273972,1],"verifiedActor":251968},
+        {"quest":92684,"title":"Ornery Ornery Galestriders","minLevel":5,"questLevel":9,"giver":[2521,252800,0],"role":"optional_detour","movingFinisher":252800}
+      ],
+      "guaranteedHardEdges": [],
+      "organization": {"mainFlow":[92700,92708],"edgeType":"same-actor handoff and corroborated order, not proven mandatory prerequisite","optionalWhenLive":[92684]},
+      "cases": [
+        {"state":{"held":[92700],"ready":[92700],"offered":[],"complete":[]},"first":{"quest":92700,"action":"turn_in","target":251968},"futureOnly":[92708]},
+        {"state":{"held":[92708],"ready":[],"offered":[],"complete":[92700],"objectiveProgress":{"478339":[0,1]}},"first":{"quest":92708,"action":"listen","target":251968},"noClaims":["kill actor","attack credit entity","skip dialogue"]},
+        {"state":{"held":[92684],"ready":[92684],"offered":[],"complete":[92700,92708],"readableFinisher":false},"first":{"quest":92684,"action":"turn_in","navigation":"area_label_only","target":252800},"noClaims":["static patron waypoint","last-known position"]},
+        {"characterOverride":{"faction":"Alliance"},"state":{"held":[],"ready":[],"offered":[],"complete":[]},"excluded":[92708],"noClaims":["locked because of inferred hard prerequisite"]}
+      ]
+    },
+    {
+      "id": "horde-stranglethorn-dungeon-handoff",
+      "character": {"faction":"Horde","level":40,"mapId":1434},
+      "nodes": [
+        {"quest":95748,"title":"The Gurubashi Legends of Old","minLevel":30,"questLevel":40,"giver":[1434,2519,2],"handIn":[1434,2519,2],"role":"open_world"},
+        {"quest":95770,"title":"Locating the Lost City","minLevel":30,"questLevel":40,"giver":[1434,2519,2],"handIn":[1434,2519,2],"role":"exploration_event"},
+        {"quest":95775,"title":"The Drowned City","minLevel":30,"questLevel":40,"giver":[1434,2519,2],"handIn":[1434,2519,2],"role":"dungeon","dungeonAreaId":16550}
+      ],
+      "guaranteedHardEdges": [[95748,95770],[95770,95775]],
+      "organization": {"mainFlow":[95748,95770,95775],"edgeType":"shipped exact positive prerequisites","dungeonQueue":[95775]},
+      "cases": [
+        {"state":{"held":[95748],"ready":[95748],"offered":[],"complete":[]},"first":{"quest":95748,"action":"turn_in","target":2519},"locked":[95770,95775]},
+        {"state":{"held":[],"ready":[],"offered":[],"complete":[95748]},"first":null,"futureOnly":[95770],"locked":[95775],"noClaims":["prerequisite met means offered"]},
+        {"state":{"held":[95770],"ready":[],"offered":[],"complete":[95748]},"first":{"quest":95770,"action":"explore"},"locked":[95775],"noClaims":["walk line to unknown underwater or dungeon floor"]},
+        {"state":{"held":[],"ready":[],"offered":[95775],"complete":[95748,95770],"partyMode":"solo"},"first":{"quest":95775,"action":"accept","target":2519},"deferDungeonObjective":true,"noClaims":["dungeon is safely soloable","outdoor giver is the objective pin"]},
+        {"characterOverride":{"level":29},"state":{"held":[],"ready":[],"offered":[],"complete":[]},"excluded":[95748,95770,95775]}
+      ]
+    }
+  ]
+}

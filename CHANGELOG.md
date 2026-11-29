@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.498 - 2026-11-29
+
+- Fix Level Guide held quests and ready turn-ins and allow explicit stage-aware tracking without replacing existing navigation.
+
 ## 1.5.497 - 2026-11-29
 
 - Restore verified Feralas ridge routes without weakening faction restrictions and add the Winterfall Shaman quest destination.

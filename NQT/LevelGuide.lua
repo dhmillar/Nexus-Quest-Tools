@@ -710,7 +710,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local rows=safe(AT.GetLevelGuideQuestLog)
     if type(rows)=="table" then
         for q,r in pairs(rows) do
-            if not r.partyOnly then
+            if not r.partyOnly and safe(Q and Q.IsOnQuest,q)~=false then
                 held[q]=r;candidates[q]=true
                 if r.complete==true then ready[q]=true end
             end
@@ -723,6 +723,8 @@ function AT.BuildLevelGuide(playerLevel,size)
             if positive(q) and field(v,"isHidden")~=true and field(v,"isHeader")~=true then
                 held[q]=held[q] or {title=field(v,"title"),level=field(v,"level")}
                 candidates[q]=true
+                local logState=field(v,"isComplete")
+                if logState==true or logState==1 then ready[q]=true end
             end
         end
     end
@@ -900,7 +902,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
                         queryReward=not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
-                    score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q])
+                    if not h then score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
+                    score.held=h~=nil
                     if gossipOffer and not nativeStarts[q] and (not score.giver
                         or not validName(score.giver.name) or lower(score.giver.name)~=lower(gossipOffer.name)) then
                         -- Gossip proves this actor is offering the quest, but
@@ -926,6 +929,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.eligible=true
                     score.verifiedLevel=positive(qLevel)
                     score.lowXP=xpTooLow and true or false
+                    if score.held and score.lowXP then score.potential,score.exactXP=0,nil end
                     -- Quest level describes difficulty and XP, not whether you
                     -- can pick it up. Actual minimum level and prerequisite
                     -- checks above apply equally to higher and lower quests.
@@ -943,7 +947,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                             if also and also~=p then
                                 local copy={}
                                 for k,v in pairs(score) do copy[k]=v end
-                                copy.giver=chooseGiver(q,also,side,nativeStarts[q] or observedStarts[q])
+                                if not h then copy.giver=chooseGiver(q,also,side,nativeStarts[q] or observedStarts[q]) end
                                 copy.fits=copy.availableHere and level>=also.lo and level<=also.hi
                                 if copy.locked then
                                     also.lockedChains=also.lockedChains or {}
@@ -996,7 +1000,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local ratio=relativeSum>0 and exactSum/relativeSum
     for _,p in ipairs(places) do
         p.count,p.leads,p.xpPotential,p.score,p.available=0,0,0,0,0
-        p.exactXP,p.xpKnown=0,0
+        p.exactXP,p.xpKnown,p.progressCount=0,0,0
         local census=dungeonCensus[p]
         p.catalogCount=census and census.total or 0
         p.heldCount=census and census.held or 0
@@ -1015,6 +1019,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         p.inBand=not p.lo or level>=p.lo and level<=p.hi
         table.sort(p.quests,better)
         for _,q in ipairs(p.quests) do
+            if q.confirmed and q.held and not q.fits then p.progressCount=p.progressCount+1 end
             if q.fits then
                 if q.confirmed then
                     p.count=p.count+1
@@ -1422,7 +1427,7 @@ function AT.FilterLevelGuide(result,mode,name,lo,hi)
     if lo>hi then lo,hi=hi,lo end
     local rows={}
     for _,p in ipairs(result.places) do
-        local allowed=mode=="forYou" and p.kind=="zone" and p.total>0
+        local allowed=mode=="forYou" and p.kind=="zone" and (p.total>0 or (p.progressCount or 0)>0)
             or mode=="zones" and p.kind=="zone" or mode=="dungeons" and p.kind=="dungeon"
         if allowed and (mode=="forYou" or contains(p.name,name) and ((not p.lo and lo==1 and hi==60)
             or p.lo and (p.hi or p.lo)>=lo and p.lo<=hi)) then rows[#rows+1]=p end
@@ -1495,12 +1500,52 @@ function AT.GetLevelGuideRoutePoint()
     if not g or g.pickup then return end
     return g.id,g.map,g.x,g.y,g.name
 end
+-- Held-step tracking is always an explicit click. A manual-focus quest ID
+-- alone does not prove ownership (the player may click it again on the map).
+-- Never toggle or clear someone else's focus, even if the quest ID matches.
+local function heldTrackState(q)
+    if type(q)~="table" or not q.held or not positive(q.id)
+        or q.status~="In log" and q.status~="Turn in" then return end
+    if not AT.db or not AT.db.enabled or type(AT.FocusQuestFromWorldMap)~="function"
+        or type(AT.HasPriorityWaypoint)~="function" or type(AT.GetWalkingNavigationID)~="function"
+        or type(AT.GetQuestHUDManualFocus)~="function" then return "unavailable" end
+    local held=safe(Q and Q.IsOnQuest,q.id)
+    if held~=true then return "unavailable" end
+    if safe(InCombatLockdown)==true then return "combat" end
+    local function known(fn)
+        if type(fn)~="function" then return false end
+        local ok,v=pcall(fn)
+        return ok and plain(v),v
+    end
+    local anyPin,playerPin=known(M and M.HasUserWaypoint)
+    if not anyPin or type(playerPin)~="boolean" then return "unavailable" end
+    local waypoint=safe(AT.HasPriorityWaypoint)
+    if playerPin or waypoint==true then return "waypoint" end
+    if waypoint~=false then return "unavailable" end
+    local validManual,manual=known(AT.GetQuestHUDManualFocus)
+    local validNative,native=known(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
+    local validNav,nav=known(AT.GetWalkingNavigationID)
+    if not(validManual and validNative and validNav) then return "unavailable" end
+    if positive(manual) then return manual==q.id and "active" or "other" end
+    if positive(native) then return native==q.id and "active" or "other" end
+    if positive(nav) then return nav==q.id and "active" or "other" end
+    return "available"
+end
+local function trackHeld(q)
+    local state=heldTrackState(q)
+    if state=="active" then return true end
+    if state~="available" then return false end
+    local success=safe(AT.FocusQuestFromWorldMap,q.id)==true
+    if success and guide then guide.selectedQuest=q.id end
+    if render then render() end
+    return success
+end
 function AT.GetActiveLevelGuideObject()
     local g=trackedGiver
     return g and not g.pickup and g.object or nil
 end
 function AT.TrackLevelGuideGiver(q)
-    local g=q and q.giver
+    local g=q and q.status~="In log" and q.status~="Turn in" and q.giver
     if not g or not positive(g.map) or not validPoint(g.x,g.y) then return false end
     if InCombatLockdown and InCombatLockdown() then return false end
     if trackedGiver and trackedGiver.id==q.id then stopGiver(true);return true end
@@ -1866,11 +1911,32 @@ function AT.GetShareQuestStart(q,origin,dungeon)
     return (g.startReference and "Likely starts at: " or "Starts at: ")..(name or coords or area)..(name and (coords or area) and ("  |  "..(coords or area)) or "")
 end
 
+-- A level-up can make an already-held quest grey, not unheld. Keep progress
+-- visible without recommending it for XP or including it in ranking totals.
+function AT.GetLevelGuideActionText(q)
+    if type(q)~="table" or not positive(q.id) then return end
+    if q.status=="Turn in" and q.held then return "Turn in this quest." end
+    if q.status=="In log" and q.held then
+        local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if type(list)=="table" then
+            for _,objective in ipairs(list) do
+                local text=field(objective,"text")
+                if field(objective,"finished")==false and validName(text) then
+                    return "Next objective: "..text
+                end
+            end
+        end
+        return "Open the quest log to check remaining objectives."
+    end
+    if q.status=="Pick up" and q.confirmed then return "Accept this quest from its quest giver." end
+    if not q.confirmed then return "Recorded lead: confirm availability in game." end
+end
+
 local function currentQuestView(p,mode,hideHeld)
     local out={}
     for _,q in ipairs(p.quests) do
         if not (hideHeld and (q.status=="In log" or q.status=="Turn in"))
-            and (mode=="forYou" and q.confirmed and q.fits or mode~="forYou" and q.availableHere) then out[#out+1]=q end
+            and (q.held and q.confirmed or mode=="forYou" and q.confirmed and q.fits or mode~="forYou" and q.availableHere) then out[#out+1]=q end
     end
     return out
 end
@@ -1897,7 +1963,7 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
             if q.chain then r.chain=r.chain+1
             elseif q.status=="Pick up" then r.starts=r.starts+1
             else r.unclassified=r.unclassified+1 end
-            reward(q,false)
+            if not (q.held and not q.fits) then reward(q,false) end
         else
             r.leads=r.leads+1
         end
@@ -2056,9 +2122,10 @@ render=function()
     local selectedStart=selectedQuest and selectedQuest.giver
     local dest=selectedStart and positive(selectedStart.map) and validPoint(selectedStart.x,selectedStart.y) and selectedStart or nil
     if selectedQuest then
-        w.heroAction:SetText(startDescription(selectedStart))
+        local start=startDescription(selectedStart)
+        w.heroAction:SetText(start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
     else
-        w.heroAction:SetText(browseOnly and (w.hideHeld and "Uncheck In Quest Log to include quests you already hold." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
+        w.heroAction:SetText(browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
             or recorded>0 and "Unverified leads are not confirmed pickups."
             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
@@ -2161,9 +2228,11 @@ render=function()
             row.icon:SetTexture(q.kind=="kill" and "Interface\\Icons\\INV_Sword_04" or q.kind=="collect" and "Interface\\Icons\\INV_Misc_Bag_10" or GUIDE_BOOK)
             row.name:SetText((q.verifiedLevel and ("[%d] "):format(q.level) or "")..q.name)
             row.detail:SetText((caption[q.kind] or "Quest")..rateLine(q)..
-                (q.min>result.level and ("  |  Requires level "..q.min) or not q.fits and "  |  Outside leveling band" or ""))
+                (q.min>result.level and ("  |  Requires level "..q.min) or q.held and q.lowXP and "  |  In log: not an XP recommendation" or not q.fits and "  |  Outside leveling band" or ""))
             local g=q.giver
-            local canTrack=g and positive(g.map) and validPoint(g.x,g.y)
+            local heldTrack=heldTrackState(q)
+            row.heldTrack=heldTrack
+            local canTrack=heldTrack~=nil or g and positive(g.map) and validPoint(g.x,g.y)
             row.waypoint:SetShown(canTrack and true or false)
             if g then row.detail:SetText(startDescription(g))
             elseif chosen and chosen.kind=="dungeon" then
@@ -2173,8 +2242,8 @@ render=function()
             elseif not q.confirmed then row.detail:SetText("Unverified lead  |  "..row.detail:GetText()) end
             if q.exactXP then row.detail:SetText(("%d XP  |  "):format(q.exactXP)..row.detail:GetText())
             elseif q.estimatedXP then row.detail:SetText(("Est. %d XP  |  "):format(q.estimatedXP)..row.detail:GetText()) end
-            local selected=canTrack and trackedGiver and trackedGiver.id==q.id
-            row.waypoint.caption:SetText(selected and "Stop" or "Track")
+            local selected=heldTrack=="active" or not heldTrack and canTrack and trackedGiver and trackedGiver.id==q.id
+            row.waypoint.caption:SetText(heldTrack and (heldTrack=="active" and "Active" or "Track") or selected and "Stop" or "Track")
             active(row.waypoint,selected)
             fitLine(row.name,w.questWidth-(canTrack and 88 or 32))
             fitLine(row.detail,w.questWidth-(canTrack and 88 or 32))
@@ -2655,7 +2724,10 @@ local function buildWindow()
         row.name=label(row,"GameFontHighlight","");row.name:SetPoint("TOPLEFT",29,-3);row.name:SetWidth(400);row.name:SetWordWrap(false)
         row.detail=label(row,"GameFontHighlightSmall","",palette.dim);row.detail:SetPoint("TOPLEFT",29,-16)
         row.status=label(row,"GameFontHighlightSmall","",palette.teal);row.status:SetPoint("TOPRIGHT",-90,-4);row.status:SetJustifyH("RIGHT")
-        row.waypoint=button(row,"Track",53,20,0,0,function() AT.TrackLevelGuideGiver(row.record) end)
+        row.waypoint=button(row,"Track",53,20,0,0,function()
+            if row.record and row.record.held then trackHeld(row.record)
+            else AT.TrackLevelGuideGiver(row.record) end
+        end)
         local trackIcon=row.waypoint:CreateTexture(nil,"ARTWORK")
         trackIcon:SetSize(12,12);trackIcon:SetPoint("LEFT",4,0)
         if not safe(function()
@@ -2668,7 +2740,22 @@ local function buildWindow()
         row.waypoint:SetFrameLevel(row:GetFrameLevel()+2)
         row.waypoint:SetScript("OnEnter",function(self)
             local q=row.record;local g=q and q.giver
-            if not g or not GameTooltip then return end
+            if not GameTooltip then return end
+            if q and q.held then
+                GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+                GameTooltip:SetText(q.status=="Turn in" and "Track turn-in" or "Track quest objective")
+                local state=heldTrackState(q)
+                local detail=state=="active" and "This quest is already being tracked."
+                    or state=="waypoint" and "Your active waypoint has priority. This button will not clear it."
+                    or state=="other" and "Another quest is being tracked. This button will not replace it."
+                    or state=="combat" and "Tracking cannot be changed during combat."
+                    or state=="available" and "Track this quest without setting a map pin."
+                    or "Quest tracking is unavailable."
+                GameTooltip:AddLine(detail,.85,.85,.85,true)
+                GameTooltip:Show()
+                return
+            end
+            if not g then return end
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
             GameTooltip:SetText(g.pickup and "Track pickup area" or "Track quest start")
             GameTooltip:AddLine(startDescription(g),.88,.88,.88,true)
@@ -2867,3 +2954,8 @@ function AT.ToggleLevelGuide()
     local w=guide or buildWindow()
     if w then w:Show();queueRefresh(true) end
 end
+
+
+
+
+
