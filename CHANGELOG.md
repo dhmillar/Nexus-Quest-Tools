@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.461 - 2026-11-29
+
+- Show the usable bell for Wandering Shay while the escort is still active, including after the pickup objective is complete.
+
 ## 1.5.460 - 2026-11-29
 
 - Keep Rank Quest Current Zone from importing foreign quests through stale map pins or pickup history. Add verified walking coverage for quest objectives and map pins across Arathi, Hillsbrad, Mulgore, Shen’dralas, Durotar and the Barrens.

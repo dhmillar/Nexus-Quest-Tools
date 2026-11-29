@@ -3387,3 +3387,55 @@ do
     IsInInstance=oldInstance
     print("PASS Current Zone Feralas/Un'Goro: stale POIs, wrong chart, recorded pickup, local cross-zone objective, turn-in and return crossing")
 end
+
+do
+    local oldEntries,oldMap=entries,map
+    local oldCount,oldInfo,oldOn,oldIndex=C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.IsOnQuest,C_QuestLog.GetLogIndexForQuestID
+    local oldWP,oldObjectives,oldSpecial=C_QuestLog.GetNextWaypoint,C_QuestLog.GetQuestObjectives,GetQuestLogSpecialItemInfo
+    local oldItem,oldBags,oldReady,oldInstance=C_Item,C_Container,AT.IsQuestReadyForTurnIn,IsInInstance
+    local oldNQTDB,pack=AT.NQTDB,{}
+    assert(loadfile("NQT/NQTDB.lua"))("NQT",pack)
+    AT.NQTDB=pack.NQTDB
+    local held,ready,active,spell,requests=true,false,true,11402,0
+    entries={{isHeader=true,title=names[1]},{questID=2845,title="Wandering Shay"}}
+    map=1;IsInInstance=function()return false,"none" end
+    C_QuestLog.GetNumQuestLogEntries=function()return #entries end
+    C_QuestLog.GetInfo=function(i)return entries[i] end
+    C_QuestLog.IsOnQuest=function(q)return q==2845 and active end
+    C_QuestLog.GetLogIndexForQuestID=function(q)if q==2845 then return 2 end end
+    C_QuestLog.GetNextWaypoint=function(q)if q==2845 then return 1,.5,.5 end end
+    C_QuestLog.GetQuestObjectives=function(q)if q==2845 then return {
+        {type="item",itemID=9189,text="Shay's Bell: 1/1",numRequired=1,numFulfilled=1,finished=true},
+        {type="event",text="Take Shay Leafrunner to Rockbiter's camp",finished=ready}} end end
+    AT.IsQuestReadyForTurnIn=function(q)return q==2845 and ready end
+    GetQuestLogSpecialItemInfo=function()end
+    C_Container=nil
+    C_Item={GetItemIconByID=function(i)if i==9189 then return 132996 end end,
+        GetItemCount=function(i)return i==9189 and held and 1 or 0 end,
+        GetItemSpell=function(i)if i==9189 then return "Bell",spell end end,
+        RequestLoadItemDataByID=function(i)if i==9189 then requests=requests+1 end end}
+    local verified
+    local oldTargets=AT.SetRankQuestItemTargets
+    AT.SetRankQuestItemTargets=function(rows,scroll,check)
+        if rows then verified=check(2845,2,"item:9189") end
+    end
+    AT.BrowseQuestHUD(nil)
+    AT.RefreshQuestHUD()
+    local row=assert(find("Wandering Shay"))
+    assert(row.item.shown and row.item.link=="item:9189" and verified=="item:9189")
+    spell=1;AT.RefreshQuestHUD();assert(not row.item.shown and not verified)
+    spell=nil;AT.RefreshQuestHUD();assert(not row.item.shown and requests==1)
+    spell=11402;startupWatcher.scripts.OnEvent(startupWatcher,"ITEM_DATA_LOAD_RESULT",9189,true)
+    AT.RefreshQuestHUD();assert(row.item.shown and verified=="item:9189")
+    held=false;startupWatcher.scripts.OnEvent(startupWatcher,"BAG_UPDATE_DELAYED")
+    AT.RefreshQuestHUD();assert(not row.item.shown and not verified)
+    held=true;active=false;AT.RefreshQuestHUD();assert(not row.item.shown and not verified)
+    active=true;ready=true;AT.RefreshQuestHUD();AT.BrowseQuestHUD(nil)
+    assert(find("Wandering Shay") and not find("Wandering Shay").item.shown and not verified)
+    entries,map=oldEntries,oldMap
+    C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.IsOnQuest,C_QuestLog.GetLogIndexForQuestID=oldCount,oldInfo,oldOn,oldIndex
+    C_QuestLog.GetNextWaypoint,C_QuestLog.GetQuestObjectives,GetQuestLogSpecialItemInfo=oldWP,oldObjectives,oldSpecial
+    C_Item,C_Container,AT.IsQuestReadyForTurnIn,IsInInstance=oldItem,oldBags,oldReady,oldInstance
+    AT.NQTDB,AT.SetRankQuestItemTargets=oldNQTDB,oldTargets
+    print("PASS Wandering Shay: clickable owned bell with completed pickup and unfinished escort; no native special item; wrong spell, cold data, item loss and completed quest")
+end

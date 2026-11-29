@@ -50,6 +50,7 @@ db.TurnIns={
  [84398]={{1458,0.7338,0.3303,1,7825,2,"Oran Snakewrithe"}},
 }
 db.QuestUses={
+ [2845]={{9189,11402}}, -- Shay's Bell is looted, not granted, and stays useful after the pickup objective completes.
  [7067]={{17761,21957}},
  [91772]={{247970,1246031}}, -- Native Kobold Tracking Kit; verify spell and possession before drawing.
  [93404]={{258296,1265776}},
