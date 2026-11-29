@@ -87,9 +87,8 @@ local function updateState()
     if AT.RefreshVendorIcons then AT.RefreshVendorIcons() end
     if AT.RefreshBagItemLocks then AT.RefreshBagItemLocks() end
     if AT.RefreshBagItemLevels then AT.RefreshBagItemLevels() end
-    if AT.db.enabled==false or not AT.db.questHUDEnabled then
-        if AT.CloseGrayQuestAbandon then AT.CloseGrayQuestAbandon() end
-    end
+    if AT.RefreshTownServicesWindow then AT.RefreshTownServicesWindow() end
+    if (AT.db.enabled==false or not AT.db.questHUDEnabled) and AT.CloseGrayQuestAbandon then AT.CloseGrayQuestAbandon() end
     if AT.RefreshFriendlyDisplay then AT.RefreshFriendlyDisplay() end
     if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
     if AT.RefreshCompanion then AT.RefreshCompanion() end
@@ -343,7 +342,12 @@ local function buildPanel()
                 refreshPanel()
                 return
             end
+            local was=AT.db[key]
             AT.db[key] = self:GetChecked() and true or false
+            if key == "townServicesAlwaysShow" then
+                if not was and AT.db[key] and AT.ResetTownServicesPosition then AT.ResetTownServicesPosition() end
+                if AT.UpdateTownServicesVisibility then AT.UpdateTownServicesVisibility() end
+            end
             if (key == "rankQuestPartyAnnouncements" or key == "enabled") and AT.RefreshRankQuestAnnouncements then AT.RefreshRankQuestAnnouncements() end
             if (key == "questStartItemAlert" or key == "enabled") and AT.RefreshQuestStartItemAlert then AT.RefreshQuestStartItemAlert() end
             updateState()
@@ -570,6 +574,14 @@ local function buildPanel()
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and faction badges require an editable player nameplate. Enemy mobs are unchanged.")
     option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-308,
         "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. This can change where WoW draws friendly NPC names. Leave it off to preserve stock positioning. Friendly nameplates must also be enabled in WoW.")
+    option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-40,
+        "Show Town Services without a Rank Quest toolbar button. Use the minus button to minimize it, or turn this off to hide it.")
+    sizeSlider("townServicesScale","Nearby Services scale",-85,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)
+    sizeSlider("townServicesOpacity","Background opacity",-130,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,19,220,general)
+    option(general,"townServicesDock","Dock Nearby Services to screen edge",-178,
+        "Snap Nearby Services flush to the nearest edge, or both edges when dragged to a corner. Expanded and minimized positions are saved separately.")
+
+
     option(finder,"dungeonFinderTools","Enable Dungeon Finder Tools",-2,
         "Add role, class, name and dungeon filters directly to WoW Group Finder Browse.")
     option(finder,"dungeonFinderHomeEnabled","Enable Home Filter",-30,

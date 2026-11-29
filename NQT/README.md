@@ -13,9 +13,11 @@ Enable Dungeon Finder Tools in NQT Settings, then open the original Group Finder
 ## World map and minimap
 NQT leaves quest and service map markers to WoW and your other addons. Route lines, cursor coordinates, and waypoints you choose are not affected.
 
-## Abandon Quests and Nameplates
+## Abandon Quests, Town Services, and Nameplates
 
 In the Rank Quest toolbar, click the red Abandon Quests icon to review quests WoW rates gray for your character. Abandon one quest or confirm Abandon All for the displayed list. Confirming can remove quest progress or quest items. Non-gray quests are never included. Abandoning is unavailable in combat.
+
+To show Town Services, open **General** and turn on **Enable Nearby Services Window**. It no longer needs a toolbar button. Use its minus button to minimize it, or switch the setting off to hide it. Selecting an NPC still sets a waypoint; browsing does not.
 
 The Nameplates settings tab has Vendor Icons, Friendly Names, Friendly Bars, and Enemy Player Names. Vendor Icons leave stock NPC names and quest markers untouched and use existing nameplates by default. Expand vendor icon coverage opts in to enabling additional native friendly NPC nameplates, which can change the game’s name positioning. Icon size is adjustable. Set Name size to 0 to hide NQT’s outdoor friendly player names without unchecking the setting. Dungeons and raids use the available native friendly player appearance settings instead. WoW controls the names and bars there, and custom sizes and pet styles do not apply.
 

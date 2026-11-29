@@ -1153,6 +1153,10 @@ function AT.RefreshTownServicesWindow()
     if pinned() and not window:IsShown() then show()
     else render() end
 end
+function AT.UpdateTownServicesVisibility()
+    if pinned() then AT.RefreshTownServicesWindow()
+    elseif window and window:IsShown() then remember();window:Hide() end
+end
 function AT.ToggleTownServices()
     initMerchantObserver()
     if AT.db and AT.db.enabled==false or not setup() then return end

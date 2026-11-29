@@ -591,3 +591,12 @@ do
     assert(count(data.FindTownServices("profession"),267338)==0,"local trainer category respects distance")
     print("PASS Coldridge Valley specialty, dual services, distance and faction")
 end
+
+AT.db.enabled=true
+AT.db.townServicesAlwaysShow=true
+AT.UpdateTownServicesVisibility()
+assert(main:IsShown(),"enabling Nearby Services in settings opens it")
+AT.db.townServicesAlwaysShow=false
+AT.UpdateTownServicesVisibility()
+assert(not main:IsShown(),"turning the setting off hides the panel immediately")
+print("PASS Settings opens and hides Nearby Services without the toolbar")

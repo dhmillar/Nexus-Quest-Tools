@@ -26,6 +26,10 @@ local defaults = {
     routeStraightFallback = true,
     vendorIcons = true,
     vendorIconsExpandNPCs = false,
+    townServicesAlwaysShow = false,
+    townServicesOpacity = 98,
+    townServicesScale = 100,
+    townServicesDock = false,
     vendorIconSize = 34,
     friendlyNPCNameSize = 10,
     friendlyNames = false,
@@ -196,6 +200,7 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Hunter Deadzone", AT.InitHunterDeadzone)
         safeInit("Pet Bar", AT.InitPetBar)
         safeInit("Vendor Icons", AT.InitVendorIcons)
+        safeInit("Town Services", AT.RefreshTownServicesWindow)
         safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
         safeInit("Smart Buff", AT.InitSmartBuff)
         safeInit("Companion", AT.RefreshCompanion)

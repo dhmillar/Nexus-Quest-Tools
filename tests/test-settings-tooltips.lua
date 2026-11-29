@@ -164,6 +164,7 @@ assert(button("X",window)):Fire("OnClick");assert(not window:IsShown())
 print("PASS shared blessing window shell, spell icons, class defaults, and save/load/reset named overrides")
 button("General"):Fire("OnClick")
 local counts,buff={},0
+local serviceToggle
 local captions,optionsByName,controlsByName={},{},{}
 local settingsFrame,rankTab,dungeonsTab
 for _,f in ipairs(frames) do
@@ -181,13 +182,14 @@ for _,f in ipairs(frames)do
    captions[GameTooltip.title]=GameTooltip.lines[1]
    controlsByName[GameTooltip.title]=f
    if f.kind=="CheckButton" then optionsByName[GameTooltip.title]=f end
+   if GameTooltip.title=="Enable Nearby Services Window" then serviceToggle=f end
    f:Fire("OnHide");assert(not GameTooltip.shown)
    f:Fire("OnEnter");f:Fire("OnLeave");assert(not GameTooltip.shown)
    if under(f,"NQTBlessingSetup") then buff=buff+1 else counts[f.kind]=(counts[f.kind] or 0)+1 end
   end
  end
 end
-assert(counts.CheckButton>=25 and counts.Slider==7 and counts.EditBox==1 and counts.Button>=20 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
+assert(counts.CheckButton>=25 and counts.Slider==9 and counts.EditBox==1 and counts.Button>=20 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
 assert(captions["Show my position"] and captions["Mute target macro sounds"] and captions["Saved overrides"])
 assert(captions["Place primary macro"]:find("current enemy",1,true))
 assert(not controlsByName["Vendor name"] and controlsByName["Vendor icon"] and captions["Vendor Icons"]:find("fixed-size NPC names",1,true))
@@ -203,12 +205,17 @@ assert(friendlySlider.kind=="Slider" and friendlySlider.min==0 and friendlySlide
 AT.db.friendlyNames=true;AT.db.friendlyBars=true
 friendlySlider.scripts.OnValueChanged(friendlySlider,0)
 assert(AT.db.friendlyNameSize==0 and AT.db.friendlyNames and AT.db.friendlyBars)
-assert(not optionsByName["Enable Nearby Services Window"] and not controlsByName["Nearby Services scale"]
-    and not optionsByName["Dock Nearby Services to screen edge"],"removed Town Services is not available in settings")
+local resets=0
+function AT.ResetTownServicesPosition()resets=resets+1 end
+assert(serviceToggle)
+serviceToggle:SetChecked(true);serviceToggle:Fire("OnClick");assert(resets==1)
+serviceToggle:SetChecked(false);serviceToggle:Fire("OnClick");assert(resets==1)
+serviceToggle:SetChecked(true);serviceToggle:Fire("OnClick");assert(resets==2)
 local moved={"Automatically focus the closest quest","Untrack ready-to-turn-in quests","Show minimap walking route"}
 for _,name in ipairs(moved) do assert(not optionsByName[name].parent:IsShown(),"no moved setting in General") end
 rankTab:Fire("OnClick")
 for _,name in ipairs(moved) do assert(optionsByName[name].parent:IsShown(),"settings accessible in Rank Quest") end
+assert(not serviceToggle.parent:IsShown())
 local tracking={"Enable Rank Quest","Automatically focus the closest quest","Untrack ready-to-turn-in quests","Show minimap walking route","Straight-Line Fallback"}
 local details={"Quest Party Progress","Announce quest completion in party chat","Mark leftover quest items in bags","Quest-starting item popup","Show item drop rates","Use Classic drop rates"}
 local function checkColumn(names,x)
