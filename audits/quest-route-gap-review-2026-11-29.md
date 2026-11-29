@@ -82,3 +82,8 @@ A separate static union audit spans 5,644 IDs and 7,592 objective rows (4,468 it
 
 The Zephras follow-up examined all 19 standalone-missing turn-in cases in the paired replay there: seven used injected Alliance pins for Horde-only turn-ins; twelve concerned a moving NPC. The added test proves two fixed Horde cases and one exact live Aamelia Windfield sighting, and rejects wrong NPC, hostile, wrong-floor and vanished sightings. These are not new coverage from static destinations.
 
+
+### v1.5.500: drop-rate display with a cold item cache
+
+Rank Quest now recognizes a bundled item objective using the public live quest objective ID and exact required count when the item name has not loaded. Native item IDs and links retain priority; there is no guess by objective slot. The Questie-free cold French replay found 31 previously hidden records and resolved all 36 already-rated records in this exact-ID subset. Tested with mismatched records, counts, aliases and restricted inputs, and with existing solo, party and Classic rates. No numeric rates or route data changed. Of the 214 known drop rows without a supported percentage in the baseline, 114 lacked direct same-quest exact-source observations and 100 lacked enough evidence; none qualified for a new rate in this pass.
+

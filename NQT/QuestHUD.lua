@@ -1423,6 +1423,28 @@ local function objectiveDropItem(qid,objective,label)
         linked=item
     end
     if id(linked) then return linked end
+    -- Exact native objective records also work with an uncached localized
+    -- item name. Use only bundled item/count/record matches (never slot order).
+    if is(objective,"table") then
+        local primary,alias=objective.objectiveID,objective.objectiveId
+        if ordinary(primary) and ordinary(alias) and (primary==nil or id(primary))
+            and (alias==nil or id(alias)) and (primary==nil or alias==nil or primary==alias) then
+            local record=primary or alias
+            local required=field(objective,"numRequired")
+            local db=AT.NQTDB
+            local exactRows=db and db.ExactDuplicateApproaches and db.ExactDuplicateApproaches[qid]
+            if id(record) and id(required) and exactRows then
+                local item
+                for _,r in pairs(exactRows) do
+                    if r[6]==record and r[1]=="item" and r[3]==required and id(r[2]) then
+                        if item and item~=r[2] then return end
+                        item=r[2]
+                    end
+                end
+                if item then return item end
+            end
+        end
+    end
     -- Match localized text against exact item names rather than objective order.
     local wanted=dropName(label)
     if not wanted or wanted=="" then return end

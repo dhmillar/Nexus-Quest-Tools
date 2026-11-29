@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.500 - 2026-11-29
+
+- Restore existing Rank Quest drop percentages when item names are uncached and the game provides the exact matching objective record. No drop rates were changed.
+
 ## 1.5.499 - 2026-11-29
 
 - Clear stale world-map route art when switching maps and hide routes outside the viewport. Restore the Treasure Hunting Pirate portrait and two verified Kurzen loot-source labels.
