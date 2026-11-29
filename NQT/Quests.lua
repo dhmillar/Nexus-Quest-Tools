@@ -1474,6 +1474,21 @@ function AT.GetFocusedQuestRouteTargets(mapID)
         local ok,q,m,x,y=pcall(AT.GetLevelGuideRoutePoint)
         if ok and validID(q) and q==id and validID(m) and zoneID(m)==m and zoneID(mapID)==mapID and call(IsInInstance)~=true then
             capture(x,y,m)
+            -- A source-specific world object may sit outside an exact walk cell.
+            -- Keep its native/chart location as the destination pin. An alternate
+            -- is usable only for this witness and with the same object and chart.
+            local rows=AT.NQTDB and AT.NQTDB.GuideStartObjectApproaches
+            local r=rows and rows[id]
+            local entity=call(AT.GetActiveLevelGuideObject)
+            local faction=call(UnitFactionGroup,"player")
+            local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or nil
+            if #targets>0 and r and r[1]==m and r[2]==x and r[3]==y and r[4]==entity and (not r[6] or r[6]==side) then
+                local world,wx,wy=worldPosition(m,x,y)
+                if world~=nil then for _,p in ipairs(r[5]) do
+                    local w,px,py=worldPosition(m,p[1],p[2])
+                    if w==world and (px-wx)^2+(py-wy)^2<=16^2 then capture(p[1],p[2],m,backups) end
+                end end
+            end
         end
         return id,targets,backups
     end

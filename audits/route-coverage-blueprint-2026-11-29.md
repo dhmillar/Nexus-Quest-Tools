@@ -52,3 +52,8 @@ Validate the shard files with `node tools/check-quest-route-shards.cjs NQT q0.js
 
 - Fifteen independently verified dry connectors restored all 120 scoped local Winterspring and Hyjal native-pin replays, with the earlier 188 cross-chart results unchanged. The separate Darkshore–Felwood plateau survey exhausted its 2,737 reciprocal ground cells without reaching a different group. Leave that crossing unsupported.
 - Breaking the Keystone (#652): verified the unfinished Rod of Order objective without a native marker. Actual planner replays cover a 1,070.39-yard walk in each direction between the signed field site and exact real turn-in. Other quests and other origins remain separate.
+
+## v1.5.468 route follow-through
+
+- Replayed 1,252 controlled objective/return requests against v1.5.467 and the candidate. Exact, phase-specific origin connectors restore 24 standalone routes (15 outbound, nine return) and 27 native controls; every one of the 383 earlier successes keeps its full geometry and cumulative distance. Existing pin relays are independent. Wrong build, faction hazard, floor/height, quest phase, taxi and native pins remain excluded.
+- Added dry approaches for the exact object offers for #4081 and #95120. Both preserved their original guide and map pins; the standalone planner found 11.26-yard and 106.78-yard verified approaches in the tested scenes. #95885 remains off-mesh on the signed floor evidence.

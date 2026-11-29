@@ -236,7 +236,7 @@ local partyDrops={[94617]={[265738]=true},[99257]={[286647]=true}}
 -- Forever Dungeon Journal's Zul'Farrak records identify the Rogue and Mage routes.
 local recordedClassMask={[80411]=8,[82084]=128}
 local bundledFaction={[2769]="Alliance",[2936]="Horde",[2991]="Alliance",
-    [96770]="Alliance",[96775]="Horde"}
+    [4081]="Horde",[4082]="Horde",[96770]="Alliance",[96775]="Horde"}
 function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     local qLevel=(positive(info.level) and info.level) or data and data[2] or level
     local kills,items,other,unknown,collectionWork=0,0,0,0,0
@@ -1358,6 +1358,10 @@ function AT.GetLevelGuideRoutePoint()
     if not g or g.pickup then return end
     return g.id,g.map,g.x,g.y,g.name
 end
+function AT.GetActiveLevelGuideObject()
+    local g=trackedGiver
+    return g and not g.pickup and g.object or nil
+end
 function AT.TrackLevelGuideGiver(q)
     local g=q and q.giver
     if not g or not positive(g.map) or not validPoint(g.x,g.y) then return false end
@@ -1388,6 +1392,7 @@ function AT.TrackLevelGuideGiver(q)
         end
     end
     trackedGiver={id=q.id,map=g.map,x=g.x,y=g.y,name=g.name,native=native,
+        object=not g.npc and positive(g.entity) and g.entity or nil,
         prior=safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)}
     settingWaypoint=nil
     refreshRoute()

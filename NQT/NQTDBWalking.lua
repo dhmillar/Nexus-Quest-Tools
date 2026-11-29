@@ -263,6 +263,42 @@ local function confirmOrigin(world,x,y,z,map)
     local w,X,Y=project({map=map,x=u,y=v})
     return w==world and (X-x)^2+(Y-y)^2<=16
 end
+-- Audit candidate: exact-coordinate origin connector only. Never admit a new endpoint/floor or enable another addon.
+local function q1Origin(D,p,check)
+ local src=AT.NQTDB and AT.NQTDB.Q1WitnessOrigins
+ if not src or not D or D.cells~=67 or D.navigationBuild~=71139 or not D.endpointFlags2 then return end
+ local _,build=call(GetBuildInfo);if build~="71139" then return end
+ local q,source=call(AT.GetWalkingNavigationID); if not finite(q) or q<=0 or source=="waypoint" or source=="guide" then return end
+ local closed=call(AT.IsQuestTurnInNavigation,q)==true
+ local rows=src[q*2+(closed and 1 or 0)];if not rows then return end
+ local w,x,y=project(p);if w~=D.world then return end
+ local fine=TILE/256
+ for _,r in ipairs(rows) do
+  if p.map==r[1] and (x-r[2])^2+(y-r[3])^2<=.8^2
+    and floor((32*TILE-x)/fine)==floor((32*TILE-r[2])/fine) and floor((32*TILE-y)/fine)==floor((32*TILE-r[3])/fine) then
+   local rx=floor(x/TILE*D.cells-D.tx*D.cells);local ry=floor(y/TILE*D.cells-D.ty*D.cells)
+   local mask,_,layer,narrow=bits(D,rx,ry)
+   if not mask or layer or not narrow then return end
+   if check and not confirmOrigin(w,x,y,r[4],p.map) then return end
+   local X=floor(r[5]/TILE*D.cells-D.tx*D.cells);local Y=floor(r[6]/TILE*D.cells-D.ty*D.cells)
+   local open,_,stack,tight=bits(D,X,Y);if not open or stack or tight then return end
+   local h=factionHazards(w);local px,py=x,y;local connectorYards=0
+   local function safe(nx,ny)
+    if h then
+     for hx=floor(math.min(px,nx)/TILE),floor(math.max(px,nx)/TILE) do
+      for hy=floor(math.min(py,ny)/TILE),floor(math.max(py,ny)/TILE) do
+       local obstacles=h.buckets[bucket(hx,hy)];if obstacles and intersects(obstacles,px,py,nx,ny) then return false end
+      end
+     end
+    end
+    connectorYards=connectorYards+sqrt((px-nx)^2+(py-ny)^2); px,py=nx,ny;return true
+   end
+   for _,a in ipairs(r[7]) do if not safe(a[1],a[2]) then return end end
+   if safe(r[5],r[6]) then return X,Y,r,connectorYards end
+  end
+ end
+end
+
 local function transform(D,point,checkHeight,asOrigin)
     local world,x,y=project(point)
     if not D or world~=D.world then return end
@@ -276,7 +312,7 @@ local function transform(D,point,checkHeight,asOrigin)
         if not asOrigin then return end
         local cx=(D.tx+(X+.5)/D.cells)*TILE
         local cy=(D.ty+(Y+.5)/D.cells)*TILE
-        if (x-cx)^2+(y-cy)^2>1.5^2 then return end
+        if (x-cx)^2+(y-cy)^2>1.5^2 then return q1Origin(D,point,checkHeight) end
     end
     if checkHeight and not confirmOrigin(world,x,y,z,point.map) then return end
     return X,Y
@@ -798,12 +834,12 @@ local verified=setmetatable({},{__mode="k"})
 local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,NavVersion=function()return "NQTDB-dry-multiworld-faction-1" end}
 function api.EstimateWalks(_,from,targets,callback,onWork)
     local D=data(from)
-    local sx,sy=transform(D,from,true,true)
+    local sx,sy,usingWitness,connectorYards=transform(D,from,true,true)
     if not sx then return nil,"offmesh" end
     local h=factionHazards(D.world)
     if not approachSafe(D,h,from,sx,sy) then return nil,"hostile_settlement" end
     local now=call(GetTime)
-    if finite(now) then verified[from]={sx,sy,now,D} end
+    if finite(now) then verified[from]={sx,sy,now,D,usingWitness~=nil} end
     local result,estimated,i,stop,cancel={},{},0,nil,nil
     local stride=D.ny*D.cells
     local function nextGoal()
@@ -825,7 +861,7 @@ function api.EstimateWalks(_,from,targets,callback,onWork)
         end
         cancel=search(D,sx,sy,x,y,function(keys,yards)
             if not keys and yards=="budget" then callback(nil,"budget");return end
-            local cost=keys and yards or false
+            local cost=keys and (yards+(connectorYards or 0)) or false
             result[i],estimated[cell]=cost,cost
             C_Timer.After(0,nextGoal)
         end,true,nil,onWork,nil,contours)
@@ -869,16 +905,23 @@ local function projectOut(world,x,y,hint)
 end
 local function startCell(from)
     local D=data(from)
-    local sx,sy=transform(D,from,true,true)
+    local sx,sy,witness=transform(D,from,true,true)
     local now=call(GetTime)
     local previous=verified[from]
-    if D and not sx and previous and previous[4]==D and finite(now) and now-previous[3]>=0 and now-previous[3]<=35 then
+    if D and not sx and previous and not previous[5] and previous[4]==D and finite(now) and now-previous[3]>=0 and now-previous[3]<=35 then
         sx,sy=previous[1],previous[2]
     end
     verified[from]=nil
-    return D,sx,sy
+    return D,sx,sy,witness
 end
-local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress)
+local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin)
+    -- The origin proof belongs to this request, not future player movement or a later objective.
+    local witness
+    if witnessOrigin then
+        local ax,ay,r=q1Origin(D,from,true)
+        if r~=witnessOrigin or ax~=sx or ay~=sy then callback(nil,"offmesh");return function()end end
+        witness=r
+    end
     local stopped
     local cancel=search(D,sx,sy,tx,ty,function(keys,yards,winner,vertexCosts)
         if not keys then callback(nil,yards);return end
@@ -895,6 +938,29 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
             -- Small batches keep long multi-tile paths from blocking a frame.
             for _=1,48 do
                 if i<1 then
+                    local rc=witness
+                    if rc then
+                        local prefix,distances={},{}
+                        local w,px,py=project(from);local total=0
+                        if w~=D.world then callback(nil,"projection");return end
+                        prefix[1],distances[1]=from,0
+                        local function add(wx,wy)
+                            local dx,dy=wx-px,wy-py
+                            if dx*dx+dy*dy<.00001 then return true end
+                            local p=projectOut(w,wx,wy,from.map);if not p then return false end
+                            total=total+sqrt(dx*dx+dy*dy);prefix[#prefix+1]=p;distances[#distances+1]=total
+                            px,py=wx,wy;return true
+                        end
+                        for _,s in ipairs(rc[7]) do if not add(s[1],s[2]) then callback(nil,"projection");return end end
+                        if not add(rc[5],rc[6]) then callback(nil,"projection");return end
+                        local anchorWorld,anchorX,anchorY=project(points[1])
+                        if anchorWorld~=D.world or (anchorX-rc[5])^2+(anchorY-rc[6])^2>1 then callback(nil,"projection");return end
+                        local offset=total
+                        for j,p in ipairs(points) do
+                            if j>1 then prefix[#prefix+1]=p;distances[#distances+1]=offset+cumulativeYards[j] end
+                        end
+                        points,cumulativeYards,yards=prefix,distances,yards+offset
+                    end
                     callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner})
                     return
                 end
@@ -960,7 +1026,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
     return function() stopped=true;cancel() end
 end
 function api.WalkPath(_,from,to,callback,onWork)
-    local D,sx,sy=startCell(from)
+    local D,sx,sy,witness=startCell(from)
     local tx,ty=transform(D,to,false)
     if not(sx and tx) then return nil,"offmesh" end
     local h=factionHazards(D.world)
@@ -968,7 +1034,7 @@ function api.WalkPath(_,from,to,callback,onWork)
     if cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
     local ok,contours=exactConnection(D,sx,sy,tx,ty)
     if not ok then return nil,"unreachable" end
-    return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours)
+    return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours,nil,witness)
 end
 -- Direction is a search order, never a new terrain edge. Ordinary dry
 -- group adjacency, contours and faction cuts used here are reciprocal.
@@ -1328,7 +1394,7 @@ end
 
 
 function api.WalkBestPath(_,from,targets,callback,onWork)
-    local D,sx,sy=startCell(from)
+    local D,sx,sy,witness=startCell(from)
     if not sx then return nil,"offmesh" end
     if #targets>256 then return nil,"budget" end
     local h=factionHazards(D.world)
@@ -1352,7 +1418,7 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
                 end
             end
             callback(route,why)
-        end,goals,onWork)
+        end,goals,onWork,nil,nil,witness)
     end
     local function collect()
         if stopped then return end
@@ -1386,7 +1452,7 @@ end
 -- Only use a nearby dry endpoint when the original pin has no usable cell.
 -- This gives directions to an approach, never an unverified final crossing.
 function api.WalkApproachPath(_,from,targets,callback,onWork)
-    local D,sx,sy=startCell(from)
+    local D,sx,sy,witness=startCell(from)
     if not sx then return nil,"offmesh" end
     local h=factionHazards(D.world)
     if not approachSafe(D,h,from,sx,sy) then return nil,"hostile_settlement" end
@@ -1405,7 +1471,7 @@ function api.WalkApproachPath(_,from,targets,callback,onWork)
                 cancel=beginPath(D,sx,sy,nil,nil,from,targets,function(route,why)
                     if route then route.nearbyApproach=true end
                     callback(route,why)
-                end,goals,onWork)
+                end,goals,onWork,nil,nil,witness)
                 return
             end
             local world,x,y=project(target)
@@ -1468,3 +1534,4 @@ function AT.CanCarryBundledCenterline(origin)
     if not mask or stacked or not narrow then return false end
     return confirmOrigin(w,x,y,z,origin.map)
 end
+

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.468 - 2026-11-29
+
+- Recover verified outdoor quest starts and hand-ins from exact terrain coordinates. Restore approaches for the Kargath wanted poster and Old Rot-Chum without moving their original map pins.
+
 ## 1.5.467 - 2026-11-29
 
 - Rank Quest automatically switches to Completed when a zone has only turn-ins left. Add a verified Bloodstained Satchel hand-in route for The Missing Scholar.
