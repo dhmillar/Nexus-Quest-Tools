@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.493 - 2026-11-29
+
+- Restore verified Riverglades pin and quest routes, and add Redridge Goulash and Crystals of Power collection sites.
+
 ## 1.5.492 - 2026-11-29
 
 - Restore verified Stranglethorn shoreline pin routes and improve three independently verified quest destinations.
