@@ -6089,6 +6089,7 @@ db.NativeQuestRewards={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Exact quest objective ID, creature ID, canonical English objective label, and optional validated credit ID plus optional action.
 db.ExactInteractionObjectives={
+ [92708]={{478339,251968,"Listen to Ayessa",273972}},
  [2118]={{381874,2164,"Rabid Thistle Bear captured",11836,"capture"}},
  [4185]={{476332,1749,"Advice from Lady Prestor",269760}},
  [4921]={{382932,10668,"Find Mankrik's Wife",10668,"corpse"}},
@@ -9241,4 +9242,41 @@ do
 local refs=db.ExactDuplicateApproaches
 refs[92592]=refs[92592] or {}
 refs[92592][1]=refs[92592][1] or {"item",268573,1,{{2482,.2704,.5542}},nil,465180}
+end
+
+-- Efficient Games, CC BY 4.0: exact quest dialogue credit beside Ayessa in 70790;
+-- 71139 retains the same Listen to Ayessa identity. This is not a kill target.
+do
+local refs=db.ExactDuplicateApproaches
+refs[92708]=refs[92708] or {}
+refs[92708][1]=refs[92708][1] or {"monster",273972,1,{{2521,.5913,.7971}},nil,478339}
+end
+
+-- Efficient Games CC BY 4.0: same-actor Horde turn-in witnesses for Rahauro.
+db.VerifiedObservedFinisherApproaches[5723]={1456,.7048,.2985,11833,2}
+
+
+-- Signed north Stranglethorn shoreline continuation, scoped to exact southern dry approaches.
+do
+ local r=db.MapPinDryLinks and db.MapPinDryLinks[0]
+ if r and r.build=="71139" and r.charts[1434] then
+  for _,row in ipairs(r.rows) do
+   local g=row[7]
+   if row[1]==-1544 and row[2]==-42 and row[3]==-1544 and row[4]==-36 and g and g[1]==23 and g[2]==964 then
+    r.rows[#r.rows+1]={row[1],row[2],row[3],row[4],row[5],row[6],g,{{-1618,-159,-1500,115},{-1590,-132,-1445,135}}}
+    break
+   end
+  end
+ end
+end
+
+
+-- Efficient Games CC BY 4.0: same 71037 item credit and positive exact corpse loot
+-- for page 14 at the credited site; page 10 uses a verified nearby dry same-actor site.
+-- Both item objective records match 71139. Not drop percentages.
+do
+local refs=db.ExactDuplicateApproaches
+refs[340]=refs[340] or {}
+refs[340][1]=refs[340][1] or {"item",2734,1,{{1434,.4473,.1056}},nil,380337}
+refs[340][3]=refs[340][3] or {"item",2738,1,{{1434,.3059,.2077}},nil,380339}
 end

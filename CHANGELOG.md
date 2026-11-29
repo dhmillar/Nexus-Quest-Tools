@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.492 - 2026-11-29
+
+- Restore verified Stranglethorn shoreline pin routes and improve three independently verified quest destinations.
+
 ## 1.5.491 - 2026-11-29
 
 - Add a verified Final Death encounter route and return without guessing a fixed location for roaming quest NPCs.
