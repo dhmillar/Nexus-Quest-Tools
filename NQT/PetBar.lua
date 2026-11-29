@@ -4,6 +4,8 @@ local tokenHint,removedPlate,recheck,bootstrapGeneration,cvarRetried
 local healthColorCurve,renderStatus,followElapsed,healthElapsed
 local refreshOwnHealth,ownHealthReady
 local masked={}
+local stockHooks=setmetatable({},{__mode="k"})
+local confirmedToken
 local namedDriver,namedElapsed
 local namedBars,namedCache={},setmetatable({},{__mode="k"})
 local namedMasks,namedHooks,namedWriting={},setmetatable({},{__mode="k"})
@@ -119,19 +121,34 @@ end
 local function restorePetLabels()
     for frame,state in pairs(masked) do if state.petLabel then restoreArt(frame) end end
 end
-local function maskArt(frame,plate,token,petLabel)
+local function maskArt(frame,plate,token,petLabel,own)
     if not frame or frame==plate then return end
     local guard=frame
     if petLabel then
         if frame.IsForbidden and safe(frame.IsForbidden,frame)~=false then return end
         guard=safe(frame.GetParent,frame)
     end
-    if not guard or safe(guard.IsForbidden,guard)~=false then return end
+    if not guard or safe(guard.IsForbidden,guard)~=false
+        or isCombat() and (safe(frame.IsProtected,frame)==true or safe(guard.IsProtected,guard)==true) then return end
     if masked[frame] and masked[frame].token~=token then restoreArt(frame) end
     local alpha=safe(frame.GetAlpha,frame)
     if finite(alpha) and alpha~=0 then
         safe(frame.SetAlpha,frame,0)
-        if safe(frame.GetAlpha,frame)==0 then masked[frame]={token=token,alpha=alpha,petLabel=petLabel} end
+        if safe(frame.GetAlpha,frame)==0 then masked[frame]={token=token,alpha=alpha,petLabel=petLabel,own=own,plate=plate,guard=guard} end
+    end
+    if own and masked[frame] and not stockHooks[frame] and type(hooksecurefunc)=="function" then
+        stockHooks[frame]=pcall(hooksecurefunc,frame,"SetAlpha",function(self,value)
+            local state=masked[self]
+            if not state or not state.own or state.plate~=anchoredPlate or not ownHealthReady
+                or not AT.db or AT.db.enabled==false or AT.db.petBarEnabled~=true
+                or not outdoor() or not usable(state.plate) or safe(bar and bar.IsShown,bar)~=true
+                or (issecretvalue and issecretvalue(value)) or type(value)~="number" or value<=0
+                or safe(state.guard.IsForbidden,state.guard)~=false
+                or isCombat() and (safe(self.IsProtected,self)==true or safe(state.guard.IsProtected,state.guard)==true)
+                or not ownsUnit(confirmedToken(state.plate)) then return end
+            state.alpha=value
+            safe(self.SetAlpha,self,0)
+        end) or nil
     end
 end
 local function hideStockArt(plate,token)
@@ -146,13 +163,30 @@ local function hideStockArt(plate,token)
         if not ((guid and guid:match("^Pet%-")) or safe(UnitIsOtherPlayersPet,token)==true)
             or safe(UnitIsFriend,"player",token)~=true then return end
     end
-    maskArt(frame,plate,token)
+    maskArt(frame,plate,token,false,own)
+    if own and type(frame)=="table" and safe(frame.IsForbidden,frame)==false then
+        -- These stock art branches can fade independently of UnitFrame.
+        local function hidePart(part)
+            if (not issecretvalue or not issecretvalue(part)) and type(part)=="table" then
+                maskArt(part,plate,token,true,true)
+            end
+        end
+        for _,key in ipairs({"name","Name","HealthBar","healthBar","HealthBarsContainer","LevelFrame","PlayerLevelDiffFrame"}) do
+            hidePart(frame[key])
+        end
+        local badge=frame.PlayerLevelDiffFrame
+        if (not issecretvalue or not issecretvalue(badge)) and type(badge)=="table"
+            and safe(badge.IsForbidden,badge)==false then
+            hidePart(badge.playerLevelDiffText)
+            hidePart(badge.playerLevelDiffIcon)
+        end
+    end
     -- Keep Plater's frame alpha under Plater's control. Its recurring plate
     -- updates rewrite that alpha, but leave the individual labels' opacity alone.
     if own and (plate.unitFramePlater or (plate.ActorNameSpecial and plate.ActorTitleSpecial)) then
-        maskArt(plate.ActorNameSpecial,plate,token,true)
-        maskArt(plate.ActorTitleSpecial,plate,token,true)
-        maskArt(plate.unitName,plate,token,true)
+        maskArt(plate.ActorNameSpecial,plate,token,true,true)
+        maskArt(plate.ActorTitleSpecial,plate,token,true,true)
+        maskArt(plate.unitName,plate,token,true,true)
     end
 end
 local function filterExistingPlates()
@@ -167,7 +201,7 @@ end
 -- Resolve stock nameplates even before their Lua unit fields populate.
 -- Only the exact client lookup (never frame position or a name match) can
 -- stand in for missing identity. A contradictory owner always wins.
-local function confirmedToken(plate)
+confirmedToken=function(plate)
     if not plate then return end
     local token=plateToken(plate)
     if token then return ownsUnit(token) and token or nil end
@@ -275,10 +309,12 @@ local function bindToPlate(plate,token)
                 healthElapsed=0
                 local wasReady=ownHealthReady
                 local ready=refreshOwnHealth()
-                if ready and not wasReady then
-                    bar.petName:SetText(read(UnitName,"pet","string") or "")
-                    hideStockArt(plate,anchoredToken or "pet")
-                elseif not ready and wasReady then
+                if ready then
+                    if not wasReady then bar.petName:SetText(read(UnitName,"pet","string") or "") end
+                    -- A still-healthy bar also needs to reclaim stock art
+                    -- after WoW refreshes opacity or swaps a child region.
+                    hideStockArt(plate,currentToken)
+                elseif wasReady then
                     restorePetLabels()
                 end
             end
@@ -582,7 +618,7 @@ local function petEvent(_,event,unit)
         syncNamed(false)
         restoreAllArt()
         return
-    elseif event=="PLAYER_REGEN_ENABLED" then
+    elseif event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_REGEN_DISABLED" then
         AT.RefreshPetBar()
         return
     elseif event=="NAME_PLATE_UNIT_ADDED" then
@@ -648,6 +684,7 @@ function AT.RefreshPetBar()
         events:RegisterEvent("PLAYER_LOGOUT")
         events:RegisterEvent("CVAR_UPDATE")
         events:RegisterEvent("PLAYER_REGEN_ENABLED")
+        events:RegisterEvent("PLAYER_REGEN_DISABLED")
         events:RegisterEvent("NAME_PLATE_UNIT_ADDED")
         events:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
         events:RegisterUnitEvent("UNIT_PET","player")

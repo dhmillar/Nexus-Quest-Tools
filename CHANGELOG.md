@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.439 - 2026-11-29
+
+- Keep the stock health bar and level badge hidden for your pet when WoW refreshes the plate during combat. Other pets and guardians are unchanged.
+
 ## 1.5.438 - 2026-11-29
 
 - Use a red padlock with tightly trimmed artwork in the top-right corner of locked bag items and in the Locked tooltip.

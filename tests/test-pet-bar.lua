@@ -46,7 +46,20 @@ local function stock(alpha,forbidden)
     return {a=alpha,IsForbidden=function()return forbidden==true end,
         GetAlpha=function(self)return self.a end,SetAlpha=function(self,v)self.a=v end}
 end
+function hooksecurefunc(o,k,fn)
+    local base=o[k]
+    o[k]=function(self,value)
+        base(self,value)
+        fn(self,value)
+    end
+end
 mine.UnitFrame,other.UnitFrame=stock(1),stock(.72)
+local petHealth,petLevel,petLevelArt=stock(.97),stock(.78),stock(.82)
+petHealth.GetParent=function()return mine.UnitFrame end
+petLevel.GetParent=petHealth.GetParent
+petLevelArt.GetParent=function()return petLevel end
+mine.UnitFrame.HealthBarsContainer,mine.UnitFrame.PlayerLevelDiffFrame=petHealth,petLevel
+petLevel.playerLevelDiffIcon=petLevelArt
 mine.unitFramePlater,other.unitFramePlater=stock(.84),stock(.71)
 mine.ActorNameSpecial,mine.ActorTitleSpecial,mine.unitName=stock(.91),stock(.88),stock(.93)
 other.ActorTitleSpecial=stock(.67)
@@ -112,6 +125,25 @@ end
 assert(bar.height==8 and not bar.interactive and bar.range[1]==0 and bar.range[2]==100)
 assert(watcher.events.UNIT_HEALTH=="pet" and watcher.events.UNIT_PET=="player" and watcher.events.UNIT_NAME_UPDATE=="pet")
 assert(bar.petName.text=="Ember" and bar.petName.point[1]=="BOTTOM" and bar.petName.point[2]==bar and bar.petName.point[3]=="TOP")
+-- Enter combat with a healthy replacement, then simulate stock fades
+-- without any pet health/name event. Neither stock layer should leak.
+combat=true
+watcher.onEvent(watcher,"PLAYER_REGEN_DISABLED")
+assert(watcher.events.PLAYER_REGEN_DISABLED and bar.shown)
+mine.UnitFrame:SetAlpha(.89)
+petHealth:SetAlpha(.74)
+petLevel:SetAlpha(.72)
+petLevelArt:SetAlpha(.69)
+assert(mine.UnitFrame.a==0 and petHealth.a==0 and petLevel.a==0 and petLevelArt.a==0)
+petHealth.a=.85 -- engine update that does not run Lua's setter hook
+watcher.onUpdate(watcher,.21)
+assert(bar.shown and petHealth.a==0)
+function petLevel:IsProtected() return combat end
+petLevel:SetAlpha(.62)
+assert(petLevel.a==.62,"never write protected plate art during combat")
+combat=false
+watcher.onEvent(watcher,"PLAYER_REGEN_ENABLED")
+assert(petLevel.a==0)
 sample.name="Cinder"
 watcher.onEvent(watcher,"UNIT_NAME_UPDATE","target");assert(bar.petName.text=="Ember")
 watcher.onEvent(watcher,"UNIT_NAME_UPDATE","pet");assert(bar.petName.text=="Cinder" and mine.UnitFrame.a==0)
