@@ -197,22 +197,35 @@ local function line(i,w,h,ax,ay,bx,by,isRoute,turnIn,artScale,waypoint)
     return true
 end
 local function setup(parent)
-    if parent==canvas then return end
-    if overlay then overlay:Hide() end
-    canvas=parent
+    if parent==canvas and overlay and lines and legend then return true end
     local saved=surfaces[parent]
-    if saved then overlay,lines,legend=unpack(saved);return end
-    overlay=CreateFrame("Frame",nil,canvas)
-    lines={}
-    overlay:SetAllPoints(canvas)
-    overlay:EnableMouse(false)
-    local base=call(canvas.GetFrameLevel,canvas)
-    overlay:SetFrameLevel((finite(base) and base or 0)+15)
-    legend=overlay:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-    legend:SetPoint("TOP",canvas,"TOP",0,-15)
-    legend:SetShadowOffset(1,-1)
-    surfaces[parent]={overlay,lines,legend}
-    overlay:Hide()
+    if not saved then
+        local nextOverlay
+        local ok,nextLegend=pcall(function()
+            nextOverlay=CreateFrame("Frame",nil,parent)
+            nextOverlay:Hide()
+            nextOverlay:SetAllPoints(parent)
+            nextOverlay:EnableMouse(false)
+            local base=call(parent.GetFrameLevel,parent)
+            nextOverlay:SetFrameLevel((finite(base) and base or 0)+15)
+            local caption=nextOverlay:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+            caption:SetPoint("TOP",parent,"TOP",0,-15)
+            caption:SetShadowOffset(1,-1)
+            return caption
+        end)
+        -- Optional canvas can be replaced or restricted mid-open. Never
+        -- cache partial state; the next legitimate draw can retry cleanly.
+        if not ok or not nextLegend then
+            if nextOverlay then call(nextOverlay.Hide,nextOverlay) end
+            return false
+        end
+        saved={nextOverlay,{},nextLegend}
+        surfaces[parent]=saved
+    end
+    if overlay then call(overlay.Hide,overlay) end
+    canvas=parent
+    overlay,lines,legend=unpack(saved)
+    return true
 end
 
 local function objective(quest,id,guide)
@@ -267,15 +280,17 @@ local function objective(quest,id,guide)
 end
 
 function AT.HideWorldQuestRoute()
-    if overlay then overlay:Hide() end
+    if overlay then call(overlay.Hide,overlay) end
     if lines then
         for _,line in ipairs(lines) do
             if line.nqtShown then
-                line:Hide();line.autoTrackGlow:Hide();line.nqtShown=false
+                call(line.Hide,line)
+                if line.autoTrackGlow then call(line.autoTrackGlow.Hide,line.autoTrackGlow) end
+                line.nqtShown=false
             end
         end
     end
-    if legend then legend:SetText("") end
+    if legend then call(legend.SetText,legend,"") end
 end
 
 local waypointControl,waypointHost
@@ -401,6 +416,26 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         AT.HideWorldQuestRoute()
         return
     end
+    local full=(status=="routed" or status=="road")
+    local usable=clean(snapshot) and type(snapshot)=="table" and finite(snapshot.quest) and snapshot.quest==quest
+    local walk=full and usable and clean(snapshot.path) and type(snapshot.path)=="table"
+        and clean(snapshot.path.waypoints) and type(snapshot.path.waypoints)=="table"
+        and finite(snapshot.segment) and snapshot.segment%1==0 and snapshot.segment>=1
+        and snapshot.segment<#snapshot.path.waypoints and finite(snapshot.fraction)
+        and snapshot.fraction>=0 and snapshot.fraction<=1
+    if full and not walk then AT.HideWorldQuestRoute();return end
+    local flight,ferry=call(flightInstruction,status,quest,kind,snapshot)
+    local allowBearing=not ferry and (not AT.db or AT.db.routeStraightFallback~=false)
+    local calculating=status=="planning" or status=="replan" or status=="loading"
+    local bearingReady=usable and clean(snapshot.bearing) and snapshot.bearing==true
+        and clean(snapshot.from) and type(snapshot.from)=="table" and clean(snapshot.target)
+        and type(snapshot.target)=="table" and fraction(snapshot.from.x,snapshot.from.y) and fraction(snapshot.target.x,snapshot.target.y)
+    local guide=finite(nav) and nav==quest and kind=="guide"
+    local turnIn=not waypoint and call(AT.IsQuestTurnInNavigation,quest)
+    if not walk and not flight and not (allowBearing and bearingReady) then
+        if not calculating and (not allowBearing or waypoint or status=="position" or status=="turnin_missing"
+            or status=="hostile_settlement") then AT.HideWorldQuestRoute();return end
+    end
     local mw,m,r,db=mapWiseSurface(map)
     local nativeVisible=map and call(map.IsVisible,map)
     if not mw and not nativeVisible then AT.HideWorldQuestRoute(); return end
@@ -419,22 +454,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if not measurable(parent) or not measurable(sizeHost) then AT.HideWorldQuestRoute();return end
     local w,h=call(sizeHost.GetWidth,sizeHost),call(sizeHost.GetHeight,sizeHost)
     if not finite(w) or not finite(h) or w<1 or h<1 then AT.HideWorldQuestRoute(); return end
-    local walk=(status=="routed" or status=="road") and clean(snapshot) and type(snapshot)=="table"
-        and clean(snapshot.path) and type(snapshot.path)=="table" and clean(snapshot.path.waypoints)
-        and type(snapshot.path.waypoints)=="table" and finite(snapshot.segment)
-        and snapshot.segment%1==0 and snapshot.segment>=1 and snapshot.segment<#snapshot.path.waypoints
-        and finite(snapshot.fraction) and snapshot.fraction>=0 and snapshot.fraction<=1
-        and finite(snapshot.quest) and snapshot.quest==quest
-    local flight,ferry=flightInstruction(status,quest,kind,snapshot)
-    local allowBearing=not ferry and (not AT.db or AT.db.routeStraightFallback~=false)
-    local calculating=status=="planning" or status=="replan" or status=="loading"
-    if (status=="routed" or status=="road") and not walk
-        or not walk and not allowBearing and not calculating and not flight then
-        AT.HideWorldQuestRoute()
-        return
-    end
     local changedSurface=parent~=canvas
-    setup(parent)
+    if not setup(parent) then AT.HideWorldQuestRoute();return end
     local nextKey=m and (tostring(parent)..":"..tostring(db.map)..":"..tostring(db.mode)..":"..tostring(m.active)
         ..":"..tostring(mw.PaperAtlas and mw.PaperAtlas.state)..":"..tostring(mw.Seamless and mw.Seamless.state))
     if mapWise~=r or mapWiseKey~=nextKey then
@@ -488,8 +509,6 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     legend:ClearAllPoints()
     legend:SetPoint("TOP",canvas,"TOPLEFT",w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
     local used,x,y,text=0
-    local guide=finite(nav) and nav==quest and kind=="guide"
-    local turnIn=not waypoint and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest)
     if walk then
         local path=snapshot.path
         if path~=projectedPath or id~=projectedMap then
@@ -553,8 +572,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     else
         projectedPath,projectedMap,points=nil,nil,nil
     end
-    if allowBearing and used==0 and clean(snapshot) and type(snapshot)=="table" and finite(snapshot.quest)
-        and snapshot.quest==quest and clean(snapshot.bearing) and snapshot.bearing==true then
+    if allowBearing and used==0 and bearingReady then
         local from,dst=snapshot.from,snapshot.target
         local ax,ay,bx,by
         if clean(from) and type(from)=="table" and clean(dst) and type(dst)=="table" then
@@ -567,7 +585,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             if snapshot.service then text="DIRECT TO SERVICE" end
         end
     end
-    if used==0 then
+    if used==0 and (calculating or allowBearing and not full and not waypoint) then
         local source,provenance,destination
         if waypoint then
             local p=call(AT.GetSelectedUserWaypoint)
@@ -593,7 +611,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             -- fail projection. Never substitute a straight line for it.
             if allowBearing and status~="routed" and status~="road" and not calculating and not waypoint and status~="interior" and status~="hostile_settlement"
                 and finite(player) and comparable and outdoor(player)
-                and not (IsIndoors and IsIndoors()) and C_Map.GetPlayerMapPosition then
+                and call(IsIndoors)~=true and C_Map.GetPlayerMapPosition then
                 local p=call(C_Map.GetPlayerMapPosition,player,"player")
                 if clean(p) and p and type(p.GetXY)=="function" then
                     local px,py=call(p.GetXY,p)

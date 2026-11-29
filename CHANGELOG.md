@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.465 - 2026-11-29
+
+- Keep the world map safe when no route is active, add clickable Muisek quest targets, and restore verified native pin routes in Feralas and around Undercity.
+
 ## 1.5.464 - 2026-11-29
 
 - Add a separate completed Zone Quests count to Rank Quest. Keep Level Guide zones and maps usable when no new pickups are confirmed, without suggesting unavailable quests.

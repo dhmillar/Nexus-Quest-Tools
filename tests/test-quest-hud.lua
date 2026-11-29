@@ -3462,6 +3462,13 @@ do
     assert(left and right and left.points.TOPLEFT[4]==13 and right.points.TOPRIGHT[4]==-13)
     AT.BrowseQuestHUD(2)
     assert(left:GetText()=="2/8 Zone Quests" and right:GetText():match("^%d+/%d+ Quests$"))
+    AT.BrowseQuestHUD(nil)
+    openZones()
+    local dungeonScope=assert(find("All Dungeons"))
+    dungeonScope.scripts.OnClick(dungeonScope)
+    assert(left:GetText()=="","outdoor completion must not leak into the dungeon list")
+    AT.BrowseQuestHUD(nil)
+    assert(left:GetText()=="7/21 Zone Quests","returning to Current restores outdoor progress")
     AT.GetZoneQuestProgress,IsInInstance=before,prevInst
     print("PASS Rank Quest: zone completion left and existing quest-log count right")
 end

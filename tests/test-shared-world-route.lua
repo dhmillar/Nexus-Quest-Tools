@@ -283,3 +283,32 @@ AT.RenderWorldQuestRoute("nodata",quest,nil)
 assert(measurements==0,"a micro-map must not request outdoor route art, even with an unknown planner result")
 WorldMapFrame=oldMap
 print("PASS no-route cave open is inert; restricted and micro-map canvases bypass outdoor draw")
+
+do
+    local fresh={GetWidth=map.GetWidth,GetHeight=map.GetHeight,GetFrameLevel=map.GetFrameLevel}
+    local getCanvas,make=WorldMapFrame.GetCanvas,CreateFrame
+    local inspected,tries=0,0
+    WorldMapFrame.GetCanvas=function()inspected=inspected+1;return fresh end
+    CreateFrame=function(...)
+        tries=tries+1
+        local frame=make(...)
+        if tries==1 then frame.CreateFontString=function() error("canvas became restricted during opening") end end
+        return frame
+    end
+    AT.GetFlightRouteAdvice=nil; AT.db.routeStraightFallback=false; OpenMapAPI=nil
+    AT.GetWalkingNavigationID=function()return quest,"nearby" end
+    C_Map.GetMapInfo=function()return {mapType=3}end;visible=true
+    AT.RenderWorldQuestRoute("no_quest",nil,nil)
+    AT.RenderWorldQuestRoute("nodata",quest,nil)
+    AT.RenderWorldQuestRoute("routed",quest,{quest=quest,segment=1})
+    assert(inspected==0 and tries==0,"empty or invalid route must never construct a canvas")
+    local good={quest=quest,path=result,segment=1,fraction=0}
+    AT.RenderWorldQuestRoute("routed",quest,good)
+    assert(tries==1 and not surfaces[fresh].overlay.visible,"failed canvas setup remains hidden")
+    AT.RenderWorldQuestRoute("routed",quest,good)
+    assert(tries==2 and surfaces[fresh].overlay.visible,"valid route retries and recovers after partial setup")
+    AT.RenderWorldQuestRoute("no_quest",nil,nil)
+    assert(not surfaces[fresh].overlay.visible)
+    CreateFrame,WorldMapFrame.GetCanvas=make,getCanvas
+    print("PASS opening an empty map does not touch its canvas; transient setup failure recovers when a route arrives")
+end

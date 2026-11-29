@@ -604,6 +604,27 @@ function AT.GetQuestLootObjectName(qid,item)
     return first[2],#rows==1 and first[1] or nil
 end
 local itemNames,itemSources,itemSharedDisplays,itemNamesPack,itemNamesData
+-- These item counters advance by using the quest vessel on a slain
+-- creature. Expose the living fight targets without claiming a loot rate.
+local corpseCaptureCombat={
+    [3123]={9594,{2927,2928,2929}},
+    [3124]={9595,{5300,5304,5305}},
+    [3125]={9596,{5276,5278}},
+    [3126]={9593,{7584}},
+    [3127]={9597,{5357,5358}},
+}
+function AT.GetQuestCaptureCombatSources(qid,item)
+    local row=pos(qid) and corpseCaptureCombat[qid]
+    if not english() or not row or not pos(item) or row[1]~=item then return end
+    local names,ids={},{}
+    for _,id in ipairs(row[2]) do
+        local actor=mob(id)
+        if actor and actor[1] and not ids[actor[1]] then
+            names[#names+1]=actor[1];ids[actor[1]]=id
+        end
+    end
+    if #names>0 then return names,ids end
+end
 function AT.GetQuestDropMobNames(item,qid)
     if not english() or not pos(item) then return end
     local pack=AT.ObservedQuestDrops

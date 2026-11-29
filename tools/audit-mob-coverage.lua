@@ -12,10 +12,11 @@ local function item(q,i)
     if visited[key] then return end
     visited[key]=true
     collect=collect+1
-    local names=AT.GetQuestDropMobNames(i,q)
+    local captures,captureIDs=AT.GetQuestCaptureCombatSources(q,i)
+    local names=captures or AT.GetQuestDropMobNames(i,q)
     local hasPortrait=false
     for _,name in ipairs(names or {}) do
-        local model=AT.GetQuestMobDisplayID(name,true,q,i)
+        local model=AT.GetQuestMobDisplayID(name,true,q,captures and nil or i,captureIDs and captureIDs[name])
         if model then hasPortrait=true;break end
     end
     local named=names and #names>0

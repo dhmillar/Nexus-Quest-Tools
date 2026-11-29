@@ -1881,7 +1881,9 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 end
                 local vendor,npc,display
                 if not findNpc then vendor,npc,display=call(AT.GetQuestObjectiveVendor,row.id,item) end
-                if not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
+                local captureNames,captureIDs
+                if item and not done then captureNames,captureIDs=call(AT.GetQuestCaptureCombatSources,row.id,item) end
+                if not captureNames and not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
                     label=label..objectiveDropSuffix(row.id,item)
                 end
                 local bullet=done and not theme.minimal and "|cff8bd1a2+|r " or ""
@@ -1890,6 +1892,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 if not item and not done then combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label) end
                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
                 if vendor then addObjectiveWithNPC(label,vendor,npc,display,item,done)
+                elseif captureNames then addObjectiveWithMobs(bullet..label,captureNames,false,nil,captureIDs)
                 elseif combatNames then addObjectiveWithMobs(bullet..label,combatNames,done,nil,combatIDs)
                 elseif choices then
                     add(bullet..label,0)
@@ -2446,7 +2449,7 @@ local function arrange()
     hud.count:SetPoint("TOPRIGHT",hud.body,"TOPRIGHT",-13,-82+contentShift)
     hud.zoneProgress:ClearAllPoints()
     hud.zoneProgress:SetPoint("TOPLEFT",hud.body,"TOPLEFT",13,-82+contentShift)
-    local progressZone=id(viewedZone) and viewedZone or not model.currentDungeon and model.current
+    local progressZone=not selectedDungeon and (id(viewedZone) and viewedZone or not model.currentDungeon and model.current)
     local done,total=call(AT.GetZoneQuestProgress,progressZone)
     hud.zoneProgress:SetText(is(done,"number") and is(total,"number") and ("%d/%d Zone Quests"):format(done,total) or "")
     color(hud.searchBack,a.map and .10 or .045,a.map and .065 or .055,a.map and .035 or .065,.94)

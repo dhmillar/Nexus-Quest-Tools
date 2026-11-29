@@ -878,7 +878,7 @@ local function startCell(from)
     verified[from]=nil
     return D,sx,sy
 end
-local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours)
+local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress)
     local stopped
     local cancel=search(D,sx,sy,tx,ty,function(keys,yards,winner,vertexCosts)
         if not keys then callback(nil,yards);return end
@@ -900,7 +900,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                 end
                 local k=keys[i]
                 local nextIndex=i-1
-                if #keys>512 and i>=3 and type(k)=="number" and type(keys[i-1])=="number" then
+                if (#keys>512 or compress) and i>=3 and type(k)=="number" and type(keys[i-1])=="number" then
                     -- Merge identical directions only, following already validated
                     -- edges. Keep periodic vertices and never skip a turn.
                     local delta=keys[i-1]-k
@@ -1066,6 +1066,75 @@ end
 -- Exact manual pins can span several independently proven terrain gates.
 -- Solve each same-component foot leg with its own existing atlas/budget.
 -- The user and pin are never moved to an intermediate anchor.
+-- A small set of known hostile detours can exceed the goal-directed
+-- budget when searched as one leg. This signed relay is a goal on the
+-- existing graph, not a new edge, larger budget or relaxed faction rule.
+local function pinGuardRelay(D,from,to,sx,sy,tx,ty,build)
+    local rows=AT.NQTDB and AT.NQTDB.MapPinGuardRelay
+    local rule=rows and rows[D.world]
+    if not rule or playerSide()~=rule.faction or D.navigationBuild~=tonumber(build)
+        or rule.build~=build or D.topologyProof~=rule.topology or D.cells~=67 or not D.endpointFlags2 then return end
+    local X,Y=D.tx*D.cells,D.ty*D.cells
+    local function endpoint(point,x,y,r)
+        return point.map==r[1] and x+X==r[2] and y+Y==r[3] and component(D,x,y)==rule.component
+    end
+    if not (endpoint(from,sx,sy,rule.a) and endpoint(to,tx,ty,rule.b)
+        or endpoint(from,sx,sy,rule.b) and endpoint(to,tx,ty,rule.a)) then return end
+    local h,g=factionHazards(D.world),rule.guard
+    if not h then return end
+    local stillBlocked
+    for _,r in ipairs(h.rows) do
+        if r[1]==g[1] and r[2]==g[2] and r[3]==g[3] and r[4]==g[4] and r[5]==g[5] then
+            stillBlocked=true;break
+        end
+    end
+    if not stillBlocked then return end
+    local m,i,j=rule.relay[1],rule.relay[2]-X,rule.relay[3]-Y
+    local mask,z,layer,narrow=bits(D,i,j)
+    if not mask or z~=rule.relay[4] or layer or narrow or component(D,i,j)~=rule.component then return end
+    local x,y=cellCenter(D,i,j)
+    local anchor=projectOut(D.world,x,y,m)
+    if not anchor or anchor.map~=m then return nil,"projection" end
+    if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty)
+        or not approachSafe(D,h,anchor,i,j)
+        or cutSeparated(D,sx,sy,i,j) or cutSeparated(D,tx,ty,i,j)
+        or cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
+    return anchor,i,j
+end
+
+local function solveGuardRelay(D,from,to,sx,sy,tx,ty,anchor,i,j,callback,onWork)
+    local cancelled,sub=false,nil
+    local function second(a,why)
+        if cancelled then return end
+        if not a then callback(nil,why);return end
+        -- Solve the second leg from the original pin toward the relay.
+        -- The same reciprocal dry edges and guard rectangles apply in reverse.
+        sub=beginPath(D,tx,ty,i,j,to,{anchor},function(b,reason)
+            if cancelled then return end
+            if not b then callback(nil,reason);return end
+            local n=#b.waypoints-1 -- the common relay is already last in leg one
+            local function join()
+                if cancelled then return end
+                if onWork then onWork() end
+                for _=1,64 do
+                    if n<1 then
+                        a.yards=a.cumulativeYards[#a.cumulativeYards];callback(a);return
+                    end
+                    a.waypoints[#a.waypoints+1]=b.waypoints[n]
+                    a.cumulativeYards[#a.cumulativeYards+1]=a.yards+b.yards-b.cumulativeYards[n]
+                    n=n-1
+                end
+                C_Timer.After(0,join)
+            end
+            join()
+        end,nil,onWork,nil,true)
+    end
+    sub=beginPath(D,sx,sy,i,j,from,{anchor},second,nil,onWork,nil,true)
+    return function() cancelled=true;if sub then sub() end end
+end
+
+
+
 function api.WalkPinnedPath(owner,from,to,callback,onWork)
     local D=data(from)
     local db=AT.NQTDB and AT.NQTDB.MapPinDryLinks
@@ -1082,7 +1151,11 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
             if r[1]==from.map and r[2]==to.map then allowReverse=true;break end
         end
     end
-    if not (domainOK or allowReverse) then return api.WalkPath(owner,from,to,callback,onWork) end
+    local guardRelays=AT.NQTDB and AT.NQTDB.MapPinGuardRelay
+    local guard=guardRelays and D and guardRelays[D.world]
+    local allowRelay=guard and from and to and
+        ((from.map==guard.a[1] and to.map==guard.b[1]) or (from.map==guard.b[1] and to.map==guard.a[1]))
+    if not (domainOK or allowReverse or allowRelay) then return api.WalkPath(owner,from,to,callback,onWork) end
     local saved=verified[from]
     local _,sx,sy=startCell(from)
     local tx,ty=transform(D,to,false)
@@ -1109,6 +1182,11 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty)
             or cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
         return solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork)
+    end
+    if allowRelay then
+        local anchor,i,j=pinGuardRelay(D,from,to,sx,sy,tx,ty,build)
+        if anchor then return solveGuardRelay(D,from,to,sx,sy,tx,ty,anchor,i,j,callback,onWork) end
+        if i then return nil,i end
     end
     if not domainOK then return existing() end
     local startGroup,goalGroup=component(D,sx,sy),component(D,tx,ty)
