@@ -28,6 +28,16 @@ IsAltKeyDown=function()return alt end
 InCombatLockdown=function()return inCombat end
 CursorHasItem=function()return false end
 SpellIsTargeting=function()return false end
+local timer={}
+C_Timer={After=function(_,f)timer[#timer+1]=f end}
+local function tick()
+ local current=timer;timer={}
+ for _,f in ipairs(current) do f() end
+end
+hooksecurefunc=function(obj,name,hook)
+ local prev=obj[name]
+ obj[name]=function(...) prev(...);hook(...) end
+end
 local frames={}
 function CreateFrame(_,_,parent)
  local f={p=parent,shown=false,handlers={}}
@@ -84,5 +94,28 @@ ctrl=false;visible[1]=true;event("BAG_OPEN")
 assert(active(custom).art)
 AT.db.bagItemLocks=false;AT.RefreshBagItemLocks()
 assert(not active(custom) and AT.char.lockedBagItemGUIDs["Item-6-custom"],"opt-out is non-destructive")
+-- Custom layout can materialize after the native bag events, with Ctrl
+-- already held. The second refresh can also see updated modifier state.
+AT.db.bagItemLocks=true
+ctrl=false;event("MODIFIER_STATE_CHANGED","LCTRL")
+ctrl=true;tick()
+assert(active(first),"catches Ctrl after client updates state")
+local late=bag(1,3)
+local eqcore={AssignStableButtonsToLayout=function()
+ EnhanceQoL.Bags.variables.state.itemButtonsByBag[1][3]=late
+end}
+EnhanceQoL.Bags.Core=eqcore
+event("ADDON_LOADED","EnhanceQoLBags")
+C_Container={HasContainerItem=function(b,i)return (ids[b] and ids[b][i]~=nil) or (b==1 and i==3) end}
+eqcore.AssignStableButtonsToLayout();tick()
+local pending=assert(active(late),"capture does not let an early click sell an occupied slot with no GUID")
+pending.handlers.OnClick(pending,"RightButton")
+assert(not active(late).art,"never tags a substitute when identity is unavailable")
+ids[1][3]="Item-6-late"
+pending.handlers.OnClick(pending,"RightButton")
+local lock=assert(active(late))
+assert(lock.art and not lock.pass and lock.drags[1]=="LeftButton")
+ctrl=false;event("MODIFIER_STATE_CHANGED","LCTRL");tick()
+assert(active(late)==lock,"ordinary vendor click and drag stay shielded after Ctrl release")
 print("PASS Ctrl-right lock, Ctrl-left pass-through, green corner, exact GUID after a move, standard/custom slots, protected click/drag and opt-out")
 

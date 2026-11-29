@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.390 - 2026-11-29
+
+- Refresh item locks and rarity-colored gear levels after bag windows and EnhanceQoL finish their layouts. Recheck Ctrl after the client updates modifier state. A Ctrl-right-click on an occupied slot with a pending item ID no longer falls through while NQT waits for item identity.
+- Enable bag locks and gear levels for new profiles. Keep existing choices.
+
 ## 1.5.389 - 2026-11-29
 
 - Add a Bags settings tab. Ctrl-right-click toggles a persistent green lock for exact carried items in supported bag views. Locks block manual bag clicks and drags, not script or bulk actions.

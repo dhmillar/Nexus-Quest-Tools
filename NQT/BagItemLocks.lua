@@ -3,7 +3,9 @@ local _,AT=...
 -- item functions. We do not buy back items, modify merchant actions, or
 -- claim to intercept server-side/bulk/addon inventory transactions.
 local armed,unsupported=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
-local driver
+local driver, queued
+local observedFrames=setmetatable({},{__mode="k"})
+local observedCore=setmetatable({},{__mode="k"})
 local function clean(v)return not issecretvalue or not issecretvalue(v) end
 local function safe(fn,...)
     if type(fn)~="function" then return end
@@ -25,12 +27,20 @@ local function slot(button)
     local bag,idx=safe(button.GetBagID,button),safe(button.GetID,button)
     if integer(bag,NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) and integer(idx,200) and idx>0 then return bag,idx end
 end
+local function occupied(bag,idx)
+    local has=safe(C_Container and C_Container.HasContainerItem,bag,idx)
+    if type(has)=="boolean" then return has end
+    return integer(safe(C_Container and C_Container.GetContainerItemID or GetContainerItemID,bag,idx),2147483647) or nil
+end
 local function identity(button)
     local bag,idx=slot(button)
     if bag==nil then return end
+    local has=occupied(bag,idx)
+    if has==false then return end
     local loc=safe(ItemLocation and ItemLocation.CreateFromBagAndSlot,ItemLocation,bag,idx)
     local guid=loc and safe(C_Item and C_Item.GetItemGUID,loc)
     if type(guid)=="string" and guid~="" and #guid<=120 then return guid,bag,idx end
+    if has then return nil,bag,idx end
 end
 local function ctrl()
     return safe(IsControlKeyDown)==true and safe(IsAltKeyDown)~=true and safe(IsShiftKeyDown)~=true
@@ -131,31 +141,65 @@ function AT.RefreshBagItemLocks()
     local db=locks()
     if not modified and not next(db) and not next(armed) then return end
     local seen=eachVisible(function(button)
-        local guid=identity(button)
+        local guid,bag=identity(button)
         local locked=guid and db[guid]==true
         local row=armed[button]
-        if not row and (locked or modified and guid) and safe(InCombatLockdown)~=true then row=shields(button) end
+        if not row and (locked or modified and bag~=nil) and safe(InCombatLockdown)~=true then row=shields(button) end
         if not row then return end
         if locked then row.toggle:Hide();row.block:Show()
-        elseif modified and guid then row.block:Hide();row.toggle:Show()
+        elseif modified and bag~=nil then row.block:Hide();row.toggle:Show()
         else row.block:Hide();row.toggle:Hide() end
     end)
     for button,row in pairs(armed) do
         if not seen[button] then row.block:Hide();row.toggle:Hide() end
     end
 end
+local function refreshSoon()
+    if queued or not active() or not C_Timer or not C_Timer.After then return end
+    queued=true
+    C_Timer.After(0,function()
+        queued=nil
+        AT.RefreshBagItemLocks()
+    end)
+end
+local function hookBags()
+    if safe(InCombatLockdown)==true then return end
+    local function watch(frame)
+        if not frame or observedFrames[frame] then return end
+        if type(frame.HookScript)=="function" then
+            pcall(frame.HookScript,frame,"OnShow",refreshSoon)
+            pcall(frame.HookScript,frame,"OnHide",refreshSoon)
+        end
+        if hooksecurefunc and type(frame.UpdateItems)=="function" then
+            pcall(hooksecurefunc,frame,"UpdateItems",refreshSoon)
+        end
+        observedFrames[frame]=true
+    end
+    watch(_G.ContainerFrameCombinedBags)
+    for i=1,(NUM_CONTAINER_FRAMES or 13) do watch(_G["ContainerFrame"..i]) end
+    watch(_G.BagsMainFrame)
+    local core=_G.EnhanceQoL and _G.EnhanceQoL.Bags and _G.EnhanceQoL.Bags.Core
+    if core and not observedCore[core] and hooksecurefunc and type(core.AssignStableButtonsToLayout)=="function" then
+        observedCore[core]=pcall(hooksecurefunc,core,"AssignStableButtonsToLayout",refreshSoon)
+    end
+end
 function AT.InitBagItemLocks()
     if driver or not CreateFrame then return end
     driver=CreateFrame("Frame")
-    for _,event in ipairs({"BAG_OPEN","BAG_CLOSED","BAG_UPDATE","BAG_UPDATE_DELAYED","MODIFIER_STATE_CHANGED","PLAYER_REGEN_ENABLED","ADDON_LOADED"}) do
+    for _,event in ipairs({"BAG_OPEN","BAG_CLOSED","BAG_UPDATE","BAG_UPDATE_DELAYED","MODIFIER_STATE_CHANGED","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","ADDON_LOADED"}) do
         pcall(driver.RegisterEvent,driver,event)
     end
     driver:SetScript("OnEvent",function(_,event,key)
-        if event=="MODIFIER_STATE_CHANGED" and (not clean(key) or type(key)~="string") then return end
+        if event=="MODIFIER_STATE_CHANGED" then
+            if not clean(key) or type(key)~="string" or not (key:find("CTRL",1,true) or key:find("ALT",1,true) or key:find("SHIFT",1,true)) then return end
+        elseif event~="BAG_UPDATE" and event~="BAG_UPDATE_DELAYED" and event~="BAG_CLOSED" then
+            hookBags()
+        end
         AT.RefreshBagItemLocks()
-        -- The combined and custom bag views can finish layout after BAG_OPEN.
-        if event=="BAG_OPEN" and active() and C_Timer and C_Timer.After then C_Timer.After(0,AT.RefreshBagItemLocks) end
+        -- Finish after the client updates the key state or finishes showing items.
+        if event=="MODIFIER_STATE_CHANGED" or event=="BAG_OPEN" or event=="BAG_UPDATE_DELAYED" then refreshSoon() end
     end)
+    hookBags()
     AT.RefreshBagItemLocks()
 end
 

@@ -135,4 +135,15 @@ assert(not custom.label.shown)
 set(2, 1, links.staff2, 3)
 dispatch("GET_ITEM_INFO_RECEIVED", 123)
 assert(custom.label.shown and custom.label.text == 62, "repaint when cold link fills")
+local late = button(2, 2)
+local core = {AssignStableButtonsToLayout=function()
+    EnhanceQoL.Bags.variables.state.itemButtonsByBag[2][2]=late
+end}
+EnhanceQoL.Bags.Core=core
+dispatch("ADDON_LOADED", "EnhanceQoLBags")
+set(2, 2, links.staff2, 3)
+core.AssignStableButtonsToLayout()
+assert(not late.label,"painting is queued until layout finishes")
+dispatch("TICK")
+assert(late.label and late.label.shown and late.label.text==62 and late.label.color[3]==1, "late EnhanceQoL layout gets correct rarity-colored text")
 print("bag item level tests passed")

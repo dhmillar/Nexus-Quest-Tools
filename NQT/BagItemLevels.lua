@@ -4,6 +4,7 @@ local frames = setmetatable({}, {__mode = "k"})
 local requested, pending = {}, {}
 local generation = 0
 local eventFrame, scheduled
+local customCore
 
 local function is(v, kind)
     return (not issecretvalue or not issecretvalue(v)) and type(v) == kind
@@ -150,9 +151,26 @@ local function visitFrame(frame)
     end
     refreshFrame(frame)
 end
+local function refreshSoon()
+    if scheduled or not enabled() then return end
+    scheduled = true
+    local function run() scheduled = nil; AT.RefreshBagItemLevels() end
+    if C_Timer and C_Timer.After then C_Timer.After(0, run) else run() end
+end
 local function visitCustomBags()
     local q = _G.EnhanceQoL
-    local state = q and q.Bags and q.Bags.variables and q.Bags.variables.state
+    local bags = q and q.Bags
+    local core = bags and bags.Core
+    if core and core ~= customCore and not call(InCombatLockdown) and hooksecurefunc and
+        type(core.AssignStableButtonsToLayout) == "function" and
+        pcall(hooksecurefunc, core, "AssignStableButtonsToLayout", refreshSoon) then
+        customCore = core
+    end
+    local root = _G.BagsMainFrame
+    if root and not frames[root] and not call(InCombatLockdown) and type(root.HookScript) == "function" then
+        frames[root] = pcall(root.HookScript, root, "OnShow", refreshSoon)
+    end
+    local state = bags and bags.variables and bags.variables.state
     local grid = state and state.itemButtonsByBag
     if type(grid) ~= "table" then return end
     for bag, row in pairs(grid) do
@@ -191,10 +209,7 @@ function AT.InitBagItemLevels()
             generation = generation + 1
             requested = {}
         end
-        if scheduled then return end
-        local function run() scheduled = nil; AT.RefreshBagItemLevels() end
-        scheduled = true
-        if C_Timer and C_Timer.After then C_Timer.After(0, run) else run() end
+        refreshSoon()
     end)
     AT.RefreshBagItemLevels()
 end
