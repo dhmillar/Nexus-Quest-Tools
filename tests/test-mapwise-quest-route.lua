@@ -144,7 +144,14 @@ AT.RenderWorldQuestRoute("routed",-1,snap)
 assert(overlay.shown and overlay.parts[1].shown and overlay.legendText=="WALK TO WAYPOINT")
 assert(overlay.parts[1].color[1]==.25 and overlay.parts[1].color[3]==1,"MapWise waypoint is blue")
 AT.RenderWorldQuestRoute("offmesh",-1,nil)
-assert(overlay.shown and not overlay.parts[1].shown and overlay.legendText=="WAYPOINT  |  NO WALKING LINE ON THIS MAP")
+assert(not overlay.shown and not overlay.parts[1].shown and overlay.legendText=="",
+    "MapWise clears the old line and caption when no route is drawable")
+MapWiseAPI.UI.frame.hidden=true
+AT.RenderWorldQuestRoute("offmesh",-1,nil)
+assert(not native.shown and not native.parts[1].shown and native.legendText=="",
+    "stock map also clears stale no-route art and caption")
+assert(AT.GetSelectedUserWaypoint()==waypoint,"silencing the no-route overlay does not clear the waypoint")
+MapWiseAPI.UI.frame.hidden=false
 local direct={quest=-1,bearing=true,service=true,from={map=120,x=.2,y=.4},target=waypoint}
 AT.RenderWorldQuestRoute("planning",-1,direct)
 assert(overlay.shown and overlay.parts[1].shown and overlay.legendText=="DIRECT TO SERVICE")

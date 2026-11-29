@@ -449,7 +449,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         end
         if x then
             local calculating=status=="planning" or status=="replan" or status=="loading"
-            text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE") .. (calculating and "  |  PLANNING WALKING ROUTE" or "  |  NO WALKING LINE ON THIS MAP")
+            -- No-route overlays are silent; keep native pins and routing unchanged.
+            if calculating then
+                text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE").."  |  PLANNING WALKING ROUTE"
+            end
             local player=call(C_Map.GetBestMapForUnit,"player")
             local comparable=player==source
             -- A cross-zone turn-in may be visible on a shared parent map.

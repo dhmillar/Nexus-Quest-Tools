@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.395 - 2026-11-29
+
+- Remove the large “No walking line on this map” message from the world map and MapWise. Route drawing, pins, and navigation remain unchanged.
+
 ## 1.5.394 - 2026-11-29
 
 - Replace the plain green flight boot with the stock winged boot tinted green. Increase its icon size while respecting the Nameplates size slider.
