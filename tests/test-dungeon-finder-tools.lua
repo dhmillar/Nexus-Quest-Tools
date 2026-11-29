@@ -47,7 +47,7 @@ local function frame(kind,name,parent)
             IsVisible=function(self)return self.shown end,IsShown=function(self)return self.shown end,
             RegisterEvent=function(self,e)self.events[e]=true end,
             HookScript=function(self,e,f)self.hooks[e]=f end,
-            SetScript=function(self,e,f)self.scripts[e]=f end,
+            SetScript=function(self,e,f)self.scripts[e]=f end,GetScript=function(self,e)return self.scripts[e] end,
             Click=function(self)if self.enabled and self.scripts.OnClick then self.scripts.OnClick(self) end end,
         }
         return methods[k] or function()end
@@ -291,17 +291,44 @@ assert(controls.totalsBacking.colorTexture[4]==1 and select(5,controls.totalsBac
 browse.ScrollBox:SetPoint("TOPLEFT",nil,"TOPLEFT",7,-112)
 browse:UpdateButtonState()
 assert(select(5,browse.ScrollBox:GetPoint(1))==-160)
-assert(view.calculate(1,{data={category=1},extent=72})==44)
+assert(view.calculate(1,{data={resultID=1,category=1},extent=72})==44)
+assert(view.calculate(1,{data={resultID=2},extent=52})==44,"flat native results must get the same compact height")
 assert(view.calculate(1,{data={dividerType=1},extent=36})==36)
 local listing=frame("Button",nil,browse.ScrollBox)
+listing.DataDisplay=false
 listing.PartyIcon=frame("Texture",nil,listing)
 listing.PartyIcon:SetPoint("TOPLEFT",listing,"TOPLEFT",8,-14)
 listing.PlaystyleLabel=frame("FontString",nil,listing)
 listing.ActivityName=frame("FontString",nil,listing)
+listing.resultID=1
 listing.PlaystyleLabel:SetPoint("TOPLEFT",listing.ActivityName,"BOTTOMLEFT",0,-2)
 listing.GetElementData=function()return {data={category=1}}end
 LFGBrowseSearchEntry_Update(listing)
 assert(select(5,listing.PartyIcon:GetPoint(1))==-5)
+local flatRow=frame("Button",nil,browse.ScrollBox);flatRow.resultID=2
+flatRow.DataDisplay=false
+LFGBrowseSearchEntryTooltip=frame("Frame")
+local hoverCalls=0
+local function stockHover(self)
+    hoverCalls=hoverCalls+1
+    assert(C_LFGList.GetSearchResultInfo(self.resultID).numMembers)
+    LFGBrowseSearchEntryTooltip:Show()
+end
+flatRow:SetScript("OnEnter",stockHover)
+flatRow.GetElementData=function()return {data={resultID=2}}end
+flatRow.ActivityName=frame("FontString",nil,flatRow)
+flatRow.PartyIcon=frame("Texture",nil,flatRow)
+flatRow.PlaystyleLabel=false
+flatRow.PartyIcon:SetPoint("TOPLEFT",flatRow,"TOPLEFT",8,-14)
+LFGBrowseSearchEntry_Update(flatRow)
+assert(select(5,flatRow.PartyIcon:GetPoint(1))==-5,"flat rows without a playstyle label must reflow too")
+flatRow:GetScript("OnEnter")(flatRow)
+assert(hoverCalls==1 and LFGBrowseSearchEntryTooltip:IsShown())
+local getResult=C_LFGList.GetSearchResultInfo
+C_LFGList.GetSearchResultInfo=function()return nil end
+flatRow:GetScript("OnEnter")(flatRow)
+assert(hoverCalls==1 and not LFGBrowseSearchEntryTooltip:IsShown(),"stale listings must not call the native tooltip")
+C_LFGList.GetSearchResultInfo=getResult
 local label=listing.PlaystyleLabel
 assert(label:GetJustifyH()=="RIGHT" and select(3,label:GetPoint(2))=="TOPRIGHT" and select(5,label:GetPoint(2))==-5)
 local point,relative=controls.search:GetPoint(1)
@@ -466,6 +493,7 @@ assert(not zoneLabel.shown and select(2,listing.ActivityName:GetTextColor())==.6
 assert(select(2,listing.ActivityName:GetFont())==10)
 assert(browse.RefreshButton:GetScale()==1 and not controls.shown and not ready.shown and browse.ScrollBox.provider==stock)
 assert(not view.calculate and select(5,listing.PartyIcon:GetPoint(1))==-14)
+assert(select(5,flatRow.PartyIcon:GetPoint(1))==-14 and flatRow:GetScript("OnEnter")==stockHover)
 assert(label:GetNumPoints()==1 and label:GetJustifyH()=="LEFT" and select(2,label:GetPoint(1))==listing.ActivityName)
 assert(select(5,browse.BackgroundArt:GetPoint(1))==-80 and select(5,browse.ScrollBox:GetPoint(1))==-112)
 assert(select(2,browse.ScrollBox:GetPoint(1))==nil)

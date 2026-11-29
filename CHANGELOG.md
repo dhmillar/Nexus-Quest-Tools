@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.421 - 2026-11-29
+
+- Apply the compact Group Finder table to both native flat listings and collapsible Players/Groups lists. Compact rows no longer depend on a listing having a playstyle label.
+
+- Guard Group Finder hover tooltips when a listing disappears before its details can be read.
+
 ## 1.5.420 - 2026-11-29
 
 - Color a dungeon name green only when the player or leader's reported location matches that dungeon's entrance zone. Keep other, unknown, and ambiguous listings gray.

@@ -334,27 +334,31 @@ end
 local compactRows=setmetatable({},{__mode="k"})
 local function adjustRow(row,compact)
     local icon,label=row.PartyIcon,row.PlaystyleLabel
-    if not icon or not label then return end
+    if not icon then return end
     local saved=compactRows[row]
     if compact and not saved then
         local point,relative,relativePoint,x,y=icon:GetPoint(1)
         if icon:GetNumPoints()~=1 or point~="TOPLEFT" or type(y)~="number" then return end
         local points={}
-        for i=1,label:GetNumPoints() do points[i]={label:GetPoint(i)} end
-        compactRows[row]={point,relative,relativePoint,x,y,points,label:GetJustifyH()}
+        if label then for i=1,label:GetNumPoints() do points[i]={label:GetPoint(i)} end end
+        compactRows[row]={point,relative,relativePoint,x,y,points,label and label:GetJustifyH()}
         icon:ClearAllPoints()
         icon:SetPoint(point,relative or row,relativePoint,x,y+9)
-        label:ClearAllPoints()
-        label:SetJustifyH("RIGHT")
-        label:SetPoint("TOPLEFT",row,"TOPRIGHT",-118,y+9)
-        label:SetPoint("TOPRIGHT",row,"TOPRIGHT",-14,y+9)
+        if label then
+            label:ClearAllPoints()
+            label:SetJustifyH("RIGHT")
+            label:SetPoint("TOPLEFT",row,"TOPRIGHT",-118,y+9)
+            label:SetPoint("TOPRIGHT",row,"TOPRIGHT",-14,y+9)
+        end
     elseif not compact and saved then
         compactRows[row]=nil
         icon:ClearAllPoints()
         icon:SetPoint(saved[1],saved[2] or row,saved[3],saved[4],saved[5])
-        label:ClearAllPoints()
-        for _,p in ipairs(saved[6]) do label:SetPoint(p[1],p[2] or row,p[3],p[4],p[5]) end
-        label:SetJustifyH(saved[7])
+        if label and saved[7] then
+            label:ClearAllPoints()
+            for _,p in ipairs(saved[6]) do label:SetPoint(p[1],p[2] or row,p[3],p[4],p[5]) end
+            label:SetJustifyH(saved[7])
+        end
     end
 end
 local rowOutlines=setmetatable({},{__mode="k"})
@@ -445,6 +449,48 @@ local function decorateDungeonRow(row)
     local right,left=call(name.GetRight,name),call(row.DataDisplay.GetLeft,row.DataDisplay)
     state.zone:SetShown(area~=nil and (type(right)~="number" or type(left)~="number" or left-right>=39))
 end
+local rowHover=setmetatable({},{__mode="k"})
+local hoveredResult
+local function hideListingTooltip(row)
+    if hoveredResult==row then
+        hoveredResult=nil
+        local tip=LFGBrowseSearchEntryTooltip
+        if tip then call(tip.Hide,tip) end
+    end
+end
+local function guardListingHover(row)
+    if rowHover[row] or not row.GetScript or not row.SetScript then return end
+    local original=row:GetScript("OnEnter")
+    if type(original)~="function" then return end
+    local function hasResult(owner)
+        local id=owner.resultID
+        return public(id) and type(id)=="number"
+            and type((field(call(C_LFGList.GetSearchResultInfo,id),"numMembers")))=="number"
+    end
+    local function enter(self,...)
+        if not hasResult(self) then
+            hideListingTooltip(self)
+            return
+        end
+        hoveredResult=self
+        local ok,err=pcall(original,self,...)
+        if not ok then
+            hideListingTooltip(self)
+            -- If the listing expired between the check and Blizzard's tooltip
+            -- lookup, drop that hover. Report unrelated errors normally.
+            if hasResult(self) and geterrorhandler then geterrorhandler()(err) end
+        end
+    end
+    rowHover[row]={original=original,enter=enter}
+    row:SetScript("OnEnter",enter)
+end
+local function resetListingHover()
+    for row,saved in pairs(rowHover) do
+        if row:GetScript("OnEnter")==saved.enter then row:SetScript("OnEnter",saved.original) end
+        hideListingTooltip(row)
+        rowHover[row]=nil
+    end
+end
 local function applyDensity(browse,compact)
     local view=call(browse.ScrollBox.GetView,browse.ScrollBox)
     if not view or not view.SetElementExtentCalculator or not view.GetElementExtentCalculator
@@ -453,7 +499,11 @@ local function applyDensity(browse,compact)
         if view:HasElementExtent() or view:GetElementExtentCalculator() then return end
         panel.extent=function(_,node)
             local extent=view:GetTemplateExtentFromElementData(node)
-            return node.data and node.data.category and math.min(extent,44) or extent
+            local data=field(node,"data")
+            -- The client omits category on flat results when collapsible
+            -- headings are off. Both stock factories identify listings by ID.
+            local id=field(data,"resultID")
+            return type(id)=="number" and math.min(extent,44) or extent
         end
         view:SetElementExtentCalculator(panel.extent)
     elseif not compact and panel.extent then
@@ -1051,10 +1101,12 @@ local function bind()
     end
     if type(LFGBrowseSearchEntry_Update)=="function" then
         hooksecurefunc("LFGBrowseSearchEntry_Update",function(row)
-            local getData=row.GetElementData
-            local node=call(getData,row)
-            local data=field(node,"data")
-            if field(data,"category") and panel and panel.extent and enabled() then adjustRow(row,true)
+            local listing=public(row.resultID) and type(row.resultID)=="number"
+            if listing and enabled() then
+                guardListingHover(row)
+                if not row:IsShown() then hideListingTooltip(row) end
+            end
+            if listing and panel and panel.extent and enabled() then adjustRow(row,true)
             elseif compactRows[row] then adjustRow(row,false) end
             decorateDungeonRow(row)
         end)
@@ -1107,6 +1159,7 @@ function AT.RefreshDungeonFinderTools()
             scaleStockHeader(hookBrowse,false)
             for row,data in pairs(rowOutlines) do restoreRowOutline(row,data) end
             for row,state in pairs(rowLocations) do clearRowLocation(row,state,true) end
+            resetListingHover()
             panel:Hide();panel.ready:Hide();panel.empty:Hide()
         end
     end
