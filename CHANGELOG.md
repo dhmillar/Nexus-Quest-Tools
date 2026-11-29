@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.426 - 2026-11-29
+
+- Remove duplicate overhead quest symbols and their settings. WoW's native quest marks are untouched.
+- Add Compact NPC names under Nameplates. Editable outdoor NPC names stay small and enlarge on hover; vendor and trainer icon targeting is unchanged.
+
 ## 1.5.425 - 2026-11-29
 
 - Add a verified Un'Goro mountain-footpath connection. Restore three previously failing Bait for Lar'korwi route cases without loosening cliff, slope or faction checks.

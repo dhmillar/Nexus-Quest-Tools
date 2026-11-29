@@ -172,11 +172,12 @@ end
 local function active()
     return AT.db and AT.db.enabled~=false and AT.db.vendorIcons~=false
 end
-local function questActive()
-    return AT.db and AT.db.enabled~=false and AT.db.overheadQuestIcons==true
+local function compactActive()
+    return AT.db and AT.db.enabled~=false and AT.db.compactNPCNames==true and safe(IsInInstance)~=true
 end
-local function anyActive() return active() or questActive() end
+local function working() return active() or compactActive() end
 local overlays,epochs={},{}
+local nameEntries,fonts={},setmetatable({},{__mode="k"})
 local eventFrame
 local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
 local ownedKeys,applying={},false
@@ -186,7 +187,7 @@ local function syncAvailability()
     local get=C_CVar and C_CVar.GetCVar or GetCVar
     local set=C_CVar and C_CVar.SetCVar or SetCVar
     if not get or not set then return end
-    local want=anyActive() and db.vendorIconsExpandNPCs==true and safe(IsInInstance)~=true
+    local want=active() and db.vendorIconsExpandNPCs==true and safe(IsInInstance)~=true
     local lease=type(db.vendorNameplateLease)=="table" and db.vendorNameplateLease or {}
     applying=true
     for _,key in ipairs(cvarKeys) do
@@ -218,6 +219,7 @@ end
 
 local function clear(token)
     epochs[token]=(epochs[token] or 0)+1
+    nameEntries[token]=nil
     local old=overlays[token]
     if old then
         overlays[token]=nil
@@ -243,7 +245,7 @@ local function isNPC(token,allowNeutral)
         or type(reaction)=="number" and reaction>=4
     if not friendly then return false end
     if type(g)=="string" then return g:match("^Creature%-") or g:match("^Vehicle%-"),g end
-    if neutral and yes(attack) then return false end -- attackable neutrals require a real creature GUID
+    if neutral and yes(attack) then return false end
     return safe(UnitIsPlayer,token)==false and safe(UnitPlayerControlled,token)==false
         and type(reaction)=="number" and reaction>=4
 end
@@ -449,14 +451,14 @@ local function liveQuestMarker(plate)
                     atlas=atlas:lower()
                     if atlas:match("^quest%-available") or atlas:match("^quest%-turnin") or atlas=="quest-recurring-available"
                         or atlas=="quest-recurring-turnin" or atlas:match("^quest%-legendary%-available") or atlas:match("^quest%-complete") then
-                        return icon,(atlas:match("turnin") or atlas:match("^quest%-complete")) and "ready" or "offer"
+                        return icon
                     end
                 end
                 if type(texture)=="string" then
                     local asset=texture:lower():match("([^/\\]+)$")
                     if asset=="availablequesticon" or asset=="activequesticon" or asset=="availablelegendaryquesticon"
                         or asset=="availablequesticon.blp" or asset=="activequesticon.blp" then
-                            return icon,asset:match("^active") and "ready" or "offer"
+                            return icon
                         end
                 end
             end
@@ -470,15 +472,13 @@ local function markerIndex()
     local map=safe(m and m.GetBestMapForUnit,"player")
     local now=safe(GetTime) or 0
     if questMarkers and questMarkers.map==map and now-questMarkers.at<2 then return questMarkers end
-    local idx={map=map,at=now,ids={},names={},kinds={}}
+    local idx={map=map,at=now,ids={},names={}}
     questMarkers=idx
     if type(map)~="number" or not q then return idx end
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
-    local function record(id,name,kind)
-        if type(id)=="number" and id>0 then
-            idx.ids[id]=true
-            if kind=="ready" or not idx.kinds[id] then idx.kinds[id]=kind or "offer" end
+    local function record(id,name)
+        if type(id)=="number" and id>0 then idx.ids[id]=true
         else
             name=clean(name)
             if name~="" then idx.names[name]=true end
@@ -501,7 +501,7 @@ local function markerIndex()
     offers(safe(C_QuestLine and C_QuestLine.GetAvailableQuestLines,map))
     local function endpoints(rows)
         for _,r in ipairs(rows or {}) do
-            if r[1]==map and r[4]==1 and (r[6]==0 or r[6]==side) then record(r[5],r[7],"ready") end
+            if r[1]==map and r[4]==1 and (r[6]==0 or r[6]==side) then record(r[5],r[7]) end
         end
     end
     -- Marin's stock overhead marker is not always exposed as a Lua region
@@ -532,11 +532,9 @@ local function markerIndex()
 end
 
 local function questMarkerState(entry)
-    local marker,kind=liveQuestMarker(entry.plate)
-    if marker then return true,kind end
+    if liveQuestMarker(entry.plate) then return true end
     local idx=markerIndex()
-    local known=idx.kinds[entry.npcID]
-    return known~=nil or idx.names[clean(entry.labelName)]==true,known
+    return idx.ids[entry.npcID]==true or idx.names[clean(entry.labelName)]==true
 end
 
 -- Keep the original NPC name, subtitle, health bar and quest marker untouched.
@@ -555,7 +553,56 @@ local function stockNameRegion(entry)
     end
 end
 
-local function paint(entry,beside,label,kind)
+-- Keep only the exposed label small. The game owns world-space names
+-- and quest indicators that are not supplied as editable UI regions.
+local function fontOf(label)
+    if not label or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
+        or type(label.GetFont)~="function" or type(label.SetFont)~="function" then return end
+    local ok,path,size,flags=pcall(label.GetFont,label)
+    if ok and plain(path) and plain(size) and plain(flags) and type(path)=="string"
+        and type(size)=="number" and size>0 and size<100 then return path,size,flags or "" end
+end
+local function releaseFont(label)
+    local old=fonts[label]
+    if not old then return end
+    local path,size,flags=fontOf(label)
+    if path==old.path and size==old.applied and flags==old.flags then
+        local ok,result=pcall(label.SetFont,label,path,old.size,flags)
+        if not ok or result==false then return end
+    end
+    fonts[label]=nil
+end
+local function syncCompactNames()
+    if safe(InCombatLockdown)==true then return end
+    local seen={}
+    if compactActive() then
+        for token,e in pairs(nameEntries) do
+            if safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate and safe(e.plate.IsForbidden,e.plate)==false
+                and isNPC(token,true) then
+                local label=stockNameRegion(e)
+                local path,size,flags=fontOf(label)
+                if path and not seen[label] then
+                    seen[label]=true
+                    local old=fonts[label]
+                    local hovered=safe(UnitIsUnit,"mouseover",token)==true or safe(label.IsMouseOver,label)==true
+                    local scale=safe(label.GetEffectiveScale,label)
+                    local ui=safe(UIParent and UIParent.GetEffectiveScale,UIParent)
+                    local ratio=type(scale)=="number" and scale>0 and type(ui)=="number" and ui>0 and scale/ui or 1
+                    local base=size
+                    if old and path==old.path and flags==old.flags and size==old.applied then base=old.size end
+                    local want=number((hovered and 17 or 10)/ratio,5,40,10)
+                    if math.abs(want-size)>.01 then
+                        local ok,result=pcall(label.SetFont,label,path,want,flags)
+                        if ok and result~=false then fonts[label]={path=path,size=base,flags=flags,applied=want} end
+                    elseif old and (path~=old.path or flags~=old.flags or size~=old.applied) then fonts[label]=nil end
+                end
+            end
+        end
+    end
+    for label in pairs(fonts) do if not seen[label] then releaseFont(label) end end
+end
+
+local function paint(entry,beside,label)
     local f,roles=entry.frame,entry.roles
     local size=number(AT.db.vendorIconSize,16,64,34)
     f:SetSize(1,1)
@@ -563,7 +610,7 @@ local function paint(entry,beside,label,kind)
     local flightSize=math.floor(size*1.14+.5)
     local span=size
     for i=1,n do if roles[i]=="flight" then span=flightSize;break end end
-    entry.beside,entry.nameRegion,entry.questKind=beside,label,kind
+    entry.beside,entry.nameRegion=beside,label
     -- Some stock nameplates draw their name in the client, with no Lua
     -- region. Move only our icons aside with a conservative width estimate.
     local inset=math.max(30,#entry.labelName*5)
@@ -591,43 +638,31 @@ local function paint(entry,beside,label,kind)
             c.icon:Show();c.border:Show()
         else c.icon:Hide();c.border:Hide() end
     end
-    if kind and questActive() then
-        local marker=entry.questArt
-        if not marker then marker=f:CreateTexture(nil,"OVERLAY");entry.questArt=marker end
-        local qsize=number(AT.db.overheadQuestIconSize,14,64,34)
-        marker:SetSize(qsize,qsize)
-        marker:ClearAllPoints()
-        if not label or not pcall(marker.SetPoint,marker,"BOTTOM",label,"TOP",0,4) then
-            marker:SetPoint("BOTTOM",f,"TOP",0,4)
-        end
-        marker:SetTexCoord(0,1,0,1)
-        marker:SetTexture(kind=="ready" and "Interface\\GossipFrame\\ActiveQuestIcon" or "Interface\\GossipFrame\\AvailableQuestIcon")
-        marker:Show()
-    elseif entry.questArt then entry.questArt:Hide() end
-    if n>0 or kind and questActive() then f:Show() else f:Hide() end
+    if n>0 then f:Show() else f:Hide() end
 end
 local function update(token)
-    if not anyActive() or not tokenOK(token) then return false end
+    if not working() or not tokenOK(token) then return false end
     local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
     if not plate or safe(plate.IsForbidden,plate)~=false or plate.IsVisible and safe(plate.IsVisible,plate)~=true then return false end
     -- Evict a previous pool owner before classification, even when the
     -- replacement is not a vendor. Also invalidate that owner's retries.
     local cached=plateCache[plate]
     if cached and cached.token and cached.token~=token then clear(cached.token) end
-    local npc,guid=isNPC(token,questActive())
-    if not npc then return false end
-    local roles,name
-    if active() and isNPC(token) then roles,name=matchRole(token,plate,guid)
-    else roles,name={},textOnly(safe(UnitName,token)) end
-    if #roles==0 and not questActive() then return false end
+    if compactActive() and isNPC(token,true) then
+        nameEntries[token]={plate=plate,labelName=textOnly(safe(UnitName,token))}
+    end
+    local npc,guid=isNPC(token)
+    if not active() or not npc then return false end
+    local roles,name=matchRole(token,plate,guid)
+    if #roles==0 then return false end
     local entry=frameFor(plate)
     if not entry then return false end
     entry.frame:ClearAllPoints()
     if not pcall(entry.frame.SetPoint,entry.frame,"BOTTOM",plate,"TOP",0,2) then return false end
     entry.roles,entry.labelName=roles,name or ""
     entry.npcID,entry.guid=creatureID(guid),guid
-    local beside,kind=questMarkerState(entry)
-    paint(entry,beside,stockNameRegion(entry),kind)
+    local beside=questMarkerState(entry)
+    paint(entry,beside,stockNameRegion(entry))
     local previous=overlays[token]
     if previous and previous~=entry then
         previous.token,previous.nameRegion=nil,nil
@@ -659,33 +694,33 @@ end
 local function added(token)
     if not tokenOK(token) then return end
     clear(token)
-    if not anyActive() then return end
+    if not working() then return end
     local generation=epochs[token]
     update(token)
     if C_Timer and C_Timer.After then
         C_Timer.After(.35,function()
-            if epochs[token]~=generation or not anyActive() then return end
+            if epochs[token]~=generation or not working() then return end
             if not update(token) and overlays[token] then clear(token);return end
             C_Timer.After(1,function()
-                if epochs[token]==generation and anyActive() then update(token) end
+                if epochs[token]==generation and working() then update(token) end
             end)
         end)
     end
 end
 function AT.RefreshVendorIconSizes()
-    if not anyActive() then return end
+    if not active() then return end
     for token,entry in pairs(overlays) do
         if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
             and safe(entry.plate.IsForbidden,entry.plate)==false then
-            local beside,kind=questMarkerState(entry)
-            paint(entry,beside,stockNameRegion(entry),kind)
+            local beside=questMarkerState(entry)
+            paint(entry,beside,stockNameRegion(entry))
         end
     end
 end
 function AT.RefreshVendorIcons()
     syncAvailability()
     for token in pairs(epochs) do clear(token) end
-    if not anyActive() or not C_NamePlate then return end
+    if not working() or not C_NamePlate then syncCompactNames();return end
     local unmatched,seen={},{}
     local list=safe(C_NamePlate.GetNamePlates)
     if type(list)~="table" then return end
@@ -716,6 +751,7 @@ function AT.RefreshVendorIcons()
             end
         end
     end
+    syncCompactNames()
 end
 -- An independent secure hitbox follows the drawn art, never parents to a
 -- protected nameplate. Authorize targeting only during the actual click.
@@ -729,10 +765,10 @@ local function clickRect(art)
     return l,b,w,h
 end
 local function clickUnit(entry,token)
-    if not entry or entry.token~=token or not entry.guid or not anyActive()
+    if not entry or entry.token~=token or not entry.guid or not active()
         or safe(C_NamePlate.GetNamePlateForUnit,token)~=entry.plate
         or safe(entry.plate.IsForbidden,entry.plate)~=false then return end
-    local npc,guid=isNPC(token,questActive())
+    local npc,guid=isNPC(token)
     return npc and guid==entry.guid and token or nil
 end
 local function makeClickButton()
@@ -796,7 +832,6 @@ local function syncClickButtons()
     for token,entry in pairs(overlays) do
         if n>=40 then break end
         if entry.guid and entry.token==token and safe(entry.frame.IsVisible,entry.frame)==true then
-            if questActive() then bind(entry.questArt,entry,token) end
             if active() then for _,card in ipairs(entry.icons) do bind(card.icon,entry,token) end end
         end
     end
@@ -817,22 +852,26 @@ function AT.InitVendorIcons()
     for _,e in ipairs({"QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_TURNED_IN","QUEST_REMOVED","ZONE_CHANGED_NEW_AREA"}) do
         pcall(eventFrame.RegisterEvent,eventFrame,e)
     end
-    local elapsed=0
+    local elapsed,nameElapsed=0,0
     eventFrame:SetScript("OnUpdate",function(_,dt)
         if next(overlays) or #clickPool>0 then
             clickElapsed=clickElapsed+dt
             if clickElapsed>=.08 then clickElapsed=0;syncClickButtons() end
         end
-        if not anyActive() or not next(overlays) then return end
+        if next(nameEntries) or next(fonts) then
+            nameElapsed=nameElapsed+dt
+            if nameElapsed>=.13 then nameElapsed=0;syncCompactNames() end
+        end
+        if not active() or not next(overlays) then return end
         elapsed=elapsed+dt
         if elapsed<.4 then return end
         elapsed=0
         for token,entry in pairs(overlays) do
             if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
                 and safe(entry.plate.IsForbidden,entry.plate)==false then
-                local beside,kind=questMarkerState(entry)
+                local beside=questMarkerState(entry)
                 local label=stockNameRegion(entry)
-                if beside~=entry.beside or label~=entry.nameRegion or kind~=entry.questKind then paint(entry,beside,label,kind) end
+                if beside~=entry.beside or label~=entry.nameRegion then paint(entry,beside,label) end
             end
         end
     end)
@@ -859,7 +898,7 @@ function AT.InitVendorIcons()
     end
     AT.RefreshVendorIcons()
     if C_Timer and C_Timer.After then C_Timer.After(1,function()
-        if anyActive() then
+        if active() then
             -- Plater and other options can apply saved startup CVars after NQT.
             -- Make one retry at startup, not a perpetual setting tug-of-war.
             ownedKeys={}

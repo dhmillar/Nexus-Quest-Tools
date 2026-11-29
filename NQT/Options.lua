@@ -554,12 +554,10 @@ local function buildPanel()
     makeText(nameplates,"GameFontDisableSmall",-186,"Custom friendly styling applies outdoors. Dungeons and raids use native settings when supported.")
     option(nameplates, "enemyPlayerNames", "Enemy Player Names", -228,
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and faction badges require an editable player nameplate. Enemy mobs are unchanged.")
-    option(nameplates,"vendorIconsExpandNPCs","Expand NPC icon coverage",-260,
-        "Let NQT enable WoW's friendly NPC nameplates to show additional vendor and quest icons. This can change where WoW draws friendly NPC names. Leave it off to preserve stock positioning. Friendly nameplates must also be enabled in WoW.")
-    option(nameplates,"overheadQuestIcons","Overhead Quest Icons",-310,
-        "Show bare ! and ? icons for confirmed offers and turn-ins on usable NPC nameplates. Uses the same visibility as service icons; WoW still decides when a nameplate is available.")
-    sizeSlider("overheadQuestIconSize","Quest icon",-308,14,64,1,34," px",
-        "Change the size of the overhead quest symbols independently of vendor icons.",AT.RefreshVendorIconSizes,300,220)
+    option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-260,
+        "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. This can change where WoW draws friendly NPC names. Leave it off to preserve stock positioning. Friendly nameplates must also be enabled in WoW.")
+    option(nameplates,"compactNPCNames","Compact NPC names",-310,
+        "Keep editable outdoor NPC nameplates small and enlarge them on hover. Native world-space names and quest symbols are not changed.")
     option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-40,
         "Keep Nearby Services on screen. Use the minus button to minimize it. Turn this off and back on to reset its position.")
     sizeSlider("townServicesScale","Nearby Services scale",-85,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)

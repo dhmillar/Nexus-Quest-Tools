@@ -448,36 +448,6 @@ do
 end
 
 do
-    local token,plate=npc(75,"Quest Keeper",nil,{neutral=true})
-    local art=texture()
-    art.shown=true
-    function art:IsShown() return self.shown end
-    local atlas="quest-available"
-    function art:GetAtlas() return atlas end
-    plate.QuestIcon=art
-    AT.db.enabled=true
-    AT.db.vendorIcons=false
-    AT.db.overheadQuestIcons=true
-    AT.db.overheadQuestIconSize=52
-    event:event("NAME_PLATE_UNIT_ADDED",token)
-    local f=assert(overlays[plate])
-    local q=f.borders[4]
-    assert(f.shown and f.parent==UIParent and q.shown and q.w==52 and q.texture:match("AvailableQuestIcon$"))
-    assert(art.shown and q.point[1]=="BOTTOM","do not replace or move stock icons")
-    atlas="quest-turnin"
-    event:update(.5)
-    assert(q.shown and q.texture:match("ActiveQuestIcon$"))
-    art.shown=false
-    event:update(.5)
-    assert(not q.shown and not f.shown)
-    AT.db.vendorIcons=true
-    event:event("NAME_PLATE_UNIT_ADDED",rem)
-    local vendorGlyph=overlays[p].arts[1]
-    assert(vendorGlyph.texture:match("INV_Crate_01$") and vendorGlyph.uv[1]==.07)
-    print("PASS scalable transparent neutral-NPC quest overlays without vendor roles, live offer/hand-in changes, and restored vendor artwork")
-end
-
-do
     local baseCreate=CreateFrame
     local secure={}
     function CreateFrame(ty,name,parent,template)
@@ -497,7 +467,10 @@ do
     end
     function SpellIsTargeting() return false end
     function CursorHasItem() return false end
-    local token,plate,unit=npc(76,"Chief Engineer Bilgewhizzle",nil,{neutral=true})
+    AT.db.enabled=true
+    AT.db.vendorIcons=true
+    AT.db.overheadQuestIcons=true -- a saved setting from an older version must do nothing
+    local token,plate,unit=npc(76,"Chief Engineer Bilgewhizzle","General Goods")
     local readGuid=UnitGUID
     local guid="Creature-0-0-0-0-7407-01000"
     function UnitGUID(u) if u==token then return guid end return readGuid(u) end
@@ -508,7 +481,8 @@ do
     plate.QuestIcon=stock
     event:event("NAME_PLATE_UNIT_ADDED",token)
     local f=assert(overlays[plate])
-    local q=f.borders[4]
+    local q=f.arts[1]
+    assert(#f.borders==3 and stock.shown,"leave only the native quest marker, even with a stale setting")
     function f:IsVisible() return self.shown end
     function q:IsVisible() return self.shown end
     function q:GetRect() return 400,200,52,52 end
@@ -526,10 +500,45 @@ do
     guid="Creature-0-0-0-0-7407-01000"
     combat=true;hit.scripts.PreClick(hit)
     assert(not hit.attrs.type1,"no insecure combat retargeting")
-    combat=false;stock.shown=false;event:update(.5)
+    combat=false;q:Hide();event:update(.5)
     hit.scripts.PreClick(hit)
     assert(not hit.attrs.type1,"old hitbox cannot target when its art is gone")
     event:update(.1)
     assert(not hit.shown)
-    print("PASS above-head neutral quest mark and exact secure click target; recycled GUID, hidden art and combat rejected")
+    print("PASS native quest mark untouched and exact secure service click target; recycled GUID, hidden art and combat rejected")
+end
+
+do
+    local token,plate=npc(77,"Compact Test",nil,{neutral=true})
+    local size,scale,hovered,instanceOn,writes=22,1,false,false,0
+    local label={
+        IsShown=function()return true end,
+        IsMouseOver=function()return hovered end,
+        GetText=function()return "Compact Test" end,
+        GetEffectiveScale=function()return scale end,
+        GetFont=function()return "Fonts\\FRIZQT__.TTF",size,"OUTLINE" end,
+        SetFont=function(_,path,v,flags)
+            assert(path=="Fonts\\FRIZQT__.TTF" and flags=="OUTLINE")
+            size=v;writes=writes+1;return true
+        end,
+    }
+    plate.UnitFrame={Name=label}
+    function UIParent:GetEffectiveScale()return 1 end
+    function IsInInstance()return instanceOn end
+    AT.db.enabled=true
+    AT.db.vendorIcons=false
+    AT.db.compactNPCNames=true
+    event:event("NAME_PLATE_UNIT_ADDED",token)
+    event:update(.15)
+    assert(size==10 and not overlays[plate],"compact names are independent of vendor art")
+    local count=writes;event:update(.15);assert(writes==count)
+    scale=2;event:update(.15);assert(size==5,"screen size stays compact when the plate scales up")
+    hovered=true;event:update(.15);assert(size==9,"hover grows the name, not the quest symbol")
+    combat=true;hovered=false;event:update(.2);assert(size==9)
+    combat=false;instanceOn=true;event:update(.15);assert(size==22,"restore stock font outside feature scope")
+    instanceOn=false;event:update(.15);assert(size==5)
+    size=19 -- another addon intentionally changed the font before disable
+    AT.db.compactNPCNames=false;AT.RefreshVendorIcons()
+    assert(size==19,"do not restore over a more recent third-party font")
+    print("PASS compact editable neutral NPC labels compensate scale, enlarge on hover, and restore safely")
 end
