@@ -46,7 +46,6 @@ local defaults = {
     questPartyProgress = true,
     rankQuestPartyAnnouncements = true,
     rankQuestDropRates = true,
-    rankQuestNPCIconScale = 100,
     rankQuestLegacyDropRates = true,
     questLeftoverMarks = false,
     questStartItemAlert = true,

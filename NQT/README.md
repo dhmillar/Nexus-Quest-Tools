@@ -3,8 +3,6 @@ For World of Warcraft: Forever 1.60.1 (interface 16001). Uses the Blizzard quest
 
 **Rank Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Rank Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.
 
-**NPC Quest Icon Size (Rank Quest):** 100% leaves the original size. Increase it up to 250% for quest offer and turn-in icons on editable outdoor NPC nameplates. This does not resize WoW’s separate overhead symbols or map pins. Use `/nqtquesticons` near an NPC to see whether a supported icon is available.
-
 Quest-starting item popup (Rank Quest settings, on by default): when you acquire an item that starts an eligible quest, click its icon above your character to open the standard offer. The icon clears as soon as you accept. Right-click to dismiss without accepting. The addon does not accept quests for you.
 
 ## World map and minimap

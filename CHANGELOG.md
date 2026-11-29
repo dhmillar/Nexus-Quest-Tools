@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.385 - 2026-11-29
+
+- Remove the NPC Quest Icon Size slider and resize behavior. WoW controls the original quest icons; vendor icon size is unchanged.
+
 ## 1.5.384 - 2026-11-28
 
 - Detour quest and waypoint walks around verified opposing-faction settlements. Covers six capitals and 14 guarded towns; does not draw a straight fallback through a protected footprint. Friendly and neutral areas are not blocked.
