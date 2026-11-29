@@ -551,8 +551,35 @@ local function canAbandon(id)
         and (q.SetAbandonQuest or SetAbandonQuest) and (q.AbandonQuest or AbandonQuest)
         and (not q.CanAbandonQuest or menuCall(q.CanAbandonQuest,id)==true)
 end
-local function requestAbandon(id)
-    if combat() or not rankEnabled() or not canAbandon(id) or not StaticPopup_Show or not StaticPopupDialogs then return end
+local function grayQuest(id,entry)
+    local q=C_QuestLog
+    entry=entry or questLogEntry(id)
+    if not entry then return false end
+    local difficulty=Enum and Enum.RelativeContentDifficulty
+    local trivial=difficulty and difficulty.Trivial
+    local actual=menuCall(C_PlayerInfo and C_PlayerInfo.GetContentDifficultyQuestForPlayer,id)
+    if type(trivial)=="number" and type(actual)=="number" then return actual==trivial end
+    local level=readFrame(entry,"level")
+    if not validID(level) then level=menuCall(q.GetQuestDifficultyLevel,id) end
+    if not validID(level) then return false end
+    local tint=menuCall(GetQuestDifficultyColor,level)
+    local r,g,b=readFrame(tint,"r"),readFrame(tint,"g"),readFrame(tint,"b")
+    return type(r)=="number" and type(g)=="number" and type(b)=="number"
+        and r>=.35 and r<=.75 and math.abs(r-g)<.015 and math.abs(r-b)<.015
+end
+
+local function abandonSelected(id)
+    return withSelectedQuest(id,function(q)
+        local stage=q.SetAbandonQuest or SetAbandonQuest
+        local abandon=q.AbandonQuest or AbandonQuest
+        if not pcall(stage) or menuCall(q.GetAbandonQuest)~=id then return end
+        local ok,result=pcall(abandon)
+        return ok and readable(result) and result~=false
+    end)
+end
+
+local function requestAbandon(id,grayOnly)
+    if combat() or not rankEnabled() or not canAbandon(id) or (grayOnly and not grayQuest(id)) or not StaticPopup_Show or not StaticPopupDialogs then return end
     local entry=questLogEntry(id)
     local title=readFrame(entry,"title") or menuCall(C_QuestLog.GetTitleForQuestID,id)
     if type(title)~="string" then return end
@@ -568,15 +595,10 @@ local function requestAbandon(id)
                 if not data or data~=pendingAbandon then return end
                 pendingAbandon=nil
                 local id=data.id
-                if not rankEnabled() or combat() or not canAbandon(id) then return end
+                if not rankEnabled() or combat() or not canAbandon(id) or (data.grayOnly and not grayQuest(id)) then return end
                 local currentTitle=readFrame(questLogEntry(id),"title") or menuCall(C_QuestLog.GetTitleForQuestID,id)
                 if currentTitle~=data.title then return end
-                local done=withSelectedQuest(id,function(q)
-                    local stage=q.SetAbandonQuest or SetAbandonQuest
-                    local abandon=q.AbandonQuest or AbandonQuest
-                    if not pcall(stage) or menuCall(q.GetAbandonQuest)~=id then return end
-                    return pcall(abandon)
-                end)
+                local done=abandonSelected(id)
                 if done then
                     if AT.RefreshRankQuestAfterAbandon then AT.RefreshRankQuestAfterAbandon(id) end
                 elseif AT.Say then AT.Say("WoW did not let Rank Quest abandon that quest.") end
@@ -584,9 +606,170 @@ local function requestAbandon(id)
         }
     end
     if pendingAbandon and StaticPopup_Hide then StaticPopup_Hide(abandonKey) end
-    local data={id=id,title=title}
+    local data={id=id,title=title,grayOnly=grayOnly}
     pendingAbandon=data
     if not StaticPopup_Show(abandonKey,title,nil,data) and pendingAbandon==data then pendingAbandon=nil end
+end
+
+local grayPanel
+local grayBulkKey="NQT_ABANDON_GRAY_QUESTS"
+local pendingGrayBulk
+local function currentGrayQuests()
+    local q=C_QuestLog
+    local count=menuCall(q and q.GetNumQuestLogEntries)
+    local out,seen={},{}
+    if not validID(count) then return out end
+    for i=1,count do
+        local candidate=menuCall(q.GetInfo,i)
+        local id=readFrame(candidate,"questID")
+        if validID(id) and not seen[id] and not readFrame(candidate,"isHeader")
+            and not readFrame(candidate,"isHidden") and canAbandon(id) and grayQuest(id,candidate) then
+            local title=readFrame(candidate,"title") or menuCall(q.GetTitleForQuestID,id)
+            if type(title)=="string" and title~="" then
+                seen[id]=true
+                out[#out+1]={id=id,title=title,level=readFrame(candidate,"level")}
+            end
+        end
+    end
+    table.sort(out,function(a,b)
+        local x,y=validID(a.level) and a.level or 1000,validID(b.level) and b.level or 1000
+        if x~=y then return x<y end
+        if a.title~=b.title then return a.title<b.title end
+        return a.id<b.id
+    end)
+    return out
+end
+
+local function refreshGrayPanel()
+    local f=grayPanel
+    if not f or not f:IsShown() then return end
+    if not rankEnabled() then f:Hide();return end
+    local rows=currentGrayQuests()
+    local blocked=combat()
+    f.bulk:SetEnabled(not blocked and #rows>0)
+    f.count:SetText(blocked and "Leave combat to abandon quests." or
+        (#rows==0 and "No gray quests can be abandoned." or ("%d gray quest%s"):format(#rows,#rows==1 and "" or "s")))
+    local current=f.scroll:GetVerticalScroll() or 0
+    f.content:SetHeight(math.max(1,#rows*29))
+    local max=math.max(0,#rows*29-f.scroll:GetHeight())
+    if current>max then f.scroll:SetVerticalScroll(max) end
+    for i,data in ipairs(rows) do
+        local row=f.rows[i]
+        if not row then
+            row=CreateFrame("Button",nil,f.content,"UIPanelButtonTemplate")
+            row:SetSize(92,23)
+            row:SetPoint("TOPRIGHT",f.content,"TOPRIGHT",-4,-(i-1)*29)
+            row:SetText("Abandon")
+            row.title=f.content:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+            row.title:SetPoint("LEFT",f.content,"LEFT",3,0)
+            row.title:SetPoint("RIGHT",row,"LEFT",-7,0)
+            row.title:SetPoint("TOP",row,"TOP",0,-4)
+            row.title:SetJustifyH("LEFT");row.title:SetWordWrap(false)
+            row.title:SetTextColor(.68,.68,.68)
+            row:SetScript("OnClick",function(self) requestAbandon(self.questID,true) end)
+            f.rows[i]=row
+        end
+        row.questID=data.id
+        row.title:SetText((validID(data.level) and ("["..data.level.."] ") or "")..data.title)
+        row:SetEnabled(not blocked);row:Show();row.title:Show()
+    end
+    for i=#rows+1,#f.rows do
+        local row=f.rows[i]
+        row.questID=nil;row:Hide();row.title:Hide()
+    end
+end
+
+local function requestGrayBulk()
+    if not rankEnabled() or combat() or not StaticPopup_Show or not StaticPopupDialogs then return end
+    local rows=currentGrayQuests()
+    if #rows==0 then refreshGrayPanel();return end
+    if not StaticPopupDialogs[grayBulkKey] then
+        StaticPopupDialogs[grayBulkKey]={
+            text="Abandon all %s listed gray quests? You will lose quest progress and may lose quest items.",
+            button1="Abandon All",button2=CANCEL or "Cancel",timeout=0,hideOnEscape=true,whileDead=true,
+            OnCancel=function(_,data) if pendingGrayBulk==data then pendingGrayBulk=nil end end,
+            OnAccept=function(_,data)
+                if not data or data~=pendingGrayBulk then return end
+                pendingGrayBulk=nil
+                if not rankEnabled() or combat() then return end
+                -- Only the confirmed list is eligible. Recheck every quest
+                -- because its difficulty, identity or availability can change.
+                local submitted,skipped={},0
+                for _,old in ipairs(data) do
+                    local entry=questLogEntry(old.id)
+                    local title=readFrame(entry,"title") or menuCall(C_QuestLog.GetTitleForQuestID,old.id)
+                    if not combat() and entry and title==old.title and canAbandon(old.id) and grayQuest(old.id,entry)
+                        and abandonSelected(old.id) then submitted[#submitted+1]=old.id
+                    else skipped=skipped+1 end
+                end
+                for _,id in ipairs(submitted) do
+                    if AT.RefreshRankQuestAfterAbandon then AT.RefreshRankQuestAfterAbandon(id) end
+                end
+                if skipped>0 and AT.Say then AT.Say(("%d confirmed quest%s skipped or not accepted by WoW."):format(skipped,skipped==1 and " was" or "s were")) end
+                refreshGrayPanel()
+            end,
+        }
+    end
+    if pendingGrayBulk and StaticPopup_Hide then StaticPopup_Hide(grayBulkKey) end
+    pendingGrayBulk=rows
+    if not StaticPopup_Show(grayBulkKey,tostring(#rows),nil,rows) and pendingGrayBulk==rows then pendingGrayBulk=nil end
+end
+
+local function clearGrayPrompts()
+    if pendingGrayBulk then
+        pendingGrayBulk=nil
+        if StaticPopup_Hide then StaticPopup_Hide(grayBulkKey) end
+    end
+    if pendingAbandon and pendingAbandon.grayOnly then
+        pendingAbandon=nil
+        if StaticPopup_Hide then StaticPopup_Hide(abandonKey) end
+    end
+end
+
+function AT.CloseGrayQuestAbandon()
+    if grayPanel then grayPanel:Hide() end
+    clearGrayPrompts()
+end
+
+function AT.ToggleGrayQuestAbandon()
+    if not rankEnabled() or not CreateFrame or not UIParent then return end
+    if grayPanel and grayPanel:IsShown() then AT.CloseGrayQuestAbandon();return end
+    if not grayPanel then
+        local f=CreateFrame("Frame","NQTGrayQuestAbandon",UIParent,"BackdropTemplate")
+        f:SetSize(432,348);f:SetPoint("CENTER");f:SetClampedToScreen(true);f:SetFrameStrata("DIALOG")
+        f:EnableMouse(true);f:SetMovable(true)
+        f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8x8",edgeFile="Interface\\Buttons\\WHITE8x8",edgeSize=1})
+        f:SetBackdropColor(.037,.049,.061,.98);f:SetBackdropBorderColor(.32,.42,.48,1)
+        local heading=CreateFrame("Frame",nil,f)
+        heading:SetHeight(38);heading:SetPoint("TOPLEFT");heading:SetPoint("TOPRIGHT",-35,0)
+        heading:EnableMouse(true);heading:RegisterForDrag("LeftButton")
+        heading:SetScript("OnDragStart",function()f:StartMoving()end)
+        heading:SetScript("OnDragStop",function()f:StopMovingOrSizing()end)
+        local title=f:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
+        title:SetPoint("TOPLEFT",16,-13);title:SetText("Abandon Quests")
+        local hint=f:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+        hint:SetPoint("TOPLEFT",16,-43);hint:SetText("Only quests WoW rates gray for your character are listed.")
+        local close=CreateFrame("Button",nil,f,"UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT",-3,-3);close:SetScript("OnClick",AT.CloseGrayQuestAbandon)
+        local scroll=CreateFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate")
+        scroll:SetPoint("TOPLEFT",13,-66);scroll:SetPoint("BOTTOMRIGHT",-30,48)
+        local child=CreateFrame("Frame",nil,scroll)
+        child:SetSize(389,1);scroll:SetScrollChild(child)
+        local bulk=CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
+        bulk:SetSize(126,25);bulk:SetPoint("BOTTOMRIGHT",-14,12);bulk:SetText("Abandon All");bulk:SetScript("OnClick",requestGrayBulk)
+        local count=f:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+        count:SetPoint("BOTTOMLEFT",16,19)
+        f.rows,f.scroll,f.content,f.bulk,f.count={},scroll,child,bulk,count
+        for _,event in ipairs({"QUEST_LOG_UPDATE","QUEST_REMOVED","PLAYER_LEVEL_UP","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED"}) do
+            f:RegisterEvent(event)
+        end
+        f:SetScript("OnEvent",refreshGrayPanel)
+        f:SetScript("OnHide",clearGrayPrompts)
+        if type(UISpecialFrames)=="table" then UISpecialFrames[#UISpecialFrames+1]="NQTGrayQuestAbandon" end
+        grayPanel=f
+    end
+    grayPanel:Show()
+    refreshGrayPanel()
 end
 
 local function openDetails(id)

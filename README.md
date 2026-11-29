@@ -30,7 +30,7 @@ Rank Quest displays the XP reward to the right of the quest name when the game r
 - **Party objectives.** Hover for available party progress or use the person button for named counts under your own objectives. A quest can stay on the list while a party member still needs it. Counts depend on what WoW reports.
 - **Bag cleanup hints.** Optional badges explain why a verified leftover quest item is no longer needed by your current log. Items with uncertain data are left alone. The addon never destroys items.
 
-**Nearby Services:** Click a service to browse its NPCs, then click an NPC to place a waypoint. Browsing leaves any current route alone.
+**Abandon Quests:** Review gray quests from the Rank Quest toolbar, then confirm abandoning one or the full list.
 
 ### NQT Level Guide
 

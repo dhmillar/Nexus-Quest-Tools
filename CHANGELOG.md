@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.449 - 2026-11-29
+
+- Replace the Rank Quest Town Services toolbar button with a gray-quest review window. Abandon one quest or the confirmed list, with live difficulty and eligibility checks.
+
 ## 1.5.448 - 2026-11-29
 
 - Skip outdoor route rendering on cave maps with no route, clear stale geometry, and avoid restricted canvas measurements on world-map open.
