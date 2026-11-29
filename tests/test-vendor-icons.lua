@@ -687,12 +687,34 @@ do
     visible=false
     checkStock(4)
     assert(not marker.shown and raidIcon.alpha==.8 and questMark.alpha==1)
+    -- In the Forever XML, the stock 22x22 frame owns the raid artwork.
+    -- The game can still place and draw it when Lua cannot read its ID.
+    local rawPoint={"RIGHT",stockBar,"LEFT",-2,0}
+    wrapper.points={rawPoint}
+    wrapper.w,wrapper.h=22,22
+    function wrapper:GetNumPoints() return #self.points end
+    function wrapper:GetPoint(index) return (table.unpack or unpack)(self.points[index] or {}) end
+    function wrapper:ClearAllPoints() self.points={} end
+    function wrapper:SetPoint(...) self.points[#self.points+1]={...} end
+    function wrapper:GetWidth() return self.w end
+    function wrapper:GetHeight() return self.h end
+    function wrapper:SetSize(w,h) self.w,self.h=w,h end
+    visible=true
+    event:event("RAID_TARGET_UPDATE")
+    assert(wrapper.w==44 and wrapper.h==44 and wrapper.points[1][1]=="BOTTOM" and wrapper.points[1][3]=="TOP")
+    assert(wrapper.points[1][2].text=="Marvon Rivetseeker" and wrapper.points[1][4]==0)
+    assert(not marker.shown and raidIcon.alpha==.8,"preserve client-owned art; no duplicate")
+    wrapper.points={rawPoint} -- stock renderer reapplies left placement
+    wrapper.w,wrapper.h=22,22
+    checkStock(4)
+    assert(wrapper.w==44 and wrapper.points[1][1]=="BOTTOM")
     stockBar.alpha=.65
     checkStock(.5)
     event:event("NAME_PLATE_UNIT_REMOVED",marvon)
     event:update(.15)
     assert(stockName.alpha==.75 and stockBar.alpha==.65 and levelBadge.alpha==.8 and levelText.alpha==.8 and levelBorder.alpha==.8 and questMark.alpha==1)
     assert(foreverBadge.alpha==.8 and foreverNumber.alpha==.8 and foreverTrim.alpha==.8)
+    assert(wrapper.w==22 and wrapper.h==22 and wrapper.points[1][1]=="RIGHT" and wrapper.points[1][2]==stockBar)
     print("PASS stock friendly NPC name stays fixed; health bar and Forever level badge hide and restore")
     print("PASS fixed UIParent NPC names and subtitles remain the same at 3x camera scale; hover and restore work")
 end

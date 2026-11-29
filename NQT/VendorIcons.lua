@@ -789,13 +789,83 @@ local function drawCompact(label,points,x,y,above,anchor,underBar)
     row.frame:Show()
     return row.text
 end
-local function syncNPCRaidMarker(row,token,plate,seen)
+-- Forever lays out the native RaidTargetFrame separately from its artwork.
+-- Move that container so the client's own show/hide and sprite updates keep working.
+local nativeRaidMarks=setmetatable({},{__mode="k"})
+local function raidPoint(frame,index)
+    local ok,a,b,c,x,y=pcall(frame.GetPoint,frame,index)
+    if ok and plain(a) and plain(b) and plain(c) and plain(x) and plain(y)
+        and type(a)=="string" and type(c)=="string" and type(x)=="number" and type(y)=="number" then
+        return {a,b,c,x,y}
+    end
+end
+local function setRaidPoints(frame,points)
+    frame:ClearAllPoints()
+    for _,point in ipairs(points) do frame:SetPoint(point[1],point[2],point[3],point[4],point[5]) end
+end
+local function tryNativeRaidMark(frame,label,seen)
+    if not frame or safe(frame.IsForbidden,frame)==true or safe(frame.IsProtected,frame)==true
+        or type(frame.ClearAllPoints)~="function" or type(frame.SetPoint)~="function"
+        or type(frame.GetPoint)~="function" or type(frame.SetSize)~="function" then return false end
+    local width,height=safe(frame.GetWidth,frame),safe(frame.GetHeight,frame)
+    local count=safe(frame.GetNumPoints,frame)
+    if type(width)~="number" or width<=0 or width>64 or type(height)~="number" or height<=0 or height>64
+        or type(count)~="number" or count<1 or count>4 then return false end
+    local first=raidPoint(frame,1)
+    if not first then return false end
+    local old=nativeRaidMarks[frame]
+    local ours=old and count==1 and first[1]=="BOTTOM" and first[2]==old.label
+        and first[3]=="TOP" and first[4]==0 and first[5]==3
+    if ours and label==old.label and width==old.appliedW and height==old.appliedH then
+        seen[frame]=true
+        return true
+    end
+    local current={first}
+    for i=2,count do
+        current[i]=raidPoint(frame,i)
+        if not current[i] then return false end
+    end
+    local points=ours and old.points or current
+    local w=old and width==old.appliedW and old.width or width
+    local h=old and height==old.appliedH and old.height or height
+    local aw,ah=math.min(48,w*2),math.min(48,h*2)
+    if not ours or old.label~=label or width~=aw or height~=ah then
+        local ok=pcall(function()
+            setRaidPoints(frame,{{"BOTTOM",label,"TOP",0,3}})
+            frame:SetSize(aw,ah)
+        end)
+        if not ok then
+            pcall(setRaidPoints,frame,current)
+            pcall(frame.SetSize,frame,width,height)
+            return false
+        end
+    end
+    nativeRaidMarks[frame]={points=points,width=w,height=h,appliedW=aw,appliedH=ah,label=label}
+    seen[frame]=true
+    return true
+end
+local function restoreNativeRaidMarks(seen)
+    for frame,state in pairs(nativeRaidMarks) do
+        if not seen[frame] and safe(frame.IsForbidden,frame)~=true and safe(frame.IsProtected,frame)~=true then
+            local point=raidPoint(frame,1)
+            if point and point[1]=="BOTTOM" and point[2]==state.label and point[3]=="TOP" and point[4]==0 and point[5]==3 then
+                pcall(setRaidPoints,frame,state.points)
+            end
+            if safe(frame.GetWidth,frame)==state.appliedW and safe(frame.GetHeight,frame)==state.appliedH then
+                pcall(frame.SetSize,frame,state.width,state.height)
+            end
+            nativeRaidMarks[frame]=nil
+        end
+    end
+end
+local function syncNPCRaidMarker(row,token,plate,seen,nativeSeen)
     if row.marker then row.marker:Hide() end
     if not seen then return end
     local index=safe(GetRaidTargetIndex,token)
     if type(index)~="number" or index<1 or index>8 or index%1~=0 then index=nil end
     local stock=field(plate,"UnitFrame") or plate
     local frame=field(stock,"RaidTargetFrame") or field(plate,"RaidTargetFrame") or stock
+    if frame~=stock and tryNativeRaidMark(frame,row.text,nativeSeen) then return end
     if frame~=stock and (safe(frame.IsForbidden,frame)==true or safe(frame.IsVisible or frame.IsShown,frame)==false) then return end
     local source=field(frame,"RaidTargetIcon") or field(frame,"raidTargetIcon") or field(frame,"Icon") or field(frame,"icon")
         or field(stock,"RaidTargetIcon") or field(stock,"raidTargetIcon") or field(plate,"raidTargetIcon")
@@ -861,14 +931,15 @@ local function syncNPCRaidMarker(row,token,plate,seen)
     end
 end
 local function syncCompactNames()
-    local seen,duplicates={},{}
+    local seen,duplicates,nativeSeen={},{},{}
     local combat=safe(InCombatLockdown)==true
     if compactActive() then
         local size=number(AT.db.friendlyNPCNameSize,7,24,10)
         local expanded=math.max(17,size+6)
         for token,e in pairs(nameEntries) do
             local attack=safe(UnitCanAttack,"player",token)
-            local friendly=attack==false or attack==0
+            local reaction=attack==nil and safe(UnitReaction,token,"player")
+            local friendly=attack==false or attack==0 or type(reaction)=="number" and reaction>=5
             local stock=field(e.plate,"UnitFrame")
             local editable=not combat or friendly and safe(e.plate.IsProtected,e.plate)~=true
                 and (not stock or safe(stock.IsProtected,stock)~=true)
@@ -902,12 +973,13 @@ local function syncCompactNames()
                         -- itself (which also owns quest marks and interaction).
                         -- Leave attackable neutral units, pets and players alone.
                         if friendly then stockHealthRegions(e.plate,duplicates) end
-                        syncNPCRaidMarker(compactLabels[name],token,e.plate,friendly and duplicates or nil)
+                        syncNPCRaidMarker(compactLabels[name],token,e.plate,friendly and duplicates or nil,nativeSeen)
                     end
                 end
             end
         end
     end
+    restoreNativeRaidMarks(nativeSeen)
     for label in pairs(compactLabels) do if not seen[label] then releaseCompact(label) end end
     for label in pairs(mutedStock) do
         if not duplicates[label] or seen[label] then releaseDuplicate(label) end
@@ -1175,7 +1247,7 @@ function AT.InitVendorIcons()
             clickElapsed=clickElapsed+dt
             if clickElapsed>=.08 then clickElapsed=0;syncClickButtons() end
         end
-        if next(nameEntries) or next(compactLabels) or next(mutedStock) then
+        if next(nameEntries) or next(compactLabels) or next(mutedStock) or next(nativeRaidMarks) then
             nameElapsed=nameElapsed+dt
             if nameElapsed>=.045 then nameElapsed=0;syncCompactNames() end
         end

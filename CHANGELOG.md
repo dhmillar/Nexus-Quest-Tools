@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.442 - 2026-11-29
+
+- Move and resize Forever's native friendly NPC raid marker frame directly so marker visibility and assignments remain controlled by the game.
+
 ## 1.5.441 - 2026-11-29
 
 - Center existing friendly NPC raid markers using the stock icon art when WoW does not expose a readable marker number. Continue to leave quest marks, player plates, and protected plates alone.
