@@ -563,7 +563,7 @@ local function buildPanel()
     end
     sizeSlider("vendorIconSize","Vendor icon",-10,16,64,1,34," px","Change the size of the service icons above vendors and trainers.",AT.RefreshVendorIconSizes,300,220)
     sizeSlider("friendlyNPCNameSize","NPC Name Scale",-59,7,24,1,10," pt",
-        "Set the resting size of friendly NPC names and subtitles. Hover over either line to enlarge both.",AT.RefreshCompactNPCNames,300,220)
+        "Set the fixed size of friendly NPC names and subtitles.",AT.RefreshCompactNPCNames,300,220)
     sizeSlider("friendlyNameSize","Name size",-107,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
     sizeSlider("friendlyBarWidth","Bar width",-153,32,160,1,64," px","Change how wide friendly player health bars are.")
     sizeSlider("friendlyBarHeight","Bar height",-194,4,26,1,9," px","Change the thickness of friendly player health bars.")

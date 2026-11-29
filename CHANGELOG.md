@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.446 - 2026-11-29
+
+- Remove hover resizing from friendly NPC names. Verify native raid-marker placement before treating it as successful, allowing the custom marker fallback when the client ignores a layout change.
+
 ## 1.5.445 - 2026-11-29
 
 - Keep friendly NPC names steady during short stock nameplate refreshes. Restore the stock display when its label remains hidden or the plate changes.

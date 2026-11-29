@@ -706,22 +706,6 @@ local function screenCenter(label)
     if not ok or not (valid(x) and valid(y) and valid(scale) and scale>0 and valid(ui) and ui>0) then return end
     return x*scale/ui,y*scale/ui,ui
 end
-local function cursorOnLabels(label,title,x,y,ui,size)
-    if not (x and y and ui) then return false end
-    if type(GetCursorPosition)~="function" then return false end
-    local ok,cx,cy=pcall(GetCursorPosition)
-    if not ok or not plain(cx) or not plain(cy) or type(cx)~="number" or type(cy)~="number" then return false end
-    local row=compactLabels[label]
-    local second=title and compactLabels[title]
-    local width=row and safe(row.text.GetStringWidth,row.text)
-    local titleWidth=second and safe(second.text.GetStringWidth,second.text)
-    if type(width)~="number" then width=math.max(18,#(safe(label.GetText,label) or "")*size*.54) end
-    -- Resting-width hitbox keeps hover from flickering at the expanded edge.
-    if row and row.points>0 then width=width*size/row.points end
-    if type(titleWidth)=="number" and second.points>0 then width=math.max(width,titleWidth*(size-1)/second.points) end
-    local dx,dy=cx/ui-x,cy/ui-y
-    return math.abs(dx)<=width*.5+4 and dy<=size*.55+3 and dy>=-(title and size*1.6+5 or size*.55+3)
-end
 local function drawCompact(label,points,x,y,above,anchor,underBar)
     if not UIParent or not label or not (above or anchor or underBar or x and y) or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
         or type(label.GetFont)~="function" or type(label.SetAlpha)~="function" then return end
@@ -840,7 +824,12 @@ local function tryNativeRaidMark(frame,label,seen)
             setRaidPoints(frame,{{"BOTTOM",label,"TOP",0,3}})
             frame:SetSize(aw,ah)
         end)
-        if not ok then
+        local actual=ok and raidPoint(frame,1)
+        -- Some layouts silently discard an anchor or resize. Do not mark
+        -- native placement successful unless the frame took both changes.
+        if not actual or actual[1]~="BOTTOM" or actual[2]~=label or actual[3]~="TOP"
+            or math.abs(actual[4])>.01 or math.abs(actual[5]-3)>.01
+            or safe(frame.GetWidth,frame)~=aw or safe(frame.GetHeight,frame)~=ah then
             pcall(setRaidPoints,frame,current)
             pcall(frame.SetSize,frame,width,height)
             return false
@@ -952,7 +941,6 @@ local function syncCompactNames()
     local combat=safe(InCombatLockdown)==true
     if compactActive() then
         local size=number(AT.db.friendlyNPCNameSize,7,24,10)
-        local expanded=math.max(17,size+6)
         for token,e in pairs(nameEntries) do
             local attack=safe(UnitCanAttack,"player",token)
             local reaction=attack==nil and safe(UnitReaction,token,"player")
@@ -980,24 +968,21 @@ local function syncCompactNames()
                 end
                 if name then
                     local bar=friendly and stockHealthRegions(e.plate) or nil
-                    local x,y,ui
-                    if not bar then x,y,ui=screenCenter(name) end
+                    local x,y
+                    if not bar then x,y=screenCenter(name) end
                     -- Some Forever/Plater text can still be anchored even when WoW
                     -- withholds its numerical screen position or effective scale.
                     local anchor=not bar and not x and name or nil
-                    local hx,hy,hs=x,y,ui
-                    if not hx and compactLabels[name] then hx,hy,hs=screenCenter(compactLabels[name].text) end
-                    local hovered=cursorOnLabels(name,title,hx,hy,hs,size)
                     -- A previously muted alternate can become Plater's active label.
                     if mutedStock[name] then releaseDuplicate(name) end
-                    local drawn=drawCompact(name,hovered and expanded or size,x,y,nil,anchor,bar)
+                    local drawn=drawCompact(name,size,x,y,nil,anchor,bar)
                     if not drawn and bar then
                         drawn=drawCompact(name,size,nil,nil,nil,name)
                     end
                     if drawn then
                         seen[name]=true
                         for label in pairs(candidates) do if label~=name then duplicates[label]=true end end
-                        if title and title~=name and drawCompact(title,(hovered and expanded or size)-1,nil,nil,drawn) then seen[title]=true end
+                        if title and title~=name and drawCompact(title,size-1,nil,nil,drawn) then seen[title]=true end
                         -- Suppress only NPC health artwork, never the plate
                         -- itself (which also owns quest marks and interaction).
                         -- Leave attackable neutral units, pets and players alone.

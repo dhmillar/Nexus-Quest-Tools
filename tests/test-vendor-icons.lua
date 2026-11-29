@@ -549,10 +549,10 @@ do
     scale=3;event:update(.15)
     assert(one.labels[1].fontSize==10 and two.labels[1].fontSize==9,"screen sizes are independent of world plate scale")
     hovered=true;event:update(.15)
-    assert(one.labels[1].fontSize==17 and two.labels[1].fontSize==16)
+    assert(one.labels[1].fontSize==10 and two.labels[1].fontSize==9,"hover no longer resizes names")
     AT.db.friendlyNPCNameSize=15
     AT.RefreshCompactNPCNames()
-    assert(one.labels[1].fontSize==21 and two.labels[1].fontSize==20)
+    assert(one.labels[1].fontSize==15 and two.labels[1].fontSize==14)
     hovered=false;event:update(.15)
     assert(one.labels[1].fontSize==15 and two.labels[1].fontSize==14)
     combat=true;event:update(.15)
@@ -722,6 +722,14 @@ do
     assert(stockName.alpha==.75 and stockBar.alpha==.65 and levelBadge.alpha==.8 and levelText.alpha==.8 and levelBorder.alpha==.8 and questMark.alpha==1)
     assert(foreverBadge.alpha==.8 and foreverNumber.alpha==.8 and foreverTrim.alpha==.8)
     assert(wrapper.w==22 and wrapper.h==22 and wrapper.points[1][1]=="RIGHT" and wrapper.points[1][2]==stockBar)
+    function wrapper:SetPoint(...)
+        if select(1,...)~="BOTTOM" then self.points[#self.points+1]={...} end
+    end
+    visible=true;raidIndex=7
+    event:event("NAME_PLATE_UNIT_ADDED",marvon)
+    event:event("RAID_TARGET_UPDATE")
+    assert(wrapper.w==22 and wrapper.points[1][1]=="RIGHT" and raidIcon.alpha==0,
+        "a silently ignored native anchor restores stock geometry and uses the custom marker")
     local attempted=0
     function wrapper:IsAnchoringRestricted() return true end
     function wrapper:GetPoint() attempted=attempted+1;error("Can't measure restricted regions") end
