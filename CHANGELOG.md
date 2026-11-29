@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.462 - 2026-11-29
+
+- Center friendly NPC raid markers over their visible names. Keep automatic quest tracking in the current zone without overriding manual cross-zone tracking or waypoints.
+
 ## 1.5.461 - 2026-11-29
 
 - Show the usable bell for Wandering Shay while the escort is still active, including after the pickup objective is complete.

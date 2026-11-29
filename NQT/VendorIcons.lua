@@ -896,10 +896,11 @@ local function drawCompact(label,points,x,y,above,anchor,underBar)
     row.frame:Show()
     return row.text
 end
--- The native near plate and farther world label can swap independently of
--- the raid icon. Keep a fallback that belongs to the NPC plate, not its text.
+-- The visible NPC caption and native plate can have different centers
+-- during the near/far layout transition. Prefer our actually rendered
+-- caption; use the exact plate only when no caption is available.
 local independentRaid=setmetatable({},{__mode="k"})
-local function syncNPCRaidMarker(row,token,plate,seen)
+local function syncNPCRaidMarker(row,token,plate,seen,caption)
     local function clearMarker() if row and row.marker then row.marker:Hide() end end
     if not seen then return clearMarker() end
     local index=safe(GetRaidTargetIndex,token)
@@ -931,7 +932,7 @@ local function syncNPCRaidMarker(row,token,plate,seen)
     -- Like other replacement nameplates, keep drawing independent of stock
     -- texture state. Hide only the verified native raid-marker container.
     -- Its Forever template's child inherits its alpha.
-    local container=frame~=stock and frame~=plate and index and type(SetRaidTargetIconTexture)=="function"
+    local container=frame~=stock and frame~=plate and index
         and canMute(frame) and frame or nil
     if not container and (not canMute(source)
         or not (safe(source.IsVisible or source.IsShown,source)==true or mutedStock[source])) then return clearMarker() end
@@ -951,13 +952,17 @@ local function syncNPCRaidMarker(row,token,plate,seen)
         row.marker=tex
         row.markerSize=nil
     end
-    -- The native health-bar container shifts sideways when the client
-    -- swaps layouts. Anchor to the real overhead plate like service icons.
-    if row.markerPlate~=plate then
+    -- Anchor to the visible name's top center, not a Blizzard frame
+    -- whose side offset/anchor permissions change in the close layout.
+    local anchor=caption or plate
+    if row.markerAnchor~=anchor or row.markerPlate~=plate then
         row.marker:ClearAllPoints()
-        local ok,result=pcall(row.marker.SetPoint,row.marker,"BOTTOM",plate,"TOP",0,3)
-        if not ok or result==false then row.markerPlate=nil;return clearMarker() end
-        row.markerPlate=plate
+        local ok,result=pcall(row.marker.SetPoint,row.marker,"BOTTOM",anchor,"TOP",0,4)
+        if not ok or result==false then
+            row.markerAnchor,row.markerPlate=nil,nil
+            return clearMarker()
+        end
+        row.markerAnchor,row.markerPlate=anchor,plate
     end
     local size=44
     if size~=row.markerSize then row.marker:SetSize(size,size);row.markerSize=size end
@@ -966,6 +971,10 @@ local function syncNPCRaidMarker(row,token,plate,seen)
         row.marker:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
         local ok,result=pcall(SetRaidTargetIconTexture,row.marker,index)
         painted=ok and result~=false
+    end
+    if not painted and index then
+        local applied,result=pcall(row.marker.SetTexture,row.marker,"Interface\\TargetingFrame\\UI-RaidTargetingIcon_"..index)
+        if applied and result~=false then painted=pcall(row.marker.SetTexCoord,row.marker,0,1,0,1) end
     end
     if not painted then
         -- Forever can withhold the unit's raid index even though the stock
@@ -1052,7 +1061,7 @@ local function syncCompactNames()
                 if e.labelName=="" then e.labelName=textOnly(safe(UnitName,token)) end
                 local candidates={}
                 local bar=friendly and stockHealthRegions(e.plate) or nil
-                local raidRow
+                local raidRow,raidCaption
                 local name=stockNameRegion(e,candidates,true)
                 local title=name and stockTitleRegion(e)
                 if name then
@@ -1091,13 +1100,14 @@ local function syncCompactNames()
                         -- itself (which also owns quest marks and interaction).
                         -- Leave attackable neutral units, pets and players alone.
                         if friendly then stockHealthRegions(e.plate,duplicates) end
-                        raidRow=compactLabels[name]
+                        raidRow,raidCaption=compactLabels[name],drawn
                     end
                 end
                 if friendly then
                     if not raidRow and backupCaptions then
                         local actual=textOnly(safe(UnitName,token))
-                        if actual==e.labelName and drawFallbackCaption(e.plate,actual,size,bar) then
+                        if actual==e.labelName then raidCaption=drawFallbackCaption(e.plate,actual,size,bar) end
+                        if raidCaption then
                             captionSeen[e.plate]=true
                             for label in pairs(candidates) do
                                 duplicates[label],ownedNames[label]=true,true
@@ -1106,7 +1116,7 @@ local function syncCompactNames()
                         end
                     end
                     if not raidRow then raidRow=independentRaid[e.plate];raidSeen[e.plate]=true end
-                    syncNPCRaidMarker(raidRow,token,e.plate,duplicates)
+                    syncNPCRaidMarker(raidRow,token,e.plate,duplicates,raidCaption)
                 elseif raidRow then syncNPCRaidMarker(raidRow,token,e.plate) end
             end
         end

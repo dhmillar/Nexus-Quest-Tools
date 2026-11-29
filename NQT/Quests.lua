@@ -5,6 +5,7 @@ local focus, ownedWatch, ownedSuper, lastNear, focusFromOrder, running, queued, 
 local manualHUDQuest, manualWasReady, retiringManual, manualFromMap
 local restoreMapQuestOnce
 local focusTurnIn, observedTurnIn, resolveTurnInPoint, recordedTurnInPoint
+local autoFocusArea
 
 local function ordinary(v)
     return not issecretvalue or not issecretvalue(v)
@@ -171,6 +172,7 @@ local function release()
         call(Q.RemoveQuestWatch, id)
     end
     focus, ownedWatch, ownedSuper, lastNear, focusFromOrder, focusTurnIn = nil, nil, nil, nil, nil, nil
+    autoFocusArea=nil
     save()
 end
 
@@ -402,6 +404,16 @@ local function proximityContext()
     return ctx,points,parent,blocked
 end
 
+-- Map queries can include projected or transition markers whose real
+-- destinations belong to a different zone. Don't mistake their normalized
+-- coordinates for a local objective or finisher.
+local function pointOnQuestMap(p,map)
+    if not p or field(p,"isMapTransition")==true then return false end
+    local actual=field(p,"uiMapID") or field(p,"mapID")
+    if not validID(actual) then return true end
+    local z=zoneID(map)
+    return actual==map or z and zoneID(actual)==z
+end
 local function turnInPin(p)
     return field(p,"isQuestStart")~=true and field(p,"inProgress")==false
 end
@@ -457,7 +469,7 @@ local function turnInDistance(id,ctx,poi,parent,blocked,lookup,onlyZone)
         end
     end
     local function nativePoint(c,p)
-        if c and turnInPin(p) then
+        if c and pointOnQuestMap(p,c.id) and turnInPin(p) then
             local x,y=field(p,"x"),field(p,"y")
             if xyValid(x,y) and matchesTurnInReference(id,c.id,x,y) then return pointDistance(c.id,x,y,c) end
         end
@@ -504,17 +516,27 @@ end
 -- an incomplete quest when the client supplies only a numeric distance.
 local function progressInZone(id,ctx,poi,parent,zone)
     if not zone or not ctx then return end
-    local function localPoint(context,row)
-        if not context or zoneID(context.id)~=zone then return false end
-        local x,y=call(Q.GetNextWaypointForMap,id,context.id)
-        return xyValid(x,y) or (field(row,"isQuestStart")~=true and field(row,"inProgress")~=false
-            and xyValid(field(row,"x"),field(row,"y")))
+    local function localPOI(context,row,exact)
+        if not context or not pointOnQuestMap(row,context.id) or field(row,"isQuestStart")==true
+            or field(row,"inProgress")==false or not xyValid(field(row,"x"),field(row,"y")) then return false end
+        if not exact then return true end
+        local actual=field(row,"uiMapID") or field(row,"mapID")
+        return validID(actual) and zoneID(actual)==zone and field(row,"inProgress")==true
     end
-    if localPoint(ctx,poi) or parent and localPoint(parent,parent.points and parent.points[id]) then return true end
+    local up=parent and parent.points and parent.points[id]
+    if localPOI(ctx,poi,true) or localPOI(parent,up,true) then return true end
     local map,x,y=call(Q.GetNextWaypoint,id)
-    if validID(map) and xyValid(x,y) then return zoneID(map)==zone end
+    local destination=validID(map) and xyValid(x,y) and zoneID(map)
+    if destination then return destination==zone end
     local known=zoneID(call(Q.GetQuestUiMapID,id,false))
-    if known then return known==zone end
+    if known and known~=zone then return false end
+    local function point(context,row)
+        if not context then return false end
+        local a,b=call(Q.GetNextWaypointForMap,id,context.id)
+        return xyValid(a,b) or localPOI(context,row,false)
+    end
+    if point(ctx,poi) or point(parent,up) then return true end
+    if known then return true end
 end
 
 local function measureProximity(id,ctx,poi,parent,blocked,limit,forFocus)
@@ -783,6 +805,7 @@ local function run()
     if best then
         if best==focus or acquire(best,bestTurnIn) then
             focusTurnIn=bestTurnIn
+            autoFocusArea=currentZone or ctx and ctx.id
             noteNear(best,ctx,bestDist)
         end
     elseif focus then
@@ -806,10 +829,22 @@ function AT.GetQuestNavigationID()
         if validID(id) and not AT.IsQuestExcluded(id) and not completed(id)
             and call(Q.IsOnQuest,id) ~= false then return id,"order" end
     end
-    if AT.db.autoFocus and focusTurnIn and completed(focus) and not AT.IsQuestExcluded(focus)
-        and call(Q.IsOnQuest,focus)~=false then return focus,"nearby-turn-in" end
-    -- Explicitly selecting a quest in the stock UI also drives the HUD;
-    -- it is not necessary to have Auto Track's nearest-focus mode enabled.
+    if AT.db.autoFocus then
+        -- Blizzard can choose a new SuperTrackedQuest automatically after
+        -- an old watch is cleared. That is not a manual cross-zone choice.
+        -- Use only a successful local auto-focus pass, and drop it
+        -- immediately on crossing a zone before the next scan can run.
+        local map=call(M and M.GetBestMapForUnit,"player")
+        local area=zoneID(map) or map
+        if autoFocusArea and autoFocusArea==area and focus and not focusFromOrder
+            and not AT.IsQuestExcluded(focus) and call(Q.IsOnQuest,focus)~=false then
+            if focusTurnIn and completed(focus) then return focus,"nearby-turn-in" end
+            if not completed(focus) then return focus,"nearby" end
+        end
+        return
+    end
+    -- With automatic Rank Quest tracking off, keep existing stock
+    -- super-tracking behavior. Explicit NQT/HUD/map choices precede both modes.
     local selected = S and call(S.GetSuperTrackedQuestID)
     if validID(selected) and not AT.IsQuestExcluded(selected) then
         if completed(selected) then
@@ -818,8 +853,6 @@ function AT.GetQuestNavigationID()
             return selected,"selected"
         end
     end
-    if AT.db.autoFocus and focus and not focusFromOrder
-        and not completed(focus) and not AT.IsQuestExcluded(focus) and call(Q.IsOnQuest,focus)~=false then return focus,"nearby" end
     -- With no explicit selection and exactly one normal quest being watched,
     -- it is unambiguous which quest the player has asked to track.
     if call(Q.GetNumQuestWatches)==1 then
@@ -853,7 +886,7 @@ local function nativeTurnIn(id,map,lookup)
     if not isType(points,"table") then return end
     for _,p in ipairs(points) do
         -- The Forever quest POI API distinguishes starts and in-progress pins.
-        if field(p,"questID")==id and turnInPin(p) then
+        if field(p,"questID")==id and pointOnQuestMap(p,map) and turnInPin(p) then
             local x,y=field(p,"x"),field(p,"y")
             if xyValid(x,y) and matchesTurnInReference(id,map,x,y) then return map,x,y end
         end
@@ -1420,6 +1453,8 @@ function AT.GetFocusedQuestRouteTargets(mapID)
     local function capture(x, y, otherMap, into)
         if not xyValid(x, y) then return end
         local useMap = otherMap or mapID
+        if (source=="nearby" or source=="nearby-turn-in" or source=="watched")
+            and useMap~=mapID and zoneID(useMap)~=zoneID(mapID) then return end
         if useMap ~= mapID then
             -- Accept only a known neighboring outdoor map in this walking world.
             if zoneID(useMap) ~= useMap then return end
@@ -1506,7 +1541,8 @@ function AT.GetFocusedQuestRouteTargets(mapID)
     local waypointMap, x, y = call(Q.GetNextWaypoint, id)
     if validID(waypointMap) then capture(x,y,waypointMap) end
     for _, poi in ipairs(ctx.points or {}) do
-        if field(poi,"questID")==id and field(poi,"isQuestStart")~=true and field(poi,"inProgress")~=false then
+        if field(poi,"questID")==id and pointOnQuestMap(poi,mapID)
+            and field(poi,"isQuestStart")~=true and field(poi,"inProgress")~=false then
             capture(field(poi,"x"),field(poi,"y"))
         end
     end
@@ -1578,13 +1614,15 @@ function AT.GetFocusedQuestRoutePoint()
             return focus, ctx.id, waypointX, waypointY
         end
         for _, poi in ipairs(ctx.points or {}) do
-            if field(poi, "questID") == focus then
+            if field(poi, "questID") == focus and pointOnQuestMap(poi,ctx.id)
+                and field(poi,"isQuestStart")~=true and field(poi,"inProgress")~=false then
                 x, y = field(poi, "x"), field(poi, "y")
                 if xyValid(x, y) then return focus, ctx.id, x, y end
             end
         end
     end
-    if validID(waypointMap) and xyValid(waypointX, waypointY) then
+    if validID(waypointMap) and xyValid(waypointX, waypointY)
+        and (source~="nearby" and source~="watched" or ctx and zoneID(waypointMap)~=nil and zoneID(waypointMap)==zoneID(ctx.id)) then
         return focus, waypointMap, waypointX, waypointY
     end
     if ctx then

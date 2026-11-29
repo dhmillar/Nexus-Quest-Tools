@@ -718,7 +718,9 @@ do
         if f.shown and f.labels[1] and f.labels[1].text=="Marvon Rivetseeker" then
             marker=f.borders and f.borders[1]
             assert(marker and marker.shown and marker.w==44 and marker.h==44 and marker.raidIndex==4)
-            assert(marker.point[1]=="BOTTOM" and marker.point[2]==stock and marker.point[3]=="TOP" and marker.point[4]==0)
+            assert(marker.point[1]=="BOTTOM" and marker.point[2]==f.labels[1]
+                and marker.point[3]=="TOP" and marker.point[4]==0,
+                "center on the drawn name even when the native plate and name have different centers")
         end
     end
     assert(marker and raidIcon.alpha==0 and questMark.alpha==1)
@@ -808,6 +810,12 @@ do
     event:event("RAID_TARGET_UPDATE")
     assert(visual.shown and visual.w==44 and visual.raidIndex==7 and wrapper.alpha==0 and raidIcon.alpha==.8)
     assert(attempted==0 and questMark.alpha==1)
+    local stockRaidTexture=SetRaidTargetIconTexture
+    SetRaidTargetIconTexture=nil
+    event:event("RAID_TARGET_UPDATE")
+    assert(visual.shown and visual.texture:match("UI%-RaidTargetingIcon_7$") and wrapper.alpha==0,
+        "draw the centered mark even if the client does not expose its raid texture helper")
+    SetRaidTargetIconTexture=stockRaidTexture
     raidIndex=nil;visible=false
     event:event("RAID_TARGET_UPDATE")
     assert(not visual.shown and wrapper.alpha==.95,"unmark restores only the stock container")
@@ -826,7 +834,8 @@ do
             independent=f.borders[1]
         end
     end
-    assert(independent and independent.raidIndex==7 and independent.point[2]==stock
+    assert(independent and independent.raidIndex==7
+        and (independent.point[2]==stock or independent.point[2].text=="Marvon Rivetseeker")
         and independent.point[1]=="BOTTOM" and independent.point[4]==0 and wrapper.alpha==0)
     noCaption=false;checkStock(4)
     assert(not independent.shown,"restore the normal marker once the fixed name returns")
