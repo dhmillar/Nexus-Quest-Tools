@@ -466,7 +466,7 @@ assert(UISpecialFrames[1]=="NQTLevelGuide")
 print("PASS compact tabs and lists; ten-plus maximized rows; wheel capture; stock map in front; opt-in service pins")
 print("PASS illustrated window: launch, real map tiles, selection, filters, group toggle, level event, and close")
 
-local real={}
+local real={char={}}
 assert(loadfile("NQT/LevelGuideData.lua"))("NQT",real)
 assert(loadfile("NQT/LevelGuideGivers.lua"))("NQT",real)
 assert(real.LevelGuideItemStarts[2][1]==16305 and real.LevelGuideItemStarts[2][2][1][7]=="Sharptalon")
@@ -502,12 +502,18 @@ print("PASS standalone catalog: 5,600 quest records; named Forever dungeon refer
 assert(loadfile("NQT/LevelGuide.lua"))("NQT",real)
 local offline=real.BuildLevelGuide(36,1)
 local drowned=place(offline,"The Drowned City")
-assert(drowned.leads==0 and drowned.count==0 and drowned.catalogCount>=3)
+assert(drowned.leads>0 and drowned.count==0 and drowned.catalogCount>=3)
 for _,q in ipairs(drowned.quests) do
     assert(real.ForeverDungeonForQuest(q.id)=="The Drowned City")
 end
 local routes=real.FilterLevelGuide(offline,"forYou")
-assert(#routes==0,"no live evidence means no recommended pickups")
+assert(#routes>0 and routes[1].score>0,"recorded starts give a ranked plan without native offers")
+for _,p in ipairs(routes) do
+    assert(p.available==0 and p.count==0 and p.leads>0 and p.total==p.leads)
+    for _,q in ipairs(p.quests) do
+        assert(q.status=="Recorded start" and not q.confirmed and q.giver and not q.giver.startReference)
+    end
+end
 print("PASS real catalog with no active quests or Questie: ranked zones, eligible dungeon coverage, and strict membership")
 assert(real.IsForeverOutdoorQuest(93604)==true)
 local razorfen=place(real.BuildLevelGuide(43,1),"Razorfen Downs")
@@ -751,10 +757,21 @@ do
     w.inQuestLog:SetChecked(true);w.inQuestLog.scripts.OnClick(w.inQuestLog)
     w.tabs.forYou.scripts.OnClick()
     real.RefreshLevelGuide()
+    assert(w.heroName:GetText()~="No matching areas" and w.areas[1].index:GetText()=="01")
+    assert(w.mapButton:IsShown() and w.heroFact:GetText():find("recorded start",1,true))
+    assert(w.quests[1].record.status=="Recorded start" and w.quests[1].detail:GetText():find("Recorded start",1,true))
+    local first=w.quests[1].record.id
+    w.scripts.OnEvent(w,"QUEST_TURNED_IN",first)
+    for _,row in ipairs(w.quests) do assert(not row.record or row.record.id~=first) end
+    assert(w.heroName:GetText()~="No matching areas" and w.areas[1].index:GetText()=="01")
+    local named,more=real.LevelGuideQuestGivers,real.LevelGuideMoreOffers
+    real.LevelGuideQuestGivers,real.LevelGuideMoreOffers=nil,nil
+    real.RefreshLevelGuide()
     assert(w.heroName:GetText()~="No matching areas" and w.heroTop:GetText()=="BROWSE ZONES")
     assert(w.heroFact:GetText()=="No confirmed pickups right now" and w.areas[1]:IsShown()
         and w.mapButton:IsShown() and not w.quests[1]:IsShown())
     w.tabs.zones.scripts.OnClick();assert(w.areas[1]:IsShown() and w.mapButton:IsShown())
+    real.LevelGuideQuestGivers,real.LevelGuideMoreOffers=named,more
     C_QuestLog.GetQuestsOnMap,real.GetLevelGuideQuestLog,C_QuestLine=oldPins,oldLog,oldEvidence
     C_QuestLog.GetNumQuestLogEntries=oldLogCount
     print("PASS new Level Guide stays usable with no confirmed pickups, exposes zone and map without unverified offers")

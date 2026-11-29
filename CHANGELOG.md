@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.469 - 2026-11-29
+
+- Restore dynamic Level Guide rankings and quest counts when the game does not publish map offers. Confirmed pickups stay separate from recorded starts, and rankings update with quest progress, level and eligibility.
+
 ## 1.5.468 - 2026-11-29
 
 - Recover verified outdoor quest starts and hand-ins from exact terrain coordinates. Restore approaches for the Kargath wanted poster and Old Rot-Chum without moving their original map pins.

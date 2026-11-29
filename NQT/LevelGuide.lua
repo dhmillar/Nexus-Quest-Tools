@@ -548,12 +548,18 @@ function AT.BuildLevelGuide(playerLevel,size)
         seen[q][p.id]=p
         candidates[q]=true
     end
-    local observedStarts,gossipOffers={},{}
+    local observedStarts,gossipOffers,blockedStarts={},{},{}
     local function pinStarts(list,p,questLines,nativeMap)
         if type(list)~="table" then return end
         for _,v in ipairs(list) do
             local q=field(v,"questID")
             local actual=field(v,"startMapID")
+            if positive(q) and field(v,"isQuestStart")==true
+                and (not positive(actual) or actual==p.map)
+                and (field(v,"isHidden")==true or field(v,"inProgress")==true
+                    or field(v,"isOnQuest")==true or field(v,"isAccountCompleted")==true) then
+                blockedStarts[q]=true
+            end
             if field(v,"isQuestStart")==true and field(v,"isHidden")~=true and field(v,"inProgress")~=true
                 and field(v,"isOnQuest")~=true and field(v,"isAccountCompleted")~=true
                 and (not positive(actual) or actual==p.map)
@@ -584,6 +590,9 @@ function AT.BuildLevelGuide(playerLevel,size)
             local offers=safe(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
             for _,entry in ipairs(type(offers)=="table" and offers or {}) do
                 local id=field(entry,"questID")
+                if positive(id) and (field(entry,"isIgnored")==true or field(entry,"isTrivial")==true) then
+                    blockedStarts[id]=true
+                end
                 if positive(id) and field(entry,"isIgnored")~=true and field(entry,"isTrivial")~=true then
                     pin(id,area,live)
                     gossipOffers[id]={level=field(entry,"questLevel"),title=field(entry,"title"),name=npcName}
@@ -762,20 +771,33 @@ function AT.BuildLevelGuide(playerLevel,size)
                         if also and also~=p then record(also) end
                     end
                 end
-                local liveOffer=liveStart and factionOkay and raceOkay and eligible and level>=minLevel
+                local canOffer=factionOkay and raceOkay and eligible and level>=minLevel
                     and (not AT.RecordedQuestPrerequisitesMet or AT.RecordedQuestPrerequisitesMet(q,done))
+                local liveOffer=liveStart and canOffer
+                local recordedGiver
+                if not (h or liveOffer or blockedStarts[q]) and isDone==false and d and plausible and canOffer
+                    and side>0 and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true then
+                    -- The client often supplies no POIs for an unloaded map.
+                    -- Require a faction-compatible, exact Forever start, not
+                    -- just coordinates, an objective, a turn-in or Classic lore.
+                    local giver=chooseGiver(q,p,side)
+                    if giver and not giver.startReference and positive(giver.map) and validPoint(giver.x,giver.y)
+                        and positive(giver.entity) then
+                        recordedGiver=giver
+                    end
+                end
                 -- Held quests have already passed acquisition checks. Keep their
                 -- progress and hand-ins separate from new pickups.
-                if isDone~=true and (h or liveOffer) then
+                if isDone~=true and (h or liveOffer or recordedGiver) then
                     local status=h and ((ready[q] or safe(Q and Q.ReadyForTurnIn,q)==true) and "Turn in" or "In log")
-                        or "Pick up"
+                        or (liveOffer and "Pick up" or "Recorded start")
                     local qname=h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
                         queryReward=positive(qLevel) and qLevel>level-6 and level>=minLevel
                             and (qLevel<=level+size+2 or p.kind=="dungeon" and level>=p.lo and level<=p.hi)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
-                    score.giver=chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q])
+                    score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q])
                     if gossipOffer and not nativeStarts[q] and (not score.giver
                         or not validName(score.giver.name) or lower(score.giver.name)~=lower(gossipOffer.name)) then
                         -- Gossip proves this actor is offering the quest, but
@@ -795,7 +817,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                             score.variantKey=lower(qname):gsub("%s+"," ")..":"..table.concat(ids,",")
                         end
                     end
-                    score.confirmed=true
+                    score.confirmed=not recordedGiver
                     score.eligible=true
                     score.verifiedLevel=positive(qLevel)
                     local trivial=level==reported and safe(Q and Q.IsQuestTrivial,q)==true
@@ -832,7 +854,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     end
     for _,p in ipairs(places) do
         local unique,variants={},{}
-        local priority={["Turn in"]=4,["In log"]=3,["Pick up"]=2,["In range"]=1}
+        local priority={["Turn in"]=4,["In log"]=3,["Pick up"]=2,["Recorded start"]=1}
         for _,q in ipairs(p.quests) do
             local v=q.variantKey
             local n=v and variants[v]
@@ -889,13 +911,16 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if q.exactXP then p.exactXP=p.exactXP+q.exactXP;p.xpKnown=p.xpKnown+1 end
                     p.xpPotential=p.xpPotential+q.potential
                     p.score=p.score+q.efficiency
-
+                else
+                    p.leads=p.leads+1
+                    p.leadMix[q.kind]=p.leadMix[q.kind]+1
+                    p.leadScore=p.leadScore+(q.efficiency+q.potential*.10)*.72
                 end
             end
         end
         -- Reward both volume and speed. Travel and the party wait are not measured.
-        p.score=p.score+p.xpPotential*.10
-        p.total=p.count
+        p.score=p.score+p.xpPotential*.10+p.leadScore
+        p.total=p.count+p.leads
         if p.kind=="dungeon" and not p.inBand then p.score=0 end
     end
     table.sort(places,function(a,b)
@@ -1779,7 +1804,7 @@ render=function()
             for _,q in ipairs(views[p.id]) do score=score+(q.efficiency+q.potential*.10)*(q.confirmed and 1 or .72) end
         end
         visibleScores[p.id]=score
-        if w.mode=="forYou" and #all==0 then table.remove(entries,i) end
+        if w.mode=="forYou" and #views[p.id]==0 then table.remove(entries,i) end
     end
     if (w.hideHeld or w.questKind) and w.mode=="forYou" then
         table.sort(entries,function(a,b)
@@ -1789,9 +1814,8 @@ render=function()
         end)
     end
     -- The client may only publish offers for a loaded map or open gossip,
-    -- and the default In Quest Log switch can hide all known held quests.
-    -- In either case keep the actual zone map/browser usable without
-    -- presenting catalog-only or currently locked pickups as available.
+    -- and filters may remove every known candidate. Keep the zone map/browser
+    -- usable without inventing counts for quests with no verified starts.
     local browseOnly=w.mode=="forYou" and #entries==0
     if browseOnly then
         entries=AT.FilterLevelGuide(result,"zones","",1,60)
@@ -1818,22 +1842,24 @@ render=function()
     local here=chosen and chosen.here and chosen.kind=="zone"
     w.heroBand:SetText((band and ("LEVELS  "..band) or "")..(here and (band and "   /   YOU ARE HERE" or "YOU ARE HERE") or ""))
     local list=chosen and views[chosen.id] or {}
-    local total,offers,turnIns,knownXP,knownRewards=0,0,0,0,0
+    local total,offers,turnIns,knownXP,knownRewards,recorded=0,0,0,0,0,0
     local mix={kill=0,collect=0,mixed=0,other=0}
     local selectedQuest
     for _,q in ipairs(list) do
         total=total+1
         if q.exactXP then knownXP,knownRewards=knownXP+q.exactXP,knownRewards+1 end
-        if q.status=="Pick up" then offers=offers+1 end
+        if q.status=="Pick up" then offers=offers+1 elseif not q.confirmed then recorded=recorded+1 end
         if q.status=="Turn in" then turnIns=turnIns+1 end
         if q.id==w.selectedQuest then selectedQuest=q end
     end
     for _,q in ipairs(chosen and tabsByPlace[chosen.id] or {}) do mix[q.kind]=mix[q.kind]+1 end
     if not selectedQuest then w.selectedQuest=nil end
-    local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ("%d matching quests"):format(total) or ("%d confirmed quests"):format(total)) or ""
+    local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ("%d matching quests"):format(total)
+        or ("%d confirmed quests"):format(total-recorded)) or ""
     if chosen and chosen.kind=="dungeon" then
         fact=("%d shown  |  %d in log  |  %d cataloged"):format(total,chosen.heldCount,chosen.catalogCount)
     elseif offers>0 then fact=fact..("  |  %d ready to pick up"):format(offers) end
+    if recorded>0 then fact=fact..("  |  %d recorded start%s"):format(recorded,recorded==1 and "" or "s") end
     if knownRewards>0 then fact=fact..("  |  %d%s XP"):format(knownXP,knownRewards<total and "+" or "") end
     w.heroFact:SetText(fact)
     local selectedStart=selectedQuest and selectedQuest.giver
@@ -1843,6 +1869,7 @@ render=function()
     else
         w.heroAction:SetText(browseOnly and (w.hideHeld and "Uncheck In Quest Log to include quests you already hold." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
+            or recorded>0 and "Recorded starts match your level; check the giver for availability."
             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
             or suggestion(nil))
     end
@@ -1943,6 +1970,7 @@ render=function()
             elseif chosen and chosen.kind=="dungeon" then
                 row.detail:SetText(row.detail:GetText().."  |  Start not recorded")
             end
+            if not q.confirmed then row.detail:SetText("Recorded start  |  "..row.detail:GetText()) end
             if q.exactXP then row.detail:SetText(("%d XP  |  "):format(q.exactXP)..row.detail:GetText())
             elseif q.estimatedXP then row.detail:SetText(("Est. %d XP  |  "):format(q.estimatedXP)..row.detail:GetText()) end
             local selected=canTrack and trackedGiver and trackedGiver.id==q.id
@@ -1950,7 +1978,7 @@ render=function()
             active(row.waypoint,selected)
             fitLine(row.name,w.questWidth-(canTrack and 88 or 32))
             fitLine(row.detail,w.questWidth-(canTrack and 88 or 32))
-            local status=q.status=="In range" and not q.fits and w.mode~="dungeons" and "Later" or q.status
+            local status=q.status
             row.status:SetText(status)
             row.status:Hide()
             row.name:SetTextColor(unpack(status=="Pick up" and palette.teal or status=="Turn in" and palette.gold or palette.ink))
@@ -2599,7 +2627,7 @@ local function buildWindow()
         queueRefresh()
     end)
     layout()
-    for _,e in ipairs({"PLAYER_LEVEL_UP","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
+    for _,e in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
         "QUEST_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE"}) do
         pcall(w.RegisterEvent,w,e)
     end
