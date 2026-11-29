@@ -85,3 +85,8 @@ Six more build-71139 dry walking links, including a separately verified Tanaris 
 Separate objective data restores tested walks for quests #38, #633, #94897, #79362 and #79366. Verify only the indicated unfinished stages, and preserve the route refusal where the live objective does not match or the game gives no usable terrain data.
 
 #744: a separate verified Horde city walk reaches the correct hand-in in Thunder Bluff. The Mulgore field-to-city lift remains unverified.
+
+### v1.5.481: Held quest coverage
+
+- Added tested objective routing for #38 (three additional ingredients), #342 (two pages), #126, #630, #921, #4505, #8554, #93747 (three distinct objectives), and #95611. For the two targeted-use quests #921 and #4505, the result is a verified nearby approach and requires the correct quest item in the bag. Historical coordinates use recorded credit/source matches and stable objective IDs, not new observations on the current build.
+- Added a narrowly verified Horde turn-in for #5724 in Thunder Bluff. Only this quest may use the vetted nearby observation cluster for the exact same actor, chart, and faction. Stock markers remain higher priority. Other floors and moving or conflicting actors remain excluded.

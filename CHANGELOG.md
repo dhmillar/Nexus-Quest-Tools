@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.481 - 2026-11-29
+
+- Add verified objective routing for nine quests and a verified local hand-in for Returning the Lost Satchel.
+
 ## 1.5.480 - 2026-11-29
 
 - Restore 52 tested Tanaris exterior and Ungoro rim map-pin cases and add five verified quest objective stages and one hand-in without relying on native objective points.

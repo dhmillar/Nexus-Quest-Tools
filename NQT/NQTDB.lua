@@ -9024,3 +9024,56 @@ do
 local refs=AT.NQTDB.VerifiedCompletionTurnIns
 refs[744]=refs[744] or {{1456,.3765,.6011,1,2987,2,"Eyahn Eagletalon"}}
 end
+
+-- Efficient Games CC BY 4.0: exact same NPC turn-in interaction in builds
+-- 70790 and 70862; current 71139 states Rahauro is the named turn-in.
+-- This exact positive chart position is dry. Leave native POIs primary.
+db.VerifiedObservedFinisherApproaches={
+ [5724]={1456,0.7048,0.2985,11833,2},
+}
+
+
+do
+-- Efficient Games, CC BY 4.0 (https://efficient.games/):
+-- exact item-use and typed objective evidence: 1.60.1.70790 (#921) / 1.60.1.70959 (#4505).
+local r=AT.NQTDB.TargetedItemApproaches
+r[921]=r[921] or {}; r[921][1]=r[921][1] or {"item",5184,1,{{1438,.5996,.3308}},5185,380759}
+r[4505]=r[4505] or {}; r[4505][1]=r[4505][1] or {"item",12567,1,{{1448,.3241,.6660}},12566,383163}
+end
+
+
+do
+-- Exact historical gain locations matched to ordinary item loot, Efficient Games (CC BY 4.0).
+db.ObjectiveSpots[342]=db.ObjectiveSpots[342] or {}; db.ObjectiveSpots[342][2]=db.ObjectiveSpots[342][2] or {"item",2750,1,{{1434,0.4293,0.1828}},nil,380379}
+db.ObjectiveSpots[342]=db.ObjectiveSpots[342] or {}; db.ObjectiveSpots[342][3]=db.ObjectiveSpots[342][3] or {"item",2751,1,{{1434,0.4462,0.1011}},nil,380380}
+db.ObjectiveSpots[38]=db.ObjectiveSpots[38] or {}; db.ObjectiveSpots[38][2]=db.ObjectiveSpots[38][2] or {"item",730,3,{{1436,0.3908,0.1526}},nil,380059}
+db.ObjectiveSpots[38]=db.ObjectiveSpots[38] or {}; db.ObjectiveSpots[38][3]=db.ObjectiveSpots[38][3] or {"item",731,3,{{1436,0.5611,0.4204}},nil,380060}
+db.ObjectiveSpots[38]=db.ObjectiveSpots[38] or {}; db.ObjectiveSpots[38][4]=db.ObjectiveSpots[38][4] or {"item",732,3,{{1436,0.5542,0.2484}},nil,380061}
+end
+
+
+do
+-- Older Exact Efficient Games quest-conditioned credit and loot (CC BY 4.0).
+-- Typed IDs stable through 71091; 71139 catalog corroborates item and quantity.
+db.ObjectiveSpots[126]=db.ObjectiveSpots[126] or {}; db.ObjectiveSpots[126][1]=db.ObjectiveSpots[126][1] or {"item",3614,1,{{1433,0.2333,0.2254}},nil,379990}
+db.ObjectiveSpots[630]=db.ObjectiveSpots[630] or {}; db.ObjectiveSpots[630][1]=db.ObjectiveSpots[630][1] or {"item",4103,1,{{1434,0.4016,0.8257}},nil,380491}
+db.ObjectiveSpots[8554]=db.ObjectiveSpots[8554] or {}; db.ObjectiveSpots[8554][1]=db.ObjectiveSpots[8554][1] or {"item",3935,1,{{1434,0.3237,0.812}},nil,384310}
+end
+
+
+do
+-- Efficient Games (https://efficient.games), CC BY 4.0, Forever 1.60.1.71037.
+-- Recording ties item 269998 use and completed typed criterion 471046 to the same point.
+db.ExactDuplicateApproaches[95611]=db.ExactDuplicateApproaches[95611] or {}
+db.ExactDuplicateApproaches[95611][1]={"monster",262049,1,{{2482,.6664,.8424}},nil,471046}
+end
+
+
+do
+-- Efficient Games (https://efficient.games), CC BY 4.0, Forever 1.60.1.71037.
+-- Each item 269944 use matches only its independently recorded criterion credit at the same world XY.
+db.ExactDuplicateApproaches[93747]=db.ExactDuplicateApproaches[93747] or {}
+db.ExactDuplicateApproaches[93747][1]={"monster",262036,1,{{2482,.6644,.7875}},nil,474450}
+db.ExactDuplicateApproaches[93747][2]={"monster",266887,1,{{2482,.6287,.8263}},nil,474452}
+db.ExactDuplicateApproaches[93747][3]={"monster",266886,1,{{2482,.6646,.8315}},nil,474451}
+end

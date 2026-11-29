@@ -1090,9 +1090,32 @@ end
 recordedTurnInPoint=function(id)
     -- Never paper over a conflicting observation, or route to a
     -- floor placeholder, a quest giver, or a previous objective.
-    if roamingTurnIn(id) or call(Q.IsOnQuest,id)~=true or (AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]) then return end
+    if roamingTurnIn(id) or call(Q.IsOnQuest,id)~=true then return end
     local inside,kind=call(IsInInstance)
     if inside==true and kind~="none" then return end
+    local raw=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+    if raw then
+        -- Verified same-actor interaction positions can differ slightly as the
+        -- player faces the NPC. Never use this to resolve different finishers
+        -- or charts, any moving actor, or a long-distance observation.
+        local verified=AT.NQTDB and AT.NQTDB.VerifiedObservedFinisherApproaches
+        local r=verified and verified[id]
+        if not r or zoneID(r[1])~=r[1] then return end
+        local faction=call(UnitFactionGroup,"player")
+        local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
+        if r[5]~=side then return end
+        local w,x,y=worldPosition(r[1],r[2],r[3])
+        if w==nil then return end
+        local found
+        for _,p in ipairs(raw) do
+            if p[1]~=r[1] or p[4]~=1 or p[5]~=r[4] or p[6]~=side or not xyValid(p[2],p[3]) then return end
+            local other,px,py=worldPosition(p[1],p[2],p[3])
+            if other~=w or (px-x)^2+(py-y)^2>16^2 then return end
+            if p[2]==r[2] and p[3]==r[3] then found=true end
+        end
+        if found then return r[1],r[2],r[3],"verified local hand-in" end
+        return
+    end
     local m,x,y=observedTurnIn(id,nil,nil,nil,"verified",true)
     if m and zoneID(m)==m then return m,x,y,"verified turn-in" end
     local rows=(AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id])
