@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.463 - 2026-11-29
+
+- Restore verified walking approaches at five previously failing Tanaris and Un-Goro pin sites while keeping the actual clicked pin and arrival behavior unchanged.
+
 ## 1.5.462 - 2026-11-29
 
 - Center friendly NPC raid markers over their visible names. Keep automatic quest tracking in the current zone without overriding manual cross-zone tracking or waypoints.

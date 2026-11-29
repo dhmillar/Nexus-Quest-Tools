@@ -1020,6 +1020,49 @@ local function solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork)
 end
 
 
+-- A manually selected 2D pin can match a signed floor witness while the
+-- coarser grid still excludes that exact cell as a walking endpoint.
+-- Only return the verified stand; never set or replace the clicked pin.
+local function knownPinApproach(D,from,to,build)
+    local all=AT.NQTDB and AT.NQTDB.MapPinApproachWitnesses
+    local src=all and all[D.world]
+    if not(src and src.build==build and D.navigationBuild==tonumber(build)
+        and D.cells==67 and D.endpointFlags2 and from and to
+        and src.charts[from.map] and to.map==src.map) then return end
+    local world,x,y=project(to)
+    if world~=D.world then return end
+    local step=TILE/D.cells
+    local u,v=floor(x/step-D.tx*D.cells),floor(y/step-D.ty*D.cells)
+    local mask,_,layered,narrow=bits(D,u,v)
+    if layered or mask and not narrow then return end
+    local h=factionHazards(world)
+    for _,r in ipairs(src.rows) do
+        -- The static data proves a point on one floor, not every spot in
+        -- its coarse cell. A clicked pin must match that same observation.
+        if (x-r[1])^2+(y-r[2])^2<=.25^2 then
+            local I,J=r[3]-D.tx*D.cells,r[4]-D.ty*D.cells
+            local m,_,stacked,only=bits(D,I,J)
+            if not m or stacked or only or component(D,I,J)~=r[5] then return end
+            local ax,ay=cellCenter(D,I,J)
+            if (ax-x)^2+(ay-y)^2>16^2 then return end
+            if h then
+                local a,b=ax,ay
+                for _,q in ipairs(r[6]) do
+                    if intersects(h.rows,a,b,q[1],q[2]) then return nil,"hostile_settlement" end
+                    a,b=q[1],q[2]
+                end
+                if intersects(h.rows,a,b,x,y) then return nil,"hostile_settlement" end
+            end
+            local p=projectOut(world,ax,ay,to.map)
+            if not p then return nil,"projection" end
+            local gi,gj=transform(D,p,false)
+            if gi==I and gj==J then return p end
+            return nil,"projection"
+        end
+    end
+end
+
+
 -- Exact manual pins can span several independently proven terrain gates.
 -- Solve each same-component foot leg with its own existing atlas/budget.
 -- The user and pin are never moved to an intermediate anchor.
@@ -1048,6 +1091,17 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
     local function existing()
         verified[from]=saved
         return api.WalkPath(owner,from,to,callback,onWork)
+    end
+    if sx and not tx then
+        local approach,why=knownPinApproach(D,from,to,build)
+        if why then return nil,why end
+        if approach then
+            verified[from]=saved
+            return api.WalkPinnedPath(owner,from,approach,function(path,reason)
+                if path then path.nearbyApproach=true end
+                callback(path,reason)
+            end,onWork)
+        end
     end
     if not (sx and tx) then return existing() end
     if allowReverse and reverseWitness(D,from,to,sx,sy,tx,ty,build) then
