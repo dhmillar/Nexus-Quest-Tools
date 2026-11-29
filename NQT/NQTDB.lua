@@ -7377,3 +7377,31 @@ db.ExactDuplicateApproaches[953]={
 db.ExactDuplicateApproaches[849]={
  [1]={"object",3644,1,{{1413,.4693,.8484},{1413,.4699,.8558},{1413,.4643,.8482}},nil,380666,"Bael Modan Flying Machine destroyed"}
 }
+
+-- CC BY 4.0 Efficient Games https://efficient.games/. Observed objective gains corroborated by exact item/NPC loot samples; see addon attributions.
+do
+local refs=db.ExactDuplicateApproaches
+refs[89]=refs[89] or {}; refs[89][1]=refs[89][1] or {"item",2856,5,{{1433,0.3245,0.3505},{1433,0.3462,0.3421}},nil,380092}
+refs[89]=refs[89] or {}; refs[89][2]=refs[89][2] or {"item",1013,5,{{1433,0.3256,0.3474}},nil,380093}
+refs[893]=refs[893] or {}; refs[893][1]=refs[893][1] or {"item",5093,1,{{1413,0.4194,0.7958},{1413,0.4448,0.8151}},nil,380698}
+refs[893]=refs[893] or {}; refs[893][2]=refs[893][2] or {"item",5092,1,{{1413,0.4146,0.8064},{1413,0.4212,0.8211},{1413,0.4443,0.8332}},nil,380699}
+refs[893]=refs[893] or {}; refs[893][3]=refs[893][3] or {"item",5094,1,{{1413,0.4121,0.7973},{1413,0.4236,0.7882},{1413,0.4243,0.8158}},nil,380700}
+refs[4289]=refs[4289] or {}; refs[4289][1]=refs[4289][1] or {"item",11478,2,{{1449,0.6147,0.1656},{1449,0.6823,0.1588}},nil,383253}
+refs[92533]=refs[92533] or {}; refs[92533][1]=refs[92533][1] or {"item",273832,1,{{2482,0.7302,0.4441}},nil,473074}
+refs[92533]=refs[92533] or {}; refs[92533][2]=refs[92533][2] or {"item",273828,1,{{2482,0.7767,0.3303}},nil,473075}
+end
+
+-- Forever 71139 exact Fresh Manure objective gains with matched object loot, Efficient Games CC BY 4.0.
+db.ObjectiveSpots[94842][2]={"item",266156,4,{{2548,0.4674,0.8183},{2548,0.4535,0.8164},{2548,0.461,0.7985},{2548,0.4578,0.7931}}}
+
+-- Observed walking positions, not inferred spawn coordinates. Source: Efficient Games, CC BY 4.0, https://efficient.games.
+-- JIVESCORP/eg-link-output-wowf, data/wowf/1.60.1.70938/{quests.enUS,objectives}.json.
+-- Both items have identical live type/count; require typed item ID or matching native objective record ID.
+db.ExactDuplicateApproaches[771]={
+ [1]={"item",4808,2,{{1412,0.5197,0.6870},{1412,0.5203,0.6855}},nil,380780},
+ [2]={"item",4809,2,{{1412,0.3936,0.6314},{1412,0.4493,0.5686}},nil,380781},
+}
+
+
+-- Forever 71037 WANTED: Jai'vhanel approach: exact item credit with matched creature 270196, Efficient Games CC BY 4.0.
+db.ExactDuplicateApproaches[98025]={[1]={"item",281038,1,{{1439,.4478,.5796}},nil,476762}}

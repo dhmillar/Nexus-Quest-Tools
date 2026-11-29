@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.457 - 2026-11-29
+
+- Add verified objective routes for seven more quests and correct six exact quest-start labels. Keep unverified cave floors and blocked stages on the audit backlog.
+
 ## 1.5.456 - 2026-11-29
 
 - Improve manual waypoint routes across Tanaris and Un’Goro with two verified terrain links and faster scoped searches. Add confirmed item and object objective routes for five quests, and stop routing active quests to start or turn-in map pins.
