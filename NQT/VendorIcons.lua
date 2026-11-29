@@ -176,7 +176,7 @@ local function compactActive()
     return active() and safe(IsInInstance)~=true
 end
 local overlays,epochs={},{}
-local nameEntries,compactLabels,freeLabels,mutedDuplicates={},{},{},{}
+local nameEntries,compactLabels,freeLabels,mutedStock={},{},{},{}
 local eventFrame
 local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
 local ownedKeys,applying={},false
@@ -538,7 +538,7 @@ end
 
 -- Plater can switch between multiple strings on the same plate. Follow its
 -- active string first, then verified aliases; never select an unrelated region.
-local nameKeys={"CurrentUnitNameString","ActorNameSpecial","name","Name","NameText","nameText","unitName","UnitName"}
+local nameKeys={"CurrentUnitNameString","ActorNameSpecial","name","Name","NameText","nameText","unitName","UnitName","NameFontString"}
 local function stockNameRegion(entry,collect)
     local plate=entry.plate
     local wanted=clean(entry.labelName)
@@ -547,7 +547,7 @@ local function stockNameRegion(entry,collect)
     local function accept(label)
         if type(label)~="table" or safe(label.IsForbidden,label)==true
             or safe(label.IsVisible or label.IsShown,label)~=true
-            or safe(label.GetAlpha,label)==0 and not compactLabels[label] and not mutedDuplicates[label]
+            or safe(label.GetAlpha,label)==0 and not compactLabels[label] and not mutedStock[label]
             or clean(safe(label.GetText,label))~=wanted then return end
         if not first then first=label end
         if collect then collect[label]=true end
@@ -556,8 +556,10 @@ local function stockNameRegion(entry,collect)
     if accept(field(plate,"CurrentUnitNameString")) and not collect then return first end
     local stock=field(plate,"UnitFrame") or plate
     local custom=field(plate,"unitFramePlater") or field(plate,"unitFrame") or plate
+    local health=field(stock,"HealthBarsContainer") or stock
     local owners={stock,plate,custom,field(stock,"NameContainer") or stock,
-        field(custom,"healthBar") or custom,field(stock,"HealthBarsContainer") or stock}
+        field(stock,"NameFrame") or stock,field(custom,"healthBar") or custom,health,
+        field(health,"HealthBar") or health,field(health,"healthBar") or health}
     local visited={}
     for _,owner in ipairs(owners) do
         if not visited[owner] then
@@ -567,7 +569,43 @@ local function stockNameRegion(entry,collect)
             end
         end
     end
+    if not first then
+        -- Some stock skins use anonymous font strings under their name/health
+        -- containers. Match the unit's exact text, never a generic region.
+        for owner in pairs(visited) do
+            local regions=field(owner,"GetRegions")
+            if type(regions)=="function" and safe(owner.IsForbidden,owner)~=true then
+                local function inspect(ok,...)
+                    if not ok then return end
+                    for i=1,math.min(select("#",...),32) do
+                        local region=select(i,...)
+                        if plain(region) and type(region)=="table" and safe(region.GetObjectType,region)=="FontString" then
+                            if accept(region) and not collect then return end
+                        end
+                    end
+                end
+                inspect(pcall(regions,owner))
+                if first and not collect then break end
+            end
+        end
+    end
     return first
+end
+
+local function stockHealthRegions(plate,seen)
+    local stock=field(plate,"UnitFrame")
+    if not stock or safe(stock.IsForbidden,stock)==true then return end
+    local group=field(stock,"HealthBarsContainer")
+    if group and type(field(group,"SetAlpha"))=="function" and safe(group.IsForbidden,group)~=true
+        and safe(group.IsProtected,group)~=true and type(safe(group.GetAlpha,group))=="number" then
+        seen[group]=true
+    else
+        -- Older stock frames expose the bar and its artwork separately.
+        for _,key in ipairs({"healthBar","HealthBar","healthBarBorder","HealthBarBorder","healthBarBackground","HealthBarBackground"}) do
+            local part=field(stock,key)
+            if part and type(field(part,"SetAlpha"))=="function" then seen[part]=true end
+        end
+    end
 end
 
 local function stockTitleRegion(entry)
@@ -591,14 +629,14 @@ local function muteDuplicate(label)
     local alpha=safe(label.GetAlpha,label)
     if type(alpha)~="number" then return end
     if alpha>0 and type(label.SetAlpha)=="function" and pcall(label.SetAlpha,label,0)
-        and safe(label.GetAlpha,label)==0 then mutedDuplicates[label]=alpha end
+        and safe(label.GetAlpha,label)==0 then mutedStock[label]=alpha end
 end
 local function releaseDuplicate(label)
     if safe(label.GetAlpha,label)==0 then
         if safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true then return end
-        if not pcall(label.SetAlpha,label,mutedDuplicates[label]) then return end
+        if not pcall(label.SetAlpha,label,mutedStock[label]) then return end
     end
-    mutedDuplicates[label]=nil
+    mutedStock[label]=nil
 end
 local function releaseCompact(label)
     local row=compactLabels[label]
@@ -714,6 +752,7 @@ local function syncCompactNames()
         for token,e in pairs(nameEntries) do
             if safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate and safe(e.plate.IsForbidden,e.plate)==false
                 and isNPC(token,true) then
+                if e.labelName=="" then e.labelName=textOnly(safe(UnitName,token)) end
                 local candidates={}
                 local name=stockNameRegion(e,candidates)
                 local title=name and stockTitleRegion(e)
@@ -726,19 +765,24 @@ local function syncCompactNames()
                     if not hx and compactLabels[name] then hx,hy,hs=screenCenter(compactLabels[name].text) end
                     local hovered=cursorOnLabels(name,title,hx,hy,hs,size)
                     -- A previously muted alternate can become Plater's active label.
-                    if mutedDuplicates[name] then releaseDuplicate(name) end
+                    if mutedStock[name] then releaseDuplicate(name) end
                     local drawn=drawCompact(name,hovered and expanded or size,x,y,nil,anchor)
                     if drawn then
                         seen[name]=true
                         for label in pairs(candidates) do if label~=name then duplicates[label]=true end end
                         if title and title~=name and drawCompact(title,(hovered and expanded or size)-1,nil,nil,drawn) then seen[title]=true end
+                        -- Suppress only NPC health artwork, never the plate
+                        -- itself (which also owns quest marks and interaction).
+                        -- Leave attackable neutral units, pets and players alone.
+                        local attack=safe(UnitCanAttack,"player",token)
+                        if attack==false or attack==0 then stockHealthRegions(e.plate,duplicates) end
                     end
                 end
             end
         end
     end
     for label in pairs(compactLabels) do if not seen[label] then releaseCompact(label) end end
-    for label in pairs(mutedDuplicates) do
+    for label in pairs(mutedStock) do
         if not duplicates[label] or seen[label] then releaseDuplicate(label) end
     end
     for label in pairs(duplicates) do if not seen[label] and not compactLabels[label] then muteDuplicate(label) end end
@@ -1002,7 +1046,7 @@ function AT.InitVendorIcons()
             clickElapsed=clickElapsed+dt
             if clickElapsed>=.08 then clickElapsed=0;syncClickButtons() end
         end
-        if next(nameEntries) or next(compactLabels) or next(mutedDuplicates) then
+        if next(nameEntries) or next(compactLabels) or next(mutedStock) then
             nameElapsed=nameElapsed+dt
             if nameElapsed>=.045 then nameElapsed=0;syncCompactNames() end
         end

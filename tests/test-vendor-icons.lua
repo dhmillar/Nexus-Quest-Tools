@@ -596,5 +596,50 @@ do
     name.alpha=.4
     AT.db.vendorIcons=false;AT.RefreshVendorIcons()
     assert(name.alpha==.4 and title.alpha==.8 and alternate.alpha==.8 and unrelated.alpha==.8,"restore the original title but preserve a newer name alpha")
+    event:event("NAME_PLATE_UNIT_REMOVED",token)
+    -- Model the stock friendly plate in the screenshot: an unlabeled native
+    -- font string, a big green health-bar container and a separate quest mark.
+    local marvon,stock=npc(78,"Marvon Rivetseeker")
+    local stockName=native("Marvon Rivetseeker",28,"OUTLINE")
+    function stockName:GetObjectType() return "FontString" end
+    function stockName:GetCenter() return 310/scale,140/scale end
+    local questMark={alpha=1}
+    local stockBar=native("",0,"")
+    stock.UnitFrame={NameContainer={GetRegions=function() return questMark,stockName end},
+        HealthBarsContainer=stockBar,QuestIcon=questMark}
+    local excluded={}
+    for index,kind in ipairs({"player","pet","neutral","hostile"}) do
+        local id,plate=npc(78+index,"Other "..kind,nil,{[kind]=true})
+        local bar=native("",0,"")
+        plate.UnitFrame={Name=native("Other "..kind,16,""),HealthBarsContainer=bar}
+        excluded[#excluded+1]={id,bar}
+    end
+    AT.db.vendorIcons=true
+    AT.db.friendlyNPCNameSize=10
+    event:event("NAME_PLATE_UNIT_ADDED",marvon)
+    for _,other in ipairs(excluded) do event:event("NAME_PLATE_UNIT_ADDED",other[1]) end
+    local function checkStock(zoom)
+        scale=zoom
+        event:update(.15)
+        assert(stockName.alpha==0 and stockBar.alpha==0 and questMark.alpha==1)
+        local copies=0
+        for _,f in ipairs(frames) do
+            if f.shown and f.labels[1] and f.labels[1].text=="Marvon Rivetseeker" then
+                assert(f.labels[1].fontSize==10 and f.parent==UIParent)
+                assert(f.labels[1].point[4]==310 and math.abs(f.labels[1].point[5]-140)<.0001)
+                copies=copies+1
+            end
+        end
+        assert(copies==1)
+        for _,other in ipairs(excluded) do assert(other[2].alpha==.8,"never remove a player, pet, hostile or attackable neutral bar") end
+    end
+    checkStock(1)
+    checkStock(4)
+    stockBar.alpha=.65
+    checkStock(.5)
+    event:event("NAME_PLATE_UNIT_REMOVED",marvon)
+    event:update(.15)
+    assert(stockName.alpha==.8 and stockBar.alpha==.65 and questMark.alpha==1)
+    print("PASS stock friendly NPC name stays fixed through zoom; only its health bar hides and restores")
     print("PASS fixed UIParent NPC names and subtitles remain the same at 3x camera scale; hover and restore work")
 end

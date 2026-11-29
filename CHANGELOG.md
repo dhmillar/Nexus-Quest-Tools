@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.433 - 2026-11-29
+
+- With Vendor Icons enabled, render readable stock friendly NPC names at the selected fixed size and hide only their stock health-bar artwork. Keep quest markers, pet and player bars, and hostile plates unchanged.
+
 ## 1.5.432 - 2026-11-29
 
 - Follow Plater's active NPC name and hide duplicate zoom-scaled copies while NQT's fixed-size text is shown. Keep hover sizing tied to the rendered text, not the native nameplate.
