@@ -4,7 +4,7 @@ local _,AT=...
 -- claim to intercept server-side/bulk/addon inventory transactions.
 local armed,unsupported=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
 local driver, queued
-local lockTexture="Interface\\Buttons\\LockButton-Locked-Up"
+local lockTexture="Interface\\AddOns\\NQT\\ItemLockRed.tga"
 local observedFrames=setmetatable({},{__mode="k"})
 local observedCore=setmetatable({},{__mode="k"})
 local function clean(v)return not issecretvalue or not issecretvalue(v) end
@@ -54,7 +54,7 @@ local function tooltip(owner,button)
     GameTooltip:SetOwner(owner,"ANCHOR_RIGHT")
     safe(GameTooltip.SetBagItem,GameTooltip,b,i)
     if locks()[guid] then
-        GameTooltip:AddLine("|T"..lockTexture..":16:16:0:0|t Locked",.38,1,.49)
+        GameTooltip:AddLine("|T"..lockTexture..":16:16:0:0|t Locked",1,.32,.35)
         GameTooltip:AddLine("Ctrl-right-click to unlock.",.85,.85,.85)
         GameTooltip:AddLine("Unlock before moving, using, selling or deleting.",.85,.85,.85)
     else GameTooltip:AddLine("Ctrl-right-click to lock this item.",.38,1,.49) end
@@ -93,9 +93,8 @@ local function shields(button)
         f:Hide()
     end
     local icon=block:CreateTexture(nil,"OVERLAY",nil,7)
-    icon:SetSize(39,39);icon:SetPoint("TOPRIGHT",block,"TOPRIGHT",-1,-1)
+    icon:SetSize(23,23);icon:SetPoint("TOPRIGHT",block,"TOPRIGHT",-1,-1)
     icon:SetTexture(lockTexture)
-    icon:SetVertexColor(.33,1,.38)
     local row={toggle=toggle,block=block}
     armed[button]=row
     return row

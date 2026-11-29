@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.438 - 2026-11-29
+
+- Use a red padlock with tightly trimmed artwork in the top-right corner of locked bag items and in the Locked tooltip.
+
 ## 1.5.437 - 2026-11-29
 
 - Double the size of the locked-item icon and show a lock icon with a Locked label in the item tooltip.

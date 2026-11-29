@@ -70,7 +70,9 @@ local capture=assert(active(first))
 assert(capture.pass[1]=="LeftButton" and not capture.art and not active(bankSlot))
 capture.handlers.OnClick(capture,"RightButton")
 local shield=assert(active(first))
-assert(shield.art.w==39 and shield.art.h==39 and shield.art.pt[1]=="TOPRIGHT" and shield.art.rgb[2]==1 and shield.art.texture:find("Lock"))
+assert(shield.art.w==23 and shield.art.h==23 and shield.art.pt[1]=="TOPRIGHT" and shield.art.pt[2]==shield
+    and shield.art.pt[3]=="TOPRIGHT" and shield.art.pt[4]==-1 and shield.art.pt[5]==-1
+    and shield.art.texture:match("ItemLockRed%.tga$"))
 ctrl=false;event("MODIFIER_STATE_CHANGED","LCTRL")
 assert(active(first)==shield and not active(second))
 local tooltipLines={}
@@ -84,7 +86,7 @@ GameTooltip={
 }
 shield.handlers.OnEnter(shield)
 assert(GameTooltip.shown and GameTooltip.b==0 and GameTooltip.i==1)
-assert(tooltipLines[1]:match("^|T.+LockButton%-Locked%-Up:16:16:0:0|t Locked$"))
+assert(tooltipLines[1]=="|T"..shield.art.texture..":16:16:0:0|t Locked")
 assert(tooltipLines[2]=="Ctrl-right-click to unlock." and #tooltipLines==3)
 shield.handlers.OnLeave(shield)
 assert(not GameTooltip.shown)
