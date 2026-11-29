@@ -1,4 +1,13 @@
 local name, AT = ...
+
+-- Stock green flight discovery boot in Forever 1.60.1's native minimap
+-- art. Reference the installed texture; do not bundle Blizzard artwork.
+function AT.SetFlightMasterIcon(texture)
+    local applied=texture:SetTexture("Interface\\Minimap\\ObjectIconsAtlas")
+    if applied==false then return false end
+    texture:SetTexCoord(717/1024,751/1024,548/1024,581/1024)
+    return true
+end
 local defaults = {
     enabled = true,
     autoFocus = true,

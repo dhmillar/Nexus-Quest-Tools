@@ -293,11 +293,11 @@ local function localContours(D,sx,sy,tx,ty,goals)
     local step=TILE/D.cells
     local radius=550/step
     local W=D.ny*D.cells
-    local rows,h={},factionHazards(D.world)
+    local rows,h,side={},factionHazards(D.world),playerSide()
     local function nearby(x,y,a,b) return abs(x-a)<=radius and abs(y-b)<=radius end
     for _,e in ipairs(source.rows) do
         local a,b,A,B=e[1]-D.tx*D.cells,e[2]-D.ty*D.cells,e[3]-D.tx*D.cells,e[4]-D.ty*D.cells
-        if nearby(sx,sy,a,b) or nearby(sx,sy,A,B) then
+        if (not e[6] or e[6]==side) and (nearby(sx,sy,a,b) or nearby(sx,sy,A,B)) then
             local localGoals=true
             if goals then
                 for _,g in ipairs(goals) do

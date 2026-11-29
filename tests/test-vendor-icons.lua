@@ -10,7 +10,7 @@ UIParent={}
 local function no()end
 local function texture()
     return {SetSize=function(self,w,h)self.w,self.h=w,h end,SetPoint=function(self,edge,owner,point,x,y)self.point={edge,owner,point,x,y}end,
-        ClearAllPoints=no,SetTexCoord=no,SetColorTexture=no,SetTextColor=no,
+        ClearAllPoints=no,SetTexCoord=function(self,...)self.uv={...}end,SetColorTexture=no,SetTextColor=no,
         SetFont=function(self,_,sz)self.fontSize=sz end,SetText=function(self,s)self.text=s end,
         Show=function(self)self.shown=true end,Hide=function(self)self.shown=false end,
         SetTexture=function(self,value)self.texture=value end}
@@ -65,6 +65,7 @@ local function check(plate,icon,num)
     assert(art.shown and art.w==(AT.db.vendorIconSize or 34) and art.texture:match(icon.."$"),art.texture or "texture missing")
 end
 local rem,p=npc(1,"Ruben","Trade Supplies")
+local flightToken,flightPlate,flightUnit=npc(49,"Green Boots","Flight Master")
 local _,p2=npc(2,"Lynnia","Reagents & Repairs")
 local _,p3=npc(3,"Ursula","|cffffffff<Hunter Trainer>|r")
 local _,p4=npc(4,"Uriah","Engineering Trainer")
@@ -93,6 +94,7 @@ end
 local old=UnitGUID
 function UnitGUID(t) if t=="nameplate17" then return "Creature-0-0-0-0-89-00003" end return old(t) end
 assert(loadfile("NQT/ForeverTownPins.lua"))("NQT",AT)
+assert(loadfile("NQT/Core.lua"))("NQT",AT)
 assert(loadfile("NQT/VendorIcons.lua"))("NQT",AT)
 AT.InitVendorIcons()
 assert(cvars.nameplateShowFriendlyNpcs=="0" and cvars.nameplateShowFriends=="0","default must not shift stock NPC positions")
@@ -102,6 +104,13 @@ AT.RefreshVendorIcons()
 assert(cvars.nameplateShowFriendlyNpcs=="1" and cvars.nameplateShowFriends=="1","explicit expansion exposes more NPC anchors")
 check(savanne,"INV_Fishingpole_02");check(harklane,"INV_Misc_Fish_02");assert(not overlays[recycled])
 check(p,"INV_Crate_01")
+check(flightPlate,"ObjectIconsAtlas")
+assert(overlays[flightPlate].arts[1].uv[1]==717/1024,"uses verified green boot region")
+flightUnit.title="General Goods"
+event:event("NAME_PLATE_UNIT_REMOVED",flightToken)
+event:event("NAME_PLATE_UNIT_ADDED",flightToken)
+check(flightPlate,"INV_Crate_01")
+assert(overlays[flightPlate].arts[1].uv[1]==.07,"restores crop when a pooled icon is reused")
 assert(not overlays[p].labels and overlays[p].borders[1].point[2]==overlays[p] and overlays[p].borders[1].point[3]=="TOP" and overlays[p].borders[1].point[4]==0)
 check(p2,"INV_Misc_Dust_02");check(p2,"Trade_BlackSmithing",2)
 check(p3,"INV_Weapon_Bow_07")

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.393 - 2026-11-29
+
+- Use WoW’s green flight-path boot for overhead flight master icons, Nearby Services, and the optional Level Guide flight pins.
+- Add two terrain-verified Stormwind walking shortcuts for Alliance. Other factions cannot use them.
+- Verify optional merchant sources for eight objectives across seven quests and the three world-object sources for Rubble Rummage.
+
 ## 1.5.392 - 2026-11-29
 
 - Support Ctrl-right-click locks and gear item levels in Baganator’s live category and single backpack views. Exclude offline bags and banks. Keep the shield on a previously verified lock during a temporary loss of item identity; recheck before unlocking.

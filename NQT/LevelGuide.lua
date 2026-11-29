@@ -1068,7 +1068,11 @@ local function drawGuideMap(frame)
                 frame.serviceMarks[i]=icon
             end
             icon.service=g
-            local applied=safe(icon.picture.SetTexture,icon.picture,npcIcons[g.kind][3])
+            local applied=g.kind==1 and safe(AT.SetFlightMasterIcon,icon.picture)
+            if not applied then
+                icon.picture:SetTexCoord(0,1,0,1)
+                applied=safe(icon.picture.SetTexture,icon.picture,npcIcons[g.kind][3])
+            end
             icon.caption:SetText(npcIcons[g.kind][2]);icon.caption:SetShown(applied==false)
             icon.picture:SetShown(applied~=false)
             icon:ClearAllPoints();icon:SetPoint("CENTER",frame,"TOPLEFT",x,-y);icon:Show()

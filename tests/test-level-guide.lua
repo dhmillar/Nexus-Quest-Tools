@@ -601,14 +601,18 @@ names[2548]="Riverglades"
 local originalFaction=UnitFactionGroup
 UnitFactionGroup=function() return "Alliance" end
 playerLevel=41
+assert(loadfile("NQT/Core.lua"))("NQT",real)
 real.ToggleLevelGuide()
 local rv=assert(env.NQTLevelGuide)
 rv.tabs.zones.scripts.OnClick();rv.search:SetText("Riverglades")
 assert(rv.mapHeading.text:find("Riverglades",1,true))
 for _,kind in ipairs({1,2,3}) do local box=rv.npcChecks[kind];box:SetChecked(true);box.scripts.OnClick(box) end
 local rendered={}
-for _,mark in pairs(rv.art.serviceMarks) do if mark.shown then rendered[mark.service.name]=true end end
+for _,mark in pairs(rv.art.serviceMarks) do if mark.shown then rendered[mark.service.name]=mark end end
 assert(rendered["Gretchen Mayberry"] and rendered["Innkeeper Zizplink"] and not rendered["Grakna"])
+assert(rendered["Gretchen Mayberry"].picture.texture=="Interface\\Minimap\\ObjectIconsAtlas"
+    and rendered["Gretchen Mayberry"].picture.texCoord[1]==717/1024)
+assert(rendered["Innkeeper Zizplink"].picture.texCoord[1]==0,"normal pin uses its full texture")
 assert(rv.art.serviceStatus.shown and #rv.art.services>=3)
 UnitFactionGroup=originalFaction
 print("PASS real Riverglades service pins: Alliance flight path, neutral inn, no Horde path, category coverage and status")

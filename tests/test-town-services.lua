@@ -68,6 +68,7 @@ local function frame(kind,name,parent)
     function f:GetCenter()return self.x,self.y end
     function f:SetPoint(...) self.point={...} end
     function f:SetTexture(t)self.texture=t end
+    function f:SetTexCoord(...)self.uv={...}end
     function f:SetText(t)self.text=t end
     function f:IsShown()return self.show end
     function f:Show()self.show=true end
@@ -141,6 +142,7 @@ AT.TownServiceClassicReference={
     {map=1444,id=106,name="Historical parent flight",role="flight",x=.51,y=.5,faction=1},
 }
 AT.db.townServicesWindow={w=492,h=454,x=207,y=100}
+assert(loadfile("NQT/Core.lua"))("NQT",AT)
 assert(loadfile("NQT/TownServices.lua"))("NQT",AT)
 local nearby=AT.FindTownServices("repair")
 local classicInns=AT.FindTownServices("innkeeper")
@@ -163,6 +165,8 @@ assert(main and main:IsShown() and main.resize and main.w==226 and main.h==286,
 assert(main.point[1]=="TOPRIGHT" and main.point[4]==320 and main.point[5]==243)
 assert(button("General Goods").ico.texture=="Interface\\Icons\\INV_Crate_01","uses existing crate art")
 assert(button("Innkeeper") and button("Repair") and button("Food and Drink") and button("General Goods") and button("Vendor") and button("Flight Masters"))
+assert(button("Flight Masters").ico.texture=="Interface\\Minimap\\ObjectIconsAtlas"
+    and button("Flight Masters").ico.uv[1]==717/1024)
 local function header(text)
     for _,f in ipairs(frames) do if f.kind=="FontString" and f.text==text then return f end end
 end

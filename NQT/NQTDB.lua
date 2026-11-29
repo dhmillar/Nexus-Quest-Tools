@@ -694,6 +694,27 @@ db.ObjectiveVendors={
  [281246]={{4554,"Tawny Grisette",2,1458,0.6354,0.4831}},
 }
 -- END NQTDB merchant facts
+-- BEGIN NQTDB current merchant objective supplements
+-- Efficient Games WOWF 1.60.1.71139 vendor stock (CC BY 4.0) intersected with exact native quest item objectives.
+-- These are eligible local purchase options for held quests, not mandatory sources, waypoints, or availability claims.
+do
+ local objective=db.VendorObjectives
+ objective[16]={[159]=true}
+ objective[3375]={[3857]=true,[1708]=true}
+ objective[6962]={[1179]=true}
+ objective[7025]={[1179]=true}
+ objective[91736]={[4536]=true}
+ objective[95065][6530]=true
+ objective[99050][159]=true
+ local stock=db.ObjectiveVendors
+ stock[6530]={{1286,"Edna Mullby",1,1453,0.6479,0.716},{4775,"Felicia Doan",2,1458,0.64,0.498}}
+ stock[159]={{5483,"Erika Tate",1,1453,0.7847,0.5311},{6740,"Innkeeper Allison",1,1453,0.6018,0.7541},{6929,"Innkeeper Gryshka",2,1454,0.5407,0.6861},{256731,"Kalsey Sanden",1,1433,0.1078,0.7303},{259863,"Cassandra Wheeler",1,2548,0.6465,0.829}}
+ stock[3857]={{1286,"Edna Mullby",1,1453,0.6479,0.716},{14737,"Smith Slagtree",2,1425,0.7751,0.8028}}
+ stock[1708]={{6740,"Innkeeper Allison",1,1453,0.6018,0.7541},{6929,"Innkeeper Gryshka",2,1454,0.5407,0.6861},{259863,"Cassandra Wheeler",1,2548,0.6465,0.829}}
+ stock[1179]={{6740,"Innkeeper Allison",1,1453,0.6018,0.7541},{6929,"Innkeeper Gryshka",2,1454,0.5407,0.6861},{259863,"Cassandra Wheeler",1,2548,0.6465,0.829}}
+ stock[4536]={{1286,"Edna Mullby",1,1453,0.6479,0.716},{5483,"Erika Tate",1,1453,0.7847,0.5311},{256731,"Kalsey Sanden",1,1433,0.1078,0.7303},{259863,"Cassandra Wheeler",1,2548,0.6465,0.829},{268663,"Penny Pinderton",1,2548,0.6204,0.8108}}
+end
+-- END NQTDB current merchant objective supplements
 -- BEGIN NQTDB reward facts (generated)
 -- Adapted numeric reward facts from Efficient Games (https://efficient.games), CC BY 4.0.
 -- https://creativecommons.org/licenses/by/4.0/
@@ -6264,6 +6285,8 @@ db.ObservedTurnInNames={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Verified object labels, never a drop rate, exact spawn or targetable NPC.
 db.WitnessedObjectPickups={
+ -- #92011 typed 71139 objectives, linked 71091 object-use samples (EG, CC BY 4.0); no rates or points.
+ [92011]={[250775]={571603,"Tangle of Wire"},[269244]={572028,"Calcified Excrement"},[269246]={572022,"Tarnished Shield Dome"}},
  [77]={[8684]={142191,"Horde Supply Crate"}},
  [125]={[1309]={32,"Sunken Chest"}},
  [771]={[4808]={2910,"Well Stone"},[4809]={2912,"Ambercorn"}},
@@ -7118,3 +7141,16 @@ for w,rows in pairs(new) do
 end
 end
 -- END NQTDB survey-proved outdoor walking contours
+
+-- BEGIN NQTDB Stormwind Alliance-only foot contours (generated)
+-- Exact 71139 outdoor reciprocal ground proof. Require Alliance at runtime in addition
+-- to the same hostile-polygon checks applied to every other contour.
+do
+local rows={
+ {-1098,78,-1102,78,{{-8736.4583333,623.9583333},{-8767.7083333,623.9583333}},1}, -- 1453:1
+ {-1119,127,-1117,121,{{-8903.1250000,1015.6250000},{-8888.5416667,1015.6250000},{-8888.5416667,967.7083333}},1}, -- 1453:13
+}
+local region=db.LocalDryContours and db.LocalDryContours[0]
+if region and region.build=="71139" then for _,r in ipairs(rows) do region.rows[#region.rows+1]=r end end
+end
+-- END NQTDB Stormwind Alliance-only foot contours

@@ -939,7 +939,10 @@ render=function()
             b:SetBackdropColor(.075,.075,.075,.96)
         end
         b.ico:SetShown(not entry.toggle)
-        if cat[3] then b.ico:SetTexture("Interface\\Icons\\"..cat[3]) end
+        if cat[3] and not (cat[1]=="flight" and AT.SetFlightMasterIcon and AT.SetFlightMasterIcon(b.ico)) then
+            if b.ico.SetTexCoord then b.ico:SetTexCoord(0,1,0,1) end
+            b.ico:SetTexture("Interface\\Icons\\"..cat[3])
+        end
         b.ico:SetDesaturated(not available)
         b.ico:SetAlpha(available and 1 or .45)
         b:Show()

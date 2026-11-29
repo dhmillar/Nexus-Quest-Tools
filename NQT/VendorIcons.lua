@@ -568,7 +568,10 @@ local function paint(entry,beside,label)
                 end
             end
             c.icon:SetSize(size,size)
-            if c.icon:SetTexture(base..art[roles[i]])==false then c.icon:SetTexture(base..art.vendor) end
+            if not (roles[i]=="flight" and AT.SetFlightMasterIcon and AT.SetFlightMasterIcon(c.icon)) then
+                c.icon:SetTexCoord(.07,.93,.07,.93)
+                if c.icon:SetTexture(base..art[roles[i]])==false then c.icon:SetTexture(base..art.vendor) end
+            end
             c.icon:Show();c.border:Show()
         else c.icon:Hide();c.border:Hide() end
     end
