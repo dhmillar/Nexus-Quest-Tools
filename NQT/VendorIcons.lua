@@ -31,6 +31,28 @@ local art={
     mining="Trade_Mining", skinning="INV_Misc_Pelt_Wolf_01", tailoring="Trade_Tailoring",
     jewelcrafting="INV_Misc_Gem_01", inscription="INV_Inscription_Tradeskill01",
 }
+-- NQT-authored cutouts. Unlike inventory artwork, these have no tile baked in.
+local glyphs={}
+for cell,roles in pairs({
+    [0]="vendor bags guildbank", [1]="general trade petgoods tabard clothgoods smithgoods leathergoods",
+    [2]="repair blacksmithing", [3]="innkeeper portal riding stable mount",
+    [4]="reagent potions alchemy poison explosives enchantinggoods enchanting",
+    [5]="weapon warrior rogue death-knight demon-hunter", [6]="ammo arrows hunter",
+    [7]="class profession recipes books inscription", [8]="food cooking",
+    [9]="drink", [10]="gems jewelcrafting arcane mage transmog",
+    [11]="herbs herbalism druid", [12]="pet warlock demon leatherworking skinning",
+    [13]="fishvendor fishingsupplies fishing", [14]="engineering mining mininggoods",
+    [15]="bank auction armor cloth leatherarmor shield pvp holiday paladin priest shaman first-aid monk evoker tailoring",
+}) do
+    for role in roles:gmatch("%S+") do glyphs[role:gsub("-"," ")]=cell end
+end
+local function applyServiceGlyph(icon,role)
+    local cell=glyphs[role] or 0
+    if icon:SetTexture("Interface\\AddOns\\NQT\\OverheadGlyphs") == false then return false end
+    local x,y=cell%4,math.floor(cell/4)
+    icon:SetTexCoord(x/4,(x+1)/4,y/4,(y+1)/4)
+    return true
+end
 local classes={"death knight","demon hunter","warrior","paladin","hunter","rogue","priest","shaman","mage","warlock","druid","monk","evoker"}
 local professions={"first aid","alchemy","blacksmithing","cooking","enchanting","engineering","fishing","herbalism","leatherworking","mining","skinning","tailoring","jewelcrafting","inscription"}
 local professionKinds={}
@@ -172,6 +194,10 @@ end
 local function active()
     return AT.db and AT.db.enabled~=false and AT.db.vendorIcons~=false
 end
+local function questActive()
+    return AT.db and AT.db.enabled~=false and AT.db.overheadQuestIcons==true
+end
+local function anyActive() return active() or questActive() end
 local overlays,epochs={},{}
 local eventFrame
 local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
@@ -182,7 +208,7 @@ local function syncAvailability()
     local get=C_CVar and C_CVar.GetCVar or GetCVar
     local set=C_CVar and C_CVar.SetCVar or SetCVar
     if not get or not set then return end
-    local want=active() and db.vendorIconsExpandNPCs==true and safe(IsInInstance)~=true
+    local want=anyActive() and db.vendorIconsExpandNPCs==true and safe(IsInInstance)~=true
     local lease=type(db.vendorNameplateLease)=="table" and db.vendorNameplateLease or {}
     applying=true
     for _,key in ipairs(cvarKeys) do
@@ -416,7 +442,7 @@ local function frameFor(plate)
     local icons={}
     for i=1,3 do
         local border=f:CreateTexture(nil,"BACKGROUND")
-        border:SetColorTexture(.12,.075,.02,.94)
+        border:SetColorTexture(0,0,0,0)
         local icon=f:CreateTexture(nil,"ARTWORK")
         icon:SetPoint("CENTER",border)
         icon:SetTexCoord(.07,.93,.07,.93)
@@ -442,12 +468,16 @@ local function liveQuestMarker(plate)
                 if type(atlas)=="string" then
                     atlas=atlas:lower()
                     if atlas:match("^quest%-available") or atlas:match("^quest%-turnin") or atlas=="quest-recurring-available"
-                        or atlas=="quest-recurring-turnin" or atlas:match("^quest%-legendary%-available") or atlas:match("^quest%-complete") then return icon end
+                        or atlas=="quest-recurring-turnin" or atlas:match("^quest%-legendary%-available") or atlas:match("^quest%-complete") then
+                        return icon,(atlas:match("turnin") or atlas:match("^quest%-complete")) and "ready" or "offer"
+                    end
                 end
                 if type(texture)=="string" then
                     local asset=texture:lower():match("([^/\\]+)$")
                     if asset=="availablequesticon" or asset=="activequesticon" or asset=="availablelegendaryquesticon"
-                        or asset=="availablequesticon.blp" or asset=="activequesticon.blp" then return icon end
+                        or asset=="availablequesticon.blp" or asset=="activequesticon.blp" then
+                            return icon,asset:match("^active") and "ready" or "offer"
+                        end
                 end
             end
         end
@@ -460,13 +490,15 @@ local function markerIndex()
     local map=safe(m and m.GetBestMapForUnit,"player")
     local now=safe(GetTime) or 0
     if questMarkers and questMarkers.map==map and now-questMarkers.at<2 then return questMarkers end
-    local idx={map=map,at=now,ids={},names={}}
+    local idx={map=map,at=now,ids={},names={},kinds={}}
     questMarkers=idx
     if type(map)~="number" or not q then return idx end
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
-    local function record(id,name)
-        if type(id)=="number" and id>0 then idx.ids[id]=true
+    local function record(id,name,kind)
+        if type(id)=="number" and id>0 then
+            idx.ids[id]=true
+            if kind=="ready" or not idx.kinds[id] then idx.kinds[id]=kind or "offer" end
         else
             name=clean(name)
             if name~="" then idx.names[name]=true end
@@ -489,7 +521,7 @@ local function markerIndex()
     offers(safe(C_QuestLine and C_QuestLine.GetAvailableQuestLines,map))
     local function endpoints(rows)
         for _,r in ipairs(rows or {}) do
-            if r[1]==map and r[4]==1 and (r[6]==0 or r[6]==side) then record(r[5],r[7]) end
+            if r[1]==map and r[4]==1 and (r[6]==0 or r[6]==side) then record(r[5],r[7],"ready") end
         end
     end
     -- Marin's stock overhead marker is not always exposed as a Lua region
@@ -519,12 +551,12 @@ local function markerIndex()
     return idx
 end
 
-local function besideQuestMarker(entry)
-    if entry.labelName=="" then return false end
-    local marker=liveQuestMarker(entry.plate)
-    if marker then return true end
+local function questMarkerState(entry)
+    local marker,kind=liveQuestMarker(entry.plate)
+    if marker then return true,kind end
     local idx=markerIndex()
-    return idx.ids[entry.npcID]==true or idx.names[clean(entry.labelName)]==true
+    local known=idx.kinds[entry.npcID]
+    return known~=nil or idx.names[clean(entry.labelName)]==true,known
 end
 
 -- Keep the original NPC name, subtitle, health bar and quest marker untouched.
@@ -543,7 +575,7 @@ local function stockNameRegion(entry)
     end
 end
 
-local function paint(entry,beside,label)
+local function paint(entry,beside,label,kind)
     local f,roles=entry.frame,entry.roles
     local size=number(AT.db.vendorIconSize,16,64,34)
     f:SetSize(1,1)
@@ -551,7 +583,7 @@ local function paint(entry,beside,label)
     local flightSize=math.floor(size*1.14+.5)
     local span=size
     for i=1,n do if roles[i]=="flight" then span=flightSize;break end end
-    entry.beside,entry.nameRegion=beside,label
+    entry.beside,entry.nameRegion,entry.questKind=beside,label,kind
     -- Some stock nameplates draw their name in the client, with no Lua
     -- region. Move only our icons aside with a conservative width estimate.
     local inset=math.max(30,#entry.labelName*5)
@@ -572,16 +604,30 @@ local function paint(entry,beside,label)
                 end
             end
             c.icon:SetSize(drawn,drawn)
-            if not (AT.SetFlightMasterIcon and AT.SetFlightMasterIcon(c.icon,roles[i]=="flight")) then
+            if not (AT.SetFlightMasterIcon and AT.SetFlightMasterIcon(c.icon,roles[i]=="flight")) and not applyServiceGlyph(c.icon,roles[i]) then
                 c.icon:SetTexCoord(.07,.93,.07,.93)
                 if c.icon:SetTexture(base..art[roles[i]])==false then c.icon:SetTexture(base..art.vendor) end
             end
             c.icon:Show();c.border:Show()
         else c.icon:Hide();c.border:Hide() end
     end
+    if kind and questActive() then
+        local marker=entry.questArt
+        if not marker then marker=f:CreateTexture(nil,"OVERLAY");entry.questArt=marker end
+        local qsize=number(AT.db.overheadQuestIconSize,14,64,34)
+        marker:SetSize(qsize,qsize)
+        marker:ClearAllPoints()
+        if not label or not pcall(marker.SetPoint,marker,"LEFT",label,"RIGHT",5,0) then
+            marker:SetPoint("LEFT",f,"CENTER",inset+5,-28)
+        end
+        marker:SetTexCoord(0,1,0,1)
+        marker:SetTexture(kind=="ready" and "Interface\\GossipFrame\\ActiveQuestIcon" or "Interface\\GossipFrame\\AvailableQuestIcon")
+        marker:Show()
+    elseif entry.questArt then entry.questArt:Hide() end
+    if n>0 or kind and questActive() then f:Show() else f:Hide() end
 end
 local function update(token)
-    if not active() or not tokenOK(token) then return false end
+    if not anyActive() or not tokenOK(token) then return false end
     local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
     if not plate or safe(plate.IsForbidden,plate)~=false or plate.IsVisible and safe(plate.IsVisible,plate)~=true then return false end
     -- Evict a previous pool owner before classification, even when the
@@ -590,15 +636,18 @@ local function update(token)
     if cached and cached.token and cached.token~=token then clear(cached.token) end
     local npc,guid=isNPC(token)
     if not npc then return false end
-    local roles,name=matchRole(token,plate,guid)
-    if #roles==0 then return false end
+    local roles,name
+    if active() then roles,name=matchRole(token,plate,guid)
+    else roles,name={},textOnly(safe(UnitName,token)) end
+    if #roles==0 and not questActive() then return false end
     local entry=frameFor(plate)
     if not entry then return false end
     entry.frame:ClearAllPoints()
     if not pcall(entry.frame.SetPoint,entry.frame,"BOTTOM",plate,"TOP",0,2) then return false end
     entry.roles,entry.labelName=roles,name or ""
     entry.npcID=creatureID(guid)
-    paint(entry,besideQuestMarker(entry),stockNameRegion(entry))
+    local beside,kind=questMarkerState(entry)
+    paint(entry,beside,stockNameRegion(entry),kind)
     local previous=overlays[token]
     if previous and previous~=entry then
         previous.token,previous.nameRegion=nil,nil
@@ -606,7 +655,6 @@ local function update(token)
     end
     overlays[token]=entry
     entry.token=token
-    entry.frame:Show()
     return true
 end
 local function observeMerchant()
@@ -631,32 +679,33 @@ end
 local function added(token)
     if not tokenOK(token) then return end
     clear(token)
-    if not active() then return end
+    if not anyActive() then return end
     local generation=epochs[token]
     update(token)
     if C_Timer and C_Timer.After then
         C_Timer.After(.35,function()
-            if epochs[token]~=generation or not active() then return end
+            if epochs[token]~=generation or not anyActive() then return end
             if not update(token) and overlays[token] then clear(token);return end
             C_Timer.After(1,function()
-                if epochs[token]==generation and active() then update(token) end
+                if epochs[token]==generation and anyActive() then update(token) end
             end)
         end)
     end
 end
 function AT.RefreshVendorIconSizes()
-    if not active() then return end
+    if not anyActive() then return end
     for token,entry in pairs(overlays) do
         if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
             and safe(entry.plate.IsForbidden,entry.plate)==false then
-            paint(entry,besideQuestMarker(entry),stockNameRegion(entry))
+            local beside,kind=questMarkerState(entry)
+            paint(entry,beside,stockNameRegion(entry),kind)
         end
     end
 end
 function AT.RefreshVendorIcons()
     syncAvailability()
     for token in pairs(epochs) do clear(token) end
-    if not active() or not C_NamePlate then return end
+    if not anyActive() or not C_NamePlate then return end
     local unmatched,seen={},{}
     local list=safe(C_NamePlate.GetNamePlates)
     if type(list)~="table" then return end
@@ -701,15 +750,16 @@ function AT.InitVendorIcons()
     end
     local elapsed=0
     eventFrame:SetScript("OnUpdate",function(_,dt)
-        if not active() or not next(overlays) then return end
+        if not anyActive() or not next(overlays) then return end
         elapsed=elapsed+dt
         if elapsed<.4 then return end
         elapsed=0
         for token,entry in pairs(overlays) do
             if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
                 and safe(entry.plate.IsForbidden,entry.plate)==false then
-                local beside,label=besideQuestMarker(entry),stockNameRegion(entry)
-                if beside~=entry.beside or label~=entry.nameRegion then paint(entry,beside,label) end
+                local beside,kind=questMarkerState(entry)
+                local label=stockNameRegion(entry)
+                if beside~=entry.beside or label~=entry.nameRegion or kind~=entry.questKind then paint(entry,beside,label,kind) end
             end
         end
     end)
@@ -725,7 +775,7 @@ function AT.InitVendorIcons()
         SLASH_NQTVENDORS1="/nqtvendors"
         SlashCmdList.NQTVENDORS=function()
             local count,withIcon=0,0
-            for _ in pairs(overlays) do withIcon=withIcon+1 end
+            for _,entry in pairs(overlays) do if #entry.roles>0 then withIcon=withIcon+1 end end
             for _,p in ipairs(safe(C_NamePlate.GetNamePlates) or {}) do
                 if safe(p.IsForbidden,p)==false then count=count+1 end
             end
@@ -736,7 +786,7 @@ function AT.InitVendorIcons()
     end
     AT.RefreshVendorIcons()
     if C_Timer and C_Timer.After then C_Timer.After(1,function()
-        if active() then
+        if anyActive() then
             -- Plater and other options can apply saved startup CVars after NQT.
             -- Make one retry at startup, not a perpetual setting tug-of-war.
             ownedKeys={}

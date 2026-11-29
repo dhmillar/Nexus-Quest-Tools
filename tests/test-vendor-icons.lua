@@ -8,12 +8,13 @@ function InCombatLockdown()return combat end
 function IsInInstance()return instance end
 UIParent={}
 local function no()end
+local atlasEnabled=false
 local function texture()
     return {SetSize=function(self,w,h)self.w,self.h=w,h end,SetPoint=function(self,edge,owner,point,x,y)self.point={edge,owner,point,x,y}end,
         ClearAllPoints=no,SetTexCoord=function(self,...)self.uv={...}end,SetVertexColor=function(self,...)self.tint={...}end,SetColorTexture=no,SetTextColor=no,
         SetFont=function(self,_,sz)self.fontSize=sz end,SetText=function(self,s)self.text=s end,
         Show=function(self)self.shown=true end,Hide=function(self)self.shown=false end,
-        SetTexture=function(self,value)self.texture=value end}
+        SetTexture=function(self,value) if value:match("OverheadGlyphs$") and not atlasEnabled then return false end;self.texture=value;return true end}
 end
 function CreateFrame(_,_,parent)
     local f={parent=parent,SetPoint=function(self,_,owner) if owner then self.anchor=owner;overlays[owner]=self end end,ClearAllPoints=no,EnableMouse=no,SetFrameLevel=no,SetSize=no,arts={},RegisterEvent=no,
@@ -445,4 +446,35 @@ do
     assert(cvars.nameplateShowFriendlyNpcs=="1" and not AT.db.vendorNameplateLease)
     check(p,"INV_Crate_01")
     print("PASS legacy NPC lease restores stock position settings and leaves user-owned plates visible")
+end
+
+do
+    local token,plate=npc(75,"Quest Keeper",nil)
+    local art=texture()
+    art.shown=true
+    function art:IsShown() return self.shown end
+    local atlas="quest-available"
+    function art:GetAtlas() return atlas end
+    plate.QuestIcon=art
+    AT.db.enabled=true
+    AT.db.vendorIcons=false
+    AT.db.overheadQuestIcons=true
+    AT.db.overheadQuestIconSize=52
+    event:event("NAME_PLATE_UNIT_ADDED",token)
+    local f=assert(overlays[plate])
+    local q=f.borders[4]
+    assert(f.shown and f.parent==UIParent and q.shown and q.w==52 and q.texture:match("AvailableQuestIcon$"))
+    assert(art.shown and q.point[1]=="LEFT","do not replace or move stock icons")
+    atlas="quest-turnin"
+    event:update(.5)
+    assert(q.shown and q.texture:match("ActiveQuestIcon$"))
+    art.shown=false
+    event:update(.5)
+    assert(not q.shown and not f.shown)
+    AT.db.vendorIcons=true
+    atlasEnabled=true
+    event:event("NAME_PLATE_UNIT_ADDED",rem)
+    local vendorGlyph=overlays[p].arts[1]
+    assert(vendorGlyph.texture:match("OverheadGlyphs$") and math.abs((vendorGlyph.uv[2]-vendorGlyph.uv[1])-.25)<.001)
+    print("PASS scalable transparent quest overlays without vendor roles, live offer/hand-in changes, and transparent service atlas")
 end

@@ -373,3 +373,7 @@ In Classes → Pet health, enter one or more exact friendly pet names (separated
 With routing on, Rank Quest can suggest a discovered flight connection or a verified Riverglades ferry crossing. Speak to a flight master normally to learn the available connections. NQT suggests transport, but never books or boards it.
 
 Shift-right-click a quest item in your bags to filter Rank Quest to matching active quests. Ctrl-right-click still toggles an exact item lock.
+
+### Overhead Quest Icons
+
+In Nameplates, use Overhead Quest Icons and the Quest icon size slider to show and resize the game's ! and ? symbols independently of Vendor Icons. They use the same NPC nameplate anchors as service icons. If WoW doesn't expose an NPC nameplate, NQT cannot draw an icon over that NPC. The stock name and quest marker are not moved.

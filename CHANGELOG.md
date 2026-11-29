@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.423 - 2026-11-29
+
+- Add scalable overhead quest symbols with transparent backgrounds. Use the same NPC anchor as service icons for wall visibility when WoW supplies a nameplate.
+- Replace boxed overhead service pictures with transparent service glyphs and keep the native green winged flight icon.
+
 ## 1.5.422 - 2026-11-29
 
 - Let the minimap walking line follow the full visible path through dense terrain, all the way to the edge. Stop the route overlay from changing native quest tracking, so quest areas and WaypointUI stay steady.

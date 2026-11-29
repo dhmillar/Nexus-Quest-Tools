@@ -189,10 +189,11 @@ for _,f in ipairs(frames)do
   end
  end
 end
-assert(counts.CheckButton>=25 and counts.Slider==8 and counts.EditBox==1 and counts.Button>=20 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
+assert(counts.CheckButton>=25 and counts.Slider==9 and counts.EditBox==1 and counts.Button>=20 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
 assert(captions["Show my position"] and captions["Mute target macro sounds"] and captions["Saved overrides"])
 assert(captions["Place primary macro"]:find("current enemy",1,true))
 assert(not controlsByName["Vendor name"] and controlsByName["Vendor icon"] and captions["Vendor Icons"]:find("original NPC name",1,true))
+assert(optionsByName["Overhead Quest Icons"] and controlsByName["Quest icon"].min==14 and controlsByName["Quest icon"].max==64)
 local friendlySlider=controlsByName["Name size"]
 assert(friendlySlider.kind=="Slider" and friendlySlider.min==0 and friendlySlider.max==26)
 AT.db.friendlyNames=true;AT.db.friendlyBars=true
