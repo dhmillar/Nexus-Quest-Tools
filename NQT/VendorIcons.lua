@@ -791,14 +791,26 @@ local function drawCompact(label,points,x,y,above,anchor,underBar)
 end
 local function syncNPCRaidMarker(row,token,plate,seen)
     if row.marker then row.marker:Hide() end
-    if not seen or type(SetRaidTargetIconTexture)~="function" then return end
+    if not seen then return end
     local index=safe(GetRaidTargetIndex,token)
-    if type(index)~="number" or index<1 or index>8 or index%1~=0 then return end
+    if type(index)~="number" or index<1 or index>8 or index%1~=0 then index=nil end
     local stock=field(plate,"UnitFrame") or plate
     local frame=field(stock,"RaidTargetFrame") or field(plate,"RaidTargetFrame") or stock
-    local source=field(frame,"RaidTargetIcon") or field(frame,"raidTargetIcon")
+    if frame~=stock and (safe(frame.IsForbidden,frame)==true or safe(frame.IsVisible or frame.IsShown,frame)==false) then return end
+    local source=field(frame,"RaidTargetIcon") or field(frame,"raidTargetIcon") or field(frame,"Icon") or field(frame,"icon")
         or field(stock,"RaidTargetIcon") or field(stock,"raidTargetIcon") or field(plate,"raidTargetIcon")
-    if not source and frame~=stock then source=frame end
+    if not source and frame~=stock then
+        local function findTexture(ok,...)
+            if not ok then return end
+            for i=1,math.min(select("#",...),12) do
+                local part=select(i,...)
+                if plain(part) and type(part)=="table" and safe(part.GetObjectType,part)=="Texture"
+                    and safe(part.IsVisible or part.IsShown,part)==true then return part end
+            end
+        end
+        if type(frame.GetRegions)=="function" then source=findTexture(pcall(frame.GetRegions,frame)) end
+        source=source or frame
+    end
     if not source or safe(source.IsForbidden,source)==true or safe(source.IsProtected,source)==true
         or not (safe(source.IsVisible or source.IsShown,source)==true or mutedStock[source]) then return end
     local alpha=safe(source.GetAlpha,source)
@@ -808,16 +820,40 @@ local function syncNPCRaidMarker(row,token,plate,seen)
         tex:SetPoint("BOTTOM",row.text,"TOP",0,3)
         tex:Hide()
         row.marker=tex
-        row.markerIndex,row.markerSize=nil,nil
+        row.markerSize=nil
     end
     local width=safe(source.GetWidth,source)
     local size=type(width)=="number" and width>0 and math.max(28,math.min(48,width*2)) or 36
     if size~=row.markerSize then row.marker:SetSize(size,size);row.markerSize=size end
-    if index~=row.markerIndex then
+    local painted=false
+    if index and type(SetRaidTargetIconTexture)=="function" then
         row.marker:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
-        if not pcall(SetRaidTargetIconTexture,row.marker,index) then return end
-        row.markerIndex=index
+        painted=pcall(SetRaidTargetIconTexture,row.marker,index)
     end
+    if not painted then
+        -- Forever can withhold the unit's raid index even though the stock
+        -- marker is visible. Copy only the active stock mark's art and UVs.
+        local atlas=safe(source.GetAtlas,source)
+        if type(atlas)=="string" and atlas~="" and type(row.marker.SetAtlas)=="function" then
+            local ok,result=pcall(row.marker.SetAtlas,row.marker,atlas,false)
+            painted=ok and result~=false
+        elseif type(source.GetTexCoord)=="function" then
+            local texture=safe(source.GetTexture,source)
+            if type(texture)~="string" and type(texture)~="number" then return end
+            local function copyUV(ok,...)
+                local count=select("#",...)
+                if not ok or count~=4 and count~=8 then return false end
+                for i=1,count do
+                    local value=select(i,...)
+                    if not plain(value) or type(value)~="number" or value<0 or value>1 or value~=value then return false end
+                end
+                if row.marker:SetTexture(texture)==false then return false end
+                return pcall(row.marker.SetTexCoord,row.marker,...)
+            end
+            painted=copyUV(pcall(source.GetTexCoord,source))
+        end
+    end
+    if not painted then return end
     muteDuplicate(source)
     if mutedStock[source] and safe(source.GetAlpha,source)==0 then
         seen[source]=true

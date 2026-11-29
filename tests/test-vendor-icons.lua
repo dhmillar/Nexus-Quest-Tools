@@ -674,6 +674,17 @@ do
     event:event("PLAYER_REGEN_ENABLED")
     assert(stockName.alpha==0 and raidIcon.alpha==0 and marker.shown)
     raidIndex=nil
+    local visible=true
+    local wrapper=stock.UnitFrame.RaidTargetFrame
+    wrapper.RaidTargetIcon=nil
+    wrapper.Icon=raidIcon
+    function wrapper:IsShown() return visible end
+    function raidIcon:GetTexture() return 137009 end
+    function raidIcon:GetTexCoord() return .75,1,0,.25 end
+    checkStock(4)
+    assert(marker.shown and marker.texture==137009 and #marker.uv==4 and marker.uv[1]==.75,
+        "a live stock marker can be positioned and drawn without a readable raid index")
+    visible=false
     checkStock(4)
     assert(not marker.shown and raidIcon.alpha==.8 and questMark.alpha==1)
     stockBar.alpha=.65

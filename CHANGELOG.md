@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.441 - 2026-11-29
+
+- Center existing friendly NPC raid markers using the stock icon art when WoW does not expose a readable marker number. Continue to leave quest marks, player plates, and protected plates alone.
+
 ## 1.5.440 - 2026-11-29
 
 - Center raid markers above friendly NPC names and make them about twice as large. Keep NQT names active in combat on friendly plates WoW still allows addons to edit.
