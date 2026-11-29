@@ -887,10 +887,20 @@ local function syncNPCRaidMarker(row,token,plate,seen,nativeSeen)
         if type(frame.GetRegions)=="function" then source=findTexture(pcall(frame.GetRegions,frame)) end
         source=source or frame
     end
-    if not source or safe(source.IsForbidden,source)==true or safe(source.IsProtected,source)==true
-        or not (safe(source.IsVisible or source.IsShown,source)==true or mutedStock[source]) then return end
-    local alpha=safe(source.GetAlpha,source)
-    if type(alpha)~="number" or alpha<=0 and not mutedStock[source] then return end
+    local function canMute(region)
+        if not region or safe(region.IsForbidden,region)==true or safe(region.IsProtected,region)==true
+            or type(region.SetAlpha)~="function" then return false end
+        if type(region.CanBeAccessedInContext)=="function" and safe(region.CanBeAccessedInContext,region)~=true then return false end
+        local alpha=safe(region.GetAlpha,region)
+        return type(alpha)=="number" and (alpha>0 or mutedStock[region]~=nil)
+    end
+    -- Like other replacement nameplates, keep drawing independent of stock
+    -- texture state. Hide only the verified native raid-marker container.
+    -- Its Forever template's child inherits its alpha.
+    local container=frame~=stock and frame~=plate and index and type(SetRaidTargetIconTexture)=="function"
+        and canMute(frame) and frame or nil
+    if not container and (not canMute(source)
+        or not (safe(source.IsVisible or source.IsShown,source)==true or mutedStock[source])) then return end
     if not row.marker then
         local tex=row.frame:CreateTexture(nil,"OVERLAY",nil,1)
         tex:SetPoint("BOTTOM",row.text,"TOP",0,3)
@@ -898,7 +908,7 @@ local function syncNPCRaidMarker(row,token,plate,seen,nativeSeen)
         row.marker=tex
         row.markerSize=nil
     end
-    local width=measurementAllowed(source) and safe(source.GetWidth,source)
+    local width=not container and measurementAllowed(source) and safe(source.GetWidth,source)
     local size=type(width)=="number" and width>0 and math.max(28,math.min(48,width*2)) or 44
     if size~=row.markerSize then row.marker:SetSize(size,size);row.markerSize=size end
     local painted=false
@@ -930,9 +940,10 @@ local function syncNPCRaidMarker(row,token,plate,seen,nativeSeen)
         end
     end
     if not painted then return end
-    muteDuplicate(source)
-    if mutedStock[source] and safe(source.GetAlpha,source)==0 then
-        seen[source]=true
+    local hidden=container or source
+    muteDuplicate(hidden)
+    if mutedStock[hidden] and safe(hidden.GetAlpha,hidden)==0 then
+        seen[hidden]=true
         row.marker:Show()
     end
 end

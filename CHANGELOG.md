@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.444 - 2026-11-29
+
+- Draw friendly NPC raid markers on NQT's own display and suppress the stock marker container where permitted. Do not depend on the stock texture's position or opacity.
+
 ## 1.5.443 - 2026-11-29
 
 - Avoid measuring or moving restricted Forever nameplate regions. Where the stock icon artwork can be hidden without restrictions, use the centered marker at twice the standard size without querying stock geometry.

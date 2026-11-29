@@ -730,6 +730,19 @@ do
         if f.shown and f.labels[1] and f.labels[1].text=="Marvon Rivetseeker" then visual=f.borders and f.borders[1] end
     end
     assert(visual and visual.shown and visual.raidIndex==7 and visual.w==44 and raidIcon.alpha==0)
+    -- Live Forever can restrict the marker child but still let the stock
+    -- marker container's alpha be set with no geometry queries.
+    wrapper.alpha=.95
+    function wrapper:GetAlpha() return self.alpha end
+    function wrapper:SetAlpha(v) self.alpha=v end
+    function raidIcon:IsProtected() return true end
+    raidIcon.alpha=.8
+    event:event("RAID_TARGET_UPDATE")
+    assert(visual.shown and visual.w==44 and visual.raidIndex==7 and wrapper.alpha==0 and raidIcon.alpha==.8)
+    assert(attempted==0 and questMark.alpha==1)
+    raidIndex=nil;visible=false
+    event:event("RAID_TARGET_UPDATE")
+    assert(not visual.shown and wrapper.alpha==.95,"unmark restores only the stock container")
     print("PASS stock friendly NPC name stays fixed; health bar and Forever level badge hide and restore")
     print("PASS fixed UIParent NPC names and subtitles remain the same at 3x camera scale; hover and restore work")
 end
