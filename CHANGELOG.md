@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.489 - 2026-11-29
+
+- Restore verified outdoor pin routes in Azshara while preserving faction safeguards at Valormok.
+
 ## 1.5.488 - 2026-11-29
 
 - Restore verified outdoor pin routes in Wetlands and Loch Modan without routing through hostile Menethil Harbor.

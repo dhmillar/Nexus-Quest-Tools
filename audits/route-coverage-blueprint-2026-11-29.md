@@ -121,3 +121,7 @@ For one narrowly scoped pair of 71139 endpoint cells, signed dry corridor eviden
 ### v1.5.488: Wetlands and Loch Modan native-pin links
 
 Nine build-71139 outdoor walking links restore 70 of 72 scoped pin replays through both renderers while preserving their exact pins. Two hostile-faction Menethil Harbor cases remain blocked. The staged A/B kept all 536 previous outcomes unchanged. This does not establish zone-wide coverage.
+
+### v1.5.489: Azshara native-pin links
+
+Seven verified outdoor links restore 56 of 60 scoped pin replays across both map layers. Four hostile Valormok approaches remain blocked. All 608 earlier replays stayed unchanged. Several sampled coastal pockets still have no verified connector to the main graph.
