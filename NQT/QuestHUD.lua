@@ -2473,17 +2473,21 @@ local function arrange()
     hud.search:SetShown(searchOpen)
     hud.searchToggle:SetShown(not searchOpen)
     hud.searchToggle:SetHeight(hud.search:GetHeight())
+    hud.resumeAuto:SetShown(not searchOpen)
+    hud.resumeAuto:SetHeight(hud.search:GetHeight())
     hud.searchClear:SetShown(searchOpen and hasText)
     hud.searchHint:SetShown(not hasText)
     local r,g,b=unpack(a.ink)
     hud.searchToggle.icon:SetVertexColor(r,g,b)
+    hud.resumeAuto.icon:SetVertexColor(r,g,b)
     color(hud.searchToggle.fill,a.map and .22 or .10,a.map and .14 or .15,a.map and .075 or .18,.96)
+    color(hud.resumeAuto.fill,a.map and .22 or .10,a.map and .14 or .15,a.map and .075 or .18,.96)
     color(hud.searchClear.fill,a.map and .22 or .10,a.map and .14 or .15,a.map and .075 or .18,.96)
     -- The label owns the header row. The expanded input gets its own row below.
     local searchSpace=searchOpen and (hud.search:GetHeight()+6) or 0
     local headerSpace=toolbarOpen and 0 or 22
     local contentShift=headerSpace-searchSpace
-    local titleGutter=searchOpen and 0 or hud.searchToggle:GetWidth()+6
+    local titleGutter=searchOpen and 0 or hud.searchToggle:GetWidth()+hud.resumeAuto:GetWidth()+10
     hud.zoneName:SetWidth(math.max(1,hud:GetWidth()-26-titleGutter))
     hud.zoneName:ClearAllPoints()
     hud.zoneName:SetPoint("TOPLEFT",hud.body,"TOPLEFT",13,-58+headerSpace)
@@ -3192,9 +3196,34 @@ function AT.InitQuestHUD()
         self.fill:SetAlpha(1)
         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
+    local function hideAutoTip(self)
+        self.fill:SetAlpha(1)
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end
+    local resumeAuto=button(body,"",0,0,26,28,function(self)
+        hideAutoTip(self)
+        if call(AT.ResumeNearestQuestTracking) then pushRefresh() end
+    end)
+    resumeAuto:ClearAllPoints()
+    resumeAuto:SetPoint("RIGHT",openSearch,"LEFT",-4,0)
+    local arrow=resumeAuto:CreateTexture(nil,"ARTWORK")
+    arrow:SetSize(16,16);arrow:SetPoint("CENTER")
+    arrow:SetTexture("Interface\\AddOns\\NQT\\ResumeAuto.tga")
+    resumeAuto.icon=arrow
+    resumeAuto:SetScript("OnEnter",function(self)
+        self.fill:SetAlpha(.72)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
+        GameTooltip:SetText("Resume automatic tracking")
+        GameTooltip:AddLine("Focuses the closest eligible quest. Map pins stay active; quest order pauses until edited.",.78,.89,.90,true)
+        GameTooltip:Show()
+    end)
+    resumeAuto:SetScript("OnLeave",hideAutoTip)
+    resumeAuto:SetScript("OnHide",hideAutoTip)
+    hud.resumeAuto=resumeAuto
     local clearSearch=button(search,"X",0,0,25,23,function() search:SetText("") end)
     clearSearch:ClearAllPoints();clearSearch:SetPoint("RIGHT",search,"RIGHT",-3,0)
-    for _,control in ipairs({openSearch,clearSearch}) do
+    for _,control in ipairs({openSearch,resumeAuto,clearSearch}) do
         control:RegisterForClicks("LeftButtonUp")
         if control.SetFrameLevel and search.GetFrameLevel then control:SetFrameLevel(search:GetFrameLevel()+1) end
     end

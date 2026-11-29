@@ -1516,12 +1516,31 @@ do
     AT.BrowseQuestHUD(nil)
     local nav=C_SuperTrack.GetSuperTrackedQuestID()
     find("Zones")
-    local toggle,clear
+    local toggle,clear,reset
     for _,o in ipairs(objs) do
         if o.icon and o.anchor and o.anchor[5]==-57 then toggle=o end
         if o.kind=="Button" and o.parent==search then clear=o end
+        if o.icon and type(o.icon.texture)=="string" and o.icon.texture:find("ResumeAuto.tga",1,true) then reset=o end
     end
-    assert(toggle and clear and toggle.shown and not search.shown and not clear.shown)
+    assert(toggle and clear and reset and reset.shown and toggle.shown and not search.shown and not clear.shown)
+    assert(reset.points.RIGHT[2]==toggle and reset.points.RIGHT[3]=="LEFT" and reset.points.RIGHT[4]==-4)
+    assert(reset.h==toggle.h)
+    local priorResume,priorTooltip=AT.ResumeNearestQuestTracking,GameTooltip
+    local clicked=0
+    AT.ResumeNearestQuestTracking=function()clicked=clicked+1;return true end
+    GameTooltip={
+        SetOwner=function(self,owner)self.owner=owner end,
+        SetText=function(self,caption)self.caption=caption end,
+        AddLine=function(self,detail)self.detail=detail end,
+        IsOwned=function(self,owner)return self.owner==owner end,
+        Show=function(self)self.shown=true end,
+        Hide=function(self)self.shown=false;self.owner=nil end,
+    }
+    reset.scripts.OnEnter(reset)
+    assert(GameTooltip.shown and GameTooltip.caption=="Resume automatic tracking" and GameTooltip.detail:find("Map pins",1,true))
+    reset.scripts.OnClick(reset,"LeftButton")
+    assert(clicked==1 and not GameTooltip.shown and not search.shown)
+    AT.ResumeNearestQuestTracking,GameTooltip=priorResume,priorTooltip
     local heading=find("Stranglethorn Vale")
     local title; for _, f in ipairs(assert(heading).child) do if f:GetText()=="Stranglethorn Vale" then title=f end end; assert(title)
     local body=search.parent
@@ -1546,11 +1565,11 @@ do
         AT.db.questHUDFontOffset=5
         for _,width in ipairs({358,414,630}) do
             panel:SetWidth(width); AT.RefreshQuestHUD()
-            assert(title:GetWidth()==width-26-toggle:GetWidth()-6)
-            assert(13+title:GetWidth()+6==width-13-toggle:GetWidth())
+            assert(title:GetWidth()==width-26-toggle:GetWidth()-reset:GetWidth()-10)
+            assert(13+title:GetWidth()+6==width-13-toggle:GetWidth()-reset:GetWidth()-4)
             assert(title:GetUnboundedStringWidth()<=title:GetWidth(),"Stranglethorn Vale must fit at minimum width and largest test font")
             toggle.scripts.OnClick(toggle)
-            assert(search.shown and search.focused and not toggle.shown and not clear.shown)
+            assert(search.shown and search.focused and not toggle.shown and not reset.shown and not clear.shown)
             assert(title:GetText()=="Stranglethorn Vale" and title:GetWidth()==width-26)
             assert(82+search:GetHeight()+6 == -count.points.TOPRIGHT[5])
             assert(-scroll.points.TOPLEFT[5] == 102+search:GetHeight()+6)

@@ -109,6 +109,7 @@ end
 function AT.ResetTrackingOrder()
     if type(AT.char) ~= "table" then return false end
     AT.char.trackingOrder = {}
+    AT.char.questOrderPaused = nil
     AT.RefreshQuests()
     orderChanged()
     return true
@@ -120,6 +121,7 @@ function AT.ToggleQuestTrackingOrder(id)
     local position = AT.GetQuestOrderPosition(id)
     if position then
         table.remove(order, position)
+        AT.char.questOrderPaused = nil
         AT.RefreshQuests()
         orderChanged()
         return true, "removed"
@@ -129,6 +131,7 @@ function AT.ToggleQuestTrackingOrder(id)
     if call(Q and Q.IsOnQuest, id) == false then return false, "invalid" end
     if #order >= ORDER_LIMIT then return false, "full" end
     order[#order + 1] = id
+    AT.char.questOrderPaused = nil
     AT.RefreshQuests()
     orderChanged()
     return true, "added", AT.GetQuestOrderPosition(id)
@@ -147,7 +150,8 @@ local function nextOrderedQuest()
         end
     end
     if changed then orderChanged() end
-    return order[1]
+    if not order[1] then AT.char.questOrderPaused=nil end
+    if not AT.char.questOrderPaused then return order[1] end
 end
 local function getSuper()
     return S and call(S.GetSuperTrackedQuestID)
@@ -682,6 +686,20 @@ function AT.ToggleQuestHUDManualFocus(id)
     return true
 end
 
+function AT.ResumeNearestQuestTracking()
+    if not Q or not AT.db or not AT.db.enabled then return false end
+    local order=trackingOrder()
+    if order and #order>0 then AT.char.questOrderPaused=true end
+    if manualHUDQuest then retiringManual=manualHUDQuest end
+    manualHUDQuest,manualWasReady,manualFromMap,restoreMapQuestOnce=nil,nil,nil,nil
+    AT.db.autoFocus=true
+    -- RefreshQuests defers native changes in combat or while a pin owns routing.
+    AT.RefreshQuests()
+    if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
+    if AT.RefreshOptions then AT.RefreshOptions() end
+    return true
+end
+
 -- Record actual map clicks separately from Blizzard's transient map details
 -- selection; closing the map must not cancel explicit navigation.
 function AT.FocusQuestFromWorldMap(id)
@@ -824,7 +842,7 @@ function AT.GetQuestNavigationID()
     local manual=AT.GetQuestHUDManualFocus()
     if manual then return manual,"hud" end
     local order = trackingOrder()
-    for i=1,order and math.min(#order, ORDER_LIMIT) or 0 do
+    for i=1,order and not AT.char.questOrderPaused and math.min(#order, ORDER_LIMIT) or 0 do
         local id = order[i]
         if validID(id) and not AT.IsQuestExcluded(id) and not completed(id)
             and call(Q.IsOnQuest,id) ~= false then return id,"order" end

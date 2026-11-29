@@ -127,3 +127,36 @@ assert(not selected and AT.GetWalkingNavigationID()==-1 and C_Map.GetUserWaypoin
 C_Map.ClearUserWaypoint=function()waypoint=nil end
 assert(AT.ClearNavigationWaypoint() and AT.GetWalkingNavigationID()==12)
 print("PASS placed waypoint wins during native auto-focus and quest clicks, then resumes the requested quest when cleared")
+
+-- Reset from a map click while the map is open, before the close repair can
+-- restore a manually selected turn-in. Reacquire the nearest eligible quest.
+ready[11]=nil
+open=true
+assert(AT.FocusQuestFromWorldMap(12))
+AT.db.autoFocus=false
+local refreshes=0
+AT.RefreshQuestRoute=function() refreshes=refreshes+1 end
+assert(AT.ResumeNearestQuestTracking())
+assert(AT.db.autoFocus and not AT.GetQuestHUDManualFocus() and refreshes==1)
+normal()
+open=false;current=0
+AT.RefreshQuests()
+assert(current==0 and AT.GetQuestNavigationID()==11,"map close must not resurrect retired manual tracking")
+
+-- Click with a real selected user waypoint and a pending combat transition.
+-- Native changes defer; the waypoint itself is never cleared or deselected.
+assert(AT.FocusQuestFromWorldMap(12))
+local nc=#tasks
+waypoint={uiMapID=1,position={GetXY=function()return .7,.8 end}}
+selected=true
+local combat=true
+InCombatLockdown=function()return combat end
+local oldCurrent=current
+assert(AT.ResumeNearestQuestTracking() and not AT.GetQuestHUDManualFocus())
+assert(current==oldCurrent and selected and C_Map.GetUserWaypoint()==waypoint and #tasks==nc)
+combat=false
+AT.RefreshQuests()
+assert(selected and select(2,AT.GetWalkingNavigationID())=="waypoint")
+assert(AT.ClearNavigationWaypoint())
+AT.RefreshQuests();normal()
+print("PASS resume nearest clears map and HUD intent, leaves native waypoint alone, and defers combat writes")

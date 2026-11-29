@@ -22,6 +22,8 @@ Enable **Dungeon Finder > Enable Dungeon Finder Tools** in NQT Settings, then op
 
 ### Rank Quest
 
+Click the circular arrow just left of Search to resume tracking the closest eligible quest. It clears a manual quest selection and pauses a numbered quest order without deleting it (Ctrl-click a quest title to edit and resume the order). Your active map pin still takes priority until cleared.
+
 Rank Quest displays the XP reward to the right of the quest name when the game reports it (for example, 850 XP or 1.2k XP).
 
 - **A customizable floating quest log.** Filter by current zone, any zone, current dungeon, or all dungeons. Search the entire held quest log by quest title, area, dungeon, or objective. Collapse groups to keep the log tidy. Choose the compact Minimal or Map theme, adjust font size with − and +, and move, resize, or collapse the panel.

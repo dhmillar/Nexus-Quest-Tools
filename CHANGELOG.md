@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.501 - 2026-11-29
+
+- Add a circular arrow beside Rank Quest search to resume tracking the closest eligible quest. It pauses numbered quest order without deleting it and leaves active map pins alone.
+
 ## 1.5.500 - 2026-11-29
 
 - Restore existing Rank Quest drop percentages when item names are uncached and the game provides the exact matching objective record. No drop rates were changed.
