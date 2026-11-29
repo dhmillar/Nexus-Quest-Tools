@@ -175,10 +175,13 @@ route(good[1],"Alliance",1873.721)
 local noPlate={"Unsupported Mulgore crossing",1412,-3428.7,-137.1,103.1875228881836,1444,-3672.3,211.1}
 blank(noPlate,"unreachable","Horde")
 local data=AT.NQTDB.MapPinDryLinks[1]
-local n=#data.rows
-local gate=table.remove(data.rows)
+local n
+for i,t in ipairs(data.rows) do
+ if t[1]==-511 and t[2]==4 and t[3]==-505 and t[4]==5 and t[7][1]==979 and t[7][2]==8123 then n=i;break end
+end
+local gate=table.remove(data.rows,assert(n))
 blank(good[1],"unreachable","Horde")
-data.rows[n]=gate
+table.insert(data.rows,n,gate)
 clientBuild="71037"
 blank(good[1],"unreachable","Horde")
 clientBuild="71139"

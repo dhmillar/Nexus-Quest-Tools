@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.466 - 2026-11-29
+
+- Restore walking coverage at verified northern pin sites in Winterspring and Hyjal and for the Breaking the Keystone objective and return.
+
 ## 1.5.465 - 2026-11-29
 
 - Keep the world map safe when no route is active, add clickable Muisek quest targets, and restore verified native pin routes in Feralas and around Undercity.
