@@ -90,3 +90,7 @@ Separate objective data restores tested walks for quests #38, #633, #94897, #793
 
 - Added tested objective routing for #38 (three additional ingredients), #342 (two pages), #126, #630, #921, #4505, #8554, #93747 (three distinct objectives), and #95611. For the two targeted-use quests #921 and #4505, the result is a verified nearby approach and requires the correct quest item in the bag. Historical coordinates use recorded credit/source matches and stable objective IDs, not new observations on the current build.
 - Added a narrowly verified Horde turn-in for #5724 in Thunder Bluff. Only this quest may use the vetted nearby observation cluster for the exact same actor, chart, and faction. Stock markers remain higher priority. Other floors and moving or conflicting actors remain excluded.
+
+### v1.5.482: Ratchet and Alterac objectives
+
+Miner's Fortune (#896) now has verified dry objective routing from a recorded Ratchet origin to the Venture Co. Overseer area (2,410.77 yards in that replay). The Wharfmaster turn-in is still off the walking mesh; its existing waypoint is unchanged. Elixir of Suffering (#496, slot 2) can reach the verified Alterac collection point locally in 27.18 yards. The earlier Hillsbrad route and safe readied turn-in approach still pass unchanged.

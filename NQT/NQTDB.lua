@@ -8871,7 +8871,8 @@ refs[552][1]=refs[552][1] or {"item",3708,1,{{1424,0.4638,0.3302}},nil,380523}
 refs[4292]=refs[4292] or {}
 refs[4292][1]=refs[4292][1] or {"item",11510,1,{{1449,0.7909,0.5003}},nil,383244}
 refs[496]=refs[496] or {}
-refs[496][2]=refs[496][2] or {"item",3477,1,{{1424,0.6533,0.0625}},nil,380600}
+-- Exact 70888 Giant Moss Creeper (2349) corpse item and quest credit in Alterac; record unchanged in 71139.
+refs[496][2]=refs[496][2] or {"item",3477,1,{{1424,0.6533,0.0625},{1416,.1777,.9015}},nil,380600}
 end
 
 -- Numerically exact observed objective credit, same floor and map.
@@ -9076,4 +9077,13 @@ db.ExactDuplicateApproaches[93747]=db.ExactDuplicateApproaches[93747] or {}
 db.ExactDuplicateApproaches[93747][1]={"monster",262036,1,{{2482,.6644,.7875}},nil,474450}
 db.ExactDuplicateApproaches[93747][2]={"monster",266887,1,{{2482,.6287,.8263}},nil,474452}
 db.ExactDuplicateApproaches[93747][3]={"monster",266886,1,{{2482,.6646,.8315}},nil,474451}
+end
+
+-- Efficient Games CC BY 4.0: exact 70862 quest-conditioned corpse and
+-- objective credit for quest 896 with Overseer 3286; same objective in 71139.
+-- Separately sighted dry Overseer positions near the same mine.
+do
+local refs=db.ExactDuplicateApproaches
+refs[896]=refs[896] or {}
+refs[896][1]=refs[896][1] or {"item",5097,1,{{1413,.6156,.0553},{1413,.6188,.0535},{1413,.6167,.0494},{1413,.6153,.0452},{1413,.6188,.0312}},nil,380720}
 end

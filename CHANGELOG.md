@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.482 - 2026-11-29
+
+- Restore two verified objective routes in Ratchet and Alterac without moving the existing turn-ins.
+
 ## 1.5.481 - 2026-11-29
 
 - Add verified objective routing for nine quests and a verified local hand-in for Returning the Lost Satchel.
