@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.495 - 2026-11-29
+
+- Restore verified native-pin routes in the Thousand Needles lower ravine without inventing a lift or plateau crossing.
+
 ## 1.5.494 - 2026-11-29
 
 - Bundle verified Shortest Path Forever 1.51.1 navigation data without a runtime dependency; preserve existing routes and add two lower Mount Hyjal connections.

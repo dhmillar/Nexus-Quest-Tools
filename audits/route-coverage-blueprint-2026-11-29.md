@@ -167,3 +167,7 @@ This result is a test of NQT's reduced import, not a test of the upstream app. T
 - All 284 native-pin fixtures and 2,000 caller results (1,000 paired native/standalone cases) are byte-identical after stable-label migration. This retains all eight Durotar and Stonetalon passes lost in the initial import. Audit of the 151 previously shipped contour records found their existing anchor masks, heights and component requirements preserved.
 - Lower Mount Hyjal gains two separately signed dry connections. Forty affected pin cases pass on both map layers. Four attempts to cross a separate 285-yard ridge remain blocked; a similar projected location is not evidence of a walkable path.
 - The full upstream router solves the four critical directions with independent heights, but its initial Durotar return used a directed drop and not all exported edges pass NQT's reciprocal, dry checks. Those paths were not copied. Scrimshank replay also returned very different routes from the same XY when height was omitted versus the actual deep floor. The cave remains gated pending a verified live floor discriminator or a reliable movement-conditioned implementation.
+
+### v1.5.495: Thousand Needles lower ravine
+
+Verified a 156.25-yard reciprocal lower-ravine connection on the current outdoor chart. Twenty formerly unreachable pin fixtures now draw on both maps without moving the selected pin. The 284 previous broad replay outcomes are unchanged. Four plateau/lift controls still fail as intended; the evidence does not support a dry connection across the elevation break.
