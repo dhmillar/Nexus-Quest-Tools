@@ -1,6 +1,8 @@
 # Changelog
 
-## 1.5.446 - 2026-11-29
+## 1.5.447 - 2026-11-29
+
+- Remove NPC hover reactions: keep one steady label across native name swaps and tint changes. Draw the raid marker above the name without changing Blizzard’s marker layout.
 
 - Remove hover resizing from friendly NPC names. Verify native raid-marker placement before treating it as successful, allowing the custom marker fallback when the client ignores a layout change.
 

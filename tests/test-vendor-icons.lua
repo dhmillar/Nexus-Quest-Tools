@@ -10,14 +10,14 @@ UIParent={}
 local function no()end
 local function texture()
     return {SetSize=function(self,w,h)self.w,self.h=w,h end,SetPoint=function(self,edge,owner,point,x,y)self.point={edge,owner,point,x,y}end,
-        ClearAllPoints=no,SetTexCoord=function(self,...)self.uv={...}end,SetVertexColor=function(self,...)self.tint={...}end,SetColorTexture=no,SetTextColor=no,
+        ClearAllPoints=no,SetTexCoord=function(self,...)self.uv={...}end,SetVertexColor=function(self,...)self.tint={...}end,SetColorTexture=no,SetTextColor=function(self,...)self.color={...}end,
         SetFont=function(self,_,sz)self.fontSize=sz end,SetText=function(self,s)self.text=s end,
-        Show=function(self)self.shown=true end,Hide=function(self)self.shown=false end,
+        Show=function(self)self.shown=true end,Hide=function(self)self.shown=false end,IsShown=function(self)return self.shown end,
         SetTexture=function(self,value)self.texture=value;return true end}
 end
 function CreateFrame(_,_,parent)
     local f={parent=parent,SetPoint=function(self,_,owner) if owner then self.anchor=owner;overlays[owner]=self end end,ClearAllPoints=no,EnableMouse=no,SetFrameLevel=no,SetSize=no,arts={},RegisterEvent=no,
-        Show=function(self)self.shown=true end,Hide=function(self)self.shown=false end,
+        Show=function(self)self.shown=true end,Hide=function(self)self.shown=false end,IsShown=function(self)return self.shown end,
         CreateTexture=function(self,_,kind)local t=texture();if kind=="ARTWORK" then self.arts[#self.arts+1]=t else self.borders=self.borders or {};self.borders[#self.borders+1]=t end;return t end,
         CreateFontString=function(self)
           local t=texture();self.labels=self.labels or {};self.labels[#self.labels+1]=t;return t
@@ -455,6 +455,8 @@ do
         local btn=baseCreate(ty,name,parent)
         btn.attrs={};btn.scripts={}
         function btn:SetFrameStrata() end
+        function btn:SetMouseClickEnabled(value) self.mouseClick=value end
+        function btn:SetMouseMotionEnabled(value) self.mouseMotion=value end
         function btn:RegisterForClicks(...) self.clicks={...} end
         function btn:SetAttribute(k,v) self.attrs[k]=v end
         function btn:SetScript(k,fn) self.scripts[k]=fn end
@@ -464,6 +466,7 @@ do
     function RegisterStateDriver(btn,state,condition)
         assert(state=="nqtnpccombat" and condition=="[combat] locked; free")
         assert(btn.attrs["_onstate-nqtnpccombat"]:match('self:Hide'))
+        assert(btn.mouseClick==true and btn.mouseMotion==false,"icon stays clickable without hover focus")
     end
     function SpellIsTargeting() return false end
     function CursorHasItem() return false end
@@ -649,12 +652,25 @@ do
     end
     checkStock(1)
     checkStock(4)
+    local hoverLabel=native("Marvon Rivetseeker",34,"OUTLINE")
+    function stockName:GetTextColor() return .2,.8,.1 end
+    local function activeName()
+        for _,f in ipairs(frames) do
+            if f.shown and f.labels[1] and f.labels[1].text=="Marvon Rivetseeker" then return f.labels[1] end
+        end
+    end
+    checkStock(4)
+    local fixedName=activeName()
     function stockName:IsShown() return false end
-    checkStock(4)
-    checkStock(4)
-    event:update(.15)
-    assert(stockName.alpha==.8,"a sustained native hide restores the stock name instead of drawing stale text")
+    stock.CurrentUnitNameString=hoverLabel
+    function stockName:GetTextColor() return 1,1,1 end
+    for i=1,10 do
+        checkStock(4)
+        assert(activeName()==fixedName and fixedName.color[1]==.2 and hoverLabel.alpha==0,
+            "native hover name swap, visibility and tint must not break or restyle the NQT label")
+    end
     function stockName:IsShown() return true end
+    stock.CurrentUnitNameString=nil
     checkStock(4)
     raidIndex=4
     event:event("RAID_TARGET_UPDATE")
@@ -663,7 +679,7 @@ do
     for _,f in ipairs(frames) do
         if f.shown and f.labels[1] and f.labels[1].text=="Marvon Rivetseeker" then
             marker=f.borders and f.borders[1]
-            assert(marker and marker.shown and marker.w==36 and marker.h==36 and marker.raidIndex==4)
+            assert(marker and marker.shown and marker.w==44 and marker.h==44 and marker.raidIndex==4)
             assert(marker.point[1]=="BOTTOM" and marker.point[2]==f.labels[1] and marker.point[3]=="TOP" and marker.point[4]==0)
         end
     end
@@ -679,6 +695,9 @@ do
     assert(stockName.alpha==.75 and raidIcon.alpha==.8 and not marker.shown,"leave protected combat plates stock")
     combat=false
     event:event("PLAYER_REGEN_ENABLED")
+    for _,f in ipairs(frames) do
+        if f.shown and f.labels[1]==activeName() then marker=f.borders and f.borders[1] end
+    end
     assert(stockName.alpha==0 and raidIcon.alpha==0 and marker.shown)
     raidIndex=nil
     local visible=true
@@ -708,13 +727,9 @@ do
     function wrapper:SetSize(w,h) self.w,self.h=w,h end
     visible=true
     event:event("RAID_TARGET_UPDATE")
-    assert(wrapper.w==44 and wrapper.h==44 and wrapper.points[1][1]=="BOTTOM" and wrapper.points[1][3]=="TOP")
-    assert(wrapper.points[1][2].text=="Marvon Rivetseeker" and wrapper.points[1][4]==0)
-    assert(not marker.shown and raidIcon.alpha==.8,"preserve client-owned art; no duplicate")
-    wrapper.points={rawPoint} -- stock renderer reapplies left placement
-    wrapper.w,wrapper.h=22,22
-    checkStock(4)
-    assert(wrapper.w==44 and wrapper.points[1][1]=="BOTTOM")
+    assert(wrapper.w==22 and wrapper.h==22 and wrapper.points[1]==rawPoint,
+        "the native marker must never be resized or reanchored in the stock layout")
+    assert(marker.shown and raidIcon.alpha==0 and marker.w==44)
     stockBar.alpha=.65
     checkStock(.5)
     event:event("NAME_PLATE_UNIT_REMOVED",marvon)
@@ -729,7 +744,7 @@ do
     event:event("NAME_PLATE_UNIT_ADDED",marvon)
     event:event("RAID_TARGET_UPDATE")
     assert(wrapper.w==22 and wrapper.points[1][1]=="RIGHT" and raidIcon.alpha==0,
-        "a silently ignored native anchor restores stock geometry and uses the custom marker")
+        "draw the centered replacement without touching native geometry")
     local attempted=0
     function wrapper:IsAnchoringRestricted() return true end
     function wrapper:GetPoint() attempted=attempted+1;error("Can't measure restricted regions") end

@@ -539,20 +539,24 @@ end
 -- Plater can switch between multiple strings on the same plate. Follow its
 -- active string first, then verified aliases; never select an unrelated region.
 local nameKeys={"CurrentUnitNameString","ActorNameSpecial","name","Name","NameText","nameText","unitName","UnitName","NameFontString"}
-local function stockNameRegion(entry,collect)
+local function stockNameRegion(entry,collect,stable)
     local plate=entry.plate
     local wanted=clean(entry.labelName)
     if wanted=="" then return end
     local first
     local function accept(label)
+        local owned=stable and label==entry.lastName and compactLabels[label]
         if type(label)~="table" or safe(label.IsForbidden,label)==true
-            or safe(label.IsVisible or label.IsShown,label)~=true
+            or not owned and safe(label.IsVisible or label.IsShown,label)~=true
             or safe(label.GetAlpha,label)==0 and not compactLabels[label] and not mutedStock[label]
             or clean(safe(label.GetText,label))~=wanted then return end
         if not first then first=label end
         if collect then collect[label]=true end
         return true
     end
+    -- Keep the same visual when native hover switches or hides its font string.
+    -- The caller has already verified this plate and NPC are still live.
+    if stable and entry.lastName then accept(entry.lastName) end
     if accept(field(plate,"CurrentUnitNameString")) and not collect then return first end
     local stock=field(plate,"UnitFrame") or plate
     local custom=field(plate,"unitFramePlater") or field(plate,"unitFrame") or plate
@@ -688,6 +692,7 @@ local function releaseCompact(label)
     row.frame:Hide()
     if row.marker then row.marker:Hide() end
     row.text:ClearAllPoints()
+    row.colorSource=nil
     freeLabels[#freeLabels+1]=row
     compactLabels[label]=nil
 end
@@ -761,10 +766,11 @@ local function drawCompact(label,points,x,y,above,anchor,underBar)
         row.points,row.path,row.flags=points,path,flags
     end
     if row.caption~=caption then row.text:SetText(caption);row.caption=caption end
-    if type(label.GetTextColor)=="function" then
+    if row.colorSource~=label and type(label.GetTextColor)=="function" then
         local color,r,g,b=pcall(label.GetTextColor,label)
         if color and plain(r) and plain(g) and plain(b) and type(r)=="number" and type(g)=="number" and type(b)=="number" then
             row.text:SetTextColor(r,g,b)
+            row.colorSource=label
         end
     end
     if alpha>0 then
@@ -779,89 +785,14 @@ local function drawCompact(label,points,x,y,above,anchor,underBar)
     row.frame:Show()
     return row.text
 end
--- Forever lays out the native RaidTargetFrame separately from its artwork.
--- Move that container so the client's own show/hide and sprite updates keep working.
-local nativeRaidMarks=setmetatable({},{__mode="k"})
-local function raidPoint(frame,index)
-    local ok,a,b,c,x,y=pcall(frame.GetPoint,frame,index)
-    if ok and plain(a) and plain(b) and plain(c) and plain(x) and plain(y)
-        and type(a)=="string" and type(c)=="string" and type(x)=="number" and type(y)=="number" then
-        return {a,b,c,x,y}
-    end
-end
-local function setRaidPoints(frame,points)
-    frame:ClearAllPoints()
-    for _,point in ipairs(points) do frame:SetPoint(point[1],point[2],point[3],point[4],point[5]) end
-end
-local function tryNativeRaidMark(frame,label,seen)
-    if not measurementAllowed(frame) or safe(frame.IsForbidden,frame)==true or safe(frame.IsProtected,frame)==true
-        or type(frame.ClearAllPoints)~="function" or type(frame.SetPoint)~="function"
-        or type(frame.GetPoint)~="function" or type(frame.SetSize)~="function" then return false end
-    local width,height=safe(frame.GetWidth,frame),safe(frame.GetHeight,frame)
-    local count=safe(frame.GetNumPoints,frame)
-    if type(width)~="number" or width<=0 or width>64 or type(height)~="number" or height<=0 or height>64
-        or type(count)~="number" or count<1 or count>4 then return false end
-    local first=raidPoint(frame,1)
-    if not first then return false end
-    local old=nativeRaidMarks[frame]
-    local ours=old and count==1 and first[1]=="BOTTOM" and first[2]==old.label
-        and first[3]=="TOP" and first[4]==0 and first[5]==3
-    if ours and label==old.label and width==old.appliedW and height==old.appliedH then
-        seen[frame]=true
-        return true
-    end
-    local current={first}
-    for i=2,count do
-        current[i]=raidPoint(frame,i)
-        if not current[i] then return false end
-    end
-    local points=ours and old.points or current
-    local w=old and width==old.appliedW and old.width or width
-    local h=old and height==old.appliedH and old.height or height
-    local aw,ah=math.min(48,w*2),math.min(48,h*2)
-    if not ours or old.label~=label or width~=aw or height~=ah then
-        local ok=pcall(function()
-            setRaidPoints(frame,{{"BOTTOM",label,"TOP",0,3}})
-            frame:SetSize(aw,ah)
-        end)
-        local actual=ok and raidPoint(frame,1)
-        -- Some layouts silently discard an anchor or resize. Do not mark
-        -- native placement successful unless the frame took both changes.
-        if not actual or actual[1]~="BOTTOM" or actual[2]~=label or actual[3]~="TOP"
-            or math.abs(actual[4])>.01 or math.abs(actual[5]-3)>.01
-            or safe(frame.GetWidth,frame)~=aw or safe(frame.GetHeight,frame)~=ah then
-            pcall(setRaidPoints,frame,current)
-            pcall(frame.SetSize,frame,width,height)
-            return false
-        end
-    end
-    nativeRaidMarks[frame]={points=points,width=w,height=h,appliedW=aw,appliedH=ah,label=label}
-    seen[frame]=true
-    return true
-end
-local function restoreNativeRaidMarks(seen)
-    for frame,state in pairs(nativeRaidMarks) do
-        if not seen[frame] and measurementAllowed(frame) and safe(frame.IsForbidden,frame)~=true and safe(frame.IsProtected,frame)~=true then
-            local point=raidPoint(frame,1)
-            if point and point[1]=="BOTTOM" and point[2]==state.label and point[3]=="TOP" and point[4]==0 and point[5]==3 then
-                pcall(setRaidPoints,frame,state.points)
-            end
-            if safe(frame.GetWidth,frame)==state.appliedW and safe(frame.GetHeight,frame)==state.appliedH then
-                pcall(frame.SetSize,frame,state.width,state.height)
-            end
-            nativeRaidMarks[frame]=nil
-        end
-    end
-end
-local function syncNPCRaidMarker(row,token,plate,seen,nativeSeen)
-    if row.marker then row.marker:Hide() end
-    if not seen then return end
+local function syncNPCRaidMarker(row,token,plate,seen)
+    if not seen then if row.marker then row.marker:Hide() end;return end
+    local function clearMarker() if row.marker then row.marker:Hide() end end
     local index=safe(GetRaidTargetIndex,token)
     if type(index)~="number" or index<1 or index>8 or index%1~=0 then index=nil end
     local stock=field(plate,"UnitFrame") or plate
     local frame=field(stock,"RaidTargetFrame") or field(plate,"RaidTargetFrame") or stock
-    if frame~=stock and tryNativeRaidMark(frame,row.text,nativeSeen) then return end
-    if frame~=stock and (safe(frame.IsForbidden,frame)==true or safe(frame.IsVisible or frame.IsShown,frame)==false) then return end
+    if frame~=stock and (safe(frame.IsForbidden,frame)==true or safe(frame.IsVisible or frame.IsShown,frame)==false) and not index then return clearMarker() end
     local source=field(frame,"RaidTargetIcon") or field(frame,"raidTargetIcon") or field(frame,"Icon") or field(frame,"icon")
         or field(stock,"RaidTargetIcon") or field(stock,"raidTargetIcon") or field(plate,"raidTargetIcon")
     if not source and frame~=stock then
@@ -873,7 +804,7 @@ local function syncNPCRaidMarker(row,token,plate,seen,nativeSeen)
                     and safe(part.IsVisible or part.IsShown,part)==true then return part end
             end
         end
-        if type(frame.GetRegions)=="function" then source=findTexture(pcall(frame.GetRegions,frame)) end
+        if safe(frame.IsForbidden,frame)~=true and type(frame.GetRegions)=="function" then source=findTexture(pcall(frame.GetRegions,frame)) end
         source=source or frame
     end
     local function canMute(region)
@@ -889,7 +820,7 @@ local function syncNPCRaidMarker(row,token,plate,seen,nativeSeen)
     local container=frame~=stock and frame~=plate and index and type(SetRaidTargetIconTexture)=="function"
         and canMute(frame) and frame or nil
     if not container and (not canMute(source)
-        or not (safe(source.IsVisible or source.IsShown,source)==true or mutedStock[source])) then return end
+        or not (safe(source.IsVisible or source.IsShown,source)==true or mutedStock[source])) then return clearMarker() end
     if not row.marker then
         local tex=row.frame:CreateTexture(nil,"OVERLAY",nil,1)
         tex:SetPoint("BOTTOM",row.text,"TOP",0,3)
@@ -897,13 +828,13 @@ local function syncNPCRaidMarker(row,token,plate,seen,nativeSeen)
         row.marker=tex
         row.markerSize=nil
     end
-    local width=not container and measurementAllowed(source) and safe(source.GetWidth,source)
-    local size=type(width)=="number" and width>0 and math.max(28,math.min(48,width*2)) or 44
+    local size=44
     if size~=row.markerSize then row.marker:SetSize(size,size);row.markerSize=size end
     local painted=false
     if index and type(SetRaidTargetIconTexture)=="function" then
         row.marker:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
-        painted=pcall(SetRaidTargetIconTexture,row.marker,index)
+        local ok,result=pcall(SetRaidTargetIconTexture,row.marker,index)
+        painted=ok and result~=false
     end
     if not painted then
         -- Forever can withhold the unit's raid index even though the stock
@@ -914,7 +845,7 @@ local function syncNPCRaidMarker(row,token,plate,seen,nativeSeen)
             painted=ok and result~=false
         elseif type(source.GetTexCoord)=="function" then
             local texture=safe(source.GetTexture,source)
-            if type(texture)~="string" and type(texture)~="number" then return end
+            if type(texture)~="string" and type(texture)~="number" then return clearMarker() end
             local function copyUV(ok,...)
                 local count=select("#",...)
                 if not ok or count~=4 and count~=8 then return false end
@@ -928,16 +859,22 @@ local function syncNPCRaidMarker(row,token,plate,seen,nativeSeen)
             painted=copyUV(pcall(source.GetTexCoord,source))
         end
     end
-    if not painted then return end
+    if not painted then return clearMarker() end
     local hidden=container or source
     muteDuplicate(hidden)
     if mutedStock[hidden] and safe(hidden.GetAlpha,hidden)==0 then
         seen[hidden]=true
+        -- Some skins opt out of their parent's alpha; mask the exact
+        -- sprite too where allowed, never the entire native nameplate.
+        if container and source~=container and canMute(source) then
+            muteDuplicate(source)
+            if mutedStock[source] then seen[source]=true end
+        end
         row.marker:Show()
-    end
+    else clearMarker() end
 end
 local function syncCompactNames()
-    local seen,duplicates,nativeSeen={},{},{}
+    local seen,duplicates={},{}
     local combat=safe(InCombatLockdown)==true
     if compactActive() then
         local size=number(AT.db.friendlyNPCNameSize,7,24,10)
@@ -949,22 +886,17 @@ local function syncCompactNames()
             local editable=not combat or friendly and safe(e.plate.IsProtected,e.plate)~=true
                 and (not stock or safe(stock.IsProtected,stock)~=true)
             if editable and safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate
-                and safe(e.plate.IsForbidden,e.plate)==false and isNPC(token,true) then
+                and safe(e.plate.IsForbidden,e.plate)==false and safe(e.plate.IsVisible,e.plate)~=false and isNPC(token,true) then
                 if e.labelName=="" then e.labelName=textOnly(safe(UnitName,token)) end
                 local candidates={}
-                local name=stockNameRegion(e,candidates)
+                local name=stockNameRegion(e,candidates,true)
                 local title=name and stockTitleRegion(e)
                 if name then
-                    e.lastName,e.lastTitle,e.nameMisses=name,title,0
-                elseif e.lastName and compactLabels[e.lastName] and (e.nameMisses or 0)<2
-                    and safe(e.plate.IsVisible,e.plate)~=false
-                    and clean(safe(UnitName,token))==clean(e.labelName)
-                    and clean(safe(e.lastName.GetText,e.lastName))==clean(e.labelName)
-                    and safe(e.lastName.IsForbidden,e.lastName)~=true and safe(e.lastName.IsProtected,e.lastName)~=true then
-                    -- The stock client briefly hides its text while relaying
-                    -- the same live plate. Do not drop/recreate our name.
-                    e.nameMisses=(e.nameMisses or 0)+1
-                    name,title=e.lastName,e.lastTitle
+                    if not title and e.lastTitle and compactLabels[e.lastTitle]
+                        and safe(e.lastTitle.GetText,e.lastTitle)==compactLabels[e.lastTitle].caption then
+                        title=e.lastTitle
+                    end
+                    e.lastName,e.lastTitle=name,title
                 end
                 if name then
                     local bar=friendly and stockHealthRegions(e.plate) or nil
@@ -987,13 +919,12 @@ local function syncCompactNames()
                         -- itself (which also owns quest marks and interaction).
                         -- Leave attackable neutral units, pets and players alone.
                         if friendly then stockHealthRegions(e.plate,duplicates) end
-                        syncNPCRaidMarker(compactLabels[name],token,e.plate,friendly and duplicates or nil,nativeSeen)
+                        syncNPCRaidMarker(compactLabels[name],token,e.plate,friendly and duplicates or nil)
                     end
                 end
             end
         end
     end
-    restoreNativeRaidMarks(nativeSeen)
     for label in pairs(compactLabels) do if not seen[label] then releaseCompact(label) end end
     for label in pairs(mutedStock) do
         if not duplicates[label] or seen[label] then releaseDuplicate(label) end
@@ -1003,7 +934,13 @@ end
 
 AT.RefreshCompactNPCNames=syncCompactNames
 
-local function paint(entry,beside,label)
+local function vendorNameAnchor(entry)
+    local e=nameEntries[entry.token]
+    local row=e and e.plate==entry.plate and compactLabels[e.lastName]
+    return row and row.text or stockNameRegion(entry),row and row.marker and safe(row.marker.IsShown,row.marker)==true
+end
+
+local function paint(entry,beside,label,marked)
     local f,roles=entry.frame,entry.roles
     local size=number(AT.db.vendorIconSize,16,64,34)
     f:SetSize(1,1)
@@ -1011,7 +948,7 @@ local function paint(entry,beside,label)
     local flightSize=math.floor(size*1.14+.5)
     local span=size
     for i=1,n do if roles[i]=="flight" then span=flightSize;break end end
-    entry.beside,entry.nameRegion=beside,label
+    entry.beside,entry.nameRegion,entry.marked=beside,label,marked
     -- Some stock nameplates draw their name in the client, with no Lua
     -- region. Move only our icons aside with a conservative width estimate.
     local inset=math.max(30,#entry.labelName*5)
@@ -1020,7 +957,7 @@ local function paint(entry,beside,label)
             local drawn=roles[i]=="flight" and flightSize or size
             c.border:SetSize(drawn+3,drawn+3)
             c.border:ClearAllPoints()
-            if beside then
+            if beside or marked then
                 local x=-6-(n-i)*(span+6)
                 if not label or not pcall(c.border.SetPoint,c.border,"RIGHT",label,"LEFT",x,0) then
                     c.border:SetPoint("RIGHT",f,"CENTER",x-inset,-28)
@@ -1067,14 +1004,14 @@ local function update(token)
     entry.roles,entry.labelName=roles,name or ""
     entry.npcID,entry.guid=creatureID(guid),guid
     local beside=questMarkerState(entry)
-    paint(entry,beside,stockNameRegion(entry))
+    entry.token=token
+    paint(entry,beside,vendorNameAnchor(entry))
     local previous=overlays[token]
     if previous and previous~=entry then
         previous.token,previous.nameRegion=nil,nil
         previous.frame:Hide()
     end
     overlays[token]=entry
-    entry.token=token
     return true
 end
 local function observeMerchant()
@@ -1118,7 +1055,7 @@ function AT.RefreshVendorIconSizes()
         if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
             and safe(entry.plate.IsForbidden,entry.plate)==false then
             local beside=questMarkerState(entry)
-            paint(entry,beside,stockNameRegion(entry))
+            paint(entry,beside,vendorNameAnchor(entry))
         end
     end
 end
@@ -1182,7 +1119,11 @@ local function makeClickButton()
     b:Hide()
     b:SetFrameStrata("MEDIUM")
     b:SetFrameLevel(7)
-    b:EnableMouse(true)
+    if type(b.SetMouseClickEnabled)=="function" and type(b.SetMouseMotionEnabled)=="function" then
+        -- Click the service icon without taking motion focus from the world.
+        b:SetMouseClickEnabled(true)
+        b:SetMouseMotionEnabled(false)
+    else b:EnableMouse(true) end
     b:RegisterForClicks("LeftButtonUp")
     b:SetAttribute("useOnKeyDown",false)
     b:SetAttribute("_onstate-nqtnpccombat", [[
@@ -1265,7 +1206,7 @@ function AT.InitVendorIcons()
             clickElapsed=clickElapsed+dt
             if clickElapsed>=.08 then clickElapsed=0;syncClickButtons() end
         end
-        if next(nameEntries) or next(compactLabels) or next(mutedStock) or next(nativeRaidMarks) then
+        if next(nameEntries) or next(compactLabels) or next(mutedStock) then
             nameElapsed=nameElapsed+dt
             if nameElapsed>=.045 then nameElapsed=0;syncCompactNames() end
         end
@@ -1277,8 +1218,8 @@ function AT.InitVendorIcons()
             if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
                 and safe(entry.plate.IsForbidden,entry.plate)==false then
                 local beside=questMarkerState(entry)
-                local label=stockNameRegion(entry)
-                if beside~=entry.beside or label~=entry.nameRegion then paint(entry,beside,label) end
+                local label,marked=vendorNameAnchor(entry)
+                if beside~=entry.beside or label~=entry.nameRegion or marked~=entry.marked then paint(entry,beside,label,marked) end
             end
         end
     end)
@@ -1307,8 +1248,15 @@ function AT.InitVendorIcons()
                 local e={plate=plate,labelName=targetName}
                 local name=stockNameRegion(e)
                 local row=name and compactLabels[name]
+                for _,entry in pairs(nameEntries) do
+                    if entry.plate==plate and compactLabels[entry.lastName] then row=compactLabels[entry.lastName];break end
+                end
                 if row then
                     state=("NQT label active (%s anchor, %d pt)"):format(row.underBar and "bar-edge" or row.anchor and "relative" or "screen",row.points)
+                    local marker=row.marker and safe(row.marker.IsShown,row.marker)
+                    if safe(GetRaidTargetIndex,"target") then
+                        state=state..(marker and "; centered raid marker drawn" or "; native raid marker retained")
+                    end
                 elseif name then
                     state=screenCenter(name) and "stock label found; NQT label not drawn" or "stock label found; screen coordinates unavailable"
                 else state="no editable text on this nameplate" end
