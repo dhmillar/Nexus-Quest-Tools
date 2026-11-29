@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.397 - 2026-11-29
+
+- Add terrain-verified walking shortcuts near Noonshade Ruins in Tanaris. Quest turn-ins and map pins can take a straighter path across open sand without changing obstacle avoidance or route retention.
+
 ## 1.5.396 - 2026-11-29
 
 - Add verified item pickup sources for Drop the Hammer and A Lost Memento to the Level Guide and Share Verify. Existing turn-ins are unchanged; no unverified pickup pins or drop rates are added.
