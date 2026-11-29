@@ -385,10 +385,46 @@ end
 -- Rank Quest's geography census is intentionally independent of For You:
 -- a pickup need not be available right now to count toward zone completion.
 local zoneCensus,zoneCensusData,zoneCompleted
-local zoneHandedIn={}
+local zoneCompletionMisses,zoneCompletionBucket={},nil
+-- Forever clients can expose both the modern ID list and the older
+-- quest-ID keyed completion table. Positive history from either wins
+-- over a stale negative result from a per-quest API.
+local function completedQuestIDs()
+    local lookup={}
+    local native=safe(Q and Q.GetAllCompletedQuestIDs)
+    if type(native)=="table" then
+        for k,v in pairs(native) do
+            if positive(v) then lookup[v]=true
+            elseif plain(v) and v==true and positive(k) then lookup[k]=true end
+        end
+    end
+    local legacy={}
+    local returned=safe(_G.GetQuestsCompleted,legacy)
+    local function addLegacy(records)
+        for k,v in pairs(records) do
+            local id=plain(k) and tonumber(k)
+            if positive(id) and plain(v) and (v==true or v==1 or v==id) then lookup[id]=true end
+        end
+    end
+    addLegacy(legacy)
+    if type(returned)=="table" and returned~=legacy then addLegacy(returned) end
+    return lookup,type(native)=="table" or type(returned)=="table" or next(legacy)~=nil
+end
+local function completionFlag(q)
+    local a=safe(Q and Q.IsQuestFlaggedCompleted,q)
+    if a==true then return true end
+    local b=safe(_G.IsQuestFlaggedCompleted,q)
+    if b==true then return true end
+    if a==false or b==false then return false end
+end
+local function rememberTurnIn(q)
+    if not AT.char then return end
+    AT.char.levelGuideTurnIns=AT.char.levelGuideTurnIns or {}
+    AT.char.levelGuideTurnIns[q]=true
+end
 function AT.InvalidateZoneQuestProgress(q)
-    if positive(q) then zoneHandedIn[q]=true;if zoneCompleted then zoneCompleted[q]=true end
-    else zoneCompleted=nil;zoneCensus=nil end
+    if positive(q) then rememberTurnIn(q);if zoneCompleted then zoneCompleted[q]=true end
+    else zoneCompleted=nil;zoneCensus=nil;zoneCompletionMisses={} end
 end
 function AT.GetZoneQuestProgress(map)
     if not positive(map) then return end
@@ -418,22 +454,26 @@ function AT.GetZoneQuestProgress(map)
         end
     end
     if not zoneCompleted then
-        local native=safe(Q and Q.GetAllCompletedQuestIDs)
-        if type(native)=="table" then
-            zoneCompleted={}
-            for _,q in ipairs(native) do if positive(q) then zoneCompleted[q]=true end end
-        end
+        local lookup,loaded=completedQuestIDs()
+        if loaded then zoneCompleted=lookup end
     end
     local _,_,race=safe(UnitRace,"player")
     local _,_,class=safe(UnitClass,"player")
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
     local done,total=0,0
+    local now=safe(GetTime)
+    local bucket=type(now)=="number" and floor(now/5) or nil
+    if bucket~=zoneCompletionBucket then zoneCompletionMisses={};zoneCompletionBucket=bucket end
     local ledger=AT.char and AT.char.levelGuideTurnIns
     for _,q in ipairs(zoneCensus[map] or {}) do
         local d=data[q]
-        local completion=zoneHandedIn[q] or ledger and ledger[q]==true
-            or (zoneCompleted and zoneCompleted[q] or not zoneCompleted and safe(Q and Q.IsQuestFlaggedCompleted,q)==true)
+        local completion=(zoneCompleted and zoneCompleted[q]) or ledger and ledger[q]==true
+        if not completion and not zoneCompletionMisses[q] then
+            completion=completionFlag(q)==true
+            if completion and zoneCompleted then zoneCompleted[q]=true
+            elseif bucket then zoneCompletionMisses[q]=true end
+        end
         if completion or (not bundledFaction[q] or side<0 or bundledFaction[q]==faction)
             and AT.QuestCatalogRaceAllows(d[5],race,side) and maskHas(recordedClassMask[q] or d[8],class)
             and safe(Q and Q.IsQuestDisabledForSession,q)~=true then
@@ -579,18 +619,17 @@ function AT.BuildLevelGuide(playerLevel,size)
     end
     local data=AT.ForeverLevelGuideQuests or {}
     local places,zones,categories,dungeonAreas,dungeons,current,areaNames,dungeonMaps=mapSet()
-    local completed,known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{},{}
+    local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
     local db=AT.NQTDB or {}
     local strictChains=db.RecordedStartPrerequisites or {}
     local documentedChains=db.GuideChainPredecessors or {}
     local estimate=xpEstimator(data,db.GuideMeasuredQuestXP or {})
-    local all=safe(Q and Q.GetAllCompletedQuestIDs)
-    if type(all)=="table" then for _,qid in ipairs(all) do if positive(qid) then completed[qid]=true end end end
+    local completed,historyLoaded=completedQuestIDs()
     local function done(q)
         if completed[q]~=nil then return completed[q] end
         local ledger=AT.char and AT.char.levelGuideTurnIns
-        local result=ledger and ledger[q]==true or safe(Q and Q.IsQuestFlaggedCompleted,q)
-        if result==nil and type(all)=="table" then result=false end
+        local result=ledger and ledger[q]==true or completionFlag(q)
+        if result==nil and historyLoaded then result=false end
         completed[q]=result
         return result
     end
@@ -857,7 +896,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
                     local qname=h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
-                    local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer~=nil) or q==1878 or (d and d[7]==0)
+                    local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true) or q==1878 or (d and d[7]==0)
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
                         queryReward=not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
@@ -2803,15 +2842,13 @@ local function buildWindow()
                 if positive(selected) and selected~=tracking.prior then stopGiver(false) end
             end
         end
-        if event=="QUEST_TURNED_IN" and positive(qid) and AT.char then
-            AT.char.levelGuideTurnIns=AT.char.levelGuideTurnIns or {}
-            AT.char.levelGuideTurnIns[qid]=true
-        end
+        if event=="QUEST_TURNED_IN" and positive(qid) then AT.InvalidateZoneQuestProgress(qid)
+        elseif event=="QUEST_QUERY_COMPLETE" then zoneCompleted=nil;zoneCompletionMisses={} end
         queueRefresh()
     end)
     layout()
     for _,e in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","PLAYER_XP_UPDATE","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
-        "QUEST_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE"}) do
+        "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE"}) do
         pcall(w.RegisterEvent,w,e)
     end
     return w

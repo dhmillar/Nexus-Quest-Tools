@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.474 - 2026-11-29
+
+- Use both Forever quest completion histories and keep turn-ins recorded even with Level Guide closed. Prevent completed quests from inflating area recommendations.
+
 ## 1.5.473 - 2026-11-29
 
 - Honor live quest difficulty when catalog levels are stale. Clarify current-level XP totals and label partial level projections as estimates.
