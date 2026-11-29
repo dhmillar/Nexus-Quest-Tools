@@ -537,7 +537,7 @@ local function buildPanel()
     sizeSlider("friendlyBarHeight","Bar height",-146,4,26,1,9," px","Change the thickness of friendly player health bars.")
     makeText(nameplates,"GameFontDisableSmall",-186,"Custom friendly styling applies outdoors. Dungeons and raids use native settings when supported.")
     option(nameplates, "enemyPlayerNames", "Enemy Player Names", -228,
-        "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and the Horde badge require an available plate. Enemy mobs are unchanged.")
+        "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and faction badges require an editable player nameplate. Enemy mobs are unchanged.")
     option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-260,
         "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. This can change where WoW draws friendly NPC names. Leave it off to preserve stock positioning. Friendly nameplates must also be enabled in WoW.")
     option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-40,

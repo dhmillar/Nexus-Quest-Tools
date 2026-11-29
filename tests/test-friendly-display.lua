@@ -255,4 +255,39 @@ AT.db.friendlyNames=false;AT.RefreshFriendlyDisplay()
 assert(cv[show]=="0" and cv[colors]=="0" and not AT.db.friendlyDungeonLease)
 print("PASS dungeon and raid native controls, no custom instance anchors, combat defer, unsupported controls and external changes")
 
+-- Neutral cross-faction player exposed through the player-only option, but
+-- the visible nameplate token's identity payload arrives later.
+local mine="Alliance"
+function UnitFactionGroup(u) if u=="player" then return mine end; return nativeFaction(u) end
+indoors,instanceType=false,"none"
+AT.db.enemyPlayerNames=true
+event:OnEvent("PLAYER_ENTERING_WORLD")
+assert(cv[show]=="1" and AT.db.enemyNeutralPlateLease)
+local neutral=players.nameplate2
+players.target=neutral
+neutral.faction="Horde"
+neutral.attack=false
+players.nameplate2={player=true,name="Partial"}
+plates.target=plates.nameplate2
+event:OnEvent("PLAYER_TARGET_CHANGED")
+assert(horde.shown and horde.horde.shown and not horde.bar.shown)
+plates.target=nil
+players.mouseover=neutral
+plates.mouseover=plates.nameplate2
+event:OnEvent("UPDATE_MOUSEOVER_UNIT")
+assert(horde.shown and horde.horde.shown)
+plates.mouseover=plates.nameplate3
+event:OnEvent("UPDATE_MOUSEOVER_UNIT")
+event:OnUpdate(.6)
+assert(not horde.shown and plates.nameplate3.UnitFrame.name.alpha==1,"proxy mismatch never affects NPCs and stale badge is dropped")
+players.nameplate2=neutral
+plates.mouseover=nil
+players.mouseover=nil
+mine="Horde"
+event:OnEvent("UNIT_FACTION","nameplate7")
+assert(ally.shown and ally.horde.shown and ally.horde.texture:find("UI%-PVP%-Alliance"))
+AT.db.enemyPlayerNames=false;AT.RefreshFriendlyDisplay()
+assert(cv[show]=="0" and not AT.db.enemyNeutralPlateLease)
+print("PASS yellow player with incomplete token, exact target/mouseover association, both faction badges, recycled and NPC plates, player-only CVar restoration")
+
 

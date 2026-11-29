@@ -5,6 +5,8 @@ local hooks=setmetatable({},{__mode="k"})
 local pools=setmetatable({},{__mode="k"})
 local eventFrame,elapsed,writing,leasing,rangeActive,enemyNameActive
 local enemyNameKey="UnitNameEnemyPlayerName"
+local friendlyPlayerKey="nameplateShowFriendlyPlayers"
+local neutralPlateActive
 local retries,retrySerial={},0
 local key,rangeKey="nameplateShowFriends","nameplatePlayerMaxDistance"
 local function plain(v) return not issecretvalue or not issecretvalue(v) end
@@ -64,10 +66,25 @@ local function enemyPlayer(u)
     return safe(UnitIsFriend,"player",u)~=true
         and (safe(UnitCanAttack,"player",u)==true or safe(UnitIsEnemy,"player",u)==true)
 end
-local function mode(u)
+local function enemySource(u,plate)
+    if enemyPlayer(u) then return u end
+    if not available(plate) then return end
+    -- A yellow-name plate can have incomplete data on its nameplate token.
+    -- Only use an alternate public token if WoW maps it to this exact plate.
+    local plateIsPlayer=safe(UnitIsPlayer,u)
+    if plateIsPlayer==false and safe(UnitExists,u)==true then return end
+    for _,candidate in ipairs({"target","mouseover"}) do
+        if (safe(nameplate.GetNamePlateForUnit,candidate)==plate or safe(UnitIsUnit,u,candidate)==true)
+            and enemyPlayer(candidate) then return candidate end
+    end
+end
+local function mode(u,plate)
     if not token(u) then return end
-    if enemyOn() and enemyArea() and enemyPlayer(u) then return "enemy" end
-    if friendOn() and outdoor() and friendly(u) then return "friend" end
+    if enemyOn() and enemyArea() then
+        local source=enemySource(u,plate)
+        if source then return "enemy",source end
+    end
+    if friendOn() and outdoor() and friendly(u) then return "friend",u end
 end
 local function setting(name)
     return safe(C_CVar and C_CVar.GetCVar or GetCVar,name or key)
@@ -189,6 +206,26 @@ local function syncEnemyNames()
         if currentValue~=nil then d.enemyNativeNameLease=nil end
     end
 end
+-- WoW can supply non-hostile players through the native player plate setting.
+-- Never enable the shared enemy-unit setting or change NPC visibility.
+local function syncNeutralPlayerPlates(active)
+    if writing or safe(InCombatLockdown)==true then return end
+    local d=AT.db
+    if not d then return end
+    local old=setting(friendlyPlayerKey)
+    local target
+    if active and not neutralPlateActive and old=="0" then target="1"
+    elseif not active and d.enemyNeutralPlateLease==true and old=="1" then target="0" end
+    neutralPlateActive=active
+    if not target then
+        if not active and old~="1" then d.enemyNeutralPlateLease=nil end
+        return
+    end
+    writing=true
+    safe(C_CVar and C_CVar.SetCVar or SetCVar,friendlyPlayerKey,target)
+    writing=false
+    if setting(friendlyPlayerKey)==target then d.enemyNeutralPlateLease=(target=="1") or nil end
+end
 local applying
 local function writeAlpha(region,alpha)
     applying=region
@@ -221,7 +258,7 @@ local function hideArt(region,plate,u)
         pcall(hooksecurefunc,region,"SetAlpha",function(self,alpha)
             local s=mask[self]
             if not s or applying==self or not plain(alpha) or not finite(alpha) or alpha<=0 then return end
-            if mode(s.u)~=current[s.u] or not current[s.u] or not available(s.plate)
+            if mode(s.u,s.plate)~=current[s.u] or not current[s.u] or not available(s.plate)
                 or safe(nameplate.GetNamePlateForUnit,s.u)~=s.plate then return end
             s.alpha=alpha;writeAlpha(self,0)
         end)
@@ -328,14 +365,14 @@ local function maskEnemyName(plate,u)
     hideArt(plate.nameText,plate,u)
 end
 local function update(u)
-    local style=mode(u)
-    if not style then clear(u);return end
-    if current[u] and current[u]~=style then clear(u) end
     local plate=safe(nameplate.GetNamePlateForUnit,u)
     if not available(plate) then clear(u);return end
+    local style,source=mode(u,plate)
+    if not style then clear(u);return end
+    if current[u] and current[u]~=style then clear(u) end
     local previous=pools[plate]
     if previous and previous.owner and previous.owner~=u then clear(previous.owner) end
-    local klass=select(2,call(UnitClass,u))
+    local klass=select(2,call(UnitClass,source))
     local c=type(klass)=="string" and RAID_CLASS_COLORS and RAID_CLASS_COLORS[klass]
     if type(c)~="table" or not finite(c.r) or not finite(c.g) or not finite(c.b) then
         if style~="enemy" then clear(u);return end
@@ -344,7 +381,7 @@ local function update(u)
     local d=AT.db
     local wantedBars=style=="friend" and d.friendlyBars==true
     local hideName=style=="friend" and d.friendlyNames==true and d.friendlyNameSize==0
-    local n=(style=="enemy" or d.friendlyNames==true and not hideName) and nameText(u)
+    local n=(style=="enemy" or d.friendlyNames==true and not hideName) and (nameText(source) or (source~=u and nameText(u)))
     local names=type(n)=="string" and n~=""
     if not names and not wantedBars and not hideName then clear(u);return end
     local f=attach(plate)
@@ -363,9 +400,15 @@ local function update(u)
         f.bar:SetSize(dimension(d.friendlyBarWidth,32,160,64),dimension(d.friendlyBarHeight,4,26,9))
         f.bar:SetStatusBarColor(c.r,c.g,c.b)
     end
-    local horde=style=="enemy" and names and safe(UnitFactionGroup,u)=="Horde"
-    if horde then local sz=fontSize(d.friendlyNameSize,style=="enemy");f.horde:SetSize(sz,sz) end
-    f.horde:SetShown(horde);f.name:SetShown(names);f.bar:SetShown(bars);f:Show()
+    local side=style=="enemy" and names and safe(UnitFactionGroup,source)
+    local mine=safe(UnitFactionGroup,"player")
+    local badge=(side=="Horde" and mine~="Horde") or (side=="Alliance" and mine=="Horde")
+    if badge then
+        local sz=fontSize(d.friendlyNameSize,true)
+        f.horde:SetSize(sz,sz)
+        f.horde:SetTexture(side=="Horde" and "Interface\\TargetingFrame\\UI-PVP-Horde" or "Interface\\TargetingFrame\\UI-PVP-Alliance")
+    end
+    f.horde:SetShown(badge);f.name:SetShown(names);f.bar:SetShown(bars);f:Show()
     if style=="enemy" then maskEnemyName(plate,u) else maskPlate(plate,u) end
 end
 function AT.RefreshFriendlyDisplay()
@@ -373,7 +416,10 @@ function AT.RefreshFriendlyDisplay()
     local friendlyHere=outdoor() and friendOn()
     local show=friendlyHere or (enemyOn() and enemyArea())
     syncVisibility(friendlyHere)
+    -- End the outdoor lease before entering dungeon-native settings.
+    if not outdoor() then syncNeutralPlayerPlates(false) end
     syncDungeonNative()
+    if outdoor() then syncNeutralPlayerPlates(enemyOn() or (friendlyHere and AT.db.enemyNeutralPlateLease==true)) end
     syncEnemyNames()
     syncRange(show and outdoor())
     if not show then
@@ -389,7 +435,7 @@ function AT.RefreshFriendlyDisplay()
     local seen={}
     for _,p in ipairs(plates) do
         if available(p) then
-            local u=p.namePlateUnitToken or p.unitToken or (p.UnitFrame and p.UnitFrame.unit)
+            local u=p.namePlateUnitToken or p.unitToken or (p.UnitFrame and (p.UnitFrame.unit or p.UnitFrame.namePlateUnitToken))
             if token(u) and safe(nameplate.GetNamePlateForUnit,u)==p then update(u)
             else seen[p]=true end
         end
@@ -419,18 +465,19 @@ function AT.InitFriendlyDisplay()
     if eventFrame or not nameplate or not CreateFrame then return end
     eventFrame=CreateFrame("Frame")
     for _,e in ipairs({"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","UNIT_HEALTH","UNIT_MAXHEALTH",
-        "UNIT_NAME_UPDATE","UNIT_FACTION","PLAYER_FLAGS_CHANGED","GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","PLAYER_TARGET_CHANGED"}) do pcall(eventFrame.RegisterEvent,eventFrame,e) end
+        "UNIT_NAME_UPDATE","UNIT_FACTION","PLAYER_FLAGS_CHANGED","GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","PLAYER_TARGET_CHANGED","UPDATE_MOUSEOVER_UNIT"}) do pcall(eventFrame.RegisterEvent,eventFrame,e) end
     eventFrame:SetScript("OnEvent",function(_,e,u)
         if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" or e=="GROUP_ROSTER_UPDATE" then AT.RefreshFriendlyDisplay();return end
-        if e=="PLAYER_TARGET_CHANGED" then
-            if enemyOn() and enemyArea() and enemyPlayer("target") then
-                local p=safe(nameplate.GetNamePlateForUnit,"target")
+        if e=="PLAYER_TARGET_CHANGED" or e=="UPDATE_MOUSEOVER_UNIT" then
+            local proxy=e=="PLAYER_TARGET_CHANGED" and "target" or "mouseover"
+            if enemyOn() and enemyArea() and enemyPlayer(proxy) then
+                local p=safe(nameplate.GetNamePlateForUnit,proxy)
                 if available(p) then
                     local unitFrame=p.UnitFrame
-                    local unit=p.namePlateUnitToken or p.unitToken or (plain(unitFrame) and type(unitFrame)=="table" and unitFrame.unit)
+                    local unit=p.namePlateUnitToken or p.unitToken or (plain(unitFrame) and type(unitFrame)=="table" and (unitFrame.unit or unitFrame.namePlateUnitToken))
                     if token(unit) and safe(nameplate.GetNamePlateForUnit,unit)==p then update(unit)
                     else AT.RefreshFriendlyDisplay() end
-                end
+                else AT.RefreshFriendlyDisplay() end
             end
             return
         end
@@ -447,7 +494,7 @@ function AT.InitFriendlyDisplay()
         for u in pairs(current) do
             local f=visual[u]
             local p=safe(nameplate.GetNamePlateForUnit,u)
-            if mode(u)~=current[u] or not available(p) or pools[p]~=f then clear(u)
+            if not available(p) or pools[p]~=f or mode(u,p)~=current[u] then clear(u)
             elseif current[u]=="enemy" then maskEnemyName(p,u)
             else maskPlate(p,u) end
         end
@@ -458,10 +505,10 @@ function AT.InitFriendlyDisplay()
             local plate=safe(nameplate.GetNamePlateForUnit,"target")
             local shown=available(plate) and pools[plate]
             local function yes(v) return v and "yes" or "no" end
-            print(("NQT Enemy Names: %s; WoW player names: %s; enemy plates: %s; custom area: %s; player/enemy/name/plate/drawn: %s/%s/%s/%s/%s."):format(
+            print(("NQT Enemy Names: %s; WoW player names: %s; enemy plates: %s; friendly player plates: %s; custom area: %s; player/opposing faction/name/editable plate/drawn: %s/%s/%s/%s/%s."):format(
                 enemyOn() and "on" or "off",setting(enemyNameKey) or "?",
-                setting("nameplateShowEnemies") or "?",yes(enemyArea()),yes(eligiblePlayer("target")),
-                yes(enemyPlayer("target")),yes(nameText("target")),yes(available(plate)),
+                setting("nameplateShowEnemies") or "?",setting(friendlyPlayerKey) or "?",yes(enemyArea()),yes(eligiblePlayer("target")),
+                yes(otherFaction("target")),yes(nameText("target")),yes(available(plate)),
                 yes(shown and shown.owner and current[shown.owner]=="enemy")))
         end
     end

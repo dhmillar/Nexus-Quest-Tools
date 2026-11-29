@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.391 - 2026-11-29
+
+- Improve faction badges on yellow, unflagged opposing players. Request native player-only plates and use matching target or mouseover data when the plate’s unit data is incomplete. Leave NPCs and the shared enemy-unit setting alone.
+
 ## 1.5.390 - 2026-11-29
 
 - Refresh item locks and rarity-colored gear levels after bag windows and EnhanceQoL finish their layouts. Recheck Ctrl after the client updates modifier state. A Ctrl-right-click on an occupied slot with a pending item ID no longer falls through while NQT waits for item identity.
