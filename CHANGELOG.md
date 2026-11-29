@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.430 - 2026-11-29
+
+- Position compact NPC labels using screen coordinates instead of anchoring to zoom-scaled text. Stack the subtitle below the name with a fixed gap, including at maximum size.
+- Enlarge compact NPC labels only when the pointer is over their text, not when zoom brings the NPC model under the cursor.
+- Move Friendly NPC Names and its Name Scale slider directly below Vendor Icons.
+
 ## 1.5.429 - 2026-11-29
 
 - Draw compact NPC names and subtitles at a fixed screen size, separate from camera zoom. Add a Friendly NPC Names size slider under Nameplates; both lines still enlarge on hover.

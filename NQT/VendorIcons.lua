@@ -572,6 +572,7 @@ end
 local function releaseCompact(label)
     local row=compactLabels[label]
     if not row then return end
+    row.frame:Hide()
     if safe(label.GetAlpha,label)==0 and safe(label.IsForbidden,label)~=true and safe(label.IsProtected,label)~=true then
         local ok,result=pcall(label.SetAlpha,label,row.alpha)
         if not ok or result==false then return end
@@ -581,8 +582,33 @@ local function releaseCompact(label)
     freeLabels[#freeLabels+1]=row
     compactLabels[label]=nil
 end
-local function drawCompact(label,points)
-    if not UIParent or not label or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
+local function screenCenter(label)
+    if not label or type(label.GetCenter)~="function" then return end
+    local ok,x,y=pcall(label.GetCenter,label)
+    local scale=safe(label.GetEffectiveScale,label)
+    local ui=safe(UIParent and UIParent.GetEffectiveScale,UIParent)
+    local function valid(v) return plain(v) and type(v)=="number" and v==v and math.abs(v)<1e6 end
+    if not ok or not (valid(x) and valid(y) and valid(scale) and scale>0 and valid(ui) and ui>0) then return end
+    return x*scale/ui,y*scale/ui,ui
+end
+local function cursorOnLabels(label,title,x,y,ui,size)
+    if not (x and y and ui) then return false end
+    if type(GetCursorPosition)~="function" then return false end
+    local ok,cx,cy=pcall(GetCursorPosition)
+    if not ok or not plain(cx) or not plain(cy) or type(cx)~="number" or type(cy)~="number" then return false end
+    local row=compactLabels[label]
+    local second=title and compactLabels[title]
+    local width=row and safe(row.text.GetStringWidth,row.text)
+    local titleWidth=second and safe(second.text.GetStringWidth,second.text)
+    if type(width)~="number" then width=math.max(18,#(safe(label.GetText,label) or "")*size*.54) end
+    -- Resting-width hitbox keeps hover from flickering at the expanded edge.
+    if row and row.points>0 then width=width*size/row.points end
+    if type(titleWidth)=="number" and second.points>0 then width=math.max(width,titleWidth*(size-1)/second.points) end
+    local dx,dy=cx/ui-x,cy/ui-y
+    return math.abs(dx)<=width*.5+4 and dy<=size*.55+3 and dy>=-(title and size*1.6+5 or size*.55+3)
+end
+local function drawCompact(label,points,x,y,above)
+    if not UIParent or not label or not (above or x and y) or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
         or type(label.GetFont)~="function" or type(label.SetAlpha)~="function" then return end
     local caption=safe(label.GetText,label)
     if type(caption)~="string" or caption=="" then return end
@@ -604,10 +630,21 @@ local function drawCompact(label,points)
             frame:SetFrameLevel(6)
             row={frame=frame,text=frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")}
         end
+        row.x,row.y,row.above=nil,nil,nil
+    end
+    if row.x~=x or row.y~=y or row.above~=above then
         row.text:ClearAllPoints()
-        if not pcall(row.text.SetPoint,row.text,"CENTER",label,"CENTER",0,0) then
-            freeLabels[#freeLabels+1]=row;return
+        local anchored
+        if above then
+            anchored=pcall(row.text.SetPoint,row.text,"TOP",above,"BOTTOM",0,-3)
+        else
+            anchored=pcall(row.text.SetPoint,row.text,"CENTER",UIParent,"BOTTOMLEFT",x,y)
         end
+        if not anchored then
+            if not compactLabels[label] then freeLabels[#freeLabels+1]=row end
+            return
+        end
+        row.x,row.y,row.above=x,y,above
     end
     if row.points~=points or row.path~=path or row.flags~=flags then
         local drawn,result=pcall(row.text.SetFont,row.text,path,points,flags)
@@ -634,7 +671,7 @@ local function drawCompact(label,points)
     end
     compactLabels[label]=row
     row.frame:Show()
-    return true
+    return row.text
 end
 local function syncCompactNames()
     local seen={}
@@ -646,12 +683,14 @@ local function syncCompactNames()
                 and isNPC(token,true) then
                 local name=stockNameRegion(e)
                 local title=name and stockTitleRegion(e)
-                local hovered=safe(UnitIsUnit,"mouseover",token)==true
-                    or (name and (safe(name.IsMouseOver,name)==true or safe(MouseIsOver,name)==true))
-                    or (title and (safe(title.IsMouseOver,title)==true or safe(MouseIsOver,title)==true))
-                if name and drawCompact(name,hovered and expanded or size) then
-                    seen[name]=true
-                    if title and title~=name and drawCompact(title,(hovered and expanded or size)-1) then seen[title]=true end
+                local x,y,ui=screenCenter(name)
+                if x then
+                    local hovered=cursorOnLabels(name,title,x,y,ui,size)
+                    local drawn=drawCompact(name,hovered and expanded or size,x,y)
+                    if drawn then
+                        seen[name]=true
+                        if title and title~=name and drawCompact(title,(hovered and expanded or size)-1,nil,nil,drawn) then seen[title]=true end
+                    end
                 end
             end
         end
@@ -919,7 +958,7 @@ function AT.InitVendorIcons()
         end
         if next(nameEntries) or next(compactLabels) then
             nameElapsed=nameElapsed+dt
-            if nameElapsed>=.13 then nameElapsed=0;syncCompactNames() end
+            if nameElapsed>=.045 then nameElapsed=0;syncCompactNames() end
         end
         if not active() or not next(overlays) then return end
         elapsed=elapsed+dt

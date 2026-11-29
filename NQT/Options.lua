@@ -517,9 +517,11 @@ local function buildPanel()
         end
     end,false,"Choose Spellstone, Firestone, or Off for all your Warlocks. Smart Buff reminds you when the selected weapon enhancement is missing. It never uses a stone automatically.")
     option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. The original NPC name, title and quest marker stay where WoW puts them. Uses existing nameplates by default.")
-    option(nameplates, "friendlyNames", "Friendly Names", -61,
+    option(nameplates,"compactNPCNames","Friendly NPC Names",-61,
+        "Keep editable outdoor NPC names and subtitles at a fixed size and enlarge them when you hover the text. Native quest symbols are unchanged.")
+    option(nameplates, "friendlyNames", "Friendly Names", -109,
         "Use class-colored friendly player names. In dungeons and raids, use WoW’s native options when supported; the custom name size only applies outdoors.")
-    option(nameplates, "friendlyBars", "Friendly Bars", -107,
+    option(nameplates, "friendlyBars", "Friendly Bars", -155,
         "Use a slim, class-colored health bar above friendly player characters. Enable Friendly Names as well to show both.")
     local function sizeSlider(key,caption,y,minimum,maximum,step,fallback,suffix,help,refresh,x,width,page)
         page=page or nameplates
@@ -548,18 +550,16 @@ local function buildPanel()
         end)
     end
     sizeSlider("vendorIconSize","Vendor icon",-10,16,64,1,34," px","Change the size of the service icons above vendors and trainers.",AT.RefreshVendorIconSizes,300,220)
-    sizeSlider("friendlyNameSize","Name size",-59,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
-    sizeSlider("friendlyBarWidth","Bar width",-105,32,160,1,64," px","Change how wide friendly player health bars are.")
-    sizeSlider("friendlyBarHeight","Bar height",-146,4,26,1,9," px","Change the thickness of friendly player health bars.")
-    makeText(nameplates,"GameFontDisableSmall",-186,"Custom friendly styling applies outdoors. Dungeons and raids use native settings when supported.")
-    option(nameplates, "enemyPlayerNames", "Enemy Player Names", -228,
+    sizeSlider("friendlyNPCNameSize","Name Scale",-59,7,24,1,10," pt",
+        "Set the resting size of friendly NPC names and subtitles. Hover over either line to enlarge both.",AT.RefreshCompactNPCNames,300,220)
+    sizeSlider("friendlyNameSize","Name size",-107,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
+    sizeSlider("friendlyBarWidth","Bar width",-153,32,160,1,64," px","Change how wide friendly player health bars are.")
+    sizeSlider("friendlyBarHeight","Bar height",-194,4,26,1,9," px","Change the thickness of friendly player health bars.")
+    makeText(nameplates,"GameFontDisableSmall",-234,"Custom friendly styling applies outdoors. Dungeons and raids use native settings when supported.")
+    option(nameplates, "enemyPlayerNames", "Enemy Player Names", -276,
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and faction badges require an editable player nameplate. Enemy mobs are unchanged.")
-    option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-260,
+    option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-308,
         "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. This can change where WoW draws friendly NPC names. Leave it off to preserve stock positioning. Friendly nameplates must also be enabled in WoW.")
-    option(nameplates,"compactNPCNames","Compact NPC names",-310,
-        "Keep editable outdoor NPC nameplates small and enlarge them on hover. Native world-space names and quest symbols are not changed.")
-    sizeSlider("friendlyNPCNameSize","Friendly NPC Names",-308,7,24,1,10," pt",
-        "Set the fixed size of friendly NPC names and subtitles when Compact NPC names is enabled. Hovering makes them larger.",AT.RefreshCompactNPCNames,300,220)
     option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-40,
         "Keep Nearby Services on screen. Use the minus button to minimize it. Turn this off and back on to reset its position.")
     sizeSlider("townServicesScale","Nearby Services scale",-85,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)

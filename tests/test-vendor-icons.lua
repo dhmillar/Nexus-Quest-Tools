@@ -511,12 +511,15 @@ end
 do
     local token,plate=npc(77,"Compact Test",nil,{neutral=true})
     local scale,hovered,instanceOn=1,false,false
+    function UIParent:GetEffectiveScale()return 1 end
+    function GetCursorPosition()if hovered then return 200,100 end;return -200,-100 end
     local function native(caption,pt,flags)
         local label={alpha=.8}
         function label:IsShown() return true end
         function label:IsMouseOver() return hovered end
         function label:GetText() return caption end
         function label:GetEffectiveScale() return scale end
+        function label:GetCenter() return 200/scale,100/scale end
         function label:GetFont() return "Fonts\\FRIZQT__.TTF",pt,flags end
         function label:GetAlpha() return self.alpha end
         function label:SetAlpha(v) self.alpha=v end
@@ -542,6 +545,7 @@ do
     assert(one.parent==UIParent and two.parent==UIParent and one.shown and two.shown)
     assert(one.labels[1].fontSize==10 and two.labels[1].fontSize==9 and not overlays[plate])
     assert(name.alpha==0 and title.alpha==0,"draw one copy of each line")
+    assert(one.labels[1].point[2]==UIParent and two.labels[1].point[2]==one.labels[1] and two.labels[1].point[5]==-3,"one scale-independent anchor and stacked subtitle")
     scale=3;event:update(.15)
     assert(one.labels[1].fontSize==10 and two.labels[1].fontSize==9,"screen sizes are independent of world plate scale")
     hovered=true;event:update(.15)
@@ -557,6 +561,9 @@ do
     assert(name.alpha==.8 and title.alpha==.8)
     instanceOn=false;event:update(.15)
     assert(name.alpha==0 and title.alpha==0)
+    AT.db.friendlyNPCNameSize=24;AT.RefreshCompactNPCNames()
+    if one.labels[1].text~="Compact Test" then one,two=two,one end
+    assert(two.labels[1].point[1]=="TOP" and two.labels[1].point[3]=="BOTTOM" and two.labels[1].point[5]==-3 and one.labels[1].fontSize==24)
     name.alpha=.4
     AT.db.compactNPCNames=false;AT.RefreshVendorIcons()
     assert(name.alpha==.4 and title.alpha==.8,"restore the original title but preserve a newer name alpha")

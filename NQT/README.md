@@ -376,4 +376,4 @@ Shift-right-click a quest item in your bags to filter Rank Quest to matching act
 
 ### Overhead service icons
 
-Left-click an overhead vendor or trainer icon out of combat to target the matching NPC while its nameplate is available. Interact normally once in range. NQT does not replace WoW's overhead quest markers. Compact NPC names keeps editable outdoor nameplate names and subtitles the same screen size at different zoom levels and enlarges them on hover. The Friendly NPC Names slider sets the resting size. Game-rendered names without an editable nameplate are unchanged.
+Left-click an overhead vendor or trainer icon out of combat to target the matching NPC while its nameplate is available. Interact normally once in range. NQT does not replace WoW's overhead quest markers. Under Nameplates, Friendly NPC Names keeps editable outdoor names and subtitles at a fixed screen size. The Name Scale slider sets the resting size; hover the text to enlarge it. Game-rendered names without an editable nameplate are unchanged.
