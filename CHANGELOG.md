@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.452 - 2026-11-29
+
+- Show zone, objective progress, and ready-to-turn-in status in Abandon Quests, with 25% larger text.
+
 ## 1.5.451 - 2026-11-29
 
 - Center the friendly NPC raid marker on the unit nameplate and keep it drawn when the close-range layout replaces the name.

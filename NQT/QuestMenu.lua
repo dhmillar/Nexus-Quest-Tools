@@ -614,20 +614,83 @@ end
 local grayPanel
 local grayBulkKey="NQT_ABANDON_GRAY_QUESTS"
 local pendingGrayBulk
-local function currentGrayQuests()
+local function describeGrayQuest(row,entry,header)
+    local q,m=C_QuestLog,C_Map
+    local ready=menuCall(AT.IsQuestReadyForTurnIn or q.ReadyForTurnIn,row.id)==true
+        or readFrame(entry,"isComplete")==true
+    local catalog=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[row.id]
+    local mapID
+    if ready then mapID=menuCall(AT.GetReadyQuestTurnInPoint,row.id) end
+    if not validID(mapID) then mapID=menuCall(q.GetNextWaypoint,row.id) end
+    local function mapLabel(id)
+        if not validID(id) then return end
+        local info=menuCall(m and m.GetMapInfo,id)
+        local name=readFrame(info,"name")
+        if type(name)~="string" or name=="" then return end
+        local kind,parent=readFrame(info,"mapType"),readFrame(info,"parentMapID")
+        if kind==5 and validID(parent) then
+            local zone=readFrame(menuCall(m and m.GetMapInfo,parent),"name")
+            if type(zone)=="string" and zone~="" and zone~=name then return name..", "..zone end
+        end
+        return name
+    end
+    local area=ready and menuCall(AT.GetReadyQuestTurnInArea,row.id)
+    if type(area)~="string" or area=="" then area=mapLabel(mapID) end
+    if not area and catalog and validID(readFrame(catalog,3)) then
+        area=menuCall(m and m.GetAreaInfo,catalog[3])
+    end
+    if type(area)~="string" or area=="" then area=header end
+    row.area=type(area)=="string" and area~="" and area or nil
+    row.ready=ready
+    row.objectives={}
+    local objectives=menuCall(q.GetQuestObjectives,row.id)
+    local total,done=0,0
+    if type(objectives)=="table" then
+        for i=1,math.min(#objectives,32) do
+            local step=readFrame(objectives,i)
+            local text=readFrame(step,"text")
+            if type(text)=="string" and text~="" then
+                local finished=readFrame(step,"finished")==true
+                done=done+(finished and 1 or 0);total=total+1
+                row.objectives[#row.objectives+1]={text=text,finished=finished}
+            end
+        end
+    end
+    if ready then row.status="Ready to turn in"
+    elseif total>0 then row.status=("%d/%d objectives complete"):format(done,total)
+    else row.status="In progress" end
+end
+
+local function scaleGrayFont(font)
+    local get=readFrame(font,"GetFont")
+    if type(get)~="function" or type(readFrame(font,"SetFont"))~="function" then return end
+    local ok,path,size,flags=pcall(get,font)
+    if ok and readable(path) and readable(size) and readable(flags) and type(path)=="string"
+        and type(size)=="number" and size>0 then
+        pcall(font.SetFont,font,path,math.floor(size*1.25+.5),flags)
+    end
+end
+
+local function currentGrayQuests(details)
     local q=C_QuestLog
     local count=menuCall(q and q.GetNumQuestLogEntries)
     local out,seen={},{}
     if not validID(count) then return out end
+    local header
     for i=1,count do
         local candidate=menuCall(q.GetInfo,i)
         local id=readFrame(candidate,"questID")
+        if readFrame(candidate,"isHeader")==true then header=readFrame(candidate,"title") end
         if validID(id) and not seen[id] and not readFrame(candidate,"isHeader")
             and not readFrame(candidate,"isHidden") and canAbandon(id) and grayQuest(id,candidate) then
             local title=readFrame(candidate,"title") or menuCall(q.GetTitleForQuestID,id)
             if type(title)=="string" and title~="" then
                 seen[id]=true
-                out[#out+1]={id=id,title=title,level=readFrame(candidate,"level")}
+                local level=readFrame(candidate,"level")
+                if not validID(level) then level=menuCall(q.GetQuestDifficultyLevel,id) end
+                local row={id=id,title=title,level=level}
+                if details then describeGrayQuest(row,candidate,header) end
+                out[#out+1]=row
             end
         end
     end
@@ -644,38 +707,66 @@ local function refreshGrayPanel()
     local f=grayPanel
     if not f or not f:IsShown() then return end
     if not rankEnabled() then f:Hide();return end
-    local rows=currentGrayQuests()
+    local rows=currentGrayQuests(true)
     local blocked=combat()
     f.bulk:SetEnabled(not blocked and #rows>0)
     f.count:SetText(blocked and "Leave combat to abandon quests." or
         (#rows==0 and "No gray quests can be abandoned." or ("%d gray quest%s"):format(#rows,#rows==1 and "" or "s")))
     local current=f.scroll:GetVerticalScroll() or 0
-    f.content:SetHeight(math.max(1,#rows*29))
-    local max=math.max(0,#rows*29-f.scroll:GetHeight())
+    local stride=66
+    f.content:SetHeight(math.max(1,#rows*stride))
+    local max=math.max(0,#rows*stride-f.scroll:GetHeight())
     if current>max then f.scroll:SetVerticalScroll(max) end
     for i,data in ipairs(rows) do
         local row=f.rows[i]
         if not row then
             row=CreateFrame("Button",nil,f.content,"UIPanelButtonTemplate")
-            row:SetSize(92,23)
-            row:SetPoint("TOPRIGHT",f.content,"TOPRIGHT",-4,-(i-1)*29)
+            row:SetSize(108,29)
+            row:SetPoint("TOPRIGHT",f.content,"TOPRIGHT",-4,-(i-1)*stride-5)
             row:SetText("Abandon")
-            row.title=f.content:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-            row.title:SetPoint("LEFT",f.content,"LEFT",3,0)
-            row.title:SetPoint("RIGHT",row,"LEFT",-7,0)
-            row.title:SetPoint("TOP",row,"TOP",0,-4)
-            row.title:SetJustifyH("LEFT");row.title:SetWordWrap(false)
-            row.title:SetTextColor(.68,.68,.68)
+            scaleGrayFont(invoke(row,"GetFontString"))
+            local function label(y,r,g,b)
+                local t=f.content:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+                t:SetPoint("TOPLEFT",f.content,"TOPLEFT",5,-(i-1)*stride-y)
+                t:SetWidth(389)
+                t:SetJustifyH("LEFT");t:SetWordWrap(false)
+                t:SetTextColor(r,g,b);scaleGrayFont(t)
+                return t
+            end
+            row.title=label(4,.92,.92,.93)
+            row.area=label(23,.54,.81,.92)
+            row.progress=label(42,.74,.76,.79)
             row:SetScript("OnClick",function(self) requestAbandon(self.questID,true) end)
+            row:SetScript("OnEnter",function(self)
+                local d=self.detail
+                if not (GameTooltip and d) then return end
+                GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+                GameTooltip:SetText(d.title)
+                GameTooltip:AddLine(d.area or "Zone unknown",.54,.81,.92,true)
+                GameTooltip:AddLine(d.status,.9,.9,.9,true)
+                for _,objective in ipairs(d.objectives) do
+                    GameTooltip:AddLine(objective.text,objective.finished and .45 or .87,
+                        objective.finished and 1 or .87,.65,true)
+                end
+                GameTooltip:Show()
+            end)
+            local function hideTip(self)
+                if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+            end
+            row:SetScript("OnLeave",hideTip);row:SetScript("OnHide",hideTip)
             f.rows[i]=row
         end
-        row.questID=data.id
+        row.questID,row.detail=data.id,data
         row.title:SetText((validID(data.level) and ("["..data.level.."] ") or "")..data.title)
-        row:SetEnabled(not blocked);row:Show();row.title:Show()
+        row.area:SetText((data.area or "Zone unknown").."  |  "..data.status)
+        local first
+        for _,objective in ipairs(data.objectives) do if not objective.finished then first=objective.text;break end end
+        row.progress:SetText(first or "")
+        row:SetEnabled(not blocked);row:Show();row.title:Show();row.area:Show();row.progress:Show()
     end
     for i=#rows+1,#f.rows do
         local row=f.rows[i]
-        row.questID=nil;row:Hide();row.title:Hide()
+        row.questID,row.detail=nil,nil;row:Hide();row.title:Hide();row.area:Hide();row.progress:Hide()
     end
 end
 
@@ -736,7 +827,7 @@ function AT.ToggleGrayQuestAbandon()
     if grayPanel and grayPanel:IsShown() then AT.CloseGrayQuestAbandon();return end
     if not grayPanel then
         local f=CreateFrame("Frame","NQTGrayQuestAbandon",UIParent,"BackdropTemplate")
-        f:SetSize(432,348);f:SetPoint("CENTER");f:SetClampedToScreen(true);f:SetFrameStrata("DIALOG")
+        f:SetSize(560,420);f:SetPoint("CENTER");f:SetClampedToScreen(true);f:SetFrameStrata("DIALOG")
         f:EnableMouse(true);f:SetMovable(true)
         f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8x8",edgeFile="Interface\\Buttons\\WHITE8x8",edgeSize=1})
         f:SetBackdropColor(.037,.049,.061,.98);f:SetBackdropBorderColor(.32,.42,.48,1)
@@ -746,19 +837,20 @@ function AT.ToggleGrayQuestAbandon()
         heading:SetScript("OnDragStart",function()f:StartMoving()end)
         heading:SetScript("OnDragStop",function()f:StopMovingOrSizing()end)
         local title=f:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
-        title:SetPoint("TOPLEFT",16,-13);title:SetText("Abandon Quests")
+        title:SetPoint("TOPLEFT",16,-13);title:SetText("Abandon Quests");scaleGrayFont(title)
         local hint=f:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-        hint:SetPoint("TOPLEFT",16,-43);hint:SetText("Only quests WoW rates gray for your character are listed.")
+        hint:SetPoint("TOPLEFT",16,-47);hint:SetText("Only gray quests are listed. Hover Abandon for all objectives.");scaleGrayFont(hint)
         local close=CreateFrame("Button",nil,f,"UIPanelCloseButton")
         close:SetPoint("TOPRIGHT",-3,-3);close:SetScript("OnClick",AT.CloseGrayQuestAbandon)
         local scroll=CreateFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT",13,-66);scroll:SetPoint("BOTTOMRIGHT",-30,48)
+        scroll:SetPoint("TOPLEFT",13,-72);scroll:SetPoint("BOTTOMRIGHT",-30,50)
         local child=CreateFrame("Frame",nil,scroll)
-        child:SetSize(389,1);scroll:SetScrollChild(child)
+        child:SetSize(517,1);scroll:SetScrollChild(child)
         local bulk=CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
-        bulk:SetSize(126,25);bulk:SetPoint("BOTTOMRIGHT",-14,12);bulk:SetText("Abandon All");bulk:SetScript("OnClick",requestGrayBulk)
+        bulk:SetSize(144,30);bulk:SetPoint("BOTTOMRIGHT",-14,12);bulk:SetText("Abandon All");bulk:SetScript("OnClick",requestGrayBulk)
+        scaleGrayFont(invoke(bulk,"GetFontString"))
         local count=f:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-        count:SetPoint("BOTTOMLEFT",16,19)
+        count:SetPoint("BOTTOMLEFT",16,20);scaleGrayFont(count)
         f.rows,f.scroll,f.content,f.bulk,f.count={},scroll,child,bulk,count
         for _,event in ipairs({"QUEST_LOG_UPDATE","QUEST_REMOVED","PLAYER_LEVEL_UP","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED"}) do
             f:RegisterEvent(event)

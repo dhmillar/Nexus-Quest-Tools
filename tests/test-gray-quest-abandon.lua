@@ -13,6 +13,9 @@ local frameMethods=setmetatable({
     Hide=function(self) if self.shown then self.shown=false;if self.scripts.OnHide then self.scripts.OnHide(self) end end end,
     IsShown=function(self)return self.shown==true end,
     SetText=function(self,t)self.text=t end,
+    GetFont=function(self)return "TestFont",rawget(self,"fontSize") or 12,"" end,
+    SetFont=function(self,_,n)self.fontSize=n end,
+    GetFontString=function(self)return self end,
 },{__index=function() return noop end})
 local function widget(kind,name,parent)
     local f=setmetatable({kind=kind,name=name,parent=parent,scripts={}}, {__index=frameMethods})
@@ -41,8 +44,8 @@ local function quest(id,title,grade,level,extra)
     return q
 end
 local records={
-    quest(101,"A gray errand",0,10), quest(100,"Relevant work",2,30), quest(102,"Another gray errand",0,12),
-    quest(103,"Hidden",0,12,{isHidden=true}), quest(nil,"Header",0,nil,{isHeader=true}),
+    quest(nil,"Tanaris",nil,nil,{isHeader=true}), quest(101,"A gray errand",0,10), quest(100,"Relevant work",2,30), quest(102,"Another gray errand",0,12),
+    quest(103,"Hidden",0,12,{isHidden=true}), quest(nil,"Un'Goro Crater",0,nil,{isHeader=true}),
     quest(104,"Cannot abandon",0,15,{locked=true}), quest(105,"Legacy gray",nil,5),
     quest(106,"Legacy green",nil,31), quest(107,"Unknown grade",nil,nil),
     quest(108,"Ready to turn in",0,17,{isComplete=true}),
@@ -56,7 +59,16 @@ function GetQuestDifficultyColor(level)
     if level==5 then return {r=.5,g=.5,b=.5} end
     return {r=.25,g=.75,b=.25}
 end
+C_Map={GetMapInfo=function(id)
+    if id==17 then return {name="Shaper's Terrace",mapType=5,parentMapID=16} end
+    if id==16 then return {name="Un'Goro Crater",mapType=3} end
+end}
+function AT.GetReadyQuestTurnInArea(id)if id==108 then return "Gadgetzan, Tanaris" end end
+local pendingObjective="Salvage gathered: 2/5"
+local fullObjectives={{text="Speak with the Chief Engineer",finished=true},{text=pendingObjective,finished=false}}
 C_QuestLog={
+    GetNextWaypoint=function(id)if id==105 then return 17 end end,
+    GetQuestObjectives=function(id)if id==101 then return fullObjectives end end,
     GetNumQuestLogEntries=function()return #records end,
     GetInfo=function(i)return records[i] end,
     IsOnQuest=function(id)return seek(id)~=nil end,
@@ -83,6 +95,24 @@ for _,w in ipairs(frames) do if w.name=="NQTGrayQuestAbandon" then f=w end end
 assert(f and f:IsShown() and f.rows[1].questID==105 and f.rows[2].questID==101
     and f.rows[3].questID==102 and f.rows[4].questID==108 and not f.rows[5])
 assert(f.bulk.enabled and f.count.text=="4 gray quests" and UISpecialFrames[1]==f.name)
+assert(f.rows[1].area.text=="Shaper's Terrace, Un'Goro Crater  |  In progress")
+assert(f.rows[2].area.text=="Tanaris  |  1/2 objectives complete" and f.rows[2].progress.text==pendingObjective)
+assert(f.rows[4].area.text=="Gadgetzan, Tanaris  |  Ready to turn in")
+assert(f.rows[2].title.fontSize==15 and f.rows[2].area.fontSize==15 and f.rows[2].progress.fontSize==15
+    and f.rows[2].fontSize==15 and f.bulk.fontSize==15 and f.count.fontSize==15,"all text grows by 25 percent")
+local owner,lines=nil,{}
+GameTooltip={
+    SetOwner=function(_,button)owner=button end,SetText=noop,
+    AddLine=function(_,text)lines[#lines+1]=text end,Show=noop,
+    IsOwned=function(_,button)return owner==button end,Hide=function()owner=nil end,
+}
+f.rows[2].scripts.OnEnter(f.rows[2])
+assert(lines[3]=="Speak with the Chief Engineer" and lines[4]==pendingObjective)
+f.rows[2].scripts.OnLeave(f.rows[2]);assert(not owner)
+fullObjectives[2].text="Salvage gathered: 3/5"
+f.scripts.OnEvent(f,"QUEST_LOG_UPDATE")
+assert(f.rows[2].progress.text==fullObjectives[2].text)
+
 local function click(b) b.scripts.OnClick(b) end
 click(f.rows[2])
 assert(#abandoned==0)

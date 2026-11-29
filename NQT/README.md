@@ -15,7 +15,7 @@ NQT leaves quest and service map markers to WoW and your other addons. Route lin
 
 ## Abandon Quests, Town Services, and Nameplates
 
-In the Rank Quest toolbar, click the red Abandon Quests icon to review quests WoW rates gray for your character. Abandon one quest or confirm Abandon All for the displayed list. Confirming can remove quest progress or quest items. Non-gray quests are never included. Abandoning is unavailable in combat.
+In the Rank Quest toolbar, click the red Abandon Quests icon to review quests WoW rates gray for your character. Each quest shows its known zone and current objective progress or turn-in status. Hover its Abandon button for the full objective list. Abandon one quest or confirm Abandon All for the displayed list. Confirming can remove quest progress or quest items. Non-gray quests are never included. Abandoning is unavailable in combat.
 
 To show Town Services, open **General** and turn on **Enable Nearby Services Window**. It no longer needs a toolbar button. Use its minus button to minimize it, or switch the setting off to hide it. Selecting an NPC still sets a waypoint; browsing does not.
 
