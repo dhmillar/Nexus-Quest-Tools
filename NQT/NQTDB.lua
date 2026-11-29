@@ -7311,3 +7311,13 @@ for world,rows in pairs(proven) do
 end
 end
 -- END NQTDB adjacent verified outdoor component connectors
+
+-- BEGIN NQTDB Un'Goro verified outdoor slope-walk connector
+-- 71139 reciprocal terrain footsteps; no swim, jump, fall or climb legs.
+do
+ local r=db.LocalDryContours and db.LocalDryContours[1]
+ if r and r.build=="71139" then
+  r.rows[#r.rows+1]= { -917,-289,-904,-306, {{-7294.79166667,-2296.87500000},{-7290.62500000,-2301.04166667},{-7263.54166667,-2301.04166667},{-7261.45833333,-2303.12500000},{-7230.20833333,-2303.12500000},{-7213.54166667,-2319.79166667},{-7213.54166667,-2328.12500000},{-7203.12500000,-2338.54166667},{-7203.12500000,-2388.54166667},{-7194.79166667,-2396.87500000},{-7194.79166667,-2419.79166667},{-7192.70833333,-2421.87500000},{-7192.70833333,-2432.29166667}}, nil, {2211,3350} }
+ end
+end
+-- END NQTDB Un'Goro verified outdoor slope-walk connector

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.425 - 2026-11-29
+
+- Add a verified Un'Goro mountain-footpath connection. Restore three previously failing Bait for Lar'korwi route cases without loosening cliff, slope or faction checks.
+
 ## 1.5.424 - 2026-11-29
 
 - Restore the original vendor and trainer icon artwork. Center the transparent quest symbols above NPC names and include confirmed quest marks on neutral NPCs.
