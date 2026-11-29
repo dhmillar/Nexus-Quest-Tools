@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.431 - 2026-11-29
+
+- Keep NPC Name Scale working when an editable label can be anchored but the client does not return numerical screen coordinates. Add /nqtnames to report which label path is active for your target.
+- Fold fixed-size NPC labels into Vendor Icons and rename the slider NPC Name Scale.
+- Restore the Companion tab, opt-in live-sync controls, and per-objective snapshot locations from the local build.
+
 ## 1.5.430 - 2026-11-29
 
 - Position compact NPC labels using screen coordinates instead of anchoring to zoom-scaled text. Stack the subtitle below the name with a fixed gap, including at maximum size.

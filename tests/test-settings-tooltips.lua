@@ -192,10 +192,11 @@ end
 assert(counts.CheckButton>=25 and counts.Slider==9 and counts.EditBox==1 and counts.Button>=20 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
 assert(captions["Show my position"] and captions["Mute target macro sounds"] and captions["Saved overrides"])
 assert(captions["Place primary macro"]:find("current enemy",1,true))
-assert(not controlsByName["Vendor name"] and controlsByName["Vendor icon"] and captions["Vendor Icons"]:find("original NPC name",1,true))
+assert(not controlsByName["Vendor name"] and controlsByName["Vendor icon"] and captions["Vendor Icons"]:find("fixed-size NPC names",1,true))
 assert(not optionsByName["Overhead Quest Icons"] and not controlsByName["Quest icon"])
-assert(optionsByName["Friendly NPC Names"] and not optionsByName["Compact NPC names"])
-local npcSlider=controlsByName["Name Scale"]
+assert(optionsByName["Enable Companion"],"restore the Companion settings tab and toggle")
+assert(not optionsByName["Friendly NPC Names"] and not optionsByName["Compact NPC names"])
+local npcSlider=controlsByName["NPC Name Scale"]
 assert(npcSlider and npcSlider.min==7 and npcSlider.max==24)
 npcSlider.scripts.OnValueChanged(npcSlider,13)
 assert(AT.db.friendlyNPCNameSize==13)

@@ -1151,7 +1151,7 @@ local function liveObjectiveID(id,o,kind)
     return validID(found) and found or nil,false
 end
 
-function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone)
+function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives)
     local db=AT.NQTDB
     local refs=db and db.ObjectiveSpots and db.ObjectiveSpots[id]
     local objects=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[id]
@@ -1189,7 +1189,7 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone)
     remember(uses,true,true)
     remember(sameCount,true,false,true)
     table.sort(rows,function(a,b)return a.index<b.index end)
-    for _,o in ipairs(live) do
+    for liveIndex,o in ipairs(live) do
         local typ=field(o,"type")
         if typ=="gameObject" then typ="object" end
         local key=signature(typ,field(o,"numRequired"))
@@ -1205,11 +1205,11 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone)
                     if v~=nil then record=v end
                 end
             end
-            b[#b+1]={typed=typed,record=record,invalidRecord=invalid,blocked=blocked,unfinished=field(o,"finished")==false,
+            b[#b+1]={index=liveIndex,typed=typed,record=record,invalidRecord=invalid,blocked=blocked,unfinished=field(o,"finished")==false,
                 label=withLabel[key] and not typed and not record and not invalid and not blocked and exactObjectCreditLabel(o) or nil}
         end
     end
-    local points,offZone={},{}
+    local points,offZone,byObjective={},{},includeMatchedObjectives and {} or nil
     for _,entry in ipairs(rows) do
         local r,key=entry.record,entry.key
         local b=buckets[key]
@@ -1224,19 +1224,29 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone)
                 end
             end
             local only=b[1]
-            if matches==1 and exact.unfinished
-                or not entry.requireIdentity and not matches and #b==1 and counts[key]==1 and not only.blocked and not only.typed and only.unfinished then
+            local marked=matches==1 and exact or nil
+            if not marked and not entry.requireIdentity and not matches and #b==1 and counts[key]==1
+                and not only.blocked and not only.typed then marked=only end
+            if marked and (marked.unfinished or byObjective) then
                 for _,p in ipairs(r[4]) do
                     if xyValid(p[2],p[3]) then
-                        if p[1]==map then points[#points+1]=p
-                        -- Counts alone are never enough to route across a zone boundary.
-                        elseif allowOffZone and matches==1 and exact.unfinished then offZone[#offZone+1]=p end
+                        local accepted=p[1]==map or allowOffZone and matches==1
+                        if marked.unfinished then
+                            if p[1]==map then points[#points+1]=p
+                            -- Counts alone are never enough to route across a zone boundary.
+                            elseif accepted then offZone[#offZone+1]=p end
+                        end
+                        if byObjective and accepted then
+                            local list=byObjective[marked.index] or {}
+                            byObjective[marked.index]=list
+                            list[#list+1]=p
+                        end
                     end
                 end
             end
         end
     end
-    return points,offZone
+    return points,offZone,byObjective
 end
 
 -- For a moving finisher, a session-local sighting is stronger than a fixed historical pin.

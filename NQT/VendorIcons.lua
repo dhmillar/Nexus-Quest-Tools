@@ -173,9 +173,8 @@ local function active()
     return AT.db and AT.db.enabled~=false and AT.db.vendorIcons~=false
 end
 local function compactActive()
-    return AT.db and AT.db.enabled~=false and AT.db.compactNPCNames==true and safe(IsInInstance)~=true
+    return active() and safe(IsInInstance)~=true
 end
-local function working() return active() or compactActive() end
 local overlays,epochs={},{}
 local nameEntries,compactLabels,freeLabels={},{},{}
 local eventFrame
@@ -607,8 +606,8 @@ local function cursorOnLabels(label,title,x,y,ui,size)
     local dx,dy=cx/ui-x,cy/ui-y
     return math.abs(dx)<=width*.5+4 and dy<=size*.55+3 and dy>=-(title and size*1.6+5 or size*.55+3)
 end
-local function drawCompact(label,points,x,y,above)
-    if not UIParent or not label or not (above or x and y) or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
+local function drawCompact(label,points,x,y,above,anchor)
+    if not UIParent or not label or not (above or anchor or x and y) or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
         or type(label.GetFont)~="function" or type(label.SetAlpha)~="function" then return end
     local caption=safe(label.GetText,label)
     if type(caption)~="string" or caption=="" then return end
@@ -630,13 +629,15 @@ local function drawCompact(label,points,x,y,above)
             frame:SetFrameLevel(6)
             row={frame=frame,text=frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")}
         end
-        row.x,row.y,row.above=nil,nil,nil
+        row.x,row.y,row.above,row.anchor=nil,nil,nil,nil
     end
-    if row.x~=x or row.y~=y or row.above~=above then
+    if row.x~=x or row.y~=y or row.above~=above or row.anchor~=anchor then
         row.text:ClearAllPoints()
         local anchored
         if above then
             anchored=pcall(row.text.SetPoint,row.text,"TOP",above,"BOTTOM",0,-3)
+        elseif anchor then
+            anchored=pcall(row.text.SetPoint,row.text,"CENTER",anchor,"CENTER",0,0)
         else
             anchored=pcall(row.text.SetPoint,row.text,"CENTER",UIParent,"BOTTOMLEFT",x,y)
         end
@@ -644,7 +645,7 @@ local function drawCompact(label,points,x,y,above)
             if not compactLabels[label] then freeLabels[#freeLabels+1]=row end
             return
         end
-        row.x,row.y,row.above=x,y,above
+        row.x,row.y,row.above,row.anchor=x,y,above,anchor
     end
     if row.points~=points or row.path~=path or row.flags~=flags then
         local drawn,result=pcall(row.text.SetFont,row.text,path,points,flags)
@@ -684,9 +685,13 @@ local function syncCompactNames()
                 local name=stockNameRegion(e)
                 local title=name and stockTitleRegion(e)
                 local x,y,ui=screenCenter(name)
-                if x then
-                    local hovered=cursorOnLabels(name,title,x,y,ui,size)
-                    local drawn=drawCompact(name,hovered and expanded or size,x,y)
+                if name then
+                    -- Some Forever/Plater text can still be anchored even when WoW
+                    -- withholds its numerical screen position or effective scale.
+                    local anchor=not x and name or nil
+                    local hovered=x and cursorOnLabels(name,title,x,y,ui,size)
+                        or anchor and (safe(MouseIsOver,name)==true or safe(name.IsMouseOver,name)==true)
+                    local drawn=drawCompact(name,hovered and expanded or size,x,y,nil,anchor)
                     if drawn then
                         seen[name]=true
                         if title and title~=name and drawCompact(title,(hovered and expanded or size)-1,nil,nil,drawn) then seen[title]=true end
@@ -739,7 +744,7 @@ local function paint(entry,beside,label)
     if n>0 then f:Show() else f:Hide() end
 end
 local function update(token)
-    if not working() or not tokenOK(token) then return false end
+    if not active() or not tokenOK(token) then return false end
     local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
     if not plate or safe(plate.IsForbidden,plate)~=false or plate.IsVisible and safe(plate.IsVisible,plate)~=true then return false end
     -- Evict a previous pool owner before classification, even when the
@@ -792,15 +797,15 @@ end
 local function added(token)
     if not tokenOK(token) then return end
     clear(token)
-    if not working() then return end
+    if not active() then return end
     local generation=epochs[token]
     update(token)
     if C_Timer and C_Timer.After then
         C_Timer.After(.35,function()
-            if epochs[token]~=generation or not working() then return end
+            if epochs[token]~=generation or not active() then return end
             if not update(token) and overlays[token] then clear(token);return end
             C_Timer.After(1,function()
-                if epochs[token]==generation and working() then update(token) end
+                if epochs[token]==generation and active() then update(token) end
             end)
         end)
     end
@@ -818,7 +823,7 @@ end
 function AT.RefreshVendorIcons()
     syncAvailability()
     for token in pairs(epochs) do clear(token) end
-    if not working() or not C_NamePlate then syncCompactNames();return end
+    if not active() or not C_NamePlate then syncCompactNames();return end
     local unmatched,seen={},{}
     local list=safe(C_NamePlate.GetNamePlates)
     if type(list)~="table" then return end
@@ -982,6 +987,31 @@ function AT.InitVendorIcons()
         else questMarkers=nil end
     end)
     if type(SlashCmdList)=="table" then
+        SLASH_NQTNAMES1="/nqtnames"
+        SlashCmdList.NQTNAMES=function()
+            local checked=active()
+            local plate=safe(C_NamePlate.GetNamePlateForUnit,"target")
+            local targetName=textOnly(safe(UnitName,"target"))
+            local state
+            if not checked then state="Vendor Icons is off"
+            elseif safe(InCombatLockdown)==true then state="paused in combat"
+            elseif not compactActive() then state="disabled here"
+            elseif not plate then state="no nameplate for the current target"
+            elseif safe(plate.IsForbidden,plate)~=false then state="target nameplate is restricted"
+            elseif targetName=="" then state="target name is unreadable"
+            else
+                local e={plate=plate,labelName=targetName}
+                local name=stockNameRegion(e)
+                local row=name and compactLabels[name]
+                if row then
+                    state=("NQT label active (%s anchor, %d pt)"):format(row.anchor and "relative" or "screen",row.points)
+                elseif name then
+                    state=screenCenter(name) and "stock label found; NQT label not drawn" or "stock label found; screen coordinates unavailable"
+                else state="no editable text on this nameplate" end
+            end
+            local message="NPC Name Scale: "..state.."."
+            if AT.Say then AT.Say(message) else print(message) end
+        end
         SLASH_NQTVENDORS1="/nqtvendors"
         SlashCmdList.NQTVENDORS=function()
             local count,withIcon=0,0

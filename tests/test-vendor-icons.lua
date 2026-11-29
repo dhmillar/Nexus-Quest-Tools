@@ -537,8 +537,8 @@ do
     end
     function IsInInstance()return instanceOn end
     AT.db.enabled=true
-    AT.db.vendorIcons=false
-    AT.db.compactNPCNames=true
+    AT.db.vendorIcons=true
+    AT.db.compactNPCNames=false -- legacy toggle cannot disable vendor-owned names
     event:event("NAME_PLATE_UNIT_ADDED",token)
     event:update(.15)
     local one,two=frames[1],frames[2]
@@ -564,8 +564,13 @@ do
     AT.db.friendlyNPCNameSize=24;AT.RefreshCompactNPCNames()
     if one.labels[1].text~="Compact Test" then one,two=two,one end
     assert(two.labels[1].point[1]=="TOP" and two.labels[1].point[3]=="BOTTOM" and two.labels[1].point[5]==-3 and one.labels[1].fontSize==24)
+    function name:GetCenter() return nil end
+    AT.RefreshCompactNPCNames()
+    assert(one.shown and two.shown and one.labels[1].point[2]==name and two.labels[1].point[2]==one.labels[1],
+        "missing world coordinates retain fixed UI copy and stacked title")
+    assert(one.labels[1].fontSize==24 and name.alpha==0)
     name.alpha=.4
-    AT.db.compactNPCNames=false;AT.RefreshVendorIcons()
+    AT.db.vendorIcons=false;AT.RefreshVendorIcons()
     assert(name.alpha==.4 and title.alpha==.8,"restore the original title but preserve a newer name alpha")
     print("PASS fixed UIParent NPC names and subtitles remain the same at 3x camera scale; hover and restore work")
 end

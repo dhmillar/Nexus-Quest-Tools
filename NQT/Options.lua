@@ -1,7 +1,7 @@
 local _, AT = ...
 local panel, minimapButton, checks, status, targetStatus, primaryChoice, markerStatus
 local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton
-local homeTabButton,homeCategoryButton
+local homeTabButton,homeCategoryButton,companionStatus
 local finderTabs={{"browser","Group Browser"},{"listing","Create Listing"},{"who","Who List"}}
 local finderCategories={{"dungeons","Dungeons"},{"quests","Quests & Zones"},{"battlegrounds","Battlegrounds"},{"custom","Custom"}}
 local function finderChoice(choices,key)
@@ -31,6 +31,7 @@ local function refreshPanel()
         check:SetEnabled(key == "enabled" or AT.db.enabled and (not subDungeon or AT.db.dungeonPositionEnabled == true)
             and (key ~= "bossMarkPing" or AT.db.bossAutoMark == true))
     end
+    if companionStatus and AT.GetCompanionStatus then companionStatus:SetText(AT.GetCompanionStatus()) end
     if homeTabButton then
         local show=AT.db.enabled and AT.db.dungeonFinderTools and AT.db.dungeonFinderHomeEnabled
         checks.dungeonFinderHomeEnabled:SetEnabled(not not (AT.db.enabled and AT.db.dungeonFinderTools))
@@ -89,6 +90,7 @@ local function updateState()
     if AT.RefreshTownServicesWindow then AT.RefreshTownServicesWindow() end
     if AT.RefreshFriendlyDisplay then AT.RefreshFriendlyDisplay() end
     if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
+    if AT.RefreshCompanion then AT.RefreshCompanion() end
     refreshPanel()
     if minimapButton then
         minimapButton.icon:SetDesaturated(not AT.db.enabled)
@@ -289,10 +291,10 @@ local function buildPanel()
     rail:SetPoint("TOPLEFT",16,-86);rail:SetPoint("BOTTOMLEFT",16,16);rail:SetWidth(170)
     surface(rail,.063,.056,.044)
     shellText(rail,"CATEGORIES",14,-14,12,{.82,.69,.48})
-    local names={"General","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder"}
+    local names={"General","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder","Companion"}
     local subtitles={"Core behavior and navigation.","Targeting, pings, and action-bar shortcuts.",
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
-        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder."}
+        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Read-only world map and quest log on a second screen."}
     local pages,tabs={},{}
     local function showPage(which)
         for i,page in ipairs(pages) do
@@ -311,7 +313,7 @@ local function buildPanel()
         pages[i]=page
         tabs[i]=setupButton(rail,name,146,12,-38-(i-1)*49,function()showPage(index)end,true,subtitles[i])
     end
-    local general, macro, rank, dungeon, classes, nameplates, bags, finder = unpack(pages)
+    local general, macro, rank, dungeon, classes, nameplates, bags, finder, companion = unpack(pages)
     local function option(page, key, label, y, hint, x, width)
         local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
         check:SetPoint("TOPLEFT", x or 14, controlY(y))
@@ -332,6 +334,13 @@ local function buildPanel()
                 refreshPanel()
                 return
             end
+            if key=="companionEnabled" then
+                AT.db[key]=self:GetChecked() and true or false
+                local ok,why=AT.RefreshCompanion()
+                if not ok and why then AT.Say(why) end
+                refreshPanel()
+                return
+            end
             local was=AT.db[key]
             AT.db[key] = self:GetChecked() and true or false
             if key == "townServicesAlwaysShow" and not was and AT.db[key] and AT.ResetTownServicesPosition then
@@ -347,6 +356,11 @@ local function buildPanel()
         AT.AttachSettingsTooltip(check, label, hint)
         checks[key] = check
     end
+    option(companion,"companionEnabled","Enable Companion",-2,
+        "Broadcast your current map position and active quest log to NQT Companion on this PC. This adds a small grayscale signal at the bottom-left of WoW and never sends commands back. Off by default.")
+    companionStatus=shellText(companion,"",19,-120,14,{.84,.76,.59})
+    shellText(companion,"Requires the NQT Companion desktop app and snapshot exporter.",19,-149,13,{.78,.72,.61})
+    shellText(companion,"You can browse the desktop map without enabling live sync.",19,-172,13,{.78,.72,.61})
     option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
     local classNames={"Smart Buff","Hunter","Paladin","Warlock"}
     local classHelp={
@@ -516,9 +530,7 @@ local function buildPanel()
             choose(nextStone[AT.GetSmartBuffWarlockStone()] or "off")
         end
     end,false,"Choose Spellstone, Firestone, or Off for all your Warlocks. Smart Buff reminds you when the selected weapon enhancement is missing. It never uses a stone automatically.")
-    option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. The original NPC name, title and quest marker stay where WoW puts them. Uses existing nameplates by default.")
-    option(nameplates,"compactNPCNames","Friendly NPC Names",-61,
-        "Keep editable outdoor NPC names and subtitles at a fixed size and enlarge them when you hover the text. Native quest symbols are unchanged.")
+    option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
     option(nameplates, "friendlyNames", "Friendly Names", -109,
         "Use class-colored friendly player names. In dungeons and raids, use WoW’s native options when supported; the custom name size only applies outdoors.")
     option(nameplates, "friendlyBars", "Friendly Bars", -155,
@@ -550,7 +562,7 @@ local function buildPanel()
         end)
     end
     sizeSlider("vendorIconSize","Vendor icon",-10,16,64,1,34," px","Change the size of the service icons above vendors and trainers.",AT.RefreshVendorIconSizes,300,220)
-    sizeSlider("friendlyNPCNameSize","Name Scale",-59,7,24,1,10," pt",
+    sizeSlider("friendlyNPCNameSize","NPC Name Scale",-59,7,24,1,10," pt",
         "Set the resting size of friendly NPC names and subtitles. Hover over either line to enlarge both.",AT.RefreshCompactNPCNames,300,220)
     sizeSlider("friendlyNameSize","Name size",-107,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
     sizeSlider("friendlyBarWidth","Bar width",-153,32,160,1,64," px","Change how wide friendly player health bars are.")
