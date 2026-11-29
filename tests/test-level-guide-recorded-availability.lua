@@ -59,7 +59,7 @@ assert(places.Deadmines.total==0 and ids[701].status=="Recorded start")
 for q=703,711 do assert(not ids[q],"invalid candidate "..q) end
 level=21;done[702]=true;done[700]=true
 places,ids,ranked=build()
-assert(ranked[1].name=="Deadmines" and places.Deadmines.leads==1 and places.Deadmines.available==0)
+assert(#ranked==1 and ranked[1].name=="Westfall" and places.Deadmines.leads==1 and places.Deadmines.available==0)
 assert(not ids[702] and ids[706] and ids[703].giver.map==1436)
 pins[1436]={{questID=701,isQuestStart=true},{questID=708,isQuestStart=true,isHidden=true}}
 places,ids=build()

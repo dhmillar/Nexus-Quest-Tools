@@ -67,17 +67,17 @@ AT.ForeverLevelGuideQuests={
 offers,held,done={{questID=211001,isQuestStart=true}}, {}, {}
 zoneOffers={{questID=211002,isQuestStart=true}}
 xp={[211001]=4700,[211002]=900}
-local function checkOrdering(expected)
+local function checkOrdering()
  rewardReads={}
  local result=AT.BuildLevelGuide()
  local dungeon,zone=place(result,"Zul'Farrak"),place(result,"Tanaris")
  local rows=AT.FilterLevelGuide(result,"forYou")
- assert(#rows==2 and rows[1].name==expected)
+ assert(#rows==1 and rows[1].name=="Tanaris" and rows[1].kind=="zone")
  assert(rewardReads[211001]==1 and rewardReads[211002]==1)
  assert(quest(dungeon,211001).exactXP==xp[211001] and quest(zone,211002).exactXP==xp[211002])
  assert(quest(dungeon,211001).status=="Pick up" and quest(zone,211002).status=="Pick up")
 end
-checkOrdering("Zul'Farrak");xp[211001],xp[211002]=900,4700;checkOrdering("Tanaris")
+checkOrdering();xp[211001],xp[211002]=900,4700;checkOrdering()
 print("PASS Zul'Farrak census, held quest counts, faction and class gates, native dungeon POIs, cross-dungeon weeklies, and two-sample XP ranking")
 
 

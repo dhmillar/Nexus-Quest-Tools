@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.471 - 2026-11-29
+
+- Keep the Level Guide For You page outdoors. Increase text size, extend the area pane, and show stacked quest starts and documented follow-ups. Add area XP totals, projected level gain, and a level band on the map.
+
 ## 1.5.470 - 2026-11-29
 
 - Fix friendly NPC raid marker placement across near and far nameplate layouts. Center a single marker over the visible name and preserve stock art when the client does not allow a safe replacement.

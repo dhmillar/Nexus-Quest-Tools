@@ -324,7 +324,18 @@ g.tabs.dungeons.scripts.OnClick()
 g.search:SetText("Deadmines")
 assert(g.quests[1].shown and g.quests[1].name.text:find("Deadmines passage",1,true) and not g.quests[2].shown)
 assert(g.areas[1].index.text=="")
-assert(g.heroFact.text=="1 shown  |  0 in log  |  2 cataloged  |  725 XP")
+assert(g.heroFact.text=="1 shown  |  0 in log  |  2 cataloged")
+assert(g.heroXP.text:find("725 XP",1,true) and g.mapBand.text=="LEVELS 17-26",g.mapBand.text)
+local playerXP=0
+UnitXP=function()return playerXP end
+UnitXPMax=function()return 1000 end
+local resultBeforeXP=g.result
+g.scripts.OnEvent(g,"PLAYER_XP_UPDATE","player")
+assert(g.events.PLAYER_XP_UPDATE and g.result==resultBeforeXP and g.heroXP.text:find("0.7 levels",1,true))
+playerXP=800;g.scripts.OnEvent(g,"PLAYER_XP_UPDATE","player")
+assert(g.heroXP.text:find("level 21",1,true) and g.result==resultBeforeXP)
+UnitXP,UnitXPMax=nil,nil
+
 assert(g.quests[1].detail.text:find("725 XP",1,true),"primary Guide row shows the measured reward")
 assert(g.quests[1].waypoint.shown and g.quests[1].detail.text:find("Outside Dungeon Giver",1,true))
 g.quests[1].scripts.OnClick(g.quests[1],"LeftButton")
@@ -759,6 +770,9 @@ do
     real.RefreshLevelGuide()
     assert(w.heroName:GetText()~="No matching areas" and w.areas[1].index:GetText()=="01")
     assert(w.mapButton:IsShown() and w.heroFact:GetText():find("recorded start",1,true))
+    assert(w.areas[1].total:GetText():match("^%d+ starts$") and w.areas[1].chain:GetText():match("^%d+ chain$"))
+    assert(w.areas[1]:GetHeight()==30 and w.areaPanel:GetHeight()==w.art:GetHeight())
+    assert(w.areas[1].name.fontSize>=14*1.15-.1 and w.heroXP.fontSize>=14*1.15-.1)
     assert(w.quests[1].record.status=="Recorded start" and w.quests[1].detail:GetText():find("Recorded start",1,true))
     local first=w.quests[1].record.id
     w.scripts.OnEvent(w,"QUEST_TURNED_IN",first)

@@ -280,6 +280,42 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     return {kind=category,work=work,potential=relative,exactXP=positive(apiXP) and apiXP or nil,
         lowRate=slowest,unknown=unknown>0,kills=kills,items=items,level=qLevel}
 end
+-- Observed reward samples are not base XP. Prefer the exact quest at
+-- matching level; otherwise estimate only within a supported level band.
+local function xpDecay(qLevel,playerLevel)
+    return max(.16,1-max(0,playerLevel-qLevel-3)*.15)
+end
+local function xpEstimator(data,records)
+    local byLevel={}
+    for q,observations in pairs(records) do
+        local d=data[q]
+        if d and positive(d[2]) and (d[7] or 1)>0 then
+            local qLevel=d[2]
+            local base=(qLevel+7)^1.25*(tierWeight[d[6]] or .77)*(d[7] or 1)
+            byLevel[qLevel]=byLevel[qLevel] or {}
+            for pl,xp in pairs(observations) do
+                local r=byLevel[qLevel]
+                r[#r+1]=xp/(base*xpDecay(qLevel,pl))
+            end
+        end
+    end
+    local factors={}
+    return function(q,relative,qLevel,playerLevel)
+        local samples=records[q]
+        if samples and samples[playerLevel] then return samples[playerLevel] end
+        local ratio=factors[qLevel]
+        if ratio==nil then
+            local near={}
+            for l=max(1,qLevel-5),min(60,qLevel+5) do
+                for _,r in ipairs(byLevel[l] or {}) do near[#near+1]=r end
+            end
+            table.sort(near)
+            ratio=#near>=3 and near[ceil(#near/2)] or false
+            factors[qLevel]=ratio
+        end
+        return ratio and max(25,25*floor(relative*ratio/25+.5)) or nil
+    end
+end
 local function mapSet()
     local places,zones,categories,dungeonAreas,dungeons,dungeonMaps={},{},{},{},{},{}
     local function addMap(id,name,lo,hi)
@@ -532,6 +568,10 @@ function AT.BuildLevelGuide(playerLevel,size)
     local data=AT.ForeverLevelGuideQuests or {}
     local places,zones,categories,dungeonAreas,dungeons,current,areaNames,dungeonMaps=mapSet()
     local completed,known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{},{}
+    local db=AT.NQTDB or {}
+    local strictChains=db.RecordedStartPrerequisites or {}
+    local documentedChains=db.GuideChainPredecessors or {}
+    local estimate=xpEstimator(data,db.GuideMeasuredQuestXP or {})
     local all=safe(Q and Q.GetAllCompletedQuestIDs)
     if type(all)=="table" then for _,qid in ipairs(all) do if positive(qid) then completed[qid]=true end end end
     local function done(q)
@@ -743,7 +783,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
             p=p or choose(liveStart) or area and categories[area] or choose(known[q]) or h and zones[h.destination]
                 or recordedStartZone(q,h~=nil)
-            if p and (positive(qLevel) or h or liveStart) then
+            if p and (outdoors or p.kind=="dungeon" or tag~=81 and liveTag~=81) and (positive(qLevel) or h or liveStart) then
                 if not p.rangeKnown and positive(qLevel) then
                     p.lo=min(p.lo or qLevel,qLevel);p.hi=max(p.hi or qLevel,qLevel)
                 end
@@ -771,11 +811,17 @@ function AT.BuildLevelGuide(playerLevel,size)
                         if also and also~=p then record(also) end
                     end
                 end
-                local canOffer=factionOkay and raceOkay and eligible and level>=minLevel
-                    and (not AT.RecordedQuestPrerequisitesMet or AT.RecordedQuestPrerequisitesMet(q,done))
+                local canConsider=factionOkay and raceOkay and eligible and level>=minLevel
+                local strictReady=not AT.RecordedQuestPrerequisitesMet or AT.RecordedQuestPrerequisitesMet(q,done)
+                local documentedPrior=documentedChains[q]
+                local chain=strictChains[q]~=nil or documentedPrior~=nil
+                local priorDone=false
+                for _,prior in ipairs(documentedPrior or {}) do if done(prior)==true then priorDone=true;break end end
+                local pendingChain=chain and (not strictReady or documentedPrior and not priorDone)
+                local canOffer=canConsider and strictReady
                 local liveOffer=liveStart and canOffer
                 local recordedGiver
-                if not (h or liveOffer or blockedStarts[q]) and isDone==false and d and plausible and canOffer
+                if not (h or liveOffer or blockedStarts[q] or pendingChain) and isDone==false and d and plausible and canOffer
                     and side>0 and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true then
                     -- The client often supplies no POIs for an unloaded map.
                     -- Require a faction-compatible, exact Forever start, not
@@ -788,9 +834,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                 end
                 -- Held quests have already passed acquisition checks. Keep their
                 -- progress and hand-ins separate from new pickups.
-                if isDone~=true and (h or liveOffer or recordedGiver) then
+                -- A documented follow-up can be counted before it unlocks,
+                -- but never displayed as ready or included in today's XP/rank.
+                local locked=not (h or liveOffer or recordedGiver or blockedStarts[q]) and isDone==false
+                    and d and plausible and pendingChain and canConsider and side>0
+                    and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true
+                if isDone~=true and (h or liveOffer or recordedGiver or locked) then
                     local status=h and ((ready[q] or safe(Q and Q.ReadyForTurnIn,q)==true) and "Turn in" or "In log")
-                        or (liveOffer and "Pick up" or "Recorded start")
+                        or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
                     local qname=h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
@@ -817,7 +868,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                             score.variantKey=lower(qname):gsub("%s+"," ")..":"..table.concat(ids,",")
                         end
                     end
-                    score.confirmed=not recordedGiver
+                    score.chain=chain
+                    score.locked=locked and true or false
+                    score.confirmed=not (recordedGiver or locked)
                     score.eligible=true
                     score.verifiedLevel=positive(qLevel)
                     local trivial=level==reported and safe(Q and Q.IsQuestTrivial,q)==true
@@ -829,7 +882,10 @@ function AT.BuildLevelGuide(playerLevel,size)
                         and (status=="Turn in" or score.level>=level-6 and score.level<=level+size+2)
                     if p.kind=="dungeon" then score.fits=score.availableHere and level>=p.lo and level<=p.hi end
                     score.efficiency=score.potential/sqrt(score.work)
-                    p.quests[#p.quests+1]=score
+                    if score.locked then
+                        p.lockedChains=p.lockedChains or {}
+                        p.lockedChains[#p.lockedChains+1]=score
+                    else p.quests[#p.quests+1]=score end
                     if p.kind=="dungeon" then
                         for _,name in ipairs(safe(AT.ForeverDungeonsForQuest,q) or {}) do
                             local also=dungeons[dungeonKey(name)]
@@ -838,7 +894,10 @@ function AT.BuildLevelGuide(playerLevel,size)
                                 for k,v in pairs(score) do copy[k]=v end
                                 copy.giver=chooseGiver(q,also,side,nativeStarts[q] or observedStarts[q])
                                 copy.fits=copy.availableHere and level>=also.lo and level<=also.hi
-                                also.quests[#also.quests+1]=copy
+                                if copy.locked then
+                                    also.lockedChains=also.lockedChains or {}
+                                    also.lockedChains[#also.lockedChains+1]=copy
+                                else also.quests[#also.quests+1]=copy end
                             end
                         end
                     end
@@ -892,10 +951,14 @@ function AT.BuildLevelGuide(playerLevel,size)
         p.heldCount=census and census.held or 0
         p.mix={kill=0,collect=0,mixed=0,other=0,turnin=0}
         p.leadMix={kill=0,collect=0,mixed=0,other=0,turnin=0}
-        if ratio then for _,q in ipairs(p.quests) do
-            if q.exactXP then q.potential=q.exactXP/ratio;q.efficiency=q.potential/sqrt(q.work) end
-            q.estimatedXP=not q.exactXP and q.potential>0 and max(25,25*floor(q.potential*ratio/25+.5)) or nil
-        end end
+        local function normalize(q)
+            q.estimatedXP=not q.exactXP and q.potential>0
+                and (estimate(q.id,q.potential,q.level,level) or ratio and max(25,25*floor(q.potential*ratio/25+.5))) or nil
+            local xp=q.exactXP or q.estimatedXP
+            if ratio and xp and q.potential>0 then q.potential=xp/ratio;q.efficiency=q.potential/sqrt(q.work) end
+        end
+        for _,q in ipairs(p.quests) do normalize(q) end
+        for _,q in ipairs(p.lockedChains or {}) do normalize(q) end
         p.lowDrops=0
         p.here=p.map==current
         p.inBand=not p.lo or level>=p.lo and level<=p.hi
@@ -952,6 +1015,8 @@ end
 local function label(parent,font,value,col)
     local t=parent:CreateFontString(nil,"OVERLAY",font or "GameFontHighlight")
     t:SetJustifyH("LEFT")
+    local face,size,flags=safe(t.GetFont,t)
+    if face and positive(size) and t.SetFont then t:SetFont(face,size*1.15,flags) end
     t:SetTextColor(unpack(col or palette.ink))
     t:SetText(value or "")
     return t
@@ -1309,7 +1374,7 @@ function AT.FilterLevelGuide(result,mode,name,lo,hi)
     if lo>hi then lo,hi=hi,lo end
     local rows={}
     for _,p in ipairs(result.places) do
-        local allowed=mode=="forYou" and (p.kind=="zone" or p.kind=="dungeon" and p.inBand) and p.total>0
+        local allowed=mode=="forYou" and p.kind=="zone" and p.total>0
             or mode=="zones" and p.kind=="zone" or mode=="dungeons" and p.kind=="dungeon"
         if allowed and (mode=="forYou" or contains(p.name,name) and ((not p.lo and lo==1 and hi==60)
             or p.lo and (p.hi or p.lo)>=lo and p.lo<=hi)) then rows[#rows+1]=p end
@@ -1762,6 +1827,55 @@ local function currentQuestView(p,mode,hideHeld)
     end
     return out
 end
+-- Summaries honor the displayed filters and do not count a held or unlocked
+-- chain step twice; only separately counted locked steps go in the later total.
+function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
+    local r={starts=0,unclassified=0,chain=0,locked=0,availableXP=0,laterXP=0,unknown=0,laterUnknown=0,estimated=false,laterEstimated=false}
+    local ids,variants={},{}
+    local function reward(q,later)
+        if q.id then ids[q.id]=true end
+        if q.variantKey then variants[q.variantKey]=true end
+        local xp=q.exactXP or q.estimatedXP
+        if later then
+            if xp then r.laterXP=r.laterXP+xp;r.laterEstimated=r.laterEstimated or not q.exactXP
+            else r.laterUnknown=r.laterUnknown+1 end
+        else
+            if xp then r.availableXP=r.availableXP+xp;r.estimated=r.estimated or not q.exactXP
+            else r.unknown=r.unknown+1 end
+        end
+    end
+    for _,q in ipairs(rows) do
+        if q.chain then r.chain=r.chain+1
+        elseif q.status=="Pick up" or q.status=="Recorded start" then r.starts=r.starts+1
+        else r.unclassified=r.unclassified+1 end
+        reward(q,false)
+    end
+    for _,q in ipairs(p.lockedChains or {}) do
+        if not ids[q.id] and not (q.variantKey and variants[q.variantKey]) and (not kind or kind==q.kind)
+            and (mode=="forYou" and q.fits or mode~="forYou" and q.availableHere) then
+            r.chain=r.chain+1;r.locked=r.locked+1;reward(q,true)
+        end
+    end
+    return r
+end
+local function xpText(value,missing,estimated)
+    if value==0 and missing>0 then return "XP unknown" end
+    return (estimated and "Est. " or "")..value..(missing>0 and "+ XP" or " XP")
+end
+function AT.ProjectLevelGuideLevels(level,xp,progress,threshold)
+    if not positive(level) or not number(xp) then return end
+    if level>=60 then return 0,60,true end
+    if not number(progress) or not positive(threshold) or progress>=threshold then return end
+    local gain,at=0,level
+    while at<60 do
+        if xp<threshold-progress then return gain+xp/threshold,at,true end
+        xp=xp-(threshold-progress);gain=gain+(threshold-progress)/threshold
+        at=at+1;progress=0
+        if at==60 or xp==0 then return gain,at,true end
+        threshold=(AT.NQTDB and AT.NQTDB.GuideLevelXP or {})[at]
+        if not positive(threshold) then return gain,at,false end
+    end
+end
 local function fitLine(t,width)
     width=max(20,width);t:SetWidth(width)
     if not t.guideFont then
@@ -1777,6 +1891,26 @@ local function fitLine(t,width)
     local size=max(base[2]*.74,min(base[2],floor(base[2]*width/natural*10)/10))
     if abs(prior-size)>.04 and safe(t.SetFont,t,base[1],size,base[3])~=false then t.guideFontSize=size end
 end
+local function renderAreaReward(w,level)
+    local sum=w.rewardSummary
+    local rewards=""
+    if sum and w.rewardQuestCount>0 then
+        local currentXP=level>=60 and 0 or sum.availableXP
+        rewards="Area total: "..xpText(currentXP,level>=60 and 0 or sum.unknown,sum.estimated)
+        local gain,endLevel,full=AT.ProjectLevelGuideLevels(level,currentXP,safe(UnitXP,"player"),safe(UnitXPMax,"player"))
+        if gain and (currentXP>0 or level>=60) then
+            local partial=not full or sum.unknown>0
+            rewards=rewards..("  |  %s%.1f levels"):format(partial and "At least " or "~",gain)
+            if endLevel>level then rewards=rewards..(" (level %d)"):format(endLevel) end
+        end
+    end
+    if sum and sum.locked>0 then
+        local later=level>=60 and "0 XP" or xpText(sum.laterXP,sum.laterUnknown,sum.laterEstimated)
+        rewards=rewards..(rewards~="" and "  |  " or "")..("%d follow-ups: %s later"):format(sum.locked,later)
+    end
+    w.heroXP:SetText(rewards)
+    fitLine(w.heroXP,w.hero:GetWidth()-25)
+end
 render=function()
     local w=guide
     if not w or not w:IsShown() or not w.result then return end
@@ -1787,7 +1921,7 @@ render=function()
     local manual=w.mode~="forYou"
     for _,f in ipairs(w.filters) do f:SetShown(manual) end
     local entries=AT.FilterLevelGuide(result,w.mode,w.search:GetText(),tonumber(w.low:GetText()),tonumber(w.high:GetText()))
-    local views,visibleScores,originalOrder,tabsByPlace={},{},{},{}
+    local views,visibleScores,originalOrder,tabsByPlace,summaries={},{},{},{},{}
     for i=#entries,1,-1 do
         local p=entries[i]
         local all=currentQuestView(p,w.mode,w.hideHeld)
@@ -1797,6 +1931,7 @@ render=function()
             for _,q in ipairs(all) do if q.kind==w.questKind then relevant[#relevant+1]=q end end
             views[p.id]=relevant
         else views[p.id]=all end
+        summaries[p.id]=AT.SummarizeLevelGuideArea(p,views[p.id],w.mode,w.questKind)
         originalOrder[p.id]=i
         local score=p.score
         if w.hideHeld or w.questKind then
@@ -1842,12 +1977,11 @@ render=function()
     local here=chosen and chosen.here and chosen.kind=="zone"
     w.heroBand:SetText((band and ("LEVELS  "..band) or "")..(here and (band and "   /   YOU ARE HERE" or "YOU ARE HERE") or ""))
     local list=chosen and views[chosen.id] or {}
-    local total,offers,turnIns,knownXP,knownRewards,recorded=0,0,0,0,0,0
+    local total,offers,turnIns,recorded=0,0,0,0
     local mix={kill=0,collect=0,mixed=0,other=0}
     local selectedQuest
     for _,q in ipairs(list) do
         total=total+1
-        if q.exactXP then knownXP,knownRewards=knownXP+q.exactXP,knownRewards+1 end
         if q.status=="Pick up" then offers=offers+1 elseif not q.confirmed then recorded=recorded+1 end
         if q.status=="Turn in" then turnIns=turnIns+1 end
         if q.id==w.selectedQuest then selectedQuest=q end
@@ -1860,8 +1994,10 @@ render=function()
         fact=("%d shown  |  %d in log  |  %d cataloged"):format(total,chosen.heldCount,chosen.catalogCount)
     elseif offers>0 then fact=fact..("  |  %d ready to pick up"):format(offers) end
     if recorded>0 then fact=fact..("  |  %d recorded start%s"):format(recorded,recorded==1 and "" or "s") end
-    if knownRewards>0 then fact=fact..("  |  %d%s XP"):format(knownXP,knownRewards<total and "+" or "") end
     w.heroFact:SetText(fact)
+    local sum=not browseOnly and chosen and summaries[chosen.id]
+    w.rewardSummary,w.rewardQuestCount=sum,total
+    renderAreaReward(w,result.level)
     local selectedStart=selectedQuest and selectedQuest.giver
     local dest=selectedStart and positive(selectedStart.map) and validPoint(selectedStart.x,selectedStart.y) and selectedStart or nil
     if selectedQuest then
@@ -1874,7 +2010,7 @@ render=function()
             or suggestion(nil))
     end
     w.heroNote:SetText(chosen and chosen.note or "")
-    for _,line in ipairs({w.heroName,w.heroBand,w.heroFact,w.heroAction}) do fitLine(line,w.hero:GetWidth()-25) end
+    for _,line in ipairs({w.heroName,w.heroBand,w.heroFact,w.heroAction,w.heroXP}) do fitLine(line,w.hero:GetWidth()-25) end
     for _,badge in ipairs(w.badges) do
         local value=mix[badge.key]
         badge.label:SetText(value.." "..badge.typeLabel)
@@ -1915,6 +2051,15 @@ render=function()
     end
     local displayMap=positive(map) and field(mapInfo(map),"name")
     w.mapHeading:SetText(validName(displayMap) and ("QUEST MAP  |  "..displayMap) or "QUEST MAP")
+    local mapBand=band
+    if dest and chosen and chosen.kind=="zone" and map~=chosen.map and map~=chosen.artMap then
+        local root=outdoor(map) or map
+        for _,p in ipairs(result.places) do
+            if p.kind=="zone" and p.map==root then mapBand=range(p);break end
+        end
+    end
+    w.mapBand:SetText(mapBand and ("LEVELS "..mapBand) or "")
+    w.mapBandFrame:SetShown(mapBand~=nil)
     w.art.hasServiceOptions=false
     for kind,text in ipairs(w.npcCheckLabels) do
         local n=w.art.serviceCounts[kind] or 0
@@ -1934,14 +2079,13 @@ render=function()
                         row.index:SetText(w.mode=="forYou" and not browseOnly and ("%02d"):format(idx) or "")
             local inset=w.mode=="forYou" and not browseOnly and 25 or 8
             row.name:ClearAllPoints();row.name:SetPoint("TOPLEFT",inset,-3)
-            fitLine(row.name,w.areaWidth-inset-40)
+            fitLine(row.name,w.areaWidth-inset-68)
             row.detail:ClearAllPoints();row.detail:SetPoint("TOPLEFT",inset,-17)
-            row.detail:SetWordWrap(false);fitLine(row.detail,w.areaWidth-inset-36)
-            if p.kind=="dungeon" and w.mode=="forYou" then
-                row.detail:SetText(row.detail:GetText().."  |  Dungeon")
-                fitLine(row.detail,w.areaWidth-inset-36)
-            end
-            row.total:SetText(browseOnly and "" or tostring(#views[p.id]))
+            row.detail:SetWordWrap(false);fitLine(row.detail,w.areaWidth-inset-68)
+                local sum=summaries[p.id]
+            row.summary=browseOnly and nil or sum
+            row.total:SetText(sum and not browseOnly and ("%d starts"):format(sum.starts) or "")
+            row.chain:SetText(sum and not browseOnly and ("%d chain"):format(sum.chain) or "")
             local relative=(entries[1] and visibleScores[entries[1].id] or 0)
             row.bar:SetWidth(max(1,min(1,visibleScores[p.id]/max(1,relative))*(w.areaWidth-42)))
             row.bar:SetShown(visibleScores[p.id]>0)
@@ -1970,7 +2114,8 @@ render=function()
             elseif chosen and chosen.kind=="dungeon" then
                 row.detail:SetText(row.detail:GetText().."  |  Start not recorded")
             end
-            if not q.confirmed then row.detail:SetText("Recorded start  |  "..row.detail:GetText()) end
+            if q.chain then row.detail:SetText("Follow-up  |  "..row.detail:GetText())
+            elseif not q.confirmed then row.detail:SetText("Recorded start  |  "..row.detail:GetText()) end
             if q.exactXP then row.detail:SetText(("%d XP  |  "):format(q.exactXP)..row.detail:GetText())
             elseif q.estimatedXP then row.detail:SetText(("Est. %d XP  |  "):format(q.estimatedXP)..row.detail:GetText()) end
             local selected=canTrack and trackedGiver and trackedGiver.id==q.id
@@ -2226,6 +2371,13 @@ local function buildWindow()
     w.art:SetSize(215,150);w.art:SetPoint("TOPRIGHT",0,0)
     w.art.tiles,w.art.startMarks,w.art.areaRing,w.art.serviceMarks={},{},{},{}
     local artBack=fill(w.art,nil,{.075,.089,.095,1});artBack:SetAllPoints()
+    local mapLevel=CreateFrame("Frame",nil,w.art)
+    w.mapBandFrame=mapLevel
+    mapLevel:SetSize(125,20);mapLevel:SetPoint("TOP",w.art,"TOP",0,-5)
+    mapLevel:SetFrameLevel(w.art:GetFrameLevel()+8)
+    local mapLevelBG=fill(mapLevel,"BACKGROUND",{.05,.06,.07,.90});mapLevelBG:SetAllPoints()
+    w.mapBand=label(mapLevel,"GameFontHighlightSmall","",palette.gold);w.mapBand:SetPoint("CENTER")
+    w.mapBand:SetJustifyH("CENTER")
     w.art.fallback=w.art:CreateTexture(nil,"ARTWORK");w.art.fallback:SetSize(82,82);w.art.fallback:SetPoint("CENTER")
     local tint=fill(w.art,"OVERLAY",{.12,.14,.15,.1});tint:SetAllPoints()
     w.mapHeading=label(w.art,"GameFontHighlightSmall","QUEST MAP",palette.gold)
@@ -2236,6 +2388,7 @@ local function buildWindow()
     w.heroName=label(hero,"GameFontNormalHuge","",palette.gold);w.heroName:SetPoint("TOPLEFT",15,-27);w.heroName:SetWidth(594);w.heroName:SetWordWrap(false)
     w.heroBand=label(hero,"GameFontHighlightSmall","",palette.gold);w.heroBand:SetPoint("TOPLEFT",16,-57)
     w.heroFact=label(hero,"GameFontHighlight","",palette.ink);w.heroFact:SetPoint("TOPLEFT",16,-76)
+    w.heroXP=label(hero,"GameFontHighlight","",palette.gold);w.heroXP:SetWordWrap(false)
     w.heroAction=label(hero,"GameFontHighlightSmall","",palette.teal);w.heroAction:SetPoint("TOPLEFT",16,-90);w.heroAction:SetWordWrap(false)
     w.heroNote=label(hero,"GameFontHighlightSmall","",palette.dim);w.heroNote:SetPoint("TOPLEFT",16,-101);w.heroNote:SetWordWrap(false)
     w.badges={}
@@ -2380,7 +2533,7 @@ local function buildWindow()
     w.questTitle=label(canvas,"GameFontNormal","Quests",palette.gold)
     w.areaRule=rect(canvas,"BORDER",{.33,.27,.19,1},17,-335,286,1)
     w.questRule=rect(canvas,"BORDER",{.33,.27,.19,1},316,-335,537,1)
-    w.areaPanel=fill(canvas,"BACKGROUND",{.058,.068,.069,1})
+    w.areaPanel=fill(canvas,"BORDER",{.075,.085,.09,1})
     w.questPanel=fill(canvas,"BACKGROUND",{.058,.068,.069,1})
     w.areaSurface=CreateFrame("Frame",nil,canvas)
     w.questSurface=CreateFrame("Frame",nil,canvas)
@@ -2399,7 +2552,20 @@ local function buildWindow()
         row.index=label(row,"GameFontHighlightSmall","",palette.gold);row.index:SetPoint("LEFT",8,0)
         row.name=label(row,"GameFontHighlight","");row.name:SetPoint("TOPLEFT",30,-4);row.name:SetWidth(247);row.name:SetWordWrap(false)
         row.detail=label(row,"GameFontHighlightSmall","",palette.dim);row.detail:SetPoint("TOPLEFT",30,-18)
-        row.total=label(row,"GameFontNormal","",palette.teal);row.total:SetPoint("RIGHT",-10,0);row.total:SetJustifyH("RIGHT")
+        row.total=label(row,"GameFontHighlightSmall","",palette.teal);row.total:SetPoint("TOPRIGHT",-8,-3);row.total:SetJustifyH("RIGHT")
+        row.chain=label(row,"GameFontHighlightSmall","",palette.dim);row.chain:SetPoint("TOPRIGHT",-8,-16);row.chain:SetJustifyH("RIGHT")
+        row:SetScript("OnEnter",function(self)
+            local v=self.summary
+            if not self.place or not v or not GameTooltip then return end
+            GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self.place.name)
+            GameTooltip:AddLine(("%d starts without a documented predecessor"):format(v.starts),.8,.9,.9)
+            GameTooltip:AddLine(("%d documented follow-ups (%d still locked)"):format(v.chain,v.locked),.8,.9,.9)
+            if v.unclassified>0 then GameTooltip:AddLine(("%d held quests with no documented chain data"):format(v.unclassified),.8,.9,.9) end
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave",function(self)
+            if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        end)
         row.bar=rect(row,"ARTWORK",{.63,.49,.30,.5},30,-31,1,2)
         guideWheel(row,listWheel("area"))
         w.areas[i]=row
@@ -2492,7 +2658,7 @@ local function buildWindow()
         local rowStride=32
         -- Reserve the selected-quest panel in the right column, so selecting a
         -- row does not swap the page or resize the center map.
-        local heroH,bodyGap,bodyBottom,heading,listPadding,splitGap=110,6,12,34,3,8
+        local heroH,bodyGap,bodyBottom,heading,listPadding,splitGap=121,6,8,34,3,8
         local bodyTop=top+heroH+bodyGap
         local function heightForRows(n)
             return bodyTop+bodyBottom+splitGap+ceil((heading+listPadding+n*rowStride)/.70)
@@ -2520,11 +2686,12 @@ local function buildWindow()
         heroLabel(w.heroName,11,-5)
         heroLabel(w.heroBand,12,-26)
         heroLabel(w.heroFact,12,-39)
-        heroLabel(w.heroAction,12,-53)
+        heroLabel(w.heroXP,12,-53)
+        heroLabel(w.heroAction,12,-68)
         local gap=6
         local badgeW=max(68,min(116,floor((summaryWidth-24-3*gap)/4)))
         for i,b in ipairs(w.badges) do
-            b:ClearAllPoints();b:SetPoint("TOPLEFT",w.hero,"TOPLEFT",12+(i-1)*(badgeW+gap),-75)
+            b:ClearAllPoints();b:SetPoint("TOPLEFT",w.hero,"TOPLEFT",12+(i-1)*(badgeW+gap),-87)
             b:SetSize(badgeW,28)
             b.label:SetWidth(badgeW-29)
         end
@@ -2606,6 +2773,10 @@ local function buildWindow()
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
+        if event=="PLAYER_XP_UPDATE" then
+            if qid=="player" and w:IsShown() and w.result then renderAreaReward(w,w.result.level) end
+            return
+        end
         if event=="GET_ITEM_INFO_RECEIVED" then
             if requestedItems[qid] then render() end
             return
@@ -2627,7 +2798,7 @@ local function buildWindow()
         queueRefresh()
     end)
     layout()
-    for _,e in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
+    for _,e in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","PLAYER_XP_UPDATE","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
         "QUEST_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE"}) do
         pcall(w.RegisterEvent,w,e)
     end
