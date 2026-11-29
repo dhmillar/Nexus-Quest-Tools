@@ -3,6 +3,8 @@ For World of Warcraft: Forever 1.60.1 (interface 16001). Uses the Blizzard quest
 
 **Rank Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Rank Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.
 
+**Bags settings:** **Lock Bag Items** enables Ctrl-right-click to toggle a green lock on an exact item. The lock follows its item identity between supported carried bag slots. It blocks manual clicks and drags until you unlock it; it cannot block bulk sales, scripts or unsupported bag replacements, and it never buys back items. **Show Gear Item Levels** puts the current level at the bottom center in the item's quality color. Both options are off by default.
+
 Quest-starting item popup (Rank Quest settings, on by default): when you acquire an item that starts an eligible quest, click its icon above your character to open the standard offer. The icon clears as soon as you accept. Right-click to dismiss without accepting. The addon does not accept quests for you.
 
 ## World map and minimap

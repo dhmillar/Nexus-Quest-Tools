@@ -46,6 +46,8 @@ local defaults = {
     questPartyProgress = true,
     rankQuestPartyAnnouncements = true,
     rankQuestDropRates = true,
+    bagItemLocks = false,
+    bagItemLevels = false,
     rankQuestLegacyDropRates = true,
     questLeftoverMarks = false,
     questStartItemAlert = true,
@@ -137,6 +139,8 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Map cursor coordinates", AT.InitMapCoordinates)
         safeInit("Quest leftover bag marks", AT.InitQuestLeftovers)
         safeInit("Bag quest links", AT.InitBagQuestLink)
+        safeInit("Bag item locks", AT.InitBagItemLocks)
+        safeInit("Bag item levels", AT.InitBagItemLevels)
         safeInit("Quest-starting item alerts", AT.InitQuestStartItemAlert)
         safeInit("Dungeons", AT.InitDungeonPosition)
         safeInit("Boss Target Marking", AT.InitBossTargetMarking)

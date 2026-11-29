@@ -1,0 +1,161 @@
+local _,AT=...
+-- A mouse shield on our own frame, not a hook replacing Blizzard's protected
+-- item functions. We do not buy back items, modify merchant actions, or
+-- claim to intercept server-side/bulk/addon inventory transactions.
+local armed,unsupported=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
+local driver
+local function clean(v)return not issecretvalue or not issecretvalue(v) end
+local function safe(fn,...)
+    if type(fn)~="function" then return end
+    local ok,a,b=pcall(fn,...)
+    if ok and clean(a) and clean(b) then return a,b end
+end
+local function integer(n,max)
+    return clean(n) and type(n)=="number" and n>=0 and n<=max and n%1==0
+end
+local function active()
+    return AT.db and AT.db.enabled~=false and AT.db.bagItemLocks==true and type(AT.char)=="table"
+end
+local function locks()
+    if type(AT.char.lockedBagItemGUIDs)~="table" then AT.char.lockedBagItemGUIDs={} end
+    return AT.char.lockedBagItemGUIDs
+end
+local function slot(button)
+    if not clean(button) or not button or safe(button.IsForbidden,button)==true then return end
+    local bag,idx=safe(button.GetBagID,button),safe(button.GetID,button)
+    if integer(bag,NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) and integer(idx,200) and idx>0 then return bag,idx end
+end
+local function identity(button)
+    local bag,idx=slot(button)
+    if bag==nil then return end
+    local loc=safe(ItemLocation and ItemLocation.CreateFromBagAndSlot,ItemLocation,bag,idx)
+    local guid=loc and safe(C_Item and C_Item.GetItemGUID,loc)
+    if type(guid)=="string" and guid~="" and #guid<=120 then return guid,bag,idx end
+end
+local function ctrl()
+    return safe(IsControlKeyDown)==true and safe(IsAltKeyDown)~=true and safe(IsShiftKeyDown)~=true
+end
+local function say(s)if AT.Say then AT.Say(s) end end
+local function tooltip(owner,button)
+    if not GameTooltip then return end
+    local guid,b,i=identity(button)
+    if not guid then return end
+    GameTooltip:SetOwner(owner,"ANCHOR_RIGHT")
+    safe(GameTooltip.SetBagItem,GameTooltip,b,i)
+    if locks()[guid] then
+        GameTooltip:AddLine("Locked by NQT. Ctrl-right-click to unlock.",.38,1,.49)
+        GameTooltip:AddLine("Unlock before moving, using, selling or deleting.",.85,.85,.85)
+    else GameTooltip:AddLine("Ctrl-right-click to lock this item.",.38,1,.49) end
+    GameTooltip:Show()
+end
+local function shields(button)
+    if armed[button] then return armed[button] end
+    if unsupported[button] then return end
+    local toggle=CreateFrame("Button",nil,button)
+    if type(toggle.SetPassThroughButtons)~="function"
+        or not pcall(toggle.SetPassThroughButtons,toggle,"LeftButton","MiddleButton") then
+        toggle:Hide();unsupported[button]=true;return
+    end
+    local block=CreateFrame("Button",nil,button)
+    for _,f in ipairs({toggle,block}) do
+        f:SetAllPoints(button);f:SetFrameLevel((safe(button.GetFrameLevel,button) or 1)+10)
+        f:EnableMouse(true)
+        if f==toggle then f:RegisterForClicks("RightButtonUp");f:RegisterForDrag("RightButton")
+        else f:RegisterForClicks("RightButtonUp","LeftButtonUp");f:RegisterForDrag("LeftButton","RightButton") end
+        f:SetScript("OnDragStart",function() end)
+        f:SetScript("OnReceiveDrag",function() end)
+        f:SetScript("OnClick",function(_,mouse)
+            if not active() or mouse~="RightButton" or not ctrl()
+                or safe(CursorHasItem)==true or safe(SpellIsTargeting)==true then return end
+            local guid=identity(button)
+            if not guid then say("WoW did not identify this item. It wasn't locked.");return end
+            local db=locks()
+            db[guid]=not db[guid] and true or nil
+            AT.RefreshBagItemLocks()
+        end)
+        f:SetScript("OnEnter",function(self) tooltip(self,button) end)
+        f:SetScript("OnLeave",function(self)
+            if GameTooltip and safe(GameTooltip.IsOwned,GameTooltip,self)==true then GameTooltip:Hide() end
+        end)
+        f:Hide()
+    end
+    local icon=block:CreateTexture(nil,"OVERLAY",nil,7)
+    icon:SetSize(13,13);icon:SetPoint("TOPRIGHT",block,"TOPRIGHT",-1,-1)
+    icon:SetTexture("Interface\\Buttons\\LockButton-Locked-Up")
+    icon:SetVertexColor(.33,1,.38)
+    local row={toggle=toggle,block=block}
+    armed[button]=row
+    return row
+end
+
+local function eachVisible(fn)
+    local visited={}
+    local function visit(button)
+        if not button or visited[button] or safe(button.IsVisible,button)~=true then return end
+        visited[button]=true
+        fn(button)
+    end
+    local function scan(frame)
+        if not frame or safe(frame.IsVisible,frame)~=true then return end
+        if type(frame.EnumerateValidItems)=="function" then
+            -- Standard separate/combined containers have a bounded iterator.
+            pcall(function()for _,button in frame:EnumerateValidItems() do visit(button) end end)
+        end
+        local name=safe(frame.GetName,frame)
+        if type(name)=="string" then for i=1,160 do visit(_G[name.."Item"..i]) end end
+    end
+    scan(_G.ContainerFrameCombinedBags)
+    for i=1,(NUM_CONTAINER_FRAMES or 13) do scan(_G["ContainerFrame"..i]) end
+    local q=_G.EnhanceQoL
+    local bags=q and q.Bags
+    local vars=bags and bags.variables
+    local grid=vars and vars.state and vars.state.itemButtonsByBag
+    if type(grid)=="table" then
+        for b=0,(NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) do
+            if type(grid[b])=="table" then
+                for i,button in pairs(grid[b]) do
+                    local bag,idx=slot(button)
+                    if bag==b and idx==i then visit(button) end
+                end
+            end
+        end
+    end
+    return visited
+end
+function AT.RefreshBagItemLocks()
+    if not active() then
+        for _,row in pairs(armed) do row.block:Hide();row.toggle:Hide() end
+        return
+    end
+    local modified=ctrl()
+    local db=locks()
+    if not modified and not next(db) and not next(armed) then return end
+    local seen=eachVisible(function(button)
+        local guid=identity(button)
+        local locked=guid and db[guid]==true
+        local row=armed[button]
+        if not row and (locked or modified and guid) and safe(InCombatLockdown)~=true then row=shields(button) end
+        if not row then return end
+        if locked then row.toggle:Hide();row.block:Show()
+        elseif modified and guid then row.block:Hide();row.toggle:Show()
+        else row.block:Hide();row.toggle:Hide() end
+    end)
+    for button,row in pairs(armed) do
+        if not seen[button] then row.block:Hide();row.toggle:Hide() end
+    end
+end
+function AT.InitBagItemLocks()
+    if driver or not CreateFrame then return end
+    driver=CreateFrame("Frame")
+    for _,event in ipairs({"BAG_OPEN","BAG_CLOSED","BAG_UPDATE","BAG_UPDATE_DELAYED","MODIFIER_STATE_CHANGED","PLAYER_REGEN_ENABLED","ADDON_LOADED"}) do
+        pcall(driver.RegisterEvent,driver,event)
+    end
+    driver:SetScript("OnEvent",function(_,event,key)
+        if event=="MODIFIER_STATE_CHANGED" and (not clean(key) or type(key)~="string") then return end
+        AT.RefreshBagItemLocks()
+        -- The combined and custom bag views can finish layout after BAG_OPEN.
+        if event=="BAG_OPEN" and active() and C_Timer and C_Timer.After then C_Timer.After(0,AT.RefreshBagItemLocks) end
+    end)
+    AT.RefreshBagItemLocks()
+end
+

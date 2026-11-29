@@ -226,6 +226,11 @@ end
 checkColumn(tracking,14);checkColumn(details,307)
 assert(rankTab.label.font[2]==12 and rankTab.width==146 and rankTab.height==42)
 assert(input.font[2]==10)
+assert(button("Bags")):Fire("OnClick")
+for _,label in ipairs({"Lock Bag Items","Show Gear Item Levels"})do
+ local ctrl=assert(optionsByName[label]);assert(ctrl.parent:IsShown())
+end
+assert(not optionsByName["Enable Rank Quest"].parent:IsShown())
 local fallback=optionsByName["Straight-Line Fallback"]
 fallback:SetChecked(true);fallback:Fire("OnClick")
 assert(AT.db.routeStraightFallback,"two-column checkbox still applies its original setting")

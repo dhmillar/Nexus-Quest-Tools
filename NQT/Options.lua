@@ -68,6 +68,8 @@ local function updateState()
     if AT.RefreshHunterDeadzone then AT.RefreshHunterDeadzone() end
     if AT.RefreshPetBar then AT.RefreshPetBar() end
     if AT.RefreshVendorIcons then AT.RefreshVendorIcons() end
+    if AT.RefreshBagItemLocks then AT.RefreshBagItemLocks() end
+    if AT.RefreshBagItemLevels then AT.RefreshBagItemLevels() end
     if AT.RefreshTownServicesWindow then AT.RefreshTownServicesWindow() end
     if AT.RefreshFriendlyDisplay then AT.RefreshFriendlyDisplay() end
     if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
@@ -271,10 +273,10 @@ local function buildPanel()
     rail:SetPoint("TOPLEFT",16,-86);rail:SetPoint("BOTTOMLEFT",16,16);rail:SetWidth(170)
     surface(rail,.063,.056,.044)
     shellText(rail,"CATEGORIES",14,-14,12,{.82,.69,.48})
-    local names={"General","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates"}
+    local names={"General","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates","Bags"}
     local subtitles={"Core behavior and navigation.","Targeting, pings, and action-bar shortcuts.",
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
-        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates."}
+        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels."}
     local pages,tabs={},{}
     local function showPage(which)
         for i,page in ipairs(pages) do
@@ -293,7 +295,7 @@ local function buildPanel()
         pages[i]=page
         tabs[i]=setupButton(rail,name,146,12,-38-(i-1)*49,function()showPage(index)end,true,subtitles[i])
     end
-    local general, macro, rank, dungeon, classes, nameplates = unpack(pages)
+    local general, macro, rank, dungeon, classes, nameplates, bags = unpack(pages)
     local function option(page, key, label, y, hint, x, width)
         local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
         check:SetPoint("TOPLEFT", x or 14, controlY(y))
@@ -546,6 +548,11 @@ local function buildPanel()
         "Snap Nearby Services flush to the nearest edge, or both edges when dragged to a corner. Expanded and minimized positions are saved separately.")
 
 
+    option(bags,"bagItemLocks","Lock Bag Items",-2,
+        "Ctrl-right-click an item to toggle a green lock. A locked slot blocks manual clicks and drags in supported bags. Unlock before moving or using it. Bulk sellers, macros, and other inventory tools can bypass this protection.")
+    option(bags,"bagItemLevels","Show Gear Item Levels",-30,
+        "Show each gear item's item level at the bottom center of its bag slot, colored by item quality.")
+    makeText(bags,"GameFontDisableSmall",-69,"Locks protect supported bags from manual clicks and drags, not bulk sales.")
     option(macro, "quietTarget", "Mute target macro sounds", -2, "Suppress the game's error sounds while the Auto Track target macro runs.")
     option(macro, "pressSkull", "Raid marker on Smart Target press", -30, "Apply your primary raid marker to the enemy found by Smart Target out of combat, when WoW allows it.")
     option(macro, "nextMobHint", "Highlight next visible untagged mob", -58, "Highlight a visible enemy matching your saved target that has not been tagged by another player.")

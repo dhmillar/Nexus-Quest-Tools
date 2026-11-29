@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.389 - 2026-11-29
+
+- Add a Bags settings tab. Ctrl-right-click toggles a persistent green lock for exact carried items in supported bag views. Locks block manual bag clicks and drags, not script or bulk actions.
+- Add optional item-level numbers at the bottom center of gear slots, colored by item quality.
+
 ## 1.5.388 - 2026-11-29
 
 - Add 38 verified walking shortcuts across 13 outdoor charts, including Dun Morogh, the Wetlands, Arathi and Dustwallow. Preserve faction avoidance and block swimming.

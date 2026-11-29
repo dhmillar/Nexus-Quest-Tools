@@ -1,0 +1,88 @@
+local AT={db={enabled=true,bagItemLocks=true},char={}}
+local ctrl,shift,alt,inCombat=false,false,false,false
+local bank,visible={},{true}
+local ids={[0]={[1]="Item-6-1",[2]="Item-6-2"},[1]={[1]="Item-6-3"}}
+local region={}
+function region:SetSize(w,h)self.w=w end
+function region:SetPoint(...) self.pt={...} end
+function region:SetTexture(path) self.texture=path end
+function region:SetVertexColor(r,g,b)self.rgb={r,g,b} end
+local function bag(b,i)
+ return {GetBagID=function()return b end,GetID=function()return i end,
+         IsVisible=function()return visible[1] end,GetFrameLevel=function()return 5 end}
+end
+local first,second,moved,custom=bag(0,1),bag(0,2),bag(1,1),bag(1,2)
+local bankSlot=bag(-1,1)
+ids[1][2]="Item-6-custom"
+local bagFrame={IsVisible=function()return visible[1] end,EnumerateValidItems=function()
+ return ipairs({first,second,bankSlot})
+end}
+ContainerFrameCombinedBags=bagFrame
+ContainerFrame1={IsVisible=function()return visible[1] end,EnumerateValidItems=function()return ipairs({moved})end}
+EnhanceQoL={Bags={variables={state={itemButtonsByBag={[1]={[2]=custom}}}}}}
+ItemLocation={CreateFromBagAndSlot=function(self,b,i)assert(self==ItemLocation);return {b=b,i=i}end}
+C_Item={GetItemGUID=function(p)return ids[p.b] and ids[p.b][p.i] end}
+IsControlKeyDown=function()return ctrl end
+IsShiftKeyDown=function()return shift end
+IsAltKeyDown=function()return alt end
+InCombatLockdown=function()return inCombat end
+CursorHasItem=function()return false end
+SpellIsTargeting=function()return false end
+local frames={}
+function CreateFrame(_,_,parent)
+ local f={p=parent,shown=false,handlers={}}
+ function f:Hide()self.shown=false end
+ function f:Show()self.shown=true end
+ function f:SetAllPoints(p)assert(p==parent)end
+ function f:SetFrameLevel(n)self.layer=n end
+ function f:EnableMouse(v)self.mouse=v end
+ function f:RegisterForClicks(...) self.clicks={...} end
+ function f:RegisterForDrag(...) self.drags={...} end
+ function f:SetScript(name,fn) self.handlers[name]=fn end
+ function f:SetPassThroughButtons(...) self.pass={...} end
+ function f:CreateTexture()
+   self.art=setmetatable({}, {__index=region})
+   return self.art
+ end
+ function f:RegisterEvent(e) end
+ frames[#frames+1]=f
+ return f
+end
+local function event(e,param)frames[1].handlers.OnEvent(frames[1],e,param)end
+local function active(slot)
+ for _,f in ipairs(frames) do if f.p==slot and f.shown then return f end end
+end
+assert(loadfile("NQT/BagItemLocks.lua"))("NQT",AT)
+AT.InitBagItemLocks()
+assert(not active(first) and #frames==1)
+ctrl=true;event("MODIFIER_STATE_CHANGED","LCTRL")
+local capture=assert(active(first))
+assert(capture.pass[1]=="LeftButton" and not capture.art and not active(bankSlot))
+capture.handlers.OnClick(capture,"RightButton")
+local shield=assert(active(first))
+assert(shield.art.pt[1]=="TOPRIGHT" and shield.art.rgb[2]==1 and shield.art.texture:find("Lock"))
+ctrl=false;event("MODIFIER_STATE_CHANGED","LCTRL")
+assert(active(first)==shield and not active(second))
+shield.handlers.OnClick(shield,"RightButton");shield.handlers.OnDragStart(shield);shield.handlers.OnReceiveDrag(shield)
+assert(AT.char.lockedBagItemGUIDs["Item-6-1"] and not AT.char.lockedBagItemGUIDs["Item-6-2"])
+ids[0][1],ids[1][1]=ids[1][1],ids[0][1]
+event("BAG_UPDATE_DELAYED")
+assert(not active(first) and active(moved).art,"guid, not slot or name")
+ctrl=true;shift=true;event("MODIFIER_STATE_CHANGED","LCTRL")
+local movedShield=active(moved)
+movedShield.handlers.OnClick(movedShield,"RightButton")
+assert(active(moved)==movedShield and AT.char.lockedBagItemGUIDs["Item-6-1"])
+shift=false;event("MODIFIER_STATE_CHANGED","LCTRL")
+movedShield.handlers.OnClick(movedShield,"RightButton")
+assert(not AT.char.lockedBagItemGUIDs["Item-6-1"] and not active(moved).art)
+local eq=active(custom);assert(eq and not eq.art)
+eq.handlers.OnClick(eq,"RightButton")
+assert(active(custom).art and AT.char.lockedBagItemGUIDs["Item-6-custom"])
+visible[1]=false;event("BAG_CLOSED")
+assert(not active(custom))
+ctrl=false;visible[1]=true;event("BAG_OPEN")
+assert(active(custom).art)
+AT.db.bagItemLocks=false;AT.RefreshBagItemLocks()
+assert(not active(custom) and AT.char.lockedBagItemGUIDs["Item-6-custom"],"opt-out is non-destructive")
+print("PASS Ctrl-right lock, Ctrl-left pass-through, green corner, exact GUID after a move, standard/custom slots, protected click/drag and opt-out")
+
