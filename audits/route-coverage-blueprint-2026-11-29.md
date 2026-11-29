@@ -57,3 +57,9 @@ Validate the shard files with `node tools/check-quest-route-shards.cjs NQT q0.js
 
 - Replayed 1,252 controlled objective/return requests against v1.5.467 and the candidate. Exact, phase-specific origin connectors restore 24 standalone routes (15 outbound, nine return) and 27 native controls; every one of the 383 earlier successes keeps its full geometry and cumulative distance. Existing pin relays are independent. Wrong build, faction hazard, floor/height, quest phase, taxi and native pins remain excluded.
 - Added dry approaches for the exact object offers for #4081 and #95120. Both preserved their original guide and map pins; the standalone planner found 11.26-yard and 106.78-yard verified approaches in the tested scenes. #95885 remains off-mesh on the signed floor evidence.
+
+### v1.5.477: Silverpine and Feralas local pin recovery
+
+Four verified reciprocal dry links in Forever build 71139 close isolated terrain pockets: two in Silverpine and two in central Feralas. The 40 targeted replay cases now find a walking path on both map renderers and preserve the exact selected waypoint. The same replay failed before the data change. The staged baseline comparison left 592 existing route replays unchanged. On the release source, the shared world map, minimap, surveyed pin seams, Tanaris/Un'Goro, and Feralas suites passed, including wrong-floor, cliff, unavailable projection, and hostile-area controls.
+
+This does not add an Arathi/Hinterlands, Alterac/Silverpine, or Mulgore/Feralas mainland shortcut and does not cover unmapped cave floors. It is independent of OpenMap's in-combat pin input error.

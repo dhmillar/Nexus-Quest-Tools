@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.477 - 2026-11-29
+
+- Add four verified walking links covering 40 formerly unreachable Silverpine and central Feralas map-pin replays, without moving the selected pin or relaxing terrain and faction checks.
+
 ## 1.5.476 - 2026-11-29
 
 - Add Search All to Nearby Services. Find the closest verified, faction-compatible service on your current continent, including neighboring zones, and click the result to route.
