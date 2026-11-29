@@ -602,7 +602,7 @@ local function stockHealthRegions(plate,seen)
             if part and type(field(part,"SetAlpha"))=="function" then seen[part]=true end
         end
         for _,owner in ipairs({stock,plate}) do
-            for _,key in ipairs({"LevelFrame","levelFrame","LevelBadge","levelBadge","UnitLevelFrame","unitLevelFrame"}) do
+            for _,key in ipairs({"PlayerLevelDiffFrame","LevelFrame","levelFrame","LevelBadge","levelBadge","UnitLevelFrame","unitLevelFrame"}) do
                 local badge=field(owner,key)
                 if badge then
                     add(badge)
@@ -619,6 +619,7 @@ local function stockHealthRegions(plate,seen)
                         collect(pcall(regions,badge))
                     end
                     add(field(badge,"LevelText"));add(field(badge,"levelText"))
+                    add(field(badge,"playerLevelDiffText"));add(field(badge,"playerLevelDiffIcon"))
                 end
             end
             for _,key in ipairs({"LevelText","levelText","LevelBorder","levelBorder","LevelBackground","levelBackground"}) do

@@ -70,9 +70,24 @@ local capture=assert(active(first))
 assert(capture.pass[1]=="LeftButton" and not capture.art and not active(bankSlot))
 capture.handlers.OnClick(capture,"RightButton")
 local shield=assert(active(first))
-assert(shield.art.w==19.5 and shield.art.h==19.5 and shield.art.pt[1]=="TOPRIGHT" and shield.art.rgb[2]==1 and shield.art.texture:find("Lock"))
+assert(shield.art.w==39 and shield.art.h==39 and shield.art.pt[1]=="TOPRIGHT" and shield.art.rgb[2]==1 and shield.art.texture:find("Lock"))
 ctrl=false;event("MODIFIER_STATE_CHANGED","LCTRL")
 assert(active(first)==shield and not active(second))
+local tooltipLines={}
+GameTooltip={
+    SetOwner=function(self,owner) self.owner=owner;tooltipLines={} end,
+    SetBagItem=function(self,b,i) self.b,self.i=b,i end,
+    AddLine=function(_,line) tooltipLines[#tooltipLines+1]=line end,
+    Show=function(self) self.shown=true end,
+    Hide=function(self) self.shown=false end,
+    IsOwned=function(self,owner) return self.owner==owner end,
+}
+shield.handlers.OnEnter(shield)
+assert(GameTooltip.shown and GameTooltip.b==0 and GameTooltip.i==1)
+assert(tooltipLines[1]:match("^|T.+LockButton%-Locked%-Up:16:16:0:0|t Locked$"))
+assert(tooltipLines[2]=="Ctrl-right-click to unlock." and #tooltipLines==3)
+shield.handlers.OnLeave(shield)
+assert(not GameTooltip.shown)
 shield.handlers.OnClick(shield,"RightButton");shield.handlers.OnDragStart(shield);shield.handlers.OnReceiveDrag(shield)
 assert(AT.char.lockedBagItemGUIDs["Item-6-1"] and not AT.char.lockedBagItemGUIDs["Item-6-2"])
 ids[0][1],ids[1][1]=ids[1][1],ids[0][1]
@@ -85,6 +100,11 @@ assert(active(moved)==movedShield and AT.char.lockedBagItemGUIDs["Item-6-1"])
 shift=false;event("MODIFIER_STATE_CHANGED","LCTRL")
 movedShield.handlers.OnClick(movedShield,"RightButton")
 assert(not AT.char.lockedBagItemGUIDs["Item-6-1"] and not active(moved).art)
+local unlocked=active(moved)
+unlocked.handlers.OnEnter(unlocked)
+assert(#tooltipLines==1 and tooltipLines[1]=="Ctrl-right-click to lock this item.")
+unlocked.handlers.OnLeave(unlocked)
+GameTooltip=nil
 local eq=active(custom);assert(eq and not eq.art)
 eq.handlers.OnClick(eq,"RightButton")
 assert(active(custom).art and AT.char.lockedBagItemGUIDs["Item-6-custom"])

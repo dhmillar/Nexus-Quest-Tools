@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.437 - 2026-11-29
+
+- Double the size of the locked-item icon and show a lock icon with a Locked label in the item tooltip.
+- Hide the separate Forever level-difference badge on friendly NPC plates, including the stock number and border.
+
 ## 1.5.436 - 2026-11-29
 
 - Move friendly NPC names closer to the model by anchoring to the bottom of the hidden stock health bar. Keep the text size independent of camera zoom and leave native quest markers untouched.

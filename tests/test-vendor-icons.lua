@@ -608,8 +608,10 @@ do
     local levelText,levelBorder=native("40",10,""),native("",0,"")
     function levelBadge:GetRegions() return levelText,levelBorder end
     stock.LevelBadge=levelBadge -- alternate client: attached directly to the plate
+    local foreverBadge,foreverNumber,foreverTrim=native("",0,""),native("40",10,""),native("",0,"")
+    foreverBadge.playerLevelDiffText,foreverBadge.playerLevelDiffIcon=foreverNumber,foreverTrim
     stock.UnitFrame={NameContainer={GetRegions=function() return questMark,stockName end},
-        HealthBarsContainer=stockBar,QuestIcon=questMark}
+        HealthBarsContainer=stockBar,PlayerLevelDiffFrame=foreverBadge,QuestIcon=questMark}
     local excluded={}
     for index,kind in ipairs({"player","pet","neutral","hostile"}) do
         local id,plate=npc(78+index,"Other "..kind,nil,{[kind]=true})
@@ -625,6 +627,7 @@ do
         scale=zoom
         event:update(.15)
         assert(stockName.alpha==0 and stockBar.alpha==0 and levelBadge.alpha==0 and levelText.alpha==0 and levelBorder.alpha==0 and questMark.alpha==1)
+        assert(foreverBadge.alpha==0 and foreverNumber.alpha==0 and foreverTrim.alpha==0,"Forever native level badge")
         local copies=0
         for _,f in ipairs(frames) do
             if f.shown and f.labels[1] and f.labels[1].text=="Marvon Rivetseeker" then
@@ -645,6 +648,7 @@ do
     event:event("NAME_PLATE_UNIT_REMOVED",marvon)
     event:update(.15)
     assert(stockName.alpha==.8 and stockBar.alpha==.65 and levelBadge.alpha==.8 and levelText.alpha==.8 and levelBorder.alpha==.8 and questMark.alpha==1)
-    print("PASS stock friendly NPC name stays fixed through zoom; only its health bar hides and restores")
+    assert(foreverBadge.alpha==.8 and foreverNumber.alpha==.8 and foreverTrim.alpha==.8)
+    print("PASS stock friendly NPC name stays fixed; health bar and Forever level badge hide and restore")
     print("PASS fixed UIParent NPC names and subtitles remain the same at 3x camera scale; hover and restore work")
 end
