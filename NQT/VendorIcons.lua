@@ -967,6 +967,18 @@ local function syncCompactNames()
                 local name=stockNameRegion(e,candidates)
                 local title=name and stockTitleRegion(e)
                 if name then
+                    e.lastName,e.lastTitle,e.nameMisses=name,title,0
+                elseif e.lastName and compactLabels[e.lastName] and (e.nameMisses or 0)<2
+                    and safe(e.plate.IsVisible,e.plate)~=false
+                    and clean(safe(UnitName,token))==clean(e.labelName)
+                    and clean(safe(e.lastName.GetText,e.lastName))==clean(e.labelName)
+                    and safe(e.lastName.IsForbidden,e.lastName)~=true and safe(e.lastName.IsProtected,e.lastName)~=true then
+                    -- The stock client briefly hides its text while relaying
+                    -- the same live plate. Do not drop/recreate our name.
+                    e.nameMisses=(e.nameMisses or 0)+1
+                    name,title=e.lastName,e.lastTitle
+                end
+                if name then
                     local bar=friendly and stockHealthRegions(e.plate) or nil
                     local x,y,ui
                     if not bar then x,y,ui=screenCenter(name) end
@@ -1053,7 +1065,11 @@ local function update(token)
     local cached=plateCache[plate]
     if cached and cached.token and cached.token~=token then clear(cached.token) end
     if compactActive() and isNPC(token,true) then
-        nameEntries[token]={plate=plate,labelName=textOnly(safe(UnitName,token))}
+        local name=textOnly(safe(UnitName,token))
+        local entry=nameEntries[token]
+        if not entry or entry.plate~=plate or (name~="" and name~=entry.labelName) then
+            nameEntries[token]={plate=plate,labelName=name}
+        end
     end
     local npc,guid=isNPC(token)
     if not active() or not npc then return false end

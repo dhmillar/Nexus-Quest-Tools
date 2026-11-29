@@ -649,6 +649,13 @@ do
     end
     checkStock(1)
     checkStock(4)
+    function stockName:IsShown() return false end
+    checkStock(4)
+    checkStock(4)
+    event:update(.15)
+    assert(stockName.alpha==.8,"a sustained native hide restores the stock name instead of drawing stale text")
+    function stockName:IsShown() return true end
+    checkStock(4)
     raidIndex=4
     event:event("RAID_TARGET_UPDATE")
     checkStock(4)

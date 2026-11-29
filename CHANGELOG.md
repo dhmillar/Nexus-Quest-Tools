@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.445 - 2026-11-29
+
+- Keep friendly NPC names steady during short stock nameplate refreshes. Restore the stock display when its label remains hidden or the plate changes.
+
 ## 1.5.444 - 2026-11-29
 
 - Draw friendly NPC raid markers on NQT's own display and suppress the stock marker container where permitted. Do not depend on the stock texture's position or opacity.
