@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.432 - 2026-11-29
+
+- Follow Plater's active NPC name and hide duplicate zoom-scaled copies while NQT's fixed-size text is shown. Keep hover sizing tied to the rendered text, not the native nameplate.
+
 ## 1.5.431 - 2026-11-29
 
 - Keep NPC Name Scale working when an editable label can be anchored but the client does not return numerical screen coordinates. Add /nqtnames to report which label path is active for your target.

@@ -176,7 +176,7 @@ local function compactActive()
     return active() and safe(IsInInstance)~=true
 end
 local overlays,epochs={},{}
-local nameEntries,compactLabels,freeLabels={},{},{}
+local nameEntries,compactLabels,freeLabels,mutedDuplicates={},{},{},{}
 local eventFrame
 local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
 local ownedKeys,applying={},false
@@ -536,20 +536,38 @@ local function questMarkerState(entry)
     return idx.ids[entry.npcID]==true or idx.names[clean(entry.labelName)]==true
 end
 
--- Keep the original NPC name, subtitle, health bar and quest marker untouched.
--- A matching exposed name can be used as a relative anchor, not replaced.
-local function stockNameRegion(entry)
+-- Plater can switch between multiple strings on the same plate. Follow its
+-- active string first, then verified aliases; never select an unrelated region.
+local nameKeys={"CurrentUnitNameString","ActorNameSpecial","name","Name","NameText","nameText","unitName","UnitName"}
+local function stockNameRegion(entry,collect)
     local plate=entry.plate
     local wanted=clean(entry.labelName)
     if wanted=="" then return end
-    for _,owner in ipairs({field(plate,"UnitFrame") or plate,plate,field(plate,"unitFramePlater") or plate,field(plate,"unitFrame") or plate}) do
-        for _,key in ipairs({"name","Name","NameText","nameText","unitName","ActorNameSpecial"}) do
-            local label=field(owner,key)
-            if type(label)=="table" and (not label.IsForbidden or safe(label.IsForbidden,label)==false)
-                and safe(label.IsVisible or label.IsShown,label)==true and (safe(label.GetAlpha,label)~=0 or compactLabels[label])
-                and clean(safe(label.GetText,label))==wanted then return label end
+    local first
+    local function accept(label)
+        if type(label)~="table" or safe(label.IsForbidden,label)==true
+            or safe(label.IsVisible or label.IsShown,label)~=true
+            or safe(label.GetAlpha,label)==0 and not compactLabels[label] and not mutedDuplicates[label]
+            or clean(safe(label.GetText,label))~=wanted then return end
+        if not first then first=label end
+        if collect then collect[label]=true end
+        return true
+    end
+    if accept(field(plate,"CurrentUnitNameString")) and not collect then return first end
+    local stock=field(plate,"UnitFrame") or plate
+    local custom=field(plate,"unitFramePlater") or field(plate,"unitFrame") or plate
+    local owners={stock,plate,custom,field(stock,"NameContainer") or stock,
+        field(custom,"healthBar") or custom,field(stock,"HealthBarsContainer") or stock}
+    local visited={}
+    for _,owner in ipairs(owners) do
+        if not visited[owner] then
+            visited[owner]=true
+            for _,key in ipairs(nameKeys) do
+                if accept(field(owner,key)) and not collect then return first end
+            end
         end
     end
+    return first
 end
 
 local function stockTitleRegion(entry)
@@ -568,6 +586,20 @@ end
 
 -- Anchor our text to the NPC's screen position, but not to its scale.
 -- Never hide a stock region unless its replacement was drawn successfully.
+local function muteDuplicate(label)
+    if safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true then return end
+    local alpha=safe(label.GetAlpha,label)
+    if type(alpha)~="number" then return end
+    if alpha>0 and type(label.SetAlpha)=="function" and pcall(label.SetAlpha,label,0)
+        and safe(label.GetAlpha,label)==0 then mutedDuplicates[label]=alpha end
+end
+local function releaseDuplicate(label)
+    if safe(label.GetAlpha,label)==0 then
+        if safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true then return end
+        if not pcall(label.SetAlpha,label,mutedDuplicates[label]) then return end
+    end
+    mutedDuplicates[label]=nil
+end
 local function releaseCompact(label)
     local row=compactLabels[label]
     if not row then return end
@@ -675,25 +707,30 @@ local function drawCompact(label,points,x,y,above,anchor)
     return row.text
 end
 local function syncCompactNames()
-    local seen={}
+    local seen,duplicates={},{}
     if compactActive() and safe(InCombatLockdown)~=true then
         local size=number(AT.db.friendlyNPCNameSize,7,24,10)
         local expanded=math.max(17,size+6)
         for token,e in pairs(nameEntries) do
             if safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate and safe(e.plate.IsForbidden,e.plate)==false
                 and isNPC(token,true) then
-                local name=stockNameRegion(e)
+                local candidates={}
+                local name=stockNameRegion(e,candidates)
                 local title=name and stockTitleRegion(e)
                 local x,y,ui=screenCenter(name)
                 if name then
                     -- Some Forever/Plater text can still be anchored even when WoW
                     -- withholds its numerical screen position or effective scale.
                     local anchor=not x and name or nil
-                    local hovered=x and cursorOnLabels(name,title,x,y,ui,size)
-                        or anchor and (safe(MouseIsOver,name)==true or safe(name.IsMouseOver,name)==true)
+                    local hx,hy,hs=x,y,ui
+                    if not hx and compactLabels[name] then hx,hy,hs=screenCenter(compactLabels[name].text) end
+                    local hovered=cursorOnLabels(name,title,hx,hy,hs,size)
+                    -- A previously muted alternate can become Plater's active label.
+                    if mutedDuplicates[name] then releaseDuplicate(name) end
                     local drawn=drawCompact(name,hovered and expanded or size,x,y,nil,anchor)
                     if drawn then
                         seen[name]=true
+                        for label in pairs(candidates) do if label~=name then duplicates[label]=true end end
                         if title and title~=name and drawCompact(title,(hovered and expanded or size)-1,nil,nil,drawn) then seen[title]=true end
                     end
                 end
@@ -701,6 +738,10 @@ local function syncCompactNames()
         end
     end
     for label in pairs(compactLabels) do if not seen[label] then releaseCompact(label) end end
+    for label in pairs(mutedDuplicates) do
+        if not duplicates[label] or seen[label] then releaseDuplicate(label) end
+    end
+    for label in pairs(duplicates) do if not seen[label] and not compactLabels[label] then muteDuplicate(label) end end
 end
 
 AT.RefreshCompactNPCNames=syncCompactNames
@@ -961,7 +1002,7 @@ function AT.InitVendorIcons()
             clickElapsed=clickElapsed+dt
             if clickElapsed>=.08 then clickElapsed=0;syncClickButtons() end
         end
-        if next(nameEntries) or next(compactLabels) then
+        if next(nameEntries) or next(compactLabels) or next(mutedDuplicates) then
             nameElapsed=nameElapsed+dt
             if nameElapsed>=.045 then nameElapsed=0;syncCompactNames() end
         end

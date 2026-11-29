@@ -569,8 +569,32 @@ do
     assert(one.shown and two.shown and one.labels[1].point[2]==name and two.labels[1].point[2]==one.labels[1],
         "missing world coordinates retain fixed UI copy and stacked title")
     assert(one.labels[1].fontSize==24 and name.alpha==0)
+    -- Plater swaps in a different name string for some layouts and may
+    -- keep a second same-name string shown. Only one fixed copy may survive.
+    local alternate=native("Compact Test",44,"OUTLINE")
+    local unrelated=native("Level 44",44,"OUTLINE")
+    plate.CurrentUnitNameString=alternate
+    plate.unitFrame.healthBar={unitName=alternate,NameText=unrelated}
+    scale=4
+    AT.RefreshCompactNPCNames()
+    assert(alternate.alpha==0 and name.alpha==0 and unrelated.alpha==.8)
+    local copies=0
+    for _,f in ipairs(frames) do
+        if f.shown and f.labels[1].text=="Compact Test" then
+            assert(f.labels[1].fontSize==24 and f.parent==UIParent)
+            copies=copies+1
+        end
+    end
+    assert(copies==1,"world-scale label swap must leave exactly one fixed-rendered name")
+    -- Another addon rewrites the backup's alpha while it is still active.
+    name.alpha=.55
+    event:update(.15)
+    assert(name.alpha==0 and alternate.alpha==0)
+    plate.CurrentUnitNameString=name
+    AT.RefreshCompactNPCNames()
+    assert(name.alpha==0 and alternate.alpha==0)
     name.alpha=.4
     AT.db.vendorIcons=false;AT.RefreshVendorIcons()
-    assert(name.alpha==.4 and title.alpha==.8,"restore the original title but preserve a newer name alpha")
+    assert(name.alpha==.4 and title.alpha==.8 and alternate.alpha==.8 and unrelated.alpha==.8,"restore the original title but preserve a newer name alpha")
     print("PASS fixed UIParent NPC names and subtitles remain the same at 3x camera scale; hover and restore work")
 end
