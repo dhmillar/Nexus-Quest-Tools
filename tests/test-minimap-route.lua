@@ -423,7 +423,17 @@ do
         return AT.snapshot
     end
     refresh()
-    x=.521;refresh()
+    x=.521;yy=.51;refresh()
+    local walking={};for _,l in ipairs(drawn) do if l.autoTrackGlow then walking[#walking+1]=l end end
+    assert(walking[1].shown and walking[1].x==0 and walking[1].y==0 and not walking[1].autoTrackGlow.shown,
+        "only a dim return-to-route lead starts at the actual player")
+    assert((walking[1].endX~=0 or walking[1].endY~=0) and walking[2].autoTrackGlow.shown)
+    local veto=0
+    AT.IsFactionWalkSegmentSafe=function()veto=veto+1;return false end
+    refresh()
+    assert(veto>0 and (walking[1].x~=0 or walking[1].y~=0) and walking[1].autoTrackGlow.shown,"do not draw a lead through protected faction terrain")
+    AT.IsFactionWalkSegmentSafe=nil
+    yy=.5
     x=.519;refresh() -- position jitter must not restore a section
     x=.53;yy=.506
     local atCorner=refresh()

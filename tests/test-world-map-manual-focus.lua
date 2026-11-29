@@ -79,6 +79,24 @@ open=false;current=0 -- native map clears selection
 assert(AT.GetQuestNavigationID()==12 and AT.IsQuestTurnInNavigation(12))
 AT.RefreshQuests()
 assert(current==12 and watch[12])
+C_SuperTrack.IsSuperTrackingQuest=function()return current>0 end
+AT.SetRouteQuestArrowSuppressed(12)
+assert(current==0 and watch[12] and AT.GetQuestNavigationID()==12,"gold arrow removed without dropping the watch or explicit quest")
+AT.RefreshQuests()
+assert(current==0,"native map-owned quest does not immediately restore its gold arrow")
+C_SuperTrack.IsSuperTrackingMapPin=function()return true end
+AT.SetRouteQuestArrowSuppressed(nil)
+assert(current==0,"do not trample an active native map pin")
+C_SuperTrack.IsSuperTrackingMapPin=nil
+AT.SetRouteQuestArrowSuppressed(nil)
+assert(current==12,"return native arrow only when NQT loses its route")
+AT.SetRouteQuestArrowSuppressed(12)
+current=13
+AT.SetRouteQuestArrowSuppressed(nil)
+assert(current==13,"do not overwrite a newer native selection")
+AT.RefreshQuests()
+assert(current==12)
+
 local id,map,x,y=AT.GetFocusedQuestRoutePoint()
 assert(id==12 and map==1 and x==.1 and y==.2)
 open=true

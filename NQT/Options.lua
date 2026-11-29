@@ -65,6 +65,7 @@ local function updateState()
     if AT.RefreshQuestHUD then AT.RefreshQuestHUD() end
     if AT.RefreshQuestLeftovers then AT.RefreshQuestLeftovers() end
     if AT.RefreshDungeonPosition then AT.RefreshDungeonPosition() end
+    if AT.RefreshDungeonFinderTools then AT.RefreshDungeonFinderTools() end
     if AT.RefreshHunterDeadzone then AT.RefreshHunterDeadzone() end
     if AT.RefreshPetBar then AT.RefreshPetBar() end
     if AT.RefreshVendorIcons then AT.RefreshVendorIcons() end
@@ -273,10 +274,10 @@ local function buildPanel()
     rail:SetPoint("TOPLEFT",16,-86);rail:SetPoint("BOTTOMLEFT",16,16);rail:SetWidth(170)
     surface(rail,.063,.056,.044)
     shellText(rail,"CATEGORIES",14,-14,12,{.82,.69,.48})
-    local names={"General","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates","Bags"}
+    local names={"General","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder"}
     local subtitles={"Core behavior and navigation.","Targeting, pings, and action-bar shortcuts.",
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
-        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels."}
+        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder."}
     local pages,tabs={},{}
     local function showPage(which)
         for i,page in ipairs(pages) do
@@ -295,7 +296,7 @@ local function buildPanel()
         pages[i]=page
         tabs[i]=setupButton(rail,name,146,12,-38-(i-1)*49,function()showPage(index)end,true,subtitles[i])
     end
-    local general, macro, rank, dungeon, classes, nameplates, bags = unpack(pages)
+    local general, macro, rank, dungeon, classes, nameplates, bags, finder = unpack(pages)
     local function option(page, key, label, y, hint, x, width)
         local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
         check:SetPoint("TOPLEFT", x or 14, controlY(y))
@@ -548,6 +549,13 @@ local function buildPanel()
         "Snap Nearby Services flush to the nearest edge, or both edges when dragged to a corner. Expanded and minimized positions are saved separately.")
 
 
+    option(finder,"dungeonFinderTools","Enable Dungeon Finder Tools",-2,
+        "Add role, class, name and dungeon filters directly to WoW Group Finder Browse.")
+    setupButton(finder,"Open Dungeon Finder Tools",226,18,-44,function()
+        if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end
+    end,false,"Open Group Finder with native pages and NQT's resize grip in the bottom-right corner.")
+    makeText(finder,"GameFontHighlightSmall",-94,"Run a dungeon search, then narrow solo players inside the original Browse tab.")
+    makeText(finder,"GameFontDisableSmall",-120,"Both selectors start on All. Ask to join sends one whisper only on click.")
     option(bags,"bagItemLocks","Lock Bag Items",-2,
         "Ctrl-right-click an item to toggle a green lock. A locked slot blocks manual clicks and drags in supported bags. Unlock before moving or using it. Bulk sellers, macros, and other inventory tools can bypass this protection.")
     option(bags,"bagItemLevels","Show Gear Item Levels",-30,

@@ -48,6 +48,7 @@ local defaults = {
     questHUDEnabled = false,
     smartBuffEnabled = false,
     smartBuffIconOnly = false,
+    dungeonFinderTools = false,
     dungeonPositionEnabled = true,
     dungeonPositionAutoOpen = true,
     dungeonMapMinimap = true,
@@ -155,6 +156,7 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Bag item levels", AT.InitBagItemLevels)
         safeInit("Quest-starting item alerts", AT.InitQuestStartItemAlert)
         safeInit("Dungeons", AT.InitDungeonPosition)
+        safeInit("Dungeon Finder Tools", AT.InitDungeonFinderTools)
         safeInit("Boss Target Marking", AT.InitBossTargetMarking)
         safeInit("Hunter Deadzone", AT.InitHunterDeadzone)
         safeInit("Pet Bar", AT.InitPetBar)

@@ -1,4 +1,4 @@
-# Nexus Quest Tools 1.5.376
+# Nexus Quest Tools 1.5.403
 For World of Warcraft: Forever 1.60.1 (interface 16001). Uses the Blizzard quest tracker and a native character-specific action-bar macro. Quest data and tracking are standalone; Questie and QuestieDB are not used.
 
 **Rank Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Rank Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.
@@ -6,6 +6,9 @@ For World of Warcraft: Forever 1.60.1 (interface 16001). Uses the Blizzard quest
 **Bags settings:** **Lock Bag Items** enables Ctrl-right-click to toggle a green lock on an exact item. The lock follows its item identity between supported carried bag slots. It blocks manual clicks and drags until you unlock it; it cannot block bulk sales, scripts or unsupported bag replacements, and it never buys back items. **Show Gear Item Levels** puts the current level at the bottom center in the item's quality color. Both options are on by default for new profiles and can be changed independently. Bag locks and gear levels also support Baganator’s live backpack views. Uncommon and better gear in the vendor shop shows its rarity-colored level when item levels are enabled.
 
 Quest-starting item popup (Rank Quest settings, on by default): when you acquire an item that starts an eligible quest, click its icon above your character to open the standard offer. The icon clears as soon as you accept. Right-click to dismiss without accepting. The addon does not accept quests for you.
+
+## Dungeon Finder Tools
+Enable Dungeon Finder Tools in NQT Settings, then open the original Group Finder Browse tab and search Dungeons. NQT opens a resizable Group Finder shell using the actual WoW pages and artwork. Drag the title bar to move it or the bottom-right grip to resize; both are saved. Search is on the filter row, with In Zone beside Refresh. Check In Zone to show listings WoW locates in your current zone. Click a role total to filter the matching solo listings, or click it again to clear the role filter. The native list is unchanged when no filters are active. Filter solo listings by declared role, class, name or dungeon; both dropdowns start on All. Select a solo player, then click Ask to join at the bottom to send one ready-check whisper for the matching dungeon. No automatic invites or background messages.
 
 ## World map and minimap
 NQT leaves quest and service map markers to WoW and your other addons. Route lines, cursor coordinates, and waypoints you choose are not affected.

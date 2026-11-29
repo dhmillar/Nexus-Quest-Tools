@@ -1,5 +1,61 @@
 # Changelog
 
+## 1.5.412 - 2026-11-29
+
+- Style the Group Finder role totals like NQT Settings, with a gold selected indicator and native role icons to the left of each label.
+
+## 1.5.411 - 2026-11-29
+
+- Add a third Group Finder header row with live Tank, DPS and Healer totals from matching solo listings. Click a total to filter by that role; click it again to clear the role filter.
+
+## 1.5.410 - 2026-11-29
+
+- In Zone recognizes location labels in Zone (Subzone) or Zone - Subzone form. The empty state distinguishes missing locations from listings filtered out. Use /nqtlfgzone to see the areas and counts WoW reported, without character names.
+
+## 1.5.409 - 2026-11-29
+
+- Put Search back on the second Group Finder row and move In Zone next to Refresh. Remove the unused third row and reserve space for the checkbox at the smallest window size.
+
+## 1.5.407 - 2026-11-29
+
+- Remove My list. In Zone uses the location reported by WoW, recognizes named map subzones and Tanaris area names, and includes group leaders when no role/class filter is active. Listings without a reported location are not guessed from their selected dungeon.
+
+## 1.5.406 - 2026-11-29
+
+- Give Group Finder Search a dedicated third header row above the results. Move playstyle to the right of the player name and shorten listing cards to two lines. Fix a WoW Forever tooltip error when hovering In Zone or Ask to join.
+
+## 1.5.405 - 2026-11-29
+
+- Group Finder Browse has a taller header with a dedicated filter row and tighter player cards. In Zone limits solo listings to players whose reported location matches your zone and refreshes as you change zones.
+
+## 1.5.404 - 2026-11-29
+
+- Drag Looking for Group by the title bar; its position and size are remembered. Give the role and class menus more room and move Search to the right.
+
+## 1.5.403 - 2026-11-29
+
+- Replace the visible Looking for Group window with a resizable NQT layout. Its Browse, Listing and Who pages, original artwork and actions follow the new window size. The fixed stock controller stays hidden and reappears when tools are disabled.
+
+## 1.5.402 - 2026-11-29
+
+- Suppress the stock gold quest arrow while an NQT-owned quest has a visible walking route. Leave the player arrow and other native tracking alone. Show a short, dim minimap lead from your player marker back to the current path when you drift beside it.
+
+## 1.5.401 - 2026-11-29
+
+- Rebuild Dungeon Finder as a resizable NQT window that hosts WoW's original pages, tabs, listing cards and actions. Drag the lower-right grip to resize; dimensions are saved. Disabling the tools restores WoW's stock window.
+
+## 1.5.400 - 2026-11-29
+
+- Keep native Dungeon Finder filters current when individuals update or remove listings. Use a uniquely selected native dungeon for ready-check whispers when several dungeons are shared.
+
+## 1.5.399 - 2026-11-29
+
+- Put Dungeon Finder filters and Ask to join inside the original WoW Group Finder Browse window. Keep the game’s listing cards, scrolling, tabs, search, invite and messaging controls.
+
+## 1.5.398 - 2026-11-29
+
+- Add optional Dungeon Finder Tools for the WoW Forever Group Finder: solo-player role and class filters (All by default), name and dungeon search, a filter for your listed dungeons, and a click-to-send ready-check whisper.
+
 ## 1.5.397 - 2026-11-29
 
 - Add terrain-verified walking shortcuts near Noonshade Ruins in Tanaris. Quest turn-ins and map pins can take a straighter path across open sand without changing obstacle avoidance or route retention.

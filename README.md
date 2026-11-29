@@ -16,6 +16,10 @@ Nexus Quest Tools is a World of Warcraft: Forever addon that organizes your ques
 - **Your order comes first.** Ctrl-click to build a numbered queue of up to 10 quests. The queue takes priority over nearby tracking and advances as quests are completed. You can also pin one quest directly or reset the queue from the quest menu.
 - **Navigation on both maps.** Follow the focused quest, a turn-in, or a tracked Blizzard map waypoint on the minimap and world map. NQT includes its own outdoor walking terrain; no other addon is required. Where a valid walking path is unavailable, quest guidance can show a clearly labeled estimated direction. A map waypoint shows no walking line until it has a valid route.
 
+### Dungeon Finder Tools
+
+Enable **Dungeon Finder > Enable Dungeon Finder Tools** in NQT Settings, then open WoW Forever's Group Finder Browse tab and run a Dungeons search. The Group Finder uses a resizable NQT shell with WoW's original pages, artwork, list and actions. Drag the title bar to move it or the bottom-right grip to resize; both are saved. Search is on the filter row, with In Zone beside Refresh. Check In Zone to show listings WoW locates in your current zone. Click a role total to filter the matching solo listings, or click it again to clear the role filter. Role and class default to All; narrow them or search by character, class, or dungeon. Select a solo player and click **Ask to join** to send one ready-check whisper when a specific dungeon is known. NQT does not create a separate queue, auto-invite, or send background messages.
+
 ### Rank Quest
 
 Rank Quest displays the XP reward to the right of the quest name when the game reports it (for example, 850 XP or 1.2k XP).

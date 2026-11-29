@@ -444,7 +444,26 @@ local function walk(d, scale, xLimit, yLimit)
     for i=candidate,math.min(count-1,candidate+renderLimit-1) do
         local bx,by=offset(d,i+1)
         if ax and bx then
-            if i==candidate then ax,ay=ax+(bx-ax)*fraction,ay+(by-ay)*fraction end
+            if i==candidate then
+                ax,ay=ax+(bx-ax)*fraction,ay+(by-ay)*fraction
+                -- This short return-to-route lead is visual guidance only:
+                -- it does not replace verified terrain or change the ETA.
+                if ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
+                    local a,b,c,e=clip(0,0,ax,ay,xLimit,yLimit)
+                    local x0,y0=projectedPoint(d,i)
+                    local tx,ty=projectedPoint(d,i+1)
+                    local join=x0 and tx and {map=d.origin.map,x=x0+(tx-x0)*fraction,y=y0+(ty-y0)*fraction}
+                    if a and join and (not AT.IsFactionWalkSegmentSafe or AT.IsFactionWalkSegmentSafe(d.origin,join)) then
+                        used=used+1
+                        local lead=lineFor(used)
+                        place(lead,a*scale,b*scale,c*scale,e*scale)
+                        if scopeWaypoint then lead:SetColorTexture(.25,.65,1,.58)
+                        elseif scopeTurnIn then lead:SetColorTexture(.27,1,.32,.58)
+                        else lead:SetColorTexture(1,.88,.19,.58) end
+                        lead.autoTrackGlow:Hide()
+                    end
+                end
+            end
             local x1,y1,x2,y2=clip(ax,ay,bx,by,xLimit,yLimit)
             if x1 then
                 used=used+1
@@ -931,6 +950,11 @@ local function refresh()
         if ordinary(why) and type(why)=="string" then drawFailure=why:sub(1,140) end
     end
     pcall(updateStockQuestArrow)
+    if AT.SetRouteQuestArrowSuppressed then
+        local usingLine=not scopeWaypoint and not scopeGuide and mapRoute and statusQuest
+            and (routeStatus=="routed" or routeStatus=="road") and call(frame and frame.IsShown,frame)==true
+        pcall(AT.SetRouteQuestArrowSuppressed,usingLine and statusQuest or nil)
+    end
     if AT.RenderWorldQuestRoute then
         local mapOK,mapError=pcall(AT.RenderWorldQuestRoute, routeStatus, statusQuest, mapRoute)
         if not mapOK and ordinary(mapError) and type(mapError)=="string" then

@@ -1,0 +1,872 @@
+local _, AT = ...
+-- Forever's VanillaStyle finder owns the search and the listing lifecycle.
+-- Read only its available results; no independent queue, invites, or background chat.
+local roles={{"ALL","All roles"},{"TANK","Tank"},{"HEALER","Healer"},{"DAMAGER","DPS"}}
+local roleTotals={
+    {"TANK","Tanks","groupfinder-icon-role-large-tank"},
+    {"DAMAGER","DPS","groupfinder-icon-role-large-dps"},
+    {"HEALER","Healers","groupfinder-icon-role-large-heal"},
+}
+local classes={"DRUID","HUNTER","MAGE","PALADIN","PRIEST","ROGUE","SHAMAN","WARLOCK","WARRIOR"}
+local tanks={DRUID=true,PALADIN=true,WARRIOR=true}
+local healers={DRUID=true,PALADIN=true,PRIEST=true,SHAMAN=true}
+local active,role,class,query=false,"ALL","ALL",""
+local panel,watch,hookBrowse,refreshPending
+local inZone=false
+local contacted={}
+local function public(v) return not issecretvalue or not issecretvalue(v) end
+local function call(fn,...)
+    if type(fn)~="function" then return end
+    local ok,a,b=pcall(fn,...)
+    if ok and public(a) and public(b) then return a,b end
+end
+local function field(t,k)
+    if public(t) and type(t)=="table" then local v=t[k];if public(v) then return v end end
+end
+local function clean(v,max)
+    if not public(v) or type(v)~="string" or v=="" or #v>max
+        or v:find("[%z\1-\31\127|]") then return end
+    return v
+end
+local function zoneName(v)
+    v=clean(v,180)
+    return v and v:match("^%s*(.-)%s*$"):lower():gsub("[`]", "'"):gsub("\226\128\153", "'") or ""
+end
+local tanarisAreas={
+    [976]="Gadgetzan",[977]="Steamwheedle Port",[978]="Zul'Farrak",[979]="Sandsorrow Watch",
+    [980]="Thistleshrub Valley",[981]="The Gaping Chasm",[982]="The Noxious Lair",
+    [983]="Dunemaul Compound",[984]="Eastmoon Ruins",[985]="Waterspring Field",
+    [986]="Zalashji's Den",[987]="Land's End Beach",[988]="Wavestrider Beach",
+    [990]="Valley of the Watchers",[991]="Gunstan's Post",[992]="Southmoon Ruins",
+    [1936]="Abyssal Sands",
+}
+local function areaMatches(zone,value)
+    local name=zoneName(value)
+    if name=="" then return false end
+    return zone[name] or zone[name:match("^(.-)%s+%(.+%)$") or ""]
+        or zone[name:match("^(.-)%s+%-%s+.+$") or ""] or false
+end
+local function currentZone()
+    local locations={}
+    local function add(name)
+        local key=zoneName(name)
+        if key~="" then locations[key]=true end
+    end
+    add(call(GetRealZoneText))
+    add(call(GetZoneText))
+    add(call(GetSubZoneText))
+    local map=C_Map
+    local id=call(map and map.GetBestMapForUnit,"player")
+    local types=Enum and Enum.UIMapType
+    local zoneType,microType=types and types.Zone or 3,types and types.Micro or 5
+    local zoneID
+    for _=1,8 do
+        local info=call(map and map.GetMapInfo,id)
+        local kind=field(info,"mapType")
+        if kind==zoneType then zoneID=id;add(field(info,"name"));break end
+        if kind~=microType then break end
+        id=field(info,"parentMapID")
+        if not id or id<=0 then break end
+    end
+    if zoneID then
+        local children=call(map.GetMapChildrenInfo,zoneID,microType,true)
+        if type(children)=="table" then
+            for _,entry in ipairs(children) do add(field(entry,"name")) end
+        end
+    end
+    -- Some outdoor AreaTable names have no separate UI map (e.g. Gadgetzan).
+    if zoneID==1446 or locations.tanaris then
+        for area,name in pairs(tanarisAreas) do add(call(map and map.GetAreaInfo,area) or name) end
+        add("Zul'Farrak Entrance")
+    end
+    return locations
+end
+local function className(k)
+    return (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[k]) or k:sub(1,1)..k:sub(2):lower()
+end
+local function enabled()
+    return AT.db and AT.db.enabled and AT.db.dungeonFinderTools==true
+end
+local function supported()
+    return C_LFGList and type(C_LFGList.GetFilteredSearchResults)=="function"
+        and type(C_LFGList.GetSearchResultPlayerInfo)=="function"
+        and type(C_LFGList.GetActivityInfoTable)=="function" and type(C_LFGList.GetSearchResultInfo)=="function"
+end
+local function locked()
+    local check=C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+    if type(check)=="function" then return call(check)~=false end
+    return false
+end
+local function activityList(entry,cache)
+    local list={}
+    local ids=field(entry,"activityIDs")
+    if type(ids)~="table" then return list end
+    for i=1,math.min(#ids,96) do
+        local id=field(ids,i)
+        if type(id)=="number" and id>0 then
+            if cache[id]==nil then
+                local info=call(C_LFGList.GetActivityInfoTable,id)
+                cache[id]=field(info,"categoryID")==2
+                    and (clean(field(info,"fullName"),100) or clean(field(info,"shortName"),100)) or false
+            end
+            if cache[id] then list[#list+1]={id=id,name=cache[id]} end
+        end
+    end
+    return list
+end
+local function activeDungeons(cache)
+    return activityList(call(C_LFGList.GetActiveEntryInfo),cache)
+end
+local function listingArea(id,leader,member)
+    return clean(field(leader,"areaName"),180) or clean(field(member,"areaName"),180)
+end
+local function candidate(id,cache,zone,includeGroups)
+    local result=call(C_LFGList.GetSearchResultInfo,id)
+    local count=field(result,"numMembers")
+    if type(count)~="number" or count<1 or (count~=1 and not includeGroups)
+        or field(result,"hasSelf")~=false
+        or field(result,"isDelisted")~=false or field(result,"censored")==true then return end
+    local leader=(zone or count>1) and call(C_LFGList.GetSearchResultLeaderInfo,id) or nil
+    local member=count==1 and call(C_LFGList.GetSearchResultPlayerInfo,id,1) or leader
+    if field(member,"isLeaver")==true then return end
+    local name=clean(field(result,"leaderName"),100) or clean(field(member,"name"),100)
+    if not name then return end
+    local area=listingArea(id,leader,member)
+    if zone and not areaMatches(zone,area) then return end
+    local advertised=field(member,"lfgRoles")
+    local choices={TANK=field(advertised,"tank")==true,HEALER=field(advertised,"healer")==true,DAMAGER=field(advertised,"dps")==true}
+    local assigned=field(member,"assignedRole")
+    -- Some clients expose the actual role but no declared-role flags.
+    if not (choices.TANK or choices.HEALER or choices.DAMAGER) and type(assigned)=="string" and choices[assigned]~=nil then choices[assigned]=true end
+    local dungeons=activityList(result,cache)
+    if #dungeons==0 then return end
+    local lvl,age=field(member,"level"),field(result,"age")
+    return {id=id,name=name,solo=count==1,class=clean(field(member,"classFilename"),24) or "UNKNOWN",
+        level=type(lvl)=="number" and lvl>=1 and lvl<=1000 and lvl or nil,
+        age=type(age)=="number" and age>=0 and age or math.huge, roles=choices,dungeons=dungeons}
+end
+local function classChoices(selectedRole,rows)
+    local out,seen={"ALL"},{}
+    if selectedRole~="ALL" and selectedRole~="DAMAGER" then
+        for _,r in ipairs(rows) do if r.roles[selectedRole] then seen[r.class]=true end end
+    end
+    for _,k in ipairs(classes) do
+        if selectedRole=="ALL" or selectedRole=="DAMAGER" or seen[k] or
+            (selectedRole=="TANK" and tanks[k]) or (selectedRole=="HEALER" and healers[k]) then out[#out+1]=k end
+    end
+    return out
+end
+local function matches(row,own)
+    local activeIDs={}
+    for _,a in ipairs(own) do activeIDs[a.id]=true end
+    local shared={}
+    for _,a in ipairs(row.dungeons) do if activeIDs[a.id] then shared[#shared+1]=a end end
+    return shared
+end
+local function destination(row,own,queryText,nativeIDs)
+    local shared=matches(row,own)
+    local options=#own>0 and shared or row.dungeons
+    if #options==1 then return options[1] end
+    if queryText~="" then
+        local selected,count=nil,0
+        for _,a in ipairs(options) do
+            if a.name:lower():find(queryText,1,true) then selected=a;count=count+1 end
+        end
+        if count==1 then return selected end
+    end
+    if type(nativeIDs)=="table" then
+        local chosen,seen={},{}
+        for i=1,#nativeIDs do
+            local id=field(nativeIDs,i)
+            if type(id)=="number" then chosen[id]=true end
+        end
+        local selected
+        for _,a in ipairs(options) do
+            if chosen[a.id] and not seen[a.id] then
+                if selected then return end
+                seen[a.id]=true;selected=a
+            end
+        end
+        return selected
+    end
+end
+local function nativeActivityIDs(browse)
+    local dropdown=browse and browse.ActivityDropdown
+    local ids=dropdown and dropdown.selectedValues
+    if public(ids) and type(ids)=="table" then return ids end
+end
+function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone)
+    local all,filtered,cache={},{},{}
+    if not supported() then return filtered,{"ALL"},{},"Unavailable" end
+    local own=activeDungeons(cache)
+    local _,ids=call(C_LFGList.GetFilteredSearchResults)
+    if type(ids)~="table" then return filtered,classChoices(selectedRole,all),own,"Unavailable" end
+    local q=type(search)=="string" and search:lower():match("^%s*(.-)%s*$") or ""
+    local seen={}
+    local zone=onlyZone and currentZone() or nil
+    for i=1,#ids do
+        local id=field(ids,i)
+        if type(id)=="number" and id>0 and not seen[id] then
+            seen[id]=true
+            local row=candidate(id,cache,zone,onlyZone and selectedRole=="ALL" and selectedClass=="ALL")
+            if row then all[#all+1]=row end
+        end
+    end
+    local available=classChoices(selectedRole,all)
+    local validClass=false
+    for _,k in ipairs(available) do if k==selectedClass then validClass=true end end
+    if not validClass then selectedClass="ALL" end
+    local totals={TANK=0,DAMAGER=0,HEALER=0}
+    for _,row in ipairs(all) do
+        local hit=q=="" or row.name:lower():find(q,1,true) or className(row.class):lower():find(q,1,true)
+        if not hit then for _,a in ipairs(row.dungeons) do if a.name:lower():find(q,1,true) then hit=true;break end end end
+        if hit and (selectedClass=="ALL" or row.class==selectedClass)
+            and (not onlyMine or #matches(row,own)>0) then
+            if row.solo then
+                for key in pairs(totals) do if row.roles[key] then totals[key]=totals[key]+1 end end
+            end
+            if selectedRole=="ALL" or row.roles[selectedRole] then
+                row.destination=destination(row,own,q)
+                filtered[#filtered+1]=row
+            end
+        end
+    end
+    table.sort(filtered,function(a,b)
+        if a.age~=b.age then return a.age<b.age end
+        if a.name~=b.name then return a.name<b.name end
+        return a.id<b.id
+    end)
+    return filtered,available,own,nil,selectedClass,totals
+end
+-- Reports only area labels and totals, never character names. No /who
+-- requests or guesses from the activity name.
+local function zoneReport()
+    local stats={same=0,other=0,missing=0,names={}}
+    if not supported() then return stats end
+    local zone=currentZone()
+    local _,ids=call(C_LFGList.GetFilteredSearchResults)
+    if type(ids)~="table" then return stats end
+    local seen={}
+    for _,id in ipairs(ids) do
+        if public(id) and type(id)=="number" and not seen[id] then
+            seen[id]=true
+            local result=call(C_LFGList.GetSearchResultInfo,id)
+            local count=field(result,"numMembers")
+            if type(count)=="number" and count>=1 and field(result,"hasSelf")~=true and field(result,"isDelisted")~=true then
+                local leader=call(C_LFGList.GetSearchResultLeaderInfo,id)
+                local solo=count==1 and call(C_LFGList.GetSearchResultPlayerInfo,id,1) or nil
+                local area=listingArea(id,leader,solo)
+                local key=not area and "missing" or areaMatches(zone,area) and "same" or "other"
+                stats[key]=stats[key]+1
+                if area then stats.names[area]=(stats.names[area] or 0)+1 end
+            end
+        end
+    end
+    return stats
+end
+AT.GetDungeonFinderZoneReport=zoneReport
+local function sendReady(row)
+    if not enabled() or not supported() or locked() or not row or not row.destination then return false,"Whisper unavailable." end
+    if LFGBrowseFrame and (LFGBrowseFrame.searching or LFGBrowseFrame.searchFailed) then return false,"Wait for a successful search." end
+    local _,resultIDs=call(C_LFGList.GetFilteredSearchResults)
+    local stillListed=false
+    if type(resultIDs)=="table" then
+        for i=1,#resultIDs do if field(resultIDs,i)==row.id then stillListed=true;break end end
+    end
+    if not stillListed then return false,"Listing left the current search." end
+    local cache={}
+    local fresh=candidate(row.id,cache)
+    local own=activeDungeons(cache)
+    local to=fresh and destination(fresh,own,query:lower():match("^%s*(.-)%s*$"),nativeActivityIDs(LFGBrowseFrame))
+    if not fresh or fresh.name~=row.name or not to or to.id~=row.destination.id then return false,"Listing changed. Refresh the results." end
+    if (role~="ALL" and not fresh.roles[role]) or (class~="ALL" and fresh.class~=class) then return false,"Player's listed role changed." end
+    local recent=contacted[fresh.name]
+    local now=call(GetTime)
+    if recent and (not now or now-recent<30) then return false,"Already contacted this player recently." end
+    local send=C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
+    if type(send)~="function" then return false,"WoW whisper is unavailable." end
+    local ok,result=pcall(send,"Hi! Are you ready to join a group for "..to.name.."?","WHISPER",nil,fresh.name)
+    if not ok or public(result) and result==false then return false,"WoW did not accept the whisper." end
+    contacted[fresh.name]=now or 0
+    return true,"Ready-check whisper submitted."
+end
+local function selectedID(browse)
+    local selection=browse.selectionBehavior
+    local selected=selection and call(selection.GetSelectedElementData,selection)
+    local first=field(selected,1)
+    local id=field(field(first,"data"),"resultID")
+    if type(id)=="number" then return id end
+end
+local function isDungeonBrowse(browse)
+    return browse and browse.CategoryDropdown and call(browse.CategoryDropdown.GetValue,browse.CategoryDropdown)==2
+end
+local function queryString()
+    return query:lower():match("^%s*(.-)%s*$")
+end
+local function readyRow(browse)
+    if not enabled() or not isDungeonBrowse(browse) or locked() or browse.searching or browse.searchFailed then return end
+    local id=selectedID(browse)
+    if not id then return end
+    local cache={}
+    local row=candidate(id,cache,inZone and currentZone() or nil)
+    if not row then return end
+    row.destination=destination(row,activeDungeons(cache),queryString(),nativeActivityIDs(browse))
+    if row.destination then return row end
+end
+-- Keep Blizzard's row factory, selection, and click handlers. Change both the
+-- scroll extent and the row layout together so the two text lines fit.
+local compactRows=setmetatable({},{__mode="k"})
+local function adjustRow(row,compact)
+    local icon,label=row.PartyIcon,row.PlaystyleLabel
+    if not icon or not label then return end
+    local saved=compactRows[row]
+    if compact and not saved then
+        local point,relative,relativePoint,x,y=icon:GetPoint(1)
+        if icon:GetNumPoints()~=1 or point~="TOPLEFT" or type(y)~="number" then return end
+        local points={}
+        for i=1,label:GetNumPoints() do points[i]={label:GetPoint(i)} end
+        compactRows[row]={point,relative,relativePoint,x,y,points,label:GetJustifyH()}
+        icon:ClearAllPoints()
+        icon:SetPoint(point,relative or row,relativePoint,x,y+9)
+        label:ClearAllPoints()
+        label:SetJustifyH("RIGHT")
+        label:SetPoint("TOPLEFT",row,"TOPRIGHT",-118,y+9)
+        label:SetPoint("TOPRIGHT",row,"TOPRIGHT",-14,y+9)
+    elseif not compact and saved then
+        compactRows[row]=nil
+        icon:ClearAllPoints()
+        icon:SetPoint(saved[1],saved[2] or row,saved[3],saved[4],saved[5])
+        label:ClearAllPoints()
+        for _,p in ipairs(saved[6]) do label:SetPoint(p[1],p[2] or row,p[3],p[4],p[5]) end
+        label:SetJustifyH(saved[7])
+    end
+end
+local function applyDensity(browse,compact)
+    local view=call(browse.ScrollBox.GetView,browse.ScrollBox)
+    if not view or not view.SetElementExtentCalculator or not view.GetElementExtentCalculator
+        or not view.GetTemplateExtentFromElementData or not view.HasElementExtent then return end
+    if compact and not panel.extent then
+        if view:HasElementExtent() or view:GetElementExtentCalculator() then return end
+        panel.extent=function(_,node)
+            local extent=view:GetTemplateExtentFromElementData(node)
+            return node.data and node.data.category and math.min(extent,44) or extent
+        end
+        view:SetElementExtentCalculator(panel.extent)
+    elseif not compact and panel.extent then
+        if view:GetElementExtentCalculator()==panel.extent then view:SetElementExtentCalculator(nil) end
+        panel.extent=false
+        for row in pairs(compactRows) do adjustRow(row,false) end
+    end
+end
+local HEADER_EXTRA=48
+local RESULTS_EXTRA=41
+local function layoutHeader(browse,show)
+    local bg,box=browse.BackgroundArt,browse.ScrollBox
+    if not bg or not bg.GetNumPoints or not box.GetPoint then return end
+    local point,relative,relativePoint,x,y=bg:GetPoint(1)
+    if point=="TOPLEFT" and type(y)=="number" and (y==-80 or y==-80-HEADER_EXTRA) then
+        local target=show and -80-HEADER_EXTRA or -80
+        if y~=target then bg:SetPoint(point,relative or browse,relativePoint,x,target) end
+    end
+    -- The native scrollbar resets the list anchors when it appears/disappears.
+    -- Reapply the offset only to that native anchor, not to other addons' layouts.
+    local p,r,rp,dx,dy=box:GetPoint(1)
+    local base=box.AnchorOffsetTop
+    if p=="TOPLEFT" and r==browse and type(base)=="number" and (dy==base or dy==base-RESULTS_EXTRA) then
+        local target=show and base-RESULTS_EXTRA or base
+        if dy~=target then box:SetPoint(p,r,rp,dx,target) end
+    end
+end
+local function updateButtons(browse)
+    if not panel or hookBrowse~=browse then return end
+    local show=enabled() and isDungeonBrowse(browse)
+    layoutHeader(browse,show)
+    panel:SetShown(show)
+    panel.ready:SetShown(show)
+    panel.ready:SetEnabled(show and readyRow(browse)~=nil)
+    if not show then panel.empty:Hide();panel.feedback:Hide() end
+end
+local function updateRoleTotals(totals)
+    for _,spec in ipairs(roleTotals) do
+        local key,label=spec[1],spec[2]
+        local button=panel.totals[key]
+        button:SetText(label .. ": " .. (totals and totals[key] or "--"))
+        button:SetNQTSelected(role==key)
+    end
+end
+local function redraw(browse,nativeRebuilt)
+    if not panel or hookBrowse~=browse or call(InCombatLockdown)==true then return end
+    if nativeRebuilt then panel.filterKey=nil end
+    updateButtons(browse)
+    panel.empty:Hide()
+    if not panel:IsShown() then return end
+    if browse.searching or browse.searchFailed then updateRoleTotals(nil);return end
+    local rows,allowed,_,why,validClass,totals=AT.GetDungeonFinderSnapshot(role,class,query,false,inZone)
+    class=validClass or class
+    updateRoleTotals(totals)
+    panel.allowed=allowed
+    panel.role:GenerateMenu()
+    panel.class:GenerateMenu()
+    if why or (role=="ALL" and class=="ALL" and queryString()=="" and not inZone) then
+        if panel.filterKey~=nil and not nativeRebuilt then call(browse.UpdateResults,browse) end
+        return
+    end
+    if inZone and #rows==0 then
+        local report=zoneReport()
+        local label=report.same>0 and "Local listings excluded by the other filters."
+            or report.other>0 and "No reported locations are in your zone."
+            or report.missing>0 and "WoW did not report locations for these listings."
+            or "No listing locations available yet."
+        panel.empty:SetText(label)
+    else
+        panel.empty:SetText("No solo players match these filters.")
+    end
+    panel.empty:SetShown(#rows==0 and (browse.totalResults or 0)>0)
+    local found,ordered={},{}
+    for _,row in ipairs(rows) do found[row.id]=row end
+    local function include(id)
+        if type(id)=="number" and found[id] then ordered[#ordered+1]=found[id];found[id]=nil end
+    end
+    local native=browse.results
+    if public(native) and type(native)=="table" then
+        for i=1,#native do include(field(native,i)) end
+    end
+    for _,row in ipairs(rows) do include(row.id) end
+    local keys={}
+    for i,row in ipairs(ordered) do keys[i]=row.id..(row.solo and "s" or "g") end
+    local key=table.concat(keys,",")
+    if panel.filterKey==key then return end
+    panel.filterKey=key
+    if not nativeRebuilt and browse.selectionBehavior then
+        call(browse.selectionBehavior.ClearSelections,browse.selectionBehavior)
+    end
+    local provider=CreateTreeDataProvider()
+    local group,category
+    for i,row in ipairs(ordered) do
+        local kind=row.solo and LFGVanillaBrowseDividerType.CategorySolo or LFGVanillaBrowseDividerType.CategoryGroup
+        if category~=kind then group=provider:Insert({dividerType=kind});category=kind end
+        group:Insert({index=i,resultID=row.id,category=kind})
+    end
+    -- The native ScrollBox retains its factory, row artwork, scroll bar,
+    -- selection behavior, row menus, native whisper and native invite.
+    browse.ScrollBox:SetDataProvider(provider,ScrollBoxConstants.RetainScrollPosition)
+end
+local function refreshBrowse()
+    if hookBrowse and hookBrowse:IsVisible() and not call(InCombatLockdown) then
+        call(hookBrowse.UpdateResults,hookBrowse)
+    end
+end
+local function requestRefresh()
+    if refreshPending then return end
+    refreshPending=true
+    local function run() refreshPending=nil;refreshBrowse() end
+    if C_Timer and C_Timer.After then C_Timer.After(.15,run) else run() end
+end
+local pendingResultUpdate
+local function requestResultUpdate()
+    if pendingResultUpdate then return end
+    pendingResultUpdate=true
+    local function run()
+        pendingResultUpdate=nil
+        if active and hookBrowse and hookBrowse:IsVisible() then redraw(hookBrowse,false) end
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(.15,run) else run() end
+end
+local function menuSetup(b,options,get,set)
+    b:SetupMenu(function(_,root)
+        for _,r in ipairs(options()) do
+            local value=r[1]
+            root:CreateRadio(r[2],function()return get()==value end,function()set(value)end)
+        end
+    end)
+end
+local function makeControls(browse)
+    local f=CreateFrame("Frame",nil,browse)
+    f:SetHeight(22)
+    f:SetPoint("TOPLEFT",browse,"TOPLEFT",16,-72)
+    f:SetPoint("TOPRIGHT",browse,"TOPRIGHT",-16,-72)
+    f:SetFrameLevel(browse.ScrollBox:GetFrameLevel()+4)
+    f:Hide()
+    local function dropdown(w,x)
+        local b=CreateFrame("DropdownButton",nil,f,"WowStyle1DropdownTemplate")
+        b:SetWidth(w);b:SetPoint("LEFT",f,"LEFT",x,0)
+        return b
+    end
+    local search=CreateFrame("EditBox",nil,f,"SearchBoxTemplate")
+    search:SetHeight(20)
+    search:SetAutoFocus(false);search:SetMaxLetters(80)
+    if search.Instructions then search.Instructions:SetText("Search") end
+    search:HookScript("OnTextChanged",function(self) query=self:GetText();requestRefresh() end)
+    search:HookScript("OnEnterPressed",function(self)self:ClearFocus()end)
+    f.role=dropdown(100,0);f.class=dropdown(114,106)
+    local zone=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
+    zone:SetSize(20,20)
+    if browse.RefreshButton then zone:SetPoint("LEFT",browse.RefreshButton,"RIGHT",4,0)
+    else zone:SetPoint("TOPRIGHT",browse,"TOPRIGHT",-56,-45) end
+    search:SetPoint("LEFT",f.class,"RIGHT",8,0)
+    search:SetPoint("RIGHT",f,"RIGHT",-2,0)
+    local label=zone:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+    label:SetPoint("LEFT",zone,"RIGHT",1,0);label:SetText("In Zone")
+    zone:SetHitRectInsets(0,-42,0,0)
+    zone:SetChecked(inZone)
+    zone:SetScript("OnClick",function(self) inZone=not not self:GetChecked();refreshBrowse() end)
+    zone:SetScript("OnEnter",function(self)
+        if GameTooltip then
+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
+            GameTooltip:SetText("Only show listings whose reported location is in your zone.")
+            GameTooltip:Show()
+        end
+    end)
+    zone:SetScript("OnLeave",function()if GameTooltip then GameTooltip:Hide()end end)
+    f.zone=zone
+    f.search=search
+    f.totals={}
+    for i,spec in ipairs(roleTotals) do
+        local key,label=spec[1],spec[2]
+        local button=CreateFrame("Button",nil,f,"BackdropTemplate")
+        button:SetSize(105,20)
+        button:SetPoint("TOP",f,"TOP",(i-2)*112,-28)
+        -- Same dark bronze surface and selection stripe as NQT Settings.
+        local art="Interface\\Buttons\\WHITE8X8"
+        button:SetBackdrop({bgFile=art,edgeFile=art,edgeSize=1,insets={left=1,right=1,top=1,bottom=1}})
+        local stripe=button:CreateTexture(nil,"OVERLAY")
+        stripe:SetPoint("TOPLEFT",button,"TOPLEFT",1,-1)
+        stripe:SetPoint("BOTTOMLEFT",button,"BOTTOMLEFT",1,1)
+        stripe:SetWidth(3);stripe:SetColorTexture(.92,.70,.35,1)
+        local icon=button:CreateTexture(nil,"ARTWORK")
+        icon:SetSize(15,15);icon:SetPoint("LEFT",button,"LEFT",11,0);icon:SetAtlas(spec[3],false)
+        local caption=button:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+        caption:SetPoint("LEFT",icon,"RIGHT",5,0)
+        button:SetFontString(caption)
+        function button:SetNQTSelected(selected)
+            self.nqtSelected=selected
+            self:SetBackdropColor(selected and .24 or .093,selected and .17 or .081,selected and .086 or .060,1)
+            self:SetBackdropBorderColor(selected and .76 or .39,selected and .58 or .31,selected and .31 or .20,1)
+            caption:SetTextColor(.94,.87,.73)
+            stripe:SetShown(selected)
+        end
+        button:SetScript("OnEnter",function(self) self:SetBackdropBorderColor(.85,.66,.35,1) end)
+        button:SetScript("OnLeave",function(self) self:SetNQTSelected(self.nqtSelected) end)
+        button:SetNQTSelected(false)
+        button:SetText(label .. ": --")
+        button:SetScript("OnClick",function()
+            role=role==key and "ALL" or key
+            refreshBrowse()
+        end)
+        f.totals[key]=button
+    end
+    menuSetup(f.role,function()return roles end,function()return role end,function(k)role=k;refreshBrowse()end)
+    menuSetup(f.class,function()
+        local options={}
+        for _,k in ipairs(f.allowed or {"ALL"}) do
+            options[#options+1]={k,k=="ALL" and "All classes" or className(k)}
+        end
+        return options
+    end,function()return class end,function(k)class=k;refreshBrowse()end)
+    f.empty=browse:CreateFontString(nil,"OVERLAY","GameFontDisable")
+    f.empty:SetPoint("TOP",browse.ScrollBox,"TOP",0,-24)
+    f.empty:SetText("No solo players match these filters.");f.empty:Hide()
+    f.ready=CreateFrame("Button",nil,browse,"UIPanelButtonTemplate")
+    f.ready:SetPoint("LEFT",browse.SendMessageButton,"RIGHT",4,0)
+    f.ready:SetSize(96,browse.SendMessageButton:GetHeight());f.ready:SetText("Ask to join");f.ready:Hide()
+    f.feedback=browse:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+    f.feedback:SetPoint("BOTTOM",f.ready,"TOP",0,4);f.feedback:Hide()
+    f.ready:SetScript("OnClick",function()
+        local _,why=sendReady(readyRow(browse))
+        f.feedback:SetText(why);f.feedback:Show()
+        if C_Timer and C_Timer.After then C_Timer.After(3,function()f.feedback:Hide()end) end
+    end)
+    f.ready:SetScript("OnEnter",function(self)
+        local row=readyRow(browse)
+        if GameTooltip then
+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
+            GameTooltip:SetText(row and ("Send a ready-check whisper for "..row.destination.name..".")
+                or "Select a solo player with one matching dungeon.")
+            GameTooltip:Show()
+        end
+    end)
+    f.ready:SetScript("OnLeave",function()if GameTooltip then GameTooltip:Hide()end end)
+    if f.ready.SetMotionScriptsWhileDisabled then f.ready:SetMotionScriptsWhileDisabled(true) end
+    f:SetScript("OnHide",function()search:ClearFocus();f.feedback:Hide()end)
+    return f
+end
+-- NQT owns the window and its content layout. WoW's original fixed root
+-- stays in place as an invisible controller. Move only its visual pages,
+-- tabs, and portrait into the replacement so its look and actions stay native.
+local host, layoutStock, previousLayout, layoutPending
+local function layoutAllowed(stock)
+    return stock and call(InCombatLockdown)~=true
+        and call(stock.IsForbidden,stock)~=true and call(stock.IsProtected,stock)~=true
+end
+local function numeric(v)
+    return type(v)=="number" and v==v and v~=math.huge and v~=-math.huge
+end
+local function makeHost()
+    local shell=CreateFrame("Frame","NQTDungeonFinderWindow",UIParent)
+    shell.sizing,shell.moving=false,false
+    shell:Hide();shell:SetResizable(true);shell:SetMovable(true);shell:SetClampedToScreen(true)
+    local grip=CreateFrame("Button",nil,shell)
+    grip:SetSize(18,18);grip:SetPoint("BOTTOMRIGHT",-3,4)
+    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    grip:RegisterForDrag("LeftButton")
+    local function stop()
+        if not shell.sizing and not shell.moving then return end
+        shell.sizing=false;shell.moving=false;shell:StopMovingOrSizing()
+        if AT.db then
+            local prefs=type(AT.db.dungeonFinderWindow)=="table" and AT.db.dungeonFinderWindow or {}
+            prefs.w,prefs.h=shell:GetWidth(),shell:GetHeight()
+            local x,y=shell:GetLeft(),shell:GetTop()
+            if numeric(x) and numeric(y) then prefs.x,prefs.y=x,y end
+            AT.db.dungeonFinderWindow=prefs
+        end
+    end
+    grip:SetScript("OnDragStart",function()
+        if enabled() and previousLayout and layoutAllowed(layoutStock) and not shell.moving then shell.sizing=true;shell:StartSizing("BOTTOMRIGHT") end
+    end)
+    grip:SetScript("OnDragStop",stop)
+    grip:SetScript("OnMouseUp",stop)
+    grip:SetScript("OnHide",stop)
+    grip:SetScript("OnEnter",function(self)
+        if GameTooltip then
+            GameTooltip:SetOwner(self,"ANCHOR_TOPLEFT");GameTooltip:SetText("Drag to resize Group Finder");GameTooltip:Show()
+        end
+    end)
+    grip:SetScript("OnLeave",function()if GameTooltip then GameTooltip:Hide()end end)
+    -- The close button belongs to this chassis, not to the hidden controller.
+    local close=CreateFrame("Button",nil,shell,"UIPanelCloseButtonDefaultAnchors")
+    close:SetScript("OnClick",function()
+        if layoutStock and type(HideUIPanel)=="function" then HideUIPanel(layoutStock) end
+    end)
+    -- Keep the portrait and close button outside the title's drag area.
+    local titleDrag=CreateFrame("Button",nil,shell)
+    titleDrag:SetPoint("TOPLEFT",shell,"TOPLEFT",60,-5)
+    titleDrag:SetPoint("BOTTOMRIGHT",shell,"TOPRIGHT",-36,-25)
+    titleDrag:RegisterForDrag("LeftButton")
+    titleDrag:SetScript("OnDragStart",function()
+        if enabled() and previousLayout and layoutAllowed(layoutStock) and not shell.sizing then
+            shell.moving=true;shell:StartMoving()
+        end
+    end)
+    titleDrag:SetScript("OnDragStop",stop)
+    titleDrag:SetScript("OnMouseUp",stop)
+    titleDrag:SetScript("OnHide",stop)
+    shell.grip,shell.stop,shell.close,shell.titleDrag=grip,stop,close,titleDrag
+    return shell
+end
+local function getPartLayout(part)
+    local points={}
+    for i=1,part:GetNumPoints() do points[i]={part:GetPoint(i)} end
+    return {part=part,parent=part:GetParent(),points=points}
+end
+local function putPart(entry,parent,from)
+    local part=entry.part
+    part:SetParent(parent)
+    part:ClearAllPoints()
+    if from and entry.page then
+        part:SetPoint("TOPLEFT",parent,"TOPLEFT",0,0)
+        part:SetPoint("BOTTOMRIGHT",parent,"BOTTOMRIGHT",0,0)
+    else
+        for _,p in ipairs(entry.points) do
+            part:SetPoint(p[1],from and (p[2]==from and parent or p[2]) or p[2],p[3],p[4],p[5])
+        end
+    end
+end
+local function restoreHost()
+    local stock=layoutStock
+    if not previousLayout then return end
+    host.grip:Hide();host.titleDrag:Hide();host.stop()
+    if not layoutAllowed(stock) then return end
+    local saved=previousLayout;previousLayout=nil
+    for i=#saved.parts,1,-1 do
+        local part=saved.parts[i]
+        pcall(putPart,part,part.parent)
+    end
+    if saved.alpha then stock:SetAlpha(saved.alpha) end
+    if saved.mouse~=nil then stock:EnableMouse(saved.mouse) end
+    host:Hide()
+end
+local function hostFinder(stock)
+    if not enabled() or not layoutAllowed(stock) or not stock:IsShown() or layoutStock~=stock then return end
+    if previousLayout then return end
+    local left,top,w,h=stock:GetLeft(),stock:GetTop(),stock:GetWidth(),stock:GetHeight()
+    local uiWidth,uiHeight=UIParent:GetWidth(),UIParent:GetHeight()
+    local stockScale,uiScale=stock:GetEffectiveScale(),UIParent:GetEffectiveScale()
+    if not numeric(left) or not numeric(top) or not numeric(w) or not numeric(h) or w<250 or h<250
+        or not numeric(uiScale) or uiScale<=0 or not numeric(stockScale)
+        or not numeric(uiWidth) or not numeric(uiHeight) then return end
+    if math.abs(stockScale/uiScale-1)>.001 then return end
+    local parts,seen={},{}
+    local function register(part,page)
+        if not part or seen[part] or not layoutAllowed(part) or part:GetParent()~=stock then return end
+        local meta=getPartLayout(part);meta.page=page
+        parts[#parts+1]=meta;seen[part]=true
+        return true
+    end
+    if not register(LFGBrowseFrame,true) then return end
+    if LFGListingFrame and not register(LFGListingFrame,true) then return end
+    if LFGWhoListFrame and not register(LFGWhoListFrame,true) then return end
+    for _,part in pairs({LFGParentFramePortrait,stock.Tab1,stock.Tab2,stock.Tab3,
+        stock.ListingTab,stock.BrowsingTab,stock.WhoListingTab}) do
+        if part and not register(part,false) then return end
+    end
+    host=host or makeHost()
+    -- Native Refresh ends at x=411 at default control widths. Reserve
+    -- enough room after it for the checkbox and label at the smallest size.
+    local minW=math.max(w,math.min(493,uiWidth-48))
+    local maxW=math.max(minW,math.min(1000,uiWidth-86))
+    local maxH=math.max(h,math.min(1050,uiHeight-38))
+    if not host.SetResizeBounds then return end
+    host:SetResizeBounds(minW,h,maxW,maxH)
+    local prefs=AT.db.dungeonFinderWindow
+    local wantedW=type(prefs)=="table" and prefs.w
+    local wantedH=type(prefs)=="table" and prefs.h
+    local nextW=numeric(wantedW) and math.max(minW,math.min(wantedW,maxW)) or minW
+    local nextH=numeric(wantedH) and math.max(h,math.min(wantedH,maxH)) or h
+    local x=type(prefs)=="table" and prefs.x
+    local y=type(prefs)=="table" and prefs.y
+    host:ClearAllPoints()
+    host:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",
+        math.max(0,math.min(numeric(x) and x or left,uiWidth-nextW-46)),
+        math.min(uiHeight,math.max(numeric(y) and y or top,nextH+4)))
+    host:SetSize(nextW,nextH)
+    host:SetFrameStrata(call(stock.GetFrameStrata,stock) or "MEDIUM")
+    host:SetFrameLevel(call(stock.GetFrameLevel,stock) or 1)
+    host:Show()
+    previousLayout={parts=parts,alpha=call(stock.GetAlpha,stock),mouse=call(stock.IsMouseEnabled,stock)}
+    local ok=pcall(function()
+        for _,entry in ipairs(parts) do putPart(entry,host,stock) end
+        stock:SetAlpha(0);stock:EnableMouse(false)
+        host.grip:SetFrameLevel(host:GetFrameLevel()+30)
+        host.close:SetFrameLevel(host:GetFrameLevel()+30)
+        host.titleDrag:SetFrameLevel(host:GetFrameLevel()+29)
+        host.titleDrag:Show()
+        host.grip:Show()
+    end)
+    if not ok then restoreHost() end
+end
+local function scheduleHost(stock)
+    if layoutPending then return end
+    layoutPending=true
+    local function run()
+        layoutPending=nil
+        if stock==layoutStock then hostFinder(stock) end
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(0,run) else run() end
+end
+local function connectHost(stock)
+    if layoutStock==stock then return end
+    layoutStock=stock
+    stock:HookScript("OnShow",function(self)if enabled() then scheduleHost(self) end end)
+    stock:HookScript("OnHide",function(self)if self==layoutStock then restoreHost() end end)
+    if type(LFGVanilla_ShowFrame)=="function" then
+        hooksecurefunc("LFGVanilla_ShowFrame",function()
+            if enabled() and stock==layoutStock then scheduleHost(stock) end
+        end)
+    end
+    if stock:IsShown() then scheduleHost(stock) end
+end
+
+local function bind()
+    local parent,browse=LFGParentFrame,LFGBrowseFrame
+    if not enabled() or not parent or not browse or not supported() or not hooksecurefunc
+        or not CreateTreeDataProvider or not LFGVanillaBrowseDividerType or not ScrollBoxConstants
+        or not browse.ScrollBox or not browse.SendMessageButton or not browse.GroupInviteButton
+        or call(InCombatLockdown)==true or call(parent.IsForbidden,parent)==true or call(browse.IsForbidden,browse)==true then return end
+    connectHost(parent)
+    if hookBrowse==browse then return end
+    hookBrowse=browse
+    panel=makeControls(browse);panel.extent=false
+    applyDensity(browse,true)
+    if type(LFGBrowseSearchEntry_Update)=="function" then
+        hooksecurefunc("LFGBrowseSearchEntry_Update",function(row)
+            local getData=row.GetElementData
+            local node=call(getData,row)
+            local data=field(node,"data")
+            if field(data,"category") and panel and panel.extent and enabled() then adjustRow(row,true)
+            elseif compactRows[row] then adjustRow(row,false) end
+        end)
+    end
+    if browse.ScrollBar and browse.ScrollBar.HookScript then
+        local function afterScrollbar()
+            if C_Timer and C_Timer.After then
+                C_Timer.After(0,function()layoutHeader(browse,enabled() and isDungeonBrowse(browse))end)
+            end
+        end
+        browse.ScrollBar:HookScript("OnShow",afterScrollbar)
+        browse.ScrollBar:HookScript("OnHide",afterScrollbar)
+    end
+    hooksecurefunc(browse,"UpdateResults",function(self)
+        if hookBrowse==self and panel then redraw(self,true) end
+    end)
+    hooksecurefunc(browse,"UpdateButtonState",function(self)
+        if hookBrowse==self and panel then updateButtons(self) end
+    end)
+    browse:HookScript("OnHide",function()
+        if hookBrowse==browse and panel then panel:Hide();panel.ready:Hide();panel.empty:Hide() end
+    end)
+end
+function AT.OpenDungeonFinderTools()
+    if not enabled() then AT.Say("Enable Dungeon Finder Tools in NQT Settings first.");return end
+    if not LFGParentFrame and C_AddOns then call(C_AddOns.LoadAddOn,"Blizzard_GroupFinder_VanillaStyle") end
+    bind()
+    if not hookBrowse or type(LFGVanilla_ShowFrame)~="function" then
+        AT.Say("WoW Forever's Group Finder is unavailable right now.");return
+    end
+    call(LFGVanilla_ShowFrame,LFGPARENT_BROWSING_TAB_INDEX or 2)
+    refreshBrowse()
+end
+function AT.RefreshDungeonFinderTools()
+    local before=active
+    active=enabled()
+    if active then
+        bind()
+        if not before and layoutStock then scheduleHost(layoutStock) end
+    else restoreHost() end
+    if panel and hookBrowse then
+        applyDensity(hookBrowse,active)
+        if not active then
+            layoutHeader(hookBrowse,false)
+            panel:Hide();panel.ready:Hide();panel.empty:Hide()
+        end
+    end
+    if active~=before then refreshBrowse() end
+end
+function AT.InitDungeonFinderTools()
+    if watch then return end
+    if SlashCmdList then
+        SLASH_NQTLFGZONE1="/nqtlfgzone"
+        SlashCmdList.NQTLFGZONE=function()
+            if not enabled() then AT.Say("Enable Dungeon Finder Tools first.");return end
+            local stats=zoneReport()
+            local names={}
+            for name,n in pairs(stats.names) do names[#names+1]=name.." ("..n..")" end
+            table.sort(names)
+            while #names>10 do table.remove(names) end
+            AT.Say(("Group Finder in %s: %d local, %d elsewhere, %d without a location."):format(
+                clean(call(GetRealZoneText),180) or clean(call(GetZoneText),180) or "unknown zone",stats.same,stats.other,stats.missing))
+            if #names>0 then AT.Say("Reported areas: "..table.concat(names,", ")) end
+        end
+    end
+    watch=CreateFrame("Frame")
+    for _,event in ipairs({"ADDON_LOADED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE","PLAYER_REGEN_ENABLED","ZONE_CHANGED_NEW_AREA","ZONE_CHANGED","PLAYER_ENTERING_WORLD"}) do
+        pcall(watch.RegisterEvent,watch,event)
+    end
+    watch:SetScript("OnEvent",function(_,event,addon)
+        if event=="PLAYER_REGEN_ENABLED" and previousLayout and (not active or not layoutStock:IsShown()) then restoreHost() end
+        if not active then return end
+        if event=="ADDON_LOADED" then
+            if addon=="Blizzard_GroupFinder_VanillaStyle" then bind() end
+        elseif event=="PLAYER_REGEN_ENABLED" then
+            if not panel then bind() end
+            if layoutStock and layoutStock:IsShown() then scheduleHost(layoutStock) end
+            if hookBrowse and panel and hookBrowse:IsVisible() then refreshBrowse() end
+        elseif hookBrowse and panel and hookBrowse:IsVisible() then
+            if (event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED" or event=="PLAYER_ENTERING_WORLD") and inZone then requestResultUpdate()
+            elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" and panel:IsShown() then requestResultUpdate()
+            else updateButtons(hookBrowse) end
+        end
+    end)
+    AT.RefreshDungeonFinderTools()
+end
