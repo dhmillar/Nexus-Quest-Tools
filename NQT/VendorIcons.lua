@@ -686,6 +686,7 @@ local function releaseCompact(label)
         if not ok or result==false then return end
     end
     row.frame:Hide()
+    if row.marker then row.marker:Hide() end
     row.text:ClearAllPoints()
     freeLabels[#freeLabels+1]=row
     compactLabels[label]=nil
@@ -738,6 +739,7 @@ local function drawCompact(label,points,x,y,above,anchor,underBar)
             frame:SetFrameLevel(6)
             row={frame=frame,text=frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")}
         end
+        if row.marker then row.marker:Hide() end
         row.x,row.y,row.above,row.anchor,row.underBar=nil,nil,nil,nil,nil
     end
     if row.x~=x or row.y~=y or row.above~=above or row.anchor~=anchor or row.underBar~=underBar then
@@ -787,21 +789,60 @@ local function drawCompact(label,points,x,y,above,anchor,underBar)
     row.frame:Show()
     return row.text
 end
+local function syncNPCRaidMarker(row,token,plate,seen)
+    if row.marker then row.marker:Hide() end
+    if not seen or type(SetRaidTargetIconTexture)~="function" then return end
+    local index=safe(GetRaidTargetIndex,token)
+    if type(index)~="number" or index<1 or index>8 or index%1~=0 then return end
+    local stock=field(plate,"UnitFrame") or plate
+    local frame=field(stock,"RaidTargetFrame") or field(plate,"RaidTargetFrame") or stock
+    local source=field(frame,"RaidTargetIcon") or field(frame,"raidTargetIcon")
+        or field(stock,"RaidTargetIcon") or field(stock,"raidTargetIcon") or field(plate,"raidTargetIcon")
+    if not source and frame~=stock then source=frame end
+    if not source or safe(source.IsForbidden,source)==true or safe(source.IsProtected,source)==true
+        or not (safe(source.IsVisible or source.IsShown,source)==true or mutedStock[source]) then return end
+    local alpha=safe(source.GetAlpha,source)
+    if type(alpha)~="number" or alpha<=0 and not mutedStock[source] then return end
+    if not row.marker then
+        local tex=row.frame:CreateTexture(nil,"OVERLAY",nil,1)
+        tex:SetPoint("BOTTOM",row.text,"TOP",0,3)
+        tex:Hide()
+        row.marker=tex
+        row.markerIndex,row.markerSize=nil,nil
+    end
+    local width=safe(source.GetWidth,source)
+    local size=type(width)=="number" and width>0 and math.max(28,math.min(48,width*2)) or 36
+    if size~=row.markerSize then row.marker:SetSize(size,size);row.markerSize=size end
+    if index~=row.markerIndex then
+        row.marker:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
+        if not pcall(SetRaidTargetIconTexture,row.marker,index) then return end
+        row.markerIndex=index
+    end
+    muteDuplicate(source)
+    if mutedStock[source] and safe(source.GetAlpha,source)==0 then
+        seen[source]=true
+        row.marker:Show()
+    end
+end
 local function syncCompactNames()
     local seen,duplicates={},{}
-    if compactActive() and safe(InCombatLockdown)~=true then
+    local combat=safe(InCombatLockdown)==true
+    if compactActive() then
         local size=number(AT.db.friendlyNPCNameSize,7,24,10)
         local expanded=math.max(17,size+6)
         for token,e in pairs(nameEntries) do
-            if safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate and safe(e.plate.IsForbidden,e.plate)==false
-                and isNPC(token,true) then
+            local attack=safe(UnitCanAttack,"player",token)
+            local friendly=attack==false or attack==0
+            local stock=field(e.plate,"UnitFrame")
+            local editable=not combat or friendly and safe(e.plate.IsProtected,e.plate)~=true
+                and (not stock or safe(stock.IsProtected,stock)~=true)
+            if editable and safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate
+                and safe(e.plate.IsForbidden,e.plate)==false and isNPC(token,true) then
                 if e.labelName=="" then e.labelName=textOnly(safe(UnitName,token)) end
                 local candidates={}
                 local name=stockNameRegion(e,candidates)
                 local title=name and stockTitleRegion(e)
                 if name then
-                    local attack=safe(UnitCanAttack,"player",token)
-                    local friendly=attack==false or attack==0
                     local bar=friendly and stockHealthRegions(e.plate) or nil
                     local x,y,ui
                     if not bar then x,y,ui=screenCenter(name) end
@@ -825,6 +866,7 @@ local function syncCompactNames()
                         -- itself (which also owns quest marks and interaction).
                         -- Leave attackable neutral units, pets and players alone.
                         if friendly then stockHealthRegions(e.plate,duplicates) end
+                        syncNPCRaidMarker(compactLabels[name],token,e.plate,friendly and duplicates or nil)
                     end
                 end
             end
@@ -1086,6 +1128,8 @@ function AT.InitVendorIcons()
     eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
     eventFrame:RegisterEvent("MERCHANT_SHOW")
     eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
+    eventFrame:RegisterEvent("RAID_TARGET_UPDATE")
     for _,e in ipairs({"QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_TURNED_IN","QUEST_REMOVED","ZONE_CHANGED_NEW_AREA"}) do
         pcall(eventFrame.RegisterEvent,eventFrame,e)
     end
@@ -1117,7 +1161,8 @@ function AT.InitVendorIcons()
         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then clear(token)
         elseif event=="PLAYER_ENTERING_WORLD" then questMarkers=nil;AT.RefreshVendorIcons()
         elseif event=="MERCHANT_SHOW" then observeMerchant()
-        elseif event=="PLAYER_REGEN_ENABLED" then syncAvailability()
+        elseif event=="PLAYER_REGEN_ENABLED" then syncAvailability();syncCompactNames()
+        elseif event=="PLAYER_REGEN_DISABLED" or event=="RAID_TARGET_UPDATE" then syncCompactNames()
         else questMarkers=nil end
     end)
     if type(SlashCmdList)=="table" then
@@ -1128,7 +1173,6 @@ function AT.InitVendorIcons()
             local targetName=textOnly(safe(UnitName,"target"))
             local state
             if not checked then state="Vendor Icons is off"
-            elseif safe(InCombatLockdown)==true then state="paused in combat"
             elseif not compactActive() then state="disabled here"
             elseif not plate then state="no nameplate for the current target"
             elseif safe(plate.IsForbidden,plate)~=false then state="target nameplate is restricted"

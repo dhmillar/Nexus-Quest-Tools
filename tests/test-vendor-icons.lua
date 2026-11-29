@@ -610,8 +610,14 @@ do
     stock.LevelBadge=levelBadge -- alternate client: attached directly to the plate
     local foreverBadge,foreverNumber,foreverTrim=native("",0,""),native("40",10,""),native("",0,"")
     foreverBadge.playerLevelDiffText,foreverBadge.playerLevelDiffIcon=foreverNumber,foreverTrim
+    local raidIcon=native("",0,"")
+    function raidIcon:GetWidth() return 18 end
+    local raidIndex
+    function GetRaidTargetIndex(id) if id==marvon then return raidIndex end end
+    function SetRaidTargetIconTexture(icon,index) icon.raidIndex=index end
     stock.UnitFrame={NameContainer={GetRegions=function() return questMark,stockName end},
-        HealthBarsContainer=stockBar,PlayerLevelDiffFrame=foreverBadge,QuestIcon=questMark}
+        HealthBarsContainer=stockBar,PlayerLevelDiffFrame=foreverBadge,QuestIcon=questMark,
+        RaidTargetFrame={RaidTargetIcon=raidIcon}}
     local excluded={}
     for index,kind in ipairs({"player","pet","neutral","hostile"}) do
         local id,plate=npc(78+index,"Other "..kind,nil,{[kind]=true})
@@ -643,11 +649,38 @@ do
     end
     checkStock(1)
     checkStock(4)
+    raidIndex=4
+    event:event("RAID_TARGET_UPDATE")
+    checkStock(4)
+    local marker
+    for _,f in ipairs(frames) do
+        if f.shown and f.labels[1] and f.labels[1].text=="Marvon Rivetseeker" then
+            marker=f.borders and f.borders[1]
+            assert(marker and marker.shown and marker.w==36 and marker.h==36 and marker.raidIndex==4)
+            assert(marker.point[1]=="BOTTOM" and marker.point[2]==f.labels[1] and marker.point[3]=="TOP" and marker.point[4]==0)
+        end
+    end
+    assert(marker and raidIcon.alpha==0 and questMark.alpha==1)
+    raidIndex=8
+    combat=true
+    stockName.alpha=.75 -- stock renderer made the NPC name visible in combat
+    event:event("PLAYER_REGEN_DISABLED")
+    checkStock(4)
+    assert(marker.raidIndex==8 and stockName.alpha==0)
+    function stock:IsProtected() return combat end
+    event:update(.15)
+    assert(stockName.alpha==.75 and raidIcon.alpha==.8 and not marker.shown,"leave protected combat plates stock")
+    combat=false
+    event:event("PLAYER_REGEN_ENABLED")
+    assert(stockName.alpha==0 and raidIcon.alpha==0 and marker.shown)
+    raidIndex=nil
+    checkStock(4)
+    assert(not marker.shown and raidIcon.alpha==.8 and questMark.alpha==1)
     stockBar.alpha=.65
     checkStock(.5)
     event:event("NAME_PLATE_UNIT_REMOVED",marvon)
     event:update(.15)
-    assert(stockName.alpha==.8 and stockBar.alpha==.65 and levelBadge.alpha==.8 and levelText.alpha==.8 and levelBorder.alpha==.8 and questMark.alpha==1)
+    assert(stockName.alpha==.75 and stockBar.alpha==.65 and levelBadge.alpha==.8 and levelText.alpha==.8 and levelBorder.alpha==.8 and questMark.alpha==1)
     assert(foreverBadge.alpha==.8 and foreverNumber.alpha==.8 and foreverTrim.alpha==.8)
     print("PASS stock friendly NPC name stays fixed; health bar and Forever level badge hide and restore")
     print("PASS fixed UIParent NPC names and subtitles remain the same at 3x camera scale; hover and restore work")

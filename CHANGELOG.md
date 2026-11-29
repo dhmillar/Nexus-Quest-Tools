@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.440 - 2026-11-29
+
+- Center raid markers above friendly NPC names and make them about twice as large. Keep NQT names active in combat on friendly plates WoW still allows addons to edit.
+
 ## 1.5.439 - 2026-11-29
 
 - Keep the stock health bar and level badge hidden for your pet when WoW refreshes the plate during combat. Other pets and guardians are unchanged.
