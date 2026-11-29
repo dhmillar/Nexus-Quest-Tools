@@ -420,6 +420,44 @@ function AT.FindTownServices(role,group)
     return findServices(queryServices(),role,group)
 end
 
+-- Explicit search, not a per-frame world scan. World-space yards let a
+-- closer NPC across a zone boundary beat one on the player's own chart.
+function AT.FindClosestTownService(role,group)
+    if not byRole[role] then return nil,"Unknown service." end
+    local _,_,_,_,px,py,instance,map=player()
+    if instance then return nil,"Search is available outdoors." end
+    local continent,ox,oy=world(map,px,py)
+    if not continent then return nil,"Player position is unavailable." end
+    local faction=side()
+    local filter=clean(group)
+    local best,bestSquared
+    local function consider(r)
+        if r.role~=role and not (role=="vendor" and (r.shop or aliases[r.role]=="vendor")) then return end
+        if not inFaction(r,faction) or not inGroup(r,filter) then return end
+        local id,x,y=world(r.map,r.x,r.y)
+        if id~=continent then return end
+        local distance=(x-ox)^2+(y-oy)^2
+        if not best or distance<bestSquared or distance==bestSquared and
+            (r.name<best.name or r.name==best.name and
+                (r.map<best.map or r.map==best.map and (r.x<best.x or r.x==best.x and r.y<best.y))) then
+            best,bestSquared=r,distance
+        end
+    end
+    for _,r in ipairs(dataset().rows) do consider(r) end
+    for _,shop in pairs(observedMerchants) do
+        for _,r in ipairs(shop.rows) do consider(r) end
+    end
+    if role=="flight" then
+        local rows={}
+        addNativeFlights(rows,map,faction)
+        for _,r in ipairs(rows) do consider(r) end
+    end
+    if not best then return nil,"No verified match on this continent." end
+    local distance=math.sqrt(bestSquared)
+    return {map=best.map,id=best.id,name=best.name,role=best.role,group=best.group,
+        x=best.x,y=best.y,distance=distance,rank=distance}
+end
+
 local classHex={WARRIOR="c79c6e",PALADIN="f58cba",HUNTER="abd473",ROGUE="fff569",
     PRIEST="ffffff",SHAMAN="0070de",MAGE="69ccf0",WARLOCK="9482c9",DRUID="ff7d0a",
     DEATHKNIGHT="c41e3a",MONK="00ff96",DEMONHUNTER="a330c9",EVOKER="33937f"}
@@ -620,7 +658,7 @@ function AT.TrackTownService(r)
     return true
 end
 
-local window,header,body,title,subtitle,status,catScroll,catBody,listScroll,listBody,grip,minimize,clearButton,backButton,closeButton
+local window,header,body,title,subtitle,status,catScroll,catBody,listScroll,listBody,grip,minimize,clearButton,backButton,closeButton,searchButton
 local function pinned()
     return AT.db and AT.db.enabled~=false and AT.db.townServicesAlwaysShow==true
 end
@@ -814,8 +852,14 @@ local function fitHeight(optionCount,resultCount)
     if dockEnabled() and state().fullDock then anchorWindow() end
 end
 local resetResultsScroll,lastRenderedLists
+local searching,searchError
 local function choose(role,group)
     selected,selectedGroup=role,group
+    if searching then
+        local nearest
+        nearest,searchError=AT.FindClosestTownService(role,group)
+        results=nearest and {nearest} or {}
+    end
     resetResultsScroll=true
     render()
 end
@@ -826,14 +870,15 @@ render=function()
         activeMap,activeCapital,selected,selectedGroup,results=map,capital,nil,nil,nil
         showUnavailable=false
     end
-    local lists=queryServices()
+    local lists=searching and emptyServices or queryServices()
     lastRenderedLists=lists
     local loc=townName(capital,zone,lists)
-    title:SetText(loc)
-    subtitle:SetText(capital and "Town Services | City directory" or "Town Services | Waypoints")
+    title:SetText(searching and "Service Search" or loc)
+    subtitle:SetText(searching and "All categories" or capital and "City directory" or "Nearby only")
+    searchButton.title:SetText(searching and "Show Nearby" or "Search All")
     topControls()
     if collapsed then return end
-    if selected then results=findServices(lists,selected,selectedGroup) end
+    if selected and not searching then results=findServices(lists,selected,selectedGroup) end
     local showingResults=selected~=nil and results~=nil and #results>0
     layoutColumns(showingResults)
     local width=window:GetWidth()
@@ -854,8 +899,10 @@ render=function()
     local guard=AT.TownGuardMenu and AT.TownGuardMenu[activeCapital or 0]
     local classicGuard=not guard and AT.TownClassicGuardMenu and AT.TownClassicGuardMenu[activeCapital or 0]
     guard=guard or classicGuard
-    if classicGuard then subtitle:SetText("Town Services | Classic guard topics") end
-    if activeCapital then
+    if not searching and classicGuard then subtitle:SetText("Classic guard topics") end
+    if searching then
+        for _,c in ipairs(categories) do options[#options+1]=c end
+    elseif activeCapital then
         local included={}
         for _,r in ipairs(type(guard)=="table" and guard or {}) do
             local c=byRole[r.role=="officers" and "officer" or r.role]
@@ -891,7 +938,7 @@ render=function()
     local live,unavailable={},{}
     for _,cat in ipairs(options) do
         local filter=clean(cat[4])
-        local available=false
+        local available=searching==true
         for _,r in ipairs(lists[cat[1]] or {}) do if inGroup(r,filter) then available=true;break end end
         if not available and lists.classicReferences then
             for _,r in ipairs(lists.classicReferences[cat[1]] or {}) do if inGroup(r,filter) then available=true;break end end
@@ -988,9 +1035,11 @@ render=function()
     status:ClearAllPoints()
     status:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",1,7)
     status:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",showingResults and -67 or -13,7)
-    if tracked then status:SetText("Tracking: "..(tracked.name or "Town service"))
-    elseif selected and (not results or #results==0) then status:SetText("No verified destination nearby.")
-    elseif not selected then status:SetText("Choose a service, then click an NPC.")
+    if searching and selected and #list==0 then status:SetText(searchError or "No verified match.")
+    elseif tracked then status:SetText("Tracking: "..(tracked.name or "Town service"))
+    elseif selected and (not results or #results==0) then status:SetText(searching and searchError or "No verified destination nearby.")
+    elseif not selected then status:SetText(searching and "Choose a category." or "Choose a service, then click an NPC.")
+    elseif searching then status:SetText("Closest match | Click to track")
     else status:SetText(shown.." "..(shown==1 and "destination" or "destinations").." · Click to track") end
 end
 local function showCollapsed(value)
@@ -1013,7 +1062,7 @@ local function showCollapsed(value)
     end
     anchorWindow() -- Undo any screen clamp applied to the expanded frame.
     minimize.title:SetText(collapsed and "+" or "-")
-    body:SetShown(not collapsed);subtitle:SetShown(not collapsed)
+    body:SetShown(not collapsed);subtitle:SetShown(not collapsed);searchButton:SetShown(not collapsed)
     render()
 end
 local function setup()
@@ -1076,6 +1125,15 @@ local function setup()
     end)
     appearance()
     subtitle=label(window,"",11,true);subtitle:SetPoint("TOPLEFT",13,-46)
+    subtitle:SetWidth(97);if subtitle.SetWordWrap then subtitle:SetWordWrap(false) end
+    searchButton=button(window,"Search All",function()
+        searching=not searching
+        selected,selectedGroup,results,searchError=nil,nil,nil,nil
+        showUnavailable=false
+        render()
+        if catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
+    end)
+    searchButton:SetPoint("TOPRIGHT",-12,-42);searchButton:SetSize(90,21)
     body=CreateFrame("Frame",nil,window)
     body:SetPoint("TOPLEFT",11,-68);body:SetPoint("BOTTOMRIGHT",-12,7)
     catScroll,catBody=scroll(body);listScroll,listBody=scroll(body)
@@ -1101,7 +1159,7 @@ local function setup()
     window:SetScript("OnSizeChanged",function() if body and not collapsed and not layoutChanging then render() end end)
     local updateAt=0
     window:SetScript("OnUpdate",function(_,elapsed)
-        if collapsed then return end
+        if collapsed or searching then return end
         updateAt=updateAt+elapsed
         if updateAt<1.25 then return end
         updateAt=0
@@ -1133,6 +1191,7 @@ end
 local function show()
     activeMap,activeCapital,selected,selectedGroup,results=nil,nil,nil,nil,nil
     heightSignature=nil
+    searching,searchError=nil,nil
     query=nil
     window:Show()
     render()

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.476 - 2026-11-29
+
+- Add Search All to Nearby Services. Find the closest verified, faction-compatible service on your current continent, including neighboring zones, and click the result to route.
+
 ## 1.5.475 - 2026-11-29
 
 - Level Guide ranks only game-reported offers and held quests. Unverified catalog leads stay separate in Explore, and locked follow-ups no longer count as available chains or XP.

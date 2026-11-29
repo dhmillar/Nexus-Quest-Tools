@@ -467,7 +467,7 @@ end
 do
     map,x,y=1457,.60,.45
     fire("ZONE_CHANGED_NEW_AREA")
-    assert(header("Darnassus") and header("Town Services | Classic guard topics"))
+    assert(header("Darnassus") and header("Classic guard topics"))
     assert(button("The Inn") and button("Stable Master") and button("Weapon Master"))
     assert(not button("Druid") and not button("Alchemy"),"trainer subclasses never become category buttons")
     toggleUnavailable("Show")
@@ -500,6 +500,41 @@ do
     assert(not button("Profession Trainers") and not button("Village Alchemist") and AT.GetTownServiceWaypoint(),
         "the nearby list updates with movement without clearing a waypoint the user already chose")
     print("PASS local categories and results follow movement, faction, and world without replacing manual navigation")
+end
+
+do
+    map,x,y=10,.5,.5
+    AT.UntrackTownService(true)
+    fire("ZONE_CHANGED_NEW_AREA")
+    assert(not button("Class Trainers"),"ordinary local mode stays local")
+    local oldWorld=C_Map.GetWorldPosFromMapPos
+    local thisContinent={[10]=true,[11]=true,[1453]=true,[1454]=true}
+    C_Map.GetWorldPosFromMapPos=function(m,p)
+        local a,b=p:GetXY()
+        return thisContinent[m] and 1 or 7,v(a*1000,b*1000)
+    end
+    local repair=assert(AT.FindClosestTownService("repair"))
+    assert(repair.map==11 and repair.id==15 and math.abs(repair.distance-40)<.001,
+        "compare world yards across map boundaries and reject closer enemy or other-continent NPCs")
+    assert(not AT.FindClosestTownService("stable"),"only compare locations on the current continent")
+    inInstance=true;assert(not AT.FindClosestTownService("class"));inInstance=false
+    click("Search All")
+    assert(button("Show Nearby") and button("Class Trainers").enabled and button("Stable Masters").enabled)
+    click("Stable Masters")
+    assert(header("No verified match on this continent.") and not AT.GetTownServiceWaypoint())
+    click("Class Trainers")
+    assert(button("Stormwind Rogue") and not button("Stormwind Mage") and not button("Orgrimmar Mage"))
+    assert(button("Stormwind Rogue").detail.text:find("Mock 1453",1,true) and not AT.GetTownServiceWaypoint())
+    x,y=.56,.6
+    click("Class Trainers")
+    assert(button("Stormwind Mage") and not button("Stormwind Rogue"),"reclick uses live player position")
+    click("Stormwind Mage")
+    assert(AT.GetTownServiceWaypoint().name=="Stormwind Mage" and pin.uiMapID==1453)
+    click("Show Nearby")
+    assert(button("Search All") and not button("Class Trainers") and AT.GetTownServiceWaypoint())
+    click("Clear waypoint")
+    C_Map.GetWorldPosFromMapPos=oldWorld
+    print("PASS Service Search lists all categories, finds one cross-zone nearest, refreshes on click, and routes only after NPC selection")
 end
 
 do
