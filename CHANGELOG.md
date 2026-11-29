@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.496 - 2026-11-29
+
+- Add the verified outdoor staging walk for Scrimshank Redemption without moving the quest marker or guessing the cave floor.
+
 ## 1.5.495 - 2026-11-29
 
 - Restore verified native-pin routes in the Thousand Needles lower ravine without inventing a lift or plateau crossing.

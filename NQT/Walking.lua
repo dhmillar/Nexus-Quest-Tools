@@ -351,7 +351,7 @@ local function acceptPath(job,path,why)
 end
 local chooseWalkingPath
 local function tryNearbyApproach(job,why)
-    if job.nearbyTried or job.road or type(job.api.WalkApproachPath)~="function"
+    if job.key=="scrimshank-exterior-71139" or job.nearbyTried or job.road or type(job.api.WalkApproachPath)~="function"
         or (why~="offmesh" and why~="unreachable") then return false end
     job.nearbyTried=true
     local function approach(points,backup)
@@ -475,6 +475,10 @@ currentTargets = function(quest, map, force)
         end
         local key=p and ("W:"..p.map..":"..p.x..":"..p.y) or "W:"
         return {quest=quest,map=map,turnIn=false,points=p and {p} or {},backups={},key=key}
+    end
+    local staging=AT.GetScrimshankStagingTarget and AT.GetScrimshankStagingTarget(quest,map)
+    if staging then
+        return {quest=quest,map=map,at=time(),turnIn=false,points={staging},backups={},key="scrimshank-exterior-71139"}
     end
     local turnIn=isTurnIn(quest)
     -- The same quest ID (even at identical coordinates) can change stage

@@ -171,3 +171,9 @@ This result is a test of NQT's reduced import, not a test of the upstream app. T
 ### v1.5.495: Thousand Needles lower ravine
 
 Verified a 156.25-yard reciprocal lower-ravine connection on the current outdoor chart. Twenty formerly unreachable pin fixtures now draw on both maps without moving the selected pin. The 284 previous broad replay outcomes are unchanged. Four plateau/lift controls still fail as intended; the evidence does not support a dry connection across the elevation break.
+
+### v1.5.496: Scrimshank outdoor staging
+
+For the held, unfinished Scrimshank Redemption quest (#10), the 71139 solver can route to a verified outdoor staging point in Tanaris. The original quest objective remains unchanged. Both map layers show the staging route only; the line disappears upon reaching that point, with no quest-arrival or pin-clear event. No route is drawn from the point through the cave. Verified that another active pin takes precedence, wrong objective and chart inputs are rejected, and prior pin census results are unchanged.
+
+The confirmed nearby cave mouth still has multiple exposed layers at the same XY, so it is not a safe replacement goal. The Great Lift likewise has independently dry nearby approaches but same-XY stops 129 yards apart; boarding/exit seams and reliable floor identity are not yet established. Revantusk tests confirm twelve existing approaches across native and standalone calls, with 58 remaining off-mesh outcomes. No unsupported routes were added for those cases.

@@ -123,16 +123,72 @@ local function rotateEnabled()
     return false
 end
 
+-- Build-71139 signed unstacked outdoor staging cell (component 979).
+-- The lower cave entrance and upper shelves share XY. Never draw that leg.
+local scrimshankAnchor={map=1446,x=0.5618510729446754,y=0.7085496430889033}
+local scrimshankSites={{.5596,.7124},{.56,.7116},{.56,.7121}}
+local function nearScrimshankTarget(t,tolerance)
+    if not ordinary(t) or type(t)~="table" or not finite(t.map) or t.map~=1446 or not frac(t.x,t.y) then return end
+    for _,p in ipairs(scrimshankSites) do
+        if math.abs(t.x-p[1])<=tolerance and math.abs(t.y-p[2])<=tolerance then return true end
+    end
+end
+function AT.GetScrimshankStagingTarget(quest,playerMap)
+    if quest~=10 or playerMap~=1446 then return end
+    local maps=C_Map
+    local actualMap=maps and call(maps.GetBestMapForUnit,"player")
+    if not finite(actualMap) or actualMap~=1446 then return end
+    local _,build=call(GetBuildInfo)
+    local Q=C_QuestLog
+    local held=Q and call(Q.IsOnQuest,10)
+    local instance,indoor=call(IsInInstance),call(IsIndoors)
+    if not ordinary(build) or build~="71139" or not ordinary(held) or held~=true
+        or not ordinary(instance) or instance~=false or not ordinary(indoor) or indoor~=false
+        or call(AT.IsQuestTurnInNavigation,10)==true then return end
+    local id,source=call(AT.GetWalkingNavigationID)
+    if not finite(id) or id~=10 or not ordinary(source) or type(source)~="string" or source=="guide" or source=="waypoint" or source=="turn-in" or source=="nearby-turn-in" then return end
+    local list=call(Q.GetQuestObjectives,10)
+    if not ordinary(list) or type(list)~="table" or #list~=1 then return end
+    local row=list[1]
+    if not ordinary(row) or type(row)~="table" or not ordinary(row.finished) or row.finished~=false
+        or not ordinary(row.type) or row.type~="item"
+        or not ordinary(row.itemID) or row.itemID~=nil and row.itemID~=8593
+        or not finite(row.numFulfilled) or row.numFulfilled~=0 or not finite(row.numRequired) or row.numRequired~=1 then return end
+    local db=AT.NQTDB
+    local item=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[10] and db.ObjectPickupApproaches[10][1]
+    local objects=db and db.NamedObjectPickups and db.NamedObjectPickups[10] and db.NamedObjectPickups[10][8593]
+    if not item or item[1]~="item" or item[2]~=8593 or item[3]~=1 or not objects or not objects[1] or objects[1][1]~=144053 then return end
+    -- Only the actual unmodified quest route target list may authorize this
+    -- presentation-only subgoal. Never consult or replace a user waypoint.
+    local actual,targets,backups=call(AT.GetFocusedQuestRouteTargets,playerMap)
+    if not finite(actual) or actual~=10 or not ordinary(targets) or type(targets)~="table" then return end
+    for _,t in ipairs(targets) do
+        if nearScrimshankTarget(t,.000015) then return scrimshankAnchor,t end
+    end
+    local native=targets[1]
+    if not nearScrimshankTarget(native,.003) then return end
+    if ordinary(backups) and type(backups)=="table" then
+        for _,t in ipairs(backups) do
+            if nearScrimshankTarget(t,.000015) then return scrimshankAnchor,native end
+        end
+    end
+end
+
 local function data(quest)
     local suspended=call(AT.GetWalkingTravelSuspension)
     if suspended then return nil,suspended end
     local maps = C_Map
     if not (maps and maps.GetBestMapForUnit and maps.GetPlayerMapPosition) then return nil,"position" end
-    if not scopeTurnIn and not scopeGuide and not scopeWaypoint and type(GetTaskInfo) == "function" then
+    if quest==10 and not scopeTurnIn and not scopeGuide and not scopeWaypoint then
+        local outside=call(IsIndoors)
+        if not ordinary(outside) or outside~=false then return nil,"interior" end
+    end
+    local staging,original=AT.GetScrimshankStagingTarget(quest,1446)
+    if not staging and not scopeTurnIn and not scopeGuide and not scopeWaypoint and type(GetTaskInfo) == "function" then
         local ok, inside = pcall(GetTaskInfo, quest)
         if ok and ordinary(inside) and inside == true then return {insideTaskArea=true} end
     end
-    if not scopeTurnIn and not scopeGuide and not scopeWaypoint and C_Minimap and C_Minimap.IsInsideQuestBlob then
+    if not staging and not scopeTurnIn and not scopeGuide and not scopeWaypoint and C_Minimap and C_Minimap.IsInsideQuestBlob then
         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
     end
@@ -160,9 +216,25 @@ local function data(quest)
     end
     local origin = {map=playerMap, x=px, y=py}
     local path, selected, why
+    if staging and playerMap==1446 then
+        local dx,dy=(origin.x-staging.x)*w,(origin.y-staging.y)*h
+        if dx*dx+dy*dy<=.24^2 then
+            return {quest=quest,origin=origin,caveStaging=true,selected=original,caveStagingAt=true}
+        end
+    else
+        staging,original=nil,nil
+    end
     if AT.GetFocusedQuestWalkingPath then path, selected, why = AT.GetFocusedQuestWalkingPath(quest, origin, w, h) end
+    if staging and path then
+        local endpoint=path.waypoints and path.waypoints[#path.waypoints]
+        if not endpoint or endpoint.map~=1446 or not frac(endpoint.x,endpoint.y) or path.roadAware
+            or ((endpoint.x-staging.x)*w)^2+((endpoint.y-staging.y)*h)^2>.24^2 then
+            path,why=nil,"position"
+        end
+    end
     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
-        path=path, selected=selected, reason=why, minimapProjection=minimapProjection}
+        path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
+        caveStaging=staging~=nil}
 end
 
 local function place(line, x1, y1, x2, y2)
@@ -428,7 +500,7 @@ local function walk(d, scale, xLimit, yLimit)
         targetX,targetY = projectedPoint(d,count)
     end
     local remaining = remainingWalkingYards(d,candidate,fraction,best,count)
-    if insideObjectiveArea(d,targetX,targetY,remaining) then return 0 end
+    if not d.caveStaging and insideObjectiveArea(d,targetX,targetY,remaining) then return 0 end
     if not targetX or not targetY or remaining==math.huge then arrival = nil end
     -- Geometry follows a one-way trim for this solved path, independent
     -- of tiny back-and-forth samples at corners. Distance and arrival
@@ -437,7 +509,7 @@ local function walk(d, scale, xLimit, yLimit)
         trimSegment,trimFraction=candidate,fraction
     end
     candidate,fraction=trimSegment,trimFraction
-    mapRoute={path=d.path, selected=d.selected, segment=candidate, fraction=fraction, quest=d.quest}
+    mapRoute={path=d.path, selected=d.selected, segment=candidate, fraction=fraction, quest=d.quest,caveStaging=d.caveStaging}
     if not scale then return end -- World-map snapshot does not need a drawable minimap.
     local used = 0
     local ax,ay=offset(d,candidate)
@@ -608,10 +680,11 @@ end
 
 local function distanceStatus()
     if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" then return end
-    if routeStatus=="arrival" then return end
+    if routeStatus=="arrival" or routeStatus=="cave_staging" then return end
     if (routeStatus=="routed" or routeStatus=="road") and travelDetail and finite(travelDetail.remain) then
         distanceSource="walking path"; return travelDetail.remain,false
     end
+    if statusQuest==10 and call(AT.GetScrimshankStagingTarget,10,1446) then return end
     local ok,yards=pcall(yardEstimate,metaFor(statusQuest))
     if ok and finite(yards) then distanceSource="map coordinates"; return yards,true end
     if not scopeTurnIn and not scopeWaypoint and not (IsIndoors and IsIndoors()) and C_QuestLog then
@@ -641,6 +714,7 @@ end
 
 local function drawMeter(yards)
     if not meter then return end
+    if routeStatus=="cave_staging" then setHudLabel(meter.label,"CAVE STAGING ONLY");meter:Show();return end
     if not finite(yards) then meter:Hide(); return end
     local ok,offset=pcall(meterOffset)
     if not ok then offset=5 end
@@ -649,7 +723,7 @@ local function drawMeter(yards)
         meter:SetPoint("BOTTOM",Minimap,"BOTTOM",0,offset)
         meter.atOffset=offset
     end
-    setHudLabel(meter.label,math.floor(yards+.5) .. " yd")
+    setHudLabel(meter.label,math.floor(yards+.5) .. (mapRoute and mapRoute.caveStaging and " yd  |  CAVE STAGING" or " yd"))
     meter:Show()
 end
 
@@ -698,7 +772,8 @@ local function drawBearing()
     bearingStatus="hidden (" .. (routeStatus or "no status") .. ")"
     if AT.db and AT.db.routeStraightFallback==false then return end
     if routeStatus=="arrival" or routeStatus=="disabled" or routeStatus=="not_walking" or routeStatus=="hostile_settlement"
-        or routeStatus=="routed" or routeStatus=="road" or not finite(statusQuest) then return end
+        or routeStatus=="routed" or routeStatus=="road" or routeStatus=="cave_staging"
+        or (statusQuest==10 and call(AT.GetScrimshankStagingTarget,10,1446)~=nil) or not finite(statusQuest) then return end
     local m=metaFor(statusQuest)
     if routeStatus=="interior" and not m.service then return end
     if scopeWaypoint and not m.service then return end
@@ -809,7 +884,7 @@ local function draw()
         routeStatus=reason or "position"
         taskArrivalAt=nil
         local blocked=routeStatus=="interior" or routeStatus=="not_walking"
-        if not blocked and holdPainted(quest) then return end
+        if not blocked and not (painted and painted.snapshot.caveStaging) and holdPainted(quest) then return end
         if blocked then
             if AT.CancelQuestWalking then AT.CancelQuestWalking() end
             arrival,positionLost=nil,nil
@@ -825,11 +900,18 @@ local function draw()
         hide(); return
     end
     positionLost=nil
+    if d.caveStagingAt then
+        painted,currentPath,arrival,taskArrivalAt=nil,nil,nil,nil
+        if AT.CancelQuestWalking then AT.CancelQuestWalking() end
+        routeStatus="cave_staging"
+        mapRoute={quest=quest,selected=d.selected,caveStaging=true}
+        hide();return
+    end
     if d.insideTaskArea then
         local now=call(GetTime) or 0
         taskArrivalAt=taskArrivalAt or now
         -- One boundary sample is not enough to discard a visible route.
-        if now-taskArrivalAt<.6 and holdPainted(quest) then return end
+        if now-taskArrivalAt<.6 and not (painted and painted.snapshot.caveStaging) and holdPainted(quest) then return end
         painted,currentPath=nil,nil
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival=nil
@@ -858,7 +940,7 @@ local function draw()
     local count=walk(d,minimapScale,xLimit,yLimit)
     if count==0 then
         painted,currentPath=nil,nil
-        routeStatus=steadyStatus("arrival",d.origin.map)
+        routeStatus=steadyStatus(d.caveStaging and "replan" or "arrival",d.origin.map)
         hide(); return
     end
     if not mapRoute then
@@ -1001,6 +1083,8 @@ function AT.InitQuestRoute()
     end)
     refresh()
 end
+
+
 
 
 

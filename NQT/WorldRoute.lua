@@ -424,15 +424,17 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         and snapshot.segment<#snapshot.path.waypoints and finite(snapshot.fraction)
         and snapshot.fraction>=0 and snapshot.fraction<=1
     if full and not walk then AT.HideWorldQuestRoute();return end
-    local flight,ferry=call(flightInstruction,status,quest,kind,snapshot)
-    local allowBearing=not ferry and (not AT.db or AT.db.routeStraightFallback~=false)
+    local staging=usable and snapshot.caveStaging or quest==10 and call(AT.GetScrimshankStagingTarget,10,1446)
+    local flight,ferry
+    if not staging then flight,ferry=call(flightInstruction,status,quest,kind,snapshot) end
+    local allowBearing=not staging and not ferry and (not AT.db or AT.db.routeStraightFallback~=false)
     local calculating=status=="planning" or status=="replan" or status=="loading"
     local bearingReady=usable and clean(snapshot.bearing) and snapshot.bearing==true
         and clean(snapshot.from) and type(snapshot.from)=="table" and clean(snapshot.target)
         and type(snapshot.target)=="table" and fraction(snapshot.from.x,snapshot.from.y) and fraction(snapshot.target.x,snapshot.target.y)
     local guide=finite(nav) and nav==quest and kind=="guide"
     local turnIn=not waypoint and call(AT.IsQuestTurnInNavigation,quest)
-    if not walk and not flight and not (allowBearing and bearingReady) then
+    if not walk and not flight and status~="cave_staging" and not (allowBearing and bearingReady) then
         if not calculating and (not allowBearing or waypoint or status=="position" or status=="turnin_missing"
             or status=="hostile_settlement") then AT.HideWorldQuestRoute();return end
     end
@@ -563,7 +565,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             a,b=u,v
         end
         if used>0 then
-            text=(waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
+            text=(snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
             if turnIn then
                 local _,_,_,provenance=call(AT.GetQuestRouteDisplayPoint,quest)
                 if provenance=="recorded NPC location" then text=text.."  |  RECORDED NPC" end
@@ -634,10 +636,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             hidden:Hide();hidden.autoTrackGlow:Hide();hidden.nqtShown=false
         end
     end
-    text=flight or text
+    text=status=="cave_staging" and "CAVE STAGING POINT  |  INDOOR ROUTE UNAVAILABLE" or flight or text
     legend:SetText(text or "")
     if flight then legend:SetTextColor(.62,.88,1)
     elseif waypoint then legend:SetTextColor(.40,.75,1)
     elseif turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end
     if text or used>0 then overlay:Show() else overlay:Hide() end
 end
+
