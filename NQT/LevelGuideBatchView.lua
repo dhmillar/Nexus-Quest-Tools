@@ -810,9 +810,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
     end
     local function arrivalMatch(candidate,record,map,ids)
-        if not (candidate and current and current.record==record and candidate.kind=="zone" and map==candidate.map) then return end
+        if not (candidate and (current and current.record)==record and candidate.kind=="zone" and map==candidate.map) then return end
         local localIDs={}
-        for _,qid in ipairs(ids) do if not record.skipped[qid] then localIDs[qid]=true end end
+        for _,qid in ipairs(ids) do if not (record and record.skipped[qid]) then localIDs[qid]=true end end
         for _,step in ipairs(candidate.rows or {}) do
             if localIDs[step.id] and step.action~="turn_in" and rankedMap(candidate,step,w.result)==map then return true end
         end
@@ -824,11 +824,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local plan=op~="build" and current
         local map,by,ids=inputs(plan)
         if op=="build" and q then
-            if not current or current.record~=q.record or map~=q.area.map then frame:Update();return end
-            local candidate=bestAreas(w,dungeon,q.area,q.record.skipped)[1]
+            if key~=q.owner or (current and current.record)~=q.record or map~=q.area.map then frame:Update();return end
+            local candidate=bestAreas(w,dungeon,q.area,q.record and q.record.skipped)[1]
             if not arrivalMatch(candidate,q.record,map,ids) then frame:Update();return end
             local kept={}
-            for _,qid in ipairs(ids) do if not q.record.skipped[qid] then kept[#kept+1]=qid end end
+            for _,qid in ipairs(ids) do if not (q.record and q.record.skipped[qid]) then kept[#kept+1]=qid end end
             ids=kept
         end
         local obs,env=live(map,by,current,ids)
@@ -847,7 +847,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local retain,inPlan={},{}
                     for _,qid in ipairs(ids) do inPlan[qid]=true end
                     for _,qid in ipairs(current.record.ids) do
-                        if pending[qid] and not inPlan[qid] and not (q and q.record.skipped[qid]) and #retain<CAP then retain[#retain+1]=qid end
+                        if pending[qid] and not inPlan[qid] and not (q and q.record and q.record.skipped[qid]) and #retain<CAP then retain[#retain+1]=qid end
                     end
                     while #ids+#retain>CAP do ids[#ids]=nil end
                     for _,qid in ipairs(retain) do ids[#ids+1]=qid end
@@ -1143,8 +1143,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame.previewNextArea:Hide()
     local planHere
     planHere=theme.button(areaPicker,"Plan here",86,21,0,0,function()
-        if areaPicker:IsShown() and planHere:IsShown() and nextAreaPreviewRecord and areaChoice then
-            change("build",{record=nextAreaPreviewRecord,area=areaChoice})
+        if areaPicker:IsShown() and planHere:IsShown() and (nextAreaPreviewRecord or not current) and areaChoice then
+            change("build",{record=nextAreaPreviewRecord,area=areaChoice,owner=areaPicker.planHereOwner})
         end
     end)
     areaPicker.planHere=planHere
@@ -1164,11 +1164,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 lo=areaChoice.lo,hi=areaChoice.hi,rows={},blocked={}}
         end
         local canPlan
-        if nextAreaPreviewRecord and selected and selected.kind=="zone" and selected.map==location(w.result) then
+        if (nextAreaPreviewRecord or not current) and selected and selected.kind=="zone" and selected.map==location(w.result) then
             local map,_,ids=inputs(nil)
             canPlan=arrivalMatch(selected,nextAreaPreviewRecord,map,ids)
         end
-        planHere:SetShown(canPlan==true)
+        areaPicker.planHereOwner=canPlan and characterKey() or nil
+        planHere:SetShown(areaPicker.planHereOwner~=nil)
         focusedArea=selected
         frame:UpdateAreaProgress()
         local output={}

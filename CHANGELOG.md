@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.609 - 2026-11-30
+
+- Start your first Journey directly from the verified local Best Areas checklist. Existing Journeys and tracking are unchanged.
+- Added two short exact Arathi Highlands walking links. Both directions and factions now show a path on both maps.
+
 ## 1.5.608 - 2026-11-30
 
 - Journey now offers Plan here after you arrive in a previewed area with verified quest work. Build the new plan explicitly without changing your tracking or bringing back skipped quests.

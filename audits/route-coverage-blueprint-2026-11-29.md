@@ -224,3 +224,7 @@ The 41 archived coordinates labeled `noDryTile` are on **two** omitted dry tiles
 ### Arathi–Hinterlands exact pin recovery (1.5.608)
 
 Twelve new cross-zone and four local Arathi replays drew on both maps with the selected pin unchanged. These are four proven exact pairs, not arbitrary chart coverage. The existing 284-case native-pin census was byte-identical, and the unsupported shelf and offshore endpoints remain excluded. See [route evidence and QA](arathi-hinterlands-native-pins-608.md).
+
+### Two verified local Arathi pocket links (1.5.609)
+
+The eight previously blank local cases (two exact pairs, two directions and two factions) now draw on both maps. The older 16 Arathi and Hinterlands cases remain unchanged. See [local pocket evidence](arathi-two-native-pockets-609.md).

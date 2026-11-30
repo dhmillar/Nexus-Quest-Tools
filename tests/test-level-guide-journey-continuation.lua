@@ -1026,6 +1026,7 @@ for _,r in ipairs(j.areaPicker.rows) do
  if r:IsShown() and r.item and r.item.id==AFTER then manualSkipped=r end
 end
 assert(manualSkipped,"ordinary Best Areas must still show the held quest independently of Journey skips")
+assert(not j.areaPicker.planHere:IsShown(),"ordinary Best Areas must not overwrite an existing journey")
 showJourney()
 held,nativeLog={real(AFTER,false)},1
 C_QuestLog.GetNextWaypointForMap=function(q,m)if q==AFTER and m==FAR then return .62,.84 end end
@@ -1055,3 +1056,24 @@ assert(not j.areaPicker:IsShown() and saved()~=finishedWithSkip and saved().map=
 assert(not row(AFTER),"Plan here reintroduced a still-held quest explicitly skipped in the prior Journey")
 assert(pin==navMarker and writes==0 and not openToMap)
 print("PASS explicit arrival opens a freshly verified local Journey, never while remote or automatically")
+
+-- New characters can start from a verified area checklist, with no
+-- itinerary inherited and no separate trip back to the Journey screen.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5625",FAR,40
+held,nativeLog={real(NEXT,false)},1
+open();flush();button(j.bestAreas)
+for _,b in ipairs(frames)do if b.parent==j.areaPicker and b.caption and b.caption:GetText()=="All areas" and b:IsShown() then button(b);break end end
+local firstArea=assert(forecast("zone:2548"))
+for _,r in ipairs(j.areaPicker.rows)do if r:IsShown() and r.item==firstArea then button(r.preview);break end end
+assert(j.areaPicker.planHere:IsShown(),"new character cannot start a Journey from a verified local checklist")
+assert(not AT.char.levelGuideBatchPilotRecords)
+guid="Player-123-5626"
+button(j.areaPicker.planHere)
+assert(not AT.char.levelGuideBatchPilotRecords and j.areaPicker:IsShown(),
+ "the first plan click must not cross character identity")
+guid="Player-123-5625";event("QUEST_LOG_UPDATE")
+button(j.areaPicker.planHere)
+assert(not j.areaPicker:IsShown() and saved().map==FAR and row(NEXT) and j.nextQuest==NEXT)
+assert(pin==navMarker and writes==0 and not openToMap)
+print("PASS fresh character can explicitly launch verified local Journey from Best Areas without navigation mutation")

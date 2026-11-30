@@ -193,14 +193,17 @@ end
 print("PASS both actual map surfaces, strictly scoped separate Hinterlands shelf native pin proof "..(stage and "candidate" or "baseline"))
 -- The archived Arathi origin and each Hinterlands goal are independently bound to actual outdoor area IDs.
 local exactSeams={{{"arathi-hinterlands-14435-out",1425,-43.78109452736319,-2392.039800995025,153.59864807128906,1417,-943.6,-3112.8},{"arathi-hinterlands-14435-back",1417,-943.6,-3112.8,49.15826416015625,1425,-43.78109452736319,-2392.039800995025},{-38.54166666666788,-2409.375},3043.4911854614},{{"arathi-hinterlands-14630-out",1425,99.50248756218906,-1882.587064676617,190.69046020507812,1417,-943.6,-3112.8},{"arathi-hinterlands-14630-back",1417,-943.6,-3112.8,49.15826416015625,1425,99.50248756218906,-1882.587064676617},{136.45833333333212,-1901.0416666666679},2606.4823007893},{{"arathi-hinterlands-14838-out",1425,258.70646766169153,-2471.6417910447763,171.720703125,1417,-943.6,-3112.8},{"arathi-hinterlands-14838-back",1417,-943.6,-3112.8,49.15826416015625,1425,258.70646766169153,-2471.6417910447763},{255.20833333333212,-2488.541666666668},3116.5488935224},{{"arathi-pocket-13135-out",1417,-1126.3681592039802,-3888.5572139303486,225.6597442626953,1417,-1150.2487562189056,-3848.756218905473},{"arathi-pocket-13135-back",1417,-1150.2487562189056,-3848.756218905473,191.08982849121094,1417,-1126.3681592039802,-3888.5572139303486},{-1132.2916666666679,-3861.458333333332},65.728460596164}}
+exactSeams[#exactSeams+1]={{"south-arathi-13351-out",1417,-855.7213930348258,-3793.0348258706467,172.4636688232422,1417,-839.8009950248756,-3769.1542288557216},{"south-arathi-13351-back",1417,-839.8009950248756,-3769.1542288557216,189.60462951660156,1417,-855.7213930348258,-3793.0348258706467},{-848.9583333333321,-3780.208333333332},39.149917236949}
+exactSeams[#exactSeams+1]={{"arathi-foothills-13374-out",1417,-823.8805970149253,-2495.5223880597014,111.56338500976562,1417,-823.8805970149253,-2511.442786069652},{"arathi-foothills-13374-back",1417,-823.8805970149253,-2511.442786069652,120.3409194946289,1417,-823.8805970149253,-2495.5223880597014},{-832.2916666666679,-2503.125},34.147453804416}
+local localStock=os.getenv("NQT_608_ARATHI_LOCAL_BEFORE")=="1"
 local stock=os.getenv("NQT_606_ARATHI_HINTERLANDS_BEFORE")=="1"
 local restored=0
-for _,pair in ipairs(exactSeams)do
+for i,pair in ipairs(exactSeams)do
  for _,r in ipairs({pair[1],pair[2]})do
   for _,f in ipairs({"Alliance","Horde"})do
    local s,p,mini,canvas,n=run(r,"outdoors",f)
    print(("seam %s %s %s %.9f %d %d %d"):format(r[1],f,tostring(s),p and p.yards or -1,mini,canvas,n))
-   if stock then assert(s=="unreachable" and not p and mini==0 and canvas==0,r[1].." unpatched result changed")
+   if stock or localStock and i>4 then assert(s=="unreachable" and not p and mini==0 and canvas==0,r[1].." unpatched result changed")
    else
     assert(s=="routed" and p and not p.nearbyApproach and mini>0 and canvas>0 and n<=112,r[1])
     assert(math.abs(p.yards-pair[4])<.001,r[1].." did not follow the measured path")
@@ -234,5 +237,5 @@ for _,pair in ipairs(exactSeams)do
   end
  end
 end
-assert(restored==(stock and 0 or 16))
+assert(restored==(stock and 0 or localStock and 16 or 24))
 print("PASS exact Arathi and Hinterlands two-chart/nearby dry pin recoveries="..restored)
