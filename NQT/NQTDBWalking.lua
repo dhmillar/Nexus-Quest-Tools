@@ -1270,12 +1270,16 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         and D.navigationBuild==tonumber(build) and D.cells==67 and D.endpointFlags2
     local domainOK=worldProof and domain.charts[from.map] and domain.charts[to.map]
     local scopedDomainRow
-    -- An unlisted chart can enter only through one exact two-chart witness.
-    -- Its proof never exposes any of the world's other map-pin overlay rows.
-    if worldProof and not domainOK and from.map~=to.map and (domain.charts[from.map] or domain.charts[to.map]) then
+    -- Unlisted charts may enter only with an exact eligible witness. For
+    -- same-chart pins require an affirmative opt-in on that specific row.
+    -- Neither admission exposes any other map-pin overlay rows.
+    local sameUnlisted=from and to and from.map==to.map
+    if worldProof and not domainOK and (sameUnlisted or domain.charts[from.map] or domain.charts[to.map]) then
         local side=playerSide()
         for _,r in ipairs(domain.rows or {}) do
-            if matchesPinWitness(r,D,from,to,side) then
+            local scope=r[11]
+            if (not sameUnlisted or type(scope)=="table" and scope[1]==from.map and scope[3]=="same-chart-witness")
+                and matchesPinWitness(r,D,from,to,side) then
                 scopedDomainRow=r
                 domainOK=true
                 break

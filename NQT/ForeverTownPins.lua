@@ -8222,6 +8222,7 @@ AT.ObservedQuestTurnIns={
 -- Drakk Stonehand: independently corroborated by Forever Tavern.
 -- Published map points are approximate. Faction and trainer specialty are explicit.
 AT.TownServiceData={
+ {map=1432,id=1683,name="Warg Deepwater",role="profession",x=0.406,y=0.397,faction=1,group="Fishing"},
  {map=1455,id=5123,name="Bretta Goldfury",role="ammunition",x=0.7221,y=0.6523,faction=1,city=1455},
  -- Felwood, Emerald Sanctuary: neutral Forever artisan Alchemy trainer.
  {map=1448,id=259585,name="Master Mycologist Shurome",role="profession",x=0.515,y=0.820,faction=0,group="Alchemy"},

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.579 - 2026-11-30
+
+- Restore exact surveyed Dustwallow pins and Ambermill quest routes; add Loch Modan Fishing and recognize both verified Crude Oil sources without inventing a drop rate.
+
 ## 1.5.578 - 2026-11-30
 
 - Open the selected alternate dungeon objective on its actual map; restore verified Arathi pins and Riverpaw Bounty routes; add Theramore Ammunition and both Mountain of Bones acquisition types.
