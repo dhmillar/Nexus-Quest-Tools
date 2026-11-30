@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.531 - 2026-11-30
+
+- Add a verified closer objective site for Raising Spirits in Arathi Highlands without changing native routes or the hand-in.
+
 ## 1.5.530 - 2026-11-30
 
 - Show verified quest-tool recipients as targets without treating them as combat objectives.

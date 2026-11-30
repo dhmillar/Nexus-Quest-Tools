@@ -1,0 +1,118 @@
+[
+  {
+    "point": [
+      -1008.2,
+      -3555.4
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -2,
+      "tileY": -7,
+      "tileKey": 652,
+      "offset": 491,
+      "component": 10661
+    },
+    "tile": "38_33",
+    "floor": [
+      {
+        "z": 57.04579162597656,
+        "slope": 6,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "hash": [
+      "e4c5621b374621a09fc1edc1db9f2bf8737431d844caeecb95ac508c0a703866",
+      "bbee6b88bca759c650214561ddce53c639c58e3e778c92ebcfbbdf54f5490432"
+    ]
+  },
+  {
+    "point": [
+      -931.4,
+      -3393.7
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -2,
+      "tileY": -7,
+      "tileKey": 652,
+      "offset": 1114,
+      "component": 10661
+    },
+    "tile": "38_33",
+    "floor": [
+      {
+        "z": 68.93216705322266,
+        "slope": 10,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "hash": [
+      "e4c5621b374621a09fc1edc1db9f2bf8737431d844caeecb95ac508c0a703866",
+      "bbee6b88bca759c650214561ddce53c639c58e3e778c92ebcfbbdf54f5490432"
+    ]
+  },
+  {
+    "point": [
+      -1703.653,
+      -3063.027
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -4,
+      "tileY": -6,
+      "tileKey": 607,
+      "offset": 3568,
+      "component": 10661
+    },
+    "tile": "37_35",
+    "floor": [
+      {
+        "z": 25.806474685668945,
+        "slope": 18,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "hash": [
+      "6f6b224dbc5f9b5f52bcedfdbfe02774647761835cf7c5fa7ce7e818fb0de41a",
+      "d7f925be8dd5ff0223a77e312a1ff9a3f42d5c7282af64af0567c0f5c0af9006"
+    ]
+  },
+  {
+    "point": [
+      -1011.4,
+      -3671.6
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -2,
+      "tileY": -7,
+      "tileKey": 652,
+      "offset": 409,
+      "component": 10661
+    },
+    "tile": "38_33",
+    "floor": [
+      {
+        "z": 82.85478210449219,
+        "slope": 18,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "hash": [
+      "e4c5621b374621a09fc1edc1db9f2bf8737431d844caeecb95ac508c0a703866",
+      "bbee6b88bca759c650214561ddce53c639c58e3e778c92ebcfbbdf54f5490432"
+    ]
+  }
+]
