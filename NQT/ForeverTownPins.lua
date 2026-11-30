@@ -8222,6 +8222,16 @@ AT.ObservedQuestTurnIns={
 -- Drakk Stonehand: independently corroborated by Forever Tavern.
 -- Published map points are approximate. Faction and trainer specialty are explicit.
 AT.TownServiceData={
+ -- Verified Thousand Needles chart aliases for the same Thalanaar service stops.
+ {map=1441,id=1695,name="Rendow",role="repair",x=0.0761,y=0.1790,faction=1},
+ {map=1441,id=4319,name="Thyssiana",role="flight",x=0.0784,y=0.1788,faction=1},
+ -- Exact Forever Alliance services at Thalanaar on the Feralas chart (1444); see audit sources.
+ {map=1444,id=4319,name="Thyssiana",role="flight",x=0.8950,y=0.4585,faction=1},
+ {map=1444,id=1695,name="Rendow",role="repair",x=0.8930,y=0.4590,faction=1},
+ -- Exact Forever Alliance services at Aerie Peak (1425); see audit sources.
+ {map=1425,id=8018,name="Guthrum Thunderfist",role="flight",x=0.111,y=0.461,faction=1},
+ {map=1425,id=7744,name="Innkeeper Thulfram",role="innkeeper",x=0.142,y=0.416,faction=1},
+ {map=1425,id=8161,name="Harggan",role="repair",x=0.134,y=0.441,faction=1},
 -- Matched Forever trainer role and independently corroborated position.
  {map=1455,id=5173,name="Alexander Calder",role="class",x=0.50100,y=0.07500,faction=1,group="Warlock"},
  {map=1455,id=5148,name="Beldruk Doombrow",role="class",x=0.24600,y=0.04500,faction=1,group="Paladin"},
@@ -10157,9 +10167,7 @@ AT.TownServiceClassicReference={
  {map=1439,id=4195,name="Tiyani",role="vendor",x=0.4369,y=0.7664,faction=1},
  {map=1440,id=12196,name="Innkeeper Kaylisk",role="food",x=0.7399,y=0.6065,faction=2},
  {map=1440,id=15131,name="Qeeju",role="stable",x=0.7338,y=0.6102,faction=2},
- {map=1441,id=1695,name="Rendow",role="repair",x=0.0761,y=0.1790,faction=1},
  {map=1441,id=1695,name="Rendow",role="vendor",x=0.0761,y=0.1790,faction=1},
- {map=1441,id=4319,name="Thyssiana",role="flight",x=0.0784,y=0.1788,faction=1},
  {map=1441,id=6576,name="Brienna Starglow",role="vendor",x=0.0699,y=0.1804,faction=1},
  {map=1441,id=7870,name="Caryssia Moonhunter",role="profession",x=0.0772,y=0.1899,faction=1,group="Leatherworking"},
  {map=1441,id=9551,name="Starn",role="repair",x=0.4489,y=0.5068,faction=2},

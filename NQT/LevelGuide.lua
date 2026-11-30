@@ -2486,12 +2486,26 @@ local function update()
     guide.result=AT.BuildLevelGuide(nil,guide.size)
     render()
 end
-local function queueRefresh(force)
+local function queueRefresh(force,navigationOnly)
     if not guide or not guide:IsShown() then return end
-    if force or not (C_Timer and C_Timer.After) then update();return end
-    if refreshQueued then return end
-    refreshQueued=true
-    C_Timer.After(.23,function() refreshQueued=nil;update() end)
+    if force or not (C_Timer and C_Timer.After) then
+        local full=not navigationOnly or refreshQueued and refreshQueued.full
+        refreshQueued=nil
+        if full or not guide.result then update() else render() end
+        return
+    end
+    if refreshQueued then
+        -- A genuine quest/zone signal always wins over route-only redraws.
+        if not navigationOnly then refreshQueued.full=true end
+        return
+    end
+    local ticket={full=not navigationOnly}
+    refreshQueued=ticket
+    C_Timer.After(.23,function()
+        if refreshQueued~=ticket then return end
+        refreshQueued=nil
+        if ticket.full or not guide.result then update() else render() end
+    end)
 end
 function AT.RefreshLevelGuide()
     queueRefresh()
@@ -2635,7 +2649,10 @@ local function buildWindow()
         if type(place)~="table" or not place.id then return end
         if w.batchView then w.batchView:Hide() end
         w.mode=place.kind=="dungeon" and "dungeons" or "zones"
+        local previousBatch=w.batch
+        w.batch=true
         w.search:SetText("");w.low:SetText("1");w.high:SetText("60")
+        w.batch=previousBatch
         w.areaOffset,w.questOffset,w.selection,w.selectedQuest,w.followSelection=1,1,place.id,nil,true
         if w.layout then w.layout() end
         render()
@@ -3195,7 +3212,9 @@ local function buildWindow()
         end
         if event=="QUEST_TURNED_IN" and positive(qid) then AT.InvalidateZoneQuestProgress(qid)
         elseif event=="QUEST_QUERY_COMPLETE" then zoneCompleted=nil;zoneCompletionMisses={} end
-        queueRefresh()
+        -- A pin or native tracker change affects ownership and route
+        -- controls, not eligibility, objective progress or the catalog.
+        queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
     end)
     layout()
     for _,e in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","PLAYER_XP_UPDATE","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",

@@ -1,0 +1,6 @@
+# NQT coverage checkpoint 1.5.520
+
+- Level Guide: pure navigation bursts no longer trigger full quest and offer scans (98 to 0 native map-offer reads in the measured fixture). Genuine accept, quest-log, offer, and zone changes still rescan as needed, invalidating stale offers. Browse renders once rather than four times in the tested multi-zone flow. Saved Journey resumed across reload and advanced after a real-catalog quest lifecycle. Preview stays read-only.
+- Services: verified five exact NPCs in Aerie Peak and Thalanaar, including both flight masters. Preserves existing other-chart aliases and Horde services. These tests verify service selection and pin placement, not terrain for ramps or taxi paths.
+- Tanaris: shorter verified Thirsty Goblin and Dunemaul Compound routes from tested origins; guarded first Basilisk sampling objective now routes with the correct module in bags. Other sampling progress and two independently disconnected destinations remain unchanged.
+- Eastern Plaguelands: restored two verified approach routes at Light's Hope Chapel using a 6.25-yard, same-floor reciprocal connection. Both maps, both factions, unchanged true hand-in pins, and invalid build/floor/quest controls verified. Four additional sampled blocked cases remain open.

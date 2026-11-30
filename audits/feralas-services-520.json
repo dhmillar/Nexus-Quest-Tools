@@ -1,0 +1,29 @@
+[
+  {
+    "map": 1444,
+    "id": 4319,
+    "name": "Thyssiana",
+    "role": "flight",
+    "x": 0.895,
+    "y": 0.4585,
+    "faction": 1,
+    "source": "https://wowforever.gg/en/atlas/knowledge/npcs/thyssiana-n4319/",
+    "chart": "https://foreverquestlog.com/npcs/4319/",
+    "existingOtherChart": 1441,
+    "crossChartDeltaYards": 0.31
+  },
+  {
+    "map": 1444,
+    "id": 1695,
+    "name": "Rendow",
+    "role": "repair",
+    "x": 0.893,
+    "y": 0.459,
+    "faction": 1,
+    "source": "https://pullcall.com/forever/db/npc/1695-rendow",
+    "chart": "https://wowforever.gg/en/atlas/knowledge/places/thalanaar-lp-thalanaar/",
+    "confirmation": "https://azeroth.wiki/forever/map/feralas/rendow",
+    "existingOtherChart": 1441,
+    "crossChartDeltaYards": 3.85
+  }
+]

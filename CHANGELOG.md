@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.520 - 2026-11-30
+
+- Keep rapid pin and tracking changes from repeatedly rescanning the Level Guide catalog. Add five service waypoints, improve three Tanaris quests, and restore two Eastern Plaguelands return approaches.
+
 ## 1.5.519 - 2026-11-30
 
 - Add area level bands and verified-XP estimates in Best Areas previews. Add five exact quest target actions and a shorter verified Feralas route for A Grim Discovery.
