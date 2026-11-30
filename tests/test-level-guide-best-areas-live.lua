@@ -634,3 +634,134 @@ assert(not early or not has(early.item.rows,7802) and not has(early.item.rows,78
  "opposite faction cannot be recommended these two Alliance payments")
 assert(writes==0 and attemptedTracks==0,"plan refresh, waiting/skips and city Browse stay read-only")
 print("PASS Ironforge reputation quests: distinct native rows, 0/59/60/119/120/unknown wool, budgeted plans and no-XP repeatables")
+
+-- The two Horde payments are independently observed in Orgrimmar.
+-- Neither an identical title nor a shared stack makes them the same quest.
+local ORG,ORC,TROLL="zone:1454",7826,7833
+AT.ToggleLevelGuide();AT.char={}
+area,level,side,race,guid=1454,52,"Horde",2,"Player-123-5831"
+local orgMap=C_Map.GetMapInfo
+C_Map.GetMapInfo=function(id)
+ if id==1454 then return {name="Orgrimmar",mapType=3,parentMapID=1414} end
+ return orgMap(id)
+end
+function GetLocale()return "enUS" end
+function IsInInstance()return false,"none" end
+for _,module in ipairs({"ForeverVerifiedEndpoints","Quests"}) do load(module) end
+C_QuestLog.GetLogIndexForQuestID=function(q)
+ for i,v in ipairs(held) do if v.questID==q then return i end end
+end
+C_QuestLog.ReadyForTurnIn=function(q)
+ for _,v in ipairs(held) do if v.questID==q then return v.isComplete==1 end end
+ return false
+end
+C_QuestLog.IsComplete=C_QuestLog.ReadyForTurnIn
+local orgWit=assert(AT.ForeverSupplementalTurnInReferences[ORC][1])
+local trollWit=assert(AT.ForeverSupplementalTurnInReferences[TROLL][1])
+assert(orgWit[1]==1454 and orgWit[4]==1 and orgWit[5]==14726 and orgWit[6]==2 and orgWit[7]=="Rashona Straglash")
+assert(trollWit[1]==1454 and trollWit[4]==1 and trollWit[5]==14727 and trollWit[6]==2 and trollWit[7]=="Vehena")
+for _,q in ipairs({ORC,TROLL}) do
+ assert(data[q][10][1][1]==2 and data[q][10][1][2]==2592 and data[q][10][1][3]==60)
+ progress[q]={{type="item",itemID=2592,numRequired=60,numFulfilled=60,finished=true}}
+end
+local pinOrg={uiMapID=1454,position={GetXY=function()return .61,.51 end}}
+C_Map.GetUserWaypoint=function()return pinOrg end
+C_Map.HasUserWaypoint=function()return true end
+AT.HasPriorityWaypoint=function()return true end
+AT.GetQuestHUDManualFocus=function()return ORC end
+AT.GetWalkingNavigationID=function()return -1,"waypoint" end
+C_QuestLog.GetQuestUiMapID=function(q)if q==ORC or q==TROLL then return 1454 end end
+local function nativeHandIn(q,reference)
+ return {questID=q,isQuestStart=false,inProgress=false,mapID=1454,x=reference[2],y=reference[3]}
+end
+offers={[1454]={nativeHandIn(ORC,orgWit),nativeHandIn(TROLL,trollWit)}}
+held,finished,blocked={row(ORC,true),row(TROLL,true)},{},{}
+rewards={[ORC]=650,[TROLL]=625} -- test client-supplied numbers, not fixed production XP
+wool=120
+AT.ToggleLevelGuide();w=env.NQTLevelGuide;f=w.batchView;picker=f.areaPicker
+local org=assert(place(ORG))
+assert(has(org.quests,ORC) and has(org.quests,TROLL),
+ "Orgrimmar distinct active same-title payments collapse even with two spendable 60-cloth stacks")
+local function rankOrg()
+ local c=areaRow(ORG)
+ return c and c.item or {counts={turn_in=0,objective=0},verified=0,rows={}}
+end
+local function tabAreas()
+ if not picker:IsShown() then click(f.bestAreas) end
+ return rankOrg()
+end
+local function assertAction(q,status,active)
+ local r=assert(journeyRow(q))
+ assert(r.info.status==status and r.info.actionable==active,("%d has %s, expected %s"):format(q,r.info.status,status))
+ return r
+end
+local function browseOrg(xp)
+ w.ShowJourneyAreaInBrowser(assert(place(ORG)))
+ if w.inQuestLog:GetChecked() then w.inQuestLog:SetChecked(false);click(w.inQuestLog) end
+ local candidates={}
+ for _,entry in ipairs(w.quests) do if entry.record then candidates[#candidates+1]=entry.record end end
+ assert(has(candidates,ORC) and has(candidates,TROLL))
+ assert(AT.SummarizeLevelGuideArea(place(ORG),candidates,w.mode).availableXP==xp)
+ click(w.batchTab)
+end
+click(f.start)
+local orgSave=assert(AT.char.levelGuideBatchPilotRecords[guid])
+assert(#orgSave.ids==2 and orgSave.ids[1]==ORC and orgSave.ids[2]==TROLL)
+assertAction(ORC,"turn_in",true);assertAction(TROLL,"turn_in",true)
+assert(tabAreas().verified==1275 and rankOrg().counts.turn_in==2)
+browseOrg(1275)
+tabAreas()
+wool=119;observe("BAG_UPDATE_DELAYED")
+assert(rankOrg().counts.turn_in==1 and rankOrg().verified==650)
+local currentReads=mapReads
+wool=60;observe("BAG_UPDATE_DELAYED")
+assert(mapReads==currentReads and rankOrg().counts.turn_in==1 and rankOrg().verified==650)
+navigate("Journey")
+assertAction(ORC,"turn_in",true)
+local waiting=assertAction(TROLL,"waiting_for_materials",false)
+assert(waiting.status:GetText()=="Check Wool Cloth" and not waiting.track:IsShown())
+local priorAttempted=attemptedTracks
+waiting.track.scripts.OnClick(waiting.track,"LeftButton")
+assert(attemptedTracks==priorAttempted and writes==0)
+openToMap=nil;click(waiting.map)
+assert(openToMap==1454 and writes==0,"a waiting donor has a passive chart, not a track action")
+browseOrg(650)
+tabAreas()
+wool=59;observe("BAG_UPDATE_DELAYED")
+assert(rankOrg().counts.turn_in==0 and rankOrg().verified==0)
+currentReads=mapReads
+wool=0;observe("BAG_UPDATE_DELAYED")
+assert(mapReads==currentReads and rankOrg().counts.turn_in==0)
+bagFail=true;observe("BAG_UPDATE_DELAYED")
+assert(rankOrg().counts.turn_in==1 and rankOrg().verified==650)
+bagFail=nil;wool=0
+-- One stale native-ready claim is blocked, but the same-item other
+-- real incomplete objective stays available with only future XP.
+held={row(ORC,true),row(TROLL,false)}
+progress[TROLL][1].finished,progress[TROLL][1].numFulfilled=false,0
+observe("QUEST_LOG_UPDATE")
+assert(rankOrg().counts.turn_in==0 and rankOrg().counts.objective==1 and rankOrg().verified==625)
+navigate("Journey")
+assertAction(ORC,"waiting_for_materials",false);assertAction(TROLL,"objectives",true)
+browseOrg(625)
+-- Spend one stack on the first donor. The second real step survives
+-- and waits for its own next native-ready log response.
+held,finished={row(TROLL,false)},{[ORC]=true}
+observe("QUEST_TURNED_IN",ORC);tabAreas()
+assert(rankOrg().counts.turn_in==0 and rankOrg().counts.objective==1 and rankOrg().verified==625)
+assert(not has(rankOrg().rows,ORC))
+local beforeBags=bagReads
+wool=60;observe("BAG_UPDATE_DELAYED")
+assert(bagReads==beforeBags,"no paired stock query after a real turn-in")
+held={row(TROLL,true)}
+progress[TROLL][1].finished,progress[TROLL][1].numFulfilled=true,60
+observe("QUEST_LOG_UPDATE")
+assert(rankOrg().counts.turn_in==1 and rankOrg().verified==625)
+assert(AT.char.levelGuideBatchPilotRecords[guid]==orgSave and C_Map.GetUserWaypoint()==pinOrg and writes==0)
+-- Marks on another faction are not positive eligibility proof.
+area,level,side,race,guid=1454,52,"Alliance",3,"Player-123-5832"
+held,finished={},{}
+offers={[1454]={{questID=ORC,isQuestStart=true,startMapID=1454},{questID=TROLL,isQuestStart=true,startMapID=1454}}}
+observe("PLAYER_ENTERING_WORLD")
+assert(not has(rankOrg().rows,ORC) and not has(rankOrg().rows,TROLL))
+print("PASS independent Orgrimmar Wool #7826/#7833: two actors, inventory tier/unknown, passive hand-in and exact payout retirement")

@@ -5634,6 +5634,7 @@ AT.QuestMobData={ creatures={
     [11559]={"Outcast Necromancer",39,40,"normal",9531},
     [11560]={"Centaur Spectre",38,39,"normal",11370},
     [11561]={"Undead Ravager",37,38,"normal",11369},
+    [253360]={"Nascent Undead Ravager",0,0,"normal",11369},
     [11562]={"Drysnap Crawler",33,34,"normal",11371},
     [11563]={"Drysnap Pincer",35,35,"normal",3214},
     [11564]={"Gizelton Caravan Kodo",35,35,"normal",7933},
@@ -10728,6 +10729,9 @@ AT.ObservedQuestCorpseSources={
  [95214]={[267415]={1116}},
  -- Mountain of Bones also has ground pickups; expose only the exact living actor here.
  [92844]={[254663]={11561}},
+ -- The ritual spawns the Nascent actor, not the ambient Valley Ravager.
+ -- https://www.wowhead.com/forever/quest=92873/proof-of-concept
+ [92873]={[254842]={253360}},
  [95790]={[271972]={261786}},
  -- Exact 71139 class/profession objective items and independently witnessed sources.
  -- https://db.icy-veins.com/wow-forever/items/263993

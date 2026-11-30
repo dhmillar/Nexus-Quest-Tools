@@ -289,18 +289,19 @@ local function bestAreas(w,dungeons,onlyArea)
             for _,q in ipairs(place.quests or {}) do
                 if not sharedReady[q.id] and not (localTurnIns and place.kind=="zone" and localTurnIns[q.id]) then add(q) end
             end
-            if place.woolTier~=nil and AT.GetLevelGuideWoolWait then
+            local payment=place.woolPair
+            if payment and place.woolTier~=nil and AT.GetLevelGuideWoolWait then
                 local first,second
                 for _,q in ipairs(quests) do
                     if q.held and q.status=="Turn in" then
-                        if q.id==7802 then first=true elseif q.id==7807 then second=true end
+                        if q.id==payment[1] then first=true elseif q.id==payment[2] then second=true end
                     end
                 end
                 local waitA,waitB=AT.GetLevelGuideWoolWait(place.woolTier,first,second)
                 if waitA or waitB then
                     for i=#quests,1,-1 do
                         local q=quests[i].id
-                        if q==7802 and waitA or q==7807 and waitB then table.remove(quests,i) end
+                        if q==payment[1] and waitA or q==payment[2] and waitB then table.remove(quests,i) end
                     end
                 end
             end
@@ -528,15 +529,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 state[q]=facts(q,source,w.result,source and source.localAction and source.offer)
             end
             local tier=w.result and w.result.woolTier
-            if tier~=nil and AT.GetLevelGuideWoolWait then
+            local payment=w.result and w.result.woolPair
+            if payment and tier~=nil and AT.GetLevelGuideWoolWait then
                 local function usable(q)
                     local o=state[q]
                     return o and o.held==true and o.ready==true and o.turnedIn~=true
                         and o.eligible~=false and not session.record.skipped[q]
                 end
-                local waitA,waitB=AT.GetLevelGuideWoolWait(tier,usable(7802),usable(7807))
-                if waitA then state[7802].waitingForMaterials=true end
-                if waitB then state[7807].waitingForMaterials=true end
+                local a,b=payment[1],payment[2]
+                local waitA,waitB=AT.GetLevelGuideWoolWait(tier,usable(a),usable(b))
+                if waitA then state[a].waitingForMaterials=true end
+                if waitB then state[b].waitingForMaterials=true end
             end
             if not here then
                 -- The saved anchor controls membership, not today's action

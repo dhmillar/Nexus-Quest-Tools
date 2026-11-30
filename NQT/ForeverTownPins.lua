@@ -8948,6 +8948,7 @@ AT.TownServiceData={
  {map=1438,id=3612,name="Sinda",role="repair",x=0.5626,y=0.596,faction=1},
  {map=1438,id=3612,name="Sinda",role="vendor",x=0.5626,y=0.596,faction=1,group="Armor"},
  {map=1438,id=3614,name="Narret Shadowgrove",role="vendor",x=0.5526,y=0.5711,faction=1,group="Trade Supplies"},
+ {map=1438,id=3607,name="Androl Oakhand",role="profession",x=0.559,y=0.935,faction=1,group="Fishing"},
  {map=1438,id=3838,name="Vesprystus",role="flight",x=0.5835,y=0.9399,faction=1,city=1457},
  {map=1438,id=4265,name="Nyoma",role="vendor",x=0.5719,y=0.6118,faction=1,group="Recipes and Spices"},
  {map=1438,id=4266,name="Danlyia",role="food",x=0.554,y=0.5714,faction=1},

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.585 - 2026-11-30
+
+- Keep both Orgrimmar wool donations separate without double spending inventory; restore verified Eastern Plaguelands pins and Harpy Raiders routes; add Ruttheran Fishing and the verified ritual ravager portrait.
+
 ## 1.5.584 - 2026-11-30
 
 - Restore verified Dun Morogh pins and all three Betrayal from Within objectives; add Brewnall Fishing and four verified Fenris Isle Key portraits.

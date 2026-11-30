@@ -321,9 +321,13 @@ local separateQuestTasks={
     [4722]=true,[4723]=true,[4725]=true,[4727]=true,[4728]=true,
     [4730]=true,[4731]=true,[4732]=true,[4733]=true,
 }
--- Two one-time Ironforge donations pay different faction rewards, but both
--- consume 60 Wool Cloth. A single stack must not become two ready hand-ins.
-local ironforgeWool={[7802]=true,[7807]=true}
+-- Independently verified one-time donations: each consumes 60 Wool
+-- Cloth, even though the native objective status can count the same stack.
+-- Keep the budget confined to these exact same-city, same-faction pairs.
+local woolByFaction={
+    [1]={7802,7807,map=1455,localOffers=true}, -- Mistina Steelshield / Bubulo Acerbus
+    [2]={7826,7833,map=1454}, -- Rashona Straglash / Vehena: only native held work
+}
 local function woolPaymentTier()
     local readCount=C_Item and C_Item.GetItemCount
     local owned=safe(readCount or GetItemCount,2592,false,false,false,false)
@@ -331,7 +335,7 @@ local function woolPaymentTier()
     if owned>=120 then return 2 end
     return owned>=60 and 1 or 0
 end
--- Applies only to the two exact native-ready rows within a given plan.
+-- Applies only to an exact pair of native-ready rows within a given plan.
 -- Unknown inventory may rely on one native-ready row, never on both.
 function AT.GetLevelGuideWoolWait(tier,readyIronforge,readyGnomeregan)
     if tier==0 then return readyIronforge,readyGnomeregan end
@@ -342,7 +346,7 @@ end
 local recordedClassMask={[80411]=8,[82084]=128}
 local bundledFaction={[2769]="Alliance",[2936]="Horde",[2991]="Alliance",
     [4081]="Horde",[4082]="Horde",[96770]="Alliance",[96775]="Horde",
-    [7802]="Alliance",[7807]="Alliance"}
+    [7802]="Alliance",[7807]="Alliance",[7826]="Horde",[7833]="Horde"}
 -- Recorded stock is a local, faction-compatible option, not proof of current
 -- stock/price, a quest offer, or a drop rate. Avoid the generic item/vendor table.
 local function shopOptions(item,map,side,shops)
@@ -1044,9 +1048,11 @@ function AT.BuildLevelGuide(playerLevel,size)
             elseif completed[q]==true and nonrepeatable(q) then priorComplete[q]=true end
         end
     end
-    local woolPair=side==1 and held[7802]~=nil and held[7807]~=nil and done(7802)~=true and done(7807)~=true
+    local spec=woolByFaction[side]
+    local woolPair=spec and zones[spec.map] and held[spec[1]]~=nil and held[spec[2]]~=nil
+        and done(spec[1])~=true and done(spec[2])~=true and spec or nil
     local woolTier=woolPair and woolPaymentTier() or nil
-    if zones[1455] then zones[1455].woolTier=woolTier end
+    if woolPair then zones[woolPair.map].woolPair,zones[woolPair.map].woolTier=woolPair,woolTier end
     local pending,retired={},{}
     local pendingLogSlots=0
     for q,phase in pairs(accepted) do
@@ -1382,8 +1388,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                             end
                         end
                         local separate=separateQuestTasks[q] and (h or liveOffer)
-                            or ironforgeWool[q] and side==1 and p.map==1455
-                                and (h or liveOffer and offerEvidence[q] and offerEvidence[q][p.id])
+                            or spec and (q==spec[1] or q==spec[2]) and p.map==spec.map
+                                and (h or spec.localOffers and liveOffer and offerEvidence[q] and offerEvidence[q][p.id])
                         if #ids>0 and q~=1878 and q~=1707 and not separate then
                             table.sort(ids)
                             score.variantKey=lower(qname):gsub("%s+"," ")..":"..table.concat(ids,",")
@@ -1530,7 +1536,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,
-        retiredPending=retired,woolTier=woolTier,capturedPOIs=capturedPOIs,
+        retiredPending=retired,woolPair=woolPair,woolTier=woolTier,capturedPOIs=capturedPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,carriedStarts=carriedStarts}
 end
 
@@ -2805,15 +2811,15 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
             else r.unknown=r.unknown+1 end
         end
     end
-    local waitIronforge,waitGnomeregan
-    if p.woolTier~=nil then
+    local pair,waitFirst,waitSecond=p.woolPair
+    if pair and p.woolTier~=nil then
         local first,second
         for _,q in ipairs(rows) do
             if q.held and q.confirmed and q.fits and q.status=="Turn in" then
-                if q.id==7802 then first=true elseif q.id==7807 then second=true end
+                if q.id==pair[1] then first=true elseif q.id==pair[2] then second=true end
             end
         end
-        waitIronforge,waitGnomeregan=AT.GetLevelGuideWoolWait(p.woolTier,first,second)
+        waitFirst,waitSecond=AT.GetLevelGuideWoolWait(p.woolTier,first,second)
     end
     for _,q in ipairs(rows) do
         if q.confirmed then
@@ -2821,7 +2827,7 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
             if q.chain then r.chain=r.chain+1
             elseif q.status=="Pick up" then r.starts=r.starts+1
             else r.unclassified=r.unclassified+1 end
-            local waiting=(waitIronforge and q.id==7802) or (waitGnomeregan and q.id==7807)
+            local waiting=pair and (waitFirst and q.id==pair[1] or waitSecond and q.id==pair[2])
             if not waiting and not (q.held and not q.fits) then reward(q,false) end
         else
             r.leads=r.leads+1
