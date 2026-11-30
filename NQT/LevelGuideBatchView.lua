@@ -1091,6 +1091,37 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if areaChoice and w.ShowJourneyAreaInBrowser then w.ShowJourneyAreaInBrowser(areaChoice) end
     end)
     browseArea:ClearAllPoints();browseArea:SetPoint("LEFT",chooseAreas,"RIGHT",6,0)
+    -- Retain the finished batch until the player explicitly opens a
+    -- verified next area. Do not turn travel, preview or route into a write.
+    local nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaCandidate
+    local function nextArea(map)
+        if nextAreaResult~=w.result or nextAreaStrategy~=w.journeyStrategy
+            or nextAreaDungeons~=dungeon or nextAreaMap~=map then
+            nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap=w.result,w.journeyStrategy,dungeon,map
+            nextAreaCandidate=nil
+            for _,a in ipairs(bestAreas(w,dungeon)) do
+                if a.map~=map then
+                    for _,step in ipairs(a.rows) do
+                        if step.action~="turn_in" and rankedMap(a,step,w.result)==a.map then
+                            nextAreaCandidate=a
+                            return a
+                        end
+                    end
+                end
+            end
+        end
+        return nextAreaCandidate
+    end
+    frame.previewNextArea=theme.button(frame,"Preview next area",135,22,0,0,function()
+        if not frame.previewNextArea:IsShown() or not refreshEvidence() then return end
+        frame:Update()
+        local target=frame.nextAreaCandidate
+        if not target then return end
+        areaChoice,areaPage,areaNotice=target,1,nil
+        areaPicker:Show();frame:Update()
+    end)
+    frame.previewNextArea:ClearAllPoints();frame.previewNextArea:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
+    frame.previewNextArea:Hide()
     local function updateAreas()
         local capped=w.result and id(w.result.level) and w.result.level>=60
         if capped then areaChoice,areaPage=nil,1 end
@@ -1243,6 +1274,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             nextDetail="Turn in to "..transfer.actor.." in "..transfer.area.."."
         end
         local newWork=outsideHeld or outsidePickup and env.logFull==false
+        frame.nextAreaCandidate=nil
+        if current and snap and snap.active and count>0 and quantities.turned_in==count
+            and not nextQuest and not newWork and not outsidePickup and id(map) then
+            frame.nextAreaCandidate=nextArea(map)
+        end
+        frame.previewNextArea:SetShown(frame.nextAreaCandidate~=nil)
         local prefix=frame.heldHandoff and (frame.heldHandoff.map==map and "Here now: " or "Next area: ")
             or (frame.localOfferPreview or frame.localHeldPreview) and "Here now: " or "Next Action: "
         nextLine:SetText(nextTitle and prefix..(nextStatus or "Review").." - "..nextTitle
@@ -1252,6 +1289,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or outsidePickup and "New offers found. Check your quest-log space."
             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."
             or snap and (quantities.capacity_unknown or 0)>0 and "Verified offers found. Check your quest-log space before picking them up."
+            or frame.nextAreaCandidate and ("Journey complete. Next area: "..frame.nextAreaCandidate.name)
             or "No local quest action confirmed. Browse recorded starts or compare areas.")
         nextLine:SetWidth(math.max(250,canvas:GetWidth()-165))
         nextLine:SetWordWrap(false)
@@ -1261,7 +1299,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.trackNext:SetShown(showTrack)
         local nextFromBag=frame.nextStatus=="pick_up" and frame.nextRecord and frame.nextRecord.journeyCarriedStartItem
         frame.mapNext:SetShown(not showTrack and frame.nextRecord~=nil and not nextFromBag and journeyHasDungeonWork(frame.nextRecord,frame.nextStatus))
-        frame.browseCurrent:SetShown(nextQuest==nil and id(map))
+        frame.browseCurrent:SetShown(nextQuest==nil and not frame.nextAreaCandidate and id(map))
         frame.trackNext.caption:SetText(nextState=="active" and "Focused" or "Track next")
         hint:SetText(not m and "Journey is unavailable." or notice
             or frame.heldHandoff and "Map previews the hand-in without changing your tracking."

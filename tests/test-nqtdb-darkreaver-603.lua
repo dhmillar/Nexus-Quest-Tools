@@ -1,0 +1,30 @@
+local A={db={rankQuestDropRates=true,rankQuestLegacyDropRates=false}}
+Questie=nil
+function GetLocale()return "enUS" end
+function IsInGroup()return false end
+for _,m in ipairs({"LevelGuideData","QuestMobData","EverlootDrops","ClassicQuestDropReferences","ClassicQuestMobReferences","NQTDB","QuestMobs","QuestHUD"}) do
+ assert(loadfile("NQT/"..m..".lua"))("NQT",A)
+end
+for _,r in ipairs({
+ {97169,475264,18880,"Darkreaver's Head",14516,"Death Knight Darkreaver",14591},
+
+
+}) do
+ local q,obj,item,label,npc,name,art=unpack(r)
+ assert(A.ResolveRankQuestObjectiveItem(q,{type="item",objectiveID=obj,itemID=item,numRequired=1},label..": 0/1")==item)
+ local n=A.GetQuestDropMobNames(item,q)
+ assert(n and #n==1 and n[1]==name,"missing exact summoned Darkreaver actor for item "..item)
+ local display,actor=A.GetQuestMobDisplayID(n[1],true,q,item,npc)
+ assert(actor==npc and display==art)
+ local wrong=1805
+ assert(not A.GetQuestMobDisplayID(n[1],true,q,item,wrong))
+ assert(A.GetRankQuestDropRateSuffix(q,item)=="")
+ assert(not A.GetQuestLootObjectName(q,item))
+end
+assert(not A.GetQuestDropMobNames(18880,97168))
+print("PASS exact Alliance Darkreaver quest item source with verified models and no invented rates")
+
+
+
+
+

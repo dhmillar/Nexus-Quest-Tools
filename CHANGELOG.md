@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.604 - 2026-11-30
+
+- Completed saved Journeys offer Preview next area when there is verified work elsewhere and nothing confirmed nearby. Previewing leaves your saved plan and tracking alone.
+- Four exact Tanaris and Un'Goro pin pairs now draw walking routes on both maps. An exact Horde-only Riverglades bank pin pair drops from 872 to 149 yards in both directions; faction safeguards are unchanged.
+- Rank Quest identifies Death Knight Darkreaver as the source of Darkreaver's Head for the Alliance Shaman quest, with the verified portrait and no guessed drop percentage.
+
 ## 1.5.603 - 2026-11-30
 
 - Journey refreshes stale Map and Track buttons when a quest changes phase, instead of silently sending you to a different step.

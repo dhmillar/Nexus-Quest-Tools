@@ -10704,6 +10704,9 @@ AT.ObservedQuestCorpseSources={
  -- Recorded exact source in Plaguewood; do not use the ambiguous Abomination name.
  -- https://www.wowhead.com/forever/item=227689/partially-digested-plate-armor
  [84319]={[227689]={8543}},
+ -- Alliance Shaman summon; native 71139 source and model are exact.
+ -- https://www.wowhead.com/forever/quest=97169/the-darkreaver-menace
+ [97169]={[18880]={14516}},
  -- Stonetalon Supply Bundle, 71139 objective 475774; keep the supplied satchel separate.
  -- https://foreverquestlog.com/quests/86574/
  [86574]={[277917]={4011,4012,4013}},

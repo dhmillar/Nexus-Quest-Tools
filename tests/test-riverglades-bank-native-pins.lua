@@ -126,9 +126,9 @@ AT.InitQuestRoute()
 
 local cases={
  {"rank-1-out",2548,-7795.7,-4740.2,12.428214073181152,2548,-7924.4,-4779.1,"Alliance","hostile_settlement",0,0},
- {"rank-1-out",2548,-7795.7,-4740.2,12.428214073181152,2548,-7924.4,-4779.1,"Horde","routed",872.461,6},
+ {"rank-1-out",2548,-7795.7,-4740.2,12.428214073181152,2548,-7924.4,-4779.1,"Horde","routed",148.965,6},
  {"rank-1-back",2548,-7924.4,-4779.1,21.653528213500977,2548,-7795.7,-4740.2,"Alliance","hostile_settlement",0,0},
- {"rank-1-back",2548,-7924.4,-4779.1,21.653528213500977,2548,-7795.7,-4740.2,"Horde","routed",872.461,6},
+ {"rank-1-back",2548,-7924.4,-4779.1,21.653528213500977,2548,-7795.7,-4740.2,"Horde","routed",148.965,6},
  {"diverse-origin-2-out",2548,-7945,-4480.3,31.801088333129883,2548,-7944.2,-4767.6,"Alliance","hostile_settlement",0,0},
  {"diverse-origin-2-out",2548,-7945,-4480.3,31.801088333129883,2548,-7944.2,-4767.6,"Horde","routed",1149.233,6},
  {"diverse-origin-2-back",2548,-7944.2,-4767.6,22.07145881652832,2548,-7945,-4480.3,"Alliance","hostile_settlement",0,0},
@@ -251,11 +251,17 @@ local x={};for i,k in ipairs(target)do x[i]=k end;x[5]=x[5]+37
 blank(x,"provider_missing")
 clientBuild="71037";blank(target,"unreachable","outdoors","Horde");clientBuild="71139"
 local data=AT.NQTDB.MapPinDryLinks[0]
-local chosen
+local chosen,shortcut
 for _,row in ipairs(data.rows)do
- if row[7][1]==23 and row[7][2]==4171 then chosen=row;break end
+ if row[7] and row[7][1]==23 and row[7][2]==4171 then
+  if #row[5]==98 then chosen=row
+  elseif row[6]==2 and row[9]=="exact-pair" and row[11] and row[11][1]==2548 then shortcut=row end
+ end
 end
-assert(chosen and #chosen[5]==98,"expected newly signed exact Riverglades bank connector")
+assert(chosen and shortcut,"expected both the 98-vertex Riverglades bank connector and the exact Horde shortcut")
+-- Exercise the previous connector/provider and guard controls in isolation.
+local savedShortcutFaction=shortcut[6]
+shortcut[6]=0
 local gate=chosen[5]
 local ordinary
 local ordinaryData=AT.NQTDB.LocalDryContours and AT.NQTDB.LocalDryContours[0]
@@ -302,4 +308,6 @@ blank(span,"unreachable","outdoors","Horde")
 yes(span,"Alliance")
 AT.NQTDB.FactionSettlementHazards=hs
 yes(span,"Horde")
+shortcut[6]=savedShortcutFaction
+yes(target,"Horde")
 print("PASS Riverglades signed bank bypass: 78 restored, 14 hostile exclusions preserved; actual minimap and world map renderers, exact pin, travel and projection safeguards")

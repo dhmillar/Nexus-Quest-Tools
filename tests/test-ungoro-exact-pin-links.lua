@@ -239,3 +239,43 @@ for _,c in ipairs(cases) do
 end
 if expectations=="passes" then assert(restored==12) end
 print("PASS Un'Goro reciprocal native-pin crossings and negatives="..restored)
+
+local extraPairs={{{"1348-1031-out",1446,-9357.213930348258,-2025.870646766169,145.34666442871094,1446,-9317.412935323384,-2025.870646766169},{"1348-1031-back",1446,-9317.412935323384,-2025.870646766169,130.9329376220703,1446,-9357.213930348258,-2025.870646766169},90.11252401,{-9334.375,-2048.958333333332},{1348,1031}},{{"1497-979-out",1446,-9213.930348258707,-4286.567164179105,55.619773864746094,1446,-9237.810945273632,-4246.766169154229},{"1497-979-back",1446,-9237.810945273632,-4246.766169154229,29.00815200805664,1446,-9213.930348258707,-4286.567164179105},65.725745141,{-9221.875,-4261.458333333332},{1497,979}},{{"1700-979-out",1446,-8959.203980099503,-2025.870646766169,32.29900360107422,1446,-8959.203980099503,-2057.7114427860697},{"1700-979-back",1446,-8959.203980099503,-2057.7114427860697,21.00403594970703,1446,-8959.203980099503,-2025.870646766169},56.945135396,{-8946.875,-2042.7083333333321},{1700,979}},{{"2891-2893-out",1449,-7725.373134328358,-2312.4378109452737,-174.95425415039062,1449,-7677.611940298508,-2352.2388059701493},{"2891-2893-back",1449,-7677.611940298508,-2352.2388059701493,-186.72415161132812,1449,-7725.373134328358,-2312.4378109452737},91.793210674,{-7701.041666666668,-2332.291666666668},{2891,2893}}}
+local stock=os.getenv("NQT_602_PIN_POCKETS_BEFORE")=="1"
+local changes=0
+for _,case in ipairs(extraPairs)do
+ for _,r in ipairs({case[1],case[2]})do
+  for _,f in ipairs({"Alliance","Horde"})do
+   local status,path,mini,map,calls=run(r,"outdoors",f)
+   print(("extra-pin %s %s %s %.9f %d %d %d"):format(r[1],f,tostring(status),path and path.yards or -1,mini,map,calls))
+   if stock then assert(status=="unreachable" and not path and mini==0 and map==0,r[1].." had a route on the baseline")
+   else
+    assert(status=="routed" and path and not path.nearbyApproach and mini>0 and map>0 and calls<=3,r[1])
+    assert(math.abs(path.yards-case[3])<.001,r[1].." walked outside the witnessed contour")
+    local xu,yu=norm(r[6],r[7],r[8]);local selected=AT.snapshot.selected
+    assert(selected.map==r[6] and selected.x==xu and selected.y==yu,"the requested pin did not remain exact")
+    changes=changes+1
+    local function blank(q,where)
+     local s,p,m,w=run(q,where or "outdoors",f)
+     assert(not p and m==0 and w==0,r[1].." incorrectly drew "..tostring(where or s))
+     return s
+    end
+    local adjacent={unpack(r)};adjacent[8]=r[8]+.1
+    blank(adjacent)
+    local floor={unpack(r)};floor[5]=floor[5]+12
+    blank(floor)
+    assert(blank(r,"instance")=="interior" and blank(r,"indoors")=="interior")
+    clientBuild="71037";blank(r);clientBuild="71139"
+    local old=AT.NQTDB.FactionSettlementHazards;local hazard,layer={},{}
+    for k,v in pairs(old)do hazard[k]=v end
+    for k,v in ipairs(old[1])do layer[k]=v end
+    local px,py=unpack(case[4]);layer[#layer+1]={f=="Alliance" and 2 or 1,px-.25,py-.25,px+.25,py+.25}
+    hazard[1]=layer;AT.NQTDB.FactionSettlementHazards=hazard
+    blank(r)
+    AT.NQTDB.FactionSettlementHazards=old
+   end
+  end
+ end
+end
+assert(changes==(stock and 0 or 16))
+print("PASS four exact dry pin pockets; both directions and factions, recovered="..changes)

@@ -954,3 +954,26 @@ localSlots[1]=nil
 event("BAG_UPDATE_DELAYED")
 assert(not j.nextQuest and not j.localOfferPreview and row(BELFRY).info.status=="turned_in" and saved()==riverJourney)
 print("PASS Riverglades same-zone pending continuation with a verified carried item, local saved priority and live loss")
+
+-- Journey remains saved after its last local turn-in. From another zone,
+-- open a strictly verified next-area preview without taking over the pin.
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=NEXT end
+held,nativeLog={real(NEXT,false)},1
+C_QuestLog.IsOnQuest=function(q)return q==NEXT and #held>0 end
+C_QuestLog.GetQuestUiMapID=function()return FAR end
+C_QuestLog.GetNextWaypointForMap=function(q,m)if q==NEXT and m==FAR then return .62,.84 end end
+map,level=1432,40;event("ZONE_CHANGED_NEW_AREA")
+button(j.bestAreas)
+for _,b in ipairs(frames)do if b.parent==j.areaPicker and b.caption and b.caption:GetText()=="All areas" and b:IsShown() then button(b);break end end
+local remote=assert(forecast("zone:2548"),"native remote candidate should be in Best Areas")
+assert(remote.counts.objective==1 and remote.rows[1].id==NEXT)
+showJourney()
+assert(j.previewNextArea and j.previewNextArea:IsShown(),"completed Journey did not surface the verified next area")
+button(j.previewNextArea)
+assert(j.areaPicker:IsShown() and j.areaPicker.areaProgress:IsShown())
+assert(saved()==riverJourney and pin==navMarker and writes==0 and not openToMap)
+showJourney();assert(j.previewNextArea:IsShown())
+held,nativeLog={},0;button(j.previewNextArea)
+assert(not j.areaPicker:IsShown(),"stale preview clicked before redraw must not open")
+assert(not j.previewNextArea:IsShown(),"withdrawn remote objective should remove the handoff")
+print("PASS exhausted Journey offers a verified remote batch preview, never starts it or replaces tracking")
