@@ -10730,6 +10730,11 @@ AT.ObservedQuestCorpseSources={
  -- https://guide.wow4ever.se/en/npc/250660
  [95250]={[268518]={250660}},
  [95212]={[267414]={260157}},
+ -- Match the exact class quest item IDs, not other steps with the same quest title.
+ -- https://www.wowhead.com/forever/npc=1538/scarlet-friar
+ -- https://www.foreverdroprate.com/mobs/268602
+ [94440]={[264693]={1537,1538}},
+ [97244]={[277267]={268602}},
  [95214]={[267415]={1116}},
  -- Mountain of Bones also has ground pickups; expose only the exact living actor here.
  [92844]={[254663]={11561}},

@@ -129,6 +129,10 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item)
         -- Exact Stratholme encounter, not the separate same-named outdoor NPC.
         -- https://wowbocho.com/forever/dungeon/strat-main/
         return "Stratholme: loot Balnazzar after Dathrohan transforms"
+    elseif english() and qid==94897 and item==266434 then
+        -- Resaan is already deceased. The open-hand corpse is not a combat target.
+        -- https://www.wowhead.com/forever/quest=94897/the-fate-of-a-loved-one
+        return "Search Resaan Nimbuswalker's body in Ban'aethal"
     end
 end
 function AT.GetQuestObjectiveVendor(qid,item)

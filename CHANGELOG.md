@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.588 - 2026-11-30
+
+- Restore verified Hinterlands and Durotar waypoint lines and Riverglades quest routes; add three trainer listings, three quest portraits, and a Resaan interaction hint.
+
 ## 1.5.587 - 2026-11-30
 
 - Count a verified ready payout in its actual turn-in area; restore verified Burning Steppes and Chill of Death walking lines, add Aerie Peak Food and Drink, and add Silithus Venom Sample portraits.
