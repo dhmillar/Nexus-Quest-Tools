@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.543 - 2026-11-30
+
+- Protect verified Stranglethorn quest completion during cold refreshes; add two Horde starter lookups, two Thunder Bluff services and one verified Feralas pin link.
+
 ## 1.5.542 - 2026-11-30
 
 - Show current held quest objectives and hand-ins in Level Guide Browse, add the verified Horde Lack of Surplus return and two Stormwind services.

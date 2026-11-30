@@ -471,6 +471,15 @@ local function completedQuestIDs()
     if type(returned)=="table" and returned~=legacy then addLegacy(returned) end
     return lookup,type(native)=="table" or type(returned)=="table" or next(legacy)~=nil
 end
+local completionOwner,completionGUID,completionWitnesses
+local function observedGuideCompletions()
+    local owner,guid=AT.char,safe(UnitGUID,"player")
+    if type(owner)~="table" or type(guid)~="string" or not guid:match("^Player%-%d+%-%x+$") then return end
+    if completionOwner~=owner or completionGUID~=guid then
+        completionOwner,completionGUID,completionWitnesses=owner,guid,{}
+    end
+    return completionWitnesses
+end
 local function completionFlag(q)
     local a=safe(Q and Q.IsQuestFlaggedCompleted,q)
     if a==true then return true end
@@ -701,10 +710,28 @@ function AT.BuildLevelGuide(playerLevel,size)
     local documentedChains=db.GuideChainPredecessors or {}
     local estimate=xpEstimator(data,db.GuideMeasuredQuestXP or {})
     local completed,historyLoaded=completedQuestIDs()
+    local observedStarts,gossipOffers,blockedStarts={},{},{}
+    local priorComplete=observedGuideCompletions()
+    local relevantCompletion,repeatability={},{}
+    local function nonrepeatable(q)
+        if repeatability[q]==nil then
+            repeatability[q]=safe(Q and Q.IsRepeatableQuest,q)==false
+        end
+        return repeatability[q]
+    end
     local function done(q)
         if completed[q]~=nil then return completed[q] end
         local ledger=AT.char and AT.char.levelGuideTurnIns
         local result=ledger and ledger[q]==true or completionFlag(q)
+        if priorComplete and relevantCompletion[q] then
+            if result==true then
+                if not held[q] and not gossipOffers[q] and nonrepeatable(q) then priorComplete[q]=true end
+            elseif priorComplete[q] and not held[q] and not gossipOffers[q] and nonrepeatable(q) then
+                -- A transient cold negative does not undo both a witnessed
+                -- completion and explicit repeatability proof on this character.
+                result=true
+            end
+        end
         if result==nil and historyLoaded then result=false end
         completed[q]=result
         return result
@@ -720,7 +747,6 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         candidates[q]=true
     end
-    local observedStarts,gossipOffers,blockedStarts={},{},{}
     local function pinStarts(list,p,questLines,nativeMap)
         if type(list)~="table" then return end
         for _,v in ipairs(list) do
@@ -840,6 +866,22 @@ function AT.BuildLevelGuide(playerLevel,size)
                 local logState=field(v,"isComplete")
                 if logState==true or logState==1 then ready[q]=true end
             end
+        end
+    end
+    if priorComplete then
+        -- Only live offers and their documented prerequisite checks need
+        -- this session witness. Do not probe cold metadata for the catalog.
+        for q in pairs(live) do
+            relevantCompletion[q]=true
+            for _,r in ipairs(strictChains[q] or {}) do relevantCompletion[r]=true end
+            for _,r in ipairs(documentedChains[q] or {}) do relevantCompletion[r]=true end
+        end
+        for q in pairs(relevantCompletion) do
+            if held[q] or gossipOffers[q] then
+                -- Direct current evidence can disagree with an old snapshot.
+                -- Don't revive that snapshot after the log/dialogue closes.
+                priorComplete[q]=nil
+            elseif completed[q]==true and nonrepeatable(q) then priorComplete[q]=true end
         end
     end
     local accepted,pending=characterAcceptances(),{}

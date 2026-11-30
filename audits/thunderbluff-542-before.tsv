@@ -1,0 +1,36 @@
+flight	1	2995:Tal
+innkeeper	2	6746:Innkeeper Pala;~9087:Bashana Runetotem
+repair	16	8359:Ahanu;8360:Elki;8358:Hewa;2999:Taur Stonehoof;3022:Sunn Ragetotem;2997:Jyn Stonehoof;3020:Etu Ragetotem;8398:Ohanko;3015:Kuna Thunderhorn;3018:Hogor Thunderhoof;3095:Fela;3092:Tagain;3093:Grod;~3023:Sura Wildmane;~3021:Kard Ragetotem;~3019:Delgo Ragetotem
+food	4	3003:Fyr Mistrunner;3025:Kaga Mistrunner;3017:Nan Mistrunner;~6746:Innkeeper Pala
+general	1	8362:Kuruk
+vendor	36	8359:Ahanu;8360:Elki;8358:Hewa;3003:Fyr Mistrunner;2999:Taur Stonehoof;3027:Naal Mistrunner;3022:Sunn Ragetotem;2997:Jyn Stonehoof;8361:Chepi;3020:Etu Ragetotem;8398:Ohanko;3015:Kuna Thunderhorn;6746:Innkeeper Pala;8363:Shadi Mistrunner;3025:Kaga Mistrunner;258466:Boramu;3005:Mahu;8364:Pakwa;3018:Hogor Thunderhoof;3095:Fela;3092:Tagain;8362:Kuruk;3093:Grod;3017:Nan Mistrunner;3029:Sewa Mistrunner;3014:Nida Winterhoof;3012:Nata Dawnstrider;8401:Halpa;3016:Tand;3010:Mani Winterhoof;9087:Bashana Runetotem;~3023:Sura Wildmane;~3021:Kard Ragetotem;~3019:Delgo Ragetotem;~3002:Kurm Stonehoof;~5189:Thrumn
+bank	3	8356:Chesmu;8357:Atepa;~2996:Torn
+auction	2	8674:Auctioneer Stampi;8722:Auctioneer Gullem
+mailbox	3	143985:Mailbox;nil:Mailbox;143985:Mailbox
+class	21	205729:Boarton Shadetotem;3043:Ker Ragetotem;3038:Kary Thunderhorn;3045:Malakai Cross;3046:Father Cobb;3049:Thurston Xane;3030:Siln Skychaser;3036:Kym Wildmane;3033:Turak Runetotem;3031:Tigor Skychaser;3034:Sheal Runetotem;3044:Miles Welsh;nil:Birgitte Cranston;3048:Ursyn Ghull;3047:Archmage Shymm;246344:Alodan the Hopeful;~3041:Torm Ragetotem;~3040:Urek Thunderhorn;~3042:Sark Ragetotem;~3039:Holt Thunderhorn;~3032:Beram Skychaser
+profession	17	2998:Karn Stonehoof;3026:Aska Mistrunner;3001:Brek Stonehoof;3008:Mak;7089:Mooranta;11084:Tarn;3007:Una;3028:Kah Mistrunner;3013:Komin Winterhoof;11047:Kray;2798:Pand Stonebinder;~10278:Thrag Stonehoof;~3004:Tepa;~11051:Vhan;~11071:Mot Dawnstrider;~3011:Teg Dawnstrider;~3009:Bena Winterhoof
+weapon	1	11869:Ansekhwa
+stable	1	~10054:Bulrug
+pet	1	~10086:Hesuwa Thunderhorn
+riding	0	-
+portal	1	5957:Birgitte Cranston
+battlemaster	0	-
+guild	2	nil:Guild Vault;~5054:Krumn
+transmog	0	-
+transit	0	-
+barber	0	-
+officer	0	-
+locksmith	0	-
+harbor	0	-
+pvp	0	-
+tram	0	-
+zeppelin	0	-
+boat	0	-
+guildbank	1	656399:Guild Vault
+guildmaster	0	-
+ammunition	0	-
+reagent	1	~8361:Chepi
+weapons	0	-
+armor	0	-
+blackmarket	0	-
+spirithealer	0	-

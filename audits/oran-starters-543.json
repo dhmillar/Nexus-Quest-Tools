@@ -1,0 +1,11 @@
+{
+ "baseline":"4d5aa7b 1.5.541",
+ "audit":{"current_english_single_location_takes":104,"faction_tagged_subset":47,"older_same_current_exact_title_take_pairs":349,"missing_ready_names_and_routes_after_manual_focus":0,"current_english_single_location_offer_pairs":112,"lookup_mismatches_before":2,"lookup_mismatches_after":0},
+ "changes":[{"quests":[84398,84400],"giver":7825,"name":"Oran Snakewrithe","side":"Horde","map":1458,"x":0.7338,"y":0.3303}],
+ "evidence":[
+  {"link":"https://github.com/JIVESCORP/eg-link-output-wowf/blob/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf/1.60.1.71139/npcs.json","publisher":"Efficient Games","license":"CC BY 4.0","notes":"Exact roles are found in offers as well as takes; x/y and side recorded on the single observed NPC position."},
+  {"link":"https://zephras.com/forever/enUS/quest/84398/","notes":"Independent observed Oran giver and Book starter, older corroboration only."},
+  {"link":"https://zephras.com/forever/enUS/quest/84400/","notes":"Independent observed Oran giver and Book starter, older corroboration only."}
+ ],
+ "guards":["Do not change turn-in records or assume route traversability.","Do not treat offers recorded by other players as available to this character without native confirmation.","Preserve both neutral book starts and don't imply Alliance missing giver without exact current observation."]
+}

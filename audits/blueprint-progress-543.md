@@ -1,0 +1,8 @@
+# NQT coverage checkpoint 1.5.543
+
+- Level Guide no longer resurrects a completed non-repeatable Stranglethorn quest or relocks its real follow-up when the server completion list briefly disappears after leveling. Tested The Gurubashi Legends of Old (#95748) and its #95770 successor; a witnessed completion is kept only in the current readable character session, not written to the character file. Repeatable, unknown and conflicting evidence do not authorize reuse; a current held quest or actual NPC dialogue overrides and retires conflicting remembered evidence. No new pickup, XP or availability is inferred without current game evidence.
+- Horde lookup can correctly show Oran Snakewrithe in Undercity for two current quest starts (#84398/#84400). Existing Eastern Plaguelands book options stay available by chart. This does not expand quest eligibility or change walking logic.
+- Thunder Bluff: all 36 Nearby categories replayed; Edine Sharphorn (Barber) and Borook Gallfist (Darkspear Islands Battlemaster) are verified additions on the Horde chart. The other 34 category rows and Alliance exclusion stay unchanged.
+- Four previously blank native pin cases now walk a certified local Feralas dry shelf at 21.870 yards, preserving the clicked point, both directions and factions, and both map surfaces. The traversed edges and swept diagonal corners stay within the 45-degree slope limit. The separate steeper pocket exhausted 553 reachable states without a safe exit under this limit; it and the Mulgore/Feralas pass remain withheld. Existing 142 pin ledger rows are unchanged.
+
+Exact final release archive: all 357 Lua fixtures passed.

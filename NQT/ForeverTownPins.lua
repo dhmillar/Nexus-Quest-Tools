@@ -8222,6 +8222,9 @@ AT.ObservedQuestTurnIns={
 -- Drakk Stonehand: independently corroborated by Forever Tavern.
 -- Published map points are approximate. Faction and trainer specialty are explicit.
 AT.TownServiceData={
+ -- Thunder Bluff: staffed barber and Darkspear Islands battlemaster on Hunter Rise.
+ {map=1456,id=277055,name="Edine Sharphorn",role="barber",x=0.355,y=0.542,faction=2,city=1456},
+ {map=1456,id=263647,name="Borook Gallfist",role="battlemaster",x=0.572,y=0.768,faction=2,city=1456},
  -- Stormwind: confirmed live barber and Darkspear Islands queue contact.
  {map=1453,id=277024,name="Jelinek Sharpshear",role="barber",x=0.614,y=0.649,faction=1,city=1453},
  {map=1453,id=263349,name="James Battlewing",role="battlemaster",x=0.812,y=0.387,faction=1,city=1453},

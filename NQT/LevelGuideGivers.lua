@@ -18,8 +18,10 @@ AT.LevelGuideQuestGivers={
  [94998]={{2548,0.6672,0.8108,1,257591,"Ashe Amberhall"}},
  [96082]={{2548,0.6551,0.79,1,263613,"Brother Lowley"}},
  [96083]={{2548,0.6551,0.79,1,263613,"Brother Lowley"}},
- [84398]={{1423,0.718,0.482,0,463207,"Book",1}}, -- Wowhead Forever Library Books field observations
- [84400]={{1423,0.473,0.423,0,463208,"Book",1}}, -- Wowhead Forever Library Books field observations
+ -- Current 71139 EG Link Horde offers from Oran Snakewrithe, plus distinct Wowhead Forever Library Books field observations.
+ -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf/1.60.1.71139/npcs.json
+ [84398]={{1423,0.718,0.482,0,463207,"Book",1},{1458,0.7338,0.3303,2,7825,"Oran Snakewrithe"}},
+ [84400]={{1423,0.473,0.423,0,463208,"Book",1},{1458,0.7338,0.3303,2,7825,"Oran Snakewrithe"}},
  -- Forever observations: https://github.com/JIVESCORP/eg-link-output-wowf/blob/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf/1.60.1.71139/npcs.json
  -- Eva's follow-ups: https://foreverquestlog.com/quests/5515/ ; https://foreverquestlog.com/quests/5384/
  [5382]={{1422,.7019,.7383,0,11216,"Eva Sarkhoff"}},
