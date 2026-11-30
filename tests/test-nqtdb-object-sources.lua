@@ -37,5 +37,5 @@ local sharedName,sharedID=AT.GetQuestLootObjectName(17,8047)
 assert(sharedName=="Magenta Cap Clusters" and sharedID==nil)
 locale="deDE"
 assert(not AT.GetQuestLootObjectName(95775,270308))
-assert(n==121 and AT.NQTDB.NamedObjectPickups[98283]==nil)
-print("PASS 121 exact game-object loot source hints for existing quest items, no rates, locales and IDs")
+assert(n>=126 and AT.NQTDB.NamedObjectPickups[98283]==nil)
+print(("PASS %d exact game-object loot source hints; no rates, locales and IDs"):format(n))

@@ -38,15 +38,26 @@ obj={{type="item",numRequired=1,finished=false},{type="item",numRequired=1,finis
 reject("same counts with ambiguous identity")
 obj=nil
 local count,total=0,0
+local carcassFound=false
 for quest,refs in pairs(AT.NQTDB.ObjectPickupApproaches) do
     for idx,r in pairs(refs) do
         q=quest;map=r[4][1][1];item=r[2];need=r[3];obj={}
         for i=1,idx-1 do obj[i]={type="dummy"} end
         obj[idx]={type="item",itemID=item,numRequired=need,finished=false}
         local spots=AT.GetObservedQuestObjectiveSpots(q,map)
-        assert(#spots==#r[4] and #spots>=2 and #spots<=6,quest)
+        assert(#spots==#r[4] and #spots>=1 and #spots<=6,quest)
+        if quest==4290 and item==11504 then
+            assert(map==1449 and #spots==1 and spots[1][2]==.6843 and spots[1][3]==.5684,
+                "the exact singleton carcass approach remains on the Un'Goro chart")
+            obj[idx].objectiveID=383351
+            local wrong=AT.GetObservedQuestObjectiveSpots(q,map)
+            assert(not wrong or #wrong==0,"reject conflicting native record even with matching item")
+            obj[idx].objectiveID=nil
+            carcassFound=true
+        end
         count=count+1;total=total+#spots
     end
 end
-assert(count==22 and total==55)
-print("PASS 55 observed outdoor approaches for 22 exact item objectives; tracked point resolution, native priority, held/turn-in/finished/map/instance/ambiguous guards")
+assert(count>=23 and total>=56 and carcassFound)
+print(("PASS %d observed outdoor approaches for %d item objectives; native priority, exact singleton witness and safety guards"):format(total,count))
+

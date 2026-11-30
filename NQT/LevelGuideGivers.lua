@@ -5425,3 +5425,13 @@ AT.LevelGuideMoreOffers={
 -- One guarded Horde board site: two explicitly observed offer gameObjects 2008/556669,
 -- equal visible names, 1.30 yd apart in Hillsbrad. No NPC, no quest target command.
 AT.LevelGuideQuestGivers[567]={{1424,.6249,.1974,2,2008,"Dangerous!",1}}
+
+-- Observed Aerie Peak pickups, for map preview only. No phase/unlock or GPS
+-- claim from crowd-rounded positions. Current eligibility still needs native evidence.
+-- https://foreverdb.net/quest/86615-treaty-obligations
+-- https://foreverdb.net/quest/86620-fledgling-rescue
+-- https://www.curseforge.com/wow/addons/all-the-things/files/9547803
+AT.LevelGuideHistoricalStartLeads={
+ [86615]={{1425,.119,.468,1,270054,"Tove Redstone"}},
+ [86620]={{1425,.098,.445,1,5636,"Gryphon Master Talonaxe"}},
+}

@@ -186,9 +186,11 @@ local fixtures={
  {"1448-2482-1",1448,4725.1,-802.6,306.68548583984375,2482,5076.0,-1372.7,"Horde","unreachable",false},
  {"2482-1448-1",2482,5076.0,-1372.7,1344.065673828125,1448,4725.1,-802.6,"Alliance","unreachable",false},
  {"2482-1448-1",2482,5076.0,-1372.7,1344.065673828125,1448,4725.1,-802.6,"Horde","unreachable",false},
- {"feralas-1-E",1444,-4072.7,363.0,56.42905807495117,1444,-3967.7,172.1,"Alliance","hostile_settlement",false},
+ -- v1.5.507 introduced a signed exact-pair Camp Mojache bypass. Keep the
+ -- faction safety assertions and separate enemy-destination tests.
+ {"feralas-1-E",1444,-4072.7,363.0,56.42905807495117,1444,-3967.7,172.1,"Alliance","routed",1845.666},
  {"feralas-1-E",1444,-4072.7,363.0,56.42905807495117,1444,-3967.7,172.1,"Horde","routed",1492.9},
- {"feralas-1-W",1444,-3967.7,172.1,102.53587341308594,1444,-4072.7,363.0,"Alliance","budget",false},
+ {"feralas-1-W",1444,-3967.7,172.1,102.53587341308594,1444,-4072.7,363.0,"Alliance","routed",1845.666},
  {"feralas-1-W",1444,-3967.7,172.1,102.53587341308594,1444,-4072.7,363.0,"Horde","routed",1492.9},
  {"feralas-2-E",1444,-4072.7,363.0,56.42905807495117,1444,-3672.3,211.1,"Alliance","hostile_settlement",false},
  {"feralas-2-E",1444,-4072.7,363.0,56.42905807495117,1444,-3672.3,211.1,"Horde","routed",1803.114},

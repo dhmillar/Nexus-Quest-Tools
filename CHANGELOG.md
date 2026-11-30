@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.527 - 2026-11-30
+
+- Add two documented Aerie Peak quest-start leads for map preview, keeping live offers and precise navigation separate.
+
 ## 1.5.526 - 2026-11-30
 
 - Use a verified shorter Hillsbrad walking option when other quest goals prevent the shared search from using it. Restore three exact quest item names in cold Level Guide.

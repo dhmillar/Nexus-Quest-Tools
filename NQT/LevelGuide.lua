@@ -604,13 +604,14 @@ end
 local function chooseGiver(q,p,side,fallback)
     local known
     local ambiguous=false
-    local function consider(rows)
+    local function consider(rows,displayOnly)
         for _,r in ipairs(rows or {}) do
             if (r[4]==0 or r[4]==side) and positive(r[1]) and validPoint(r[2],r[3]) then
                 local zoneID=outdoor(r[1]) or r[1]
                 local mapFit=zoneID==p.map or r[1]==p.artMap
                 if not known or mapFit and not known.mapFit then
-                    known={map=r[1],x=r[2],y=r[3],name=r[6],npc=r[7]~=1 and r[5] or nil,entity=r[5],mapFit=mapFit}
+                    known={map=r[1],x=r[2],y=r[3],name=r[6],npc=r[7]~=1 and r[5] or nil,
+                        entity=r[5],mapFit=mapFit,displayOnly=displayOnly}
                     ambiguous=false
                 elseif mapFit==known.mapFit and r[5]~=known.entity then
                     ambiguous=true
@@ -629,6 +630,11 @@ local function chooseGiver(q,p,side,fallback)
     if not known and starts then consider(starts[q]) end
     -- ForeverVerifiedEndpointReferences describes turn-ins, never quest starts.
     if known and not ambiguous then return known end
+    local leads=AT.LevelGuideHistoricalStartLeads
+    if not known and leads and leads[q] then
+        consider(leads[q],true)
+        if known and not ambiguous then return known end
+    end
     local pickup=chooseItemStart(q,p,side)
     if pickup and positive(pickup.map) and validPoint(pickup.x,pickup.y) then return pickup end
     local journal=p.kind=="dungeon" and journalQuestStart(q,side) or nil
@@ -846,6 +852,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         offers(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q],4,2,3)
         offers(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q],4,2,3)
+        if not named then
+            local leads=AT.LevelGuideHistoricalStartLeads
+            offers(leads and leads[q],4,2,3)
+        end
         if not named and heldHere and safe(Q and Q.IsOnQuest,q)==true then
             -- These offers have an exact map/giver, but the cached quest can
             -- omit eligibility details such as class. Resolve its location
@@ -1008,7 +1018,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     -- game does not name its actor. Browser lead pins remain separate.
                     if not h and score.journeyOffers and nativeStarts[q] then
                         local details=nativeStarts[q]
-                        if not score.giver or not score.giver.mapFit and details.map==p.map then
+                        if not score.giver or (not score.giver.mapFit or score.giver.displayOnly) and details.map==p.map then
                             local prior=score.giver
                             if not details.name and prior and prior.map==details.map and validPoint(prior.x,prior.y)
                                 and abs(prior.x-details.x)+abs(prior.y-details.y)<.006 then details.name=prior.name end
@@ -1738,7 +1748,8 @@ local function journeyDestination(q,status)
         if m then return m,x,y end
     elseif status=="pick_up" and q.confirmed and not q.held and q.status=="Pick up" then
         local g=q.giver
-        if g and not g.pickup and not g.startReference and (positive(g.entity) or g.nativeStart and q.journeyOffers)
+        if g and not g.pickup and not g.startReference and not g.displayOnly
+            and (positive(g.entity) or g.nativeStart and q.journeyOffers)
             and outdoor(g.map)==map and validPoint(g.x,g.y) then return g.map,g.x,g.y end
     end
 end
@@ -1814,7 +1825,7 @@ local function giverWaypointBlock()
 end
 function AT.TrackLevelGuideGiver(q,localOnly)
     local g=q and q.status~="In log" and q.status~="Turn in" and q.giver
-    if not g or not positive(g.map) or not validPoint(g.x,g.y) then return false end
+    if not g or g.displayOnly or not positive(g.map) or not validPoint(g.x,g.y) then return false end
     if InCombatLockdown and InCombatLockdown() then return false end
     if localOnly and trackedGiver then
         return trackedGiver.id==q.id and not trackedGiver.pickup and not trackedGiver.native or false
@@ -2513,7 +2524,7 @@ render=function()
             local g=q.giver
             local heldTrack=heldTrackState(q)
             row.heldTrack=heldTrack
-            local canTrack=heldTrack~=nil or g and positive(g.map) and validPoint(g.x,g.y)
+            local canTrack=heldTrack~=nil or g and not g.displayOnly and positive(g.map) and validPoint(g.x,g.y)
             row.waypoint:SetShown(canTrack and true or false)
             if g then row.detail:SetText(startDescription(g))
             elseif chosen and chosen.kind=="dungeon" then
