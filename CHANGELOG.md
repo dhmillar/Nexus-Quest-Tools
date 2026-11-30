@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.584 - 2026-11-30
+
+- Restore verified Dun Morogh pins and all three Betrayal from Within objectives; add Brewnall Fishing and four verified Fenris Isle Key portraits.
+
 ## 1.5.583 - 2026-11-30
 
 - Keep verified local work ahead of a remote Stormwind delivery; restore Felwood pins and both phases of Mankrik quest routing; add Zoram Fishing and two class quest portraits.

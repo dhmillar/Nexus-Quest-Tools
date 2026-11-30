@@ -10706,6 +10706,9 @@ AT.ObservedQuestCorpseSources={
  -- https://www.wowhead.com/forever/item=271425/blademasters-banner
  [95912]={[271425]={263071}},
  [91611]={[238507]={12125}},
+ -- Exact current Fenris Isle Key tags on four Rot Hide gnolls.
+ -- https://foreverquestlog.com/quests/91862/
+ [91862]={[267412]={1942,1943,1944,1948}},
  -- Exact 71139 Mechanic source; also show the separate world object in NQTDB.
  [97420]={[277986]={1097}},
  -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.

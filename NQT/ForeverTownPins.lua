@@ -8285,6 +8285,7 @@ AT.TownServiceData={
  {map=1438,id=267334,name="Fanorran Stilloak",role="profession",x=0.58200,y=0.41400,faction=1,group="Mining"},
 -- Matched Forever trainer role and independent same-chart coordinates; points are approximate.
  {map=1457,id=4211,name="Dannelor",role="profession",x=0.51700,y=0.12200,faction=1,group="First Aid"},
+ {map=1426,id=1700,name="Paxton Ganter",role="profession",x=0.355,y=0.402,faction=1,group="Fishing"},
  {map=1426,id=1701,name="Dank Drizzlecut",role="profession",x=0.69300,y=0.55500,faction=1,group="Mining"},
  {map=1426,id=1699,name="Gremlock Pilsnor",role="profession",x=0.47700,y=0.52300,faction=1,group="Cooking"},
  {map=1431,id=3137,name="Matt Johnson",role="profession",x=0.74100,y=0.49600,faction=1,group="Mining"},
