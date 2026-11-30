@@ -4577,6 +4577,9 @@ db.NamedObjectPickups={
 -- SQL SHA-256 4f92db520868ab4e566726f68b5b2e380ae781209beaf22237b4f7f04600d0c0; notices in ClassicDB.COPYRIGHT.md and ClassicDB.LICENSE.md.
 -- A witnessed pickup without a confirmed location is never a route point or a probability.
 db.ItemStarterWitnesses={
+ -- The item starts the quest; the separate Old Chest remains the hand-in.
+ -- https://www.wowhead.com/forever/quest=95599/the-old-key
+ [95599]={287992,2,442688,"Old Crate","Feralas"},
  -- Forever starter observations: https://www.wowhead.com/forever/item=266889/komuks-warmaul
  -- https://db.icy-veins.com/wow-forever/items/249698
  [94926]={266889,1,259056,"Komuk","Riverglades"},
@@ -6205,6 +6208,9 @@ db.ExactInteractionObjectives={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Exact typed/numbered raw objective corroborates each distinct creature/item; no exact spawn implied.
 db.ExactDuplicateApproaches={
+ -- 71037 EG Link CC BY 4.0 observed objective credit; 71139 actor 10806 / record 382857.
+ -- One observed hunt location, not the guaranteed spawn of this roaming bear.
+ [5054]={[1]={"monster",10806,1,{{1452,.6343,.2693}},nil,382857}},
  -- 94489: exact observed heals (Efficient Games 1.60.1.71139, CC BY 4.0); matched by typed identity, not storage order.
  [94489]={[1]={"monster",257964,7,{{2521,0.6464,0.3496},{2521,0.6492,0.3495},{2521,0.6454,0.3484},{2521,0.6589,0.3346},{2521,0.6584,0.3296},{2521,0.6397,0.3202},{2521,0.6439,0.3194}}}},
  [3362]={[1]={"monster",5490,8,{{1446,0.2802,0.6749},{1446,0.2879,0.6726},{1446,0.2968,0.6623},{1446,0.2747,0.6609},{1446,0.2849,0.6564},{1446,0.282,0.644},{1446,0.2802,0.6342},{1446,0.2968,0.6263}}},[2]={"monster",5485,8,{{1446,0.2984,0.667},{1446,0.2825,0.6655},{1446,0.2967,0.6623},{1446,0.2749,0.661},{1446,0.3008,0.6581},{1446,0.2893,0.6201}}}},
@@ -10802,3 +10808,9 @@ db.Q1WitnessOrigins[607]=db.Q1WitnessOrigins[607] or {}
 table.insert(db.Q1WitnessOrigins[607],{1437,-2622.6,-2317.7,79.7110366821289,-2614.9253731343283,-2328.3582089552237,{{-2621.875,-2317.708333333332},{-2621.875,-2319.791666666668},{-2621.875,-2321.875},{-2621.875,-2323.958333333332},{-2619.791666666668,-2323.958333333332},{-2619.791666666668,-2326.041666666668},{-2619.791666666668,-2328.125},{-2617.708333333332,-2328.125},{-2615.625,-2328.125}},nil,"Alliance"})
 db.Q1WitnessOrigins[607]=db.Q1WitnessOrigins[607] or {}
 table.insert(db.Q1WitnessOrigins[607],{1437,-2620.7,-2320.5,79.7110366821289,-2614.9253731343283,-2328.3582089552237,{{-2619.791666666668,-2319.791666666668},{-2619.791666666668,-2321.875},{-2619.791666666668,-2323.958333333332},{-2619.791666666668,-2326.041666666668},{-2619.791666666668,-2328.125},{-2617.708333333332,-2328.125},{-2615.625,-2328.125}},nil,"Alliance"})
+
+-- Exact 71139 verified flat reciprocal dry player origin connectors, Redridge Shadow Magic #115 hand-in.
+-- Original player observations: Efficient Games (https://efficient.games), CC BY 4.0.
+db.Q1WitnessOrigins=db.Q1WitnessOrigins or {}
+db.Q1WitnessOrigins[231]=db.Q1WitnessOrigins[231] or {}
+table.insert(db.Q1WitnessOrigins[231],{1433,-9429.7,-3030.7,136.68701171875,-9428.855721393036,-3020.89552238806,{{-9430.208333333336,-3030.208333333332},{-9428.125,-3030.208333333332},{-9428.125,-3028.125},{-9428.125,-3026.041666666668},{-9428.125,-3023.958333333332},{-9428.125,-3021.875}},nil,"Alliance"})

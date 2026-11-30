@@ -268,3 +268,54 @@ assert(row(HELD).info.status=="ineligible" and f.nextQuest~=HELD and not row(HEL
 disabled=nil;event("QUEST_LOG_UPDATE")
 assert(row(HELD).info.status=="turn_in")
 noWrites()
+
+-- Real Journey button still shows an objective until the coalesced redraw.
+-- Its click must not run the different turn-in action discovered on refresh.
+local calls,last=0,nil
+AT.GetLevelGuideJourneyTrackState=function()return "available" end
+AT.TrackLevelGuideJourneyStep=function(q,stage)calls=calls+1;last=stage;return true end
+held={entry(HELD,false),entry(NEXT,false)};event("QUEST_LOG_UPDATE")
+local button=row(HELD).track
+assert(button:IsShown() and row(HELD).info.status=="objectives")
+held[1]=entry(HELD,1)
+click(button)
+assert(calls==0 and row(HELD).info.status=="turn_in",
+ "stale objective Track performed the newly discovered turn-in action")
+click(row(HELD).track)
+assert(calls==1 and last=="turn_in","fresh explicit click must still track the turn-in")
+noWrites()
+print("PASS Journey Track requires a fresh click when the quest action changes")
+
+-- Header Track has the same phase boundary in the inverse direction.
+assert(f.nextQuest==HELD and f.trackNext:IsShown())
+held[1]=entry(HELD,false)
+click(f.trackNext)
+assert(calls==1 and f.nextStatus=="objectives")
+click(f.trackNext);assert(calls==2 and last=="objectives")
+-- Map is passive, but old objective/turn-in buttons must not open a
+-- different destination before the new quest action has been rendered.
+local function staleMap(button,newComplete,expected)
+ assert(button:IsShown())
+ openToMap=nil;requests=false;held[1]=entry(HELD,newComplete)
+ click(button)
+ assert(not openToMap and not requests and row(HELD).info.status==expected,
+  "a stale Journey Map opened a changed action")
+end
+staleMap(row(HELD).map,1,"turn_in")
+staleMap(row(HELD).map,false,"objectives")
+AT.GetLevelGuideJourneyTrackState=function()return "other" end
+event("QUEST_LOG_UPDATE")
+click(row(NEXT).skip);click(row(OLD).skip)
+assert(f.nextQuest==HELD);staleMap(f.mapNext,1,"turn_in")
+staleMap(f.mapNext,false,"objectives")
+noWrites()
+print("PASS Journey row/header Map refuses both stale phase directions; header Track refreshes and stays explicit")
+AT.GetLevelGuideJourneyTrackState=function()return "available" end
+event("QUEST_LOG_UPDATE")
+held[1]=entry(HELD,1);click(f.trackNext)
+assert(calls==2 and f.nextStatus=="turn_in")
+held[1]=entry(HELD,false);click(row(HELD).track)
+assert(calls==2 and row(HELD).info.status=="objectives")
+click(row(HELD).track)
+assert(calls==3 and last=="objectives")
+noWrites()

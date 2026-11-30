@@ -2389,10 +2389,10 @@ function AT.IsLevelGuideSplitDungeonStepCurrent(q)
     return type(now)=="table" and now[place]==true
 end
 
-function AT.ViewLevelGuideJourneyStep(q,status,expectedChart)
+function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
     if type(q)~="table" or not positive(q.id) or characterAcceptances()[q.id]==false then return false end
     if safe(Q and Q.IsQuestDisabledForSession,q.id)==true then return false end
-    local expectedPhase=expectedChart and status
+    local expectedPhase=(expectedChart or requirePhase) and status
     if not q.held and (q.journeyCarriedStartItem or characterAcceptances()[q.id] or logIdentity(q.id)) then return false end
     if (completionFlag(q.id)==true or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id]==true)
         and not (q.held and q.journeyActiveRepeat and AT.IsLevelGuideActiveRepeat(q.id)) then
@@ -2412,8 +2412,9 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart)
         elseif row and plain(row.isComplete) or ready==false or ready==0 then
             status="objectives"
         elseif status~="objectives" then return false end
-        if expectedPhase then
-            if expectedPhase~=status or dialogMap and expectedChart~=dialogMap then return false end
+        if expectedPhase and expectedPhase~=status then return false,"phase_changed" end
+        if expectedChart then
+            if dialogMap and expectedChart~=dialogMap then return false end
             return openMap(expectedChart)
         end
         if status=="objectives" and q.journeyLocalObjectiveMap then

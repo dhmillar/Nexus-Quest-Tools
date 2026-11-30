@@ -734,7 +734,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if localCount==1 then return here end
         if localCount==0 and remoteCount==1 then return there end
     end
-    local function track(qid)
+    local function track(qid,expectedStage)
         local m,key=resolve()
         if not m or not key or not id(qid) then return end
         if not refreshEvidence() then notice="Quest information is still loading.";frame:Update();return end
@@ -751,9 +751,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local success,why
         if frame.localHeldPreview then
             local fresh,localSource=localAcceptedStep(map,by,snap)
-            if fresh and fresh.id==qid then
+            if fresh and fresh.id==qid and expectedStage=="objectives" then
                 success,why=read(AT.TrackLevelGuideJourneyStep,fresh,"objectives",localSource.place.kind=="dungeon")
             end
+        elseif chosen and chosen.status~=expectedStage then
+            notice="The quest step changed. Review the new action before tracking."
+            frame:Update()
+            return
         elseif chosen and q and journeyHasDungeonWork(q,chosen.status) then
             success,why=read(AT.TrackLevelGuideJourneyStep,q,chosen.status,source.place.kind=="dungeon")
         end
@@ -792,9 +796,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             q=fresh
         end
-        if read(AT.ViewLevelGuideJourneyStep,q,status)==true then
+        local opened,why=read(AT.ViewLevelGuideJourneyStep,q,status,nil,true)
+        if opened==true then
             notice=nil
             if wasNotice then frame:Update() end
+        elseif why=="phase_changed" then
+            refreshEvidence()
+            notice="The quest step changed. Review the new action before opening the map."
+            frame:Update()
         else
             notice="No verified map location for this step now."
             frame:Update()
@@ -886,7 +895,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.areaPicker:Show();frame:Update()
     end)
     frame.trackNext=theme.button(frame,"Track next",95,22,0,0,function()
-        if not frame.localOfferPreview and not frame.heldHandoff and frame.nextQuest then track(frame.nextQuest) end
+        if not frame.localOfferPreview and not frame.heldHandoff and frame.nextQuest then track(frame.nextQuest,frame.nextStatus) end
     end)
     frame.trackNext:ClearAllPoints();frame.trackNext:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
     frame.mapNext=theme.button(frame,"View map",88,22,0,0,function()
@@ -976,7 +985,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end)
         row.skip:ClearAllPoints();row.skip:SetPoint("RIGHT",row,"RIGHT",0,0)
         row.track=theme.button(row,"Track",TRACK_WIDTH,20,0,0,function()
-            if row.info and row.info.actionable then track(row.info.id) end
+            if row.info and row.info.actionable then track(row.info.id,row.info.status) end
         end)
         row.track:ClearAllPoints();row.track:SetPoint("RIGHT",row,"RIGHT",-TRACK_OFFSET,0)
         row.map=theme.button(row,"Map",MAP_WIDTH,20,0,0,function()

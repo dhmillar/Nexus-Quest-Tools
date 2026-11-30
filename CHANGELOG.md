@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.603 - 2026-11-30
+
+- Journey refreshes stale Map and Track buttons when a quest changes phase, instead of silently sending you to a different step.
+- Shadow Magic has a verified route to Marshal Marris from the signed Redridge approach.
+- Ursius of the Shardtooth can route to a witnessed Winterspring hunt location when native tracking supplies no point.
+- Share Verify identifies the Old Crate in Feralas as the pickup for The Old Key; the Old Chest remains the turn-in.
+
 ## 1.5.602 - 2026-11-30
 
 - The Dark Iron War now has verified Alliance turn-in routes from two Wetlands approaches. They lead to the existing Motley Garmason pin on both maps.
