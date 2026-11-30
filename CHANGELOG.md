@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.630 - 2026-11-30
+
+- Journey keeps completed quests visible when rebuilding the plan for the current area, without replacing active steps.
+- Rank Quest adds verified Wildheart Gloves and Spaulders enemy sources and portraits for eight Druid quest variants.
+- How Big a Threat? now routes to the Darkshore furbolg camp for the exploration step.
+- Two verified Eastern Plaguelands waypoint routes take shorter dry paths.
+
 ## 1.5.629 - 2026-11-30
 
 - Three exact Silithus native waypoint routes now use shorter verified dry paths.

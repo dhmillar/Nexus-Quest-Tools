@@ -1197,7 +1197,7 @@ local observedObjectiveIDs={
     monster={"npcID","creatureID","monsterID"},
     object={"objectID","objectId"},
 }
-local function exactObjectCreditLabel(o)
+local function exactObservedCreditLabel(o)
     local loc=call(GetLocale)
     if loc~="enUS" and loc~="enGB" then return end
     local s=field(o,"text")
@@ -1268,10 +1268,12 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
             end
             if key and available and (not fallback or not (refs and refs[index])) and
                 (not requireIdentity or not (objects and objects[index] or uses and uses[index])) then
-                rows[#rows+1]={index=index,record=r,key=key,requireIdentity=requireIdentity or (requiresItem and (r[8]~=nil or r[9]==true))}
+                local creditLabel=r[1]=="object" and r[7] or requireIdentity and r[1]=="monster" and r.explorationLabel
+                rows[#rows+1]={index=index,record=r,key=key,creditLabel=creditLabel,
+                    requireIdentity=requireIdentity or (requiresItem and (r[8]~=nil or r[9]==true))}
                 counts[key]=(counts[key] or 0)+1
                 if validID(r[6]) then withRecordID[key]=true end
-                if r[1]=="object" and r[7] then withLabel[key]=true end
+                if creditLabel then withLabel[key]=true end
             end
         end
     end
@@ -1297,7 +1299,7 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
                 end
             end
             b[#b+1]={index=liveIndex,typed=typed,record=record,invalidRecord=invalid,blocked=blocked,unfinished=field(o,"finished")==false,
-                label=withLabel[key] and not typed and not record and not invalid and not blocked and exactObjectCreditLabel(o) or nil}
+                label=withLabel[key] and not typed and not record and not invalid and not blocked and exactObservedCreditLabel(o) or nil}
         end
     end
     local points,offZone,byObjective={},{},includeMatchedObjectives and {} or nil
@@ -1309,7 +1311,7 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
             for _,o in ipairs(b) do
                 local useRecord=validID(r[6])
                 if not o.blocked and not (useRecord and (o.invalidRecord or o.record and o.record~=r[6])) and
-                    (o.typed==r[2] or useRecord and o.record==r[6] and not o.typed or r[7] and o.label==r[7] and not o.typed and not o.record) then
+                    (o.typed==r[2] or useRecord and o.record==r[6] and not o.typed or entry.creditLabel and o.label==entry.creditLabel and not o.typed and not o.record) then
                     exact=o
                     matches=(matches or 0)+1
                 end

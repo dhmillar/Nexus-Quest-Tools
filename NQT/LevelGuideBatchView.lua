@@ -892,6 +892,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     while #ids+#retain>CAP do ids[#ids]=nil end
                     for _,qid in ipairs(retain) do ids[#ids+1]=qid end
                 end
+                -- A same-chart rebuild extends the Journey. Keep confirmed
+                -- payouts in spare rows so later handoffs still know that
+                -- real work finished. Never evict current/pending work and
+                -- never copy old history into a different chart's plan.
+                if not q and current.record.map==map and #ids<CAP then
+                    local kept={}
+                    for _,qid in ipairs(ids) do kept[qid]=true end
+                    for _,qid in ipairs(current.record.ids) do
+                        if #ids>=CAP then break end
+                        if not kept[qid] then
+                            local observed=facts(qid,by[qid],w.result,false)
+                            if observed.turnedIn==true and observed.held~=true then ids[#ids+1]=qid end
+                        end
+                    end
+                end
                 updated=read(m.Rebuild,current,name,map,ids,dungeon)
             else updated=read(m.Create,key,name,map,ids,dungeon,w.journeyStrategy) end
         elseif not current then return

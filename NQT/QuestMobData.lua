@@ -11266,6 +11266,12 @@ AT.ObservedQuestCorpseSources={
  -- https://foreverdb.net/item/18335
  [7667]={[18335]={9216,10406,10414,10811,11444}},
  [95267]={[268633]={260244}},
+ -- Exact 71139 Druid item objectives; observed in Forever, not Classic rates.
+ -- https://foreverdb.net/item/16715 https://foreverdb.net/item/16719
+ [8951]={[16715]={10596},[16719]={10440}},
+ [9016]={[16715]={10596},[16719]={10440}},
+ [84179]={[16715]={10596},[16719]={10440}},
+ [84187]={[16715]={10596},[16719]={10440}},
  [95288]={[268796]={257901,257910}},
  -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
  -- https://www.wowhead.com/forever/npc=4249/pesterhide-snarler

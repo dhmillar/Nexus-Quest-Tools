@@ -259,7 +259,9 @@ print("PASS direct same-hub Tordrin continuation, stale Map guard and preserved 
 local before=mapQueries
 event("SUPER_TRACKING_CHANGED");assert(mapQueries==before and not j.nextQuest)
 button(j.start)
-assert(saved().batch~=batch and #saved().ids==2 and saved().skipped[SKIP])
+assert(saved().batch~=batch and saved().skipped[SKIP])
+assert(row(A) and row(A).info.status=="turned_in" and #saved().ids==3,
+ "same-zone Rebuild forgot the previously verified turn-in when adding Tordrin's follow-up")
 assert(j.nextQuest==B and row(B).info.status=="pick_up" and row(SKIP).info.status=="skipped")
 assert(getLine():find("Shhh! We're Hunting Kobolds",1,true) and row(B).record.giver.name=="Tordrin Sternblade")
 assert(not j.trackNext:IsShown() and j.mapNext:IsShown())

@@ -221,7 +221,8 @@ atGiver=true;event("GOSSIP_SHOW")
 assert(not row(NEXT) and f.nextQuest==HELD and saved()==initial,
  "a newly eligible chain starter must not automatically rewrite the saved plan")
 click(f.strategy);click(f.strategy);assert(f.strategy.caption:GetText()=="Plan: XP")
-click(f.start);assert(f.nextQuest==HELD and #saved().ids==3 and row(NEXT) and row(OLD) and not row(LEAD))
+click(f.start);assert(f.nextQuest==HELD and #saved().ids==4 and row(NEXT) and row(OLD))
+assert(row(LEAD).info.status=="turned_in" and not row(LEAD).info.actionable,"same-zone Rebuild preserves the completed step without re-ranking it")
 -- Existing Best Areas has the same source rows and correctly schedules just
 -- one pickup. Journey must not pass through the second as ready.
 click(f.bestAreas)
