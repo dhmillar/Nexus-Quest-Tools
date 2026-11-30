@@ -1,0 +1,201 @@
+[
+  {
+    "q": 92519,
+    "i": 278462,
+    "obj": 667686,
+    "record": 464921,
+    "amount": 1,
+    "names": {
+      "Packaged Tonics": [
+        "https://guide.wow4ever.se/en/objects/667686",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70938-loot.json",
+        "object:667686|spell:6477|group",
+        1
+      ]
+    ],
+    "name": "Packaged Tonics"
+  },
+  {
+    "q": 95204,
+    "i": 275521,
+    "obj": 614679,
+    "record": 474232,
+    "amount": 1,
+    "names": {
+      "Crest of Lordaeron": [
+        "https://guide.wow4ever.se/en/objects/614679",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:614679|spell:21651|group",
+        3
+      ],
+      [
+        "1.60.1.70862-loot.json",
+        "object:614679|spell:21651|group",
+        1
+      ]
+    ],
+    "name": "Crest of Lordaeron"
+  },
+  {
+    "q": 96139,
+    "i": 281046,
+    "obj": 673515,
+    "record": 472414,
+    "amount": 1,
+    "names": {
+      "Memory of Valor": [
+        "https://guide.wow4ever.se/en/objects/673515",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70938-loot.json",
+        "object:673515|spell:1309978",
+        1
+      ]
+    ],
+    "name": "Memory of Valor"
+  },
+  {
+    "q": 96776,
+    "i": 277140,
+    "obj": 660652,
+    "record": 475473,
+    "amount": 1,
+    "names": {
+      "Shard of Pure Light": [
+        "https://guide.wow4ever.se/en/objects/660652",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70938-loot.json",
+        "object:660652|group",
+        1
+      ]
+    ],
+    "name": "Shard of Pure Light"
+  },
+  {
+    "q": 96987,
+    "i": 275996,
+    "obj": 656681,
+    "record": 474658,
+    "amount": 1,
+    "names": {
+      "Dalaran Tome": [
+        "https://guide.wow4ever.se/en/objects/656681",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70888-loot.json",
+        "object:656681|spell:6247|group",
+        3
+      ]
+    ],
+    "name": "Dalaran Tome"
+  },
+  {
+    "q": 98387,
+    "i": 280839,
+    "obj": 673385,
+    "record": 477503,
+    "amount": 10,
+    "names": {
+      "Blackrock Supplies": [
+        "https://guide.wow4ever.se/en/objects/673385",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70888-loot.json",
+        "object:673385|spell:22810",
+        3
+      ],
+      [
+        "1.60.1.70888-loot.json",
+        "object:673385|spell:22810|group",
+        7
+      ]
+    ],
+    "name": "Blackrock Supplies"
+  },
+  {
+    "q": 98424,
+    "i": 281035,
+    "obj": 673494,
+    "record": 477614,
+    "amount": 1,
+    "names": {
+      "Shredder Operation Instructions": [
+        "https://guide.wow4ever.se/en/objects/673494",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70938-loot.json",
+        "object:673494|spell:22810|group",
+        1
+      ]
+    ],
+    "name": "Shredder Operation Instructions"
+  },
+  {
+    "q": 98424,
+    "i": 281036,
+    "obj": 673496,
+    "record": 477615,
+    "amount": 1,
+    "names": {
+      "Barrens Operations Best Practices": [
+        "https://guide.wow4ever.se/en/objects/673496",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70938-loot.json",
+        "object:673496|spell:22810|group",
+        1
+      ]
+    ],
+    "name": "Barrens Operations Best Practices"
+  },
+  {
+    "q": 98424,
+    "i": 281037,
+    "obj": 673497,
+    "record": 477616,
+    "amount": 1,
+    "names": {
+      "One \"Gerenzo\", of Stonetalon": [
+        "https://guide.wow4ever.se/en/objects/673497",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70938-loot.json",
+        "object:673497|spell:22810|group",
+        1
+      ]
+    ],
+    "name": "One \"Gerenzo\", of Stonetalon"
+  }
+]

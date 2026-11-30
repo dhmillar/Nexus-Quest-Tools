@@ -1,0 +1,15 @@
+[
+  " {map=1455,id=5148,name=\"Beldruk Doombrow\",role=\"class\",x=0.2455,y=0.0448,faction=1,group=\"Paladin\"},",
+  " {map=1455,id=5114,name=\"Bilban Tosslespanner\",role=\"class\",x=0.6590,y=0.8840,faction=1,group=\"Warrior\"},",
+  " {map=1455,id=5142,name=\"Braenna Flintcrag\",role=\"class\",x=0.2442,y=0.0918,faction=1,group=\"Priest\"},",
+  " {map=1455,id=5149,name=\"Brandur Ironhammer\",role=\"class\",x=0.2313,y=0.0615,faction=1,group=\"Paladin\"},",
+  " {map=1455,id=5172,name=\"Briarthorn\",role=\"class\",x=0.5035,y=0.0566,faction=1,group=\"Warlock\"},",
+  " {map=1455,id=5115,name=\"Daera Brightspear\",role=\"class\",x=0.7097,y=0.8980,faction=1,group=\"Hunter\"},",
+  " {map=1455,id=5167,name=\"Fenthwick\",role=\"class\",x=0.5151,y=0.1533,faction=1,group=\"Rogue\"},",
+  " {map=1455,id=4254,name=\"Geofram Bouldertoe\",role=\"profession\",x=0.5000,y=0.2630,faction=1,group=\"Mining\"},",
+  " {map=1412,id=3060,name=\"Gart Mistrunner\",role=\"class\",x=0.4465,y=0.7655,faction=2,group=\"Druid\"},",
+  " {map=1412,id=3064,name=\"Gennia Runetotem\",role=\"class\",x=0.4748,y=0.6295,faction=2,group=\"Druid\"},",
+  " {map=1412,id=3059,name=\"Harutt Thunderhorn\",role=\"class\",x=0.4375,y=0.7672,faction=2,group=\"Warrior\"},",
+  " {map=1412,id=3062,name=\"Meela Dawnstrider\",role=\"class\",x=0.4459,y=0.7656,faction=2,group=\"Shaman\"},",
+  " {map=1412,id=3066,name=\"Narm Skychaser\",role=\"class\",x=0.4740,y=0.6255,faction=2,group=\"Shaman\"},"
+]

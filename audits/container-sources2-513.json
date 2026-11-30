@@ -1,0 +1,211 @@
+[
+  {
+    "q": 947,
+    "i": 5271,
+    "obj": 11714,
+    "record": 381214,
+    "amount": 5,
+    "names": {
+      "Scaber Stalk": [
+        "https://guide.wow4ever.se/en/objects/11714",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.71139-loot.json",
+        "object:11714|spell:22810",
+        5
+      ]
+    ],
+    "name": "Scaber Stalk"
+  },
+  {
+    "q": 971,
+    "i": 5359,
+    "obj": 13949,
+    "record": 380712,
+    "amount": 1,
+    "names": {
+      "Pitted Iron Chest": [
+        "https://guide.wow4ever.se/en/objects/13949",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.71037-loot.json",
+        "object:13949|spell:6477|group",
+        1
+      ]
+    ],
+    "name": "Pitted Iron Chest"
+  },
+  {
+    "q": 1049,
+    "i": 5535,
+    "obj": 19283,
+    "record": 381129,
+    "amount": 1,
+    "names": {
+      "Compendium of the Fallen": [
+        "https://guide.wow4ever.se/en/objects/19283",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70888-loot.json",
+        "object:19283|spell:22810|group",
+        1
+      ],
+      [
+        "1.60.1.70959-loot.json",
+        "object:19283|spell:22810|group",
+        2
+      ]
+    ],
+    "name": "Compendium of the Fallen"
+  },
+  {
+    "q": 1160,
+    "i": 5861,
+    "obj": 20726,
+    "record": 381518,
+    "amount": 1,
+    "names": {
+      "Beginnings of the Undead Threat": [
+        "https://guide.wow4ever.se/en/objects/20726",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70888-loot.json",
+        "object:20726|spell:3365|group",
+        2
+      ]
+    ],
+    "name": "Beginnings of the Undead Threat"
+  },
+  {
+    "q": 1202,
+    "i": 5882,
+    "obj": 20925,
+    "record": 381626,
+    "amount": 1,
+    "names": {
+      "Captain's Footlocker": [
+        "https://guide.wow4ever.se/en/objects/20925",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70888-loot.json",
+        "object:20925|spell:22810",
+        1
+      ]
+    ],
+    "name": "Captain's Footlocker"
+  },
+  {
+    "q": 7839,
+    "i": 19033,
+    "obj": 179908,
+    "record": 384324,
+    "amount": 1,
+    "names": {
+      "Slagtree's Lost Tools": [
+        "https://guide.wow4ever.se/en/objects/179908",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70959-loot.json",
+        "object:179908|spell:22810|group",
+        1
+      ]
+    ],
+    "name": "Slagtree's Lost Tools"
+  },
+  {
+    "q": 7849,
+    "i": 19069,
+    "obj": 179915,
+    "record": 383844,
+    "amount": 1,
+    "names": {
+      "Pile of Skulls": [
+        "https://guide.wow4ever.se/en/objects/179915",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70959-loot.json",
+        "object:179915|spell:22810|group",
+        1
+      ],
+      [
+        "1.60.1.71139-loot.json",
+        "object:179915|spell:22810|group",
+        1
+      ]
+    ],
+    "name": "Pile of Skulls"
+  },
+  {
+    "q": 7849,
+    "i": 19070,
+    "obj": 179914,
+    "record": 383845,
+    "amount": 1,
+    "names": {
+      "Pile of Bones": [
+        "https://guide.wow4ever.se/en/objects/179914",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70959-loot.json",
+        "object:179914|spell:22810|group",
+        1
+      ],
+      [
+        "1.60.1.71139-loot.json",
+        "object:179914|spell:22810|group",
+        1
+      ]
+    ],
+    "name": "Pile of Bones"
+  },
+  {
+    "q": 7850,
+    "i": 19071,
+    "obj": 179922,
+    "record": 383874,
+    "amount": 10,
+    "names": {
+      "Vessel of Tainted Blood": [
+        "https://guide.wow4ever.se/en/objects/179922",
+        "documented Forever object identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70959-loot.json",
+        "object:179922|spell:22810|group",
+        10
+      ],
+      [
+        "1.60.1.71139-loot.json",
+        "object:179922|spell:22810|group",
+        10
+      ]
+    ],
+    "name": "Vessel of Tainted Blood"
+  }
+]

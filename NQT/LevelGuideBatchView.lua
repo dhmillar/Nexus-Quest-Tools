@@ -2,7 +2,7 @@
 -- Track click can call the existing Level Guide routing helpers.
 -- No movement, interaction, or native user-waypoint mutation.
 local _, AT=...
-local PAGE, CAP=8, 12
+local PAGE, CAP=8, 30
 local function ordinary(v) return not issecretvalue or not issecretvalue(v) end
 local function id(v) return ordinary(v) and type(v)=="number" and v>=1 and v<=2147483647 and v%1==0 end
 local function read(fn,...)
@@ -22,37 +22,32 @@ end
 local function safeTitle(s)
     return ordinary(s) and type(s)=="string" and s~="" and #s<256 and not s:find("[|%z\1-\31\127]") and s or nil
 end
+local function logCount(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=512 and v%1==0 end
 local function questlogSlots(Q)
-    local _,n=read(Q and Q.GetNumQuestLogEntries)
+    local entries,n=read(Q and Q.GetNumQuestLogEntries)
+    if not logCount(entries) and not logCount(n) then entries,n=read(_G.GetNumQuestLogEntries) end
     local ceiling=read(Q and Q.GetMaxNumQuestsCanAccept)
-    if type(n)=="number" and n%1==0 and n>=0 and id(ceiling) then return math.max(0,ceiling-n) end
-end
--- A discovery row can outlive a loading screen or phase change. A verified
--- eligible pickup in this pilot also needs a fresh unambiguous local offer.
-local function liveOffers(map)
-    if not id(map) then return {} end
-    local list=read(C_QuestLog and C_QuestLog.GetQuestsOnMap,map)
-    if type(list)~="table" then return {} end
-    local accepted,rejected={},{}
-    for _,entry in ipairs(list) do
-        if ordinary(entry) and type(entry)=="table" and id(entry.questID) then
-            local q=entry.questID
-            if ordinary(entry.isQuestStart) and entry.isQuestStart==true then
-                local usable=true
-                for _,key in ipairs({"isHidden","inProgress","isOnQuest","isAccountCompleted"}) do
-                    local v=entry[key]
-                    if not ordinary(v) or v~=nil and v~=false then usable=false;break end
-                end
-                local start=entry.startMapID
-                if not ordinary(start) or start~=nil and start~=map then usable=false end
-                if usable then accepted[q]=true else rejected[q]=true end
-            elseif not ordinary(entry.isQuestStart) then rejected[q]=true end
+    if not id(ceiling) then ceiling=read(Q and Q.GetMaxNumQuests) end
+    if not id(ceiling) or ceiling>512 then return end
+    -- The first return includes headings. Classic builds sometimes omit
+    -- the second return; count only readable, exact quest rows then.
+    if not logCount(n) and logCount(entries) then
+        local seen={};n=0
+        for i=1,entries do
+            local row=read(Q and Q.GetInfo,i)
+            if type(row)~="table" or not ordinary(row.isHeader) then return end
+            if row.isHeader~=true then
+                if not id(row.questID) or seen[row.questID] then return end
+                seen[row.questID]=true;n=n+1
+            end
         end
     end
-    for q in pairs(rejected) do accepted[q]=nil end
-    return accepted
+    if logCount(n) then return math.max(0,ceiling-n) end
 end
 local function dungeonKind(q,place)
+    -- The base census has already checked native/catalog classification.
+    -- Avoid asking every quest's live tag again on each event.
+    if place and (place.kind=="dungeon" or place.kind=="zone") then return place.kind=="dungeon" end
     if read(AT.IsForeverOutdoorQuest,q)==true then return false end
     local exact=read(AT.ForeverDungeonsForQuest,q)
     if type(exact)=="table" and #exact>0 then return true end
@@ -61,61 +56,71 @@ local function dungeonKind(q,place)
     local tag=read(C_QuestLog and C_QuestLog.GetQuestTagInfo,q)
     if type(tag)=="table" and ordinary(tag.tagID) and tag.tagID==dungeonTag
         or type(record)=="table" and record[4]==dungeonTag then return true end
-    if place and (place.kind=="dungeon" or place.kind=="zone") then return place.kind=="dungeon" end
 end
-local function gather(w,map,dungeons,offers)
+local function location(r)
+    return r and r.currentMap,r and r.currentPlaceID
+end
+local function hasOffer(q,placeID)
+    return q and q.confirmed and not q.held and q.status=="Pick up" and q.fits
+        and type(q.journeyOffers)=="table" and type(q.journeyOffers[placeID])=="string"
+end
+local function gather(w,map,placeID,dungeons)
     local byID,candidates={},{}
     for _,p in ipairs(w.result and w.result.places or {}) do
         for _,q in ipairs(p.quests or {}) do
-            if id(q.id) and (not byID[q.id] or p.map==map) then
-                byID[q.id]={q=q,place=p}
-            end
-        end
-    end
-    for _,p in ipairs(w.result and w.result.places or {}) do
-        if id(map) and p.map==map and (p.kind=="zone" or p.kind=="dungeon" and dungeons) then
-            for _,q in ipairs(p.quests or {}) do
-                local kind=id(q.id) and dungeonKind(q.id,p)
-                if id(q.id) and kind~=nil and (kind==false or dungeons) and q.confirmed
-                   and (q.held or q.status=="Pick up" and q.fits and offers[q.id])
-                   and not (q.held and w.hideHeld)
-                   and (not w.questKind or w.questKind==q.kind) then
-                    candidates[#candidates+1]=q.id
+            if id(q.id) then
+                local kind=dungeonKind(q.id,p)
+                local onMap=p.id==placeID or q.held and kind==false and q.journeyMap==map and id(map)
+                local offered=placeID and hasOffer(q,placeID)
+                local localAction=kind~=nil and (not kind or dungeons) and q.confirmed and (q.held and onMap or offered)
+                local previous=byID[q.id]
+                if not previous or localAction and not previous.localAction then
+                    byID[q.id]={q=q,place=p,localAction=localAction,offer=offered and true or false}
                 end
+                if localAction then candidates[#candidates+1]=q.id end
             end
         end
     end
     local ids,seen={},{}
-    for _,q in ipairs(candidates) do
-        if not seen[q] and #ids<CAP then ids[#ids+1]=q;seen[q]=true end
-    end
-    return byID,ids
-end
-local function facts(q, candidate, anchoredHere,offer)
-    local Q=C_QuestLog
-    local held=boolean(read(Q and Q.IsOnQuest,q))
-    local done=boolean(read(Q and Q.IsQuestFlaggedCompleted,q))
-    local ready=boolean(read(Q and Q.ReadyForTurnIn,q))
-    if held==true and ready==nil then
-        local complete=read(Q and Q.IsComplete,q)
-        if complete==true or complete==1 then ready=true end
-        local index=read(Q and Q.GetLogIndexForQuestID,q)
-        local data=id(index) and read(Q and Q.GetInfo,index)
-        if type(data)=="table" and ordinary(data.questID) and data.questID==q and ordinary(data.isComplete) then
-            if data.isComplete==true or data.isComplete==1 then ready=true
-            elseif ready==nil and data.isComplete==false then ready=false end
+    -- Keep hand-ins and current objectives in the plan even if the
+    -- separate Browse tabs default to hiding held quests.
+    local function add(priority)
+        for _,q in ipairs(candidates) do
+            if not seen[q] and #ids<CAP and byID[q].q.status==priority then ids[#ids+1]=q;seen[q]=true end
         end
     end
+    add("Turn in");add("In log");add("Pick up")
+    return byID,ids
+end
+local function facts(q,candidate,result,offered)
+    local Q=C_QuestLog
     local shown=candidate and candidate.q
     local place=candidate and candidate.place
+    local held=boolean(read(Q and Q.IsOnQuest,q))
+    -- A freshly enumerated exact log row is stronger than a missing or
+    -- stale negative IsOnQuest answer during login, events and reloads.
+    if shown and shown.held then held=true end
+    local done=result and result.completed and result.completed[q]
+    if done~=true then
+        local native=boolean(read(Q and Q.IsQuestFlaggedCompleted,q))
+        if native~=nil then done=native end
+        if read(_G.IsQuestFlaggedCompleted,q)==true then done=true end
+        if AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q]==true then done=true end
+    end
+    local ready
+    if held==true then
+        if read(AT.IsQuestReadyForTurnIn,q)==true or shown and shown.status=="Turn in" then ready=true
+        elseif shown and shown.held then ready=false
+        else ready=boolean(read(Q and Q.ReadyForTurnIn,q)) end
+    end
     local eligible,prerequisite
     local dungeon=dungeonKind(q,place)
     if dungeon==nil then held,ready=nil,nil end
-    if anchoredHere and offer and shown and shown.confirmed and shown.status=="Pick up" and shown.fits and held==false then
-        eligible=true -- confirmed native offer; catalog leads never assert eligibility
-        prerequisite=true
-    elseif read(Q and Q.IsQuestDisabledForSession,q)==true then eligible=false end
-    return {held=held,ready=ready,turnedIn=done,eligible=eligible,prerequisite=prerequisite,dungeon=dungeon,verifiedRoute=false}
+    if read(Q and Q.IsQuestDisabledForSession,q)==true then eligible=false
+    elseif offered and shown and held~=true and done~=true and dungeon~=nil then
+        held,done,eligible,prerequisite=false,false,true,true -- current exact offer, never a saved record or catalog lead
+    end
+    return {held=held,ready=ready,turnedIn=done,eligible=eligible,prerequisite=prerequisite,dungeon=dungeon}
 end
 local stages={
     turned_in="Turned in", skipped="Skipped", dungeon_opt_in="Dungeon opt-in is off",
@@ -128,21 +133,17 @@ local function bestAreas(w,currentMap,dungeons)
     local build=AT.BuildJourneyRecommendations
     if type(build)~="function" then return {} end
     local slots=questlogSlots(C_QuestLog)
-    local areas,cache={},{}
+    local areas={}
     for _,place in ipairs(w.result and w.result.places or {}) do
         if id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
             local quests,signals,lead={}, {},0
-            local offers
             for _,q in ipairs(place.quests or {}) do
-                if id(q.id) and not (q.held and w.hideHeld) and (not w.questKind or q.kind==w.questKind) then
+                if id(q.id) then
                     local group=dungeonKind(q.id,place)
                     if group~=nil and (not group or dungeons) and not (place.kind=="zone" and group==true) then
                         if q.confirmed and (q.held or q.status=="Pick up" and q.fits) then
-                            if not offers then
-                                if not cache[place.map] then cache[place.map]=liveOffers(place.map) end
-                                offers=cache[place.map]
-                            end
-                            local observed=facts(q.id,{q=q,place=place},true,offers[q.id])
+                            local offered=hasOffer(q,place.id)
+                            local observed=facts(q.id,{q=q,place=place},w.result,offered)
                             local pickup=q.status=="Pick up" and observed.held==false and observed.turnedIn==false
                                 and observed.eligible==true
                             local held=q.held and observed.held==true and observed.turnedIn~=true and observed.ready~=nil
@@ -151,7 +152,7 @@ local function bestAreas(w,currentMap,dungeons)
                                 for k,v in pairs(q) do row[k]=v end
                                 if held then row.status=observed.ready and "Turn in" or "In log" end
                                 quests[#quests+1]=row
-                                signals[q.id]={eligible=pickup and true or nil,offer=offers[q.id]==true,completed=observed.turnedIn}
+                                signals[q.id]={eligible=pickup and true or nil,offer=offered and true or false,completed=observed.turnedIn}
                             end
                         elseif q.status=="Recorded start" and not q.confirmed then lead=lead+1 end
                     end
@@ -213,7 +214,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     currentAction:SetWordWrap(false)
     local controls=CreateFrame("Frame",nil,frame)
     controls:SetPoint("TOPLEFT",14,-102)
-    controls:SetSize(820,25)
+    controls:SetSize(706,25)
     frame.rows={}
     local offset,revision=1,0
     local current,owner,notice
@@ -234,7 +235,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function resolve()
         local m,key=model(),characterKey()
-        if not m or not key then current,owner,offset,notice,dungeon=nil,nil,1,nil,false;return end
+        if not m then return end
+        if not key then
+            current,owner,offset,notice,dungeon=nil,nil,1,nil,false
+            return m,"local-preview",false
+        end
         if owner~=key then
             owner,current,offset,notice=key,nil,1,nil
             local c,all=records()
@@ -242,29 +247,29 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if c and saved then current=read(m.Restore,key,saved); if not current then notice="Saved plan could not be verified." end end
             dungeon=current and current.record.dungeons==true or false
         end
-        return m,key
+        return m,key,true
     end
     local function inputs()
-        local map=read(C_Map and C_Map.GetBestMapForUnit,"player")
-        local offers=liveOffers(map)
-        local b,ids=gather(w,map,dungeon,offers)
+        local map,placeID=location(w.result)
+        local b,ids=gather(w,map,placeID,dungeon)
         if id(map) and #ids>0 and AT.BuildJourneyRecommendations then
-            local localPlaces,evidence,wanted={},{},{}
+            local localPlaces,evidence,wanted,groups={},{},{},{}
             for _,q in ipairs(ids) do
                 wanted[q]=true
-                local f=facts(q,b[q],true,offers[q])
-                evidence[q]={completed=f.turnedIn,offer=offers[q]==true,eligible=f.eligible}
-            end
-            for _,place in ipairs(w.result and w.result.places or {}) do
-                if place.map==map then
-                    local copy={id=place.id,map=place.map,kind=place.kind,name=place.name,quests={}}
-                    for _,q in ipairs(place.quests or {}) do
-                        if wanted[q.id] then copy.quests[#copy.quests+1]=q end
-                    end
-                    localPlaces[#localPlaces+1]=copy
+                local source=b[q]
+                local f=facts(q,source,w.result,source.offer)
+                local place=source.place
+                local group=place.kind
+                local p=groups[group]
+                if not p then
+                    p={id=placeID or place.id,map=map,kind=group,name=place.name,quests={}}
+                    groups[group]=p
+                    localPlaces[#localPlaces+1]=p
                 end
+                p.quests[#p.quests+1]=source.q
+                evidence[q]={completed=f.turnedIn,offer=source.offer,eligible=f.eligible}
             end
-            local r=read(AT.BuildJourneyRecommendations,{places=localPlaces},{
+            local r=read(AT.BuildJourneyRecommendations,{places=localPlaces}, {
                 zoneID=map,dungeons=dungeon,freeSlots=questlogSlots(C_QuestLog),
                 faction=read(UnitFactionGroup,"player"),level=w.result and w.result.level,
                 strategy=w.journeyStrategy,signals=evidence,limit=CAP,
@@ -276,33 +281,37 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         order[#order+1]=q;added[q]=true
                     end
                 end
-                -- Core owns sequence weighting. Add nonactionable future
-                -- references only AFTER verified recommendations, no re-ranking.
                 for _,row in ipairs(r.actions or {}) do if wanted[row.id] then append(row.id) end end
                 for _,row in ipairs(r.blocked or {}) do if wanted[row.id] then append(row.id) end end
                 for _,q in ipairs(ids) do append(q) end
                 for _,step in ipairs(r.sequence and r.sequence.steps or {}) do
-                    if step.previewOnly and id(step.id) and not added[step.id] then
-                        local f=facts(step.id,b[step.id],true,offers[step.id])
-                        if not (w.hideHeld and f.held==true) then append(step.id) end
-                    end
+                    if step.previewOnly and id(step.id) and not added[step.id] then append(step.id) end
                 end
                 ids=order
             end
         end
-        return map,b,ids,offers
+        return map,b,ids
     end
-    local function live(map,by,offers,session)
+    local function live(map,by,session)
         local state={}
         if session then
             local here=map==session.record.map
-            for _,q in ipairs(session.record.ids) do state[q]=facts(q,by[q],here,offers[q]) end
+            for _,q in ipairs(session.record.ids) do
+                local source=by[q]
+                state[q]=facts(q,source,w.result,here and source and source.offer)
+            end
             local slots=questlogSlots(C_QuestLog)
             local full
             if slots~=nil then full=slots==0 end
             return state,{logFull=full,dungeons=dungeon}
         end
         return state,{}
+    end
+    local function refreshEvidence()
+        local result=read(AT.BuildLevelGuide,nil,w.size)
+        if type(result)~="table" then return false end
+        w.result=result
+        return true
     end
     local function preview(m,key,map,ids)
         if current then return current end
@@ -311,9 +320,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local function track(qid)
         local m,key=resolve()
         if not m or not key or not id(qid) then return end
-        local map,by,ids,offers=inputs()
+        if not refreshEvidence() then notice="Quest information is still loading.";frame:Update();return end
+        local map,by,ids=inputs()
         local session=preview(m,key,map,ids)
-        local obs,env=live(map,by,offers,session)
+        local obs,env=live(map,by,session)
         local snap=session and read(m.Reconcile,session,obs,env)
         local chosen
         if snap and snap.active then
@@ -329,10 +339,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame:Update()
     end
     local function change(op,q)
-        local m,key=resolve()
-        if not m or not key then return end
-        local map,by,ids,offers=inputs()
-        local obs,env=live(map,by,offers,current)
+        local m,key,canSave=resolve()
+        if not m or not canSave then return end
+        if op~="end" and not refreshEvidence() then notice="Quest information is still loading.";frame:Update();return end
+        local map,by,ids=inputs()
+        local obs,env=live(map,by,current)
         local updated
         if op=="build" then
             if not id(map) or #ids==0 then notice="No verified local candidates meet the current filters.";frame:Update();return end
@@ -355,25 +366,37 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         else notice="The plan could not be changed." end
         frame:Update()
     end
-    frame.start=theme.button(controls,"Build journey",104,21,0,0,function()change("build")end)
-    frame.resume=theme.button(controls,"Resume",85,21,109,0,function()change("resume")end)
-    frame.finish=theme.button(controls,"End journey",94,21,199,0,function()change("end")end)
-    frame.dungeon=theme.button(controls,"Dungeons: off",132,21,298,0,function()
+    frame.start=theme.button(controls,"Build journey",107,21,0,0,function()change("build")end)
+    frame.resume=theme.button(controls,"Resume",70,21,112,0,function()change("resume")end)
+    frame.finish=theme.button(controls,"End journey",82,21,187,0,function()change("end")end)
+    frame.dungeon=theme.button(controls,"Dungeons: off",106,21,274,0,function()
         if resolve() then dungeon=not dungeon;frame:Update() end
     end)
-    frame.prev=theme.button(controls,"Prev",54,21,461,0,function()offset=math.max(1,offset-PAGE);frame:Update()end)
-    frame.nextPage=theme.button(controls,"Next",54,21,519,0,function()offset=offset+PAGE;frame:Update()end)
-    frame.strategy=theme.button(controls,"Plan: Balanced",105,21,585,0,function()
+    frame.prev=theme.button(controls,"Prev",42,21,595,0,function()offset=math.max(1,offset-PAGE);frame:Update()end)
+    frame.nextPage=theme.button(controls,"Next",42,21,642,0,function()offset=offset+PAGE;frame:Update()end)
+    frame.strategy=theme.button(controls,"Plan: Balanced",105,21,385,0,function()
         w.journeyStrategy=w.journeyStrategy=="quick" and "experience" or w.journeyStrategy=="experience" and "balanced" or "quick"
         frame:Update()
     end)
-    frame.bestAreas=theme.button(controls,"Best areas",105,21,704,0,function()
+    frame.bestAreas=theme.button(controls,"Best areas",94,21,495,0,function()
         frame.areaPicker:Show();frame:Update()
     end)
     frame.trackNext=theme.button(frame,"Track next",95,22,0,0,function()
         if frame.nextQuest then track(frame.nextQuest) end
     end)
     frame.trackNext:ClearAllPoints();frame.trackNext:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
+    frame.mapNext=theme.button(frame,"View map",88,22,0,0,function()
+        local q=frame.nextRecord
+        if q then read(AT.ViewLevelGuideJourneyStep,q,frame.nextStatus) end
+    end)
+    frame.mapNext:ClearAllPoints();frame.mapNext:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
+    frame.browseCurrent=theme.button(frame,"Browse zone",95,22,0,0,function()
+        local _,area=location(w.result)
+        for _,p in ipairs(w.result and w.result.places or {}) do
+            if p.id==area and w.ShowJourneyAreaInBrowser then w.ShowJourneyAreaInBrowser(p);return end
+        end
+    end)
+    frame.browseCurrent:ClearAllPoints();frame.browseCurrent:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
     for i=1,PAGE do
         local row=CreateFrame("Frame",nil,frame)
         row:SetPoint("TOPLEFT",14,-138-(i-1)*29)
@@ -390,6 +413,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if row.info and row.info.actionable then track(row.info.id) end
         end)
         row.track:ClearAllPoints();row.track:SetPoint("RIGHT",row,"RIGHT",-80,0)
+        row.map=theme.button(row,"Map",52,20,0,0,function()
+            if row.info and row.record then read(AT.ViewLevelGuideJourneyStep,row.record,row.info.status) end
+        end)
+        row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-157,0)
         frame.rows[i]=row
     end
     local areaPicker=CreateFrame("Frame",nil,frame)
@@ -437,8 +464,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end)
     chooseAreas:ClearAllPoints();chooseAreas:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",14,9)
     areaPicker:Hide()
+    local browseArea=theme.button(areaPicker,"Browse area",95,21,0,0,function()
+        if areaChoice and w.ShowJourneyAreaInBrowser then w.ShowJourneyAreaInBrowser(areaChoice) end
+    end)
+    browseArea:ClearAllPoints();browseArea:SetPoint("LEFT",chooseAreas,"RIGHT",6,0)
     local function updateAreas()
-        local currentMap=read(C_Map and C_Map.GetBestMapForUnit,"player")
+        local currentMap=location(w.result)
         local areas=bestAreas(w,currentMap,dungeon)
         local selected
         if areaChoice then
@@ -458,7 +489,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or "Options are independent. Confirmed counts reflect current game evidence; estimates are labeled."))
         local maxPage=math.max(1,math.ceil(#output/PAGE))
         areaPage=math.min(areaPage,maxPage)
-        pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage);chooseAreas:SetShown(selected~=nil)
+        pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage);chooseAreas:SetShown(selected~=nil);browseArea:SetShown(selected~=nil)
         for i,row in ipairs(list) do
             local item=output[(areaPage-1)*PAGE+i]
             row.area=selected or item
@@ -490,10 +521,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     function frame:Update()
         if areaPicker:IsShown() then updateAreas();return end
-        local m,key=resolve()
-        local map,by,ids,offers=inputs()
+        local m,key,canSave=resolve()
+        local map,by,ids=inputs()
         local session=preview(m,key,map,ids)
-        local obs,env=live(map,by,offers,session)
+        local obs,env=live(map,by,session)
         local snap=session and read(m.Reconcile,session,obs,env)
         local count=snap and #snap.rows or 0
         if offset>count then offset=math.max(1,1+PAGE*math.floor(math.max(0,count-1)/PAGE)) end
@@ -502,16 +533,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local name=type(place)=="table" and safeTitle(place.name)
         if not name and anchored then name="map "..anchored end
         local quantities=snap and snap.counts or {}
-        overview:SetText(not key and "Character identity cannot be verified."
-            or snap and ("%s: %s | %d turned in | %d skipped | Rows %d-%d of %d"):format(current and "Journey" or "Preview",name,quantities.turned_in or 0,quantities.skipped or 0,offset,math.min(count,offset+PAGE-1),count)
-            or ("%d verified local candidates. Build a plan when ready."):format(#ids))
+        overview:SetText(snap and ("%s: %s | %d turned in | %d skipped | Rows %d-%d of %d"):format(current and "Journey" or "Preview",name or "Current location",quantities.turned_in or 0,quantities.skipped or 0,offset,math.min(count,offset+PAGE-1),count)
+            or not id(map) and "Current area cannot be verified yet. Browse available areas."
+            or ("%d confirmed local quests. Choose Best areas to compare other zones."):format(#ids))
         local nextQuest=snap and snap.nextQuest
         frame.nextQuest=nextQuest
         local nextStatus,nextState,nextDetail
+        frame.nextRecord,frame.nextStatus=nil,nil
         for _,r in ipairs(snap and snap.rows or {}) do
             if r.id==nextQuest then
                 nextStatus=stages[r.status]
                 local q=by[r.id] and by[r.id].q
+                frame.nextRecord,frame.nextStatus=q,r.status
                 nextState=q and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
                 local giver=q and q.giver
                 if r.status=="pick_up" and giver and safeTitle(giver.name) then
@@ -529,22 +562,27 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         nextLine:SetText(nextTitle and "Next Action: "..(nextStatus or "Review").." - "..nextTitle
             or snap and not snap.active and "Resume to check current objectives and turn-ins."
             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."
-            or (w.hideHeld and "Uncheck In Quest Log to include held objectives and turn-ins." or "No actionable step confirmed."))
+            or snap and (quantities.capacity_unknown or 0)>0 and "Verified offers found. Check your quest-log space before picking them up."
+            or "No local quest action confirmed. Browse recorded starts or compare areas.")
         nextLine:SetWidth(math.max(250,canvas:GetWidth()-165))
         nextLine:SetWordWrap(false)
         currentAction:SetWidth(math.max(250,canvas:GetWidth()-85))
         currentAction:SetText(nextDetail or "")
-        frame.trackNext:SetShown(nextState=="available" or nextState=="active")
+        local showTrack=nextState=="available" or nextState=="active"
+        frame.trackNext:SetShown(showTrack)
+        frame.mapNext:SetShown(not showTrack and frame.nextRecord~=nil)
+        frame.browseCurrent:SetShown(nextQuest==nil and id(map))
         frame.trackNext.caption:SetText(nextState=="active" and "Tracking" or "Track next")
         hint:SetText(not m and "Journey is unavailable." or notice or anchored and map~=anchored and
             "Location changed. Rebuild explicitly to plan here; the current plan stays saved."
             or nextTitle and nextState=="waypoint" and "Your map pin has priority; the guide will not replace it."
             or nextTitle and nextState=="other" and "Another quest is already tracked; the guide will not replace it."
             or nextTitle and nextState~="available" and nextState~="active" and "No verified available route for the next step."
+            or not canSave and "Preview works now. Saving resumes when character information is available."
             or current and "Tracking is optional. This guide never accepts or turns in quests."
-            or "Preview only until you build the journey. Track can be used independently.")
+            or "Preview works without a saved plan. Build journey to keep your steps.")
         frame.start.caption:SetText(current and "Rebuild journey" or "Build journey")
-        frame.start:SetShown(m~=nil and key~=nil)
+        frame.start:SetShown(canSave and #ids>0)
         frame.resume:SetShown(current~=nil and snap~=nil and not snap.active)
         frame.finish:SetShown(current~=nil)
         frame.dungeon:SetShown(m~=nil and key~=nil)
@@ -556,13 +594,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             row.info=r;row:SetShown(r~=nil)
             if r then
                 local q=by[r.id] and by[r.id].q
+                row.record=q
                 local n=q and safeTitle(q.name) or safeTitle(read(C_QuestLog and C_QuestLog.GetTitleForQuestID,r.id)) or "Quest #"..r.id
                 row.text:SetText(("%02d  %s  |  %s"):format(offset+i-1,n,stages[r.status] or "Can't verify"))
-                row.text:SetWidth(math.max(120,canvas:GetWidth()-225))
+                row.text:SetWidth(math.max(120,canvas:GetWidth()-256))
                 row.text:SetWordWrap(false)
                 local trackState=snap.active and r.actionable and q and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
                 row.track:SetShown(trackState=="available" or trackState=="active")
                 row.track.caption:SetText(trackState=="active" and "Tracking" or "Track")
+                row.map:SetShown(q~=nil and r.status~="turned_in" and r.status~="skipped" and
+                    (id(q.journeyMap) or q.giver and id(q.giver.map)))
                 row.skip:SetShown(current~=nil and snap.active and r.status~="turned_in")
                 row.skip.caption:SetText(r.status=="skipped" and "Undo skip" or "Skip")
             end

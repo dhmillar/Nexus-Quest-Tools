@@ -661,8 +661,14 @@ local function manualEligible(id, fromMap)
         or not validID(id) or AT.IsQuestExcluded(id) then return false end
 
     local native=call(Q.IsOnQuest,id)
-    if native~=nil then return native==true end
-    if validID(call(Q.GetLogIndexForQuestID,id)) then return true end
+    if native==true then return true end
+    local index=call(Q.GetLogIndexForQuestID,id)
+    if validID(index) then
+        if native==nil then return true end
+        local current=call(Q.GetInfo,index)
+        if field(current,"questID")==id and not field(current,"isHeader") and not field(current,"isHidden") then return true end
+    end
+    if native~=nil then return false end
     local shown=call(Q.GetNumQuestLogEntries)
     for i=1,finite(shown) and math.min(shown,1000) or 0 do
         local info=call(Q.GetInfo,i)

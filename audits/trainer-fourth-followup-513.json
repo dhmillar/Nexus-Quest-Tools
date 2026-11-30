@@ -1,0 +1,40 @@
+[
+  {
+    "zone": "Mulgore",
+    "map": 1412,
+    "id": 267332,
+    "name": "Garan Sunstrider",
+    "title": "<Junior Herbalism Trainer>",
+    "x": 44.1,
+    "y": 78.0,
+    "side": "Horde",
+    "category": "profession",
+    "specialty": "herbalism",
+    "corroboration": [],
+    "secondSource": "https://www.icy-veins.com/wow-forever/herbalism-leveling-guide ; https://guide.wow4ever.se/en/npc/267332",
+    "secondSample": [
+      44.2,
+      77.8
+    ],
+    "faction": 2
+  },
+  {
+    "zone": "Stormwind City",
+    "map": 1453,
+    "id": 273077,
+    "name": "Judith Carol",
+    "title": "<Cooking Trainer>",
+    "x": 78.3,
+    "y": 53.0,
+    "side": "Alliance",
+    "category": "profession",
+    "specialty": "cooking",
+    "corroboration": [],
+    "secondSource": "https://pullcall.com/forever/db/npc/273077-judith-carol ; https://guide.wow4ever.se/en/npc/273077",
+    "secondSample": [
+      78.0,
+      53.0
+    ],
+    "faction": 1
+  }
+]

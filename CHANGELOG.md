@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.513 - 2026-11-30
+
+- Rebuild the Level Guide Journey workflow to show held objectives and turn-ins on open, use verified local pickup offers, and protect manual navigation. Add 16 verified trainer listings and 18 quest-item source labels.
+
 ## 1.5.512 - 2026-11-30
 
 - Add 19 verified trainer listings, fix 11 quest objective and loot-source entries, restore tested routes to Maruke and the Shrine of Remulos, and restore the verified Southern Watch hostile approach guard.

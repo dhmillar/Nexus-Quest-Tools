@@ -6313,6 +6313,23 @@ db.ObservedTurnInNames={
 -- Verified object labels, never a drop rate, exact spawn or targetable NPC.
 db.WitnessedObjectPickups={
  -- Exact quest item / named object joins, Efficient Games CC BY 4.0. Labels, not rates.
+ [92519]={[278462]={667686,"Packaged Tonics"}},
+ [95204]={[275521]={614679,"Crest of Lordaeron"}},
+ [96139]={[281046]={673515,"Memory of Valor"}},
+ [96776]={[277140]={660652,"Shard of Pure Light"}},
+ [96987]={[275996]={656681,"Dalaran Tome"}},
+ [98387]={[280839]={673385,"Blackrock Supplies"}},
+ [98424]={[281035]={673494,"Shredder Operation Instructions"},[281036]={673496,"Barrens Operations Best Practices"},[281037]={673497,"One \"Gerenzo\", of Stonetalon"}},
+ -- Exact quest item / named object joins, Efficient Games CC BY 4.0. Labels, not rates.
+ [947]={[5271]={11714,"Scaber Stalk"}},
+ [971]={[5359]={13949,"Pitted Iron Chest"}},
+ [1049]={[5535]={19283,"Compendium of the Fallen"}},
+ [1160]={[5861]={20726,"Beginnings of the Undead Threat"}},
+ [1202]={[5882]={20925,"Captain's Footlocker"}},
+ [7839]={[19033]={179908,"Slagtree's Lost Tools"}},
+ [7849]={[19069]={179915,"Pile of Skulls"},[19070]={179914,"Pile of Bones"}},
+ [7850]={[19071]={179922,"Vessel of Tainted Blood"}},
+ -- Exact quest item / named object joins, Efficient Games CC BY 4.0. Labels, not rates.
  [70]={[910]={1560,"Storage Chest"}},
  [78]={[921]={1562,"Marshal Haggard's Chest"}},
  [134]={[1349]={119,"Abercrombie's Crate"}},

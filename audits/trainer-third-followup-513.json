@@ -1,0 +1,268 @@
+[
+  {
+    "zone": "Ironforge",
+    "map": 1455,
+    "id": 5173,
+    "name": "Alexander Calder",
+    "title": "<Warlock Trainer>",
+    "x": 50.1,
+    "y": 7.5,
+    "side": "Alliance",
+    "category": "class",
+    "specialty": "warlock",
+    "corroboration": [],
+    "secondSource": "https://urgametips.com/wow-forever/zones/ironforge/map/",
+    "secondSample": [
+      50.2,
+      7.6
+    ],
+    "faction": 1
+  },
+  {
+    "zone": "Ironforge",
+    "map": 1455,
+    "id": 5148,
+    "name": "Beldruk Doombrow",
+    "title": "<Paladin Trainer>",
+    "x": 24.6,
+    "y": 4.5,
+    "side": "Alliance",
+    "category": "class",
+    "specialty": "paladin",
+    "corroboration": [],
+    "secondSource": "https://urgametips.com/wow-forever/zones/ironforge/map/",
+    "secondSample": [
+      24.8,
+      4.4
+    ],
+    "faction": 1
+  },
+  {
+    "zone": "Ironforge",
+    "map": 1455,
+    "id": 5114,
+    "name": "Bilban Tosslespanner",
+    "title": "<Warrior Trainer>",
+    "x": 65.9,
+    "y": 88.4,
+    "side": "Alliance",
+    "category": "class",
+    "specialty": "warrior",
+    "corroboration": [],
+    "secondSource": "https://urgametips.com/wow-forever/zones/ironforge/map/",
+    "secondSample": [
+      66.2,
+      88.6
+    ],
+    "faction": 1
+  },
+  {
+    "zone": "Ironforge",
+    "map": 1455,
+    "id": 5142,
+    "name": "Braenna Flintcrag",
+    "title": "<Priest Trainer>",
+    "x": 24.4,
+    "y": 9.2,
+    "side": "Alliance",
+    "category": "class",
+    "specialty": "priest",
+    "corroboration": [],
+    "secondSource": "https://urgametips.com/wow-forever/zones/ironforge/map/",
+    "secondSample": [
+      24.4,
+      9
+    ],
+    "faction": 1
+  },
+  {
+    "zone": "Ironforge",
+    "map": 1455,
+    "id": 5149,
+    "name": "Brandur Ironhammer",
+    "title": "<Paladin Trainer>",
+    "x": 23.1,
+    "y": 6.1,
+    "side": "Alliance",
+    "category": "class",
+    "specialty": "paladin",
+    "corroboration": [],
+    "secondSource": "https://urgametips.com/wow-forever/zones/ironforge/map/",
+    "secondSample": [
+      23.4,
+      6.2
+    ],
+    "faction": 1
+  },
+  {
+    "zone": "Ironforge",
+    "map": 1455,
+    "id": 5172,
+    "name": "Briarthorn",
+    "title": "<Warlock Trainer>",
+    "x": 50.4,
+    "y": 5.7,
+    "side": "Alliance",
+    "category": "class",
+    "specialty": "warlock",
+    "corroboration": [],
+    "secondSource": "https://urgametips.com/wow-forever/zones/ironforge/map/",
+    "secondSample": [
+      50.2,
+      5.4
+    ],
+    "faction": 1
+  },
+  {
+    "zone": "Ironforge",
+    "map": 1455,
+    "id": 5115,
+    "name": "Daera Brightspear",
+    "title": "<Hunter Trainer>",
+    "x": 71.0,
+    "y": 89.8,
+    "side": "Alliance",
+    "category": "class",
+    "specialty": "hunter",
+    "corroboration": [],
+    "secondSource": "https://urgametips.com/wow-forever/zones/ironforge/map/",
+    "secondSample": [
+      71,
+      90
+    ],
+    "faction": 1
+  },
+  {
+    "zone": "Ironforge",
+    "map": 1455,
+    "id": 5167,
+    "name": "Fenthwick",
+    "title": "<Rogue Trainer>",
+    "x": 51.5,
+    "y": 15.3,
+    "side": "Alliance",
+    "category": "class",
+    "specialty": "rogue",
+    "corroboration": [],
+    "secondSource": "https://urgametips.com/wow-forever/zones/ironforge/map/",
+    "secondSample": [
+      51.4,
+      15
+    ],
+    "faction": 1
+  },
+  {
+    "zone": "Ironforge",
+    "map": 1455,
+    "id": 4254,
+    "name": "Geofram Bouldertoe",
+    "title": "<Mining Trainer>",
+    "x": 50.0,
+    "y": 26.3,
+    "side": "Alliance",
+    "category": "profession",
+    "specialty": "mining",
+    "corroboration": [],
+    "secondSource": "https://pd.zroot.it/forever/npcs/4254 ; https://www.foreverdb.app/en/forever/npcs/4254/geofram-bouldertoe",
+    "secondSample": [
+      50,
+      26.3
+    ],
+    "faction": 1
+  },
+  {
+    "zone": "Mulgore",
+    "map": 1412,
+    "id": 3060,
+    "name": "Gart Mistrunner",
+    "title": "<Druid Trainer>",
+    "x": 44.7,
+    "y": 76.6,
+    "side": "Horde",
+    "category": "class",
+    "specialty": "druid",
+    "corroboration": [],
+    "secondSource": "https://urgametips.com/wow-forever/zones/mulgore/map/",
+    "secondSample": [
+      44.6,
+      76.6
+    ],
+    "faction": 2
+  },
+  {
+    "zone": "Mulgore",
+    "map": 1412,
+    "id": 3064,
+    "name": "Gennia Runetotem",
+    "title": "<Druid Trainer>",
+    "x": 47.5,
+    "y": 63.0,
+    "side": "Horde",
+    "category": "class",
+    "specialty": "druid",
+    "corroboration": [],
+    "secondSource": "https://urgametips.com/wow-forever/zones/mulgore/map/",
+    "secondSample": [
+      47.4,
+      62.8
+    ],
+    "faction": 2
+  },
+  {
+    "zone": "Mulgore",
+    "map": 1412,
+    "id": 3059,
+    "name": "Harutt Thunderhorn",
+    "title": "<Warrior Trainer>",
+    "x": 43.8,
+    "y": 76.7,
+    "side": "Horde",
+    "category": "class",
+    "specialty": "warrior",
+    "corroboration": [],
+    "secondSource": "https://urgametips.com/wow-forever/zones/mulgore/map/",
+    "secondSample": [
+      43.8,
+      76.6
+    ],
+    "faction": 2
+  },
+  {
+    "zone": "Mulgore",
+    "map": 1412,
+    "id": 3062,
+    "name": "Meela Dawnstrider",
+    "title": "<Shaman Trainer>",
+    "x": 44.6,
+    "y": 76.6,
+    "side": "Horde",
+    "category": "class",
+    "specialty": "shaman",
+    "corroboration": [],
+    "secondSource": "https://urgametips.com/wow-forever/zones/mulgore/map/",
+    "secondSample": [
+      44.6,
+      76.6
+    ],
+    "faction": 2
+  },
+  {
+    "zone": "Mulgore",
+    "map": 1412,
+    "id": 3066,
+    "name": "Narm Skychaser",
+    "title": "<Shaman Trainer>",
+    "x": 47.4,
+    "y": 62.5,
+    "side": "Horde",
+    "category": "class",
+    "specialty": "shaman",
+    "corroboration": [],
+    "secondSource": "https://urgametips.com/wow-forever/zones/mulgore/map/",
+    "secondSample": [
+      47.4,
+      62.6
+    ],
+    "faction": 2
+  }
+]

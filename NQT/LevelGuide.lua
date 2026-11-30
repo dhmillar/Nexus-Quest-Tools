@@ -380,7 +380,7 @@ local function mapSet()
             end
         end
     end
-    return places,zones,categories,dungeonAreas,dungeons,map,areasByName,dungeonMaps
+    return places,zones,categories,dungeonAreas,dungeons,map,areasByName,dungeonMaps,current
 end
 -- Rank Quest's geography census is intentionally independent of For You:
 -- a pickup need not be available right now to count toward zone completion.
@@ -618,8 +618,11 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
     end
     local data=AT.ForeverLevelGuideQuests or {}
-    local places,zones,categories,dungeonAreas,dungeons,current,areaNames,dungeonMaps=mapSet()
+    local places,zones,categories,dungeonAreas,dungeons,current,areaNames,dungeonMaps,rawCurrent=mapSet()
+    local currentArea=current and zones[current] or rawCurrent and (zones[rawCurrent] or dungeonMaps[rawCurrent])
+    local currentMap=current or currentArea and (currentArea.artMap or currentArea.map)
     local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
+    local offerEvidence={}
     local db=AT.NQTDB or {}
     local strictChains=db.RecordedStartPrerequisites or {}
     local documentedChains=db.GuideChainPredecessors or {}
@@ -633,10 +636,15 @@ function AT.BuildLevelGuide(playerLevel,size)
         completed[q]=result
         return result
     end
-    local function pin(q,p,seen)
+    local function pin(q,p,seen,source)
         if not positive(q) or not p then return end
         if seen[q]==nil then seen[q]={} end
         seen[q][p.id]=p
+        if source and seen==live then
+            local byPlace=offerEvidence[q] or {}
+            offerEvidence[q]=byPlace
+            byPlace[p.id]=source
+        end
         candidates[q]=true
     end
     local observedStarts,gossipOffers,blockedStarts={},{},{}
@@ -645,20 +653,19 @@ function AT.BuildLevelGuide(playerLevel,size)
         for _,v in ipairs(list) do
             local q=field(v,"questID")
             local actual=field(v,"startMapID")
-            if positive(q) and field(v,"isQuestStart")==true
-                and (not positive(actual) or actual==p.map)
-                and (field(v,"isHidden")==true or field(v,"inProgress")==true
-                    or field(v,"isOnQuest")==true or field(v,"isAccountCompleted")==true) then
-                blockedStarts[q]=true
+            local localMap=not positive(actual) or actual==p.map or actual==nativeMap
+            local valid=field(v,"isQuestStart")==true and localMap
+            if valid then
+                for _,k in ipairs({"startMapID","isHidden","inProgress","isOnQuest","isAccountCompleted"}) do
+                    if not plain(v[k]) or k~="startMapID" and v[k]~=nil and v[k]~=false then valid=false;break end
+                end
+                if not valid and positive(q) then blockedStarts[q]=true end
             end
-            if field(v,"isQuestStart")==true and field(v,"isHidden")~=true and field(v,"inProgress")~=true
-                and field(v,"isOnQuest")~=true and field(v,"isAccountCompleted")~=true
-                and (not positive(actual) or actual==p.map)
-                and (not questLines or positive(actual)) then
-                pin(q,p,live)
+            if valid and (not questLines or positive(actual)) then
+                pin(q,p,live,questLines and "quest_line" or "map_offer")
                 local x,y=field(v,"x"),field(v,"y")
                 if positive(q) and positive(nativeMap) and validPoint(x,y) and not nativeStarts[q] then
-                    nativeStarts[q]={map=nativeMap,x=x,y=y,name=field(v,"questGiverName")}
+                    nativeStarts[q]={map=nativeMap,x=x,y=y,name=field(v,"questGiverName"),nativeStart=true}
                 end
             end
         end
@@ -675,17 +682,18 @@ function AT.BuildLevelGuide(playerLevel,size)
     -- a server offer; availability can change after acceptance or phasing.
     local gossip = _G.GossipFrame
     if safe(gossip and gossip.IsShown,gossip)==true then
-        local area=zones[outdoor(current) or current] or dungeonMaps[current]
+        local area=currentArea
         local npcName=safe(UnitName,"npc")
         if area and validName(npcName) then
             local offers=safe(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
             for _,entry in ipairs(type(offers)=="table" and offers or {}) do
                 local id=field(entry,"questID")
-                if positive(id) and (field(entry,"isIgnored")==true or field(entry,"isTrivial")==true) then
+                local readable=positive(id) and plain(entry.isIgnored) and plain(entry.isTrivial)
+                if positive(id) and (not readable or field(entry,"isIgnored")==true or field(entry,"isTrivial")==true) then
                     blockedStarts[id]=true
                 end
-                if positive(id) and field(entry,"isIgnored")~=true and field(entry,"isTrivial")~=true then
-                    pin(id,area,live)
+                if readable and field(entry,"isIgnored")~=true and field(entry,"isTrivial")~=true then
+                    pin(id,area,live,"gossip")
                     gossipOffers[id]={level=field(entry,"questLevel"),title=field(entry,"title"),name=npcName}
                 end
             end
@@ -695,7 +703,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     -- panel instead of GossipFrame. Require the actual visible panel; a
     -- hidden dialog, stale list, or similar title is not pickup evidence.
     local greeting=_G.QuestFrameGreetingPanel
-    local area=zones[outdoor(current) or current] or dungeonMaps[current]
+    local area=currentArea
     if area and safe(greeting and greeting.IsVisible,greeting)==true and type(GetAvailableQuestInfo)=="function" then
         local npcName=safe(UnitName,"questnpc")
         local count=safe(GetNumAvailableQuests)
@@ -706,7 +714,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if trivial==true or trivial==1 then
                         blockedStarts[id]=true
                     elseif trivial==false or trivial==0 then
-                        pin(id,area,live)
+                        pin(id,area,live,"greeting")
                         -- The client offer names the giver but does not verify a map point.
                         gossipOffers[id]=gossipOffers[id] or {title=safe(GetAvailableTitle,i),name=npcName}
                     end
@@ -740,9 +748,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
     end
     local maxEntries=safe(Q and Q.GetNumQuestLogEntries)
+    if not number(maxEntries) then maxEntries=safe(_G.GetNumQuestLogEntries) end
     if positive(maxEntries) then
         for i=1,min(512,maxEntries) do
-            local v=safe(Q.GetInfo,i);local q=field(v,"questID")
+            local v=safe(Q and Q.GetInfo,i);local q=field(v,"questID")
             if positive(q) and field(v,"isHidden")~=true and field(v,"isHeader")~=true then
                 held[q]=held[q] or {title=field(v,"title"),level=field(v,"level")}
                 candidates[q]=true
@@ -899,7 +908,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 -- An in-person offer can override incomplete local history; a map preview cannot.
                 local liveOffer=liveStart and canConsider and (strictReady or gossipOffer~=nil) and not blockedStarts[q]
                 local recordedGiver
-                if not (h or liveOffer or blockedStarts[q] or pendingChain) and isDone==false and d and plausible and canOffer
+                if not (h or liveOffer or blockedStarts[q] or pendingChain) and isDone~=true and d and plausible and canOffer
                     and side>0 and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true then
                     -- The client often supplies no POIs for an unloaded map.
                     -- Require a faction-compatible, exact Forever start, not
@@ -918,7 +927,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     and d and plausible and pendingChain and canConsider and side>0
                     and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true
                 if isDone~=true and (h or liveOffer or recordedGiver or locked) then
-                    local status=h and ((ready[q] or safe(Q and Q.ReadyForTurnIn,q)==true) and "Turn in" or "In log")
+                    local status=h and ((ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true or safe(Q and Q.ReadyForTurnIn,q)==true) and "Turn in" or "In log")
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
                     local qname=h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
@@ -928,6 +937,22 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
                     if not h then score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
                     score.held=h~=nil
+                    score.journeyOffers=liveOffer and offerEvidence[q] or nil
+                    if score.held and p.kind=="zone" then
+                        local liveMap=field(h,"destination") or safe(Q and Q.GetQuestUiMapID,q,false)
+                        score.journeyMap=outdoor(liveMap) or positive(liveMap) and zones[liveMap] and liveMap or p.map
+                    else score.journeyMap=p.map end
+                    -- An exact local start pin is usable even when the active
+                    -- game does not name its actor. Browser lead pins remain separate.
+                    if not h and score.journeyOffers and nativeStarts[q] then
+                        local details=nativeStarts[q]
+                        if not score.giver or not score.giver.mapFit and details.map==p.map then
+                            local prior=score.giver
+                            if not details.name and prior and prior.map==details.map and validPoint(prior.x,prior.y)
+                                and abs(prior.x-details.x)+abs(prior.y-details.y)<.006 then details.name=prior.name end
+                            score.giver=details
+                        end
+                    end
                     if gossipOffer and not nativeStarts[q] and (not score.giver
                         or not validName(score.giver.name) or lower(score.giver.name)~=lower(gossipOffer.name)) then
                         -- Gossip proves this actor is offering the quest, but
@@ -1039,7 +1064,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         for _,q in ipairs(p.quests) do normalize(q) end
         for _,q in ipairs(p.lockedChains or {}) do normalize(q) end
         p.lowDrops=0
-        p.here=p.map==current
+        p.here=currentArea and p.id==currentArea.id or p.map==current
         p.inBand=not p.lo or level>=p.lo and level<=p.hi
         table.sort(p.quests,better)
         for _,q in ipairs(p.quests) do
@@ -1070,7 +1095,8 @@ function AT.BuildLevelGuide(playerLevel,size)
         if a.here~=b.here then return a.here end
         return a.name<b.name
     end)
-    return {level=level,size=size,places=places}
+    return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
+        completed=completed,historyLoaded=historyLoaded}
 end
 
 
@@ -1527,98 +1553,125 @@ end
 -- Held-step tracking is always an explicit click. A manual-focus quest ID
 -- alone does not prove ownership (the player may click it again on the map).
 -- Never toggle or clear someone else's focus, even if the quest ID matches.
-local function heldTrackState(q)
-    if type(q)~="table" or not q.held or not positive(q.id)
-        or q.status~="In log" and q.status~="Turn in" then return end
-    if not AT.db or not AT.db.enabled or type(AT.FocusQuestFromWorldMap)~="function"
-        or type(AT.HasPriorityWaypoint)~="function" or type(AT.GetWalkingNavigationID)~="function"
-        or type(AT.GetQuestHUDManualFocus)~="function" then return "unavailable" end
-    local held=safe(Q and Q.IsOnQuest,q.id)
-    if held~=true then return "unavailable" end
+local function knownNavigation(fn,optional)
+    if type(fn)~="function" then return optional==true end
+    local ok,v,source=pcall(fn)
+    return ok and plain(v) and plain(source),v,source
+end
+local function journeyNavigation(q,allowAuto)
+    if not AT.db or not AT.db.enabled then return "unavailable" end
     if safe(InCombatLockdown)==true then return "combat" end
-    local function known(fn)
-        if type(fn)~="function" then return false end
-        local ok,v=pcall(fn)
-        return ok and plain(v),v
+    local priority=safe(AT.HasPriorityWaypoint)
+    if priority==true then return "waypoint" end
+    if priority~=false then return "unavailable" end
+    local checked,pin=knownNavigation(M and M.HasUserWaypoint)
+    if checked and pin==true then return "waypoint" end
+    if not checked or pin~=false then
+        local readPin,point=knownNavigation(M and M.GetUserWaypoint,type(M and M.HasUserWaypoint)~="function")
+        if not readPin then return "unavailable" end
+        if point~=nil and point~=false then return "waypoint" end
     end
-    local anyPin,playerPin=known(M and M.HasUserWaypoint)
-    if not anyPin or type(playerPin)~="boolean" then return "unavailable" end
-    local waypoint=safe(AT.HasPriorityWaypoint)
-    if playerPin or waypoint==true then return "waypoint" end
-    if waypoint~=false then return "unavailable" end
-    local validManual,manual=known(AT.GetQuestHUDManualFocus)
-    local validNative,native=known(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
-    local validNav,nav=known(AT.GetWalkingNavigationID)
-    if not(validManual and validNative and validNav) then return "unavailable" end
+    local hasManual,manual=knownNavigation(AT.GetQuestHUDManualFocus)
+    local hasNative,native=knownNavigation(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID,true)
+    local hasNav,nav,source=knownNavigation(AT.GetWalkingNavigationID)
+    if not (hasManual and hasNative and hasNav) then return "unavailable" end
     if positive(manual) then return manual==q.id and "active" or "other" end
-    if positive(native) then return native==q.id and "active" or "other" end
-    if positive(nav) then return nav==q.id and "active" or "other" end
+    -- Override only our automatic focus and only on an explicit Track click.
+    -- A mismatched Blizzard supertrack, numbered order or held HUD click
+    -- may belong to the player, so do not silently replace it.
+    local automatic=allowAuto and positive(nav) and (source=="nearby" or source=="nearby-turn-in")
+        and (not positive(native) or native==nav)
+    if not automatic and positive(native) then return native==q.id and "active" or "other" end
+    if not automatic and positive(nav) then return nav==q.id and "active" or "other" end
     return "available"
 end
-local function trackHeld(q)
-    local state=heldTrackState(q)
-    if state=="active" then return true end
-    if state~="available" then return false end
+local function logIdentity(q)
+    if safe(Q and Q.IsOnQuest,q)==true then return true end
+    local i=safe(Q and Q.GetLogIndexForQuestID,q)
+    local row=positive(i) and safe(Q and Q.GetInfo,i)
+    if field(row,"questID")==q and field(row,"isHeader")~=true and field(row,"isHidden")~=true then return true end
+    local entries=safe(Q and Q.GetNumQuestLogEntries)
+    for n=1,positive(entries) and min(512,entries) or 0 do
+        local r=safe(Q and Q.GetInfo,n)
+        if field(r,"questID")==q and field(r,"isHeader")~=true and field(r,"isHidden")~=true then return true end
+    end
+end
+local function heldTrackState(q,allowAuto)
+    if type(q)~="table" or not q.held or not positive(q.id)
+        or q.status~="In log" and q.status~="Turn in" then return end
+    if type(AT.FocusQuestFromWorldMap)~="function" or not logIdentity(q.id) then return "unavailable" end
+    return journeyNavigation(q,allowAuto)
+end
+local function trackHeld(q,allowAuto)
+    local state=heldTrackState(q,allowAuto)
+    if state=="active" then return true,"active" end
+    if state~="available" then return false,state end
     local success=safe(AT.FocusQuestFromWorldMap,q.id)==true
     if success and guide then guide.selectedQuest=q.id end
     if render then render() end
-    return success
+    return success,success and "active" or "unavailable"
 end
--- Journey actions are additive. Never clear a currently active player pin
--- or replace independent focus. Pickup routes stay in the existing Guide
--- route slot and deliberately never create a native user waypoint.
-function AT.GetLevelGuideJourneyTrackState(q,status)
-    if status=="objectives" or status=="turn_in" then
-        local state=heldTrackState(q) or "unavailable"
-        if state~="available" then return state end
-        local map=safe(M and M.GetBestMapForUnit,"player")
-        local info=positive(map) and safe(M and M.GetMapInfo,map)
-        local types=Enum and Enum.UIMapType
-        if not info or field(info,"mapType")~=(types and types.Zone or 3)
-            or safe(IsIndoors)~=false or safe(IsInInstance)~=false then return "unverified" end
-        if status=="turn_in" then
-            local m,x,y=safe(AT.GetReadyQuestTurnInPoint,q.id,map)
-            if m==map and validPoint(x,y) then return "available" end
-        else
-            local x,y=safe(AT.GetNativeQuestRoutePointForMap,q.id,map)
-            if not validPoint(x,y) then x,y=safe(Q and Q.GetNextWaypointForMap,q.id,map) end
-            if validPoint(x,y) then return "available" end
-            local spots=safe(AT.GetObservedQuestObjectiveSpots,q.id,map,false)
+local function outdoorForPlayer()
+    local raw=safe(M and M.GetBestMapForUnit,"player")
+    local normalized=outdoor(raw)
+    if normalized and safe(IsIndoors)~=true and safe(IsInInstance)~=true then return normalized end
+end
+-- Without an actionable point still let the user inspect the correct map.
+-- Neither this resolver nor opening a map sets/clears a native pin.
+local function journeyDestination(q,status)
+    if type(q)~="table" or not positive(q.id) then return end
+    local map=outdoorForPlayer()
+    if not map then return end
+    if status=="turn_in" and q.held then
+        local m,x,y=safe(AT.GetReadyQuestTurnInPoint,q.id,map)
+        if outdoor(m) and validPoint(x,y) then return m,x,y end
+    elseif status=="objectives" and q.held then
+        local queryMap=positive(q.journeyMap) and q.journeyMap or map
+        local function onMap(m)
+            if not outdoor(m) then return end
+            local x,y=safe(AT.GetNativeQuestRoutePointForMap,q.id,m)
+            if not validPoint(x,y) then x,y=safe(Q and Q.GetNextWaypointForMap,q.id,m) end
+            if validPoint(x,y) then return m,x,y end
+            local spots=safe(AT.GetObservedQuestObjectiveSpots,q.id,m,true)
             for _,p in ipairs(type(spots)=="table" and spots or {}) do
-                if p[1]==map and validPoint(p[2],p[3]) then return "available" end
+                if p[1]==m and validPoint(p[2],p[3]) then return m,p[2],p[3] end
             end
         end
-        return "unverified"
+        local m,x,y=onMap(queryMap)
+        if not m and queryMap~=map then m,x,y=onMap(map) end
+        if m then return m,x,y end
+    elseif status=="pick_up" and q.confirmed and not q.held and q.status=="Pick up" then
+        local g=q.giver
+        if g and not g.pickup and not g.startReference and (positive(g.entity) or g.nativeStart and q.journeyOffers)
+            and outdoor(g.map)==map and validPoint(g.x,g.y) then return g.map,g.x,g.y end
     end
-    if status~="pick_up" or type(q)~="table" or not q.confirmed or q.held
-        or q.status~="Pick up" or not positive(q.id) then return "unavailable" end
-    local g=q.giver
-    if not g or g.pickup or g.startReference or not positive(g.entity) or not positive(g.map)
-        or not validPoint(g.x,g.y) then return "unverified" end
-    local map=safe(M and M.GetBestMapForUnit,"player")
-    local info=safe(M and M.GetMapInfo,g.map)
-    local types=Enum and Enum.UIMapType
-    if map~=g.map or type(info)~="table" or field(info,"mapType")~=(types and types.Zone or 3)
-        or safe(IsIndoors)~=false or safe(IsInInstance)~=false then return "unverified" end
-    if not AT.db or not AT.db.enabled or safe(InCombatLockdown)==true then return "unavailable" end
-    if safe(M and M.HasUserWaypoint)~=false or safe(AT.HasPriorityWaypoint)~=false then return "waypoint" end
-    if trackedGiver then return trackedGiver.id==q.id and not trackedGiver.native and "active" or "other" end
-    if type(AT.GetWalkingNavigationID)~="function" or type(AT.GetQuestHUDManualFocus)~="function"
-        or not C_SuperTrack or type(C_SuperTrack.GetSuperTrackedQuestID)~="function" then return "unavailable" end
-    local function idle(fn)
-        local okay,v=pcall(fn)
-        return okay and plain(v) and (v==nil or v==0)
-    end
-    if not idle(AT.GetQuestHUDManualFocus) or not idle(C_SuperTrack.GetSuperTrackedQuestID)
-        or not idle(AT.GetWalkingNavigationID) then return "other" end
-    return "available"
+end
+function AT.GetLevelGuideJourneyTrackState(q,status)
+    if status=="objectives" or status=="turn_in" then
+        local state=heldTrackState(q,true) or "unavailable"
+        if state~="available" then return state end
+    elseif status=="pick_up" and type(q)=="table" and q.confirmed and not q.held and q.status=="Pick up" and positive(q.id) then
+        local state=journeyNavigation(q,true)
+        if state~="available" then return state end
+        if trackedGiver then return trackedGiver.id==q.id and not trackedGiver.native and "active" or "other" end
+    else return "unavailable" end
+    return journeyDestination(q,status) and "available" or "unverified"
+end
+function AT.ViewLevelGuideJourneyStep(q,status)
+    if type(q)~="table" then return false end
+    local map=journeyDestination(q,status)
+    if not map and q.giver then map=q.giver.map end
+    if not positive(map) then map=q.journeyMap end
+    if not positive(map) then return false end
+    openMap(map)
+    return true
 end
 function AT.TrackLevelGuideJourneyStep(q,status)
     local action=AT.GetLevelGuideJourneyTrackState(q,status)
     if action=="active" then return true,"active" end
     if action~="available" then return false,action end
     if status=="pick_up" then return AT.TrackLevelGuideGiver(q,true) end
-    return trackHeld(q)
+    return trackHeld(q,true)
 end
 function AT.GetActiveLevelGuideObject()
     local g=trackedGiver
@@ -2134,7 +2187,9 @@ render=function()
     local w=guide
     if not w or not w:IsShown() or not w.result then return end
     local result=w.result
-    if w.batchView and w.batchView:IsShown() then
+    local journey=w.batchView and w.batchView:IsShown()
+    if w.inQuestLog then w.inQuestLog:SetShown(not journey) end
+    if journey then
         for _,b in pairs(w.tabs) do active(b,false) end
         active(w.batchTab,true);w.batchView:Update();return
     end
@@ -3082,7 +3137,11 @@ end
 function AT.ToggleLevelGuide()
     if guide and guide:IsShown() then guide:Hide();return end
     local w=guide or buildWindow()
-    if w then w:Show();if w.batchView then w.batchView:Show() end;queueRefresh(true) end
+    if w then
+        w:Show()
+        if w.batchView then w.batchView.areaPicker:Hide();w.batchView:Show() end
+        queueRefresh(true)
+    end
 end
 
 
