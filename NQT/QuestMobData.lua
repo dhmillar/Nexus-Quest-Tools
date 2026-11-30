@@ -10715,6 +10715,9 @@ AT.ObservedQuestCorpseSources={
  [96772]={[276890]={255702}},
  -- Exact current quest/item joins corroborated by positive Forever NPC loot records.
  [94983]={[267234]={258100}},
+ -- The Alliance collection and the supplied Horde handoff share an item, not a source.
+ -- https://guide.wow4ever.se/en/npc/250660
+ [95250]={[268518]={250660}},
  [95212]={[267414]={260157}},
  [95214]={[267415]={1116}},
  -- Mountain of Bones also has ground pickups; expose only the exact living actor here.

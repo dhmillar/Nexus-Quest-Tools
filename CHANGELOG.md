@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.581 - 2026-11-30
+
+- Restore verified Elwynn pins and Rot Hide Ichor routes; add Brightwater Fishing and the exact Alliance Head of the Baron portrait.
+
 ## 1.5.580 - 2026-11-30
 
 - Keep complementary dungeon objectives and XP attributed correctly; restore verified Tirisfal pins and Coyote Thieves routes; add Bloodhoof Fishing and the verified Dragon Journal portrait.
