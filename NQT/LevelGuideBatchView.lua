@@ -136,6 +136,7 @@ local stages={
     turned_in="Turned in", skipped="Skipped", dungeon_opt_in="Dungeon opt-in is off",
     turn_in="Turn in", objectives="Do objectives", unknown="Can't verify quest state",
     ineligible="Not eligible in this session", prerequisite="Prerequisite not confirmed",
+    waiting_for_materials="Check Wool Cloth",
     waiting_for_space="Waiting for quest-log space", capacity_unknown="Quest-log space unknown",
     pick_up="Pick up",
 }
@@ -193,6 +194,21 @@ local function bestAreas(w,dungeons)
             end
             for _,q in ipairs(place.quests or {}) do
                 if not (localTurnIns and place.kind=="zone" and localTurnIns[q.id]) then add(q) end
+            end
+            if place.woolTier~=nil and AT.GetLevelGuideWoolWait then
+                local first,second
+                for _,q in ipairs(quests) do
+                    if q.held and q.status=="Turn in" then
+                        if q.id==7802 then first=true elseif q.id==7807 then second=true end
+                    end
+                end
+                local waitA,waitB=AT.GetLevelGuideWoolWait(place.woolTier,first,second)
+                if waitA or waitB then
+                    for i=#quests,1,-1 do
+                        local q=quests[i].id
+                        if q==7802 and waitA or q==7807 and waitB then table.remove(quests,i) end
+                    end
+                end
             end
             if #quests>0 or lead>0 then
                 local result=read(build,{places={{id=place.id,map=place.map,kind=place.kind,name=place.name,quests=quests}}},{
@@ -406,6 +422,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 -- it from a remote POI, a recorded lead, or a saved ID alone.
                 state[q]=facts(q,source,w.result,source and source.localAction and source.offer)
             end
+            local tier=w.result and w.result.woolTier
+            if tier~=nil and AT.GetLevelGuideWoolWait then
+                local function usable(q)
+                    local o=state[q]
+                    return o and o.held==true and o.ready==true and o.turnedIn~=true
+                        and o.eligible~=false and not session.record.skipped[q]
+                end
+                local waitA,waitB=AT.GetLevelGuideWoolWait(tier,usable(7802),usable(7807))
+                if waitA then state[7802].waitingForMaterials=true end
+                if waitB then state[7807].waitingForMaterials=true end
+            end
             if not here then
                 -- The saved anchor controls membership, not today's action
                 -- priority. After travel, rank only fresh local members.
@@ -460,6 +487,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function view(q,status)
         local wasNotice=notice
+        -- Waiting on a shared same-item payment does not erase the native
+        -- hand-in location for a passive map preview.
+        if status=="waiting_for_materials" then status="turn_in" end
         if read(AT.ViewLevelGuideJourneyStep,q,status)==true then
             notice=nil
             if wasNotice then frame:Update() end

@@ -254,11 +254,28 @@ local separateQuestTasks={
     [4722]=true,[4723]=true,[4725]=true,[4727]=true,[4728]=true,
     [4730]=true,[4731]=true,[4732]=true,[4733]=true,
 }
+-- Two one-time Ironforge donations pay different faction rewards, but both
+-- consume 60 Wool Cloth. A single stack must not become two ready hand-ins.
+local ironforgeWool={[7802]=true,[7807]=true}
+local function woolPaymentTier()
+    local readCount=C_Item and C_Item.GetItemCount
+    local owned=safe(readCount or GetItemCount,2592,false,false,false,false)
+    if not number(owned) or owned~=floor(owned) then return -1 end
+    if owned>=120 then return 2 end
+    return owned>=60 and 1 or 0
+end
+-- Applies only to the two exact native-ready rows within a given plan.
+-- Unknown inventory may rely on one native-ready row, never on both.
+function AT.GetLevelGuideWoolWait(tier,readyIronforge,readyGnomeregan)
+    if tier==0 then return readyIronforge,readyGnomeregan end
+    if tier==1 or tier==-1 then return false,readyIronforge and readyGnomeregan end
+end
 -- These class-only offers omit a class mask in the raw quest export.
 -- Forever Dungeon Journal's Zul'Farrak records identify the Rogue and Mage routes.
 local recordedClassMask={[80411]=8,[82084]=128}
 local bundledFaction={[2769]="Alliance",[2936]="Horde",[2991]="Alliance",
-    [4081]="Horde",[4082]="Horde",[96770]="Alliance",[96775]="Horde"}
+    [4081]="Horde",[4082]="Horde",[96770]="Alliance",[96775]="Horde",
+    [7802]="Alliance",[7807]="Alliance"}
 -- Recorded stock is a local, faction-compatible option, not proof of current
 -- stock/price, a quest offer, or a drop rate. Avoid the generic item/vendor table.
 local function shopOptions(item,map,side,shops)
@@ -890,6 +907,9 @@ function AT.BuildLevelGuide(playerLevel,size)
             elseif completed[q]==true and nonrepeatable(q) then priorComplete[q]=true end
         end
     end
+    local woolPair=side==1 and held[7802]~=nil and held[7807]~=nil and done(7802)~=true and done(7807)~=true
+    local woolTier=woolPair and woolPaymentTier() or nil
+    if zones[1455] then zones[1455].woolTier=woolTier end
     local accepted,pending=characterAcceptances(),{}
     for q in pairs(accepted) do
         if held[q] then accepted[q]=nil else pending[q]=true end
@@ -1073,7 +1093,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
                     local qname=h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
-                    local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true) or q==1878 or (d and d[7]==0)
+                    local zeroXPRepeat=(q==7806 or q==7812) and d and d[6]==0
+                        and safe(Q and Q.IsRepeatableQuest,q)==true
+                    local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true) or q==1878 or zeroXPRepeat or (d and d[7]==0)
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
                         queryReward=not xpTooLow and (h~=nil or level>=minLevel)})
@@ -1129,7 +1151,10 @@ function AT.BuildLevelGuide(playerLevel,size)
                                 if not seen[part] then ids[#ids+1]=part;seen[part]=true end
                             end
                         end
-                        if #ids>0 and q~=1878 and q~=1707 and not (separateQuestTasks[q] and (h or liveOffer)) then
+                        local separate=separateQuestTasks[q] and (h or liveOffer)
+                            or ironforgeWool[q] and side==1 and p.map==1455
+                                and (h or liveOffer and offerEvidence[q] and offerEvidence[q][p.id])
+                        if #ids>0 and q~=1878 and q~=1707 and not separate then
                             table.sort(ids)
                             score.variantKey=lower(qname):gsub("%s+"," ")..":"..table.concat(ids,",")
                         end
@@ -1262,7 +1287,8 @@ function AT.BuildLevelGuide(playerLevel,size)
         return a.name<b.name
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
-        completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere}
+        completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,
+        woolTier=woolTier}
 end
 
 
@@ -2419,13 +2445,24 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
             else r.unknown=r.unknown+1 end
         end
     end
+    local waitIronforge,waitGnomeregan
+    if p.woolTier~=nil then
+        local first,second
+        for _,q in ipairs(rows) do
+            if q.held and q.confirmed and q.fits and q.status=="Turn in" then
+                if q.id==7802 then first=true elseif q.id==7807 then second=true end
+            end
+        end
+        waitIronforge,waitGnomeregan=AT.GetLevelGuideWoolWait(p.woolTier,first,second)
+    end
     for _,q in ipairs(rows) do
         if q.confirmed then
             r.confirmed=r.confirmed+1
             if q.chain then r.chain=r.chain+1
             elseif q.status=="Pick up" then r.starts=r.starts+1
             else r.unclassified=r.unclassified+1 end
-            if not (q.held and not q.fits) then reward(q,false) end
+            local waiting=(waitIronforge and q.id==7802) or (waitGnomeregan and q.id==7807)
+            if not waiting and not (q.held and not q.fits) then reward(q,false) end
         else
             r.leads=r.leads+1
         end
@@ -3491,6 +3528,13 @@ local function buildWindow()
             end
             return
         end
+        if event=="BAG_UPDATE_DELAYED" then
+            local result=w.result
+            if w:IsShown() and result and result.woolTier~=nil and result.woolTier~=woolPaymentTier() then
+                queueRefresh()
+            end
+            return
+        end
         if event=="GET_ITEM_INFO_RECEIVED" then
             if requestedItems[qid] then render() end
             return
@@ -3517,7 +3561,7 @@ local function buildWindow()
     end)
     layout()
     for _,e in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","PLAYER_XP_UPDATE","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
-        "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE"}) do
+        "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED"}) do
         pcall(w.RegisterEvent,w,e)
     end
     return w

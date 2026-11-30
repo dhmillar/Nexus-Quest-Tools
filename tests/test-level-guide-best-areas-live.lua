@@ -390,3 +390,213 @@ coastal=assert(areaRow(DARK)).item
 assert(not has(coastal.rows,4730) and not has(coastal.rows,4732) and coastal.verified==1270)
 assert(writes==0,"coastal census/refresh must stay read only")
 print("PASS distinct Darkshore turtle and creature tasks: supported phases/read-only refresh, no stale or cold offers")
+-- Two separate first-time reputation payments in the same city, same title,
+-- same item. Native map/held structures are modeled from exact current IDs;
+-- fixture's rounded pending-offer positions are not imported as production GPS.
+local IRON="zone:1455"
+local earlierMap=C_Map.GetMapInfo
+C_Map.GetMapInfo=function(id)
+ if id==1455 then return {name="Ironforge",mapType=3,parentMapID=1426} end
+ return earlierMap(id)
+end
+local wool,bagReads=0,0
+local bagFail
+C_Item={GetItemCount=function(item,inBank,includeUses,reagentBank,accountBank)
+ if item~=2592 then return 0 end
+ bagReads=bagReads+1
+ assert(inBank==false and includeUses==false and reagentBank~=true and accountBank~=true,
+   "Only spendable inventory wool can prove independent turn-ins")
+ if bagFail then error("not readable") end
+ return wool
+end}
+local originalMapOffers=C_QuestLog.GetQuestsOnMap
+local mapReads=0
+C_QuestLog.GetQuestsOnMap=function(map)
+ mapReads=mapReads+1
+ return originalMapOffers(map)
+end
+C_QuestLog.IsRepeatableQuest=function(q)return q==7806 or q==7812 end
+local function atIron(q)
+ local first=q==7802 or q==7806
+ return {questID=q,title=data[q][9],isQuestStart=true,startMapID=1455,
+   x=first and .432 or .740,y=first and .319 or .478,
+   questGiverName=first and "Mistina Steelshield" or "Bubulo Acerbus"}
+end
+area,level,side,race,guid=1455,52,"Alliance",3,"Player-123-5480"
+held,finished,blocked={},{},{}
+rewards={[7802]=670,[7807]=650,[7806]=0,[7812]=0}
+offers={[1455]={atIron(7802),atIron(7807)}}
+observe("PLAYER_ENTERING_WORLD")
+local foundIron=assert(place(IRON),"Ironforge must resolve from its actual catalog AreaTable")
+assert(has(foundIron.quests,7802) and has(foundIron.quests,7807),
+ "Independent native Ironforge wool offers must not collapse by title and item")
+assert(has(foundIron.quests,7802).giver.name=="Mistina Steelshield")
+assert(has(foundIron.quests,7807).giver.name=="Bubulo Acerbus")
+assert(has(foundIron.quests,7802).items==60 and has(foundIron.quests,7807).items==60)
+click(f.bestAreas)
+local iron=assert(areaRow(IRON)).item
+assert(iron.verified==1320 and iron.counts.pick_up==2 and iron.counts.turn_in==0,
+ "Two verified offers have independent future XP and must not count as immediate hand-ins")
+assert(bagReads==0,"no bag count needed for ordinary pickups")
+-- Cold/complete/unavailable is not live proof and cannot bring back an offer.
+blocked[7807]=true;observe("QUEST_LOG_UPDATE")
+iron=assert(areaRow(IRON)).item
+assert(iron.verified==670 and iron.counts.pick_up==1 and not has(iron.rows,7807))
+blocked={}
+offers={}
+observe("QUEST_LOG_UPDATE")
+local early=areaRow(IRON)
+assert(not early or not has(early.item.rows,7802) and not has(early.item.rows,7807))
+-- Simulate both log rows at several bag quantities. Real in-progress rows
+-- must not disappear simply because two payments do not fit in the bag.
+local function readIron()
+ local row=areaRow(IRON)
+ return row and row.item or {verified=0,counts={objective=0,turn_in=0},rows={}}
+end
+local function journeyRow(qid)
+ for _,r in ipairs(f.rows) do
+  if r:IsShown() and r.info and r.info.id==qid then return r end
+ end
+end
+local function confirmBrowse(expectedXP)
+ local placeIron=assert(place(IRON))
+ w.ShowJourneyAreaInBrowser(placeIron)
+ w.inQuestLog:SetChecked(false);click(w.inQuestLog)
+ local visible,view={},{}
+ for _,r in ipairs(w.quests) do
+  if r.record then visible[r.record.id]=true; view[#view+1]=r.record end
+ end
+ assert(visible[7802] and visible[7807],"manual Browse must keep both distinct native rows regardless of stock")
+ assert(AT.SummarizeLevelGuideArea(placeIron,view,w.mode).availableXP==expectedXP,
+   "manual Browse reward total must not count two immediate payments from one stack")
+ click(w.batchTab)
+end
+local function readJourney()
+ if picker:IsShown() then navigate("Journey") end
+ return assert(journeyRow(7802)),assert(journeyRow(7807))
+end
+wool=0
+held={row(7802,false),row(7807,false)}
+progress[7802]={{type="item",itemID=2592,numRequired=60,numFulfilled=0,finished=false}}
+progress[7807]={{type="item",itemID=2592,numRequired=60,numFulfilled=0,finished=false}}
+observe("QUEST_LOG_UPDATE")
+iron=readIron()
+assert(iron.counts.objective==2 and iron.counts.turn_in==0 and iron.verified==1320,
+ "two real in-progress tasks stay visible as future work despite zero bags")
+local jA,jB=readJourney()
+assert(jA.info.status=="objectives" and jB.info.status=="objectives")
+confirmBrowse(1320)
+click(f.bestAreas)
+-- A native ready mark with fewer than 60 temporarily disagrees with the
+-- physical stock. Only that contradictory phase waits; the other is work.
+wool=59
+held={row(7802,true),row(7807,false)}
+progress[7802][1].numFulfilled=60;progress[7802][1].finished=true
+observe("QUEST_LOG_UPDATE")
+iron=readIron()
+assert(iron.counts.objective==1 and iron.counts.turn_in==0 and iron.verified==650)
+jA,jB=readJourney()
+assert(jA.info.status=="waiting_for_materials" and not jA.info.actionable and jB.info.status=="objectives")
+confirmBrowse(650)
+click(f.bestAreas)
+-- Bias checks with both native ready flags: same stock does not pay twice.
+held={row(7802,true),row(7807,true)}
+progress[7807][1].numFulfilled=60;progress[7807][1].finished=true
+observe("QUEST_LOG_UPDATE")
+iron=readIron()
+assert(iron.counts.turn_in==0 and iron.verified==0,"59 wool cannot pay either native-ready request yet")
+wool=0;observe("BAG_UPDATE_DELAYED")
+iron=readIron()
+assert(iron.counts.turn_in==0 and iron.verified==0,"zero wool cannot pay either native-ready request yet")
+wool=60;observe("BAG_UPDATE_DELAYED")
+iron=readIron()
+assert(iron.counts.turn_in==1 and iron.verified==670,"60 spendable wool may pay only one donation")
+local before=mapReads
+wool=119;observe("BAG_UPDATE_DELAYED");observe("BAG_UPDATE_DELAYED")
+assert(mapReads==before,"same-tier stock churn cannot rebuild the quest census")
+assert(readIron().counts.turn_in==1)
+jA,jB=readJourney()
+assert(jA.info.status=="turn_in" and jB.info.status=="waiting_for_materials")
+assert(jB.status:GetText()=="Check Wool Cloth" and not jB.track:IsShown() and not jB.info.actionable)
+-- A late handler from an old row must not create a pin for a waiting task.
+local nativeTrack=AT.TrackLevelGuideJourneyStep
+local attemptedTracks=0
+AT.TrackLevelGuideJourneyStep=function(...) attemptedTracks=attemptedTracks+1; return nativeTrack(...) end
+jB.track.scripts.OnClick(jB.track,"LeftButton")
+assert(attemptedTracks==0 and writes==0,"waiting row did not pass explicit route revalidation")
+local originalView=AT.ViewLevelGuideJourneyStep
+local viewed
+AT.ViewLevelGuideJourneyStep=function(q,status)
+ viewed={q and q.id,status}
+ return originalView(q,status)
+end
+click(jB.map)
+assert(viewed and viewed[1]==7807 and viewed[2]=="turn_in" and attemptedTracks==0 and writes==0,
+ "waiting map button is a passive native hand-in preview, not a guide waypoint")
+assert(not jB.track:IsShown())
+confirmBrowse(670)
+click(f.bestAreas)
+before=mapReads
+wool=120;observe("BAG_UPDATE_DELAYED")
+iron=readIron()
+assert(iron.counts.turn_in==2 and iron.verified==1320,"120 distinct units allow both payments")
+local measured=mapReads-before
+assert(measured>0 and measured<60,"one coalesced census should recheck the changed stock tier")
+before=mapReads
+wool=121;observe("BAG_UPDATE_DELAYED")
+assert(mapReads==before and iron==areaRow(IRON).item,"extra units beyond 120 do not change the plan")
+jA,jB=readJourney()
+assert(jA.info.status=="turn_in" and jB.info.status=="turn_in")
+confirmBrowse(1320)
+click(f.bestAreas)
+-- With an unavailable bag count, trust no more than one positively ready
+-- action, and nothing creates ready work from two unready native rows.
+bagFail=true;observe("BAG_UPDATE_DELAYED")
+iron=readIron()
+assert(iron.counts.turn_in==1 and iron.verified==670,"unknown stock must not promise two simultaneous payments")
+confirmBrowse(670)
+held={row(7802,false),row(7807,false)}
+observe("QUEST_LOG_UPDATE")
+click(f.bestAreas)
+iron=readIron()
+assert(iron.counts.turn_in==0 and iron.counts.objective==2)
+jA,jB=readJourney()
+assert(jA.info.status=="objectives" and jB.info.status=="objectives")
+-- If the saved plan skips the first vendor, the single affordable native
+-- payment belongs to the second (without a pin or tracking side effect).
+bagFail=nil;wool=60;held={row(7802,true),row(7807,true)}
+observe("QUEST_LOG_UPDATE")
+click(f.start)
+jA,jB=readJourney()
+click(jA.skip)
+jA,jB=readJourney()
+assert(jA.info.status=="skipped" and jB.info.status=="turn_in" and f.nextQuest==7807)
+jA.track.scripts.OnClick(jA.track,"LeftButton")
+assert(attemptedTracks==0 and writes==0,"waiting/skipped clicks cannot start a route")
+click(f.bestAreas)
+-- Completing the first payment spends the stack; remaining real work
+-- persists, then independently becomes ready when a second stack is owned.
+wool=0;held={row(7807,false)};finished={[7802]=true}
+progress[7807][1].numFulfilled=0;progress[7807][1].finished=false
+offers={[1455]={atIron(7802),atIron(7806),atIron(7812)}}
+observe("QUEST_TURNED_IN",7802)
+iron=readIron()
+assert(has(iron.rows,7807) and not has(iron.rows,7802) and iron.counts.objective==1 and iron.counts.turn_in==0)
+assert(iron.verified==650 and iron.estimated==0 and not has(iron.rows,7806) and not has(iron.rows,7812),
+ "a repeatable no-XP donation must not inflate the ranking")
+before=mapReads;local bagBefore=bagReads
+wool=60;observe("BAG_UPDATE_DELAYED")
+assert(mapReads==before and bagReads==bagBefore,"a single remaining task needs no paired budget refresh")
+held={row(7807,true)}
+observe("QUEST_LOG_UPDATE")
+iron=readIron()
+assert(iron.counts.turn_in==1 and iron.verified==650)
+-- A deliberately contradictory faction marker cannot become a valid offer.
+side,race,guid,held,finished="Horde",2,"Player-123-5481",{},{}
+offers={[1455]={atIron(7802),atIron(7807)}}
+observe("PLAYER_ENTERING_WORLD")
+early=areaRow(IRON)
+assert(not early or not has(early.item.rows,7802) and not has(early.item.rows,7807),
+ "opposite faction cannot be recommended these two Alliance payments")
+assert(writes==0 and attemptedTracks==0,"plan refresh, waiting/skips and city Browse stay read-only")
+print("PASS Ironforge reputation quests: distinct native rows, 0/59/60/119/120/unknown wool, budgeted plans and no-XP repeatables")

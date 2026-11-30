@@ -11071,6 +11071,11 @@ AT.ObservedQuestCorpseSources={
  [95261]={[268632]={255851,255901,258331,259055,260235,263307,263343,263348}},
  [95267]={[268633]={260244}},
  [95288]={[268796]={257901,257910}},
+ -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
+ -- https://www.wowhead.com/forever/npc=4249/pesterhide-snarler
+ -- https://www.wowhead.com/forever/npc=3131/lightning-hide
+ [96874]={[275719]={3130,3131,266852}},
+ [98155]={[279472]={4249}},
  [95317]={[274396]={260422}},
  [95326]={[268810]={260429}},
  [95378]={[273290]={260818},[273291]={260444},[273292]={260443}},
