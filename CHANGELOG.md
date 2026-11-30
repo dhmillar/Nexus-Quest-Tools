@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.512 - 2026-11-30
+
+- Add 19 verified trainer listings, fix 11 quest objective and loot-source entries, restore tested routes to Maruke and the Shrine of Remulos, and restore the verified Southern Watch hostile approach guard.
+
 ## 1.5.511 - 2026-11-30
 
 - Restore missing Aerie Peak trainers in Nearby Services and Search All and add 77 cross-checked trainer entries across 19 maps.

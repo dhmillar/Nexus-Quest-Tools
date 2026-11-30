@@ -1,0 +1,56 @@
+[
+  {
+    "q": 93927,
+    "i": 263415,
+    "obj": 617675,
+    "record": 467962,
+    "amount": 1,
+    "names": {
+      "Raani Windgazer": [
+        "1.60.1.70790-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:617675|spell:22810|group",
+        1
+      ],
+      [
+        "1.60.1.70959-loot.json",
+        "object:617675|spell:22810",
+        1
+      ]
+    ],
+    "name": "Raani Windgazer"
+  },
+  {
+    "q": 93927,
+    "i": 263418,
+    "obj": 617674,
+    "record": 467963,
+    "amount": 1,
+    "names": {
+      "Arvensus Shadowsong": [
+        "1.60.1.70790-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:617674|spell:22810|group",
+        1
+      ],
+      [
+        "1.60.1.70959-loot.json",
+        "object:617674|spell:22810",
+        1
+      ]
+    ],
+    "name": "Arvensus Shadowsong"
+  }
+]

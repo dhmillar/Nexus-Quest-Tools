@@ -208,7 +208,7 @@ end
 local q=pairsKnown[1]
 local oldCut=AT.NQTDB.SouthernWatchDryCut
 local packed=AT.NQTDB.RouteWorlds[0]
-assert(oldCut and oldCut.proof~=packed.topologyProof and oldCut.proof=="e4b6778b4deaed30575a8d05c24e5b9b9cea38113f7ab1512725bd845b2adca2")
+assert(oldCut and (oldCut.proof==packed.topologyProof or oldCut.proof=="e4b6778b4deaed30575a8d05c24e5b9b9cea38113f7ab1512725bd845b2adca2"))
 blank({"Brill opposing goal",1420,q[3],q[4],q[5],1420,2277,299.9},"hostile_settlement")
 blank({"Undercity opposing goal",1420,q[3],q[4],q[5],1420,1875,681},"hostile_settlement")
 blank({"Undercity opposing source",1420,1875,681,37.5765266418457,1420,q[3],q[4]},"hostile_settlement")

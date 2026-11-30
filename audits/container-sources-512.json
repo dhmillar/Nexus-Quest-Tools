@@ -1,0 +1,65 @@
+[
+  {
+    "q": 70,
+    "i": 910,
+    "obj": 1560,
+    "record": 379983,
+    "amount": 1,
+    "names": {
+      "Storage Chest": [
+        "https://guide.wow4ever.se/en/objects/1560",
+        "positive Forever Scout identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70938-loot.json",
+        "object:1560|spell:22810",
+        1
+      ]
+    ],
+    "name": "Storage Chest"
+  },
+  {
+    "q": 78,
+    "i": 921,
+    "obj": 1562,
+    "record": 380122,
+    "amount": 1,
+    "names": {
+      "Marshal Haggard's Chest": [
+        "https://guide.wow4ever.se/en/objects/1562",
+        "positive Forever Scout identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70938-loot.json",
+        "object:1562|spell:22810",
+        1
+      ]
+    ],
+    "name": "Marshal Haggard's Chest"
+  },
+  {
+    "q": 134,
+    "i": 1349,
+    "obj": 119,
+    "record": 380144,
+    "amount": 1,
+    "names": {
+      "Abercrombie's Crate": [
+        "https://guide.wow4ever.se/en/objects/119",
+        "positive Forever Scout identification"
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70938-loot.json",
+        "object:119|spell:22810",
+        1
+      ]
+    ],
+    "name": "Abercrombie's Crate"
+  }
+]

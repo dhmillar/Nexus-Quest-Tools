@@ -491,6 +491,14 @@ function AT.GetQuestKillMobName(qid,objective,label)
     if not public(kind,"string") or (kind~="monster" and kind~="kill") then return end
     local line=cleanObjective(label)
     if not line or line=="" then return end
+    -- A monster-shaped dialogue/capture counter is not a combat target.
+    -- Reject its exact quest-scoped caption even when supplied identity
+    -- disagrees with the interaction record instead of falling back to kill.
+    local interactions=AT.NQTDB and AT.NQTDB.ExactInteractionObjectives
+    local caption=line:gsub("[%.!]+$","")
+    for _,r in ipairs(interactions and interactions[qid] or {}) do
+        if caption==normalize(r[3]):gsub("[%.!]+$","") then return end
+    end
     for _,verb in ipairs(npcPrefixes) do if line:find(verb.." ",1,true)==1 then return end end
     for _,verb in ipairs(npcSuffixes) do
         if line:match(" "..verb.."[%.!]?$") then return end

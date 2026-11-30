@@ -1246,12 +1246,16 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
             local key=signature(r[1],r[3])
             local available=true
             if requiresItem then
-                local count=validID(r[5]) and call(C_Item and C_Item.GetItemCount or GetItemCount,r[5],false,false)
-                available=validID(count) and not (objects and objects[index])
+                local itemCount=C_Item and C_Item.GetItemCount or GetItemCount
+                local count=validID(r[5]) and call(itemCount,r[5],false,false)
+                -- A location-restricted combination is not a target until both parts are in the bags.
+                local other=r[8]
+                local second=other==nil or validID(other) and other~=r[5] and validID(call(itemCount,other,false,false))
+                available=validID(count) and second and not (objects and objects[index])
             end
             if key and available and (not fallback or not (refs and refs[index])) and
                 (not requireIdentity or not (objects and objects[index] or uses and uses[index])) then
-                rows[#rows+1]={index=index,record=r,key=key,requireIdentity=requireIdentity}
+                rows[#rows+1]={index=index,record=r,key=key,requireIdentity=requireIdentity or (requiresItem and r[8]~=nil)}
                 counts[key]=(counts[key] or 0)+1
                 if validID(r[6]) then withRecordID[key]=true end
                 if r[1]=="object" and r[7] then withLabel[key]=true end

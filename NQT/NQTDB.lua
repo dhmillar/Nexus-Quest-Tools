@@ -4528,7 +4528,7 @@ db.NamedObjectPickups={
  [93404]={[258296]={{612179,"Earth Song Splash"}}},
  [93552]={[258772]={{613286,"Raw Windstone"}}},
  [93680]={[279469]={{670427,"Warden's Footlocker"}}},
- [93737]={[260880]={{616467,"Construct Parts"}}},
+ [93737]={[260880]={{616467,"Construct Parts"}},[260881]={{616468,"Construct Parts"}},[260883]={{616466,"Construct Parts"}}},
  [94734]={[265808]={{620424,"Freshly Picked Berries"}}},
  [95123]={[268346]={{629451,"Powder Keg"}}},
  [95124]={[268506]={{629472,"Admiral's Treasure Chest"}}},
@@ -6044,6 +6044,10 @@ db.AdditionalGuideTrainerPins={
 -- Source must successfully use one item against that exact objective entity, across multiple builds.
 -- Locations are actual player approach points, not the target's exact placement.
 db.TargetedItemApproaches={
+-- Efficient Games CC BY 4.0, build 70790: cast 19720 on 15883 and exact objective credit at the Shrine of Remulos.
+-- Current 71139 objective 380090 consumes both pendant halves. This is a bag-gated crafting site, not an item drop.
+ -- [8] holds the required second bag item for location-restricted combines.
+ [30]={[1]={"item",15885,1,{{1450,.3614,.4114}},15883,380090,nil,15882}},
  [877]={[1]={"object",3737,1,{{1413,0.5555,0.4268},{1413,0.5562,0.4276}},5068}},
 }
 -- END NQTDB targeted item approaches
@@ -6092,6 +6096,8 @@ db.NativeQuestRewards={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Exact quest objective ID, creature ID, canonical English objective label, and optional validated credit ID plus optional action.
 db.ExactInteractionObjectives={
+ -- Same current Alliance/Horde titles can have distinct phases; this is the #93737 dialogue.
+ [93737]={{467280,256083,"Listen to what Riaani Nightwind has to say",256083,"exact"}},
  -- Exact Forever 71139 dialogue and corpse discovery; never combat or movement.
  [92102]={{477684,265375,"Veteran of the Third War met in Mount Hyjal",265375,"exact"}},
  [93551]={{477682,265375,"Veteran of the Third War met in Mount Hyjal",265375,"exact"}},
@@ -6306,6 +6312,15 @@ db.ObservedTurnInNames={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Verified object labels, never a drop rate, exact spawn or targetable NPC.
 db.WitnessedObjectPickups={
+ -- Exact quest item / named object joins, Efficient Games CC BY 4.0. Labels, not rates.
+ [70]={[910]={1560,"Storage Chest"}},
+ [78]={[921]={1562,"Marshal Haggard's Chest"}},
+ [134]={[1349]={119,"Abercrombie's Crate"}},
+ [93927]={[263415]={617675,"Raani Windgazer"},[263418]={617674,"Arvensus Shadowsong"}},
+ -- Exact quest item / named object joins, Efficient Games CC BY 4.0. Labels, not rates.
+ [808]={[4864]={3237,"Imprisoned Darkspear"}},
+ [1154]={[5860]={20725,"The Legacy of the Aspects"}},
+ [1501]={[6535]={58595,"Burning Blade Stash"}},
  -- Exact quest item / named object joins, Efficient Games CC BY 4.0. Labels, not rates.
  [489]={[3418]={1673,"Fel Cone"}},
  [79677]={[213527]={422911,"Sealed Barrel"}},
@@ -6972,7 +6987,7 @@ end
 -- BEGIN NQTDB Southern Watch reachability cut (generated)
 -- Signed dry graph flood-fill: one complete closed component after removing just the verified Southern Watch footprint.
 -- 6,958 cells. Domains outside this component are not asserted to be connected.
-db.SouthernWatchDryCut={proof="e4b6778b4deaed30575a8d05c24e5b9b9cea38113f7ab1512725bd845b2adca2",nx=2814,ny=1541,rows={
+db.SouthernWatchDryCut={proof="82b91bc86c642615a686c338150cfb2d57a878ea578b20e24cfbdd532ff885f4",nx=2814,ny=1541,rows={
  [807]={444,449},
  [808]={442,451},
  [809]={441,446,449,453},
@@ -9441,3 +9456,12 @@ end
 db.MapPinExactSameGroup={[0]={
  [1429]={build="71139",faction=2,component=23,guard={1,-9528,-45,-9401,137},a={-1137,-30,72},b={-1239,24,16},path={{-9046.875000000,-234.375000000},{-9048.958333333,-232.291666667},{-9051.041666667,-232.291666667},{-9055.208333333,-228.125000000},{-9111.458333333,-228.125000000},{-9117.708333333,-234.375000000},{-9121.875000000,-234.375000000},{-9123.958333333,-232.291666667},{-9146.875000000,-232.291666667},{-9148.958333333,-234.375000000},{-9155.208333333,-234.375000000},{-9155.208333333,-221.875000000},{-9153.125000000,-221.875000000},{-9153.125000000,-211.458333333},{-9155.208333333,-211.458333333},{-9155.208333333,-209.375000000},{-9157.291666667,-209.375000000},{-9157.291666667,-207.291666667},{-9159.375000000,-205.208333333},{-9159.375000000,-203.125000000},{-9163.541666667,-198.958333333},{-9186.458333333,-198.958333333},{-9188.541666667,-196.875000000},{-9192.708333333,-196.875000000},{-9213.541666667,-176.041666667},{-9236.458333333,-176.041666667},{-9238.541666667,-173.958333333},{-9271.875000000,-173.958333333},{-9276.041666667,-169.791666667},{-9286.458333333,-169.791666667},{-9288.541666667,-167.708333333},{-9290.625000000,-167.708333333},{-9307.291666667,-151.041666667},{-9326.041666667,-151.041666667},{-9330.208333333,-146.875000000},{-9346.875000000,-146.875000000},{-9376.041666667,-117.708333333},{-9376.041666667,-115.625000000},{-9380.208333333,-115.625000000},{-9382.291666667,-113.541666667},{-9384.375000000,-113.541666667},{-9390.625000000,-107.291666667},{-9394.791666667,-107.291666667},{-9398.958333333,-103.125000000},{-9415.625000000,-103.125000000},{-9457.291666667,-61.458333333},{-9542.708333333,-61.458333333},{-9623.958333333,19.791666667},{-9623.958333333,21.875000000},{-9640.625000000,38.541666667},{-9657.291666667,38.541666667},{-9659.375000000,40.625000000},{-9661.458333333,40.625000000},{-9732.291666667,111.458333333},{-9742.708333333,111.458333333},{-9773.958333333,142.708333333},{-9786.458333333,142.708333333},{-9790.625000000,146.875000000},{-9794.791666667,146.875000000},{-9798.958333333,151.041666667},{-9846.875000000,151.041666667},{-9846.875000000,167.708333333},{-9848.958333333,169.791666667},{-9848.958333333,173.958333333},{-9851.041666667,176.041666667},{-9851.041666667,178.125000000},{-9853.125000000,180.208333333},{-9853.125000000,182.291666667},{-9855.208333333,184.375000000},{-9855.208333333,186.458333333},{-9857.291666667,188.541666667},{-9857.291666667,190.625000000},{-9859.375000000,192.708333333},{-9859.375000000,194.791666667}}},
 }}
+
+-- A Rest Without Pain: exact second delivery objective (Efficient Games, CC BY 4.0).
+-- 71091 delivery credit corroborates the nearby physical Maruke and 71139 typed objective.
+-- Do not treat the logical objective actor as a combat target or add an Enho location.
+do
+ local t=db.ExactDuplicateApproaches
+ t[96622]=t[96622] or {}
+ t[96622][2]=t[96622][2] or {"monster",265900,1,{{2482,0.1185,0.4868}},nil,473760}
+end

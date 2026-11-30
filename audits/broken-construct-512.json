@@ -1,0 +1,50 @@
+[
+  {
+    "record": 467281,
+    "item": 260881,
+    "obj": 616468,
+    "loot": [
+      [
+        70790,
+        "object:616468|spell:3365|group",
+        1
+      ],
+      [
+        70959,
+        "object:616468|spell:3365",
+        1
+      ]
+    ]
+  },
+  {
+    "record": 467282,
+    "item": 260883,
+    "obj": 616466,
+    "loot": [
+      [
+        70790,
+        "object:616466|spell:3365|group",
+        1
+      ],
+      [
+        70959,
+        "object:616466|spell:3365",
+        1
+      ]
+    ]
+  },
+  {
+    "actor": 256083,
+    "build": 70790,
+    "offer": true,
+    "take": true,
+    "display": 138120
+  },
+  {
+    "actor": 256083,
+    "build": 70959,
+    "offer": true,
+    "take": true,
+    "display": 138120
+  }
+]

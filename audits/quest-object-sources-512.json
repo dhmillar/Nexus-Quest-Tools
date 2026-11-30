@@ -1,0 +1,83 @@
+[
+  {
+    "q": 808,
+    "i": 4864,
+    "obj": 3237,
+    "record": 380961,
+    "amount": 1,
+    "names": {
+      "Imprisoned Darkspear": [
+        "1.60.1.71091-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:3237|spell:22810",
+        3
+      ],
+      [
+        "1.60.1.70840-loot.json",
+        "object:3237|spell:22810",
+        1
+      ],
+      [
+        "1.60.1.71037-loot.json",
+        "object:3237|spell:22810|group",
+        1
+      ],
+      [
+        "1.60.1.71091-loot.json",
+        "object:3237|spell:22810",
+        1
+      ]
+    ],
+    "name": "Imprisoned Darkspear"
+  },
+  {
+    "q": 1154,
+    "i": 5860,
+    "obj": 20725,
+    "record": 380939,
+    "amount": 1,
+    "names": {
+      "The Legacy of the Aspects": [
+        "1.60.1.70888-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70888-loot.json",
+        "object:20725|spell:3365|group",
+        2
+      ]
+    ],
+    "name": "The Legacy of the Aspects"
+  },
+  {
+    "q": 1501,
+    "i": 6535,
+    "obj": 58595,
+    "record": 381642,
+    "amount": 1,
+    "names": {
+      "Burning Blade Stash": [
+        "1.60.1.70862-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70862-loot.json",
+        "object:58595|spell:22810|group",
+        1
+      ]
+    ],
+    "name": "Burning Blade Stash"
+  }
+]
