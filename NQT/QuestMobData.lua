@@ -11219,6 +11219,10 @@ AT.ObservedQuestCorpseSources={
  [94535]={[265358]={255769,255770,255772,255774,255906}},
  [94617]={[265738]={258522}},
  [94680]={[265745]={254560}},
+ -- Exact current 71139 Anthion armor objectives; witnessed Forever corpse sources only.
+ -- https://foreverdb.net/item/16704 https://foreverdb.net/item/16691 https://foreverdb.net/item/16695
+ [8958]={[16704]={10436}},
+ [9019]={[16691]={10438},[16695]={10264}},
  [94768]={[265837]={256881}},
  [94842]={[266157]={258588},[267266]={258573,258574}},
  [94881]={[266425]={254560,256798}},

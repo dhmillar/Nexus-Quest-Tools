@@ -2951,7 +2951,7 @@ function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
     if q.journeyUnavailable then return "Quest unavailable in this session." end
-    if q.waitingForSpace=="batch" then return "Later pickup. Finish a quest to make room for another." end
+    if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
     if q.status=="Turn in" and q.held then
@@ -3218,7 +3218,7 @@ render=function()
     end
     w.selectedQuest=selectedQuest and selectedQuest.id or nil
     for _,q in ipairs(chosen and tabsByPlace[chosen.id] or {}) do if q.confirmed then mix[q.kind]=mix[q.kind]+1 end end
-    local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ("%d confirmed matches"):format(total-recorded-waiting)
+    local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ((waiting>0 and not result.pickupCapacity and "%d first-batch matches" or "%d confirmed matches"):format(total-recorded-waiting))
         or ("%d confirmed quests"):format(total-recorded-waiting)) or ""
     if chosen and chosen.kind=="dungeon" then
         fact=("%d confirmed  |  %d in log  |  %d cataloged"):format(total-recorded-waiting,chosen.heldCount,chosen.catalogCount)
@@ -3258,7 +3258,9 @@ render=function()
     else
         w.heroAction:SetText(browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
-            or waiting>0 and (result.pickupCapacity=="unknown" and "Check your quest-log space before picking up more quests." or "Free a quest-log slot to pick up more quests.")
+            or waiting>0 and (result.pickupCapacity=="unknown" and "Check your quest-log space before picking up more quests."
+                or result.pickupCapacity=="full" and "Free a quest-log slot to pick up more quests."
+                or "These are later pickups. You can use the open slot for one instead.")
             or recorded>0 and "Unverified leads are not confirmed pickups."
             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
             or suggestion(nil))

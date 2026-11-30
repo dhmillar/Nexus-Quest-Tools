@@ -296,3 +296,8 @@ Same-layer Separation Anxiety paths restore 14 objective replays and refuse all 
 ### Gordunni foothill connector and three native pin border surveys (1.5.622)
 
 Two exact remaining Feralas elite objectives gain a verified walking connector; 16 formerly blank native/standalone replays now draw. Ten exact native pin pairs over Un'Goro–Silithus, Barrens–Thousand Needles, and Barrens–Stonetalon restore 40 independent guarded map replays. See [Feralas quest geometry](feralas-gordunni-foothill-622.md) and [border pins](three-border-pin-surveys-622.md).
+
+
+### Dustwallow optional dry edge and Lost for Words objective (1.5.623)
+
+The exact Dustwallow native pin pairs keep the normal graph when the optional signed shortcut is unavailable. Lost for Words gets an exact Horde remaining-objective contour without admitting nearby shelves. See [swamp detours](dustwallow-native-detours-623.md) and [Lost for Words](feralas-lost-for-words-namida-623.md).

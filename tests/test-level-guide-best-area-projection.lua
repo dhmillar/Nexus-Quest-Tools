@@ -232,6 +232,35 @@ for _,q in ipairs(one.quests)do if q.id==8365 then later=q end end
 assert(later and later.confirmed and later.waitingForSpace=="batch"
  and AT.GetLevelGuideActionText(later):find("Later pickup",1,true),
  "a capacity-limited offer is planned later, not hidden or presented as unavailable in-game")
+-- Reproduce the actual badge flow: the lower Collect quest survives the
+-- filter without magically gaining the unfiltered batch's XP budget.
+click(w.tabs.forYou)
+local function badge(kind)
+ for _,b in ipairs(w.badges)do if b.key==kind then return b end end
+end
+click(badge("kill"))
+assert(w.heroAction:GetText():find("ready to pick up",1,true))
+click(badge("collect"))
+assert(w.heroAction:GetText():find("use the open slot",1,true),
+ "filtering to a verified alternate pickup falsely says to free a slot")
+local altRow
+for _,r in ipairs(w.quests)do if r:IsShown() and r.record and r.record.id==8365 then altRow=r end end
+assert(altRow)
+click(altRow)
+assert(w.heroAction:GetText():find("use the open slot",1,true)
+ and not w.heroAction:GetText():find("Finish a quest",1,true))
+assert(AT.SummarizeLevelGuideArea(one,one.quests,"forYou").availableXP==9800)
+click(w.tabs.zones)
+held={row(8366)};capacity=1;event("QUEST_LOG_UPDATE")
+w.search:SetText("Tanaris")
+altRow=nil
+for _,r in ipairs(w.quests)do if r:IsShown() and r.record and r.record.id==8365 then altRow=r end end
+click(assert(altRow))
+assert(w.heroAction:GetText():find("Free a quest-log slot",1,true),"a truly full log must still say to free a slot")
+capacity=nil;event("QUEST_LOG_UPDATE")
+assert(w.heroAction:GetText():find("space is unknown",1,true),"unreadable capacity must remain distinct from full or open")
+held={};capacity=1;event("QUEST_LOG_UPDATE")
+w.search:SetText("");click(badge("collect"));click(w.batchTab)
 capacity=2;event("QUEST_LOG_UPDATE")
 one=assert(browseArea());firstBatch=AT.SummarizeLevelGuideArea(one,one.quests,"forYou")
 assert(one.available==2 and firstBatch.starts==2 and firstBatch.availableXP==11500)

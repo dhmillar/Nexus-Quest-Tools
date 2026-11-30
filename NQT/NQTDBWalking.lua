@@ -542,7 +542,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
     local W=D.ny*D.cells
     local h=factionHazards(D.world)
     local contours,needsBridge
-    if validated then contours,needsBridge=validated,true
+    if validated then contours,needsBridge=validated,not validated.nativePinExact
     elseif not skipContours then contours,needsBridge=localContours(D,sx,sy,tx,ty,goals) end
     local via=contours and not estimateOnly and {}
     local lastTileX,lastTileY,rows,avoided
@@ -1261,6 +1261,83 @@ local function matchesPinWitness(r,D,from,to,side)
     return false
 end
 
+-- An optional same-component native edge. Keep the ordinary graph and
+-- existing contours available, so the planner can still choose a lower cost.
+local packedShortcutChecks=setmetatable({}, {__mode="k"})
+local function nativePinWitness(D,from,to,build)
+    if not D or not from or not to or from.map~=to.map then return end
+    local all=AT.NQTDB and AT.NQTDB.MapPinNativeShortcuts
+    local regions=all and all[D.world]
+    local chart=regions and regions[from.map]
+    if not chart or (issecretvalue and issecretvalue(build)) or chart.build~=build or D.navigationBuild~=tonumber(build)
+        or D.cells~=67 or not D.endpointFlags2 or #chart.rows>8
+        or playerSide()==0 then return end
+    local interior=call(IsIndoors)
+    local instance=call(IsInInstance)
+    if (issecretvalue and (issecretvalue(interior) or issecretvalue(instance)))
+        or interior~=false or instance~=false then return end
+    local w,x,y=project(from)
+    local W,X,Y=project(to)
+    if w~=D.world or W~=D.world then return end
+    for _,e in ipairs(chart.rows) do
+        local a,b=e[1],e[2]
+        local ab=(x-a[1])^2+(y-a[2])^2<.02^2 and (X-b[1])^2+(Y-b[2])^2<.02^2
+        local ba=(x-b[1])^2+(y-b[2])^2<.02^2 and (X-a[1])^2+(Y-a[2])^2<.02^2
+        if ab or ba then return chart,e,ba end
+    end
+end
+
+local function nativePinContour(D,sx,sy,tx,ty,from,to,chart,row,reverse)
+    if #row[3]<2 or #row[3]>64 then return end
+    local version=chart.tile
+    local tile=D.tiles[version[1]]
+    if type(tile)~="string" or #tile~=version[2] then return end
+    local saved=packedShortcutChecks[chart]
+    local hash=saved and saved.tile==tile and saved.hash
+    if not hash then
+        hash=0
+        for i=1,#tile do hash=(hash*31+tile:byte(i))%2147483647 end
+        packedShortcutChecks[chart]={tile=tile,hash=hash}
+    end
+    if hash~=version[3] then return end
+    local step=TILE/D.cells
+    local ox,oy=D.tx*D.cells,D.ty*D.cells
+    local a,b=row[reverse and 2 or 1],row[reverse and 1 or 2]
+    local function floorMatch(x,y,p)
+        local mask,z,layer,narrow=bits(D,x,y)
+        return mask and not layer and not narrow and z==p[5] and component(D,x,y)==chart.component
+            and x+ox==p[3] and y+oy==p[4]
+    end
+    if not floorMatch(sx,sy,a) or not floorMatch(tx,ty,b) then return end
+    local px,py,pz,w=call(UnitPosition,"player")
+    if not (finite(w) and w==D.world and finite(px) and finite(py) and finite(pz)
+        and (px-a[1])^2+(py-a[2])^2<=1 and abs(pz-a[6])<=2.5) then return end
+    local h=factionHazards(D.world)
+    if not h or not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty)
+        or cutSeparated(D,sx,sy,tx,ty) then return end
+    local x,y=cellCenter(D,sx,sy)
+    local X,Y=cellCenter(D,tx,ty)
+    local vertices,cost={},0
+    for i=1,#row[3] do
+        local v=row[3][reverse and #row[3]+1-i or i]
+        if intersects(h.rows,x,y,v[1],v[2]) then return end
+        cost=cost+sqrt((x-v[1])^2+(y-v[2])^2)/step*UNIT
+        vertices[#vertices+1]={v[1],v[2],cost}
+        x,y=v[1],v[2]
+    end
+    if intersects(h.rows,x,y,X,Y) then return end
+    cost=cost+sqrt((x-X)^2+(y-Y)^2)/step*UNIT
+    local contours=localContours(D,sx,sy,tx,ty) or {}
+    if contours.regional then return end
+    contours.nativePinExact=true
+    local stride=D.ny*D.cells
+    local key=sx*stride+sy
+    local list=contours[key] or {}
+    list[#list+1]={tx*stride+ty,math.ceil(cost),vertices}
+    contours[key]=list
+    return contours
+end
+
 function api.WalkPinnedPath(owner,from,to,callback,onWork)
     local D=data(from)
     local db=AT.NQTDB and AT.NQTDB.MapPinDryLinks
@@ -1303,7 +1380,8 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
     local same=from and to and from.map==to.map and sameByMap and sameByMap[from.map]
     if same and (same.build~=build or D.navigationBuild~=tonumber(build) or D.cells~=67
         or not D.endpointFlags2 or same.faction~=playerSide()) then same=nil end
-    if not (domainOK or allowReverse or allowRelay or same) then return api.WalkPath(owner,from,to,callback,onWork) end
+    local shortcut,shortcutRow,shortcutBack=nativePinWitness(D,from,to,build)
+    if not (domainOK or allowReverse or allowRelay or same or shortcut) then return api.WalkPath(owner,from,to,callback,onWork) end
     local saved=verified[from]
     local _,sx,sy=startCell(from)
     local tx,ty=transform(D,to,false)
@@ -1325,6 +1403,10 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         end
     end
     if not (sx and tx) then return existing() end
+    if shortcut then
+        local contours=nativePinContour(D,sx,sy,tx,ty,from,to,shortcut,shortcutRow,shortcutBack)
+        if contours then return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours) end
+    end
     if allowReverse and reverseWitness(D,from,to,sx,sy,tx,ty,build) then
         local h=factionHazards(D.world)
         if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty)

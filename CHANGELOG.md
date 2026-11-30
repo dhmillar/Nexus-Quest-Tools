@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.623 - 2026-11-30
+
+- Three exact native pin paths in Dustwallow Marsh now use verified dry shortcuts: 71–143 yards instead of roughly 1,500. If the shortcut cannot be verified, the walking engine keeps its ordinary route behavior.
+- Added a verified standalone route for the Lost for Words objective in Feralas, without moving the native quest marker.
+- In For You, Later pickup now explains that you may take that quest instead when you have an open slot. The XP forecast stays capped to the recommended batch.
+- Rank Quest adds three verified dungeon boss portraits for Anthion's Parting Words without adding unverified drop odds.
+
 ## 1.5.622 - 2026-11-30
 
 - Journey's Skip now clears only the route it owns for the skipped pickup. Manual pins and other routes stay put.
