@@ -6093,6 +6093,9 @@ db.NativeQuestRewards={
 -- Exact quest objective ID, creature ID, canonical English objective label, and optional validated credit ID plus optional action.
 db.ExactInteractionObjectives={
  -- Exact Forever 71139 dialogue and corpse discovery; never combat or movement.
+ [92102]={{477684,265375,"Veteran of the Third War met in Mount Hyjal",265375,"exact"}},
+ [93551]={{477682,265375,"Veteran of the Third War met in Mount Hyjal",265375,"exact"}},
+ -- Exact Forever 71139 dialogue and corpse discovery; never combat or movement.
  [93065]={{466031,253844,"Find Valennia on the Road",253844,"exact"}},
  -- Exact Forever 71139 dialogue and corpse discovery; never combat or movement.
  [92709]={{478338,252475,"Listen to Elaadrin",273972}},
@@ -6303,6 +6306,11 @@ db.ObservedTurnInNames={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Verified object labels, never a drop rate, exact spawn or targetable NPC.
 db.WitnessedObjectPickups={
+ -- Exact quest item / named object joins, Efficient Games CC BY 4.0. Labels, not rates.
+ [489]={[3418]={1673,"Fel Cone"}},
+ [79677]={[213527]={422911,"Sealed Barrel"}},
+ [88756]={[280806]={673206,"Stolen Explosives"}},
+ [93951]={[263493]={617839,"Hippogryph Down"}},
  -- Exact quest item / named object joins, Efficient Games CC BY 4.0. Labels, not rates.
  [64]={[841]={290,"Furlbrow's Wardrobe"}},
  [509]={[3502]={1723,"Mudsnout Blossom"}},

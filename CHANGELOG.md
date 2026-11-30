@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.508 - 2026-11-30
+
+- Resolve the exact Mount Hyjal Praise quest portraits and four verified collection-object source labels.
+
 ## 1.5.507 - 2026-11-30
 
 - Rebuild the Level Guide around Journey, actionable quest steps, saved plans and Best areas. Add a verified Camp Mojache bypass and three missing objective portraits.

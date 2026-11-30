@@ -1,0 +1,26 @@
+[
+  {
+    "q": 92102,
+    "record": 477684,
+    "actor": 265375,
+    "credit": 265375,
+    "label": "Veteran of the Third War met in Mount Hyjal",
+    "kind": "talkTo",
+    "mode": "exact",
+    "name": "Veteran of the Third War",
+    "art": 144574,
+    "proof": "https://www.wowhead.com/forever/quest=92102/praise"
+  },
+  {
+    "q": 93551,
+    "record": 477682,
+    "actor": 265375,
+    "credit": 265375,
+    "label": "Veteran of the Third War met in Mount Hyjal",
+    "kind": "talkTo",
+    "mode": "exact",
+    "name": "Veteran of the Third War",
+    "art": 144574,
+    "proof": "https://www.wowhead.com/forever/quest=93551/praise"
+  }
+]

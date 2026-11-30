@@ -1,0 +1,100 @@
+[
+  {
+    "q": 489,
+    "i": 3418,
+    "obj": 1673,
+    "record": 381249,
+    "amount": 3,
+    "names": {
+      "Fel Cone": [
+        "1.60.1.70790-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:1673|spell:22810",
+        3
+      ]
+    ],
+    "name": "Fel Cone"
+  },
+  {
+    "q": 79677,
+    "i": 213527,
+    "obj": 422911,
+    "record": 446649,
+    "amount": 1,
+    "names": {
+      "Sealed Barrel": [
+        "1.60.1.71091-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70938-loot.json",
+        "object:422911|spell:3365",
+        1
+      ],
+      [
+        "1.60.1.71091-loot.json",
+        "object:422911|spell:3365|group",
+        1
+      ]
+    ],
+    "name": "Sealed Barrel"
+  },
+  {
+    "q": 88756,
+    "i": 280806,
+    "obj": 673206,
+    "record": 477543,
+    "amount": 3,
+    "names": {
+      "Stolen Explosives": [
+        "1.60.1.71037-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.71037-loot.json",
+        "object:673206|spell:1308379|group",
+        3
+      ]
+    ],
+    "name": "Stolen Explosives"
+  },
+  {
+    "q": 93951,
+    "i": 263493,
+    "obj": 617839,
+    "record": 467984,
+    "amount": 8,
+    "names": {
+      "Hippogryph Down": [
+        "1.60.1.70790-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:617839|spell:22810|group",
+        8
+      ],
+      [
+        "1.60.1.70959-loot.json",
+        "object:617839|spell:22810",
+        8
+      ]
+    ],
+    "name": "Hippogryph Down"
+  }
+]
