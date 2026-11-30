@@ -1,0 +1,2428 @@
+{
+  "source": "https://outof.games/realms/forever/npcs/trainers/",
+  "classCorroboration": "https://www.warcrafttavern.com/forever/guides/class-trainers/",
+  "observed": "2026-11-30",
+  "accepted": [
+    {
+      "zone": "Ashenvale",
+      "map": 1440,
+      "id": 3963,
+      "name": "Danlaar Nightstride",
+      "title": "<Hunter Trainer>",
+      "x": 50.1,
+      "y": 68.0,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "hunter",
+      "corroboration": [
+        [
+          "Ashenvale",
+          50.0,
+          67.8
+        ]
+      ]
+    },
+    {
+      "zone": "Darnassus",
+      "map": 1457,
+      "id": 4087,
+      "name": "Arias'ta Bladesinger",
+      "title": "<Warrior Trainer>",
+      "x": 58.7,
+      "y": 34.9,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Darnassus",
+          58.4,
+          34.9
+        ]
+      ]
+    },
+    {
+      "zone": "Darnassus",
+      "map": 1457,
+      "id": 7315,
+      "name": "Darnath Bladesinger",
+      "title": "<Warrior Trainer>",
+      "x": 58.9,
+      "y": 35.4,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Darnassus",
+          58.4,
+          35.6
+        ]
+      ]
+    },
+    {
+      "zone": "Darnassus",
+      "map": 1457,
+      "id": 4218,
+      "name": "Denatharion",
+      "title": "<Druid Trainer>",
+      "x": 34.8,
+      "y": 7.4,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "druid",
+      "corroboration": [
+        [
+          "Darnassus",
+          34.8,
+          7.7
+        ]
+      ]
+    },
+    {
+      "zone": "Darnassus",
+      "map": 1457,
+      "id": 4205,
+      "name": "Dorion",
+      "title": "<Hunter Trainer>",
+      "x": 42.2,
+      "y": 7.3,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "hunter",
+      "corroboration": [
+        [
+          "Darnassus",
+          42.2,
+          7.6
+        ]
+      ]
+    },
+    {
+      "zone": "Darnassus",
+      "map": 1457,
+      "id": 4219,
+      "name": "Fylerian Nightwing",
+      "title": "<Druid Trainer>",
+      "x": 33.5,
+      "y": 8.4,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "druid",
+      "corroboration": [
+        [
+          "Darnassus",
+          33.6,
+          8.6
+        ]
+      ]
+    },
+    {
+      "zone": "Darnassus",
+      "map": 1457,
+      "id": 4138,
+      "name": "Jeen'ra Nightrunner",
+      "title": "<Hunter Trainer>",
+      "x": 39.7,
+      "y": 5.4,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "hunter",
+      "corroboration": [
+        [
+          "Darnassus",
+          39.6,
+          5.8
+        ]
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 460,
+      "name": "Alamar Grimm",
+      "title": "<Warlock Trainer>",
+      "x": 28.7,
+      "y": 66.1,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warlock",
+      "corroboration": [
+        [
+          "Dun Morogh",
+          28.6,
+          66.2
+        ]
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 1232,
+      "name": "Azar Stronghammer",
+      "title": "<Paladin Trainer>",
+      "x": 47.6,
+      "y": 52.1,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "paladin",
+      "corroboration": [
+        [
+          "Dun Morogh",
+          47.5,
+          52.0
+        ]
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 837,
+      "name": "Branstock Khalder",
+      "title": "<Priest Trainer>",
+      "x": 28.6,
+      "y": 66.4,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "priest",
+      "corroboration": [
+        [
+          "Dun Morogh",
+          28.6,
+          66.4
+        ]
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 926,
+      "name": "Bromos Grummner",
+      "title": "<Paladin Trainer>",
+      "x": 28.8,
+      "y": 68.3,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "paladin",
+      "corroboration": [
+        [
+          "Dun Morogh",
+          28.8,
+          68.2
+        ]
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 5612,
+      "name": "Gimrizz Shadowcog",
+      "title": "<Warlock Trainer>",
+      "x": 47.3,
+      "y": 53.7,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warlock",
+      "corroboration": [
+        [
+          "Dun Morogh",
+          47.2,
+          53.6
+        ]
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 1229,
+      "name": "Granis Swiftaxe",
+      "title": "<Warrior Trainer>",
+      "x": 47.4,
+      "y": 52.7,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Dun Morogh",
+          47.2,
+          52.6
+        ]
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 1231,
+      "name": "Grif Wildheart",
+      "title": "<Hunter Trainer>",
+      "x": 45.8,
+      "y": 53.0,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "hunter",
+      "corroboration": [
+        [
+          "Dun Morogh",
+          45.8,
+          53.0
+        ]
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 1234,
+      "name": "Hogral Bakkan",
+      "title": "<Rogue Trainer>",
+      "x": 47.6,
+      "y": 52.6,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": [
+        [
+          "Dun Morogh",
+          47.6,
+          52.6
+        ]
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 258113,
+      "name": "Ingrid Dunwald",
+      "title": "<Shaman Trainer>",
+      "x": 47.6,
+      "y": 52.0,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "shaman",
+      "corroboration": [
+        [
+          "Dun Morogh",
+          47.5,
+          52.0
+        ]
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 1228,
+      "name": "Magis Sparkmantle",
+      "title": "<Mage Trainer>",
+      "x": 47.5,
+      "y": 52.1,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "mage",
+      "corroboration": [
+        [
+          "Dun Morogh",
+          47.4,
+          52.0
+        ]
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 944,
+      "name": "Marryk Nurribit",
+      "title": "<Mage Trainer>",
+      "x": 28.7,
+      "y": 66.4,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "mage",
+      "corroboration": [
+        [
+          "Dun Morogh",
+          28.7,
+          66.4
+        ]
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 1226,
+      "name": "Maxan Anvol",
+      "title": "<Priest Trainer>",
+      "x": 47.3,
+      "y": 52.2,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "priest",
+      "corroboration": [
+        [
+          "Dun Morogh",
+          47.4,
+          52.1
+        ]
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 916,
+      "name": "Solm Hargrin",
+      "title": "<Rogue Trainer>",
+      "x": 28.4,
+      "y": 67.5,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": [
+        [
+          "Dun Morogh",
+          28.4,
+          67.6
+        ]
+      ]
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 257446,
+      "name": "Teo Hammerstorm",
+      "title": "<Shaman Trainer>",
+      "x": 28.8,
+      "y": 66.2,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "shaman",
+      "corroboration": [
+        [
+          "Dun Morogh",
+          28.9,
+          66.2
+        ]
+      ]
+    },
+    {
+      "zone": "Durotar",
+      "map": 1411,
+      "id": 3707,
+      "name": "Ken'jai",
+      "title": "<Priest Trainer>",
+      "x": 42.4,
+      "y": 68.8,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "priest",
+      "corroboration": [
+        [
+          "Durotar",
+          42.4,
+          68.8
+        ]
+      ]
+    },
+    {
+      "zone": "Durotar",
+      "map": 1411,
+      "id": 3706,
+      "name": "Tai'jin",
+      "title": "<Priest Trainer>",
+      "x": 54.3,
+      "y": 42.9,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "priest",
+      "corroboration": [
+        [
+          "Durotar",
+          54.2,
+          43.0
+        ]
+      ]
+    },
+    {
+      "zone": "Durotar",
+      "map": 1411,
+      "id": 3169,
+      "name": "Tarshaw Jaggedscar",
+      "title": "<Warrior Trainer>",
+      "x": 54.2,
+      "y": 42.5,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Durotar",
+          54.1,
+          42.4
+        ]
+      ]
+    },
+    {
+      "zone": "Dustwallow Marsh",
+      "map": 1445,
+      "id": 8140,
+      "name": "Brother Karman",
+      "title": "<Paladin Trainer>",
+      "x": 67.4,
+      "y": 47.4,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "paladin",
+      "corroboration": [
+        [
+          "Dustwallow Marsh",
+          67.4,
+          47.4
+        ]
+      ]
+    },
+    {
+      "zone": "Dustwallow Marsh",
+      "map": 1445,
+      "id": 8141,
+      "name": "Captain Evencane",
+      "title": "<Warrior Trainer>",
+      "x": 67.9,
+      "y": 48.4,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Dustwallow Marsh",
+          67.8,
+          48.2
+        ]
+      ]
+    },
+    {
+      "zone": "Elwynn Forest",
+      "map": 1429,
+      "id": 925,
+      "name": "Brother Sammuel",
+      "title": "<Paladin Trainer>",
+      "x": 50.4,
+      "y": 42.1,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "paladin",
+      "corroboration": [
+        [
+          "Elwynn Forest",
+          50.4,
+          42.0
+        ]
+      ]
+    },
+    {
+      "zone": "Elwynn Forest",
+      "map": 1429,
+      "id": 927,
+      "name": "Brother Wilhelm",
+      "title": "<Paladin Trainer>",
+      "x": 41.1,
+      "y": 66.0,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "paladin",
+      "corroboration": [
+        [
+          "Elwynn Forest",
+          41.2,
+          66.1
+        ]
+      ]
+    },
+    {
+      "zone": "Elwynn Forest",
+      "map": 1429,
+      "id": 459,
+      "name": "Drusilla La Salle",
+      "title": "<Warlock Trainer>",
+      "x": 49.9,
+      "y": 42.7,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warlock",
+      "corroboration": [
+        [
+          "Elwynn Forest",
+          49.9,
+          42.7
+        ]
+      ]
+    },
+    {
+      "zone": "Elwynn Forest",
+      "map": 1429,
+      "id": 915,
+      "name": "Jorik Kerridan",
+      "title": "<Rogue Trainer>",
+      "x": 50.3,
+      "y": 39.9,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": [
+        [
+          "Elwynn Forest",
+          50.3,
+          40.0
+        ]
+      ]
+    },
+    {
+      "zone": "Elwynn Forest",
+      "map": 1429,
+      "id": 917,
+      "name": "Keryn Sylvius",
+      "title": "<Rogue Trainer>",
+      "x": 43.9,
+      "y": 65.9,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": [
+        [
+          "Elwynn Forest",
+          43.8,
+          65.9
+        ]
+      ]
+    },
+    {
+      "zone": "Elwynn Forest",
+      "map": 1429,
+      "id": 911,
+      "name": "Llane Beshere",
+      "title": "<Warrior Trainer>",
+      "x": 50.2,
+      "y": 42.3,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Elwynn Forest",
+          50.3,
+          42.2
+        ]
+      ]
+    },
+    {
+      "zone": "Elwynn Forest",
+      "map": 1429,
+      "id": 913,
+      "name": "Lyria Du Lac",
+      "title": "<Warrior Trainer>",
+      "x": 41.1,
+      "y": 65.8,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Elwynn Forest",
+          41.1,
+          65.9
+        ]
+      ]
+    },
+    {
+      "zone": "Elwynn Forest",
+      "map": 1429,
+      "id": 906,
+      "name": "Maximillian Crowe",
+      "title": "<Warlock Trainer>",
+      "x": 44.4,
+      "y": 66.2,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warlock",
+      "corroboration": [
+        [
+          "Elwynn Forest",
+          44.4,
+          66.0
+        ]
+      ]
+    },
+    {
+      "zone": "Felwood",
+      "map": 1448,
+      "id": 9465,
+      "name": "Golhine the Hooded",
+      "title": "<Druid Trainer>",
+      "x": 61.9,
+      "y": 24.5,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "druid",
+      "corroboration": [
+        [
+          "Felwood",
+          62.0,
+          24.4
+        ]
+      ]
+    },
+    {
+      "zone": "Felwood",
+      "map": 1448,
+      "id": 5501,
+      "name": "Kaerbrus",
+      "title": "<Hunter Trainer>",
+      "x": 61.9,
+      "y": 23.6,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "hunter",
+      "corroboration": [
+        [
+          "Felwood",
+          61.8,
+          23.6
+        ]
+      ]
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "id": 5144,
+      "name": "Bink",
+      "title": "<Mage Trainer>",
+      "x": 27.3,
+      "y": 8.3,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "mage",
+      "corroboration": [
+        [
+          "Ironforge",
+          27.0,
+          8.2
+        ]
+      ]
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "id": 7312,
+      "name": "Dink",
+      "title": "<Mage Trainer>",
+      "x": 27.2,
+      "y": 8.6,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "mage",
+      "corroboration": [
+        [
+          "Ironforge",
+          26.8,
+          8.6
+        ]
+      ]
+    },
+    {
+      "zone": "Loch Modan",
+      "map": 1432,
+      "id": 10930,
+      "name": "Dargh Trueaim",
+      "title": "<Hunter Trainer>",
+      "x": 82.4,
+      "y": 62.4,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "hunter",
+      "corroboration": [
+        [
+          "Loch Modan",
+          82.2,
+          62.3
+        ]
+      ]
+    },
+    {
+      "zone": "Orgrimmar",
+      "map": 1454,
+      "id": 3327,
+      "name": "Gest",
+      "title": "<Rogue Trainer>",
+      "x": 42.7,
+      "y": 51.5,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": [
+        [
+          "Orgrimmar",
+          42.8,
+          51.6
+        ]
+      ]
+    },
+    {
+      "zone": "Stormwind City",
+      "map": 1453,
+      "id": 914,
+      "name": "Ander Germaine",
+      "title": "<Warrior Trainer>",
+      "x": 80.2,
+      "y": 61.3,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Stormwind",
+          80.2,
+          61.6
+        ]
+      ]
+    },
+    {
+      "zone": "Stormwind City",
+      "map": 1453,
+      "id": 5491,
+      "name": "Arthur the Faithful",
+      "title": "<Paladin Trainer>",
+      "x": 49.6,
+      "y": 49.8,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "paladin",
+      "corroboration": [
+        [
+          "Stormwind",
+          49.5,
+          49.5
+        ]
+      ]
+    },
+    {
+      "zone": "Stormwind City",
+      "map": 1453,
+      "id": 5489,
+      "name": "Brother Joshua",
+      "title": "<Priest Trainer>",
+      "x": 49.5,
+      "y": 45.2,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "priest",
+      "corroboration": [
+        [
+          "Stormwind",
+          49.6,
+          45.2
+        ]
+      ]
+    },
+    {
+      "zone": "Stormwind City",
+      "map": 1453,
+      "id": 461,
+      "name": "Demisette Cloyce",
+      "title": "<Warlock Trainer>",
+      "x": 39.2,
+      "y": 85.0,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warlock",
+      "corroboration": [
+        [
+          "Stormwind",
+          39.4,
+          85.1
+        ]
+      ]
+    },
+    {
+      "zone": "Stormwind City",
+      "map": 1453,
+      "id": 5480,
+      "name": "Ilsa Corbin",
+      "title": "<Warrior Trainer>",
+      "x": 80.4,
+      "y": 59.8,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Stormwind",
+          80.5,
+          59.6
+        ]
+      ]
+    },
+    {
+      "zone": "Stormwind City",
+      "map": 1453,
+      "id": 5497,
+      "name": "Jennea Cannon",
+      "title": "<Mage Trainer>",
+      "x": 49.6,
+      "y": 85.8,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "mage",
+      "corroboration": [
+        [
+          "Stormwind",
+          49.5,
+          86.0
+        ]
+      ]
+    },
+    {
+      "zone": "Stranglethorn Vale",
+      "map": 1434,
+      "id": 1404,
+      "name": "Kragg",
+      "title": "<Hunter Trainer>",
+      "x": 31.2,
+      "y": 28.7,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "hunter",
+      "corroboration": [
+        [
+          "Stranglethorn Vale",
+          31.3,
+          28.6
+        ]
+      ]
+    },
+    {
+      "zone": "Swamp of Sorrows",
+      "map": 1435,
+      "id": 986,
+      "name": "Haromm",
+      "title": "<Shaman Trainer>",
+      "x": 48.2,
+      "y": 57.9,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "shaman",
+      "corroboration": [
+        [
+          "Swamp of Sorrows",
+          48.0,
+          57.8
+        ]
+      ]
+    },
+    {
+      "zone": "Swamp of Sorrows",
+      "map": 1435,
+      "id": 988,
+      "name": "Kartosh",
+      "title": "<Warlock Trainer>",
+      "x": 48.7,
+      "y": 55.6,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "warlock",
+      "corroboration": [
+        [
+          "Swamp of Sorrows",
+          48.6,
+          55.6
+        ]
+      ]
+    },
+    {
+      "zone": "Swamp of Sorrows",
+      "map": 1435,
+      "id": 985,
+      "name": "Malosh",
+      "title": "<Warrior Trainer>",
+      "x": 44.9,
+      "y": 57.6,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Swamp of Sorrows",
+          44.8,
+          57.4
+        ]
+      ]
+    },
+    {
+      "zone": "Swamp of Sorrows",
+      "map": 1435,
+      "id": 987,
+      "name": "Ogromm",
+      "title": "<Hunter Trainer>",
+      "x": 47.3,
+      "y": 53.4,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "hunter",
+      "corroboration": [
+        [
+          "Swamp of Sorrows",
+          47.2,
+          53.2
+        ]
+      ]
+    },
+    {
+      "zone": "Teldrassil",
+      "map": 1438,
+      "id": 3593,
+      "name": "Alyissia",
+      "title": "<Warrior Trainer>",
+      "x": 59.6,
+      "y": 38.4,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Teldrassil",
+          59.6,
+          38.6
+        ]
+      ]
+    },
+    {
+      "zone": "Teldrassil",
+      "map": 1438,
+      "id": 3594,
+      "name": "Frahun Shadewhisper",
+      "title": "<Rogue Trainer>",
+      "x": 59.6,
+      "y": 38.7,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": [
+        [
+          "Teldrassil",
+          59.6,
+          38.7
+        ]
+      ]
+    },
+    {
+      "zone": "Teldrassil",
+      "map": 1438,
+      "id": 3599,
+      "name": "Jannok Breezesong",
+      "title": "<Rogue Trainer>",
+      "x": 56.4,
+      "y": 60.1,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": [
+        [
+          "Teldrassil",
+          56.3,
+          60.0
+        ]
+      ]
+    },
+    {
+      "zone": "Teldrassil",
+      "map": 1438,
+      "id": 3602,
+      "name": "Kal",
+      "title": "<Druid Trainer>",
+      "x": 56.0,
+      "y": 61.6,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "druid",
+      "corroboration": [
+        [
+          "Teldrassil",
+          56.0,
+          61.6
+        ]
+      ]
+    },
+    {
+      "zone": "Teldrassil",
+      "map": 1438,
+      "id": 3598,
+      "name": "Kyra Windblade",
+      "title": "<Warrior Trainer>",
+      "x": 56.2,
+      "y": 59.2,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Teldrassil",
+          56.2,
+          59.2
+        ]
+      ]
+    },
+    {
+      "zone": "Teldrassil",
+      "map": 1438,
+      "id": 3597,
+      "name": "Mardant Strongoak",
+      "title": "<Druid Trainer>",
+      "x": 58.6,
+      "y": 40.3,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "druid",
+      "corroboration": [
+        [
+          "Teldrassil",
+          58.6,
+          40.3
+        ]
+      ]
+    },
+    {
+      "zone": "Teldrassil",
+      "map": 1438,
+      "id": 3595,
+      "name": "Shanda",
+      "title": "<Priest Trainer>",
+      "x": 59.2,
+      "y": 40.4,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "priest",
+      "corroboration": [
+        [
+          "Teldrassil",
+          59.2,
+          40.5
+        ]
+      ]
+    },
+    {
+      "zone": "The Hinterlands",
+      "map": 1425,
+      "id": 270278,
+      "name": "Bordolf Axegrim",
+      "title": "<Warrior Trainer>",
+      "x": 14.4,
+      "y": 43.0,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "The Hinterlands",
+          14.5,
+          43.0
+        ]
+      ]
+    },
+    {
+      "zone": "The Hinterlands",
+      "map": 1425,
+      "id": 11097,
+      "name": "Drakk Stonehand",
+      "title": "<Master Leatherworking Trainer>",
+      "x": 13.4,
+      "y": 43.5,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "leatherworking",
+      "corroboration": [
+        [
+          "The Hinterlands",
+          13.4,
+          43.5
+        ]
+      ],
+      "secondSource": "https://forever-tavern.com/zones/the-hinterlands/?npc=5598"
+    },
+    {
+      "zone": "The Hinterlands",
+      "map": 1425,
+      "id": 270263,
+      "name": "Farseer Maret Firetend",
+      "title": "<Shaman Trainer>",
+      "x": 14.4,
+      "y": 42.6,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "shaman",
+      "corroboration": [
+        [
+          "The Hinterlands",
+          14.4,
+          42.6
+        ]
+      ]
+    },
+    {
+      "zone": "The Hinterlands",
+      "map": 1425,
+      "id": 270280,
+      "name": "Torin Treehame",
+      "title": "<Hunter Trainer>",
+      "x": 14.6,
+      "y": 43.0,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "hunter",
+      "corroboration": [
+        [
+          "The Hinterlands",
+          14.6,
+          42.8
+        ]
+      ]
+    },
+    {
+      "zone": "Thunder Bluff",
+      "map": 1456,
+      "id": 3038,
+      "name": "Kary Thunderhorn",
+      "title": "<Hunter Trainer>",
+      "x": 58.5,
+      "y": 88.3,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "hunter",
+      "corroboration": [
+        [
+          "Thunder Bluff",
+          58.2,
+          87.8
+        ]
+      ]
+    },
+    {
+      "zone": "Thunder Bluff",
+      "map": 1456,
+      "id": 3044,
+      "name": "Miles Welsh",
+      "title": "<Priest Trainer>",
+      "x": 25.3,
+      "y": 15.3,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "priest",
+      "corroboration": [
+        [
+          "Thunder Bluff",
+          25.6,
+          15.6
+        ]
+      ]
+    },
+    {
+      "zone": "Tirisfal Glades",
+      "map": 1420,
+      "id": 2131,
+      "name": "Austil de Mon",
+      "title": "<Warrior Trainer>",
+      "x": 61.9,
+      "y": 52.5,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Tirisfal Glades",
+          61.8,
+          52.5
+        ]
+      ]
+    },
+    {
+      "zone": "Tirisfal Glades",
+      "map": 1420,
+      "id": 2119,
+      "name": "Dannal Stern",
+      "title": "<Warrior Trainer>",
+      "x": 32.7,
+      "y": 65.6,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Tirisfal Glades",
+          32.6,
+          65.6
+        ]
+      ]
+    },
+    {
+      "zone": "Tirisfal Glades",
+      "map": 1420,
+      "id": 2122,
+      "name": "David Trias",
+      "title": "<Rogue Trainer>",
+      "x": 32.5,
+      "y": 65.7,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": [
+        [
+          "Tirisfal Glades",
+          32.6,
+          65.6
+        ]
+      ]
+    },
+    {
+      "zone": "Tirisfal Glades",
+      "map": 1420,
+      "id": 2130,
+      "name": "Marion Call",
+      "title": "<Rogue Trainer>",
+      "x": 61.8,
+      "y": 52.0,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": [
+        [
+          "Tirisfal Glades",
+          61.7,
+          52.0
+        ]
+      ]
+    },
+    {
+      "zone": "Tirisfal Glades",
+      "map": 1420,
+      "id": 2126,
+      "name": "Maximillion",
+      "title": "<Warlock Trainer>",
+      "x": 30.9,
+      "y": 66.3,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "warlock",
+      "corroboration": [
+        [
+          "Tirisfal Glades",
+          31.0,
+          66.2
+        ]
+      ]
+    },
+    {
+      "zone": "Tirisfal Glades",
+      "map": 1420,
+      "id": 2127,
+      "name": "Rupert Boch",
+      "title": "<Warlock Trainer>",
+      "x": 61.6,
+      "y": 52.4,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "warlock",
+      "corroboration": [
+        [
+          "Tirisfal Glades",
+          61.6,
+          52.5
+        ]
+      ]
+    },
+    {
+      "zone": "Undercity",
+      "map": 1458,
+      "id": 4606,
+      "name": "Aelthalyste",
+      "title": "<Priest Trainer>",
+      "x": 49.3,
+      "y": 17.1,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "priest",
+      "corroboration": [
+        [
+          "Undercity",
+          49.6,
+          17.2
+        ]
+      ]
+    },
+    {
+      "zone": "Undercity",
+      "map": 1458,
+      "id": 4594,
+      "name": "Angela Curthas",
+      "title": "<Warrior Trainer>",
+      "x": 48.3,
+      "y": 16.0,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Undercity",
+          48.2,
+          15.6
+        ]
+      ]
+    },
+    {
+      "zone": "Undercity",
+      "map": 1458,
+      "id": 4595,
+      "name": "Baltus Fowler",
+      "title": "<Warrior Trainer>",
+      "x": 47.4,
+      "y": 17.3,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Undercity",
+          47.6,
+          16.8
+        ]
+      ]
+    },
+    {
+      "zone": "Undercity",
+      "map": 1458,
+      "id": 4582,
+      "name": "Carolyn Ward",
+      "title": "<Rogue Trainer>",
+      "x": 83.9,
+      "y": 72.1,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": [
+        [
+          "Undercity",
+          83.8,
+          71.6
+        ]
+      ]
+    },
+    {
+      "zone": "Undercity",
+      "map": 1458,
+      "id": 4608,
+      "name": "Father Lazarus",
+      "title": "<Priest Trainer>",
+      "x": 47.6,
+      "y": 18.9,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "priest",
+      "corroboration": [
+        [
+          "Undercity",
+          47.6,
+          19.2
+        ]
+      ]
+    },
+    {
+      "zone": "Undercity",
+      "map": 1458,
+      "id": 260093,
+      "name": "Garen Largo",
+      "title": "<Warrior Trainer>",
+      "x": 47.5,
+      "y": 15.0,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": [
+        [
+          "Undercity",
+          47.7,
+          14.8
+        ]
+      ]
+    },
+    {
+      "zone": "Zephras Isle",
+      "map": 2521,
+      "id": 251379,
+      "name": "Dorii Brightwhisper",
+      "title": "<Mage Trainer>",
+      "x": 41.6,
+      "y": 23.7,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "mage",
+      "corroboration": [
+        [
+          "Zephras Isle",
+          41.6,
+          23.7
+        ],
+        [
+          "Zephras Isle",
+          41.6,
+          23.7
+        ]
+      ]
+    }
+  ],
+  "withheld": [
+    {
+      "zone": "Alterac Mountains",
+      "map": 1416,
+      "id": 270459,
+      "name": "Alfina Nightgaze",
+      "title": "<Druid Trainer>",
+      "x": 11.8,
+      "y": 56.6,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "druid",
+      "corroboration": [
+        [
+          "Dalaran",
+          11.7,
+          56.7
+        ]
+      ]
+    },
+    {
+      "zone": "Alterac Mountains",
+      "map": 1416,
+      "id": 246797,
+      "name": "Jessa Weaver",
+      "title": "<Mage Trainer>",
+      "x": 17.7,
+      "y": 69.5,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "mage",
+      "corroboration": [
+        [
+          "Dalaran",
+          17.7,
+          69.5
+        ]
+      ]
+    },
+    {
+      "zone": "Alterac Mountains",
+      "map": 1416,
+      "id": 252084,
+      "name": "Katherine Lee",
+      "title": "<Cooking Trainer>",
+      "x": 12.6,
+      "y": 65.8,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "cooking",
+      "corroboration": []
+    },
+    {
+      "zone": "Alterac Mountains",
+      "map": 1416,
+      "id": 251978,
+      "name": "Vanessa Sellers",
+      "title": "<Enchanting Trainer>",
+      "x": 16.8,
+      "y": 62.3,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "enchanting",
+      "corroboration": []
+    },
+    {
+      "zone": "Darnassus",
+      "map": 1457,
+      "id": 4215,
+      "name": "Anishar",
+      "title": "<Rogue Trainer>",
+      "x": 37.9,
+      "y": 20.9,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": []
+    },
+    {
+      "zone": "Darnassus",
+      "map": 1457,
+      "id": 4211,
+      "name": "Dannelor",
+      "title": "<First Aid Trainer>",
+      "x": 51.7,
+      "y": 12.2,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "first aid",
+      "corroboration": []
+    },
+    {
+      "zone": "Darnassus",
+      "map": 1457,
+      "id": 6292,
+      "name": "Eladriel",
+      "title": "<Skinning Trainer>",
+      "x": 64.1,
+      "y": 22.3,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "skinning",
+      "corroboration": []
+    },
+    {
+      "zone": "Darnassus",
+      "map": 1457,
+      "id": 4214,
+      "name": "Erion Shadewhisper",
+      "title": "<Rogue Trainer>",
+      "x": 34.5,
+      "y": 25.9,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": []
+    },
+    {
+      "zone": "Desolace",
+      "map": 1443,
+      "id": 12030,
+      "name": "Malux",
+      "title": "<Skinning Trainer>",
+      "x": 23.2,
+      "y": 69.7,
+      "side": "Horde",
+      "category": "profession",
+      "specialty": "skinning",
+      "corroboration": []
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 1701,
+      "name": "Dank Drizzlecut",
+      "title": "<Mining Trainer>",
+      "x": 69.3,
+      "y": 55.5,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "mining",
+      "corroboration": []
+    },
+    {
+      "zone": "Dun Morogh",
+      "map": 1426,
+      "id": 1699,
+      "name": "Gremlock Pilsnor",
+      "title": "<Cooking Trainer>",
+      "x": 47.7,
+      "y": 52.3,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "cooking",
+      "corroboration": []
+    },
+    {
+      "zone": "Duskwood",
+      "map": 1431,
+      "id": 3137,
+      "name": "Matt Johnson",
+      "title": "<Mining Trainer>",
+      "x": 74.1,
+      "y": 49.6,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "mining",
+      "corroboration": []
+    },
+    {
+      "zone": "Elwynn Forest",
+      "map": 1429,
+      "id": 1218,
+      "name": "Herbalist Pomeroy",
+      "title": "<Herbalism Trainer>",
+      "x": 40.0,
+      "y": 48.4,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "herbalism",
+      "corroboration": []
+    },
+    {
+      "zone": "Feralas",
+      "map": 1444,
+      "id": 7870,
+      "name": "Caryssia Moonhunter",
+      "title": "<Tribal Leatherworking Trainer>",
+      "x": 89.4,
+      "y": 46.6,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "leatherworking",
+      "corroboration": []
+    },
+    {
+      "zone": "Feralas",
+      "map": 1444,
+      "id": 8146,
+      "name": "Ruw",
+      "title": "<Herbalism Trainer>",
+      "x": 76.0,
+      "y": 43.3,
+      "side": "Horde",
+      "category": "profession",
+      "specialty": "herbalism",
+      "corroboration": []
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "id": 5173,
+      "name": "Alexander Calder",
+      "title": "<Warlock Trainer>",
+      "x": 50.1,
+      "y": 7.5,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warlock",
+      "corroboration": []
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "id": 6291,
+      "name": "Balthus Stoneflayer",
+      "title": "<Skinning Trainer>",
+      "x": 39.9,
+      "y": 32.5,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "skinning",
+      "corroboration": []
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "id": 5148,
+      "name": "Beldruk Doombrow",
+      "title": "<Paladin Trainer>",
+      "x": 24.6,
+      "y": 4.5,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "paladin",
+      "corroboration": []
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "id": 5114,
+      "name": "Bilban Tosslespanner",
+      "title": "<Warrior Trainer>",
+      "x": 65.9,
+      "y": 88.4,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": []
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "id": 5142,
+      "name": "Braenna Flintcrag",
+      "title": "<Priest Trainer>",
+      "x": 24.4,
+      "y": 9.2,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "priest",
+      "corroboration": []
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "id": 5149,
+      "name": "Brandur Ironhammer",
+      "title": "<Paladin Trainer>",
+      "x": 23.1,
+      "y": 6.1,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "paladin",
+      "corroboration": []
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "id": 5172,
+      "name": "Briarthorn",
+      "title": "<Warlock Trainer>",
+      "x": 50.4,
+      "y": 5.7,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "warlock",
+      "corroboration": []
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "id": 5115,
+      "name": "Daera Brightspear",
+      "title": "<Hunter Trainer>",
+      "x": 71.0,
+      "y": 89.8,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "hunter",
+      "corroboration": []
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "id": 5159,
+      "name": "Daryl Riknussun",
+      "title": "<Cooking Trainer>",
+      "x": 60.1,
+      "y": 36.4,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "cooking",
+      "corroboration": []
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "id": 5167,
+      "name": "Fenthwick",
+      "title": "<Rogue Trainer>",
+      "x": 51.5,
+      "y": 15.3,
+      "side": "Alliance",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": []
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "id": 4254,
+      "name": "Geofram Bouldertoe",
+      "title": "<Mining Trainer>",
+      "x": 50.0,
+      "y": 26.3,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "mining",
+      "corroboration": []
+    },
+    {
+      "zone": "Ironforge",
+      "map": 1455,
+      "id": 5161,
+      "name": "Grimnur Stonebrand",
+      "title": "<Fishing Trainer>",
+      "x": 48.1,
+      "y": 6.9,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "fishing",
+      "corroboration": []
+    },
+    {
+      "zone": "Loch Modan",
+      "map": 1432,
+      "id": 1681,
+      "name": "Brock Stoneseeker",
+      "title": "<Mining Trainer>",
+      "x": 37.0,
+      "y": 47.8,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "mining",
+      "corroboration": []
+    },
+    {
+      "zone": "Mulgore",
+      "map": 1412,
+      "id": 267332,
+      "name": "Garan Sunstrider",
+      "title": "<Junior Herbalism Trainer>",
+      "x": 44.1,
+      "y": 78.0,
+      "side": "Horde",
+      "category": "profession",
+      "specialty": "herbalism",
+      "corroboration": []
+    },
+    {
+      "zone": "Mulgore",
+      "map": 1412,
+      "id": 3060,
+      "name": "Gart Mistrunner",
+      "title": "<Druid Trainer>",
+      "x": 44.7,
+      "y": 76.6,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "druid",
+      "corroboration": []
+    },
+    {
+      "zone": "Mulgore",
+      "map": 1412,
+      "id": 3064,
+      "name": "Gennia Runetotem",
+      "title": "<Druid Trainer>",
+      "x": 47.5,
+      "y": 63.0,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "druid",
+      "corroboration": []
+    },
+    {
+      "zone": "Mulgore",
+      "map": 1412,
+      "id": 3059,
+      "name": "Harutt Thunderhorn",
+      "title": "<Warrior Trainer>",
+      "x": 43.8,
+      "y": 76.7,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": []
+    },
+    {
+      "zone": "Mulgore",
+      "map": 1412,
+      "id": 3062,
+      "name": "Meela Dawnstrider",
+      "title": "<Shaman Trainer>",
+      "x": 44.6,
+      "y": 76.6,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "shaman",
+      "corroboration": []
+    },
+    {
+      "zone": "Mulgore",
+      "map": 1412,
+      "id": 3066,
+      "name": "Narm Skychaser",
+      "title": "<Shaman Trainer>",
+      "x": 47.4,
+      "y": 62.5,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "shaman",
+      "corroboration": []
+    },
+    {
+      "zone": "Mulgore",
+      "map": 1412,
+      "id": 267330,
+      "name": "Nawka Wildsong",
+      "title": "<Junior Skinning Trainer>",
+      "x": 44.5,
+      "y": 76.7,
+      "side": "Horde",
+      "category": "profession",
+      "specialty": "skinning",
+      "corroboration": []
+    },
+    {
+      "zone": "Orgrimmar",
+      "map": 1454,
+      "id": 263645,
+      "name": "Gruga Bloodblade",
+      "title": "<Warrior Trainer>",
+      "x": 79.9,
+      "y": 30.7,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "warrior",
+      "corroboration": []
+    },
+    {
+      "zone": "Orgrimmar",
+      "map": 1454,
+      "id": 3332,
+      "name": "Lumak",
+      "title": "<Fishing Trainer>",
+      "x": 69.8,
+      "y": 29.2,
+      "side": "Horde",
+      "category": "profession",
+      "specialty": "fishing",
+      "corroboration": []
+    },
+    {
+      "zone": "Redridge Mountains",
+      "map": 1433,
+      "id": 812,
+      "name": "Alma Jainrose",
+      "title": "<Herbalism Trainer>",
+      "x": 16.6,
+      "y": 45.8,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "herbalism",
+      "corroboration": []
+    },
+    {
+      "zone": "Redridge Mountains",
+      "map": 1433,
+      "id": 1680,
+      "name": "Matthew Hooper",
+      "title": "<Fishing Trainer>",
+      "x": 21.9,
+      "y": 51.1,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "fishing",
+      "corroboration": []
+    },
+    {
+      "zone": "Stormwind City",
+      "map": 1453,
+      "id": 5493,
+      "name": "Arnold Leland",
+      "title": "<Fishing Trainer>",
+      "x": 55.0,
+      "y": 69.7,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "fishing",
+      "corroboration": []
+    },
+    {
+      "zone": "Stormwind City",
+      "map": 1453,
+      "id": 273077,
+      "name": "Judith Carol",
+      "title": "<Cooking Trainer>",
+      "x": 78.3,
+      "y": 53.0,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "cooking",
+      "corroboration": []
+    },
+    {
+      "zone": "Teldrassil",
+      "map": 1438,
+      "id": 267335,
+      "name": "Eleyna Duskbreeze",
+      "title": "<Junior Herbalism Trainer>",
+      "x": 59.9,
+      "y": 41.3,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "herbalism",
+      "corroboration": []
+    },
+    {
+      "zone": "Teldrassil",
+      "map": 1438,
+      "id": 267334,
+      "name": "Fanorran Stilloak",
+      "title": "<Junior Mining Trainer>",
+      "x": 58.2,
+      "y": 41.4,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "mining",
+      "corroboration": []
+    },
+    {
+      "zone": "Thunder Bluff",
+      "map": 1456,
+      "id": 3032,
+      "name": "Beram Skychaser",
+      "title": "<Shaman Trainer>",
+      "x": 22.0,
+      "y": 18.8,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "shaman",
+      "corroboration": []
+    },
+    {
+      "zone": "Thunder Bluff",
+      "map": 1456,
+      "id": 3039,
+      "name": "Holt Thunderhorn",
+      "title": "<Hunter Trainer>",
+      "x": 57.3,
+      "y": 89.8,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "hunter",
+      "corroboration": []
+    },
+    {
+      "zone": "Tirisfal Glades",
+      "map": 1420,
+      "id": 267323,
+      "name": "Clarence Gillian",
+      "title": "<Rogue Trainer>",
+      "x": 32.7,
+      "y": 65.7,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": []
+    },
+    {
+      "zone": "Tirisfal Glades",
+      "map": 1420,
+      "id": 267326,
+      "name": "Florence Nightshade",
+      "title": "<Junior Herbalism Trainer>",
+      "x": 32.5,
+      "y": 65.1,
+      "side": "Horde",
+      "category": "profession",
+      "specialty": "herbalism",
+      "corroboration": []
+    },
+    {
+      "zone": "Undercity",
+      "map": 1458,
+      "id": 4584,
+      "name": "Gregory Charles",
+      "title": "<Rogue Trainer>",
+      "x": 84.9,
+      "y": 73.5,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "rogue",
+      "corroboration": []
+    },
+    {
+      "zone": "Wetlands",
+      "map": 1437,
+      "id": 3181,
+      "name": "Fremal Doohickey",
+      "title": "<First Aid Trainer>",
+      "x": 10.8,
+      "y": 61.4,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "first aid",
+      "corroboration": []
+    },
+    {
+      "zone": "Wetlands",
+      "map": 1437,
+      "id": 3179,
+      "name": "Harold Riggs",
+      "title": "<Fishing Trainer>",
+      "x": 8.1,
+      "y": 58.6,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "fishing",
+      "corroboration": []
+    },
+    {
+      "zone": "Wetlands",
+      "map": 1437,
+      "id": 1458,
+      "name": "Telurinon Moonshadow",
+      "title": "<Herbalism Trainer>",
+      "x": 8.0,
+      "y": 55.8,
+      "side": "Alliance",
+      "category": "profession",
+      "specialty": "herbalism",
+      "corroboration": []
+    },
+    {
+      "zone": "Zephras Isle",
+      "map": 2521,
+      "id": 251902,
+      "name": "Illaya Amberwind",
+      "title": "<Shaman Trainer>",
+      "x": 43.5,
+      "y": 44.8,
+      "side": "Horde",
+      "category": "class",
+      "specialty": "shaman",
+      "corroboration": []
+    }
+  ],
+  "supersededClassicReferences": [
+    {
+      "map": 1411,
+      "id": 3169,
+      "role": "class"
+    },
+    {
+      "map": 1411,
+      "id": 3706,
+      "role": "class"
+    },
+    {
+      "map": 1411,
+      "id": 3707,
+      "role": "class"
+    },
+    {
+      "map": 1420,
+      "id": 2119,
+      "role": "class"
+    },
+    {
+      "map": 1420,
+      "id": 2122,
+      "role": "class"
+    },
+    {
+      "map": 1420,
+      "id": 2126,
+      "role": "class"
+    },
+    {
+      "map": 1420,
+      "id": 2127,
+      "role": "class"
+    },
+    {
+      "map": 1420,
+      "id": 2130,
+      "role": "class"
+    },
+    {
+      "map": 1420,
+      "id": 2131,
+      "role": "class"
+    },
+    {
+      "map": 1429,
+      "id": 459,
+      "role": "class"
+    },
+    {
+      "map": 1429,
+      "id": 906,
+      "role": "class"
+    },
+    {
+      "map": 1429,
+      "id": 911,
+      "role": "class"
+    },
+    {
+      "map": 1429,
+      "id": 913,
+      "role": "class"
+    },
+    {
+      "map": 1429,
+      "id": 915,
+      "role": "class"
+    },
+    {
+      "map": 1429,
+      "id": 917,
+      "role": "class"
+    },
+    {
+      "map": 1429,
+      "id": 925,
+      "role": "class"
+    },
+    {
+      "map": 1429,
+      "id": 927,
+      "role": "class"
+    },
+    {
+      "map": 1432,
+      "id": 10930,
+      "role": "class"
+    },
+    {
+      "map": 1434,
+      "id": 1404,
+      "role": "class"
+    },
+    {
+      "map": 1435,
+      "id": 985,
+      "role": "class"
+    },
+    {
+      "map": 1435,
+      "id": 986,
+      "role": "class"
+    },
+    {
+      "map": 1435,
+      "id": 987,
+      "role": "class"
+    },
+    {
+      "map": 1435,
+      "id": 988,
+      "role": "class"
+    },
+    {
+      "map": 1438,
+      "id": 3593,
+      "role": "class"
+    },
+    {
+      "map": 1438,
+      "id": 3594,
+      "role": "class"
+    },
+    {
+      "map": 1438,
+      "id": 3595,
+      "role": "class"
+    },
+    {
+      "map": 1438,
+      "id": 3597,
+      "role": "class"
+    },
+    {
+      "map": 1438,
+      "id": 3598,
+      "role": "class"
+    },
+    {
+      "map": 1438,
+      "id": 3599,
+      "role": "class"
+    },
+    {
+      "map": 1438,
+      "id": 3602,
+      "role": "class"
+    },
+    {
+      "map": 1442,
+      "id": 3963,
+      "role": "class"
+    },
+    {
+      "map": 1453,
+      "id": 461,
+      "role": "class"
+    },
+    {
+      "map": 1453,
+      "id": 914,
+      "role": "class"
+    },
+    {
+      "map": 1453,
+      "id": 5480,
+      "role": "class"
+    },
+    {
+      "map": 1453,
+      "id": 5489,
+      "role": "class"
+    },
+    {
+      "map": 1453,
+      "id": 5491,
+      "role": "class"
+    },
+    {
+      "map": 1453,
+      "id": 5497,
+      "role": "class"
+    },
+    {
+      "map": 1454,
+      "id": 3327,
+      "role": "class"
+    },
+    {
+      "map": 1455,
+      "id": 5144,
+      "role": "class"
+    },
+    {
+      "map": 1455,
+      "id": 7312,
+      "role": "class"
+    },
+    {
+      "map": 1456,
+      "id": 3038,
+      "role": "class"
+    },
+    {
+      "map": 1456,
+      "id": 3044,
+      "role": "class"
+    },
+    {
+      "map": 1457,
+      "id": 4087,
+      "role": "class"
+    },
+    {
+      "map": 1457,
+      "id": 4138,
+      "role": "class"
+    },
+    {
+      "map": 1457,
+      "id": 4205,
+      "role": "class"
+    },
+    {
+      "map": 1457,
+      "id": 4218,
+      "role": "class"
+    },
+    {
+      "map": 1457,
+      "id": 4219,
+      "role": "class"
+    },
+    {
+      "map": 1457,
+      "id": 7315,
+      "role": "class"
+    },
+    {
+      "map": 1458,
+      "id": 4582,
+      "role": "class"
+    },
+    {
+      "map": 1458,
+      "id": 4594,
+      "role": "class"
+    },
+    {
+      "map": 1458,
+      "id": 4595,
+      "role": "class"
+    },
+    {
+      "map": 1458,
+      "id": 4608,
+      "role": "class"
+    }
+  ]
+}

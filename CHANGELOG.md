@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.511 - 2026-11-30
+
+- Restore missing Aerie Peak trainers in Nearby Services and Search All and add 77 cross-checked trainer entries across 19 maps.
+
 ## 1.5.510 - 2026-11-30
 
 - Restore the verified Alliance Tirisfal to Silverpine detour in both directions on the current terrain graph.
