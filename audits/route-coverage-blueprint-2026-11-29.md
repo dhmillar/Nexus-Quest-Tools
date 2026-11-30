@@ -2,7 +2,7 @@
 
 This audit separates a missing quest location from an unsolved or unsafe route. Topology samples are not live-client results and are not a percentage of all routes in the game.
 
-Latest scoped follow-up: [Far-south Tanaris exact-build recheck](tanaris-south-267-audit-602.md), [Hinterlands east-shelf routes](hinterlands-shelf-proof-601.md), [Feralas alternate dry entrance](feralas-exact-alternate-pin-600.md), [Tanaris–Un'Goro boundary replay](tanaris-ungoro-boundary-confidence-599.md), and [quest source reconciliation](quest-source-confidence-599.md). The newer replay reports supersede earlier headline counts for their respective cohorts only.
+Latest scoped follow-up: [Feralas guarded dry bypass](feralas-alliance-dry-bypass-606.md), [Far-south Tanaris exact-build recheck](tanaris-south-267-audit-602.md), [Hinterlands east-shelf routes](hinterlands-shelf-proof-601.md), [Feralas alternate dry entrance](feralas-exact-alternate-pin-600.md), [Tanaris–Un'Goro boundary replay](tanaris-ungoro-boundary-confidence-599.md), and [quest source reconciliation](quest-source-confidence-599.md). The newer replay reports supersede earlier headline counts for their respective cohorts only.
 
 ## What the audit found
 
@@ -215,3 +215,7 @@ See the [quest log and routing gap review](quest-route-gap-review-2026-11-29.md)
 | Level Guide integration | [Manual selection](blueprint-progress-533.md) replaces only a Journey-owned temporary pickup route. [Cross-zone ready turn-ins](blueprint-progress-535.md) show in the current-area plan; [quest-log capacity](blueprint-progress-536.md) constrains verified pickup ranks. | Recheck against a live character with existing saved Journey data, explicit native pins, partial chains and unknown quest eligibility. Proof of planning is not proof of a walking route. |
 
 Counts above belong to their own controlled cohorts. No aggregate route-coverage percentage is established.
+
+### Missing-tile follow-up, 1.5.606
+
+The 41 archived coordinates labeled `noDryTile` are on **two** omitted dry tiles, not 41 missing tiles: world 0 (-24, 1), Stranglethorn quests 705, 1107, 95770 and 95773; world 1 (-1, -11), Durotar quest 825. The current terrain review reproduced the water-side coarse classification for every sample. Of these, 11 Stranglethorn fine-grid points also contain a terrain or model span below the swim surface; those spans are 36.969–98.732 yards below the surface and are not outdoor footing. The Durotar fine point has only blocked or swimming spans. This closes the dry-tile triage, not underwater routing or separate quest placement. No walk connector was added for these points.

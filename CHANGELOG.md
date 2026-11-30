@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.606 - 2026-11-30
+
+- Sixteen exact Alliance pin pairs in Feralas use the verified dry bypass around Camp Mojache, in both directions. The actual hostile settlement remains blocked.
+- Added verified local paths to the Foreman's Crate in Riverglades, preserving native tracking and its destination. The unverified route from the quest giver is unchanged.
+- Show of Force can now route to Deputy Feldon from an additional verified Redridge approach. The original quest pins are unchanged.
+
 ## 1.5.605 - 2026-11-30
 
 - Journey can preview the next verified area after a real turn-in when the remaining saved steps were deliberately skipped. A skipped quest cannot trigger the recommendation and no tracking is changed.

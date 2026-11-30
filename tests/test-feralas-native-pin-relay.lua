@@ -214,8 +214,11 @@ for i,pair in ipairs(alternates)do
  for j,r in ipairs(pair)do
   local short=shelfMode=="short" and newLengths[i]
   rendered(r,"Horde",short or oldLengths[i])
-  local why,path,mini,canvas=run(r,"outdoors","Alliance")
-  assert(not path and mini==0 and canvas==0 and why==(i==3 and j==1 and "budget" or "hostile_settlement"))
+  if i==3 then rendered(r,"Alliance",1978.2574997621)
+  else
+   local why,path,mini,canvas=run(r,"outdoors","Alliance")
+   assert(not path and mini==0 and canvas==0 and why=="hostile_settlement")
+  end
   if short then
    local shift={unpack(r)};shift[8]=r[8]+.10
    rendered(shift,"Horde",oldLengths[i])

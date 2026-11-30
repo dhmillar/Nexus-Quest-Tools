@@ -152,20 +152,23 @@ for _,r in ipairs(db.rows) do
 end
 local hordeOld={1492.900,1492.900,1803.114,1803.114,1384.755}
 local hordeNew={1328.130,1328.130,1651.533,1651.533,1384.755}
-local alliance={1845.666,1845.666,2198.977,2198.977}
+local alliance={1845.666,1845.666,2198.977,2198.977,1978.257}
 for i,r in ipairs(cases)do
  for _,faction in ipairs({"Alliance","Horde"})do
   local s,p,a,b=run(r,"outdoors",faction)
   local expected=faction=="Alliance" and alliance[i] or (proof and hordeNew[i] or hordeOld[i])
-  if faction=="Alliance" and i==5 then assert(s=="hostile_settlement" and not p and a==0 and b==0)
-  else
    assert(s=="routed" and p and a>0 and b>0 and not p.nearbyApproach)
    local pin=AT.snapshot.selected
    local u,v=norm(1444,r[7],r[8])
    assert(pin.map==1444 and pin.x==u and pin.y==v)
    assert(math.abs(p.yards-expected)<.001)
-  end
  end
+end
+-- Only the exact Alliance adjacent pair changed; a shifted target must still be refused.
+do
+ local shifted={unpack(cases[5])};shifted[7]=shifted[7]+.10
+ local s,p,a,b=run(shifted,"outdoors","Alliance")
+ assert(not p and a==0 and b==0 and (s=="hostile_settlement" or s=="budget"))
 end
 if proof then
  local pts=proof[11][2];proof[11][2]=false

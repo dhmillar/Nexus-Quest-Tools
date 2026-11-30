@@ -286,6 +286,17 @@ local fixtures={
  {"feralas-41-W",1444,-3967.7,172.1,102.53587341308594,1441,-5059.7,-984.6,"Horde","routed",2156.523},
 }
 
+local guardedRecoveryYards={[3]=1978.257,[4]=2331.569,[13]=1954.377,[14]=2307.689,[27]=2133.364,[28]=2486.676,[29]=2410.371,[30]=2763.683,[31]=2761.420,[32]=3114.732,[33]=2806.450,[34]=3159.761,[35]=2978.843,[36]=3332.154,[37]=3151.235,[38]=3504.547}
+local function settledRecovery(q)
+ if q[9]=="Alliance" then return guardedRecoveryYards[tonumber(q[1]:match("^feralas%-(%d+)%-[EW]$"))] end
+end
+for _,q in ipairs(fixtures)do
+ local yards=settledRecovery(q)
+ if yards then
+  assert(q[10]=="budget" or q[10]=="hostile_settlement")
+  q[10],q[11]="routed",yards
+ end
+end
 local hordeExactShortcut=false
 for _,r in ipairs(AT.NQTDB.MapPinDryLinks[1].rows) do
  if r[6]==2 and r[9]=="exact-pair" and r[11] and r[11][1]==1444

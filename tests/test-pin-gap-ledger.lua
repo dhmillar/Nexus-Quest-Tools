@@ -291,6 +291,17 @@ local fixtures={
  {"feralas-41-W",1444,-3967.7,172.1,102.53587341308594,1441,-5059.7,-984.6,"Horde","routed",2156.523},
 }
 
+local guardedRecoveryYards={[3]=1978.257,[4]=2331.569,[13]=1954.377,[14]=2307.689,[27]=2133.364,[28]=2486.676,[29]=2410.371,[30]=2763.683,[31]=2761.420,[32]=3114.732,[33]=2806.450,[34]=3159.761,[35]=2978.843,[36]=3332.154,[37]=3151.235,[38]=3504.547}
+local function settledRecovery(q)
+ if q[9]=="Alliance" then return guardedRecoveryYards[tonumber(q[1]:match("^feralas%-(%d+)%-[EW]$"))] end
+end
+for _,q in ipairs(fixtures)do
+ local yards=settledRecovery(q)
+ if yards then
+  assert(q[10]=="budget" or q[10]=="hostile_settlement")
+  q[10],q[11]="routed",yards
+ end
+end
 local counts={}
 for _,q in ipairs(fixtures)do
  local status,path,mini,world=run(q,"outdoors",q[9])
@@ -311,3 +322,60 @@ local items={}
 for k,v in pairs(counts)do items[#items+1]=k.."="..v end
 table.sort(items)
 print("PASS "..#fixtures.." native pin rows, fixtures without character/login, "..table.concat(items,", "))
+
+-- Current chart and continent both draw the same guarded ground path.
+local currentCanvas=WorldMapFrame.GetMapID
+local road=AT.GetRoadWalkingAPI
+AT.GetRoadWalkingAPI=function() error("signed walking placement fell through to the road provider") end
+WorldMapFrame.GetMapID=function()return 1444 end
+local audited,nearby,shortest=0,{},math.huge
+for _,q in ipairs(fixtures)do
+ if settledRecovery(q) then
+  local status,path,a,b,calls=run(q,"outdoors","Alliance")
+  assert(status=="routed" and path and a>0 and b>0 and calls<=34 and not path.nearbyApproach)
+  assert(math.abs(path.yards-q[11])<.001)
+  assert(not path.roadAware)
+  for _,v in ipairs(path.waypoints)do
+   local w,worldPos=C_Map.GetWorldPosFromMapPos(v.map,CreateVector2D(v.x,v.y))
+   assert(w==1)
+   local X,Y=worldPos:GetXY()
+   local dx=math.max(0,-4518-X,X+4335)
+   local dy=math.max(0,132-Y,Y-304)
+   shortest=math.min(shortest,(dx*dx+dy*dy)^.5)
+  end
+  if not nearby[1] then nearby[1]=q elseif q[1]=="feralas-3-W" then nearby[2]=q end
+  audited=audited+1
+ end
+end
+AT.GetRoadWalkingAPI=road
+WorldMapFrame.GetMapID=currentCanvas
+assert(audited==32)
+assert(shortest>0,"a certified Alliance route must not reach the guarded rectangle")
+function IsSwimming()return mode=="swimming" end
+function IsFlying()return mode=="flying" end
+function UnitOnTaxi()return mode=="taxi" end
+for _,r in ipairs(nearby)do
+ local function blank(q,kind,want)
+  local s,p,a,b=run(q,kind or "outdoors","Alliance")
+  assert(not p and a==0 and b==0 and (not want or s==want),q[1].."/"..tostring(kind).."/"..tostring(s))
+ end
+ local shifted={unpack(r)};shifted[7]=shifted[7]+.10
+ blank(shifted)
+ local badFloor={unpack(r)};badFloor[5]=badFloor[5]+12
+ blank(badFloor)
+ for _,kind in ipairs({"indoors","instance","swimming","flying","taxi"})do
+  blank(r,kind,(kind=="indoors" or kind=="instance") and "interior" or "not_walking")
+ end
+ local old=clientBuild;clientBuild="71037";blank(r);clientBuild=old
+ local hostile={unpack(r)};hostile[7],hostile[8]=-4420,232
+ blank(hostile)
+ local old=AT.NQTDB.FactionSettlementHazards;local outer,layer={},{}
+ for k,v in pairs(old)do outer[k]=v end
+ for k,v in ipairs(old[1])do layer[k]=v end
+ local px,py=-4623.958333333,130.208333333
+ layer[#layer+1]={2,px-.5,py-.5,px+.5,py+.5}
+ outer[1]=layer;AT.NQTDB.FactionSettlementHazards=outer
+ blank(r)
+ AT.NQTDB.FactionSettlementHazards=old
+end
+print("PASS signed Alliance exterior replays on both map scales, preserved refusal and travel controls="..audited.." min guard vertex distance="..shortest)

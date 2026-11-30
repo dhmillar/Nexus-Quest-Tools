@@ -6208,6 +6208,8 @@ db.ExactInteractionObjectives={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Exact typed/numbered raw objective corroborates each distinct creature/item; no exact spawn implied.
 db.ExactDuplicateApproaches={
+ -- 71139 EG Link CC BY 4.0: Foreman's Crate credit, live item271620, objective471697.
+ [95943]={[1]={"item",271620,1,{{2548,.5119,.5717}},nil,471697}},
  -- 71037 EG Link CC BY 4.0 observed objective credit; 71139 actor 10806 / record 382857.
  -- One observed hunt location, not the guaranteed spawn of this roaming bear.
  [5054]={[1]={"monster",10806,1,{{1452,.6343,.2693}},nil,382857}},
@@ -9558,6 +9560,27 @@ do
  end
 end
 
+-- Reuse the certified Alliance Camp Mojache bypass only for independently checked pin pairs.
+do
+ local world=db.MapPinDryLinks and db.MapPinDryLinks[1]
+ if world and world.build=="71139" and world.charts[1444] then
+  for i,r in ipairs(world.rows) do
+   local g=r[7]
+   if r[1]==-512 and r[2]==45 and r[3]==-499 and r[4]==21 and r[6]==1 and r[9]=="exact-pair"
+       and g and g[1]==979 and g[2]==8123 and r[10] and #r[5]==130 then
+    local pairs={}
+    for _,p in ipairs({{-4182.1,336.2},{-4168.2,397.7},{-4178.6,590.1},{-4559.4,552.9},
+      {-4905.5,298.3},{-4941,327},{-5094.6,236.2},{-5224.9,390.6}}) do
+     pairs[#pairs+1]={p[1],p[2],-3967.7,172.1}
+     pairs[#pairs+1]={p[1],p[2],-3672.3,211.1}
+    end
+    table.insert(world.rows,i+1,{r[1],r[2],r[3],r[4],r[5],1,g,
+     {{-657,29,-512,74},{-499,21,-462,26}},"exact-pair",nil,{1444,pairs}})
+    break
+   end
+  end
+ end
+end
 -- Exact Forever objective target credits, Efficient Games CC BY 4.0.
 -- 90902 is healing credit (70938 witnessed); 95006 is an event witnessed in 71091.
 -- Engine match requires actual live slot, entity, record and quantity. Not kill targets.
@@ -10833,3 +10856,13 @@ do
  local d=AT.NQTDB.MapPinDryLinks and AT.NQTDB.MapPinDryLinks[0]
  if d and d.build=="71139" then table.insert(d.rows,1,{-980,-596,-996,-601,{{-7794.791666667,-4740.625},{-7796.875,-4740.625},{-7798.958333333,-4740.625},{-7801.041666667,-4740.625},{-7803.125,-4740.625},{-7805.208333333,-4740.625},{-7807.291666667,-4740.625},{-7809.375,-4740.625},{-7811.458333333,-4740.625},{-7813.541666667,-4740.625},{-7815.625,-4740.625},{-7817.708333333,-4740.625},{-7819.791666667,-4740.625},{-7821.875,-4740.625},{-7823.958333333,-4740.625},{-7826.041666667,-4740.625},{-7828.125,-4740.625},{-7830.208333333,-4740.625},{-7832.291666667,-4740.625},{-7834.375,-4740.625},{-7836.458333333,-4740.625},{-7838.541666667,-4740.625},{-7840.625,-4740.625},{-7842.708333333,-4740.625},{-7844.791666667,-4742.708333333},{-7846.875,-4742.708333333},{-7848.958333333,-4742.708333333},{-7851.041666667,-4742.708333333},{-7853.125,-4742.708333333},{-7855.208333333,-4742.708333333},{-7857.291666667,-4742.708333333},{-7859.375,-4742.708333333},{-7861.458333333,-4742.708333333},{-7863.541666667,-4744.791666667},{-7865.625,-4746.875},{-7867.708333333,-4748.958333333},{-7869.791666667,-4751.041666667},{-7871.875,-4751.041666667},{-7873.958333333,-4751.041666667},{-7876.041666667,-4751.041666667},{-7878.125,-4753.125},{-7880.208333333,-4753.125},{-7882.291666667,-4755.208333333},{-7884.375,-4757.291666667},{-7886.458333333,-4757.291666667},{-7888.541666667,-4759.375},{-7890.625,-4759.375},{-7892.708333333,-4759.375},{-7894.791666667,-4761.458333333},{-7896.875,-4761.458333333},{-7898.958333333,-4761.458333333},{-7901.041666667,-4763.541666667},{-7903.125,-4765.625},{-7905.208333333,-4767.708333333},{-7907.291666667,-4769.791666667},{-7909.375,-4771.875},{-7911.458333333,-4771.875},{-7913.541666667,-4773.958333333},{-7915.625,-4773.958333333},{-7917.708333333,-4776.041666667},{-7919.791666667,-4776.041666667},{-7921.875,-4778.125},{-7923.958333333,-4778.125}},2,{23,4171},{{-980,-596,-980,-596},{-996,-601,-996,-601}},"exact-pair",nil,{2548,{{-7795.7,-4740.2,-7924.4,-4779.1}},"same-chart-witness"}}) end
 end
+
+-- Foreman's Plight (95943) is Alliance only.
+db.ExactObjectiveRouteFaction=db.ExactObjectiveRouteFaction or {}
+db.ExactObjectiveRouteFaction[95943]="Alliance"
+
+-- Exact 71139 verified flat reciprocal dry player origin connectors, Redridge Show of Force #98407 hand-in.
+-- Original player observations: Efficient Games (https://efficient.games), CC BY 4.0.
+db.Q1WitnessOrigins=db.Q1WitnessOrigins or {}
+db.Q1WitnessOrigins[196815]=db.Q1WitnessOrigins[196815] or {}
+table.insert(db.Q1WitnessOrigins[196815],{1433,-9749,-2213.5,58.928619384765625,-9755.223880597016,-2216.9154228855723,{{-9748.958333333336,-2213.541666666668},{-9748.958333333336,-2215.625},{-9748.958333333336,-2217.708333333332},{-9751.041666666668,-2217.708333333332},{-9753.125,-2217.708333333332},{-9755.208333333336,-2217.708333333332}},nil,"Alliance"})
