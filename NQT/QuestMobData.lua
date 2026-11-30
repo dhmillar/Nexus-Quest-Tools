@@ -11000,6 +11000,9 @@ AT.ObservedQuestCorpseSources={
  -- https://www.wowhead.com/forever/item=20404/encrypted-twilight-text
  [8318]={[20404]={11881}},
  [82084]={[221359]={2927},[221361]={5245,5246}},
+ -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
+ -- https://www.wowhead.com/forever/item=286415/reliquary-of-tyr
+ [99187]={[286415]={247209}},
  [86576]={[277936]={4022,4023,4024,4025,4026,4027}},
  [86577]={[277958]={8956,8958},[277959]={8959,8960,8961}},
  -- 71139 exact objective and creature cache; public positive corpse observations.
@@ -11112,6 +11115,10 @@ AT.ObservedQuestCorpseSources={
  [98203]={[279913]={270772}},
  [98298]={[280375]={1924}},
  [98392]={[280831]={272034}},
+ -- Exact 71139 objective and two independent positive Forever loot sources; no rate.
+ -- https://db.icy-veins.com/wow-forever/npcs/262684
+ -- https://wowgoldscout.com/mob/262684
+ [97049]={[276235]={262684}},
  [98407]={[280911]={712}},
  [99051]={[286008]={275662,275663}},
  [99052]={[286009]={275666}},
@@ -11134,6 +11141,8 @@ AT.QuestMobData.creatures[7902]=AT.QuestMobData.creatures[7902] or {"Treasure Hu
 -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139/creature_details.enUS.json
 -- This adds the portrait only; does not replace loot sources or probabilities.
 AT.QuestMobData.creatures[11120]=AT.QuestMobData.creatures[11120] or {"Crimson Hammersmith",0,0,"",10637}
+-- Identity only: no verified current creature display; use an exact live portrait when available.
+AT.QuestMobData.creatures[262684]=AT.QuestMobData.creatures[262684] or {"Seeping Slime",0,0,"elite"}
 -- Exact Forever 71139 item-source actor displays; one of the equally weighted native variants.
 -- Efficient Games (CC BY 4.0), https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139/creature_details.enUS.json

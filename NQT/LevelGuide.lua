@@ -250,7 +250,10 @@ local tierWeight={[0]=.15,.30,.48,.65,.82,1,1.12,1.25,1.40,1.55,1.7}
 local partyDrops={[94617]={[265738]=true},[99257]={[286647]=true}}
 -- Different witnessed Darkshore carcasses, not alternate level variants.
 -- Only the actual held/available rows opt out of the heuristic dedup.
-local separateQuestTasks={[4723]=true,[4728]=true,[4733]=true}
+local separateQuestTasks={
+    [4722]=true,[4723]=true,[4725]=true,[4727]=true,[4728]=true,
+    [4730]=true,[4731]=true,[4732]=true,[4733]=true,
+}
 -- These class-only offers omit a class mask in the raw quest export.
 -- Forever Dungeon Journal's Zul'Farrak records identify the Rogue and Mage routes.
 local recordedClassMask={[80411]=8,[82084]=128}

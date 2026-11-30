@@ -9591,6 +9591,7 @@ AT.TownServiceData={
  {map=2548,id=6491,name="Spirit Healer",role="spirithealer",x=0.6208,y=0.8354,faction=0},
  {map=2548,id=6491,name="Spirit Healer",role="spirithealer",x=0.7588,y=0.546,faction=0},
  {map=2548,id=260562,name="Melbin Powderfuse",role="profession",x=0.778,y=0.509,faction=0,group="Engineering"},
+ {map=2548,id=255891,name="Grungle",role="profession",x=0.777,y=0.519,faction=0,group="Mining"},
  {map=2548,id=255894,name="Innkeeper Zizplink",role="innkeeper",x=0.7888,y=0.5399,faction=0},
  {map=2548,id=255894,name="Innkeeper Zizplink",role="vendor",x=0.7888,y=0.5399,faction=0},
  {map=2548,id=255895,name="Grizzek",role="general",x=0.7668,y=0.5314,faction=0},

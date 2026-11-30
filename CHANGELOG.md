@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.549 - 2026-11-30
+
+- Keep six verified Darkshore tasks distinct, improve a Wetlands path and two Hyjal objective routes, and fill verified quest source and Mining trainer gaps.
+
 ## 1.5.548 - 2026-11-30
 
 - Distinguish separate Darkshore quests, add tested Stonetalon and Barrens map-pin routes and Tirisfal quest routes, and restore the Gammerita target and a Riverglades service.

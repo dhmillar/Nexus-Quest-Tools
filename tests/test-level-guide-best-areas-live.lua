@@ -325,3 +325,68 @@ assert(ds.confirmed==2 and ds.counts.turn_in==0 and ds.counts.objective==1 and d
  "a completed distinct quest must retire only its own ready count and XP")
 assert(writes==0,"same-name correction does not move, accept or track quests")
 print("PASS witnessed Darkshore carcass paths stay distinct across arrival/level, local Journey, exact Best Areas XP, disabled guard and Browse")
+
+-- The two item signatures of the Beached Sea Turtle quests have five distinct
+-- world pickups. Same title, item and turn-in must not hide an actual offer.
+-- Used as simulated native sightings, not shipped GPS coordinates.
+local DARK="zone:1439"
+local getMap=C_Map.GetMapInfo
+C_Map.GetMapInfo=function(id)
+ if id==1439 then return {name="Darkshore",mapType=3} end
+ return getMap(id)
+end
+local turtle={
+ [4722]={.372,.622},[4725]={.442,.207},[4727]={.531,.182},
+ [4731]={.318,.837},[4732]={.313,.856},[4730]={.329,.811},
+}
+local function turtleOffer(q)
+ local p=assert(turtle[q])
+ return {questID=q,title=data[q][9],isQuestStart=true,startMapID=1439,x=p[1],y=p[2]}
+end
+area,level,side,race,guid=1439,19,"Alliance",4,"Player-123-6073"
+held,finished,blocked={row(4722,true),row(4725,false)},{},{}
+offers={[1439]={turtleOffer(4727),turtleOffer(4730),turtleOffer(4731),turtleOffer(4732)}}
+rewards={[4722]=460,[4725]=545,[4727]=545,[4730]=575,[4731]=725,[4732]=725}
+observe("PLAYER_ENTERING_WORLD")
+local shoreline=assert(place(DARK),"Darkshore guide place missing")
+for _,qid in ipairs({4722,4725,4727,4730,4731,4732}) do
+ assert(has(shoreline.quests,qid),"distinct Darkshore carcass quest collapsed: "..qid)
+end
+click(f.bestAreas)
+local coastal=assert(areaRow(DARK)).item
+assert(coastal.verified==3575 and coastal.counts.turn_in==1 and coastal.counts.objective==1
+ and coastal.counts.pick_up==4,"separate held, ready and pickup XP must count exactly once")
+navigate("Journey")
+for _,qid in ipairs({4722,4725,4727,4730,4731,4732}) do
+ local visible=false
+ for _,r in ipairs(f.rows) do
+  if r:IsShown() and r.info and r.info.id==qid then visible=true;break end
+ end
+ assert(visible,"Journey did not show exact independent row "..qid)
+end
+w.ShowJourneyAreaInBrowser(shoreline)
+w.inQuestLog:SetChecked(false);click(w.inQuestLog)
+local browserRows={}
+for _,r in ipairs(w.quests) do if r.record then browserRows[r.record.id]=true end end
+for _,qid in ipairs({4722,4725,4727,4730,4731,4732}) do
+ assert(browserRows[qid],"manual Browse dropped exact independent row "..qid)
+end
+-- A stale map POI at a completed site or a session-disabled offer must never
+-- be resurrected by the identity exception. Other sites remain unaffected.
+held={row(4725,false),row(4731,true)}
+finished={[4722]=true};blocked={[4727]=true}
+offers[1439][#offers[1439]+1]=turtleOffer(4722)
+observe("QUEST_LOG_UPDATE")
+click(w.batchTab);click(f.bestAreas)
+coastal=assert(areaRow(DARK)).item
+assert(not has(coastal.rows,4722) and not has(coastal.rows,4727))
+assert(has(coastal.rows,4725) and has(coastal.rows,4730) and has(coastal.rows,4731) and has(coastal.rows,4732))
+assert(coastal.verified==2570 and coastal.counts.pick_up==2 and coastal.counts.turn_in==1
+ and coastal.counts.objective==1,"independent completion/disabled updates must preserve only current XP")
+-- Offers withdrawn by the server, never inferred from historical coordinates.
+offers={}
+observe("QUEST_LOG_UPDATE")
+coastal=assert(areaRow(DARK)).item
+assert(not has(coastal.rows,4730) and not has(coastal.rows,4732) and coastal.verified==1270)
+assert(writes==0,"coastal census/refresh must stay read only")
+print("PASS distinct Darkshore turtle and creature tasks: supported phases/read-only refresh, no stale or cold offers")
