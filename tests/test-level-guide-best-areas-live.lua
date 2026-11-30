@@ -258,3 +258,70 @@ for _,r in ipairs(f.rows)do if r:IsShown() and r.info and r.info.id==95770 then 
 assert(remain,"at the level cap, Journey still shows unfinished held work")
 assert(writes==0,"recommendations, previews and filters must stay read only")
 print("PASS Best areas: actual neutral outdoor/dungeon pickups, party UI and remaining work, exact/eligible XP, capacity, Browse vs level band/cap, two factions and strict-chain evidence")
+-- These three observed Forever quests have the same name and same provided
+-- item, but their pickups are distinct carcasses on the Darkshore coastline.
+local heldNorth,offeredMiddle,offeredSouth=4723,4728,4733
+local DARK=1439
+local normalMapInfo=C_Map.GetMapInfo
+C_Map.GetMapInfo=function(id)
+ if id==DARK then return {mapType=3,name="Darkshore"} end
+ if id==1440 then return {mapType=3,name="Ashenvale"} end
+ return normalMapInfo(id)
+end
+AT.ToggleLevelGuide();AT.char={}
+area,level,side,race,guid=1440,18,"Alliance",3,"Player-123-5460"
+held,finished,offers,blocked,gray={row(heldNorth,true)},{},{},{},{}
+rewards={[heldNorth]=460,[offeredMiddle]=490,[offeredSouth]=725} -- simulated exact runtime readings
+assert(data[heldNorth][9]==data[offeredMiddle][9] and data[heldNorth][9]==data[offeredSouth][9]
+ and data[heldNorth][10][1][2]==12242 and data[offeredMiddle][10][1][2]==12242 and data[offeredSouth][10][1][2]==12242)
+AT.ToggleLevelGuide();w=assert(env.NQTLevelGuide);f=w.batchView;picker=f.areaPicker
+assert(not f.nextQuest,"remote turn-in has not been falsely placed in the current zone")
+-- Move into Darkshore and level up before the freshly visible starts arrive.
+area,level=DARK,19;observe("ZONE_CHANGED_NEW_AREA");observe("PLAYER_LEVEL_UP",19)
+assert(f.nextQuest==heldNorth and f.nextStatus=="turn_in")
+local middle={questID=offeredMiddle,isQuestStart=true,startMapID=DARK,x=.362,y=.712}
+local south={questID=offeredSouth,isQuestStart=true,startMapID=DARK,x=.314,y=.872}
+offers[DARK]={middle,south};observe("QUEST_POI_UPDATE")
+local fresh=assert(place("zone:1439"))
+assert(has(fresh.quests,heldNorth).held and has(fresh.quests,offeredMiddle) and has(fresh.quests,offeredSouth),
+ "separately verified same-name carcass tasks must not be collapsed across the level/zone change")
+local function journeyRow(id)
+ for _,v in ipairs(f.rows)do if v:IsShown() and v.info.id==id then return v end end
+end
+assert(journeyRow(heldNorth).info.status=="turn_in" and journeyRow(offeredMiddle).info.status=="pick_up"
+ and journeyRow(offeredSouth).info.status=="pick_up")
+click(f.start)
+local active=AT.char.levelGuideBatchPilotRecords[guid]
+assert(#active.ids==3 and active.ids[1]==heldNorth,"explicit Journey should save each actual independent quest once")
+click(f.bestAreas)
+local ds=assert(areaRow("zone:1439")).item
+assert(ds.confirmed==3 and ds.counts.turn_in==1 and ds.counts.pick_up==2 and ds.verified==1675 and ds.estimated==0)
+-- One offer becomes independently unavailable. Its duplicate-looking
+-- neighbor and the true held hand-in stay active; no prior count or XP leaks.
+blocked[offeredSouth]=true;observe("QUEST_POI_UPDATE")
+ds=assert(areaRow("zone:1439")).item
+assert(ds.confirmed==2 and ds.counts.turn_in==1 and ds.counts.pick_up==1 and ds.verified==950)
+assert(not has(ds.rows,offeredSouth))
+blocked[offeredSouth]=nil;observe("QUEST_POI_UPDATE")
+navigate("Journey")
+w.ShowJourneyAreaInBrowser(fresh)
+if w.inQuestLog:GetChecked() then w.inQuestLog:SetChecked(false);click(w.inQuestLog) end
+local visible={}
+for _,v in ipairs(w.quests)do if v:IsShown() and v.record and v.record.confirmed then visible[v.record.id]=true end end
+assert(visible[heldNorth] and visible[offeredMiddle] and visible[offeredSouth],"Browse must display the same three exact local quests")
+click(w.batchTab)
+-- Distinguish actual completion, another accepted quest and a live new
+-- offer even though all share the exact display name and item type.
+held={row(heldNorth,true),row(offeredMiddle,false)};offers[DARK]={south}
+observe("QUEST_ACCEPTED",offeredMiddle)
+held={row(offeredMiddle,false)};finished[heldNorth]=true
+observe("QUEST_TURNED_IN",heldNorth)
+assert(journeyRow(heldNorth).info.status=="turned_in" and journeyRow(offeredMiddle).info.status=="objectives"
+ and journeyRow(offeredSouth).info.status=="pick_up" and f.nextQuest==offeredMiddle)
+click(f.bestAreas)
+ds=assert(areaRow("zone:1439")).item
+assert(ds.confirmed==2 and ds.counts.turn_in==0 and ds.counts.objective==1 and ds.counts.pick_up==1
+ and ds.verified==1215 and not has(ds.rows,heldNorth),
+ "a completed distinct quest must retire only its own ready count and XP")
+assert(writes==0,"same-name correction does not move, accept or track quests")
+print("PASS witnessed Darkshore carcass paths stay distinct across arrival/level, local Journey, exact Best Areas XP, disabled guard and Browse")

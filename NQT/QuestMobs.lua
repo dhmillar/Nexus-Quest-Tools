@@ -326,6 +326,10 @@ local reportSources={[99141]={
     {383641,16764,"warsong scout update",12862},
     {383642,16763,"warsong runner update",12863},
     {383643,16765,"warsong outrider update",12864},
+},[2944]={
+    -- Exact Forever snapshot output; keep the supplied camera and the target separate.
+    -- https://www.wowhead.com/forever/quest=2944/the-super-snapper-fx
+    {382300,9330,"snapshot of gammerita",7977,"photo"},
 },[93176]={
     -- Current Forever objective cache (Efficient Games, CC BY 4.0) and
     -- observed capture: https://www.wowhead.com/forever/quest=93176/my-little-friends
@@ -352,7 +356,7 @@ local function reportNPC(qid,objective,label)
             end
         end
         if matches and not mismatch and (not namedItem or namedItem==r[2])
-            and (r[5]~="capture" or cleaned==r[3]) then
+            and (not r[5] or cleaned==r[3]) then
             local npc=mob(r[4])
             if npc then return npc[1],r[4],npc[5],r[5] or "exact" end
         end

@@ -849,6 +849,50 @@ do
 end
 
 do
+  local q=2944
+  local saved,locale,oldTarget,oldResolver,oldTargetItems,d=entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestObjectiveNPC,AT.HasQuestDialogueItems,dest[q]
+  local orig=C_QuestLog.GetQuestObjectives
+  local db={}
+  for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+  local language="enUS"
+  GetLocale=function()return language end
+  AT.SetQuestMobTarget=function()error("Photograph must never set an attack macro")end
+  AT.GetQuestObjectiveNPC,AT.HasQuestDialogueItems=db.GetQuestObjectiveNPC,db.HasQuestDialogueItems
+  entries[5]={questID=q,title="The Super Snapper FX"}
+  dest[q]=1
+  local proof={{382300,9330,"Snapshot of Gammerita",7977,7114}}
+  local case=proof[1]
+  local wrongItem,wrongID,done=false,false,false
+  C_QuestLog.GetQuestObjectives=function(quest)
+    if quest==q then return {{type="item",objectiveID=wrongID and 382301 or case[1],itemID=wrongItem and 9328 or case[2],text=case[3]..": 0/1",finished=done}} end
+    return orig(quest)
+  end
+  local function row() AT.RefreshQuestHUD();return assert(find("The Super Snapper FX")) end
+  local function shown(r) return r.objectiveMobIcons and r.objectiveMobIcons[1] and r.objectiveMobIcons[1].shown end
+  for _,r in ipairs(proof) do
+    case=r
+    local hud=row()
+    if NQT_TEST_GAMMERITA_BASELINE then assert(not shown(hud),"Expected baseline to have no capture portrait") else
+      assert(shown(hud),"Expected capture portrait")
+      local icon,hit=hud.objectiveMobIcons[1],hud.objectiveMobHits[1]
+      assert(icon.npcID==r[4] and icon.displayID==r[5] and icon.objectiveAction=="photo")
+      assert(hit.npcObjective==1 and hit.objectiveAction=="photo" and hit.shown)
+      hit.scripts.OnClick(hit,"LeftButton")
+      assert(not hud.objectives[1].text:find("%%"))
+    end
+  end
+  wrongID=true;assert(not shown(row()));wrongID=false
+  wrongItem=true;assert(not shown(row()));wrongItem=false
+  done=true;assert(not shown(row()));done=false
+  language="deDE";assert(not shown(row()))
+  entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestObjectiveNPC,AT.HasQuestDialogueItems,dest[q]=saved,locale,oldTarget,oldResolver,oldTargetItems,d
+  C_QuestLog.GetQuestObjectives=orig
+  AT.RefreshQuestHUD()
+  print("PASS exact Gammerita photo target, no attack macro, and ID, locale, completed guards")
+end
+
+
+do
   local q=2681
   local old,oldLocale,oldTarget,oldCombat,d=entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestCombatSources,dest[q]
   local orig=C_QuestLog.GetQuestObjectives

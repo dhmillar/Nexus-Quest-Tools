@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.548 - 2026-11-30
+
+- Distinguish separate Darkshore quests, add tested Stonetalon and Barrens map-pin routes and Tirisfal quest routes, and restore the Gammerita target and a Riverglades service.
+
 ## 1.5.547 - 2026-11-30
 
 - Credit verified turn-ins in the correct Best Areas ranking, add Feralas pin crossings and Stranglethorn hunt routes, and fill gaps in Valanaar services and Vilebranch Totem sources.

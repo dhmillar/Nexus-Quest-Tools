@@ -1573,7 +1573,7 @@ end
 AT.GetRankQuestDropRateSuffix=objectiveDropSuffix
 
 local objectiveMobTip
-local targetOnlyLabels={soul={"Target","Egan's Blaster target"},exact={"NPC","Verified quest NPC"},capture={"Capture","Capture target"},recruit={"Recruit","Recruitment target"},heal={"Heal","Healing target"},corpse={"Find","Quest remains"}}
+local targetOnlyLabels={photo={"Photo","Photograph target"},soul={"Target","Egan's Blaster target"},exact={"NPC","Verified quest NPC"},capture={"Capture","Capture target"},recruit={"Recruit","Recruitment target"},heal={"Heal","Healing target"},corpse={"Find","Quest remains"}}
 local function liveMobPortrait(owner,texture)
     if owner.sharedDropPortrait or not is(owner.mobName,"string") or not SetPortraitTexture then return false end
     local liveName=call(UnitName,"target")

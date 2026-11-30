@@ -248,6 +248,9 @@ local tierWeight={[0]=.15,.30,.48,.65,.82,1,1.12,1.25,1.40,1.55,1.7}
 -- Blizzard Nov. 13/17 shared the specific quest-item drops with party members.
 -- Do not infer a drop rate, or mark every item from those quests as shared.
 local partyDrops={[94617]={[265738]=true},[99257]={[286647]=true}}
+-- Different witnessed Darkshore carcasses, not alternate level variants.
+-- Only the actual held/available rows opt out of the heuristic dedup.
+local separateQuestTasks={[4723]=true,[4728]=true,[4733]=true}
 -- These class-only offers omit a class mask in the raw quest export.
 -- Forever Dungeon Journal's Zul'Farrak records identify the Rogue and Mage routes.
 local recordedClassMask={[80411]=8,[82084]=128}
@@ -1123,7 +1126,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                                 if not seen[part] then ids[#ids+1]=part;seen[part]=true end
                             end
                         end
-                        if #ids>0 and q~=1878 and q~=1707 then
+                        if #ids>0 and q~=1878 and q~=1707 and not (separateQuestTasks[q] and (h or liveOffer)) then
                             table.sort(ids)
                             score.variantKey=lower(qname):gsub("%s+"," ")..":"..table.concat(ids,",")
                         end
