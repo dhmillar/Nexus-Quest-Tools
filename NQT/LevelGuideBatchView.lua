@@ -840,9 +840,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if localIDs[step.id] and (not record or step.action~="turn_in") and rankedMap(candidate,step,w.result)==map then return true end
         end
     end
-    local function change(op,q,shownBuild)
+    local function change(op,q,shownBuild,shownEnd)
         local m,key,canSave=resolve()
         if not m or not canSave then return end
+        if op=="end" and (not shownEnd or shownEnd.owner~=key or shownEnd.record~=(current and current.record)) then
+            notice="The displayed Journey changed. Review it before ending."
+            frame:Update();return
+        end
         if op~="end" and not refreshEvidence() then notice="Quest information is still loading.";frame:Update();return end
         local plan=op~="build" and current
         local map,by,ids=inputs(plan)
@@ -901,7 +905,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if frame.start:IsShown() and frame.start.shownBuild then change("build",nil,frame.start.shownBuild) end
     end)
     frame.resume=theme.button(controls,"Resume",70,21,112,0,function()change("resume")end)
-    frame.finish=theme.button(controls,"End journey",82,21,187,0,function()change("end")end)
+    frame.finish=theme.button(controls,"End journey",82,21,187,0,function()
+        if frame.finish:IsShown() then change("end",nil,nil,frame.finish.shownEnd) end
+    end)
     frame.dungeon=theme.button(controls,"Dungeons: off",106,21,274,0,function()
         local m,key,canSave=resolve()
         if not m then return end
@@ -1384,7 +1390,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.start.shownBuild=canSave and hasLocal and id(map) and {owner=key,map=map,record=current and current.record} or nil
         frame.start:SetShown(frame.start.shownBuild~=nil)
         frame.resume:SetShown(current~=nil and snap~=nil and not snap.active)
-        frame.finish:SetShown(current~=nil)
+        frame.finish.shownEnd=canSave and current and {owner=key,record=current.record} or nil
+        frame.finish:SetShown(frame.finish.shownEnd~=nil)
         frame.dungeon:SetShown(m~=nil and key~=nil)
         frame.dungeon.caption:SetText(dungeon and "Dungeons: on" or "Dungeons: off")
         frame.strategy.caption:SetText(w.journeyStrategy=="quick" and "Plan: Quick" or w.journeyStrategy=="experience" and "Plan: XP" or "Plan: Balanced")

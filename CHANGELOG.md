@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.617 - 2026-11-30
+
+- Journey now checks that End Journey still belongs to the character and saved plan displayed before deleting it. It leaves tracking and pins alone.
+- Forty-five dry walking links in northern Kalimdor now draw on both maps, including a Moonglade-Winterspring hillside crossing.
+- Rank Quest now tells you where to recover Felix's belongings in Coldridge Valley and how to gather the flames and use Troyas' Stave at the Equinex Monolith.
+
 ## 1.5.616 - 2026-11-30
 
 - Journey keeps a pickup waiting if the quest log is full, even when the game count briefly lags behind the visible rows.

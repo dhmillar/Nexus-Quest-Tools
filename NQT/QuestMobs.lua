@@ -142,6 +142,12 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
         -- Gregan rewards the elixir for Evoroot; the separate Bait purchase does not sell elixir.
         -- https://db.icy-veins.com/wow-forever/quests/4041
         return "Trade Evoroot to Gregan Brewspewer in Feralas"
+    elseif english() and qid==3361 then
+        -- Native objective IDs and observed pickup areas; no cave floor or source rate assumed.
+        -- https://foreverdb.net/fr/quest/3361-a-refugees-quandary
+        if item==10438 then return "Recover in the northwestern troll camp" end
+        if item==16313 then return "Recover in the middle troll camp" end
+        if item==16314 then return "Recover outside the troll cave" end
     elseif english() and item==7867 and (qid==2203 or qid==2501) then
         -- Both factions fill the vessels by using them directly rather than looting corpses.
         -- https://www.wowhead.com/forever/quest=2501/badlands-reagent-run-ii
@@ -150,6 +156,10 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
         -- Crystals are recovered from deposits; the supplied felhound is optional.
         -- https://www.wowhead.com/forever/quest=3602/azsharite
         return "Collect deposits in southern Azshara. The Felhound Tracker Kit can help"
+    elseif english() and qid==2879 and item==9306 then
+        -- Use the supplied stave only after gathering the four flame essences.
+        -- https://www.wowhead.com/forever/quest=2879/the-stave-of-equinex
+        return "Gather all four flames, then use Troyas' Stave at the Equinex Monolith"
     elseif english() and qid==1166 then
         -- Native objective IDs and observed pickup areas; no cave floor or source rate assumed.
         -- https://everlookdb.com/quest/1166/overlord-mokmorokks-concern

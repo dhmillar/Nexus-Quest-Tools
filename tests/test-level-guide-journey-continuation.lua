@@ -1180,3 +1180,18 @@ assert(AT.char.levelGuideBatchPilotRecords[guid]==nil,"stale header must not cre
 assert(j.start:IsShown())
 button(j.start)
 assert(saved().character==guid and saved().map==1432 and pin==navMarker and writes==0)
+
+-- The retained header can outlive a GUID change. Ending the displayed
+-- Journey must not delete whichever other character resolve() finds.
+local plans=AT.char.levelGuideBatchPilotRecords
+local oldA,oldB=assert(plans["Player-123-5628"]),assert(plans["Player-123-5629"])
+guid="Player-123-5628"
+button(j.finish)
+assert(plans["Player-123-5628"]==oldA and plans["Player-123-5629"]==oldB,
+ "stale End Journey deleted the other character's saved plan")
+assert(j.finish:IsShown())
+map=FAR -- same owner and plan, so movement alone is not a reason to block ending
+button(j.finish)
+assert(plans["Player-123-5628"]==nil and plans["Player-123-5629"]==oldB)
+assert(not j.finish:IsShown() and pin==navMarker and writes==0 and not openToMap)
+print("PASS End Journey affects only the displayed saved plan and leaves navigation untouched")

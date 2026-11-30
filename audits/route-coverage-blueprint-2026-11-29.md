@@ -256,3 +256,8 @@ Twelve exact cross-zone paths and 26 local ones restore 152 previously blank bot
 ### Kalimdor marsh and highland links (1.5.616)
 
 A Dustwallow-Barrens dry ridge crossing and 35 local links restore 144 exact cases on both maps, in both directions and for both factions. No general chart enablement or unverified wet/interior links. See [route evidence](kalimdor-marsh-highlands-native-pins-616.md).
+
+
+### Northern Kalimdor exact dry pin links (1.5.617)
+
+A Moonglade-Winterspring hillside shortcut and 44 local links restore 180 exact cases across both maps, directions, and factions. Held candidates include Darnassus chart assignments, wall crossings, and an existing Horde-hostile pair. See [route evidence](northern-kalimdor-native-pins-617.md).

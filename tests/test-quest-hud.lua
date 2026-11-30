@@ -700,6 +700,43 @@ do
 end
 
 do
+    local q,item=2879,9306
+    local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local previous=AT.GetQuestObjectiveAcquisitionHint
+    local resolved={}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",resolved) end
+    GetLocale=function()return "enUS" end
+    AT.GetQuestObjectiveAcquisitionHint=resolved.GetQuestObjectiveAcquisitionHint
+    entries[5]={questID=q,title="The Stave of Equinex"};dest[q]=1
+    local done=false
+    C_QuestLog.GetQuestObjectives=function(id)
+        if id==q then return {{type="item",objectiveID=382181,itemID=item,numRequired=1,finished=done,text="Stave of Equinex: 0/1"}} end
+        return orig(id)
+    end
+    AT.RefreshQuestHUD()
+    local row=assert(find("The Stave of Equinex"))
+    local label=row.objectives[1].text
+    assert(label:find("Gather all four flames, then use Troyas' Stave at the Equinex Monolith",1,true),"Native acquisition not shown on held objective")
+    assert(not label:find("%%"))
+    local hint,reagent=resolved.GetQuestObjectiveAcquisitionHint(q,item)
+    assert(hint=="Gather all four flames, then use Troyas' Stave at the Equinex Monolith" and reagent==nil)
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,9263) and not resolved.GetQuestObjectiveAcquisitionHint(585,item))
+    assert(not resolved.GetQuestDropMobNames(item,q),"The energized stave is not creature loot")
+    assert(not resolved.GetQuestObjectiveVendor(q,item),"The result is never sold")
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(2942,item),"Do not repeat the action on the already energized stave hand-in")
+    local icons=row.objectiveMobIcons or {}
+    assert(not (icons[1] and icons[1].shown))
+    done=true;AT.RefreshQuestHUD();assert(not row.objectives[1].text:find("Gather all four flames",1,true))
+    GetLocale=function()return "deDE" end
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,item))
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,d
+    AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.RefreshQuestHUD()
+    print("PASS Equinex tells players to energize the stave without changing targeting")
+end
+
+
+do
     local q,item=92743,254392
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
     local previous=AT.GetQuestObjectiveAcquisitionHint
@@ -1096,6 +1133,44 @@ do
     print("PASS Badlands Reagent Run II shows both faction-specific vessel objectives without a kill macro")
 end
 
+
+do
+    local q,item=3361,10438
+    local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local previous=AT.GetQuestObjectiveAcquisitionHint
+    local resolved={}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",resolved) end
+    GetLocale=function()return "enUS" end
+    AT.GetQuestObjectiveAcquisitionHint=resolved.GetQuestObjectiveAcquisitionHint
+    entries[5]={questID=q,title="A Refugee's Quandary"};dest[q]=1
+    local done=false
+    C_QuestLog.GetQuestObjectives=function(id)
+        if id==q then return {{type="item",objectiveID=382442,itemID=item,numRequired=1,finished=done,text="Felix's Box: 0/1"}} end
+        return orig(id)
+    end
+    AT.RefreshQuestHUD()
+    local row=assert(find("A Refugee's Quandary"))
+    local label=row.objectives[1].text
+    assert(label:find("Recover in the northwestern troll camp",1,true),"Native acquisition not shown on held objective")
+    assert(not label:find("%%"))
+    local hint,reagent=resolved.GetQuestObjectiveAcquisitionHint(q,item)
+    assert(hint=="Recover in the northwestern troll camp" and reagent==nil)
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,16312) and not resolved.GetQuestObjectiveAcquisitionHint(585,item))
+    assert(not resolved.GetQuestDropMobNames(item,q),"Supplies recovery is not a creature kill")
+    assert(not resolved.GetQuestObjectiveVendor(q,item),"Supplies recovery is not a sale")
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(3360,item),"Other quest must not gain this hint")
+    assert(resolved.GetQuestObjectiveAcquisitionHint(q,16313)=="Recover in the middle troll camp")
+    assert(resolved.GetQuestObjectiveAcquisitionHint(q,16314)=="Recover outside the troll cave")
+    local icons=row.objectiveMobIcons or {}
+    assert(not (icons[1] and icons[1].shown))
+    done=true;AT.RefreshQuestHUD();assert(not row.objectives[1].text:find("Recover in",1,true))
+    GetLocale=function()return "deDE" end
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,item))
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,d
+    AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.RefreshQuestHUD()
+    print("PASS Coldridge belongings never sets a combat target")
+end
 
 do
     local q,item=86616,279225
