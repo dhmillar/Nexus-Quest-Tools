@@ -1576,10 +1576,16 @@ local function openMap(map)
             end
         end
         if ShowUIPanel then safe(ShowUIPanel,f) elseif f.Show then safe(f.Show,f) end
-        safe(f.SetMapID,f,map)
+        local moved,reported
+        if type(f.SetMapID)=="function" then moved,reported=pcall(f.SetMapID,f,map) end
         safe(f.Raise,f)
-        if w and safe(f.IsShown,f)==false then w:SetFrameStrata("FULLSCREEN_DIALOG") end
+        local shown=safe(f.IsShown,f)
+        if w and shown==false then w:SetFrameStrata("FULLSCREEN_DIALOG") end
+        local active=safe(f.GetMapID,f)
+        return moved==true and plain(reported) and reported~=false and shown~=false
+            and (not positive(active) or active==map)
     end
+    return false
 end
 local render
 local function sameWaypoint(giver)
@@ -1647,16 +1653,18 @@ local function journeyNavigation(q,allowAuto)
     if not automatic and positive(nav) then return nav==q.id and "active" or "other" end
     return "available"
 end
-local function logIdentity(q)
-    if safe(Q and Q.IsOnQuest,q)==true then return true end
+local function logIdentity(q,inspectRow)
+    local held=safe(Q and Q.IsOnQuest,q)==true
+    if held and not inspectRow then return true end
     local i=safe(Q and Q.GetLogIndexForQuestID,q)
     local row=positive(i) and safe(Q and Q.GetInfo,i)
-    if field(row,"questID")==q and field(row,"isHeader")~=true and field(row,"isHidden")~=true then return true end
+    if field(row,"questID")==q and field(row,"isHeader")~=true and field(row,"isHidden")~=true then return true,row end
     local entries=safe(Q and Q.GetNumQuestLogEntries)
     for n=1,positive(entries) and min(512,entries) or 0 do
         local r=safe(Q and Q.GetInfo,n)
-        if field(r,"questID")==q and field(r,"isHeader")~=true and field(r,"isHidden")~=true then return true end
+        if field(r,"questID")==q and field(r,"isHeader")~=true and field(r,"isHidden")~=true then return true,r end
     end
+    return held
 end
 local function heldTrackState(q,allowAuto)
     if type(q)~="table" or not q.held or not positive(q.id)
@@ -1678,15 +1686,41 @@ local function outdoorForPlayer()
     local normalized=outdoor(raw)
     if normalized and safe(IsIndoors)~=true and safe(IsInInstance)~=true then return normalized end
 end
--- Without an actionable point still let the user inspect the correct map.
+local function readyJourneyReference(id,viewMap)
+    local fn=AT.GetReadyQuestTurnInPoint
+    if type(fn)~="function" then return end
+    local ok,m,x,y,_,_,approx=pcall(fn,id,viewMap)
+    if ok and positive(m) then
+        -- The sixth return marks a display-only reference, not a route
+        -- endpoint. Non-readable or unexpected flags cannot authorize GPS.
+        return m,x,y,plain(approx) and (approx==nil or approx==false)
+    end
+end
+local function namedReadyBrowseMap(id)
+    local area,recipient=safe(AT.GetReadyQuestTurnInArea,id)
+    if not (validName(area) and validName(recipient)) then return end
+    local faction=safe(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local db=AT.NQTDB
+    local m
+    for _,r in ipairs(db and db.TurnIns and db.TurnIns[id] or {}) do
+        if (r[4]==1 or r[4]==2) and (r[6]==0 or side and r[6]==side) and r[7]==recipient and positive(r[1]) then
+            -- This shares the exact recipient and explicitly recorded area.
+            -- We return only its chart, never the historical point.
+            if m and m~=r[1] then return end
+            m=r[1]
+        end
+    end
+    return m
+end
 -- Neither this resolver nor opening a map sets/clears a native pin.
 local function journeyDestination(q,status)
     if type(q)~="table" or not positive(q.id) then return end
     local map=outdoorForPlayer()
     if not map then return end
     if status=="turn_in" and q.held then
-        local m,x,y=safe(AT.GetReadyQuestTurnInPoint,q.id,map)
-        if outdoor(m) and validPoint(x,y) then return m,x,y end
+        local m,x,y,routeEligible=readyJourneyReference(q.id,map)
+        if routeEligible and outdoor(m) and validPoint(x,y) then return m,x,y end
     elseif status=="objectives" and q.held then
         local queryMap=positive(q.journeyMap) and q.journeyMap or map
         local function onMap(m)
@@ -1711,7 +1745,8 @@ end
 function AT.GetLevelGuideJourneyTrackState(q,status)
     if status=="objectives" or status=="turn_in" then
         local state=heldTrackState(q,true) or "unavailable"
-        if state~="available" then return state end
+        if state~="available" and state~="active" then return state end
+        return journeyDestination(q,status) and state or "unverified"
     elseif status=="pick_up" and type(q)=="table" and q.confirmed and not q.held and q.status=="Pick up" and positive(q.id) then
         local state=journeyNavigation(q,true)
         if state~="available" then return state end
@@ -1720,13 +1755,33 @@ function AT.GetLevelGuideJourneyTrackState(q,status)
     return journeyDestination(q,status) and "available" or "unverified"
 end
 function AT.ViewLevelGuideJourneyStep(q,status)
-    if type(q)~="table" then return false end
-    local map=journeyDestination(q,status)
-    if not map and q.giver then map=q.giver.map end
-    if not positive(map) then map=q.journeyMap end
+    if type(q)~="table" or not positive(q.id) then return false end
+    if completionFlag(q.id)==true or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id]==true then
+        return false
+    end
+    if q.held then
+        -- UI rows may outlive a turn-in or readiness change until the next
+        -- coalesced redraw. Check the exact held row without reloading the world.
+        local held,row=logIdentity(q.id,true)
+        if not held then return false end
+        local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+        local marker=field(row,"isComplete")
+        if ready==true or ready==1 or marker==true or marker==1 or safe(AT.IsQuestReadyForTurnIn,q.id)==true then
+            status="turn_in"
+        elseif row and plain(row.isComplete) or ready==false or ready==0 then
+            status="objectives"
+        elseif status~="objectives" then return false end
+    end
+    local map
+    if status=="turn_in" then
+        map=readyJourneyReference(q.id,outdoorForPlayer() or q.journeyMap) or namedReadyBrowseMap(q.id)
+        -- Without verified hand-in map evidence, the last objective is not
+        -- a safe substitute for clicking Map on a ready quest.
+    else
+        map=journeyDestination(q,status) or q.giver and q.giver.map or q.journeyMap
+    end
     if not positive(map) then return false end
-    openMap(map)
-    return true
+    return openMap(map)
 end
 function AT.TrackLevelGuideJourneyStep(q,status)
     local action=AT.GetLevelGuideJourneyTrackState(q,status)

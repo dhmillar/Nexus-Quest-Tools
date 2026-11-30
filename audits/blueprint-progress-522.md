@@ -1,0 +1,5 @@
+# NQT coverage checkpoint 1.5.522
+
+- Journey: an approximate or chart-only hand-in is never promoted to a tracking destination; a verified chart can still be opened for inspection. Use fresh native phase and ownership checks for Map and Track, preserve deliberate focus and pins, and refuse stale/unknown or wrong-faction fallback. Tested Cuergo's Gold and actual native provider values. No change to the walking solver.
+- Four confirmed dialogue targets with existing portraits: the Knight of Mourning, Randal Emerson, Earthseer Farsen, and Joseph Redpath's spirit. Verified in live-shaped Questie-off fixtures; none is treated as a kill target. Of 25 inspected Eastern Kingdoms captions, eight already worked and thirteen were excluded or need stronger evidence.
+- Two sampled Tanaris dry-route disconnections were independently reproduced and are intentionally still unclaimed. See the retained audit, signed geometry summary, and both-map controls for native/manual pin and ready-phase independence.

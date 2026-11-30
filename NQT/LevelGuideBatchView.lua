@@ -419,11 +419,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local q=by[qid] and by[qid].q
         local success,why
         if chosen and q then success,why=read(AT.TrackLevelGuideJourneyStep,q,chosen.status) end
-        notice=success and "Step tracking selected. Accept, complete, and turn in quests yourself."
+        notice=success and "Step focused. Follow a walking route if one is available."
             or why=="waypoint" and "Your current map pin has priority and was left unchanged."
             or why=="other" and "Another quest is already being tracked; it was left unchanged."
             or "This step does not have a verified available route now."
         frame:Update()
+    end
+    local function view(q,status)
+        local wasNotice=notice
+        if read(AT.ViewLevelGuideJourneyStep,q,status)==true then
+            notice=nil
+            if wasNotice then frame:Update() end
+        else
+            notice="No verified map location for this step now."
+            frame:Update()
+        end
     end
     local function change(op,q)
         local m,key,canSave=resolve()
@@ -490,7 +500,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame.trackNext:ClearAllPoints();frame.trackNext:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
     frame.mapNext=theme.button(frame,"View map",88,22,0,0,function()
         local q=frame.nextRecord
-        if q then read(AT.ViewLevelGuideJourneyStep,q,frame.nextStatus) end
+        if q then view(q,frame.nextStatus) end
     end)
     frame.mapNext:ClearAllPoints();frame.mapNext:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
     frame.browseCurrent=theme.button(frame,"Browse zone",95,22,0,0,function()
@@ -521,7 +531,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end)
         row.track:ClearAllPoints();row.track:SetPoint("RIGHT",row,"RIGHT",-TRACK_OFFSET,0)
         row.map=theme.button(row,"Map",MAP_WIDTH,20,0,0,function()
-            if row.info and row.record then read(AT.ViewLevelGuideJourneyStep,row.record,row.info.status) end
+            if row.info and row.record then view(row.record,row.info.status) end
         end)
         row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-MAP_OFFSET,0)
         frame.rows[i]=row
@@ -705,7 +715,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.trackNext:SetShown(showTrack)
         frame.mapNext:SetShown(not showTrack and frame.nextRecord~=nil)
         frame.browseCurrent:SetShown(nextQuest==nil and id(map))
-        frame.trackNext.caption:SetText(nextState=="active" and "Tracking" or "Track next")
+        frame.trackNext.caption:SetText(nextState=="active" and "Focused" or "Track next")
         hint:SetText(not m and "Journey is unavailable." or notice or anchored and map~=anchored and
             "Location changed. Rebuild explicitly to plan here; the current plan stays saved."
             or nextTitle and nextState=="waypoint" and "Your map pin has priority; the guide will not replace it."
@@ -732,7 +742,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 row.text:SetText(("%02d  %s"):format(offset+i-1,n))
                 local trackState=snap.active and r.actionable and q and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
                 row.track:SetShown(trackState=="available" or trackState=="active")
-                row.track.caption:SetText(trackState=="active" and "Tracking" or "Track")
+                row.track.caption:SetText(trackState=="active" and "Focused" or "Track")
                 row.map:SetShown(q~=nil and r.status~="turned_in" and r.status~="skipped" and
                     (id(q.journeyMap) or q.giver and id(q.giver.map)))
                 row.skip:SetShown(current~=nil and snap.active and r.status~="turned_in")

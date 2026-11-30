@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.522 - 2026-11-30
+
+- Keep approximate or stale hand-in locations from appearing trackable in Journey, and restore four verified Eastern Kingdoms dialogue targets.
+
 ## 1.5.521 - 2026-11-30
 
 - Clarify empty and capacity-blocked Level Guide states, keep Journey text clear of Map controls, and restore three verified Western Kalimdor combat target actions.
