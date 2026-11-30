@@ -714,6 +714,41 @@ do
 end
 
 do
+    local q,item=96087,272025
+    local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local previous=AT.GetQuestObjectiveAcquisitionHint
+    local resolved={}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",resolved) end
+    GetLocale=function()return "enUS" end
+    AT.GetQuestObjectiveAcquisitionHint=resolved.GetQuestObjectiveAcquisitionHint
+    entries[5]={questID=q,title="In Demand - Plague Records"};dest[q]=1
+    local done=false
+    C_QuestLog.GetQuestObjectives=function(id)
+        if id==q then return {{type="item",objectiveID=472149,itemID=item,numRequired=1,finished=done,text="Dathrohan's Correspondence: 0/1"}} end
+        return orig(id)
+    end
+    AT.RefreshQuestHUD()
+    local row=assert(find("In Demand - Plague Records"))
+    local label=row.objectives[1].text
+    assert(label:find("Stratholme: loot Balnazzar after Dathrohan transforms",1,true),"Native acquisition not shown on held objective")
+    assert(not label:find("%%"))
+    local hint,reagent=resolved.GetQuestObjectiveAcquisitionHint(q,item)
+    assert(hint=="Stratholme: loot Balnazzar after Dathrohan transforms" and reagent==nil)
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,272024) and not resolved.GetQuestObjectiveAcquisitionHint(585,item))
+    assert(not resolved.GetQuestDropMobNames(item,q),"Do not create a name-only target for the other Balnazzar")
+    assert(not resolved.GetQuestMobDisplayID("Balnazzar",true,q,item,235843),"Do not claim the outdoor NPC")
+    local icons=row.objectiveMobIcons or {}
+    assert(not (icons[1] and icons[1].shown))
+    done=true;AT.RefreshQuestHUD();assert(not row.objectives[1].text:find("Dathrohan transforms",1,true))
+    GetLocale=function()return "deDE" end
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,item))
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,d
+    AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.RefreshQuestHUD()
+    print("PASS exact Plague Records transformation is described without a same-name macro")
+end
+
+do
     local q,item=86616,279225
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
     local drop,display,object,target=AT.GetQuestDropMobNames,AT.GetQuestMobDisplayID,AT.GetQuestLootObjectName,AT.SetQuestMobTarget

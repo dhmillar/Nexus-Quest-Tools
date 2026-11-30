@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.575 - 2026-11-30
+
+- Count each proven shared dungeon reward once at the outdoor hand-in; shorten verified Feralas paths and restore Greta hand-in routes; add Undercity ammo and the safe Balnazzar encounter hint.
+
 ## 1.5.574 - 2026-11-30
 
 - Restore verified Stranglethorn pin and Gann objective routes; reveal confirmed capital services omitted by the guard menu, including Orgrimmar Ammunition; add verified Plague Records portraits.

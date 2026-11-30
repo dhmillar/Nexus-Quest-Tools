@@ -9472,6 +9472,8 @@ AT.TownServiceData={
  {map=1458,id=4602,name="Benijah Fenner",role="repair",x=0.5833,y=0.3263,faction=2,city=1458},
  {map=1458,id=4602,name="Benijah Fenner",role="vendor",x=0.5833,y=0.3263,faction=2,city=1458,group="Weapons"},
  {map=1458,id=4603,name="Nicholas Atwood",role="repair",x=0.6222,y=0.2704,faction=2,city=1458},
+ {map=1458,id=4603,name="Nicholas Atwood",role="ammunition",x=0.6222,y=0.2704,faction=2,city=1458},
+ {map=1458,id=4604,name="Abigail Sawyer",role="ammunition",x=0.547,y=0.3805,faction=2,city=1458},
  {map=1458,id=4603,name="Nicholas Atwood",role="vendor",x=0.6222,y=0.2704,faction=2,city=1458,group="Ammo"},
  {map=1458,id=4604,name="Abigail Sawyer",role="repair",x=0.547,y=0.3805,faction=2,city=1458},
  {map=1458,id=4604,name="Abigail Sawyer",role="vendor",x=0.547,y=0.3805,faction=2,city=1458,group="Bows and Arrows"},

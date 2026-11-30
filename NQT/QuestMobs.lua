@@ -125,6 +125,10 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item)
         -- The Badlands crypt object label differs from the quest title.
         -- https://playermanual.com/games/world-of-warcraft/forever/answers/where-is-conquerors-helm-badlands/
         return "Loot Conqueror's Helm in the Badlands crypt"
+    elseif english() and qid==96087 and item==272025 then
+        -- Exact Stratholme encounter, not the separate same-named outdoor NPC.
+        -- https://wowbocho.com/forever/dungeon/strat-main/
+        return "Stratholme: loot Balnazzar after Dathrohan transforms"
     end
 end
 function AT.GetQuestObjectiveVendor(qid,item)

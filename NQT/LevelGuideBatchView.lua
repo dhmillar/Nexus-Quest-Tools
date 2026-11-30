@@ -190,6 +190,40 @@ local function bestAreas(w,dungeons,onlyArea)
     local localArea=placesByID[currentPlace]
     local localTurnIns=localArea and localArea.kind=="zone" and localArea.map==currentMap
         and w.result.readyTurnInsHere
+    local sharedReady={}
+    if dungeons and localArea and localArea.kind=="zone" and localArea.map==currentMap
+        and read(IsInInstance)==false then
+        local seen={}
+        for _,p in ipairs(places) do
+            if p.kind=="dungeon" and id(p.map) then
+                for _,q in ipairs(p.quests or {}) do
+                    if id(q.id) and q.fits and q.confirmed and q.held and q.status=="Turn in" and not q.lowXP
+                        and id(q.exactXP) and q.journeyTurnInMap==currentMap then
+                        local actor=safeTitle(q.journeyTurnInActor or q.journeyDialogActor)
+                        if actor then
+                            local earlier=seen[q.id]
+                            if not earlier then
+                                seen[q.id]={quest=q,place=p,actor=actor}
+                            elseif earlier.actor~=actor or earlier.quest.exactXP~=q.exactXP then
+                                earlier.conflict=true
+                            elseif earlier.place~=p then earlier.duplicate=true end
+                        end
+                    end
+                end
+            end
+        end
+        for qid,evidence in pairs(seen) do
+            if evidence.duplicate and not evidence.conflict then
+                local memberships=read(AT.ForeverDungeonsForQuest,qid)
+                local state=facts(qid,{q=evidence.quest,place=evidence.place},w.result,false)
+                if type(memberships)=="table" and #memberships>1 and state.held==true
+                    and state.ready==true and state.turnedIn==false and state.eligible~=false
+                    and read(C_QuestLog and C_QuestLog.IsQuestTrivial,qid)==false then
+                    sharedReady[qid]=evidence.quest
+                end
+            end
+        end
+    end
     for _,place in ipairs(places) do
         if (not onlyArea or onlyArea.id==place.id and onlyArea.kind==place.kind)
             and id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
@@ -234,11 +268,14 @@ local function bestAreas(w,dungeons,onlyArea)
             end
             -- Attribute verified local turn-ins once, without touching the
             -- original Browse category or promoting approximate references.
-            if localTurnIns and place==localArea then
-                for _,q in pairs(localTurnIns) do add(q) end
+            if place==localArea then
+                for _,q in pairs(localTurnIns or {}) do if not sharedReady[q.id] then add(q) end end
+                -- A shared dungeon quest requires work in several places,
+                -- but a verified local payout happens once, outside them.
+                for _,q in pairs(sharedReady) do add(q) end
             end
             for _,q in ipairs(place.quests or {}) do
-                if not (localTurnIns and place.kind=="zone" and localTurnIns[q.id]) then add(q) end
+                if not sharedReady[q.id] and not (localTurnIns and place.kind=="zone" and localTurnIns[q.id]) then add(q) end
             end
             if place.woolTier~=nil and AT.GetLevelGuideWoolWait then
                 local first,second
