@@ -9581,6 +9581,7 @@ AT.TownServiceData={
  {map=2521,id=251993,name="Indari Sunseam",role="vendor",x=0.4465,y=0.4448,faction=0},
  {map=2521,id=252373,name="Anathamaas Aetherwind",role="class",x=0.659,y=0.806,faction=0,group="Mage"},
  {map=2521,id=252379,name="Eltheen Nightbreeze",role="class",x=0.599,y=0.725,faction=0,group="Rogue"},
+ {map=2521,id=252382,name="Sessaria Skystride",role="class",x=0.5831,y=0.7851,faction=2,group="Shaman"},
  {map=2521,id=252359,name="Lotheluum Starbreeze",role="class",x=0.6403,y=0.7509,faction=0,group="Druid"},
  {map=2521,id=252376,name="Emerii Tallgust",role="profession",x=0.6376,y=0.8067,faction=0,group="Leatherworking"},
  {map=2521,id=252390,name="Antelariaa Cloudgaze",role="general",x=0.6305,y=0.7779,faction=0},

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.591 - 2026-11-30
+
+- Show the remaining live objective mix in Best Areas; restore verified Hillsbrad pins and Farren objective routes, add a Horde Shaman trainer, and verify Gleaning Our Future sources and portraits.
+
 ## 1.5.590 - 2026-11-30
 
 - Show the correct Orb of Soranruk objective in each dungeon, restore verified Arathi and Prowlers of the Barrens walking routes, add Shendar class trainers, and clarify both Gettin Buzzed objectives.

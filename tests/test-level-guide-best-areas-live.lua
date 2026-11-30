@@ -843,3 +843,53 @@ do
  assert(not active() and not f.nextQuest and not openToMap and C_Map.GetUserWaypoint()==pinRepeat and writes==0)
  print("PASS Water Pouch Bounty repeat: current versus historical, no stale Map or duplicate XP")
 end
+
+-- Remaining ranked work is not the quest's original Browse classification.
+do
+ local QID,ZONE=358,"zone:1420"
+ AT.ToggleLevelGuide();AT.char={}
+ area,level,side,race,guid,cap=1420,8,"Horde",5,"Player-123-5911",25
+ held,finished,offers,blocked,gray={row(QID,false)},{},{},{},{}
+ rewards={[QID]=850}
+ C_QuestLog.GetQuestUiMapID=function(id)if id==QID then return 1420 end end
+ C_QuestLog.GetAllCompletedQuestIDs=function()return finished[QID] and {QID} or {} end
+ local expected={[1941]=8,[1675]=5,[2834]=8}
+ for _,def in ipairs(data[QID][10]) do assert(expected[def[2]]==def[3]);expected[def[2]]=nil end
+ assert(next(expected)==nil)
+ local pinMix={uiMapID=1420,position={GetXY=function()return .53,.28 end}}
+ C_Map.GetUserWaypoint=function()return pinMix end
+ local function kill(id,n,need,label)
+  return {type="monster",npcID=id,numRequired=need,numFulfilled=n,finished=n>=need,text=label..": "..n.."/"..need}
+ end
+ local function collect(n)
+  return {type="item",itemID=2834,numRequired=8,numFulfilled=n,finished=n>=8,text="Embalming Ichor: "..n.."/8"}
+ end
+ local function objective(k1,k2,c)
+  progress[QID]={kill(1941,k1,8,"Rot Hide Graverobber"),kill(1675,k2,5,"Rot Hide Mongrel"),collect(c)}
+ end
+ local function ranked(kind)
+  local r=assert(areaRow(ZONE))
+  assert(r.item.verified==850 and #r.item.rows==1 and r.item.rows[1].action=="objective")
+  assert(r.item.rows[1].kindOfWork==kind and r.item.mix[kind]==1 and r.detail:GetText():find("1 "..kind,1,true),
+    "expected "..kind.." workload; got "..tostring(r.item.rows[1].kindOfWork))
+ end
+ objective(0,0,0)
+ AT.ToggleLevelGuide()
+ w=assert(env.NQTLevelGuide);f=w.batchView;picker=f.areaPicker
+ assert(f.nextQuest==QID and f.nextStatus=="objectives")
+ click(f.bestAreas);ranked("mixed")
+ objective(8,5,0);observe("QUEST_LOG_UPDATE",QID);ranked("collect")
+ assert(has(place(ZONE).quests,QID).kind=="mixed")
+ objective(4,5,8);observe("QUEST_LOG_UPDATE",QID);ranked("kill")
+ local full=progress[QID];progress[QID]={full[1],full[3]};observe("QUEST_LOG_UPDATE",QID);ranked("mixed")
+ progress[QID]=full;full[3].finished=false;observe("QUEST_LOG_UPDATE",QID);ranked("mixed")
+ full[3].finished=true;observe("QUEST_LOG_UPDATE",QID);ranked("kill")
+ objective(8,5,8);held={row(QID,true)};observe("QUEST_LOG_UPDATE",QID)
+ local ready=assert(areaRow(ZONE)).item
+ assert(ready.verified==850 and ready.counts.turn_in==1 and ready.mix.kill==0
+   and ready.mix.collect==0 and ready.mix.mixed==0 and ready.mix.other==0)
+ held={};finished[QID]=true;observe("QUEST_TURNED_IN",QID)
+ local gone=areaRow(ZONE)
+ assert((not gone or not has(gone.item.rows,QID)) and C_Map.GetUserWaypoint()==pinMix and writes==0)
+ print("PASS actual Graverobbers display uses remaining verified kills or collections, without changing native XP or Browse")
+end

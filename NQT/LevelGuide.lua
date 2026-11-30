@@ -209,6 +209,7 @@ local function readObjectives(q,data,held,shopFacts)
     end
     if type(live)=="table" and #live>0 then
         local ordinal={0,0,0}
+        local completeMix=#byKind[1]>0 and #byKind[2]>0 and #live==#catalog
         for _,o in ipairs(live) do
             local line=field(o,"text")
             local ty=field(o,"type")
@@ -219,6 +220,9 @@ local function readObjectives(q,data,held,shopFacts)
             local a,b
             if validName(line) then a,b=line:match("(%d+)%s*/%s*(%d+)") end
             local needed,fulfilled=field(o,"numRequired"),field(o,"numFulfilled")
+            local finished=field(o,"finished")
+            if completeMix and (not positive(needed) or needed%1~=0 or not number(fulfilled) or fulfilled<0
+                or fulfilled%1~=0 or type(finished)~="boolean" or finished~=(fulfilled>=needed)) then completeMix=false end
             local amount=positive(needed) and needed or tonumber(b) or (backup and backup[3]) or 1
             local id=field(o,"objectID") or field(o,"objectId")
             local shopItem
@@ -231,10 +235,10 @@ local function readObjectives(q,data,held,shopFacts)
             end
             if not positive(id) and backup and #byKind[kind]==1 then id=backup[2] end
             local current=type(fulfilled)=="number" and fulfilled>=0 and fulfilled%1==0 and fulfilled or tonumber(a) or 0
-            local remaining=field(o,"finished")==true and 0 or max(0,amount-current)
+            local remaining=finished==true and 0 or max(0,amount-current)
             add(kind,id or 0,amount,remaining,shopItem)
         end
-        return out,live
+        return out,live,completeMix and ordinal[1]==#byKind[1] and ordinal[2]==#byKind[2] and ordinal[3]==#byKind[3]
     end
     for _,r in ipairs(catalog) do
         local scripted=r[1]==1 and safe(AT.IsScriptedQuestObjective,q,{type="monster",npcID=r[2]})
@@ -400,7 +404,7 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
         and db and db.VendorObjectives and db.VendorObjectives[q]
     local stock,shopping=shopFacts and {} or nil,shopFacts and {} or nil
     local shopTypes,shopUnits=0,0
-    local objectives,live=readObjectives(q,data,info.held,shopFacts)
+    local objectives,live,completeMix=readObjectives(q,data,info.held,shopFacts)
     local splitProgress
     if info.held and info.status=="In log" then splitProgress=splitDungeonProgress(q,data,live) end
     for _,ob in ipairs(objectives) do
@@ -426,6 +430,8 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
         else other=other+min(n,3) end
     end
     local category=someKills and (someItems and "mixed" or "kill") or someItems and "collect" or "other"
+    local remainingKind=category=="mixed" and completeMix
+        and (kills>0 and (items>0 and "mixed" or "kill") or items>0 and "collect" or "other") or nil
     local visits=shopTypes>0 and shopVisits(stock,shopping) or 0
     -- Work units, not measured minutes. A shop stop isn't a sequence of kills
     -- and doesn't use combat-speed or personal-drop-sharing multipliers.
@@ -441,7 +447,7 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     local relative=(qLevel+7)^1.25*(data and tierWeight[data[6]] or .77)*(data and data[7] or 1)*scale
     -- The first-time quest with the same name (#1707) still gives XP.
     if q==1878 then relative,apiXP=0,nil end
-    return {kind=category,work=work,potential=relative,exactXP=positive(apiXP) and apiXP or nil,
+    return {kind=category,remainingKind=remainingKind,work=work,potential=relative,exactXP=positive(apiXP) and apiXP or nil,
         lowRate=slowest,unknown=unknown>0,kills=kills,items=items,level=qLevel,vendorItems=shopTypes,vendorVisits=visits,
         journeySplitDungeonProgress=splitProgress}
 end

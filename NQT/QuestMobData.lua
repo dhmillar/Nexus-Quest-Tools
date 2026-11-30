@@ -8246,6 +8246,7 @@ AT.QuestMobData={ creatures={
     [271373]={"Subdued Dragonspawn",0,0,"",363},
     [271446]={"Red Drake",60,60,"elite",6371},
     [271458]={"Neru",32,32,"elite",146665},
+    [271338]={"Ados",32,32,"elite"},
     [271460]={"Modr",32,32,"elite",473},
     [271462]={"Golm",0,0,"",2695},
     [271465]={"Falfaan Halfwind",5,5,"normal",146668},
@@ -10712,6 +10713,9 @@ AT.ObservedQuestCorpseSources={
  -- Verified Forever 71139 creature/item tags for this exact An Earnest Proposition variant.
  -- https://www.wowhead.com/forever/item=22381/silithus-venom-sample
  [97411]={[22381]={11735,11738,11739}},
+ -- Four individual hearts from the native Goaz Stone encounter, not generic golems.
+ -- https://www.wowhead.com/forever/quest=98310/gleaning-our-future
+ [98310]={[280395]={271338},[280396]={271460},[280397]={271462},[280398]={271458}},
  -- Exact current Fenris Isle Key tags on four Rot Hide gnolls.
  -- https://foreverquestlog.com/quests/91862/
  [91862]={[267412]={1942,1943,1944,1948}},
