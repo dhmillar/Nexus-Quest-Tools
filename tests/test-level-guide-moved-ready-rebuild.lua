@@ -489,11 +489,53 @@ assert(f.mapNext:IsShown() and not f.trackNext:IsShown(),"phase exposes a passiv
 openToMap=nil
 click(f.mapNext)
 assert(openToMap==1453 and nativeWrites==0 and waypointWrites==0 and pin==outboundPin)
-click(f.bestAreas)
+click(w.tabs.zones)
+w.inQuestLog:SetChecked(true);click(w.inQuestLog)
+click(w.batchTab);click(f.bestAreas)
 local current=assert(bestArea("zone:1453")).item
 local previous=bestArea("zone:1425")
 assert(current.counts.turn_in==1 and current.verified==4550 and current.rows[1].id==A)
 assert(not previous or previous.item.verified==0,"observed local dialogue cannot credit both charts")
+
+-- Best Areas must let the player inspect the exact ranked hand-in, without
+-- sending them to the separate Browse area that follows the original category.
+-- The ordinary Browse preference still hides held quests by default.
+local beforeBrowse=w.selection
+assert(w.inQuestLog:GetChecked() and not w.selectedQuest)
+local area=assert(bestArea("zone:1453"))
+click(area.preview)
+local function ranked(mapQ)
+ for _,r in ipairs(f.areaPicker.rows) do
+  if r:IsShown() and r.item and r.item.id==mapQ then return r end
+ end
+end
+local rankedReady=assert(ranked(A))
+assert(rankedReady.item.action=="turn_in" and rankedReady.map and rankedReady.map:IsShown(),
+ "Best Areas confirms #1469 in Stormwind but has no Map control on the exact recommendation")
+local visitBefore=mapQueries
+openToMap=nil
+click(rankedReady.map)
+assert(openToMap==1453 and mapQueries-visitBefore==queries,
+ "passive ranked hand-in opens the actual recipient chart after one fresh census")
+assert(f.areaPicker:IsShown() and w.selection==beforeBrowse and not w.selectedQuest and w.inQuestLog:GetChecked()
+ and plan()==unchanged and pin==outboundPin and nativeWrites==0 and waypointWrites==0 and native==0,
+ "ranked chart preview must not change held filters, Browse, saved membership, or navigation")
+local noScan=mapQueries
+event("USER_WAYPOINT_UPDATED");event("SUPER_TRACKING_CHANGED")
+assert(mapQueries==noScan,"ranked chart preview cannot add recurring map scans")
+-- The displayed action loses its verified phase before the coalesced pass.
+-- The old button must not reinterpret it as an objective or the starter.
+progressPanel,canFinish=false,false
+w.scripts.OnEvent(w,"QUEST_FINISHED",A)
+openToMap=nil
+click(rankedReady.map)
+assert(not openToMap and not ranked(A),
+ "an expired ready action cannot open the old hand-in chart or be rebound to the current objective")
+flush();assert(not ranked(A))
+progressPanel,canFinish=true,true
+event("QUEST_PROGRESS",A)
+assert(ranked(A) and ranked(A).map:IsShown())
+print("PASS ranked #1469 passive actual hand-in chart, stale-phase refusal, same Browse filter and native pin")
 click(areaControl("Journey"))
 -- Progress closes when Continue leads to the reward panel. There is still
 -- authoritative process evidence while generic quest readiness lags.

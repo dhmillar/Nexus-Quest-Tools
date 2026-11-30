@@ -207,7 +207,41 @@ assert(areaRow(TAN).detail:GetText():find("2 ready",1,true),"ready summary shoul
 click(areaRow(ZF).preview)
 assert(areaRow(2768).detail:GetText():find("Starts in Tanaris",1,true))
 assert(areaRow(2768).detail:GetText():find("6400 XP",1,true))
+local rankedDungeon=assert(areaRow(2768))
+assert(rankedDungeon.map and rankedDungeon.map:IsShown(),
+ "a dungeon recommendation must expose a passive chart for its real outdoor offer")
+local oldSelect=w.selection
+openToMap=nil
+click(rankedDungeon.map)
+assert(openToMap==1446 and picker:IsShown() and w.selection==oldSelect and writes==0,
+ "Zul'Farrak pickup is in Gadgetzan, not at the dungeon, and map view must not track")
+-- Real capacity changes before the next quest-log event. An old button
+-- cannot claim the pickup still actionable or open the wrong fallback map.
+cap=1
+openToMap=nil
+click(rankedDungeon.map)
+assert(not openToMap and writes==0 and not areaRow(2768).map:IsShown()
+ and areaRow(2768).item.blockedReason=="log_full")
+cap=25;observe("QUEST_LOG_UPDATE")
+rankedDungeon=assert(areaRow(2768))
+assert(rankedDungeon.map:IsShown())
+-- A recycled old frame may represent a blocked or vanished row. Its inert
+-- callback must not open anything even with model data still on an earlier paint.
+local guidBefore=guid
+guid="Player-123-5581"
+rankedDungeon.map.scripts.OnClick(rankedDungeon.map,"LeftButton")
+assert(not openToMap and writes==0,"an old recommendation must not act for another character")
+guid=guidBefore
+offers[1446]={{questID=8365,isQuestStart=true,startMapID=1446,x=.45,y=.48},
+ {questID=8366,isQuestStart=true,startMapID=1446,x=.45,y=.48},live(1707,1446)}
+click(rankedDungeon.map)
+assert(not openToMap and not areaRow(2768),"an expired offer must not reopen its historical giver chart")
+offers[1446]={live(2768,1446),live(8365,1446),live(8366,1446),live(1707,1446)}
+observe("QUEST_POI_UPDATE")
+assert(areaRow(2768).map:IsShown())
 navigate("All areas")
+assert(not areaRow(ZF).map:IsShown(),"an area summary cannot reuse a recycled quest Map hitbox")
+print("PASS ranked Zul'Farrak outdoor pickup chart and stale offer/slot/owner, no navigation writes")
 -- Volume and XP respond to measured reward changes, not name or location order.
 local old=ta.score
 rewards[8365]=6500;observe("QUEST_LOG_UPDATE")

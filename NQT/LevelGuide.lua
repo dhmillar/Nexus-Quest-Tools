@@ -1165,7 +1165,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.journeyLiveOfferActor=liveOffer and gossipOffer and gossipOffer.name or nil
                     if score.held and p.kind=="zone" then
                         local liveMap=field(h,"destination") or safe(Q and Q.GetQuestUiMapID,q,false)
-                        score.journeyMap=outdoor(liveMap) or positive(liveMap) and zones[liveMap] and liveMap or p.map
+                        score.journeyNativeMap=outdoor(liveMap) or positive(liveMap) and zones[liveMap] and liveMap or nil
+                        score.journeyMap=score.journeyNativeMap or p.map
                         if dialogReady then
                             -- A live held native hand-in proves the local
                             -- phase and chart. It says nothing about GPS.
@@ -1363,7 +1364,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,
-        retiredPending=retired,woolTier=woolTier}
+        retiredPending=retired,woolTier=woolTier,capturedPOIs=capturedPOIs}
 end
 
 
@@ -2026,8 +2027,27 @@ function AT.GetLevelGuideJourneyTrackState(q,status)
     else return "unavailable" end
     return journeyDestination(q,status) and "available" or "unverified"
 end
-function AT.ViewLevelGuideJourneyStep(q,status)
+-- Resolve a passive chart using the current quest phase. Pickup callers
+-- supply the chart of their independently verified offer; it may differ
+-- from both the ranked area and the catalog's original giver location.
+local function noRankedPOIs() end
+function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot)
+    if type(q)~="table" or not positive(q.id) or not q.confirmed then return end
+    if status=="pick_up" then
+        if q.status=="Pick up" and not q.held and positive(offerMap) then return offerMap end
+    elseif q.held and status=="turn_in" then
+        if positive(q.journeyTurnInMap) then return q.journeyTurnInMap end
+        -- Reuse the current census's POIs; rendering never starts another
+        -- map scan. A verified named recipient may supply a chart only.
+        return readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
+            snapshot and snapshot.capturedPOIs or noRankedPOIs) or namedReadyBrowseMap(q.id)
+    elseif q.held and status=="objectives" then
+        return q.journeyBrowseMap or q.journeyNativeMap
+    end
+end
+function AT.ViewLevelGuideJourneyStep(q,status,expectedChart)
     if type(q)~="table" or not positive(q.id) or characterAcceptances()[q.id]==false then return false end
+    local expectedPhase=expectedChart and status
     if not q.held and (characterAcceptances()[q.id] or logIdentity(q.id)) then return false end
     if completionFlag(q.id)==true or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id]==true then
         return false
@@ -2045,10 +2065,18 @@ function AT.ViewLevelGuideJourneyStep(q,status)
         elseif row and plain(row.isComplete) or ready==false or ready==0 then
             status="objectives"
         elseif status~="objectives" then return false end
-        local map=heldBrowseLocation(q,status,dialogMap,dialogActor)
-        return openMap(map)
+        if expectedPhase then
+            if expectedPhase~=status or dialogMap and expectedChart~=dialogMap then return false end
+            return openMap(expectedChart)
+        end
+        return openMap(heldBrowseLocation(q,status,dialogMap,dialogActor))
     end
     if status=="turn_in" then return false end
+    -- The ranked caller has just rechecked the exact start, quest and
+    -- acceptance capacity together. Don't substitute a remembered giver.
+    if expectedChart then
+        return status=="pick_up" and q.confirmed and q.status=="Pick up" and openMap(expectedChart) or false
+    end
     local map=journeyDestination(q,status) or q.giver and q.giver.map
         or status=="pick_up" and q.journeyOfferMap or q.journeyMap
     if not positive(map) then return false end

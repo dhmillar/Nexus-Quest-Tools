@@ -165,7 +165,7 @@ local function bestAreaOffer(q,place,placesByID)
     end
     return from
 end
-local function bestAreas(w,dungeons)
+local function bestAreas(w,dungeons,onlyArea)
     local build=AT.BuildJourneyRecommendations
     if type(build)~="function" or not w.result or not id(w.result.level) or w.result.level>=60 then return {} end
     local currentMap,currentPlace=location(w.result)
@@ -177,8 +177,9 @@ local function bestAreas(w,dungeons)
     local localTurnIns=localArea and localArea.kind=="zone" and localArea.map==currentMap
         and w.result.readyTurnInsHere
     for _,place in ipairs(places) do
-        if id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
-            local quests,signals,lead={}, {},0
+        if (not onlyArea or onlyArea.id==place.id and onlyArea.kind==place.kind)
+            and id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
+            local quests,signals,sources,lead={}, {},{},0
             local function add(q)
                 -- Gray/no-XP or out-of-band held work remains in Journey and
                 -- manual Browse, not in this eligible XP ranking.
@@ -196,6 +197,7 @@ local function bestAreas(w,dungeons)
                             if held then row.status=observed.ready and "Turn in" or "In log" end
                             if pickup and source.id~=place.id then row.offerPlaceName=safeTitle(source.name) end
                             quests[#quests+1]=row
+                            sources[q.id]={quest=q,offerMap=source and source.map}
                             signals[q.id]={eligible=observed.eligible,offer=source~=nil,completed=observed.turnedIn}
                         end
                     elseif q.status=="Recorded start" and not q.confirmed then lead=lead+1 end
@@ -246,7 +248,7 @@ local function bestAreas(w,dungeons)
                     lo=place.rangeKnown and place.lo,hi=place.rangeKnown and place.hi,
                     score=plan and plan.score or 0,confirmed=#quests,rows=rows,counts=byStatus,mix=mix,leads=lead,
                     verified=plan and plan.verifiedXP or 0,estimated=plan and plan.estimatedXP or 0,unknownXP=unknownXP,
-                    here=place.id==currentPlace,blocked=result and result.blocked or {}}
+                    here=place.id==currentPlace,blocked=result and result.blocked or {},sources=sources}
             end
         end
     end
@@ -259,6 +261,14 @@ local function bestAreas(w,dungeons)
         return tostring(a.id)<tostring(b.id)
     end)
     return areas
+end
+local planPhases={turn_in="turn_in",objective="objectives",pick_up="pick_up"}
+local function rankedMap(area,item,snapshot)
+    local source=item.actionable and area.sources and area.sources[item.id]
+    local phase=planPhases[item.action]
+    if not (source and phase) then return end
+    local map=read(AT.GetLevelGuideRankedStepMap,source.quest,phase,source.offerMap,snapshot)
+    if id(map) then return map,source.quest,phase end
 end
 local function availabilityHint(areas,selected,capped)
     if capped then return "Level cap reached. Use Journey for held quests or browse Zones and Dungeons." end
@@ -675,9 +685,40 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     areaProgress:SetPoint("TOPLEFT",14,-58)
     areaProgress:SetWordWrap(false)
     areaProgress:Hide()
-    local areaBack=theme.button(areaPicker,"Journey",90,21,0,0,function() areaPicker:Hide();frame:Update() end)
+    local areaNotice
+    local areaBack=theme.button(areaPicker,"Journey",90,21,0,0,function()
+        areaNotice=nil;areaPicker:Hide();frame:Update()
+    end)
     areaBack:ClearAllPoints();areaBack:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-12)
     local areaChoice,areaPage,focusedArea=nil,1,nil
+    local mapCensus,mapCache
+    local function shownRankedMap(area,item)
+        if mapCensus~=w.result then mapCensus,mapCache=w.result,{} end
+        local key=area.id..":"..item.id..":"..item.action
+        if mapCache[key]==nil then mapCache[key]=rankedMap(area,item,w.result) or false end
+        return mapCache[key]
+    end
+    local function openRankedMap(row)
+        local area,item,shownMap=row.area,row.item,row.chart
+        if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and areaChoice
+            and row:IsShown() and row.map:IsShown() and area and item and id(shownMap)
+            and area.id==areaChoice.id and area.kind==areaChoice.kind
+            and row.mapOwner==AT.char and row.mapCharacter==characterKey()) then return end
+        -- Recheck the same ranked area, quest, phase and chart on click;
+        -- an in-flight log event must not turn an old hand-in into a map
+        -- for a different phase. This never creates or changes a route.
+        local fresh=refreshEvidence() and bestAreas(w,dungeon,area)[1]
+        local opened
+        for _,q in ipairs(fresh and fresh.rows or {}) do
+            if q.id==item.id and q.action==item.action then
+                local chart,quest,phase=rankedMap(fresh,q,w.result)
+                if chart==shownMap then opened=read(AT.ViewLevelGuideJourneyStep,quest,phase,chart) end
+                break
+            end
+        end
+        areaNotice=not opened and "That quest map is no longer available. Check the refreshed steps." or nil
+        frame:Update()
+    end
     function frame:UpdateAreaProgress()
         if not areaPicker:IsShown() then return end
         areaProgress:SetShown(focusedArea~=nil)
@@ -699,9 +740,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         row.detail:SetPoint("TOPLEFT",3,-21)
         row.detail:SetWordWrap(false)
         row.preview=theme.button(row,"Preview",76,20,0,0,function()
-            if row.area then areaChoice,areaPage=row.area,1;frame:Update() end
+            if row.area then areaChoice,areaPage,areaNotice=row.area,1,nil;frame:Update() end
         end)
         row.preview:ClearAllPoints();row.preview:SetPoint("RIGHT",row,"RIGHT",-88,0)
+        row.map=theme.button(row,"Map",76,20,0,0,function() openRankedMap(row) end)
+        row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-88,0)
+        row.map:Hide()
         row.browse=theme.button(row,"Browse",76,20,0,0,function()
             if row.area and w.ShowJourneyAreaInBrowser then w.ShowJourneyAreaInBrowser(row.area) end
         end)
@@ -714,7 +758,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local pageNext=theme.button(areaPicker,"Next",54,21,0,0,function()switchPage(1)end)
     pageNext:ClearAllPoints();pageNext:SetPoint("BOTTOMRIGHT",areaPicker,"BOTTOMRIGHT",-14,9)
     local chooseAreas=theme.button(areaPicker,"All areas",90,21,0,0,function()
-        areaChoice,areaPage=nil,1;frame:Update()
+        areaChoice,areaPage,areaNotice=nil,1,nil;frame:Update()
     end)
     chooseAreas:ClearAllPoints();chooseAreas:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",14,9)
     areaPicker:Hide()
@@ -741,7 +785,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             for _,q in ipairs(selected.blocked) do output[#output+1]=q end
         else output=areas end
         areaTitle:SetText(selected and ("Preview: "..selected.name) or "Best areas to level")
-        areaHint:SetText(availabilityHint(areas,selected,capped))
+        areaHint:SetText(areaNotice or availabilityHint(areas,selected,capped))
         local maxPage=math.max(1,math.ceil(#output/PAGE))
         areaPage=math.min(areaPage,maxPage)
         pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage);chooseAreas:SetShown(selected~=nil);browseArea:SetShown(selected~=nil)
@@ -749,6 +793,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local item=output[(areaPage-1)*PAGE+i]
             row.area=selected or item
             row.item=item
+            row.chart,row.mapOwner,row.mapCharacter=nil,nil,nil
+            row.map:Hide()
             row:SetShown(item~=nil)
             if item then
                 row.name:SetText(safeTitle(item.name) or "Unknown quest")
@@ -766,6 +812,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local source=item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""
                     row.detail:SetText(stage..source..reason..xp)
                     row.preview:Hide();row.browse:SetShown(i==1)
+                    if item.actionable then row.chart=shownRankedMap(selected,item) end
+                    if id(row.chart) then
+                        row.mapOwner,row.mapCharacter=AT.char,characterKey()
+                        row.map:Show()
+                    end
                 else
                     local detail={("%d ready"):format(#item.rows)}
                     if item.confirmed>#item.rows then detail[#detail+1]=("%d waiting"):format(item.confirmed-#item.rows) end

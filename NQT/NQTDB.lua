@@ -9854,3 +9854,22 @@ db.Q1WitnessOrigins=db.Q1WitnessOrigins or {}
 db.Q1WitnessOrigins[606]=db.Q1WitnessOrigins[606] or {}
 table.insert(db.Q1WitnessOrigins[606],{1437,-2654.7,-2443.7,79.86471557617188,-2646.766169154229,-2439.800995024876,{{-2655.208333333332,-2442.708333333332},{-2655.208333333332,-2440.625},{-2655.208333333332,-2438.541666666668},{-2653.125,-2438.541666666668},{-2651.041666666668,-2438.541666666668},{-2648.958333333332,-2438.541666666668},{-2646.875,-2438.541666666668},{-2646.875,-2440.625}},[9]="Alliance"})
 end
+
+do
+-- #95319 slot 2 credit independently observed on 1.60.1.71037; typed identity unchanged on 71139.
+-- Source observation: Efficient Games (https://efficient.games), CC BY 4.0.
+local _,AT=...;local db=AT.NQTDB
+db.ExactDuplicateApproaches[95319]=db.ExactDuplicateApproaches[95319] or {}
+db.ExactDuplicateApproaches[95319][2]={"item",268990,1,{{2482,.4802,.8246}},nil,473186}
+db.ExactObjectiveRouteFaction=db.ExactObjectiveRouteFaction or {}
+db.ExactObjectiveRouteFaction[95319]="Horde"
+end
+
+do
+-- Exact 71139 verified flat reciprocal dry player origin connectors, Hyjal Crystalline Collection #95319.
+-- Original player observations: Efficient Games (https://efficient.games), CC BY 4.0.
+local _,AT=...;local db=AT.NQTDB
+db.Q1WitnessOrigins=db.Q1WitnessOrigins or {}
+db.Q1WitnessOrigins[190638]=db.Q1WitnessOrigins[190638] or {}
+table.insert(db.Q1WitnessOrigins[190638],{2482,4460.3,-2606.4,1095.7958984375,4453.731343283582,-2606.9651741293537,{{4459.375,-2607.291666666668},{4457.291666666668,-2607.291666666668},{4455.208333333334,-2607.291666666668},{4453.125,-2607.291666666668}},nil,"Horde"})
+end

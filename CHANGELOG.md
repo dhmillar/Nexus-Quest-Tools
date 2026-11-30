@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.560 - 2026-11-30
+
+- Open verified quest maps directly from Best Areas, restore a scoped Hyjal crystal objective route, and list three Menethil ammunition vendors.
+
 ## 1.5.559 - 2026-11-30
 
 - Keep seven verified object pickups labeled correctly without showing a misleading Classic kill-drop percentage.
