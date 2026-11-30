@@ -197,3 +197,45 @@ for _,r in ipairs(fixtures) do
 end
 assert(active==(os.getenv("NQT_562_BEFORE")=="1" and 0 or 8))
 print("PASS exact UnGoro reciprocal 2977 pin matrix, successes="..active)
+
+local cases={
+ {{"2895-2897",1449,-7693.532338308458,-330.3482587064677,-188,1449,-7725.373134328358,-354.228855721393},{"2897-2895",1449,-7725.373134328358,-354.228855721393,-176,1449,-7693.532338308458,-330.3482587064677},58.333333333333336,{-7707.291666666668,-344.7916666666679}},
+ {{"3611-3829",1449,-6738.308457711443,-2360.1990049751244,-182,1449,-6738.308457711443,-2376.119402985075},{"3829-3611",1449,-6738.308457711443,-2376.119402985075,-170,1449,-6738.308457711443,-2360.1990049751244},20.833333333333336,{-6736.458333333332,-2367.708333333332}},
+ {{"3611-3922",1449,-6706.467661691542,-2336.3184079601992,-188,1449,-6674.626865671642,-2312.4378109452737},{"3922-3611",1449,-6674.626865671642,-2312.4378109452737,-176,1449,-6706.467661691542,-2336.3184079601992},62.50000000000001,{-6690.625,-2321.875}},
+}
+local expectations=os.getenv("NQT_596_UNGORO_BEFORE")=="1" and "stock" or "passes"
+local restored=0
+for _,c in ipairs(cases) do
+ for _,r in ipairs({c[1],c[2]}) do
+  for _,faction in ipairs({"Alliance","Horde"})do
+   local status,path,a,b,cycles=run(r,"outdoors",faction)
+   print(("pair=%s faction=%s outcome=%s distance=%s lines=%d/%d work=%d"):format(r[1],faction,status or "nil",path and ("%.8f"):format(path.yards) or "-",a,b,cycles))
+   if expectations=="passes" then
+    assert(status=="routed" and path and not path.nearbyApproach and a>0 and b>0 and math.abs(path.yards-c[3])<=4.6,r[1])
+    local u,v=norm(r[6],r[7],r[8]);local selected=AT.snapshot.selected
+    assert(selected and selected.map==r[6] and selected.x==u and selected.y==v)
+    local shift={unpack(r)};shift[8]=r[8]+.10 -- same coarse cell, outside exact point scope
+    local _,p,mi,wm=run(shift,"outdoors",faction);assert(not p and mi==0 and wm==0,"adjacent unwitnessed pin was routed")
+    local badFloor={unpack(r)};badFloor[5]=r[5]+12
+    _,p,mi,wm=run(badFloor,"outdoors",faction);assert(not p and mi==0 and wm==0,"wrong height was routed")
+    assert(run(r,"instance",faction)=="interior" and run(r,"indoors",faction)=="interior")
+    clientBuild="71037"
+    _,p,mi,wm=run(r,"outdoors",faction);assert(not p and mi==0 and wm==0,"wrong build was routed")
+    clientBuild="71139"
+    local old=AT.NQTDB.FactionSettlementHazards;local hazard,rows={},{}
+    for k,v in pairs(old)do hazard[k]=v end
+    for k,v in ipairs(old[1])do rows[k]=v end
+    local x,y=unpack(c[4])
+    rows[#rows+1]={faction=="Alliance" and 2 or 1,x-.2,y-.2,x+.2,y+.2}
+    hazard[1]=rows;AT.NQTDB.FactionSettlementHazards=hazard
+    _,p,mi,wm=run(r,"outdoors",faction);assert(not p and mi==0 and wm==0,"hostile segment was routed")
+    AT.NQTDB.FactionSettlementHazards=old
+    restored=restored+1
+   elseif expectations=="stock" then
+    assert(not path and a==0 and b==0,"stock already had exact route")
+   end
+  end
+ end
+end
+if expectations=="passes" then assert(restored==12) end
+print("PASS Un'Goro reciprocal native-pin crossings and negatives="..restored)

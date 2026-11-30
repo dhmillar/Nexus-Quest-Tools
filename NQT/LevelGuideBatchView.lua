@@ -721,16 +721,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if transfer then handoffChoices[#handoffChoices+1]=transfer end
             end
         end
-        local choice
+        local localCount,remoteCount=0,0
+        local here,there
         for _,item in ipairs(handoffChoices or {}) do
             if not session or not session.record.skipped[item.quest.id] then
-                -- A single proven hand-in can start or resume a route
-                -- preview. Multiple destinations are not auto-ranked here.
-                if choice then return end
-                choice=item
+                if item.map==map then localCount=localCount+1;here=item
+                else remoteCount=remoteCount+1;there=item end
             end
         end
-        return choice
+        -- Prefer the only verified local hand-in over distant candidates.
+        -- Never break a tie by table order or assume unknown distance is zero.
+        if localCount==1 then return here end
+        if localCount==0 and remoteCount==1 then return there end
     end
     local function track(qid)
         local m,key=resolve()

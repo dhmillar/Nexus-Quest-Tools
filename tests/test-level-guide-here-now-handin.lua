@@ -364,3 +364,39 @@ held={};event("QUEST_TURNED_IN",SONG)
 assert(j.nextQuest~=SONG and not (j.heldHandoff and j.heldHandoff.localAccepted))
 checkPlan(distantPlan,ownPin)
 print("PASS #1469 verified Hinterlands→Stormwind door-to-door passive hand-in, transit scope, stale refusal and complete retirement")
+
+-- A finished ordinary plan can discover independently held deliveries.
+-- Two remote destinations are ambiguous. Entering one destination makes
+-- precisely one hand-in local; no refresh should acquire native tracking.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5703",1425,44
+activeOffer,activeNPC,dialog=false,nil,nil
+held={real(OLD,1)}
+open();button(j.start)
+local secondPlan=saved()
+held={};event("QUEST_TURNED_IN",OLD)
+held={real(SONG,1),real(LETTER,1)}
+questMaps[SONG],questMaps[LETTER]=1453,1429
+map=1432;event("ZONE_CHANGED_NEW_AREA")
+assert(not j.heldHandoff,"unrelated chart must not pick one of two distant hand-ins")
+map=1453;event("ZONE_CHANGED_NEW_AREA")
+assert(j.heldHandoff and j.heldHandoff.quest.id==SONG and j.heldHandoff.map==1453,
+ "a distant ready delivery must not suppress the only verified local hand-in")
+checkPlan(secondPlan,ownPin)
+print("PASS Journey recommends sole local hand-in ahead of remote deliveries without changing native tracking")
+
+-- Two independent recipients on the same chart: no tie is broken by
+-- hashtable order, and a third verified remote hand-in cannot override them.
+held[#held+1]=real(B,1);questMaps[B]=1429
+setReady(B,1429,AT.ObservedQuestTurnIns[B][1])
+map=1429;event("ZONE_CHANGED_NEW_AREA")
+verifyCandidate(B,1429,"Marshal Dughan");verifyCandidate(LETTER,1429,"Tommy Joe Stonefield")
+assert(not j.heldHandoff,"equally local candidates must not receive an arbitrary winner")
+-- Once only the remote delivery remains, preserve the previous ability to
+-- direct the player to its destination chart even with no nearby hand-in.
+map=1432;held={real(SONG,1)}
+event("ZONE_CHANGED_NEW_AREA")
+assert(j.heldHandoff and j.heldHandoff.quest.id==SONG and j.heldHandoff.map==1453,
+ "a sole verified remote hand-in remains useful when no local delivery exists")
+checkPlan(secondPlan,ownPin)
+print("PASS Journey rejects ambiguous same-chart deliveries and keeps a sole verified remote delivery")

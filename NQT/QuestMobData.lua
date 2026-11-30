@@ -5337,6 +5337,7 @@ AT.QuestMobData={ creatures={
     [10431]={"Gregor Greystone",55,55,"normal",9792},
     [10440]={"Baron Rivendare",0,0,"",10729},
     [10438]={"Maleki the Pallid",0,0,"elite",10546},
+    [8543]={"Stitched Horror",57,58,"normal",1693},
     [10441]={"Plagued Rat",0,0,"",1141},
     [10445]={"Selina Dourman",30,30,"normal",9810},
     [10456]={"Prynne",0,0,"",9821},
@@ -10700,6 +10701,9 @@ AT.ObservedQuestCorpseSources={
  -- https://www.wowhead.com/forever/quest=84330/a-wee-bit-o-necromancy
  [86758]={[279591]={270693}},
  [84330]={[227690]={10438}},
+ -- Recorded exact source in Plaguewood; do not use the ambiguous Abomination name.
+ -- https://www.wowhead.com/forever/item=227689/partially-digested-plate-armor
+ [84319]={[227689]={8543}},
  -- In Demand item objectives, confirmed by literal Forever directions and exact creature tags.
  -- https://www.wowhead.com/forever/quest=96075/in-demand-blackrock-legal-records
  [96075]={[272017]={10363},[272018]={9568},[272019]={9019}},

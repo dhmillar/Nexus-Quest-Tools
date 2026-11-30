@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.598 - 2026-11-30
+
+- Added three verified Un'Goro pin crossings, checked in both directions for both factions on the world map and minimap.
+- Journey recommends the only verified local hand-in ahead of distant alternatives, without taking over tracking or a manual map pin.
+- The Partially-Digested Plate Armor objective in Oh No Ye Don't! now has a clickable Stitched Horror portrait.
+- Added Krol'dok return-route tests to protect existing verified approaches and reject unverified stacked floors.
+
 ## 1.5.597 - 2026-11-30
 
 - The Alliance Home on the Range now has clickable Mosshoof Runner and Courser portraits. The Horde quest is unchanged.
