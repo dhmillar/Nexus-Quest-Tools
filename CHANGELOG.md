@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.530 - 2026-11-30
+
+- Show verified quest-tool recipients as targets without treating them as combat objectives.
+
 ## 1.5.529 - 2026-11-30
 
 - After a saved Journey ends, distinguish freshly verified local work from no available action and offer an explicit rebuild without changing skips or tracking.
