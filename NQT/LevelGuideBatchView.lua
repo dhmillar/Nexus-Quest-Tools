@@ -68,7 +68,7 @@ local function hasOffer(q,placeID)
 end
 local function gather(w,map,placeID,dungeons,within)
     local byID,candidates={},{}
-    local hasLocal=false
+    local hasLocal,outsideHeld,outsidePickup=false,false,false
     for _,p in ipairs(w.result and w.result.places or {}) do
         for _,q in ipairs(p.quests or {}) do
             if id(q.id) then
@@ -83,6 +83,9 @@ local function gather(w,map,placeID,dungeons,within)
                 if localAction then
                     hasLocal=true
                     if not within or within[q.id] then candidates[#candidates+1]=q.id end
+                    if within and within[q.id]==nil then
+                        if q.held then outsideHeld=true elseif offered then outsidePickup=true end
+                    end
                 end
             end
         end
@@ -96,7 +99,7 @@ local function gather(w,map,placeID,dungeons,within)
         end
     end
     add("Turn in");add("In log");add("Pick up")
-    return byID,ids,hasLocal
+    return byID,ids,hasLocal,outsideHeld,outsidePickup
 end
 local function facts(q,candidate,result,offered)
     local Q=C_QuestLog
@@ -333,11 +336,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if plan then
             within={}
             for _,q in ipairs(plan.record.ids) do
-                -- A saved skip cannot consume a live pickup's quest-log slot.
-                if not plan.record.skipped[q] then within[q]=true end
+                -- Keep false for skipped IDs: exclude them from ranked work
+                -- without treating them as discoveries outside the plan.
+                within[q]=not plan.record.skipped[q]
             end
         end
-        local b,ids,hasLocal=gather(w,map,placeID,dungeon,within)
+        local b,ids,hasLocal,outsideHeld,outsidePickup=gather(w,map,placeID,dungeon,within)
         if id(map) and #ids>0 and AT.BuildJourneyRecommendations then
             local localPlaces,evidence,wanted,groups={},{},{},{}
             for _,q in ipairs(ids) do
@@ -377,7 +381,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 ids=order
             end
         end
-        return map,b,ids,hasLocal
+        return map,b,ids,hasLocal,outsideHeld,outsidePickup
     end
     local function live(map,by,session,order)
         local state={}
@@ -679,7 +683,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function frame:Update()
         local m,key,canSave=resolve()
         if areaPicker:IsShown() then updateAreas();return end
-        local map,by,ids,hasLocal=inputs(current)
+        local map,by,ids,hasLocal,outsideHeld,outsidePickup=inputs(current)
         local session=preview(m,key,map,ids)
         local obs,env=live(map,by,session,ids)
         local snap=session and read(m.Reconcile,session,obs,env)
@@ -716,8 +720,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             +(quantities.prerequisite or 0)+(quantities.waiting_for_space or 0)+(quantities.capacity_unknown or 0)
         if blocked>0 then overview:SetText(overview:GetText()..(" | %d blocked or unverified"):format(blocked)) end
         local nextTitle=nextQuest and (by[nextQuest] and safeTitle(by[nextQuest].q.name) or safeTitle(read(C_QuestLog and C_QuestLog.GetTitleForQuestID,nextQuest)) or "Quest #"..nextQuest)
+        local newWork=outsideHeld or outsidePickup and env.logFull==false
         nextLine:SetText(nextTitle and "Next Action: "..(nextStatus or "Review").." - "..nextTitle
             or snap and not snap.active and "Resume to check current objectives and turn-ins."
+            or newWork and "New local quests found. Choose Rebuild journey."
+            or outsidePickup and env.logFull==true and "Free a quest-log slot, then choose Rebuild journey."
+            or outsidePickup and "New offers found. Check your quest-log space."
             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."
             or snap and (quantities.capacity_unknown or 0)>0 and "Verified offers found. Check your quest-log space before picking them up."
             or "No local quest action confirmed. Browse recorded starts or compare areas.")

@@ -20,7 +20,7 @@ C_QuestLog={
  IsQuestFlaggedCompleted=function()return false end,
  GetAllCompletedQuestIDs=function()return {} end,
 }
-for _,f in ipairs({"ForeverQuestFacts","ForeverTownPins","LevelGuideData","NQTDB","LevelGuide"}) do
+for _,f in ipairs({"ForeverQuestFacts","ForeverTownPins","LevelGuideData","LevelGuideGivers","NQTDB","LevelGuide"}) do
  assert(loadfile("NQT/"..f..".lua"))("NQT",AT)
 end
 local function guide(q)
@@ -28,20 +28,29 @@ local function guide(q)
   for _,r in ipairs(p.quests) do if r.id==q then return r end end
  end
 end
-assert(guide(94911),"only Windshaper qualifies for this recorded offer")
+local function cold(q)
+ local row=assert(guide(q))
+ assert(row.status=="Recorded start" and not row.confirmed and not row.journeyOffers,
+     "known NPC starter is a cold lead, not proof of a current pickup")
+end
+local function live(q)
+ local row=assert(guide(q))
+ assert(row.status=="Pick up" and row.confirmed and row.journeyOffers,
+     "a race-compatible native offer confirms this pickup")
+end
+cold(94911) -- Windshaper-only
+native=94911; live(94911)
 race,faction=95,"Alliance"
-assert(not guide(94911),"High Order skips the Windshaper-only fallback")
-native=94911
-assert(guide(94911).status=="Pick up","native offer overrides stale catalog inference")
-native=false
+assert(not guide(94911),"an anonymous map pin cannot bypass the Windshaper restriction")
+native=false;assert(not guide(94911),"High Order skips the Windshaper-only fallback")
 map,level,race,faction=1411,40,2,"Horde"
 assert(not guide(96989),"Orc does not inherit a Troll-only quest from the shared city")
-race=8
-assert(guide(96989),"Troll has a recorded starter and recommendation")
-race=hidden
-faction="Alliance"
-race=95
-assert(not guide(96989),"known Alliance race does not qualify in the Guide")
+native=96989; assert(not guide(96989),"anonymous map-only offer cannot authorize a known wrong race")
+native=false; race=8
+cold(96989)
+native=96989;live(96989)
+faction,race="Alliance",95
+assert(not guide(96989),"known Alliance race does not qualify even with a native map entry")
 assert(not AT.GetStandaloneMapPins,"removed world-map pin layer must stay absent")
 local allows=AT.QuestCatalogRaceAllows
 assert(allows("55155555b1354c4d",95,1) and not allows("55155555b1354c4d",96,2),"Alliance-wide catalog bits")
@@ -49,4 +58,4 @@ assert(allows("aa2aaaaa4e0ab3b2",96,2) and not allows("aa2aaaaa4e0ab3b2",95,1),"
 for _,v in ipairs({"ffffffffffffffff","0000000000000000",""}) do
  assert(allows(v,95,1) and allows(v,96,2),"unrestricted catalog rows")
 end
-print("PASS actual Windshaper and Troll restrictions agree in Level Guide, with native offer priority")
+print("PASS actual Windshaper and Troll restrictions agree in Level Guide, with explicit live confirmation and exact race exclusions")

@@ -55,13 +55,34 @@ local function testCurrent(path)
   for _,p in ipairs(ret.places)do if p.map==M then return p,ret end end
   error("Feralas not built")
  end
+ local function checked(p,total,pickups,exact)
+  local seen={}
+  assert(p.total==total and p.available==pickups)
+  for _,q in ipairs(p.quests)do
+   if q.confirmed then
+    assert(exact[q.id]==q.status,"unexpected confirmed quest "..q.id)
+    seen[q.id]=true
+   else
+    assert(q.status=="Recorded start" and not q.journeyOffers,
+        "historical Browse lead cannot be a live offer")
+   end
+  end
+  for id in pairs(exact)do assert(seen[id],"missing confirmed quest "..id) end
+  return p
+ end
+ local function lookup(p,id)
+  for _,q in ipairs(p.quests)do if q.id==id then return q end end
+ end
  pins={};open=false;held=false
  local p,ret=state()
- -- One explicit correctly scoped quest-line offer is real, unlike wrappers or missing map.
- assert(p.total==1 and p.available==1 and #p.quests==1 and p.quests[1].id==999003)
+ -- Only the explicitly scoped quest-line row is live; recorded leads can coexist.
+ checked(p,1,1,{[999003]="Pick up"})
+ assert(not lookup(p,999001) and not lookup(p,999002))
+ assert(lookup(p,999004).status=="Recorded start" and not lookup(p,999004).confirmed)
  C_QuestLine=nil
  p,ret=state()
- assert(p.total==0 and p.available==0 and #p.quests==0 and #A.FilterLevelGuide(ret,"forYou")==0)
+ checked(p,0,0,{})
+ assert(#A.FilterLevelGuide(ret,"forYou")==0)
  assert(#A.FilterLevelGuide(ret,"zones","Feralas")==1,"manual zone exploration survives")
  for i=7,18 do pins[#pins+1]={questID=999000+i,isQuestStart=true,x=.41,y=.54,questGiverName="Native actor"} end
  pins[8].isOnQuest=true
@@ -70,19 +91,19 @@ local function testCurrent(path)
  pins[11].isQuestStart=false
  pins[12].isAccountCompleted=true
  done[999011]=true
- p=state();assert(p.available==0 and #p.quests==0,"ineligible, locked or unrelated entries leaked to pickups")
+ p=checked(state(),0,0,{});assert(not lookup(p,999007) and not lookup(p,999008) and not lookup(p,999009))
  done[999015]=true
  pins[#pins+1]={questID=999006,isQuestStart=true,startMapID=999,x=.4,y=.5}
- p=state();assert(p.available==1 and p.quests[1].id==999013 and p.quests[1].status=="Pick up")
- assert(p.quests[1].giver.name=="Native actor")
+ p=checked(state(),1,1,{[999013]="Pick up"})
+ assert(lookup(p,999013).giver.name=="Native actor" and not lookup(p,999006))
  done[999015]=nil;pins={};open=true;held=true;broken=true
- p=state();assert(p.total==2 and p.available==1 and p.mix.turnin==1)
- local named
- for _,q in ipairs(p.quests)do if q.id==999004 then named=q.giver.name;assert(not q.giver.x and not q.giver.y) end end
- assert(named=="Gossip-only witness")
- open=false;p=state();assert(p.total==1 and p.available==0 and p.quests[1].status=="Turn in")
- done[999006]=true;p=state();assert(p.total==0)
- print("PASS v457 catalog phantoms gone; live map/gossip, race/class/faction, min, prerequisites, ready hand-in and closed/unreadable evidence")
+ p=checked(state(),2,1,{[999004]="Pick up",[999006]="Turn in"})
+ local g=lookup(p,999004).giver
+ assert(p.mix.turnin==1 and g.name=="Gossip-only witness" and not g.x and not g.y)
+ assert(not lookup(p,999005))
+ open=false;p=checked(state(),1,0,{[999006]="Turn in"})
+ assert(lookup(p,999004).status=="Recorded start" and not lookup(p,999004).confirmed)
+ done[999006]=true;p=checked(state(),0,0,{});assert(not lookup(p,999006))
+ print("PASS confirmed offers separate from historical Browse leads; live map/gossip, race/class/faction, min, prerequisites, ready hand-in and closed/unreadable evidence")
 end
 testCurrent("NQT/LevelGuide.lua")
-

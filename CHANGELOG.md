@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.529 - 2026-11-30
+
+- After a saved Journey ends, distinguish freshly verified local work from no available action and offer an explicit rebuild without changing skips or tracking.
+
 ## 1.5.528 - 2026-11-30
 
 - Restore an exact Alliance walking connection around Camp Mojache by joining two already verified safe legs.

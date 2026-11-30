@@ -3,6 +3,12 @@
 local AT={}
 local map,a,b,c=2548,95603,95613,95615
 local complete,offers,held={},{},{}
+local atGiver=false
+GossipFrame={IsShown=function()return atGiver end}
+function UnitName(unit)if unit=="npc" and atGiver then return "Sister Rowland" end end
+C_GossipInfo={GetAvailableQuests=function()
+    return {{questID=b,title="Keeping the Light On",questLevel=38}}
+end}
 local secret={}
 function issecretvalue(v)return rawequal(v,secret) end
 function UnitLevel()return 38 end
@@ -31,6 +37,10 @@ local function inspect()
     for _,p in ipairs(AT.BuildLevelGuide(38,1).places)do
         if p.map==map then
             for _,v in ipairs(p.quests)do guide[v.id]=v end
+            for _,v in ipairs(p.lockedChains or {})do
+                assert(v.locked and not v.confirmed and not v.journeyOffers,
+                    "a pending prerequisite is never a current pickup")
+            end
         end
     end
     return guide
@@ -55,9 +65,14 @@ assert(g[b] and not g[c],"character's witnessed turn-in unlocks the next fallbac
 AT.char=nil
 offers={{questID=b,isQuestStart=true,x=.6,y=.8}}
 g=inspect()
-assert(g[b] and g[b].status=="Pick up",
-    "readable native offers win despite an unreadable prerequisite")
-offers={};held[b]={title="Keeping the Light On",level=38,destination=map}
+assert(not g[b] and not g[c],"map preview alone must not bypass an unreadable prerequisite")
+atGiver=true
+g=inspect()
+assert(g[b] and g[b].status=="Pick up" and g[b].confirmed and not g[c],
+    "a current in-person offer wins despite an unreadable prerequisite, without unlocking its follow-up")
+atGiver=false;offers={}
+assert(not inspect()[b],"closing the dialog removes the temporary authoritative exception")
+held[b]={title="Keeping the Light On",level=38,destination=map}
 g=inspect()
 assert(g[b] and g[b].status=="In log" and not g[c],
     "the player's active quest wins in the guide, not as a completed prerequisite")
