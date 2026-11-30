@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.556 - 2026-11-30
+
+- Correct three Tarren Mill service waypoints and identify the actual Golden Flame chest without a misleading kill-drop rate.
+
 ## 1.5.555 - 2026-11-30
 
 - Restore verified Dark Iron War objective paths from a witnessed outdoor start and show both actual Mirkweed pickup sources.

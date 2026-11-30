@@ -6327,7 +6327,13 @@ db.ObservedTurnInNames={
 -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf/1.60.1.71139
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Verified object labels, never a drop rate, exact spawn or targetable NPC.
+-- An exact chest pickup with a separate required combat objective; the
+-- optional Classic aggregate incorrectly suggests a kill-drop percentage.
+db.ContainerOnlyQuestItems={[3962]={[11179]=true}}
 db.WitnessedObjectPickups={
+ -- Golden Flame is recovered from this chest, not an additional boss trophy.
+ -- https://www.wowhead.com/forever/item=11179/golden-flame
+ [3962]={[11179]={164910,"Ornate Chest"}},
  -- Exact quest item / named object joins, Efficient Games CC BY 4.0. Labels, not rates.
  [92519]={[278462]={667686,"Packaged Tonics"}},
  -- Exact current Horde and Alliance objective item; observed object loot, no spawn assumed.

@@ -1471,6 +1471,8 @@ end
 
 local function objectiveDropSuffix(qid,item)
     if not id(item) then return "" end
+    local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
+    if containers and containers[qid] and containers[qid][item] then return "" end
     local grouped=call(IsInGroup)==true
     local pack=AT.ForeverQuestDropSamples
     if grouped then pack=AT.ForeverGroupedQuestDropSamples end
