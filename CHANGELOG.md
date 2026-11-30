@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.553 - 2026-11-30
+
+- Reduce callbacks in verified regional approach searches. Replays retain their destinations, distances and status; equal-distance paths can differ.
+
 ## 1.5.552 - 2026-11-30
 
 - Keep a verified local quest offer visible when the native Accept detail replaces the NPC list, without assuming map position or accepting it.

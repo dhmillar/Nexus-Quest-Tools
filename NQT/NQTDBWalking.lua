@@ -504,9 +504,17 @@ local function localContours(D,sx,sy,tx,ty,goals,bridgesOnly)
     end
     if next(rows) then
         if #regionalProofs>0 then rows.regional=true end
-        if not goals and #regionalProofs==1 and acceptedBridges==1 then
+        if #regionalProofs==1 and acceptedBridges==1 and (not goals or #goals<=4) then
             local route=regionalProofs[1][2]
-            rows.regionalGate=route
+            local exitX,exitY=floor(route[2]/W),route[2]%W
+            local opposite=component(D,exitX,exitY)
+            local safe=opposite and opposite~=originGroup
+            if goals then
+                for _,g in ipairs(goals) do
+                    if component(D,g[1],g[2])~=opposite then safe=false;break end
+                end
+            end
+            if safe then rows.regionalGate=route end
             local p=regionalProofs[1][1]
             -- Only reuse the base graph landmark bounds when the gate is
             -- the sole injected edge. A same-side contour can invalidate ALT.
@@ -661,7 +669,18 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
     if gate then
         entryX,entryY=unpackKey(gate[1])
         local exitX,exitY=unpackKey(gate[2])
-        local remaining=max(octile(abs(tx-exitX),abs(ty-exitY)),lowerBound(exitX,exitY))
+        local remaining
+        if goals then
+            remaining=math.huge
+            local bounds=atlas and lowerBound(exitX,exitY)
+            for i,g in ipairs(goals) do
+                local v=octile(abs(g[1]-exitX),abs(g[2]-exitY))
+                if bounds then v=max(v,perGoal and bounds[i] or bounds) end
+                remaining=min(remaining,v)
+            end
+        else
+            remaining=max(octile(abs(tx-exitX),abs(ty-exitY)),lowerBound(exitX,exitY))
+        end
         remainingAfter=gate[3]+remaining
         if atlas then entryIntervals,entryBounds=rangeAt(region(entryX,entryY)),{} end
     end
