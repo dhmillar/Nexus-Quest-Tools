@@ -7622,7 +7622,7 @@ db.MapPinApproachWitnesses = {[1]={build="71139",charts={[1446]=true,[1449]=true
 
 -- Scoped Alliance pin search relay for the signed route around Undercity.
 db.MapPinGuardRelay={
- [0]={build="71139",topology="e4b6778b4deaed30575a8d05c24e5b9b9cea38113f7ab1512725bd845b2adca2",
+ [0]={build="71139",topology="82b91bc86c642615a686c338150cfb2d57a878ea578b20e24cfbdd532ff885f4",
       faction=1,guard={2,1207,-117,1908,904},component=10661,
       a={1420,222,168},b={1421,162,157},relay={1415,94,-183,82}},
 }

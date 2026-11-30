@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.510 - 2026-11-30
+
+- Restore the verified Alliance Tirisfal to Silverpine detour in both directions on the current terrain graph.
+
 ## 1.5.509 - 2026-11-30
 
 - Recover a verified Horde walking bypass around Goldshire and two standalone quest objective routes.
