@@ -539,6 +539,55 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local q=snap and snap.nextQuest
         return q and by[q] and by[q].localAction
     end
+    local function verifiedChainOffer(map,by,snap)
+        if not current or not snap or not snap.active or current.record.map~=map or savedLocalStep(snap,by) then return end
+        local _,placeID=location(w.result)
+        local ledger=AT.char and AT.char.levelGuideTurnIns
+        local chains=AT.NQTDB and AT.NQTDB.RecordedStartPrerequisites
+        if type(ledger)~="table" or type(chains)~="table" then return end
+        local finished,members={},{}
+        for _,r in ipairs(snap.rows) do
+            members[r.id]=true
+            if r.status=="turned_in" and ledger[r.id]==true and not current.record.skipped[r.id] then finished[r.id]=true end
+        end
+        if not next(finished) then return end
+        local pins=read(w.result and w.result.capturedPOIs,map)
+        if type(pins)~="table" then return end
+        local function coord(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=1 end
+        local match,actor
+        for qid,requires in pairs(chains) do
+            local s=by[qid]
+            local q=s and s.q
+            local g=q and q.giver
+            local name=g and safeTitle(g.name)
+            if type(requires)=="table" and #requires==1 and finished[requires[1]] and not members[qid] and s and s.localAction
+                and s.place.kind=="zone" and s.place.map==map and hasOffer(q,placeID)
+                and name and id(g.entity) and g.map==map and not (g.displayOnly or g.startReference or g.pickup)
+                and coord(g.x) and coord(g.y) then
+                local observed=facts(qid,s,w.result,true)
+                if observed.held==false and observed.turnedIn==false and observed.eligible==true then
+                    local valid,conflict
+                    for _,pin in ipairs(pins) do
+                        if ordinary(pin) and type(pin)=="table" and ordinary(pin.questID) and pin.questID==qid
+                            and ordinary(pin.isQuestStart) and pin.isQuestStart==true then
+                            local pinName=safeTitle(pin.questGiverName)
+                            local evidence=ordinary(pin.startMapID) and (pin.startMapID==nil or pin.startMapID==map)
+                                and ordinary(pin.questGiverName) and coord(pin.x) and coord(pin.y) and math.abs(pin.x-g.x)+math.abs(pin.y-g.y)<=.006
+                                and (not pinName or pinName:lower()==name:lower())
+                            if evidence then valid=true else conflict=true end
+                        end
+                    end
+                    -- Do not guess between two eligible successor branches or
+                    -- lend an unrelated/alternate native pin the known giver.
+                    if valid and not conflict then
+                        if match then return end
+                        match,actor=q,name
+                    end
+                end
+            end
+        end
+        return match,match and "chain_map" or nil,actor
+    end
     local function scopedAcceptance(map,by,snap)
         local a=acceptedLocal
         if not a or not current then return end
@@ -763,18 +812,29 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame:Update()
         elseif q and frame.localOfferPreview then
             -- This preview was never added to the Journey. An explicit Map
-            -- still needs this exact eligible NPC offer, not its stale
-            -- dialog record or a subsequently carried starter for this ID.
-            if frame.localOfferKind~="npc" then return end
+            -- rechecks its per-source proof; it cannot use a stale offer.
+            local expectedKind=frame.localOfferKind
+            if expectedKind~="npc" and expectedKind~="chain_map" then return end
             local ok=refreshEvidence()
-            local currentMap,by
-            if ok then currentMap,by=inputs(current) end
+            local currentMap,by,ids
+            if ok then currentMap,by,ids=inputs(current) end
             local slots=ok and questlogSlots(C_QuestLog,w.result)
             local offered,kind
             if slots and slots>0 and currentMap==frame.localOfferPreview then
-                offered,kind=verifiedLocalPreview(q.id,by)
+                if expectedKind=="chain_map" then
+                    local m,key=resolve()
+                    if m and key then
+                        local obs,env=live(currentMap,by,current,ids)
+                        local snap=current and read(m.Reconcile,current,obs,env)
+                        offered,kind=verifiedChainOffer(currentMap,by,snap)
+                    end
+                else offered,kind=verifiedLocalPreview(q.id,by) end
             end
-            if offered and kind=="npc" then view(offered,"pick_up")
+            if offered and offered.id==q.id and kind==expectedKind then
+                if kind=="npc" then view(offered,"pick_up")
+                elseif read(AT.ViewLevelGuideJourneyStep,offered,"pick_up",currentMap)==true then
+                    notice=nil;frame:Update()
+                else notice="That local offer is no longer verified.";frame:Update() end
             else notice="That local offer is no longer verified.";frame:Update() end
         elseif q and frame.localHeldPreview then
             local m,key=resolve()
@@ -1041,9 +1101,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,localHeld,"objectives"
             nextState=read(AT.GetLevelGuideJourneyTrackState,localHeld,"objectives")
             nextDetail=safeTitle(read(AT.GetLevelGuideActionText,localHeld))
-        elseif not transfer and current and snap and snap.active and id(map) and outsideVerified
+        elseif not transfer and current and snap and snap.active and id(map) and outsidePickup
             and env.logFull==false and not savedLocalStep(snap,by) then
-            local localQuest,kind,actor=verifiedLocalPreview(outsideVerified.id,by)
+            local localQuest,kind,actor
+            if outsideVerified then localQuest,kind,actor=verifiedLocalPreview(outsideVerified.id,by) end
+            if not localQuest then localQuest,kind,actor=verifiedChainOffer(map,by,snap) end
             if localQuest then
                 -- A same-hub hand-in can directly open the next quest.
                 -- Preview the actionable choice without changing the saved
@@ -1051,7 +1113,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 frame.localOfferPreview,frame.localOfferKind=map,kind
                 nextQuest,nextTitle,nextStatus,nextState=localQuest.id,safeTitle(localQuest.name),"Pick up",nil
                 frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,localQuest,"pick_up"
-                local action=kind=="npc" and ("Accept from "..actor..".")
+                local action=(kind=="npc" or kind=="chain_map") and ("Accept from "..actor..".")
                     or safeTitle(read(AT.GetLevelGuideActionText,localQuest))
                 nextDetail=(action and action.." " or "").."Rebuild journey to add it."
             end

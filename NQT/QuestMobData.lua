@@ -10690,6 +10690,9 @@ AT.ObservedQuestCorpseSources={
  -- Directions and item-specific corpse tags agree on all three distinct Dire Maul bosses.
  -- https://www.wowhead.com/forever/quest=96076/in-demand-ancient-elven-curiosities
  [96076]={[272020]={11492},[272021]={11486},[272022]={11501}},
+ -- In Demand item objectives, confirmed by literal Forever directions and exact creature tags.
+ -- https://www.wowhead.com/forever/quest=96075/in-demand-blackrock-legal-records
+ [96075]={[272017]={10363},[272018]={9568},[272019]={9019}},
  -- Both native Deadliest Catch objectives use this observed Azshara drop.
  -- https://foreverdb.net/item/238507
  [89015]={[238507]={12125}},

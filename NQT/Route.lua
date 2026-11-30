@@ -918,6 +918,9 @@ local function draw()
     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
     local guide=origin=="guide"
     if quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
+        -- One quest ID can transition from its Guide pickup to a different
+        -- held objective. Never reuse the previous role's bearing or yards.
+        metadata=nil
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,quest,turnIn,guide,waypoint,nil
         lastWalkAt,lastWalkMap=nil,nil

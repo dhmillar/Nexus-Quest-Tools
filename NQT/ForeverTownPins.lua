@@ -8640,6 +8640,7 @@ AT.TownServiceData={
  {map=1421,id=143989,name="Mailbox",role="mailbox",x=0.4333,y=0.4146,faction=0,object=true},
  {map=1423,id=12941,name="Jase Farlane",role="vendor",x=0.7076,y=0.481,faction=0},
  {map=1423,id=181236,name="Mailbox",role="mailbox",x=0.7114,y=0.4899,faction=0,object=true},
+ {map=1424,id=2367,name="Donald Rabonne",role="profession",x=0.508,y=0.610,faction=1,group="Fishing"},
  {map=1424,id=2352,name="Innkeeper Anderson",role="innkeeper",x=0.5114,y=0.5887,faction=1},
  {map=1424,id=2352,name="Innkeeper Anderson",role="vendor",x=0.5114,y=0.5887,faction=1},
  {map=1424,id=2364,name="Neema",role="food",x=0.5111,y=0.5915,faction=1},

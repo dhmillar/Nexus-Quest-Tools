@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.573 - 2026-11-30
+
+- Show the freshly verified next quest after a saved prerequisite is completed; restore Duskwood pins and Alpha Strike hand-ins; correct objective bearings after acceptance; add Southshore Fishing and three Blackrock boss portraits.
+
 ## 1.5.572 - 2026-11-30
 
 - Keep verified local dungeon turn-ins that still award XP after a level-up; restore and shorten verified Swamp and Dunemaul paths; add Goldshire Fishing and three confirmed Dire Maul boss portraits.
