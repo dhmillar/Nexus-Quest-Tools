@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.539 - 2026-11-30
+
+- Add five verified Elwynn turn-in walking approaches and restore an exact Barrens to Thousand Needles map-pin route on both maps.
+
 ## 1.5.538 - 2026-11-30
 
 - Keep Search All useful when only local chart projection is available, add two Elderwild services, prioritize verified local Journey actions after travel and restore two quest item buttons.
