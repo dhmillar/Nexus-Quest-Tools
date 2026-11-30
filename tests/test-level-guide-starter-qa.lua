@@ -210,3 +210,43 @@ print(("MEASURE Durotar authored profile: Balanced=%d Quick=%s XP=%s, expected e
  format(KILL,tostring(quick),tostring(xp),LOOT))
 assert(quick==LOOT and xp==LOOT,"explicit Quick/XP strategy must outrank authored preview order among verified same-phase steps")
 print("PASS actual starter 1-10, min-level gated nearby Barrens, honest verified/estimated XP, no map/pin writes, and explicit strategy in authored profile")
+
+-- Browse track control stays visible until the coalesced quest redraw.
+-- An exact native completion must not route the player back to the starter.
+click(f.bestAreas)
+if not area(R1) then
+ local _,current=next(p.rows)
+ for _,o in ipairs(frames)do
+  if o.parent==p and o.caption and o.caption:GetText()=="All areas" and o:IsShown() then click(o);break end
+ end
+ click(assert(area(NEAR)).preview)
+end
+go("Browse area")
+local function browseQuest(id)
+ for _,r in ipairs(w.quests)do if r:IsShown() and r.record and r.record.id==id then return r end end
+end
+local visible=assert(browseQuest(R1));assert(visible.waypoint:IsShown())
+assert(not AT.GetLevelGuideRoutePoint())
+done[R1]=true
+click(visible.waypoint)
+assert(not AT.GetLevelGuideRoutePoint() and writes==0,
+ "stale Browse Track sent the player to the starter of an already completed quest")
+done[R1]=nil;event("QUEST_LOG_UPDATE")
+visible=assert(browseQuest(R1))
+local blocked
+C_QuestLog.IsQuestDisabledForSession=function(q)return q==R1 and blocked==true end
+blocked=true;click(visible.waypoint)
+assert(not AT.GetLevelGuideRoutePoint() and writes==0,"now-disabled offer still had an active starter route")
+blocked=false;event("QUEST_LOG_UPDATE")
+AT.char.levelGuideTurnIns=AT.char.levelGuideTurnIns or {}
+AT.char.levelGuideTurnIns[R1]=true
+click(assert(browseQuest(R1)).waypoint)
+assert(not AT.GetLevelGuideRoutePoint(),"a witnessed turn-in must block a lagging native false")
+AT.char.levelGuideTurnIns[R1]=nil
+InCombatLockdown=function()return true end
+click(assert(browseQuest(R1)).waypoint)
+assert(not AT.GetLevelGuideRoutePoint() and writes==0)
+InCombatLockdown=function()return false end
+click(assert(browseQuest(R1)).waypoint)
+assert(AT.GetLevelGuideRoutePoint()==R1,"valid starter still allows explicit Browse tracking")
+print("PASS stale Browse Track refuses completed/disabled starters and still permits the explicit eligible route")

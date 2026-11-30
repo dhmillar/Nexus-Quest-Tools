@@ -62,6 +62,7 @@ local function questlogSlots(Q,snapshot)
         return math.max(0,ceiling-n)
     end
 end
+AT.GetLevelGuideFreeSlots=questlogSlots
 local function dungeonKind(q,place)
     -- The base census has already checked native/catalog classification.
     -- Avoid asking every quest's live tag again on each event.
@@ -837,7 +838,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         for _,step in ipairs(candidate.rows or {}) do
             -- Onboarding may start with a verified local turn-in. A remote
             -- continuation still requires a pickup or objective on arrival.
-            if localIDs[step.id] and (not record or step.action~="turn_in") and rankedMap(candidate,step,w.result)==map then return true end
+            if localIDs[step.id] and (not record or step.action~="turn_in") then
+                local source=candidate.sources[step.id]
+                local item=source and source.quest.journeyCarriedStartItem
+                -- Verified bag starts are actionable here without a map or
+                -- a giver. Never ask the map/routing helpers for a fake point.
+                local carried=w.result and w.result.carriedStarts
+                if step.action=="pick_up" and id(item) and carried and carried[step.id]==item then return true end
+                if rankedMap(candidate,step,w.result)==map then return true end
+            end
         end
     end
     local function change(op,q,shownBuild,shownEnd)

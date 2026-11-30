@@ -343,6 +343,26 @@ local function acceptPath(job,path,why)
             end
             if job.best and not AT.IsFactionWalkSegmentSafe(previous,job.best) then fail(job,"hostile_settlement");return end
         end
+
+        local tail = job.usingBackup and job.best and job.best.handInTail
+        if tail then
+            local last=path.waypoints[#path.waypoints]
+            if job.road or not job.turnIn or path.nearbyApproach or not tail.anchor
+                or last.map~=tail.anchor.map or math.abs(last.x-tail.anchor.x)>0.000001
+                or math.abs(last.y-tail.anchor.y)>0.000001 or type(path.cumulativeYards)~="table"
+                or path.cumulativeYards[#path.waypoints]~=path.yards then fail(job,"offmesh");return end
+            local base=path.yards
+            for _,hop in ipairs(tail) do
+                if not goodPlace(hop.point) or not AT.IsFactionWalkSegmentSafe
+                    or not AT.IsFactionWalkSegmentSafe(last,hop.point) then fail(job,"hostile_settlement");return end
+                path.waypoints[#path.waypoints+1]=hop.point
+                path.yards=base+hop.distance
+                path.cumulativeYards[#path.waypoints]=path.yards
+                last=hop.point
+            end
+            path.nearbyApproach=true
+            job.best=job.primaryTargets[1]
+        end
         path.roadAware = job.road == true and path.roadAware == true
         if job.usingBackup then
             if job.turnIn then path.verifiedTurnInApproach=true else path.observedApproach=true end

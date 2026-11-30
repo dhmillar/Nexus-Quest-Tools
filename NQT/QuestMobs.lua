@@ -777,6 +777,15 @@ function AT.GetQuestDropMobNames(item,qid)
     end
     if #names==0 then for _,npc in ipairs(classic or {}) do add(npc) end end
     table.sort(names)
+    -- Keep the verified portrait on the primary row; other known sources remain individually clickable.
+    if item==20404 and direct and (qid==8318 or qid==8323 or qid==8324) then
+        for i,name in ipairs(names) do
+            if seen[name]==11881 then
+                if i>1 then table.remove(names,i);table.insert(names,1,name) end
+                break
+            end
+        end
+    end
     itemNames[key]=#names>0 and names or false
     return itemNames[key] or nil
 end

@@ -830,8 +830,16 @@ assert(mapQueries==readsAtMap,"ordinary inventory churn without an offer change 
 button(j.bestAreas)
 local areaSummary=assert(forecast("zone:2548"))
 assert(areaSummary.verified==4850 and #areaSummary.rows==1 and areaSummary.rows[1].id==HAMMER)
-showJourney()
-button(j.start)
+for _,r in ipairs(j.areaPicker.rows)do if r:IsShown() and r.item==areaSummary then button(r.preview);break end end
+assert(j.areaPicker.planHere:IsShown(),
+ "confirmed bag starter alone did not allow explicitly building the local plan")
+localSlots[2],localSlots[3]=nil,nil
+button(j.areaPicker.planHere)
+assert(j.areaPicker:IsShown() and not AT.char.levelGuideBatchPilotRecords,"lost bag item authorized a stale plan")
+localSlots[2],localSlots[3]=WARMAUL,WARMAUL;event("BAG_UPDATE_DELAYED")
+button(j.areaPicker.planHere)
+assert(not j.areaPicker:IsShown() and not j.mapNext:IsShown() and not j.trackNext:IsShown(),
+ "inventory action must remain manual with no fake map route")
 local committed=saved()
 assert(#committed.ids==1 and committed.ids[1]==HAMMER)
 -- Independent eligibility guards must still apply to the very same item.
@@ -899,6 +907,7 @@ assert(j.nextQuest==MEMENTO and row(MEMENTO).info.status=="pick_up"
  and guideAction():find("Use Feathered Charm Necklace from your bags",1,true)
  and not j.mapNext:IsShown() and not j.trackNext:IsShown())
 button(j.bestAreas)
+for _,b in ipairs(frames)do if b.parent==j.areaPicker and b.caption and b.caption:GetText()=="All areas" and b:IsShown() then button(b);break end end
 local dungeon=assert(forecast("dungeon:blackmaw hold"))
 assert(dungeon.counts.pick_up==1 and dungeon.verified==3000 and dungeon.rows[1].id==MEMENTO
  and not dungeon.rows[1].offerPlaceName,"keep the objective dungeon, not the player's current zone as a fake starter")

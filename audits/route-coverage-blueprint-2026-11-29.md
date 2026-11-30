@@ -261,3 +261,13 @@ A Dustwallow-Barrens dry ridge crossing and 35 local links restore 144 exact cas
 ### Northern Kalimdor exact dry pin links (1.5.617)
 
 A Moonglade-Winterspring hillside shortcut and 44 local links restore 180 exact cases across both maps, directions, and factions. Held candidates include Darnassus chart assignments, wall crossings, and an existing Horde-hostile pair. See [route evidence](northern-kalimdor-native-pins-617.md).
+
+
+### Tanaris–Un'Goro pin and map-open regression (1.5.618)
+
+The verified dry crossing and a genuine disconnected start now share dedicated map-open regression coverage. The bounded 240-request inventory is not a coverage claim. Five distinct off-mesh targets remain held; the strongest candidate still violates the layer guard. See [Tanaris pin evidence](tanaris-map-open-lifecycle-618.md).
+
+
+### Pirate Hats Ahoy! in Steamwheedle Port (1.5.618)
+
+A short verified exterior approach restores 24 tested hand-in workflows (48 zone/continent rendering runs) without moving the Haughty Modiste quest marker or interfering with native and service pins. Stacked indoor Stoley and Bilgewhizzle locations remain held. See [terrain and route evidence](tanaris-haughty-modiste-hand-in-618.md).

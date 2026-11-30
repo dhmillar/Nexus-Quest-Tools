@@ -1571,6 +1571,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
     end
     local ratio=relativeSum>0 and exactSum/relativeSum
+    local full=safe(AT.GetLevelGuideFreeSlots,Q,{pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount})==0
     local readyTurnInsHere,readyTurnInsElsewhere={},{}
     for _,p in ipairs(places) do
         p.count,p.leads,p.xpPotential,p.score,p.available=0,0,0,0,0
@@ -1594,7 +1595,8 @@ function AT.BuildLevelGuide(playerLevel,size)
         table.sort(p.quests,better)
         for _,q in ipairs(p.quests) do
             if q.confirmed and q.held and not q.fits and not q.journeyUnavailable then p.progressCount=p.progressCount+1 end
-            if q.fits then
+            q.waitingForSpace=full and q.confirmed and q.fits and q.status=="Pick up" or nil
+            if q.fits and not q.waitingForSpace then
                 if q.confirmed then
                     -- Best Areas may credit this independently verified
                     -- hand-in to the current chart, not its objective zone.
@@ -2467,7 +2469,12 @@ local function giverWaypointBlock()
     if M and type(M.SetUserWaypoint)=="function" and not known then return "unavailable" end
 end
 function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
-    if q and positive(q.id) and (characterAcceptances()[q.id]~=nil or logIdentity(q.id)) then return false end
+    if q and positive(q.id) then
+        local id=q.id
+        if characterAcceptances()[id]~=nil or logIdentity(id) or completionFlag(id)==true
+            or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[id]==true
+            or safe(Q and Q.IsQuestDisabledForSession,id)==true then return false end
+    end
     local g=q and q.status~="In log" and q.status~="Turn in" and q.giver
     if not g or g.displayOnly or not positive(g.map) or not validPoint(g.x,g.y) then return false end
     if InCombatLockdown and InCombatLockdown() then return false end
@@ -2854,6 +2861,7 @@ function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
     if q.journeyUnavailable then return "Quest unavailable in this session." end
+    if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
     if q.status=="Turn in" and q.held then
         local actor=q.journeyDialogActor or q.journeyTurnInActor
         return actor and ("Turn in to "..actor..".") or "Turn in this quest."
@@ -2911,7 +2919,7 @@ local function currentQuestView(p,mode,hideHeld)
     local out={}
     for _,q in ipairs(p.quests) do
         if not (hideHeld and (q.status=="In log" or q.status=="Turn in"))
-            and (mode~="forYou" or not q.journeyUnavailable)
+            and (mode~="forYou" or not q.journeyUnavailable and not q.waitingForSpace)
             and (q.held and q.confirmed or mode=="forYou" and q.confirmed and q.fits or mode~="forYou" and q.availableHere) then out[#out+1]=q end
     end
     return out
@@ -2919,7 +2927,7 @@ end
 -- Summaries honor the displayed filters and do not count a held or unlocked
 -- chain step twice; only separately counted locked steps go in the later total.
 function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
-    local r={starts=0,unclassified=0,chain=0,confirmed=0,leads=0,locked=0,availableXP=0,laterXP=0,unknown=0,laterUnknown=0,estimated=false,laterEstimated=false}
+    local r={starts=0,unclassified=0,chain=0,confirmed=0,waitingForSpace=0,leads=0,locked=0,availableXP=0,laterXP=0,unknown=0,laterUnknown=0,estimated=false,laterEstimated=false}
     local ids,variants={},{}
     local function reward(q,later)
         if q.id then ids[q.id]=true end
@@ -2944,7 +2952,11 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
         waitFirst,waitSecond=AT.GetLevelGuideWoolWait(p.woolTier,first,second)
     end
     for _,q in ipairs(rows) do
-        if q.confirmed and not q.journeyUnavailable then
+        if q.waitingForSpace then
+            r.waitingForSpace=r.waitingForSpace+1
+            if q.id then ids[q.id]=true end
+            if q.variantKey then variants[q.variantKey]=true end
+        elseif q.confirmed and not q.journeyUnavailable then
             r.confirmed=r.confirmed+1
             if q.chain then r.chain=r.chain+1
             elseif q.status=="Pick up" then r.starts=r.starts+1
@@ -3052,7 +3064,7 @@ render=function()
         local score=p.score
         if w.hideHeld or w.questKind then
             score=0
-            for _,q in ipairs(views[p.id]) do if q.confirmed and not q.journeyUnavailable then score=score+q.efficiency+q.potential*.10 end end
+            for _,q in ipairs(views[p.id]) do if q.confirmed and not q.journeyUnavailable and not q.waitingForSpace then score=score+q.efficiency+q.potential*.10 end end
         end
         visibleScores[p.id]=score
         if w.mode=="forYou" and #views[p.id]==0 then table.remove(entries,i) end
@@ -3096,14 +3108,15 @@ render=function()
     local here=chosen and chosen.here and chosen.kind=="zone"
     w.heroBand:SetText((band and ("LEVELS  "..band) or "")..(here and (band and "   /   YOU ARE HERE" or "YOU ARE HERE") or ""))
     local list=chosen and views[chosen.id] or {}
-    local total,offers,turnIns,recorded=0,0,0,0
+    local total,offers,turnIns,recorded,waiting=0,0,0,0,0
     local mix={kill=0,collect=0,mixed=0,other=0}
     local selectedQuest,selectedIndex
     local wanted=w.selectedQuest
     if browseChoice then wanted=chosen and chosen.id==browseChoice.place and browseChoice.id or nil end
     for i,q in ipairs(list) do
         total=total+1
-        if q.status=="Pick up" then offers=offers+1 elseif not q.confirmed then recorded=recorded+1 end
+        if q.waitingForSpace then waiting=waiting+1
+        elseif q.status=="Pick up" then offers=offers+1 elseif not q.confirmed then recorded=recorded+1 end
         if q.status=="Turn in" then turnIns=turnIns+1 end
         if q.id==wanted then selectedQuest,selectedIndex=q,i end
     end
@@ -3113,15 +3126,16 @@ render=function()
     end
     w.selectedQuest=selectedQuest and selectedQuest.id or nil
     for _,q in ipairs(chosen and tabsByPlace[chosen.id] or {}) do if q.confirmed then mix[q.kind]=mix[q.kind]+1 end end
-    local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ("%d confirmed matches"):format(total-recorded)
-        or ("%d confirmed quests"):format(total-recorded)) or ""
+    local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ("%d confirmed matches"):format(total-recorded-waiting)
+        or ("%d confirmed quests"):format(total-recorded-waiting)) or ""
     if chosen and chosen.kind=="dungeon" then
-        fact=("%d confirmed  |  %d in log  |  %d cataloged"):format(total-recorded,chosen.heldCount,chosen.catalogCount)
+        fact=("%d confirmed  |  %d in log  |  %d cataloged"):format(total-recorded-waiting,chosen.heldCount,chosen.catalogCount)
     elseif offers>0 then fact=fact..("  |  %d ready to pick up"):format(offers) end
+    if waiting>0 then fact=fact..("  |  %d waiting for space"):format(waiting) end
     if recorded>0 then fact=fact..("  |  %d unverified lead%s"):format(recorded,recorded==1 and "" or "s") end
     w.heroFact:SetText(fact)
     local sum=not browseOnly and chosen and summaries[chosen.id]
-    w.rewardSummary,w.rewardQuestCount=sum,total-recorded
+    w.rewardSummary,w.rewardQuestCount=sum,total-recorded-waiting
     renderAreaReward(w,result.level)
     local selectedStart=selectedQuest and selectedQuest.giver
     local dest=selectedStart and positive(selectedStart.map) and validPoint(selectedStart.x,selectedStart.y) and selectedStart or nil
@@ -3144,10 +3158,11 @@ render=function()
     else w.heldBrowse=nil end
     if selectedQuest then
         local start=startDescription(selectedStart)
-        w.heroAction:SetText(start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
+        w.heroAction:SetText(not selectedQuest.waitingForSpace and start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
     else
         w.heroAction:SetText(browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
+            or waiting>0 and "Free a quest-log slot to pick up more quests."
             or recorded>0 and "Unverified leads are not confirmed pickups."
             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
             or suggestion(nil))
@@ -3255,7 +3270,7 @@ render=function()
             row.icon:SetTexture(q.kind=="kill" and "Interface\\Icons\\INV_Sword_04" or q.kind=="collect" and "Interface\\Icons\\INV_Misc_Bag_10" or GUIDE_BOOK)
             row.name:SetText((q.verifiedLevel and ("[%d] "):format(q.level) or "")..q.name)
             row.detail:SetText((caption[q.kind] or "Quest")..rateLine(q)..
-                (q.journeyFailed and "  |  Quest failed" or q.min>result.level and ("  |  Requires level "..q.min) or q.held and q.lowXP and "  |  In log: not an XP recommendation" or not q.fits and "  |  Outside leveling band" or ""))
+                (q.journeyFailed and "  |  Quest failed" or q.waitingForSpace and "  |  Quest log full" or q.min>result.level and ("  |  Requires level "..q.min) or q.held and q.lowXP and "  |  In log: not an XP recommendation" or not q.fits and "  |  Outside leveling band" or ""))
             local g=q.giver
             local heldTrack=heldTrackState(q)
             row.heldTrack=heldTrack

@@ -189,6 +189,21 @@ offers[1446]={{questID=8366,isQuestStart=true,startMapID=1446}}
 held={row(8365)};capacity=1;rewards[8366]=4017;event("QUEST_LOG_UPDATE")
 summary("No verified ready XP to project")
 local blocked=assert(area(8366));assert(blocked.item.blockedReason=="log_full" and blocked.item.xp==4017)
+local function browseArea()
+ for _,a in ipairs(w.result.places)do if a.id=="zone:1446" then return a end end
+end
+local tanaris=assert(browseArea())
+local public=AT.SummarizeLevelGuideArea(tanaris,tanaris.quests,"forYou")
+assert(tanaris.available==0 and public.starts==0 and public.waitingForSpace==1,
+ "ordinary Guide counted the capacity-blocked offer as ready XP")
+local closedXP=public.availableXP
+local waiting
+for _,q in ipairs(tanaris.quests)do if q.id==8366 then waiting=q end end
+assert(waiting and AT.GetLevelGuideActionText(waiting):find("Free a quest-log slot",1,true))
+capacity=2;event("QUEST_LOG_UPDATE")
+tanaris=assert(browseArea());public=AT.SummarizeLevelGuideArea(tanaris,tanaris.quests,"forYou")
+assert(tanaris.available==1 and public.starts==1 and public.waitingForSpace==0 and public.availableXP==closedXP+4017)
+capacity=1;event("QUEST_LOG_UPDATE")
 local tanarisBand=AT.LevelGuideZoneRanges[1446]
 AT.LevelGuideZoneRanges[1446]=nil;event("QUEST_LOG_UPDATE")
 summary("Level band unavailable")

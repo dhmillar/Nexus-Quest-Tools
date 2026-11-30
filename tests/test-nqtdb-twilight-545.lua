@@ -14,7 +14,7 @@ for _,r in ipairs(cases)do
  assert(A.ResolveRankQuestObjectiveItem(q,o,label..": 0/"..need)==item)
  local names=A.GetQuestDropMobNames(item,q)
  if before then assert(not names,"baseline has no candidate "..q) else
-  assert(#names==1 and names[1]==name)
+  assert(names and names[1]==name,"the original proven source must stay primary, even as separately verified alternatives are added")
   local d,a=A.GetQuestMobDisplayID(name,true,q,item)
   assert(a==id and d==art)
   assert(not A.GetQuestMobDisplayID("Different creature",true,q,item,id))

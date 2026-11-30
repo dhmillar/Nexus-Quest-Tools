@@ -5771,6 +5771,7 @@ AT.QuestMobData={ creatures={
     [11874]={"Masat T'andr",44,44,"normal",11650},
     [11876]={"Demon Spirit",37,37,"normal"},
     [11877]={"Roon Wildmane",45,45,"normal",11852},
+    [11880]={"Twilight Avenger",58,59,"normal"}, -- Actor and live loot confirmed; no static model assumed.
     [11899]={"Shardi",55,55,"elite",11850},
     [11900]={"Brakkar",55,55,"elite",11849},
     [11901]={"Andruk",55,55,"elite",11851},
@@ -6340,6 +6341,7 @@ AT.QuestMobData={ creatures={
     [15171]={"Frankal Stonebridge",0,0,""},
     [15187]={"Cenarion Emissary Jademoon",55,55,"normal"},
     [15188]={"Cenarion Emissary Blackhoof",55,55,"normal",15322},
+    [15201]={"Twilight Flamereaver",60,60,"normal"},
     [15209]={"Crimson Templar",0,0,""},
     [15211]={"Azure Templar",0,0,""},
     [15212]={"Hoary Templar",0,0,""},
@@ -11126,7 +11128,11 @@ AT.ObservedQuestCorpseSources={
  [79677]={[213526]={2347}},
  -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
  -- https://www.wowhead.com/forever/item=20404/encrypted-twilight-text
- [8318]={[20404]={11881}},
+ [8318]={[20404]={11881,11880,15201}},
+ -- The Nov 25 Forever hotfix enables the item for exactly these three quests.
+ -- https://worldofwarcraft.blizzard.com/en-us/news/24315281/wow-forever-hotfixes-november-25-2026
+ [8323]={[20404]={11881,11880,15201}},
+ [8324]={[20404]={11881,11880,15201}},
  [82084]={[221359]={2927},[221361]={5245,5246}},
  -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
  -- https://www.wowhead.com/forever/item=286415/reliquary-of-tyr

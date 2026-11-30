@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.618 - 2026-11-30
+
+- Journey can start from a verified local quest item already in your bags, without inventing a waypoint or using the item for you.
+- Level Guide no longer counts blocked pickups or their XP as ready while the quest log is full. Browse still shows them, and a stale Track button no longer sends you back to the giver of a completed or disabled quest.
+- Added a verified walking approach to Haughty Modiste for the Pirate Hats Ahoy! turn-in, without moving the actual quest marker.
+- Rank Quest adds three Twilight targets for Encrypted Twilight Text, with the verified Geolord portrait.
+- Added a regression test for opening the map with an active Tanaris–Un'Goro pin, including missing and zero-size map views.
+
 ## 1.5.617 - 2026-11-30
 
 - Journey now checks that End Journey still belongs to the character and saved plan displayed before deleting it. It leaves tracking and pins alone.

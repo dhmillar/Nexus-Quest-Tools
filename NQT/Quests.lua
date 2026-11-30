@@ -1690,6 +1690,48 @@ function AT.GetFocusedQuestRouteTargets(mapID)
                         end
                     end
                 end
+
+                -- An exact stationary hand-in can sit in a masked coarse cell.
+                -- Use a signed exterior approach and a separately observed
+                -- interaction stand; never route onto an ambiguous upper layer.
+                local terminals=AT.NQTDB and AT.NQTDB.VerifiedHandInWalkTerminals
+                local terminal=terminals and terminals[id]
+                if terminal and first and terminal[2]==m and terminal[3]==first[2]
+                    and terminal[4]==first[3] and first[1]==m and first[4]==1
+                    and terminal[5]==first[5] and terminal[6]==first[6]
+                    and call(IsIndoors)==false and call(IsInInstance)==false
+                    and select(2,call(GetBuildInfo))==terminal[1] and AT.IsFactionWalkSegmentSafe then
+                    local faction=call(UnitFactionGroup,"player")
+                    local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or nil
+                    local bw,bx,by=worldPosition(m,terminal[3],terminal[4])
+                    local marker=targets[1]
+                    local hops,previous,px,py,total={},nil,nil,nil,0
+                    local safe=side and (terminal[6]==0 or terminal[6]==side)
+                        and bw==world and (wx-bx)^2+(wy-by)^2<=4^2
+                        and AT.IsFactionWalkSegmentSafe(marker,marker)
+                    if safe then
+                        for _,p in ipairs(terminal[7]) do
+                            local w,gx,gy=worldPosition(m,p[1],p[2])
+                            local next={map=m,x=p[1],y=p[2]}
+                            if w~=world or (wx-gx)^2+(wy-gy)^2>12^2
+                                or not AT.IsFactionWalkSegmentSafe(previous or next,next) then safe=false;break end
+                            if previous then
+                                local d=((gx-px)^2+(gy-py)^2)^.5
+                                total=total+d
+                                if d<=0 or total>12 then safe=false;break end
+                                hops[#hops+1]={point=next,distance=total}
+                            else
+                                hops.anchor=next
+                            end
+                            previous,px,py=next,gx,gy
+                        end
+                    end
+                    if safe and hops.anchor and #hops>0 then
+                        local count=#backups
+                        capture(hops.anchor.x,hops.anchor.y,m,backups)
+                        if #backups>count then backups[#backups].handInTail=hops end
+                    end
+                end
             end
         end
         return id,targets,backups
