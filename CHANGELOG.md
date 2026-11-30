@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.620 - 2026-11-30
+
+- For You estimates XP for pickups that fit in the next batch and leaves the rest visible for later. Stale NPC offers no longer put a confirmed completed quest back into recommendations.
+- A stale Clear Waypoint button no longer removes a replacement pin. It waits for the refreshed pin to be confirmed before clearing.
+- Added independently verified dry walking routes for five exact native pin pairs along the Burning Steppes–Redridge and Dun Morogh–Wetlands borders.
+- Highvale Ranger and two Nat Pagle fishing objectives can now route without their native marker. Hexx requires an exact match to her own objective.
+- Rank Quest adds verified drop sources and portraits for Snickerfang Jowl, Blasted Boar Lung, Scorpok Pincer and Black Basilisk Brain without guessing their drop rates.
+
 ## 1.5.619 - 2026-11-30
 
 - The world map's Clear Waypoint button now works for a verified OpenMap-only pin. It returns to automatic quest routing once the pin is confirmed gone.

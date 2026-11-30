@@ -281,3 +281,8 @@ Two real fail-first waypoint lifecycle cases now have dedicated tests: an OpenMa
 ### Verified Feralas and Hinterlands objectives (1.5.619)
 
 Two scoped held-objective anchors now produce the same terrain paths as the native objective POIs across 42 zone/continent render cases even without a native POI. No new guessed patrol, faction relaxation, stacked hand-in, or water route. See [actual quest route replay](feralas-hexx-remaining-objective-routes-619.md).
+
+
+### Exact Highvale and fishing quests; two additional border corridors (1.5.620)
+
+Highvale Ranger gains only its exact Horde objective route; the other three Highvale rows stay unchanged. Nat Pagle gets two corroborated dry approaches, not a swim or false arrival. Burning Steppes–Redridge and Dun Morogh–Wetlands gain five exact native pin pairs. See [Highvale](highvale-ranger-route-620.md), [Nat Pagle](nat-pagle-dry-approaches-620.md), [native pin evidence](border-native-pin-corridors-620.md).

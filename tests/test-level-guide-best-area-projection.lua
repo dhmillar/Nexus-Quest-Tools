@@ -214,6 +214,30 @@ capacity=2;event("QUEST_LOG_UPDATE")
 tanaris=assert(browseArea());public=AT.SummarizeLevelGuideArea(tanaris,tanaris.quests,"forYou")
 assert(tanaris.available==1 and public.starts==1 and public.waitingForSpace==0 and public.availableXP==closedXP+4017)
 capacity=1;event("QUEST_LOG_UPDATE")
+-- Two exact native pickups with one slot are alternatives. An area should
+-- never project both rewards as in today's first feasible batch.
+local previousHeld,previousOffers=held,offers[1446]
+held={};offers[1446]={
+ {questID=8365,isQuestStart=true,startMapID=1446},
+ {questID=8366,isQuestStart=true,startMapID=1446}}
+rewards[8365],rewards[8366]=1700,9800
+event("QUEST_LOG_UPDATE")
+local one=assert(browseArea())
+local firstBatch=AT.SummarizeLevelGuideArea(one,one.quests,"forYou")
+assert(one.available==1 and firstBatch.starts==1 and firstBatch.availableXP==9800
+ and firstBatch.waitingForSpace==1,"one available slot projected both pickups instead of the best feasible first batch")
+assert(assert(area(8366)).item.actionable and assert(area(8365)).item.blockedReason=="log_full")
+local later
+for _,q in ipairs(one.quests)do if q.id==8365 then later=q end end
+assert(later and later.confirmed and later.waitingForSpace=="batch"
+ and AT.GetLevelGuideActionText(later):find("Later pickup",1,true),
+ "a capacity-limited offer is planned later, not hidden or presented as unavailable in-game")
+capacity=2;event("QUEST_LOG_UPDATE")
+one=assert(browseArea());firstBatch=AT.SummarizeLevelGuideArea(one,one.quests,"forYou")
+assert(one.available==2 and firstBatch.starts==2 and firstBatch.availableXP==11500)
+held,offers[1446],capacity=previousHeld,previousOffers,1
+rewards[8365],rewards[8366]=nil,4017
+event("QUEST_LOG_UPDATE")
 local tanarisBand=AT.LevelGuideZoneRanges[1446]
 AT.LevelGuideZoneRanges[1446]=nil;event("QUEST_LOG_UPDATE")
 summary("Level band unavailable")

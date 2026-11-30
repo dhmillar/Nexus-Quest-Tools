@@ -10706,6 +10706,15 @@ AT.ObservedQuestCorpseSources={
  -- Recorded exact source in Plaguewood; do not use the ambiguous Abomination name.
  -- https://www.wowhead.com/forever/item=227689/partially-digested-plate-armor
  [84319]={[227689]={8543}},
+ -- Two exact current jowl objectives; observed Forever sources.
+ -- https://foreverdb.net/item/8391
+ -- Exact typed 71139 objectives; current Forever corpse witnesses below.
+ -- https://foreverdb.net/item/8392 https://foreverdb.net/item/8393 https://foreverdb.net/item/8396
+ [2581]={[8391]={5984,5985},[8392]={5992},[8393]={5988}},
+ [2583]={[8392]={5992},[8393]={5988}},
+ [2585]={[8392]={5992},[8393]={5988},[8396]={5982}},
+ [2601]={[8396]={5982}},
+ [2603]={[8391]={5984,5985},[8396]={5982}},
  -- Two newly observed objective records; exact 71139 source/model.
  -- https://db.icy-veins.com/wow-forever/quests/98042
  [98042]={[279279]={2338}},

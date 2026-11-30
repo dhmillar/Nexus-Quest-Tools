@@ -299,10 +299,10 @@ function AT.HideWorldQuestRoute()
     if legend then call(legend.SetText,legend,"") end
 end
 
-local waypointControl,waypointHost
+local waypointControl,waypointHost,displayedWaypoint
 function AT.UpdateWorldWaypointControl()
-    if not (AT.db and AT.db.enabled~=false and CreateFrame and UIParent
-        and call(AT.HasNavigationWaypoint)==true) then
+    if not (AT.db and AT.db.enabled~=false and CreateFrame and UIParent) then
+        displayedWaypoint=nil
         if waypointControl then waypointControl:Hide() end
         return
     end
@@ -310,16 +310,23 @@ function AT.UpdateWorldWaypointControl()
     local _,m=mapWiseSurface(map)
     local host=m and m.view or map
     if not (measurable(host) and call(host.IsVisible,host)==true) then
+        displayedWaypoint=nil
         if waypointControl then waypointControl:Hide() end
         return
     end
     if call(InCombatLockdown)==true and (not waypointControl or waypointHost~=host) then return end
+    local target=call(AT.GetWorldWaypointClearTarget)
+    if not target then
+        displayedWaypoint=nil
+        if waypointControl then waypointControl:Hide() end
+        return
+    end
     if not waypointControl then
         waypointControl=CreateFrame("Button",nil,host,"UIPanelButtonTemplate")
         waypointControl:SetSize(122,23)
         waypointControl:SetText("Clear Waypoint")
         waypointControl:SetScript("OnClick",function()
-            if call(AT.ClearNavigationWaypoint,nil,true)~=true then
+            if not displayedWaypoint or call(AT.ClearNavigationWaypoint,nil,true,displayedWaypoint)~=true then
                 if UIErrorsFrame then call(UIErrorsFrame.AddMessage,UIErrorsFrame,"Couldn't clear the waypoint. Try again.",1,.3,.2) end
             end
             AT.UpdateWorldWaypointControl()
@@ -334,6 +341,7 @@ function AT.UpdateWorldWaypointControl()
         waypointControl:ClearAllPoints()
         waypointControl:SetPoint("BOTTOMRIGHT",host,"BOTTOMRIGHT",-24,39)
     end
+    displayedWaypoint=target
     waypointControl:Show()
 end
 

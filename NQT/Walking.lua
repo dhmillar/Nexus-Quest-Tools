@@ -131,14 +131,43 @@ function AT.GetWalkingNavigationID()
     if source then return source() end
 end
 
+-- Capture the positively identified owner and location displayed by the
+-- world-map clear button. It must not act on a later, undisplayed pin.
+local function worldClearTarget(native,hasNative)
+    if hasNative then
+        if not native then return {kind="native-unreadable"} end
+        return {kind="native",map=native.map,x=native.x,y=native.y}
+    end
+    local p,owner=openMapWaypoint()
+    if p then return {kind="openmap",map=p.map,x=p.x,y=p.y,owner=owner} end
+    p=townWaypoint()
+    if p then return {kind="town",map=p.map,x=p.x,y=p.y,owner=p} end
+    local ok,id,map,x,y=pcall(AT.GetLevelGuideRoutePoint)
+    if ok and finite(id) and goodPlace({map=map,x=x,y=y}) then
+        return {kind="guide",map=map,x=x,y=y,id=id}
+    end
+end
+
+function AT.GetWorldWaypointClearTarget()
+    local native=AT.GetNativeUserWaypoint()
+    return worldClearTarget(native,nativePresent(native))
+end
+
+local function sameClearTarget(a,b)
+    return a and b and a.kind~="native-unreadable" and a.kind==b.kind and a.map==b.map and a.x==b.x and a.y==b.y
+        and a.id==b.id and rawequal(a.owner,b.owner)
+end
+
 local clearing,arrivalPin,arrivalSamples
-function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap)
+function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
     if clearing then return false end
     local native=AT.GetNativeUserWaypoint()
     if expectedNative and (not native or native.map~=expectedNative.map
         or native.x~=expectedNative.x or native.y~=expectedNative.y) then return false end
+    local hasNative=nativePresent(native)
+    if displayedTarget and not sameClearTarget(displayedTarget,worldClearTarget(native,hasNative)) then return false end
     clearing=true
-    if nativePresent(native) then
+    if hasNative then
         safe(C_Map and C_Map.ClearUserWaypoint)
         if nativePresent(AT.GetNativeUserWaypoint()) then
             clearing=nil
@@ -148,9 +177,15 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap)
         -- A native clear must not recurse into an OpenMap pin that becomes
         -- visible after Blizzard removes its own waypoint.
         local own,owner=openMapWaypoint()
+        if displayedTarget and displayedTarget.kind=="openmap" and not own then
+            clearing=nil
+            return false
+        end
         if own then
             local current,mod=openMapWaypoint()
             if not current or not rawequal(mod,owner)
+                or displayedTarget and not sameClearTarget(displayedTarget,
+                    {kind="openmap",map=current.map,x=current.x,y=current.y,owner=mod})
                 or current.map~=own.map or current.x~=own.x or current.y~=own.y
                 or nativePresent(AT.GetNativeUserWaypoint()) or type(owner.ClearPin)~="function" then
                 clearing=nil

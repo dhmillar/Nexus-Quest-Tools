@@ -114,7 +114,7 @@ end
 
 local cases={
  {id=81924,map=1444,world=1,faction="both",actor=221935,record=449002,title="Guardian of Feralas",nx=0.5864,ny=0.5209,origins={{-4716.417910447762,1365.1741293532339,88},{-4843.781094527363,1365.1741293532339,80},{-4780.099502487562,1428.8557213930349,94},{-4780.099502487562,1317.4129353233832,88},{-4732.338308457712,1412.9353233830846,88},{-4827.860696517413,1412.9353233830846,82},{-4748.258706467662,1333.3333333333333,90},{-4811.940298507463,1333.3333333333333,90}}},
- {id=7861,map=1425,world=0,faction="Horde",actor=7995,title="Vile Priestess Hexx",nx=0.5935,ny=0.7837,origins={{-465.6716417910448,-3856.716417910448,238},{-545.273631840796,-3904.4776119402986,230},{-473.6318407960199,-3793.0348258706467,238},{-513.4328358208955,-3896.5174129353236,230},{-593.0348258706467,-3904.4776119402986,238}}}}
+ {id=7861,map=1425,world=0,faction="Horde",actor=7995,record=384272,title="Vile Priestess Hexx",nx=0.5935,ny=0.7837,origins={{-465.6716417910448,-3856.716417910448,238},{-545.273631840796,-3904.4776119402986,230},{-473.6318407960199,-3793.0348258706467,238},{-513.4328358208955,-3896.5174129353236,230},{-593.0348258706467,-3904.4776119402986,238}}}}
 
 local before=os.getenv("NQT_618_OBJECTIVES_BEFORE")=="1"
 local beforeBlank,paths=0,0
@@ -195,6 +195,11 @@ for _,c in ipairs(cases)do
  -- Actual English labels and live-record path, not an invented marker.
  objectives[1]=live(nil,c.record,false,c.title..": 0/1")
  local s,p,a,b=step();assert(s=="routed" and p and a>0 and b>0 and hasOurSpot(c),"cold text/record interface did not recognize exact objective "..c.id)
+ if c.record then
+  objectives[1]=live(nil,c.record,false,nil)
+  local status,path,mini,full=step()
+  assert(status=="routed" and path and mini>0 and full>0 and hasOurSpot(c),"exact record-only live interface did not recognize objective "..c.id)
+ end
 
  if c.faction~="both" then
   setup(c);side="Alliance";hold()

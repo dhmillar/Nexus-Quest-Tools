@@ -645,6 +645,7 @@ local function completedQuestIDs()
     return lookup,type(native)=="table" or type(returned)=="table" or next(legacy)~=nil
 end
 local completionOwner,completionGUID,completionWitnesses
+local newGossipOffer
 local function observedGuideCompletions()
     local owner,guid=AT.char,safe(UnitGUID,"player")
     if type(owner)~="table" or type(guid)~="string" or not guid:match("^Player%-%d+%-%x+$") then return end
@@ -948,8 +949,8 @@ function AT.BuildLevelGuide(playerLevel,size)
         local result=ledger and ledger[q]==true or completionFlag(q)
         if priorComplete and relevantCompletion[q] then
             if result==true then
-                if not held[q] and not gossipOffers[q] and nonrepeatable(q) then priorComplete[q]=true end
-            elseif priorComplete[q] and not held[q] and not gossipOffers[q] and nonrepeatable(q) then
+                if not held[q] and nonrepeatable(q) then priorComplete[q]=true end
+            elseif priorComplete[q] and not held[q] and nonrepeatable(q) then
                 -- A transient cold negative does not undo both a witnessed
                 -- completion and explicit repeatability proof on this character.
                 result=true
@@ -1019,10 +1020,14 @@ function AT.BuildLevelGuide(playerLevel,size)
     -- Only query the NPC offer list while its gossip window is actually
     -- open. Never cache a conversation or suppose an old catalog entry is
     -- a server offer; availability can change after acceptance or phasing.
+    local opening=newGossipOffer
+    newGossipOffer=nil -- only one authoritative census per newly opened list
     local gossip = _G.GossipFrame
     if safe(gossip and gossip.IsShown,gossip)==true then
         local area=currentArea
         local npcName=safe(UnitName,"npc")
+        local direct=opening and opening.owner==AT.char and opening.guid==safe(UnitGUID,"player")
+            and opening.chart==rawCurrent and opening.actor==npcName
         if area and validName(npcName) then
             local offers=safe(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
             for _,entry in ipairs(type(offers)=="table" and offers or {}) do
@@ -1033,7 +1038,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 end
                 if readable and field(entry,"isIgnored")~=true and field(entry,"isTrivial")~=true then
                     pin(id,area,live,"gossip")
-                    gossipOffers[id]={level=field(entry,"questLevel"),title=field(entry,"title"),name=npcName}
+                    gossipOffers[id]={level=field(entry,"questLevel"),title=field(entry,"title"),name=npcName,direct=direct==true}
                 end
             end
         end
@@ -1056,6 +1061,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         pin(id,area,live,"greeting")
                         -- The client offer names the giver but does not verify a map point.
                         gossipOffers[id]=gossipOffers[id] or {title=safe(GetAvailableTitle,i),name=npcName}
+                        if gossipOffers[id].name==npcName then gossipOffers[id].direct=true end
                     end
                 end
             end
@@ -1072,7 +1078,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         local id,npc=safe(GetQuestID),safe(UnitName,"questnpc")
         if positive(id) and id==floor(id) and validName(npc) and not gossipOffers[id] then
             pin(id,area,live,"detail")
-            gossipOffers[id]={title=safe(GetTitleText),name=npc,detail=true}
+            gossipOffers[id]={title=safe(GetTitleText),name=npc,detail=true,direct=true}
         end
     end
     for map,starts in pairs(AT.ObservedQuestStarts or {}) do
@@ -1130,11 +1136,13 @@ function AT.BuildLevelGuide(playerLevel,size)
             for _,r in ipairs(documentedChains[q] or {}) do relevantCompletion[r]=true end
         end
         for q in pairs(relevantCompletion) do
-            if held[q] or gossipOffers[q] then
-                -- Direct current evidence can disagree with an old snapshot.
-                -- Don't revive that snapshot after the log/dialogue closes.
+            if held[q] then priorComplete[q]=nil
+            elseif completed[q]==true and nonrepeatable(q) then priorComplete[q]=true
+            elseif gossipOffers[q] and priorComplete[q] and (gossipOffers[q].direct or not nonrepeatable(q)) then
+                -- A fresh direct or repeatable offer may supersede older
+                -- evidence, never a positive completion in this census.
                 priorComplete[q]=nil
-            elseif completed[q]==true and nonrepeatable(q) then priorComplete[q]=true end
+            end
         end
     end
     local spec=woolByFaction[side]
@@ -1621,13 +1629,33 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         for _,q in ipairs(p.quests) do normalize(q) end
         for _,q in ipairs(p.lockedChains or {}) do normalize(q) end
+        local firstPickups
+        if positive(freeSlots) and type(AT.BuildJourneyRecommendations)=="function" then
+            local livePickups={}
+            for _,q in ipairs(p.quests) do
+                if q.confirmed and q.fits and q.status=="Pick up" then livePickups[#livePickups+1]=q end
+            end
+            if #livePickups>freeSlots then
+                -- Each zone is an alternative starting batch, not a
+                -- claim that the player can hold all of its known offers.
+                local result=safe(AT.BuildJourneyRecommendations,{places={{id=p.id,map=p.map,kind=p.kind,
+                    name=p.name,quests=livePickups}}},{freeSlots=freeSlots,dungeons=true,zoneID=currentMap,
+                    placeID=currentArea and currentArea.id,limit=30})
+                local plan=result and result.zonePlans[1]
+                if plan then
+                    firstPickups={}
+                    for _,step in ipairs(plan.actions) do firstPickups[step.id]=true end
+                end
+            end
+        end
         p.lowDrops=0
         p.here=currentArea and p.id==currentArea.id or p.map==current
         p.inBand=not p.lo or level>=p.lo and level<=p.hi
         table.sort(p.quests,better)
         for _,q in ipairs(p.quests) do
             if q.confirmed and q.held and not q.fits and not q.journeyUnavailable then p.progressCount=p.progressCount+1 end
-            q.waitingForSpace=q.confirmed and q.fits and q.status=="Pick up" and pickupCapacity or nil
+            q.waitingForSpace=q.confirmed and q.fits and q.status=="Pick up"
+                and (pickupCapacity or firstPickups and not firstPickups[q.id] and "batch") or nil
             if q.fits and not q.waitingForSpace then
                 if q.confirmed then
                     -- Best Areas may credit this independently verified
@@ -2893,6 +2921,7 @@ function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
     if q.journeyUnavailable then return "Quest unavailable in this session." end
+    if q.waitingForSpace=="batch" then return "Later pickup. Finish a quest to make room for another." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
     if q.status=="Turn in" and q.held then
@@ -2952,7 +2981,7 @@ local function currentQuestView(p,mode,hideHeld)
     local out={}
     for _,q in ipairs(p.quests) do
         if not (hideHeld and (q.status=="In log" or q.status=="Turn in"))
-            and (mode~="forYou" or not q.journeyUnavailable and not q.waitingForSpace)
+            and (mode~="forYou" or not q.journeyUnavailable and (not q.waitingForSpace or q.waitingForSpace=="batch"))
             and (q.held and q.confirmed or mode=="forYou" and q.confirmed and q.fits or mode~="forYou" and q.availableHere) then out[#out+1]=q end
     end
     return out
@@ -3165,7 +3194,9 @@ render=function()
         fact=("%d confirmed  |  %d in log  |  %d cataloged"):format(total-recorded-waiting,chosen.heldCount,chosen.catalogCount)
     elseif offers>0 then fact=fact..("  |  %d ready to pick up"):format(offers) end
     if waiting>0 then
-        fact=fact..(result.pickupCapacity=="unknown" and ("  |  %d need a space check"):format(waiting) or ("  |  %d waiting for space"):format(waiting))
+        fact=fact..(result.pickupCapacity=="unknown" and ("  |  %d need a space check"):format(waiting)
+            or result.pickupCapacity=="full" and ("  |  %d waiting for space"):format(waiting)
+            or ("  |  %d later pickups"):format(waiting))
     end
     if recorded>0 then fact=fact..("  |  %d unverified lead%s"):format(recorded,recorded==1 and "" or "s") end
     w.heroFact:SetText(fact)
@@ -3305,7 +3336,7 @@ render=function()
             row.icon:SetTexture(q.kind=="kill" and "Interface\\Icons\\INV_Sword_04" or q.kind=="collect" and "Interface\\Icons\\INV_Misc_Bag_10" or GUIDE_BOOK)
             row.name:SetText((q.verifiedLevel and ("[%d] "):format(q.level) or "")..q.name)
             row.detail:SetText((caption[q.kind] or "Quest")..rateLine(q)..
-                (q.journeyFailed and "  |  Quest failed" or q.waitingForSpace and (q.waitingForSpace=="unknown" and "  |  Quest-log space unknown" or "  |  Quest log full") or q.min>result.level and ("  |  Requires level "..q.min) or q.held and q.lowXP and "  |  In log: not an XP recommendation" or not q.fits and "  |  Outside leveling band" or ""))
+                (q.journeyFailed and "  |  Quest failed" or q.waitingForSpace and (q.waitingForSpace=="unknown" and "  |  Quest-log space unknown" or q.waitingForSpace=="batch" and "  |  Later pickup" or "  |  Quest log full") or q.min>result.level and ("  |  Requires level "..q.min) or q.held and q.lowXP and "  |  In log: not an XP recommendation" or not q.fits and "  |  Outside leveling band" or ""))
             local g=q.giver
             local heldTrack=heldTrackState(q)
             row.heldTrack=heldTrack
@@ -4102,6 +4133,11 @@ local function buildWindow()
             if requestedItems[qid] then render() end
             return
         end
+        if event=="GOSSIP_SHOW" then
+            local guid,actor,chart=safe(UnitGUID,"player"),safe(UnitName,"npc"),safe(M and M.GetBestMapForUnit,"player")
+            newGossipOffer=type(guid)=="string" and validName(actor) and positive(chart)
+                and {owner=AT.char,guid=guid,actor=actor,chart=chart} or nil
+        elseif event=="GOSSIP_CLOSED" or event=="QUEST_FINISHED" then newGossipOffer=nil end
         local acceptedID
         if event=="QUEST_ACCEPTED" and plain(second) then acceptedID=second==nil and qid or second end
         local batchView=w.batchView

@@ -283,3 +283,45 @@ done[R1]=nil;event("QUEST_LOG_UPDATE");assert(f.nextQuest==R1)
 offers[CHILD][1].startMapID=1411;event("QUEST_POI_UPDATE");assert(not f.nextQuest)
 assert(not AT.GetLevelGuideRoutePoint() and writes==0)
 print("PASS exact current microchart starter counts in the parent zone without leaking faction, completion or child coordinates")
+
+-- A character's completed higher-XP quest and its genuine lower-XP
+-- neighbor can both linger on today's native offer map. Cold completion
+-- channels may briefly disagree without undoing exact nonrepeatable history.
+AT.ToggleLevelGuide();AT.char={}
+local player="Player-51-5222"
+function UnitGUID()return player end
+map,level,side=1413,10,"Horde"
+offers[CHILD]={}
+offers[1413]={offer(R1,1413),offer(R2,1413)}
+rewards[R1],rewards[R2]=4800,400
+local nativeComplete={R1}
+C_QuestLog.GetAllCompletedQuestIDs=function()return nativeComplete end
+C_QuestLog.IsRepeatableQuest=function(q)if q==R1 then return false end end
+AT.ToggleLevelGuide();w=assert(env.NQTLevelGuide);f=w.batchView;p=f.areaPicker
+assert(f.nextQuest==R2 and not row(R1))
+GossipFrame={IsShown=function()return true end}
+local giver=AT.LevelGuideQuestGivers[R1][1][6]
+UnitName=function(unit)if unit=="npc" then return giver end end
+C_GossipInfo={GetAvailableQuests=function()
+ local d=AT.ForeverLevelGuideQuests[R1]
+ return {{questID=R1,title=d[9],questLevel=d[2],isIgnored=false,isTrivial=false}}
+end}
+event("GOSSIP_SHOW")
+assert(f.nextQuest==R2 and not row(R1),"a live positive completion beats even a new dialog")
+nativeComplete={}
+event("QUEST_LOG_UPDATE")
+assert(f.nextQuest==R2 and not row(R1),
+ "stale brighter offer resurrected a completed nonrepeatable quest and displaced the real pickup")
+GossipFrame=nil;event("GOSSIP_CLOSED")
+assert(f.nextQuest==R2 and not row(R1),"closing stale gossip must not erase the completion witness")
+local availableForYou
+for _,a in ipairs(AT.FilterLevelGuide(w.result,"forYou","",1,60))do if a.id==NEAR then availableForYou=a end end
+assert(availableForYou and availableForYou.available==1 and availableForYou.exactXP==400)
+GossipFrame={IsShown=function()return true end};event("GOSSIP_SHOW")
+assert(f.nextQuest==R1 and row(R1),"a newly opened exact NPC list must override an older session witness")
+GossipFrame=nil;event("GOSSIP_CLOSED")
+assert(f.nextQuest==R1,"fresh contradictory evidence must retire the old witness after closing")
+player="Player-51-5223";event("QUEST_LOG_UPDATE")
+assert(row(R1) and f.nextQuest==R1,"a genuinely uncompleted new character inherited someone else's history")
+assert(not AT.GetLevelGuideRoutePoint() and writes==0)
+print("PASS a stale high-XP Barrens offer cannot resurrect completed nonrepeatable work or crowd out a live pickup")

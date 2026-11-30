@@ -1254,7 +1254,8 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
     local function remember(observations,fallback,requiresItem,requireIdentity)
         for index,r in pairs(observations or {}) do
             local key=signature(r[1],r[3])
-            local available=true
+            local available=not (requireIdentity and r.routeFaction~=nil)
+                or r.routeFaction==call(UnitFactionGroup,"player")
             if requiresItem then
                 local itemCount=C_Item and C_Item.GetItemCount or GetItemCount
                 local count=validID(r[5]) and call(itemCount,r[5],false,false)
