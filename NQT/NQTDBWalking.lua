@@ -1221,7 +1221,12 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
     local guard=guardRelays and D and guardRelays[D.world]
     local allowRelay=guard and from and to and
         ((from.map==guard.a[1] and to.map==guard.b[1]) or (from.map==guard.b[1] and to.map==guard.a[1]))
-    if not (domainOK or allowReverse or allowRelay) then return api.WalkPath(owner,from,to,callback,onWork) end
+    local sameByWorld=AT.NQTDB and AT.NQTDB.MapPinExactSameGroup
+    local sameByMap=D and sameByWorld and sameByWorld[D.world]
+    local same=from and to and from.map==to.map and sameByMap and sameByMap[from.map]
+    if same and (same.build~=build or D.navigationBuild~=tonumber(build) or D.cells~=67
+        or not D.endpointFlags2 or same.faction~=playerSide()) then same=nil end
+    if not (domainOK or allowReverse or allowRelay or same) then return api.WalkPath(owner,from,to,callback,onWork) end
     local saved=verified[from]
     local _,sx,sy=startCell(from)
     local tx,ty=transform(D,to,false)
@@ -1254,13 +1259,34 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         if anchor then return solveGuardRelay(D,from,to,sx,sy,tx,ty,anchor,i,j,callback,onWork) end
         if i then return nil,i end
     end
-    if not domainOK then return existing() end
+    if not domainOK and not same then return existing() end
     local startGroup,goalGroup=component(D,sx,sy),component(D,tx,ty)
-    if not startGroup or not goalGroup or startGroup==goalGroup then return existing() end
+    if not startGroup or not goalGroup then return existing() end
+    local minX,minY=D.tx*D.cells,D.ty*D.cells
     local h,side=factionHazards(D.world),playerSide()
+    local reverseExact
+    if startGroup==goalGroup then
+        -- One signed same-component detour for an exact pin pair only; never a
+        -- substitute for a general walking edge or a third-component relay.
+        if not same or same.component~=startGroup or not h then return existing() end
+        local function endpoint(x,y,r)
+            if x+minX~=r[1] or y+minY~=r[2] then return false end
+            local mask,z,layer,narrow=bits(D,x,y)
+            return mask and not layer and not narrow and z==r[3]
+        end
+        reverseExact=endpoint(sx,sy,same.b) and endpoint(tx,ty,same.a)
+        if not reverseExact and not (endpoint(sx,sy,same.a) and endpoint(tx,ty,same.b)) then return existing() end
+        local active,g=false,same.guard
+        for _,r in ipairs(h.rows) do
+            if r[1]==g[1] and r[2]==g[2] and r[3]==g[3] and r[4]==g[4] and r[5]==g[5] then active=true;break end
+        end
+        if not active then return existing() end
+    else
+        same=nil
+        if not domainOK then return existing() end
+    end
     if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty)
         or cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
-    local minX,minY=D.tx*D.cells,D.ty*D.cells
     local graph={}
     local function proofCell(x,y,g)
         local mask,_,layer,narrow=bits(D,x,y)
@@ -1293,7 +1319,8 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         return type(box)=="table" and finite(box[1]) and finite(box[2]) and finite(box[3]) and finite(box[4])
             and x+minX>=box[1] and x+minX<=box[3] and y+minY>=box[2] and y+minY<=box[4]
     end
-    for _,r in ipairs(domain.rows or {}) do
+    if same then edge(startGroup,goalGroup,sx,sy,tx,ty,same.path,reverseExact) end
+    for _,r in ipairs(not same and domain.rows or {}) do
         local g=r[7]
         local x,y,X,Y=r[1]-minX,r[2]-minY,r[3]-minX,r[4]-minY
         local region=r[8]
@@ -1325,7 +1352,10 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         used[group]=nil
         return false
     end
-    if not reach(startGroup) then return existing() end
+    if same then
+        chain[1]=graph[startGroup] and graph[startGroup][1]
+        if not chain[1] then return existing() end
+    elseif not reach(startGroup) then return existing() end
     local cancelled,sub,section=false,nil,1
     local points,cumulative={},{}
     local distance=0

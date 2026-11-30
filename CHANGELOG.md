@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.509 - 2026-11-30
+
+- Recover a verified Horde walking bypass around Goldshire and two standalone quest objective routes.
+
 ## 1.5.508 - 2026-11-30
 
 - Resolve the exact Mount Hyjal Praise quest portraits and four verified collection-object source labels.
