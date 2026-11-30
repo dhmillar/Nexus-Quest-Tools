@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.516 - 2026-11-30
+
+- Fix Level Guide Best Areas ranking, party-size display, and confirmed starters for cross-area dungeons. Restore a verified Hinterlands route approach and two exact combat target links.
+
 ## 1.5.515 - 2026-11-30
 
 - Prevent Nearby Services routes from briefly showing a straight line while recalculating an already-solved walk to the same pin. Restore the Ironhide Ravasaur portrait for Panic at the Digsite.

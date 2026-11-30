@@ -434,6 +434,9 @@ local combatSources={
     [3520]={382468,8612,"screecher spirits collected",{5307,5308}},
     -- The cached quest orders players to slay Theldren in the Ring of Law.
     [9015]={381116,16166,"theldren's team defeated",{16059}},
+    -- Summoned hostile encountered before the seed is planted; the counter
+    -- represents the seed action, not credit for a personal killing blow.
+    [92959]={475157,268220,"seed planted in sunderbark's remains",{248709}},
     -- Native instructions explicitly say to kill Skyhoppers in Valanaar.
     -- Both observed Forever Skyhoppers use the same name and display.
     [93949]={468000,257066,"enchanted skyhopper exterminated",{251314,251727}},

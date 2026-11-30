@@ -113,13 +113,19 @@ C_Map.GetUserWaypoint=function()return pin end
 C_Map.SetUserWaypoint=function()sets=sets+1 end
 C_Map.ClearUserWaypoint=function()clears=clears+1;pin=nil end
 C_SuperTrack={GetSuperTrackedQuestID=function()return super end,SetSuperTrackedQuestID=function(q)super=q end}
-local status={{held=false,ready=false,done=false},{held=true,ready=false,done=false},{held=true,ready=true,done=false}}
+local status={{held=false,ready=false,done=false},{held=false,ready=false,done=false},{held=false,ready=true,done=false}}
 local offers={{questID=1,isQuestStart=true}}
 local watch={}
 C_QuestLog.IsOnQuest=function(q)return status[q] and status[q].held or q==999 end
 C_QuestLog.IsQuestFlaggedCompleted=function(q)return status[q] and status[q].done end
 C_QuestLog.ReadyForTurnIn=function(q)return status[q] and status[q].ready end
-C_QuestLog.GetNumQuestLogEntries=function()return 0,2 end
+local function heldRows()
+ local r={}
+ for q=1,3 do if status[q].held then r[#r+1]={questID=q,title="Fixture quest "..q,level=20,isComplete=status[q].ready and 1 or nil} end end
+ return r
+end
+C_QuestLog.GetNumQuestLogEntries=function()local n=#heldRows();return n,n end
+C_QuestLog.GetInfo=function(i)return heldRows()[i] end
 C_QuestLog.GetMaxNumQuestsCanAccept=function()return 20 end
 C_QuestLog.GetQuestsOnMap=function()return offers end
 C_QuestLog.GetQuestWatchType=function(q)return watch[q]end
@@ -130,14 +136,21 @@ C_QuestLog.GetNextWaypointForMap=function(q,m)if q==2 then return .45,.5 end end
 AT.GetReadyQuestTurnInPoint=function(q,m)if q==3 then return m,.6,.7 end end
 local focus=AT.FocusQuestFromWorldMap
 AT.FocusQuestFromWorldMap=function(q)focuses=focuses+1;return focus(q)end
-local fixture={level=20,places={{name="Westfall",id=1436,map=1436,kind="zone",total=3,quests={
- {id=1,name="A local pickup",status="Pick up",fits=true,confirmed=true,kind="other",
-   giver={map=1436,x=.45,y=.52,npc=true,entity=25,name="Verifier"}},
- {id=2,name="Do task now",status="In log",held=true,fits=true,confirmed=true,kind="kill"},
- {id=3,name="Report now",status="Turn in",held=true,fits=true,confirmed=true,kind="other"},
-}}}}
+local HERE,REMOTE="zone:1436","zone:1431"
+local fixture={level=20,currentMap=1436,currentPlaceID=HERE,places={{name="Westfall",id=HERE,map=1436,kind="zone",total=3,quests={}}}}
+local pickup={id=1,name="A local pickup",status="Pick up",fits=true,confirmed=true,kind="other",journeyOffers={[HERE]="map_offer"},
+   giver={map=1436,x=.45,y=.52,npc=true,entity=25,name="Verifier"}}
+local obj={id=2,name="Do task now",status="In log",held=true,fits=true,confirmed=true,kind="kill"}
+local hand={id=3,name="Report now",status="Turn in",held=true,fits=true,confirmed=true,kind="other"}
 local realBuild=AT.BuildLevelGuide
-AT.BuildLevelGuide=function()return fixture end
+AT.BuildLevelGuide=function()
+ local rows={}
+ if offers[1] and not status[1].held then rows[#rows+1]=pickup end
+ if status[2].held and not status[2].done then rows[#rows+1]=obj end
+ if status[3].held and not status[3].done then rows[#rows+1]=hand end
+ fixture.places[1].quests=rows
+ return fixture
+end
 AT.ToggleLevelGuide()
 local w=assert(env.NQTLevelGuide)
 local f=assert(w.batchView)
@@ -149,14 +162,15 @@ f.trackNext.scripts.OnClick()
 assert(pin==external and not AT.GetLevelGuideRoutePoint() and sets==0 and clears==0)
 pin=nil;offers={};f.trackNext.scripts.OnClick()
 assert(not AT.GetLevelGuideRoutePoint() and sets==0 and clears==0)
-offers={{questID=1,isQuestStart=true}};f:Update();combat=true
+offers={{questID=1,isQuestStart=true}};w.scripts.OnEvent(w,"QUEST_POI_UPDATE");combat=true
 f.trackNext.scripts.OnClick();assert(not AT.GetLevelGuideRoutePoint())
 combat=false;super=999;f.trackNext.scripts.OnClick()
 assert(not AT.GetLevelGuideRoutePoint() and super==999)
 super=0;f.trackNext.scripts.OnClick()
 assert(AT.GetLevelGuideRoutePoint()==1 and sets==0 and clears==0)
 f.trackNext.scripts.OnClick();assert(AT.GetLevelGuideRoutePoint()==1)
-pin=external;status[1].held=true;offers={}
+pin=external;status[1].held=true;status[2].held=true;offers={}
+AT.RefreshQuests()
 w.scripts.OnEvent(w,"QUEST_ACCEPTED",1)
 assert(pin==external and not AT.GetLevelGuideRoutePoint() and sets==0 and clears==0)
 pin=nil
@@ -167,7 +181,7 @@ assert(route and route.track:IsShown())
 route.track.scripts.OnClick()
 assert(focuses==1 and AT.GetQuestHUDManualFocus()==2)
 route.track.scripts.OnClick();assert(focuses==1)
-status[2].held=false;status[2].done=true;AT.RefreshQuests();super=0;f:Update()
+status[2].held=false;status[2].done=true;status[3].held=true;AT.RefreshQuests();super=0;w.scripts.OnEvent(w,"QUEST_LOG_UPDATE")
 local finish
 for _,r in ipairs(f.rows)do if r.info and r.info.id==3 then finish=r end end
 assert(finish and finish.info.status=="turn_in" and finish.track:IsShown())
@@ -194,8 +208,9 @@ status[12]={held=false,ready=false,done=false}
 local remoteOffers={{questID=11,isQuestStart=true}}
 C_Map.GetMapInfo=function(q)return {name=q==1436 and "Westfall" or "Duskwood",mapType=3}end
 C_QuestLog.GetQuestsOnMap=function(q)return q==1431 and remoteOffers or offers end
-local later={kind="zone",id=1431,map=1431,name="Duskwood",total=1,quests={
- {id=11,name="Remote live quest",status="Pick up",fits=true,confirmed=true,kind="other",exactXP=550},
+local remoteLive={id=11,name="Remote live quest",status="Pick up",fits=true,confirmed=true,kind="other",exactXP=550,journeyOffers={[REMOTE]="map_offer"}}
+local later={kind="zone",id=REMOTE,map=1431,name="Duskwood",total=1,quests={
+ remoteLive,
  {id=12,name="Catalog only",status="Recorded start",fits=true,confirmed=false,kind="other",estimatedXP=999},
 }}
 fixture.places[2]=later
@@ -203,18 +218,19 @@ w.result=fixture
 f.bestAreas.scripts.OnClick()
 assert(f.areaPicker:IsShown())
 local remote
-for _,row in ipairs(f.areaPicker.rows) do if row.area and row.area.id==1431 then remote=row end end
+for _,row in ipairs(f.areaPicker.rows) do if row.area and row.area.id==REMOTE then remote=row end end
 assert(remote and remote.name.text=="Duskwood")
-assert(remote.detail.text:find("1 confirmed",1,true) and remote.detail.text:find("550 verified XP + 0 estimated XP",1,true))
-assert(remote.detail.text:find("1 recorded leads",1,true))
+assert(remote.item.confirmed==1 and #remote.item.rows==1 and remote.item.verified==550 and remote.item.estimated==0)
+assert(remote.detail.text:find("1 ready",1,true) and remote.detail.text:find("550 XP",1,true))
+assert(remote.detail.text:find("1 recorded",1,true))
 remote.preview.scripts.OnClick()
-assert(f.areaPicker.rows[1].name.text=="Remote live quest" and f.areaPicker.rows[1].detail.text:find("550 verified XP",1,true))
+assert(f.areaPicker.rows[1].name.text=="Remote live quest" and f.areaPicker.rows[1].detail.text:find("550 XP",1,true))
 assert(f.areaPicker.rows[1].track==nil)
-remoteOffers={};f:Update()
+remoteOffers={};table.remove(later.quests,1);f:Update()
 assert(not f.areaPicker.rows[1]:IsShown())
 assert(sets==0 and clears==0 and focuses==2)
-remoteOffers={{questID=11,isQuestStart=true}};f:Update()
+remoteOffers={{questID=11,isQuestStart=true}};table.insert(later.quests,1,remoteLive);f:Update()
 w.result=realBuild()
 f.areaPicker.rows[1].browse.scripts.OnClick()
-assert(not f:IsShown() and w.mode=="zones" and w.selection==1431 and sets==0 and clears==0)
+assert(not f:IsShown() and w.mode=="zones" and w.selection==REMOTE and sets==0 and clears==0)
 print("PASS Best areas confirms remote offer counts and XP independently; preview refresh drops withdrawn offer; Browse changes view only.")

@@ -129,49 +129,72 @@ local stages={
     waiting_for_space="Waiting for quest-log space", capacity_unknown="Quest-log space unknown",
     pick_up="Pick up",
 }
-local function bestAreas(w,currentMap,dungeons)
+-- Exact live starter and leveling destination are independent (e.g. a
+-- Gadgetzan giver for Zul'Farrak). Catalog leads never become eligible here.
+local function bestAreaOffer(q,place,placesByID)
+    if hasOffer(q,place.id) then return place end
+    local from
+    for who in pairs(type(q.journeyOffers)=="table" and q.journeyOffers or {}) do
+        local source=placesByID[who]
+        if source and hasOffer(q,who) and (not from or who<from.id) then from=source end
+    end
+    return from
+end
+local function bestAreas(w,dungeons)
     local build=AT.BuildJourneyRecommendations
-    if type(build)~="function" then return {} end
+    if type(build)~="function" or not w.result or not id(w.result.level) or w.result.level>=60 then return {} end
+    local currentMap,currentPlace=location(w.result)
     local slots=questlogSlots(C_QuestLog)
-    local areas={}
-    for _,place in ipairs(w.result and w.result.places or {}) do
+    local places=w.result.places or {}
+    local areas,placesByID={},{}
+    for _,p in ipairs(places) do placesByID[p.id]=p end
+    for _,place in ipairs(places) do
         if id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
             local quests,signals,lead={}, {},0
             for _,q in ipairs(place.quests or {}) do
-                if id(q.id) then
-                    local group=dungeonKind(q.id,place)
-                    if group~=nil and (not group or dungeons) and not (place.kind=="zone" and group==true) then
-                        if q.confirmed and (q.held or q.status=="Pick up" and q.fits) then
-                            local offered=hasOffer(q,place.id)
-                            local observed=facts(q.id,{q=q,place=place},w.result,offered)
-                            local pickup=q.status=="Pick up" and observed.held==false and observed.turnedIn==false
-                                and observed.eligible==true
-                            local held=q.held and observed.held==true and observed.turnedIn~=true and observed.ready~=nil
-                            if pickup or held then
-                                local row={}
-                                for k,v in pairs(q) do row[k]=v end
-                                if held then row.status=observed.ready and "Turn in" or "In log" end
-                                quests[#quests+1]=row
-                                signals[q.id]={eligible=pickup and true or nil,offer=offered and true or false,completed=observed.turnedIn}
-                            end
-                        elseif q.status=="Recorded start" and not q.confirmed then lead=lead+1 end
-                    end
+                -- Gray/no-XP or out-of-band held work remains in Journey and
+                -- manual Browse, not in this eligible XP ranking.
+                if id(q.id) and q.fits and not q.lowXP then
+                    if q.confirmed and (q.held or q.status=="Pick up") then
+                        local source=bestAreaOffer(q,place,placesByID)
+                        local observed=facts(q.id,{q=q,place=place},w.result,source~=nil)
+                        local pickup=q.status=="Pick up" and observed.held==false and observed.turnedIn==false
+                            and observed.eligible==true
+                        local held=q.held and observed.held==true and observed.turnedIn~=true and observed.ready~=nil
+                            and observed.eligible~=false
+                        if pickup or held then
+                            local row={}
+                            for k,v in pairs(q) do row[k]=v end
+                            if held then row.status=observed.ready and "Turn in" or "In log" end
+                            if pickup and source.id~=place.id then row.offerPlaceName=safeTitle(source.name) end
+                            quests[#quests+1]=row
+                            signals[q.id]={eligible=observed.eligible,offer=source~=nil,completed=observed.turnedIn}
+                        end
+                    elseif q.status=="Recorded start" and not q.confirmed then lead=lead+1 end
                 end
             end
             if #quests>0 or lead>0 then
                 local result=read(build,{places={{id=place.id,map=place.map,kind=place.kind,name=place.name,quests=quests}}},{
-                    zoneID=currentMap,dungeons=dungeons,freeSlots=slots,strategy=w.journeyStrategy,signals=signals,limit=30,
+                    zoneID=currentMap,placeID=currentPlace,dungeons=dungeons,freeSlots=slots,
+                    strategy=w.journeyStrategy,signals=signals,limit=CAP,
                 })
                 local plan=result and result.zonePlans and result.zonePlans[1]
                 local rows=plan and plan.actions or {}
-                local confirmed=0
                 local byStatus={pick_up=0,objective=0,turn_in=0}
-                for _,q in ipairs(quests) do confirmed=confirmed+1 end
-                for _,q in ipairs(rows) do byStatus[q.action]=(byStatus[q.action] or 0)+1 end
+                local mix={kill=0,collect=0,mixed=0,other=0}
+                local unknownXP=0
+                for _,q in ipairs(rows) do
+                    byStatus[q.action]=byStatus[q.action]+1
+                    if q.action~="turn_in" then
+                        local kind=mix[q.kindOfWork]~=nil and q.kindOfWork or "other"
+                        mix[kind]=mix[kind]+1
+                    end
+                    if q.xpConfidence=="none" then unknownXP=unknownXP+1 end
+                end
                 areas[#areas+1]={id=place.id,map=place.map,name=safeTitle(place.name) or ("Map "..place.map),kind=place.kind,
-                    score=plan and plan.score or 0,confirmed=confirmed,rows=rows,counts=byStatus,leads=lead,
-                    verified=plan and plan.verifiedXP or 0,estimated=plan and plan.estimatedXP or 0,
-                    here=place.map==currentMap,blocked=result and result.blocked or {}}
+                    score=plan and plan.score or 0,confirmed=#quests,rows=rows,counts=byStatus,mix=mix,leads=lead,
+                    verified=plan and plan.verifiedXP or 0,estimated=plan and plan.estimatedXP or 0,unknownXP=unknownXP,
+                    here=place.id==currentPlace,blocked=result and result.blocked or {}}
             end
         end
     end
@@ -428,6 +451,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local areaTitle=theme.label(areaPicker,"GameFontNormalLarge","Best areas to level")
     areaTitle:SetPoint("TOPLEFT",14,-13)
     local areaHint=theme.label(areaPicker,"GameFontHighlightSmall","")
+    areaPicker.hint=areaHint
     areaHint:SetPoint("TOPLEFT",14,-41)
     local areaBack=theme.button(areaPicker,"Journey",90,21,0,0,function() areaPicker:Hide();frame:Update() end)
     areaBack:ClearAllPoints();areaBack:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-12)
@@ -469,8 +493,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end)
     browseArea:ClearAllPoints();browseArea:SetPoint("LEFT",chooseAreas,"RIGHT",6,0)
     local function updateAreas()
-        local currentMap=location(w.result)
-        local areas=bestAreas(w,currentMap,dungeon)
+        local capped=w.result and id(w.result.level) and w.result.level>=60
+        if capped then areaChoice,areaPage=nil,1 end
+        local areas=bestAreas(w,dungeon)
         local selected
         if areaChoice then
             for _,a in ipairs(areas) do if a.id==areaChoice.id and a.kind==areaChoice.kind then selected=a;break end end
@@ -485,8 +510,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaTitle:SetText(selected and ("Preview: "..selected.name) or "Best areas to level")
         areaHint:SetText(selected and (#output==0 and "No current quest actions confirmed here. Browse recorded leads separately."
             or "Compare from here. Remote preview never changes pins, routes, or quest tracking.")
-            or (#areas==0 and "No eligible areas confirmed. You can still inspect Zones or Dungeons."
-            or "Options are independent. Confirmed counts reflect current game evidence; estimates are labeled."))
+            or (capped and "Level cap reached. Use Journey for held quests or browse Zones and Dungeons."
+            or #areas==0 and "No eligible areas confirmed. You can still inspect Zones or Dungeons."
+            or "Ranked by XP and estimated effort. Recorded leads are separate."))
         local maxPage=math.max(1,math.ceil(#output/PAGE))
         areaPage=math.min(areaPage,maxPage)
         pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage);chooseAreas:SetShown(selected~=nil);browseArea:SetShown(selected~=nil)
@@ -505,15 +531,26 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local reason=item.blockedReason=="log_full" and " | Waiting for quest-log space"
                         or item.blockedReason=="capacity_unknown" and " | Quest-log space unknown"
                         or not item.actionable and " | Cannot verify action" or ""
-                    local xp=item.xpConfidence=="verified" and (" | %d verified XP"):format(item.xp)
-                        or item.xpConfidence=="estimate" and (" | %d estimated XP"):format(item.xp) or ""
-                    row.detail:SetText(stage..reason..xp)
+                    local xp=item.xpConfidence=="verified" and (" | %d XP"):format(item.xp)
+                        or item.xpConfidence=="estimate" and (" | %d estimated XP"):format(item.xp)
+                        or (item.actionable and " | XP unknown" or "")
+                    local source=item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""
+                    row.detail:SetText(stage..source..reason..xp)
                     row.preview:Hide();row.browse:SetShown(i==1)
                 else
-                    local c=item.counts
-                    local xp=("%d verified XP + %d estimated XP"):format(item.verified,item.estimated)
-                    row.detail:SetText(("%d confirmed | %d pickup / %d objective / %d turn-in | %s | %d recorded leads"):format(
-                        item.confirmed,c.pick_up,c.objective,c.turn_in,xp,item.leads))
+                    local detail={("%d ready"):format(#item.rows)}
+                    if item.confirmed>#item.rows then detail[#detail+1]=("%d waiting"):format(item.confirmed-#item.rows) end
+                    if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end
+                    if item.estimated>0 then detail[#detail+1]=("%d est. XP"):format(item.estimated) end
+                    if item.unknownXP>0 then detail[#detail+1]=("%d XP unknown"):format(item.unknownXP) end
+                    local kinds={}
+                    for _,kind in ipairs({"kill","collect","mixed","other"}) do
+                        if item.mix[kind]>0 then kinds[#kinds+1]=item.mix[kind].." "..kind end
+                    end
+                    if item.counts.turn_in>0 then kinds[#kinds+1]=item.counts.turn_in.." turn-in" end
+                    if #kinds>0 then detail[#detail+1]=table.concat(kinds," / ") end
+                    if item.leads>0 then detail[#detail+1]=item.leads.." recorded" end
+                    row.detail:SetText(table.concat(detail," | "))
                     row.preview:Show();row.browse:Show()
                 end
             end

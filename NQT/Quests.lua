@@ -1237,6 +1237,8 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
     local objects=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[id]
     local uses=db and db.TargetedItemApproaches and db.TargetedItemApproaches[id]
     local sameCount=db and db.ExactDuplicateApproaches and db.ExactDuplicateApproaches[id]
+    local routeFaction=db and db.ExactObjectiveRouteFaction and db.ExactObjectiveRouteFaction[id]
+    if routeFaction and call(UnitFactionGroup,"player")~=routeFaction then sameCount=nil end
     if not (refs or objects or uses or sameCount) or call(Q.IsOnQuest,id)~=true or completed(id) then return end
     local inside,kind=call(IsInInstance)
     if inside==true and kind~="none" or zoneID(map)~=map then return end

@@ -9482,3 +9482,11 @@ do
  t[96622]=t[96622] or {}
  t[96622][2]=t[96622][2] or {"monster",265900,1,{{2482,0.1185,0.4868}},nil,473760}
 end
+
+-- Efficient Games, CC BY 4.0, 70959: typed item credit matches corpse NPC 270772.
+db.ExactDuplicateApproaches[98203]=db.ExactDuplicateApproaches[98203] or {}
+db.ExactDuplicateApproaches[98203][1]={"item",279913,1,{{1425,.253,.66}},nil,476999}
+
+-- Extra faction gate protects the supplemental row even if the client reports inconsistent held state.
+db.ExactObjectiveRouteFaction=db.ExactObjectiveRouteFaction or {}
+db.ExactObjectiveRouteFaction[98203]="Horde"

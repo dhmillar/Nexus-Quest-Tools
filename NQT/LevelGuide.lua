@@ -2189,14 +2189,16 @@ render=function()
     local result=w.result
     local journey=w.batchView and w.batchView:IsShown()
     if w.inQuestLog then w.inQuestLog:SetShown(not journey) end
+    -- Party pace is shared by Journey and Browse; update the header before
+    -- Journey returns to its own renderer.
+    for i,b in ipairs(w.group) do active(b,i==w.size) end
+    w.partyChoice.caption:SetText(w.size==1 and "Solo" or (w.size.." players"))
     if journey then
         for _,b in pairs(w.tabs) do active(b,false) end
         active(w.batchTab,true);w.batchView:Update();return
     end
     if w.batchTab then active(w.batchTab,false) end
     for mode,b in pairs(w.tabs) do active(b,mode==w.mode) end
-    for i,b in ipairs(w.group) do active(b,i==w.size) end
-    w.partyChoice.caption:SetText(w.size==1 and "Solo" or (w.size.." players"))
     local manual=w.mode~="forYou"
     for _,f in ipairs(w.filters) do f:SetShown(manual) end
     local entries=AT.FilterLevelGuide(result,w.mode,w.search:GetText(),tonumber(w.low:GetText()),tonumber(w.high:GetText()))

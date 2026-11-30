@@ -49,6 +49,8 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
  local max=number(profile.limit) and math.min(30,math.max(1,math.floor(profile.limit))) or 12
  local world=profile.zoneID or snapshot.currentMap or snapshot.current
  if not id(world) then world=nil end
+ local here=profile.placeID
+ if not id(here) and not text(here) then here=nil end
  local slots=number(profile.freeSlots) and math.max(0,math.floor(profile.freeSlots)) or nil
  local allowDungeon=profile.dungeons==true
  local catchup=type(profile.catchup)=="table" and profile.catchup or {}
@@ -81,7 +83,7 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
       local xp=xpConfirmed and scoreN(q.exactXP,250000) or scoreN(q.estimatedXP,250000)
       local relative=scoreN(q.potential,250000)
       if q.lowXP then xp,xpConfirmed,relative=0,false,0 end
-      local localArea=world~=nil and p.map==world
+      local localArea=here~=nil and placeID==here or here==nil and world~=nil and p.map==world
       local work=math.max(1,scoreN(q.work,500))
       local travel=r and r.yards and (r.yards/120) or (localArea and 4 or 22)
       -- Units are a ranking heuristic, not a promised time-to-complete.
@@ -92,6 +94,7 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
       local entry={id=q.id,name=text(q.name) or ("Quest #"..q.id),status=q.status,action=action,evidence=evidence,
         actionable=allowed,blockedReason=reason,kind=p.kind,placeID=placeID,placeName=text(p.name),map=p.map,localArea=localArea,
         xp=xp,xpConfidence=xpConfirmed and "verified" or xp>0 and "estimate" or "none",work=work,effort=effort,reward=reward,
+        kindOfWork=text(q.kind),offerPlaceName=action=="pick_up" and text(q.offerPlaceName) or nil,
         priority=priority[action] or 0,score=rank,route=allowed and r or nil,requiresRevalidation=allowed and true or false}
       local old=rowsByQuest[q.id]
       if action~="complete" and (not old or choosePlace(entry,old)) then rowsByQuest[q.id]=entry end
