@@ -9200,6 +9200,7 @@ AT.TownServiceData={
  {map=1454,id=3319,name="Sana",role="repair",x=0.558,y=0.7305,faction=2,city=1454},
  {map=1454,id=3319,name="Sana",role="vendor",x=0.558,y=0.7305,faction=2,city=1454,group="Armor"},
  {map=1454,id=3320,name="Soran",role="bank",x=0.4924,y=0.6986,faction=2,city=1454},
+ {map=1454,id=3322,name="Kaja",role="ammunition",x=0.5214,y=0.6218,faction=2,city=1454},
  {map=1454,id=3322,name="Kaja",role="repair",x=0.5214,y=0.6218,faction=2,city=1454},
  {map=1454,id=3322,name="Kaja",role="vendor",x=0.5214,y=0.6218,faction=2,city=1454,group="Ammo"},
  {map=1454,id=3323,name="Horthus",role="vendor",x=0.4553,y=0.5706,faction=2,city=1454,group="Reagents"},

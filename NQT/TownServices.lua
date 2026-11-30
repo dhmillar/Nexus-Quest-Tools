@@ -966,8 +966,14 @@ render=function()
         end
         -- Keep the requested base services even when guards omit a topic.
         for _,i in ipairs(localOrder) do local c=categories[i];if not included[c[1]] then options[#options+1]=c;included[c[1]]=true end end
-        if not guard or #options<=#localOrder then
-            for _,c in ipairs(categories) do if not included[c[1]] then options[#options+1]=c end end
+        local broadFallback=not guard or #options<=#localOrder
+        -- Guard topics are a starting menu, not a filter on confirmed city
+        -- services. Do not hide a verified role merely because guards omit it.
+        for _,c in ipairs(categories) do
+            local role=c[1]
+            if not included[role] and (broadFallback or lists[role] and #lists[role]>0) then
+                options[#options+1]=c
+            end
         end
     else
         for _,i in ipairs(localOrder) do options[#options+1]=categories[i] end

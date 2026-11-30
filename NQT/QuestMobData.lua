@@ -10710,6 +10710,9 @@ AT.ObservedQuestCorpseSources={
  [95212]={[267414]={260157}},
  [95214]={[267415]={1116}},
  [95790]={[271972]={261786}},
+ -- Plague Records: exact 71139 item tags and native directions agree.
+ -- https://zephras.com/forever/enUS/quest/96087/
+ [96087]={[272023]={1853},[272024]={10440}},
  -- Quest-scoped positive Forever 1.60.1.71139 loot joins; source identity, not percent.
  -- Preserve the already-supported Forest Walker when exposing observed owlbeasts.
  [92741]={[254378]={256092}},

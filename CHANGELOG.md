@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.574 - 2026-11-30
+
+- Restore verified Stranglethorn pin and Gann objective routes; reveal confirmed capital services omitted by the guard menu, including Orgrimmar Ammunition; add verified Plague Records portraits.
+
 ## 1.5.573 - 2026-11-30
 
 - Show the freshly verified next quest after a saved prerequisite is completed; restore Duskwood pins and Alpha Strike hand-ins; correct objective bearings after acceptance; add Southshore Fishing and three Blackrock boss portraits.
