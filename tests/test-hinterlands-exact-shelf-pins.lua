@@ -191,3 +191,48 @@ if stage then
  AT.NQTDB.FactionSettlementHazards=orig
 end
 print("PASS both actual map surfaces, strictly scoped separate Hinterlands shelf native pin proof "..(stage and "candidate" or "baseline"))
+-- The archived Arathi origin and each Hinterlands goal are independently bound to actual outdoor area IDs.
+local exactSeams={{{"arathi-hinterlands-14435-out",1425,-43.78109452736319,-2392.039800995025,153.59864807128906,1417,-943.6,-3112.8},{"arathi-hinterlands-14435-back",1417,-943.6,-3112.8,49.15826416015625,1425,-43.78109452736319,-2392.039800995025},{-38.54166666666788,-2409.375},3043.4911854614},{{"arathi-hinterlands-14630-out",1425,99.50248756218906,-1882.587064676617,190.69046020507812,1417,-943.6,-3112.8},{"arathi-hinterlands-14630-back",1417,-943.6,-3112.8,49.15826416015625,1425,99.50248756218906,-1882.587064676617},{136.45833333333212,-1901.0416666666679},2606.4823007893},{{"arathi-hinterlands-14838-out",1425,258.70646766169153,-2471.6417910447763,171.720703125,1417,-943.6,-3112.8},{"arathi-hinterlands-14838-back",1417,-943.6,-3112.8,49.15826416015625,1425,258.70646766169153,-2471.6417910447763},{255.20833333333212,-2488.541666666668},3116.5488935224},{{"arathi-pocket-13135-out",1417,-1126.3681592039802,-3888.5572139303486,225.6597442626953,1417,-1150.2487562189056,-3848.756218905473},{"arathi-pocket-13135-back",1417,-1150.2487562189056,-3848.756218905473,191.08982849121094,1417,-1126.3681592039802,-3888.5572139303486},{-1132.2916666666679,-3861.458333333332},65.728460596164}}
+local stock=os.getenv("NQT_606_ARATHI_HINTERLANDS_BEFORE")=="1"
+local restored=0
+for _,pair in ipairs(exactSeams)do
+ for _,r in ipairs({pair[1],pair[2]})do
+  for _,f in ipairs({"Alliance","Horde"})do
+   local s,p,mini,canvas,n=run(r,"outdoors",f)
+   print(("seam %s %s %s %.9f %d %d %d"):format(r[1],f,tostring(s),p and p.yards or -1,mini,canvas,n))
+   if stock then assert(s=="unreachable" and not p and mini==0 and canvas==0,r[1].." unpatched result changed")
+   else
+    assert(s=="routed" and p and not p.nearbyApproach and mini>0 and canvas>0 and n<=112,r[1])
+    assert(math.abs(p.yards-pair[4])<.001,r[1].." did not follow the measured path")
+    local u,v=norm(r[6],r[7],r[8]);local selected=AT.snapshot.selected
+    assert(selected.map==r[6] and selected.x==u and selected.y==v,"the selected pin moved")
+    local host=WorldMapFrame.GetMapID
+    WorldMapFrame.GetMapID=function()return r[2] end
+    local active,localPath,localMini,zone=run(r,"outdoors",f)
+    assert(active=="routed" and localPath and localMini>0 and zone>0,r[1].." must draw on the player zone")
+    WorldMapFrame.GetMapID=host
+    local function blank(x,where)
+     local _,p,m,w=run(x,where or "outdoors",f)
+     assert(not p and m==0 and w==0,x[1].." unverified route rendered")
+    end
+    local shifted={unpack(r)};shifted[8]=shifted[8]+.1;blank(shifted)
+    local raised={unpack(r)};raised[5]=raised[5]+12;blank(raised)
+    blank(r,"indoors");blank(r,"instance")
+    clientBuild="71037";blank(r);clientBuild="71139"
+    if r[2]==1425 and r[6]==1417 then
+     local wrongMap={unpack(r)};wrongMap[6]=1425;blank(wrongMap)
+    end
+    local old=AT.NQTDB.FactionSettlementHazards;local guards,rows={},{}
+    for k,v in pairs(old)do guards[k]=v end
+    for k,v in ipairs(old[0] or {})do rows[k]=v end
+    local bx,by=unpack(pair[3]);rows[#rows+1]={f=="Alliance" and 2 or 1,bx-.2,by-.2,bx+.2,by+.2}
+    guards[0]=rows;AT.NQTDB.FactionSettlementHazards=guards
+    blank(r)
+    AT.NQTDB.FactionSettlementHazards=old
+    restored=restored+1
+   end
+  end
+ end
+end
+assert(restored==(stock and 0 or 16))
+print("PASS exact Arathi and Hinterlands two-chart/nearby dry pin recoveries="..restored)

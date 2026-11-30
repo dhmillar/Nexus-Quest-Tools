@@ -219,3 +219,8 @@ Counts above belong to their own controlled cohorts. No aggregate route-coverage
 ### Missing-tile follow-up, 1.5.606
 
 The 41 archived coordinates labeled `noDryTile` are on **two** omitted dry tiles, not 41 missing tiles: world 0 (-24, 1), Stranglethorn quests 705, 1107, 95770 and 95773; world 1 (-1, -11), Durotar quest 825. The current terrain review reproduced the water-side coarse classification for every sample. Of these, 11 Stranglethorn fine-grid points also contain a terrain or model span below the swim surface; those spans are 36.969–98.732 yards below the surface and are not outdoor footing. The Durotar fine point has only blocked or swimming spans. This closes the dry-tile triage, not underwater routing or separate quest placement. No walk connector was added for these points.
+
+
+### Arathi–Hinterlands exact pin recovery (1.5.608)
+
+Twelve new cross-zone and four local Arathi replays drew on both maps with the selected pin unchanged. These are four proven exact pairs, not arbitrary chart coverage. The existing 284-case native-pin census was byte-identical, and the unsupported shelf and offshore endpoints remain excluded. See [route evidence and QA](arathi-hinterlands-native-pins-608.md).

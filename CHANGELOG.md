@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.608 - 2026-11-30
+
+- Journey now offers Plan here after you arrive in a previewed area with verified quest work. Build the new plan explicitly without changing your tracking or bringing back skipped quests.
+- Added verified walking routes for three exact Arathi–Hinterlands pin pairs and one local Arathi pair, in both directions for both factions.
+- Rank Quest identifies Twilight Disciple for Peerless Eye, and Elder and Rabid Shardtooth for the Alliance Shaman Winterspring Blood Samples. It shows verified portraits without guessing drop percentages.
+
 ## 1.5.607 - 2026-11-30
 
 - Journey's next-area preview excludes quests you deliberately skipped from its checklist, XP estimate, and slot count. Best Areas still lets you find them.

@@ -10704,6 +10704,10 @@ AT.ObservedQuestCorpseSources={
  -- Recorded exact source in Plaguewood; do not use the ambiguous Abomination name.
  -- https://www.wowhead.com/forever/item=227689/partially-digested-plate-armor
  [84319]={[227689]={8543}},
+ -- Two newly observed objective records; exact 71139 source/model.
+ -- https://db.icy-veins.com/wow-forever/quests/98042
+ [98042]={[279279]={2338}},
+ [97447]={[21928]={7445,7446}},
  -- Alliance Shaman summon; native 71139 source and model are exact.
  -- https://www.wowhead.com/forever/quest=97169/the-darkreaver-menace
  [97169]={[18880]={14516}},

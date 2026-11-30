@@ -1033,3 +1033,25 @@ button(j.previewNextArea)
 assert(not j.areaPicker:IsShown() and not j.previewNextArea:IsShown(),
  "a stale independent objective cannot fall back to the only remaining, skipped objective")
 assert(saved()==finishedWithSkip and saved().skipped[AFTER] and pin==navMarker and writes==0)
+
+-- Explicit arrival handoff should rebuild only after arriving, not in transit.
+held,nativeLog={real(NEXT,false)},1
+C_QuestLog.GetNextWaypointForMap=function(q,m)if q==NEXT and m==FAR then return .62,.84 end end
+event("QUEST_LOG_UPDATE");button(j.previewNextArea)
+local arrival=assert(j.areaPicker.planHere,"next-area checklist lacks a direct, explicit arrival handoff")
+assert(not arrival:IsShown(),"must not start the remote plan while en route")
+map=FAR;event("ZONE_CHANGED_NEW_AREA")
+assert(arrival:IsShown() and saved()==finishedWithSkip,"arrival must present the choice without rebuilding")
+map=1432;button(arrival)
+assert(saved()==finishedWithSkip and j.areaPicker:IsShown(),"stale arrival button cannot build in a different zone")
+map=FAR;event("ZONE_CHANGED_NEW_AREA")
+held,nativeLog={},0
+button(arrival)
+assert(saved()==finishedWithSkip and j.areaPicker:IsShown(),"arrival with no verified work must not rebuild")
+held,nativeLog={real(NEXT,false),real(AFTER,false)},2
+event("QUEST_LOG_UPDATE")
+button(arrival)
+assert(not j.areaPicker:IsShown() and saved()~=finishedWithSkip and saved().map==FAR and j.nextQuest==NEXT)
+assert(not row(AFTER),"Plan here reintroduced a still-held quest explicitly skipped in the prior Journey")
+assert(pin==navMarker and writes==0 and not openToMap)
+print("PASS explicit arrival opens a freshly verified local Journey, never while remote or automatically")
