@@ -678,3 +678,104 @@ event("QUEST_TURNED_IN",SWORD)
 assert(not f.nextQuest and not f.mapNext:IsShown() and plan()==tanarisBatch
  and pin==myTanarisPin and nativeWrites==0 and waypointWrites==0)
 print("PASS exact Linken handoff Tanaris to Un'Goro: cold/full log, stale and competing guards, local priority, arrival and genuine turn-in without ownership changes")
+
+-- This exact ready delivery is catalogued in Hinterlands but can only pay
+-- out in Stormwind. Keep the real local Totems objective ahead of it.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5821",1425,48
+local REMOTE,LOCALWORK=1469,86616
+QuestFrameProgressPanel,QuestFrameRewardPanel,QuestFrameCompleteButton=nil,nil,nil
+UnitExists=function()return false end
+C_QuestLog.GetQuestUiMapID=function(q)if q==REMOTE or q==LOCALWORK then return 1425 end end
+C_QuestLog.GetNextWaypointForMap=nil
+local retired={}
+C_QuestLog.IsQuestFlaggedCompleted=function(q)
+ return retired[q]==true or q~=REMOTE and q~=LOCALWORK
+end
+C_QuestLog.IsQuestDisabledForSession=function()return false end
+local outdoorPin={uiMapID=1425,position={GetXY=function()return .26,.47 end}}
+pin,native=outdoorPin,0
+held={rowInfo(REMOTE,1),rowInfo(LOCALWORK,false)}
+offers,objectives={},{}
+rewards[REMOTE],rewards[LOCALWORK]=3850,4225 -- simulated exact client responses
+objectives[REMOTE]={{type="item",itemID=6287,numRequired=1,numFulfilled=1,finished=true}}
+objectives[LOCALWORK]={{type="item",itemID=279225,numRequired=12,numFulfilled=11,finished=false}}
+local remoteFinish=assert(AT.ForeverSupplementalTurnInReferences[REMOTE][1])
+local localFinish=assert(AT.ForeverSupplementalTurnInReferences[LOCALWORK][1])
+assert(remoteFinish[1]==1453 and remoteFinish[5]==5384 and remoteFinish[7]=="Brohann Caskbelly")
+assert(localFinish[1]==1425 and localFinish[5]==270263 and localFinish[7]=="Farseer Maret Firetend")
+open();flush()
+local remoteQuest,catalog=find(w.result,REMOTE)
+assert(catalog.map==1425 and remoteQuest.journeyMap==1425 and remoteQuest.status=="Turn in")
+local target,actor=AT.GetLevelGuideReadyHandoff(remoteQuest,1425,w.result)
+assert(target==1453 and actor=="Brohann Caskbelly","fixture requires independently confirmed remote ready recipient")
+assert(f.nextQuest==LOCALWORK and f.nextStatus=="objectives",
+ "an already-ready Stormwind delivery displaced real Hinterlands work in a fresh Journey")
+local ordinaryCensus=mapQueries
+event("QUEST_LOG_UPDATE",REMOTE)
+assert(mapQueries-ordinaryCensus==queries,"remote eligibility must reuse the normal map census")
+local noExtra=mapQueries
+event("USER_WAYPOINT_UPDATED");event("SUPER_TRACKING_CHANGED")
+assert(mapQueries==noExtra and f.nextQuest==LOCALWORK)
+-- No deferral from a same-name actor on a conflicting chart or an
+-- uncorroborated remote name. These are not alternative valid payouts.
+local readRecipient=AT.GetReadyQuestTurnInPoint
+for _,mismatch in ipairs({{1453,"Unknown Recipient"},{1425,"Brohann Caskbelly"}}) do
+ AT.GetReadyQuestTurnInPoint=function(q,...)
+  if q==REMOTE then return mismatch[1],.69,.4,mismatch[2],true,true end
+  return readRecipient(q,...)
+ end
+ event("QUEST_LOG_UPDATE",REMOTE)
+ assert(not find(w.result,REMOTE).journeyReadyElsewhere)
+end
+AT.GetReadyQuestTurnInPoint=readRecipient
+event("QUEST_LOG_UPDATE",REMOTE)
+assert(f.nextQuest==LOCALWORK)
+click(f.start)
+local localPlan=assert(plan())
+assert(localPlan.map==1425 and #localPlan.ids==1 and localPlan.ids[1]==LOCALWORK)
+assert(not row(REMOTE),"remote ready work is not freshly enrolled as local")
+held[2].isComplete=1
+objectives[LOCALWORK][1].numFulfilled,objectives[LOCALWORK][1].finished=12,true
+offers[1425]={{questID=LOCALWORK,isQuestStart=false,inProgress=false,uiMapID=1425,x=localFinish[2],y=localFinish[3]}}
+event("QUEST_LOG_UPDATE")
+assert(f.nextQuest==LOCALWORK and f.nextStatus=="turn_in" and plan()==localPlan)
+held={rowInfo(REMOTE,1)};retired[LOCALWORK]=true
+event("QUEST_TURNED_IN",LOCALWORK)
+assert(f.nextQuest==REMOTE and f.heldHandoff and f.heldHandoff.map==1453
+ and guideLine(-61):find("Next area:",1,true) and not row(REMOTE))
+openToMap=nil;click(f.mapNext)
+assert(openToMap==1453 and plan()==localPlan and nativeWrites==0 and waypointWrites==0 and pin==outdoorPin)
+
+-- An older saved plan could have enrolled both IDs. Preserve that
+-- membership and its order, but give fresh local work first on Resume.
+AT.ToggleLevelGuide();AT.char={}
+guid,map="Player-123-5822",1425
+held={rowInfo(REMOTE,1),rowInfo(LOCALWORK,false)}
+retired,offers={},{}
+objectives[LOCALWORK][1].numFulfilled,objectives[LOCALWORK][1].finished=11,false
+local legacy=assert(AT.GuidedBatchModel.Create(guid,"journey-582-old",1425,{REMOTE,LOCALWORK},false,"balanced"))
+AT.char.levelGuideBatchPilotRecords={[guid]=assert(AT.GuidedBatchModel.Save(legacy))}
+open();flush()
+assert(not f.nextQuest and f.resume:IsShown())
+click(f.resume)
+local resumed=assert(plan())
+assert(f.nextQuest==LOCALWORK and f.nextStatus=="objectives" and row(REMOTE).info.status=="turn_in")
+assert(row(REMOTE).status:GetText()=="Turn in: Stormwind City")
+assert(resumed.map==1425 and resumed.ids[1]==REMOTE and resumed.ids[2]==LOCALWORK and #resumed.ids==2)
+-- The remote row keeps its explicit passive chart before the user leaves.
+local remoteMap=row(REMOTE).map
+openToMap=nil;click(remoteMap)
+assert(openToMap==1453 and plan()==resumed and pin==outdoorPin and nativeWrites==0 and waypointWrites==0)
+-- Once the player actually reaches Brohann, it is a verified local action.
+map=1453
+offers[1453]={{questID=REMOTE,isQuestStart=false,inProgress=false,uiMapID=1453,x=remoteFinish[2],y=remoteFinish[3]}}
+event("ZONE_CHANGED_NEW_AREA")
+assert(f.nextQuest==REMOTE and f.nextStatus=="turn_in" and plan()==resumed)
+assert(f.mapNext:IsShown() and not f.trackNext:IsShown())
+openToMap=nil;click(f.mapNext);assert(openToMap==1453)
+held={rowInfo(LOCALWORK,false)};retired[REMOTE]=true
+event("QUEST_TURNED_IN",REMOTE)
+assert(row(REMOTE).info.status=="turned_in" and not AT.GetLevelGuideRoutePoint()
+ and nativeWrites==0 and waypointWrites==0 and pin==outdoorPin and native==0 and plan()==resumed)
+print("PASS local Hinterlands work > remote ready Stormwind delivery, then real arrival/turn-in with preserved saved order and manual pin")

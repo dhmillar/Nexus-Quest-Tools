@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.583 - 2026-11-30
+
+- Keep verified local work ahead of a remote Stormwind delivery; restore Felwood pins and both phases of Mankrik quest routing; add Zoram Fishing and two class quest portraits.
+
 ## 1.5.582 - 2026-11-30
 
 - Find the verified local Arathi quest objective on first open; restore eastern Ashenvale and Tiger Mastery paths; add Feathermoon Fishing and the exact Disturbed Grave portrait.

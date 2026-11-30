@@ -8991,6 +8991,7 @@ AT.TownServiceData={
  {map=1440,id=3962,name="Haljan Oakheart",role="general",x=0.3489,y=0.5095,faction=1},
  {map=1440,id=3962,name="Haljan Oakheart",role="vendor",x=0.3489,y=0.5095,faction=1},
  {map=1440,id=3967,name="Aayndia Floralwind",role="profession",x=0.3593,y=0.5205,faction=1,group="Leatherworking"},
+ {map=1440,id=12961,name="Kil'Hiwana",role="profession",x=0.108,y=0.337,faction=2,group="Fishing"},
  {map=1440,id=4267,name="Daelyshia",role="flight",x=0.3439,y=0.481,faction=1},
  {map=1440,id=6028,name="Burkrum",role="repair",x=0.7352,y=0.6038,faction=2},
  {map=1440,id=6028,name="Burkrum",role="vendor",x=0.7352,y=0.6038,faction=2,group="Armor"},

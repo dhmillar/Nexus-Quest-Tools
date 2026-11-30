@@ -96,8 +96,9 @@ local function gather(w,map,placeID,dungeons,within)
             if id(q.id) then
                 local kind=dungeonKind(q.id,p)
                 local turnInHere=q.held and q.status=="Turn in" and id(map) and q.journeyTurnInMap==map
-                local onMap=p.id==placeID or turnInHere or q.held and kind==false and id(map)
-                    and (q.journeyMap==map or q.journeyLocalObjectiveMap==map)
+                local onMap=turnInHere or not q.journeyReadyElsewhere and
+                    (p.id==placeID or q.held and kind==false and id(map)
+                        and (q.journeyMap==map or q.journeyLocalObjectiveMap==map))
                 local offered=placeID and hasOffer(q,placeID)
                 local localAction=kind~=nil and (not kind or dungeons) and q.confirmed and (q.held and onMap or offered)
                 local previous=byID[q.id]
@@ -1244,6 +1245,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or row.skip:IsShown() and SKIP_WIDTH or 0
                 local remaining=canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-2*ROW_INSET-occupied
                 local stage=stages[r.status] or "Can't verify"
+                local remote=q and r.status=="turn_in" and id(q.journeyReadyElsewhere)
+                    and read(C_Map and C_Map.GetMapInfo,q.journeyReadyElsewhere)
+                local region=type(remote)=="table" and safeTitle(remote.name)
+                if region then stage=stage..": "..region end
                 row.status:SetText(stage)
                 local natural=read(row.status.GetUnboundedStringWidth,row.status)
                 if type(natural)~="number" or natural<=0 or natural>=2000 then natural=#stage*8.5 end

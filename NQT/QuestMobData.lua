@@ -10726,6 +10726,11 @@ AT.ObservedQuestCorpseSources={
  -- Mountain of Bones also has ground pickups; expose only the exact living actor here.
  [92844]={[254663]={11561}},
  [95790]={[271972]={261786}},
+ -- Exact 71139 class/profession objective items and independently witnessed sources.
+ -- https://db.icy-veins.com/wow-forever/items/263993
+ -- https://guide.wow4ever.se/en/quests/95217
+ [94003]={[263993]={257196}},
+ [95217]={[267416]={1689}},
  -- Exact named kills in the 71139 quest directions, matched to live corpse tags.
  -- No rates; older observations and pooled denominators are not quest eligibility.
  [90789]={[23250]={13896}},

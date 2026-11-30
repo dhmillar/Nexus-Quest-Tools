@@ -1314,6 +1314,16 @@ function AT.BuildLevelGuide(playerLevel,size)
                             score.journeyTurnInMap,score.journeyTurnInActor=chart,actor
                         end
                     end
+                    -- #1469's native objective metadata can still be the
+                    -- Hinterlands after it is actually ready at Brohann in
+                    -- Stormwind. Only current exact hand-in evidence, never
+                    -- an arbitrary catalog/waypoint destination, opts out
+                    -- of Journey's authored local ordering.
+                    if h and q==1469 and status=="Turn in" and eligible and side==1 and not dialogReady
+                        and p.kind=="zone" and p.map==1425 and currentMap==p.map and safe(IsInInstance)==false then
+                        local chart,actor=safe(AT.GetLevelGuideReadyHandoff,score,currentMap,handoffPOIs)
+                        if chart==1453 and actor=="Brohann Caskbelly" then score.journeyReadyElsewhere=chart end
+                    end
                     -- An exact local start pin is usable even when the active
                     -- game does not name its actor. Browser lead pins remain separate.
                     if not h and score.journeyOffers and nativeStarts[q] then
