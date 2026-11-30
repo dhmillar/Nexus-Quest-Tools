@@ -486,3 +486,124 @@ event("GOSSIP_SHOW")
 assert(j.nextQuest==LOCAL_DARK and row(LOCAL_DARK).info.status=="objectives" and not row(OTHER_DARK))
 assert(writes==0 and pin==oldPin and native==OLD_LOCH and manual==OLD_LOCH)
 print("PASS actual Loch Modan #217 -> local Darkshore #2118 branch, passive Map revalidation, capacity, saved plan and pin protection")
+-- Accepting a genuine delivery can satisfy its item right away, before
+-- the client publishes the enumerable row. Both native exact-ID phase
+-- oracles, not the item/objective or the event by itself, must prove readiness.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5571",1429,6
+local LETTER,BANDANAS=106,83
+local exactHeld,exactReady,exactDone,reportedCount=false,false,false,0
+held,objectives={},{}
+available=1;requests=false
+offers={[1429]={{questID=LETTER,isQuestStart=true,startMapID=1429,x=.432,y=.897,questGiverName="Maybell Maclure"}}}
+rewards[LETTER],rewards[BANDANAS]=140,775
+GossipFrame=nil;QuestFrameDetailPanel=nil;QuestFrameRewardPanel=nil
+C_QuestLog.IsOnQuest=function(q)return q==LETTER and exactHeld or false end
+C_QuestLog.ReadyForTurnIn=function(q)if q==LETTER then return exactReady end end
+C_QuestLog.GetNumQuestLogEntries=function()return #held,reportedCount end
+C_QuestLog.GetQuestUiMapID=function()return 1429 end
+C_QuestLog.IsQuestFlaggedCompleted=function(q)
+ if q==LETTER then return exactDone end
+ return q~=BANDANAS
+end
+local rejectedLetter=false
+C_QuestLog.IsQuestDisabledForSession=function(q)return q==LETTER and rejectedLetter end
+C_QuestLog.GetAllCompletedQuestIDs=function()return {} end
+C_Item={GetItemCount=function(item)return item==1208 and 1 or 0 end}
+CompleteQuest=function()writes=writes+1 end
+GetQuestReward=function()writes=writes+1 end
+local preservedPin={uiMapID=1429,position={GetXY=function()return .23,.80 end}}
+pin,native,manual=preservedPin,OLD_LOCH,OLD_LOCH
+local function letterInfo()
+ for _,p in ipairs(w.result.places) do
+  for _,q in ipairs(p.quests) do if q.id==LETTER then return q end end
+ end
+end
+local function forecast(zone)
+ for _,r in ipairs(j.areaPicker.rows) do
+  if r:IsShown() and r.item and r.item.id==zone then return r.item end
+ end
+end
+local function showJourney()
+ for _,b in ipairs(frames) do
+  if b.parent==j.areaPicker and b.caption and b.caption:GetText()=="Journey" and b:IsShown() then button(b);return end
+ end
+ error("missing Journey callback")
+end
+open();flush()
+assert(j.nextQuest==LETTER and row(LETTER).info.status=="pick_up")
+button(j.start)
+local savedLetter=saved()
+assert(savedLetter.map==1429 and #savedLetter.ids==1 and savedLetter.ids[1]==LETTER)
+objectives[LETTER]={{type="item",itemID=1208,numRequired=1,numFulfilled=1,text="Maybell's Love Letter: 1/1",finished=true}}
+-- One exact readiness oracle without exact ownership and a positive bag
+-- objective is not yet authoritative held readiness.
+exactReady=true
+event("QUEST_ACCEPTED",LETTER)
+assert(not letterInfo() and j.nextQuest~=LETTER)
+exactHeld,exactReady=true,false
+event("QUEST_LOG_UPDATE")
+assert(not letterInfo() and row(LETTER).info.status~="turn_in","an accepted item and native held signal alone must not infer the ready phase")
+-- Report that the last standard quest slot is now consumed, but simulate
+-- the independent log-row iterator still waiting to refresh. A concurrent
+-- native offer from Remy must still be blocked by the actual capacity.
+reportedCount,exactReady=1,true
+offers[1429][2]={questID=BANDANAS,isQuestStart=true,startMapID=1429,x=.795,y=.687,questGiverName="Sara Timberlain"}
+rejectedLetter=true;event("QUEST_LOG_UPDATE")
+assert(not letterInfo() and not j.mapNext:IsShown(),"session-rejected quest cannot become an interim candidate")
+rejectedLetter=false
+local oldReads=mapQueries
+event("QUEST_LOG_UPDATE")
+local known=letterInfo()
+assert(known and known.held and known.status=="Turn in" and j.nextQuest==LETTER and row(LETTER).info.status=="turn_in",
+ "the native exact accepted-and-ready delivery lost its census row with stale log: "..getLine()..
+ "; Map usable: "..tostring(j.mapNext:IsShown()))
+assert(known.exactXP==140 and saved()==savedLetter and j.mapNext:IsShown() and not j.trackNext:IsShown())
+assert(mapQueries-oldReads>0 and mapQueries-oldReads<60,"ready transition should not add another map census")
+button(j.bestAreas)
+local region=assert(forecast("zone:1429"))
+assert(region.counts.turn_in==1 and region.counts.pick_up==0 and region.verified==140 and #region.blocked==1
+ and region.blocked[1].id==BANDANAS and region.blocked[1].blockedReason=="log_full")
+available=nil;event("QUEST_LOG_UPDATE");region=assert(forecast("zone:1429"))
+assert(region.counts.turn_in==1 and region.verified==140 and region.blocked[1].blockedReason=="capacity_unknown")
+available=1;showJourney()
+-- Some players rebuild before the native row finishes loading. The interim
+-- held entry belongs to the new plan once, not once plus a pending duplicate.
+button(j.start)
+local rebuiltLetter=saved()
+local copies=0
+for _,qid in ipairs(rebuiltLetter.ids) do if qid==LETTER then copies=copies+1 end end
+assert(rebuiltLetter~=savedLetter and rebuiltLetter.map==1429 and copies==1 and row(LETTER).info.status=="turn_in")
+savedLetter=rebuiltLetter
+-- The removal event wins even while the two individual native getters
+-- are momentarily stale. Old row handlers cannot reactivate or reward it.
+local staleRecord=j.nextRecord
+openToMap=nil
+w.scripts.OnEvent(w,"QUEST_REMOVED",LETTER)
+button(j.mapNext);flush()
+assert(openToMap==nil and not letterInfo() and row(LETTER).info.status~="turn_in")
+assert(pin==preservedPin and native==OLD_LOCH and manual==OLD_LOCH and writes==0)
+assert(not AT.ViewLevelGuideJourneyStep(staleRecord,"turn_in"),"explicit abandon must beat a stale positive held getter")
+-- Native unheld+no row returns the ordinary unsaved offering path.
+exactHeld,exactReady,reportedCount=false,false,0
+event("QUEST_LOG_UPDATE")
+assert(letterInfo() and letterInfo().status=="Pick up" and row(LETTER).info.status~="turn_in")
+exactHeld,exactReady,reportedCount=true,true,1
+event("QUEST_ACCEPTED",LETTER)
+assert(letterInfo() and letterInfo().status=="Turn in")
+-- The delayed genuine row takes over; it is not a second candidate/XP
+-- entry, and is strong enough even when the dedicated readiness API lags.
+held={real(LETTER,1)}
+exactReady=false
+event("QUEST_LOG_UPDATE")
+assert(letterInfo().status=="Turn in" and j.nextQuest==LETTER and saved()==savedLetter)
+button(j.bestAreas);region=assert(forecast("zone:1429"))
+assert(region.verified==140 and region.counts.turn_in==1 and #region.rows==1)
+showJourney()
+-- Native positive completion/turn-in retires the exact ID even if a stale
+-- map still advertises it and the previous readiness reader is positive.
+held={};exactReady,exactDone=true,true
+event("QUEST_TURNED_IN",LETTER)
+assert(not letterInfo() and row(LETTER).info.status=="turned_in" and j.nextQuest~=LETTER)
+assert(pin==preservedPin and native==OLD_LOCH and manual==OLD_LOCH and writes==0)
+print("PASS Young Lovers #106: exact both-oracle interim ready XP, full/unknown slot controls, explicit abandonment, delayed real row and turn-in without writes")

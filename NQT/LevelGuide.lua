@@ -945,9 +945,31 @@ function AT.BuildLevelGuide(playerLevel,size)
     local woolPair=side==1 and held[7802]~=nil and held[7807]~=nil and done(7802)~=true and done(7807)~=true
     local woolTier=woolPair and woolPaymentTier() or nil
     if zones[1455] then zones[1455].woolTier=woolTier end
-    local accepted,pending=characterAcceptances(),{}
-    for q in pairs(accepted) do
-        if held[q] then accepted[q]=nil else pending[q]=true end
+    local accepted,pending,retired=characterAcceptances(),{},{}
+    for q,phase in pairs(accepted) do
+        if phase==false then
+            -- An explicit removal beats lagging individual getters or the
+            -- not-yet-withdrawn row. A real withdrawal (or reacceptance)
+            -- retires this narrow acceptance-race guard.
+            if not held[q] and safe(Q and Q.IsOnQuest,q)==false then accepted[q]=nil
+            else
+                retired[q]=true
+                held[q],ready[q],blockedStarts[q]=nil,nil,true
+            end
+        elseif held[q] then accepted[q]=nil
+        else
+            pending[q]=true
+            -- The acceptance event identifies candidates, not their phase.
+            -- Require two current native positives for this same exact ID.
+            if data[q] and safe(Q and Q.IsOnQuest,q)==true
+                and safe(Q and Q.IsQuestDisabledForSession,q)~=true then
+                local state=safe(Q and Q.ReadyForTurnIn,q)
+                if state==true or state==1 then
+                    held[q],ready[q],candidates[q]={},true,true
+                    accepted[q]="native_ready"
+                end
+            end
+        end
     end
     for q in pairs(data) do candidates[q]=true end
     local function blocked(q)
@@ -1341,7 +1363,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,
-        woolTier=woolTier}
+        retiredPending=retired,woolTier=woolTier}
 end
 
 
@@ -1882,7 +1904,8 @@ end
 local function heldTrackState(q,allowAuto)
     if type(q)~="table" or not q.held or not positive(q.id)
         or q.status~="In log" and q.status~="Turn in" then return end
-    if type(AT.FocusQuestFromWorldMap)~="function" or not logIdentity(q.id) then return "unavailable" end
+    if characterAcceptances()[q.id]==false or type(AT.FocusQuestFromWorldMap)~="function"
+        or not logIdentity(q.id) then return "unavailable" end
     return journeyNavigation(q,allowAuto)
 end
 local function trackHeld(q,allowAuto)
@@ -1996,7 +2019,7 @@ function AT.GetLevelGuideJourneyTrackState(q,status)
         if state~="available" and state~="active" then return state end
         return journeyDestination(q,status) and state or "unverified"
     elseif status=="pick_up" and type(q)=="table" and q.confirmed and not q.held and q.status=="Pick up" and positive(q.id) then
-        if characterAcceptances()[q.id] then return "unavailable" end
+        if characterAcceptances()[q.id]~=nil then return "unavailable" end
         local state=journeyNavigation(q,true)
         if state~="available" then return state end
         if trackedGiver then return trackedGiver.id==q.id and not trackedGiver.native and "active" or "other" end
@@ -2004,7 +2027,7 @@ function AT.GetLevelGuideJourneyTrackState(q,status)
     return journeyDestination(q,status) and "available" or "unverified"
 end
 function AT.ViewLevelGuideJourneyStep(q,status)
-    if type(q)~="table" or not positive(q.id) then return false end
+    if type(q)~="table" or not positive(q.id) or characterAcceptances()[q.id]==false then return false end
     if not q.held and (characterAcceptances()[q.id] or logIdentity(q.id)) then return false end
     if completionFlag(q.id)==true or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id]==true then
         return false
@@ -2061,7 +2084,7 @@ local function giverWaypointBlock()
     if M and type(M.SetUserWaypoint)=="function" and not known then return "unavailable" end
 end
 function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
-    if q and positive(q.id) and (characterAcceptances()[q.id] or logIdentity(q.id)) then return false end
+    if q and positive(q.id) and (characterAcceptances()[q.id]~=nil or logIdentity(q.id)) then return false end
     local g=q and q.status~="In log" and q.status~="Turn in" and q.giver
     if not g or g.displayOnly or not positive(g.map) or not validPoint(g.x,g.y) then return false end
     if InCombatLockdown and InCombatLockdown() then return false end
@@ -3607,7 +3630,11 @@ local function buildWindow()
         local acceptedID
         if event=="QUEST_ACCEPTED" and plain(second) then acceptedID=second==nil and qid or second end
         if positive(acceptedID) and acceptedID==floor(acceptedID) then characterAcceptances()[acceptedID]=true
-        elseif (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and positive(qid) then characterAcceptances()[qid]=nil end
+        elseif (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and positive(qid) then
+            local accepted=characterAcceptances()
+            if event=="QUEST_REMOVED" and (accepted[qid]=="native_ready" or accepted[qid]==false) then accepted[qid]=false
+            else accepted[qid]=nil end
+        end
         local tracking=trackedGiver
         if tracking and not settingWaypoint then
             if (event=="QUEST_ACCEPTED" and acceptedID==tracking.id)

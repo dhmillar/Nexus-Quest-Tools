@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.558 - 2026-11-30
+
+- Show a newly accepted and natively confirmed ready delivery while its quest-log row catches up, without blocking completion on free quest slots.
+
 ## 1.5.557 - 2026-11-30
 
 - Show genuine nearby NPC quest previews without changing saved Journey plans, and remove misleading kill percentages from four verified chest objectives.

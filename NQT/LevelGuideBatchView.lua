@@ -122,7 +122,8 @@ local function facts(q,candidate,result,offered)
     local held=boolean(read(Q and Q.IsOnQuest,q))
     -- A freshly enumerated exact log row is stronger than a missing or
     -- stale negative IsOnQuest answer during login, events and reloads.
-    if shown and shown.held then held=true end
+    if result and result.retiredPending and result.retiredPending[q] then held,offered=false,false
+    elseif shown and shown.held then held=true end
     local done=result and result.completed and result.completed[q]
     if done~=true then
         local native=boolean(read(Q and Q.IsQuestFlaggedCompleted,q))
@@ -539,9 +540,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 -- the client has reported acceptance but not its log row.
                 local pending=w.result and w.result.pendingAccepted
                 if pending and current.record.map==map then
-                    local retain={}
+                    local retain,inPlan={},{}
+                    for _,qid in ipairs(ids) do inPlan[qid]=true end
                     for _,qid in ipairs(current.record.ids) do
-                        if pending[qid] and #retain<CAP then retain[#retain+1]=qid end
+                        if pending[qid] and not inPlan[qid] and #retain<CAP then retain[#retain+1]=qid end
                     end
                     while #ids+#retain>CAP do ids[#ids]=nil end
                     for _,qid in ipairs(retain) do ids[#ids+1]=qid end
