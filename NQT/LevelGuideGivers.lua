@@ -3,6 +3,13 @@
 -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/1339ce5600bbc2b12e8f1081e584f548f62fa57f/data/wowf
 -- Adapted recorded offers and verified enUS NPC names. map,x,y,side,NPC ID,name.
 local _,AT=...
+-- Same-name world object starts with several sites. Read-only areas for Share Verify;
+-- live pin, availability, and route selection remain independent.
+-- Efficient Games 71091, CC BY 4.0 (see above); independently observed in Forever.
+-- https://zephras.com/forever/enUS/quest/2933/
+AT.LevelGuideWorldStartAreas={
+ [2933]={1425,2,"Venom Bottle"},
+}
 -- Quest 96084: the Empty Phial is supplied on acceptance, not looted to start the quest.
 -- Giver at the same verified Riverglades position as her other recorded offers.
 -- https://www.wowhead.com/forever/quest=96084/somethings-in-the-water

@@ -435,9 +435,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if snap and snap.active then
             for _,r in ipairs(snap.rows) do if r.id==qid and r.actionable then chosen=r;break end end
         end
-        local q=by[qid] and by[qid].q
+        local source=by[qid]
+        local q=source and source.q
         local success,why
-        if chosen and q then success,why=read(AT.TrackLevelGuideJourneyStep,q,chosen.status) end
+        if chosen and q then
+            success,why=read(AT.TrackLevelGuideJourneyStep,q,chosen.status,source.place.kind=="dungeon")
+        end
         notice=success and "Step focused. Follow a walking route if one is available."
             or why=="waypoint" and "Your current map pin has priority and was left unchanged."
             or why=="other" and "Another quest is already being tracked; it was left unchanged."
@@ -515,7 +518,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             current=updated
         end
         dungeon,notice=nextDungeons,nil
-        frame:Update()
+        if nextDungeons or not read(AT.StopLevelGuideDungeonPickup) then frame:Update() end
     end)
     frame.prev=theme.button(controls,"Prev",42,21,595,0,function()offset=math.max(1,offset-PAGE);frame:Update()end)
     frame.nextPage=theme.button(controls,"Next",42,21,642,0,function()offset=offset+PAGE;frame:Update()end)

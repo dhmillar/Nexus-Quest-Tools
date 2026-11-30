@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.544 - 2026-11-30
+
+- Clear only Journey-owned dungeon pickup routes when opting out, restore a verified Draenethyst Crystals outbound walk and correct the Venom Bottles starter hint.
+
 ## 1.5.543 - 2026-11-30
 
 - Protect verified Stranglethorn quest completion during cold refreshes; add two Horde starter lookups, two Thunder Bluff services and one verified Feralas pin link.

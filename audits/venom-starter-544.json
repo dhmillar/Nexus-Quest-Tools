@@ -1,0 +1,15 @@
+{
+ "baseline":"2d158c7 v1.5.543",
+ "cohort":{"current_object_offers":8,"current_object_takes":2,"historical_same_current_title_exact_object_offers":44,"misleading_quest_starter_labels":1,"corroborating_mislabeled_object_rows":2},
+ "positive":{"quest":2933,"objective":382321,"suppliedItem":9321,"objectStarts":[142702,142707],"side":"Horde","zoneMap":1425},
+ "evidence":[
+ {"source":"Efficient Games 71091 npcs.json CC BY 4.0","sha256":"1C6270971BED17D8A564739C1FE11C547562CD8C453A0623033916B51C92F877","detail":"Both actual object offers, exact current quest title, chart 1425."},
+ {"source":"Efficient Games 71139 quests.enUS.json CC BY 4.0","detail":"Native quest text and exact objective #382321 item #9321 are a delivery; same item is supplied on pickup."},
+ {"source":"https://zephras.com/forever/enUS/quest/2933/","detail":"Independent observation corroborates Horde-only object starter and supplied item. Does not support singling out one exact object point."}
+ ],
+ "nondefect_or_hold":[
+ "Egg-O-Matic #2741 already accurate object receiver. Objects are not clickable NPCs.",
+ "Cuergo's Gold #2882 has actual multiple Pirate's Treasure chest spawns; current single interaction is insufficient as a standalone waypoint. Confirm exact active native pin or dynamic spawn before allowing path. Item acquisition remains Combine fragments from Pirate's Footlockers."
+ ],
+ "test":"Portable before/after proves cold incorrect Item #9321 fallback replaced by area-level 'Starts at: Venom Bottle | The Hinterlands' only for Horde and for matching non-English native area without untranslated object text; published offers and in-game tracking untouched."
+}

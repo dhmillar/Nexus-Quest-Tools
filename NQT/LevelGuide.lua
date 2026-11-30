@@ -1720,6 +1720,14 @@ function AT.ReleaseLevelGuideJourneyPickup()
     if refreshGuideNavigation then refreshGuideNavigation() end
     return true
 end
+-- Opting out of dungeons retires only the pickup explicitly started
+-- by the Dungeon-enabled Journey. Browse and native pins are independent.
+function AT.StopLevelGuideDungeonPickup()
+    local g=trackedGiver
+    if not g or not g.journeyDungeon or not g.journey or g.native then return false end
+    stopGiver(false)
+    return true
+end
 function AT.GetLevelGuideRoutePoint()
     local g=trackedGiver
     if not g or g.pickup then return end
@@ -1915,11 +1923,11 @@ function AT.ViewLevelGuideJourneyStep(q,status)
     if not positive(map) then return false end
     return openMap(map)
 end
-function AT.TrackLevelGuideJourneyStep(q,status)
+function AT.TrackLevelGuideJourneyStep(q,status,isDungeon)
     local action=AT.GetLevelGuideJourneyTrackState(q,status)
     if action=="active" then return true,"active" end
     if action~="available" then return false,action end
-    if status=="pick_up" then return AT.TrackLevelGuideGiver(q,true) end
+    if status=="pick_up" then return AT.TrackLevelGuideGiver(q,true,isDungeon) end
     return trackHeld(q,true)
 end
 function AT.GetActiveLevelGuideObject()
@@ -1944,7 +1952,7 @@ local function giverWaypointBlock()
     end
     if M and type(M.SetUserWaypoint)=="function" and not known then return "unavailable" end
 end
-function AT.TrackLevelGuideGiver(q,localOnly)
+function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
     if q and positive(q.id) and (characterAcceptances()[q.id] or logIdentity(q.id)) then return false end
     local g=q and q.status~="In log" and q.status~="Turn in" and q.giver
     if not g or g.displayOnly or not positive(g.map) or not validPoint(g.x,g.y) then return false end
@@ -1978,6 +1986,7 @@ function AT.TrackLevelGuideGiver(q,localOnly)
         end
     end
     trackedGiver={id=q.id,map=g.map,x=g.x,y=g.y,name=g.name,native=native,journey=localOnly==true,
+        journeyDungeon=localOnly==true and isDungeon==true,
         object=not g.npc and positive(g.entity) and g.entity or nil,
         prior=safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)}
     settingWaypoint=nil
@@ -2289,10 +2298,19 @@ function AT.GetShareQuestStart(q,origin,dungeon)
     if not positive(q) then return end
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
-    local g=chooseGiver(q,{map=origin,kind=dungeon and "dungeon"},side,nil)
-    if not g then return end
     local locale=safe(GetLocale)
     local english=not locale or locale=="enUS" or locale=="enGB"
+    local objectArea=AT.LevelGuideWorldStartAreas and AT.LevelGuideWorldStartAreas[q]
+    if objectArea then
+        if objectArea[2]~=0 and objectArea[2]~=side then return end
+        local area=field(mapInfo(objectArea[1]),"name")
+        -- Several actual object starts: name the source but do not choose a
+        -- coordinate or silently fall back to the item supplied on acceptance.
+        if english then return "Starts at: "..objectArea[3]..(validName(area) and ("  |  "..area) or "") end
+        return validName(area) and ("Starts at: "..area) or nil
+    end
+    local g=chooseGiver(q,{map=origin,kind=dungeon and "dungeon"},side,nil)
+    if not g then return end
     local area=positive(g.map) and field(mapInfo(g.map),"name")
     if not positive(g.map) and positive(origin) and not validName(g.sourceArea) then area=field(mapInfo(origin),"name") end
     if g.pickup then

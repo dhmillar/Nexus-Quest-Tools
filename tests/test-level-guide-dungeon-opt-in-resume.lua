@@ -246,4 +246,68 @@ assert(saved().dungeons and #saved().ids==2 and not row(ZF) and saved().strategy
 click(f.resume);assert(not row(ZF))
 click(f.start);assert(#saved().ids==3 and row(ZF) and saved().dungeons and saved().strategy=="quick")
 assert(writes==0 and manual==OUT and native==OUT and pin)
-print("PASS stable-release combined Journey acceptance: cold first-open, true log full, real held resume, dungeon toggle survives reload, existing focus/pin preserved, exact read-only map and area previews, explicit-only Rebuild")
+-- Exercise actual guide-owned navigation on a saved reloaded plan with
+-- room to acquire Divino-matic Rod. Existing direct/manual focus is still
+-- covered above; here the stale route belongs to the opt-in Journey.
+pin,manual,native=nil,0,0;available=12
+reload();assert(f.resume:IsShown() and saved().dungeons)
+click(f.resume)
+local chosen=saved()
+local function expectSameMembership()
+ local active=saved()
+ assert(active.batch==chosen.batch and active.map==chosen.map and active.strategy==chosen.strategy
+  and #active.ids==#chosen.ids)
+ for i,id in ipairs(chosen.ids)do assert(active.ids[i]==id)end
+end
+assert(f.nextQuest==OUT and row(ZF).info.status=="pick_up")
+local function size(i)
+ click(w.partyChoice);click(w.group[i]);flush()
+ assert(w.result.size==i and AT.char.levelGuidePartySize==i and f.nextQuest==OUT)
+ expectSameMembership()
+ return row(OUT).record.work
+end
+local solo,duo,trio=size(1),size(2),size(3)
+assert(solo>duo and duo>trio,"the actual remaining objective effort must change with the saved party size")
+reload();assert(f.resume:IsShown() and not f.nextQuest and saved().dungeons and w.result.size==3)
+click(f.resume);assert(f.nextQuest==OUT and row(ZF).info.status=="pick_up");expectSameMembership()
+local mini,world,miniCalls,worldCalls=nil,nil,0,0
+AT.RefreshQuestRoute=function()mini=AT.GetLevelGuideRoutePoint();miniCalls=miniCalls+1 end
+AT.RefreshWorldRoute=function()world=AT.GetLevelGuideRoutePoint();worldCalls=worldCalls+1 end
+assert(AT.LevelGuideQuestGivers[ZF][1][5]==7407)
+click(row(ZF).track)
+assert(AT.GetLevelGuideRoutePoint()==ZF and mini==ZF and world==ZF and row(ZF).track.caption:GetText()=="Focused")
+size(2)
+assert(AT.GetLevelGuideRoutePoint()==ZF and mini==ZF and world==ZF,
+ "party scaling is not a tracking or eligibility toggle")
+held[1].isComplete=1;event("QUEST_LOG_UPDATE")
+assert(f.nextQuest==OUT and f.nextStatus=="turn_in" and AT.GetLevelGuideRoutePoint()==ZF)
+local restoredPin={uiMapID=1446,position={GetXY=function()return .51,.42 end}}
+pin=restoredPin;event("USER_WAYPOINT_UPDATED")
+local queries,mc,wc=mapQueries,miniCalls,worldCalls
+click(f.dungeon);flush()
+assert(not saved().dungeons and row(ZF).info.status=="dungeon_opt_in" and f.nextQuest==OUT)
+assert(not AT.GetLevelGuideRoutePoint() and not mini and not world,
+ "opting out must retire the active Journey-owned dungeon pickup from both maps, not just hide its button")
+assert(miniCalls==mc+1 and worldCalls==wc+1 and mapQueries==queries and pin==restoredPin and writes==0)
+expectSameMembership()
+pin=nil;event("USER_WAYPOINT_UPDATED")
+assert(not AT.GetLevelGuideRoutePoint(),"clearing an independent map pin cannot resurrect the hidden Guide route")
+click(f.dungeon);assert(saved().dungeons and row(ZF).info.status=="pick_up" and not AT.GetLevelGuideRoutePoint())
+-- Neither an outdoor Journey pickup nor an explicitly requested Browse
+-- waypoint is owned by a dungeon preference transition.
+click(row(SECOND).track);assert(AT.GetLevelGuideRoutePoint()==SECOND)
+mc,wc=miniCalls,worldCalls
+click(f.dungeon);assert(not saved().dungeons and AT.GetLevelGuideRoutePoint()==SECOND and miniCalls==mc and worldCalls==wc)
+click(f.dungeon)
+UiMapPoint={CreateFromCoordinates=function(m,x,y)return {uiMapID=m,position={GetXY=function()return x,y end}}end}
+C_Map.SetUserWaypoint=function(p)pin=p;writes=writes+1 end
+assert(AT.TrackLevelGuideGiver(row(ZF).record))
+local browsePin=assert(pin)
+assert(AT.IsLevelGuideNativeWaypoint(browsePin) and writes==1)
+click(f.dungeon)
+assert(pin==browsePin and writes==1 and AT.IsLevelGuideNativeWaypoint(browsePin) and AT.GetLevelGuideRoutePoint()==ZF,
+ "explicit Browse pin remains independent even if it names the same dungeon quest")
+expectSameMembership()
+reload();assert(f.resume:IsShown() and f.dungeon.caption:GetText()=="Dungeons: off" and w.result.size==2 and not f.nextQuest)
+click(f.resume);assert(f.nextQuest==OUT and f.nextStatus=="turn_in" and not AT.GetLevelGuideRoutePoint() and pin==browsePin and writes==1)
+print("PASS persisted Solo/Duo/Trio ranking, ready held step, dungeon opt-out cleanup on both route consumers, manual and explicit Browse pin protection, reload and no world re-scan")
