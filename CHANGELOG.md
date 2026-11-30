@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.613 - 2026-11-30
+
+- When multiple verified hand-ins are nearby, Journey can surface the nearer one using exact locations on the same map. It will not guess if those distances cannot be compared.
+- Twelve local Wetlands, Loch Modan and Badlands links and one Loch Modan-Badlands crossing now draw on both maps for both factions.
+- Overlord Mok'Morokk's Concern now points you to the correct recovery area for the snuff, grog and strongbox.
+
 ## 1.5.612 - 2026-11-30
 
 - A disabled local quest no longer hides Preview next area after a Journey is complete. Re-enabling it restores normal local priority.

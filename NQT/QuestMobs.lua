@@ -142,6 +142,12 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
         -- Gregan rewards the elixir for Evoroot; the separate Bait purchase does not sell elixir.
         -- https://db.icy-veins.com/wow-forever/quests/4041
         return "Trade Evoroot to Gregan Brewspewer in Feralas"
+    elseif english() and qid==1166 then
+        -- Native objective IDs and observed pickup areas; no cave floor or source rate assumed.
+        -- https://everlookdb.com/quest/1166/overlord-mokmorokks-concern
+        if item==5834 then return "Recover in Stonemaul Ruins" end
+        if item==5835 then return "Recover near the Den of Flame entrance" end
+        if item==5836 then return "Recover inside the Den of Flame" end
     elseif english() and qid==592 and item==3913 then
         -- Capture the living actor with the supplied Soul Gem, not corpse loot.
         -- https://www.wowhead.com/forever/quest=592/saving-yenniku

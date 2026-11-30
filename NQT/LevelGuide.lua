@@ -2335,7 +2335,7 @@ function AT.GetLevelGuideReadyHandoff(q,origin,snapshot)
     -- already read by the census, not another map or walking search.
     local m,x,y,exact,recipient=readyJourneyReference(q.id,origin,snapshot and snapshot.capturedPOIs or noRankedPOIs)
     if not (positive(m) and outdoor(m)==m and validName(recipient)) then return end
-    if exact and validPoint(x,y) then return m,recipient end
+    if exact and validPoint(x,y) then return m,recipient,x,y end
     -- An independently verified stationary recipient can give a chart
     -- even when no native pin is loaded. Never return its reference XY.
     local faction=safe(UnitFactionGroup,"player")

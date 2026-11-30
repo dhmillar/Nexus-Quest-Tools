@@ -392,6 +392,33 @@ setReady(B,1429,AT.ObservedQuestTurnIns[B][1])
 map=1429;event("ZONE_CHANGED_NEW_AREA")
 verifyCandidate(B,1429,"Marshal Dughan");verifyCandidate(LETTER,1429,"Tommy Joe Stonefield")
 assert(not j.heldHandoff,"equally local candidates must not receive an arbitrary winner")
+local dughan=AT.ObservedQuestTurnIns[B][1]
+local tommy=AT.ObservedQuestTurnIns[LETTER][1]
+local px,py=dughan[2],dughan[3]
+C_Map.GetPlayerMapPosition=function(m)if m==1429 then return {GetXY=function()return px,py end} end end
+event("QUEST_LOG_UPDATE")
+assert(j.heldHandoff and j.heldHandoff.quest.id==B,
+ "two verified local hand-ins hid the nearest known recipient")
+checkPlan(secondPlan,ownPin)
+px,py=tommy[2],tommy[3]
+button(j.mapNext)
+assert(not openToMap and not requests and j.heldHandoff.quest.id==LETTER,
+ "clicking stale nearest recipient should refresh, not open its old map")
+readOnlyMap(1429);checkPlan(secondPlan,ownPin)
+px,py=(dughan[2]+tommy[2])/2,(dughan[3]+tommy[3])/2
+event("QUEST_LOG_UPDATE")
+assert(not j.heldHandoff,"indistinguishable distances must not be broken arbitrarily")
+local originalReadyHandoff=AT.GetLevelGuideReadyHandoff
+AT.GetLevelGuideReadyHandoff=function(q,map,snapshot)
+ local m,n,x,y=originalReadyHandoff(q,map,snapshot)
+ if q.id==LETTER then return m,n end -- verified chart without verified XY
+ return m,n,x,y
+end
+px,py=dughan[2],dughan[3];event("QUEST_LOG_UPDATE")
+assert(not j.heldHandoff,"a known recipient cannot beat another with unknown distance")
+AT.GetLevelGuideReadyHandoff=originalReadyHandoff
+C_Map.GetPlayerMapPosition=nil
+print("PASS nearest fully mapped local hand-in selected without changing tracking or arbitrarily breaking ties")
 -- Once only the remote delivery remains, preserve the previous ability to
 -- direct the player to its destination chart even with no nearby hand-in.
 map=1432;held={real(SONG,1)}

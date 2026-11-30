@@ -9,11 +9,13 @@ local function ordinary(v) return not issecretvalue or not issecretvalue(v) end
 local function id(v) return ordinary(v) and type(v)=="number" and v>=1 and v<=2147483647 and v%1==0 end
 local function read(fn,...)
     if type(fn)~="function" then return end
-    local ok,a,b=pcall(fn,...)
+    local ok,a,b,c,d=pcall(fn,...)
     if ok then
         if not ordinary(a) then a=nil end
         if not ordinary(b) then b=nil end
-        return a,b
+        if not ordinary(c) then c=nil end
+        if not ordinary(d) then d=nil end
+        return a,b,c,d
     end
 end
 local function boolean(v) if v==true then return true elseif v==false then return false end end
@@ -691,12 +693,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not (q and q.confirmed and q.held and q.status=="Turn in" and source.place.kind=="zone") then return end
         local observed=facts(qid,source,w.result,false)
         if observed.held~=true or observed.ready~=true or observed.turnedIn~=false or observed.eligible==false then return end
-        local target,actor=read(AT.GetLevelGuideReadyHandoff,q,map,w.result)
+        local target,actor,x,y=read(AT.GetLevelGuideReadyHandoff,q,map,w.result)
         local info=id(target) and read(C_Map and C_Map.GetMapInfo,target)
         local area=type(info)=="table" and safeTitle(info.name)
         actor=safeTitle(actor)
         if id(target) and actor and area then
-            return {quest=q,map=target,from=map,actor=actor,area=area}
+            return {quest=q,map=target,from=map,actor=actor,area=area,x=x,y=y}
         end
     end
     local function localAcceptedHandoff(map,by,snap)
@@ -721,17 +723,34 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if transfer then handoffChoices[#handoffChoices+1]=transfer end
             end
         end
-        local localCount,remoteCount=0,0
-        local here,there
+        local localItems,remoteCount,there={},0,nil
         for _,item in ipairs(handoffChoices or {}) do
             if not session or not session.record.skipped[item.quest.id] then
-                if item.map==map then localCount=localCount+1;here=item
+                if item.map==map then localItems[#localItems+1]=item
                 else remoteCount=remoteCount+1;there=item end
             end
         end
-        -- Prefer the only verified local hand-in over distant candidates.
-        -- Never break a tie by table order or assume unknown distance is zero.
-        if localCount==1 then return here end
+        local localCount=#localItems
+        if localCount==1 then return localItems[1] end
+        if localCount>1 then
+            -- Compare only fully verified destinations on the same chart.
+            -- This is direct proximity, not a terrain or travel-time estimate.
+            local function coord(v) return type(v)=="number" and v>=0 and v<=1 end
+            local pos=read(C_Map and C_Map.GetPlayerMapPosition,map,"player")
+            local px,py=read(function()if pos then return pos:GetXY() end end)
+            local width,height=read(C_Map and C_Map.GetMapWorldSize,map)
+            if not (coord(px) and coord(py) and type(width)=="number" and width>0 and width<1e7
+                and type(height)=="number" and height>0 and height<1e7) then return end
+            local best,distance,runner
+            for _,item in ipairs(localItems) do
+                if not (coord(item.x) and coord(item.y)) then return end
+                local d=((item.x-px)*width)^2+((item.y-py)*height)^2
+                if not distance or d<distance then best,distance,runner=item,d,distance
+                elseif not runner or d<runner then runner=d end
+            end
+            if runner and math.sqrt(runner)-math.sqrt(distance)>1 then return best end
+            return
+        end
         if localCount==0 and remoteCount==1 then return there end
     end
     local function track(qid,expectedStage)

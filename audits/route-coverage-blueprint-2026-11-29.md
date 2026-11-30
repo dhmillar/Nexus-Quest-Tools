@@ -240,3 +240,7 @@ Twenty-eight exact native cases across both directions and factions now draw on 
 ### Hillsbrad-Hinterlands seam and local links (1.5.612)
 
 One cross-zone and ten local exact pairs restore 44 cases across both factions and directions, with both maps drawing and the selected pin unchanged. The older 284-case replay results remain unchanged, and eastern shelf and unsupported wall candidates remain separately held. See [route evidence](hillsbrad-hinterlands-pin-seam-612.md).
+
+### Loch Modan-Badlands seam and nearby links (1.5.613)
+
+Thirteen exact pairs restore 52 minimap and world-map cases covering both directions and factions. No global Badlands enablement or unproved Wetlands-Loch transition. See [route evidence](loch-badlands-wetlands-native-pins-613.md).
