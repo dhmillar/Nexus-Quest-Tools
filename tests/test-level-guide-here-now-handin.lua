@@ -428,6 +428,25 @@ assert(j.heldHandoff and j.heldHandoff.quest.id==SONG and j.heldHandoff.map==145
 checkPlan(secondPlan,ownPin)
 print("PASS Journey rejects ambiguous same-chart deliveries and keeps a sole verified remote delivery")
 
+-- A passive distant ready hand-in should not crowd out newly discovered
+-- live work on the player's current chart. A pre-event click is stale.
+local LOCAL_LOCH=217
+local completion=C_QuestLog.IsQuestFlaggedCompleted
+C_QuestLog.IsQuestFlaggedCompleted=function(q)if q==LOCAL_LOCH then return false end;return completion(q) end
+questMaps[LOCAL_LOCH]=1432
+C_QuestLog.GetNextWaypointForMap=function(q,m)if q==LOCAL_LOCH and m==1432 then return .34,.49 end end
+held[2]=real(LOCAL_LOCH,false)
+openToMap=nil;requests=false
+button(j.mapNext)
+assert(not openToMap and not requests and not j.heldHandoff,
+ "verified local work was crowded out by a stale distant hand-in")
+assert(getLine():find("New local quests found",1,true) and j.start:IsShown())
+checkPlan(secondPlan,ownPin)
+held[2]=nil;event("QUEST_LOG_UPDATE")
+assert(j.heldHandoff and j.heldHandoff.quest.id==SONG and j.heldHandoff.map==1453)
+checkPlan(secondPlan,ownPin)
+print("PASS ready remote hand-in yields to new verified local work and resumes when local work disappears")
+
 -- A captured ordinary Journey map click can arrive before the next redraw.
 held={real(B,1)};questMaps[B]=1429;map=1429
 event("ZONE_CHANGED_NEW_AREA")

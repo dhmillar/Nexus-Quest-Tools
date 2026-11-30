@@ -675,6 +675,21 @@ do
     assert(not source.GetQuestLootObjectName(78,921),"Later supplied-page delivery is not another pickup")
     assert(not source.GetQuestLootObjectName(75,6782),"The warrior badge belongs to a different container")
     dest[75]=nil
+    entries[5]={questID=97029,title="Eluvi'ana"}
+    dest[97029]=1
+    C_QuestLog.GetQuestObjectives=function(q)
+        if q==97029 then return {{type="item",objectiveID=474836,itemID=264501,numRequired=1,text="Ancient Skyborne Blade: 0/1",finished=false}} end
+        return priorObjectives(q)
+    end
+    AT.RefreshQuestHUD()
+    local eluvi=assert(find("Eluvi'ana"))
+    assert(eluvi.objectives[1].text:find("Loot: Ancient Sword",1,true),"Actual Ancient Sword source must display")
+    assert(not eluvi.objectives[1].text:find("%%"),"Do not report a game-object pickup as a combat drop chance")
+    assert(not eluvi.objectiveMobHits[1] or not eluvi.objectiveMobHits[1].shown,"Hand-in NPC is not a combat target")
+    local ename,oid=source.GetQuestLootObjectName(97029,264501)
+    assert(ename=="Ancient Sword" and oid==618822)
+    assert(not source.GetQuestLootObjectName(97029,276188),"Reward must not inherit the pickup")
+    dest[97029]=nil
     entries[5]=visited;dest[99130]=nil
 
     AT.NQTDB,GetLocale,C_QuestLog.GetQuestObjectives=priorDB,priorLocale,priorObjectives

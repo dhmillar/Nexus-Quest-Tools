@@ -10711,9 +10711,10 @@ AT.ObservedQuestCorpseSources={
  -- Exact typed 71139 objectives; current Forever corpse witnesses below.
  -- https://foreverdb.net/item/8392 https://foreverdb.net/item/8393 https://foreverdb.net/item/8396
  [2581]={[8391]={5984,5985},[8392]={5992},[8393]={5988}},
- [2583]={[8392]={5992},[8393]={5988}},
+ [2583]={[8392]={5992},[8393]={5988},[8394]={5990,5991}},
  [2585]={[8392]={5992},[8393]={5988},[8396]={5982}},
- [2601]={[8396]={5982}},
+ -- Native Basilisk Brain item objectives; https://foreverdb.net/item/8394
+ [2601]={[8394]={5990,5991},[8396]={5982}},
  [2603]={[8391]={5984,5985},[8396]={5982}},
  -- Two newly observed objective records; exact 71139 source/model.
  -- https://db.icy-veins.com/wow-forever/quests/98042
@@ -11222,6 +11223,9 @@ AT.ObservedQuestCorpseSources={
  [94842]={[266157]={258588},[267266]={258573,258574}},
  [94881]={[266425]={254560,256798}},
  [94925]={[266888]={259054,259055}},
+ -- Exact current 71139 turn-in armor objective; witnessed Forever corpse source, not Classic rates.
+ -- https://foreverdb.net/item/16666
+ [9011]={[16666]={10363}},
  [94961]={[267073]={254560,256798,256952}},
  [95120]={[268341]={257001}},
  [95121]={[268344]={255898,255899,256801},[268345]={255901,256807}},

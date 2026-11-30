@@ -1116,10 +1116,24 @@ map=FAR;event("ZONE_CHANGED_NEW_AREA")
 held,nativeLog={},0
 button(arrival)
 assert(saved()==finishedWithSkip and j.areaPicker:IsShown(),"arrival with no verified work must not rebuild")
-held,nativeLog={real(NEXT,false),real(AFTER,false)},2
+-- The exact originally previewed quest progresses while the player is
+-- traveling. A now verified local hand-in is still that same journey step.
+assert(loadfile("NQT/ForeverTownPins.lua"))("NQT",AT)
+local arrivalActor=assert(AT.ObservedQuestTurnIns[NEXT][1])
+assert(arrivalActor[5]==262031 and arrivalActor[7]=="Sister Rowland")
+local arrivalChart=arrivalActor[1]
+AT.GetReadyQuestTurnInPoint=function(q)
+ if q==NEXT then return arrivalChart,arrivalActor[2],arrivalActor[3],arrivalActor[7],nil,false end
+end
+held,nativeLog={real(NEXT,1),real(AFTER,false)},2
 event("QUEST_LOG_UPDATE")
+assert(arrival:IsShown(),"verified previewed objective stopped offering Plan here after becoming a local hand-in")
+arrivalChart=1432;button(arrival)
+assert(saved()==finishedWithSkip and j.areaPicker:IsShown(),"a newly remote recipient cannot authorize a local plan")
+arrivalChart=FAR;event("QUEST_LOG_UPDATE")
 button(arrival)
-assert(not j.areaPicker:IsShown() and saved()~=finishedWithSkip and saved().map==FAR and j.nextQuest==NEXT)
+assert(not j.areaPicker:IsShown() and saved()~=finishedWithSkip and saved().map==FAR
+ and j.nextQuest==NEXT and j.nextStatus=="turn_in")
 assert(not row(AFTER),"Plan here reintroduced a still-held quest explicitly skipped in the prior Journey")
 assert(pin==navMarker and writes==0 and not openToMap)
 print("PASS explicit arrival opens a freshly verified local Journey, never while remote or automatically")

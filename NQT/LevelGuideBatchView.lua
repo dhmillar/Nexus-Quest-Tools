@@ -717,7 +717,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
     end
     local handoffCensus,handoffChoices
-    local function availableHandoff(by,map,session)
+    local function availableHandoff(by,map,session,deferRemote)
         if not id(map) or session and not session.active then return end
         if handoffCensus~=w.result then
             handoffCensus,handoffChoices=w.result,{}
@@ -754,7 +754,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if runner and math.sqrt(runner)-math.sqrt(distance)>1 then return best end
             return
         end
-        if localCount==0 and remoteCount==1 then return there end
+        if not deferRemote and localCount==0 and remoteCount==1 then return there end
     end
     local function track(qid,expectedStage)
         local m,key=resolve()
@@ -831,14 +831,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame:Update()
         end
     end
-    local function arrivalMatch(candidate,record,map,ids)
+    local function arrivalMatch(candidate,record,map,ids,previewedSteps)
         if not (candidate and (current and current.record)==record and candidate.kind=="zone" and map==candidate.map) then return end
         local localIDs={}
         for _,qid in ipairs(ids) do if not (record and record.skipped[qid]) then localIDs[qid]=true end end
         for _,step in ipairs(candidate.rows or {}) do
-            -- Onboarding may start with a verified local turn-in. A remote
-            -- continuation still requires a pickup or objective on arrival.
-            if localIDs[step.id] and (not record or step.action~="turn_in") then
+            -- A previously previewed exact step can become a local hand-in.
+            -- Do not substitute an unrelated or distant turn-in on arrival.
+            if localIDs[step.id] and (not record or step.action~="turn_in" or previewedSteps and previewedSteps[step.id]) then
                 local source=candidate.sources[step.id]
                 local item=source and source.quest.journeyCarriedStartItem
                 -- Verified bag starts are actionable here without a map or
@@ -866,7 +866,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if op=="build" and q then
             if key~=q.owner or (current and current.record)~=q.record or map~=q.area.map then frame:Update();return end
             local candidate=bestAreas(w,dungeon,q.area,q.record and q.record.skipped)[1]
-            if not arrivalMatch(candidate,q.record,map,ids) then frame:Update();return end
+            if not arrivalMatch(candidate,q.record,map,ids,q.previewedSteps) then frame:Update();return end
             local kept={}
             for _,qid in ipairs(ids) do if not (q.record and q.record.skipped[qid]) then kept[#kept+1]=qid end end
             ids=kept
@@ -952,9 +952,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         refreshEvidence()
         frame:Update()
     end)
-    local nextAreaPreviewRecord
+    local nextAreaPreviewRecord,nextAreaPreviewSteps
     frame.bestAreas=theme.button(controls,"Best areas",94,21,495,0,function()
-        nextAreaPreviewRecord=nil;frame.areaPicker:Show();frame:Update()
+        nextAreaPreviewRecord,nextAreaPreviewSteps=nil,nil;frame.areaPicker:Show();frame:Update()
     end)
     frame.trackNext=theme.button(frame,"Track next",95,22,0,0,function()
         if not frame.localOfferPreview and not frame.heldHandoff and frame.nextQuest then track(frame.nextQuest,frame.nextStatus) end
@@ -966,7 +966,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if q and expected then
             local fresh
             if refreshEvidence() then
-                local map,by,ids=inputs(current)
+                local map,by,ids,_,outsideHeld,outsidePickup=inputs(current)
                 if map==expected.from then
                     if expected.localAccepted then
                         local m,key=resolve()
@@ -975,13 +975,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             local snap=current and read(m.Reconcile,current,obs,env)
                             fresh=localAcceptedHandoff(map,by,snap)
                         end
-                    else fresh=availableHandoff(by,map,current) end
+                    else
+                        local slots=outsidePickup and questlogSlots(C_QuestLog,w.result)
+                        local localWork=outsideHeld or slots and slots>0
+                        fresh=availableHandoff(by,map,current,localWork)
+                    end
                 end
             end
             if fresh and fresh.quest.id==q.id and fresh.map==expected.map and fresh.actor==expected.actor
                 and read(AT.ViewLevelGuideJourneyStep,fresh.quest,"turn_in",fresh.map)==true then
                 notice=nil
-            else notice="That hand-in is no longer verified." end
+            else notice="That hand-in is no longer the next step." end
             frame:Update()
         elseif q and frame.localOfferPreview then
             -- This preview was never added to the Journey. An explicit Map
@@ -1145,7 +1149,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local pageNext=theme.button(areaPicker,"Next",54,21,0,0,function()switchPage(1)end)
     pageNext:ClearAllPoints();pageNext:SetPoint("BOTTOMRIGHT",areaPicker,"BOTTOMRIGHT",-14,9)
     local chooseAreas=theme.button(areaPicker,"All areas",90,21,0,0,function()
-        nextAreaPreviewRecord=nil;areaChoice,areaPage,areaNotice=nil,1,nil;frame:Update()
+        nextAreaPreviewRecord,nextAreaPreviewSteps=nil,nil;areaChoice,areaPage,areaNotice=nil,1,nil;frame:Update()
     end)
     chooseAreas:ClearAllPoints();chooseAreas:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",14,9)
     areaPicker:Hide()
@@ -1179,7 +1183,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame:Update()
         local target=frame.nextAreaCandidate
         if not target then return end
-        nextAreaPreviewRecord=current.record
+        nextAreaPreviewRecord,nextAreaPreviewSteps=current.record,{}
+        for _,step in ipairs(target.rows) do
+            if step.action~="turn_in" and rankedMap(target,step,w.result)==target.map then nextAreaPreviewSteps[step.id]=true end
+        end
         areaChoice,areaPage,areaNotice=target,1,nil
         areaPicker:Show();frame:Update()
     end)
@@ -1188,7 +1195,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local planHere
     planHere=theme.button(areaPicker,"Plan here",86,21,0,0,function()
         if areaPicker:IsShown() and planHere:IsShown() and (nextAreaPreviewRecord or not current) and areaChoice then
-            change("build",{record=nextAreaPreviewRecord,area=areaChoice,owner=areaPicker.planHereOwner})
+            change("build",{record=nextAreaPreviewRecord,area=areaChoice,owner=areaPicker.planHereOwner,previewedSteps=nextAreaPreviewSteps})
         end
     end)
     areaPicker.planHere=planHere
@@ -1197,7 +1204,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local capped=w.result and id(w.result.level) and w.result.level>=60
         if capped then areaChoice,areaPage=nil,1 end
         if nextAreaPreviewRecord and (not current or nextAreaPreviewRecord~=current.record) then
-            nextAreaPreviewRecord,areaChoice,areaPage=nil,nil,1
+            nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
         end
         local areas=bestAreas(w,dungeon,nil,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped)
         local selected
@@ -1210,7 +1217,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local canPlan
         if (nextAreaPreviewRecord or not current) and selected and selected.kind=="zone" and selected.map==location(w.result) then
             local map,_,ids=inputs(nil)
-            canPlan=arrivalMatch(selected,nextAreaPreviewRecord,map,ids)
+            canPlan=arrivalMatch(selected,nextAreaPreviewRecord,map,ids,nextAreaPreviewSteps)
         end
         areaPicker.planHereOwner=canPlan and characterKey() or nil
         planHere:SetShown(areaPicker.planHereOwner~=nil)
@@ -1344,8 +1351,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 nextDetail=(action and action.." " or "").."Rebuild journey to add it."
             end
         end
+        local newWork=outsideHeld or outsidePickup and env.logFull==false
         if not transfer and not nextQuest and (not current or snap and snap.active) then
-            transfer=availableHandoff(by,map,current)
+            transfer=availableHandoff(by,map,current,newWork)
         end
         if transfer then
             local q=transfer.quest
@@ -1354,7 +1362,6 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,q,"turn_in"
             nextDetail="Turn in to "..transfer.actor.." in "..transfer.area.."."
         end
-        local newWork=outsideHeld or outsidePickup and env.logFull==false
         frame.nextAreaCandidate=nil
         if current and snap and snap.active and (quantities.turned_in or 0)>0
             and quantities.turned_in+(quantities.skipped or 0)==count

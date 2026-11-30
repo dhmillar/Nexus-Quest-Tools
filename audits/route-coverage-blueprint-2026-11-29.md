@@ -286,3 +286,8 @@ Two scoped held-objective anchors now produce the same terrain paths as the nati
 ### Exact Highvale and fishing quests; two additional border corridors (1.5.620)
 
 Highvale Ranger gains only its exact Horde objective route; the other three Highvale rows stay unchanged. Nat Pagle gets two corroborated dry approaches, not a swim or false arrival. Burning Steppes–Redridge and Dun Morogh–Wetlands gain five exact native pin pairs. See [Highvale](highvale-ranger-route-620.md), [Nat Pagle](nat-pagle-dry-approaches-620.md), [native pin evidence](border-native-pin-corridors-620.md).
+
+
+### Separation Anxiety, Sepulcher ready hand-ins and exact ridge paths (1.5.621)
+
+Same-layer Separation Anxiety paths restore 14 objective replays and refuse all 18 surveyed wrong-floor tests. Sepulcher's certified dry ground connector restores 36 replays across nine exact Dalar Dawnweaver ready hand-ins. Eight exact Feralas and Winterspring native pin pairs add 32 guarded cases. See [Separation Anxiety](separation-anxiety-routes-621.md), [Sepulcher](sepulcher-dalar-ready-routes-621.md) and [ridge pins](feralas-winterspring-ridge-pins-621.md).

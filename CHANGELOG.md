@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.621 - 2026-11-30
+
+- Added a verified outdoor route to Dalar Dawnweaver for nine specific Horde turn-ins at the Sepulcher.
+- Separation Anxiety now routes to its two exact item objectives from verified starts on the correct floor. Also added eight tested native pin pairs in Feralas and southern Winterspring.
+- Journey gives verified local work priority over passive distant hand-ins. Plan here stays available when an originally previewed quest becomes a verified local turn-in.
+- Rank Quest adds verified sources for Basilisk Brain, Ancient Skyborne Blade and Vest of Elements without adding unverified drop odds.
+
 ## 1.5.620 - 2026-11-30
 
 - For You estimates XP for pickups that fit in the next batch and leaves the rest visible for later. Stale NPC offers no longer put a confirmed completed quest back into recommendations.
