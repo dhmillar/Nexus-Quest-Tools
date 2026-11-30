@@ -8222,6 +8222,9 @@ AT.ObservedQuestTurnIns={
 -- Drakk Stonehand: independently corroborated by Forever Tavern.
 -- Published map points are approximate. Faction and trainer specialty are explicit.
 AT.TownServiceData={
+ -- Zephras Isle, current Forever: exact faction-neutral bank and stable identities.
+ {map=2521,id=257036,name="Baelann Favorbreeze",role="bank",x=0.577,y=0.771,faction=0},
+ {map=2521,id=265756,name="Genn Fairweather",role="stable",x=0.5381,y=0.8132,faction=0},
  -- Exact Horde stable service at Bandarion Keep, Tirisfal Glades.
  {map=1420,id=259190,name="Ephram Barbaro",role="stable",x=0.2020,y=0.4655,faction=2},
  -- Verified Thousand Needles chart aliases for the same Thalanaar service stops.

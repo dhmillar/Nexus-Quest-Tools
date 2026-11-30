@@ -1,0 +1,4 @@
+[
+ {"map":2521,"id":257036,"name":"Baelann Favorbreeze","role":"bank","x":0.577,"y":0.771,"faction":0,"source":"https://wowfah.com/npc/baelann-favorbreeze-257036","chart":"https://wowfdb.com/zones/zephras-isle/map/","confirmation":"https://outof.games/realms/forever/npc/257036-baelann-favorbreeze/"},
+ {"map":2521,"id":265756,"name":"Genn Fairweather","role":"stable","x":0.5381,"y":0.8132,"faction":0,"source":"https://www.wowhead.com/forever/npc=265756/genn-fairweather","chart":"https://foreverquestlog.com/npcs/265756/","confirmation":"https://foreverbase.org/en/db/npc/265756/","retains":["repair","riding","vendor","class"]}
+]

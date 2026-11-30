@@ -1,0 +1,262 @@
+local AT={char={}}
+C_Map={}
+local env={}
+local function object()
+ local obj={shown=true,scripts={},events={},texture=nil}
+ for _,k in ipairs({"SetSize","SetPoint","SetAllPoints","SetColorTexture","SetTexCoord","SetJustifyH",
+ "SetTextColor","SetWordWrap","SetWidth","SetHeight","SetFrameStrata","SetMovable","EnableMouse",
+ "SetClampedToScreen","SetScale","SetResizable","SetResizeBounds","SetBackdrop","SetBackdropColor","SetBackdropBorderColor","SetAutoFocus",
+ "SetMaxLetters","SetNumeric","ClearFocus","RegisterForDrag","RegisterForClicks","SetFrameLevel",
+ "ClearAllPoints","StartMoving","StopMovingOrSizing"}) do obj[k]=function() end end
+ function obj:GetFrameLevel() return self.frameLevel or (self.parent and self.parent:GetFrameLevel()+1 or 9) end
+ function obj:SetFrameLevel(level) self.frameLevel=level end
+ function obj:EnableMouse(value) self.mouseEnabled=value end
+ function obj:RegisterForClicks(...) self.clicks={...} end
+ function obj:SetPoint(...) self.point={...} end
+ function obj:SetVertexColor() end
+ function obj:SetBlendMode() end
+ function obj:SetAlpha(v) self.alpha=v end
+ function obj:GetFont() return "Fonts/FRIZQT__.TTF",self.fontSize or 14 end
+ function obj:SetFont(_,size) self.fontSize=size;return true end
+ function obj:GetUnboundedStringWidth() return #(self.text or "")*(self.fontSize or 14)*.53 end
+ function obj:GetScript(k) return self.scripts[k] end
+ function obj:SetPropagateMouseWheel(v) self.wheelPropagates=v end
+ function obj:SetFrameStrata(v) self.strata=v end
+ function obj:HookScript(k,f) self:SetScript(k,f) end
+ function obj:SetDrawLayer(layer,sub) self.sublevel=sub end
+ function obj:SetTexCoord(...) self.texCoord={...} end
+ function obj:SetOrientation(v) self.orientation=v end
+ function obj:SetThumbTexture(v) self.thumb=object();self.thumb.texture=v end
+ function obj:GetThumbTexture() return self.thumb end
+ function obj:SetMinMaxValues(a,b) self.minimum,self.maximum=a,b end
+ function obj:SetValueStep(v) self.step=v end
+ function obj:SetValue(v) self.value=v;if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self,v) end end
+ function obj:SetNormalTexture(asset) self.normal=object();self.normal.texture=asset end
+ function obj:SetPushedTexture(asset) self.pushed=object();self.pushed.texture=asset end
+ function obj:SetHighlightTexture() end
+ function obj:SetChecked(v) self.checked=v end
+ function obj:GetChecked() return self.checked end
+ function obj:EnableMouseWheel(v) self.mouseWheel=v end
+ function obj:SetScrollChild(child) self.scrollChild=child end
+ function obj:SetVerticalScroll(v) self.verticalScroll=v end
+ function obj:GetVerticalScroll() return self.verticalScroll or 0 end
+ function obj:GetNormalTexture() return self.normal end
+ function obj:GetPushedTexture() return self.pushed end
+ function obj:SetSize(w,h) self.width,self.height=w,h end
+ function obj:SetWidth(w) self.width=w end
+ function obj:SetHeight(h) self.height=h end
+ function obj:GetWidth() return self.width or 1920 end
+ function obj:GetHeight() return self.height or 1080 end
+ function obj:StartSizing(where) self.started=where end
+ function obj:StopMovingOrSizing() self.stopped=true end
+ function obj:Show() self.shown=true end
+ function obj:Hide() self.shown=false;if self.scripts.OnHide then self.scripts.OnHide() end end
+ function obj:IsShown() return self.shown end
+ function obj:SetShown(v) self.shown=v end
+ function obj:SetTexture(t) self.texture=t end
+ function obj:CreateTexture() return object() end
+ function obj:CreateFontString() return object() end
+ function obj:SetText(t) self.text=t;if self.scripts.OnTextChanged then self.scripts.OnTextChanged() end end
+ function obj:GetText() return self.text or "" end
+ function obj:SetScript(k,fn) self.scripts[k]=fn end
+ function obj:RegisterEvent(e) self.events[e]=true end
+ return obj
+end
+local frames={}
+function CreateFrame(kind,name,parent,template)
+ local o=object();o.kind,o.parent,o.template=kind,parent,template
+ frames[#frames+1]=o
+ if name then env[name]=o;_G[name]=o end
+ return o
+end
+UIParent=object();UISpecialFrames={}
+WorldMapFrame=object();WorldMapFrame:Hide();WorldMapFrame:SetFrameStrata("HIGH")
+function WorldMapFrame:GetFrameStrata() return self.strata end
+function WorldMapFrame:SetMapID(id) openToMap=id end
+function WorldMapFrame:Show() self.shown=true;requests=true end
+function WorldMapFrame:Raise() self.raised=true end
+
+
+
+
+local map,level,guid=1446,50,"Player-123-5190"
+local held,offers,rewards,objectives={}, {}, {}, {}
+local available, writes, native, pin, mapQueries, artRenders=25,0,0,nil,0,0
+local pending={}
+C_Timer={After=function(delay,fn)pending[#pending+1]={delay,fn}end}
+local function flush()
+ local cycles=0
+ while #pending>0 do
+  local now=pending;pending={}
+  for _,v in ipairs(now)do v[2]() end
+  cycles=cycles+1;assert(cycles<10,"unexpected timer recursion")
+ end
+end
+function UnitLevel()return level end
+function UnitRace()return "Dwarf","Dwarf",3 end
+function UnitClass()return "Hunter","HUNTER",3 end
+function UnitFactionGroup()return "Alliance" end
+function UnitGUID()return guid end
+function IsInInstance()return false end
+function IsIndoors()return false end
+function UnitXP()return 126000 end
+function UnitXPMax()return 147500 end
+function GetBuildInfo()return "1.60.1","71139" end
+local SIM_ZF_MAP=50001 -- stand-in discovered by the simulated native map API; not a claimed real chart ID
+local maps={[1446]={name="Tanaris",mapType=3},[1449]={name="Un'Goro Crater",mapType=3},
+ [SIM_ZF_MAP]={name="Zul'Farrak",mapType=4,parentMapID=1446}}
+C_Map.GetBestMapForUnit=function()return map end
+C_Map.GetMapInfo=function(i)return maps[i] end
+C_Map.GetMapChildrenInfo=function(i,kind)
+ if i==1414 and kind==4 then return {{name="Zul'Farrak",mapID=SIM_ZF_MAP}} end
+ return {}
+end
+C_Map.GetMapArtLayers=function(m)return {{layerWidth=512,layerHeight=256,tileWidth=256,tileHeight=256,minScale=1,maxScale=1}} end
+C_Map.GetMapArtLayerTextures=function(m)return {m*10,m*10+1} end
+C_Map.GetMapWorldSize=function()return 3500,3000 end
+C_Map.HasUserWaypoint=function()return pin~=nil end
+C_Map.GetUserWaypoint=function()return pin end
+C_Map.SetUserWaypoint=function()writes=writes+1 end
+C_Map.ClearUserWaypoint=function()writes=writes+1 end
+C_SuperTrack={GetSuperTrackedQuestID=function()return native end,SetSuperTrackedQuestID=function()writes=writes+1 end}
+AcceptQuest=function()writes=writes+1 end
+C_QuestLog={
+ IsQuestFlaggedCompleted=function()return false end, -- deliberately stale after native turn-in event
+ IsOnQuest=function(id)for _,r in ipairs(held)do if r.questID==id then return true end end;return false end,
+ GetNumQuestLogEntries=function()return #held,#held end,
+ GetMaxNumQuestsCanAccept=function()return available end,
+ GetInfo=function(i)return held[i] end,
+ GetQuestRewardXP=function(q)return rewards[q] end,
+ GetQuestUiMapID=function()return 1446 end,
+ GetQuestsOnMap=function(m)mapQueries=mapQueries+1;return offers[m] or {} end,
+ GetNextWaypointForMap=function(id,m)if C_QuestLog.IsOnQuest(id) and m==1446 then return .74,.45 end end,
+ GetQuestObjectives=function(id)return objectives[id] end,
+ AddQuestWatch=function()writes=writes+1 end,
+}
+AT.db={enabled=true,questHUDEnabled=true}
+AT.HasPriorityWaypoint=function()return pin~=nil end
+AT.GetQuestHUDManualFocus=function()return 0 end
+AT.GetWalkingNavigationID=function()return native,"hud" end
+AT.FocusQuestFromWorldMap=function()writes=writes+1 end
+for _,s in ipairs({"DungeonCatalog","LevelGuideData","LevelGuideZoneRanges","LevelGuideGivers","ForeverQuestFacts","EverlootDrops","NQTDB",
+ "GuidedBatch","JourneyRecommendations","GuidedSequence","LevelGuideBatchView","LevelGuide"})do
+ assert(loadfile("NQT/"..s..".lua"))("NQT",AT)
+end
+local A,OLD=1469,86615
+map,level=1425,42
+maps[1425]={name="The Hinterlands",mapType=3}
+maps[1453]={name="Stormwind City",mapType=3}
+function GetLocale()return "enUS"end
+C_Map.GetAreaInfo=function(id)if id==47 or id==348 then return "The Hinterlands" end end
+C_QuestLog.GetQuestUiMapID=function()return 1425 end -- native may still expose the old objective chart
+C_QuestLog.GetNextWaypointForMap=function(q,m)if q==A and m==1425 then return .21,.54 end end
+C_QuestLog.GetLogIndexForQuestID=function(q)for i,r in ipairs(held)do if r.questID==q then return i end end end
+C_QuestLog.GetAllCompletedQuestIDs=function()return {} end
+local disabled=false
+C_QuestLog.IsQuestDisabledForSession=function(q)return q==OLD and disabled end
+local nativeWrites,waypointWrites=0,0
+C_SuperTrack.SetSuperTrackedQuestID=function(q)native=q;nativeWrites=nativeWrites+1 end
+C_Map.SetUserWaypoint=function()waypointWrites=waypointWrites+1 end
+C_Map.ClearUserWaypoint=function()waypointWrites=waypointWrites+1 end
+for _,s in ipairs({"ForeverVerifiedEndpoints","Quests","Walking"})do assert(loadfile("NQT/"..s..".lua"))("NQT",AT)end
+local finish=assert(AT.ForeverSupplementalTurnInReferences[A][1])
+assert(finish[1]==1453 and finish[5]==5384 and finish[6]==1 and finish[7]=="Brohann Caskbelly")
+local function rowInfo(q,v)
+ local d=assert(AT.ForeverLevelGuideQuests[q])
+ return {questID=q,title=d[9],level=d[2],isComplete=v}
+end
+local w,f
+local function open()
+ AT.ToggleLevelGuide();w=assert(env.NQTLevelGuide);f=w.batchView
+end
+local function row(q)
+ for _,r in ipairs(f.rows)do if r:IsShown() and r.info.id==q then return r end end
+end
+local function plan()
+ return AT.char.levelGuideBatchPilotRecords and AT.char.levelGuideBatchPilotRecords[guid]
+end
+local function click(b)
+ assert(b and b:IsShown() and b.scripts.OnClick,"missing visible button")
+ b.scripts.OnClick(b,"LeftButton")
+end
+local function event(e,a)
+ assert(w.events[e]);w.scripts.OnEvent(w,e,a);flush()
+end
+local function buildCensus()
+ local previous=mapQueries
+ local result=AT.BuildLevelGuide()
+ return result,mapQueries-previous
+end
+local function find(result,q)
+ for _,p in ipairs(result.places) do
+  for _,v in ipairs(p.quests)do if v.id==q then return v,p end end
+ end
+end
+held={rowInfo(A,false)}
+objectives[A]={{type="item",itemID=6287,numFulfilled=0,numRequired=1,text="Atal'ai Tablet Fragment: 0/1",finished=false}}
+offers[1425]={{questID=OLD,isQuestStart=true,startMapID=1425,x=.119,y=.468,questGiverName="Tove Redstone"}}
+open();assert(w.result.currentMap==1425 and f.nextQuest==A and row(OLD).info.status=="pick_up")
+click(f.start);assert(plan().map==1425 and #plan().ids==2)
+local original=plan()
+local _,queries=buildCensus()
+assert(queries>40)
+-- Movement and levelup preserve the original plan until an explicit rebuild.
+-- In Stormwind a real held quest reaches its ready phase, and the old
+-- unaccepted starter cannot be offered to this session now.
+map,level,disabled=1453,49,true
+held[1].isComplete=1
+objectives[A][1].numFulfilled,objectives[A][1].finished=1,true
+offers[1453]={{questID=A,isQuestStart=false,inProgress=false,uiMapID=1453,x=finish[2],y=finish[3]}}
+event("ZONE_CHANGED_NEW_AREA");event("PLAYER_LEVEL_UP",49);event("QUEST_LOG_UPDATE")
+assert(w.result.currentMap==1453 and w.result.level==49 and f.nextQuest==A and f.nextStatus=="turn_in")
+assert(row(OLD) and not row(OLD).info.actionable and plan()==original,"newly unavailable old offer cannot hijack the saved plan")
+local m,x,y,name,_,approx=AT.GetReadyQuestTurnInPoint(A,1453)
+assert(m==1453 and x==finish[2] and y==finish[3] and name==finish[7] and not approx)
+local result,now=buildCensus();local real,category=find(result,A)
+assert(category.map==1425 and real.journeyMap==1425 and real.status=="Turn in" and now==queries)
+local userPin={uiMapID=1453,position={GetXY=function()return .36,.63 end}};pin=userPin
+event("USER_WAYPOINT_UPDATED");assert(not f.trackNext:IsShown() and f.mapNext:IsShown() and nativeWrites==0)
+click(f.mapNext);assert(openToMap==1453 and pin==userPin and waypointWrites==0)
+assert(f.start:IsShown(),"a proven present-area hand-in cannot be rebuilt locally after moving from its objective zone")
+-- Contradictory native coordinate can give only an approximate map
+-- reference; that is not enough to enroll a new local step.
+offers[1453][1].x,offers[1453][1].y=.2,.2
+event("QUEST_POI_UPDATE");assert(not f.start:IsShown() and plan()==original)
+assert(select(6,AT.GetReadyQuestTurnInPoint(A,1453))==true)
+offers[1453][1].x,offers[1453][1].y=finish[2],finish[3]
+event("QUEST_POI_UPDATE");assert(f.start:IsShown() and plan()==original)
+click(f.start)
+assert(plan().map==1453 and #plan().ids==1 and plan().ids[1]==A and f.nextQuest==A)
+assert(f.nextRecord.journeyMap==1425 and f.nextRecord.journeyTurnInMap==1453 and not row(OLD))
+-- Retain the underlying browse category; no synthetic Stormwind catalog row.
+w.ShowJourneyAreaInBrowser(category)
+assert(not f:IsShown() and w.mode=="zones" and w.renderedPlaceID==category.id)
+-- Opening a new Journey in Stormwind also discovers the exact held hand-in.
+AT.ToggleLevelGuide()
+AT.char.levelGuideBatchPilotRecords[guid]=nil
+assert(loadfile("NQT/LevelGuide.lua"))("NQT",AT);open()
+assert(f.nextQuest==A and f.nextStatus=="turn_in" and f.start:IsShown() and not plan())
+click(f.start);assert(plan().map==1453 and plan().ids[1]==A)
+-- Original plan also retires a quest genuinely turned in away from its
+-- anchor without moving that anchor or promoting a stale old offer.
+AT.ToggleLevelGuide()
+AT.char.levelGuideBatchPilotRecords[guid]=original
+assert(loadfile("NQT/LevelGuide.lua"))("NQT",AT);open();assert(f.resume:IsShown())
+click(f.resume)
+local resumed=plan()
+assert(f.nextQuest==A and resumed.batch==original.batch and resumed.map==1425 and #resumed.ids==2)
+held={};offers[1453]={};event("QUEST_TURNED_IN",A);event("QUEST_LOG_UPDATE")
+assert(row(A).info.status=="turned_in" and not f.nextQuest and not f.start:IsShown() and plan()==resumed)
+assert(AT.char.levelGuideTurnIns[A] and pin==userPin and nativeWrites==0 and waypointWrites==0 and native==0)
+-- A different character opening its own journey does not inherit completion,
+-- old plan/anchor, or previous location. Represents independent character data.
+local priorCharacter=AT.char
+AT.ToggleLevelGuide()
+AT.char={}
+guid,level,map,pin="Player-123-5301",50,1446,nil
+held={rowInfo(8366,false)};offers={}
+C_QuestLog.GetQuestUiMapID=function()return 1446 end
+open();assert(f.nextQuest==8366 and f.nextStatus=="objectives" and not plan())
+assert(not AT.char.levelGuideTurnIns and priorCharacter.levelGuideTurnIns[A] and nativeWrites==0 and waypointWrites==0)
+print(("MEASURE: %d native map queries per new census, before and after cross-zone discovery"):format(queries))
+print("PASS moved + leveled actual 1469 hand-in and independent character startup: exact local preview/rebuild, old ineligible quest withheld, remote retirement, unchanged Browse, and no ownership writes")

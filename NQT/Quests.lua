@@ -1184,9 +1184,9 @@ function AT.GetReadyQuestTurnInArea(id)
     if row[4]==0 or row[4]==side then return row[1],row[2],row[3] end
 end
 
-function AT.GetReadyQuestTurnInPoint(id,viewMap)
+function AT.GetReadyQuestTurnInPoint(id,viewMap,lookup)
     if not completed(id) or call(Q.IsOnQuest,id)==false then return end
-    return resolveTurnInPoint(id,viewMap,true)
+    return resolveTurnInPoint(id,viewMap,true,lookup)
 end
 
 -- A routing backend compares all verified, currently available points on

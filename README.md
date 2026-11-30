@@ -38,6 +38,8 @@ Rank Quest displays the XP reward to the right of the quest name when the game r
 
 Open with the map-book icon in Rank Quest. **For You** ranks available leveling areas; **Zones** and **Dungeons** let you browse. Pick Solo, 2 players, or 3 players to adjust recommendations, and filter by Kill, Collect, Mixed, or Other. Select a quest to see objectives and highlight its known start on the guide map. **Track** sets a waypoint to a known start or highlights a recorded item-drop area. Scroll Location and Quests independently. Quest Details shows the recorded starter beneath the right-hand quest list. **NPC Icons** toggles service categories, all off by default, and shows counts for the displayed map. Coverage is not exhaustive.
 
+**Journey** is the default Level Guide view. Build or rebuild a saved plan for the current area. Journey shows confirmed pickups, active objective work and ready turn-ins, including a verified nearby hand-in for a quest from a different zone. Use **Track next** to route when a destination is verified, **Map** to inspect a location, or **Skip** to leave a step out. Clicking a quest in the game replaces a temporary Journey pickup route, not a pin you placed yourself. Journey never accepts or turns in a quest for you.
+
 ### Auto Macro
 
 - Place the **Auto Track** macro on an action bar and use that slot’s normal keybind. Save a selected mob or type an exact or partial name, then reuse it without editing the macro each time. Lock a manually entered name if you don’t want other selections to replace it.

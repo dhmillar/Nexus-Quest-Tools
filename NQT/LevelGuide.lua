@@ -652,6 +652,7 @@ local function chooseGiver(q,p,side,fallback)
     end
     return pickup
 end
+local readyJourneyReference
 function AT.BuildLevelGuide(playerLevel,size)
     local reported=safe(UnitLevel,"player")
     local level=positive(playerLevel) and min(60,floor(playerLevel)) or positive(reported) and min(60,floor(reported)) or 1
@@ -737,13 +738,18 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
         end
     end
+    local currentPOIs
+    local function capturePOIs(map,p)
+        local list=safe(Q and Q.GetQuestsOnMap,map)
+        if map==currentMap then currentPOIs=list end
+        pinStarts(list,p,false,map)
+    end
+    local function capturedPOIs(map) if map==currentMap then return currentPOIs end end
     for map,p in pairs(zones) do
-        pinStarts(safe(Q and Q.GetQuestsOnMap,map),p,false,map)
+        capturePOIs(map,p)
         pinStarts(safe(C_QuestLine and C_QuestLine.GetAvailableQuestLines,map),p,true,map)
     end
-    for map,p in pairs(dungeonMaps) do
-        pinStarts(safe(Q and Q.GetQuestsOnMap,map),p,false,map)
-    end
+    for map,p in pairs(dungeonMaps) do capturePOIs(map,p) end
     -- Only query the NPC offer list while its gossip window is actually
     -- open. Never cache a conversation or suppose an old catalog entry is
     -- a server offer; availability can change after acceptance or phasing.
@@ -1013,6 +1019,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if score.held and p.kind=="zone" then
                         local liveMap=field(h,"destination") or safe(Q and Q.GetQuestUiMapID,q,false)
                         score.journeyMap=outdoor(liveMap) or positive(liveMap) and zones[liveMap] and liveMap or p.map
+                        if status=="Turn in" and currentMap and p.map~=currentMap and score.journeyMap~=currentMap then
+                            -- Discover an exact hand-in in the present zone without
+                            -- changing the quest's objective map/Browse category.
+                            local m,x,y,exact=readyJourneyReference(q,currentMap,capturedPOIs)
+                            if exact and m==currentMap and validPoint(x,y) then score.journeyTurnInMap=m end
+                        end
                     else score.journeyMap=p.map end
                     -- An exact local start pin is usable even when the active
                     -- game does not name its actor. Browser lead pins remain separate.
@@ -1705,10 +1717,10 @@ local function outdoorForPlayer()
     local normalized=outdoor(raw)
     if normalized and safe(IsIndoors)~=true and safe(IsInInstance)~=true then return normalized end
 end
-local function readyJourneyReference(id,viewMap)
+readyJourneyReference=function(id,viewMap,lookup)
     local fn=AT.GetReadyQuestTurnInPoint
     if type(fn)~="function" then return end
-    local ok,m,x,y,_,_,approx=pcall(fn,id,viewMap)
+    local ok,m,x,y,_,_,approx=pcall(fn,id,viewMap,lookup)
     if ok and positive(m) then
         -- The sixth return marks a display-only reference, not a route
         -- endpoint. Non-readable or unexpected flags cannot authorize GPS.

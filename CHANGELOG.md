@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.535 - 2026-11-30
+
+- Find local Journey hand-ins for quests from other zones, restore two exact Hinterlands waypoint links, and add verified Zephras services and dungeon loot portraits.
+
 ## 1.5.534 - 2026-11-30
 
 - Add four exact loot-source portraits and enable a verified Redridge hand-in route when the client provides the required lower-floor position.
