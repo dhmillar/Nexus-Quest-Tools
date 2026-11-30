@@ -273,7 +273,9 @@ for _,name in ipairs({"Pet Bar","Show %","Extended range","Pet Bar width","Pet B
  petControls[#petControls+1]=control
 end
 selected(smart,petControls,{optionsByName["Hunter Deadzone"],blessings,stone})
-selected(hunter,{optionsByName["Hunter Deadzone"]},petControls)
+local petXP=assert(optionsByName["Pet XP Bar"])
+assert(petXP.point[3]>-429 and controlsByName["Pet XP Bar"]==petXP)
+selected(hunter,{optionsByName["Hunter Deadzone"],petXP},petControls)
 local bowPreview=assert(button("Preview / Move",optionsByName["Hunter Deadzone"].parent))
 local bow=false
 function AT.IsHunterDeadzonePreview()return bow end

@@ -367,7 +367,7 @@ local function buildPanel()
     local classNames={"Smart Buff","Hunter","Paladin","Warlock"}
     local classHelp={
         "Configure shared buff reminders, the Smart Buff macro, and pet health bars.",
-        "Set up the Hunter Deadzone warning.",
+        "Set up the Hunter Deadzone warning and optional pet XP bar.",
         "Choose blessing assignments for your Paladin.",
         "Choose a weapon-stone reminder for your Warlock.",
     }
@@ -485,7 +485,7 @@ local function buildPanel()
     setupButton(smartBuff,"Add",59,400,-259,function()savePetNames(true)end)
     setupButton(smartBuff,"Save list",91,468,-259,function()savePetNames(false)end)
 
-    card(hunter,-43,133,"Hunter tools")
+    card(hunter,-43,174,"Hunter tools")
     option(hunter, "hunterDeadzone", "Hunter Deadzone", -2,
         "Shows a crossed-out bow when your current enemy is in melee range during Hunter combat and Auto Shot is not in range.")
     deadzonePreviewButton = setupButton(hunter, "Preview / Move", 158, 397, -3, function()
@@ -497,6 +497,8 @@ local function buildPanel()
     deadzonePreviewHint = makeText(hunter, "GameFontDisableSmall", -32, "Drag the bow to move it, then click Done Moving.")
     deadzonePreviewHint:Hide()
     makeText(hunter,"GameFontHighlightSmall",-58,"In combat, hold Shift with the Smart Buff macro for Aspect of the Monkey.")
+    option(hunter, "hunterPetXP", "Pet XP Bar", -88,
+        "Shows a thin blue experience bar under your own Hunter pet's health bar. Requires Pet Bar under Smart Buff. Hides when no pet XP is available.")
     hunter:HookScript("OnHide",function()
         if AT.SetHunterDeadzonePreview then AT.SetHunterDeadzonePreview(false) end
     end)

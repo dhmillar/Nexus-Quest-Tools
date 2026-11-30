@@ -76,11 +76,12 @@ local function region()
         SetWidth=function()end,SetHeight=function()end,SetShadowOffset=function()end,GetFont=function()return "MockFont" end,SetFont=function()end,
         SetText=function(self,v)self.text=v end}
 end
-function CreateFrame(kind)
+function CreateFrame(kind,_,parent)
     created=created+1
     local f={events={},shown=true}
     function f:SetScript(k,fn)if k=="OnEvent" then self.onEvent=fn else self.onUpdate=fn end end
     function f:RegisterEvent(e)self.events[e]=true end
+    function f:UnregisterEvent(e)self.events[e]=nil end
     function f:RegisterUnitEvent(e,u)self.events[e]=u end
     function f:UnregisterAllEvents()self.events={} end
     function f:Hide()self.shown=false end
@@ -88,10 +89,16 @@ function CreateFrame(kind)
     function f:IsShown()return self.shown end
     if kind=="Frame" then watcher=f;return f end
     assert(kind=="StatusBar")
-    bar=f;f.parent=UIParent
+    if parent==UIParent then bar=f end
+    f.parent=parent
     f.SetFrameStrata=function()end
     f.SetSize=function(self,w,h)self.width,self.height=w,h end
-    f.SetPoint=function(self,point,owner,anchor,x,y)self.point={point,owner,anchor,x,y} end
+    f.SetHeight=function(self,h)self.height=h end
+    f.SetPoint=function(self,point,owner,anchor,x,y)
+        self.point={point,owner,anchor,x,y}
+        if point=="TOPLEFT" then self.left=self.point end
+        if point=="TOPRIGHT" then self.right=self.point end
+    end
     f.ClearAllPoints=function(self)self.point=nil end
     f.SetParent=function(self,o)self.parent=o end
     f.SetFrameLevel=function(self,v)self.level=v end
@@ -100,7 +107,7 @@ function CreateFrame(kind)
     f.SetStatusBarTexture=function(self,v)assert(v=="Interface\\Buttons\\WHITE8X8")end
     f.CreateTexture=region
     f.CreateFontString=region
-    f.SetStatusBarColor=function(self,r,g,b)self.red,self.green=r>g,g end
+    f.SetStatusBarColor=function(self,r,g,b)self.red,self.green,self.blue=r>g,g,b end
     f.SetValue=function(self,n)self.value=n end
     return f
 end
@@ -125,6 +132,43 @@ end
 assert(bar.height==8 and not bar.interactive and bar.range[1]==0 and bar.range[2]==100)
 assert(watcher.events.UNIT_HEALTH=="pet" and watcher.events.UNIT_PET=="player" and watcher.events.UNIT_NAME_UPDATE=="pet")
 assert(bar.petName.text=="Ember" and bar.petName.point[1]=="BOTTOM" and bar.petName.point[2]==bar and bar.petName.point[3]=="TOP")
+-- Optional XP belongs to the player's hunter pet and shares the health bar's anchor.
+local class,currentXP,nextXP,xpReads="HUNTER",0,100,0
+function UnitClass(u) assert(u=="player");return "Localized class",class end
+function GetPetExperience() xpReads=xpReads+1;return currentXP,nextXP end
+AT.RefreshPetBar()
+assert(not bar.xp and xpReads==0 and not watcher.events.UNIT_PET_EXPERIENCE)
+AT.db.hunterPetXP=true
+AT.RefreshPetBar()
+local xp=assert(bar.xp)
+assert(xp.shown and xp.parent==bar and xp.blue==1 and not xp.interactive and xp.height==3)
+assert(xp.left[2]==bar and xp.left[3]=="BOTTOMLEFT" and xp.right[3]=="BOTTOMRIGHT" and xp.left[5]==-2)
+assert(watcher.events.UNIT_PET_EXPERIENCE and xp.range[2]==100 and xp.value==0)
+currentXP=75
+watcher.onEvent(watcher,"UNIT_PET_EXPERIENCE","player")
+assert(xp.value==75 and xp.shown and bar.value==100)
+currentXP,nextXP=5,200
+watcher.onEvent(watcher,"UNIT_PET_EXPERIENCE","pet")
+assert(xp.value==5 and xp.range[2]==200)
+nextXP=0
+watcher.onEvent(watcher,"UNIT_PET_EXPERIENCE","pet")
+assert(not xp.shown and bar.shown,"unavailable XP must not hide health")
+nextXP=300
+watcher.onEvent(watcher,"UNIT_PET","player")
+assert(xp.shown and xp.range[2]==300)
+watcher.onEvent(watcher,"NAME_PLATE_UNIT_REMOVED",ownership)
+assert(not bar.shown and not xp.shown)
+watcher.onEvent(watcher,"NAME_PLATE_UNIT_ADDED",ownership)
+assert(bar.shown and xp.shown)
+class="WARLOCK"
+AT.RefreshPetBar()
+assert(not xp.shown and bar.shown and not watcher.events.UNIT_PET_EXPERIENCE)
+class="HUNTER"
+AT.RefreshPetBar()
+assert(xp.shown)
+AT.db.hunterPetXP=false
+AT.RefreshPetBar()
+assert(not xp.shown and not watcher.events.UNIT_PET_EXPERIENCE)
 -- Enter combat with a healthy replacement, then simulate stock fades
 -- without any pet health/name event. Neither stock layer should leak.
 combat=true
@@ -168,7 +212,7 @@ sample.present=false
 watcher.onEvent(watcher,"UNIT_PET","player");assert(not bar.shown and cv.nameplateShowFriendlyPlayerPets=="0" and other.UnitFrame.a==.72 and mine.unitFramePlater.a==1)
 assert(mine.ActorNameSpecial.a==.91 and mine.ActorTitleSpecial.a==.88 and mine.unitName.a==.93,"restore original font alpha on dismissal")
 sample.present=true
-watcher.onEvent(watcher,"UNIT_PET","player");assert(bar.shown and created==2)
+watcher.onEvent(watcher,"UNIT_PET","player");assert(bar.shown and created==3)
 watcher.onEvent(watcher,"NAME_PLATE_UNIT_REMOVED","nameplate7")
 assert(not bar.shown and bar.parent==UIParent and bar.point==nil,"no stale frame after native removal")
 direct=nil;listed={other}

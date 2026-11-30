@@ -3,6 +3,7 @@ local bar,events,listening,anchoredPlate,anchoredToken
 local tokenHint,removedPlate,recheck,bootstrapGeneration,cvarRetried
 local healthColorCurve,renderStatus,followElapsed,healthElapsed
 local refreshOwnHealth,ownHealthReady
+local xpListening=false
 local masked={}
 local stockHooks=setmetatable({},{__mode="k"})
 local confirmedToken
@@ -233,6 +234,7 @@ end
 local function detach()
     restorePetLabels()
     if not bar then return end
+    if bar.xp then bar.xp:Hide() end
     bar:Hide()
     if anchoredPlate then
         bar:ClearAllPoints()
@@ -273,6 +275,39 @@ local function createBar()
     bar.petName=name
     bar:Hide()
     return bar
+end
+local function wantsPetXP()
+    if AT.db.hunterPetXP~=true or type(GetPetExperience)~="function" or type(UnitClass)~="function" then return false end
+    local ok,_,class=pcall(UnitClass,"player")
+    return ok and (not issecretvalue or not issecretvalue(class)) and class=="HUNTER"
+end
+local function refreshPetXP()
+    if not bar then return end
+    local xp=bar.xp
+    local ok,current,needed
+    if xpListening and anchoredPlate then ok,current,needed=pcall(GetPetExperience) end
+    if not ok or (issecretvalue and (issecretvalue(current) or issecretvalue(needed)))
+        or type(current)~="number" or type(needed)~="number"
+        or not finite(current) or not finite(needed) or current<0 or needed<=0 then
+        if xp then xp:Hide() end
+        return
+    end
+    if not xp then
+        xp=CreateFrame("StatusBar",nil,bar)
+        xp:SetPoint("TOPLEFT",bar,"BOTTOMLEFT",0,-2)
+        xp:SetPoint("TOPRIGHT",bar,"BOTTOMRIGHT",0,-2)
+        xp:SetHeight(3)
+        xp:EnableMouse(false)
+        xp:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+        xp:SetStatusBarColor(.19,.60,1)
+        local bg=xp:CreateTexture(nil,"BACKGROUND")
+        bg:SetAllPoints(xp)
+        bg:SetColorTexture(.04,.10,.20,.92)
+        bar.xp=xp
+    end
+    xp:SetMinMaxValues(0,needed)
+    xp:SetValue(math.min(current,needed))
+    xp:Show()
 end
 local function screenAnchor(plate,display)
     display=display or bar
@@ -648,6 +683,8 @@ local function petEvent(_,event,unit)
             detach()
             if not outdoor() then AT.RefreshPetBar() end
         end
+    elseif event=="UNIT_PET_EXPERIENCE" then
+        refreshPetXP()
     elseif event=="PLAYER_ENTERING_WORLD" or event=="UNIT_PET" and unit=="player" then
         tokenHint,removedPlate,cvarRetried=nil,nil,nil
         detach()
@@ -663,6 +700,12 @@ function AT.RefreshPetBar()
     if not events or writing then return end
     local addonEnabled=AT.db and AT.db.enabled~=false
     local enabled=addonEnabled and AT.db.petBarEnabled==true
+    local wantXP=enabled and wantsPetXP() or false
+    if wantXP~=xpListening then
+        xpListening=wantXP
+        if wantXP then events:RegisterEvent("UNIT_PET_EXPERIENCE")
+        else events:UnregisterEvent("UNIT_PET_EXPERIENCE");if bar and bar.xp then bar.xp:Hide() end end
+    end
     namesWanted=nameList(addonEnabled and AT.db.petBarFriendlyNames)
     local named=next(namesWanted)~=nil and C_NamePlate~=nil
     -- The native pet category is not a substitute for an inaccessible
@@ -706,6 +749,7 @@ function AT.RefreshPetBar()
         bar=made
     end
     if not bindToPlate(plate,token) then renderStatus="could not position the bar";return end
+    refreshPetXP()
     if not refreshOwnHealth() then
         bar:Hide()
         restorePetLabels()

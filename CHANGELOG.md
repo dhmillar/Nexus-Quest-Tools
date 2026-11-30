@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.504 - 2026-11-30
+
+- Add an optional blue Hunter pet XP bar beneath Pet Bar (Classes > Hunter, off by default).
+
 ## 1.5.503 - 2026-11-29
 
 - Use a green refresh icon with a 15 percent open ring and a larger arrowhead for Resume Auto.

@@ -43,6 +43,7 @@ local defaults = {
     petBarFriendlyNames = "",
     petBarExtendedRange = false,
     petBarShowPercent = true,
+    hunterPetXP = false,
     petBarWidth = 74,
     petBarHeight = 8,
     hunterDeadzoneX = 0,
