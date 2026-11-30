@@ -252,3 +252,7 @@ Two Desolace-Shen'dralas dry mountain crossings and 26 local links restore 112 e
 ### Southern Eastern Kingdoms exact dry pin links (1.5.615)
 
 Twelve exact cross-zone paths and 26 local ones restore 152 previously blank both-map cases over both directions and factions. Deadwind and other unproved charts remain excluded. See [route evidence](southern-eastern-kingdoms-native-pins-615.md).
+
+### Kalimdor marsh and highland links (1.5.616)
+
+A Dustwallow-Barrens dry ridge crossing and 35 local links restore 144 exact cases on both maps, in both directions and for both factions. No general chart enablement or unverified wet/interior links. See [route evidence](kalimdor-marsh-highlands-native-pins-616.md).

@@ -640,6 +640,25 @@ do
     assert(not carcass.objectives[1].text:find("%%"))
     assert(not carcass.objectiveMobHits[1] or not carcass.objectiveMobHits[1].shown)
     dest[4290]=nil
+    entries[5]={questID=1667,title="Dead-tooth Jack"}
+    dest[1667]=1
+    C_QuestLog.GetQuestObjectives=function(q)
+        if q==1667 then return {
+            {type="item",objectiveID=381721,itemID=6782,numRequired=1,text="Marshal Haggard's Badge: 0/1"},
+            {type="item",itemID=6783,numRequired=1,text="Dead-tooth's Key: 0/1"}
+        } end
+        return priorObjectives(q)
+    end
+    AT.RefreshQuestHUD()
+    local badge=assert(find("Dead-tooth Jack"))
+    assert(badge.objectives[1].text:find("Loot: Dead-tooth's Strongbox",1,true),"Badge must identify the true chest source")
+    assert(not badge.objectives[1].text:find("%%"))
+    assert(not badge.objectives[2].text:find("Strongbox",1,true),"Do not assign chest source to the prerequisite key")
+    local name,object=source.GetQuestLootObjectName(1667,6782)
+    assert(name=="Dead-tooth's Strongbox" and object==85563)
+    assert(not source.GetQuestLootObjectName(1666,6782))
+    assert(not source.GetQuestLootObjectName(1667,6783))
+    dest[1667]=nil
     entries[5]=visited;dest[99130]=nil
 
     AT.NQTDB,GetLocale,C_QuestLog.GetQuestObjectives=priorDB,priorLocale,priorObjectives

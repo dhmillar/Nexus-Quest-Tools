@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.616 - 2026-11-30
+
+- Journey keeps a pickup waiting if the quest log is full, even when the game count briefly lags behind the visible rows.
+- A dry Dustwallow-Barrens ridge crossing and 35 local Kalimdor links now draw on both maps in both directions for both factions.
+- Dead-tooth Jack now identifies the strongbox as the source of Marshal Haggard's Badge. The separate key is unchanged.
+
 ## 1.5.615 - 2026-11-30
 
 - Journey now refreshes a stale Build or Rebuild button after you change zones or characters. A fresh click is required before it changes a saved plan.

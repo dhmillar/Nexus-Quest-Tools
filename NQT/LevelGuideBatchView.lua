@@ -48,6 +48,8 @@ local function questlogSlots(Q,snapshot)
     end
     if logCount(n) then
         local pending,listed=snapshot and snapshot.pendingLogSlots,snapshot and snapshot.listedQuestCount
+        -- Exact disjoint rows can catch up before the aggregate does.
+        if logCount(listed) then n=math.max(n,listed) end
         if logCount(pending) and pending>0 and logCount(listed) then
             -- The aggregate may already include pending IDs. Only the exact
             -- listed IDs and unlisted accepted holds are provably disjoint.

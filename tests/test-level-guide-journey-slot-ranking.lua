@@ -194,9 +194,12 @@ available=2 -- unchanged cap across progression; old ready item and held work oc
 held={entry(LEAD,1),entry(HELD,false)};offers[1434]={offer(OLD)}
 progress(0)
 rewards[LEAD],rewards[HELD],rewards[OLD],rewards[NEXT]=4400,7200,3600,6500 -- simulated native reward API, not published awards
+local normalQuestCount=C_QuestLog.GetNumQuestLogEntries
+C_QuestLog.GetNumQuestLogEntries=function()return #held,1 end -- cold login, no accepted ledger
 AT.ToggleLevelGuide();w=assert(env.NQTLevelGuide);f=w.batchView;area=f.areaPicker
 assert(f.nextQuest==LEAD and row(OLD).info.status=="waiting_for_space" and not row(NEXT))
 assert(row(HELD).record.kills==10 and row(HELD).record.exactXP==7200)
+C_QuestLog.GetNumQuestLogEntries=normalQuestCount
 click(f.start);local initial=saved()
 assert(#initial.ids==3)
 held={entry(HELD,false)};event("QUEST_TURNED_IN",LEAD)
@@ -251,6 +254,19 @@ assert(row(NEXT).info.status=="objectives" and row(OLD).info.status=="waiting_fo
 noWrites()
 print("PASS actual Stranglethorn chain and lvl40→41 held progress/XP: one slot schedules one ranked ready pickup; separate held, skip, read-only, accepted phases")
 
+-- The exact visible quest rows have caught up, but the aggregate can lag
+-- behind the rows. These already occupied slots must not be offered twice.
+local nativeCount=C_QuestLog.GetNumQuestLogEntries
+C_QuestLog.GetNumQuestLogEntries=function()return #held,1 end
+event("QUEST_LOG_UPDATE")
+assert(row(OLD).info.status=="waiting_for_space" and not row(OLD).track:IsShown(),
+ "stale native aggregate reopened an occupied slot despite two exact log rows")
+held={entry(HELD,false)};event("QUEST_LOG_UPDATE")
+assert(row(OLD).info.status=="pick_up","a genuinely freed slot must permit the existing pickup")
+C_QuestLog.GetNumQuestLogEntries=nativeCount
+held={entry(HELD,false),entry(NEXT,false)};event("QUEST_LOG_UPDATE")
+noWrites()
+print("PASS exact logged occupants override stale aggregate without preventing genuinely freed slots")
 -- The live client can disable an already held quest without removing it
 -- from the log. Preserve the saved row, never suggest or track it.
 local disabled

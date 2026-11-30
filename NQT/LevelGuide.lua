@@ -1096,13 +1096,13 @@ function AT.BuildLevelGuide(playerLevel,size)
     local maxEntries=safe(Q and Q.GetNumQuestLogEntries)
     if not number(maxEntries) then maxEntries=safe(_G.GetNumQuestLogEntries) end
     local accepted=characterAcceptances()
-    local listedQuestIDs,listedQuestCount=next(accepted) and {} or nil,0
+    local listedQuestIDs,listedQuestCount={},0
     if positive(maxEntries) then
         for i=1,min(512,maxEntries) do
             local v=safe(Q and Q.GetInfo,i);local q=field(v,"questID")
             -- Hidden quests can contribute to the native occupied count. Do
             -- not reserve the same ID again merely because it is not shown.
-            if listedQuestIDs and positive(q) and q==floor(q) and plain(v.isHeader)
+            if positive(q) and q==floor(q) and plain(v.isHeader)
                 and field(v,"isHeader")~=true and not listedQuestIDs[q] then
                 listedQuestIDs[q],listedQuestCount=true,listedQuestCount+1
             end
