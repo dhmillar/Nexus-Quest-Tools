@@ -648,6 +648,43 @@ do
     print("PASS exact named object loot sources on matching Rank Quest rows without percentages")
 end
 do
+    local q,item=86616,279225
+    local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local drop,display,object,target=AT.GetQuestDropMobNames,AT.GetQuestMobDisplayID,AT.GetQuestLootObjectName,AT.SetQuestMobTarget
+    local resolved={}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",resolved) end
+    GetLocale=function()return "enUS" end
+    AT.GetQuestDropMobNames,AT.GetQuestMobDisplayID,AT.GetQuestLootObjectName=resolved.GetQuestDropMobNames,resolved.GetQuestMobDisplayID,resolved.GetQuestLootObjectName
+    local name
+    AT.SetQuestMobTarget=function(t) name=t;return true end
+    entries[5]={questID=q,title="Repurposed Totems"};dest[q]=1
+    local done=false
+    C_QuestLog.GetQuestObjectives=function(id)
+        if id==q then return {{type="item",objectiveID=476742,itemID=item,numRequired=12,finished=done,text="Vilebranch Totem: 3/12"}} end
+        return orig(id)
+    end
+    AT.RefreshQuestHUD()
+    local row=assert(find("Repurposed Totems"))
+    local lhs=row.objectives[1].text
+    local icons=row.objectiveMobIcons or {}
+    assert(lhs:find("Vilebranch Totem: 3/12",1,true) and not lhs:find("%%"))
+    if NQT_TEST_VILE_BEFORE then assert(not lhs:find("Also loot",1,true) and not (icons[1] and icons[1].shown))
+    else
+        assert(lhs:find("Also loot object",1,true))
+        local id
+        name,id=resolved.GetQuestLootObjectName(q,item);assert(name=="Vilebranch Totem" and id==669105);name=nil
+        assert(icons[1].shown and icons[1].displayID==6535 and icons[1].mobName=="Vilebranch Soothsayer")
+        icons[1].scripts.OnClick(icons[1],"LeftButton");assert(name=="Vilebranch Soothsayer")
+    end
+    done=true;AT.RefreshQuestHUD();assert(not row.objectives[1].text:find("Also loot",1,true))
+    assert(not resolved.GetQuestLootObjectName(q,9472) and not resolved.GetQuestDropMobNames(item,2994))
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,d
+    AT.GetQuestDropMobNames,AT.GetQuestMobDisplayID,AT.GetQuestLootObjectName,AT.SetQuestMobTarget=drop,display,object,target
+    AT.RefreshQuestHUD()
+    print("PASS Repurposed Totems renders both verified sources, only actor clickable, no rate")
+end
+
+do
     local orig,loc,click=C_QuestLog.GetQuestObjectives,GetLocale,AT.SetQuestMobTarget
     local itemInfo=GetQuestLogSpecialItemInfo
     local used=entries[5]

@@ -193,6 +193,7 @@ local function find(result,q)
  end
 end
 held={rowInfo(A,false)}
+rewards[A]=4550 -- simulated native payout, not a claim about the real award
 objectives[A]={{type="item",itemID=6287,numFulfilled=0,numRequired=1,text="Atal'ai Tablet Fragment: 0/1",finished=false}}
 offers[1425]={{questID=OLD,isQuestStart=true,startMapID=1425,x=.119,y=.468,questGiverName="Tove Redstone"}}
 open();assert(w.result.currentMap==1425 and f.nextQuest==A and row(OLD).info.status=="pick_up")
@@ -212,6 +213,36 @@ assert(w.result.currentMap==1453 and w.result.level==49 and f.nextQuest==A and f
 assert(row(OLD) and not row(OLD).info.actionable and plan()==original,"newly unavailable old offer cannot hijack the saved plan")
 local m,x,y,name,_,approx=AT.GetReadyQuestTurnInPoint(A,1453)
 assert(m==1453 and x==finish[2] and y==finish[3] and name==finish[7] and not approx)
+local function bestArea(id)
+ for _,v in ipairs(f.areaPicker.rows)do if v:IsShown() and v.item and v.item.id==id then return v end end
+end
+local function areaControl(caption)
+ for _,widget in ipairs(frames)do
+  if widget.parent==f.areaPicker and widget.caption and widget.caption:GetText()==caption and widget:IsShown() then return widget end
+ end
+end
+local beforeAreas=mapQueries
+click(f.bestAreas)
+local whereReady=bestArea("zone:1453")
+assert(whereReady and whereReady.item.counts.turn_in==1 and whereReady.item.verified==4550
+ and whereReady.item.confirmed==1 and whereReady.item.rows[1].id==A,
+ "Best Areas must give the currently verified Stormwind hand-in its ready count and XP, not its old objective area")
+local priorArea=bestArea("zone:1425")
+assert(not priorArea or priorArea.item.verified==0,"known hand-in XP must not count twice")
+click(whereReady.preview)
+assert(bestArea(A).item.action=="turn_in" and bestArea(A).item.xpConfidence=="verified")
+click(areaControl("All areas"))
+assert(mapQueries==beforeAreas and nativeWrites==0 and waypointWrites==0)
+local beforeParty=mapQueries
+click(w.partyChoice);click(w.group[2]);flush()
+assert(w.result.size==2 and bestArea("zone:1453").item.verified==4550 and mapQueries-beforeParty==queries,
+ "party pace recomputes one ordinary census and cannot move or erase known local hand-in XP")
+rewards[A]=nil;event("QUEST_DATA_LOAD_RESULT",A)
+local estimate=bestArea("zone:1453").item
+assert(estimate.counts.turn_in==1 and estimate.verified==0 and (estimate.estimated>0 or estimate.unknownXP==1),
+ "unavailable native reward stays estimated or unknown; geography must not invent verified XP")
+rewards[A]=4550;event("QUEST_DATA_LOAD_RESULT",A)
+click(areaControl("Journey"))
 local result,now=buildCensus();local real,category=find(result,A)
 assert(category.map==1425 and real.journeyMap==1425 and real.status=="Turn in" and now==queries)
 local userPin={uiMapID=1453,position={GetXY=function()return .36,.63 end}};pin=userPin
@@ -223,6 +254,13 @@ assert(f.start:IsShown(),"a proven present-area hand-in cannot be rebuilt locall
 offers[1453][1].x,offers[1453][1].y=.2,.2
 event("QUEST_POI_UPDATE");assert(not f.start:IsShown() and plan()==original)
 assert(select(6,AT.GetReadyQuestTurnInPoint(A,1453))==true)
+local beforeApprox=mapQueries
+click(f.bestAreas)
+local notExact=bestArea("zone:1453")
+assert(not notExact or notExact.item.counts.turn_in==0,
+ "an approximate conflicting turn-in must not claim actionable XP at a new location")
+assert(mapQueries==beforeApprox and pin==userPin and nativeWrites==0 and waypointWrites==0)
+click(areaControl("Journey"))
 offers[1453][1].x,offers[1453][1].y=finish[2],finish[3]
 event("QUEST_POI_UPDATE");assert(f.start:IsShown() and plan()==original)
 click(f.start)

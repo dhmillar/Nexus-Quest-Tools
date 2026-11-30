@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.547 - 2026-11-30
+
+- Credit verified turn-ins in the correct Best Areas ranking, add Feralas pin crossings and Stranglethorn hunt routes, and fill gaps in Valanaar services and Vilebranch Totem sources.
+
 ## 1.5.546 - 2026-11-30
 
 - Keep verified Journey chains on track after a mid-chain first open, add two verified Stonetalon pin crossings, and restore two quest portraits and the Ratchet Engineering trainer.

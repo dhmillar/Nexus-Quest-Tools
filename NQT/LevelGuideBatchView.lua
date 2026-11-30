@@ -158,10 +158,13 @@ local function bestAreas(w,dungeons)
     local places=w.result.places or {}
     local areas,placesByID={},{}
     for _,p in ipairs(places) do placesByID[p.id]=p end
+    local localArea=placesByID[currentPlace]
+    local localTurnIns=localArea and localArea.kind=="zone" and localArea.map==currentMap
+        and w.result.readyTurnInsHere
     for _,place in ipairs(places) do
         if id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
             local quests,signals,lead={}, {},0
-            for _,q in ipairs(place.quests or {}) do
+            local function add(q)
                 -- Gray/no-XP or out-of-band held work remains in Journey and
                 -- manual Browse, not in this eligible XP ranking.
                 if id(q.id) and q.fits and not q.lowXP then
@@ -182,6 +185,14 @@ local function bestAreas(w,dungeons)
                         end
                     elseif q.status=="Recorded start" and not q.confirmed then lead=lead+1 end
                 end
+            end
+            -- Attribute verified local turn-ins once, without touching the
+            -- original Browse category or promoting approximate references.
+            if localTurnIns and place==localArea then
+                for _,q in pairs(localTurnIns) do add(q) end
+            end
+            for _,q in ipairs(place.quests or {}) do
+                if not (localTurnIns and place.kind=="zone" and localTurnIns[q.id]) then add(q) end
             end
             if #quests>0 or lead>0 then
                 local result=read(build,{places={{id=place.id,map=place.map,kind=place.kind,name=place.name,quests=quests}}},{

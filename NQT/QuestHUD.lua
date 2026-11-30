@@ -1924,7 +1924,14 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                     end
                 elseif findNpc then addObjectiveWithNPC(label,findNpc,findId,findDisplay,nil,done,objectiveIndex,objectiveAction)
                 elseif kill then addObjectiveWithMobs(bullet..label,{kill},done,nil,killNpc)
-                elseif names and #names>0 then addObjectiveWithMobs(bullet..label,names,done,item)
+                elseif names and #names>0 then
+                    -- A sourced collection can have both a clickable creature and a real world object.
+                    local object=not done and call(AT.GetQuestLootObjectName,row.id,item)
+                    if is(object,"string") and object~="" then
+                        local detail=label:find(object,1,true) and "Also loot object" or "Also loot: "..object
+                        label=label.."  |cff9bd6d4"..detail.."|r"
+                    end
+                    addObjectiveWithMobs(bullet..label,names,done,item)
                 elseif done then add(bullet..label,0,.64,.78,.68)
                 else
                     local object=call(AT.GetQuestLootObjectName,row.id,item)

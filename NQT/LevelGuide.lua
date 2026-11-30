@@ -1203,6 +1203,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
     end
     local ratio=relativeSum>0 and exactSum/relativeSum
+    local readyTurnInsHere={}
     for _,p in ipairs(places) do
         p.count,p.leads,p.xpPotential,p.score,p.available=0,0,0,0,0
         p.exactXP,p.xpKnown,p.progressCount=0,0,0
@@ -1227,6 +1228,9 @@ function AT.BuildLevelGuide(playerLevel,size)
             if q.confirmed and q.held and not q.fits then p.progressCount=p.progressCount+1 end
             if q.fits then
                 if q.confirmed then
+                    -- Best Areas may credit this independently verified
+                    -- hand-in to the current chart, not its objective zone.
+                    if q.held and currentMap and q.journeyTurnInMap==currentMap then readyTurnInsHere[q.id]=q end
                     p.count=p.count+1
                     if q.status=="Pick up" then p.available=p.available+1 end
                     p.mix[q.kind]=p.mix[q.kind]+1
@@ -1252,7 +1256,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         return a.name<b.name
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
-        completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending}
+        completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere}
 end
 
 

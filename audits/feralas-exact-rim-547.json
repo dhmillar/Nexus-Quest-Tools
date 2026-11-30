@@ -1,0 +1,940 @@
+{
+ "build": "1.60.1.71139",
+ "wholeProofSHA256": "55F5E031279A972E1593C988FA439394AFB350259281F8E5F9FF1C5BD7653D7B",
+ "records": [
+  {
+   "name": "ash7497-0-out",
+   "w": 1,
+   "m": 1444,
+   "n": 1444,
+   "origin": [
+    -4477.611940298508,
+    1858.7064676616915,
+    116
+   ],
+   "target": [
+    -4485.572139303483,
+    1842.7860696517414
+   ],
+   "straight": 17.799546089550372,
+   "aCoarse": {
+    "kind": "dryCell",
+    "g": 7497,
+    "h": 116
+   },
+   "bCoarse": {
+    "kind": "dryCell",
+    "g": 5422,
+    "h": 106
+   },
+   "margin": 150,
+   "maxGrade": 45,
+   "allFourCornerEdges": true,
+   "visited": 19,
+   "queued": 29,
+   "boundaryExits": 0,
+   "atlasGaps": [],
+   "diagonal": true,
+   "state": "proved",
+   "path": [
+    {
+     "p": [
+      -4478.125,
+      1859.375
+     ],
+     "z": 115.6270751953125,
+     "deg": null,
+     "anchor": {
+      "p": [
+       -4477.611940298508,
+       1858.7064676616915
+      ],
+      "g": 7497,
+      "h": 116,
+      "c": [
+       -563,
+       233
+      ]
+     },
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 25987,
+     "sourceCellSlope": 30
+    },
+    {
+     "p": [
+      -4480.208333333332,
+      1857.291666666666
+     ],
+     "z": 114.95121765136719,
+     "deg": 12.919764719183057,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26244,
+     "sourceCellSlope": 44
+    },
+    {
+     "p": [
+      -4482.291666666668,
+      1855.208333333334
+     ],
+     "z": 113.40857696533203,
+     "deg": 27.636087231542266,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26501,
+     "sourceCellSlope": 48
+    },
+    {
+     "p": [
+      -4484.375,
+      1853.125
+     ],
+     "z": 110.55891418457031,
+     "deg": 44.04499610641341,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26758,
+     "sourceCellSlope": 42
+    },
+    {
+     "p": [
+      -4484.375,
+      1851.041666666666
+     ],
+     "z": 109.1927261352539,
+     "deg": 33.25567109348621,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26759,
+     "sourceCellSlope": 41
+    },
+    {
+     "p": [
+      -4484.375,
+      1848.958333333334
+     ],
+     "z": 107.82672119140625,
+     "deg": 33.25214952505849,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26760,
+     "sourceCellSlope": 31
+    },
+    {
+     "p": [
+      -4486.458333333332,
+      1846.875
+     ],
+     "z": 106.10763549804688,
+     "deg": 30.26257980481048,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27017,
+     "sourceCellSlope": 25
+    },
+    {
+     "p": [
+      -4486.458333333332,
+      1844.791666666666
+     ],
+     "z": 105.50796508789062,
+     "deg": 16.05803006296224,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27018,
+     "sourceCellSlope": 25
+    },
+    {
+     "p": [
+      -4486.458333333332,
+      1842.708333333334
+     ],
+     "z": 105.3323745727539,
+     "deg": 4.817699511327565,
+     "anchor": {
+      "p": [
+       -4485.572139303483,
+       1842.7860696517414
+      ],
+      "g": 5422,
+      "h": 106,
+      "c": [
+       -564,
+       231
+      ]
+     },
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27019,
+     "sourceCellSlope": 16
+    }
+   ],
+   "fineYards": 20.118446353109125,
+   "components": [
+    7497,
+    5422
+   ]
+  },
+  {
+   "name": "ash7497-0-back",
+   "w": 1,
+   "m": 1444,
+   "n": 1444,
+   "origin": [
+    -4485.572139303483,
+    1842.7860696517414,
+    106
+   ],
+   "target": [
+    -4477.611940298508,
+    1858.7064676616915
+   ],
+   "straight": 17.799546089550372,
+   "aCoarse": {
+    "kind": "dryCell",
+    "g": 5422,
+    "h": 106
+   },
+   "bCoarse": {
+    "kind": "dryCell",
+    "g": 7497,
+    "h": 116
+   },
+   "margin": 150,
+   "maxGrade": 45,
+   "allFourCornerEdges": true,
+   "visited": 15,
+   "queued": 28,
+   "boundaryExits": 0,
+   "atlasGaps": [],
+   "diagonal": true,
+   "state": "proved",
+   "path": [
+    {
+     "p": [
+      -4486.458333333332,
+      1842.708333333334
+     ],
+     "z": 105.3323745727539,
+     "deg": null,
+     "anchor": {
+      "p": [
+       -4485.572139303483,
+       1842.7860696517414
+      ],
+      "g": 5422,
+      "h": 106,
+      "c": [
+       -564,
+       231
+      ]
+     },
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27019,
+     "sourceCellSlope": 16
+    },
+    {
+     "p": [
+      -4484.375,
+      1844.791666666666
+     ],
+     "z": 105.76007080078125,
+     "deg": 8.25964128849653,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26762,
+     "sourceCellSlope": 8
+    },
+    {
+     "p": [
+      -4484.375,
+      1846.875
+     ],
+     "z": 106.79327392578125,
+     "deg": 26.378537466631673,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26761,
+     "sourceCellSlope": 31
+    },
+    {
+     "p": [
+      -4484.375,
+      1848.958333333334
+     ],
+     "z": 107.82672119140625,
+     "deg": 26.383926137436394,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26760,
+     "sourceCellSlope": 31
+    },
+    {
+     "p": [
+      -4484.375,
+      1851.041666666666
+     ],
+     "z": 109.1927261352539,
+     "deg": 33.25214952505849,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26759,
+     "sourceCellSlope": 41
+    },
+    {
+     "p": [
+      -4484.375,
+      1853.125
+     ],
+     "z": 110.55891418457031,
+     "deg": 33.25567109348621,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26758,
+     "sourceCellSlope": 42
+    },
+    {
+     "p": [
+      -4482.291666666668,
+      1855.208333333334
+     ],
+     "z": 113.40857696533203,
+     "deg": 44.04499610641341,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26501,
+     "sourceCellSlope": 48
+    },
+    {
+     "p": [
+      -4480.208333333332,
+      1857.291666666666
+     ],
+     "z": 114.95121765136719,
+     "deg": 27.636087231542266,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26244,
+     "sourceCellSlope": 44
+    },
+    {
+     "p": [
+      -4478.125,
+      1859.375
+     ],
+     "z": 115.6270751953125,
+     "deg": 12.919764719183057,
+     "anchor": {
+      "p": [
+       -4477.611940298508,
+       1858.7064676616915
+      ],
+      "g": 7497,
+      "h": 116,
+      "c": [
+       -563,
+       233
+      ]
+     },
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 25987,
+     "sourceCellSlope": 30
+    }
+   ],
+   "fineYards": 20.118446353109128,
+   "components": [
+    5422,
+    7497
+   ]
+  },
+  {
+   "name": "ash7497-1-out",
+   "w": 1,
+   "m": 1444,
+   "n": 1444,
+   "origin": [
+    -4485.572139303483,
+    1866.6666666666667,
+    114
+   ],
+   "target": [
+    -4485.572139303483,
+    1842.7860696517414
+   ],
+   "straight": 23.880597014925343,
+   "aCoarse": {
+    "kind": "dryCell",
+    "g": 7497,
+    "h": 114
+   },
+   "bCoarse": {
+    "kind": "dryCell",
+    "g": 5422,
+    "h": 106
+   },
+   "margin": 150,
+   "maxGrade": 45,
+   "allFourCornerEdges": true,
+   "visited": 19,
+   "queued": 28,
+   "boundaryExits": 0,
+   "atlasGaps": [],
+   "diagonal": true,
+   "state": "proved",
+   "path": [
+    {
+     "p": [
+      -4486.458333333332,
+      1865.625
+     ],
+     "z": 115.419189453125,
+     "deg": null,
+     "anchor": {
+      "p": [
+       -4485.572139303483,
+       1866.6666666666667
+      ],
+      "g": 7497,
+      "h": 114,
+      "c": [
+       -564,
+       234
+      ]
+     },
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27008,
+     "sourceCellSlope": 14
+    },
+    {
+     "p": [
+      -4486.458333333332,
+      1863.541666666666
+     ],
+     "z": 114.9454574584961,
+     "deg": 12.810729065233696,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27009,
+     "sourceCellSlope": 32
+    },
+    {
+     "p": [
+      -4484.375,
+      1861.458333333334
+     ],
+     "z": 114.73953247070312,
+     "deg": 3.9980868815842925,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26754,
+     "sourceCellSlope": 30
+    },
+    {
+     "p": [
+      -4484.375,
+      1859.375
+     ],
+     "z": 114.1327133178711,
+     "deg": 16.239425629464655,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26755,
+     "sourceCellSlope": 46
+    },
+    {
+     "p": [
+      -4484.375,
+      1857.291666666666
+     ],
+     "z": 113.52552795410156,
+     "deg": 16.24870907002693,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26756,
+     "sourceCellSlope": 50
+    },
+    {
+     "p": [
+      -4484.375,
+      1855.208333333334
+     ],
+     "z": 112.04218292236328,
+     "deg": 35.45107956849893,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26757,
+     "sourceCellSlope": 50
+    },
+    {
+     "p": [
+      -4484.375,
+      1853.125
+     ],
+     "z": 110.55891418457031,
+     "deg": 35.44968717483021,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26758,
+     "sourceCellSlope": 42
+    },
+    {
+     "p": [
+      -4484.375,
+      1851.041666666666
+     ],
+     "z": 109.1927261352539,
+     "deg": 33.25567109348621,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26759,
+     "sourceCellSlope": 41
+    },
+    {
+     "p": [
+      -4486.458333333332,
+      1848.958333333334
+     ],
+     "z": 106.93355560302734,
+     "deg": 37.48055427224479,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27016,
+     "sourceCellSlope": 30
+    },
+    {
+     "p": [
+      -4486.458333333332,
+      1846.875
+     ],
+     "z": 106.10763549804688,
+     "deg": 21.625436863558917,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27017,
+     "sourceCellSlope": 25
+    },
+    {
+     "p": [
+      -4486.458333333332,
+      1844.791666666666
+     ],
+     "z": 105.50796508789062,
+     "deg": 16.05803006296224,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27018,
+     "sourceCellSlope": 25
+    },
+    {
+     "p": [
+      -4486.458333333332,
+      1842.708333333334
+     ],
+     "z": 105.3323745727539,
+     "deg": 4.817699511327565,
+     "anchor": {
+      "p": [
+       -4485.572139303483,
+       1842.7860696517414
+      ],
+      "g": 5422,
+      "h": 106,
+      "c": [
+       -564,
+       231
+      ]
+     },
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27019,
+     "sourceCellSlope": 16
+    }
+   ],
+   "fineYards": 24.642556509887896,
+   "components": [
+    7497,
+    5422
+   ]
+  },
+  {
+   "name": "ash7497-1-back",
+   "w": 1,
+   "m": 1444,
+   "n": 1444,
+   "origin": [
+    -4485.572139303483,
+    1842.7860696517414,
+    106
+   ],
+   "target": [
+    -4485.572139303483,
+    1866.6666666666667
+   ],
+   "straight": 23.880597014925343,
+   "aCoarse": {
+    "kind": "dryCell",
+    "g": 5422,
+    "h": 106
+   },
+   "bCoarse": {
+    "kind": "dryCell",
+    "g": 7497,
+    "h": 114
+   },
+   "margin": 150,
+   "maxGrade": 45,
+   "allFourCornerEdges": true,
+   "visited": 23,
+   "queued": 25,
+   "boundaryExits": 0,
+   "atlasGaps": [],
+   "diagonal": true,
+   "state": "proved",
+   "path": [
+    {
+     "p": [
+      -4486.458333333332,
+      1842.708333333334
+     ],
+     "z": 105.3323745727539,
+     "deg": null,
+     "anchor": {
+      "p": [
+       -4485.572139303483,
+       1842.7860696517414
+      ],
+      "g": 5422,
+      "h": 106,
+      "c": [
+       -564,
+       231
+      ]
+     },
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27019,
+     "sourceCellSlope": 16
+    },
+    {
+     "p": [
+      -4486.458333333332,
+      1844.791666666666
+     ],
+     "z": 105.50796508789062,
+     "deg": 4.817699511327565,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27018,
+     "sourceCellSlope": 25
+    },
+    {
+     "p": [
+      -4486.458333333332,
+      1846.875
+     ],
+     "z": 106.10763549804688,
+     "deg": 16.05803006296224,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27017,
+     "sourceCellSlope": 25
+    },
+    {
+     "p": [
+      -4486.458333333332,
+      1848.958333333334
+     ],
+     "z": 106.93355560302734,
+     "deg": 21.625436863558917,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27016,
+     "sourceCellSlope": 30
+    },
+    {
+     "p": [
+      -4486.458333333332,
+      1851.041666666666
+     ],
+     "z": 107.95609283447266,
+     "deg": 26.142629524196334,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27015,
+     "sourceCellSlope": 33
+    },
+    {
+     "p": [
+      -4484.375,
+      1853.125
+     ],
+     "z": 110.55891418457031,
+     "deg": 41.45824346012036,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26758,
+     "sourceCellSlope": 42
+    },
+    {
+     "p": [
+      -4484.375,
+      1855.208333333334
+     ],
+     "z": 112.04218292236328,
+     "deg": 35.44968717483021,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26757,
+     "sourceCellSlope": 50
+    },
+    {
+     "p": [
+      -4484.375,
+      1857.291666666666
+     ],
+     "z": 113.52552795410156,
+     "deg": 35.45107956849893,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26756,
+     "sourceCellSlope": 50
+    },
+    {
+     "p": [
+      -4484.375,
+      1859.375
+     ],
+     "z": 114.1327133178711,
+     "deg": 16.24870907002693,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26755,
+     "sourceCellSlope": 46
+    },
+    {
+     "p": [
+      -4484.375,
+      1861.458333333334
+     ],
+     "z": 114.73953247070312,
+     "deg": 16.239425629464655,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 26754,
+     "sourceCellSlope": 30
+    },
+    {
+     "p": [
+      -4486.458333333332,
+      1863.541666666666
+     ],
+     "z": 114.9454574584961,
+     "deg": 3.9980868815842925,
+     "anchor": null,
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27009,
+     "sourceCellSlope": 32
+    },
+    {
+     "p": [
+      -4486.458333333332,
+      1865.625
+     ],
+     "z": 115.419189453125,
+     "deg": 12.810729065233696,
+     "anchor": {
+      "p": [
+       -4485.572139303483,
+       1866.6666666666667
+      ],
+      "g": 7497,
+      "h": 114,
+      "c": [
+       -564,
+       234
+      ]
+     },
+     "wall": false,
+     "layer": 0,
+     "flag": 1,
+     "multi": false,
+     "tile": "28_40",
+     "k": 27008,
+     "sourceCellSlope": 14
+    }
+   ],
+   "fineYards": 24.6425565098879,
+   "components": [
+    5422,
+    7497
+   ]
+  }
+ ],
+ "proof": {
+  "1:28_40": {
+   "nav": "5bfbb9cc71c7ded12b560a63c34c785d85d86f5dd6d44424851f6c17d23697d4",
+   "walls": "71782195dd32f05a939925c659d42ad1fbb734d3fef022e267f053f771b9612d"
+  }
+ }
+}

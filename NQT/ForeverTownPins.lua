@@ -8236,6 +8236,7 @@ AT.TownServiceData={
  {map=2482,id=258380,name="Caitir Flinthew",role="innkeeper",x=0.156,y=0.504,faction=1},
  {map=2482,id=265866,name="Trigg Ironhand",role="repair",x=0.156,y=0.506,faction=1},
  -- Zephras Isle, current Forever: exact faction-neutral bank and stable identities.
+ {map=2521,id=253004,name="Iaadaria Bitterwind",role="profession",x=0.6634,y=0.795,faction=1,group="Alchemy"},
  {map=2521,id=257036,name="Baelann Favorbreeze",role="bank",x=0.577,y=0.771,faction=0},
  {map=2521,id=265756,name="Genn Fairweather",role="stable",x=0.5381,y=0.8132,faction=0},
  -- Exact Horde stable service at Bandarion Keep, Tirisfal Glades.
