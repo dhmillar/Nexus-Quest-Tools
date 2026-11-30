@@ -10677,6 +10677,11 @@ AT.QuestMobData.creatures[265796][5]=6193
 AT.QuestMobData.creatures[272692][5]=147139
 AT.QuestMobData.creatures[275273][5]=148202
 AT.ObservedQuestCorpseSources={
+ -- Exact Forever 71139 corpse tags and independently confirmed in-game sources.
+ -- https://foreverdb.net/quest/98233-sword-in-the-slime
+ -- https://www.wowhead.com/forever/quest=98283/carnage
+ [98233]={[280203]={4392}},
+ [98283]={[280331]={271334}},
  -- Both native Deadliest Catch objectives use this observed Azshara drop.
  -- https://foreverdb.net/item/238507
  [89015]={[238507]={12125}},

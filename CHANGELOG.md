@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.570 - 2026-11-30
+
+- Continue the accepted verified local quest to its proven hand-in; restore verified Winterspring pins and Badlands Buzzard Wings routes; add Everlook Food and Drink and two verified quest target portraits.
+
 ## 1.5.569 - 2026-11-30
 
 - Keep newly accepted verified local follow-ups actionable without changing saved Journey membership; restore verified southwestern Feralas routes.

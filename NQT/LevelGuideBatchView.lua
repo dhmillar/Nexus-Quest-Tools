@@ -524,18 +524,51 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local q=snap and snap.nextQuest
         return q and by[q] and by[q].localAction
     end
-    local function localAcceptedStep(map,by,snap)
+    local function scopedAcceptance(map,by,snap)
         local a=acceptedLocal
         if not a or not current then return end
-        if current.record.batch~=a.batch or id(map) and map~=a.map then acceptedLocal=nil;return end
-        if map~=a.map or not snap or not snap.active or savedLocalStep(snap,by)
+        -- A verified ready departure can survive an intermediate chart
+        -- without making that chart a new objective or accepting new proof.
+        if current.record.batch~=a.batch or id(map) and map~=a.map and not a.turnInMap then
+            acceptedLocal=nil;return
+        end
+        if not id(map) or not snap or not snap.active or savedLocalStep(snap,by)
             or current.record.skipped[a.id] then return end
-        local source=by[a.id]
+        return a,by[a.id]
+    end
+    local function localAcceptedStep(map,by,snap)
+        local a,source=scopedAcceptance(map,by,snap)
         local q=source and source.q
-        if not (source and source.localAction and q.confirmed and q.held and q.status=="In log") then return end
+        if not (a and map==a.map and source and source.localAction and q.confirmed and q.held and q.status=="In log") then return end
         local observed=facts(a.id,source,w.result,false)
         if observed.held==true and observed.ready==false and observed.turnedIn==false and observed.eligible~=false then
+            a.turnInMap=nil
             return q,source
+        end
+    end
+    local function verifiedHandoff(qid,source,map)
+        local q=source and source.q
+        if not (q and q.confirmed and q.held and q.status=="Turn in" and source.place.kind=="zone") then return end
+        local observed=facts(qid,source,w.result,false)
+        if observed.held~=true or observed.ready~=true or observed.turnedIn~=false or observed.eligible==false then return end
+        local target,actor=read(AT.GetLevelGuideReadyHandoff,q,map,w.result)
+        local info=id(target) and read(C_Map and C_Map.GetMapInfo,target)
+        local area=type(info)=="table" and safeTitle(info.name)
+        actor=safeTitle(actor)
+        if id(target) and actor and area then
+            return {quest=q,map=target,from=map,actor=actor,area=area}
+        end
+    end
+    local function localAcceptedHandoff(map,by,snap)
+        local a,source=scopedAcceptance(map,by,snap)
+        if not a or map~=a.map and map~=a.turnInMap then return end
+        local transfer=verifiedHandoff(a.id,source,map)
+        if transfer and (map==a.map or transfer.map==a.turnInMap) then
+            -- The user already accepted this exact branch; this is not an
+            -- automatic choice between unrelated ready quests. Map is passive.
+            a.turnInMap=transfer.map
+            transfer.localAccepted=true
+            return transfer
         end
     end
     local handoffCensus,handoffChoices
@@ -544,19 +577,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if handoffCensus~=w.result then
             handoffCensus,handoffChoices=w.result,{}
             for qid,source in pairs(by) do
-                local q=source.q
-                if q.confirmed and q.held and q.status=="Turn in" and source.place.kind=="zone" then
-                    local observed=facts(qid,source,w.result,false)
-                    if observed.ready==true and observed.turnedIn==false and observed.eligible~=false then
-                        local target,actor=read(AT.GetLevelGuideReadyHandoff,q,map,w.result)
-                        local info=id(target) and read(C_Map and C_Map.GetMapInfo,target)
-                        local area=type(info)=="table" and safeTitle(info.name)
-                        actor=safeTitle(actor)
-                        if id(target) and actor and area then
-                            handoffChoices[#handoffChoices+1]={quest=q,map=target,from=map,actor=actor,area=area}
-                        end
-                    end
-                end
+                local transfer=verifiedHandoff(qid,source,map)
+                if transfer then handoffChoices[#handoffChoices+1]=transfer end
             end
         end
         local choice
@@ -707,8 +729,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if q and expected then
             local fresh
             if refreshEvidence() then
-                local map,by=inputs(current)
-                if map==expected.from then fresh=availableHandoff(by,map,current) end
+                local map,by,ids=inputs(current)
+                if map==expected.from then
+                    if expected.localAccepted then
+                        local m,key=resolve()
+                        if m and key then
+                            local obs,env=live(map,by,current,ids)
+                            local snap=current and read(m.Reconcile,current,obs,env)
+                            fresh=localAcceptedHandoff(map,by,snap)
+                        end
+                    else fresh=availableHandoff(by,map,current) end
+                end
             end
             if fresh and fresh.quest.id==q.id and fresh.map==expected.map and fresh.actor==expected.actor
                 and read(AT.ViewLevelGuideJourneyStep,fresh.quest,"turn_in",fresh.map)==true then
@@ -987,15 +1018,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if blocked>0 then overview:SetText(overview:GetText()..(" | %d blocked or unverified"):format(blocked)) end
         local nextTitle=nextQuest and (by[nextQuest] and safeTitle(by[nextQuest].q.name) or safeTitle(read(C_QuestLog and C_QuestLog.GetTitleForQuestID,nextQuest)) or "Quest #"..nextQuest)
         frame.localOfferPreview,frame.localOfferKind,frame.localHeldPreview,frame.heldHandoff=nil,nil,nil,nil
-        local localHeld=localAcceptedStep(map,by,snap)
+        local transfer=localAcceptedHandoff(map,by,snap)
+        local localHeld=not transfer and localAcceptedStep(map,by,snap)
         if localHeld then
             frame.localHeldPreview=true
             nextQuest,nextTitle,nextStatus=localHeld.id,safeTitle(localHeld.name),stages.objectives
             frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,localHeld,"objectives"
             nextState=read(AT.GetLevelGuideJourneyTrackState,localHeld,"objectives")
             nextDetail=safeTitle(read(AT.GetLevelGuideActionText,localHeld))
-        elseif current and snap and snap.active and id(map) and outsideVerified and env.logFull==false
-            and not savedLocalStep(snap,by) then
+        elseif not transfer and current and snap and snap.active and id(map) and outsideVerified
+            and env.logFull==false and not savedLocalStep(snap,by) then
             local localQuest,kind,actor=verifiedLocalPreview(outsideVerified.id,by)
             if localQuest then
                 -- A same-hub hand-in can directly open the next quest.
@@ -1009,15 +1041,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 nextDetail=(action and action.." " or "").."Rebuild journey to add it."
             end
         end
-        if not nextQuest and (not current or snap and snap.active) then
-            local transfer=availableHandoff(by,map,current)
-            if transfer then
-                local q=transfer.quest
-                frame.heldHandoff=transfer
-                nextQuest,nextTitle,nextStatus,nextState=q.id,safeTitle(q.name),"Turn in",nil
-                frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,q,"turn_in"
-                nextDetail="Turn in to "..transfer.actor.." in "..transfer.area.."."
-            end
+        if not transfer and not nextQuest and (not current or snap and snap.active) then
+            transfer=availableHandoff(by,map,current)
+        end
+        if transfer then
+            local q=transfer.quest
+            frame.heldHandoff=transfer
+            nextQuest,nextTitle,nextStatus,nextState=q.id,safeTitle(q.name),"Turn in",nil
+            frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,q,"turn_in"
+            nextDetail="Turn in to "..transfer.actor.." in "..transfer.area.."."
         end
         local newWork=outsideHeld or outsidePickup and env.logFull==false
         local prefix=frame.heldHandoff and (frame.heldHandoff.map==map and "Here now: " or "Next area: ")

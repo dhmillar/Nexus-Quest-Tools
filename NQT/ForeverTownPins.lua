@@ -9108,6 +9108,7 @@ AT.TownServiceData={
  {map=1450,id=12023,name="Kharedon",role="vendor",x=0.5652,y=0.2985,faction=0,group="Armor"},
  {map=1450,id=12042,name="Loganaar",role="class",x=0.5255,y=0.4057,faction=0,group="Druid"},
  {map=1450,id=12740,name="Faustron",role="flight",x=0.3222,y=0.6648,faction=2},
+ {map=1452,id=11187,name="Himmik",role="food",x=0.613,y=0.392,faction=0},
  {map=1452,id=11118,name="Innkeeper Vizzie",role="innkeeper",x=0.6132,y=0.3883,faction=0},
  {map=1452,id=11118,name="Innkeeper Vizzie",role="vendor",x=0.6132,y=0.3883,faction=0},
  {map=1452,id=11139,name="Yugrek",role="flight",x=0.6045,y=0.3639,faction=2},
