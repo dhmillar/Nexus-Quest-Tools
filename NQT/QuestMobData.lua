@@ -6675,6 +6675,7 @@ AT.QuestMobData={ creatures={
     [246990]={"Phantasm",0,0,"",130218},
     [246991]={"Magister Hawkhelm",53,53,"normal"},
     [12125]={"Mammoth Shark",56,57,"elite"},
+    [246920]={"Blood Elf Arcanist",52,53,"normal"},
     -- Exact names confirmed; leave static art unset until each render ID is observed.
     [247006]={"Lieutenant Suncrest",53,53,"normal"},
     [247013]={"Ranger Lydrea",53,53,"normal"},
@@ -10679,6 +10680,9 @@ AT.ObservedQuestCorpseSources={
  -- Both native Deadliest Catch objectives use this observed Azshara drop.
  -- https://foreverdb.net/item/238507
  [89015]={[238507]={12125}},
+ -- Observed Forever loot in Azshara; do not treat the anecdotal count as a rate.
+ -- https://www.wowhead.com/forever/quest=91569/blue-gold
+ [91569]={[246680]={246920}},
  [91611]={[238507]={12125}},
  -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
  -- https://www.wowhead.com/forever/item=254692/staff-of-ohkzi

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.567 - 2026-11-30
+
+- Restore verified Eastern Stonetalon pin and Poor Old Blanchy return paths; retain the solved world route without stale minimap zoom pixels; add Camp Mojache Ammunition and verified Blue Gold targeting.
+
 ## 1.5.566 - 2026-11-30
 
 - Recognize verified outdoor hand-ins for held dungeon quests; restore native Swamp of Sorrows and Second Rebellion routes; add Theramore Herbalism and the verified Thunder Bluff cheese vendor.

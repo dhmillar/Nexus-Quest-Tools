@@ -855,6 +855,13 @@ local function steadyStatus(status,map)
     return status
 end
 
+local function minimapProjectionMatches(p)
+    if not (p and p.minimapAt and Minimap) then return false end
+    local w,h=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
+    local scale,xLimit,yLimit=minimapBounds(w,h,viewYards())
+    return scale~=nil and scale==p.minimapScale and xLimit==p.xLimit and yLimit==p.yLimit
+end
+
 local function holdPainted(quest)
     if not painted or painted.snapshot.quest~=quest then return false end
     local now=call(GetTime) or 0
@@ -868,7 +875,12 @@ local function holdPainted(quest)
         if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y then return false end
     end
     mapRoute,travelDetail,routeStatus=painted.snapshot,painted.detail,painted.status
-    if not painted.minimapAt or now-painted.minimapAt>1.25 then frame:Hide() end
+    -- The world route may outlive one position sample, but old minimap
+    -- pixels no longer describe it after a zoom or mask/size change.
+    if not painted.minimapAt or now-painted.minimapAt>1.25 or not minimapProjectionMatches(painted) then
+        painted.minimapAt=nil
+        frame:Hide()
+    end
     return true
 end
 
@@ -979,10 +991,13 @@ local function draw()
     local now=call(GetTime) or 0
     local minimapAt=count and now
     if not count and not d.minimapProjection and painted and painted.snapshot.path==d.path
-        and painted.map==d.origin.map and painted.minimapAt and now-painted.minimapAt<=1.25 then
+        and painted.map==d.origin.map and painted.minimapAt and now-painted.minimapAt<=1.25
+        and minimapProjectionMatches(painted) then
         minimapAt=painted.minimapAt
+        minimapScale,xLimit,yLimit=painted.minimapScale,painted.xLimit,painted.yLimit
     end
-    painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt}
+    painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt,
+        minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit}
     if not count then
         -- World-map progress continues; retain the last minimap geometry
         -- only briefly when rotation data, not the whole path, drops out.

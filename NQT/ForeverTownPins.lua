@@ -9061,6 +9061,7 @@ AT.TownServiceData={
  {map=1444,id=8144,name="Kulleg Stonehorn",role="profession",x=0.7446,y=0.4298,faction=2,group="Skinning"},
  {map=1444,id=8145,name="Sheendra Tallgrass",role="vendor",x=0.7449,y=0.4272,faction=2,group="Trade Supplies"},
  {map=1444,id=8158,name="Bronk",role="vendor",x=0.7602,y=0.4341,faction=2,group="Alchemy Supplies"},
+ {map=1444,id=9548,name="Cawind Trueaim",role="ammunition",x=0.7494,y=0.4571,faction=2},
  {map=1444,id=8159,name="Worb Strongstitch",role="repair",x=0.7471,y=0.4265,faction=2},
  {map=1444,id=8159,name="Worb Strongstitch",role="vendor",x=0.7471,y=0.4265,faction=2,group="Armor"},
  {map=1444,id=11098,name="Hahrana Ironhide",role="profession",x=0.7439,y=0.4307,faction=2,group="Leatherworking"},
