@@ -838,12 +838,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if localIDs[step.id] and (not record or step.action~="turn_in") and rankedMap(candidate,step,w.result)==map then return true end
         end
     end
-    local function change(op,q)
+    local function change(op,q,shownBuild)
         local m,key,canSave=resolve()
         if not m or not canSave then return end
         if op~="end" and not refreshEvidence() then notice="Quest information is still loading.";frame:Update();return end
         local plan=op~="build" and current
         local map,by,ids=inputs(plan)
+        if shownBuild and (shownBuild.owner~=key or shownBuild.map~=map or shownBuild.record~=(current and current.record)) then
+            notice="The zone or Journey changed. Review the current plan before rebuilding."
+            frame:Update();return
+        end
         if op=="build" and q then
             if key~=q.owner or (current and current.record)~=q.record or map~=q.area.map then frame:Update();return end
             local candidate=bestAreas(w,dungeon,q.area,q.record and q.record.skipped)[1]
@@ -891,7 +895,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         else notice="The plan could not be changed." end
         frame:Update()
     end
-    frame.start=theme.button(controls,"Build journey",107,21,0,0,function()change("build")end)
+    frame.start=theme.button(controls,"Build journey",107,21,0,0,function()
+        if frame.start:IsShown() and frame.start.shownBuild then change("build",nil,frame.start.shownBuild) end
+    end)
     frame.resume=theme.button(controls,"Resume",70,21,112,0,function()change("resume")end)
     frame.finish=theme.button(controls,"End journey",82,21,187,0,function()change("end")end)
     frame.dungeon=theme.button(controls,"Dungeons: off",106,21,274,0,function()
@@ -1373,7 +1379,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or current and "Tracking is optional. This guide never accepts or turns in quests."
             or "Preview works without a saved plan. Build journey to keep your steps.")
         frame.start.caption:SetText(current and "Rebuild journey" or "Build journey")
-        frame.start:SetShown(canSave and hasLocal)
+        frame.start.shownBuild=canSave and hasLocal and id(map) and {owner=key,map=map,record=current and current.record} or nil
+        frame.start:SetShown(frame.start.shownBuild~=nil)
         frame.resume:SetShown(current~=nil and snap~=nil and not snap.active)
         frame.finish:SetShown(current~=nil)
         frame.dungeon:SetShown(m~=nil and key~=nil)

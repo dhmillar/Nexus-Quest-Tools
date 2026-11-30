@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.615 - 2026-11-30
+
+- Journey now refreshes a stale Build or Rebuild button after you change zones or characters. A fresh click is required before it changes a saved plan.
+- Twelve exact cross-zone and 26 local southern Eastern Kingdoms paths now draw on both maps for both factions.
+- Badlands Reagent Run II now explains how to use the supplied vessels on living scorched guardian dragons for both factions.
+
 ## 1.5.614 - 2026-11-30
 
 - A verified local turn-in alone can now start your first Journey from Best Areas. Starting it does not change tracking or pins.

@@ -248,3 +248,7 @@ Thirteen exact pairs restore 52 minimap and world-map cases covering both direct
 ### Kalimdor inland mountain links (1.5.614)
 
 Two Desolace-Shen'dralas dry mountain crossings and 26 local links restore 112 exact blank cases across both maps, factions and directions. No broad terrain admission or swim. See [route evidence](kalimdor-inland-native-pin-links-614.md).
+
+### Southern Eastern Kingdoms exact dry pin links (1.5.615)
+
+Twelve exact cross-zone paths and 26 local ones restore 152 previously blank both-map cases over both directions and factions. Deadwind and other unproved charts remain excluded. See [route evidence](southern-eastern-kingdoms-native-pins-615.md).

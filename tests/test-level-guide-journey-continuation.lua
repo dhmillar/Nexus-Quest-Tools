@@ -1151,3 +1151,32 @@ button(j.areaPicker.planHere)
 assert(saved().map==1429 and j.nextQuest==LETTER and j.nextStatus=="turn_in")
 assert(pin==navMarker and writes==0 and not openToMap)
 print("PASS an entirely ready local checklist offers a first Journey for the verified recipient")
+
+-- Both maps have real held quests. A click on a still-rendered
+-- Rebuild Journey belongs to the shown chart, not the new zone.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5628",FAR,40
+held,nativeLog={real(NEXT,false),real(OLD_LOCH,false)},2
+offers={}
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=NEXT and q~=OLD_LOCH end
+C_QuestLog.IsOnQuest=function(q)return q==NEXT or q==OLD_LOCH end
+C_QuestLog.ReadyForTurnIn=function()return false end
+C_QuestLog.GetQuestUiMapID=function(q)return q==OLD_LOCH and 1432 or FAR end
+C_QuestLog.GetNextWaypointForMap=function(q,m)if C_QuestLog.GetQuestUiMapID(q)==m then return .62,.84 end end
+open();flush();button(j.start)
+local farOriginal=saved()
+assert(farOriginal.map==FAR and row(NEXT) and not row(OLD_LOCH))
+map=1432;button(j.start)
+assert(saved()==farOriginal and row(NEXT) and not row(OLD_LOCH),
+ "stale Riverglades Rebuild silently replaced the plan in Loch Modan")
+assert(j.start:IsShown())
+button(j.start)
+assert(saved()~=farOriginal and saved().map==1432 and row(OLD_LOCH) and not row(NEXT))
+assert(pin==navMarker and writes==0 and not openToMap)
+print("PASS moving into a new zone requires a fresh Rebuild click; verified local work and navigation are preserved")
+guid="Player-123-5629"
+button(j.start)
+assert(AT.char.levelGuideBatchPilotRecords[guid]==nil,"stale header must not create a plan for a different character")
+assert(j.start:IsShown())
+button(j.start)
+assert(saved().character==guid and saved().map==1432 and pin==navMarker and writes==0)

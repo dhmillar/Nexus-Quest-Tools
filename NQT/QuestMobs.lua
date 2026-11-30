@@ -142,6 +142,10 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
         -- Gregan rewards the elixir for Evoroot; the separate Bait purchase does not sell elixir.
         -- https://db.icy-veins.com/wow-forever/quests/4041
         return "Trade Evoroot to Gregan Brewspewer in Feralas"
+    elseif english() and item==7867 and (qid==2203 or qid==2501) then
+        -- Both factions fill the vessels by using them directly rather than looting corpses.
+        -- https://www.wowhead.com/forever/quest=2501/badlands-reagent-run-ii
+        return "Open the lockbox, then use a vessel on a living scorched guardian dragon"
     elseif english() and qid==3602 and item==10714 then
         -- Crystals are recovered from deposits; the supplied felhound is optional.
         -- https://www.wowhead.com/forever/quest=3602/azsharite
