@@ -607,3 +607,91 @@ event("QUEST_TURNED_IN",LETTER)
 assert(not letterInfo() and row(LETTER).info.status=="turned_in" and j.nextQuest~=LETTER)
 assert(pin==preservedPin and native==OLD_LOCH and manual==OLD_LOCH and writes==0)
 print("PASS Young Lovers #106: exact both-oracle interim ready XP, full/unknown slot controls, explicit abandonment, delayed real row and turn-in without writes")
+
+-- Exact Forever #91772 has six object credits after accepting Tordrin's
+-- quest, not an instant ready hand-in. Here the last free log slot is
+-- consumed before either native aggregate or enumerable count updates.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5591",1429,6
+local KOBOLDS,RED_LINEN=91772,83
+local acceptedByClient,reported=false,0
+local revoked=false
+available=1;held,objectives={},{}
+offers={[1429]={offer(KOBOLDS),
+ {questID=RED_LINEN,isQuestStart=true,startMapID=1429,x=.795,y=.687,questGiverName="Sara Timberlain"}}}
+rewards[KOBOLDS],rewards[RED_LINEN]=360,775
+C_QuestLog.IsOnQuest=function(q)return q==KOBOLDS and acceptedByClient or false end
+C_QuestLog.ReadyForTurnIn=function(q)if q==KOBOLDS then return false end end
+C_QuestLog.GetNumQuestLogEntries=function()return #held,reported end
+C_QuestLog.GetQuestUiMapID=function()return 1429 end
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=KOBOLDS and q~=RED_LINEN end
+C_QuestLog.IsQuestDisabledForSession=function(q)return q==KOBOLDS and revoked end
+C_QuestLog.GetAllCompletedQuestIDs=function()return {} end
+pin,native,manual=preservedPin,OLD_LOCH,OLD_LOCH
+open();flush();button(j.start)
+local koboldPlan=saved()
+assert(#koboldPlan.ids==2 and row(KOBOLDS) and row(RED_LINEN))
+assert((row(KOBOLDS).info.actionable and not row(RED_LINEN).info.actionable)
+ or (row(RED_LINEN).info.actionable and not row(KOBOLDS).info.actionable))
+event("QUEST_ACCEPTED",KOBOLDS)
+assert(row(RED_LINEN).info.status=="pick_up",
+ "an acceptance event without an exact native hold cannot block a real free slot")
+acceptedByClient,revoked=true,true
+event("QUEST_LOG_UPDATE")
+assert(row(RED_LINEN).info.status=="pick_up",
+ "an explicitly rejected phase cannot reserve a slot from stale hold evidence")
+revoked=false
+local rerenderBefore=mapQueries
+event("QUEST_ACCEPTED",KOBOLDS)
+assert(row(KOBOLDS).info.status~="turn_in" and not row(KOBOLDS).info.actionable,
+ "acceptance under an unreadable log is not ready or a fabricated objective row")
+assert(saved()==koboldPlan and row(RED_LINEN).info.status=="waiting_for_space" and not j.nextQuest,
+ "the already accepted Kobold Tracking Kit quest consumes the last slot even when native totals still say zero")
+assert(mapQueries-rerenderBefore==49,"a pending slot must not cause a second map census")
+button(j.bestAreas)
+local blockedByAccepted=assert(forecast("zone:1429"))
+assert(blockedByAccepted.verified==0 and #blockedByAccepted.rows==0
+ and #blockedByAccepted.blocked==1 and blockedByAccepted.blocked[1].id==RED_LINEN
+ and blockedByAccepted.blocked[1].blockedReason=="log_full",
+ "Best Areas must not budget a second pickup or XP for an already consumed slot")
+reported=1
+event("QUEST_LOG_UPDATE")
+assert(forecast("zone:1429").blocked[1].blockedReason=="log_full")
+available=2
+event("QUEST_LOG_UPDATE")
+assert(forecast("zone:1429").blocked[1].blockedReason=="capacity_unknown",
+ "an aggregate that may already include the pending ID cannot be safely incremented or considered exact")
+available=3
+event("QUEST_LOG_UPDATE")
+assert(forecast("zone:1429").counts.pick_up==1,
+ "verified safe spare capacity remains usable despite unknown overlap")
+available=2
+showJourney()
+held={real(KOBOLDS,false)};held[1].isHidden=true
+event("QUEST_LOG_UPDATE")
+assert(row(RED_LINEN).info.status=="pick_up" and not row(KOBOLDS).info.actionable,
+ "an independently enumerated hidden exact ID is counted once and never exposes a ghost objective")
+held[1].isHidden=nil
+objectives[KOBOLDS]={
+ {type="object",objectiveID=463417,text="Followed Kobold Tracks: 0/6",numFulfilled=0,numRequired=6,finished=false}}
+event("QUEST_LOG_UPDATE")
+assert(row(KOBOLDS).info.status=="objectives" and row(RED_LINEN).info.status=="pick_up",
+ "once the exact native log row arrives, release the interim accounting without double-counting")
+assert(saved()==koboldPlan and pin==preservedPin and native==OLD_LOCH and manual==OLD_LOCH and writes==0)
+AT.ToggleLevelGuide();assert(loadfile("NQT/LevelGuide.lua"))("NQT",AT);open();flush()
+assert(j.resume:IsShown() and not j.nextQuest and saved()==koboldPlan)
+button(j.resume)
+assert(not j.resume:IsShown() and #saved().ids==2 and saved().batch==koboldPlan.batch
+ and row(KOBOLDS).info.status=="objectives" and row(RED_LINEN).info.status=="pick_up",
+ "after actual capacity settles, Resume retains both exact saved members and their current different phases")
+-- A real removal before row settlement wins over a stale IsOnQuest read.
+held={};available=1;reported=0
+event("QUEST_ACCEPTED",KOBOLDS)
+assert(row(RED_LINEN).info.status=="waiting_for_space")
+event("QUEST_REMOVED",KOBOLDS)
+assert(row(RED_LINEN).info.status=="pick_up" and not row(KOBOLDS).info.actionable,
+ "the stale positive hold cannot keep reserving after an exact explicit removal")
+acceptedByClient=false;event("QUEST_LOG_UPDATE")
+assert(#saved().ids==2 and saved().batch==koboldPlan.batch)
+assert(pin==preservedPin and native==OLD_LOCH and manual==OLD_LOCH and writes==0)
+print("PASS #91772 accepted race: actual slots before counters catch up, hidden exact ID, removal, and preserved ready-to-resume membership/navigation")

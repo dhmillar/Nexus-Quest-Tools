@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.561 - 2026-11-30
+
+- Reserve a verified occupied quest-log slot while accepted quest counters catch up, without double-counting or changing saved journeys.
+
 ## 1.5.560 - 2026-11-30
 
 - Open verified quest maps directly from Best Areas, restore a scoped Hyjal crystal objective route, and list three Menethil ammunition vendors.

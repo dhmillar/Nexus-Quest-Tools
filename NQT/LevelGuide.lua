@@ -915,9 +915,17 @@ function AT.BuildLevelGuide(playerLevel,size)
     end
     local maxEntries=safe(Q and Q.GetNumQuestLogEntries)
     if not number(maxEntries) then maxEntries=safe(_G.GetNumQuestLogEntries) end
+    local accepted=characterAcceptances()
+    local listedQuestIDs,listedQuestCount=next(accepted) and {} or nil,0
     if positive(maxEntries) then
         for i=1,min(512,maxEntries) do
             local v=safe(Q and Q.GetInfo,i);local q=field(v,"questID")
+            -- Hidden quests can contribute to the native occupied count. Do
+            -- not reserve the same ID again merely because it is not shown.
+            if listedQuestIDs and positive(q) and q==floor(q) and plain(v.isHeader)
+                and field(v,"isHeader")~=true and not listedQuestIDs[q] then
+                listedQuestIDs[q],listedQuestCount=true,listedQuestCount+1
+            end
             if positive(q) and field(v,"isHidden")~=true and field(v,"isHeader")~=true then
                 held[q]=held[q] or {title=field(v,"title"),level=field(v,"level")}
                 candidates[q]=true
@@ -945,8 +953,20 @@ function AT.BuildLevelGuide(playerLevel,size)
     local woolPair=side==1 and held[7802]~=nil and held[7807]~=nil and done(7802)~=true and done(7807)~=true
     local woolTier=woolPair and woolPaymentTier() or nil
     if zones[1455] then zones[1455].woolTier=woolTier end
-    local accepted,pending,retired=characterAcceptances(),{},{}
+    local pending,retired={},{}
+    local pendingLogSlots=0
     for q,phase in pairs(accepted) do
+        -- An acceptance event by itself is not an occupied slot. A new
+        -- positively held ID, not in the native quest rows yet, is distinct
+        -- from all those rows. Its readiness is independent of capacity.
+        local nativeHeld=phase~=false and (not listedQuestIDs[q] or not held[q])
+            and safe(Q and Q.IsOnQuest,q)==true
+            and safe(Q and Q.IsQuestDisabledForSession,q)~=true
+        if nativeHeld and not listedQuestIDs[q] then
+            pendingLogSlots=pendingLogSlots+1
+            pending[q]=true
+            if phase~="native_ready" then accepted[q]="native_held" end
+        end
         if phase==false then
             -- An explicit removal beats lagging individual getters or the
             -- not-yet-withdrawn row. A real withdrawal (or reacceptance)
@@ -956,13 +976,15 @@ function AT.BuildLevelGuide(playerLevel,size)
                 retired[q]=true
                 held[q],ready[q],blockedStarts[q]=nil,nil,true
             end
-        elseif held[q] then accepted[q]=nil
+        elseif held[q] then
+            -- A cached QuestHUD row may arrive before the native allocator.
+            -- Keep only its actual unlisted occupancy in that interval.
+            if not nativeHeld then accepted[q]=nil end
         else
             pending[q]=true
             -- The acceptance event identifies candidates, not their phase.
             -- Require two current native positives for this same exact ID.
-            if data[q] and safe(Q and Q.IsOnQuest,q)==true
-                and safe(Q and Q.IsQuestDisabledForSession,q)~=true then
+            if data[q] and nativeHeld then
                 local state=safe(Q and Q.ReadyForTurnIn,q)
                 if state==true or state==1 then
                     held[q],ready[q],candidates[q]={},true,true
@@ -1364,7 +1386,8 @@ function AT.BuildLevelGuide(playerLevel,size)
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,
-        retiredPending=retired,woolTier=woolTier,capturedPOIs=capturedPOIs}
+        retiredPending=retired,woolTier=woolTier,capturedPOIs=capturedPOIs,
+        pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount}
 end
 
 
@@ -3660,7 +3683,8 @@ local function buildWindow()
         if positive(acceptedID) and acceptedID==floor(acceptedID) then characterAcceptances()[acceptedID]=true
         elseif (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and positive(qid) then
             local accepted=characterAcceptances()
-            if event=="QUEST_REMOVED" and (accepted[qid]=="native_ready" or accepted[qid]==false) then accepted[qid]=false
+            if event=="QUEST_REMOVED" and (accepted[qid]=="native_ready"
+                or accepted[qid]=="native_held" or accepted[qid]==false) then accepted[qid]=false
             else accepted[qid]=nil end
         end
         local tracking=trackedGiver

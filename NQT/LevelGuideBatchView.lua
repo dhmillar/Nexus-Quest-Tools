@@ -25,7 +25,7 @@ local function safeTitle(s)
     return ordinary(s) and type(s)=="string" and s~="" and #s<256 and not s:find("[|%z\1-\31\127]") and s or nil
 end
 local function logCount(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=512 and v%1==0 end
-local function questlogSlots(Q)
+local function questlogSlots(Q,snapshot)
     local entries,n=read(Q and Q.GetNumQuestLogEntries)
     if not logCount(entries) and not logCount(n) then entries,n=read(_G.GetNumQuestLogEntries) end
     local ceiling=read(Q and Q.GetMaxNumQuestsCanAccept)
@@ -44,7 +44,19 @@ local function questlogSlots(Q)
             end
         end
     end
-    if logCount(n) then return math.max(0,ceiling-n) end
+    if logCount(n) then
+        local pending,listed=snapshot and snapshot.pendingLogSlots,snapshot and snapshot.listedQuestCount
+        if logCount(pending) and pending>0 and logCount(listed) then
+            -- The aggregate may already include pending IDs. Only the exact
+            -- listed IDs and unlisted accepted holds are provably disjoint.
+            local least=math.max(n,listed+pending)
+            if least>=ceiling then return 0 end
+            local most=math.max(n,listed)+pending
+            if most>=ceiling then return end
+            return ceiling-most -- every returned free slot is defensible
+        end
+        return math.max(0,ceiling-n)
+    end
 end
 local function dungeonKind(q,place)
     -- The base census has already checked native/catalog classification.
@@ -169,7 +181,7 @@ local function bestAreas(w,dungeons,onlyArea)
     local build=AT.BuildJourneyRecommendations
     if type(build)~="function" or not w.result or not id(w.result.level) or w.result.level>=60 then return {} end
     local currentMap,currentPlace=location(w.result)
-    local slots=questlogSlots(C_QuestLog)
+    local slots=questlogSlots(C_QuestLog,w.result)
     local places=w.result.places or {}
     local areas,placesByID={},{}
     for _,p in ipairs(places) do placesByID[p.id]=p end
@@ -412,7 +424,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 evidence[q]={completed=f.turnedIn,offer=source.offer,eligible=f.eligible}
             end
             local r=read(AT.BuildJourneyRecommendations,{places=localPlaces,completed=w.result and w.result.completed}, {
-                zoneID=map,dungeons=dungeon,freeSlots=questlogSlots(C_QuestLog),
+                zoneID=map,dungeons=dungeon,freeSlots=questlogSlots(C_QuestLog,w.result),
                 faction=read(UnitFactionGroup,"player"),level=w.result and w.result.level,
                 strategy=w.journeyStrategy,signals=evidence,limit=CAP,
             })
@@ -467,7 +479,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
                 order=localOrder
             end
-            local slots=questlogSlots(C_QuestLog)
+            local slots=questlogSlots(C_QuestLog,w.result)
             local full
             if slots~=nil then full=slots==0 end
             return state,{logFull=full,freeSlots=slots,dungeons=dungeon,order=order}
@@ -628,7 +640,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local ok=refreshEvidence()
             local currentMap,by
             if ok then currentMap,by=inputs(current) end
-            local slots=ok and questlogSlots(C_QuestLog)
+            local slots=ok and questlogSlots(C_QuestLog,w.result)
             local offered=slots and slots>0 and currentMap==frame.localOfferPreview
                 and verifiedLocalPreview(q.id,by)
             if offered then view(offered,"pick_up")
