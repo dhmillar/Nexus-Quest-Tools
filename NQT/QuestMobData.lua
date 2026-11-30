@@ -7770,7 +7770,7 @@ AT.QuestMobData={ creatures={
     [261662]={"Old Ironfang",0,0,""},
     [261710]={"Twilight Brute",39,40,"normal",10714},
     [261711]={"Empowered Brute",38,39,"normal",142910},
-    [261786]={"Ironhide Ravasaur",0,0,""}, -- verified Forever quest #95924; exact model unavailable
+    [261786]={"Ironhide Ravasaur",0,0,"",1337}, -- Forever creature cache: exact actor #261786
     [261809]={"Nanaya",0,0,"",143832},
     [261811]={"Tor'Rel",0,0,"",143039},
     [261812]={"Thunderhoof",0,0,""},

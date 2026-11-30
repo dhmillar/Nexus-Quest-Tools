@@ -692,7 +692,7 @@ do
     assert(not current.GetQuestCombatSources(93949,{type="event",objectiveID=468001},"Enchanted Skyhopper Exterminated: 0/8"))
     assert(current.GetQuestKillMobName(86814,{type="monster",npcID=235892},"Prince Halanox slain: 0/1")=="Prince Halanox")
     assert(current.GetQuestKillMobName(95924,{type="monster",npcID=261786},"Ironhide Ravasaurs slain: 0/9")=="Ironhide Ravasaur")
-    assert(not current.GetQuestMobDisplayID("Ironhide Ravasaur",true,95924,nil,261786),"do not substitute another creature's model")
+    assert(current.GetQuestMobDisplayID("Ironhide Ravasaur",true,95924,nil,261786)==1337,"use the verified exact creature model")
     C_QuestLog.GetQuestObjectives,GetLocale,AT.SetQuestMobTarget,GetQuestLogSpecialItemInfo=orig,loc,click,itemInfo
     entries[5],AT.GetQuestCombatSources,AT.GetQuestMobDisplayID=used,origCombat,origDisplay
     dest[3520]=nil

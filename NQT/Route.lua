@@ -7,7 +7,7 @@ local scopeQuest, scopeTurnIn, scopeGuide, scopeWaypoint, positionLost, routeSta
 local meter, metadata, travelDetail, measure, mapRoute
 local bearing, bearingStatus, distanceSource, selectionSource, drawFailure
 local lastWalkAt,lastWalkMap
-local painted,trimSegment,trimFraction,taskArrivalAt
+local painted,trimSegment,trimFraction,taskArrivalAt,serviceWalkedPin
 
 local function ordinary(value)
     return not issecretvalue or not issecretvalue(value)
@@ -777,7 +777,14 @@ local function drawBearing()
     local m=metaFor(statusQuest)
     if routeStatus=="interior" and not m.service then return end
     if scopeWaypoint and not m.service then return end
-    if not m.service and (routeStatus=="planning" or routeStatus=="replan" or routeStatus=="loading") then return end
+    if routeStatus=="planning" or routeStatus=="replan" or routeStatus=="loading" then
+        -- An initial service leg may show a bearing, but a replacement of a
+        -- verified walk to the same pin must not flash an apparent shortcut.
+        local last=serviceWalkedPin
+        local owner=call(AT.GetTownServiceWaypoint)
+        if not m.service or last and owner~=nil and rawequal(last.owner,owner)
+            and last.map==m.map and last.x==m.x and last.y==m.y then return end
+    end
     if not m.map then bearingStatus="no objective coordinates"; return end
     local distance,dx,dy,origin=yardEstimate(m)
     if not finite(distance) or distance<=0 then bearingStatus="no shared outdoor map position"; return end
@@ -860,7 +867,7 @@ local function draw()
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,nil,nil,nil,nil,nil
         lastWalkAt,lastWalkMap=nil,nil
-        painted,taskArrivalAt,currentPath=nil,nil,nil
+        painted,taskArrivalAt,currentPath,serviceWalkedPin=nil,nil,nil,nil
         routeStatus,statusQuest = "disabled",nil
         hide(); return
     end
@@ -875,7 +882,7 @@ local function draw()
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,quest,turnIn,guide,waypoint,nil
         lastWalkAt,lastWalkMap=nil,nil
-        painted,taskArrivalAt,currentPath=nil,nil,nil
+        painted,taskArrivalAt,currentPath,serviceWalkedPin=nil,nil,nil,nil
     end
     statusQuest=quest
     if not waypoint and (not finite(quest) or quest<=0) then routeStatus="no_quest"; hide(); return end
@@ -949,6 +956,15 @@ local function draw()
         hide(); return
     end
     routeStatus=steadyStatus(d.path.roadAware and "road" or "routed",d.origin.map)
+    if scopeWaypoint then
+        local p=call(AT.GetSelectedUserWaypoint)
+        local owner=call(AT.GetTownServiceWaypoint)
+        local last=serviceWalkedPin
+        if p and owner~=nil and finite(p.map) and frac(p.x,p.y) and call(AT.IsActiveTownServiceWaypoint,p)==true
+            and (not last or not rawequal(last.owner,owner) or last.map~=p.map or last.x~=p.x or last.y~=p.y) then
+            serviceWalkedPin={owner=owner,map=p.map,x=p.x,y=p.y}
+        end
+    end
     local now=call(GetTime) or 0
     local minimapAt=count and now
     if not count and not d.minimapProjection and painted and painted.snapshot.path==d.path

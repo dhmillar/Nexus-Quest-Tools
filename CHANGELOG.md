@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.515 - 2026-11-30
+
+- Prevent Nearby Services routes from briefly showing a straight line while recalculating an already-solved walk to the same pin. Restore the Ironhide Ravasaur portrait for Panic at the Digsite.
+
 ## 1.5.514 - 2026-11-30
 
 - Draw walking routes to four roaming quest finishers when the client exposes a unique, measurable nearby nameplate. Restore the missing Thicket Stalker portrait for Changing Tastes.
