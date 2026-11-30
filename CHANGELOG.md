@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.528 - 2026-11-30
+
+- Restore an exact Alliance walking connection around Camp Mojache by joining two already verified safe legs.
+
 ## 1.5.527 - 2026-11-30
 
 - Add two documented Aerie Peak quest-start leads for map preview, keeping live offers and precise navigation separate.

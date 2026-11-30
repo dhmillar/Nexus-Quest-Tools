@@ -40,8 +40,9 @@ assert(not find(),"catalog-only quest without eligibility proof is not recommend
 held=true;assert(not find(),"stale HUD row alone cannot import the start map")
 actual=true
 local row,map=find()
-assert(row and row.status=="In log" and map==1454 and row.giver.map==1454 and row.giver.npc==3354 and row.giver.name=="Sorek")
-assert(row.giver.x==.8015 and row.giver.y==.324)
+assert(row and row.status=="In log" and map==1454 and row.held and not row.giver,
+    "recorded start places the held quest without becoming a pickup pin")
+assert(AT.NQTDB.Starts[8417][1][2]==.8015 and AT.NQTDB.Starts[8417][1][3]==.324)
 ready=true
 assert(find().status=="Turn in")
 local m,x,y,npc,click=AT.GetReadyQuestTurnInPoint(8417)
@@ -50,5 +51,8 @@ assert(m==1435 and x==.3425 and y==.6599 and npc=="Fallen Hero of the Horde" and
 ready=false;side="Alliance"
 assert(not find(),"recorded Horde starter does not classify an Alliance quest")
 held,actual=false,false;side="Horde";offers=true
-assert(find().status=="Pick up","true live native offer is independently placed")
+local native,where=find()
+assert(native and native.status=="Pick up" and where==1454 and native.giver and
+    native.giver.map==1454 and native.giver.x==.8015 and native.giver.y==.324,
+    "true live offer independently supplies the usable pickup")
 print("PASS exact standalone Sorek start places held quest without AreaTable; unheld/stale/faction guards, separate ready finisher")

@@ -1349,10 +1349,36 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
     for _,r in ipairs(not same and domain.rows or {}) do
         local g=r[7]
         local x,y,X,Y=r[1]-minX,r[2]-minY,r[3]-minX,r[4]-minY
+        local extension
+        local e=r[10]
+        if type(e)=="table" and r[9]=="exact-pair" and r[6]==side and from.map==e[1] and to.map==e[1] and h
+            and type(g)=="table" and e[2]==g[1] and e[3]==g[2]
+            and ((startGroup==e[2] and goalGroup==e[3]) or (startGroup==e[3] and goalGroup==e[2])) then
+            local function witness(p,i,j,point)
+                local w,u,v=project(p)
+                local mask,z,layer,narrow=bits(D,i,j)
+                return w==D.world and finite(u) and finite(v) and mask and not layer and not narrow and z==point[5]
+                    and i+minX==point[3] and j+minY==point[4]
+                    and (u-point[1])^2+(v-point[2])^2<.02^2
+            end
+            local _,az=bits(D,x,y)
+            local _,bz=bits(D,X,Y)
+            local forward=startGroup==e[2]
+            local origin,goal=forward and e[4] or e[5],forward and e[5] or e[4]
+            local sidePose,wx,wy=project(from)
+            local px,py,pz,pw=call(UnitPosition,"player")
+            -- Certified placement was captured outdoors against the exact
+            -- signed floor; don't carry the exception to a hidden/other floor.
+            extension=az==e[4][5] and bz==e[6]
+                and witness(from,sx,sy,origin) and witness(to,tx,ty,goal)
+                and pw==sidePose and sidePose==D.world and finite(wx) and finite(wy) and finite(px) and finite(py) and finite(pz)
+                and (px-wx)^2+(py-wy)^2<.05^2 and abs(pz-origin[6])<=.8
+            if extension then extension=e[3] end
+        end
         local region=r[8]
         local function applies(box,a,b,group)
-            return inScope(box,a,b) and (startGroup~=group or inScope(box,sx,sy))
-                and (goalGroup~=group or inScope(box,tx,ty))
+            return inScope(box,a,b) and (startGroup~=group or inScope(box,sx,sy) or extension==group)
+                and (goalGroup~=group or inScope(box,tx,ty) or extension==group)
         end
         if g and g[1]~=g[2] and (not r[6] or r[6]==side)
             and (r[9]~="exact-pair" or (startGroup==g[1] and goalGroup==g[2]) or (startGroup==g[2] and goalGroup==g[1]))
