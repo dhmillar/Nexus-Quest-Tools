@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.506 - 2026-11-30
+
+- Restore two verified Farholde walking corridors and two standalone quest objective routes. Add 20 verified quest-object source labels.
+
 ## 1.5.505 - 2026-11-30
 
 - Count verified offers from the native NPC quest greeting in Level Guide and refresh on dialog transitions without inventing map pins.

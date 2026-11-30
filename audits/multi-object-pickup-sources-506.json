@@ -1,0 +1,309 @@
+[
+  {
+    "q": 1110,
+    "i": 5798,
+    "obj": 19868,
+    "record": 381053,
+    "amount": 30,
+    "names": {
+      "Rocket Car Rubble": [
+        "1.60.1.70888-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70888-loot.json",
+        "object:19868|spell:22810",
+        14
+      ],
+      [
+        "1.60.1.70888-loot.json",
+        "object:19868|spell:22810|group",
+        2
+      ]
+    ],
+    "name": "Rocket Car Rubble"
+  },
+  {
+    "q": 1110,
+    "i": 5798,
+    "obj": 19869,
+    "record": 381053,
+    "amount": 30,
+    "names": {
+      "Rocket Car Rubble": [
+        "1.60.1.70888-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70888-loot.json",
+        "object:19869|spell:22810",
+        14
+      ],
+      [
+        "1.60.1.70888-loot.json",
+        "object:19869|spell:22810|group",
+        3
+      ]
+    ],
+    "name": "Rocket Car Rubble"
+  },
+  {
+    "q": 1110,
+    "i": 5798,
+    "obj": 19870,
+    "record": 381053,
+    "amount": 30,
+    "names": {
+      "Rocket Car Rubble": [
+        "1.60.1.70888-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70888-loot.json",
+        "object:19870|spell:22810",
+        6
+      ],
+      [
+        "1.60.1.70888-loot.json",
+        "object:19870|spell:22810|group",
+        3
+      ]
+    ],
+    "name": "Rocket Car Rubble"
+  },
+  {
+    "q": 1110,
+    "i": 5798,
+    "obj": 19871,
+    "record": 381053,
+    "amount": 30,
+    "names": {
+      "Rocket Car Rubble": [
+        "1.60.1.70888-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70888-loot.json",
+        "object:19871|spell:22810",
+        9
+      ],
+      [
+        "1.60.1.70888-loot.json",
+        "object:19871|spell:22810|group",
+        3
+      ]
+    ],
+    "name": "Rocket Car Rubble"
+  },
+  {
+    "q": 1110,
+    "i": 5798,
+    "obj": 19872,
+    "record": 381053,
+    "amount": 30,
+    "names": {
+      "Rocket Car Rubble": [
+        "1.60.1.70888-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70888-loot.json",
+        "object:19872|spell:22810",
+        12
+      ],
+      [
+        "1.60.1.70888-loot.json",
+        "object:19872|spell:22810|group",
+        5
+      ]
+    ],
+    "name": "Rocket Car Rubble"
+  },
+  {
+    "q": 1110,
+    "i": 5798,
+    "obj": 19873,
+    "record": 381053,
+    "amount": 30,
+    "names": {
+      "Rocket Car Rubble": [
+        "1.60.1.70888-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70888-loot.json",
+        "object:19873|spell:22810",
+        11
+      ],
+      [
+        "1.60.1.70888-loot.json",
+        "object:19873|spell:22810|group",
+        8
+      ]
+    ],
+    "name": "Rocket Car Rubble"
+  },
+  {
+    "q": 6563,
+    "i": 16784,
+    "obj": 178184,
+    "record": 382201,
+    "amount": 20,
+    "names": {
+      "Sapphire of Aku'Mai": [
+        "1.60.1.70959-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70862-loot.json",
+        "object:178184|spell:6477",
+        2
+      ],
+      [
+        "1.60.1.70862-loot.json",
+        "object:178184|spell:6477|group",
+        5
+      ],
+      [
+        "1.60.1.70959-loot.json",
+        "object:178184|spell:6477",
+        1
+      ],
+      [
+        "1.60.1.70959-loot.json",
+        "object:178184|spell:6477|group",
+        1
+      ]
+    ],
+    "name": "Sapphire of Aku'Mai"
+  },
+  {
+    "q": 6563,
+    "i": 16784,
+    "obj": 178185,
+    "record": 382201,
+    "amount": 20,
+    "names": {
+      "Sapphire of Aku'Mai": [
+        "1.60.1.70959-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70862-loot.json",
+        "object:178185|spell:6477",
+        2
+      ],
+      [
+        "1.60.1.70862-loot.json",
+        "object:178185|spell:6477|group",
+        3
+      ],
+      [
+        "1.60.1.70959-loot.json",
+        "object:178185|spell:6477",
+        1
+      ]
+    ],
+    "name": "Sapphire of Aku'Mai"
+  },
+  {
+    "q": 6563,
+    "i": 16784,
+    "obj": 178186,
+    "record": 382201,
+    "amount": 20,
+    "names": {
+      "Sapphire of Aku'Mai": [
+        "1.60.1.70959-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70862-loot.json",
+        "object:178186|spell:6477",
+        2
+      ],
+      [
+        "1.60.1.70862-loot.json",
+        "object:178186|spell:6477|group",
+        3
+      ],
+      [
+        "1.60.1.70959-loot.json",
+        "object:178186|spell:6477",
+        2
+      ]
+    ],
+    "name": "Sapphire of Aku'Mai"
+  },
+  {
+    "q": 97977,
+    "i": 279082,
+    "obj": 668482,
+    "record": 476637,
+    "amount": 4,
+    "names": {
+      "Gnarlpine Totem": [
+        "1.60.1.70790-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:668482|spell:22810",
+        3
+      ]
+    ],
+    "name": "Gnarlpine Totem"
+  },
+  {
+    "q": 97977,
+    "i": 279082,
+    "obj": 668493,
+    "record": 476637,
+    "amount": 4,
+    "names": {
+      "Gnarlpine Totem": [
+        "1.60.1.70790-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:668493|spell:22810",
+        1
+      ]
+    ],
+    "name": "Gnarlpine Totem"
+  }
+]

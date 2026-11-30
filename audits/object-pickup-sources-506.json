@@ -1,0 +1,446 @@
+[
+  {
+    "q": 64,
+    "i": 841,
+    "obj": 290,
+    "record": 379995,
+    "amount": 1,
+    "names": {
+      "Furlbrow's Wardrobe": [
+        "1.60.1.70790-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:290|spell:6477",
+        1
+      ],
+      [
+        "1.60.1.70862-loot.json",
+        "object:290|spell:6477|group",
+        1
+      ]
+    ],
+    "name": "Furlbrow's Wardrobe"
+  },
+  {
+    "q": 509,
+    "i": 3502,
+    "obj": 1723,
+    "record": 380571,
+    "amount": 6,
+    "names": {
+      "Mudsnout Blossom": [
+        "1.60.1.70888-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70862-loot.json",
+        "object:1723|spell:22810|group",
+        6
+      ],
+      [
+        "1.60.1.70888-loot.json",
+        "object:1723|spell:22810|group",
+        12
+      ]
+    ],
+    "name": "Mudsnout Blossom"
+  },
+  {
+    "q": 529,
+    "i": 3564,
+    "obj": 1736,
+    "record": 380628,
+    "amount": 1,
+    "names": {
+      "Shipment of Iron": [
+        "1.60.1.70840-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70840-loot.json",
+        "object:1736|spell:22810|group",
+        1
+      ]
+    ],
+    "name": "Shipment of Iron"
+  },
+  {
+    "q": 532,
+    "i": 3657,
+    "obj": 1759,
+    "record": 380564,
+    "amount": 1,
+    "names": {
+      "Hillsbrad Town Registry": [
+        "1.60.1.70862-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70862-loot.json",
+        "object:1759|spell:22810",
+        1
+      ]
+    ],
+    "name": "Hillsbrad Town Registry"
+  },
+  {
+    "q": 651,
+    "i": 4483,
+    "obj": 2689,
+    "record": 380408,
+    "amount": 1,
+    "names": {
+      "Stone of West Binding": [
+        "1.60.1.70938-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70938-loot.json",
+        "object:2689|spell:22810",
+        1
+      ],
+      [
+        "1.60.1.70938-loot.json",
+        "object:2689|spell:22810|group",
+        1
+      ]
+    ],
+    "name": "Stone of West Binding"
+  },
+  {
+    "q": 651,
+    "i": 4484,
+    "obj": 2691,
+    "record": 380409,
+    "amount": 1,
+    "names": {
+      "Stone of East Binding": [
+        "1.60.1.70938-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70938-loot.json",
+        "object:2691|spell:22810|group",
+        2
+      ]
+    ],
+    "name": "Stone of East Binding"
+  },
+  {
+    "q": 651,
+    "i": 4485,
+    "obj": 2690,
+    "record": 380410,
+    "amount": 1,
+    "names": {
+      "Stone of Outer Binding": [
+        "1.60.1.70938-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70938-loot.json",
+        "object:2690|spell:22810",
+        1
+      ],
+      [
+        "1.60.1.70938-loot.json",
+        "object:2690|spell:22810|group",
+        1
+      ]
+    ],
+    "name": "Stone of Outer Binding"
+  },
+  {
+    "q": 825,
+    "i": 4863,
+    "obj": 3236,
+    "record": 380544,
+    "amount": 3,
+    "names": {
+      "Gnomish Toolbox": [
+        "1.60.1.71091-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:3236|spell:22810",
+        6
+      ],
+      [
+        "1.60.1.70840-loot.json",
+        "object:3236|spell:22810",
+        3
+      ],
+      [
+        "1.60.1.70862-loot.json",
+        "object:3236|spell:22810",
+        3
+      ],
+      [
+        "1.60.1.71037-loot.json",
+        "object:3236|spell:22810",
+        3
+      ],
+      [
+        "1.60.1.71091-loot.json",
+        "object:3236|spell:22810",
+        3
+      ]
+    ],
+    "name": "Gnomish Toolbox"
+  },
+  {
+    "q": 917,
+    "i": 5167,
+    "obj": 4406,
+    "record": 381429,
+    "amount": 1,
+    "names": {
+      "Webwood Eggs": [
+        "1.60.1.70790-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:4406|spell:22810",
+        1
+      ]
+    ],
+    "name": "Webwood Eggs"
+  },
+  {
+    "q": 919,
+    "i": 5169,
+    "obj": 4608,
+    "record": 380774,
+    "amount": 12,
+    "names": {
+      "Timberling Sprout": [
+        "1.60.1.70790-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:4608|spell:22810",
+        12
+      ]
+    ],
+    "name": "Timberling Sprout"
+  },
+  {
+    "q": 2038,
+    "i": 7343,
+    "obj": 104564,
+    "record": 381902,
+    "amount": 1,
+    "names": {
+      "Bingles's Toolbucket": [
+        "1.60.1.70862-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70862-loot.json",
+        "object:104564|spell:22810",
+        1
+      ]
+    ],
+    "name": "Bingles's Toolbucket"
+  },
+  {
+    "q": 2038,
+    "i": 7345,
+    "obj": 104569,
+    "record": 381903,
+    "amount": 1,
+    "names": {
+      "Bingles's Toolbucket": [
+        "1.60.1.70862-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70862-loot.json",
+        "object:104569|spell:22810",
+        1
+      ]
+    ],
+    "name": "Bingles's Toolbucket"
+  },
+  {
+    "q": 2038,
+    "i": 7346,
+    "obj": 104574,
+    "record": 381904,
+    "amount": 1,
+    "names": {
+      "Bingles's Toolbucket": [
+        "1.60.1.70862-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70862-loot.json",
+        "object:104574|spell:22810|group",
+        1
+      ]
+    ],
+    "name": "Bingles's Toolbucket"
+  },
+  {
+    "q": 2038,
+    "i": 7376,
+    "obj": 104575,
+    "record": 381905,
+    "amount": 1,
+    "names": {
+      "Bingles's Blastencapper": [
+        "1.60.1.70862-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70862-loot.json",
+        "object:104575|spell:22810",
+        1
+      ]
+    ],
+    "name": "Bingles's Blastencapper"
+  },
+  {
+    "q": 3521,
+    "i": 10641,
+    "obj": 152095,
+    "record": 382369,
+    "amount": 4,
+    "names": {
+      "Moonpetal Lily": [
+        "1.60.1.70790-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:152095|spell:22810",
+        4
+      ]
+    ],
+    "name": "Moonpetal Lily"
+  },
+  {
+    "q": 96822,
+    "i": 275713,
+    "obj": 656180,
+    "record": 474471,
+    "amount": 1,
+    "names": {
+      "Raider's Bow": [
+        "1.60.1.71037-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:656180|spell:22810",
+        3
+      ],
+      [
+        "1.60.1.70840-loot.json",
+        "object:656180|spell:22810",
+        1
+      ],
+      [
+        "1.60.1.71037-loot.json",
+        "object:656180|spell:22810",
+        1
+      ],
+      [
+        "1.60.1.71091-loot.json",
+        "object:656180|spell:22810",
+        1
+      ]
+    ],
+    "name": "Raider's Bow"
+  },
+  {
+    "q": 96822,
+    "i": 275716,
+    "obj": 656181,
+    "record": 474472,
+    "amount": 1,
+    "names": {
+      "Raider's Battleaxe": [
+        "1.60.1.71037-npcs.json",
+        "approached",
+        1
+      ]
+    },
+    "loot": [
+      [
+        "1.60.1.70790-loot.json",
+        "object:656181|spell:22810",
+        3
+      ],
+      [
+        "1.60.1.70840-loot.json",
+        "object:656181|spell:22810",
+        1
+      ],
+      [
+        "1.60.1.71037-loot.json",
+        "object:656181|spell:22810",
+        1
+      ],
+      [
+        "1.60.1.71091-loot.json",
+        "object:656181|spell:22810",
+        1
+      ]
+    ],
+    "name": "Raider's Battleaxe"
+  }
+]
