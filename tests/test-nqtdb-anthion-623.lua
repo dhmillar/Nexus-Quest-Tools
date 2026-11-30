@@ -19,5 +19,5 @@ for _,r in ipairs({
  assert(A.GetRankQuestDropRateSuffix(q,item)=="")
 end
 assert(not A.GetQuestDropMobNames(16694,8958),"Do not use the priest set for the warlock upgrade")
-assert(not A.GetQuestDropMobNames(16699,8958),"Not an observed current Dreadmist Leggings record")
+assert(not A.GetQuestDropMobNames(16699,9019),"Do not use Warlock armor on the Priest objective")
 print("PASS three Questie-off Anthion armor objectives use exact dungeon portraits")

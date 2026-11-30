@@ -4201,6 +4201,14 @@ local function buildWindow()
         if tracking and not settingWaypoint then
             if (event=="QUEST_ACCEPTED" and acceptedID==tracking.id)
                 or (event=="QUEST_TURNED_IN" and qid==tracking.id) then stopGiver(true)
+            elseif tracking.journey and not tracking.native and type(tracking.journeyOwner)=="string"
+                and tracking.journeyOwner==safe(UnitGUID,"player")
+                and (event=="QUEST_LOG_UPDATE" or event=="QUEST_POI_UPDATE" or event=="QUEST_QUERY_COMPLETE"
+                    or event=="PLAYER_ENTERING_WORLD")
+                and safe(Q and Q.IsQuestDisabledForSession,tracking.id)==true then
+                -- The live client invalidated this exact transient pickup.
+                -- Neither closing Guide nor a foreign pin should keep it alive.
+                stopGiver(false)
             elseif event=="USER_WAYPOINT_UPDATED" and tracking.native and not sameWaypoint(tracking) then stopGiver(false)
             elseif event=="SUPER_TRACKING_CHANGED" and not tracking.native then
                 local selected=safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)

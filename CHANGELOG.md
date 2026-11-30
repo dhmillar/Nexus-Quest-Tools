@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.627 - 2026-11-30
+
+- Three exact Desolace native pin routes now use verified dry walking shortcuts, saving 309–488 yards on the tested legs.
+- The Thick Yeti Fur objective routes without a native marker in Winterspring. Its separate turn-in is unaffected.
+- A Journey pickup disabled by the game no longer keeps its old route on either map, even with the Guide closed. Manual and Browse routes stay independent.
+- Rank Quest adds verified Dreadmist Leggings and Mantle sources to the two matching warlock quest variants.
+
 ## 1.5.626 - 2026-11-30
 
 - Three exact Stranglethorn native waypoint routes now use verified dry shortcuts, saving 417–569 yards on the tested legs.

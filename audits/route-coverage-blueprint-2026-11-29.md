@@ -316,3 +316,8 @@ Three independent signed same-chart native pin pairs take shorter verified paths
 ### Stranglethorn native detours and a second Hardened Tumor site (1.5.626)
 
 Three exact dry native pin paths take verified shorter courses without a terrain or solver policy change. The new Horde Hardened Tumor objective site restores eight routes while preserving the old site's eight routes and refusing disconnected layers. See [Stranglethorn](stranglethorn-native-detours-626.md) and [Hardened Tumor](silverpine-hardened-tumor-626.md).
+
+
+### Desolace native detours and Thick Yeti Fur (1.5.627)
+
+Verified same-chart Desolace shortcuts retain exact native pins in 12 scenarios. Thick Yeti Fur's exact Winterspring objective gets 24 successful standalone route replays identical to native, while the separate Umi ready hand-in remains held by physical evidence. See [Desolace](desolace-native-detours-627.md) and [Thick Yeti Fur](winterspring-thick-yeti-fur-627.md).

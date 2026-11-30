@@ -290,6 +290,23 @@ click(row(ZF).skip)
 assert(row(ZF).info.status=="pick_up" and not AT.GetLevelGuideRoutePoint(),"undo skip must not automatically start routing")
 pin=nil;event("USER_WAYPOINT_UPDATED")
 click(row(ZF).track)
+-- A session-disabled pickup cannot remain the active Journey destination,
+-- even if the Guide window is currently closed and a separate pin is set.
+local temporarilyDisabled=false
+C_QuestLog.IsQuestDisabledForSession=function(q)return q==ZF and temporarilyDisabled end
+local unrelatedPin={uiMapID=1446,position={GetXY=function()return .55,.45 end}}
+pin=unrelatedPin;event("USER_WAYPOINT_UPDATED")
+AT.ToggleLevelGuide()
+assert(not w:IsShown() and AT.GetLevelGuideRoutePoint()==ZF)
+local retiredMini,retiredWorld=miniCalls,worldCalls
+temporarilyDisabled=true;event("QUEST_LOG_UPDATE")
+assert(not AT.GetLevelGuideRoutePoint() and not mini and not world,
+ "disabled Journey pickup kept its route on the world map and minimap")
+assert(pin==unrelatedPin and writes==0 and miniCalls==retiredMini+1 and worldCalls==retiredWorld+1)
+temporarilyDisabled=false;event("QUEST_LOG_UPDATE")
+assert(not AT.GetLevelGuideRoutePoint(),"restoring eligibility cannot automatically restart a pickup route")
+pin=nil;AT.ToggleLevelGuide();flush()
+click(row(ZF).track)
 size(2)
 assert(AT.GetLevelGuideRoutePoint()==ZF and mini==ZF and world==ZF,
  "party scaling is not a tracking or eligibility toggle")
@@ -318,6 +335,10 @@ C_Map.SetUserWaypoint=function(p)pin=p;writes=writes+1 end
 assert(AT.TrackLevelGuideGiver(row(ZF).record))
 local browsePin=assert(pin)
 assert(AT.IsLevelGuideNativeWaypoint(browsePin) and writes==1)
+temporarilyDisabled=true;event("QUEST_LOG_UPDATE")
+assert(pin==browsePin and writes==1 and AT.GetLevelGuideRoutePoint()==ZF,
+ "an unrelated explicit Browse destination cannot be invalidated by Journey state")
+temporarilyDisabled=false;event("QUEST_LOG_UPDATE")
 click(row(ZF).skip)
 assert(pin==browsePin and writes==1 and AT.GetLevelGuideRoutePoint()==ZF,
  "skipping a Journey row cannot clear an intentional Browse route to the same quest")
