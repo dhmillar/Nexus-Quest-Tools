@@ -618,6 +618,27 @@ iron=readIron()
 assert(has(iron.rows,7807) and not has(iron.rows,7802) and iron.counts.objective==1 and iron.counts.turn_in==0)
 assert(iron.verified==650 and iron.estimated==0 and not has(iron.rows,7806) and not has(iron.rows,7812),
  "a repeatable no-XP donation must not inflate the ranking")
+-- The visible companion quest can still say Ready briefly after the
+-- first native turn-in spent the only 60-cloth stack.
+held={row(7807,true)};observe("QUEST_LOG_UPDATE")
+iron=readIron()
+assert(iron.counts.turn_in==0 and iron.verified==0,
+ "single stale-ready Wool Cloth turn-in was still budgeted with no cloth")
+navigate("Journey")
+local lastWool=assert(journeyRow(7807))
+assert(lastWool.info.status=="waiting_for_materials" and not lastWool.track:IsShown() and f.nextQuest~=7807)
+local remainingWool
+for _,q in ipairs(assert(place(IRON)).quests)do if q.id==7807 then remainingWool=q end end
+assert(remainingWool and AT.GetLevelGuideActionText(remainingWool):find("60 Wool Cloth",1,true))
+wool=60;observe("BAG_UPDATE_DELAYED")
+assert(journeyRow(7807).info.status=="turn_in" and f.nextQuest==7807)
+wool=0;observe("BAG_UPDATE_DELAYED")
+assert(journeyRow(7807).info.status=="waiting_for_materials" and f.nextQuest~=7807)
+assert(writes==0)
+held={row(7807,false)};observe("QUEST_LOG_UPDATE")
+click(f.bestAreas)
+iron=readIron()
+assert(iron.counts.objective==1 and iron.verified==650)
 before=mapReads;local bagBefore=bagReads
 wool=60;observe("BAG_UPDATE_DELAYED")
 assert(mapReads==before and bagReads==bagBefore,"a single remaining task needs no paired budget refresh")

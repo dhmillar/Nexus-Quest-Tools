@@ -1165,8 +1165,19 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
     end
     local spec=woolByFaction[side]
-    local woolPair=spec and zones[spec.map] and held[spec[1]]~=nil and held[spec[2]]~=nil
-        and done(spec[1])~=true and done(spec[2])~=true and spec or nil
+    local function woolReady(q)
+        if ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true then return true end
+        local api=safe(Q and Q.ReadyForTurnIn,q)
+        return api==true or api==1
+    end
+    local woolPair
+    if spec and zones[spec.map] then
+        local first=held[spec[1]]~=nil and done(spec[1])~=true
+        local second=held[spec[2]]~=nil and done(spec[2])~=true
+        -- Spending the first stack can leave one visible companion quest
+        -- with a briefly stale Ready flag. Keep its exact material gate.
+        if first and second or first and woolReady(spec[1]) or second and woolReady(spec[2]) then woolPair=spec end
+    end
     local woolTier=woolPair and woolPaymentTier() or nil
     if woolPair then zones[woolPair.map].woolPair,zones[woolPair.map].woolTier=woolPair,woolTier end
     local pending,retired={},{}
@@ -1429,6 +1440,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if not h then score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
                     score.held=h~=nil
                     score.journeyFailed=failed or nil
+                    score.waitingForWool=woolTier==0 and woolPair and status=="Turn in"
+                        and (q==woolPair[1] or q==woolPair[2]) or nil
                     score.journeyUnavailable=h~=nil and (failed or not eligible) or nil
                     score.journeyActiveRepeat=repeatHeld or nil
                     if score.journeySplitDungeonProgress~=nil then score.journeySplitDungeonID=p.id end
@@ -1675,7 +1688,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             if q.confirmed and q.held and not q.fits and not q.journeyUnavailable then p.progressCount=p.progressCount+1 end
             q.waitingForSpace=q.confirmed and q.fits and q.status=="Pick up"
                 and (pickupCapacity or firstPickups and not firstPickups[q.id] and "batch") or nil
-            if q.fits and not q.waitingForSpace then
+            if q.fits and not q.waitingForSpace and not q.waitingForWool then
                 if q.confirmed then
                     -- Best Areas may credit this independently verified
                     -- hand-in to the current chart, not its objective zone.
@@ -2264,7 +2277,7 @@ local function logIdentity(q,inspectRow)
     return held
 end
 local function heldTrackState(q,allowAuto)
-    if type(q)~="table" or not q.held or not positive(q.id) or q.journeyUnavailable or q.journeyFailed
+    if type(q)~="table" or not q.held or not positive(q.id) or q.journeyUnavailable or q.journeyFailed or q.waitingForWool
         or q.status~="In log" and q.status~="Turn in" then return end
     if characterAcceptances()[q.id]==false or type(AT.FocusQuestFromWorldMap)~="function"
         or not logIdentity(q.id) then return "unavailable" end
@@ -2951,6 +2964,7 @@ function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
     if q.journeyUnavailable then return "Quest unavailable in this session." end
+    if q.waitingForWool then return "Collect 60 Wool Cloth before turning in this quest." end
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
@@ -3156,7 +3170,7 @@ render=function()
         local score=p.score
         if w.hideHeld or w.questKind then
             score=0
-            for _,q in ipairs(views[p.id]) do if q.confirmed and not q.journeyUnavailable and not q.waitingForSpace then score=score+q.efficiency+q.potential*.10 end end
+            for _,q in ipairs(views[p.id]) do if q.confirmed and not q.journeyUnavailable and not q.waitingForSpace and not q.waitingForWool then score=score+q.efficiency+q.potential*.10 end end
         end
         visibleScores[p.id]=score
         if w.mode=="forYou" and #views[p.id]==0 then table.remove(entries,i) end
@@ -3209,7 +3223,7 @@ render=function()
         total=total+1
         if q.waitingForSpace then waiting=waiting+1
         elseif q.status=="Pick up" then offers=offers+1 elseif not q.confirmed then recorded=recorded+1 end
-        if q.status=="Turn in" then turnIns=turnIns+1 end
+        if q.status=="Turn in" and not q.waitingForWool then turnIns=turnIns+1 end
         if q.id==wanted then selectedQuest,selectedIndex=q,i end
     end
     if browseChoice and selectedQuest and w.selectedQuest~=selectedQuest.id

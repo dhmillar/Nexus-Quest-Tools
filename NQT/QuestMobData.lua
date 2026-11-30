@@ -11226,6 +11226,11 @@ AT.ObservedQuestCorpseSources={
  [94768]={[265837]={256881}},
  [94842]={[266157]={258588},[267266]={258573,258574}},
  [94881]={[266425]={254560,256798}},
+ -- Six exact native 71139 Just Compensation armor objectives; Forever observations with verified portraits.
+ -- https://foreverdb.net/item/16684 https://foreverdb.net/item/16685
+ [8939]={[16684]={11261},[16685]={10419}},
+ [84165]={[16684]={11261},[16685]={10419}},
+ [84173]={[16684]={11261},[16685]={10419}},
  [94925]={[266888]={259054,259055}},
  -- Exact current 71139 turn-in armor objective; witnessed Forever corpse source, not Classic rates.
  -- https://foreverdb.net/item/16666

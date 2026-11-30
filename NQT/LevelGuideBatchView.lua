@@ -693,7 +693,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function verifiedHandoff(qid,source,map)
         local q=source and source.q
-        if not (q and q.confirmed and q.held and q.status=="Turn in" and source.place.kind=="zone") then return end
+        if not (q and q.confirmed and q.held and q.status=="Turn in" and not q.waitingForWool and source.place.kind=="zone") then return end
         local observed=facts(qid,source,w.result,false)
         if observed.held~=true or observed.ready~=true or observed.turnedIn~=false or observed.eligible==false then return end
         local target,actor,x,y=read(AT.GetLevelGuideReadyHandoff,q,map,w.result)

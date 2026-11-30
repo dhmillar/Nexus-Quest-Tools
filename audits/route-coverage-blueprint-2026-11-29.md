@@ -301,3 +301,8 @@ Two exact remaining Feralas elite objectives gain a verified walking connector; 
 ### Dustwallow optional dry edge and Lost for Words objective (1.5.623)
 
 The exact Dustwallow native pin pairs keep the normal graph when the optional signed shortcut is unavailable. Lost for Words gets an exact Horde remaining-objective contour without admitting nearby shelves. See [swamp detours](dustwallow-native-detours-623.md) and [Lost for Words](feralas-lost-for-words-namida-623.md).
+
+
+### Ashenvale and Stranglethorn objective routes; exact Wetlands shortcuts (1.5.624)
+
+Two standalone objective families add 28 confirmed paths, with unreachable high shelves still held. Three exact Wetlands native pin pairs shorten the tested legs without changing the solver policy. See [Raene's Glowing Gem](ashenvale-raene-glowing-gem-624.md), [Mogh's Legacy Heart](stranglethorn-mogh-heart-624.md), and [Wetlands detours](wetlands-native-detours-624.md).

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.624 - 2026-11-30
+
+- Three exact Wetlands native-pin detours now take verified dry walking routes. The longest corrected case falls from about 1,810 yards to 69 yards.
+- Added precise standalone routes for the Glowing Gem in Ashenvale and Mogh's Legacy Heart in Stranglethorn. Unverified higher-floor routes remain unsupported.
+- Level Guide no longer recommends or counts a stale-ready Wool Cloth donation when the remaining materials have already been used. It becomes ready again when you refill.
+- Rank Quest adds verified Magister's Gloves and Belt sources across the matching Just Compensation quests.
+
 ## 1.5.623 - 2026-11-30
 
 - Three exact native pin paths in Dustwallow Marsh now use verified dry shortcuts: 71–143 yards instead of roughly 1,500. If the shortcut cannot be verified, the walking engine keeps its ordinary route behavior.
