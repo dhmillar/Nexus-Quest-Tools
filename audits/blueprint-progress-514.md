@@ -1,0 +1,4 @@
+# NQT coverage checkpoint 1.5.514
+
+- Main and minimap: six tested previously missing approaches for Lar Prowltusk (#786), Gann Stonespire (#846), Junior Apothecary Holland (#5482), and Aamelia Windfield (#92682). Resolve only a unique visible friendly matching NPC with local measurable same-floor coordinates. Already-working explicit-target flows unchanged. Ambiguous, hostile, unready, unreadable, or disappearing sightings do not create misleading lines. No wider terrain coverage or live client sign-off claimed.
+- Changing Tastes (#95697): restored the missing Thicket Stalker portrait. An independently identified client display ID is used without bundling a third-party image. Wrong actors stay excluded and existing portraits are unchanged. The observed source sample does not establish a reliable drop percentage.

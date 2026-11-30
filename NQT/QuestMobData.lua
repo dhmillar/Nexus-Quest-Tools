@@ -8258,7 +8258,7 @@ AT.QuestMobData={ creatures={
     [271707]={"Juvenile Cloudrunner",8,8,"normal",146732},
     [271710]={"Cloudrunner Matriarch",9,9,"normal",146732},
     [271712]={"Cloudrunner",6,6,"normal",146732},
-    [271732]={"Thicket Stalker",0,0,""},
+    [271732]={"Thicket Stalker",0,0,"",1339},
     [271736]={"Josh",0,0,""},
     [271742]={"Abbot Schuncke",0,0,"",146746},
     [271746]={"Corporal Twohig",0,0,"",140907},

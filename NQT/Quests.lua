@@ -1334,9 +1334,9 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
 end
 
 -- For a moving finisher, a session-local sighting is stronger than a fixed historical pin.
--- Only inspect already-exposed units for the currently tracked quest; there is no nameplate
--- scan, stale position cache, interaction command or route to an unverified patrol location.
-local lastMeasuredFinisher
+-- Limit sight to exposed units, including friendly nameplates visible to the client.
+-- Do not retain measured coordinates when the unit disappears or target a patrol guess.
+local lastMeasuredFinisher,finisherPlateTokens
 local function liveMovingHandIn(id,map,ctx)
     local rs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
     if not rs or #rs<2 or #rs>16 or not M or not M.GetMapPosFromWorldPos or not UnitPosition or
@@ -1356,17 +1356,45 @@ local function liveMovingHandIn(id,map,ctx)
         local ok,x,y,z,w=pcall(UnitPosition,u)
         if ok and finite(x) and finite(y) and finite(z) and finite(w) then return x,y,z,w end
     end
-    local match,selected
-    for _,u in ipairs({"npc","target","mouseover"}) do
+    local match,selected,ambiguous
+    local function consider(u, prefer)
         if call(UnitExists,u)==true and call(UnitIsVisible,u)==true and call(UnitIsDeadOrGhost,u)==false and
             call(UnitPlayerControlled,u)==false and call(UnitIsFriend,"player",u)==true then
             local g=call(UnitGUID,u)
             if isType(g,"string") and tonumber(g:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))==npc then
-                if match and match~=g then return end
-                match,selected=g,u
+                if match and match~=g then ambiguous=true
+                else
+                    match=g
+                    if (prefer or not selected) and exposedPosition(u) then selected=u end
+                end
             end
         end
     end
+    consider("npc",true);consider("target",true);consider("mouseover",true)
+    local now=call(GetTime)
+    if finite(now) and C_NamePlate and type(C_NamePlate.GetNamePlates)=="function" and not ambiguous then
+        local plateList=finisherPlateTokens
+        if not plateList or plateList.quest~=id or plateList.map~=map or plateList.actor~=npc
+            or now<plateList.at or now-plateList.at>=.5 then
+            plateList={quest=id,map=map,actor=npc,at=now,units={}}
+            finisherPlateTokens=plateList
+            local plates=call(C_NamePlate.GetNamePlates)
+            if isType(plates,"table") then for i=1,40 do
+                local plate=field(plates,i)
+                if not plate then break end
+                local u=field(plate,"namePlateUnitToken")
+                if isType(u,"string") and u:match("^nameplate%d+$") then
+                    local g=call(UnitGUID,u)
+                    if isType(g,"string") and tonumber(g:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))==npc then
+                        plateList.units[#plateList.units+1]=u
+                    end
+                end
+            end end
+        end
+        -- Cache only token names; every use rechecks the current GUID and visibility.
+        for _,u in ipairs(plateList.units) do consider(u) end
+    end
+    if ambiguous then return end
     if not selected then return end
     local cx,cy,cz,cw=exposedPosition("player");local tx,ty,tz,tw=exposedPosition(selected)
     local w,px,py=getPlayerWorld(ctx)

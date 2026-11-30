@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.514 - 2026-11-30
+
+- Draw walking routes to four roaming quest finishers when the client exposes a unique, measurable nearby nameplate. Restore the missing Thicket Stalker portrait for Changing Tastes.
+
 ## 1.5.513 - 2026-11-30
 
 - Rebuild the Level Guide Journey workflow to show held objectives and turn-ins on open, use verified local pickup offers, and protect manual navigation. Add 16 verified trainer listings and 18 quest-item source labels.
