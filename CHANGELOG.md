@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.557 - 2026-11-30
+
+- Show genuine nearby NPC quest previews without changing saved Journey plans, and remove misleading kill percentages from four verified chest objectives.
+
 ## 1.5.556 - 2026-11-30
 
 - Correct three Tarren Mill service waypoints and identify the actual Golden Flame chest without a misleading kill-drop rate.

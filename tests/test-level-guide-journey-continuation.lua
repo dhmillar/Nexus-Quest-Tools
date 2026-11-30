@@ -401,3 +401,88 @@ held={};event("QUEST_TURNED_IN",A);notAnOffer()
 assert(pin==foreign and native==224 and manual==224 and writes==0 and not requests)
 assert(not AT.char.levelGuideBatchPilotRecords,"passive dialog review must not save an itinerary")
 print("PASS real Northshire Accept detail: cold open, read-only XP, closure/share/stale phases, chart-only proof and pin integrity")
+-- A different active plan branch: a saved Loch Modan objective is still
+-- valid, but the travelling character is now speaking to a verified local
+-- NPC in Darkshore. Preview his real next offer without replacing the plan.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5551",1432,16
+maps[1432]={name="Loch Modan",mapType=3}
+maps[1439]={name="Darkshore",mapType=3}
+local OLD_LOCH,LOCAL_DARK,OTHER_DARK=217,2118,984
+held={real(OLD_LOCH,false)};offers={};available=25
+pin={uiMapID=1432,position={GetXY=function()return .33,.71 end}}
+local oldPin=pin
+native,manual,requests=OLD_LOCH,OLD_LOCH,false
+QuestFrameDetailPanel=nil;QuestFrameAcceptButton=nil
+local talking=false
+local npcOffer=LOCAL_DARK
+local npcActor="Tharnariun Treetender"
+local disabledOffer
+GossipFrame={IsShown=function()return talking end}
+C_GossipInfo={GetAvailableQuests=function()
+ return {{questID=npcOffer,title=AT.ForeverLevelGuideQuests[npcOffer][9],questLevel=14,isIgnored=false,isTrivial=false}}
+end}
+function UnitName(unit)if talking and unit=="npc" then return npcActor end end
+function UnitRace()return "Dwarf","Dwarf",3 end
+function UnitFactionGroup()return "Alliance"end
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=OLD_LOCH and q~=LOCAL_DARK and q~=OTHER_DARK end
+C_QuestLog.GetAllCompletedQuestIDs=function()return {} end
+C_QuestLog.IsQuestDisabledForSession=function(q)return q==disabledOffer end
+C_QuestLog.GetQuestUiMapID=function(q)return q==OLD_LOCH and 1432 or 1439 end
+rewards[OLD_LOCH],rewards[LOCAL_DARK]=1600,975
+open();flush()
+assert(j.nextQuest==OLD_LOCH and row(OLD_LOCH).info.status=="objectives")
+button(j.start)
+local lochPlan=saved()
+assert(lochPlan.map==1432 and #lochPlan.ids==1 and lochPlan.ids[1]==OLD_LOCH)
+map=1439;event("ZONE_CHANGED_NEW_AREA")
+assert(j.nextQuest==OLD_LOCH and saved()==lochPlan and not row(LOCAL_DARK))
+-- A map-only marker remains useful in normal Browse, but must not automatically
+-- replace the active header as though the player was speaking to the giver.
+offers[1439]={{questID=LOCAL_DARK,isQuestStart=true,startMapID=1439,x=.388,y=.434,questGiverName=npcActor}}
+event("QUEST_POI_UPDATE")
+assert(j.nextQuest==OLD_LOCH)
+offers={}
+local startReads=mapQueries
+event("QUEST_LOG_UPDATE")
+local normalReads=mapQueries-startReads
+talking=true
+startReads=mapQueries;event("GOSSIP_SHOW")
+assert(j.nextQuest==LOCAL_DARK and j.nextStatus=="pick_up" and getLine():find("Plagued Lands",1,true),
+ "a real new Darkshore NPC offer is being hidden behind the old off-zone objective: "..getLine())
+assert(mapQueries-startReads==normalReads and normalReads<60 and j.mapNext:IsShown() and not j.trackNext:IsShown())
+assert(row(OLD_LOCH) and row(OLD_LOCH).info.status=="objectives" and not row(LOCAL_DARK))
+assert(saved()==lochPlan and #saved().ids==1 and pin==oldPin and native==OLD_LOCH and writes==0)
+assert(j.start:IsShown() and j.start.caption:GetText()=="Rebuild journey")
+openToMap=nil;button(j.mapNext)
+assert(openToMap==1439 and saved()==lochPlan and pin==oldPin and writes==0)
+-- If the NPC closes or the offer is disabled while the existing UI is still
+-- up, a stale header click must not open the false preview or touch the pin.
+talking=false;openToMap=nil
+w.scripts.OnEvent(w,"GOSSIP_CLOSED")
+button(j.mapNext);flush()
+assert(openToMap==nil and j.nextQuest==OLD_LOCH and saved()==lochPlan and pin==oldPin and writes==0)
+talking=true;disabledOffer=LOCAL_DARK
+event("GOSSIP_SHOW")
+assert(j.nextQuest==OLD_LOCH)
+disabledOffer=nil;available=1;event("QUEST_LOG_UPDATE")
+assert(j.nextQuest==OLD_LOCH,"a full log cannot promote an unaccepted new branch")
+available=nil;event("QUEST_LOG_UPDATE")
+assert(j.nextQuest==OLD_LOCH,"an unreadable quest cap is not permission to recommend a pickup")
+available=25;event("QUEST_LOG_UPDATE")
+assert(j.nextQuest==LOCAL_DARK)
+-- A prior or deferred Track click may not operate on a preview-only row.
+j.trackNext.scripts.OnClick(j.trackNext,"LeftButton")
+assert(writes==0 and pin==oldPin and native==OLD_LOCH and saved()==lochPlan)
+button(j.start)
+assert(j.nextQuest==LOCAL_DARK and row(LOCAL_DARK).info.status=="pick_up"
+ and saved()~=lochPlan and saved().map==1439 and saved().ids[1]==LOCAL_DARK and not row(OLD_LOCH))
+-- The new local saved objective genuinely ready to proceed must still win
+-- over a different NPC's outside-plan branch in the same area.
+held={real(OLD_LOCH,false),real(LOCAL_DARK,false)}
+npcOffer,npcActor=OTHER_DARK,"Terenthis"
+event("QUEST_ACCEPTED",LOCAL_DARK)
+event("GOSSIP_SHOW")
+assert(j.nextQuest==LOCAL_DARK and row(LOCAL_DARK).info.status=="objectives" and not row(OTHER_DARK))
+assert(writes==0 and pin==oldPin and native==OLD_LOCH and manual==OLD_LOCH)
+print("PASS actual Loch Modan #217 -> local Darkshore #2118 branch, passive Map revalidation, capacity, saved plan and pin protection")

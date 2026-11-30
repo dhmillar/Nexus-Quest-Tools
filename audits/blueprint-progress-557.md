@@ -1,0 +1,5 @@
+# Blueprint progress: 1.5.557
+
+- Level Guide Journey previews an actual nearby NPC quest when an old, remote saved action would otherwise hide it. The illustrated case is Loch Modan 217 in plan and proven Tharnariun 2118 in Darkshore. A named native Gossip/Greeting/Accept offer, known free quest slot and existing eligibility are required. Generic markers, full or unreadable capacity, closed/disabled offers and genuine local saved work cannot displace the plan.
+- The "Here now" line and passive map do not accept, track, create a waypoint or change saved membership. The map click rechecks the actual current offer and chart. An explicit Rebuild is required to add the new route branch.
+- Relics of Wakening (483): four exact 71139 chest-only items 3405–3408 keep their existing verified IDs, names and normal objective UI without labeling a Classic aggregate as a 100 percent creature drop. Solo and grouped replay verified. Broad object + 100 percent matches are audit candidates only; valid numeric rates are preserved.

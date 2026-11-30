@@ -1140,6 +1140,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if not h then score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
                     score.held=h~=nil
                     score.journeyOffers=liveOffer and offerEvidence[q] or nil
+                    score.journeyLiveOfferActor=liveOffer and gossipOffer and gossipOffer.name or nil
                     if score.held and p.kind=="zone" then
                         local liveMap=field(h,"destination") or safe(Q and Q.GetQuestUiMapID,q,false)
                         score.journeyMap=outdoor(liveMap) or positive(liveMap) and zones[liveMap] and liveMap or p.map

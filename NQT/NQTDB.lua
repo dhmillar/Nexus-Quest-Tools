@@ -6329,7 +6329,12 @@ db.ObservedTurnInNames={
 -- Verified object labels, never a drop rate, exact spawn or targetable NPC.
 -- An exact chest pickup with a separate required combat objective; the
 -- optional Classic aggregate incorrectly suggests a kill-drop percentage.
-db.ContainerOnlyQuestItems={[3962]={[11179]=true}}
+db.ContainerOnlyQuestItems={
+ -- Four separate Ban'ethil chest acquisitions, not corpse drops.
+ -- https://www.wowhead.com/forever/quest=483/the-relics-of-wakening
+ [483]={[3405]=true,[3406]=true,[3407]=true,[3408]=true},
+ [3962]={[11179]=true},
+}
 db.WitnessedObjectPickups={
  -- Golden Flame is recovered from this chest, not an additional boss trophy.
  -- https://www.wowhead.com/forever/item=11179/golden-flame
