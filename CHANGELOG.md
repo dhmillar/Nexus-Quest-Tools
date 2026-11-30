@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.505 - 2026-11-30
+
+- Count verified offers from the native NPC quest greeting in Level Guide and refresh on dialog transitions without inventing map pins.
+
 ## 1.5.504 - 2026-11-30
 
 - Add an optional blue Hunter pet XP bar beneath Pet Bar (Classes > Hunter, off by default).

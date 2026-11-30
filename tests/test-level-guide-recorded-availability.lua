@@ -7,11 +7,11 @@ function UnitLevel()return level end
 function UnitFactionGroup()return side end
 function UnitRace()return "Human","Human",race end
 function UnitClass()return "Hunter","HUNTER",class end
-C_Map={GetBestMapForUnit=function()return 1436 end}
+C_Map={GetBestMapForUnit=function()return 1436 end,GetMapInfo=function(m)if m==1436 then return {mapType=3,name="Westfall"} end end}
 C_QuestLog={
  GetQuestsOnMap=function(m)return pins[m] end,
  IsQuestFlaggedCompleted=function(q)return done[q]==true end,
- IsOnQuest=function(q)return rawlog[q]==true end,
+ IsOnQuest=function(q)return rawlog[q]==true or held[q]~=nil end,
  IsQuestDisabledForSession=function(q)return disabled[q]==true end,
  GetQuestRewardXP=function(q)return q==701 and 200 or q==702 and 800 or q==703 and 1200 end,
 }
@@ -73,6 +73,37 @@ assert(ids[701].status=="Turn in" and places.Westfall.mix.turnin==1)
 held[701]=nil;done[701]=true
 places,ids=build()
 assert(not ids[701])
+-- A real greeting offer is a live signal independently of map POIs and
+-- GossipFrame; it never generates coordinates from the player's position.
+pins={}
+local open,calls=true,0
+local secret={}
+function issecretvalue(v) return v==secret end
+function UnitName(unit) if unit=="questnpc" then return "Native giver" end end
+QuestFrameGreetingPanel={IsVisible=function()return open end}
+function GetNumAvailableQuests()return 6 end
+function GetAvailableQuestInfo(i)
+ calls=calls+1
+ if i==6 then error("Missing row") end
+ return i==3,0,false,false,({712,712,706,secret,712.5})[i]
+end
+function GetAvailableTitle()return "Live native greeting pickup" end
+C_QuestLog.GetQuestDifficultyLevel=function(q)if q==712 then return 21 end end
+places,ids,ranked=build()
+assert(calls==6 and #ranked==1 and ranked[1]==places.Westfall)
+assert(places.Westfall.available==1 and ids[712].confirmed and not ids[706])
+assert(ids[712].name=="Live native greeting pickup" and ids[712].giver.name=="Native giver" and not ids[712].giver.map)
+open=false
+places,ids,ranked=build()
+assert(calls==6 and not ids[712] and #ranked==0 and ids[706].status=="Recorded start")
+open=true
+held[712]={level=21,title="Live native greeting pickup",destination=1436}
+places,ids,ranked=build()
+assert(ids[712].status=="In log" and places.Westfall.available==0)
+done[712]=true;held[712]=nil
+places,ids,ranked=build()
+assert(not ids[712] and #ranked==0)
+open=false
 side="Horde"
 places,ids,ranked=build()
 assert(#ranked==0 and not next(ids),"never send the other faction to these starts")

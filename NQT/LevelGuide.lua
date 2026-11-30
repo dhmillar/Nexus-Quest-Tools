@@ -691,6 +691,29 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
         end
     end
+    -- Some NPCs expose their offers through the native quest greeting
+    -- panel instead of GossipFrame. Require the actual visible panel; a
+    -- hidden dialog, stale list, or similar title is not pickup evidence.
+    local greeting=_G.QuestFrameGreetingPanel
+    local area=zones[outdoor(current) or current] or dungeonMaps[current]
+    if area and safe(greeting and greeting.IsVisible,greeting)==true and type(GetAvailableQuestInfo)=="function" then
+        local npcName=safe(UnitName,"questnpc")
+        local count=safe(GetNumAvailableQuests)
+        if validName(npcName) and positive(count) then
+            for i=1,min(128,count) do
+                local ok,trivial,_,_,_,id=pcall(GetAvailableQuestInfo,i)
+                if ok and positive(id) and id==floor(id) and plain(trivial) then
+                    if trivial==true or trivial==1 then
+                        blockedStarts[id]=true
+                    elseif trivial==false or trivial==0 then
+                        pin(id,area,live)
+                        -- The client offer names the giver but does not verify a map point.
+                        gossipOffers[id]=gossipOffers[id] or {title=safe(GetAvailableTitle,i),name=npcName}
+                    end
+                end
+            end
+        end
+    end
     for map,starts in pairs(AT.ObservedQuestStarts or {}) do
         local root=outdoor(map) or (zones[map] and map)
         local p=zones[root] or dungeonMaps[map]
@@ -2968,7 +2991,7 @@ local function buildWindow()
     end)
     layout()
     for _,e in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","PLAYER_XP_UPDATE","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
-        "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE"}) do
+        "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE"}) do
         pcall(w.RegisterEvent,w,e)
     end
     return w
