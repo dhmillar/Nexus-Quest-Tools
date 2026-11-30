@@ -9530,3 +9530,16 @@ db.Q1WitnessOrigins[1582]=db.Q1WitnessOrigins[1582] or {}
 table.insert(db.Q1WitnessOrigins[1582],{1411,-922.5,-4483.6,29.583858489990234,-927.363184079602,-4485.572139303483,{{-921.875,-4484.375},{-921.875,-4486.458333333332},{-923.9583333333321,-4486.458333333332},{-926.0416666666679,-4486.458333333332},{-928.125,-4486.458333333332}}})
 db.Q1WitnessOrigins[1582]=db.Q1WitnessOrigins[1582] or {}
 table.insert(db.Q1WitnessOrigins[1582],{1411,-348.3,-5206.7,2.633932590484619,-354.2288557213931,-5209.9502487562195,{{-348.9583333333321,-5207.291666666668},{-348.9583333333321,-5209.375},{-351.0416666666679,-5209.375},{-353.125,-5209.375},{-355.2083333333321,-5209.375}}})
+
+-- Swamp of Sorrows: exact 71139 split-component native-pin replay inputs.
+-- See the 1435:0 and 1435:14 independently certified contours in
+-- tests/component-bridge-fixtures.lua. These are not themselves graph edges
+-- or replacements for live floor, terrain, and faction validation.
+db.MapPinPreferDirectContours={
+ [0]={build="71139",charts={
+  [1435]={
+   {-10400,-2821.890547264,-10431.840796020,-2805.970149254},
+   {-10288.557213930,-2821.890547264,-10272.636815920,-2758.208955224},
+  },
+ }},
+}

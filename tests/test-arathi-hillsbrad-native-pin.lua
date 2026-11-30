@@ -137,11 +137,16 @@ for _,side in ipairs({"Alliance","Horde"}) do
  assert(status=="unreachable" and not path and mini==0 and world==0,"Arathi/Hinterlands remains deliberately unproven")
 end
 local d=AT.NQTDB.MapPinDryLinks[0]
-local edge=table.remove(d.rows)
+local at=nil
+for i,v in ipairs(d.rows) do
+ if v[7][1]==10661 and v[7][2]==12686 then assert(not at,"duplicate expected proof");at=i end
+end
+assert(at,"expected proof missing anywhere");print("Arathi exact proof position/count",at,#d.rows)
+local edge=table.remove(d.rows,at)
 assert(edge[7][1]==10661 and edge[7][2]==12686,"missing exact bolt-on proof")
 local status,path,mini,world=run(arathi,"outdoors","Alliance")
 assert(status=="unreachable" and not path and mini==0 and world==0,"stock failure must remain a meaningful negative")
-d.rows[#d.rows+1]=edge
+table.insert(d.rows,at,edge)
 clientBuild="71037"
 assert(run(arathi,"outdoors","Alliance")=="unreachable","never use a stale terrain proof on a different build")
 clientBuild="71139"

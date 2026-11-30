@@ -1287,6 +1287,31 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
     end
     if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty)
         or cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
+    -- Prefer an already validated ordinary dry connection to a longer overlay
+    -- only for a previously replayed, exact reciprocal native-pin pair.
+    local preferences=AT.NQTDB and AT.NQTDB.MapPinPreferDirectContours
+    local scope=preferences and preferences[D.world]
+    local pairs=scope and scope.build==build and from.map==to.map and type(scope.charts)=="table" and scope.charts[from.map]
+    if domainOK and type(pairs)=="table" and startGroup~=goalGroup and (side==1 or side==2) then
+        local a,_,layer,narrow=bits(D,sx,sy)
+        local b,_,targetLayer,targetNarrow=bits(D,tx,ty)
+        local W,X,Y=project(from)
+        local w,x,y=project(to)
+        if a and b and not layer and not narrow and not targetLayer and not targetNarrow
+            and W==D.world and w==D.world and finite(X) and finite(Y) and finite(x) and finite(y) then
+            local limit=.02^2 -- At most two centimeters; not a nearby grid-cell match.
+            for _,pair in ipairs(pairs) do
+                local A,B,U,V=unpack(pair)
+                if finite(A) and finite(B) and finite(U) and finite(V)
+                    and (((X-A)^2+(Y-B)^2<limit and (x-U)^2+(y-V)^2<limit)
+                    or ((X-U)^2+(Y-V)^2<limit and (x-A)^2+(y-B)^2<limit)) then
+                    local ok,proof=exactConnection(D,sx,sy,tx,ty)
+                    if ok and proof then return existing() end
+                    break
+                end
+            end
+        end
+    end
     local graph={}
     local function proofCell(x,y,g)
         local mask,_,layer,narrow=bits(D,x,y)

@@ -87,7 +87,10 @@ for _,g in pairs(AT.NQTDB.LocalDryContours)do
   if r[7] then r[9]=r[7][1];r[7][1]=999999 end
  end
 end
+local pinProof=AT.NQTDB.MapPinDryLinks
+AT.NQTDB.MapPinDryLinks=nil -- isolate this mutated certificate from the independent pin proof
 old,why=pathFor(f,"Alliance",true)
+AT.NQTDB.MapPinDryLinks=pinProof
 assert(not old and why=="unreachable","stale bridge certificate opened a component")
 for _,g in pairs(AT.NQTDB.LocalDryContours)do
  for _,r in ipairs(g.rows)do

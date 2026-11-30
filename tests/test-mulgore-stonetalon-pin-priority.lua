@@ -164,7 +164,13 @@ yes(target,"Horde",2413.622,16)
 local x={};for i,k in ipairs(target)do x[i]=k end;x[5]=x[5]+47
 blank(x,"provider_missing")
 local data=AT.NQTDB.MapPinDryLinks[1]
-local chosen=assert(data.rows[1])
+local chosen,at
+for i,v in ipairs(data.rows) do
+ if v[7][1]==5422 and v[7][2]==13091 and v[1]==-27 and v[2]==56 and v[3]==53 and v[4]==58 then
+   assert(not chosen,"duplicate specific proof");chosen,at=v,i
+ end
+end
+assert(chosen,"proof ID/bounds missing");print("Mulgore exact proof position/count/vertices",at,#data.rows,#chosen[5])
 assert(chosen[1]==-27 and chosen[2]==56 and chosen[3]==53 and chosen[4]==58 and #chosen[5]==309)
 assert(chosen[7][1]==5422 and chosen[7][2]==13091)
 local proofbox=chosen[8][1];chosen[8][1]={1,1,1,1}

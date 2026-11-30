@@ -73,12 +73,13 @@ local cases={
  {4292,true,-7200.6,-2392.9,-7838,-2117.1},
 }
 local region=AT.NQTDB.LocalDryContours[1]
-local function solve(row,hasPoi,useWaypoint,side)
+local function solve(row,hasPoi,useWaypoint,side,wrong)
  qid,turn,sx,sy,tx,ty=unpack(row,1,6)
  marker=useWaypoint and point(here,tx,ty) or nil
  native=hasPoi
  faction=side or "Alliance"
  live=getLive(qid)
+ if wrong then live[1].itemID=11511 end
  AT.CancelQuestWalking();now=now+40
  local from=point(here,sx,sy);local width,h=C_Map.GetMapWorldSize(here)
  local nav=AT.GetWalkingNavigationID()
@@ -107,8 +108,18 @@ for _,row in ipairs(cases) do
 end
 local standalone=assert(solve(cases[2],false,false))
 assert(math.abs(standalone.yards-1439.99)<.03)
-local missing,why=solve(cases[1],false,false)
-assert(not missing and why=="objective_missing","unseen item source was guessed")
+local sources=AT.NQTDB.ExactDuplicateApproaches
+local witness=assert(sources[4292][1])
+assert(witness[2]==11510 and witness[3]==1 and witness[6]==383244)
+local observed,selected=solve(cases[1],false,false)
+assert(observed and math.abs(observed.yards-1447.95)<.03,"fresh verified item-credit route missing")
+assert(selected.map==1449 and selected.x==witness[4][1][2] and selected.y==witness[4][1][3])
+local missing,why=solve(cases[1],false,false,"Alliance",true)
+assert(not missing and why=="objective_missing","wrong item ID became the verified source")
+sources[4292][1]=nil
+missing,why=solve(cases[1],false,false)
+sources[4292][1]=witness
+assert(not missing and why=="objective_missing","unseen item source was guessed without its proof")
 
 build="71037"
 missing,why=solve(cases[1],true,false)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.525 - 2026-11-30
+
+- Prefer independently verified shorter walking routes for two exact Swamp of Sorrows manual pin pairs without relaxing route safety.
+
 ## 1.5.524 - 2026-11-30
 
 - Keep Journey dungeon opt-in and opt-out across reloads. Restore the SI:7 Disguise Kit action and a verified shorter Poor Old Blanchy approach.
