@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.518 - 2026-11-30
+
+- Make saved Journey plans respond to strategy changes while keeping skipped quests. Restore verified walking connections for Snapjaws, Mon! in the Hinterlands.
+
 ## 1.5.517 - 2026-11-30
 
 - Improve Level Guide effort estimates for verified local vendor objectives without treating shop purchases as monster farming or inventing drop rates.

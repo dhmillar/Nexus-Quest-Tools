@@ -1,0 +1,4 @@
+# NQT coverage checkpoint 1.5.518
+
+- Journey: Quick, Balanced, and XP re-rank only current members of a saved plan instead of being ignored. The strategy persists across reload; explicit rebuild keeps skips for overlapping quests. In the Tanaris fixture Next Action switches between the two held quests when appropriate, still honors a newly ready turn-in, and does not modify native/manual tracking or a player pin. Old plans still load.
+- Snapjaws, Mon! (#7815): five exact observed starting points now have short, reciprocally proven, same-floor walking connections. In each of two matched 75-case matrices, 12 missing-provider cases now route; all 60 previously routed and 3 still-unreachable cases remained unchanged. The addon does not infer a connector for a wrong build, floor, quest, manual waypoint, or nearby off-witness position. Verified both renderers and no out-of-area route invention. The three unreachable cases remain open.

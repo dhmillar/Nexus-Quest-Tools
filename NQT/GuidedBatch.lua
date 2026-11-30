@@ -2,6 +2,8 @@
 -- Caller supplies independently validated live observations and owns UI/navigation.
 local _,AT=...
 local M={VERSION=1,MAX_ROWS=50}
+local strategies={balanced=true,quick=true,experience=true}
+local function strategyKey(v) return type(v)=="string" and strategies[v]==true end
 local function integer(v,limit)
     return type(v)=="number" and v>=1 and v<=limit and v%1==0
 end
@@ -36,12 +38,13 @@ local function clean(r,character)
         skipped[q]=true
     end
     if r.last~=nil and not seen[r.last] then return nil,"invalid_selection" end
+    if r.strategy~=nil and not strategyKey(r.strategy) then return nil,"invalid_strategy" end
     return {version=M.VERSION,character=character,batch=r.batch,map=r.map,
-        dungeons=r.dungeons,ids=order,skipped=skipped,last=r.last}
+        dungeons=r.dungeons,ids=order,skipped=skipped,last=r.last,strategy=r.strategy or "balanced"}
 end
-function M.Create(character,batch,map,ids,dungeons)
+function M.Create(character,batch,map,ids,dungeons,strategy)
     local r,err=clean({version=M.VERSION,character=character,batch=batch,map=map,
-        dungeons=dungeons,ids=ids,skipped={}},character)
+        dungeons=dungeons,ids=ids,skipped={},strategy=strategy},character)
     if not r then return nil,err end
     return {record=r,active=true}
 end
@@ -53,6 +56,25 @@ end
 function M.Save(session)
     if type(session)~="table" or type(session.record)~="table" then return nil,"invalid_session" end
     return clean(session.record,session.record.character)
+end
+function M.SetStrategy(session,strategy)
+    local r,err=M.Save(session)
+    if not r then return nil,err end
+    if not strategyKey(strategy) then return nil,"invalid_strategy" end
+    r.strategy=strategy
+    return {record=r,active=session.active==true}
+end
+function M.Rebuild(session,batch,map,ids,dungeons)
+    local prior,why=M.Save(session)
+    if not prior then return nil,why end
+    local updated,err=M.Create(prior.character,batch,map,ids,dungeons,prior.strategy)
+    if not updated then return nil,err end
+    local r=updated.record
+    for _,q in ipairs(r.ids) do
+        if prior.skipped[q] then r.skipped[q]=true end
+        if prior.last==q then r.last=q end
+    end
+    return updated
 end
 local function state(r,q,o,env)
     if type(o)~="table" then o={} end
@@ -73,13 +95,26 @@ local function state(r,q,o,env)
     if env.logFull~=false then return "capacity_unknown" end
     return "pick_up"
 end
+-- Each newly ranked ID must already belong to the saved plan. Retain order
+-- for unavailable, unknown, skipped or off-area steps; ranking cannot add
+-- or delete a quest and is not persisted on routine refreshes.
+local function ordered(ids,wanted)
+    if not dense(wanted) then return ids end
+    local remaining,order={},{}
+    for _,q in ipairs(ids) do remaining[q]=true end
+    for _,q in ipairs(wanted) do
+        if id(q) and remaining[q] then order[#order+1]=q;remaining[q]=nil end
+    end
+    for _,q in ipairs(ids) do if remaining[q] then order[#order+1]=q end end
+    return order
+end
 function M.Reconcile(session,live,env)
     local r,err=M.Save(session)
     if not r then return nil,err end
     if type(live)~="table" then live={} end
     if type(env)~="table" then env={} end
     local view={active=session.active==true,rows={},counts={},nextQuest=nil}
-    for i,q in ipairs(r.ids) do
+    for i,q in ipairs(ordered(r.ids,env.order)) do
         local o=live[q]
         local status=state(r,q,o,env)
         local actionable=status=="pick_up" or status=="objectives" or status=="turn_in"
