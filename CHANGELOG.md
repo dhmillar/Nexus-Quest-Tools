@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.521 - 2026-11-30
+
+- Clarify empty and capacity-blocked Level Guide states, keep Journey text clear of Map controls, and restore three verified Western Kalimdor combat target actions.
+
 ## 1.5.520 - 2026-11-30
 
 - Keep rapid pin and tracking changes from repeatedly rescanning the Level Guide catalog. Add five service waypoints, improve three Tanaris quests, and restore two Eastern Plaguelands return approaches.

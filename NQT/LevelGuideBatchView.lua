@@ -3,6 +3,8 @@
 -- No movement, interaction, or native user-waypoint mutation.
 local _, AT=...
 local PAGE, CAP=8, 30
+local OUTER_LEFT, OUTER_RIGHT, ROW_INSET=13,17,14
+local MAP_OFFSET, MAP_WIDTH, TRACK_OFFSET, TRACK_WIDTH, SKIP_WIDTH=157,52,80,72,75
 local function ordinary(v) return not issecretvalue or not issecretvalue(v) end
 local function id(v) return ordinary(v) and type(v)=="number" and v>=1 and v<=2147483647 and v%1==0 end
 local function read(fn,...)
@@ -213,6 +215,23 @@ local function bestAreas(w,dungeons)
     end)
     return areas
 end
+local function availabilityHint(areas,selected,capped)
+    if capped then return "Level cap reached. Use Journey for held quests or browse Zones and Dungeons." end
+    local full,unknown
+    for _,a in ipairs(selected and {selected} or areas) do
+        if #a.rows>0 then
+            return selected and "Remote preview never changes pins, routes, or quest tracking."
+                or "Ranked by XP and estimated effort. Recorded leads are separate."
+        end
+        for _,q in ipairs(a.blocked) do
+            full=full or q.blockedReason=="log_full"
+            unknown=unknown or q.blockedReason=="capacity_unknown"
+        end
+    end
+    if unknown then return "Quest-log space unknown. Confirmed pickups are not shown as ready." end
+    if full then return "Quest log is full. Free a slot before taking another quest." end
+    return "No confirmed quest actions. Browse recorded starts separately."
+end
 local function areaProjection(area,level)
     local lo,hi=area.lo,area.hi
     local band=id(lo) and id(hi) and lo<=hi and hi<=60 and ("Levels %d-%d"):format(lo,hi) or "Level band unavailable"
@@ -253,8 +272,8 @@ end
 function AT.CreateLevelGuideBatchView(w,canvas,theme)
     if not model() then return end
     local frame=CreateFrame("Frame",nil,canvas)
-    frame:SetPoint("TOPLEFT",canvas,"TOPLEFT",13,-86)
-    frame:SetPoint("BOTTOMRIGHT",canvas,"BOTTOMRIGHT",-17,19)
+    frame:SetPoint("TOPLEFT",canvas,"TOPLEFT",OUTER_LEFT,-86)
+    frame:SetPoint("BOTTOMRIGHT",canvas,"BOTTOMRIGHT",-OUTER_RIGHT,19)
     frame:SetFrameLevel(canvas:GetFrameLevel()+60)
     frame:EnableMouse(true)
     theme.fill(frame,nil,{.085,.083,.078,1}):SetAllPoints()
@@ -483,24 +502,28 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame.browseCurrent:ClearAllPoints();frame.browseCurrent:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
     for i=1,PAGE do
         local row=CreateFrame("Frame",nil,frame)
-        row:SetPoint("TOPLEFT",14,-138-(i-1)*29)
-        row:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-138-(i-1)*29)
+        row:SetPoint("TOPLEFT",ROW_INSET,-138-(i-1)*29)
+        row:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-ROW_INSET,-138-(i-1)*29)
         row:SetHeight(25)
         row.text=theme.label(row,"GameFontHighlightSmall","")
         row.text:SetPoint("LEFT",4,0)
-        row.skip=theme.button(row,"Skip",75,20,0,0,function()
+        row.text:SetWordWrap(false)
+        row.status=theme.label(row,"GameFontHighlightSmall","")
+        row.status:SetJustifyH("RIGHT")
+        row.status:SetWordWrap(false)
+        row.skip=theme.button(row,"Skip",SKIP_WIDTH,20,0,0,function()
             local r=row.info
             if r then change(r.status=="skipped" and "undo" or "skip",r.id) end
         end)
         row.skip:ClearAllPoints();row.skip:SetPoint("RIGHT",row,"RIGHT",0,0)
-        row.track=theme.button(row,"Track",72,20,0,0,function()
+        row.track=theme.button(row,"Track",TRACK_WIDTH,20,0,0,function()
             if row.info and row.info.actionable then track(row.info.id) end
         end)
-        row.track:ClearAllPoints();row.track:SetPoint("RIGHT",row,"RIGHT",-80,0)
-        row.map=theme.button(row,"Map",52,20,0,0,function()
+        row.track:ClearAllPoints();row.track:SetPoint("RIGHT",row,"RIGHT",-TRACK_OFFSET,0)
+        row.map=theme.button(row,"Map",MAP_WIDTH,20,0,0,function()
             if row.info and row.record then read(AT.ViewLevelGuideJourneyStep,row.record,row.info.status) end
         end)
-        row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-157,0)
+        row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-MAP_OFFSET,0)
         frame.rows[i]=row
     end
     local areaPicker=CreateFrame("Frame",nil,frame)
@@ -585,11 +608,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             for _,q in ipairs(selected.blocked) do output[#output+1]=q end
         else output=areas end
         areaTitle:SetText(selected and ("Preview: "..selected.name) or "Best areas to level")
-        areaHint:SetText(selected and (#output==0 and "No current quest actions confirmed here. Browse recorded leads separately."
-            or "Compare from here. Remote preview never changes pins, routes, or quest tracking.")
-            or (capped and "Level cap reached. Use Journey for held quests or browse Zones and Dungeons."
-            or #areas==0 and "No eligible areas confirmed. You can still inspect Zones or Dungeons."
-            or "Ranked by XP and estimated effort. Recorded leads are separate."))
+        areaHint:SetText(availabilityHint(areas,selected,capped))
         local maxPage=math.max(1,math.ceil(#output/PAGE))
         areaPage=math.min(areaPage,maxPage)
         pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage);chooseAreas:SetShown(selected~=nil);browseArea:SetShown(selected~=nil)
@@ -710,9 +729,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local q=by[r.id] and by[r.id].q
                 row.record=q
                 local n=q and safeTitle(q.name) or safeTitle(read(C_QuestLog and C_QuestLog.GetTitleForQuestID,r.id)) or "Quest #"..r.id
-                row.text:SetText(("%02d  %s  |  %s"):format(offset+i-1,n,stages[r.status] or "Can't verify"))
-                row.text:SetWidth(math.max(120,canvas:GetWidth()-256))
-                row.text:SetWordWrap(false)
+                row.text:SetText(("%02d  %s"):format(offset+i-1,n))
                 local trackState=snap.active and r.actionable and q and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
                 row.track:SetShown(trackState=="available" or trackState=="active")
                 row.track.caption:SetText(trackState=="active" and "Tracking" or "Track")
@@ -720,6 +737,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     (id(q.journeyMap) or q.giver and id(q.giver.map)))
                 row.skip:SetShown(current~=nil and snap.active and r.status~="turned_in")
                 row.skip.caption:SetText(r.status=="skipped" and "Undo skip" or "Skip")
+                -- The status is independent of title length. Reserve the
+                -- leftmost visible control's actual hitbox before laying out text.
+                local occupied=row.map:IsShown() and MAP_OFFSET+MAP_WIDTH
+                    or row.track:IsShown() and TRACK_OFFSET+TRACK_WIDTH
+                    or row.skip:IsShown() and SKIP_WIDTH or 0
+                local remaining=canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-2*ROW_INSET-occupied
+                local stage=stages[r.status] or "Can't verify"
+                row.status:SetText(stage)
+                local natural=read(row.status.GetUnboundedStringWidth,row.status)
+                if type(natural)~="number" or natural<=0 or natural>=2000 then natural=#stage*8.5 end
+                local width=math.max(1,math.min(remaining-92,math.max(85,natural+6)))
+                row.status:SetWidth(width)
+                row.status:ClearAllPoints()
+                row.status:SetPoint("RIGHT",row,"RIGHT",-occupied-10,0)
+                row.text:SetWidth(math.max(1,remaining-width-24))
             end
         end
     end

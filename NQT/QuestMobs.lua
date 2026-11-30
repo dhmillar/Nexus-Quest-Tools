@@ -447,6 +447,11 @@ local combatSources={
 -- These quest counters require weakening named servants next to the stone,
 -- then breaking that stone. Do not treat the counter as a normal slain label.
 local combatBranches={
+    -- The portal tool summons a real guardian; retain the portal usage objective.
+    [5581]={["portals banished"]={383165,11937,"portals banished",{11937}}},
+    -- In both faction variants, using the prepared vial forces out the scion.
+    [7029]={["vylestem vines healed"]={383835,13696,"vylestem vines healed",{13696}}},
+    [7041]={["vylestem vines healed"]={383899,13696,"vylestem vines healed",{13696}}},
     -- Each guardian caption refers to one separately summoned hostile avatar.
     [81924]={
         ["guardian of feralas"]={449002,221935,"guardian of feralas",{221935}},
