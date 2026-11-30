@@ -2,6 +2,8 @@
 
 This audit separates a missing quest location from an unsolved or unsafe route. Topology samples are not live-client results and are not a percentage of all routes in the game.
 
+Latest scoped follow-up: [Hinterlands east-shelf routes](hinterlands-shelf-proof-601.md), [Feralas alternate dry entrance](feralas-exact-alternate-pin-600.md), [Tanaris–Un'Goro boundary replay](tanaris-ungoro-boundary-confidence-599.md), and [quest source reconciliation](quest-source-confidence-599.md). The newer replay reports supersede earlier headline counts for their respective cohorts only.
+
 ## What the audit found
 
 | Scope | Evidence | Next work |

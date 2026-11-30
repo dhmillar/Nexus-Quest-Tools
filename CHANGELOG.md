@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.601 - 2026-11-30
+
+- Added two verified Hinterlands east-shelf waypoint routes, tested in both directions for both factions on the world map and minimap.
+- Journey verifies that a pickup is still offered before opening its map from the saved plan. Removing the offer no longer opens a stale giver location.
+
 ## 1.5.600 - 2026-11-30
 
 - Two verified Horde Feralas pin routes are each about 165 yards shorter without changing their pins. Alternate faction and unsupported floors retain their previous behavior.

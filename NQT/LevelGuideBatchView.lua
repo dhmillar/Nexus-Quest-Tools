@@ -763,7 +763,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or "This step does not have a verified available route now."
         frame:Update()
     end
-    local function view(q,status)
+    local function view(q,status,pickupChecked)
         local wasNotice=notice
         -- Waiting on a shared same-item payment does not erase the native
         -- hand-in location for a passive map preview.
@@ -773,6 +773,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             notice="That dungeon objective is no longer verified. Check the refreshed steps."
             frame:Update()
             return
+        end
+        if status=="pick_up" and not pickupChecked then
+            local qid=q.id
+            local fresh
+            if refreshEvidence() then
+                local _,by=inputs(current)
+                local source=by[qid]
+                local observed=facts(qid,source,w.result,source and source.localAction and source.offer)
+                if observed.eligible==true and observed.prerequisite==true and observed.held==false then
+                    fresh=source.q
+                end
+            end
+            if not fresh then
+                notice="That pickup is no longer verified."
+                frame:Update()
+                return
+            end
+            q=fresh
         end
         if read(AT.ViewLevelGuideJourneyStep,q,status)==true then
             notice=nil
@@ -915,7 +933,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 else offered,kind=verifiedLocalPreview(q.id,by) end
             end
             if offered and offered.id==q.id and kind==expectedKind then
-                if kind=="npc" then view(offered,"pick_up")
+                if kind=="npc" then view(offered,"pick_up",true)
                 elseif read(AT.ViewLevelGuideJourneyStep,offered,"pick_up",currentMap)==true then
                     notice=nil;frame:Update()
                 else notice="That local offer is no longer verified.";frame:Update() end

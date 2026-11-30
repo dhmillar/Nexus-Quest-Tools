@@ -201,6 +201,16 @@ click(f.start);local initial=saved()
 assert(#initial.ids==3)
 held={entry(HELD,false)};event("QUEST_TURNED_IN",LEAD)
 assert(row(LEAD).info.status=="turned_in" and f.nextQuest==HELD and row(OLD).info.status=="pick_up")
+-- Scroll row still advertises a pickup when its last live offer disappears.
+local staleOld=row(OLD)
+assert(staleOld.map:IsShown() and staleOld.info.status=="pick_up")
+offers[1434]={};requests=false;openToMap=nil
+click(staleOld.map)
+assert(not openToMap and not requests,"a stale ordinary pickup Map opened an unverified giver")
+offers[1434]={offer(OLD)};event("QUEST_LOG_UPDATE")
+click(row(OLD).map)
+assert(openToMap==1434,"returning exact native offer restores the Map action")
+requests=false;openToMap=nil
 level=41;progress(9);rewards[HELD]=6900;event("PLAYER_LEVEL_UP",41);event("QUEST_LOG_UPDATE")
 assert(w.result.level==41 and row(HELD).record.kills==1 and row(HELD).record.exactXP==6900)
 assert(not row(NEXT) and saved()==initial)
