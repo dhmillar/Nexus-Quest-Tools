@@ -8224,6 +8224,7 @@ AT.ObservedQuestTurnIns={
 AT.TownServiceData={
  {map=1420,id=5690,name="Clyde Kellen",role="profession",x=0.6717,y=0.5099,faction=2,group="Fishing"},
  {map=1432,id=1683,name="Warg Deepwater",role="profession",x=0.406,y=0.397,faction=1,group="Fishing"},
+ {map=1455,id=5161,name="Grimnur Stonebrand",role="profession",x=0.4807,y=0.0692,faction=1,city=1455,group="Fishing"},
  {map=1455,id=5123,name="Bretta Goldfury",role="ammunition",x=0.7221,y=0.6523,faction=1,city=1455},
  -- Felwood, Emerald Sanctuary: neutral Forever artisan Alchemy trainer.
  {map=1448,id=259585,name="Master Mycologist Shurome",role="profession",x=0.515,y=0.820,faction=0,group="Alchemy"},
@@ -10547,7 +10548,6 @@ AT.TownServiceClassicReference={
  {map=1455,id=5158,name="Tilli Thistlefuzz",role="vendor",x=0.6103,y=0.4400,faction=1},
  {map=1455,id=5159,name="Daryl Riknussun",role="profession",x=0.6008,y=0.3643,faction=1,group="Cooking"},
  {map=1455,id=5160,name="Emrul Riknussun",role="vendor",x=0.5988,y=0.3738,faction=1},
- {map=1455,id=5161,name="Grimnur Stonebrand",role="profession",x=0.4807,y=0.0692,faction=1,group="Fishing"},
  {map=1455,id=5162,name="Tansy Puddlefizz",role="vendor",x=0.4818,y=0.0652,faction=1},
  {map=1455,id=5165,name="Hulfdan Blackbeard",role="class",x=0.5196,y=0.1485,faction=1,group="Rogue"},
  {map=1455,id=5166,name="Ormyr Flinteye",role="class",x=0.5289,y=0.1501,faction=1,group="Rogue"},

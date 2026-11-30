@@ -10733,6 +10733,9 @@ AT.ObservedQuestCorpseSources={
  -- https://www.wowhead.com/forever/quest=92873/proof-of-concept
  [92873]={[254842]={253360}},
  [95790]={[271972]={261786}},
+ -- Exact held Insignia sources with nonambiguous actor names.
+ -- https://db.icy-veins.com/wow-forever/items/268540
+ [95195]={[268540]={250622,250656,255964}},
  -- Exact 71139 class/profession objective items and independently witnessed sources.
  -- https://db.icy-veins.com/wow-forever/items/263993
  -- https://guide.wow4ever.se/en/quests/95217

@@ -87,6 +87,10 @@ local function directLocalOffer(q,placeID)
         if actor then return "npc",actor end
     end
 end
+local function journeyHasDungeonWork(q,status)
+    local progress=q and q.journeySplitDungeonProgress
+    return status~="objectives" or type(progress)~="table" or progress[q.journeySplitDungeonID]~=false
+end
 local function gather(w,map,placeID,dungeons,within)
     local byID,candidates={},{}
     local hasLocal,outsideHeld,outsidePickup=false,false,false
@@ -100,10 +104,17 @@ local function gather(w,map,placeID,dungeons,within)
                     (p.id==placeID or q.held and kind==false and id(map)
                         and (q.journeyMap==map or q.journeyLocalObjectiveMap==map))
                 local offered=placeID and hasOffer(q,placeID)
-                local localAction=kind~=nil and (not kind or dungeons) and q.confirmed and (q.held and onMap or offered)
+                local pending
+                local progress=q.journeySplitDungeonProgress
+                if kind==true and q.held and q.status=="In log" and type(progress)=="table" then
+                    pending=progress[p.id]
+                end
+                local localAction=pending~=false and kind~=nil and (not kind or dungeons) and q.confirmed
+                    and (q.held and onMap or offered)
                 local previous=byID[q.id]
-                if not previous or localAction and not previous.localAction then
-                    byID[q.id]={q=q,place=p,localAction=localAction,offer=offered and true or false}
+                if not previous or localAction and not previous.localAction
+                    or not localAction and not previous.localAction and pending==true and previous.pending~=true then
+                    byID[q.id]={q=q,place=p,localAction=localAction,offer=offered and true or false,pending=pending}
                 end
                 if localAction then
                     hasLocal=true
@@ -730,7 +741,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if fresh and fresh.id==qid then
                 success,why=read(AT.TrackLevelGuideJourneyStep,fresh,"objectives",localSource.place.kind=="dungeon")
             end
-        elseif chosen and q then
+        elseif chosen and q and journeyHasDungeonWork(q,chosen.status) then
             success,why=read(AT.TrackLevelGuideJourneyStep,q,chosen.status,source.place.kind=="dungeon")
         end
         notice=success and "Step focused. Follow a walking route if one is available."
@@ -744,6 +755,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- Waiting on a shared same-item payment does not erase the native
         -- hand-in location for a passive map preview.
         if status=="waiting_for_materials" then status="turn_in" end
+        if status=="objectives" and read(AT.IsLevelGuideSplitDungeonStepCurrent,q)==false then
+            refreshEvidence()
+            notice="That dungeon objective is no longer verified. Check the refreshed steps."
+            frame:Update()
+            return
+        end
         if read(AT.ViewLevelGuideJourneyStep,q,status)==true then
             notice=nil
             if wasNotice then frame:Update() end
@@ -1135,7 +1152,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 nextStatus=stages[r.status]
                 local q=by[r.id] and by[r.id].q
                 frame.nextRecord,frame.nextStatus=q,r.status
-                nextState=q and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
+                nextState=q and journeyHasDungeonWork(q,r.status) and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
                 local giver=q and q.giver
                 if r.status=="pick_up" and giver and safeTitle(giver.name) then
                     nextDetail="Accept from "..giver.name
@@ -1203,7 +1220,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local showTrack=nextState=="available" or nextState=="active"
         frame.trackNext:SetShown(showTrack)
         local nextFromBag=frame.nextStatus=="pick_up" and frame.nextRecord and frame.nextRecord.journeyCarriedStartItem
-        frame.mapNext:SetShown(not showTrack and frame.nextRecord~=nil and not nextFromBag)
+        frame.mapNext:SetShown(not showTrack and frame.nextRecord~=nil and not nextFromBag and journeyHasDungeonWork(frame.nextRecord,frame.nextStatus))
         frame.browseCurrent:SetShown(nextQuest==nil and id(map))
         frame.trackNext.caption:SetText(nextState=="active" and "Focused" or "Track next")
         hint:SetText(not m and "Journey is unavailable." or notice
@@ -1234,10 +1251,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 row.record=q
                 local n=q and safeTitle(q.name) or safeTitle(read(C_QuestLog and C_QuestLog.GetTitleForQuestID,r.id)) or "Quest #"..r.id
                 row.text:SetText(("%02d  %s"):format(offset+i-1,n))
-                local trackState=snap.active and r.actionable and q and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
+                local hasWork=journeyHasDungeonWork(q,r.status)
+                local trackState=snap.active and r.actionable and q and hasWork and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
                 row.track:SetShown(trackState=="available" or trackState=="active")
                 row.track.caption:SetText(trackState=="active" and "Focused" or "Track")
-                row.map:SetShown(q~=nil and not q.journeyCarriedStartItem and r.status~="turned_in" and r.status~="skipped" and
+                row.map:SetShown(q~=nil and hasWork and not q.journeyCarriedStartItem and r.status~="turned_in" and r.status~="skipped" and
                     (id(q.journeyMap) or id(q.journeyOfferMap) or q.giver and id(q.giver.map)))
                 row.skip:SetShown(current~=nil and snap.active and r.status~="turned_in")
                 row.skip.caption:SetText(r.status=="skipped" and "Undo skip" or "Skip")

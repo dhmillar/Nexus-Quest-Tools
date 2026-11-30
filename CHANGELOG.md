@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.586 - 2026-11-30
+
+- Keep Journey on unfinished dungeon objectives; add verified walking lines for Badlands pins and More Wastewander Justice, expose Grimnur in Search All, and add verified Bloodied Insignia portraits.
+
 ## 1.5.585 - 2026-11-30
 
 - Keep both Orgrimmar wool donations separate without double spending inventory; restore verified Eastern Plaguelands pins and Harpy Raiders routes; add Ruttheran Fishing and the verified ritual ravager portrait.

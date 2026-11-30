@@ -352,6 +352,49 @@ click(f.start)
 local records=assert(AT.char.levelGuideBatchPilotRecords)
 local record=assert(records[guid])
 assert(record.map==PRIMARY and record.ids[1]==ORB and record.dungeons)
+if mode=="phase" then
+ objectives[ORB][1].finished,objectives[ORB][1].numFulfilled=true,3
+ event("QUEST_LOG_UPDATE",ORB)
+ assert(f.nextQuest==ORB and f.nextStatus=="objectives" and f.mapNext:IsShown())
+ clickMap(f.mapNext,OTHER)
+ assert(not f.start:IsShown(),"a completed regional objective is not new local work")
+ objectives[ORB][1].finished,objectives[ORB][1].numFulfilled=false,2
+ event("QUEST_LOG_UPDATE",ORB)
+ clickMap(f.mapNext,PRIMARY)
+ local stale=f.mapNext.scripts.OnClick
+ objectives[ORB][1].finished,objectives[ORB][1].numFulfilled=true,3
+ local requestsBefore=requests
+ openToMap=nil
+ stale(f.mapNext,"LeftButton");flush()
+ assert(not openToMap and requests==requestsBefore,"stale dungeon Map opens an already completed chart")
+ assert(records[guid]==record and pin==own and writes==0)
+ assert(f.mapNext:IsShown());clickMap(f.mapNext,OTHER)
+ map=OTHER
+ objectives[ORB][1].finished,objectives[ORB][1].numFulfilled=false,2
+ event("PLAYER_ENTERING_WORLD")
+ clickMap(f.mapNext,OTHER)
+ objectives[ORB][2].numFulfilled,objectives[ORB][2].finished=1,true
+ event("QUEST_LOG_UPDATE",ORB)
+ clickMap(f.mapNext,PRIMARY)
+ assert(not f.start:IsShown() and records[guid]==record)
+ objectives[ORB][1].numFulfilled,objectives[ORB][1].finished=3,true
+ event("QUEST_LOG_UPDATE",ORB)
+ assert(f.nextStatus~="turn_in" and not f.mapNext:IsShown(),"fully credited work is not native-ready by itself")
+ local track=AT.TrackLevelGuideJourneyStep
+ local calls=0
+ AT.TrackLevelGuideJourneyStep=function(...)calls=calls+1;return track(...)end
+ f.trackNext.scripts.OnClick(f.trackNext,"LeftButton")
+ assert(calls==0 and writes==0,"the stale Track action must not point to a completed leg")
+ AT.TrackLevelGuideJourneyStep=track
+ ready,held[1].isComplete=true,1
+ map,inInstance=1413,false
+ offers[1413]={{questID=ORB,isQuestStart=false,inProgress=false,mapID=1413,x=recipient[2],y=recipient[3]}}
+ event("PLAYER_ENTERING_WORLD")
+ assert(f.nextStatus=="turn_in");clickMap(f.mapNext,1413)
+ print("PASS saved dungeon map switches in both orders only to the independently pending leg")
+ return
+end
+
 -- Three collected small fragments do not make the quest ready;
 -- the native log can still have the primary dungeon as its editorial map.
 objectives[ORB][1].finished,objectives[ORB][1].numFulfilled=true,3

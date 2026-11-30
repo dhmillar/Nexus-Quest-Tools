@@ -1287,6 +1287,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
                     if not h then score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
                     score.held=h~=nil
+                    if score.journeySplitDungeonProgress~=nil then score.journeySplitDungeonID=p.id end
                     score.journeyOffers=liveOffer and offerEvidence[q] or nil
                     score.journeyLiveOfferActor=liveOffer and gossipOffer and gossipOffer.name or nil
                     if score.held and p.kind=="zone" then
@@ -1424,6 +1425,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                                     -- membership, not the first member's chart or entrance.
                                     copy.journeyBrowseMap=also.artMap
                                     copy.journeyAlternateEntrance=also.map or false
+                                    if copy.journeySplitDungeonID then copy.journeySplitDungeonID=also.id end
                                 end
                                 if not h and not copy.journeyCarriedStartItem then
                                     copy.giver=chooseGiver(q,also,side,nativeStarts[q] or observedStarts[q])
@@ -2280,6 +2282,17 @@ function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot,placeKind)
         return q.journeyBrowseMap or q.journeyNativeMap
     end
 end
+-- Journey's stale Map callback must still point to the same unfinished part.
+function AT.IsLevelGuideSplitDungeonStepCurrent(q)
+    if type(q)~="table" or type(q.journeySplitDungeonProgress)~="table" or q.status~="In log" then return end
+    local place=q.journeySplitDungeonID
+    if q.journeySplitDungeonProgress[place]~=true then return false end
+    local data=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+    local live=safe(Q and Q.GetQuestObjectives,q.id)
+    local now=splitDungeonProgress(q.id,data,live)
+    return type(now)=="table" and now[place]==true
+end
+
 function AT.ViewLevelGuideJourneyStep(q,status,expectedChart)
     if type(q)~="table" or not positive(q.id) or characterAcceptances()[q.id]==false then return false end
     local expectedPhase=expectedChart and status
