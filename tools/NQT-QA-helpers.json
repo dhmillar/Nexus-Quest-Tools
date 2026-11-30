@@ -1,0 +1,37 @@
+{
+  "files": [
+    {
+      "sha256": "5563FA104C90FF4D8B0F358A2822D38699CA53E728DF717C7774C2F18BF0EBCE",
+      "path": "tests/adjacent-component-bridge-fixtures.lua"
+    },
+    {
+      "sha256": "271246DB26903A37F29BF0971C0B23CD0984D0A6D7D693F13B8059A78487157F",
+      "path": "tools/guide-catchup-prototype.lua"
+    },
+    {
+      "sha256": "08E63ACAC9C579C080C4AE0F82A66998B971A0D63D71BDCD28F51BA30F8E5357",
+      "path": "tests/keystone-route-fixtures.lua"
+    },
+    {
+      "sha256": "D48FEFDC4751D74ACBC1BAFC28F6E333DE0AE0D64D0C83AC8918530A4195390A",
+      "path": "tests/component-bridge-fixtures.lua"
+    },
+    {
+      "sha256": "5C6531E4CE691BBB3829ADA4DBD5983ACB2A3472CABC9AE4674B3314101D0996",
+      "path": "tests/q0-verified-reciprocal-route-fixtures.lua"
+    },
+    {
+      "sha256": "79F67821359414A9F9CD99206C75FDCFE63E2D99E046808A2B3BF4C601F5D30C",
+      "path": "tests/q1-origin-chart-fixtures.tsv"
+    },
+    {
+      "sha256": "C76EB29520A419DC489C1EDE715DED740B8344271E045657FA2861D1D167891A",
+      "path": "tests/stormwind-faction-contour-fixtures.lua"
+    },
+    {
+      "sha256": "AAFB900BB2D73F6DB78269046D5B33FEEACA65B559C90FB9202FBFF95A98CDB9",
+      "path": "tests/zone-contour-fixtures.lua"
+    }
+  ],
+  "source": "a52e12fa31ae97d7e2467378ca422d4a2c070613"
+}

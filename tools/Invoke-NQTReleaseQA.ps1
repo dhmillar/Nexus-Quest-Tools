@@ -7,7 +7,9 @@ param(
     [string]$FixtureRoot,
     [string]$LuaDll="$env:ProgramFiles\obs-studio\bin\64bit\lua51.dll",
     [string]$OutRoot=(Join-Path ([IO.Path]::GetTempPath()) 'NQT-release-qa'),
-    [string[]]$AdditionalFixtures=@()
+    [string[]]$AdditionalFixtures=@(),
+    [string[]]$OnlyFixtures=@(),
+    [string]$HelperManifest
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -21,6 +23,7 @@ if(!$FixtureRoot){
     if(!$FixtureRoot){throw 'Cannot locate tests/. Pass -FixtureRoot or run in the repository.'}
 }
 $FixtureRoot=Resolve-Full $FixtureRoot
+if($HelperManifest){$HelperManifest=Resolve-Full $HelperManifest}
 $env:NQT_QA_LUA_DLL=Resolve-Full $LuaDll
 if('NqtArchiveLua' -as [type]) {} else {
     Add-Type @"
@@ -92,6 +95,10 @@ $fixtureGroups=[ordered]@{
     'Nearby Services'=@('test-town-service-data.lua','test-town-services.lua','test-town-located-trainers.lua','test-town-classic-reference.lua')
     'added'=$AdditionalFixtures
 }
+if($OnlyFixtures.Count -gt 0){
+    if($AdditionalFixtures.Count -gt 0){throw 'OnlyFixtures and AdditionalFixtures are mutually exclusive'}
+    $fixtureGroups=[ordered]@{'targeted replay'=$OnlyFixtures}
+}
 foreach($file in $fixtureGroups.Values | ForEach-Object {$_}){
     if($file -notmatch '^[a-zA-Z0-9_.-]+\.lua$' -or !(Test-Path -LiteralPath (Join-Path $FixtureRoot $file) -PathType Leaf)){throw "Absent or invalid fixture: $file"}
 }
@@ -120,6 +127,32 @@ if($ReferenceRoot){
     $prior=RootAndParent $refCopy
     if(Compare-Object $priorFiles (Manifest $prior.Root)){throw 'Reference copy does not match its source'}
 }
+function FixtureHelpers([string[]]$destinations) {
+    if(!$HelperManifest){return}
+    $repo=Split-Path -Parent $FixtureRoot
+    $definition=Get-Content -LiteralPath $HelperManifest -Raw | ConvertFrom-Json
+    $seenPaths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($entry in $definition.files) {
+        $relative=$entry.path
+        $hash=$entry.sha256
+        if($relative -notmatch '^(tests|tools)/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(lua|tsv|json)$' -or $hash -notmatch '^[A-Fa-f0-9]{64}$' -or !$seenPaths.Add($relative)){throw "Invalid/duplicate fixture helper: $relative"}
+        $source=Join-Path $repo $relative
+        $file=Get-Item -LiteralPath $source -ErrorAction Stop
+        $parent=$file.Directory
+        $forbidden=[IO.FileAttributes]::ReparsePoint
+        if($file.PSIsContainer -or ($file.Attributes -band $forbidden) -or ($parent.Attributes -band $forbidden) -or (Get-FileHash -LiteralPath $source).Hash -ne $hash){throw "Fixture helper failed SHA256 or reparse validation: $relative"}
+        foreach($destination in $destinations) {
+            $targetHelper=Join-Path $destination $relative
+            if(Test-Path -LiteralPath $targetHelper){throw "Fixture helper would overlay ZIP/reference content: $relative"}
+            New-Item -ItemType Directory -Path (Split-Path -Parent $targetHelper) -Force|Out-Null
+            Copy-Item -LiteralPath $source -Destination $targetHelper
+            if((Get-FileHash -LiteralPath $targetHelper).Hash -ne $hash){throw "Bad scratch fixture-helper copy: $relative"}
+        }
+    }
+}
+$fixtureParents=@($target.Parent)
+if($prior){$fixtureParents+=$prior.Parent}
+FixtureHelpers $fixtureParents
 $rows=[Collections.Generic.List[object]]::new()
 $cwd=[Environment]::CurrentDirectory
 try {
@@ -153,6 +186,3 @@ Write-Host "QA: $run"
 if($rows | Where-Object classification -EQ 'REGRESSION'){throw 'Regression gate failed.'}
 
 if(!($rows | Where-Object classification -EQ 'PASS')){throw 'No fixture passed. Invalid gate.'}
-
-
-

@@ -1,0 +1,8 @@
+{
+ "base":"a52e12f","cohortSize":16,
+ "alreadyBoundExactWitnesses":[[7029,17693,21884],[7067,17761,21957],[93404,258296,1265776],[95986,271779,1289490],[96018,271882,1289727]],
+ "added":{"quest":95198,"item":269000,"objectiveRecord":470486,"spell":1284543,"native":"1.60.1.71139 quests.enUS; exact provided item, item objective and explicit use in quest instructions","publicItem":"https://www.wowhead.com/forever/item=269000/si-7-disguise-kit","publicLinkedUse":"https://www.wowhead.com/forever/spell=1284543/theramore-marine-disguise","displayOnly":true,"noRouteOrLootSource":true},
+ "verbCandidatesWithoutIndependentExactCastProof":[[92840,254584],[92872,278543],[92959,248975],[93045,256057],[93176,213565],[93547,259268],[94467,6653],[96337,274077]],
+ "deliveryControlsNotUsableByName":[[95219,276068],[97220,277119]],
+ "notes":"Native itemDrop/startItem fields are not proof of a cast, nor a drop chance. Hut/table/seed/route stage and virtual quest credit are independent. The new kit stays bound to exact held item and matching spell, does not allow combat use contrary to the game spell or make it a route/dropped item."
+}

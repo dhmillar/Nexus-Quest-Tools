@@ -64,6 +64,13 @@ function M.SetStrategy(session,strategy)
     r.strategy=strategy
     return {record=r,active=session.active==true}
 end
+function M.SetDungeons(session,dungeons)
+    local r,err=M.Save(session)
+    if not r then return nil,err end
+    if type(dungeons)~="boolean" then return nil,"invalid_dungeons" end
+    r.dungeons=dungeons
+    return {record=r,active=session.active==true}
+end
 function M.Rebuild(session,batch,map,ids,dungeons)
     local prior,why=M.Save(session)
     if not prior then return nil,why end

@@ -264,7 +264,7 @@ end
 local function model()
     local m=AT.GuidedBatchModel
     if type(m)~="table" then return end
-    for _,fn in ipairs({"Create","Restore","Save","Reconcile","Resume","Skip","UndoSkip","SetStrategy","Rebuild"}) do
+    for _,fn in ipairs({"Create","Restore","Save","Reconcile","Resume","Skip","UndoSkip","SetStrategy","SetDungeons","Rebuild"}) do
         if type(m[fn])~="function" then return end
     end
     return m
@@ -471,7 +471,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame.resume=theme.button(controls,"Resume",70,21,112,0,function()change("resume")end)
     frame.finish=theme.button(controls,"End journey",82,21,187,0,function()change("end")end)
     frame.dungeon=theme.button(controls,"Dungeons: off",106,21,274,0,function()
-        if resolve() then dungeon=not dungeon;frame:Update() end
+        local m,key,canSave=resolve()
+        if not m then return end
+        local nextDungeons=not dungeon
+        if current then
+            -- Persist the choice without resuming, rebuilding or changing any
+            -- step. An explicit Rebuild is still needed to add more quests.
+            local updated=canSave and read(m.SetDungeons,current,nextDungeons)
+            local saved=updated and read(m.Save,updated)
+            if not saved or not save(key,saved) then
+                notice="Dungeon choice could not be saved.";frame:Update();return
+            end
+            current=updated
+        end
+        dungeon,notice=nextDungeons,nil
+        frame:Update()
     end)
     frame.prev=theme.button(controls,"Prev",42,21,595,0,function()offset=math.max(1,offset-PAGE);frame:Update()end)
     frame.nextPage=theme.button(controls,"Next",42,21,642,0,function()offset=offset+PAGE;frame:Update()end)

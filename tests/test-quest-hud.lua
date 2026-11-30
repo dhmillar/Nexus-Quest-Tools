@@ -1342,6 +1342,38 @@ do
     entries[5],dest[91772],C_Container,AT.NQTDB,C_QuestLog.IsOnQuest=actualEntry,oldDest,savedContainer,oldDB,oldOnQuest
 
 
+    do
+        -- Exact Forever quest-provided SI:7 disguise item; no native HUD item or bag link.
+        local q,item,spell=95198,269000,1284543
+        local oldRow,oldDistance,oldDB,oldBags,oldItem=entries[5],dest[q],AT.NQTDB,C_Container,C_Item
+        local oldActive,oldReady=C_QuestLog.IsOnQuest,AT.IsQuestReadyForTurnIn
+        local held,right,active,ready=true,true,true,false
+        Questie=nil
+        entries[5]={questID=q,title="The Return of the King?"};dest[q]=1
+        AT.NQTDB=gemDB.NQTDB
+        C_Container=nil
+        GetQuestLogSpecialItemInfo=function()end
+        C_QuestLog.IsOnQuest=function(id)if id==q then return active end if oldActive then return oldActive(id) end end
+        AT.IsQuestReadyForTurnIn=function(id)if id==q then return ready end if oldReady then return oldReady(id) end end
+        C_Item={GetItemIconByID=function()return 133 end,
+            GetItemCount=function(i)return i==item and held and 1 or 0 end,
+            GetItemSpell=function(i)if i==item then return "Theramore Marine Disguise",right and spell or 1 end end}
+        AT.RefreshQuestHUD()
+        local row=assert(find("The Return of the King?"))
+        if NQT_TEST_BASELINE then
+            assert(not row.item.shown,"unpatched exact use item does not display")
+        else
+            assert(row.item.shown and row.item.link=="item:269000","show exact owned kit for active quest")
+        end
+        held=false;AT.RefreshQuestHUD();assert(not row.item.shown,"no item after removal")
+        held=true;right=false;AT.RefreshQuestHUD();assert(not row.item.shown,"wrong spell")
+        right=true;ready=true;AT.RefreshQuestHUD();assert(not row.item.shown,"already ready to turn in")
+        active=false;ready=false;AT.RefreshQuestHUD()
+        assert(not row.item.shown,"cannot use an inactive quest's kit")
+        entries[5],dest[q],AT.NQTDB,C_Container,C_Item=oldRow,oldDistance,oldDB,oldBags,oldItem
+        C_QuestLog.IsOnQuest,AT.IsQuestReadyForTurnIn=oldActive,oldReady
+        print("PASS SI:7 Disguise Kit exact held active quest fallback")
+    end
     -- Another character has no native special-item button or bundled entry.
     -- Repair cold spell metadata and show only a game-linked, usable held item.
     local oldBags=C_Container

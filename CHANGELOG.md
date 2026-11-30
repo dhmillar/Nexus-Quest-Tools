@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.524 - 2026-11-30
+
+- Keep Journey dungeon opt-in and opt-out across reloads. Restore the SI:7 Disguise Kit action and a verified shorter Poor Old Blanchy approach.
+
 ## 1.5.523 - 2026-11-30
 
 - Honor Quick and XP Journey priorities in starter zones. Restore verified Durotar walking links, four loot source targets, and two exact-actor portrait variants.
