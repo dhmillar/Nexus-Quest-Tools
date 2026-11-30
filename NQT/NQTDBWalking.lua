@@ -1757,6 +1757,23 @@ function AT.GetBundledWalkingAPI(origin,snapshot)
         if witness and witness[8]=="measured-floor" then return api end
     end
 end
+-- A 2D click on a known stacked/transit-only cell cannot prove the
+-- requested floor. The native arrival watcher must not infer it from XY.
+function AT.IsBundledWaypointEndpointLayered(point)
+    local _,build=call(GetBuildInfo)
+    if (issecretvalue and issecretvalue(build)) or build~="71139" then return false end
+    local info=C_Map and call(C_Map.GetMapInfo,point.map)
+    if (issecretvalue and issecretvalue(info)) or type(info)~="table" or not finite(info.mapType)
+        or info.mapType~=(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then return false end
+    local w,x,y=project(point)
+    local worlds=AT.NQTDB and AT.NQTDB.RouteWorlds
+    local D=worlds and w and worlds[w]
+    if not D or not D.endpointFlags2 or D.navigationBuild~=71139 then return false end
+    local X,Y=floor(x/TILE*D.cells-D.tx*D.cells),floor(y/TILE*D.cells-D.ty*D.cells)
+    local mask,_,layered=bits(D,X,Y)
+    return mask~=nil and layered==true
+end
+
 function AT.CanCarryBundledCenterline(origin)
     local D=eligible(origin)
     if not D or not D.endpointFlags2 then return false end

@@ -250,3 +250,36 @@ InCombatLockdown=function()return false end
 click(assert(browseQuest(R1)).waypoint)
 assert(AT.GetLevelGuideRoutePoint()==R1,"valid starter still allows explicit Browse tracking")
 print("PASS stale Browse Track refuses completed/disabled starters and still permits the explicit eligible route")
+
+-- A quest may be visible only on the player's current outdoor microchart,
+-- with no duplicate record in parent-zone POIs. Use familiar Barrens
+-- quest/giver data; fixture's microchart ID stands in for client map art.
+click(assert(browseQuest(R1)).waypoint) -- explicitly clear the prior owned route
+AT.ToggleLevelGuide();AT.char={}
+function UnitGUID()return "Player-51-5221" end
+local CHILD=50077
+local mapInfo=C_Map.GetMapInfo
+C_Map.GetMapInfo=function(m)
+ if m==CHILD then return {mapType=5,parentMapID=1413,name="Barrens microchart"} end
+ return mapInfo(m)
+end
+map,level,side=CHILD,10,"Horde"
+offers[1413]={};offers[CHILD]={{questID=R1,isQuestStart=true,startMapID=CHILD,x=.02,y=.98}}
+AT.ToggleLevelGuide();w=assert(env.NQTLevelGuide);f=w.batchView;p=f.areaPicker
+assert(w.result.currentMap==1413 and f.nextQuest==R1 and row(R1).info.status=="pick_up",
+ "live starter on a child chart was omitted from its parent zone and Journey")
+assert(row(R1).record.giver.map==1413 and row(R1).record.giver.x~=.02,
+ "child-chart coordinates must never be reinterpreted on the parent map")
+click(f.bestAreas);if not area(NEAR) then go("All areas") end
+local childArea=assert(area(NEAR))
+assert(childArea.item.counts.pick_up==1 and childArea.item.verified==680)
+go("Journey")
+level=8;event("PLAYER_LEVEL_UP");assert(not f.nextQuest)
+level=10;event("PLAYER_LEVEL_UP");assert(f.nextQuest==R1)
+C_QuestLog.IsQuestDisabledForSession=function(q)return q==R1 and side=="Alliance" end
+side="Alliance";event("UNIT_FACTION","player");assert(not f.nextQuest)
+side="Horde";done[R1]=true;event("QUEST_LOG_UPDATE");assert(not f.nextQuest)
+done[R1]=nil;event("QUEST_LOG_UPDATE");assert(f.nextQuest==R1)
+offers[CHILD][1].startMapID=1411;event("QUEST_POI_UPDATE");assert(not f.nextQuest)
+assert(not AT.GetLevelGuideRoutePoint() and writes==0)
+print("PASS exact current microchart starter counts in the parent zone without leaking faction, completion or child coordinates")

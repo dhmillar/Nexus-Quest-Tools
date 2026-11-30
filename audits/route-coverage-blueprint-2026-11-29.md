@@ -271,3 +271,13 @@ The verified dry crossing and a genuine disconnected start now share dedicated m
 ### Pirate Hats Ahoy! in Steamwheedle Port (1.5.618)
 
 A short verified exterior approach restores 24 tested hand-in workflows (48 zone/continent rendering runs) without moving the Haughty Modiste quest marker or interfering with native and service pins. Stacked indoor Stoley and Bilgewhizzle locations remain held. See [terrain and route evidence](tanaris-haughty-modiste-hand-in-618.md).
+
+
+### Waypoint clear ownership and stacked arrivals (1.5.619)
+
+Two real fail-first waypoint lifecycle cases now have dedicated tests: an OpenMap-only pin can be removed explicitly, and a native pin in a known stacked cell no longer clears on XY alone without travel proof. These tests do not promote a layered destination into a walking route. See [pin lifecycle evidence](waypoint-clear-layer-619.md).
+
+
+### Verified Feralas and Hinterlands objectives (1.5.619)
+
+Two scoped held-objective anchors now produce the same terrain paths as the native objective POIs across 42 zone/continent render cases even without a native POI. No new guessed patrol, faction relaxation, stacked hand-in, or water route. See [actual quest route replay](feralas-hexx-remaining-objective-routes-619.md).

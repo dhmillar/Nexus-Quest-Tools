@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.619 - 2026-11-30
+
+- The world map's Clear Waypoint button now works for a verified OpenMap-only pin. It returns to automatic quest routing once the pin is confirmed gone.
+- Native map pins on known stacked floors no longer clear just because the player reaches the same map coordinates on an unverified floor.
+- The remaining Wisdom of the Guardians and Vile Priestess Hexx objectives now route without a native quest marker, when the exact live objective is verified.
+- Level Guide finds eligible offers listed only on your current local map. It shows positively verified partial progress before the quest log catches up and does not count pickup XP as ready when it can't verify quest-log space.
+- Rank Quest adds Katerina the Cleaner as the Alcaz Prison target, explains how to summon Lord Kragaru, and puts Marshal Haggard's chest on the correct Stalvan quest step.
+
 ## 1.5.618 - 2026-11-30
 
 - Journey can start from a verified local quest item already in your bags, without inventing a waypoint or using the item for you.

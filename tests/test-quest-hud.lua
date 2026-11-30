@@ -659,6 +659,22 @@ do
     assert(not source.GetQuestLootObjectName(1666,6782))
     assert(not source.GetQuestLootObjectName(1667,6783))
     dest[1667]=nil
+    entries[5]={questID=75,title="The Legend of Stalvan"}
+    dest[75]=1
+    C_QuestLog.GetQuestObjectives=function(q)
+        if q==75 then return {{type="item",objectiveID=380108,itemID=921,numRequired=1,text="A Faded Journal Page: 0/1"}} end
+        return priorObjectives(q)
+    end
+    AT.RefreshQuestHUD()
+    local stalvan=assert(find("The Legend of Stalvan"))
+    assert(stalvan.objectives[1].text:find("Loot: Marshal Haggard's Chest",1,true),"A Faded Journal Page must identify the actual chest")
+    assert(not stalvan.objectives[1].text:find("%%"))
+    assert(not stalvan.objectiveMobHits[1] or not stalvan.objectiveMobHits[1].shown)
+    local name,object=source.GetQuestLootObjectName(75,921)
+    assert(name=="Marshal Haggard's Chest" and object==1562)
+    assert(not source.GetQuestLootObjectName(78,921),"Later supplied-page delivery is not another pickup")
+    assert(not source.GetQuestLootObjectName(75,6782),"The warrior badge belongs to a different container")
+    dest[75]=nil
     entries[5]=visited;dest[99130]=nil
 
     AT.NQTDB,GetLocale,C_QuestLog.GetQuestObjectives=priorDB,priorLocale,priorObjectives
@@ -735,6 +751,39 @@ do
     print("PASS Equinex tells players to energize the stave without changing targeting")
 end
 
+
+do
+    local q,item=6027,15803
+    local entry,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local prep,drops,display,target=AT.GetQuestLootPreparationHint,AT.GetQuestDropMobNames,AT.GetQuestMobDisplayID,AT.SetQuestMobTarget
+    local db={}
+    for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    GetLocale=function()return "enUS"end
+    AT.GetQuestLootPreparationHint=db.GetQuestLootPreparationHint
+    AT.GetQuestDropMobNames=db.GetQuestDropMobNames
+    AT.GetQuestMobDisplayID=db.GetQuestMobDisplayID
+    local selected
+    AT.SetQuestMobTarget=function(n)selected=n;return true end
+    entries[5]={questID=q,title="Book of the Ancients"};dest[q]=1
+    local book={type="item",objectiveID=383451,itemID=item,numRequired=1,text="Book of the Ancients: 0/1",finished=false}
+    local gem={type="item",objectiveID=383452,itemID=15766,numRequired=1,text="Gem of the Serpent: 1/1",finished=true}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {book,gem} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local row=assert(find("Book of the Ancients"))
+    assert(row.objectives[1].text:find("Place the Gem of the Serpent on the Serpent Statue at Ranazjar Isle",1,true),"Missing pre-fight summoning step")
+    assert(not row.objectives[2].text:find("Serpent Statue",1,true))
+    local icon=row.objectiveMobIcons[1]
+    assert(icon.shown and icon.mobName=="Lord Kragaru")
+    icon.scripts.OnClick(icon,"LeftButton");assert(selected=="Lord Kragaru")
+    assert(not db.GetQuestLootPreparationHint(q,15766) and not db.GetQuestLootPreparationHint(5741,item))
+    GetLocale=function()return "deDE"end;assert(not db.GetQuestLootPreparationHint(q,item))
+    GetLocale=function()return "enUS"end;book.finished=true;AT.RefreshQuestHUD()
+    assert(not row.objectives[1].text:find("Serpent Statue",1,true))
+    AT.GetQuestLootPreparationHint,AT.GetQuestDropMobNames,AT.GetQuestMobDisplayID,AT.SetQuestMobTarget=prep,drops,display,target
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=entry,orig,locale,d
+    AT.RefreshQuestHUD()
+    print("PASS Book of the Ancients explains the summon and preserves clickable Kragaru")
+end
 
 do
     local q,item=92743,254392
@@ -1449,6 +1498,40 @@ do
   C_QuestLog.GetQuestObjectives=orig
   AT.RefreshQuestHUD()
   print("PASS Assist Walton targets Terry Longdrink from the exact combat row")
+end
+
+do
+  local q=95309
+  local old,oldLocale,oldTarget,oldCombat,d=entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestCombatSources,dest[q]
+  local orig=C_QuestLog.GetQuestObjectives
+  local oldDisplay=AT.GetQuestMobDisplayID
+  local db={}
+  for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+  GetLocale=function()return "enUS"end
+  local target
+  AT.SetQuestMobTarget=function(n)target=n;return true end
+  AT.GetQuestCombatSources=db.GetQuestCombatSources
+  AT.GetQuestMobDisplayID=db.GetQuestMobDisplayID
+  entries[5]={questID=q,title="No Orc Left Behind"}
+  dest[q]=1
+  local o={type="monster",objectiveID=472860,text="Find Commander Folkar: 0/1",finished=false}
+  C_QuestLog.GetQuestObjectives=function(quest)if quest==q then return {o} end return orig(quest) end
+  AT.RefreshQuestHUD()
+  local row=assert(find("No Orc Left Behind"))
+  local icon=assert((row.objectiveMobIcons or {})[1],"missing combat portrait on Find Commander Folkar")
+  assert(icon.shown and icon.npcID==257016 and icon.displayID==2317 and icon.mobName=="Katerina the Cleaner")
+  assert(row.objectives[1].text==o.text)
+  icon.scripts.OnClick(icon,"LeftButton")
+  assert(target=="Katerina the Cleaner")
+  assert(not db.GetQuestCombatSources(q,{type="monster",objectiveID=472861},o.text))
+  assert(not db.GetQuestCombatSources(q,{type="monster",objectiveID=472860,npcID=257017},o.text))
+  assert(not db.GetQuestCombatSources(q,{type="talkTo",objectiveID=472860},o.text))
+  assert(not db.GetQuestCombatSources(95454,o,o.text))
+  o.finished=true;AT.RefreshQuestHUD();assert(not icon.shown)
+  entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestCombatSources,AT.GetQuestMobDisplayID,dest[q]=old,oldLocale,oldTarget,oldCombat,oldDisplay,d
+  C_QuestLog.GetQuestObjectives=orig
+  AT.RefreshQuestHUD()
+  print("PASS Find Commander Folkar targets Katerina the Cleaner from the exact combat row")
 end
 
 do

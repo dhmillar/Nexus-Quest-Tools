@@ -1929,6 +1929,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 elseif kill then addObjectiveWithMobs(bullet..label,{kill},done,nil,killNpc)
                 elseif acquisition then add(bullet..label.."  |cff9bd6d4"..acquisition.."|r",0)
                 elseif names and #names>0 then
+                    local prep=not done and call(AT.GetQuestLootPreparationHint,row.id,item)
+                    if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end
                     -- A sourced collection can have both a clickable creature and a real world object.
                     local object=not done and call(AT.GetQuestLootObjectName,row.id,item)
                     if is(object,"string") and object~="" then

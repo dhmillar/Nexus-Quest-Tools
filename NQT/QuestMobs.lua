@@ -117,6 +117,13 @@ local function nearbyObservedVendor(qid,item)
     end
 end
 local missingVendorComponents
+function AT.GetQuestLootPreparationHint(qid,item)
+    -- Separate the required summoning step from Kragaru’s existing corpse source.
+    -- https://www.wowhead.com/forever/quest=6027/book-of-the-ancients
+    if english() and qid==6027 and item==15803 then
+        return "Place the Gem of the Serpent on the Serpent Statue at Ranazjar Isle"
+    end
+end
 -- Forever 71139 quest 96873 explicitly names the disenchant reagent and result.
 function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
     if english() and qid==96873 and item==247884 then
@@ -522,6 +529,9 @@ local combatSources={
 }
 -- These nonstandard combat counters keep their real objective text instead of using a slain label.
 local combatBranches={
+    -- Katerina is the fight required to reach Folkar; the commander is not a hostile target.
+    -- https://www.method.gg/wow-forever/full-quest-guide-for-alcaz-prison-in-wow-forever-how-to-get-complete-all-quests
+    [95309]={["find commander folkar"]={472860,257016,"find commander folkar",{257016}}},
     -- Assist Walton credits Terry Longdrink; Walton is not a combat target.
     -- https://www.wowhead.com/forever/quest=95508/unwelcome-guests
     [95508]={["assist walton"]={470749,261367,"assist walton",{261367}}},

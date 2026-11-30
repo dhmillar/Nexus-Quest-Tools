@@ -108,7 +108,8 @@ function AT.GetSelectedUserWaypoint()
 end
 
 function AT.HasNavigationWaypoint()
-    return nativePresent(AT.GetNativeUserWaypoint()) or townWaypoint()~=nil or safe(AT.GetLevelGuideRoutePoint)~=nil
+    return nativePresent(AT.GetNativeUserWaypoint()) or openMapWaypoint()~=nil
+        or townWaypoint()~=nil or safe(AT.GetLevelGuideRoutePoint)~=nil
 end
 
 function AT.HasPriorityWaypoint(ignoreNative)
@@ -131,14 +132,39 @@ function AT.GetWalkingNavigationID()
 end
 
 local clearing,arrivalPin,arrivalSamples
-function AT.ClearNavigationWaypoint()
+function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap)
     if clearing then return false end
+    local native=AT.GetNativeUserWaypoint()
+    if expectedNative and (not native or native.map~=expectedNative.map
+        or native.x~=expectedNative.x or native.y~=expectedNative.y) then return false end
     clearing=true
-    if nativePresent(AT.GetNativeUserWaypoint()) then
+    if nativePresent(native) then
         safe(C_Map and C_Map.ClearUserWaypoint)
         if nativePresent(AT.GetNativeUserWaypoint()) then
             clearing=nil
             return false
+        end
+    elseif allowOpenMap==true and not expectedNative then
+        -- A native clear must not recurse into an OpenMap pin that becomes
+        -- visible after Blizzard removes its own waypoint.
+        local own,owner=openMapWaypoint()
+        if own then
+            local current,mod=openMapWaypoint()
+            if not current or not rawequal(mod,owner)
+                or current.map~=own.map or current.x~=own.x or current.y~=own.y
+                or nativePresent(AT.GetNativeUserWaypoint()) or type(owner.ClearPin)~="function" then
+                clearing=nil
+                return false
+            end
+            local ok,result=pcall(owner.ClearPin)
+            local readable,mapID,x,y,localPin=pcall(owner.WaypointPoint)
+            if not ok or not clean(result) or result==false or not readable
+                or not clean(mapID) or not clean(x) or not clean(y) or not clean(localPin)
+                or mapID~=nil or x~=nil or y~=nil or localPin~=nil
+                or nativePresent(AT.GetNativeUserWaypoint()) or openMapWaypoint() then
+                clearing=nil
+                return false
+            end
         end
     end
     safe(AT.UntrackTownService,true)
@@ -175,12 +201,14 @@ end
 
 -- A cross-wall detour is not arrival, even if the pin is close in a straight
 -- line. Without a verified path, require the player to reach the pin itself.
-function AT.WaypointArrivalReached(point,yards)
+function AT.WaypointArrivalReached(point,yards,native)
     if not finite(yards) or yards>8 or travelSuspension() then return false end
     local remaining=safe(AT.GetWaypointWalkingDistance,point)
     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
     if known then return remaining>=0 and remaining<=10 end
-    return yards<=3
+    -- A close XY sample cannot establish which floor an explicitly layered
+    -- native endpoint is on. Nearby Services keeps its separate arrival policy.
+    return yards<=3 and (native~=true or safe(AT.IsBundledWaypointEndpointLayered,point)~=true)
 end
 
 function AT.UpdateNativeWaypointArrival()
@@ -189,14 +217,14 @@ function AT.UpdateNativeWaypointArrival()
     -- An active service owns its arrival timer; do not race it or clear a
     -- coincident manual pin through the native watcher while it is active.
     if pin and not AT.IsActiveTownServiceWaypoint(pin)
-        and AT.WaypointArrivalReached(pin,waypointDistance(pin)) then
+        and AT.WaypointArrivalReached(pin,waypointDistance(pin),true) then
         if not arrivalPin or pin.map~=arrivalPin.map or pin.x~=arrivalPin.x or pin.y~=arrivalPin.y then
             arrivalSamples=0
         end
         arrivalPin=pin;arrivalSamples=(arrivalSamples or 0)+1
         if arrivalSamples>=2 then
             arrivalSamples=0
-            return AT.ClearNavigationWaypoint()
+            return AT.ClearNavigationWaypoint(pin)
         end
         return
     end

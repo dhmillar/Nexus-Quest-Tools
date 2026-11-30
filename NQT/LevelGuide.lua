@@ -970,7 +970,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         candidates[q]=true
     end
-    local function pinStarts(list,p,questLines,nativeMap)
+    local function pinStarts(list,p,questLines,nativeMap,admissionOnly)
         if type(list)~="table" then return end
         for _,v in ipairs(list) do
             local q=field(v,"questID")
@@ -987,7 +987,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 pin(q,p,live,questLines and "quest_line" or "map_offer")
                 local x,y=field(v,"x"),field(v,"y")
                 local previous=positive(q) and nativeStarts[q]
-                if positive(q) and positive(nativeMap) and validPoint(x,y)
+                if not admissionOnly and positive(q) and positive(nativeMap) and validPoint(x,y)
                     and (not previous or nativeMap==currentMap and previous.map~=currentMap) then
                     -- Another city may also expose this quest. A verified
                     -- current-chart starter wins, not hash iteration order.
@@ -1009,6 +1009,13 @@ function AT.BuildLevelGuide(playerLevel,size)
         pinStarts(safe(C_QuestLine and C_QuestLine.GetAvailableQuestLines,map),p,true,map)
     end
     for map,p in pairs(dungeonMaps) do capturePOIs(map,p) end
+    -- The active outdoor microchart can have its own server offer list
+    -- even when the parent zone reports none. Attribute eligibility to
+    -- the verified parent, but never carry microchart XY into zone routes.
+    if currentArea and currentArea.kind=="zone" and positive(rawCurrent) and rawCurrent~=currentMap
+        and field(mapInfo(rawCurrent),"mapType")==5 and outdoor(rawCurrent)==currentMap then
+        pinStarts(safe(Q and Q.GetQuestsOnMap,rawCurrent),currentArea,false,rawCurrent,true)
+    end
     -- Only query the NPC offer list while its gossip window is actually
     -- open. Never cache a conversation or suppose an old catalog entry is
     -- a server offer; availability can change after acceptance or phasing.
@@ -1137,6 +1144,21 @@ function AT.BuildLevelGuide(playerLevel,size)
     if woolPair then zones[woolPair.map].woolPair,zones[woolPair.map].woolTier=woolPair,woolTier end
     local pending,retired={},{}
     local pendingLogSlots=0
+    local function livePartialObjective(q)
+        if not currentArea or currentArea.kind~="zone" or not positive(currentMap)
+            or safe(Q and Q.IsFailed,q)==true then return end
+        local chart=safe(Q and Q.GetQuestUiMapID,q,false)
+        if outdoor(chart)~=currentMap then return end
+        local objectives=safe(Q and Q.GetQuestObjectives,q)
+        if type(objectives)~="table" then return end
+        for i=1,min(40,#objectives) do
+            local o=objectives[i]
+            local objectiveID=field(o,"objectiveID") or field(o,"criteriaID") or field(o,"id")
+            local done,goal=field(o,"numFulfilled"),field(o,"numRequired")
+            if positive(objectiveID) and field(o,"finished")==false and positive(done) and positive(goal)
+                and done==floor(done) and goal==floor(goal) and done<goal then return chart end
+        end
+    end
     for q,phase in pairs(accepted) do
         -- An acceptance event by itself is not an occupied slot. A new
         -- positively held ID, not in the native quest rows yet, is distinct
@@ -1171,6 +1193,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                 if state==true or state==1 then
                     held[q],ready[q],candidates[q]={},true,true
                     accepted[q]="native_ready"
+                elseif (state==false or state==0) and not listedQuestIDs[q] then
+                    -- Accepted event + live hold alone reserve a slot. Only
+                    -- exact partial credit on this outdoor chart adds work.
+                    local chart=livePartialObjective(q)
+                    if chart then
+                        held[q],candidates[q]={destination=chart},true
+                        accepted[q]="native_partial"
+                    end
                 end
             end
         end
@@ -1571,7 +1601,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
     end
     local ratio=relativeSum>0 and exactSum/relativeSum
-    local full=safe(AT.GetLevelGuideFreeSlots,Q,{pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount})==0
+    local freeSlots=safe(AT.GetLevelGuideFreeSlots,Q,{pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount})
+    local pickupCapacity=freeSlots==0 and "full"
+        or freeSlots==nil and type(AT.GetLevelGuideFreeSlots)=="function" and "unknown" or nil
     local readyTurnInsHere,readyTurnInsElsewhere={},{}
     for _,p in ipairs(places) do
         p.count,p.leads,p.xpPotential,p.score,p.available=0,0,0,0,0
@@ -1595,7 +1627,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         table.sort(p.quests,better)
         for _,q in ipairs(p.quests) do
             if q.confirmed and q.held and not q.fits and not q.journeyUnavailable then p.progressCount=p.progressCount+1 end
-            q.waitingForSpace=full and q.confirmed and q.fits and q.status=="Pick up" or nil
+            q.waitingForSpace=q.confirmed and q.fits and q.status=="Pick up" and pickupCapacity or nil
             if q.fits and not q.waitingForSpace then
                 if q.confirmed then
                     -- Best Areas may credit this independently verified
@@ -1636,7 +1668,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
         retiredPending=retired,woolPair=woolPair,woolTier=woolTier,capturedPOIs=capturedPOIs,
-        pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,carriedStarts=carriedStarts}
+        pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity}
 end
 
 
@@ -2861,6 +2893,7 @@ function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
     if q.journeyUnavailable then return "Quest unavailable in this session." end
+    if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
     if q.status=="Turn in" and q.held then
         local actor=q.journeyDialogActor or q.journeyTurnInActor
@@ -3131,7 +3164,9 @@ render=function()
     if chosen and chosen.kind=="dungeon" then
         fact=("%d confirmed  |  %d in log  |  %d cataloged"):format(total-recorded-waiting,chosen.heldCount,chosen.catalogCount)
     elseif offers>0 then fact=fact..("  |  %d ready to pick up"):format(offers) end
-    if waiting>0 then fact=fact..("  |  %d waiting for space"):format(waiting) end
+    if waiting>0 then
+        fact=fact..(result.pickupCapacity=="unknown" and ("  |  %d need a space check"):format(waiting) or ("  |  %d waiting for space"):format(waiting))
+    end
     if recorded>0 then fact=fact..("  |  %d unverified lead%s"):format(recorded,recorded==1 and "" or "s") end
     w.heroFact:SetText(fact)
     local sum=not browseOnly and chosen and summaries[chosen.id]
@@ -3162,7 +3197,7 @@ render=function()
     else
         w.heroAction:SetText(browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
-            or waiting>0 and "Free a quest-log slot to pick up more quests."
+            or waiting>0 and (result.pickupCapacity=="unknown" and "Check your quest-log space before picking up more quests." or "Free a quest-log slot to pick up more quests.")
             or recorded>0 and "Unverified leads are not confirmed pickups."
             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
             or suggestion(nil))
@@ -3270,7 +3305,7 @@ render=function()
             row.icon:SetTexture(q.kind=="kill" and "Interface\\Icons\\INV_Sword_04" or q.kind=="collect" and "Interface\\Icons\\INV_Misc_Bag_10" or GUIDE_BOOK)
             row.name:SetText((q.verifiedLevel and ("[%d] "):format(q.level) or "")..q.name)
             row.detail:SetText((caption[q.kind] or "Quest")..rateLine(q)..
-                (q.journeyFailed and "  |  Quest failed" or q.waitingForSpace and "  |  Quest log full" or q.min>result.level and ("  |  Requires level "..q.min) or q.held and q.lowXP and "  |  In log: not an XP recommendation" or not q.fits and "  |  Outside leveling band" or ""))
+                (q.journeyFailed and "  |  Quest failed" or q.waitingForSpace and (q.waitingForSpace=="unknown" and "  |  Quest-log space unknown" or "  |  Quest log full") or q.min>result.level and ("  |  Requires level "..q.min) or q.held and q.lowXP and "  |  In log: not an XP recommendation" or not q.fits and "  |  Outside leveling band" or ""))
             local g=q.giver
             local heldTrack=heldTrackState(q)
             row.heldTrack=heldTrack
@@ -4077,7 +4112,7 @@ local function buildWindow()
             if batchView then safe(batchView.ObserveLocalAcceptance,batchView,qid,false) end
             local accepted=characterAcceptances()
             if qid==WATER_POUCH_REPEAT or event=="QUEST_REMOVED" and (accepted[qid]=="native_ready"
-                or accepted[qid]=="native_held" or accepted[qid]==false) then accepted[qid]=false
+                or accepted[qid]=="native_held" or accepted[qid]=="native_partial" or accepted[qid]==false) then accepted[qid]=false
             else accepted[qid]=nil end
         end
         local tracking=trackedGiver

@@ -200,6 +200,16 @@ local closedXP=public.availableXP
 local waiting
 for _,q in ipairs(tanaris.quests)do if q.id==8366 then waiting=q end end
 assert(waiting and AT.GetLevelGuideActionText(waiting):find("Free a quest-log slot",1,true))
+-- Fresh native offer remains discoverable, but an unreadable quest-log
+-- ceiling cannot turn it into XP the ordinary Guide says is ready now.
+capacity=nil;event("QUEST_LOG_UPDATE")
+tanaris=assert(browseArea());public=AT.SummarizeLevelGuideArea(tanaris,tanaris.quests,"forYou")
+local uncertain
+for _,q in ipairs(tanaris.quests)do if q.id==8366 then uncertain=q end end
+assert(uncertain and uncertain.confirmed and tanaris.available==0 and public.starts==0
+ and public.availableXP==closedXP and AT.GetLevelGuideActionText(uncertain):find("space is unknown",1,true),
+ "unknown quest capacity still projected a known Tanaris offer as ready XP")
+assert(assert(area(8366)).item.blockedReason=="capacity_unknown")
 capacity=2;event("QUEST_LOG_UPDATE")
 tanaris=assert(browseArea());public=AT.SummarizeLevelGuideArea(tanaris,tanaris.quests,"forYou")
 assert(tanaris.available==1 and public.starts==1 and public.waitingForSpace==0 and public.availableXP==closedXP+4017)

@@ -8,7 +8,7 @@ C_QuestLog={GetQuestObjectives=function(q)return live[q]end}
 for _,m in ipairs({"LevelGuideData","ForeverQuestFacts","ForeverVerifiedEndpoints","QuestMobData","EverlootDrops","ClassicQuestDropReferences","ClassicQuestMobReferences","NQTDB","QuestMobs","LevelGuide"})do
  assert(loadfile("NQT/"..m..".lua"))("NQT",A)
 end
-local rows={{70,910,1560,"Storage Chest",379983,1},{78,921,1562,"Marshal Haggard's Chest",380122,1},{134,1349,119,"Abercrombie's Crate",380144,1}}
+local rows={{70,910,1560,"Storage Chest",379983,1},{75,921,1562,"Marshal Haggard's Chest",380108,1},{134,1349,119,"Abercrombie's Crate",380144,1}}
 for _,r in ipairs(rows)do
  local q,i,obj,expected,record,amount=unpack(r)
  local n,o=A.GetQuestLootObjectName(q,i)
@@ -23,5 +23,6 @@ for _,r in ipairs(rows)do
   live[q]=nil
  end
 end
+if (...)~="before" then assert(not A.GetQuestLootObjectName(78,921),"the later handoff does not acquire this chest item") end
 locale="frFR";assert(not A.GetQuestLootObjectName(rows[1][1],rows[1][2]))
 print("PASS "..#rows.." known object labels; before="..tostring((...)=="before"))

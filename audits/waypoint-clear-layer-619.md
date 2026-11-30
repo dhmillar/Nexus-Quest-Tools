@@ -1,0 +1,9 @@
+# Native and OpenMap waypoint lifecycle (1.5.619)
+
+## OpenMap local pin
+
+On stock NQT 1.5.617, a positively identified OpenMap-only pin with no Blizzard waypoint properly overrides automatic quest routing and draws a real 1,441.262-yard path on both maps, but lacks the Clear Waypoint button. The new regression uses the actual route and both renderers. In addition to identity and capability checks, the button uses only the established public-facing ClearPin action of the optional installed adapter (observed in OpenMap 0.8.15). It asks once on a player click, verifies the same destination/owner just before calling, and resumes automatic routing only after confirmed pin removal through this action. Missing action, raised errors, no-op, opaque readback, and changed owner or pin fail conservatively. No new requirement to install OpenMap, no automatic call to its clear action, and both Nearby Services and native arrival lack permission to clear that pin. One successful positive does not establish compatibility with all versions of the optional addon.
+
+## Stacked native endpoint
+
+A native waypoint at world 1, tile 33_46, cell 24365 in Un'Goro (map 1449) had no route on either map. The client pin did not identify vertical floor. Two independently observed current-build WMO standing heights were -274.042938 and -259.951324, 14.092 yards apart, at the same XY. On stock NQT 1.5.617, two same-XY samples wrongly auto-cleared it. The new regression preserves the pin and its route priority on both floors for both factions, while forbidding any manufactured route. Only the native no-distance-proof fallback at a positively known layered endpoint in the matching 71139 outdoor atlas changes. Normal same-floor and verified along-route arrivals, explicit clear and prior handling without matching atlas evidence remain in place. This is a lifecycle fix, not a newly walkable layered route.

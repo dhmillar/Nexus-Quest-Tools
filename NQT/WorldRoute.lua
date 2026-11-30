@@ -319,7 +319,7 @@ function AT.UpdateWorldWaypointControl()
         waypointControl:SetSize(122,23)
         waypointControl:SetText("Clear Waypoint")
         waypointControl:SetScript("OnClick",function()
-            if call(AT.ClearNavigationWaypoint)~=true then
+            if call(AT.ClearNavigationWaypoint,nil,true)~=true then
                 if UIErrorsFrame then call(UIErrorsFrame.AddMessage,UIErrorsFrame,"Couldn't clear the waypoint. Try again.",1,.3,.2) end
             end
             AT.UpdateWorldWaypointControl()

@@ -693,6 +693,29 @@ assert(blockedByAccepted.verified==0 and #blockedByAccepted.rows==0
  and #blockedByAccepted.blocked==1 and blockedByAccepted.blocked[1].id==RED_LINEN
  and blockedByAccepted.blocked[1].blockedReason=="log_full",
  "Best Areas must not budget a second pickup or XP for an already consumed slot")
+-- After the exact accepted ID gains real partial credit, native progress
+-- can arrive while the visible log still hasn't listed the quest.
+showJourney()
+objectives[KOBOLDS]={{type="object",objectiveID=463417,text="Followed Kobold Tracks: 2/6",
+ numFulfilled=2,numRequired=6,finished=false}}
+event("QUEST_LOG_UPDATE")
+assert(row(KOBOLDS).info.status=="objectives" and j.nextQuest==KOBOLDS
+ and row(RED_LINEN).info.status=="waiting_for_space",
+ "verified partial credits did not surface until the eventually consistent log row")
+assert(row(KOBOLDS).record and row(KOBOLDS).record.exactXP==360)
+assert(saved()==koboldPlan and pin==preservedPin and writes==0)
+-- Losing authoritative evidence restores the conservative reserve-only mode.
+C_QuestLog.GetQuestUiMapID=function()return 1436 end
+event("QUEST_LOG_UPDATE")
+assert(not row(KOBOLDS).info.actionable and row(RED_LINEN).info.status=="waiting_for_space")
+C_QuestLog.GetQuestUiMapID=function()return 1429 end
+objectives[KOBOLDS][1].numFulfilled=6
+objectives[KOBOLDS][1].finished=true
+event("QUEST_LOG_UPDATE")
+assert(not row(KOBOLDS).info.actionable,"complete counters alone must not invent a ready hand-in")
+objectives[KOBOLDS]=nil;event("QUEST_LOG_UPDATE")
+assert(not row(KOBOLDS).info.actionable)
+button(j.bestAreas)
 reported=1
 event("QUEST_LOG_UPDATE")
 assert(forecast("zone:1429").blocked[1].blockedReason=="log_full")
@@ -733,6 +756,27 @@ assert(row(RED_LINEN).info.status=="pick_up" and not row(KOBOLDS).info.actionabl
 acceptedByClient=false;event("QUEST_LOG_UPDATE")
 assert(#saved().ids==2 and saved().batch==koboldPlan.batch)
 assert(pin==preservedPin and native==OLD_LOCH and manual==OLD_LOCH and writes==0)
+-- Native partial credits can arrive before the log row; the old row can
+-- finally appear just as the player explicitly abandons the quest.
+acceptedByClient=true
+objectives[KOBOLDS]={{type="object",objectiveID=463417,text="Followed Kobold Tracks: 2/6",
+ numFulfilled=2,numRequired=6,finished=false}}
+event("QUEST_ACCEPTED",KOBOLDS)
+assert(row(KOBOLDS).info.status=="objectives")
+held={real(KOBOLDS,false)}
+event("QUEST_REMOVED",KOBOLDS)
+assert(not row(KOBOLDS).info.actionable and j.nextQuest~=KOBOLDS,
+ "an explicitly abandoned interim objective was resurrected by the late log row")
+event("QUEST_LOG_UPDATE")
+assert(not row(KOBOLDS).info.actionable,"old live credits cannot outrank explicit removal")
+-- Only a new distinct positive acceptance restores the native row.
+event("QUEST_ACCEPTED",KOBOLDS)
+assert(row(KOBOLDS).info.status=="objectives")
+held,objectives,acceptedByClient={},{},false
+event("QUEST_REMOVED",KOBOLDS);event("QUEST_LOG_UPDATE")
+assert(row(RED_LINEN).info.status=="pick_up" and #saved().ids==2 and saved().batch==koboldPlan.batch)
+assert(pin==preservedPin and native==OLD_LOCH and manual==OLD_LOCH and writes==0)
+print("PASS explicit removal beats late interim row until reacceptance or actual native release")
 print("PASS #91772 accepted race: actual slots before counters catch up, hidden exact ID, removal, and preserved ready-to-resume membership/navigation")
 
 -- Actual starter item already in the player's bags. No NPC, quest line,

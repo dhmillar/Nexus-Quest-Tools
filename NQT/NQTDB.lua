@@ -6353,6 +6353,7 @@ db.ObservedTurnInNames={
 -- An exact chest pickup with a separate required combat objective; the
 -- optional Classic aggregate incorrectly suggests a kill-drop percentage.
 db.ContainerOnlyQuestItems={
+ [75]={[921]=true}, -- The upstairs chest is the source only on this Stalvan step.
  [1667]={[6782]=true}, -- Badge from the strongbox; the live chief drops the separate key.
  -- Exact on-quest Crossroads crate opening, not a kill (Efficient Games CC BY 4.0).
  [5041]={[12708]=true},
@@ -6413,7 +6414,9 @@ db.WitnessedObjectPickups={
  [7850]={[19071]={179922,"Vessel of Tainted Blood"}},
  -- Exact quest item / named object joins, Efficient Games CC BY 4.0. Labels, not rates.
  [70]={[910]={1560,"Storage Chest"}},
- [78]={[921]={1562,"Marshal Haggard's Chest"}},
+ -- Verified Forever upstairs chest loot; #78 instead supplies the same page.
+ -- https://guide.wow4ever.se/en/objects/1562
+ [75]={[921]={1562,"Marshal Haggard's Chest"}},
  [134]={[1349]={119,"Abercrombie's Crate"}},
  [93927]={[263415]={617675,"Raani Windgazer"},[263418]={617674,"Arvensus Shadowsong"}},
  -- Exact quest item / named object joins, Efficient Games CC BY 4.0. Labels, not rates.
@@ -11135,3 +11138,11 @@ end
 -- Haughty Modiste #15165 has the exact same ready quest independently recorded on 71139.
 db.VerifiedHandInWalkTerminals=db.VerifiedHandInWalkTerminals or {}
 db.VerifiedHandInWalkTerminals[8365] = {"71139",1446,.6658,.2232,15165,0,{{0.6668334533620862,0.2240157906121567},{0.6668176807746615,0.22395833333333307},{0.6665157483868127,0.22395833333333307},{0.6662138159989645,0.22395833333333307},{0.6662138159989645,0.2235054347826087},{0.6662138159989645,0.2230525362318843},{0.6661377290372267,0.2228478260869566}}}
+
+-- Signed 71139 outer dry routes to actual objective progress reported by Efficient Games (CC BY 4.0).
+-- Pairs are shown only for the exact unfinished live monster objectives, not as general POIs.
+db.ExactDuplicateApproaches=db.ExactDuplicateApproaches or {}
+db.ExactDuplicateApproaches[81924] = {[1]={"monster",221935,1,{{1444,.5864,.5209}},nil,449002}} -- 71091 Feralas Treant Avatar credit
+db.ExactDuplicateApproaches[7861] = {[1]={"monster",7995,1,{{1425,.5935,.7837}}}} -- 70959 Hinterlands Vile Priestess Hexx credit
+db.ExactObjectiveRouteFaction=db.ExactObjectiveRouteFaction or {}
+db.ExactObjectiveRouteFaction[7861]="Horde"
