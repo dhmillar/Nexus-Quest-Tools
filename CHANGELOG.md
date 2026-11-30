@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.600 - 2026-11-30
+
+- Two verified Horde Feralas pin routes are each about 165 yards shorter without changing their pins. Alternate faction and unsupported floors retain their previous behavior.
+- Added a verified active Up to Snuff route from a previously blank Stranglethorn approach. Deeg's unverified turn-in remains unchanged.
+- Threat from Below identifies its three ground items and no longer shows them as 100% monster drops.
+
 ## 1.5.599 - 2026-11-30
 
 - Added verified standalone objective routes for Bark Bite and Arch Absolution. They require the correct unfinished objective and quest item, and preserve native quest routing.

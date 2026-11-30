@@ -6341,6 +6341,8 @@ db.ObservedTurnInNames={
 -- An exact chest pickup with a separate required combat objective; the
 -- optional Classic aggregate incorrectly suggests a kill-drop percentage.
 db.ContainerOnlyQuestItems={
+ -- Exact on-quest Scuttle Coast openings, not kills (Efficient Games CC BY 4.0).
+ [99049]={[286012]=true,[286011]=true,[286010]=true},
  -- Native trophy piles, observed on-quest openings, not creature kills.
  -- https://pullwise.gg/forever/quests/585 (Efficient Games CC BY 4.0)
  [585]={[3906]=true,[3907]=true,[3908]=true},
@@ -6356,6 +6358,8 @@ db.ContainerOnlyQuestItems={
  [3962]={[11179]=true},
 }
 db.WitnessedObjectPickups={
+ -- Exact observed game objects; https://pullwise.gg/forever/quests/99049
+ [99049]={[286012]={693674,"Abandoned Dagger"},[286011]={693670,"Strange Debris"},[286010]={693669,"Weapon Piece"}},
  -- Forever players confirmed both ground bones and Ravager drops; no single object ID or pin.
  -- https://www.wowhead.com/forever/quest=92844/mountain-of-bones
  [92844]={[254663]={false,"Valley Bones"}},
@@ -7720,6 +7724,12 @@ db.MapPinGuardRelay={
 }
 
 
+
+-- Exact 71139 reciprocal alternate entrance on a verified Feralas route, Horde only.
+do
+ local r=db.MapPinDryLinks and db.MapPinDryLinks[1]
+ if r and r.build=="71139" then table.insert(r.rows,1,{-498,25,-503,29,{{-3959.375000000,203.125000000},{-3963.541666667,203.125000000},{-3963.541666667,209.375000000},{-3967.708333333,209.375000000},{-3967.708333333,211.458333333},{-3969.791666667,211.458333333},{-3969.791666667,215.625000000},{-3971.875000000,215.625000000},{-3971.875000000,219.791666667},{-3986.458333333,219.791666667},{-3986.458333333,221.875000000},{-3996.875000000,221.875000000},{-3996.875000000,228.125000000},{-4001.041666667,228.125000000},{-4001.041666667,234.375000000}},2,{8123,979},{{-499,21,-498,25},{-547,20,-503,29}},"exact-pair",nil,{1444,{{-3967.7,172.1,-4349.5,161.3},{-3967.7,172.1,-4335.7,232.6}}}}) end
+end
 
 -- 71139 central Feralas dry cut across separate ground components. Native pins only.
 do
@@ -10767,3 +10777,8 @@ db.Q1WitnessOrigins[1710]=db.Q1WitnessOrigins[1710] or {}
 table.insert(db.Q1WitnessOrigins[1710],{1413,-1155.6,-2253.5,87.57048797607422,-1158.2089552238806,-2248.756218905473,{{-1155.2083333333321,-2253.125},{-1157.2916666666679,-2253.125},{-1157.2916666666679,-2251.041666666668},{-1157.2916666666679,-2248.958333333332}},nil,"Horde"})
 db.Q1WitnessOrigins[1710]=db.Q1WitnessOrigins[1710] or {}
 table.insert(db.Q1WitnessOrigins[1710],{1413,-160.6,-1787.9,91.66666412353516,-155.22388059701493,-1787.0646766169157,{{-161.45833333333212,-1788.5416666666679},{-159.375,-1788.5416666666679},{-159.375,-1786.4583333333321},{-157.29166666666788,-1786.4583333333321},{-155.20833333333212,-1786.4583333333321}},nil,"Horde"})
+-- Exact 71139 verified flat reciprocal dry player origin connectors, Stranglethorn Up to Snuff #587.
+-- Original player observations: Efficient Games (https://efficient.games), CC BY 4.0.
+db.Q1WitnessOrigins=db.Q1WitnessOrigins or {}
+db.Q1WitnessOrigins[1174]=db.Q1WitnessOrigins[1174] or {}
+table.insert(db.Q1WitnessOrigins[1174],{1434,-14697.3,526.7,1.1975799798965454,-14698.507462686568,521.3930348258707,{{-14696.875,526.0416666666679},{-14696.875,523.9583333333321},{-14696.875,521.875},{-14698.958333333336,521.875}},nil,"Horde"})

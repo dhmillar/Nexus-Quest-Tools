@@ -166,7 +166,7 @@ for _,q in ipairs(good) do
  route(q,"Horde",1873.721)
 end
 for _,q in ipairs(localPins)do
- route(q,"Horde",885.662)
+ route(q,"Horde",os.getenv("NQT_599_FERALAS_ALT_BEFORE")=="1" and 885.662 or 720.892)
  blank(q,"hostile_settlement","Alliance")
 end
 blank(good[1],"interior","Horde","indoors")
@@ -195,3 +195,44 @@ route(good[1],"Horde",1873.721)
 AT.NQTDB.FactionSettlementHazards=h
 route(good[1],"Alliance",1873.721)
 print("PASS Feralas same-zone and Thousand Needles cross-chart native pins on both real renderers; Camp Mojache, cliff, unsupported Mulgore, projection, terrain version and linked proofs.")
+
+local alternates={{{"1-east-west",1444,-3967.7,172.1,102.53587341308594,1444,-4349.5,161.3},{"1-west-east",1444,-4349.5,161.3,34.49576187133789,1444,-3967.7,172.1}},{{"2-east-west",1444,-3967.7,172.1,102.53587341308594,1444,-4335.7,232.6},{"2-west-east",1444,-4335.7,232.6,26.274091720581055,1444,-3967.7,172.1}},{{"3-east-west",1444,-3967.7,172.1,102.53587341308594,1444,-4182.1,336.2},{"3-west-east",1444,-4182.1,336.2,59.354000091552734,1444,-3967.7,172.1}}}
+local shelfMode=os.getenv("NQT_599_FERALAS_ALT_BEFORE")=="1" and "old" or "short"
+local oldLengths={885.662166224,1002.333656772,1384.754655777}
+local newLengths={720.892268676,837.563759224}
+local gateMid={-3980.208333333332,219.79166666666788}
+local active=0
+local function rendered(r,f,expected)
+ local status,path,mini,canvas,calls=run(r,"outdoors",f)
+ assert(status=="routed" and path and not path.nearbyApproach and mini>0 and canvas>0)
+ local u,v=norm(r[6],r[7],r[8])
+ assert(AT.snapshot.selected.map==r[6] and AT.snapshot.selected.x==u and AT.snapshot.selected.y==v)
+ assert(math.abs(path.yards-expected)<.001,r[1].." unexpectedly used "..path.yards)
+ return calls
+end
+for i,pair in ipairs(alternates)do
+ for j,r in ipairs(pair)do
+  local short=shelfMode=="short" and newLengths[i]
+  rendered(r,"Horde",short or oldLengths[i])
+  local why,path,mini,canvas=run(r,"outdoors","Alliance")
+  assert(not path and mini==0 and canvas==0 and why==(i==3 and j==1 and "budget" or "hostile_settlement"))
+  if short then
+   local shift={unpack(r)};shift[8]=r[8]+.10
+   rendered(shift,"Horde",oldLengths[i])
+   local old=AT.NQTDB.FactionSettlementHazards;local changed,layer={},{}
+   for k,v in pairs(old)do changed[k]=v end
+   for k,v in ipairs(old[1])do layer[k]=v end
+   local x,y=unpack(gateMid);layer[#layer+1]={1,x-.2,y-.2,x+.2,y+.2}
+   changed[1]=layer;AT.NQTDB.FactionSettlementHazards=changed
+   rendered(r,"Horde",oldLengths[i])
+   AT.NQTDB.FactionSettlementHazards=old
+   local level={unpack(r)};level[5]=r[5]+12
+   _,path,mini,canvas=run(level,"outdoors","Horde")
+   assert(not path and mini==0 and canvas==0)
+   assert(run(r,"indoors","Horde")=="interior" and run(r,"instance","Horde")=="interior")
+   active=active+1
+  end
+ end
+end
+assert(active==(shelfMode=="short" and 4 or 0))
+print("PASS exact Feralas Horde reciprocal alternate entrance, controls preserved="..active)
