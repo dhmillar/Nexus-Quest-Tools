@@ -3152,7 +3152,11 @@ render=function()
     if not w or not w:IsShown() or not w.result then return end
     local result=w.result
     local journey=w.batchView and w.batchView:IsShown()
+    -- Separate tab ownership, not an overlay: Browse rows and map controls
+    -- must neither draw outside Journey nor receive input behind it.
+    w.browseLayer:SetShown(not journey)
     if w.inQuestLog then w.inQuestLog:SetShown(not journey) end
+    if journey then w.npcMenu:Hide() end
     -- Party pace is shared by Journey and Browse; update the header before
     -- Journey returns to its own renderer.
     for i,b in ipairs(w.group) do active(b,i==w.size) end
@@ -3693,13 +3697,18 @@ local function buildWindow()
             queueRefresh(true)
         end)
     end
-    local rule=rect(canvas,nil,{.31,.25,.18,1},17,-114,836,1);w.filterRule=rule
-    local filterTitle=label(canvas,"GameFontHighlightSmall","FIND",palette.gold);filterTitle:SetPoint("TOPLEFT",19,-93)
-    w.search=rangeEntry(canvas,70,-85,197,54)
-    local at=label(canvas,"GameFontHighlightSmall","LEVELS",palette.dim);at:SetPoint("TOPLEFT",285,-93)
-    w.low=rangeEntry(canvas,339,-85,34,2,true)
-    local sep=label(canvas,"GameFontHighlight","-",palette.dim);sep:SetPoint("TOPLEFT",378,-91)
-    w.high=rangeEntry(canvas,395,-85,34,2,true)
+    local browse=CreateFrame("Frame",nil,canvas)
+    browse:SetAllPoints(canvas)
+    if browse.SetClipsChildren then browse:SetClipsChildren(true) end
+    browse:Hide()
+    w.browseLayer=browse
+    local rule=rect(browse,nil,{.31,.25,.18,1},17,-114,836,1);w.filterRule=rule
+    local filterTitle=label(browse,"GameFontHighlightSmall","FIND",palette.gold);filterTitle:SetPoint("TOPLEFT",19,-93)
+    w.search=rangeEntry(browse,70,-85,197,54)
+    local at=label(browse,"GameFontHighlightSmall","LEVELS",palette.dim);at:SetPoint("TOPLEFT",285,-93)
+    w.low=rangeEntry(browse,339,-85,34,2,true)
+    local sep=label(browse,"GameFontHighlight","-",palette.dim);sep:SetPoint("TOPLEFT",378,-91)
+    w.high=rangeEntry(browse,395,-85,34,2,true)
     local filterChange=function()
         if w.batch then return end
         local choice=w.browseQuest
@@ -3707,22 +3716,22 @@ local function buildWindow()
         render()
     end
     for _,e in ipairs({w.search,w.low,w.high}) do e:SetScript("OnTextChanged",filterChange) end
-    local mine=button(canvas,"Around my level",118,24,449,-85,function()
+    local mine=button(browse,"Around my level",118,24,449,-85,function()
         local level=w.result and w.result.level or 1
         w.batch=true;w.low:SetText(tostring(max(1,level-3)));w.high:SetText(tostring(min(60,level+3)));w.batch=nil
         filterChange()
     end)
-    local clear=button(canvas,"Clear filters",100,24,574,-85,function()
+    local clear=button(browse,"Clear filters",100,24,574,-85,function()
         w.batch=true;w.search:SetText("");w.low:SetText("");w.high:SetText("");w.batch=nil
         filterChange()
     end)
     w.filters={filterTitle,w.search,at,w.low,sep,w.high,mine,clear,rule}
-    local hero=CreateFrame("Frame",nil,canvas)
+    local hero=CreateFrame("Frame",nil,browse)
     w.hero=hero
     hero:SetSize(836,176);hero:SetPoint("TOPLEFT",17,-149)
     local background=fill(hero,nil,{.11,.123,.126,1});background:SetAllPoints()
     w.heroEdge=rect(hero,"ARTWORK",{.65,.44,.22,1},0,0,2,176)
-    w.art=CreateFrame("Frame",nil,canvas)
+    w.art=CreateFrame("Frame",nil,browse)
     w.art:SetSize(215,150);w.art:SetPoint("TOPRIGHT",0,0)
     w.art.tiles,w.art.startMarks,w.art.areaRing,w.art.serviceMarks={},{},{},{}
     local artBack=fill(w.art,nil,{.075,.089,.095,1});artBack:SetAllPoints()
@@ -3864,7 +3873,7 @@ local function buildWindow()
         drag.x,drag.y=x,y
         drawGuideMap(self)
     end)
-    local details=CreateFrame("Frame",nil,canvas)
+    local details=CreateFrame("Frame",nil,browse)
     w.objectives=details
     details.rows={}
     local detailsBG=fill(details,nil,{.085,.077,.065,1});detailsBG:SetAllPoints()
@@ -3889,14 +3898,14 @@ local function buildWindow()
     details.text=label(content,"GameFontHighlightSmall","",palette.ink)
     details.text:SetPoint("TOPLEFT",0,-1);details.text:SetWordWrap(true)
     details:Hide()
-    w.areaTitle=label(canvas,"GameFontNormal","Location",palette.gold)
-    w.questTitle=label(canvas,"GameFontNormal","Quests",palette.gold)
-    w.areaRule=rect(canvas,"BORDER",{.33,.27,.19,1},17,-335,286,1)
-    w.questRule=rect(canvas,"BORDER",{.33,.27,.19,1},316,-335,537,1)
-    w.areaPanel=fill(canvas,"BORDER",{.075,.085,.09,1})
-    w.questPanel=fill(canvas,"BACKGROUND",{.058,.068,.069,1})
-    w.areaSurface=CreateFrame("Frame",nil,canvas)
-    w.questSurface=CreateFrame("Frame",nil,canvas)
+    w.areaTitle=label(browse,"GameFontNormal","Location",palette.gold)
+    w.questTitle=label(browse,"GameFontNormal","Quests",palette.gold)
+    w.areaRule=rect(browse,"BORDER",{.33,.27,.19,1},17,-335,286,1)
+    w.questRule=rect(browse,"BORDER",{.33,.27,.19,1},316,-335,537,1)
+    w.areaPanel=fill(browse,"BORDER",{.075,.085,.09,1})
+    w.questPanel=fill(browse,"BACKGROUND",{.058,.068,.069,1})
+    w.areaSurface=CreateFrame("Frame",nil,browse)
+    w.questSurface=CreateFrame("Frame",nil,browse)
     guideWheel(w.areaSurface,listWheel("area"));guideWheel(w.questSurface,listWheel("quest"))
     guideWheel(w,listWheel("quest"))
     guideWheel(canvas,listWheel("quest"))
@@ -3905,7 +3914,7 @@ local function buildWindow()
     for _,child in ipairs({mast,hero,details,check,close,maximize}) do guideWheel(child,listWheel("quest")) end
     w.areas={}
     for i=1,60 do
-        local row=button(canvas,"",286,32,17,-342-(i-1)*34,function(self)
+        local row=button(browse,"",286,32,17,-342-(i-1)*34,function(self)
             if not self.place then return end
             menu:Hide();w.selection=self.place.id;w.questOffset=1;w.selectedQuest,w.browseQuest=nil,nil;render()
         end)
@@ -3937,7 +3946,7 @@ local function buildWindow()
     end
     w.quests={}
     for i=1,24 do
-        local row=CreateFrame("Button",nil,canvas)
+        local row=CreateFrame("Button",nil,browse)
         row:EnableMouse(true);row:RegisterForClicks("LeftButtonUp")
         row:SetScript("OnClick",function(self)
             if not self.record then return end
@@ -4010,12 +4019,12 @@ local function buildWindow()
         guideWheel(row,listWheel("quest"));guideWheel(row.waypoint,listWheel("quest"))
         w.quests[i]=row
     end
-    w.questEmpty=label(canvas,"GameFontHighlight","No unfinished quests found here for this view.",palette.dim);w.questEmpty:SetPoint("TOPLEFT",326,-356)
+    w.questEmpty=label(browse,"GameFontHighlight","No unfinished quests found here for this view.",palette.dim);w.questEmpty:SetPoint("TOPLEFT",326,-356)
     for _,child in ipairs({w.search,w.low,w.high,mine,clear}) do guideWheel(child,listWheel("quest")) end
     for _,child in pairs(w.tabs) do guideWheel(child,listWheel("quest")) end
     for _,child in ipairs(w.badges) do guideWheel(child,listWheel("quest")) end
     for _,child in ipairs(w.group) do guideWheel(child,function() end) end
-    local legend=label(canvas,"GameFontHighlightSmall","Pick up = shown by the game. In range = fits your level and known unlocks.",palette.dim)
+    local legend=label(browse,"GameFontHighlightSmall","Pick up = shown by the game. In range = fits your level and known unlocks.",palette.dim)
     legend:SetPoint("BOTTOMLEFT",20,14)
     local grip=CreateFrame("Button",nil,w)
     w.grip=grip
@@ -4033,7 +4042,7 @@ local function buildWindow()
     end
     grip:SetScript("OnMouseUp",finishResize)
     local function anchor(o,x,y)
-        o:ClearAllPoints();o:SetPoint("TOPLEFT",canvas,"TOPLEFT",x,y)
+        o:ClearAllPoints();o:SetPoint("TOPLEFT",browse,"TOPLEFT",x,y)
     end
     local function layout()
         local width,height=w:GetWidth(),w:GetHeight()

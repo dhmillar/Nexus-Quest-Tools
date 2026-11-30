@@ -1149,6 +1149,12 @@ assert(independent and not skipped,"next-area checklist reintroduced the express
 assert(pin==navMarker and writes==0 and not openToMap)
 print("PASS verified next area after a partly skipped batch, never after only skips or while saved work remains")
 showJourney();button(j.bestAreas)
+local ordinaryArea
+for _,r in ipairs(j.areaPicker.rows) do
+ if r:IsShown() and r.item and r.item.map==FAR and r.item.kind=="zone" then ordinaryArea=r;break end
+end
+assert(ordinaryArea,"Best Areas comparison must show the independent remote chart")
+button(ordinaryArea.preview)
 local manualSkipped
 for _,r in ipairs(j.areaPicker.rows) do
  if r:IsShown() and r.item and r.item.id==AFTER then manualSkipped=r end
@@ -1323,3 +1329,34 @@ button(j.finish)
 assert(plans["Player-123-5628"]==nil and plans["Player-123-5629"]==oldB)
 assert(not j.finish:IsShown() and pin==navMarker and writes==0 and not openToMap)
 print("PASS End Journey affects only the displayed saved plan and leaves navigation untouched")
+
+
+-- Fresh Journey opened halfway through leveling, in a zone that has no
+-- local work. The existing quest log has one verified remote objective.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5630",1432,40
+held,nativeLog={real(NEXT,false)},1
+offers={}
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=NEXT and q~=OLD_LOCH end
+C_QuestLog.IsOnQuest=function(q)for _,v in ipairs(held)do if v.questID==q then return true end end;return false end
+C_QuestLog.ReadyForTurnIn=function()return false end
+C_QuestLog.GetQuestUiMapID=function(q)return q==OLD_LOCH and 1432 or FAR end
+C_QuestLog.GetNextWaypointForMap=function(q,m)if C_QuestLog.GetQuestUiMapID(q)==m then return .62,.84 end end
+open();flush()
+assert(not AT.char.levelGuideBatchPilotRecords and not j.start:IsShown())
+assert(j.previewNextArea:IsShown() and j.nextAreaCandidate.map==FAR and getLine():find("Next area: Riverglades",1,true),
+ "new Journey must give a mid-level character a verified next area when their current area is empty")
+held,nativeLog={},0
+button(j.previewNextArea)
+assert(not j.areaPicker:IsShown() and not j.previewNextArea:IsShown(),
+ "a withdrawn quest must not keep a stale Next area preview available")
+held,nativeLog={real(NEXT,false)},1;event("QUEST_LOG_UPDATE")
+assert(j.previewNextArea:IsShown());button(j.previewNextArea)
+assert(j.areaPicker:IsShown() and not j.areaPicker.planHere:IsShown()
+ and not AT.char.levelGuideBatchPilotRecords and pin==navMarker and writes==0)
+map=FAR;event("ZONE_CHANGED_NEW_AREA")
+assert(j.areaPicker.planHere:IsShown() and not AT.char.levelGuideBatchPilotRecords,
+ "after confirmed arrival offer Plan here without writing or changing tracking")
+button(j.areaPicker.planHere)
+assert(saved().map==FAR and row(NEXT) and pin==navMarker and writes==0)
+print("PASS cold mid-level Journey finds verified already-held next area, checks stale offers, and waits for explicit arrival planning")

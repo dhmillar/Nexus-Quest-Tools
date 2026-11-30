@@ -6,7 +6,7 @@ local function nop()end
 local widgetList={}
 local function widget()
  local f={shown=false,SetPoint=nop,ClearAllPoints=nop,SetAllPoints=nop,SetSize=nop,SetFrameLevel=nop, EnableMouse=nop,
-  SetShadowOffset=nop,SetTextColor=nop,SetColorTexture=nop,SetThickness=nop,SetStartPoint=nop,SetEndPoint=nop,SetScript=nop,RegisterEvent=nop,UnregisterEvent=nop, SetTexture=nop,Hide=function(f)f.shown=false end,Show=function(f)f.shown=true end}
+  SetShadowOffset=nop,SetTextColor=nop,SetColorTexture=nop,SetThickness=nop,SetStartPoint=function(f,_,_,a,b) f.startX,f.startY=a,b end,SetEndPoint=nop,SetScript=nop,RegisterEvent=nop,UnregisterEvent=nop, SetTexture=nop,Hide=function(f)f.shown=false end,Show=function(f)f.shown=true end}
  function f:IsShown()return self.shown end
  function f:SetText(v)self.text=v end
  return f
@@ -212,3 +212,111 @@ if not before then
 end
 assert(passed==12)
 print("PASS exact Dustwallow terrain shortcuts, both directions/factions and map surfaces, old route fallback, eligibility, and cancellation")
+
+-- A cold query while the real player is already on the published
+-- first segment may reuse that exact contour. It must not admit the
+-- adjacent bank, different floor, shifted pin or another contour.
+if not before then
+ local stockEndcap=os.getenv("NQT_DUSTWALLOW_ENDCAP_BEFORE")=="1"
+ local record=key[1][1445].rows[1]
+ local function trial(d,f)
+  local r={unpack(cases[1][d])}
+  local anchor=record[d]
+  local v=record[3][d==1 and 1 or #record[3]]
+  local dx,dy=v[1]-anchor[1],v[2]-anchor[2]
+  r[3],r[4]=anchor[1]+f*dx,anchor[2]+f*dy
+  return r,dx,dy
+ end
+ local positive=0
+ for _,faction in ipairs({"Alliance","Horde"})do
+  for d=1,2 do
+   local _,exact=run(cases[1][d],"outdoors",faction)
+   assert(exact and #exact.waypoints==16)
+   for _,hostID in ipairs({1445,1414})do
+    local host=WorldMapFrame.GetMapID
+    WorldMapFrame.GetMapID=function()return hostID end
+    for _,f in ipairs({.25,.5,.75})do
+     local r=trial(d,f)
+     local state,path,mini,world,n=run(r,"outdoors",faction)
+     assert(state=="routed" and path and mini>0 and world>0 and not path.nearbyApproach)
+     local sel=AT.snapshot.selected
+     local u,v=norm(r[6],r[7],r[8])
+     assert(sel.map==r[6] and sel.x==u and sel.y==v,"pin changed after source drift")
+     if stockEndcap then
+      assert(math.abs(path.yards-1531.6154746269)<.001,"stock should miss already signed endcap")
+     else
+      assert(path.yards==exact.yards and n<=2 and #path.waypoints==#exact.waypoints)
+      assert(AT.snapshot.segment==1 and math.abs(AT.snapshot.fraction-f)<.00001,"renderer did not trim traversed endcap")
+      local miniFirst, worldFirst
+      for _,line in ipairs(widgetList) do
+       if line.isLine and line.shown and line.parent.shown and line.startX then
+        if line.parent.parent==worldCanvas then worldFirst=worldFirst or line
+        else miniFirst=miniFirst or line end
+       end
+      end
+      assert(miniFirst and math.abs(miniFirst.startX)<1e-5 and math.abs(miniFirst.startY)<1e-5,
+       "minimap replay did not start where the player stands")
+      assert(worldFirst,"world route emitted no first point")
+      local function beginsAt(x,y)
+       local u,v=norm(hostID,x,y)
+       return math.abs(worldFirst.startX-u*1200)<1e-5 and math.abs(worldFirst.startY+v*800)<1e-5
+      end
+      local next=record[3][d==1 and 1 or #record[3]]
+      assert(beginsAt(r[3],r[4]) or beginsAt(next[1],next[2]),
+       "world route redrew the traveled endcap rather than trimming it")
+      for j,p in ipairs(path.waypoints)do
+       local q=exact.waypoints[j]
+       assert(p.map==q.map and p.x==q.x and p.y==q.y and path.cumulativeYards[j]==exact.cumulativeYards[j],
+          "existing signed geometry was changed")
+      end
+     end
+     positive=positive+1
+    end
+    local shifted,dx,dy=trial(d,.5)
+    local length=math.sqrt(dx*dx+dy*dy)
+    shifted[3],shifted[4]=shifted[3]+.1*dy/length,shifted[4]-.1*dx/length
+    sameWithAndWithout(shifted,"outdoors",faction,key)
+    local axisDrift={unpack(cases[1][d])};axisDrift[4]=axisDrift[4]+.1
+    sameWithAndWithout(axisDrift,"outdoors",faction,key)
+    local pin=trial(d,.5);pin[8]=pin[8]+.1
+    sameWithAndWithout(pin,"outdoors",faction,key)
+    local floor=trial(d,.5);floor[5]=floor[5]+12
+    sameWithAndWithout(floor,"outdoors",faction,key)
+    local missing=trial(d,.5);missingHeight=true
+    sameWithAndWithout(missing,"outdoors",faction,key);missingHeight=false
+    sameWithAndWithout(trial(d,.5),"indoors",faction,key)
+    sameWithAndWithout(trial(d,.5),"instance",faction,key)
+    local taxi,swim=UnitOnTaxi,IsSwimming
+    for _,fn in ipairs({"taxi","swim"})do
+     if fn=="taxi" then UnitOnTaxi=function()return true end else IsSwimming=function()return true end end
+     local status,p,a,b=run(trial(d,.5),"outdoors",faction)
+     assert(status=="not_walking" and not p and a==0 and b==0,"walking during transport/swimming")
+     UnitOnTaxi,IsSwimming=taxi,swim
+    end
+    exposeWaypoint=false
+    sameWithAndWithout(trial(d,.5),"outdoors",faction,key)
+    exposeWaypoint=true
+    if not stockEndcap then
+     local _,path=run(trial(d,.25),"outdoors",faction)
+     for _,f in ipairs({.50,.75})do
+      local next=trial(d,f)
+      x,y=next[3],next[4]
+      assert(update()==0 and AT.snapshot and AT.snapshot.path==path and AT.snapshot.segment==1
+        and math.abs(AT.snapshot.fraction-f)<.00001,"active signed route restarted or failed to advance")
+     end
+    end
+    local live=UnitPosition
+    UnitPosition=function(unit)
+     local x,y,z,w=live(unit)
+     return x+.04*dy/length,y-.04*dx/length,z,w
+    end
+    sameWithAndWithout(trial(d,.5),"outdoors",faction,key)
+    UnitPosition=live
+    WorldMapFrame.GetMapID=host
+   end
+  end
+ end
+ assert(positive==24)
+ print(stockEndcap and "PASS stock: 24 witnessed in-segment starts use old loop"
+    or "PASS candidate: 24 witnessed in-segment starts use same signed contour and trim, lateral/floor/pin controls unchanged")
+end

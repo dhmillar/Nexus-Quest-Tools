@@ -1264,6 +1264,20 @@ end
 -- An optional same-component native edge. Keep the ordinary graph and
 -- existing contours available, so the planner can still choose a lower cost.
 local packedShortcutChecks=setmetatable({}, {__mode="k"})
+-- This is numeric membership in an already signed first segment, not a
+-- proximity snap. Never use it for the destination, another segment, a
+-- shifted pin, or a route without an explicit endcap proof.
+local function onNativePinStartEndcap(x,y,anchor,vertex)
+    if not (vertex and finite(vertex[1]) and finite(vertex[2])) then return false end
+    local dx,dy=vertex[1]-anchor[1],vertex[2]-anchor[2]
+    local d=dx*dx+dy*dy
+    if not (d>.02^2 and d<=1.25^2) then return false end
+    local sx,sy=x-anchor[1],y-anchor[2]
+    local q=(sx*dx+sy*dy)/d
+    if q<=0 or q>=1 or sx*sx+sy*sy>1 then return false end
+    -- Only floating-point tolerance for map-to-world conversion.
+    return (sx-q*dx)^2+(sy-q*dy)^2<.001^2
+end
 local function nativePinWitness(D,from,to,build)
     if not D or not from or not to or from.map~=to.map then return end
     local all=AT.NQTDB and AT.NQTDB.MapPinNativeShortcuts
@@ -1284,10 +1298,20 @@ local function nativePinWitness(D,from,to,build)
         local ab=(x-a[1])^2+(y-a[2])^2<.02^2 and (X-b[1])^2+(Y-b[2])^2<.02^2
         local ba=(x-b[1])^2+(y-b[2])^2<.02^2 and (X-a[1])^2+(Y-a[2])^2<.02^2
         if ab or ba then return chart,e,ba end
+        if e.liveEndcapAdmission==true then
+            local p=e[3]
+            if type(p)=="table" then
+              if (X-b[1])^2+(Y-b[2])^2<.02^2 and onNativePinStartEndcap(x,y,a,p[1]) then
+                  return chart,e,false,true
+              elseif (X-a[1])^2+(Y-a[2])^2<.02^2 and onNativePinStartEndcap(x,y,b,p[#p]) then
+                  return chart,e,true,true
+              end
+            end
+        end
     end
 end
 
-local function nativePinContour(D,sx,sy,tx,ty,from,to,chart,row,reverse)
+local function nativePinContour(D,sx,sy,tx,ty,from,to,chart,row,reverse,onEndcap)
     if #row[3]<2 or #row[3]>64 then return end
     local version=chart.tile
     local tile=D.tiles[version[1]]
@@ -1312,6 +1336,11 @@ local function nativePinContour(D,sx,sy,tx,ty,from,to,chart,row,reverse)
     local px,py,pz,w=call(UnitPosition,"player")
     if not (finite(w) and w==D.world and finite(px) and finite(py) and finite(pz)
         and (px-a[1])^2+(py-a[2])^2<=1 and abs(pz-a[6])<=2.5) then return end
+    if onEndcap then
+        local _,fx,fy=project(from)
+        if not fx or (px-fx)^2+(py-fy)^2>.02^2
+            or not onNativePinStartEndcap(px,py,a,row[3][reverse and #row[3] or 1]) then return end
+    end
     local h=factionHazards(D.world)
     if not h or not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty)
         or cutSeparated(D,sx,sy,tx,ty) then return end
@@ -1380,7 +1409,7 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
     local same=from and to and from.map==to.map and sameByMap and sameByMap[from.map]
     if same and (same.build~=build or D.navigationBuild~=tonumber(build) or D.cells~=67
         or not D.endpointFlags2 or same.faction~=playerSide()) then same=nil end
-    local shortcut,shortcutRow,shortcutBack=nativePinWitness(D,from,to,build)
+    local shortcut,shortcutRow,shortcutBack,shortcutEndcap=nativePinWitness(D,from,to,build)
     if not (domainOK or allowReverse or allowRelay or same or shortcut) then return api.WalkPath(owner,from,to,callback,onWork) end
     local saved=verified[from]
     local _,sx,sy=startCell(from)
@@ -1404,7 +1433,7 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
     end
     if not (sx and tx) then return existing() end
     if shortcut then
-        local contours=nativePinContour(D,sx,sy,tx,ty,from,to,shortcut,shortcutRow,shortcutBack)
+        local contours=nativePinContour(D,sx,sy,tx,ty,from,to,shortcut,shortcutRow,shortcutBack,shortcutEndcap)
         if contours then return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours) end
     end
     if allowReverse and reverseWitness(D,from,to,sx,sy,tx,ty,build) then

@@ -70,8 +70,8 @@ local function object()
  function obj:IsShown() return self.shown end
  function obj:SetShown(v) self.shown=v end
  function obj:SetTexture(t) self.texture=t end
- function obj:CreateTexture() return object() end
- function obj:CreateFontString() return object() end
+ function obj:CreateTexture() local o=object();o.parent=self;return o end
+ function obj:CreateFontString() local o=object();o.parent=self;return o end
  function obj:SetText(t) self.text=t;if self.scripts.OnTextChanged then self.scripts.OnTextChanged() end end
  function obj:GetText() return self.text or "" end
  function obj:SetScript(k,fn) self.scripts[k]=fn end
@@ -217,7 +217,47 @@ for _,widget in ipairs(frames) do
  if widget.parent==f.areaPicker and widget.caption and widget.caption:GetText()=="Journey" then button(widget);break end
 end
 assert(not f.areaPicker:IsShown())
+local function visible(o)
+ while o do
+  if not o:IsShown() then return false end
+  o=o.parent
+ end
+ return true
+end
+-- Smallest supported window and largest saved scale. Preserve a real
+-- Zones filter across Build and check the visible geometry, not just clicks.
+w:SetSize(750,526)
+w.scalePercent=160
+w.layout()
+button(w.tabs.zones)
+w.search:SetText("Stranglethorn")
+assert(visible(w.areaPanel) and visible(w.art) and visible(w.questPanel),
+    "Browse area, map and quest panels must be visible outside Journey")
+button(w.batchTab)
 button(f.start)
+assert(not visible(w.areaPanel) and not visible(w.art) and not visible(w.questPanel),
+    "Build Journey must hide underlying Browse instead of covering only its in-bounds pixels")
+assert(visible(w.batchTab) and visible(w.partyChoice) and visible(row(offer)),
+    "the active tab, header controls, and the real built step must remain visible")
+assert(f.buildFeedback and visible(f.buildFeedback)
+    and f.buildFeedback:GetText():find("Journey built: 1 step",1,true)
+    and f.buildFeedback.point[1]=="TOPLEFT",
+    "confirm a one-step plan beside the next action, not below the viewport")
+local feedback,heading=f.buildFeedback,f.rows[1].point
+local feedbackY=feedback.point[3]
+local rowY=heading[#heading]
+assert(type(feedbackY)=="number" and feedbackY<0,
+    "mock must provide numeric top-relative geometry")
+assert(feedbackY>rowY and -rowY+f.rows[1]:GetHeight()<w.canvas:GetHeight()-105,
+    "feedback and first built row must fit inside Journey at maximum scale")
+assert(feedback:GetWidth()<=w.canvas:GetWidth()-50
+    and feedback:GetUnboundedStringWidth()<feedback:GetWidth(),
+    "the one-step confirmation must fit its own line")
+button(w.tabs.zones)
+assert(visible(w.areaPanel) and visible(w.art) and not visible(f), "returning to Browse restores the panels")
+assert(w.search:GetText()=="Stranglethorn", "returning to Browse keeps the active search text")
+button(w.batchTab)
+assert(visible(row(offer)) and not visible(w.art), "reopening Journey does not expose Browse widgets")
 local records=AT.char.levelGuideBatchPilotRecords
 assert(records[guid] and records[guid].ids[1]==offer,"explicit Build must save the confirmed local sequence")
 AT.ToggleLevelGuide();load("LevelGuide");AT.ToggleLevelGuide();w=assert(env.NQTLevelGuide);f=assert(w.batchView)

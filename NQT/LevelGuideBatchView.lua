@@ -445,18 +445,23 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local overview=theme.label(frame,"GameFontHighlightSmall","")
     overview:SetPoint("TOPLEFT",14,-41)
     local hint=theme.label(frame,"GameFontHighlightSmall","")
-    hint:SetPoint("BOTTOMLEFT",14,12)
+    hint:SetPoint("TOPLEFT",14,-98)
+    hint:SetWordWrap(false)
+    local buildFeedback=theme.label(frame,"GameFontHighlightSmall","")
+    buildFeedback:SetPoint("TOPLEFT",14,-117)
+    buildFeedback:SetWordWrap(false)
+    frame.buildFeedback=buildFeedback
     local nextLine=theme.label(frame,"GameFontHighlightSmall","")
     nextLine:SetPoint("TOPLEFT",14,-61)
     local currentAction=theme.label(frame,"GameFontHighlightSmall","")
     currentAction:SetPoint("TOPLEFT",14,-79)
     currentAction:SetWordWrap(false)
     local controls=CreateFrame("Frame",nil,frame)
-    controls:SetPoint("TOPLEFT",14,-102)
+    controls:SetPoint("TOPLEFT",14,-140)
     controls:SetSize(706,25)
     frame.rows={}
     local offset,revision=1,0
-    local current,owner,notice
+    local current,owner,notice,built
     local acceptedLocal
     local dungeon=false
     local storeName="levelGuideBatchPilotRecords"
@@ -850,6 +855,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
     end
     local function change(op,q,shownBuild,shownEnd)
+        built=nil
         local m,key,canSave=resolve()
         if not m or not canSave then return end
         if op=="end" and (not shownEnd or shownEnd.owner~=key or shownEnd.record~=(current and current.record)) then
@@ -924,7 +930,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if record and save(key,record) then
             current=updated
             if op=="resume" or op=="build" then offset=1 end
-            if op=="build" and q then frame.areaPicker:Hide() end
+            if op=="build" then
+                built={owner=key,map=record.map,count=#record.ids}
+                if q then frame.areaPicker:Hide() end
+            end
             notice=nil
             if op=="skip" and read(AT.StopLevelGuideOwnedPickup,q)==true then return end
         else notice="The plan could not be changed." end
@@ -973,8 +982,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame:Update()
     end)
     local nextAreaPreviewRecord,nextAreaPreviewSteps
+    local areaChoice,areaPage,focusedArea=nil,1,nil
     frame.bestAreas=theme.button(controls,"Best areas",94,21,495,0,function()
-        nextAreaPreviewRecord,nextAreaPreviewSteps=nil,nil;frame.areaPicker:Show();frame:Update()
+        nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
+        frame.areaPicker:Show();frame:Update()
     end)
     frame.trackNext=theme.button(frame,"Track next",95,22,0,0,function()
         if not frame.localOfferPreview and not frame.heldHandoff and frame.nextQuest then track(frame.nextQuest,frame.nextStatus) end
@@ -1056,8 +1067,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame.browseCurrent:ClearAllPoints();frame.browseCurrent:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
     for i=1,PAGE do
         local row=CreateFrame("Frame",nil,frame)
-        row:SetPoint("TOPLEFT",ROW_INSET,-138-(i-1)*29)
-        row:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-ROW_INSET,-138-(i-1)*29)
+        row:SetPoint("TOPLEFT",ROW_INSET,-176-(i-1)*29)
+        row:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-ROW_INSET,-176-(i-1)*29)
         row:SetHeight(25)
         row.text=theme.label(row,"GameFontHighlightSmall","")
         row.text:SetPoint("LEFT",4,0)
@@ -1101,7 +1112,6 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaNotice=nil;areaPicker:Hide();frame:Update()
     end)
     areaBack:ClearAllPoints();areaBack:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-12)
-    local areaChoice,areaPage,focusedArea=nil,1,nil
     local mapCensus,mapCache
     local function shownRankedMap(area,item)
         if mapCensus~=w.result then mapCensus,mapCache=w.result,{} end
@@ -1185,10 +1195,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or nextAreaDungeons~=dungeon or nextAreaMap~=map or nextAreaRecord~=record or nextAreaOnlyObjectives~=onlyObjectives then
             nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord,nextAreaOnlyObjectives=w.result,w.journeyStrategy,dungeon,map,record,onlyObjectives
             nextAreaCandidate=nil
-            for _,a in ipairs(bestAreas(w,dungeon,nil,record.skipped)) do
+            local skipped=record and record.skipped
+            for _,a in ipairs(bestAreas(w,dungeon,nil,skipped)) do
                 if a.map~=map then
                     for _,step in ipairs(a.rows) do
-                        if not record.skipped[step.id] and step.action~="turn_in" and (not onlyObjectives or step.action=="objective") and rankedMap(a,step,w.result)==a.map then
+                        if (not skipped or not skipped[step.id]) and step.action~="turn_in" and (not onlyObjectives or step.action=="objective") and rankedMap(a,step,w.result)==a.map then
                             nextAreaCandidate=a
                             return a
                         end
@@ -1207,7 +1218,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- to replace the area named on the old button.
         if not target or not updated or target.id~=expected.id or target.map~=expected.map or target.kind~=expected.kind
             or updated.owner~=consent.owner or updated.record~=consent.record or updated.origin~=consent.origin then return end
-        nextAreaPreviewRecord,nextAreaPreviewSteps=current.record,{}
+        nextAreaPreviewRecord,nextAreaPreviewSteps=current and current.record,{}
         for _,step in ipairs(target.rows) do
             if step.action~="turn_in" and rankedMap(target,step,w.result)==target.map then nextAreaPreviewSteps[step.id]=true end
         end
@@ -1392,8 +1403,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not nextQuest and not newWork and id(map) then
             -- Full or unreadable local capacity cannot hide already-held remote work.
             frame.nextAreaCandidate=nextArea(map,current.record,outsidePickup)
+        elseif not current and not nextQuest and not hasLocal and id(map) then
+            -- A first Journey can start with an already-held log in another
+            -- area. Preview its verified objective; do not create a route or
+            -- a plan from the player's old zone or from catalog guesses.
+            frame.nextAreaCandidate=nextArea(map,nil,env.logFull~=false)
         end
-        frame.nextAreaContext=frame.nextAreaCandidate and {owner=key,record=current.record,origin=map} or nil
+        frame.nextAreaContext=frame.nextAreaCandidate and {owner=key,record=current and current.record,origin=map} or nil
         frame.previewNextArea:SetShown(frame.nextAreaCandidate~=nil)
         local prefix=frame.heldHandoff and (frame.heldHandoff.map==map and "Here now: " or "Next area: ")
             or (frame.localOfferPreview or frame.localHeldPreview) and "Here now: " or "Next Action: "
@@ -1402,7 +1418,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or newWork and "New local quests found. Choose Rebuild journey."
             or frame.nextAreaCandidate and ((outsidePickup and (env.logFull==true
                 and "Free a quest-log slot for local pickups. " or "Check your quest-log space for local pickups. ")
-                or "Journey complete. ").."Next area: "..frame.nextAreaCandidate.name)
+                or (current and "Journey complete. " or "No verified local work. ")).."Next area: "..frame.nextAreaCandidate.name)
             or outsidePickup and env.logFull==true and "Free a quest-log slot, then choose Rebuild journey."
             or outsidePickup and "New offers found. Check your quest-log space."
             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."
@@ -1430,6 +1446,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or not canSave and "Preview works now. Saving resumes when character information is available."
             or current and "Tracking is optional. This guide never accepts or turns in quests."
             or "Preview works without a saved plan. Build journey to keep your steps.")
+        local hintWidth=math.max(1,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-2*ROW_INSET)
+        hint:SetWidth(hintWidth)
+        buildFeedback:SetWidth(hintWidth)
+        if built and (built.owner~=key or built.map~=map or not current) then built=nil end
+        buildFeedback:SetText(built and ("Journey built: %d %s."):format(built.count,built.count==1 and "step" or "steps") or "")
         frame.start.caption:SetText(current and "Rebuild journey" or "Build journey")
         frame.start.shownBuild=canSave and hasLocal and id(map) and {owner=key,map=map,record=current and current.record} or nil
         frame.start:SetShown(frame.start.shownBuild~=nil)

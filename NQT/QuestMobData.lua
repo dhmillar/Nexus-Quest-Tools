@@ -11261,6 +11261,9 @@ AT.ObservedQuestCorpseSources={
  [95120]={[268341]={257001}},
  [95121]={[268344]={255898,255899,256801},[268345]={255901,256807}},
  [95254]={[268586]={260235}},
+ -- Boots of Valor observed in Forever: https://foreverdb.net/item/16734
+ [8959]={[16734]={10506}},
+ [84194]={[16734]={10506}},
  [95261]={[268632]={255851,255901,258331,259055,260235,263307,263343,263348}},
  -- Exact current 71139 item objective; five distinct observed Forever sources with exact art.
  -- https://foreverdb.net/item/18335
@@ -11273,7 +11276,11 @@ AT.ObservedQuestCorpseSources={
  [84179]={[16715]={10596},[16719]={10440}},
  [84187]={[16715]={10596},[16719]={10440}},
  [95288]={[268796]={257901,257910}},
- -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
+
+ -- Exact 71139 Lightforge Legplates in grouped Baron Rivendare loot (Efficient Games CC BY 4.0); no probability.
+ [8954]={[16728]={10440}},
+ [84182]={[16728]={10440}},
+ [97413]={[16728]={10440}}, -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
  -- https://www.wowhead.com/forever/npc=4249/pesterhide-snarler
  -- https://www.wowhead.com/forever/npc=3131/lightning-hide
  [96874]={[275719]={3130,3131,266852}},

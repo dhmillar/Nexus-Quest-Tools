@@ -11420,3 +11420,7 @@ local camp=db.ExactDuplicateApproaches[984]
 if not camp then camp={};db.ExactDuplicateApproaches[984]=camp end
 camp[1]=camp[1] or {"monster",277995,1,{{1439,.4036,.5345}},nil,385490,
     routeFaction="Alliance",explorationLabel="Find a corrupt furbolg camp"}
+
+-- This exact Dustwallow pair has reciprocal signed start-to-first-sample
+-- endcaps. Admit cold starts already on either of those lines only.
+db.MapPinNativeShortcuts[1][1445].rows[1].liveEndcapAdmission=true

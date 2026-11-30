@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.631 - 2026-11-30
+
+- Build Journey now hides the Browse panels completely, shows how many steps it saved, and keeps the next-action and route status at the top.
+- When you start Journey midway through leveling and have no verified local work, it now offers a preview of the best verified next area instead of stopping at an empty plan.
+- Best Areas opens the current recommendations instead of returning to the last dungeon preview.
+- Hinterlands routes drawn from a continent-map pin also show on the local map. Long Dustwallow routes are clipped correctly at the map edge.
+- Dustwallow no longer sends you around the long way when you are already on a verified stretch of the shortcut.
+- Rank Quest adds verified Kirtonos the Herald and Baron Rivendare portraits for five Boots of Valor and Lightforge Legplates quest variants.
+
 ## 1.5.630 - 2026-11-30
 
 - Journey keeps completed quests visible when rebuilding the plan for the current area, without replacing active steps.

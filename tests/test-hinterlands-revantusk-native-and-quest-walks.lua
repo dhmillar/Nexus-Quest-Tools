@@ -7,7 +7,7 @@ local function nop()end
 local widgetList={}
 local function widget()
  local f={shown=false,SetPoint=nop,ClearAllPoints=nop,SetAllPoints=nop,SetSize=nop,SetFrameLevel=nop, EnableMouse=nop,
-  SetShadowOffset=nop,SetTextColor=nop,SetColorTexture=nop,SetThickness=nop,SetStartPoint=nop,SetEndPoint=nop,SetScript=nop,RegisterEvent=nop,UnregisterEvent=nop, SetTexture=nop,Hide=function(f)f.shown=false end,Show=function(f)f.shown=true end}
+  SetShadowOffset=nop,SetTextColor=nop,SetColorTexture=nop,SetThickness=nop,SetStartPoint=function(f,_,_,x,y)f.sx,f.sy=x,y end,SetEndPoint=function(f,_,_,x,y)f.ex,f.ey=x,y end,SetScript=nop,RegisterEvent=nop,UnregisterEvent=nop, SetTexture=nop,Hide=function(f)f.shown=false end,Show=function(f)f.shown=true end}
  function f:IsShown()return self.shown end
  function f:SetText(v)self.text=v end
  return f
@@ -323,3 +323,228 @@ quest(target,gate,true,"Horde")
 AT.NQTDB.FactionSettlementHazards=hs
 yes(target,"Alliance")
 print("PASS Hinterlands native pin coverage, both actual map renderers, EstimateWalks+WalkPath using the verified coast contour, and terrain/hostility/projection negatives")
+
+
+-- Replay parent-only encoding from the exact signed native solver. The
+-- world map zone surface must match the minimap while its inverse loads.
+local plotted=0
+local before=os.getenv("NQT_PARENT_VERTEX_BEFORE")=="1"
+local originalInverse=C_Map.GetMapPosFromWorldPos
+local originalMeta=C_Map.GetMapInfo
+local originalForward=C_Map.GetWorldPosFromMapPos
+local function visibleWorld()
+ local lines={}
+ for _,f in ipairs(widgetList)do
+  if f.isLine and f.shown and f.parent.shown and f.parent.parent==worldCanvas then lines[#lines+1]=f end
+ end
+ return lines
+end
+local function coordinates()
+ local out={}
+ for _,f in ipairs(visibleWorld()) do
+  out[#out+1]={f.sx,f.sy,f.ex,f.ey}
+ end
+ return out
+end
+local function sameCoords(reference)
+ local new=coordinates()
+ assert(#new==#reference)
+ for i,a in ipairs(reference)do
+  for j=1,4 do assert(math.abs(a[j]-new[i][j])<.000001,"same resolved point rendered elsewhere") end
+ end
+end
+-- These are independent immutable host definitions from the packaged
+-- pin census. The neighboring zone is geographically outside this leg.
+chart[1423]={1423,0,3,1415,825,-6558.333984375,3691.6669921875,-2256.25}
+chart[1414]={1414,1,2,947,-11733.299804688,-19733.2109375,12799.900390625,17066.599609375}
+C_Map.ClearUserWaypoint=function()error("world-route overlay cannot clear the pin")end
+C_Map.SetUserWaypoint=function()error("world-route overlay cannot change the pin")end
+for _,r in ipairs(cases) do
+ if r[1]=="10661-10661-4-out" or r[1]=="10661-10661-4-back" then
+  local side=r[9]
+  local state,full,mini,world=run(r,"outdoors",side)
+  assert(state=="routed" and full and mini>0 and world>0)
+  local normal=AT.snapshot
+  hostMap=1425;assert(update()==0 and AT.snapshot.path==full and AT.snapshot.selected==normal.selected)
+  local reference=coordinates()
+  assert(#reference==world)
+  local ref=full.yards
+  C_Map.GetMapPosFromWorldPos=function(w,p,i)
+   if i==1425 then return end -- the hinted local inverse is not ready
+   return originalInverse(w,p,i)
+  end
+  state,full,mini,world=run(r,"outdoors",side)
+  assert(state=="routed" and full and mini>0 and world>0)
+  local parent=0
+  for _,p in ipairs(full.waypoints)do if p.map==1415 then parent=parent+1 end end
+  assert(parent==#full.waypoints and parent>2 and math.abs(ref-full.yards)<.00001)
+  local old=AT.snapshot
+  hostMap=1425;assert(update()==0)
+  assert(AT.snapshot.path==full and AT.snapshot.selected==old.selected)
+  local seen=#visibleWorld()
+  assert((before and seen==0 or not before and seen==world),"local zone expected route parity, got "..seen.." vs "..world.." parent lines")
+  if not before then sameCoords(reference) end
+
+  -- The same published route stays selected when changing the host. No
+  -- inverse and no valid chart fallback means silence, never a line to a
+  -- fabricated destination. Re-open the parent between projection cases.
+  local function redraw(map)
+   hostMap=map;worldRender("routed",-1,old)
+   assert(AT.snapshot.path==full and AT.snapshot.selected==old.selected and #q==0)
+   return #visibleWorld()
+  end
+  assert(redraw(1423)==0,"adjacent chart must not reinterpret an off-chart parent vertex")
+  assert(redraw(1414)==0,"a different continent cannot display this geometry")
+  assert(redraw(1415)==world,"parent route untouched while changing hosts")
+  C_Map.GetMapInfo=function(i)
+   if i==1425 then return {mapType=3,parentMapID=1414} end
+   return originalMeta(i)
+  end
+  assert(redraw(1425)==0,"unrelated parent must not project into zone")
+  C_Map.GetMapInfo=function(i)
+   if i==1425 then return {mapType=3} end
+   return originalMeta(i)
+  end
+  redraw(1415);assert(redraw(1425)==0,"unknown ancestry must not enable parent projection")
+  C_Map.GetMapInfo=originalMeta
+  C_Map.GetWorldPosFromMapPos=function(i,p)
+   if i==1425 then return end
+   return originalForward(i,p)
+  end
+  assert(redraw(1415)==world)
+  assert(redraw(1425)==0,"missing both local transforms cannot render parent geometry")
+  C_Map.GetWorldPosFromMapPos=originalForward
+
+  C_Map.GetMapPosFromWorldPos=function(w,p,i)
+   if i==1425 then
+    local _,answer=originalInverse(w,p,i)
+    if answer then local a,b=answer:GetXY();return i,vec(a+.02,b) end
+   end
+   return originalInverse(w,p,i)
+  end
+  assert(redraw(1415)==world)
+  assert(redraw(1425)==0,"broken native round trip must not draw shifted local geometry")
+  C_Map.GetMapPosFromWorldPos=originalInverse
+  assert(redraw(1415)==world)
+  assert(redraw(1425)==(before and 0 or world),"readable local inverse recovers without another solve")
+  if not before then
+   sameCoords(reference)
+   local a,b=reference[1][1],reference[1][1]
+   for _,s in ipairs(reference)do a=math.min(a,s[1],s[3]);b=math.max(b,s[1],s[3]) end
+   local left=(a+b)*.5
+   worldCanvas.GetRect=function()return 0,0,1200,800 end
+   worldCanvas.GetEffectiveScale=function()return 1 end
+   WorldMapFrame.ScrollContainer={
+    GetWidth=function()return 1200-left end,GetHeight=function()return 800 end,
+    GetRect=function()return left,0,1200-left,800 end,GetEffectiveScale=function()return 1 end,
+   }
+   local visible=redraw(1425)
+   assert(visible>0 and visible<world,"active zone viewport must clip the verified route")
+   for _,s in ipairs(coordinates())do
+    assert(math.min(s[1],s[3])+0.000001>=left,"offscreen geometry leaked")
+   end
+   WorldMapFrame.ScrollContainer=nil
+   assert(redraw(1425)==world)
+   sameCoords(reference)
+  end
+  local now=AT.GetSelectedUserWaypoint()
+  local u,v=norm(tm,tx,ty)
+  assert(now.map==tm and now.x==u and now.y==v and AT.GetWalkingNavigationID()==-1)
+  IsIndoors=function()return true end
+  assert(update()==0 and AT.worldStatus=="interior" and not AT.snapshot and #visibleWorld()==0)
+  IsIndoors=function()return indoors end
+  assert(AT.GetSelectedUserWaypoint().x==u,"closing outdoor overlay must leave the original pin alone")
+  plotted=plotted+1
+ end
+end
+assert(plotted==4)
+print("PASS Hinterlands parent-encoded pin replay "..(before and "stock zone blank" or "zone parity"))
+
+-- Also exercise the archived Dustwallow detour with the normal native map
+-- inverse. Much of the solved path naturally uses Kalimdor coordinates.
+chart[1445]={1445,1,3,1414,-5533.3330078125,-6225,-2033.3332519531,-974.99993896484}
+local dusty={
+ {"dust-dry-out",1445,-2964.4,-3009.1,35.664546966552734,1445,-2578.0,-3817.9},
+ {"dust-dry-back",1445,-2578.0,-3817.9,2.6757583618164062,1445,-2964.4,-3009.1},
+}
+-- Ground truth is the already solved edge list converted through the
+-- pinned chart, not a count of pooled line widgets. Compute the expected
+-- visible adjacent edges independently and discard off-chart portions.
+local function expectedOn(snapshot,id)
+ local out={}
+ local pts=snapshot.path.waypoints
+ local function at(i)
+  local p=pts[i]
+  local w,xy=originalForward(p.map,vec(p.x,p.y))
+  assert(w==chart[id][2])
+  return norm(id,xy:GetXY())
+ end
+ for i=snapshot.segment,#pts-1 do
+  local a,b=at(i)
+  local c,d=at(i+1)
+  if i==snapshot.segment then
+   a=a+(c-a)*snapshot.fraction
+   b=b+(d-b)*snapshot.fraction
+  end
+  local dx,dy=c-a,d-b
+  local low,high=0,1
+  for j=1,2 do
+   local x,change=j==1 and a or b,j==1 and dx or dy
+   if change==0 then if x<0 or x>1 then low,high=1,0 end
+   else
+    local s,t=-x/change,(1-x)/change
+    low,high=math.max(low,math.min(s,t)),math.min(high,math.max(s,t))
+   end
+  end
+  if high>low and (math.abs(dx)+math.abs(dy))*(high-low)>=.00001 then
+   out[#out+1]={(a+low*dx)*1200,-(b+low*dy)*800,(a+high*dx)*1200,-(b+high*dy)*800}
+  end
+ end
+ return out
+end
+local function assertPlotted(expected)
+ local got=coordinates()
+ -- Every painted segment owns a pair of line regions, glow and stroke.
+ assert(#got==2*#expected,("rendered %d versus %d verified clipped segments"):format(#got/2,#expected))
+ for i,segment in ipairs(expected)do
+  for j=1,4 do
+   local x,y=got[2*i-1][j],got[2*i][j]
+   assert(math.abs(x-segment[j])<.000001 and math.abs(y-segment[j])<.000001,"line did not match adjacent graph edge")
+  end
+ end
+end
+local known={
+ {Alliance={5346.500,158,206},Horde={4703.558,592,740}},
+ {Alliance={5346.500,40,242},Horde={4703.558,144,740}},
+}
+for i,r in ipairs(dusty)do
+ for _,f in ipairs({"Alliance","Horde"})do
+  local state,walk,mini,paint=run(r,"outdoors",f)
+  local k=known[i][f]
+  assert(state=="routed" and walk and math.abs(walk.yards-k[1])<.001 and mini>0 and paint>0)
+  local snap=AT.snapshot
+  local parent,offchart=0,0
+  for _,p in ipairs(walk.waypoints)do
+   if p.map==1414 then
+    parent=parent+1
+    local _,xy=originalForward(p.map,vec(p.x,p.y))
+    local u,v=norm(1445,xy:GetXY())
+    if u<0 or u>1 or v<0 or v>1 then offchart=offchart+1 end
+   end
+  end
+  assert(parent>0 and offchart>0,"test must include hard view boundary")
+  assertPlotted(expectedOn(snap,1414))
+  hostMap=1445;worldRender("routed",-1,snap)
+  assert(#visibleWorld()==(before and k[2] or k[3]),"ordinary dry local-map replay segment count changed")
+  for _,s in ipairs(coordinates())do
+   assert(s[1]>=-.000001 and s[1]<=1200.000001 and s[3]>=-.000001 and s[3]<=1200.000001
+      and s[2]>=-800.000001 and s[2]<=.000001 and s[4]>=-800.000001 and s[4]<=.000001,
+     "geometry escaped current local map")
+  end
+  if not before then assertPlotted(expectedOn(snap,1445)) end
+  hostMap=1414;worldRender("routed",-1,snap)
+  assert(#visibleWorld()==paint and AT.snapshot==snap and #q==0)
+  assertPlotted(expectedOn(snap,1414))
+ end
+end
+print("PASS archived ordinary Dustwallow long pin paths, clipped local geometry and unchanged parent")

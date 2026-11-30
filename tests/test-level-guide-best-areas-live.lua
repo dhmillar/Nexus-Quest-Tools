@@ -210,6 +210,15 @@ assert(areaRow(2768).detail:GetText():find("6400 XP",1,true))
 local rankedDungeon=assert(areaRow(2768))
 assert(rankedDungeon.map and rankedDungeon.map:IsShown(),
  "a dungeon recommendation must expose a passive chart for its real outdoor offer")
+-- The top-level Best areas button is a fresh comparison, not an
+-- implicit return to a previous dungeon or Journey continuation detail.
+navigate("Journey")
+assert(not picker:IsShown())
+click(f.bestAreas)
+assert(areaRow(TAN) and areaRow(STV) and areaRow(ZF) and not areaRow(2768),
+ "reopening Best areas trapped the player in the previous Zul'Farrak detail")
+click(areaRow(ZF).preview)
+rankedDungeon=assert(areaRow(2768))
 local oldSelect=w.selection
 openToMap=nil
 click(rankedDungeon.map)

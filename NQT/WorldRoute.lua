@@ -101,8 +101,12 @@ local function project(src,x,y,dst,allowSibling,chart)
     end
     if not C_Map.GetMapPosFromWorldPos then return end
     local srcKind,parent=mapKind(src)
-    local dstKind=mapKind(dst)
-    if srcKind~=3 or not (dstKind==1 or dstKind==2 or allowSibling and dstKind==3) then return end
+    local dstKind,dstParent=mapKind(dst)
+    -- A solved native path can carry vertices on the parent continent
+    -- while the local inverse loads. Only project a verified walk into
+    -- its indicated child zone. Never use these vertices as a bearing.
+    local parentVertex=chart and allowSibling and srcKind==2 and dstKind==3 and dstParent==src
+    if not parentVertex and (srcKind~=3 or not (dstKind==1 or dstKind==2 or allowSibling and dstKind==3)) then return end
     if dstKind~=3 then
         for _=1,8 do
             if parent==dst then break end
@@ -120,7 +124,18 @@ local function project(src,x,y,dst,allowSibling,chart)
         return
     end
     local a,b=call(dstVec.GetXY,dstVec)
-    if finite(a) and finite(b) then return a,b end
+    if not (finite(a) and finite(b)) then return end
+    if parentVertex then
+        -- The native inverse can return a chart that doesn't describe the
+        -- requested world at this point. Check its round trip before use.
+        local back,backVec=call(C_Map.GetWorldPosFromMapPos,dst,CreateVector2D(a,b))
+        if back~=world or not backVec then return end
+        local wx,wy=call(vec.GetXY,vec)
+        local bx,by=call(backVec.GetXY,backVec)
+        if not (finite(wx) and finite(wy) and finite(bx) and finite(by))
+            or (wx-bx)^2+(wy-by)^2>1 then return end
+    end
+    return a,b
 end
 
 -- Clip across visible map bounds without connecting missing or unsupported segments.
