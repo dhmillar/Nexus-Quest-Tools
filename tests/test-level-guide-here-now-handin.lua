@@ -400,3 +400,20 @@ assert(j.heldHandoff and j.heldHandoff.quest.id==SONG and j.heldHandoff.map==145
  "a sole verified remote hand-in remains useful when no local delivery exists")
 checkPlan(secondPlan,ownPin)
 print("PASS Journey rejects ambiguous same-chart deliveries and keeps a sole verified remote delivery")
+
+-- A captured ordinary Journey map click can arrive before the next redraw.
+held={real(B,1)};questMaps[B]=1429;map=1429
+event("ZONE_CHANGED_NEW_AREA")
+local b
+for _,p in ipairs(w.result.places)do
+ for _,q in ipairs(p.quests)do if q.id==B and q.held then b=q end end
+end
+assert(b and AT.ViewLevelGuideJourneyStep(b,"turn_in")==true)
+openToMap=nil;requests=false
+enabled=false -- native session block changes before the normal redraw
+assert(AT.ViewLevelGuideJourneyStep(b,"turn_in")~=true and not openToMap,
+ "a stale Journey Map action opened a now session-disabled quest")
+enabled=true
+assert(AT.ViewLevelGuideJourneyStep(b,"turn_in")==true and openToMap==1429)
+openToMap=nil;requests=false;checkPlan(secondPlan,ownPin)
+print("PASS stale Journey Map refuses a disabled quest until the client unblocks it")

@@ -88,6 +88,7 @@ local function state(r,q,o,env,slots)
     if o.turnedIn==true then return "turned_in" end
     if r.skipped[q] then return "skipped" end
     if o.dungeon==true and (not r.dungeons or env.dungeons==false) then return "dungeon_opt_in" end
+    if o.eligible==false then return "ineligible" end
     if o.held==true then
         if o.failed==true then return "failed" end
         if o.waitingForMaterials==true then return "waiting_for_materials" end
@@ -96,7 +97,6 @@ local function state(r,q,o,env,slots)
         return "unknown"
     end
     if o.held~=false or o.turnedIn~=false then return "unknown" end
-    if o.eligible==false then return "ineligible" end
     if o.eligible~=true or o.dungeon==nil then return "unknown" end
     if o.prerequisite==false then return "prerequisite" end
     if o.prerequisite~=true then return "unknown" end

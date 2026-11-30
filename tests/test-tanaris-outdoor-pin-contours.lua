@@ -233,3 +233,47 @@ assert(run(target,"outdoors","Horde")=="routed")
 AT.NQTDB.FactionSettlementHazards=hs
 assert(run(target,"outdoors","Alliance")=="routed")
 print("PASS 52 Tanaris exterior and Un'Goro rim pin routes on real two maps, exact native pins, factions, cave/wet cliff/floor safety, projection recoveries")
+
+local fixtures={{"946-978",1446,-9667.66169154229,-4302.487562189055,42,1446,-9643.781094527363,-4294.52736318408},{"978-946",1446,-9643.781094527363,-4294.52736318408,26,1446,-9667.66169154229,-4302.487562189055}}
+
+local wanted=os.getenv("NQT_598_TANARIS_SHELF_BEFORE")=="1" and "relay" or "short"
+local expected=wanted=="short" and 32.933705187677 or 125.87865573505
+local midpoint={-9659.375,-4294.791666666668}
+local done=0
+for _,r in ipairs(fixtures)do
+ for _,faction in ipairs({"Alliance","Horde"})do
+  local status,path,mini,canvas,deferred=run(r,"outdoors",faction)
+  assert(status=="routed" and path and not path.nearbyApproach and mini>0 and canvas>0)
+  assert(math.abs(path.yards-expected)<1e-7,r[1].." wrong route distance "..path.yards)
+  local u,v=norm(r[6],r[7],r[8])
+  assert(AT.snapshot.selected.map==r[6] and AT.snapshot.selected.x==u and AT.snapshot.selected.y==v)
+  if wanted=="short" then
+   assert(deferred==2)
+   -- A slightly different native waypoint still takes the unchanged safe
+   -- relay; do not apply a shortcut across the rest of either group.
+   local shift={unpack(r)};shift[8]=r[8]+.10
+   local why,p,a,b=run(shift,"outdoors",faction)
+   assert(why=="routed" and p and a>0 and b>0 and math.abs(p.yards-125.87865573505)<1e-7)
+   -- An opposing guard on the new direct route must not suppress the old relay.
+   local old=AT.NQTDB.FactionSettlementHazards;local new,rows={},{}
+   for k,v in pairs(old)do new[k]=v end
+   for k,v in ipairs(old[1])do rows[k]=v end
+   local x,y=unpack(midpoint)
+   rows[#rows+1]={faction=="Alliance" and 2 or 1,x-.2,y-.2,x+.2,y+.2}
+   new[1]=rows;AT.NQTDB.FactionSettlementHazards=new
+   why,p,a,b=run(r,"outdoors",faction)
+   assert(why=="routed" and p and a>0 and b>0 and math.abs(p.yards-125.87865573505)<1e-7)
+   AT.NQTDB.FactionSettlementHazards=old
+   local floor={unpack(r)};floor[5]=r[5]+12
+   why,p,a,b=run(floor,"outdoors",faction)
+   assert(not p and a==0 and b==0)
+   assert(run(r,"indoors",faction)=="interior" and run(r,"instance",faction)=="interior")
+   clientBuild="71037";why,p,a,b=run(r,"outdoors",faction)
+   assert(not p and a==0 and b==0)
+   clientBuild="71139"
+  end
+  done=done+1
+ end
+end
+assert(done==4)
+print("PASS Tanaris 946/978 exact named dry overlap, mode="..wanted)

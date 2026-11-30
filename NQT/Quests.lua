@@ -1265,7 +1265,7 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
             end
             if key and available and (not fallback or not (refs and refs[index])) and
                 (not requireIdentity or not (objects and objects[index] or uses and uses[index])) then
-                rows[#rows+1]={index=index,record=r,key=key,requireIdentity=requireIdentity or (requiresItem and r[8]~=nil)}
+                rows[#rows+1]={index=index,record=r,key=key,requireIdentity=requireIdentity or (requiresItem and (r[8]~=nil or r[9]==true))}
                 counts[key]=(counts[key] or 0)+1
                 if validID(r[6]) then withRecordID[key]=true end
                 if r[1]=="object" and r[7] then withLabel[key]=true end

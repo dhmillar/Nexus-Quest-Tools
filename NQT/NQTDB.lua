@@ -6055,6 +6055,13 @@ db.TargetedItemApproaches={
 -- Efficient Games CC BY 4.0, build 70790: cast 19720 on 15883 and exact objective credit at the Shrine of Remulos.
 -- Current 71139 objective 380090 consumes both pendant halves. This is a bag-gated crafting site, not an item drop.
  -- [8] holds the required second bag item for location-restricted combines.
+ -- [9] requires live objective identity for a single-item application.
+ -- Bark Bite (71139 objective 463415): apply Poultice 247963 to Fraxinus.
+ -- Efficient Games CC BY 4.0, 71037 item use 1246026 credited this target at this position.
+ [91770]={[1]={"monster",248366,1,{{2482,.5364,.843}},247963,463415,nil,nil,true}},
+ -- Arch Absolution (71139 objective 472782): hold Marn's Incense and approach the observed warding site.
+ -- Efficient Games CC BY 4.0, 71091 spell 1292532 credited the ritual at this player location.
+ [96302]={[1]={"monster",264528,1,{{2482,.7065,.4019}},273801,472782,nil,nil,true}},
  [30]={[1]={"item",15885,1,{{1450,.3614,.4114}},15883,380090,nil,15882}},
  [877]={[1]={"object",3737,1,{{1413,0.5555,0.4268},{1413,0.5562,0.4276}},5068}},
 }
@@ -9083,6 +9090,14 @@ do
  end
 end
 
+
+-- 71139 Tanaris southern shelf reciprocal dry link.
+do
+ local r=db.MapPinDryLinks and db.MapPinDryLinks[1]
+ if r and r.build=="71139" then
+  table.insert(r.rows,1,{-1215,-541,-1212,-540,{{-9667.708333333,-4303.125000000},{-9667.708333333,-4294.791666667},{-9644.791666667,-4294.791666667}},nil,{946,978},{{-1215,-541,-1215,-541},{-1212,-540,-1212,-540}},"exact-pair",nil,{1446,{{-9667.66169154229,-4302.487562189055,-9643.781094527363,-4294.52736318408}}}})
+ end
+end
 
 -- 71139 witnessed single-layer outdoor Tanaris contours and an Un'Goro rim pin.
 do

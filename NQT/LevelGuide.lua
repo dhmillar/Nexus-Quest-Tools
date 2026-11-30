@@ -2391,6 +2391,7 @@ end
 
 function AT.ViewLevelGuideJourneyStep(q,status,expectedChart)
     if type(q)~="table" or not positive(q.id) or characterAcceptances()[q.id]==false then return false end
+    if safe(Q and Q.IsQuestDisabledForSession,q.id)==true then return false end
     local expectedPhase=expectedChart and status
     if not q.held and (q.journeyCarriedStartItem or characterAcceptances()[q.id] or logIdentity(q.id)) then return false end
     if (completionFlag(q.id)==true or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id]==true)

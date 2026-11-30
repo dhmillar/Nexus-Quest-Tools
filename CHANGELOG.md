@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.599 - 2026-11-30
+
+- Added verified standalone objective routes for Bark Bite and Arch Absolution. They require the correct unfinished objective and quest item, and preserve native quest routing.
+- Shortened the verified southern Tanaris pin crossing from 126 to 33 yards without moving the map pin or extending the shortcut onto unverified terrain.
+- Journey retains session-disabled quests in the saved plan without suggesting them or opening their map via stale actions. Native re-enablement restores their next step.
+- Added three clickable Pridewing portraits to Stonetalon Supply Run without treating the supplied satchel as a drop.
+
 ## 1.5.598 - 2026-11-30
 
 - Added three verified Un'Goro pin crossings, checked in both directions for both factions on the world map and minimap.

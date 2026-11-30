@@ -240,3 +240,21 @@ held={entry(HELD,false),entry(NEXT,false)};atGiver=false;event("QUEST_ACCEPTED",
 assert(row(NEXT).info.status=="objectives" and row(OLD).info.status=="waiting_for_space")
 noWrites()
 print("PASS actual Stranglethorn chain and lvl40→41 held progress/XP: one slot schedules one ranked ready pickup; separate held, skip, read-only, accepted phases")
+
+-- The live client can disable an already held quest without removing it
+-- from the log. Preserve the saved row, never suggest or track it.
+local disabled
+C_QuestLog.IsQuestDisabledForSession=function(q)return q==disabled end
+disabled=HELD;event("QUEST_LOG_UPDATE")
+assert(row(HELD) and row(HELD).info.status=="ineligible" and not row(HELD).track:IsShown()
+ and f.nextQuest~=HELD,"disabled held quest remained actionable in saved Journey")
+disabled=nil;event("QUEST_LOG_UPDATE")
+assert(row(HELD).info.status=="objectives","clearing the session block should restore the saved objective")
+noWrites()
+print("PASS session-disabled held Journey quest pauses and resumes on native refresh")
+held={entry(HELD,1),entry(NEXT,false)};disabled=HELD;event("QUEST_LOG_UPDATE")
+assert(row(HELD).info.status=="ineligible" and f.nextQuest~=HELD and not row(HELD).track:IsShown(),
+ "ready-for-turn-in must not override an explicit session block")
+disabled=nil;event("QUEST_LOG_UPDATE")
+assert(row(HELD).info.status=="turn_in")
+noWrites()
