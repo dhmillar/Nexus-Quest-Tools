@@ -3776,8 +3776,12 @@ local function buildWindow()
         end
         local acceptedID
         if event=="QUEST_ACCEPTED" and plain(second) then acceptedID=second==nil and qid or second end
-        if positive(acceptedID) and acceptedID==floor(acceptedID) then characterAcceptances()[acceptedID]=true
+        local batchView=w.batchView
+        if positive(acceptedID) and acceptedID==floor(acceptedID) then
+            characterAcceptances()[acceptedID]=true
+            if batchView then safe(batchView.ObserveLocalAcceptance,batchView,acceptedID,true) end
         elseif (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and positive(qid) then
+            if batchView then safe(batchView.ObserveLocalAcceptance,batchView,qid,false) end
             local accepted=characterAcceptances()
             if event=="QUEST_REMOVED" and (accepted[qid]=="native_ready"
                 or accepted[qid]=="native_held" or accepted[qid]==false) then accepted[qid]=false

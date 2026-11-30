@@ -363,6 +363,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame.rows={}
     local offset,revision=1,0
     local current,owner,notice
+    local acceptedLocal
     local dungeon=false
     local storeName="levelGuideBatchPilotRecords"
     local function records()
@@ -382,12 +383,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local m,key=model(),characterKey()
         if not m then return end
         if not key then
-            current,owner,offset,notice,dungeon=nil,nil,1,nil,false
+            current,owner,offset,notice,dungeon,acceptedLocal=nil,nil,1,nil,false,nil
             if not w.journeyStrategy then w.journeyStrategy="balanced" end
             return m,"local-preview",false
         end
         if owner~=key then
-            owner,current,offset,notice=key,nil,1,nil
+            owner,current,offset,notice,acceptedLocal=key,nil,1,nil,nil
             local c,all=records()
             local saved=all and all[key]
             if c and saved then current=read(m.Restore,key,saved); if not current then notice="Saved plan could not be verified." end end
@@ -509,6 +510,34 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local observed=facts(qid,source,w.result,true)
         if observed.held==false and observed.turnedIn==false and observed.eligible==true then return q,kind,actor end
     end
+    -- This is a session-only continuation of the exact offer already
+    -- shown in Here now. It never changes the saved Journey membership.
+    function frame:ObserveLocalAcceptance(qid,accepted)
+        if not accepted then
+            if acceptedLocal and acceptedLocal.id==qid then acceptedLocal=nil end
+        elseif w:IsShown() and frame:IsShown() and frame.localOfferPreview
+            and (not frame.areaPicker or not frame.areaPicker:IsShown()) and frame.nextQuest==qid and current and current.active and characterKey()==owner then
+            acceptedLocal={id=qid,map=frame.localOfferPreview,batch=current.record.batch}
+        end
+    end
+    local function savedLocalStep(snap,by)
+        local q=snap and snap.nextQuest
+        return q and by[q] and by[q].localAction
+    end
+    local function localAcceptedStep(map,by,snap)
+        local a=acceptedLocal
+        if not a or not current then return end
+        if current.record.batch~=a.batch or id(map) and map~=a.map then acceptedLocal=nil;return end
+        if map~=a.map or not snap or not snap.active or savedLocalStep(snap,by)
+            or current.record.skipped[a.id] then return end
+        local source=by[a.id]
+        local q=source and source.q
+        if not (source and source.localAction and q.confirmed and q.held and q.status=="In log") then return end
+        local observed=facts(a.id,source,w.result,false)
+        if observed.held==true and observed.ready==false and observed.turnedIn==false and observed.eligible~=false then
+            return q,source
+        end
+    end
     local handoffCensus,handoffChoices
     local function availableHandoff(by,map,session)
         if not id(map) or session and not session.active then return end
@@ -556,7 +585,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local source=by[qid]
         local q=source and source.q
         local success,why
-        if chosen and q then
+        if frame.localHeldPreview then
+            local fresh,localSource=localAcceptedStep(map,by,snap)
+            if fresh and fresh.id==qid then
+                success,why=read(AT.TrackLevelGuideJourneyStep,fresh,"objectives",localSource.place.kind=="dungeon")
+            end
+        elseif chosen and q then
             success,why=read(AT.TrackLevelGuideJourneyStep,q,chosen.status,source.place.kind=="dungeon")
         end
         notice=success and "Step focused. Follow a walking route if one is available."
@@ -696,6 +730,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             if offered and kind=="npc" then view(offered,"pick_up")
             else notice="That local offer is no longer verified.";frame:Update() end
+        elseif q and frame.localHeldPreview then
+            local m,key=resolve()
+            local fresh
+            if m and key and refreshEvidence() then
+                local map,by,ids=inputs(current)
+                local obs,env=live(map,by,current,ids)
+                local snap=current and read(m.Reconcile,current,obs,env)
+                fresh=localAcceptedStep(map,by,snap)
+            end
+            if fresh and fresh.id==q.id then view(fresh,"objectives")
+            else notice="That local objective is no longer verified.";frame:Update() end
         elseif q then view(q,frame.nextStatus) end
     end)
     frame.mapNext:ClearAllPoints();frame.mapNext:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
@@ -941,9 +986,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             +(quantities.prerequisite or 0)+(quantities.waiting_for_space or 0)+(quantities.capacity_unknown or 0)
         if blocked>0 then overview:SetText(overview:GetText()..(" | %d blocked or unverified"):format(blocked)) end
         local nextTitle=nextQuest and (by[nextQuest] and safeTitle(by[nextQuest].q.name) or safeTitle(read(C_QuestLog and C_QuestLog.GetTitleForQuestID,nextQuest)) or "Quest #"..nextQuest)
-        frame.localOfferPreview,frame.localOfferKind,frame.heldHandoff=nil,nil,nil
-        if current and snap and snap.active and id(map) and outsideVerified and env.logFull==false
-            and not (nextQuest and by[nextQuest] and by[nextQuest].localAction) then
+        frame.localOfferPreview,frame.localOfferKind,frame.localHeldPreview,frame.heldHandoff=nil,nil,nil,nil
+        local localHeld=localAcceptedStep(map,by,snap)
+        if localHeld then
+            frame.localHeldPreview=true
+            nextQuest,nextTitle,nextStatus=localHeld.id,safeTitle(localHeld.name),stages.objectives
+            frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,localHeld,"objectives"
+            nextState=read(AT.GetLevelGuideJourneyTrackState,localHeld,"objectives")
+            nextDetail=safeTitle(read(AT.GetLevelGuideActionText,localHeld))
+        elseif current and snap and snap.active and id(map) and outsideVerified and env.logFull==false
+            and not savedLocalStep(snap,by) then
             local localQuest,kind,actor=verifiedLocalPreview(outsideVerified.id,by)
             if localQuest then
                 -- A same-hub hand-in can directly open the next quest.
@@ -969,7 +1021,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local newWork=outsideHeld or outsidePickup and env.logFull==false
         local prefix=frame.heldHandoff and (frame.heldHandoff.map==map and "Here now: " or "Next area: ")
-            or frame.localOfferPreview and "Here now: " or "Next Action: "
+            or (frame.localOfferPreview or frame.localHeldPreview) and "Here now: " or "Next Action: "
         nextLine:SetText(nextTitle and prefix..(nextStatus or "Review").." - "..nextTitle
             or snap and not snap.active and "Resume to check current objectives and turn-ins."
             or newWork and "New local quests found. Choose Rebuild journey."
@@ -996,6 +1048,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or nextTitle and nextState=="waypoint" and "Your map pin has priority; the guide will not replace it."
             or nextTitle and nextState=="other" and "Another quest is already tracked; the guide will not replace it."
             or nextTitle and nextState~="available" and nextState~="active" and "No verified available route for the next step."
+            or frame.localHeldPreview and "Rebuild journey to add this quest to your saved plan."
             or not canSave and "Preview works now. Saving resumes when character information is available."
             or current and "Tracking is optional. This guide never accepts or turns in quests."
             or "Preview works without a saved plan. Build journey to keep your steps.")

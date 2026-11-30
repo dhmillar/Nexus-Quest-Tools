@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.569 - 2026-11-30
+
+- Keep newly accepted verified local follow-ups actionable without changing saved Journey membership; restore verified southwestern Feralas routes.
+
 ## 1.5.568 - 2026-11-30
 
 - Keep the live remaining objective in a saved Journey; preserve route progress at tight parallel turns; restore verified Swarm Grows returns; add Freewind Ammunition and the verified Conqueror Helm source hint.
