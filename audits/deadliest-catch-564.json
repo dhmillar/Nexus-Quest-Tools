@@ -1,0 +1,8 @@
+{
+  "baseline": "a3b269a / 1.5.562",
+  "branch": "WoW Forever 1.60.1.71139",
+  "exactQuestEvidence": {"archive": "../nqt-eg-351-drop-audit/1.60.1.71139-quests.enUS.json", "origin": "Efficient Games CC BY 4.0", "records": [{"quest":89015,"faction":"Alliance","objective":459532,"item":238507,"quantity":1},{"quest":91611,"faction":"Horde","objective":463115,"item":238507,"quantity":1}], "nativeNarrative": "Both quest records direct hunting Mammoth Sharks off the northern and southern coasts."},
+  "actor": {"id":12125,"name":"Mammoth Shark","evidence":["https://foreverdb.net/item/238507","https://www.wowhead.com/forever/npc=12125/mammoth-shark","https://www.youtube.com/watch?v=fIr9XJr5MSY"],"art":"No exact active model ID identified; leave static art unset.","rate":"No eligible kills/loots denominator."},
+  "withheld": [{"id":267072,"name":"Ravenous Shark","reason":"Third-party associations span conflicting zones and no completed independent pinned evidence of intended held-quest eligibility."},{"id":247006,"name":"Lieutenant Suncrest","reason":"71037/71091/71139 pinned creature snapshots lack this exact NPC model; public sightings establish identity, not display ID."},{"id":247013,"name":"Ranger Lydrea","reason":"71037/71091/71139 pinned creature snapshots lack this exact NPC model; public sightings establish identity, not display ID."}],
+  "verification": "Questie-off runtime stock resolver missing #89015, candidate passes both exact held acquisition entries, rejects substituting Ravenous, and preserves no object or numerical percentage and no source on unrelated quest. git apply --check passed."
+}

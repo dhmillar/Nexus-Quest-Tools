@@ -6674,6 +6674,7 @@ AT.QuestMobData={ creatures={
     [246931]={"Mana Wraith",0,0,""},
     [246990]={"Phantasm",0,0,"",130218},
     [246991]={"Magister Hawkhelm",53,53,"normal"},
+    [12125]={"Mammoth Shark",56,57,"elite"},
     -- Exact names confirmed; leave static art unset until each render ID is observed.
     [247006]={"Lieutenant Suncrest",53,53,"normal"},
     [247013]={"Ranger Lydrea",53,53,"normal"},
@@ -10675,6 +10676,10 @@ AT.QuestMobData.creatures[265796][5]=6193
 AT.QuestMobData.creatures[272692][5]=147139
 AT.QuestMobData.creatures[275273][5]=148202
 AT.ObservedQuestCorpseSources={
+ -- Both native Deadliest Catch objectives use this observed Azshara drop.
+ -- https://foreverdb.net/item/238507
+ [89015]={[238507]={12125}},
+ [91611]={[238507]={12125}},
  -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
  -- https://www.wowhead.com/forever/item=254692/staff-of-ohkzi
  -- https://www.wowhead.com/forever/npc=269057/mirrorscale

@@ -9081,6 +9081,7 @@ AT.TownServiceData={
  {map=1446,id=8124,name="Qizzik",role="bank",x=0.5235,y=0.2887,faction=0},
  {map=1446,id=8125,name="Dirge Quikcleave",role="food",x=0.5259,y=0.281,faction=0},
  {map=1446,id=8125,name="Dirge Quikcleave",role="vendor",x=0.5259,y=0.281,faction=0},
+ {map=1446,id=8736,name="Buzzek Bracketswing",role="profession",x=0.523,y=0.277,faction=0,group="Engineering"},
  {map=1446,id=8128,name="Pikkle",role="profession",x=0.511,y=0.2805,faction=0,group="Mining"},
  {map=1446,id=8137,name="Gikkix",role="vendor",x=0.6663,y=0.2212,faction=0},
  {map=1446,id=8139,name="Jabbey",role="general",x=0.6697,y=0.2204,faction=0},

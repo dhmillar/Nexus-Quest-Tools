@@ -756,6 +756,10 @@ local function viewYards()
     if C_Minimap and C_Minimap.GetViewRadius then
         local ok,yards=pcall(C_Minimap.GetViewRadius)
         if ok and finite(yards) and yards>0 then return yards end
+        -- The client has zoom telemetry but this sample is unavailable. An
+        -- assumed scale can move the path to the wrong streets after zoom.
+        -- Suppress only minimap geometry; the world route remains usable.
+        return
     end
     return previewYards
 end

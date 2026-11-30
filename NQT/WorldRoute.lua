@@ -492,7 +492,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         local art=stitch and call(stitch.ArtTopLevel)
         if finite(art) then level=math.max(level,art+2) end
         if ownCanvas and finite(pinLevel) then level=math.max(level,pinLevel+1) end
-        if measurable(port) and measurable(canvas) then
+        local hasRectAPI=clean(port) and port and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
+        if hasRectAPI and not measurable(port) then AT.HideWorldQuestRoute();return end
+        if hasRectAPI then
             local l,b,pw,ph=call(port.GetRect,port)
             local cl,cb,_,ch=call(canvas.GetRect,canvas)
             local ps,cs=call(port.GetEffectiveScale,port),call(canvas.GetEffectiveScale,canvas)
@@ -512,6 +514,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                 end
                 viewBounds={left,right,top,bottom}
                 artScale=math.max(1,cs/ps)
+            else
+                -- An unreadable live viewport is not the whole canvas.
+                -- Keep the solved route and retry geometry next render.
+                AT.HideWorldQuestRoute()
+                return
             end
         end
     end

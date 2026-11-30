@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.564 - 2026-11-30
+
+- Restore verified Azshara coastal pin routes and Blackmaw Pouches hand-in routes; preserve solved tracks when map projection data is unreadable; add Gadgetzan Engineering and both Deadliest Catch target bindings; keep verified trophy piles from displaying a kill-drop rate.
+
 ## 1.5.563 - 2026-11-30
 
 - Preview verified local follow-ups after the saved Journey step is done; restore verified Hinterlands pin and Redridge quest routes; check for cave floors before marking arrival; add missing Booty Bay Engineering and exact Seals quest targets.
