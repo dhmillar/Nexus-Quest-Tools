@@ -1077,3 +1077,29 @@ button(j.areaPicker.planHere)
 assert(not j.areaPicker:IsShown() and saved().map==FAR and row(NEXT) and j.nextQuest==NEXT)
 assert(pin==navMarker and writes==0 and not openToMap)
 print("PASS fresh character can explicitly launch verified local Journey from Best Areas without navigation mutation")
+
+-- The zone can be exhausted even if its last log row is failed/disabled.
+-- A native positive XP amount must not make it a recommendation again.
+local nativeFailure,nativeDisabled=false,false
+C_QuestLog.IsFailed=function(q)return q==NEXT and nativeFailure end
+C_QuestLog.IsQuestDisabledForSession=function(q)return q==NEXT and nativeDisabled end
+rewards[NEXT]=3000
+local function checkZone(blocked)
+ local zone
+ for _,p in ipairs(w.result.places)do if p.id=="zone:2548" then zone=p;break end end
+ assert(zone)
+ local summary=AT.SummarizeLevelGuideArea(zone,zone.quests,"zones")
+ assert((zone.total>0)==not blocked and (summary.availableXP>0)==not blocked and (summary.confirmed>0)==not blocked,
+  "an unavailable held quest inflated area counts or XP")
+ local visible
+ for _,p in ipairs(AT.FilterLevelGuide(w.result,"forYou","",1,60))do if p==zone then visible=true end end
+ assert((visible==true)==not blocked,"an exhausted zone was surfaced as a leveling recommendation")
+end
+event("QUEST_LOG_UPDATE");checkZone(false)
+nativeFailure=true;event("QUEST_LOG_UPDATE");checkZone(true)
+assert(row(NEXT).info.status=="failed")
+nativeFailure,nativeDisabled=false,true;event("QUEST_LOG_UPDATE");checkZone(true)
+assert(row(NEXT).info.status=="ineligible")
+nativeDisabled=false;event("QUEST_LOG_UPDATE");checkZone(false)
+assert(row(NEXT).info.status=="objectives" and pin==navMarker and not openToMap and writes==0)
+print("PASS exhausted zone ignores failed and session-disabled held work; Journey can recover both")

@@ -1372,6 +1372,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if not h then score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
                     score.held=h~=nil
                     score.journeyFailed=failed or nil
+                    score.journeyUnavailable=h~=nil and (failed or not eligible) or nil
                     score.journeyActiveRepeat=repeatHeld or nil
                     if score.journeySplitDungeonProgress~=nil then score.journeySplitDungeonID=p.id end
                     score.journeyOffers=liveOffer and offerEvidence[q] or nil
@@ -1496,7 +1497,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     -- Quest level describes difficulty and XP, not whether you
                     -- can pick it up. Actual minimum level and prerequisite
                     -- checks above apply equally to higher and lower quests.
-                    score.availableHere=not failed and not xpTooLow and (h~=nil or liveOffer~=nil or level>=minLevel)
+                    score.availableHere=not score.journeyUnavailable and not xpTooLow and (h~=nil or liveOffer~=nil or level>=minLevel)
                     score.fits=score.availableHere
                     if p.kind=="dungeon" then score.fits=score.availableHere and level>=p.lo and level<=p.hi end
                     score.efficiency=score.potential/sqrt(score.work)
@@ -1592,7 +1593,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         p.inBand=not p.lo or level>=p.lo and level<=p.hi
         table.sort(p.quests,better)
         for _,q in ipairs(p.quests) do
-            if q.confirmed and q.held and not q.fits then p.progressCount=p.progressCount+1 end
+            if q.confirmed and q.held and not q.fits and not q.journeyUnavailable then p.progressCount=p.progressCount+1 end
             if q.fits then
                 if q.confirmed then
                     -- Best Areas may credit this independently verified
@@ -2172,7 +2173,7 @@ local function logIdentity(q,inspectRow)
     return held
 end
 local function heldTrackState(q,allowAuto)
-    if type(q)~="table" or not q.held or not positive(q.id) or q.journeyFailed
+    if type(q)~="table" or not q.held or not positive(q.id) or q.journeyUnavailable or q.journeyFailed
         or q.status~="In log" and q.status~="Turn in" then return end
     if characterAcceptances()[q.id]==false or type(AT.FocusQuestFromWorldMap)~="function"
         or not logIdentity(q.id) then return "unavailable" end
@@ -2852,6 +2853,7 @@ end
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
+    if q.journeyUnavailable then return "Quest unavailable in this session." end
     if q.status=="Turn in" and q.held then
         local actor=q.journeyDialogActor or q.journeyTurnInActor
         return actor and ("Turn in to "..actor..".") or "Turn in this quest."
@@ -2909,6 +2911,7 @@ local function currentQuestView(p,mode,hideHeld)
     local out={}
     for _,q in ipairs(p.quests) do
         if not (hideHeld and (q.status=="In log" or q.status=="Turn in"))
+            and (mode~="forYou" or not q.journeyUnavailable)
             and (q.held and q.confirmed or mode=="forYou" and q.confirmed and q.fits or mode~="forYou" and q.availableHere) then out[#out+1]=q end
     end
     return out
@@ -2941,14 +2944,14 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
         waitFirst,waitSecond=AT.GetLevelGuideWoolWait(p.woolTier,first,second)
     end
     for _,q in ipairs(rows) do
-        if q.confirmed then
+        if q.confirmed and not q.journeyUnavailable then
             r.confirmed=r.confirmed+1
             if q.chain then r.chain=r.chain+1
             elseif q.status=="Pick up" then r.starts=r.starts+1
             else r.unclassified=r.unclassified+1 end
             local waiting=pair and (waitFirst and q.id==pair[1] or waitSecond and q.id==pair[2])
             if not waiting and not (q.held and not q.fits) then reward(q,false) end
-        else
+        elseif not q.confirmed then
             r.leads=r.leads+1
         end
     end
@@ -3049,7 +3052,7 @@ render=function()
         local score=p.score
         if w.hideHeld or w.questKind then
             score=0
-            for _,q in ipairs(views[p.id]) do if q.confirmed then score=score+q.efficiency+q.potential*.10 end end
+            for _,q in ipairs(views[p.id]) do if q.confirmed and not q.journeyUnavailable then score=score+q.efficiency+q.potential*.10 end end
         end
         visibleScores[p.id]=score
         if w.mode=="forYou" and #views[p.id]==0 then table.remove(entries,i) end

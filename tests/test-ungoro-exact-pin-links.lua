@@ -325,3 +325,54 @@ for _,pair in ipairs(northBorderCases)do
 end
 assert(restored==(stock and 0 or 16))
 print("PASS exact Tanaris and Thousand Needles north-border/nearby dry pin recoveries="..restored)
+
+-- The chart is independently bound to signed raw ADT areas 537, 540 and 1942.
+local ungoroDryCases={
+ {{"ungoro-2336-2274-out",1449,-8171.144278606966,-1389.0547263681592,-190.2578887939453,1449,-8202.985074626866,-1389.0547263681592},{"ungoro-2336-2274-back",1449,-8202.985074626866,-1389.0547263681592,-172.09915161132812,1449,-8171.144278606966,-1389.0547263681592},{-8188.541666666668,-1396.875},49.341316523},
+ {{"ungoro-3582-2211-out",1449,-6921.393034825871,-1420.8955223880598,-272.1279296875,1449,-6929.353233830846,-1381.0945273631842},{"ungoro-3582-2211-back",1449,-6929.353233830846,-1381.0945273631842,-272.3324279785156,1449,-6921.393034825871,-1420.8955223880598},{-6921.875,-1396.875},60.656445025},
+ {{"ungoro-2338-2275-out",1449,-8171.144278606966,-1190.0497512437812,-190.17153930664062,1449,-8202.985074626866,-1190.0497512437812},{"ungoro-2338-2275-back",1449,-8202.985074626866,-1190.0497512437812,-172.09922790527344,1449,-8171.144278606966,-1190.0497512437812},{-8188.541666666668,-1196.875},45.272003284},
+ {{"ungoro-3443-2211-out",1449,-7112.437810945274,-1174.129353233831,-236.77914428710938,1449,-7080.5970149253735,-1182.089552238806},{"ungoro-3443-2211-back",1449,-7080.5970149253735,-1182.089552238806,-252.48367309570312,1449,-7112.437810945274,-1174.129353233831},{-7098.958333333332,-1182.2916666666679},41.015720049},
+ {{"ungoro-2977-2211-out",1449,-7637.810945273632,-2248.756218905473,-255.2628936767578,1449,-7637.810945273632,-2240.7960199004974},{"ungoro-2977-2211-back",1449,-7637.810945273632,-2240.7960199004974,-261.2859191894531,1449,-7637.810945273632,-2248.756218905473},{-7638.541666666668,-2244.791666666668},9.841959187},
+ {{"ungoro-3498-2211-out",1449,-7048.756218905472,-1333.3333333333333,-250.60609436035156,1449,-7048.756218905472,-1404.9751243781095},{"ungoro-3498-2211-back",1449,-7048.756218905472,-1404.9751243781095,-265.4474792480469,1449,-7048.756218905472,-1333.3333333333333},{-7040.625,-1365.625},97.203031333},
+ {{"ungoro-2247-2211-out",1449,-8131.3432835820895,-1333.3333333333333,-229.15179443359375,1449,-8083.582089552239,-1341.2935323383085},{"ungoro-2247-2211-back",1449,-8083.582089552239,-1341.2935323383085,-268.95416259765625,1449,-8131.3432835820895,-1333.3333333333333},{-8111.458333333332,-1348.9583333333321},73.279187976},
+}
+local ungoroBefore=os.getenv("NQT_610_UNGORO_DRY_BEFORE")=="1"
+local ungoroRestored=0
+for _,pair in ipairs(ungoroDryCases) do
+ for _,r in ipairs({pair[1],pair[2]}) do
+  for _,f in ipairs({"Alliance","Horde"}) do
+   local function blank(case,where)
+    local why,path,mini,canvas=run(case,where or "outdoors",f)
+    assert(not path and mini==0 and canvas==0,case[1].." unverified route rendered")
+    return why
+   end
+   if ungoroBefore then assert(blank(r)=="unreachable",r[1].." unpatched result changed")
+   else
+    local why,path,mini,canvas,work=run(r,"outdoors",f)
+    assert(why=="routed" and path and not path.nearbyApproach and mini>0 and canvas>0 and work<=3,r[1])
+    assert(math.abs(path.yards-pair[4])<.001,r[1].." did not follow measured path")
+    local u,v=norm(1449,r[7],r[8]);local selected=AT.snapshot.selected
+    assert(selected.map==1449 and selected.x==u and selected.y==v,"selected pin moved")
+    local host=WorldMapFrame.GetMapID;WorldMapFrame.GetMapID=function()return 1449 end
+    local status,localPath,localMini,zone=run(r,"outdoors",f)
+    assert(status=="routed" and localPath and localMini>0 and zone>0,"must draw on active zone")
+    WorldMapFrame.GetMapID=host
+    local shifted={unpack(r)};shifted[8]=shifted[8]+.1;blank(shifted)
+    local raised={unpack(r)};raised[5]=raised[5]+12;blank(raised)
+    local alias={unpack(r)};alias[2]=1446;alias[6]=1446;blank(alias)
+    blank(r,"indoors");blank(r,"instance")
+    clientBuild="71037";blank(r);clientBuild="71139"
+    local old=AT.NQTDB.FactionSettlementHazards;local guards,rows={},{}
+    for k,v in pairs(old)do guards[k]=v end
+    for k,v in ipairs(old[1] or {})do rows[k]=v end
+    local x,y=unpack(pair[3]);rows[#rows+1]={f=="Alliance" and 2 or 1,x-.2,y-.2,x+.2,y+.2}
+    guards[1]=rows;AT.NQTDB.FactionSettlementHazards=guards
+    blank(r)
+    AT.NQTDB.FactionSettlementHazards=old
+    ungoroRestored=ungoroRestored+1
+   end
+  end
+ end
+end
+assert(ungoroRestored==(ungoroBefore and 0 or 28))
+print("PASS exact Un'Goro additional signed dry pins="..ungoroRestored)

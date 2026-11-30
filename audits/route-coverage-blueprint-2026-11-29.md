@@ -232,3 +232,7 @@ The eight previously blank local cases (two exact pairs, two directions and two 
 ### Northern Tanaris to Thousand Needles (1.5.610)
 
 Sixteen exact cases now draw where both maps were blank: eight across the northern boundary and eight local pin cases. Both factions and directions are verified without moving the pin. The southern shelf toward Un'Goro is distinct and still open. See [north-boundary evidence and QA](tanaris-needles-native-pins.md).
+
+### Seven local Un'Goro links (1.5.611)
+
+Twenty-eight exact native cases across both directions and factions now draw on both maps. In southern Tanaris, the expanded layer-aware search still found no dry exit to the mainland; the possible swim is not shipped as a walking route. See [route evidence](ungoro-native-dry-links-611.md).

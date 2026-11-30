@@ -142,6 +142,10 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
         -- Gregan rewards the elixir for Evoroot; the separate Bait purchase does not sell elixir.
         -- https://db.icy-veins.com/wow-forever/quests/4041
         return "Trade Evoroot to Gregan Brewspewer in Feralas"
+    elseif english() and qid==592 and item==3913 then
+        -- Capture the living actor with the supplied Soul Gem, not corpse loot.
+        -- https://www.wowhead.com/forever/quest=592/saving-yenniku
+        return "Use the Soul Gem on living Yenniku, then collect his soul",3912
     elseif english() and qid==95615 and not item and public(objective,"table") and public(objective.type,"string") and objective.type=="gameObject" and public(objective.objectiveID,"number") and objective.objectiveID==471055 then
         -- Supplied bundle; the player interacts with the candles, not a corpse.
         -- https://www.wowhead.com/forever/quest=95615/in-memoriam

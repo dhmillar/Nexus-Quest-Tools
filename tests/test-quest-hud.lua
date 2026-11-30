@@ -929,6 +929,43 @@ end
 
 
 do
+    local q,item=592,3913
+    local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local previous=AT.GetQuestObjectiveAcquisitionHint
+    local resolved={}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",resolved) end
+    GetLocale=function()return "enUS" end
+    AT.GetQuestObjectiveAcquisitionHint=resolved.GetQuestObjectiveAcquisitionHint
+    entries[5]={questID=q,title="Saving Yenniku"};dest[q]=1
+    local done=false
+    C_QuestLog.GetQuestObjectives=function(id)
+        if id==q then return {{type="item",objectiveID=380402,itemID=item,numRequired=1,finished=done,text="Filled Soul Gem: 0/1"}} end
+        return orig(id)
+    end
+    AT.RefreshQuestHUD()
+    local row=assert(find("Saving Yenniku"))
+    local label=row.objectives[1].text
+    assert(label:find("Use the Soul Gem on living Yenniku, then collect his soul",1,true),"Native acquisition not shown on held objective")
+    assert(not label:find("%%"))
+    local hint,reagent=resolved.GetQuestObjectiveAcquisitionHint(q,item)
+    assert(hint=="Use the Soul Gem on living Yenniku, then collect his soul" and reagent==3912)
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,3912) and not resolved.GetQuestObjectiveAcquisitionHint(585,item))
+    assert(not resolved.GetQuestDropMobNames(item,q),"Capturing Yenniku is not a creature kill")
+    assert(not resolved.GetQuestObjectiveVendor(q,item),"The result is never sold")
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(581,item),"Do not attach rescue behavior to Hunt for Yenniku")
+    local icons=row.objectiveMobIcons or {}
+    assert(not (icons[1] and icons[1].shown))
+    done=true;AT.RefreshQuestHUD();assert(not row.objectives[1].text:find("Use the Soul Gem",1,true))
+    GetLocale=function()return "deDE" end
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,item))
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,d
+    AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.RefreshQuestHUD()
+    print("PASS Saving Yenniku preserves the supplied gem and does not set a kill macro")
+end
+
+
+do
     local q,item=86616,279225
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
     local drop,display,object,target=AT.GetQuestDropMobNames,AT.GetQuestMobDisplayID,AT.GetQuestLootObjectName,AT.SetQuestMobTarget

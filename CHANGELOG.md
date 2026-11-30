@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.611 - 2026-11-30
+
+- Level Guide no longer recommends a zone just because its last held quest is failed or unavailable. The blocked quest remains visible in Browse and saved Journeys.
+- Seven exact local Un'Goro walking connections now draw in both directions and for both factions. These do not add a dry crossing from southern Tanaris.
+- Saving Yenniku tells you to use the supplied Soul Gem on living Yenniku before collecting his soul.
+
 ## 1.5.610 - 2026-11-30
 
 - Two specific Tanaris-Thousand Needles pin connections and two local links now draw walking routes on both maps in both directions for both factions. This does not add a southern route to Un'Goro.
