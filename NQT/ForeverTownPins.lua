@@ -8344,6 +8344,7 @@ AT.TownServiceData={
  {map=1438,id=3602,name="Kal",role="class",x=0.560,y=0.616,faction=1,group="Druid"},
  {map=1440,id=3963,name="Danlaar Nightstride",role="class",x=0.501,y=0.680,faction=1,group="Hunter"},
  {map=1445,id=4898,name="Brant Jasperbloom",role="profession",x=0.64,y=0.475,faction=1,group="Herbalism"},
+ {map=1445,id=4889,name="Torq Ironblast",role="ammunition",x=0.6751,y=0.4797,faction=1},
  {map=1445,id=8140,name="Brother Karman",role="class",x=0.674,y=0.474,faction=1,group="Paladin"},
  {map=1445,id=8141,name="Captain Evencane",role="class",x=0.679,y=0.484,faction=1,group="Warrior"},
  {map=1448,id=5501,name="Kaerbrus",role="class",x=0.619,y=0.236,faction=1,group="Hunter"},

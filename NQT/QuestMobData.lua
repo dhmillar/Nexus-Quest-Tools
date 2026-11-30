@@ -10712,6 +10712,8 @@ AT.ObservedQuestCorpseSources={
  [94983]={[267234]={258100}},
  [95212]={[267414]={260157}},
  [95214]={[267415]={1116}},
+ -- Mountain of Bones also has ground pickups; expose only the exact living actor here.
+ [92844]={[254663]={11561}},
  [95790]={[271972]={261786}},
  -- Exact named kills in the 71139 quest directions, matched to live corpse tags.
  -- No rates; older observations and pooled denominators are not quest eligibility.

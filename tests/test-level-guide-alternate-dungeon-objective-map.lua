@@ -1,0 +1,327 @@
+local AT={char={}}
+C_Map={}
+local env,fonts={},{}
+local function object()
+ local obj={shown=true,scripts={},events={},texture=nil}
+ for _,k in ipairs({"SetSize","SetPoint","SetAllPoints","SetColorTexture","SetTexCoord","SetJustifyH",
+ "SetTextColor","SetWordWrap","SetWidth","SetHeight","SetFrameStrata","SetMovable","EnableMouse",
+ "SetClampedToScreen","SetScale","SetResizable","SetResizeBounds","SetBackdrop","SetBackdropColor","SetBackdropBorderColor","SetAutoFocus",
+ "SetMaxLetters","SetNumeric","ClearFocus","RegisterForDrag","RegisterForClicks","SetFrameLevel",
+ "ClearAllPoints","StartMoving","StopMovingOrSizing"}) do obj[k]=function() end end
+ function obj:GetFrameLevel() return self.frameLevel or (self.parent and self.parent:GetFrameLevel()+1 or 9) end
+ function obj:SetFrameLevel(level) self.frameLevel=level end
+ function obj:EnableMouse(value) self.mouseEnabled=value end
+ function obj:RegisterForClicks(...) self.clicks={...} end
+ function obj:SetPoint(...) self.point={...} end
+ function obj:SetVertexColor() end
+ function obj:SetBlendMode() end
+ function obj:SetAlpha(v) self.alpha=v end
+ function obj:GetFont() return "Fonts/FRIZQT__.TTF",self.fontSize or 14 end
+ function obj:SetFont(_,size) self.fontSize=size;return true end
+ function obj:GetUnboundedStringWidth() return #(self.text or "")*(self.fontSize or 14)*.53 end
+ function obj:GetScript(k) return self.scripts[k] end
+ function obj:SetPropagateMouseWheel(v) self.wheelPropagates=v end
+ function obj:SetFrameStrata(v) self.strata=v end
+ function obj:HookScript(k,f) self:SetScript(k,f) end
+ function obj:SetDrawLayer(layer,sub) self.sublevel=sub end
+ function obj:SetTexCoord(...) self.texCoord={...} end
+ function obj:SetOrientation(v) self.orientation=v end
+ function obj:SetThumbTexture(v) self.thumb=object();self.thumb.texture=v end
+ function obj:GetThumbTexture() return self.thumb end
+ function obj:SetMinMaxValues(a,b) self.minimum,self.maximum=a,b end
+ function obj:SetValueStep(v) self.step=v end
+ function obj:SetValue(v) self.value=v;if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self,v) end end
+ function obj:SetNormalTexture(asset) self.normal=object();self.normal.texture=asset end
+ function obj:SetPushedTexture(asset) self.pushed=object();self.pushed.texture=asset end
+ function obj:SetHighlightTexture() end
+ function obj:SetChecked(v) self.checked=v end
+ function obj:GetChecked() return self.checked end
+ function obj:EnableMouseWheel(v) self.mouseWheel=v end
+ function obj:SetScrollChild(child) self.scrollChild=child end
+ function obj:SetVerticalScroll(v) self.verticalScroll=v end
+ function obj:GetVerticalScroll() return self.verticalScroll or 0 end
+ function obj:GetNormalTexture() return self.normal end
+ function obj:GetPushedTexture() return self.pushed end
+ function obj:SetSize(w,h) self.width,self.height=w,h end
+ function obj:SetWidth(w) self.width=w end
+ function obj:SetHeight(h) self.height=h end
+ function obj:GetWidth() return self.width or 1920 end
+ function obj:GetHeight() return self.height or 1080 end
+ function obj:StartSizing(where) self.started=where end
+ function obj:StopMovingOrSizing() self.stopped=true end
+ function obj:Show() self.shown=true end
+ function obj:Hide() self.shown=false;if self.scripts.OnHide then self.scripts.OnHide() end end
+ function obj:IsShown() return self.shown end
+ function obj:SetShown(v) self.shown=v end
+ function obj:SetTexture(t) self.texture=t end
+ function obj:CreateTexture() return object() end
+ function obj:CreateFontString()
+  local font=object()
+  font.parent=self
+  fonts[#fonts+1]=font
+  return font
+ end
+ function obj:SetText(t) self.text=t;if self.scripts.OnTextChanged then self.scripts.OnTextChanged() end end
+ function obj:GetText() return self.text or "" end
+ function obj:SetScript(k,fn) self.scripts[k]=fn end
+ function obj:RegisterEvent(e) self.events[e]=true end
+ return obj
+end
+local frames={}
+function CreateFrame(kind,name,parent,template)
+ local o=object();o.kind,o.parent,o.template=kind,parent,template
+ frames[#frames+1]=o
+ if name then env[name]=o;_G[name]=o end
+ return o
+end
+UIParent=object();UISpecialFrames={}
+WorldMapFrame=object();WorldMapFrame:Hide();WorldMapFrame:SetFrameStrata("HIGH")
+function WorldMapFrame:GetFrameStrata() return self.strata end
+function WorldMapFrame:SetMapID(id) openToMap=id end
+function WorldMapFrame:Show() self.shown=true;requests=true end
+function WorldMapFrame:Raise() self.raised=true end
+
+
+
+
+local map,level,guid=1446,50,"Player-123-5190"
+local held,offers,rewards,objectives={}, {}, {}, {}
+local available, writes, native, pin, mapQueries, artRenders=25,0,0,nil,0,0
+local pending={}
+C_Timer={After=function(delay,fn)pending[#pending+1]={delay,fn}end}
+local function flush()
+ local cycles=0
+ while #pending>0 do
+  local now=pending;pending={}
+  for _,v in ipairs(now)do v[2]() end
+  cycles=cycles+1;assert(cycles<10,"unexpected timer recursion")
+ end
+end
+function UnitLevel()return level end
+function UnitRace()return "Dwarf","Dwarf",3 end
+function UnitClass()return "Hunter","HUNTER",3 end
+function UnitFactionGroup()return "Alliance" end
+function UnitGUID()return guid end
+function IsInInstance()return false end
+function IsIndoors()return false end
+function UnitXP()return 126000 end
+function UnitXPMax()return 147500 end
+function GetBuildInfo()return "1.60.1","71139" end
+local SIM_ZF_MAP=50001 -- stand-in discovered by the simulated native map API; not a claimed real chart ID
+local maps={[1446]={name="Tanaris",mapType=3},[1449]={name="Un'Goro Crater",mapType=3},
+ [SIM_ZF_MAP]={name="Zul'Farrak",mapType=4,parentMapID=1446}}
+C_Map.GetBestMapForUnit=function()return map end
+C_Map.GetMapInfo=function(i)return maps[i] end
+C_Map.GetMapChildrenInfo=function(i,kind)
+ if i==1414 and kind==4 then return {{name="Zul'Farrak",mapID=SIM_ZF_MAP}} end
+ return {}
+end
+C_Map.GetMapArtLayers=function(m)return {{layerWidth=512,layerHeight=256,tileWidth=256,tileHeight=256,minScale=1,maxScale=1}} end
+C_Map.GetMapArtLayerTextures=function(m)return {m*10,m*10+1} end
+C_Map.GetMapWorldSize=function()return 3500,3000 end
+C_Map.HasUserWaypoint=function()return pin~=nil end
+C_Map.GetUserWaypoint=function()return pin end
+C_Map.SetUserWaypoint=function()writes=writes+1 end
+C_Map.ClearUserWaypoint=function()writes=writes+1 end
+C_SuperTrack={GetSuperTrackedQuestID=function()return native end,SetSuperTrackedQuestID=function()writes=writes+1 end}
+AcceptQuest=function()writes=writes+1 end
+C_QuestLog={
+ IsQuestFlaggedCompleted=function()return false end, -- deliberately stale after native turn-in event
+ IsOnQuest=function(id)for _,r in ipairs(held)do if r.questID==id then return true end end;return false end,
+ GetNumQuestLogEntries=function()return #held,#held end,
+ GetMaxNumQuestsCanAccept=function()return available end,
+ GetInfo=function(i)return held[i] end,
+ GetQuestRewardXP=function(q)return rewards[q] end,
+ GetQuestUiMapID=function()return 1446 end,
+ GetQuestsOnMap=function(m)mapQueries=mapQueries+1;return offers[m] or {} end,
+ GetNextWaypointForMap=function(id,m)if C_QuestLog.IsOnQuest(id) and m==1446 then return .74,.45 end end,
+ GetQuestObjectives=function(id)return objectives[id] end,
+ AddQuestWatch=function()writes=writes+1 end,
+}
+AT.db={enabled=true,questHUDEnabled=true}
+AT.HasPriorityWaypoint=function()return pin~=nil end
+AT.GetQuestHUDManualFocus=function()return 0 end
+AT.GetWalkingNavigationID=function()return native,"hud" end
+AT.FocusQuestFromWorldMap=function()writes=writes+1 end
+for _,s in ipairs({"DungeonCatalog","LevelGuideData","LevelGuideZoneRanges","LevelGuideGivers","ForeverQuestFacts","EverlootDrops","NQTDB",
+ "GuidedBatch","JourneyRecommendations","GuidedSequence","LevelGuideBatchView","LevelGuide"})do
+ assert(loadfile("NQT/"..s..".lua"))("NQT",AT)
+end
+
+-- Exercise the three actual Guide views on one Warlock quest whose two
+-- separate fragments really belong to Blackfathom Deeps and Shadowfang Keep.
+-- Map tokens model C_Map's returned identities; no guessed live ID or XY.
+local ORB,PRIMARY,OTHER=1740,51001,51002
+local otherPublished=true
+local inInstance,ready,completed=false,false,false
+level,map,guid=25,1413,"Player-123-5760"
+maps[PRIMARY]={name="Blackfathom Deeps",mapType=4,parentMapID=1440}
+maps[OTHER]={name="Shadowfang Keep",mapType=4,parentMapID=1421}
+maps[1413]={name="The Barrens",mapType=3}
+maps[1439]={name="Darkshore",mapType=3}
+maps[1440]={name="Ashenvale",mapType=3}
+maps[1421]={name="Silverpine Forest",mapType=3}
+function UnitRace()return "Orc","Orc",2 end
+function UnitClass()return "Warlock","WARLOCK",9 end
+function UnitFactionGroup()return "Horde" end
+function IsInInstance()return inInstance,inInstance and "party" or "none" end
+function IsIndoors()return inInstance end
+function GetLocale()return "enUS" end
+C_Map.GetMapChildrenInfo=function(i,kind)
+ if kind~=4 then return {} end
+ if i==1414 then return {{name=maps[PRIMARY].name,mapID=PRIMARY}} end
+ if i==1415 and otherPublished then return {{name=maps[OTHER].name,mapID=OTHER}} end
+ return {}
+end
+C_QuestLog.GetQuestUiMapID=function(q)if q==ORB then return PRIMARY end end
+C_QuestLog.GetNextWaypointForMap=nil
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q==ORB and completed end
+C_QuestLog.ReadyForTurnIn=function(q)return q==ORB and ready end
+C_QuestLog.IsComplete=C_QuestLog.ReadyForTurnIn
+C_QuestLog.IsQuestTrivial=function(q)if q==ORB then return false end end
+C_QuestLog.GetLogIndexForQuestID=function(q)
+ for i,row in ipairs(held) do if row.questID==q then return i end end
+end
+for _,module in ipairs({"ForeverTownPins","ForeverVerifiedEndpoints","Quests"}) do
+ assert(loadfile("NQT/"..module..".lua"))("NQT",AT)
+end
+local data=assert(AT.ForeverLevelGuideQuests[ORB])
+assert(data[10][1][2]==6914 and data[10][1][3]==3 and data[10][2][2]==6915 and data[10][2][3]==1)
+assert(AT.ForeverDungeonForQuest(ORB)==maps[PRIMARY].name)
+assert(table.concat(AT.ForeverDungeonsForQuest(ORB),",")==maps[PRIMARY].name..","..maps[OTHER].name)
+held={{questID=ORB,title=data[9],level=data[2],isComplete=false}}
+objectives[ORB]={{type="item",itemID=6914,numRequired=3,numFulfilled=0,finished=false},
+ {type="item",itemID=6915,numRequired=1,numFulfilled=0,finished=false}}
+local recipient=assert(AT.ForeverSupplementalTurnInReferences[ORB][1])
+assert(recipient[1]==1413 and recipient[4]==1 and recipient[5]==6247 and recipient[7]=="Doan Karhan")
+rewards[ORB]=2500 -- simulated return value, not a shipped XP assumption
+local own={uiMapID=1413,position={GetXY=function()return .42,.52 end}}
+pin,native=own,224
+AT.GetQuestHUDManualFocus=function()return 224 end
+AT.GetWalkingNavigationID=function()return -1,"waypoint" end
+AT.FocusQuestFromWorldMap=function()writes=writes+1;return true end
+WorldMapFrame.GetMapID=function()return openToMap end
+AT.ToggleLevelGuide();flush()
+local w=assert(env.NQTLevelGuide)
+local f=assert(w.batchView)
+local function event(e,q)
+ local scans=mapQueries
+ assert(w.events[e]);w.scripts.OnEvent(w,e,q);flush()
+ assert(mapQueries>scans and mapQueries-scans<60,"unexpected extra evidence census")
+end
+local function click(b)
+ assert(b and b:IsShown() and b.scripts.OnClick,"missing visible control")
+ b.scripts.OnClick(b,"LeftButton")
+end
+local function clickMap(b,expected)
+ openToMap=nil
+ click(b)
+ assert(openToMap==expected,("expected exact chart %d, opened %s"):format(expected,tostring(openToMap)))
+ assert(writes==0 and native==224 and pin==own and not AT.GetLevelGuideRoutePoint())
+end
+local function rankedArea(m)
+ for _,r in ipairs(f.areaPicker.rows) do
+  if r:IsShown() and r.item and r.item.name==maps[m].name then return r end
+ end
+end
+local function rankedQuest()
+ for _,r in ipairs(f.areaPicker.rows) do
+  if r:IsShown() and r.item and r.item.id==ORB then return r end
+ end
+end
+local function areaButton(name)
+ for _,b in ipairs(frames) do
+  if b.parent==f.areaPicker and b.caption and b.caption:GetText()==name and b:IsShown() then return b end
+ end
+end
+local function openRanked(m)
+ local all=areaButton("All areas")
+ if all then click(all) end
+ click(assert(rankedArea(m),"ranked area missing: "..maps[m].name).preview)
+ return assert(rankedQuest(),"missing held objective in "..maps[m].name)
+end
+local function openBrowse(m)
+ click(w.tabs.dungeons)
+ if w.inQuestLog:GetChecked() then w.inQuestLog:SetChecked(false);click(w.inQuestLog) end
+ w.search:SetText(maps[m].name)
+ for _,a in ipairs(w.areas) do
+  if a:IsShown() and a.place and a.place.name==maps[m].name then click(a);break end
+ end
+ for _,b in ipairs(w.quests) do
+  if b:IsShown() and b.record and b.record.id==ORB then click(b);return end
+ end
+ error("held dungeon quest not in Browse")
+end
+assert(not f.nextQuest and f.dungeon.caption:GetText()=="Dungeons: off")
+click(f.dungeon)
+assert(not f.nextQuest,"the outdoor recipient does not make an unfinished dungeon objective local")
+map,inInstance=PRIMARY,true;event("PLAYER_ENTERING_WORLD")
+assert(w.result.currentMap==PRIMARY and f.nextQuest==ORB and f.nextStatus=="objectives"
+ and not f.trackNext:IsShown())
+clickMap(f.mapNext,PRIMARY)
+click(f.start)
+local records=assert(AT.char.levelGuideBatchPilotRecords)
+local record=assert(records[guid])
+assert(record.map==PRIMARY and record.ids[1]==ORB and record.dungeons)
+-- Three collected small fragments do not make the quest ready;
+-- the native log can still have the primary dungeon as its editorial map.
+objectives[ORB][1].finished,objectives[ORB][1].numFulfilled=true,3
+map,inInstance=1421,false;event("PLAYER_ENTERING_WORLD")
+map,inInstance=OTHER,true;event("PLAYER_ENTERING_WORLD")
+assert(w.result.currentMap==OTHER and f.nextQuest==ORB and f.nextStatus=="objectives"
+ and not f.trackNext:IsShown() and records[guid]==record)
+local mode=os.getenv("NQT_ALT_DUNGEON_MAP")
+if mode=="ranked" then
+ click(f.bestAreas)
+ local r=openRanked(OTHER)
+ assert(r.item.action=="objective" and r.chart==OTHER,"Ranked alternate opens the primary dungeon")
+ clickMap(r.map,OTHER)
+ click(areaButton("All areas"))
+ r=openRanked(PRIMARY)
+ clickMap(r.map,PRIMARY)
+ click(areaButton("Journey"))
+elseif mode=="browse" then
+ openBrowse(OTHER)
+ assert(w.mapButton.map==OTHER and not w.art.destination and not w.art.pin:IsShown(),
+  "Browse alternate opens the primary dungeon")
+ clickMap(w.mapButton,OTHER)
+ openBrowse(PRIMARY)
+ clickMap(w.mapButton,PRIMARY)
+ w.search:SetText("");click(w.batchTab)
+else
+ clickMap(f.mapNext,OTHER)
+end
+assert(records[guid]==record and record.map==PRIMARY)
+-- Never borrow a missing alternate interior chart from the primary. A
+-- ranked row still isn't proof of a hand-in, or of coordinates in either.
+otherPublished=false
+map,inInstance=1421,false;event("PLAYER_ENTERING_WORLD")
+click(f.bestAreas)
+local r=openRanked(OTHER)
+assert(r.item.action=="objective" and not r.chart and not r.map:IsShown())
+click(areaButton("Journey"))
+-- A native quest breadcrumb on the old Darkshore chart must not
+-- substitute for the alternate dungeon. No signed interior art is loaded.
+C_QuestLog.GetNextWaypointForMap=function(q,m)if q==ORB and m==1439 then return .326,.963 end end
+openBrowse(OTHER)
+assert(w.mapButton.map==1421 and not w.art.destination and not w.art.pin:IsShown())
+clickMap(w.mapButton,1421)
+w.search:SetText("");click(w.batchTab)
+C_QuestLog.GetNextWaypointForMap=nil
+otherPublished=true
+map,inInstance=OTHER,true;event("PLAYER_ENTERING_WORLD")
+assert(f.nextQuest==ORB and f.nextStatus=="objectives")
+clickMap(f.mapNext,OTHER)
+-- Once all native requirements really are ready, leave the instance
+-- preview behind and present only the exact outdoor recipient.
+ready,held[1].isComplete=true,1
+objectives[ORB][2].finished,objectives[ORB][2].numFulfilled=true,1
+map,inInstance=1413,false
+offers[1413]={{questID=ORB,isQuestStart=false,inProgress=false,mapID=1413,x=recipient[2],y=recipient[3]}}
+event("PLAYER_ENTERING_WORLD")
+assert(f.nextQuest==ORB and f.nextStatus=="turn_in" and not f.trackNext:IsShown())
+clickMap(f.mapNext,1413)
+completed,held=true,{}
+event("QUEST_TURNED_IN",ORB)
+assert(not f.nextQuest and records[guid]==record and writes==0 and pin==own)
+print("PASS exact #1740 primary->outdoors->alternate objectives->Doan Karhan, "..(mode or "Journey")..", unchanged pin and saved journey")

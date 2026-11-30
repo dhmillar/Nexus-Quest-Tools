@@ -1307,6 +1307,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                             if also and also~=p then
                                 local copy={}
                                 for k,v in pairs(score) do copy[k]=v end
+                                if h then
+                                    -- Objective preview belongs to this verified dungeon
+                                    -- membership, not the first member's chart or entrance.
+                                    copy.journeyBrowseMap=also.artMap
+                                    copy.journeyAlternateEntrance=also.map or false
+                                end
                                 if not h and not copy.journeyCarriedStartItem then
                                     copy.giver=chooseGiver(q,also,side,nativeStarts[q] or observedStarts[q])
                                 end
@@ -2065,6 +2071,10 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor)
             return dialogMap,nil,"Turn in to "..dialogActor..(validName(area) and (" in "..area) or "")
         end
         m=m or namedReadyBrowseMap(q.id)
+    elseif q.journeyAlternateEntrance~=nil then
+        -- A chart-only preview must not substitute the primary dungeon's
+        -- outdoor point when the user is working in a different instance.
+        m=q.journeyBrowseMap or q.journeyAlternateEntrance
     else
         m,x,y=journeyDestination(q,"objectives")
         exact=m~=nil
