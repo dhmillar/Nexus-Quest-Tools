@@ -1261,7 +1261,8 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
                 -- A location-restricted combination is not a target until both parts are in the bags.
                 local other=r[8]
                 local second=other==nil or validID(other) and other~=r[5] and validID(call(itemCount,other,false,false))
-                available=validID(count) and second and not (objects and objects[index])
+                available=validID(count) and second and not (objects and objects[index]) and
+                    (r[10]==nil or r[10]==call(UnitFactionGroup,"player"))
             end
             if key and available and (not fallback or not (refs and refs[index])) and
                 (not requireIdentity or not (objects and objects[index] or uses and uses[index])) then

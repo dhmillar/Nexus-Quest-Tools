@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.602 - 2026-11-30
+
+- The Dark Iron War now has verified Alliance turn-in routes from two Wetlands approaches. They lead to the existing Motley Garmason pin on both maps.
+- Testing the Wells can now show a verified walking approach to the first sample when the right item and unfinished objective are present. Native routes and the unverified second well are unchanged.
+
 ## 1.5.601 - 2026-11-30
 
 - Added two verified Hinterlands east-shelf waypoint routes, tested in both directions for both factions on the world map and minimap.
