@@ -10672,6 +10672,11 @@ AT.QuestMobData.creatures[265796][5]=6193
 AT.QuestMobData.creatures[272692][5]=147139
 AT.QuestMobData.creatures[275273][5]=148202
 AT.ObservedQuestCorpseSources={
+ -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
+ -- https://www.wowhead.com/forever/item=254692/staff-of-ohkzi
+ -- https://www.wowhead.com/forever/npc=269057/mirrorscale
+ [92858]={[254692]={222233}},
+ [97378]={[277972]={269057}},
  -- Exact current quest/item joins corroborated by positive Forever NPC loot records.
  [94983]={[267234]={258100}},
  [95212]={[267414]={260157}},
@@ -11120,3 +11125,9 @@ AT.QuestMobData.creatures[7902]=AT.QuestMobData.creatures[7902] or {"Treasure Hu
 -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139/creature_details.enUS.json
 -- This adds the portrait only; does not replace loot sources or probabilities.
 AT.QuestMobData.creatures[11120]=AT.QuestMobData.creatures[11120] or {"Crimson Hammersmith",0,0,"",10637}
+-- Exact Forever 71139 item-source actor displays; one of the equally weighted native variants.
+-- Efficient Games (CC BY 4.0), https://efficient.games | https://creativecommons.org/licenses/by/4.0/
+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139/creature_details.enUS.json
+-- This adds the portrait only; does not replace loot sources or probabilities.
+AT.QuestMobData.creatures[11470]=AT.QuestMobData.creatures[11470] or {"Eldreth Sorcerer",0,0,"",11205}
+AT.QuestMobData.creatures[9098]=AT.QuestMobData.creatures[9098] or {"Scarshield Spellbinder",0,0,"",9618}

@@ -558,6 +558,11 @@ local function pointOK(map,x,y)
     return finite(map) and map>0 and frac(x,y) and (x~=0 or y~=0)
 end
 
+local function routeObjectivePoint(quest,map,x,y)
+    return pointOK(map,x,y) and (not AT.IsCompletedNativeQuestObjectivePoint
+        or AT.IsCompletedNativeQuestObjectivePoint(quest,map,x,y)~=true)
+end
+
 function AT.GetNativeQuestRoutePointForMap(quest,map)
     if not finite(quest) or not finite(map) or not C_SuperTrack or not C_Navigation then return end
     local selected=call(C_SuperTrack.GetSuperTrackedQuestID)
@@ -571,7 +576,7 @@ function AT.GetNativeQuestRoutePointForMap(quest,map)
         if not ordinary(other) or other==true then return end
     end
     local x,y=call(C_Navigation.GetNextWaypointForMap,map)
-    if pointOK(map,x,y) then return x,y end
+    if routeObjectivePoint(quest,map,x,y) then return x,y end
 end
 
 local function nativeOrParentPoint(quest)
@@ -582,13 +587,13 @@ local function nativeOrParentPoint(quest)
         local x,y=AT.GetNativeQuestRoutePointForMap(quest,map)
         if pointOK(map,x,y) then return map,x,y,"native waypoint" end
         x,y=call(C_QuestLog.GetNextWaypointForMap,quest,map)
-        if pointOK(map,x,y) then return map,x,y,"quest waypoint" end
+        if routeObjectivePoint(quest,map,x,y) then return map,x,y,"quest waypoint" end
         if _>1 then
             local rows=call(C_QuestLog.GetQuestsOnMap,map)
             if ordinary(rows) and type(rows)=="table" then
                 for _,item in ipairs(rows) do
                     if ordinary(item) and type(item)=="table" and finite(item.questID) and item.questID==quest
-                        and pointOK(map,item.x,item.y) then return map,item.x,item.y,"parent-map quest POI" end
+                        and routeObjectivePoint(quest,map,item.x,item.y) then return map,item.x,item.y,"parent-map quest POI" end
                 end
             end
         end

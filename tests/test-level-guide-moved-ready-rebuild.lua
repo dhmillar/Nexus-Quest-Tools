@@ -319,9 +319,9 @@ AT.char={}
 guid,level,map,pin="Player-123-5400",48,1425,nil
 held={rowInfo(A,false)};offers={}
 objectives[A]={{type="item",itemID=6287,numFulfilled=0,numRequired=1,text="Atal'ai Tablet Fragment: 0/1",finished=false}}
-local hasNativeObjective=true
+local hasNativeObjective,objectiveX=true,.212
 C_QuestLog.GetNextWaypointForMap=function(q,m)
- if q==A and m==1425 and hasNativeObjective then return .212,.541 end
+ if q==A and m==1425 and hasNativeObjective then return objectiveX,.541 end
 end
 open();flush()
 local _,browseCategory=find(w.result,A)
@@ -337,6 +337,34 @@ assert(w.art.destination and w.art.destination.map==1425 and w.art.destination.x
  "selected held quest with a native objective must show its exact objective on the internal map")
 assert(w.objectives.start:GetText():find("Objective",1,true) and w.mapButton.map==1425)
 click(w.mapButton);assert(openToMap==1425)
+local function hidden()
+ assert(not w.selectedQuest and not w.art.destination and not w.art.pin:IsShown()
+  and not w.mapButton.quest and not w.objectives.start:IsShown(),
+  "filtered quest must expose no active detail, pin or direct Map action")
+end
+local function restored()
+ assert(w.selectedQuest==A and w.renderedPlaceID==browseCategory.id and w.objectives.title:GetText()=="Rhapsody's Tale"
+  and w.art.destination and w.art.destination.map==1425 and w.art.pin:IsShown(),
+  "clearing a temporary Browse filter must restore the same still-valid quest and verified objective")
+end
+assert(browseRow(A).record.kind=="collect")
+click(w.badges[1]);hidden() -- Kill temporarily hides this collection objective.
+click(w.badges[1]);restored()
+w.inQuestLog:SetChecked(true);click(w.inQuestLog);hidden()
+objectiveX=.219;event("QUEST_LOG_UPDATE");hidden()
+w.inQuestLog:SetChecked(false);click(w.inQuestLog);restored()
+assert(w.art.destination.x==.219,"unhiding must use fresh native evidence, not the old selected coordinates")
+w.search:SetText("Westfall");hidden()
+w.search:SetText("");restored()
+click(w.partyChoice);click(w.group[3]);flush()
+assert(w.result.size==3);restored()
+-- An explicit different area overrides the old remembered quest, unlike
+-- entering and clearing a temporary filter or changing the same party pace.
+w.search:SetText("Westfall")
+local otherArea
+for _,v in ipairs(w.areas)do if v:IsShown() and v.place and v.place.map==1436 then otherArea=v;break end end
+click(otherArea);w.search:SetText("");hidden()
+w.ShowJourneyAreaInBrowser(browseCategory);click(browseRow(A));restored()
 hasNativeObjective=false;event("QUEST_LOG_UPDATE")
 assert(w.selectedQuest==A and not w.art.destination and not w.art.pin:IsShown(),
  "native objective withdrawal must clear the old exact preview")
@@ -365,10 +393,12 @@ event("USER_WAYPOINT_UPDATED");event("SUPER_TRACKING_CHANGED")
 assert(mapQueries==phaseNavQueries and w.art.destination.map==1453,
  "cached held preview should not rescan POIs on navigation-only redraws")
 click(w.mapButton);assert(openToMap==1453 and pin==outboundPin)
+w.inQuestLog:SetChecked(true);click(w.inQuestLog);hidden()
 held={};offers={};event("QUEST_TURNED_IN",A)
+w.inQuestLog:SetChecked(false);click(w.inQuestLog)
 assert(not w.selectedQuest and not w.art.destination and not w.art.pin:IsShown(),
  "the selected marker retires when the quest is truly turned in")
 assert(pin==outboundPin and nativeWrites==0 and waypointWrites==0 and native==0)
 
 print(("MEASURE: %d native map queries per new census, before and after cross-zone discovery"):format(queries))
-print("PASS moved + leveled actual 1469 hand-in and independent character startup: exact local preview/rebuild, old ineligible quest withheld, remote retirement, unchanged Browse, and no ownership writes")
+print("PASS actual 1469 moved/reloaded hand-in, native pin safety, temporary Browse filters and party pace, fresh objective/map restoration, and genuine retirement")

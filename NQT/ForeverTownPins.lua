@@ -8222,6 +8222,8 @@ AT.ObservedQuestTurnIns={
 -- Drakk Stonehand: independently corroborated by Forever Tavern.
 -- Published map points are approximate. Faction and trainer specialty are explicit.
 AT.TownServiceData={
+ -- Felwood, Emerald Sanctuary: neutral Forever artisan Alchemy trainer.
+ {map=1448,id=259585,name="Master Mycologist Shurome",role="profession",x=0.515,y=0.820,faction=0,group="Alchemy"},
  -- Thunder Bluff: staffed barber and Darkspear Islands battlemaster on Hunter Rise.
  {map=1456,id=277055,name="Edine Sharphorn",role="barber",x=0.355,y=0.542,faction=2,city=1456},
  {map=1456,id=263647,name="Borook Gallfist",role="battlemaster",x=0.572,y=0.768,faction=2,city=1456},

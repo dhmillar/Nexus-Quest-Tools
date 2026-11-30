@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.545 - 2026-11-30
+
+- Preserve Level Guide Browse selections, correct an exact Silverpine objective route, and add four quest portraits and the Emerald Sanctuary Alchemy trainer.
+
 ## 1.5.544 - 2026-11-30
 
 - Clear only Journey-owned dungeon pickup routes when opting out, restore a verified Draenethyst Crystals outbound walk and correct the Venom Bottles starter hint.

@@ -250,11 +250,17 @@ local function objective(quest,id,guide)
     local q=C_QuestLog
     if not stitch and not mapWise and q and q.GetNextWaypointForMap then
         local x,y=call(q.GetNextWaypointForMap,quest,id)
-        if fraction(x,y) then return x,y,id,nil,{map=id,x=x,y=y} end
+        if fraction(x,y) and (not AT.IsCompletedNativeQuestObjectivePoint
+            or call(AT.IsCompletedNativeQuestObjectivePoint,quest,id,x,y)~=true) then
+            return x,y,id,nil,{map=id,x=x,y=y}
+        end
     end
     if not stitch and not mapWise and AT.GetNativeQuestRoutePointForMap then
         local x,y=AT.GetNativeQuestRoutePointForMap(quest,id)
-        if fraction(x,y) then return x,y,id,nil,{map=id,x=x,y=y} end
+        if fraction(x,y) and (not AT.IsCompletedNativeQuestObjectivePoint
+            or call(AT.IsCompletedNativeQuestObjectivePoint,quest,id,x,y)~=true) then
+            return x,y,id,nil,{map=id,x=x,y=y}
+        end
     end
     if AT.GetQuestRouteDisplayPoint or AT.GetFocusedQuestRoutePoint then
         local qid,m,x,y

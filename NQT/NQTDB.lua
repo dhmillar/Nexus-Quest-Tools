@@ -9675,3 +9675,12 @@ db.Q1WitnessOrigins=db.Q1WitnessOrigins or {}
 db.Q1WitnessOrigins[2778]=db.Q1WitnessOrigins[2778] or {}
 table.insert(db.Q1WitnessOrigins[2778],{1435,-10099.5,-2821.5,22.091814041137695,-10105.47263681592,-2821.890547263682,{{-10098.958333333336,-2821.875},{-10098.958333333336,-2819.791666666668},{-10101.041666666668,-2819.791666666668},{-10103.125,-2819.791666666668},{-10103.125,-2821.875},{-10105.208333333336,-2821.875}},[9]="Horde"})
 end
+
+do
+local _,AT=...
+-- Independently observed quest item loot and exact corpse XY, 70425.
+-- This row never creates a point; it only invalidates a stale quest POI.
+AT.NQTDB.ExactCompletedNativeObjectivePins={
+ [423]={1421,.4429,.3165,3157,3,3156,6,"Horde"},
+}
+end

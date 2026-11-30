@@ -1527,6 +1527,33 @@ local function liveQuestMonster(id,map,ctx)
     end
 end
 
+-- Suppression is an exact objective-phase exception, not a general nearest-POI heuristic.
+-- The same check protects route targets, direct bearings and the displayed quest destination.
+function AT.IsCompletedNativeQuestObjectivePoint(quest,map,x,y)
+    local db=AT.NQTDB
+    local pin=db and db.ExactCompletedNativeObjectivePins and db.ExactCompletedNativeObjectivePins[quest]
+    if not pin or map~=pin[1] or not xyValid(x,y)
+        or math.abs(x-pin[2])>.001 or math.abs(y-pin[3])>.001
+        or call(Q.IsOnQuest,quest)~=true
+        or call(Q.ReadyForTurnIn,quest)==true then return false end
+    local side=call(UnitFactionGroup,"player")
+    if not ordinary(side) or side~=pin[8] then return false end
+    local live=call(Q.GetQuestObjectives,quest)
+    if not isType(live,"table") or #live~=2 then return false end
+    local finished,pending=0,0
+    for _,o in ipairs(live) do
+        if field(o,"type")=="item" and validID(field(o,"itemID")) then
+            local entity,bad=liveObjectiveID(quest,o,"item")
+            local count,done=field(o,"numRequired"),field(o,"finished")
+            if not bad and entity==pin[4] and count==pin[5] and done==true then finished=finished+1 end
+            if not bad and entity==pin[6] and count==pin[7] and done==false then pending=pending+1 end
+        end
+    end
+    if finished~=1 or pending~=1 then return false end
+    local world,X,Y=worldPosition(map,x,y)
+    local w,P,Q=worldPosition(pin[1],pin[2],pin[3])
+    return world~=nil and w==world and (X-P)^2+(Y-Q)^2<=.25^2
+end
 function AT.GetFocusedQuestRouteTargets(mapID)
     local id,source = AT.GetQuestNavigationID()
     if not id then return end
@@ -1630,18 +1657,21 @@ function AT.GetFocusedQuestRouteTargets(mapID)
         end
         return id,targets,backups
     end
+    local function captureNative(x,y,m)
+        if not AT.IsCompletedNativeQuestObjectivePoint(id,m or mapID,x,y) then capture(x,y,m) end
+    end
     if AT.GetNativeQuestRoutePointForMap then
         local nx,ny=call(AT.GetNativeQuestRoutePointForMap,id,mapID)
-        capture(nx,ny)
+        captureNative(nx,ny)
     end
     local ox,oy=call(Q.GetNextWaypointForMap,id,mapID)
-    capture(ox,oy)
+    captureNative(ox,oy)
     local waypointMap, x, y = call(Q.GetNextWaypoint, id)
-    if validID(waypointMap) then capture(x,y,waypointMap) end
+    if validID(waypointMap) then captureNative(x,y,waypointMap) end
     for _, poi in ipairs(ctx.points or {}) do
         if field(poi,"questID")==id and pointOnQuestMap(poi,mapID)
             and field(poi,"isQuestStart")~=true and field(poi,"inProgress")~=false then
-            capture(field(poi,"x"),field(poi,"y"))
+            captureNative(field(poi,"x"),field(poi,"y"))
         end
     end
     local into=#targets==0 and targets or backups
@@ -1707,19 +1737,21 @@ function AT.GetFocusedQuestRoutePoint()
     local waypointMap, waypointX, waypointY = call(Q.GetNextWaypoint, focus)
     if ctx then
         local x, y = call(Q.GetNextWaypointForMap, focus, ctx.id)
-        if xyValid(x, y) then return focus, ctx.id, x, y end
-        if waypointMap == ctx.id and xyValid(waypointX, waypointY) then
+        if xyValid(x, y) and not AT.IsCompletedNativeQuestObjectivePoint(focus,ctx.id,x,y) then return focus, ctx.id, x, y end
+        if waypointMap == ctx.id and xyValid(waypointX, waypointY)
+            and not AT.IsCompletedNativeQuestObjectivePoint(focus,waypointMap,waypointX,waypointY) then
             return focus, ctx.id, waypointX, waypointY
         end
         for _, poi in ipairs(ctx.points or {}) do
             if field(poi, "questID") == focus and pointOnQuestMap(poi,ctx.id)
                 and field(poi,"isQuestStart")~=true and field(poi,"inProgress")~=false then
                 x, y = field(poi, "x"), field(poi, "y")
-                if xyValid(x, y) then return focus, ctx.id, x, y end
+                if xyValid(x, y) and not AT.IsCompletedNativeQuestObjectivePoint(focus,ctx.id,x,y) then return focus, ctx.id, x, y end
             end
         end
     end
     if validID(waypointMap) and xyValid(waypointX, waypointY)
+        and not AT.IsCompletedNativeQuestObjectivePoint(focus,waypointMap,waypointX,waypointY)
         and (source~="nearby" and source~="watched" or ctx and zoneID(waypointMap)~=nil and zoneID(waypointMap)==zoneID(ctx.id)) then
         return focus, waypointMap, waypointX, waypointY
     end

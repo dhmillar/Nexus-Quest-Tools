@@ -1686,6 +1686,15 @@ local function openMap(map)
     return false
 end
 local render,refreshGuideNavigation
+local function selectGuideQuest(w,q)
+    w.selectedQuest=q.id
+    if w:IsShown() and w.mode~="forYou" and w.renderedPlaceID
+        and not (w.batchView and w.batchView:IsShown()) then
+        w.selection=w.renderedPlaceID
+        w.browseQuest={id=q.id,place=w.selection,owner=AT.char,
+            held=q.held==true,confirmed=q.confirmed==true}
+    end
+end
 local function sameWaypoint(giver)
     local waypoint=safe(M and M.GetUserWaypoint)
     local pos=field(waypoint,"position")
@@ -1792,7 +1801,7 @@ local function trackHeld(q,allowAuto)
     if state=="active" then return true,"active" end
     if state~="available" then return false,state end
     local success=safe(AT.FocusQuestFromWorldMap,q.id)==true
-    if success and guide then guide.selectedQuest=q.id end
+    if success and guide then selectGuideQuest(guide,q) end
     if render then render() end
     return success,success and "active" or "unavailable"
 end
@@ -1966,7 +1975,7 @@ function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
     if g.pickup then
         trackedGiver={id=q.id,pickup=true}
         if guide then
-            guide.selectedQuest=q.id
+            selectGuideQuest(guide,q)
             guide.art.pinKey=nil
             guide.art.zoom=1
         end
@@ -2354,6 +2363,27 @@ function AT.GetLevelGuideActionText(q)
     if not q.confirmed then return "Recorded lead: confirm availability in game." end
 end
 
+-- Filters are a view, not a new quest selection. Keep only the explicit
+-- area/quest pair, and retire it if fresh gameplay evidence invalidates it.
+local function rememberedBrowseQuest(w,result)
+    local choice=w.browseQuest
+    if not choice then return end
+    if choice.owner==AT.char then
+        for _,p in ipairs(result.places) do
+            if p.id==choice.place then
+                for _,q in ipairs(p.quests) do
+                    if q.id==choice.id and (not choice.held or q.held)
+                        and (not choice.confirmed or q.confirmed) then
+                        choice.held,choice.confirmed=q.held==true,q.confirmed==true
+                        return choice
+                    end
+                end
+                break
+            end
+        end
+    end
+    w.browseQuest,w.selectedQuest=nil,nil
+end
 local function currentQuestView(p,mode,hideHeld)
     local out={}
     for _,q in ipairs(p.quests) do
@@ -2469,6 +2499,7 @@ render=function()
     if w.batchTab then active(w.batchTab,false) end
     for mode,b in pairs(w.tabs) do active(b,mode==w.mode) end
     local manual=w.mode~="forYou"
+    local browseChoice=manual and rememberedBrowseQuest(w,result)
     for _,f in ipairs(w.filters) do f:SetShown(manual) end
     local entries=AT.FilterLevelGuide(result,w.mode,w.search:GetText(),tonumber(w.low:GetText()),tonumber(w.high:GetText()))
     local views,visibleScores,originalOrder,tabsByPlace,summaries={},{},{},{},{}
@@ -2532,15 +2563,21 @@ render=function()
     local list=chosen and views[chosen.id] or {}
     local total,offers,turnIns,recorded=0,0,0,0
     local mix={kill=0,collect=0,mixed=0,other=0}
-    local selectedQuest
-    for _,q in ipairs(list) do
+    local selectedQuest,selectedIndex
+    local wanted=w.selectedQuest
+    if browseChoice then wanted=chosen and chosen.id==browseChoice.place and browseChoice.id or nil end
+    for i,q in ipairs(list) do
         total=total+1
         if q.status=="Pick up" then offers=offers+1 elseif not q.confirmed then recorded=recorded+1 end
         if q.status=="Turn in" then turnIns=turnIns+1 end
-        if q.id==w.selectedQuest then selectedQuest=q end
+        if q.id==wanted then selectedQuest,selectedIndex=q,i end
     end
+    if browseChoice and selectedQuest and w.selectedQuest~=selectedQuest.id
+        and (selectedIndex<w.questOffset or selectedIndex>=w.questOffset+questLimit) then
+        w.questOffset=selectedIndex
+    end
+    w.selectedQuest=selectedQuest and selectedQuest.id or nil
     for _,q in ipairs(chosen and tabsByPlace[chosen.id] or {}) do if q.confirmed then mix[q.kind]=mix[q.kind]+1 end end
-    if not selectedQuest then w.selectedQuest=nil end
     local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ("%d confirmed matches"):format(total-recorded)
         or ("%d confirmed quests"):format(total-recorded)) or ""
     if chosen and chosen.kind=="dungeon" then
@@ -2859,7 +2896,7 @@ local function buildWindow()
         local mode=d[1]
         w.tabs[mode]=button(canvas,d[2],d[3],21,offset,-59,function()
             if w.batchView then w.batchView:Hide() end
-            w.mode,w.areaOffset,w.questOffset,w.selection,w.selectedQuest=mode,1,1,nil,nil
+            w.mode,w.areaOffset,w.questOffset,w.selection,w.selectedQuest,w.browseQuest=mode,1,1,nil,nil,nil
             if w.partyMenu then w.partyMenu:Hide() end
             w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
             if w.layout then w.layout() end
@@ -2892,7 +2929,7 @@ local function buildWindow()
         w.batch=true
         w.search:SetText("");w.low:SetText("1");w.high:SetText("60")
         w.batch=previousBatch
-        w.areaOffset,w.questOffset,w.selection,w.selectedQuest,w.followSelection=1,1,place.id,nil,true
+        w.areaOffset,w.questOffset,w.selection,w.selectedQuest,w.browseQuest,w.followSelection=1,1,place.id,nil,nil,true
         if w.layout then w.layout() end
         render()
     end
@@ -2960,7 +2997,10 @@ local function buildWindow()
         w.group[i]=button(menu,n,70,21,2,-2-(i-1)*22,function()
             menu:Hide();w.size=size
             if AT.char then AT.char.levelGuidePartySize=size end
-            w.areaOffset,w.questOffset,w.selection,w.selectedQuest=1,1,nil,nil;queueRefresh(true)
+            if w.mode=="forYou" or not w.selection then
+                w.areaOffset,w.questOffset,w.selection,w.selectedQuest=1,1,nil,nil
+            end
+            queueRefresh(true)
         end)
     end
     local rule=rect(canvas,nil,{.31,.25,.18,1},17,-114,836,1);w.filterRule=rule
@@ -2972,7 +3012,8 @@ local function buildWindow()
     w.high=rangeEntry(canvas,395,-85,34,2,true)
     local filterChange=function()
         if w.batch then return end
-        w.areaOffset,w.questOffset,w.selection=1,1,nil
+        local choice=w.browseQuest
+        w.areaOffset,w.questOffset,w.selection,w.followSelection=1,1,choice and choice.place,choice~=nil
         render()
     end
     for _,e in ipairs({w.search,w.low,w.high}) do e:SetScript("OnTextChanged",filterChange) end
@@ -3019,7 +3060,7 @@ local function buildWindow()
     for i,meta in ipairs(badges) do
         local kind=meta[1]
         local tile=button(hero,"",74,24,16+(i-1)*79,-113,function()
-            w.selection=w.renderedPlaceID or w.selection
+            w.selection=w.browseQuest and w.browseQuest.place or w.renderedPlaceID or w.selection
             w.questKind=w.questKind~=kind and kind or nil
             w.questOffset=1
             render()
@@ -3176,7 +3217,7 @@ local function buildWindow()
     for i=1,60 do
         local row=button(canvas,"",286,32,17,-342-(i-1)*34,function(self)
             if not self.place then return end
-            menu:Hide();w.selection=self.place.id;w.questOffset=1;w.selectedQuest=nil;render()
+            menu:Hide();w.selection=self.place.id;w.questOffset=1;w.selectedQuest,w.browseQuest=nil,nil;render()
         end)
         row.index=label(row,"GameFontHighlightSmall","",palette.gold);row.index:SetPoint("LEFT",8,0)
         row.name=label(row,"GameFontHighlight","");row.name:SetPoint("TOPLEFT",30,-4);row.name:SetWidth(247);row.name:SetWordWrap(false)
@@ -3210,7 +3251,7 @@ local function buildWindow()
         row:EnableMouse(true);row:RegisterForClicks("LeftButtonUp")
         row:SetScript("OnClick",function(self)
             if not self.record then return end
-            menu:Hide();w.selectedQuest=self.record.id;render()
+            menu:Hide();selectGuideQuest(w,self.record);render()
         end)
         row:SetScript("OnEnter",function(self)
             local q=self.record
