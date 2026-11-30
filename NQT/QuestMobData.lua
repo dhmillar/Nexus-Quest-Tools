@@ -10719,6 +10719,16 @@ AT.ObservedQuestCorpseSources={
  -- Verified Forever 71139 creature/item tags for this exact An Earnest Proposition variant.
  -- https://www.wowhead.com/forever/item=22381/silithus-venom-sample
  [97411]={[22381]={11735,11738,11739}},
+ -- Exact 71139 Horde class variants requiring Silithus Venom Samples.
+ -- https://www.wowhead.com/forever/item=22381/silithus-venom-sample
+ [84155]={[22381]={11735,11738,11739}},
+ [84156]={[22381]={11735,11738,11739}},
+ [84157]={[22381]={11735,11738,11739}},
+ [84158]={[22381]={11735,11738,11739}},
+ [84159]={[22381]={11735,11738,11739}},
+ [84160]={[22381]={11735,11738,11739}},
+ [84161]={[22381]={11735,11738,11739}},
+ [84162]={[22381]={11735,11738,11739}},
  -- Four individual hearts from the native Goaz Stone encounter, not generic golems.
  -- https://www.wowhead.com/forever/quest=98310/gleaning-our-future
  [98310]={[280395]={271338},[280396]={271460},[280397]={271462},[280398]={271458}},

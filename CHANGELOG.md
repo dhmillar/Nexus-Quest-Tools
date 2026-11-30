@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.595 - 2026-11-30
+
+- Restore verified Teldrassil pins and eighteen Centaur Bracers cases, add Messana mining and exact model coverage for eight Horde Silithus Venom Sample quest variants.
+
 ## 1.5.594 - 2026-11-30
 
 - Use Forever exact native XP for held and confirmed pickup quests; restore Barrens pins and Southsea Freebooters routes, add Valanaar Pet Trainer and Winterspring blood sample portraits.

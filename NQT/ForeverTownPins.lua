@@ -9614,6 +9614,7 @@ AT.TownServiceData={
  {map=2521,id=257008,name="Baelann Swiftcurrent",role="vendor",x=0.6325,y=0.7581,faction=0},
  {map=2521,id=257018,name="Naleeia Tattermend",role="profession",x=0.4309,y=0.4629,faction=0,group="First Aid"},
  {map=2521,id=257019,name="Nyassa Swiftdraught",role="profession",x=0.4372,y=0.4347,faction=0,group="Alchemy"},
+ {map=2521,id=257022,name="Messana Crestwind",role="profession",x=0.4477,y=0.4456,faction=2,group="Mining"},
  {map=2521,id=257021,name="Halassa Fernbreeze",role="profession",x=0.4301,y=0.4355,faction=0,group="Herbalism"},
  {map=2521,id=257024,name="Mendalass Tattermend",role="profession",x=0.4325,y=0.4341,faction=0,group="Skinning"},
  {map=2521,id=257037,name="Zelena Favorbreeze",role="auction",x=0.5785,y=0.771,faction=0},
