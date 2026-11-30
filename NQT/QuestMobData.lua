@@ -10885,6 +10885,9 @@ AT.ObservedQuestCorpseSources={
  [958]={[5360]={2176,2177,2178}},
  [959]={[5334]={3655}},
  [963]={[5382]={3667}},
+ -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
+ -- https://www.wowhead.com/forever/item=9472/hexxs-key
+ [2994]={[9472]={7995}},
  [983]={[5385]={2231,2234}},
  [1001]={[5412]={2185}},
  [1002]={[5413]={2069,2070}},
@@ -10993,6 +10996,9 @@ AT.ObservedQuestCorpseSources={
  [79362]={[281146]={531}},
  [79366]={[212792]={216474}},
  [79677]={[213526]={2347}},
+ -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
+ -- https://www.wowhead.com/forever/item=20404/encrypted-twilight-text
+ [8318]={[20404]={11881}},
  [82084]={[221359]={2927},[221361]={5245,5246}},
  [86576]={[277936]={4022,4023,4024,4025,4026,4027}},
  [86577]={[277958]={8956,8958},[277959]={8959,8960,8961}},

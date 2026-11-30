@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.546 - 2026-11-30
+
+- Keep verified Journey chains on track after a mid-chain first open, add two verified Stonetalon pin crossings, and restore two quest portraits and the Ratchet Engineering trainer.
+
 ## 1.5.545 - 2026-11-30
 
 - Preserve Level Guide Browse selections, correct an exact Silverpine objective route, and add four quest portraits and the Emerald Sanctuary Alchemy trainer.

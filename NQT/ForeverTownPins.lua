@@ -8452,6 +8452,7 @@ AT.TownServiceData={
  {map=1412,id=267331,name="Vartha Rockmane",role="profession",x=0.4433,y=0.7828,faction=2,group="Mining"},
  {map=1412,id=267331,name="Vartha Rockmane",role="vendor",x=0.4433,y=0.7828,faction=2},
  {map=1412,id=658827,name="Mailbox",role="mailbox",x=0.3389,y=0.2194,faction=0,object=true},
+ {map=1413,id=3494,name="Tinkerwiz",role="profession",x=0.627,y=0.363,faction=0,group="Engineering"},
  {map=1413,id=3479,name="Nargal Deatheye",role="repair",x=0.5122,y=0.2919,faction=2},
  {map=1413,id=3479,name="Nargal Deatheye",role="vendor",x=0.5122,y=0.2919,faction=2,group="Weapons"},
  {map=1413,id=3480,name="Moorane Hearthgrain",role="food",x=0.5233,y=0.3055,faction=2},

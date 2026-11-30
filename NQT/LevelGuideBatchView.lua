@@ -360,7 +360,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 p.quests[#p.quests+1]=source.q
                 evidence[q]={completed=f.turnedIn,offer=source.offer,eligible=f.eligible}
             end
-            local r=read(AT.BuildJourneyRecommendations,{places=localPlaces}, {
+            local r=read(AT.BuildJourneyRecommendations,{places=localPlaces,completed=w.result and w.result.completed}, {
                 zoneID=map,dungeons=dungeon,freeSlots=questlogSlots(C_QuestLog),
                 faction=read(UnitFactionGroup,"player"),level=w.result and w.result.level,
                 strategy=w.journeyStrategy,signals=evidence,limit=CAP,

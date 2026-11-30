@@ -118,10 +118,16 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
   local authored=S.GetProfile(world,faction,level)
   if authored then
    local live={}
+   -- A turned-in predecessor is deliberately absent from the current
+   -- actions. Retain only positive census facts for this exact sequence;
+   -- neither history nor an authored node is current pickup evidence.
+   local history=type(snapshot.completed)=="table" and snapshot.completed
    for _,node in ipairs(authored.nodes) do
     local r=rowsByQuest[node.id]
     local signal=signals[node.id]
+    local observed=history and history[node.id]
     local complete=type(signal)=="table" and signal.completed==true
+      or (not issecretvalue or not issecretvalue(observed)) and observed==true
     live[node.id]={turnedIn=complete,held=r and r.actionable and r.evidence=="quest_log" or false,
       eligible=r and r.actionable and r.action=="pick_up" or nil,
       prerequisite=r and r.actionable and r.evidence=="live_offer" or nil}

@@ -226,3 +226,73 @@ assert(getLine():find("Shhh! We're Hunting Kobolds",1,true) and row(B).record.gi
 assert(not j.trackNext:IsShown() and j.mapNext:IsShown())
 noWrites()
 print("PASS Northshire finished saved path -> verified Tordrin offer, with capacity controls, no implicit route or membership, explicit rebuild preserves the existing skip")
+
+-- A player often opens Journey midway through an authored hub itinerary,
+-- not at its first quest. The completed predecessor won't be in the current
+-- recommendation rows at all; its ordinary server history is still fact.
+local FAR,INITIAL,NEXT,AFTER=2548,95603,95613,95615
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5450",FAR,38
+maps[FAR]={name="Riverglades",mapType=3}
+C_Map.GetAreaInfo=function(id)if id==16591 then return "Riverglades" end end
+C_QuestLog.GetQuestUiMapID=function()return FAR end
+C_QuestLog.GetAllCompletedQuestIDs=function()return {INITIAL} end
+C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+function GetLocale()return "enUS"end
+local function rowlandOffer(q)
+ local g=assert(AT.LevelGuideQuestGivers[q][1])
+ assert(g[1]==FAR and g[5]==262031 and g[6]=="Sister Rowland")
+ return {questID=q,isQuestStart=true,startMapID=FAR,x=g[2],y=g[3],questGiverName=g[6]}
+end
+assert(AT.NQTDB.RecordedStartPrerequisites[NEXT][1]==INITIAL and AT.NQTDB.RecordedStartPrerequisites[AFTER][1]==NEXT)
+held,offers,objectives={},{},{}
+offers[FAR]={rowlandOffer(NEXT)}
+pin={uiMapID=FAR,position={GetXY=function()return .62,.81 end}}
+local foreign=pin
+open();flush()
+assert(j.nextQuest==NEXT and row(NEXT).info.status=="pick_up" and not row(INITIAL))
+button(j.start)
+local context=saved()
+assert(#context.ids==2 and context.ids[1]==NEXT and context.ids[2]==AFTER and row(AFTER) and not row(AFTER).info.actionable,
+ "opening midway through a verified hub chain must retain its honest authored follow-up preview")
+assert(not row(AFTER).track:IsShown() and not row(AFTER).map:IsShown())
+AT.ToggleLevelGuide();assert(loadfile("NQT/LevelGuide.lua"))("NQT",AT);open();flush()
+assert(j.resume:IsShown() and not j.nextQuest and not row(AFTER).info.actionable)
+button(j.resume)
+assert(j.nextQuest==NEXT and saved().batch==context.batch and #saved().ids==2)
+-- A wrong/stale native map pin for the follow-up cannot bypass the exact
+-- recorded predecessor, merely because the step was in the saved plan.
+offers[FAR][2]=rowlandOffer(AFTER);event("QUEST_POI_UPDATE")
+assert(not row(AFTER).info.actionable and not row(AFTER).track:IsShown())
+held={real(NEXT,false)};offers[FAR]={}
+objectives[NEXT]={{type="item",itemID=17028,numFulfilled=2,numRequired=5,text="Candle: 2/5",finished=false}}
+event("QUEST_ACCEPTED",NEXT)
+assert(j.nextQuest==NEXT and j.nextStatus=="objectives" and not row(AFTER).info.actionable)
+held[1].isComplete=1;event("QUEST_LOG_UPDATE")
+assert(j.nextQuest==NEXT and j.nextStatus=="turn_in")
+held={};event("QUEST_TURNED_IN",NEXT)
+assert(not j.nextQuest and row(NEXT).info.status=="turned_in" and not row(AFTER).info.actionable,
+ "recorded follow-up without a genuine current offer must still not be an actionable pickup")
+offers[FAR]={rowlandOffer(AFTER)}
+local same=saved();event("QUEST_POI_UPDATE")
+assert(j.nextQuest==AFTER and j.nextStatus=="pick_up" and row(AFTER).info.actionable and saved()==same,
+ "after the exact predecessor turns in, a real freshly offered follow-up should become Next Action without Rebuild")
+assert(not j.trackNext:IsShown() and j.mapNext:IsShown() and pin==foreign)
+noWrites()
+-- Two unrelated first opens cannot borrow the previous character's plan
+-- or turn-ins, even if a map exposes stale pins for both exact chain IDs.
+AT.ToggleLevelGuide();AT.char={};guid="Player-123-5451"
+C_QuestLog.GetAllCompletedQuestIDs=function()return {} end
+offers[FAR]={rowlandOffer(NEXT),rowlandOffer(AFTER)}
+open();flush()
+assert(not j.nextQuest and not j.start:IsShown() and not AT.char.levelGuideBatchPilotRecords,
+ "unknown completion on a cold first open must not create an active or speculative plan")
+AT.ToggleLevelGuide();AT.char={};guid="Player-123-5452"
+function UnitFactionGroup()return "Horde"end
+function UnitRace()return "Orc","Orc",2 end
+C_QuestLog.GetAllCompletedQuestIDs=function()return {INITIAL} end
+open();flush()
+assert(not j.nextQuest and not j.start:IsShown() and not AT.char.levelGuideBatchPilotRecords,
+ "verified history does not make a wrong-faction map offer eligible")
+noWrites()
+print("PASS actual Farholde 95603→95613→95615 midway first-open, saved preview, resume, strict early-offer rejection, authentic no-Rebuild follow-up, cold and faction guards")

@@ -1,0 +1,16 @@
+# Blueprint progress: 1.5.546
+
+## Confirmed roster fixes
+- Quest 8318, Secret Communication: exact Forever 71139 typed objective 381817, item 20404 (10), mob Twilight Geolord 11881 and native display 11819. The drop-source interaction is available without Questie. No sibling-repeatable or other item match. The published count of 14/513 does not establish an eligible-player denominator; no percentage added.
+- Of 54 present-day Silithus/Un'Goro typed item slots in this sample, 31 had named mobile sources, three used objects, and 20 were in other or unresolved groups. This adds one source. Six other published positive name-only rows lacked independently verified display in the current reference; three aggregated older-build rows held.
+- Tinkerwiz 3494: verified neutral Engineering trainer at 62.7,36.3 on Barrens chart 1413 in Ratchet. Verified real Nearby and Search All, both factions, child chart fallback, and exact waypoint. Engineering only, not Herbalism or Mining. Current identity and location: https://outof.games/realms/forever/npc/3494-tinkerwiz/ ; independent service reference https://theforeverguides.com/professions/crafting-trainers/ .
+
+## Routing and service audit checkpoints
+- Verified three known Aerie Peak class trainers via the actual Nearby panel and Search All in nine cases including signed, unequal chart axes and child map fallback. No role failure reproduced in these controls; an unknown live position or unrecorded NPC is not ruled out.
+- Existing release already serves 80 faction/direction cases across 20 exact low-road Dustwallow pairs, both map surfaces. Independent strict checks at the same locations passed. No flooded interior coverage claimed. The nearby unsupported boundary pairs remain held.
+- Exact East Hinterlands local ridge showed paths on both maps across faction and direction. The separate island-like pocket to the mainland still has no independently connected dry path. Tanaris–Un'Goro tested relay remains good in both directions; cave/no-safe-path controls stay silent.
+
+## Journey and verified exact terrain
+- Farholde's authored sequence 95603 / 95613 / 95615 now retains positively known predecessor history on a mid-chain first open. The authored follow-up is a non-actionable preview until an actual fresh offer is verified after the live predecessor turns in. Restores on Resume without rebuilding or taking over native pins. No extra queries or XP assumptions. Tests cover wrong faction, cold history and stale offers.
+- Two exact Stonetalon 1442 map pin pairs over the 12405 / 5422 seam, previously blank, now render on both maps in all eight directional/faction combinations. Runtime 21.622 and 35.021 yards, to the original pin. Four signed reciprocal fine traversals are 20.118 and 33.124 yards; no wall, model, wet, or other floor data admitted. Independent floor, shifted pin, instance and nearby unsupported shelf controls remain blank. See the linked compact proof.
+- Quest 2994 Saving Sharpbeak: exact objective 477640 and key 9472 now link to Vile Priestess Hexx 7995 (display 7121), not to the separate cage objective 382233. Party/Progressive loot counts cannot establish a per-player eligible rate, so no rate added. The sample of 70 western typed item rows now has 36 verified named mobile bindings, with object/unresolved cases kept distinct.
