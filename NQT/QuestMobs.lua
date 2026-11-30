@@ -326,6 +326,12 @@ local reportSources={[99141]={
     {383641,16764,"warsong scout update",12862},
     {383642,16763,"warsong runner update",12863},
     {383643,16765,"warsong outrider update",12864},
+},[93176]={
+    -- Current Forever objective cache (Efficient Games, CC BY 4.0) and
+    -- observed capture: https://www.wowhead.com/forever/quest=93176/my-little-friends
+    {466283,213566,"arbor tarantula specimen",217588,"capture"},
+    {466284,213568,"hay weevil specimen",217589,"capture"},
+    {466285,213567,"flesh picker specimen",217590,"capture"},
 }}
 function AT.HasQuestDialogueItems(qid) return pos(qid) and reportSources[qid]~=nil end
 local function reportNPC(qid,objective,label)
@@ -345,9 +351,10 @@ local function reportNPC(qid,objective,label)
                 matches=true
             end
         end
-        if matches and not mismatch and (not namedItem or namedItem==r[2]) then
+        if matches and not mismatch and (not namedItem or namedItem==r[2])
+            and (r[5]~="capture" or cleaned==r[3]) then
             local npc=mob(r[4])
-            if npc then return npc[1],r[4],npc[5],"exact" end
+            if npc then return npc[1],r[4],npc[5],r[5] or "exact" end
         end
     end
 end

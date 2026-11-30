@@ -310,7 +310,9 @@ activeWaypoint=nil
 giverRow.waypoint.scripts.OnClick()
 assert(waypointTracked and activeWaypoint.uiMapID==1436 and AT.GetLevelGuideRoutePoint()==101)
 g.scripts.OnEvent(g,"QUEST_ACCEPTED",5,101)
-assert(not activeWaypoint and not AT.GetLevelGuideRoutePoint() and g.art.pin.shown)
+-- The exact pickup is no longer available while the accepted log row
+-- synchronizes. The old giver marker clears; the zone map still opens.
+assert(not activeWaypoint and not AT.GetLevelGuideRoutePoint() and not g.art.pin.shown)
 g.mapButton.scripts.OnClick(g.mapButton)
 assert(openToMap==1436 and requests and WorldMapFrame.raised and g.strata=="LOW")
 WorldMapFrame:Hide();assert(g.strata=="FULLSCREEN_DIALOG")

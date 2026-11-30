@@ -653,6 +653,11 @@ local function chooseGiver(q,p,side,fallback)
     return pickup
 end
 local readyJourneyReference
+local acceptedOwner,acceptedStarts=nil,{}
+local function characterAcceptances()
+    if acceptedOwner~=AT.char then acceptedOwner,acceptedStarts=AT.char,{} end
+    return acceptedStarts
+end
 function AT.BuildLevelGuide(playerLevel,size)
     local reported=safe(UnitLevel,"player")
     local level=positive(playerLevel) and min(60,floor(playerLevel)) or positive(reported) and min(60,floor(reported)) or 1
@@ -837,6 +842,10 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
         end
     end
+    local accepted,pending=characterAcceptances(),{}
+    for q in pairs(accepted) do
+        if held[q] then accepted[q]=nil else pending[q]=true end
+    end
     for q in pairs(data) do candidates[q]=true end
     local function blocked(q)
         return safe(Q and Q.IsQuestDisabledForSession,q)==true
@@ -888,7 +897,11 @@ function AT.BuildLevelGuide(playerLevel,size)
             d=native and native[q]
         end
         local liveStart=live[q]
-        local gossipOffer=gossipOffers[q]
+        -- An accepted event is stronger than cached POIs and dialogue
+        -- lists until the matching held row is readable. A direct positive
+        -- native held answer also beats a stale map offer.
+        if accepted[q] or not h and liveStart and safe(Q and Q.IsOnQuest,q)==true then blockedStarts[q]=true end
+        local gossipOffer=not (h or blockedStarts[q]) and gossipOffers[q]
         local qLevel=h and h.level or gossipOffer and gossipOffer.level or d and d[2]
         if not positive(h and h.level) and not positive(gossipOffer and gossipOffer.level) and (h or liveStart) then
             local currentQuestLevel=safe(Q and Q.GetQuestDifficultyLevel,q)
@@ -1194,7 +1207,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         return a.name<b.name
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
-        completed=completed,historyLoaded=historyLoaded}
+        completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending}
 end
 
 
@@ -1794,6 +1807,7 @@ function AT.GetLevelGuideJourneyTrackState(q,status)
         if state~="available" and state~="active" then return state end
         return journeyDestination(q,status) and state or "unverified"
     elseif status=="pick_up" and type(q)=="table" and q.confirmed and not q.held and q.status=="Pick up" and positive(q.id) then
+        if characterAcceptances()[q.id] then return "unavailable" end
         local state=journeyNavigation(q,true)
         if state~="available" then return state end
         if trackedGiver then return trackedGiver.id==q.id and not trackedGiver.native and "active" or "other" end
@@ -1802,6 +1816,7 @@ function AT.GetLevelGuideJourneyTrackState(q,status)
 end
 function AT.ViewLevelGuideJourneyStep(q,status)
     if type(q)~="table" or not positive(q.id) then return false end
+    if not q.held and (characterAcceptances()[q.id] or logIdentity(q.id)) then return false end
     if completionFlag(q.id)==true or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id]==true then
         return false
     end
@@ -1860,6 +1875,7 @@ local function giverWaypointBlock()
     if M and type(M.SetUserWaypoint)=="function" and not known then return "unavailable" end
 end
 function AT.TrackLevelGuideGiver(q,localOnly)
+    if q and positive(q.id) and (characterAcceptances()[q.id] or logIdentity(q.id)) then return false end
     local g=q and q.status~="In log" and q.status~="Turn in" and q.giver
     if not g or g.displayOnly or not positive(g.map) or not validPoint(g.x,g.y) then return false end
     if InCombatLockdown and InCombatLockdown() then return false end
@@ -2740,6 +2756,15 @@ local function buildWindow()
         end)
         offset=offset+d[3]+5
     end
+    function w:RefreshJourneyEvidence()
+        local result=safe(AT.BuildLevelGuide,nil,self.size)
+        if type(result)~="table" then return false end
+        self.result=result
+        -- An explicit click just read the full census. Consume its older
+        -- queued redraw; subsequent events still enqueue fresh work.
+        refreshQueued=nil
+        return true
+    end
     if AT.CreateLevelGuideBatchView then
         w.batchView=AT.CreateLevelGuideBatchView(w,canvas,{fill=fill,label=label,button=button})
         if w.batchView then
@@ -3303,9 +3328,13 @@ local function buildWindow()
             if requestedItems[qid] then render() end
             return
         end
+        local acceptedID
+        if event=="QUEST_ACCEPTED" and plain(second) then acceptedID=second==nil and qid or second end
+        if positive(acceptedID) and acceptedID==floor(acceptedID) then characterAcceptances()[acceptedID]=true
+        elseif (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and positive(qid) then characterAcceptances()[qid]=nil end
         local tracking=trackedGiver
         if tracking and not settingWaypoint then
-            if (event=="QUEST_ACCEPTED" and ((positive(second) and second or qid)==tracking.id))
+            if (event=="QUEST_ACCEPTED" and acceptedID==tracking.id)
                 or (event=="QUEST_TURNED_IN" and qid==tracking.id) then stopGiver(true)
             elseif event=="USER_WAYPOINT_UPDATED" and tracking.native and not sameWaypoint(tracking) then stopGiver(false)
             elseif event=="SUPER_TRACKING_CHANGED" and not tracking.native then

@@ -1,0 +1,13 @@
+{
+  "baseline": "ad9b62e Nexus Quest Tools 1.5.538",
+  "cohort": "All three typed objective slots for My Little Friends (#93176) and bounded comparison against 30 custom provided items with instruction verbs (v523-item-candidate.cjs on .538).",
+  "before_after": {"capture_actors_and_portraits_before": 0, "capture_actors_and_portraits_after": 3},
+  "records": [[466283,213566,217588,117131],[466284,213568,217589,117132],[466285,213567,217590,5905]],
+  "sources": [
+    {"source": "Efficient Games 1.60.1.71139-quests.enUS.json", "license": "CC BY 4.0", "link": "https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139/quests.enUS.json", "role": "exact objective/item IDs, intended capture, and provided Entomology Starter Kit"},
+    {"source": "WoW Forever player observations", "link": "https://www.wowhead.com/forever/quest=93176/my-little-friends", "role":"visible required bug identities and net usage; observed live actor links to 217588/217589/217590; no synthesized coordinates"},
+    {"source":"Shipped QuestMobData.lua", "role":"all three exact actor model IDs, reused without new asset or claims"}
+  ],
+  "controls":["Different objective ID","Different item ID","Finished objective","Non-English locale","No attack macro on portrait click","No drop percentage"],
+  "do_not_add": ["Specimens are captured not corpse drops", "Entomology Starter Kit is a supplied container, not capture action", "Bug Catching Net #213562 needs a current exact item-to-spell ID to offer an independent click-to-use fallback; confirmed live use text is not a spell identifier", "#97185 Scryer #18746 already registered with live spell 23204, and #276785 is the supplied Danitha satchel, not that Scryer", "#93547 Bag of Thorn Seeds has no exact documented on-use link"]
+}

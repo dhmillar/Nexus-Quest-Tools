@@ -164,7 +164,7 @@ local w,f,ap
 local function bind()
  w=assert(env.NQTLevelGuide);f=assert(w.batchView);ap=assert(f.areaPicker)
 end
-local function event(e,id)w.scripts.OnEvent(w,e,id)end
+local function event(e,id,second)w.scripts.OnEvent(w,e,id,second)end
 local function rowView(q)
  for _,r in ipairs(f.rows)do if r:IsShown() and r.info and r.info.id==q then return r end end
 end
@@ -194,14 +194,59 @@ pin=nil;native=0
 event("USER_WAYPOINT_UPDATED");event("SUPER_TRACKING_CHANGED")
 flush();assert(f.trackNext:IsShown())
 local navigationQueries=mapQueries-before
+-- Native acceptance may precede its readable log row. While the native
+-- map still returns the former pickup pin, the old physical button must
+-- never recreate the giver route and Rebuild must retain the saved task.
+local talking=true
+GossipFrame={IsShown=function()return talking end}
+C_GossipInfo={GetAvailableQuests=function()
+ return {{questID=A,title="Southsea Shakedown",questLevel=45}}
+end}
+function UnitName(u)if talking and u=="npc" then return "Security Chief Bilgewhizzle" end end
+event("GOSSIP_SHOW");flush()
+assert(AT.LevelGuideQuestGivers[A][1][5]==7882 and rowView(A).record.giver.name=="Security Chief Bilgewhizzle")
+local beforeAcceptance=rowView(A).record
+local staleTrack=rowView(A).track
+assert(staleTrack:IsShown());click(staleTrack)
+assert(AT.GetLevelGuideRoutePoint()==A and writes==0,"explicit local Track must create only NQT's own route")
+talking=false;event("GOSSIP_CLOSED");event("QUEST_ACCEPTED",A)
+assert(AT.GetLevelGuideRoutePoint()==nil and #held==0,"event clears old route before enumeration catches up")
+local synchronous=mapQueries
+staleTrack.scripts.OnClick(staleTrack,"LeftButton")
+assert(AT.GetLevelGuideRoutePoint()==nil,"a stale clickable pickup must not recreate the giver route after native acceptance")
+assert(not AT.ViewLevelGuideJourneyStep(beforeAcceptance,"pick_up"),"stale Map cannot direct to the pre-acceptance giver")
+flush()
+assert(mapQueries-synchronous==chartCount,"click plus pending quest events must not scan the same map census twice")
+assert(f.nextQuest==B and rowView(A).info.status=="unknown" and not rowView(A).track:IsShown())
+local originalPin={uiMapID=1446,position={GetXY=function()return .54,.45 end}}
+pin=originalPin;event("USER_WAYPOINT_UPDATED");event("QUEST_POI_UPDATE")
+synchronous=mapQueries
+click(f.start);flush()
+local rebuilt=AT.char.levelGuideBatchPilotRecords[guid]
+assert(#rebuilt.ids==2 and rebuilt.ids[1]==B and rebuilt.ids[2]==A and rebuilt.map==1446,
+ "Rebuild must retain only the already-saved transitioning quest, not remove it or spend a pickup slot")
+assert(rowView(A).info.status=="unknown" and not rowView(A).track:IsShown() and f.nextQuest==B)
+assert(mapQueries-synchronous==chartCount and pin==originalPin and writes==0,
+ "fresh Rebuild consumes coalesced evidence without changing user pins")
+pin=nil;event("USER_WAYPOINT_UPDATED");flush()
 -- The normal lifecycle after a saved reload, through coalesced real events.
 held={row(A)};offers[1446]={offered(B)}
 local function kills(n,done)
  return {{type="monster",npcID=7855,numRequired=10,numFulfilled=n,text=("Southsea Pirate slain: %d/10"):format(n),finished=done}}
 end
 objectives[A]=kills(0,false)
-event("QUEST_ACCEPTED",A);event("QUEST_LOG_UPDATE");flush()
-assert(f.nextQuest==A and rowView(A).info.status=="objectives")
+talking=true;event("GOSSIP_SHOW");event("QUEST_LOG_UPDATE");flush()
+assert(f.nextQuest==A and rowView(A).info.status=="objectives" and not rowView(A).record.giver,
+ "the real held row restores objectives; still-open stale gossip must not attach a historical giver")
+assert(not AT.ViewLevelGuideJourneyStep(beforeAcceptance,"pick_up") and not AT.TrackLevelGuideGiver(beforeAcceptance,true),
+ "archived pickup records cannot bypass current held identity after the accept witness retires")
+talking=false;event("GOSSIP_CLOSED");flush()
+held={};offers[1446]={offered(A),offered(B)};event("QUEST_REMOVED",A);flush()
+assert(rowView(A).info.status=="pick_up" and rowView(A).track:IsShown(),
+ "real abandon makes the new native offer actionable again")
+event("QUEST_ACCEPTED",1,A) -- older event form with log row index, then quest ID
+assert(not AT.TrackLevelGuideGiver(beforeAcceptance,true),"legacy signal invalidates exactly its quest, not the log row index")
+held={row(A)};offers[1446]={offered(B)}
 objectives[A]=kills(9,false);event("QUEST_WATCH_UPDATE",A);flush()
 assert(rowView(A).record.kills==1 and rowView(A).info.status=="objectives")
 held[1].isComplete=1;objectives[A]=kills(10,true)
@@ -251,4 +296,4 @@ print(("MEASURE .519 cross-map fixture: %d native map reads per census; nav-only
 assert(navigationQueries==0,"pin/supertrack dirties route controls, not the entire map/quest census")
 assert(forcedQueries==chartCount,"force refresh must replace rather than duplicate a pending census")
 assert(artRenders==1,"one cross-map Browse click should paint once, not refresh per filter")
-print("PASS multi-zone saved lifecycle, read-only actual dungeon preview, calibrated census coalescing and one Browse render")
+print("PASS multi-zone saved lifecycle, actual pickup/accept race, same-zone Rebuild, abandon/reoffer, native pin ownership, read-only dungeon preview and coalescing")

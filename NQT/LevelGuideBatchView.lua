@@ -413,6 +413,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return state,{}
     end
     local function refreshEvidence()
+        if w.RefreshJourneyEvidence then return w:RefreshJourneyEvidence() end
         local result=read(AT.BuildLevelGuide,nil,w.size)
         if type(result)~="table" then return false end
         w.result=result
@@ -468,6 +469,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             stamp=id(stamp) and stamp or 0
             local name=("journey-%d-%d"):format(stamp,revision)
             if current then
+                -- Don't silently discard an already saved local task when
+                -- the client has reported acceptance but not its log row.
+                local pending=w.result and w.result.pendingAccepted
+                if pending and current.record.map==map then
+                    local retain={}
+                    for _,qid in ipairs(current.record.ids) do
+                        if pending[qid] and #retain<CAP then retain[#retain+1]=qid end
+                    end
+                    while #ids+#retain>CAP do ids[#ids]=nil end
+                    for _,qid in ipairs(retain) do ids[#ids+1]=qid end
+                end
                 updated=read(m.Rebuild,current,name,map,ids,dungeon)
             else updated=read(m.Create,key,name,map,ids,dungeon,w.journeyStrategy) end
         elseif not current then return

@@ -8222,6 +8222,8 @@ AT.ObservedQuestTurnIns={
 -- Drakk Stonehand: independently corroborated by Forever Tavern.
 -- Published map points are approximate. Faction and trainer specialty are explicit.
 AT.TownServiceData={
+ -- Darnassus staffed barber, live Forever service and current city chart.
+ {map=1457,id=277042,name="Teuren Vineshade",role="barber",x=0.589,y=0.502,faction=1,city=1457},
  -- Forever Elderwild, Mount Hyjal: Alliance innkeeper and repair service.
  {map=2482,id=258380,name="Caitir Flinthew",role="innkeeper",x=0.156,y=0.504,faction=1},
  {map=2482,id=265866,name="Trigg Ironhand",role="repair",x=0.156,y=0.506,faction=1},
@@ -9794,7 +9796,7 @@ AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=6735,name="Innkeeper Sael
 AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=6735,name="Innkeeper Saelienne",role="food",x=0.67,y=0.16,faction=1,city=1457}
 AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=6735,name="Innkeeper Saelienne",role="vendor",x=0.67,y=0.16,faction=1,city=1457}
 AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=11866,name="Ilyenia Moonfire",role="weapon",x=0.58,y=0.47,faction=1,city=1457}
-AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=10056,name="Alassin",role="stable",x=0.35,y=0.11,faction=1,city=1457}
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=10056,name="Alassin",role="stable",x=0.393,y=0.101,faction=1,city=1457}
 AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4241,name="Mydrannul",role="general",x=0.71,y=0.45,faction=1,city=1457}
 AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4241,name="Mydrannul",role="vendor",x=0.71,y=0.45,faction=1,city=1457}
 AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4229,name="Mythrin'dir",role="general",x=0.61,y=0.18,faction=1,city=1457}

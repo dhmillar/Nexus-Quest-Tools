@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.540 - 2026-11-30
+
+- Keep Journey pickup tracking cleared after native acceptance; restore a Badlands route, three capture portraits and two Darnassus service locations.
+
 ## 1.5.539 - 2026-11-30
 
 - Add five verified Elwynn turn-in walking approaches and restore an exact Barrens to Thousand Needles map-pin route on both maps.
