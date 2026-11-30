@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.542 - 2026-11-30
+
+- Show current held quest objectives and hand-ins in Level Guide Browse, add the verified Horde Lack of Surplus return and two Stormwind services.
+
 ## 1.5.541 - 2026-11-30
 
 - Restore an exact Felwood to Winterspring map-pin link and add the verified Crimson Hammersmith portrait.

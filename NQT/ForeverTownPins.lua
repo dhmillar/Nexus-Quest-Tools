@@ -8222,6 +8222,9 @@ AT.ObservedQuestTurnIns={
 -- Drakk Stonehand: independently corroborated by Forever Tavern.
 -- Published map points are approximate. Faction and trainer specialty are explicit.
 AT.TownServiceData={
+ -- Stormwind: confirmed live barber and Darkspear Islands queue contact.
+ {map=1453,id=277024,name="Jelinek Sharpshear",role="barber",x=0.614,y=0.649,faction=1,city=1453},
+ {map=1453,id=263349,name="James Battlewing",role="battlemaster",x=0.812,y=0.387,faction=1,city=1453},
  -- Darnassus staffed barber, live Forever service and current city chart.
  {map=1457,id=277042,name="Teuren Vineshade",role="barber",x=0.589,y=0.502,faction=1,city=1457},
  -- Forever Elderwild, Mount Hyjal: Alliance innkeeper and repair service.

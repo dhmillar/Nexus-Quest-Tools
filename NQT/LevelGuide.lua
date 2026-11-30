@@ -1042,7 +1042,10 @@ function AT.BuildLevelGuide(playerLevel,size)
                             local m,x,y,exact=readyJourneyReference(q,currentMap,capturedPOIs)
                             if exact and m==currentMap and validPoint(x,y) then score.journeyTurnInMap=m end
                         end
-                    else score.journeyMap=p.map end
+                    else
+                        score.journeyMap=p.map
+                        if score.held then score.journeyBrowseMap=p.artMap end
+                    end
                     -- An exact local start pin is usable even when the active
                     -- game does not name its actor. Browser lead pins remain separate.
                     if not h and score.journeyOffers and nativeStarts[q] then
@@ -1549,6 +1552,10 @@ local function art(frame,map,dungeon,pin,key)
         end
     end
     if changed or frame.pinKey~=key then
+        local phase=pin and pin.phase
+        local icon=phase=="turn_in" and "Interface\\GossipFrame\\ActiveQuestIcon"
+            or phase=="objectives" and GUIDE_MAP or "Interface\\GossipFrame\\AvailableQuestIcon"
+        frame.pin.marker:SetTexture(icon)
         frame.pinKey=key
         frame.pin.pulse=0
         frame.pin.marker:SetAlpha(1);frame.pin.ring:SetAlpha(1)
@@ -1747,11 +1754,11 @@ end
 readyJourneyReference=function(id,viewMap,lookup)
     local fn=AT.GetReadyQuestTurnInPoint
     if type(fn)~="function" then return end
-    local ok,m,x,y,_,_,approx=pcall(fn,id,viewMap,lookup)
+    local ok,m,x,y,name,_,approx=pcall(fn,id,viewMap,lookup)
     if ok and positive(m) then
         -- The sixth return marks a display-only reference, not a route
         -- endpoint. Non-readable or unexpected flags cannot authorize GPS.
-        return m,x,y,plain(approx) and (approx==nil or approx==false)
+        return m,x,y,plain(approx) and (approx==nil or approx==false),name
     end
 end
 local function namedReadyBrowseMap(id)
@@ -1801,6 +1808,31 @@ local function journeyDestination(q,status)
             and outdoor(g.map)==map and validPoint(g.x,g.y) then return g.map,g.x,g.y end
     end
 end
+-- Browse uses the same provenance as Journey, but never claims tracking.
+-- Keep approximate hand-ins chart-only; the last objective is not a
+-- substitute for a missing turn-in destination.
+local function heldBrowseLocation(q,status)
+    local turnIn=status=="turn_in" or status==nil and q.status=="Turn in"
+    local m,x,y,exact,name
+    if turnIn then
+        m,x,y,exact,name=readyJourneyReference(q.id,outdoorForPlayer() or q.journeyMap)
+        m=m or namedReadyBrowseMap(q.id)
+    else
+        m,x,y=journeyDestination(q,"objectives")
+        exact=m~=nil
+        m=m or q.journeyBrowseMap or q.journeyMap
+    end
+    local kind=turnIn and "Turn in" or "Objective"
+    if positive(m) then
+        if exact and validPoint(x,y) then
+            local caption=turnIn and validName(name) and name or kind
+            return m,{map=m,x=x,y=y,name=caption,phase=turnIn and "turn_in" or "objectives"}
+        end
+        local zone=field(mapInfo(m),"name")
+        return m,nil,validName(zone) and (kind.." area: "..zone) or (kind.." location not verified")
+    end
+    return nil,nil,kind.." location not verified"
+end
 function AT.GetLevelGuideJourneyTrackState(q,status)
     if status=="objectives" or status=="turn_in" then
         local state=heldTrackState(q,true) or "unavailable"
@@ -1832,16 +1864,12 @@ function AT.ViewLevelGuideJourneyStep(q,status)
         elseif row and plain(row.isComplete) or ready==false or ready==0 then
             status="objectives"
         elseif status~="objectives" then return false end
+        local map=heldBrowseLocation(q,status)
+        return openMap(map)
     end
-    local map
-    if status=="turn_in" then
-        map=readyJourneyReference(q.id,outdoorForPlayer() or q.journeyMap) or namedReadyBrowseMap(q.id)
-        -- Without verified hand-in map evidence, the last objective is not
-        -- a safe substitute for clicking Map on a ready quest.
-    else
-        map=journeyDestination(q,status) or q.giver and q.giver.map
-            or status=="pick_up" and q.journeyOfferMap or q.journeyMap
-    end
+    if status=="turn_in" then return false end
+    local map=journeyDestination(q,status) or q.giver and q.giver.map
+        or status=="pick_up" and q.journeyOfferMap or q.journeyMap
     if not positive(map) then return false end
     return openMap(map)
 end
@@ -2137,7 +2165,7 @@ function AT.GetLevelGuideRewardRows(qid)
     return rows
 end
 local startDescription
-local function drawGuideObjectives(w,q)
+local function drawGuideObjectives(w,q,location)
     local panel,content=w.objectives,w.objectivesContent
     local rows=AT.GetLevelGuideObjectiveRows(q.id)
     local rewards=AT.GetLevelGuideRewardRows(q.id)
@@ -2145,7 +2173,7 @@ local function drawGuideObjectives(w,q)
         rows[#rows+1]={kind="description",text="Quest Rewards"}
         for _,r in ipairs(rewards) do rows[#rows+1]=r end
     end
-    local info=startDescription(q.giver)
+    local info=location or startDescription(q.giver)
     panel.start:SetText(info~="" and info or "Quest start not recorded")
     local startH=max(13,min(43,safe(panel.start.GetStringHeight,panel.start) or 13))
     panel.scroll:ClearAllPoints()
@@ -2465,6 +2493,23 @@ render=function()
     renderAreaReward(w,result.level)
     local selectedStart=selectedQuest and selectedQuest.giver
     local dest=selectedStart and positive(selectedStart.map) and validPoint(selectedStart.x,selectedStart.y) and selectedStart or nil
+    local heldPreview,location,pinKey=nil,nil,selectedQuest and selectedQuest.id
+    local selectedHeld=selectedQuest and selectedQuest.held
+    if selectedHeld then
+        -- A census refresh returns fresh quest records. Pan, layout and
+        -- navigation-only redraws can reuse the proof for the same record.
+        local cache=w.heldBrowse
+        if not cache or cache.q~=selectedQuest then
+            local m,p,caption=heldBrowseLocation(selectedQuest)
+            cache={q=selectedQuest,map=m,pin=p,text=caption}
+            w.heldBrowse=cache
+        end
+        heldPreview,dest,location=cache.map,cache.pin,cache.text
+        if dest then
+            location=(dest.phase=="turn_in" and dest.name~="Turn in" and "Turn in: " or "")..startDescription(dest)
+            pinKey=("%d:%s:%.3f:%.3f"):format(selectedQuest.id,dest.phase,dest.x,dest.y)
+        end
+    else w.heldBrowse=nil end
     if selectedQuest then
         local start=startDescription(selectedStart)
         w.heroAction:SetText(start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
@@ -2490,14 +2535,17 @@ render=function()
     w.objectives.empty:SetShown(selectedQuest==nil)
     w.objectives.start:SetShown(selectedQuest~=nil)
     if selectedQuest then
-        drawGuideObjectives(w,selectedQuest);fitLine(w.objectives.title,w.questWidth-18)
+        drawGuideObjectives(w,selectedQuest,location);fitLine(w.objectives.title,w.questWidth-18)
     else
         w.objectives.title:SetText("Quest Details");fitLine(w.objectives.title,w.questWidth-18)
     end
     w.art:SetHeight(w.mapHeight)
-    local map=dest and dest.map or chosen and (chosen.artMap or chosen.map)
-    w.mapButton:SetShown(positive(map))
-    w.mapButton.map=map
+    local map=heldPreview or dest and dest.map or chosen and (chosen.artMap or chosen.map)
+    local viewMap=map
+    if selectedHeld then viewMap=heldPreview end
+    w.mapButton:SetShown(positive(viewMap))
+    w.mapButton.map=viewMap
+    w.mapButton.quest=selectedHeld and selectedQuest or nil
     local starts,considered={},{}
     if positive(map) then
         for _,p in ipairs(result.places) do
@@ -2518,8 +2566,10 @@ render=function()
     local displayMap=positive(map) and field(mapInfo(map),"name")
     w.mapHeading:SetText(validName(displayMap) and ("QUEST MAP  |  "..displayMap) or "QUEST MAP")
     local mapBand=band
-    if dest and chosen and chosen.kind=="zone" and map~=chosen.map and map~=chosen.artMap then
+    if chosen and (dest and chosen.kind=="zone" or selectedHeld and heldPreview)
+        and map~=chosen.map and map~=chosen.artMap then
         local root=outdoor(map) or map
+        if selectedHeld then mapBand=nil end
         for _,p in ipairs(result.places) do
             if p.kind=="zone" and p.map==root then mapBand=range(p);break end
         end
@@ -2533,7 +2583,8 @@ render=function()
         text:SetTextColor(unpack(n>0 and palette.ink or palette.dim))
         if w.npcOptions[kind] then w.art.hasServiceOptions=true end
     end
-    art(w.art,map,chosen and chosen.kind=="dungeon",dest,selectedQuest and selectedQuest.id)
+    art(w.art,map,chosen and chosen.kind=="dungeon" and (not selectedHeld or not heldPreview or heldPreview==chosen.artMap),
+        dest,pinKey)
     for i,row in ipairs(w.areas) do
         local idx=w.areaOffset+i-1
         local p=i<=areaLimit and entries[idx] or nil;row.place=p;row:SetShown(p~=nil)
@@ -2920,7 +2971,12 @@ local function buildWindow()
         tile.key,tile.typeLabel,tile.baseInk=meta[1],meta[2],meta[4]
         w.badges[i]=tile
     end
-    w.mapButton=button(w.art,"View map",72,21,0,0,function(self) openMap(self.map) end)
+    w.mapButton=button(w.art,"View map",72,21,0,0,function(self)
+        local q=self.quest
+        if q then
+            AT.ViewLevelGuideJourneyStep(q,q.status=="Turn in" and "turn_in" or "objectives")
+        else openMap(self.map) end
+    end)
     w.mapButton:ClearAllPoints();w.mapButton:SetPoint("BOTTOMRIGHT",-10,9)
     w.mapButton:SetFrameLevel(w.art:GetFrameLevel()+2)
     local preview=w.art

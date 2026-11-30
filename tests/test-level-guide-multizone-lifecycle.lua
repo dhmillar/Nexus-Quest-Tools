@@ -296,4 +296,15 @@ print(("MEASURE .519 cross-map fixture: %d native map reads per census; nav-only
 assert(navigationQueries==0,"pin/supertrack dirties route controls, not the entire map/quest census")
 assert(forcedQueries==chartCount,"force refresh must replace rather than duplicate a pending census")
 assert(artRenders==1,"one cross-map Browse click should paint once, not refresh per filter")
+-- Preserve the native dungeon chart when a held quest has no exact outdoor
+-- objective point; the entrance/default leveling region isn't its map pin.
+C_QuestLog.GetNextWaypointForMap=function() end
+held={row(ZF)};offers={}
+event("QUEST_LOG_UPDATE");flush()
+w.inQuestLog:SetChecked(false);click(w.inQuestLog)
+local zfRow
+for _,r in ipairs(w.quests)do if r:IsShown() and r.record and r.record.id==ZF then zfRow=r;break end end
+click(zfRow)
+assert(w.mapButton.map==SIM_ZF_MAP and not w.art.destination and not w.art.pin:IsShown())
+click(w.mapButton);assert(openToMap==SIM_ZF_MAP and writes==0)
 print("PASS multi-zone saved lifecycle, actual pickup/accept race, same-zone Rebuild, abandon/reoffer, native pin ownership, read-only dungeon preview and coalescing")

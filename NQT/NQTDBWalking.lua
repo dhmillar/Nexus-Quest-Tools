@@ -276,6 +276,10 @@ local function q1Origin(D,p,check,measuredOnly)
  for _,r in ipairs(rows) do
   if (not measuredOnly or r[8]=="measured-floor") and p.map==r[1] and (x-r[2])^2+(y-r[3])^2<=.8^2
     and floor((32*TILE-x)/fine)==floor((32*TILE-r[2])/fine) and floor((32*TILE-y)/fine)==floor((32*TILE-r[3])/fine) then
+   if r[9] then
+    local side=call(UnitFactionGroup,"player")
+    if (issecretvalue and issecretvalue(side)) or side~=r[9] then return end
+   end
    local rx=floor(x/TILE*D.cells-D.tx*D.cells);local ry=floor(y/TILE*D.cells-D.ty*D.cells)
    local mask,_,layer,narrow=bits(D,rx,ry)
    if r[8]=="measured-floor" then

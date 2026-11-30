@@ -1,0 +1,36 @@
+flight	1	352:Dungar Longdrink
+innkeeper	1	6740:Innkeeper Allison
+repair	27	1295:Lara Moore;1291:Carla Granger;1287:Marda Weller;1297:Lina Stover;1298:Frederick Stover;1289:Gunther Weller;1320:Seoman Griffith;1323:Osric Strang;5512:Kaita Deepforge;1310:Evan Larson;~1294:Aldric Moore;~1299:Lisbeth Schneider;~1349:Agustus Moulaine;~1350:Theresa Moulaine;~1319:Bryan Cross;~1339:Mayda Thane;~1333:Gerik Koen;~1348:Gregory Ardus;~1315:Allan Hafgan;~1312:Ardwyn Cailen;~1341:Wilhelm Strang;~12805:Officer Areyn;~1324:Heinrich Stone;~1314:Duncan Cullen;~1309:Wynne Larson;~5510:Thulman Flintcrag;~5509:Kathrum Axehand
+food	7	12785:Sergeant Major Clate;~3518:Thomas Miller;~483:Elaine Trias;~4981:Ben Trias;~6740:Innkeeper Allison;~1305:Jarel Moor;~1311:Joachim Brenlow
+general	1	~1285:Thurman Mullby
+vendor	71	1295:Lara Moore;1291:Carla Granger;1287:Marda Weller;1297:Lina Stover;1298:Frederick Stover;1289:Gunther Weller;5565:Jillian Tanner;1321:Alyssa Griffith;1320:Seoman Griffith;1286:Edna Mullby;6740:Innkeeper Allison;1257:Keldric Boucher;12782:Captain O'Neal;12784:Lieutenant Jackspring;12783:Lieutenant Karter;1318:Jessara Cordell;12781:Master Sergeant Biggins;1323:Osric Strang;12777:Captain Dirgehammer;12785:Sergeant Major Clate;1351:Brother Cassius;5483:Erika Tate;1347:Alexandra Bolero;258568:Antonio Bolero;5514:Brooke Stonebraid;5512:Kaita Deepforge;1310:Evan Larson;5519:Billibub Cogspinner;~1294:Aldric Moore;~1299:Lisbeth Schneider;~1349:Agustus Moulaine;~1350:Theresa Moulaine;~14450:Orphan Matron Nightingale;~1319:Bryan Cross;~5494:Catherine Leland;~1339:Mayda Thane;~1285:Thurman Mullby;~1333:Gerik Koen;~3518:Thomas Miller;~1303:Felicia Gump;~483:Elaine Trias;~4981:Ben Trias;~1302:Bernard Gump;~1275:Kyra Boucher;~1348:Gregory Ardus;~8666:Lil Timmy;~277:Roberto Pupellyverbos;~1315:Allan Hafgan;~1312:Ardwyn Cailen;~1341:Wilhelm Strang;~12805:Officer Areyn;~1324:Heinrich Stone;~1301:Julia Gallina;~5193:Rebecca Laughlin;~1316:Adair Gilroy;~1328:Elly Langston;~340:Kendor Kabonka;~1326:Sloan McCoy;~1325:Jasper Fel;~1314:Duncan Cullen;~1309:Wynne Larson;~5510:Thulman Flintcrag;~1304:Darian Singh;~5503:Eldraeith;~1313:Maria Lumere;~1308:Owen Vaughn;~5509:Kathrum Axehand;~1305:Jarel Moor;~1307:Charys Yserian;~5520:Spackle Thornberry;~1311:Joachim Brenlow
+bank	3	2455:Olivia Burnside;2456:Newton Burnside;2457:John Burnside
+auction	3	15659:Auctioneer Jaxon;8719:Auctioneer Fitch;8670:Auctioneer Chilton
+mailbox	12	nil:Mailbox;696281:Mailbox;696264:Mailbox;696264:Mailbox;nil:Mailbox;696265:Mailbox;696374:Mailbox;nil:Mailbox;nil:Mailbox;696751:Mailbox;nil:Mailbox;696268:Mailbox
+class	26	5491:Arthur the Faithful;5492:Katherine the Pure;nil:Brother Benjamin;914:Ander Germaine;5484:Brother Benjamin;5480:Ilsa Corbin;5489:Brother Joshua;376:High Priestess Laurena;nil:Karrina Mekenda;5515:Einris Brightspear;5516:Ulfir Ironbeard;5497:Jennea Cannon;5498:Elsharin;461:Demisette Cloyce;~928:Lord Grayson Shadowbreaker;~918:Osborne the Night Man;~5479:Wu Shen;~13283:Lord Tony Romano;~5505:Theridran;~11397:Nara Meideros;~5504:Sheldras Moontree;~5517:Thorfin Stoneshield;~5506:Maldryn;~331:Maginor Dumas;~5495:Ursula Deline;~5496:Sandahl
+profession	24	5493:Arnold Leland;5564:Simon Tanner;1292:Maris Granger;11096:Randal Worth;11068:Betty Quin;5482:Stephen Ryback;273077:Judith Carol;1300:Lawrence Schneider;5513:Gelman Stonehand;5567:Sellandus;7232:Borgus Steelhand;11026:Sprite Jumpsprocket;5518:Lilliam Sparkspindle;~1317:Lucan Cordell;~2327:Shaina Fuller;~1346:Georgio Bolero;~5566:Tannysa;~5511:Therum Deepforge;~957:Dane Lindgren;~5500:Tel'Athir;~5499:Lilyssia Nightbreeze;~5502:Shylamiir;~9584:Jalane Ayrole;~1215:Alchemist Mallory
+weapon	1	11867:Woo Ping
+stable	2	11069:Jenova Stoneshield;~9977:Sylista
+pet	1	2879:Karrina Mekenda
+riding	0	-
+portal	1	~2485:Larimaine Purdue
+battlemaster	0	-
+guild	1	~4974:Aldwin Laughlin
+transmog	1	270581:Fyrenz Vishonar
+transit	0	-
+barber	0	-
+officer	0	-
+locksmith	0	-
+harbor	0	-
+pvp	3	12782:Captain O'Neal;12781:Master Sergeant Biggins;12777:Captain Dirgehammer
+tram	0	-
+zeppelin	0	-
+boat	0	-
+guildbank	0	-
+guildmaster	0	-
+ammunition	0	-
+reagent	4	12784:Lieutenant Jackspring;~1275:Kyra Boucher;~1351:Brother Cassius;~1308:Owen Vaughn
+weapons	0	-
+armor	0	-
+blackmarket	0	-
+spirithealer	0	-

@@ -311,5 +311,64 @@ assert(f.nextQuest==B and f.nextStatus=="objectives" and row(A).info.status=="tu
  "after the local hand-in, the remaining held objective must become next")
 assert(pin==outboundPin and nativeWrites==0 and waypointWrites==0 and native==0)
 
+-- Explicitly selecting Rhapsody's Tale in the Browse layout should
+-- preview its current objective and then its authentic turn-in, without
+-- changing the assigned Hinterlands category or the user's tracking.
+AT.ToggleLevelGuide()
+AT.char={}
+guid,level,map,pin="Player-123-5400",48,1425,nil
+held={rowInfo(A,false)};offers={}
+objectives[A]={{type="item",itemID=6287,numFulfilled=0,numRequired=1,text="Atal'ai Tablet Fragment: 0/1",finished=false}}
+local hasNativeObjective=true
+C_QuestLog.GetNextWaypointForMap=function(q,m)
+ if q==A and m==1425 and hasNativeObjective then return .212,.541 end
+end
+open();flush()
+local _,browseCategory=find(w.result,A)
+assert(browseCategory.map==1425)
+w.ShowJourneyAreaInBrowser(browseCategory)
+w.inQuestLog:SetChecked(false);click(w.inQuestLog)
+local function browseRow(id)
+ for _,r in ipairs(w.quests)do if r:IsShown() and r.record and r.record.id==id then return r end end
+end
+click(browseRow(A))
+assert(w.art.destination and w.art.destination.map==1425 and w.art.destination.x==.212
+ and w.art.destination.y==.541 and w.art.pin:IsShown(),
+ "selected held quest with a native objective must show its exact objective on the internal map")
+assert(w.objectives.start:GetText():find("Objective",1,true) and w.mapButton.map==1425)
+click(w.mapButton);assert(openToMap==1425)
+hasNativeObjective=false;event("QUEST_LOG_UPDATE")
+assert(w.selectedQuest==A and not w.art.destination and not w.art.pin:IsShown(),
+ "native objective withdrawal must clear the old exact preview")
+pin=outboundPin
+map=1453;event("ZONE_CHANGED_NEW_AREA")
+held[1].isComplete=1;objectives[A][1].numFulfilled,objectives[A][1].finished=1,true
+offers[1453]={{questID=A,isQuestStart=false,inProgress=false,uiMapID=1453,x=finish[2],y=finish[3]}}
+w.scripts.OnEvent(w,"QUEST_LOG_UPDATE") -- rendering is intentionally still queued
+assert(w.mapButton.map==1425 and w.selectedQuest==A)
+click(w.mapButton);assert(openToMap==1453,"held Map click must revalidate readiness even before the queued redraw")
+offers[1453][1].x,offers[1453][1].y=.20,.20
+flush()
+assert(w.selectedQuest==A and not w.art.destination and not w.art.pin:IsShown(),
+ "conflicting / approximate hand-in is chart-only, not an exact selected pin")
+assert(w.mapButton.map==1453 and w.objectives.start:GetText():find("Turn in",1,true))
+offers[1453][1].x,offers[1453][1].y=finish[2],finish[3]
+event("QUEST_POI_UPDATE")
+assert(w.selectedQuest==A and w.renderedPlaceID==browseCategory.id and w.mode=="zones")
+assert(w.art.destination and w.art.destination.map==1453 and w.art.destination.x==finish[2]
+ and w.art.destination.y==finish[3] and w.art.pin:IsShown(),
+ "readiness and later matching native proof must move the marker to the actual Stormwind turn-in")
+assert(w.objectives.start:GetText():find("Brohann Caskbelly",1,true) and w.mapButton.map==1453)
+assert(w.art.pin.marker.texture=="Interface\\GossipFrame\\ActiveQuestIcon")
+local phaseNavQueries=mapQueries
+event("USER_WAYPOINT_UPDATED");event("SUPER_TRACKING_CHANGED")
+assert(mapQueries==phaseNavQueries and w.art.destination.map==1453,
+ "cached held preview should not rescan POIs on navigation-only redraws")
+click(w.mapButton);assert(openToMap==1453 and pin==outboundPin)
+held={};offers={};event("QUEST_TURNED_IN",A)
+assert(not w.selectedQuest and not w.art.destination and not w.art.pin:IsShown(),
+ "the selected marker retires when the quest is truly turned in")
+assert(pin==outboundPin and nativeWrites==0 and waypointWrites==0 and native==0)
+
 print(("MEASURE: %d native map queries per new census, before and after cross-zone discovery"):format(queries))
 print("PASS moved + leveled actual 1469 hand-in and independent character startup: exact local preview/rebuild, old ineligible quest withheld, remote retirement, unchanged Browse, and no ownership writes")
