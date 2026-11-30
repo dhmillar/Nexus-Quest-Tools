@@ -10699,6 +10699,9 @@ AT.ObservedQuestCorpseSources={
  -- Observed Forever loot in Azshara; do not treat the anecdotal count as a rate.
  -- https://www.wowhead.com/forever/quest=91569/blue-gold
  [91569]={[246680]={246920}},
+ -- Native 71139 generic Object recovered slot: exact witnessed Hyjal creature.
+ -- https://wowgoldscout.com/mob/249228
+ [90702]={[273642]={249228}},
  -- Exact Riverglades objective and 71139 creature tag; progressive party loot is not a solo rate.
  -- https://www.wowhead.com/forever/item=271425/blademasters-banner
  [95912]={[271425]={263071}},

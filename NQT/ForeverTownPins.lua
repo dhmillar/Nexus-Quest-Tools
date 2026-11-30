@@ -9060,6 +9060,7 @@ AT.TownServiceData={
  {map=1443,id=179896,name="Mailbox",role="mailbox",x=0.2482,y=0.6886,faction=0,object=true},
  {map=1443,id=253139,name="Gorhak",role="vendor",x=0.6637,y=0.7946,faction=0,group="Reputation and PvP"},
  {map=1443,id=253140,name="Molkar",role="vendor",x=0.3568,y=0.9211,faction=0,group="Reputation and PvP"},
+ {map=1444,id=7946,name="Brannock",role="profession",x=0.323,y=0.416,faction=1,group="Fishing"},
  {map=1444,id=7737,name="Innkeeper Greul",role="innkeeper",x=0.748,y=0.4513,faction=2},
  {map=1444,id=7737,name="Innkeeper Greul",role="vendor",x=0.748,y=0.4513,faction=2},
  {map=1444,id=7854,name="Jangdor Swiftstrider",role="vendor",x=0.745,y=0.4283,faction=2,group="Leatherworking Supplies"},

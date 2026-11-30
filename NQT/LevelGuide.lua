@@ -755,6 +755,26 @@ local function chooseGiver(q,p,side,fallback)
     end
     return pickup
 end
+-- Proven local work can cross the quest's original catalog boundary.
+-- Keep this evidence-scoped: #633's Wetlands entry has an independently
+-- verified live object-echo target on the Arathi side of the bridge.
+local heldCrossChart={ [633]={1437,1417} }
+local function exactLocalHeldObjective(quest,map)
+    local pair=heldCrossChart[quest]
+    if not pair or map~=pair[2] or safe(IsInInstance)~=false or safe(IsIndoors)==true then return end
+    -- Asking the original chart for its off-chart matches requires exact
+    -- live objective identity. A unique objective count alone isn't proof.
+    local _,off=safe(AT.GetObservedQuestObjectiveSpots,quest,pair[1],true)
+    local localPoints={}
+    for _,p in ipairs(type(off)=="table" and off or {}) do
+        if p[1]==map and validPoint(p[2],p[3]) then localPoints[#localPoints+1]=p end
+    end
+    -- Share the route engine's bounded position/world-projection gate.
+    -- No POI query, speculative entrance or path solve on Guide refresh.
+    local nearby=safe(AT.GetNearbyObservedQuestObjectiveSpots,map,localPoints)
+    local p=type(nearby)=="table" and #nearby==1 and nearby[1]
+    if p then return p[1],p[2],p[3] end
+end
 local readyJourneyReference
 local function nativeTurnInDialog()
     local reward,complete=_G.QuestFrameRewardPanel,_G.QuestFrameCompleteQuestButton
@@ -1267,6 +1287,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                         local liveMap=field(h,"destination") or safe(Q and Q.GetQuestUiMapID,q,false)
                         score.journeyNativeMap=outdoor(liveMap) or positive(liveMap) and zones[liveMap] and liveMap or nil
                         score.journeyMap=score.journeyNativeMap or p.map
+                        local cross=heldCrossChart[q]
+                        if cross and p.map==cross[1] and currentArea and currentArea.kind=="zone"
+                            and status=="In log" and eligible and factionOkay and raceOkay then
+                            score.journeyLocalObjectiveMap=exactLocalHeldObjective(q,currentMap)
+                        end
                         if not dialogReady and status=="Turn in" and currentMap and p.map~=currentMap and score.journeyMap~=currentMap then
                             -- Discover an exact hand-in in the present zone without
                             -- changing the quest's objective map/Browse category.
@@ -2095,6 +2120,9 @@ local function journeyDestination(q,status)
         end
         if routeEligible and outdoor(m) and validPoint(x,y) then return m,x,y end
     elseif status=="objectives" and q.held then
+        if q.journeyLocalObjectiveMap then
+            return exactLocalHeldObjective(q.id,map)
+        end
         local queryMap=positive(q.journeyMap) and q.journeyMap or map
         local offZone
         local function onMap(m)
@@ -2259,6 +2287,12 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart)
         if expectedPhase then
             if expectedPhase~=status or dialogMap and expectedChart~=dialogMap then return false end
             return openMap(expectedChart)
+        end
+        if status=="objectives" and q.journeyLocalObjectiveMap then
+            -- A stale "local work" control cannot fall through to the
+            -- unrelated catalog chart when its live credit disappears.
+            local map=journeyDestination(q,status)
+            return map==q.journeyLocalObjectiveMap and openMap(map) or false
         end
         return openMap(heldBrowseLocation(q,status,dialogMap,dialogActor))
     end

@@ -175,6 +175,9 @@ local function click(w)
  assert(w and w:IsShown() and w.scripts.OnClick,"visible control missing")
  w.scripts.OnClick(w,"LeftButton")
 end
+if os.getenv("NQT_RANKED_OBJECTIVE_MAP")=="local" then
+ here,posX,posY=ARATHI,-2246.8,-2616.8
+end
 AT.ToggleLevelGuide();flush()
 local w=assert(env.NQTLevelGuide);local j=w.batchView
 local function event(e,x)
@@ -183,6 +186,95 @@ end
 local function ranked()
  for _,r in ipairs(j.areaPicker.rows)do if r:IsShown() and r.item and r.item.id==QUEST then return r end end
 end
+
+local function testColdArathi()
+ local own=pin
+ local oldWorld=C_Map.GetWorldPosFromMapPos
+ local touched=ref[4][1]
+ local function aim()
+  return j.nextQuest==QUEST and j.nextStatus=="objectives"
+ end
+ local function transition()
+  local reads=rawReads
+  event("PLAYER_ENTERING_WORLD")
+  assert(rawReads>reads and rawReads-reads<60)
+ end
+ local brokenGoal
+ C_Map.GetWorldPosFromMapPos=function(m,v)
+  local world,p=oldWorld(m,v)
+  local x,y=v:GetXY()
+  if brokenGoal and m==ARATHI and math.abs(x-touched[2])<1e-7 and math.abs(y-touched[3])<1e-7 then
+   return 3,p
+  end
+  return world,p
+ end
+ local indoors,instance=false,false
+ IsIndoors=function()return indoors end
+ IsInInstance=function()return instance,instance and "party" or "none" end
+ here,posX,posY=ARATHI,-2246.8,-2616.8
+ local _,off=AT.GetObservedQuestObjectiveSpots(QUEST,WET,true)
+ local actual=assert(AT.GetNearbyObservedQuestObjectiveSpots(ARATHI,off))
+ assert(#actual==1 and actual[1][1]==ARATHI,"fixture requires independent exact pending local point")
+ assert(aim() and j.mapNext:IsShown() and not j.trackNext:IsShown(),
+  "first-open Journey loses real nearby Cache of Explosives because #633 is catalogued in Wetlands")
+ assert(w.result.currentMap==ARATHI and AT.char.levelGuideBatchPilotRecords==nil)
+ local found
+ for _,p in ipairs(w.result.places) do
+  for _,q in ipairs(p.quests) do
+   if q.id==QUEST then assert(p.map==WET and not found);found=true end
+  end
+ end
+ assert(found,"actual Wetlands Browse membership must not be moved or doubled")
+ local n=openCalls
+ click(j.mapNext)
+ assert(opened==ARATHI and openCalls==n+1)
+ -- A stale control may not send the player to the primary chart or the
+ -- old cache after an exact live objective identity changes.
+ local stale=j.mapNext.scripts.OnClick
+ objective.objectiveID=1000001
+ opened=nil;n=openCalls
+ stale(j.mapNext,"LeftButton");flush()
+ assert(opened==nil and openCalls==n)
+ event("QUEST_LOG_UPDATE",QUEST)
+ assert(not aim())
+ -- Same type/count without an objective identity isn't evidence. Exact
+ -- live interaction label may supply signed identity, never row order.
+ objective.objectiveID,objective.text=nil,nil
+ event("QUEST_LOG_UPDATE",QUEST);assert(not aim())
+ objective.text="Cache of Explosives Destroyed: 0/1"
+ event("QUEST_LOG_UPDATE",QUEST);assert(aim())
+ objective.objectiveID=380407
+ event("QUEST_LOG_UPDATE",QUEST)
+ assert(aim())
+ brokenGoal=true;transition();assert(not aim())
+ brokenGoal=false;transition();assert(aim())
+ indoors=true;transition();assert(not aim())
+ indoors,instance=false,true;transition();assert(not aim())
+ instance=false;transition();assert(aim())
+ objective.finished,objective.numFulfilled=true,1
+ event("QUEST_LOG_UPDATE",QUEST)
+ assert(not aim() and j.nextStatus~="turn_in","finished objective does not invent native readiness")
+ objective.finished,objective.numFulfilled=false,0
+ nominal=false;event("QUEST_LOG_UPDATE",QUEST);assert(aim(),"cold native quest map cannot erase the proof")
+ local census=rawReads
+ event("USER_WAYPOINT_UPDATED");event("SUPER_TRACKING_CHANGED")
+ assert(rawReads==census and aim(),"navigation repaint creates no new POI census")
+ click(j.start)
+ local record=assert(AT.char.levelGuideBatchPilotRecords[UnitGUID("player")])
+ assert(record.ids[1]==QUEST and record.map==ARATHI and aim())
+ here,posX,posY=WET,-2652.8615039062,-2452.742698138427
+ row.isComplete,ready,objective.finished,objective.numFulfilled=1,true,true,1
+ nativeTurnIn={questID=QUEST,mapID=WET,x=finish[2],y=finish[3],isQuestStart=false,inProgress=false}
+ transition()
+ assert(j.nextQuest==QUEST and j.nextStatus=="turn_in")
+ click(j.mapNext)
+ assert(opened==WET and AT.char.levelGuideBatchPilotRecords[UnitGUID("player")]==record)
+ held,done=false,true;event("QUEST_TURNED_IN",QUEST)
+ assert(not j.nextQuest and pin==own and manual==77 and selected==77 and writes==0)
+ print("PASS cold #633 Journey finds exact local Arathi work, stale chart and wrong projection rejected, saved hand-in stays Wetlands")
+end
+if os.getenv("NQT_RANKED_OBJECTIVE_MAP")=="local" then testColdArathi();return end
+
 click(j.bestAreas)
 local wet
 for _,a in ipairs(j.areaPicker.rows)do
@@ -235,3 +327,18 @@ assert(opened==WET and openCalls==o+1,"ready phase returns to the same quest's r
 opened=nil;held=false;done=true;event("QUEST_TURNED_IN",QUEST)
 assert(not ranked() and pin==own and manual==77 and selected==77 and writes==0)
 print("PASS #633 Best Areas: catalog Wetlands, exact live Arathi objective map with/without native metadata, then ready Wetlands only; stale/identity/projection/ownership controls")
+
+-- New cold snapshot on another character without a Journey or cached objective.
+AT.ToggleLevelGuide();AT.char={}
+function UnitGUID()return "Player-123-5800633" end
+held,ready,done,nominal,opened=true,false,false,true,nil
+row.isComplete,objective.finished,objective.numFulfilled=false,false,0
+nativeTurnIn=nil
+here,posX,posY=ARATHI,-2246.8,-2616.8
+AT.ToggleLevelGuide();flush()
+local goJourney
+for _,control in ipairs(frames) do
+ if control.parent==j.areaPicker and control.caption and control.caption:GetText()=="Journey" then goJourney=control;break end
+end
+if j.areaPicker:IsShown() then click(goJourney) end
+testColdArathi()

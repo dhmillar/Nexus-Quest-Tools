@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.582 - 2026-11-30
+
+- Find the verified local Arathi quest objective on first open; restore eastern Ashenvale and Tiger Mastery paths; add Feathermoon Fishing and the exact Disturbed Grave portrait.
+
 ## 1.5.581 - 2026-11-30
 
 - Restore verified Elwynn pins and Rot Hide Ichor routes; add Brightwater Fishing and the exact Alliance Head of the Baron portrait.
