@@ -311,3 +311,8 @@ Two standalone objective families add 28 confirmed paths, with unreachable high 
 ### Winterspring and Stonetalon native detours; Verog exact approach (1.5.625)
 
 Three independent signed same-chart native pin pairs take shorter verified paths without affecting old guard outcomes. Verog's Head now routes to the paired native-equivalent nearby approach instead of an off-mesh bundled point. See [native detours](winter-stonetalon-native-detours-625.md) and [Verog](barrens-verog-head-route-625.md).
+
+
+### Stranglethorn native detours and a second Hardened Tumor site (1.5.626)
+
+Three exact dry native pin paths take verified shorter courses without a terrain or solver policy change. The new Horde Hardened Tumor objective site restores eight routes while preserving the old site's eight routes and refusing disconnected layers. See [Stranglethorn](stranglethorn-native-detours-626.md) and [Hardened Tumor](silverpine-hardened-tumor-626.md).

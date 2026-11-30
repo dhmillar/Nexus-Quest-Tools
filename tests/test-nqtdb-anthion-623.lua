@@ -18,6 +18,6 @@ for _,r in ipairs({
  assert(actual==art and actor==npc)
  assert(A.GetRankQuestDropRateSuffix(q,item)=="")
 end
-assert(not A.GetQuestDropMobNames(16694,9019),"Not an observed current Devout Skirt record")
+assert(not A.GetQuestDropMobNames(16694,8958),"Do not use the priest set for the warlock upgrade")
 assert(not A.GetQuestDropMobNames(16699,8958),"Not an observed current Dreadmist Leggings record")
 print("PASS three Questie-off Anthion armor objectives use exact dungeon portraits")

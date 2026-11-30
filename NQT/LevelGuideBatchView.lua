@@ -1180,10 +1180,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return nextAreaCandidate
     end
     frame.previewNextArea=theme.button(frame,"Preview next area",135,22,0,0,function()
-        if not frame.previewNextArea:IsShown() or not refreshEvidence() then return end
+        local expected,consent=frame.nextAreaCandidate,frame.nextAreaContext
+        if not expected or not consent or not frame.previewNextArea:IsShown() or not refreshEvidence() then return end
         frame:Update()
-        local target=frame.nextAreaCandidate
-        if not target then return end
+        local target,updated=frame.nextAreaCandidate,frame.nextAreaContext
+        -- A new recommendation is a different decision, not permission
+        -- to replace the area named on the old button.
+        if not target or not updated or target.id~=expected.id or target.map~=expected.map or target.kind~=expected.kind
+            or updated.owner~=consent.owner or updated.record~=consent.record or updated.origin~=consent.origin then return end
         nextAreaPreviewRecord,nextAreaPreviewSteps=current.record,{}
         for _,step in ipairs(target.rows) do
             if step.action~="turn_in" and rankedMap(target,step,w.result)==target.map then nextAreaPreviewSteps[step.id]=true end
@@ -1370,6 +1374,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- Full or unreadable local capacity cannot hide already-held remote work.
             frame.nextAreaCandidate=nextArea(map,current.record,outsidePickup)
         end
+        frame.nextAreaContext=frame.nextAreaCandidate and {owner=key,record=current.record,origin=map} or nil
         frame.previewNextArea:SetShown(frame.nextAreaCandidate~=nil)
         local prefix=frame.heldHandoff and (frame.heldHandoff.map==map and "Here now: " or "Next area: ")
             or (frame.localOfferPreview or frame.localHeldPreview) and "Here now: " or "Next Action: "

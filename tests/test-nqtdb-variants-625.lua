@@ -27,6 +27,6 @@ for _,r in ipairs({
  assert(A.GetRankQuestDropRateSuffix(q,item)=="")
 end
 assert(A.GetQuestDropMobNames(12735,7485)[1]=="Ramstein the Gorger","Existing stitch source must survive the merge")
-assert(not A.GetQuestDropMobNames(16694,8955),"Devout Skirt remains unverified")
+assert(not A.GetQuestDropMobNames(16694,9021),"Do not use the priest set for the alternate warlock upgrade")
 assert(not A.GetQuestDropMobNames(18335,8258),"Next stage does not request this diamond")
 print("PASS 13 additional exact 71139 source slots and unchanged neighboring source")

@@ -1068,6 +1068,37 @@ assert(not j.previewNextArea:IsShown() and getLine():find("New local quests foun
  "the genuine local pickup should take precedence again once there is room")
 available,map=25,1432;offers[1446]=nil;C_QuestLog.IsQuestFlaggedCompleted=oldComplete
 event("ZONE_CHANGED_NEW_AREA");assert(j.previewNextArea:IsShown())
+-- The visible Preview refers to Riverglades. If the exact remaining
+-- objective changes to another valid chart before the click, do not
+-- open a different recommendation under that old button.
+local previousChart=C_QuestLog.GetQuestUiMapID
+local previousPoint=C_QuestLog.GetNextWaypointForMap
+C_QuestLog.IsQuestFlaggedCompleted=function(q)if q==LOCAL_PICKUP then return false end;return oldComplete(q) end
+C_QuestLog.GetQuestUiMapID=function(q)if q==LOCAL_PICKUP then return 1446 end;return previousChart(q) end
+C_QuestLog.GetNextWaypointForMap=function(q,m)
+ if q==LOCAL_PICKUP and m==1446 then return .53,.28 end
+ return previousPoint(q,m)
+end
+held={real(LOCAL_PICKUP,false)}
+assert(j.nextAreaCandidate and j.nextAreaCandidate.map==FAR)
+button(j.previewNextArea)
+assert(not j.areaPicker:IsShown() and j.nextAreaCandidate and j.nextAreaCandidate.map==1446,
+ "stale Riverglades Preview silently opened a different newly recommended area")
+assert(getLine():find("Next area: Tanaris",1,true))
+button(j.previewNextArea)
+assert(j.areaPicker:IsShown() and saved()==riverJourney and pin==navMarker and writes==0 and not openToMap)
+local alternate
+for _,r in ipairs(j.areaPicker.rows)do if r:IsShown() and r.item and r.item.id==LOCAL_PICKUP then alternate=r.item end end
+assert(alternate and alternate.action=="objective")
+showJourney()
+map=1436;button(j.previewNextArea)
+assert(not j.areaPicker:IsShown() and j.nextAreaCandidate and j.nextAreaCandidate.map==1446,
+ "travel must refresh the button even when the area recommendation is unchanged")
+map=1432
+held={real(NEXT,false)}
+C_QuestLog.IsQuestFlaggedCompleted=oldComplete
+C_QuestLog.GetQuestUiMapID=previousChart;C_QuestLog.GetNextWaypointForMap=previousPoint
+event("QUEST_LOG_UPDATE");assert(j.previewNextArea:IsShown())
 held,nativeLog={},0;button(j.previewNextArea)
 assert(not j.areaPicker:IsShown(),"stale preview clicked before redraw must not open")
 assert(not j.previewNextArea:IsShown(),"withdrawn remote objective should remove the handoff")

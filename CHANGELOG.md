@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.626 - 2026-11-30
+
+- Three exact Stranglethorn native waypoint routes now use verified dry shortcuts, saving 417–569 yards on the tested legs.
+- Hardened Tumor can route to a second verified Silverpine objective site without changing the original route.
+- Preview next area now opens only the destination shown when you clicked. If the recommendation changes, the Guide refreshes and waits for another click.
+- Rank Quest adds Baron Rivendare's verified Devout Skirt source on three matching Anthion class quest variants.
+
 ## 1.5.625 - 2026-11-30
 
 - Three exact native waypoint routes now use verified dry Stonetalon and Winterspring shortcuts. Two Stonetalon cases fall from about 2,000 yards to 43 and 99 yards.
