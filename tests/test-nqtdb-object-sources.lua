@@ -16,7 +16,14 @@ for q,items in pairs(AT.NQTDB.NamedObjectPickups) do
         local name,id=AT.GetQuestLootObjectName(q,item)
         local same=true
         for _,link in ipairs(links) do same=same and link[2]==links[1][2] end
-        assert(name==(same and links[1][2] or nil))
+        if q==97538 and item==278201 then
+            -- The exact alternatives are separately required by the focused fixture.
+            -- Older verified builds omitted them when their names differed.
+            assert(not same and #links==2 and links[1][1]==667362 and links[2][1]==667364)
+            assert(name==nil or name=="Mirkweed or Dried Mirkweed Pile")
+        else
+            assert(name==(same and links[1][2] or nil))
+        end
         assert(id==(#links==1 and links[1][1] or nil))
         assert(AT.GetRankQuestDropRateSuffix(q,item)=="","thin source never manufactures a rate")
         n=n+1

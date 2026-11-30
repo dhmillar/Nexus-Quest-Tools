@@ -9816,3 +9816,24 @@ db.ExactDuplicateApproaches[93547]={
  [3]={"object",659200,1,{{2482,.7024,.4858}},nil,475073},
 }
 end
+
+do
+local _,AT=...
+-- Efficient Games 71037 slot credit (CC BY 4.0); type/count/criterion
+-- and creature IDs agree with the 71139 typed quest. Single signed dry floors.
+local db=AT.NQTDB
+local rows=db.ExactDuplicateApproaches[303] or {};db.ExactDuplicateApproaches[303]=rows
+rows[2]={"monster",1053,5,{{1437,.4662,.1722}},nil,380151}
+rows[4]={"monster",1054,5,{{1437,.4669,.1715}},nil,380153}
+db.ExactObjectiveRouteFaction=db.ExactObjectiveRouteFaction or {}
+db.ExactObjectiveRouteFaction[303]="Alliance"
+end
+
+do
+-- Exact 71139 verified flat reciprocal dry player origin connectors, Wetlands Dark Iron War #303.
+-- Original player observations: Efficient Games (https://efficient.games), CC BY 4.0.
+local _,AT=...;local db=AT.NQTDB
+db.Q1WitnessOrigins=db.Q1WitnessOrigins or {}
+db.Q1WitnessOrigins[606]=db.Q1WitnessOrigins[606] or {}
+table.insert(db.Q1WitnessOrigins[606],{1437,-2654.7,-2443.7,79.86471557617188,-2646.766169154229,-2439.800995024876,{{-2655.208333333332,-2442.708333333332},{-2655.208333333332,-2440.625},{-2655.208333333332,-2438.541666666668},{-2653.125,-2438.541666666668},{-2651.041666666668,-2438.541666666668},{-2648.958333333332,-2438.541666666668},{-2646.875,-2438.541666666668},{-2646.875,-2440.625}},[9]="Alliance"})
+end

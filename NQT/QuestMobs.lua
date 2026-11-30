@@ -615,6 +615,10 @@ function AT.GetKnownQuestDropItem(qid,label)
     end
     return match
 end
+-- Only list unlike labels together when each exact object is independently
+-- observed supplying the same native quest item. Never return a single ID.
+-- https://www.foreverdb.app/en/forever/quests/97538/pigments-for-paints
+local verifiedObjectAlternatives={[97538]={[278201]={667362,667364}}}
 -- Object loot cannot be macro-targeted like an NPC. Only use an exact,
 -- qualified current objective item and a single observed named object.
 function AT.GetQuestLootObjectName(qid,item)
@@ -629,6 +633,17 @@ function AT.GetQuestLootObjectName(qid,item)
         local exact=q and q[item]
         if exact then return exact[2],pos(exact[1]) and exact[1] or nil end
         return
+    end
+    local verified=verifiedObjectAlternatives[qid] and verifiedObjectAlternatives[qid][item]
+    if verified and #rows==#verified then
+        local names={}
+        local match=true
+        for i,id in ipairs(verified) do
+            local r=rows[i]
+            if r[1]~=id or not public(r[2],"string") or r[2]=="" then match=false;break end
+            names[i]=r[2]
+        end
+        if match then return table.concat(names," or ") end
     end
     -- Multiple spawn templates can share one label. Report the label without
     -- implying a unique object ID, or suppress if the names differ.

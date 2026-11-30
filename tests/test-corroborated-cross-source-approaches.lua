@@ -1,6 +1,7 @@
 local AT={db={enabled=true},char={}};local q,map,live=0,0,{}
 function CreateFrame()return {RegisterEvent=function()end,SetScript=function()end}end
 function IsInInstance()return false,"none"end
+function UnitFactionGroup()return "Alliance" end -- Quest 303 is Alliance-only.
 C_Timer={After=function()end};C_Map={GetBestMapForUnit=function()return map end,GetMapInfo=function()return {mapType=3}end}
 C_QuestLog={IsOnQuest=function(id)return id==q end,GetQuestObjectives=function()return live end,ReadyForTurnIn=function()return false end}
 C_SuperTrack={GetSuperTrackedQuestID=function()return q end}

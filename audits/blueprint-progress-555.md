@@ -1,0 +1,4 @@
+# Blueprint progress: 1.5.555
+
+- The Dark Iron War (303), Wetlands: an observed Alliance Motley Garmason start was off the route graph despite readable native pins. Added a signed 14.58-yard single-floor dry connector and two exact objective credit sites for 1053/380151 and 1054/380153. Each of four held objectives independently routes in native and standalone modes on both map surfaces: 43.71, 147.75, 104.66 and 147.75 yards. No ambiguous layered site used. Wrong identity, quest phase, faction, build, floor and foreign/guide pins remain protected.
+- Pigments for Paints (97538), item 278201 and exact current criterion 476076: two actual observed world object alternatives 667362 and 667364 are now labeled together in Rank Quest. There is no unique returned object ID, no inferred path, creature target or percentage. Wrong quest/item/actor and unlocalized unknown controls remain safe.

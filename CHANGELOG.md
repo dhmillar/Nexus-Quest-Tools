@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.555 - 2026-11-30
+
+- Restore verified Dark Iron War objective paths from a witnessed outdoor start and show both actual Mirkweed pickup sources.
+
 ## 1.5.554 - 2026-11-30
 
 - Recognize confirmed NPC hand-ins despite stale quest-log flags, with correct local XP and no assumed map coordinates.
