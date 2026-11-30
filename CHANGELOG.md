@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.533 - 2026-11-30
+
+- Respect manual quest selection while Journey is routing to a pickup; improve two Hinterlands loot routes, recover two missing quest item actions, and add the Bandarion Keep stable master.
+
 ## 1.5.532 - 2026-11-30
 
 - Avoid inspecting the world map canvas when a tracked quest has no route and a straight line cannot be rendered during cave or coordinate transitions.

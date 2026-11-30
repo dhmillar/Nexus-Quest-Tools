@@ -1,0 +1,2994 @@
+[
+  {
+    "point": [
+      223.1,
+      -2601.9
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": 0,
+      "tileY": -5,
+      "tileKey": 700,
+      "offset": 1884,
+      "component": 10661
+    },
+    "tile": "36_31",
+    "floor": [
+      {
+        "z": 159.9705352783203,
+        "slope": 5,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [],
+    "hash": [
+      "985f3a93542db670dd152cb54c2e673300d5171891ccd51dfa7740de67965b58",
+      "5348af2a0fb6e04ec0a887c135f19b84729dd833711b14229022d1dd6a3f2a0e"
+    ]
+  },
+  {
+    "point": [
+      412.4,
+      -4829.2
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": 0,
+      "tileY": -10,
+      "tileKey": 695,
+      "offset": 3480,
+      "component": 15060
+    },
+    "tile": "41_31",
+    "floor": [
+      {
+        "z": 11.04133415222168,
+        "slope": 9,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [],
+    "hash": [
+      "3705fce5c177b25f9184160a65dede9a9dfcc971acb70500e648e3d1a4d92ef5",
+      "114abe57288264c4fbb6e6206631ba85a0aba9fe71d51a2c1be92eae4d6673cc"
+    ]
+  },
+  {
+    "point": [
+      -358.5,
+      -2829.8
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -6,
+      "tileKey": 676,
+      "offset": 1453,
+      "component": 10661
+    },
+    "tile": "37_32",
+    "floor": [
+      {
+        "z": 77.22871398925781,
+        "slope": 10,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 2934,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -358.5,
+        "y": -2829.8,
+        "u": 0.3259,
+        "v": 0.7111
+      }
+    ],
+    "hash": [
+      "5c1b9f372432106ca4f30fb9837d4c15a108b240d9b5cc6290e9fb3718907984",
+      "83c95a9074ce6390fc42dbe1e4380403b7dde348b6154b2978152f5deda2350b"
+    ]
+  },
+  {
+    "point": [
+      202.6,
+      -3987.2
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": 0,
+      "tileY": -8,
+      "tileKey": 697,
+      "offset": 1710,
+      "component": 10661
+    },
+    "tile": "39_31",
+    "floor": [
+      {
+        "z": 121.7549819946289,
+        "slope": 8,
+        "headroom": null,
+        "component": 1,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7830,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": 202.6,
+        "y": -3987.2,
+        "u": 0.6265,
+        "v": 0.4925
+      }
+    ],
+    "hash": [
+      "ef88b4bf129f3c2965f950e1c9b063ac1bbbfee92c6349349cb48e75cdf83fe2",
+      "6844423cd75ceaa8cfe05c8d54b21b12bf0715806cd7d605063559bcea3ecf82"
+    ]
+  },
+  {
+    "point": [
+      -647.7,
+      -4112.8
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -2,
+      "tileY": -8,
+      "tileKey": 651,
+      "offset": 3503,
+      "component": 13565
+    },
+    "tile": "39_33",
+    "floor": [
+      {
+        "z": 238.5660400390625,
+        "slope": 2,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7850,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -647.7,
+        "y": -4112.8,
+        "u": 0.6592,
+        "v": 0.8238
+      }
+    ],
+    "hash": [
+      "b1863cb91821327b1f00d5d2a389f01848f3eab03f809528891c78828038032b",
+      "aafffc6ab0414e59328c28768facd1e45e750ba8bf77068fe6ab5669a28d5ede"
+    ]
+  },
+  {
+    "point": [
+      -643,
+      -4057.1
+    ],
+    "coarse": {
+      "status": "maskedCell",
+      "tileX": -2,
+      "tileY": -8,
+      "tileKey": 651,
+      "offset": 3577,
+      "component": null
+    },
+    "tile": "39_33",
+    "floor": [
+      {
+        "z": 235.45985412597656,
+        "slope": 0,
+        "headroom": 2.8912506103515625,
+        "component": 766,
+        "terrain": false,
+        "wallCount": 0
+      },
+      {
+        "z": 238.35110473632812,
+        "slope": 0,
+        "headroom": 8.821914672851562,
+        "component": 768,
+        "terrain": true,
+        "wallCount": 0
+      },
+      {
+        "z": 247.2101593017578,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": false,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7850,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -643,
+        "y": -4057.1,
+        "u": 0.6447,
+        "v": 0.822
+      }
+    ],
+    "hash": [
+      "b1863cb91821327b1f00d5d2a389f01848f3eab03f809528891c78828038032b",
+      "aafffc6ab0414e59328c28768facd1e45e750ba8bf77068fe6ab5669a28d5ede"
+    ]
+  },
+  {
+    "point": [
+      -631.5,
+      -3933.7
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -2,
+      "tileY": -8,
+      "tileKey": 651,
+      "offset": 3659,
+      "component": 13565
+    },
+    "tile": "39_33",
+    "floor": [
+      {
+        "z": 238.93104553222656,
+        "slope": 14,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7850,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -631.5,
+        "y": -3933.7,
+        "u": 0.6126,
+        "v": 0.8175
+      }
+    ],
+    "hash": [
+      "b1863cb91821327b1f00d5d2a389f01848f3eab03f809528891c78828038032b",
+      "aafffc6ab0414e59328c28768facd1e45e750ba8bf77068fe6ab5669a28d5ede"
+    ]
+  },
+  {
+    "point": [
+      -626.5,
+      -3953.9
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -2,
+      "tileY": -8,
+      "tileKey": 651,
+      "offset": 3724,
+      "component": 13565
+    },
+    "tile": "39_33",
+    "floor": [
+      {
+        "z": 239.07012939453125,
+        "slope": 7,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7850,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -626.5,
+        "y": -3953.9,
+        "u": 0.6179,
+        "v": 0.8155
+      }
+    ],
+    "hash": [
+      "b1863cb91821327b1f00d5d2a389f01848f3eab03f809528891c78828038032b",
+      "aafffc6ab0414e59328c28768facd1e45e750ba8bf77068fe6ab5669a28d5ede"
+    ]
+  },
+  {
+    "point": [
+      -596.2,
+      -4011.1
+    ],
+    "coarse": {
+      "status": "maskedCell",
+      "tileX": -2,
+      "tileY": -8,
+      "tileKey": 651,
+      "offset": 3985,
+      "component": null
+    },
+    "tile": "39_33",
+    "floor": [
+      {
+        "z": 238.35110473632812,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7850,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -596.2,
+        "y": -4011.1,
+        "u": 0.6328,
+        "v": 0.8037
+      }
+    ],
+    "hash": [
+      "b1863cb91821327b1f00d5d2a389f01848f3eab03f809528891c78828038032b",
+      "aafffc6ab0414e59328c28768facd1e45e750ba8bf77068fe6ab5669a28d5ede"
+    ]
+  },
+  {
+    "point": [
+      -594.2,
+      -4098.4
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -2,
+      "tileY": -8,
+      "tileKey": 651,
+      "offset": 3974,
+      "component": 13565
+    },
+    "tile": "39_33",
+    "floor": [
+      {
+        "z": 238.74807739257812,
+        "slope": 2,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7850,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -594.2,
+        "y": -4098.4,
+        "u": 0.6554,
+        "v": 0.8029
+      }
+    ],
+    "hash": [
+      "b1863cb91821327b1f00d5d2a389f01848f3eab03f809528891c78828038032b",
+      "aafffc6ab0414e59328c28768facd1e45e750ba8bf77068fe6ab5669a28d5ede"
+    ]
+  },
+  {
+    "point": [
+      -413.4,
+      -4190.7
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1014,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.0728302001953,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7850,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -413.4,
+        "y": -4190.7,
+        "u": 0.6794,
+        "v": 0.7325
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -370.1,
+      -4078.8
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1363,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.43228149414062,
+        "slope": 6,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7850,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -370.1,
+        "y": -4078.8,
+        "u": 0.6503,
+        "v": 0.7156
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -188.1,
+      -3879.6
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 2929,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 216.10797119140625,
+        "slope": 5,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7850,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -188.1,
+        "y": -3879.6,
+        "u": 0.5986,
+        "v": 0.6447
+      },
+      {
+        "q": 7862,
+        "slot": "3",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -188.1,
+        "y": -3879.6,
+        "u": 0.5986,
+        "v": 0.6447
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -415.1,
+      -4117.3
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 956,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.17396545410156,
+        "slope": 2,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -415.1,
+        "y": -4117.3,
+        "u": 0.6603,
+        "v": 0.7331
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -413,
+      -4180.8
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1015,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.74404907226562,
+        "slope": 10,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -413,
+        "y": -4180.8,
+        "u": 0.6768,
+        "v": 0.7323
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -410.9,
+      -4131.1
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1022,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.0728302001953,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -410.9,
+        "y": -4131.1,
+        "u": 0.6639,
+        "v": 0.7315
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -407.1,
+      -4106.3
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1025,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.1407012939453,
+        "slope": 3,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -407.1,
+        "y": -4106.3,
+        "u": 0.6575,
+        "v": 0.73
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -404.3,
+      -4130.2
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1089,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.1973114013672,
+        "slope": 4,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -404.3,
+        "y": -4130.2,
+        "u": 0.6637,
+        "v": 0.7289
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -393.4,
+      -4171.1
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1151,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.272216796875,
+        "slope": 7,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -393.4,
+        "y": -4171.1,
+        "u": 0.6743,
+        "v": 0.7247
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -392.6,
+      -4203.2
+    ],
+    "coarse": {
+      "status": "transitOnly",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1146,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.0728302001953,
+        "slope": 0,
+        "headroom": 6.1985931396484375,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      },
+      {
+        "z": 182.16598510742188,
+        "slope": 0,
+        "headroom": null,
+        "component": 4294967295,
+        "terrain": false,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -392.6,
+        "y": -4203.2,
+        "u": 0.6827,
+        "v": 0.7244
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -390.2,
+      -4151.7
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1153,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.0728302001953,
+        "slope": 2,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -390.2,
+        "y": -4151.7,
+        "u": 0.6693,
+        "v": 0.7235
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -389.3,
+      -4179.4
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1216,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.81028747558594,
+        "slope": 7,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -389.3,
+        "y": -4179.4,
+        "u": 0.6765,
+        "v": 0.7231
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -385.4,
+      -4230
+    ],
+    "coarse": {
+      "status": "maskedCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1210,
+      "component": null
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 180.31832885742188,
+        "slope": 64,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -385.4,
+        "y": -4230,
+        "u": 0.6896,
+        "v": 0.7216
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -380.5,
+      -4061
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1298,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.0609130859375,
+        "slope": 0,
+        "headroom": 0.0819244384765625,
+        "component": 4294967295,
+        "terrain": false,
+        "wallCount": 0
+      },
+      {
+        "z": 174.28201293945312,
+        "slope": 4,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -380.5,
+        "y": -4061,
+        "u": 0.6457,
+        "v": 0.7197
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -350.1,
+      -4040.3
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1569,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.0728302001953,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -350.1,
+        "y": -4040.3,
+        "u": 0.6403,
+        "v": 0.7078
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -609.7,
+      -4065.1
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -2,
+      "tileY": -8,
+      "tileKey": 651,
+      "offset": 3844,
+      "component": 13565
+    },
+    "tile": "39_33",
+    "floor": [
+      {
+        "z": 238.33370971679688,
+        "slope": 3,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -609.7,
+        "y": -4065.1,
+        "u": 0.6468,
+        "v": 0.809
+      }
+    ],
+    "hash": [
+      "b1863cb91821327b1f00d5d2a389f01848f3eab03f809528891c78828038032b",
+      "aafffc6ab0414e59328c28768facd1e45e750ba8bf77068fe6ab5669a28d5ede"
+    ]
+  },
+  {
+    "point": [
+      -532.7,
+      -4040.2
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 28,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 216.29013061523438,
+        "slope": 7,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -532.7,
+        "y": -4040.2,
+        "u": 0.6403,
+        "v": 0.779
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -473.2,
+      -4080.6
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 492,
+      "component": 13794
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 195.1776580810547,
+        "slope": 2,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -473.2,
+        "y": -4080.6,
+        "u": 0.6508,
+        "v": 0.7558
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -471.1,
+      -4116.6
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 487,
+      "component": 13794
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 195.07943725585938,
+        "slope": 1,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -471.1,
+        "y": -4116.6,
+        "u": 0.6601,
+        "v": 0.755
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -470.9,
+      -4179
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 480,
+      "component": 13794
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 195.06455993652344,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -470.9,
+        "y": -4179,
+        "u": 0.6764,
+        "v": 0.7549
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -466.2,
+      -4082.9
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 559,
+      "component": 13794
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 195.16085815429688,
+        "slope": 3,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -466.2,
+        "y": -4082.9,
+        "u": 0.6514,
+        "v": 0.7531
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -464.3,
+      -4178.4
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 547,
+      "component": 13794
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 195.30426025390625,
+        "slope": 5,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -464.3,
+        "y": -4178.4,
+        "u": 0.6762,
+        "v": 0.7523
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -464.2,
+      -4153
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 550,
+      "component": 13794
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 192.38865661621094,
+        "slope": 0,
+        "headroom": 0,
+        "component": 4294967295,
+        "terrain": false,
+        "wallCount": 1
+      },
+      {
+        "z": 192.61431884765625,
+        "slope": 0,
+        "headroom": 2.5819091796875,
+        "component": 2470,
+        "terrain": false,
+        "wallCount": 1
+      },
+      {
+        "z": 195.3850860595703,
+        "slope": 4,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 1
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -464.2,
+        "y": -4153,
+        "u": 0.6696,
+        "v": 0.7523
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -461.9,
+      -4126.7
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 553,
+      "component": 13794
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 195.06455993652344,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -461.9,
+        "y": -4126.7,
+        "u": 0.6628,
+        "v": 0.7514
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -461.7,
+      -4076.9
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 559,
+      "component": 13794
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 195.09457397460938,
+        "slope": 1,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -461.7,
+        "y": -4076.9,
+        "u": 0.6498,
+        "v": 0.7513
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -442.3,
+      -4035.5
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 766,
+      "component": 13794
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 195.9185028076172,
+        "slope": 14,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -442.3,
+        "y": -4035.5,
+        "u": 0.6391,
+        "v": 0.7437
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -416.8,
+      -4024.2
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 968,
+      "component": 13794
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 175.01260375976562,
+        "slope": 0,
+        "headroom": 20.050857543945312,
+        "component": 4294967295,
+        "terrain": false,
+        "wallCount": 0
+      },
+      {
+        "z": 195.06455993652344,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -416.8,
+        "y": -4024.2,
+        "u": 0.6362,
+        "v": 0.7338
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -414.4,
+      -4159.4
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 951,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.0542755126953,
+        "slope": 6,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -414.4,
+        "y": -4159.4,
+        "u": 0.6713,
+        "v": 0.7329
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -411.2,
+      -4098.4
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1026,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.06332397460938,
+        "slope": 3,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -411.2,
+        "y": -4098.4,
+        "u": 0.6554,
+        "v": 0.7317
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -410.7,
+      -4131.6
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1021,
+      "component": 13885
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 174.0728302001953,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -410.7,
+        "y": -4131.6,
+        "u": 0.664,
+        "v": 0.7315
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -410.4,
+      -4026.1
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1035,
+      "component": 13794
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 180.4257049560547,
+        "slope": 0,
+        "headroom": 1.388397216796875,
+        "component": 4294967295,
+        "terrain": false,
+        "wallCount": 4
+      },
+      {
+        "z": 182.97042846679688,
+        "slope": 0,
+        "headroom": 12.094131469726562,
+        "component": 2011,
+        "terrain": false,
+        "wallCount": 4
+      },
+      {
+        "z": 195.13296508789062,
+        "slope": 4,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 4
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -410.4,
+        "y": -4026.1,
+        "u": 0.6367,
+        "v": 0.7313
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -339.1,
+      -3906
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1653,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.86077880859375,
+        "slope": 1,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -339.1,
+        "y": -3906,
+        "u": 0.6055,
+        "v": 0.7035
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -326.1,
+      -3892
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1789,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 216.47328186035156,
+        "slope": 7,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -326.1,
+        "y": -3892,
+        "u": 0.6018,
+        "v": 0.6985
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -319.1,
+      -3928.2
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1784,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.99790954589844,
+        "slope": 5,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "2",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -319.1,
+        "y": -3928.2,
+        "u": 0.6112,
+        "v": 0.6958
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -381.1,
+      -3900.7
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1318,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.87039184570312,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "3",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -381.1,
+        "y": -3900.7,
+        "u": 0.6041,
+        "v": 0.7199
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -377.7,
+      -3913.6
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1317,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 216.53811645507812,
+        "slope": 6,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "3",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -377.7,
+        "y": -3913.6,
+        "u": 0.6074,
+        "v": 0.7186
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -375.5,
+      -3904.8
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1318,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.9812469482422,
+        "slope": 4,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "3",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -375.5,
+        "y": -3904.8,
+        "u": 0.6051,
+        "v": 0.7177
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -349.7,
+      -3906.8
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1586,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.86077880859375,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "3",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -349.7,
+        "y": -3906.8,
+        "u": 0.6057,
+        "v": 0.7077
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -305.7,
+      -3908.7
+    ],
+    "coarse": {
+      "status": "maskedCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1920,
+      "component": null
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.86077880859375,
+        "slope": 0,
+        "headroom": 9.584152221679688,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 2
+      },
+      {
+        "z": 225.7610626220703,
+        "slope": 0,
+        "headroom": 3.9837646484375,
+        "component": 0,
+        "terrain": false,
+        "wallCount": 2
+      },
+      {
+        "z": 230.0494842529297,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": false,
+        "wallCount": 2
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "3",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -305.7,
+        "y": -3908.7,
+        "u": 0.6062,
+        "v": 0.6905
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -291.4,
+      -3907.4
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 2055,
+      "component": 14091
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.86077880859375,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "3",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -291.4,
+        "y": -3907.4,
+        "u": 0.6058,
+        "v": 0.685
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -281.5,
+      -3829.4
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 2131,
+      "component": 13886
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 238.3511505126953,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "3",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -281.5,
+        "y": -3829.4,
+        "u": 0.5856,
+        "v": 0.6811
+      },
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -281.5,
+        "y": -3829.4,
+        "u": 0.5856,
+        "v": 0.6811
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -240.8,
+      -3910.5
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 2456,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.8607940673828,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "3",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -240.8,
+        "y": -3910.5,
+        "u": 0.6066,
+        "v": 0.6652
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -235.4,
+      -3917.1
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 2522,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.96717834472656,
+        "slope": 4,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "3",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -235.4,
+        "y": -3917.1,
+        "u": 0.6083,
+        "v": 0.6631
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -188.1,
+      -3879.6
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 2929,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 216.10797119140625,
+        "slope": 5,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7850,
+        "slot": "1",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -188.1,
+        "y": -3879.6,
+        "u": 0.5986,
+        "v": 0.6447
+      },
+      {
+        "q": 7862,
+        "slot": "3",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -188.1,
+        "y": -3879.6,
+        "u": 0.5986,
+        "v": 0.6447
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -665.9,
+      -4024.4
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -2,
+      "tileY": -8,
+      "tileKey": 651,
+      "offset": 3380,
+      "component": 13565
+    },
+    "tile": "39_33",
+    "floor": [
+      {
+        "z": 238.27684020996094,
+        "slope": 9,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -665.9,
+        "y": -4024.4,
+        "u": 0.6362,
+        "v": 0.8309
+      }
+    ],
+    "hash": [
+      "b1863cb91821327b1f00d5d2a389f01848f3eab03f809528891c78828038032b",
+      "aafffc6ab0414e59328c28768facd1e45e750ba8bf77068fe6ab5669a28d5ede"
+    ]
+  },
+  {
+    "point": [
+      -662.6,
+      -4041.5
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -2,
+      "tileY": -8,
+      "tileKey": 651,
+      "offset": 3378,
+      "component": 13565
+    },
+    "tile": "39_33",
+    "floor": [
+      {
+        "z": 238.40524291992188,
+        "slope": 0,
+        "headroom": 0,
+        "component": 4294967295,
+        "terrain": false,
+        "wallCount": 0
+      },
+      {
+        "z": 238.47242736816406,
+        "slope": 2,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -662.6,
+        "y": -4041.5,
+        "u": 0.6407,
+        "v": 0.8296
+      }
+    ],
+    "hash": [
+      "b1863cb91821327b1f00d5d2a389f01848f3eab03f809528891c78828038032b",
+      "aafffc6ab0414e59328c28768facd1e45e750ba8bf77068fe6ab5669a28d5ede"
+    ]
+  },
+  {
+    "point": [
+      -614,
+      -4132.8
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -2,
+      "tileY": -8,
+      "tileKey": 651,
+      "offset": 3768,
+      "component": 13565
+    },
+    "tile": "39_33",
+    "floor": [
+      {
+        "z": 238.4165496826172,
+        "slope": 1,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -614,
+        "y": -4132.8,
+        "u": 0.6644,
+        "v": 0.8107
+      }
+    ],
+    "hash": [
+      "b1863cb91821327b1f00d5d2a389f01848f3eab03f809528891c78828038032b",
+      "aafffc6ab0414e59328c28768facd1e45e750ba8bf77068fe6ab5669a28d5ede"
+    ]
+  },
+  {
+    "point": [
+      -609.7,
+      -4129.7
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -2,
+      "tileY": -8,
+      "tileKey": 651,
+      "offset": 3836,
+      "component": 13565
+    },
+    "tile": "39_33",
+    "floor": [
+      {
+        "z": 238.46180725097656,
+        "slope": 1,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -609.7,
+        "y": -4129.7,
+        "u": 0.6636,
+        "v": 0.809
+      }
+    ],
+    "hash": [
+      "b1863cb91821327b1f00d5d2a389f01848f3eab03f809528891c78828038032b",
+      "aafffc6ab0414e59328c28768facd1e45e750ba8bf77068fe6ab5669a28d5ede"
+    ]
+  },
+  {
+    "point": [
+      -380,
+      -3902.5
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1318,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.88002014160156,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -380,
+        "y": -3902.5,
+        "u": 0.6046,
+        "v": 0.7195
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -377.7,
+      -3810
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1330,
+      "component": 13922
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 238.2583465576172,
+        "slope": 7,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -377.7,
+        "y": -3810,
+        "u": 0.5805,
+        "v": 0.7186
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -373.1,
+      -3908
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1385,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 216.09727478027344,
+        "slope": 8,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -373.1,
+        "y": -3908,
+        "u": 0.606,
+        "v": 0.7168
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -359.5,
+      -3908.4
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1452,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.935791015625,
+        "slope": 4,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -359.5,
+        "y": -3908.4,
+        "u": 0.6061,
+        "v": 0.7115
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -351.1,
+      -3908.7
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1518,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.99032592773438,
+        "slope": 5,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -351.1,
+        "y": -3908.7,
+        "u": 0.6062,
+        "v": 0.7082
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -330.8,
+      -3892.1
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1722,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 216.1576690673828,
+        "slope": 8,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -330.8,
+        "y": -3892.1,
+        "u": 0.6019,
+        "v": 0.7003
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -296.1,
+      -3906.4
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 1988,
+      "component": 14091
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.86077880859375,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -296.1,
+        "y": -3906.4,
+        "u": 0.6056,
+        "v": 0.6868
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -281.5,
+      -3829.4
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 2131,
+      "component": 13886
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 238.3511505126953,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "3",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -281.5,
+        "y": -3829.4,
+        "u": 0.5856,
+        "v": 0.6811
+      },
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -281.5,
+        "y": -3829.4,
+        "u": 0.5856,
+        "v": 0.6811
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -240,
+      -3913.3
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 2456,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.8607940673828,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -240,
+        "y": -3913.3,
+        "u": 0.6073,
+        "v": 0.6649
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -223.7,
+      -3908.9
+    ],
+    "coarse": {
+      "status": "maskedCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 2590,
+      "component": null
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.8607940673828,
+        "slope": 0,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -223.7,
+        "y": -3908.9,
+        "u": 0.6062,
+        "v": 0.6586
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -192.2,
+      -3882.9
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -8,
+      "tileKey": 674,
+      "offset": 2862,
+      "component": 13732
+    },
+    "tile": "39_32",
+    "floor": [
+      {
+        "z": 215.8929443359375,
+        "slope": 1,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7862,
+        "slot": "4",
+        "f": "1.60.1.70959-objectives.json",
+        "x": -192.2,
+        "y": -3882.9,
+        "u": 0.5995,
+        "v": 0.6463
+      }
+    ],
+    "hash": [
+      "73d94b6232a586630562ba4b5be4a527746ce9bce5d784d44fd23ef409fb6700",
+      "15a471db32fadfc231d1a712fa0ce3a8721c5ba77e020ed846edfbb405620eb1"
+    ]
+  },
+  {
+    "point": [
+      -348.1,
+      -2718.6
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -6,
+      "tileKey": 676,
+      "offset": 1601,
+      "component": 10661
+    },
+    "tile": "37_32",
+    "floor": [
+      {
+        "z": 102.60502624511719,
+        "slope": 41,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 2934,
+        "slot": "1",
+        "f": "1.60.1.71091-objectives.json",
+        "x": -348.1,
+        "y": -2718.6,
+        "u": 0.297,
+        "v": 0.7071
+      }
+    ],
+    "hash": [
+      "5c1b9f372432106ca4f30fb9837d4c15a108b240d9b5cc6290e9fb3718907984",
+      "83c95a9074ce6390fc42dbe1e4380403b7dde348b6154b2978152f5deda2350b"
+    ]
+  },
+  {
+    "point": [
+      -286.6,
+      -3022.5
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -1,
+      "tileY": -6,
+      "tileKey": 676,
+      "offset": 2032,
+      "component": 14094
+    },
+    "tile": "37_32",
+    "floor": [
+      {
+        "z": 123.6502456665039,
+        "slope": 53,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 2934,
+        "slot": "1",
+        "f": "1.60.1.71091-objectives.json",
+        "x": -286.6,
+        "y": -3022.5,
+        "u": 0.376,
+        "v": 0.6831
+      }
+    ],
+    "hash": [
+      "5c1b9f372432106ca4f30fb9837d4c15a108b240d9b5cc6290e9fb3718907984",
+      "83c95a9074ce6390fc42dbe1e4380403b7dde348b6154b2978152f5deda2350b"
+    ]
+  },
+  {
+    "point": [
+      164.5,
+      -3677.8
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": 0,
+      "tileY": -7,
+      "tileKey": 698,
+      "offset": 1346,
+      "component": 10661
+    },
+    "tile": "38_31",
+    "floor": [
+      {
+        "z": 133.01866149902344,
+        "slope": 19,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "refs": [
+      {
+        "q": 7830,
+        "slot": "1",
+        "f": "1.60.1.71139-objectives.json",
+        "x": 164.5,
+        "y": -3677.8,
+        "u": 0.5462,
+        "v": 0.5074
+      }
+    ],
+    "hash": [
+      "2410e616f1a3cabb21442e5ef64671b9138a7b9d4477f166c9f0abf969a12953",
+      "ba34126308ff85694ec42d3210847e9c119bff9031564d17eae71592f378a3d8"
+    ]
+  }
+]

@@ -682,13 +682,16 @@ function AT.GetQuestHUDManualFocus()
     end
 end
 function AT.ToggleQuestHUDManualFocus(id)
+    local releasedPickup
     if manualHUDQuest==id and validID(id) then
         retiringManual,manualHUDQuest,manualWasReady,manualFromMap=manualHUDQuest,nil,nil,nil
     elseif manualEligible(id) then
         manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),nil
+        releasedPickup=call(AT.ReleaseLevelGuideJourneyPickup)==true
     else return false end
     AT.RefreshQuests()
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
+    if releasedPickup and AT.RefreshWorldRoute then AT.RefreshWorldRoute() end
     return true
 end
 
@@ -711,13 +714,12 @@ end
 function AT.FocusQuestFromWorldMap(id)
     if not manualEligible(id,true) then return false end
     restoreMapQuestOnce=id
-    if manualHUDQuest==id and manualFromMap and AT.GetQuestHUDManualFocus() then
-        if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
-        return true
-    end
-    manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),true
-    AT.RefreshQuests()
+    local unchanged=manualHUDQuest==id and manualFromMap and AT.GetQuestHUDManualFocus()
+    if not unchanged then manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),true end
+    local releasedPickup=call(AT.ReleaseLevelGuideJourneyPickup)==true
+    if releasedPickup or not unchanged then AT.RefreshQuests() end
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
+    if releasedPickup and AT.RefreshWorldRoute then AT.RefreshWorldRoute() end
     return true
 end
 
@@ -1855,18 +1857,3 @@ function AT.InitQuests()
     C_Timer.NewTicker(1.5, AT.RefreshQuests)
     schedule()
 end
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

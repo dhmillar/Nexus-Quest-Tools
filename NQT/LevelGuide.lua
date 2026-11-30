@@ -1597,7 +1597,7 @@ local function openMap(map)
     end
     return false
 end
-local render
+local render,refreshGuideNavigation
 local function sameWaypoint(giver)
     local waypoint=safe(M and M.GetUserWaypoint)
     local pos=field(waypoint,"position")
@@ -1622,6 +1622,15 @@ function AT.IsLevelGuideNativeWaypoint(point)
 end
 function AT.UntrackLevelGuideWaypoint()
     if trackedGiver then stopGiver(false) end
+end
+-- An explicit manual quest takes over only the Journey's transient pickup.
+-- A native/explicit Browse waypoint is not owned by this transition.
+function AT.ReleaseLevelGuideJourneyPickup()
+    local g=trackedGiver
+    if not g or not g.journey or g.native then return false end
+    trackedGiver=nil
+    if refreshGuideNavigation then refreshGuideNavigation() end
+    return true
 end
 function AT.GetLevelGuideRoutePoint()
     local g=trackedGiver
@@ -1855,7 +1864,7 @@ function AT.TrackLevelGuideGiver(q,localOnly)
             if native then safe(C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint,true) end
         end
     end
-    trackedGiver={id=q.id,map=g.map,x=g.x,y=g.y,name=g.name,native=native,
+    trackedGiver={id=q.id,map=g.map,x=g.x,y=g.y,name=g.name,native=native,journey=localOnly==true,
         object=not g.npc and positive(g.entity) and g.entity or nil,
         prior=safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)}
     settingWaypoint=nil
@@ -2573,6 +2582,7 @@ local function queueRefresh(force,navigationOnly)
         if ticket.full or not guide.result then update() else render() end
     end)
 end
+refreshGuideNavigation=function() queueRefresh(false,true) end
 function AT.RefreshLevelGuide()
     queueRefresh()
 end

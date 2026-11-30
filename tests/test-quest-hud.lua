@@ -1374,6 +1374,40 @@ do
         C_QuestLog.IsOnQuest,AT.IsQuestReadyForTurnIn=oldActive,oldReady
         print("PASS SI:7 Disguise Kit exact held active quest fallback")
     end
+    for _,r in ipairs({
+        {92840,254584,1258483,"Catching Wind"},
+        {92872,278543,1305116,"Dutiful Steps"},
+    })do
+        local q,item,spell,title=unpack(r)
+        local oldRow,oldDistance,oldDB,oldBags,oldItem=entries[5],dest[q],AT.NQTDB,C_Container,C_Item
+        local oldActive,oldReady=C_QuestLog.IsOnQuest,AT.IsQuestReadyForTurnIn
+        local held,right,active,ready=true,true,true,false
+        Questie=nil
+        entries[5]={questID=q,title=title};dest[q]=1
+        AT.NQTDB=gemDB.NQTDB
+        C_Container=nil
+        GetQuestLogSpecialItemInfo=function()end
+        C_QuestLog.IsOnQuest=function(id)if id==q then return active end if oldActive then return oldActive(id) end end
+        AT.IsQuestReadyForTurnIn=function(id)if id==q then return ready end if oldReady then return oldReady(id) end end
+        C_Item={GetItemIconByID=function()return 133 end,
+            GetItemCount=function(i)return i==item and held and 1 or 0 end,
+            GetItemSpell=function(i)if i==item then return "Verified use",right and spell or 1 end end}
+        AT.RefreshQuestHUD()
+        local row=assert(find(title))
+        if NQT_TEST_NEW_TOOLS_BASELINE then
+            assert(not row.item.shown,"missing before scoped fallback")
+        else
+            assert(row.item.shown and row.item.link=="item:"..item,"show exact possessed tool only")
+        end
+        held=false;AT.RefreshQuestHUD();assert(not row.item.shown,"no removed tool")
+        held=true;right=false;AT.RefreshQuestHUD();assert(not row.item.shown,"wrong live spell")
+        right=true;ready=true;AT.RefreshQuestHUD();assert(not row.item.shown,"already ready to turn in")
+        active=false;ready=false;AT.RefreshQuestHUD()
+        assert(not row.item.shown,"no fallback for inactive quest")
+        entries[5],dest[q],AT.NQTDB,C_Container,C_Item=oldRow,oldDistance,oldDB,oldBags,oldItem
+        C_QuestLog.IsOnQuest,AT.IsQuestReadyForTurnIn=oldActive,oldReady
+    end
+    print("PASS Catching Wind and Dutiful Steps exact cold tool fallbacks")
     -- Another character has no native special-item button or bundled entry.
     -- Repair cold spell metadata and show only a game-linked, usable held item.
     local oldBags=C_Container

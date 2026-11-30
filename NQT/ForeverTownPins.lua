@@ -8222,6 +8222,8 @@ AT.ObservedQuestTurnIns={
 -- Drakk Stonehand: independently corroborated by Forever Tavern.
 -- Published map points are approximate. Faction and trainer specialty are explicit.
 AT.TownServiceData={
+ -- Exact Horde stable service at Bandarion Keep, Tirisfal Glades.
+ {map=1420,id=259190,name="Ephram Barbaro",role="stable",x=0.2020,y=0.4655,faction=2},
  -- Verified Thousand Needles chart aliases for the same Thalanaar service stops.
  {map=1441,id=1695,name="Rendow",role="repair",x=0.0761,y=0.1790,faction=1},
  {map=1441,id=4319,name="Thyssiana",role="flight",x=0.0784,y=0.1788,faction=1},
