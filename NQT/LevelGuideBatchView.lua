@@ -196,6 +196,7 @@ local function bestAreas(w,dungeons)
                     if q.xpConfidence=="none" then unknownXP=unknownXP+1 end
                 end
                 areas[#areas+1]={id=place.id,map=place.map,name=safeTitle(place.name) or ("Map "..place.map),kind=place.kind,
+                    lo=place.rangeKnown and place.lo,hi=place.rangeKnown and place.hi,
                     score=plan and plan.score or 0,confirmed=#quests,rows=rows,counts=byStatus,mix=mix,leads=lead,
                     verified=plan and plan.verifiedXP or 0,estimated=plan and plan.estimatedXP or 0,unknownXP=unknownXP,
                     here=place.id==currentPlace,blocked=result and result.blocked or {}}
@@ -211,6 +212,35 @@ local function bestAreas(w,dungeons)
         return tostring(a.id)<tostring(b.id)
     end)
     return areas
+end
+local function areaProjection(area,level)
+    local lo,hi=area.lo,area.hi
+    local band=id(lo) and id(hi) and lo<=hi and hi<=60 and ("Levels %d-%d"):format(lo,hi) or "Level band unavailable"
+    local xp=area.verified
+    if not id(xp) then return band.."  |  No verified ready XP to project" end
+    local levelNow=read(UnitLevel,"player")
+    if not id(level) or level>=60 or levelNow~=level then return band.."  |  Current XP unavailable" end
+    local progress,threshold=read(UnitXP,"player"),read(UnitXPMax,"player")
+    local _,nativeBuild=read(GetBuildInfo)
+    local levels=AT.NQTDB and AT.NQTDB.GuideLevelXP
+    -- Future values are observed Forever build 71139 thresholds. Do not
+    -- extrapolate a different curve just because the current XP bar works.
+    local matches=(nativeBuild==71139 or nativeBuild=="71139")
+        and levels and id(threshold) and levels[level]==threshold
+    local gain,ending,full
+    if type(AT.ProjectLevelGuideLevels)=="function" then
+        gain,ending,full=AT.ProjectLevelGuideLevels(level,xp,progress,threshold,matches==true)
+    end
+    if gain==nil then return band.."  |  Current XP unavailable" end
+    local from=("%s  |  From %d verified ready XP: "):format(band,xp)
+    -- This is an estimate at today's quest payouts, not a final reward
+    -- promise when the character levels, conditions change, or a row expires.
+    if ending==60 then return from.."est. reaches level 60 (cap)" end
+    if not full then return from..("est. reaches level %d; later thresholds unknown"):format(ending) end
+    local delta=math.floor(gain*100)
+    local amount=delta>0 and ("+%.2f"):format(delta/100) or "<0.01"
+    local levelNote=ending>level and (" (level %d)"):format(ending) or ""
+    return from.."Est. "..amount.." levels"..levelNote
 end
 local function model()
     local m=AT.GuidedBatchModel
@@ -484,9 +514,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local areaHint=theme.label(areaPicker,"GameFontHighlightSmall","")
     areaPicker.hint=areaHint
     areaHint:SetPoint("TOPLEFT",14,-41)
+    local areaProgress=theme.label(areaPicker,"GameFontHighlightSmall","")
+    areaPicker.areaProgress=areaProgress
+    areaProgress:SetPoint("TOPLEFT",14,-58)
+    areaProgress:SetWordWrap(false)
+    areaProgress:Hide()
     local areaBack=theme.button(areaPicker,"Journey",90,21,0,0,function() areaPicker:Hide();frame:Update() end)
     areaBack:ClearAllPoints();areaBack:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-12)
-    local areaChoice,areaPage=nil,1
+    local areaChoice,areaPage,focusedArea=nil,1,nil
+    function frame:UpdateAreaProgress()
+        if not areaPicker:IsShown() then return end
+        areaProgress:SetShown(focusedArea~=nil)
+        if focusedArea then
+            areaProgress:SetWidth(math.max(200,canvas:GetWidth()-58))
+            areaProgress:SetText(areaProjection(focusedArea,w.result and w.result.level))
+        end
+    end
     local list={}
     areaPicker.rows=list
     for i=1,PAGE do
@@ -531,8 +574,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if areaChoice then
             for _,a in ipairs(areas) do if a.id==areaChoice.id and a.kind==areaChoice.kind then selected=a;break end end
             -- Retain explicit remote selection even if all server offers vanish.
-            selected=selected or {id=areaChoice.id,map=areaChoice.map,name=areaChoice.name,kind=areaChoice.kind,rows={},blocked={}}
+            selected=selected or {id=areaChoice.id,map=areaChoice.map,name=areaChoice.name,kind=areaChoice.kind,
+                lo=areaChoice.lo,hi=areaChoice.hi,rows={},blocked={}}
         end
+        focusedArea=selected
+        frame:UpdateAreaProgress()
         local output={}
         if selected then
             for _,q in ipairs(selected.rows) do output[#output+1]=q end

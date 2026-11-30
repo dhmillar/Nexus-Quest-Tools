@@ -447,6 +447,11 @@ local combatSources={
 -- These quest counters require weakening named servants next to the stone,
 -- then breaking that stone. Do not treat the counter as a normal slain label.
 local combatBranches={
+    -- Each guardian caption refers to one separately summoned hostile avatar.
+    [81924]={
+        ["guardian of feralas"]={449002,221935,"guardian of feralas",{221935}},
+        ["guardian of the hinterlands"]={449003,221933,"guardian of the hinterlands",{221933}},
+    },
     [2681]={
         ["servants of razelikh freed"]={382016,7668,"servants of razelikh freed",{7668}},
         ["servants of grol freed"]={382017,7669,"servants of grol freed",{7669}},

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.519 - 2026-11-30
+
+- Add area level bands and verified-XP estimates in Best Areas previews. Add five exact quest target actions and a shorter verified Feralas route for A Grim Discovery.
+
 ## 1.5.518 - 2026-11-30
 
 - Make saved Journey plans respond to strategy changes while keeping skipped quests. Restore verified walking connections for Snapjaws, Mon! in the Hinterlands.

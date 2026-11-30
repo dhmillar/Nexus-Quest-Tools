@@ -341,7 +341,7 @@ db.ObjectiveSpots={
  [2863]={[1]={"monster",5258,5,{{1444,0.725,0.562},{1444,0.7354,0.5593},{1444,0.7196,0.5571},{1444,0.6928,0.5329},{1444,0.7197,0.5699},{1444,0.6987,0.5642},{1444,0.74,0.5479},{1444,0.6869,0.5424}}}},
  [2934]={[1]={"item",9322,1,{{1425,0.297,0.7071},{1425,0.376,0.6831}}}},
  [2973]={[1]={"item",9369,10,{{1444,0.6698,0.4798},{1444,0.6542,0.4782},{1444,0.7034,0.4733},{1444,0.6946,0.4674},{1444,0.6912,0.491},{1444,0.6433,0.4852},{1444,0.6765,0.4808},{1444,0.6921,0.4526}}}},
- [2974]={[1]={"item",9460,20,{{1444,0.6867,0.3958},{1444,0.6706,0.3903},{1444,0.6691,0.4653},{1444,0.6941,0.4112},{1444,0.7002,0.3821},{1444,0.6998,0.3786}}}},
+ [2974]={[1]={"item",9460,20,{{1444,0.6867,0.3958},{1444,0.6706,0.3903},{1444,0.6691,0.4653},{1444,0.6941,0.4112},{1444,0.7002,0.3821},{1444,0.6998,0.3786},{1444,0.6981,0.3911}},nil,382225}},
  [2975]={[3]={"monster",5232,5,{{1444,0.7582,0.3455},{1444,0.7643,0.3311},{1444,0.7683,0.2992},{1444,0.751,0.3251},{1444,0.747,0.2795},{1444,0.7507,0.2519}}}},
  [2979]={[1]={"item",9371,1,{{1444,0.5771,0.6999}}}},
  [2980]={[3]={"monster",5234,5,{{1444,0.5919,0.7012},{1444,0.606,0.6856},{1444,0.5921,0.6476},{1444,0.5889,0.631}}}},
@@ -6096,6 +6096,7 @@ db.NativeQuestRewards={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- Exact quest objective ID, creature ID, canonical English objective label, and optional validated credit ID plus optional action.
 db.ExactInteractionObjectives={
+ [4224]={{476336,9563,"Ragged John's Story",9563,"exact"}},
  -- Same current Alliance/Horde titles can have distinct phases; this is the #93737 dialogue.
  [93737]={{467280,256083,"Listen to what Riaani Nightwind has to say",256083,"exact"}},
  -- Exact Forever 71139 dialogue and corpse discovery; never combat or movement.
@@ -6137,6 +6138,7 @@ db.ExactInteractionObjectives={
  [81872]={{448933,221395,"Rescue Mellias Earthtender"}},
  [81873]={{448934,221398,"Rescue Nerene Brooksinger"}},
  [81874]={{448935,221399,"Rescue Jamniss Treemender"}},
+ [8304]={{382569,15171,"Frankal Questioned",15221,"exact"},{382570,15170,"Rutgar Questioned",15222,"exact"}},
  [86813]={{457454,235909,"Panacea administered",236987,"heal"}},
  [90750]={{472779,251320,"Speak with the worker"}},
  [90902]={{461780,259377,"Injured Deathguard healed"}},

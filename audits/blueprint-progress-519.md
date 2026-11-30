@@ -1,0 +1,5 @@
+# NQT coverage checkpoint 1.5.519
+
+- Best Areas previews show the verified area band and estimate level gain from known, actionable quest XP only, refreshing when the player gains XP. Unverified future thresholds are not extrapolated; estimated and blocked quest rewards do not enter the estimate. Tested Tanaris, Zul'Farrak and Eastern Plaguelands, including cap and live-only thresholds. Preview leaves routing and tracking alone.
+- Five quest targeting actions: the Treant and Moonkin guardian objectives, Ragged John dialogue and two Dearest Natalia interviews. Tests preserve live objective identity, distinguish conversation from combat, and do not assign guessed art.
+- Feralas: checked 10 historical quest legs with both native and standalone targets. The verified A Grim Discovery item objective location reduced one measured standalone path from 712.18 to 688.30 yards without changing native routing or turn-in. The historical exact credit coordinate is walkable on current signed terrain; no claim about a live spawn. Wrong item, objective record, requirement and finished objective remain guarded.

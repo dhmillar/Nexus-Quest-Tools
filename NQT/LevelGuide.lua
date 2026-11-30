@@ -2196,7 +2196,7 @@ local function xpText(value,missing,estimated)
     if value==0 and missing>0 then return "XP unknown" end
     return (estimated and "Est. " or "")..value..(missing>0 and "+ XP" or " XP")
 end
-function AT.ProjectLevelGuideLevels(level,xp,progress,threshold)
+function AT.ProjectLevelGuideLevels(level,xp,progress,threshold,allowFuture)
     if not positive(level) or not number(xp) then return end
     if level>=60 then return 0,60,true end
     if not number(progress) or not positive(threshold) or progress>=threshold then return end
@@ -2206,6 +2206,7 @@ function AT.ProjectLevelGuideLevels(level,xp,progress,threshold)
         xp=xp-(threshold-progress);gain=gain+(threshold-progress)/threshold
         at=at+1;progress=0
         if at==60 or xp==0 then return gain,at,true end
+        if allowFuture==false then return gain,at,false end
         threshold=(AT.NQTDB and AT.NQTDB.GuideLevelXP or {})[at]
         if not positive(threshold) then return gain,at,false end
     end
@@ -3170,7 +3171,12 @@ local function buildWindow()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
         if event=="PLAYER_XP_UPDATE" then
-            if qid=="player" and w:IsShown() and w.result then renderAreaReward(w,w.result.level) end
+            if qid=="player" and w:IsShown() and w.result then
+                local journey=w.batchView
+                if journey and journey:IsShown() and journey.UpdateAreaProgress then
+                    journey:UpdateAreaProgress()
+                else renderAreaReward(w,w.result.level) end
+            end
             return
         end
         if event=="GET_ITEM_INFO_RECEIVED" then

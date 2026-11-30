@@ -6330,6 +6330,8 @@ AT.QuestMobData={ creatures={
     [15138]={"Silverpine Elite",0,0,"",4342},
     [15164]={"Mulgore Trigger",0,0,"",11686},
     [15165]={"Haughty Modiste",51,51,"normal",15300},
+    [15170]={"Rutgar Glyphshaper",0,0,""},
+    [15171]={"Frankal Stonebridge",0,0,""},
     [15187]={"Cenarion Emissary Jademoon",55,55,"normal"},
     [15188]={"Cenarion Emissary Blackhoof",55,55,"normal",15322},
     [15209]={"Crimson Templar",0,0,""},

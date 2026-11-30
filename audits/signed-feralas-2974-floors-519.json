@@ -1,0 +1,147 @@
+[
+  {
+    "point": [
+      -4349.5,
+      161.3
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -9,
+      "tileY": 0,
+      "tileKey": 753,
+      "offset": 3772,
+      "component": 979
+    },
+    "tile": "31_40",
+    "floor": [
+      {
+        "z": 34.49576187133789,
+        "slope": 9,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "hash": [
+      "083a92330ff2ca5037a8cc3d0642edcb338bb9718cc13aa8367aa0c7b0c2cfbf",
+      "e3dc0ff34651578ed82019c697a3dd10fe5a2da7f353e0d5c8704775c48ec31b"
+    ]
+  },
+  {
+    "point": [
+      -4178.6,
+      590.1
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -8,
+      "tileY": 1,
+      "tileKey": 803,
+      "offset": 744,
+      "component": 979
+    },
+    "tile": "30_39",
+    "floor": [
+      {
+        "z": 70.70952606201172,
+        "slope": 2,
+        "headroom": null,
+        "component": 6,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "hash": [
+      "d038e4efe6886855b37c740ba834340cf3e81bba7801a5303722464d47a3f4aa",
+      "4cd19be86123fe64b8c2170e31646cc4314b5ea0ff96ba7a700f1fc2fb9e292d"
+    ]
+  },
+  {
+    "point": [
+      -4137.063,
+      575.277
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -8,
+      "tileY": 1,
+      "tileKey": 803,
+      "offset": 1077,
+      "component": 979
+    },
+    "tile": "30_39",
+    "floor": [
+      {
+        "z": 71.17727661132812,
+        "slope": 24,
+        "headroom": null,
+        "component": 6,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "hash": [
+      "d038e4efe6886855b37c740ba834340cf3e81bba7801a5303722464d47a3f4aa",
+      "4cd19be86123fe64b8c2170e31646cc4314b5ea0ff96ba7a700f1fc2fb9e292d"
+    ]
+  },
+  {
+    "point": [
+      -4182.5,
+      593.6
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -8,
+      "tileY": 1,
+      "tileKey": 803,
+      "offset": 677,
+      "component": 979
+    },
+    "tile": "30_39",
+    "floor": [
+      {
+        "z": 70.80522155761719,
+        "slope": 16,
+        "headroom": null,
+        "component": 6,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "hash": [
+      "d038e4efe6886855b37c740ba834340cf3e81bba7801a5303722464d47a3f4aa",
+      "4cd19be86123fe64b8c2170e31646cc4314b5ea0ff96ba7a700f1fc2fb9e292d"
+    ]
+  },
+  {
+    "point": [
+      -4178.9,
+      599.1
+    ],
+    "coarse": {
+      "status": "narrowCenterlineOnly",
+      "tileX": -8,
+      "tileY": 1,
+      "tileKey": 803,
+      "offset": 745,
+      "component": 979
+    },
+    "tile": "30_39",
+    "floor": [
+      {
+        "z": 70.62593078613281,
+        "slope": 0,
+        "headroom": null,
+        "component": 6,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "hash": [
+      "d038e4efe6886855b37c740ba834340cf3e81bba7801a5303722464d47a3f4aa",
+      "4cd19be86123fe64b8c2170e31646cc4314b5ea0ff96ba7a700f1fc2fb9e292d"
+    ]
+  }
+]
