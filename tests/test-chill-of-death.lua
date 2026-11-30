@@ -179,7 +179,41 @@ for i=1,#pts do
 end
 set(1);native=false
 slots[1].finished=true;slots[2].finished=false
-render(not red and "objective_missing")
+-- A separate, exact Coarse Thread seller is now routable from this
+-- already verified pelt-field start. Require the same yardage, marker and
+-- every path vertex as routing to Abigail through the native provider.
+local thread=AT.NQTDB.ExactDuplicateApproaches and AT.NQTDB.ExactDuplicateApproaches[375]
+thread=thread and thread[2]
+if not red and thread and thread[2]==2320 and thread[6]==381271 then
+ local oldX,oldY,oldHost=tx,ty,hostMap
+ local u,v=.6099,.5244
+ local _,shop=C_Map.GetWorldPosFromMapPos(tm,vec(u,v));tx,ty=shop:GetXY()
+ for _,host in ipairs({1420,1415})do
+  hostMap=host;native=true
+  local status,withNative,mini,wm,work=run()
+  assert(status=="routed" and mini>0 and wm>0 and work<=8 and withNative.path.nearbyApproach)
+  local known=withNative.path
+  native=false
+  local state,standalone,a,b,steps=run()
+  assert(state=="routed" and a>0 and b>0 and steps<=8)
+  local path,mark=standalone.path,standalone.selected
+  assert(mark.map==1420 and mark.x==u and mark.y==v and path.nearbyApproach)
+  assert(math.abs(path.yards-1136.8274395647)<.001 and path.yards==known.yards)
+  assert(#path.waypoints==142 and #path.waypoints==#known.waypoints)
+  for j,pt in ipairs(path.waypoints)do
+   local expected=known.waypoints[j]
+   assert(pt.map==expected.map and pt.x==expected.x and pt.y==expected.y and path.cumulativeYards[j]==known.cumulativeYards[j])
+   if j>1 then assert(AT.IsFactionWalkSegmentSafe(path.waypoints[j-1],pt))end
+  end
+  local last=path.waypoints[#path.waypoints]
+  local _,p=C_Map.GetWorldPosFromMapPos(last.map,vec(last.x,last.y));local ex,ey=p:GetXY()
+  assert(math.abs(ex-2264.6766169154)<1e-6 and math.abs(ey-282.5870646766)<1e-6)
+ end
+ tx,ty,hostMap=oldX,oldY,oldHost
+ print("PASS exact 1136.827 yd Brill merchant approach on local and parent views")
+else
+ render(not red and "objective_missing")
+end
 slots[1].finished=false;slots[2].finished=true
 native=true
 for _,s in ipairs({"Alliance","unknown",secret})do side=s;render(false)end
@@ -191,5 +225,5 @@ AT.GetWalkingNavigationID=function()return 375,"guide" end;render(false)
 AT.GetWalkingNavigationID=function()return 375,"waypoint" end;render(false)
 AT.GetWalkingNavigationID=nav
 selectedQuest=371;render(false)
-print(red and "BASELINE: six outgoing cases missing and return held" or "CANDIDATE: six scavenging routes on both maps; separate thread and ready cases unchanged")
+print(red and "BASELINE: six outgoing cases missing and return held" or "CANDIDATE: six scavenging routes on both maps; separate thread and ready scope checked")
 

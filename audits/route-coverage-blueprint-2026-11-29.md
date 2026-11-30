@@ -326,3 +326,8 @@ Verified same-chart Desolace shortcuts retain exact native pins in 12 scenarios.
 ### Badlands pin cuts and two Tanaris Field Sampling legs (1.5.628)
 
 Badlands gets two exact verified dry alternatives without changing planner policy. Tanaris Hyena and Scorpid sample locations use exact unfinished quest item and native record, route only with the correct current kit/module in bags, and preserve older Basilisk and ready routes. See [Badlands](badlands-native-detours-628.md) and [Field Sampling](tanaris-field-sampling-routes-628.md).
+
+
+### Silithus pin routes and exact Brill vendor approach (1.5.629)
+
+Three distinct signed Silithus pin pairs follow shorter verified routes. The Chill of Death's exact Coarse Thread purchase can route to a verified nearby Abigail Shiel approach; ready hand-in and layered origins remain unchanged. See [Silithus](silithus-native-detours-629.md), [Brill vendor evidence](brill-coarse-thread-vendor-629.md).

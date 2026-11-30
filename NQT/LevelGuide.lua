@@ -2267,6 +2267,14 @@ local function journeyNavigation(q,allowAuto)
     if not automatic and positive(nav) then return nav==q.id and "active" or "other" end
     return "available"
 end
+local function nativePickupWasAccepted(q)
+    if safe(Q and Q.IsOnQuest,q)==true then return true end
+    local i=safe(Q and Q.GetLogIndexForQuestID,q)
+    if not positive(i) or i~=floor(i) then return false end
+    local r=safe(Q and Q.GetInfo,i)
+    return field(r,"questID")==q and plain(r.isHeader) and r.isHeader~=true
+        and plain(r.isHidden) and r.isHidden~=true
+end
 local function logIdentity(q,inspectRow)
     local held=safe(Q and Q.IsOnQuest,q)==true
     if held and not inspectRow then return true end
@@ -4209,8 +4217,9 @@ local function buildWindow()
                 and tracking.journeyOwner==safe(UnitGUID,"player")
                 and (event=="QUEST_LOG_UPDATE" or event=="QUEST_POI_UPDATE" or event=="QUEST_QUERY_COMPLETE"
                     or event=="PLAYER_ENTERING_WORLD")
-                and safe(Q and Q.IsQuestDisabledForSession,tracking.id)==true then
-                -- The live client invalidated this exact transient pickup.
+                and (safe(Q and Q.IsQuestDisabledForSession,tracking.id)==true
+                    or event=="QUEST_LOG_UPDATE" and nativePickupWasAccepted(tracking.id)) then
+                -- The live client acquired or invalidated this exact pickup.
                 -- Neither closing Guide nor a foreign pin should keep it alive.
                 stopGiver(false)
             elseif event=="USER_WAYPOINT_UPDATED" and tracking.native and not sameWaypoint(tracking) then stopGiver(false)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.629 - 2026-11-30
+
+- Three exact Silithus native waypoint routes now use shorter verified dry paths.
+- The Chill of Death now routes to a verified nearby approach to Abigail Shiel for Coarse Thread. The separate hand-in is unchanged.
+- Journey retires its pickup route once WoW confirms the quest is in the log, even before the acceptance event arrives. Manual pins are unaffected.
+- Rank Quest adds verified Beaststalker's Boots and Mantle portraits across four matching Hunter quest variants.
+
 ## 1.5.628 - 2026-11-30
 
 - Tanaris Field Sampling now routes to the verified Hyena and Scorpid sample locations when the correct kit and module are in your bags. The existing Basilisk and turn-in routes are unchanged.

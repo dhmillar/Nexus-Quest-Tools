@@ -307,6 +307,35 @@ temporarilyDisabled=false;event("QUEST_LOG_UPDATE")
 assert(not AT.GetLevelGuideRoutePoint(),"restoring eligibility cannot automatically restart a pickup route")
 pin=nil;AT.ToggleLevelGuide();flush()
 click(row(ZF).track)
+-- Native log evidence can show the acquired quest before this Guide gets
+-- QUEST_ACCEPTED. Only the same exact quest, not a stale index, retires it.
+local wasOn=C_QuestLog.IsOnQuest
+local wasIndex=C_QuestLog.GetLogIndexForQuestID
+C_QuestLog.IsOnQuest=function(q)if q==ZF then return false end;return wasOn(q) end
+C_QuestLog.GetLogIndexForQuestID=function(q)if q==ZF then return #held end end
+event("QUEST_LOG_UPDATE")
+assert(AT.GetLevelGuideRoutePoint()==ZF,"an index into another exact quest proves nothing")
+held[#held+1]=knownRow(ZF,false)
+held[#held].isHidden=true;event("QUEST_LOG_UPDATE")
+assert(AT.GetLevelGuideRoutePoint()==ZF,"hidden log evidence must not replace an explicit pickup")
+held[#held].isHidden=nil
+local acquiredPin={uiMapID=1446,position={GetXY=function()return .47,.55 end}}
+pin=acquiredPin;event("USER_WAYPOINT_UPDATED")
+local acquiredMini,acquiredWorld=miniCalls,worldCalls
+event("QUEST_LOG_UPDATE")
+assert(not AT.GetLevelGuideRoutePoint() and not mini and not world,
+ "Guide kept routing to the starter after its exact native log row appeared")
+assert(pin==acquiredPin and writes==0 and miniCalls==acquiredMini+1 and worldCalls==acquiredWorld+1)
+held[#held]=nil
+C_QuestLog.IsOnQuest,C_QuestLog.GetLogIndexForQuestID=wasOn,wasIndex
+pin=nil;event("QUEST_LOG_UPDATE")
+assert(not AT.GetLevelGuideRoutePoint())
+click(row(ZF).track)
+C_QuestLog.IsOnQuest=function(q)return q==ZF or wasOn(q) end
+event("QUEST_LOG_UPDATE")
+assert(not AT.GetLevelGuideRoutePoint(),"positive native held state should retire without an index or acceptance event")
+C_QuestLog.IsOnQuest=wasOn;event("QUEST_LOG_UPDATE")
+click(row(ZF).track)
 size(2)
 assert(AT.GetLevelGuideRoutePoint()==ZF and mini==ZF and world==ZF,
  "party scaling is not a tracking or eligibility toggle")
