@@ -896,7 +896,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             else updated=read(m.Create,key,name,map,ids,dungeon,w.journeyStrategy) end
         elseif not current then return
         elseif op=="end" then
-            if save(key,nil) then current,offset,notice=nil,1,"Journey ended. Quest tracking was not changed." end
+            local ended=current.record
+            if save(key,nil) then
+                current,offset,notice=nil,1,"Journey ended. Manual tracking was not changed."
+                if read(AT.StopLevelGuideOwnedPickup,ended.ids)==true then return end
+            end
             frame:Update();return
         elseif op=="resume" then updated=read(m.Resume,current,obs,env)
         elseif op=="skip" then updated=read(m.Skip,current,q,obs[q])
@@ -907,7 +911,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if op=="resume" or op=="build" then offset=1 end
             if op=="build" and q then frame.areaPicker:Hide() end
             notice=nil
-            if op=="skip" and read(AT.StopLevelGuideSkippedPickup,q)==true then return end
+            if op=="skip" and read(AT.StopLevelGuideOwnedPickup,q)==true then return end
         else notice="The plan could not be changed." end
         frame:Update()
     end

@@ -2205,13 +2205,17 @@ function AT.ReleaseLevelGuideJourneyPickup()
     if refreshGuideNavigation then refreshGuideNavigation() end
     return true
 end
--- A saved Journey skip retires its own exact pickup route, never an
--- independent tracking choice or native waypoint (even with the same ID).
-function AT.StopLevelGuideSkippedPickup(q)
+-- A Journey Skip or End retires only its own exact pickup route.
+-- Native and deliberate Browse destinations stay independent.
+function AT.StopLevelGuideOwnedPickup(questOrIDs)
     local g=trackedGiver
     local owner=safe(UnitGUID,"player")
-    if not positive(q) or type(owner)~="string" or not g or not g.journey or g.native
-        or g.id~=q or g.journeyOwner~=owner then return false end
+    if type(owner)~="string" or not g or not g.journey or g.native or g.journeyOwner~=owner then return false end
+    if type(questOrIDs)=="table" then
+        local match
+        for _,qid in ipairs(questOrIDs) do if qid==g.id then match=true;break end end
+        if not match then return false end
+    elseif not positive(questOrIDs) or g.id~=questOrIDs then return false end
     stopGiver(false)
     return true
 end

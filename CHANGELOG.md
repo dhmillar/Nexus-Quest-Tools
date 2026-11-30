@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.628 - 2026-11-30
+
+- Tanaris Field Sampling now routes to the verified Hyena and Scorpid sample locations when the correct kit and module are in your bags. The existing Basilisk and turn-in routes are unchanged.
+- Two exact Badlands native waypoint routes use verified dry paths instead of the old detours.
+- Ending a Journey now clears that plan's own pickup route from both maps, without touching manual pins or Browse tracking.
+- Rank Quest adds verified Beaststalker's Pants and Shadowcraft Tunic source portraits across the matching Hunter and Rogue quests.
+
 ## 1.5.627 - 2026-11-30
 
 - Three exact Desolace native pin routes now use verified dry walking shortcuts, saving 309–488 yards on the tested legs.

@@ -11236,6 +11236,15 @@ AT.ObservedQuestCorpseSources={
  [8958]={[16699]={10440},[16701]={10503},[16704]={10436}},
  [9019]={[16691]={10438},[16694]={10440},[16695]={10264}},
  [94768]={[265837]={256881}},
+ -- Exact 71139 Hunter and Rogue item objectives; observed in Forever, not Classic rates.
+ -- https://foreverdb.net/item/16678 https://foreverdb.net/item/16721
+ [8952]={[16678]={10440}},
+ [9017]={[16678]={10440}},
+ [84180]={[16678]={10440}},
+ [84188]={[16678]={10440}},
+ [9010]={[16721]={10363}},
+ [84200]={[16721]={10363}},
+ [84207]={[16721]={10363}},
  [94842]={[266157]={258588},[267266]={258573,258574}},
  [94881]={[266425]={254560,256798}},
  -- Six exact native 71139 Just Compensation armor objectives; Forever observations with verified portraits.

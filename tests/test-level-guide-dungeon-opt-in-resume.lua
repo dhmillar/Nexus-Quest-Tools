@@ -350,3 +350,30 @@ expectSameMembership()
 reload();assert(f.resume:IsShown() and f.dungeon.caption:GetText()=="Dungeons: off" and w.result.size==2 and not f.nextQuest)
 click(f.resume);assert(f.nextQuest==OUT and f.nextStatus=="turn_in" and not AT.GetLevelGuideRoutePoint() and pin==browsePin and writes==1)
 print("PASS persisted Solo/Duo/Trio ranking, ready held step, dungeon opt-out cleanup on both route consumers, manual and explicit Browse pin protection, reload and no world re-scan")
+
+-- End affects the saved itinerary and its own route, not a deliberate
+-- destination created in ordinary Browse (even with the same quest ID).
+click(f.finish)
+assert(not AT.char.levelGuideBatchPilotRecords[guid] and pin==browsePin and writes==1)
+AT.UntrackLevelGuideWaypoint();pin=nil;event("USER_WAYPOINT_UPDATED")
+click(f.dungeon);click(f.start)
+assert(saved().dungeons and row(ZF).info.status=="pick_up")
+assert(AT.TrackLevelGuideGiver(row(ZF).record))
+local deliberate=assert(pin)
+local oldWrites=writes
+click(f.finish)
+assert(pin==deliberate and AT.IsLevelGuideNativeWaypoint(deliberate) and AT.GetLevelGuideRoutePoint()==ZF
+ and writes==oldWrites,"ending a plan may not clear an identical quest selected through Browse")
+AT.UntrackLevelGuideWaypoint();pin=nil;event("USER_WAYPOINT_UPDATED")
+click(f.start)
+click(row(ZF).track)
+assert(AT.GetLevelGuideRoutePoint()==ZF and mini==ZF and world==ZF)
+local retained={uiMapID=1446,position={GetXY=function()return .53,.51 end}}
+pin=retained;event("USER_WAYPOINT_UPDATED")
+local endingMini,endingWorld=miniCalls,worldCalls
+click(f.finish)
+assert(not AT.char.levelGuideBatchPilotRecords[guid] and pin==retained and writes==oldWrites)
+assert(not AT.GetLevelGuideRoutePoint() and not mini and not world,
+ "ending the Journey left its owned pickup route active on both maps")
+assert(miniCalls==endingMini+1 and worldCalls==endingWorld+1)
+print("PASS End Journey retires its transient route and preserves explicit Browse/native pins")

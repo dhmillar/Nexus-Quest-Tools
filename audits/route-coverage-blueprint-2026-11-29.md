@@ -321,3 +321,8 @@ Three exact dry native pin paths take verified shorter courses without a terrain
 ### Desolace native detours and Thick Yeti Fur (1.5.627)
 
 Verified same-chart Desolace shortcuts retain exact native pins in 12 scenarios. Thick Yeti Fur's exact Winterspring objective gets 24 successful standalone route replays identical to native, while the separate Umi ready hand-in remains held by physical evidence. See [Desolace](desolace-native-detours-627.md) and [Thick Yeti Fur](winterspring-thick-yeti-fur-627.md).
+
+
+### Badlands pin cuts and two Tanaris Field Sampling legs (1.5.628)
+
+Badlands gets two exact verified dry alternatives without changing planner policy. Tanaris Hyena and Scorpid sample locations use exact unfinished quest item and native record, route only with the correct current kit/module in bags, and preserve older Basilisk and ready routes. See [Badlands](badlands-native-detours-628.md) and [Field Sampling](tanaris-field-sampling-routes-628.md).

@@ -1264,6 +1264,7 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
                 local second=other==nil or validID(other) and other~=r[5] and validID(call(itemCount,other,false,false))
                 available=validID(count) and second and not (objects and objects[index]) and
                     (r[10]==nil or r[10]==call(UnitFactionGroup,"player"))
+                    and (not r.hideIfQuestFailed or call(Q.IsFailed,id)~=true)
             end
             if key and available and (not fallback or not (refs and refs[index])) and
                 (not requireIdentity or not (objects and objects[index] or uses and uses[index])) then
