@@ -971,6 +971,25 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         candidates[q]=true
     end
+    local function opposedMapGiver(q,nativeMap,v)
+        if side~=1 and side~=2 or not positive(q) then return false end
+        local x,y=field(v,"x"),field(v,"y")
+        local name=field(v,"questGiverName")
+        if not (positive(nativeMap) and validPoint(x,y) and validName(name)) then return false end
+        local opposed
+        -- A neutral quest mask says nothing about an exact starter NPC.
+        -- Match chart, point and name; never infer faction merely because
+        -- the only recorded candidate on a map happens to be hostile.
+        local starters=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q]
+        for _,r in ipairs(starters or {}) do
+            if r[1]==nativeMap and validPoint(r[2],r[3]) and positive(r[5]) and validName(r[6])
+                and key(r[6])==key(name) and abs(r[2]-x)+abs(r[3]-y)<.006 then
+                if r[4]==0 or r[4]==side then return false end
+                if r[4]==3-side then opposed=true end
+            end
+        end
+        return opposed==true
+    end
     local function pinStarts(list,p,questLines,nativeMap,admissionOnly)
         if type(list)~="table" then return end
         for _,v in ipairs(list) do
@@ -984,7 +1003,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 end
                 if not valid and positive(q) then blockedStarts[q]=true end
             end
-            if valid and (not questLines or positive(actual)) then
+            if valid and (not questLines or positive(actual)) and not opposedMapGiver(q,nativeMap,v) then
                 pin(q,p,live,questLines and "quest_line" or "map_offer")
                 local x,y=field(v,"x"),field(v,"y")
                 local previous=positive(q) and nativeStarts[q]
@@ -2173,6 +2192,16 @@ function AT.ReleaseLevelGuideJourneyPickup()
     if refreshGuideNavigation then refreshGuideNavigation() end
     return true
 end
+-- A saved Journey skip retires its own exact pickup route, never an
+-- independent tracking choice or native waypoint (even with the same ID).
+function AT.StopLevelGuideSkippedPickup(q)
+    local g=trackedGiver
+    local owner=safe(UnitGUID,"player")
+    if not positive(q) or type(owner)~="string" or not g or not g.journey or g.native
+        or g.id~=q or g.journeyOwner~=owner then return false end
+    stopGiver(false)
+    return true
+end
 -- Opting out of dungeons retires only the pickup explicitly started
 -- by the Dungeon-enabled Journey. Browse and native pins are independent.
 function AT.StopLevelGuideDungeonPickup()
@@ -2568,6 +2597,7 @@ function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
     end
     trackedGiver={id=q.id,map=g.map,x=g.x,y=g.y,name=g.name,native=native,journey=localOnly==true,
         journeyDungeon=localOnly==true and isDungeon==true,
+        journeyOwner=localOnly==true and safe(UnitGUID,"player") or nil,
         object=not g.npc and positive(g.entity) and g.entity or nil,
         prior=safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)}
     settingWaypoint=nil

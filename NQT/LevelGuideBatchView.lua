@@ -907,6 +907,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if op=="resume" or op=="build" then offset=1 end
             if op=="build" and q then frame.areaPicker:Hide() end
             notice=nil
+            if op=="skip" and read(AT.StopLevelGuideSkippedPickup,q)==true then return end
         else notice="The plan could not be changed." end
         frame:Update()
     end

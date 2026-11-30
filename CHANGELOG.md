@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.622 - 2026-11-30
+
+- Journey's Skip now clears only the route it owns for the skipped pickup. Manual pins and other routes stay put.
+- Level Guide no longer recommends a map-only quest offer from an exactly identified opposing-faction giver. A verified eligible live NPC offer still counts.
+- Two Feralas Gordunni objectives now have a verified foothill route. Added ten tested native pin pairs at the Un'Goro–Silithus, Barrens–Thousand Needles, and Barrens–Stonetalon borders.
+- Rank Quest adds five verified source portraits for Pristine Black Diamond, without adding unverified drop rates.
+
 ## 1.5.621 - 2026-11-30
 
 - Added a verified outdoor route to Dalar Dawnweaver for nine specific Horde turn-ins at the Sepulcher.

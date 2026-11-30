@@ -325,3 +325,34 @@ player="Player-51-5223";event("QUEST_LOG_UPDATE")
 assert(row(R1) and f.nextQuest==R1,"a genuinely uncompleted new character inherited someone else's history")
 assert(not AT.GetLevelGuideRoutePoint() and writes==0)
 print("PASS a stale high-XP Barrens offer cannot resurrect completed nonrepeatable work or crowd out a live pickup")
+
+-- The signed quest race mask can be neutral despite this exact witnessed
+-- Barrens giver being Horde-only. A lingering map pin is not strong
+-- enough to recommend the known wrong-faction NPC.
+AT.ToggleLevelGuide();AT.char={}
+function UnitGUID()return "Player-51-5224" end
+function UnitRace()return "Human","Human",1 end
+side,map,level="Alliance",1413,10
+C_QuestLog.IsQuestDisabledForSession=function()return false end
+C_QuestLog.GetAllCompletedQuestIDs=function()return {} end
+offers[1413]={offer(R1,1413)}
+assert(AT.ForeverLevelGuideQuests[R1][5]=="ffffffffffffffff" and AT.LevelGuideQuestGivers[R1][1][4]==2)
+AT.ToggleLevelGuide();w=assert(env.NQTLevelGuide);f=w.batchView;p=f.areaPicker
+assert(not f.nextQuest and not row(R1),
+ "an exact opposing-faction giver still drove a recommended pickup on a neutral quest mask")
+-- A real directly visible NPC offer is stronger than an old cached point.
+GossipFrame={IsShown=function()return true end}
+local directName=AT.LevelGuideQuestGivers[R1][1][6]
+UnitName=function(unit)if unit=="npc" then return directName end end
+C_GossipInfo={GetAvailableQuests=function()
+ local d=AT.ForeverLevelGuideQuests[R1]
+ return {{questID=R1,title=d[9],questLevel=d[2],isIgnored=false,isTrivial=false}}
+end}
+event("GOSSIP_SHOW")
+assert(f.nextQuest==R1 and row(R1).info.status=="pick_up")
+GossipFrame=nil;event("GOSSIP_CLOSED");assert(not f.nextQuest)
+function UnitRace()return "Orc","Orc",2 end
+side="Horde";event("UNIT_FACTION","player")
+assert(f.nextQuest==R1 and row(R1).info.status=="pick_up")
+assert(not AT.GetLevelGuideRoutePoint() and writes==0)
+print("PASS exact wrong-faction map giver remains unranked; fresh direct and correct-side offers still work")

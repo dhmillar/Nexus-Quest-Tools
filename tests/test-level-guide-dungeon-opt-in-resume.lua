@@ -276,6 +276,20 @@ AT.RefreshWorldRoute=function()world=AT.GetLevelGuideRoutePoint();worldCalls=wor
 assert(AT.LevelGuideQuestGivers[ZF][1][5]==7407)
 click(row(ZF).track)
 assert(AT.GetLevelGuideRoutePoint()==ZF and mini==ZF and world==ZF and row(ZF).track.caption:GetText()=="Focused")
+click(row(SECOND).skip)
+assert(AT.GetLevelGuideRoutePoint()==ZF,"skipping another step cannot remove the active pickup route")
+click(row(SECOND).skip)
+local otherPin={uiMapID=1446,position={GetXY=function()return .41,.52 end}}
+pin=otherPin;event("USER_WAYPOINT_UPDATED")
+local skipMini,skipWorld=miniCalls,worldCalls
+click(row(ZF).skip)
+assert(row(ZF).info.status=="skipped" and not AT.GetLevelGuideRoutePoint() and not mini and not world,
+ "both maps still route to the quest explicitly skipped in Journey")
+assert(miniCalls==skipMini+1 and worldCalls==skipWorld+1 and pin==otherPin and writes==0)
+click(row(ZF).skip)
+assert(row(ZF).info.status=="pick_up" and not AT.GetLevelGuideRoutePoint(),"undo skip must not automatically start routing")
+pin=nil;event("USER_WAYPOINT_UPDATED")
+click(row(ZF).track)
 size(2)
 assert(AT.GetLevelGuideRoutePoint()==ZF and mini==ZF and world==ZF,
  "party scaling is not a tracking or eligibility toggle")
@@ -304,6 +318,10 @@ C_Map.SetUserWaypoint=function(p)pin=p;writes=writes+1 end
 assert(AT.TrackLevelGuideGiver(row(ZF).record))
 local browsePin=assert(pin)
 assert(AT.IsLevelGuideNativeWaypoint(browsePin) and writes==1)
+click(row(ZF).skip)
+assert(pin==browsePin and writes==1 and AT.GetLevelGuideRoutePoint()==ZF,
+ "skipping a Journey row cannot clear an intentional Browse route to the same quest")
+click(row(ZF).skip)
 click(f.dungeon)
 assert(pin==browsePin and writes==1 and AT.IsLevelGuideNativeWaypoint(browsePin) and AT.GetLevelGuideRoutePoint()==ZF,
  "explicit Browse pin remains independent even if it names the same dungeon quest")

@@ -11231,6 +11231,9 @@ AT.ObservedQuestCorpseSources={
  [95121]={[268344]={255898,255899,256801},[268345]={255901,256807}},
  [95254]={[268586]={260235}},
  [95261]={[268632]={255851,255901,258331,259055,260235,263307,263343,263348}},
+ -- Exact current 71139 item objective; five distinct observed Forever sources with exact art.
+ -- https://foreverdb.net/item/18335
+ [7667]={[18335]={9216,10406,10414,10811,11444}},
  [95267]={[268633]={260244}},
  [95288]={[268796]={257901,257910}},
  -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.

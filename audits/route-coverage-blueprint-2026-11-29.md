@@ -291,3 +291,8 @@ Highvale Ranger gains only its exact Horde objective route; the other three High
 ### Separation Anxiety, Sepulcher ready hand-ins and exact ridge paths (1.5.621)
 
 Same-layer Separation Anxiety paths restore 14 objective replays and refuse all 18 surveyed wrong-floor tests. Sepulcher's certified dry ground connector restores 36 replays across nine exact Dalar Dawnweaver ready hand-ins. Eight exact Feralas and Winterspring native pin pairs add 32 guarded cases. See [Separation Anxiety](separation-anxiety-routes-621.md), [Sepulcher](sepulcher-dalar-ready-routes-621.md) and [ridge pins](feralas-winterspring-ridge-pins-621.md).
+
+
+### Gordunni foothill connector and three native pin border surveys (1.5.622)
+
+Two exact remaining Feralas elite objectives gain a verified walking connector; 16 formerly blank native/standalone replays now draw. Ten exact native pin pairs over Un'Goro–Silithus, Barrens–Thousand Needles, and Barrens–Stonetalon restore 40 independent guarded map replays. See [Feralas quest geometry](feralas-gordunni-foothill-622.md) and [border pins](three-border-pin-surveys-622.md).
