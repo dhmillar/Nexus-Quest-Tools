@@ -1354,9 +1354,10 @@ function AT.BuildLevelGuide(playerLevel,size)
                     and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true
                 local repeatHeld=isDone==true and h~=nil and AT.IsLevelGuideActiveRepeat(q)
                 if (isDone~=true or repeatHeld) and (h or liveOffer or recordedGiver or locked) then
-                    local dialogReady=h and q==dialogQuest and (p.kind=="zone"
+                    local failed=h~=nil and safe(Q and Q.IsFailed,q)==true
+                    local dialogReady=h and not failed and q==dialogQuest and (p.kind=="zone"
                         or p.kind=="dungeon" and eligible and factionOkay and safe(IsInInstance)~=true)
-                    local status=h and ((dialogReady or ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true
+                    local status=h and (not failed and (dialogReady or ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true
                         or safe(Q and Q.ReadyForTurnIn,q)==true) and "Turn in" or "In log")
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
                     local qname=h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
@@ -1366,10 +1367,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                     local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true) or q==WATER_POUCH_REPEAT or zeroXPRepeat or (d and d[7]==0)
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
-                        queryReward=not xpTooLow and (h~=nil or level>=minLevel)})
+                        queryReward=not failed and not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
                     if not h then score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
                     score.held=h~=nil
+                    score.journeyFailed=failed or nil
                     score.journeyActiveRepeat=repeatHeld or nil
                     if score.journeySplitDungeonProgress~=nil then score.journeySplitDungeonID=p.id end
                     score.journeyOffers=liveOffer and offerEvidence[q] or nil
@@ -1490,11 +1492,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.eligible=true
                     score.verifiedLevel=positive(qLevel)
                     score.lowXP=xpTooLow and true or false
-                    if score.held and score.lowXP then score.potential,score.exactXP=0,nil end
+                    if score.held and (score.lowXP or failed) then score.potential,score.exactXP=0,nil end
                     -- Quest level describes difficulty and XP, not whether you
                     -- can pick it up. Actual minimum level and prerequisite
                     -- checks above apply equally to higher and lower quests.
-                    score.availableHere=not xpTooLow and (h~=nil or liveOffer~=nil or level>=minLevel)
+                    score.availableHere=not failed and not xpTooLow and (h~=nil or liveOffer~=nil or level>=minLevel)
                     score.fits=score.availableHere
                     if p.kind=="dungeon" then score.fits=score.availableHere and level>=p.lo and level<=p.hi end
                     score.efficiency=score.potential/sqrt(score.work)
@@ -2170,13 +2172,14 @@ local function logIdentity(q,inspectRow)
     return held
 end
 local function heldTrackState(q,allowAuto)
-    if type(q)~="table" or not q.held or not positive(q.id)
+    if type(q)~="table" or not q.held or not positive(q.id) or q.journeyFailed
         or q.status~="In log" and q.status~="Turn in" then return end
     if characterAcceptances()[q.id]==false or type(AT.FocusQuestFromWorldMap)~="function"
         or not logIdentity(q.id) then return "unavailable" end
     return journeyNavigation(q,allowAuto)
 end
 local function trackHeld(q,allowAuto)
+    if type(q)=="table" and positive(q.id) and safe(Q and Q.IsFailed,q.id)==true then return false,"unavailable" end
     local state=heldTrackState(q,allowAuto)
     if state=="active" then return true,"active" end
     if state~="available" then return false,state end
@@ -2395,6 +2398,7 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart)
         return false
     end
     if q.held then
+        if q.journeyFailed or safe(Q and Q.IsFailed,q.id)==true then return false end
         -- UI rows may outlive a turn-in or readiness change until the next
         -- coalesced redraw. Check the exact held row without reloading the world.
         local held,row=logIdentity(q.id,true)
@@ -2845,6 +2849,7 @@ end
 -- visible without recommending it for XP or including it in ranking totals.
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
+    if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
     if q.status=="Turn in" and q.held then
         local actor=q.journeyDialogActor or q.journeyTurnInActor
         return actor and ("Turn in to "..actor..".") or "Turn in this quest."
@@ -3117,7 +3122,7 @@ render=function()
     local dest=selectedStart and positive(selectedStart.map) and validPoint(selectedStart.x,selectedStart.y) and selectedStart or nil
     local heldPreview,location,pinKey=nil,nil,selectedQuest and selectedQuest.id
     local selectedHeld=selectedQuest and selectedQuest.held
-    if selectedHeld then
+    if selectedHeld and not selectedQuest.journeyFailed then
         -- A census refresh returns fresh quest records. Pan, layout and
         -- navigation-only redraws can reuse the proof for the same record.
         local cache=w.heldBrowse
@@ -3165,7 +3170,7 @@ render=function()
     local map=heldPreview or dest and dest.map or chosen and (chosen.artMap or chosen.map)
     local viewMap=map
     if selectedHeld then viewMap=heldPreview end
-    w.mapButton:SetShown(positive(viewMap))
+    w.mapButton:SetShown(positive(viewMap) and not (selectedQuest and selectedQuest.journeyFailed))
     w.mapButton.map=viewMap
     w.mapButton.quest=selectedHeld and selectedQuest or nil
     local starts,considered={},{}
@@ -3245,7 +3250,7 @@ render=function()
             row.icon:SetTexture(q.kind=="kill" and "Interface\\Icons\\INV_Sword_04" or q.kind=="collect" and "Interface\\Icons\\INV_Misc_Bag_10" or GUIDE_BOOK)
             row.name:SetText((q.verifiedLevel and ("[%d] "):format(q.level) or "")..q.name)
             row.detail:SetText((caption[q.kind] or "Quest")..rateLine(q)..
-                (q.min>result.level and ("  |  Requires level "..q.min) or q.held and q.lowXP and "  |  In log: not an XP recommendation" or not q.fits and "  |  Outside leveling band" or ""))
+                (q.journeyFailed and "  |  Quest failed" or q.min>result.level and ("  |  Requires level "..q.min) or q.held and q.lowXP and "  |  In log: not an XP recommendation" or not q.fits and "  |  Outside leveling band" or ""))
             local g=q.giver
             local heldTrack=heldTrackState(q)
             row.heldTrack=heldTrack

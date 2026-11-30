@@ -89,6 +89,7 @@ local function state(r,q,o,env,slots)
     if r.skipped[q] then return "skipped" end
     if o.dungeon==true and (not r.dungeons or env.dungeons==false) then return "dungeon_opt_in" end
     if o.held==true then
+        if o.failed==true then return "failed" end
         if o.waitingForMaterials==true then return "waiting_for_materials" end
         if o.ready==true then return "turn_in" end
         if o.ready==false then return "objectives" end

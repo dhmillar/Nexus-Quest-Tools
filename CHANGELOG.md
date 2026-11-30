@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.596 - 2026-11-30
+
+- Keep quests marked failed by the game visible in the saved Level Guide plan but out of XP rankings and actionable Map or Track steps until native recovery.
+
 ## 1.5.595 - 2026-11-30
 
 - Restore verified Teldrassil pins and eighteen Centaur Bracers cases, add Messana mining and exact model coverage for eight Horde Silithus Venom Sample quest variants.

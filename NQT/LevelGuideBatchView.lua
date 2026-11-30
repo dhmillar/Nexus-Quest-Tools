@@ -109,7 +109,7 @@ local function gather(w,map,placeID,dungeons,within)
                 if kind==true and q.held and q.status=="In log" and type(progress)=="table" then
                     pending=progress[p.id]
                 end
-                local localAction=pending~=false and kind~=nil and (not kind or dungeons) and q.confirmed
+                local localAction=not q.journeyFailed and pending~=false and kind~=nil and (not kind or dungeons) and q.confirmed
                     and (q.held and onMap or offered)
                 local previous=byID[q.id]
                 if not previous or localAction and not previous.localAction
@@ -159,8 +159,10 @@ local function facts(q,candidate,result,offered)
         if AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q]==true then done=true end
     end
     if held==true and shown and shown.journeyActiveRepeat and read(AT.IsLevelGuideActiveRepeat,q)==true then done=false end
+    local failed=held==true and (shown and shown.held and shown.journeyFailed==true
+        or not (shown and shown.held) and read(Q and Q.IsFailed,q)==true)
     local ready
-    if held==true then
+    if held==true and not failed then
         if read(AT.IsQuestReadyForTurnIn,q)==true or shown and shown.status=="Turn in" then ready=true
         elseif shown and shown.held then ready=false
         else ready=boolean(read(Q and Q.ReadyForTurnIn,q)) end
@@ -172,13 +174,13 @@ local function facts(q,candidate,result,offered)
     elseif offered and shown and held~=true and done~=true and dungeon~=nil then
         held,done,eligible,prerequisite=false,false,true,true -- current exact offer, never a saved record or catalog lead
     end
-    return {held=held,ready=ready,turnedIn=done,eligible=eligible,prerequisite=prerequisite,dungeon=dungeon}
+    return {held=held,ready=ready,failed=failed,turnedIn=done,eligible=eligible,prerequisite=prerequisite,dungeon=dungeon}
 end
 local stages={
     turned_in="Turned in", skipped="Skipped", dungeon_opt_in="Dungeon opt-in is off",
     turn_in="Turn in", objectives="Do objectives", unknown="Can't verify quest state",
     ineligible="Not eligible in this session", prerequisite="Prerequisite not confirmed",
-    waiting_for_materials="Check Wool Cloth",
+    waiting_for_materials="Check Wool Cloth", failed="Quest failed; check your log",
     waiting_for_space="Waiting for quest-log space", capacity_unknown="Quest-log space unknown",
     pick_up="Pick up",
 }
@@ -1172,7 +1174,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
         local blocked=(quantities.dungeon_opt_in or 0)+(quantities.unknown or 0)+(quantities.ineligible or 0)
-            +(quantities.prerequisite or 0)+(quantities.waiting_for_space or 0)+(quantities.capacity_unknown or 0)
+            +(quantities.prerequisite or 0)+(quantities.waiting_for_space or 0)+(quantities.capacity_unknown or 0)+(quantities.failed or 0)
         if blocked>0 then overview:SetText(overview:GetText()..(" | %d blocked or unverified"):format(blocked)) end
         local nextTitle=nextQuest and (by[nextQuest] and safeTitle(by[nextQuest].q.name) or safeTitle(read(C_QuestLog and C_QuestLog.GetTitleForQuestID,nextQuest)) or "Quest #"..nextQuest)
         frame.localOfferPreview,frame.localOfferKind,frame.localHeldPreview,frame.heldHandoff=nil,nil,nil,nil
@@ -1264,7 +1266,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local trackState=snap.active and r.actionable and q and hasWork and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
                 row.track:SetShown(trackState=="available" or trackState=="active")
                 row.track.caption:SetText(trackState=="active" and "Focused" or "Track")
-                row.map:SetShown(q~=nil and hasWork and not q.journeyCarriedStartItem and r.status~="turned_in" and r.status~="skipped" and
+                row.map:SetShown(q~=nil and hasWork and r.status~="failed" and not q.journeyCarriedStartItem and r.status~="turned_in" and r.status~="skipped" and
                     (id(q.journeyMap) or id(q.journeyOfferMap) or q.giver and id(q.giver.map)))
                 row.skip:SetShown(current~=nil and snap.active and r.status~="turned_in")
                 row.skip.caption:SetText(r.status=="skipped" and "Undo skip" or "Skip")

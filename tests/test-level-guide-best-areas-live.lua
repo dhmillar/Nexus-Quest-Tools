@@ -1087,3 +1087,76 @@ do
  assert(calls==0 and writes==0 and C_Map.GetUserWaypoint()==localPin)
  print("PASS Best Areas uses exact native XP by quest ID without selection or load side effects")
 end
+
+-- An escort that the game already marked failed is not actionable XP.
+do
+ local SHAY,STAVE,MAP,ZONE=2845,2879,1444,"zone:1444"
+ AT.ToggleLevelGuide();AT.char={};AT.GetLevelGuideQuestLog=nil
+ area,level,side,race,class,guid,cap=MAP,49,"Alliance",3,3,"Player-123-5961",25
+ held,finished,offers,blocked,gray={row(SHAY,false),row(STAVE,false)},{},{},{},{}
+ GetQuestLogRewardXP=function(id)if id==SHAY then return 6100 elseif id==STAVE then return 500 end end
+ C_QuestLog.GetQuestRewardXP=nil
+ C_QuestLog.GetQuestUiMapID=function(id)if id==SHAY or id==STAVE then return MAP end end
+ C_QuestLog.GetAllCompletedQuestIDs=function()return {} end
+ local mapInfo=C_Map.GetMapInfo
+ C_Map.GetMapInfo=function(id)if id==MAP then return {name="Feralas",mapType=3} end;return mapInfo(id) end
+ AT.GetQuestHUDManualFocus=function()return 0 end
+ progress[SHAY]={{type="item",itemID=9189,numRequired=1,numFulfilled=1,finished=true,text="Shay's Bell: 1/1"},
+  {type="monster",numRequired=1,numFulfilled=0,finished=false,text="Escort Shay Leafrunner: 0/1"}}
+ progress[STAVE]={{type="item",itemID=9306,numRequired=1,numFulfilled=0,finished=false,text="Stave of Equinex: 0/1"}}
+ local failed,staleReady=false,false
+ C_QuestLog.IsFailed=function(id)if id==SHAY then return failed end end
+ C_QuestLog.ReadyForTurnIn=function(id)return id==SHAY and staleReady end
+ local localPin={uiMapID=MAP,position={GetXY=function()return .53,.28 end}}
+ C_Map.GetUserWaypoint=function()return localPin end
+ AT.ToggleLevelGuide()
+ w=assert(env.NQTLevelGuide);f=w.batchView;picker=f.areaPicker
+ assert(f.nextQuest==SHAY and f.nextStatus=="objectives")
+ click(f.start)
+ local saved=assert(AT.char.levelGuideBatchPilotRecords[guid])
+ assert(#saved.ids==2 and saved.ids[1]==SHAY)
+ local oldRecord=assert(has(place(ZONE).quests,SHAY))
+ local oldMap=assert(f.mapNext.scripts.OnClick)
+ local oldNativePin=C_Map.GetUserWaypoint
+ C_Map.GetUserWaypoint=function()return nil end
+ local action=AT.TrackLevelGuideJourneyStep
+ local oldFocus=AT.FocusQuestFromWorldMap
+ AT.FocusQuestFromWorldMap=function(...)writes=writes+1;return oldFocus and oldFocus(...)end
+ failed=true
+ assert(action(oldRecord,"objectives",false)==false and writes==0)
+ AT.FocusQuestFromWorldMap=oldFocus
+ C_Map.GetUserWaypoint=oldNativePin
+ staleReady=true;openToMap=nil
+ oldMap(f.mapNext,"LeftButton")
+ assert(not openToMap)
+ observe("QUEST_LOG_UPDATE",SHAY)
+ assert(f.nextQuest==STAVE and f.nextStatus=="objectives")
+ local savedRow
+ for _,r in ipairs(f.rows) do if r.info and r.info.id==SHAY then savedRow=r end end
+ assert(savedRow and savedRow.info.status=="failed" and not savedRow.info.actionable)
+ assert(not savedRow.track:IsShown() and not savedRow.map:IsShown() and AT.char.levelGuideBatchPilotRecords[guid]==saved)
+ click(f.bestAreas)
+ local ranked=assert(areaRow(ZONE)).item
+ assert(ranked.verified==500 and not has(ranked.rows,SHAY))
+ local failedQuest=assert(has(place(ZONE).quests,SHAY))
+ assert(failedQuest.journeyFailed and AT.GetLevelGuideActionText(failedQuest):find("Quest failed",1,true))
+ w.ShowJourneyAreaInBrowser(place(ZONE))
+ if w.inQuestLog:GetChecked() then w.inQuestLog:SetChecked(false);click(w.inQuestLog) end
+ for _,r in ipairs(w.quests) do
+  if r.record and r.record.id==SHAY and r:IsShown() then click(r);break end
+ end
+ assert(w.heroAction:GetText():find("Quest failed",1,true) and not w.mapButton:IsShown())
+ click(w.batchTab);navigate("Journey")
+ failed,staleReady=false,false;observe("QUEST_LOG_UPDATE",SHAY)
+ assert(f.nextQuest==SHAY and f.nextStatus=="objectives")
+ failed=nil;observe("QUEST_LOG_UPDATE",SHAY)
+ assert(f.nextQuest==SHAY)
+ failed=true;observe("QUEST_LOG_UPDATE",SHAY)
+ held={row(STAVE,false)};observe("QUEST_REMOVED",SHAY)
+ failed=false;observe("QUEST_ACCEPTED",SHAY)
+ assert(f.nextQuest~=SHAY)
+ held={row(SHAY,false),row(STAVE,false)};observe("QUEST_LOG_UPDATE",SHAY)
+ assert(f.nextQuest==SHAY and f.nextStatus=="objectives" and writes==0 and C_Map.GetUserWaypoint()==localPin)
+ print("PASS failed native escort excluded from Journey and verified XP, visible in Browse, stale controls blocked and reaccept recovers")
+end
+
