@@ -142,6 +142,12 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item)
         -- Gregan rewards the elixir for Evoroot; the separate Bait purchase does not sell elixir.
         -- https://db.icy-veins.com/wow-forever/quests/4041
         return "Trade Evoroot to Gregan Brewspewer in Feralas"
+    elseif english() and qid==99162 then
+        -- Three fallen mountaineers; the rifles are recovered, not combat drops.
+        -- https://www.wowhead.com/forever/quest=99162/treacherous-cold
+        if item==286360 then return "Recover beside Mountaineer Stoneanvil" end
+        if item==286359 then return "Recover beside Mountaineer Sunhammer" end
+        if item==286358 then return "Recover beside Mountaineer Coalbeard" end
     end
 end
 function AT.GetQuestObjectiveVendor(qid,item)

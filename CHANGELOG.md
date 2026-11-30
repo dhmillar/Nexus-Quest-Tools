@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.605 - 2026-11-30
+
+- Journey can preview the next verified area after a real turn-in when the remaining saved steps were deliberately skipped. A skipped quest cannot trigger the recommendation and no tracking is changed.
+- Treacherous Cold now tells you which fallen mountaineer each rifle is recovered beside, rather than treating recovery as a kill target.
+
 ## 1.5.604 - 2026-11-30
 
 - Completed saved Journeys offer Preview next area when there is verified work elsewhere and nothing confirmed nearby. Previewing leaves your saved plan and tracking alone.

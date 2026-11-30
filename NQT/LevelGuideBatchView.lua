@@ -1093,16 +1093,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     browseArea:ClearAllPoints();browseArea:SetPoint("LEFT",chooseAreas,"RIGHT",6,0)
     -- Retain the finished batch until the player explicitly opens a
     -- verified next area. Do not turn travel, preview or route into a write.
-    local nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaCandidate
-    local function nextArea(map)
+    local nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord,nextAreaCandidate
+    local function nextArea(map,record)
         if nextAreaResult~=w.result or nextAreaStrategy~=w.journeyStrategy
-            or nextAreaDungeons~=dungeon or nextAreaMap~=map then
-            nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap=w.result,w.journeyStrategy,dungeon,map
+            or nextAreaDungeons~=dungeon or nextAreaMap~=map or nextAreaRecord~=record then
+            nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord=w.result,w.journeyStrategy,dungeon,map,record
             nextAreaCandidate=nil
             for _,a in ipairs(bestAreas(w,dungeon)) do
                 if a.map~=map then
                     for _,step in ipairs(a.rows) do
-                        if step.action~="turn_in" and rankedMap(a,step,w.result)==a.map then
+                        if not record.skipped[step.id] and step.action~="turn_in" and rankedMap(a,step,w.result)==a.map then
                             nextAreaCandidate=a
                             return a
                         end
@@ -1275,9 +1275,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local newWork=outsideHeld or outsidePickup and env.logFull==false
         frame.nextAreaCandidate=nil
-        if current and snap and snap.active and count>0 and quantities.turned_in==count
+        if current and snap and snap.active and (quantities.turned_in or 0)>0
+            and quantities.turned_in+(quantities.skipped or 0)==count
             and not nextQuest and not newWork and not outsidePickup and id(map) then
-            frame.nextAreaCandidate=nextArea(map)
+            frame.nextAreaCandidate=nextArea(map,current.record)
         end
         frame.previewNextArea:SetShown(frame.nextAreaCandidate~=nil)
         local prefix=frame.heldHandoff and (frame.heldHandoff.map==map and "Here now: " or "Next area: ")

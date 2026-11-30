@@ -977,3 +977,46 @@ held,nativeLog={},0;button(j.previewNextArea)
 assert(not j.areaPicker:IsShown(),"stale preview clicked before redraw must not open")
 assert(not j.previewNextArea:IsShown(),"withdrawn remote objective should remove the handoff")
 print("PASS exhausted Journey offers a verified remote batch preview, never starts it or replaces tracking")
+
+-- A skipped local step remains unfinished, but must not dead-end a batch
+-- that contains a real turn-in. A skipped-only batch is not completion.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5624",FAR,40
+AT.GuidedSequence=nil -- exercise the generic batch without a preseeded chapter
+offers={}
+local paid=false
+C_QuestLog.IsQuestFlaggedCompleted=function(q)
+ if q==INITIAL then return paid end
+ return q~=AFTER and q~=NEXT
+end
+C_QuestLog.IsOnQuest=function(q)for _,v in ipairs(held)do if v.questID==q then return true end end;return false end
+C_QuestLog.ReadyForTurnIn=function(q)return q==INITIAL and not paid end
+held,nativeLog={real(INITIAL,1),real(AFTER,false)},2
+open();flush();button(j.start)
+assert(row(INITIAL) and row(AFTER))
+button(row(INITIAL).skip);button(row(AFTER).skip)
+held[3]=real(NEXT,false);nativeLog=3
+C_QuestLog.GetNextWaypointForMap=function(q,m)if q==NEXT and m==FAR then return .62,.84 end end
+map=1432;event("ZONE_CHANGED_NEW_AREA")
+assert(not j.previewNextArea:IsShown(),"skipped-only batch must not qualify")
+button(row(AFTER).skip)
+assert(not j.previewNextArea:IsShown(),"unfinished non-skipped work must not qualify")
+button(row(INITIAL).skip)
+held,nativeLog,paid={real(AFTER,false),real(NEXT,false)},2,true
+event("QUEST_TURNED_IN",INITIAL)
+assert(not j.previewNextArea:IsShown(),"real turn-in plus unskipped work must not qualify")
+button(row(AFTER).skip)
+local finishedWithSkip=saved()
+assert(row(AFTER).info.status=="skipped" and row(INITIAL).info.status=="turned_in")
+assert(j.previewNextArea:IsShown(),"verified turn-in plus intentionally skipped remainder should offer next area")
+button(j.previewNextArea)
+assert(j.areaPicker:IsShown() and saved()==finishedWithSkip and saved().skipped[AFTER])
+assert(pin==navMarker and writes==0 and not openToMap)
+print("PASS verified next area after a partly skipped batch, never after only skips or while saved work remains")
+showJourney()
+held,nativeLog={real(AFTER,false)},1
+C_QuestLog.GetNextWaypointForMap=function(q,m)if q==AFTER and m==FAR then return .62,.84 end end
+button(j.previewNextArea)
+assert(not j.areaPicker:IsShown() and not j.previewNextArea:IsShown(),
+ "a stale independent objective cannot fall back to the only remaining, skipped objective")
+assert(saved()==finishedWithSkip and saved().skipped[AFTER] and pin==navMarker and writes==0)
