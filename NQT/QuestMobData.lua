@@ -10710,6 +10710,11 @@ AT.ObservedQuestCorpseSources={
  [95212]={[267414]={260157}},
  [95214]={[267415]={1116}},
  [95790]={[271972]={261786}},
+ -- Exact named kills in the 71139 quest directions, matched to live corpse tags.
+ -- No rates; older observations and pooled denominators are not quest eligibility.
+ [90789]={[23250]={13896}},
+ [92850]={[257107]={253283}},
+ [99161]={[286325]={276009}},
  -- Plague Records: exact 71139 item tags and native directions agree.
  -- https://zephras.com/forever/enUS/quest/96087/
  [96087]={[272023]={1853},[272024]={10440}},

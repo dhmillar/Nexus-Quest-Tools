@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.576 - 2026-11-30
+
+- Open the verified remaining objective on its actual map from Best Areas; restore eastern Winterspring and Defending the Dead routes; add Ironforge Ammunition and three verified target portraits.
+
 ## 1.5.575 - 2026-11-30
 
 - Count each proven shared dungeon reward once at the outdoor hand-in; shorten verified Feralas paths and restore Greta hand-in routes; add Undercity ammo and the safe Balnazzar encounter hint.

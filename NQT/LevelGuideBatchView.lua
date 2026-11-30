@@ -333,7 +333,7 @@ local function rankedMap(area,item,snapshot)
     local source=item.actionable and area.sources and area.sources[item.id]
     local phase=planPhases[item.action]
     if not (source and phase) then return end
-    local map=read(AT.GetLevelGuideRankedStepMap,source.quest,phase,source.offerMap,snapshot)
+    local map=read(AT.GetLevelGuideRankedStepMap,source.quest,phase,source.offerMap,snapshot,area.kind)
     if id(map) then return map,source.quest,phase end
 end
 local function availabilityHint(areas,selected,capped)

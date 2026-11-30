@@ -2132,7 +2132,7 @@ function AT.GetLevelGuideReadyHandoff(q,origin,snapshot)
     if corroborate(AT.ForeverVerifiedEndpointReferences) and corroborate(AT.ForeverSupplementalTurnInReferences)
         and npc then return m,recipient end
 end
-function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot)
+function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot,placeKind)
     if type(q)~="table" or not positive(q.id) or not q.confirmed then return end
     if status=="pick_up" then
         if q.status=="Pick up" and not q.held and not q.journeyCarriedStartItem and positive(offerMap) then return offerMap end
@@ -2143,6 +2143,15 @@ function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot)
         return readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
             snapshot and snapshot.capturedPOIs or noRankedPOIs) or namedReadyBrowseMap(q.id)
     elseif q.held and status=="objectives" then
+        -- A catalog/quest chart can be the pickup or return area. Use
+        -- the same exact unfinished outdoor point as Journey and Browse,
+        -- rather than losing it when the player switches to Best Areas.
+        -- Dungeon previews keep their native art chart, never an entrance
+        -- inferred from the outdoor objective resolver.
+        if placeKind=="zone" then
+            local map=journeyDestination(q,"objectives")
+            if map then return map end
+        end
         return q.journeyBrowseMap or q.journeyNativeMap
     end
 end
