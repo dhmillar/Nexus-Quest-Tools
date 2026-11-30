@@ -83,7 +83,7 @@ function M.Rebuild(session,batch,map,ids,dungeons)
     end
     return updated
 end
-local function state(r,q,o,env)
+local function state(r,q,o,env,slots)
     if type(o)~="table" then o={} end
     if o.turnedIn==true then return "turned_in" end
     if r.skipped[q] then return "skipped" end
@@ -98,8 +98,8 @@ local function state(r,q,o,env)
     if o.eligible~=true or o.dungeon==nil then return "unknown" end
     if o.prerequisite==false then return "prerequisite" end
     if o.prerequisite~=true then return "unknown" end
-    if env.logFull==true then return "waiting_for_space" end
-    if env.logFull~=false then return "capacity_unknown" end
+    if slots==0 or env.logFull==true then return "waiting_for_space" end
+    if slots==nil and env.logFull~=false then return "capacity_unknown" end
     return "pick_up"
 end
 -- Each newly ranked ID must already belong to the saved plan. Retain order
@@ -121,9 +121,14 @@ function M.Reconcile(session,live,env)
     if type(live)~="table" then live={} end
     if type(env)~="table" then env={} end
     local view={active=session.active==true,rows={},counts={},nextQuest=nil}
+    local slots=env.freeSlots
+    if slots~=0 and not integer(slots,512) then slots=nil end
     for i,q in ipairs(ordered(r.ids,env.order)) do
         local o=live[q]
-        local status=state(r,q,o,env)
+        local status=state(r,q,o,env,slots)
+        -- Allocate only verified pickup steps, in this plan's current order.
+        -- Held quests, waits, unavailable candidates and saved skips cost no slot.
+        if status=="pick_up" and slots~=nil then slots=slots-1 end
         local actionable=status=="pick_up" or status=="objectives" or status=="turn_in"
         local route=type(o)=="table" and o.verifiedRoute==true
         view.rows[i]={id=q,status=status,actionable=actionable,trackable=actionable and route or false}

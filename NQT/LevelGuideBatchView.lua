@@ -395,7 +395,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local slots=questlogSlots(C_QuestLog)
             local full
             if slots~=nil then full=slots==0 end
-            return state,{logFull=full,dungeons=dungeon,order=here and order or nil}
+            return state,{logFull=full,freeSlots=slots,dungeons=dungeon,order=here and order or nil}
         end
         return state,{}
     end

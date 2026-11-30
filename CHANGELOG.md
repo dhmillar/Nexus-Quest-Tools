@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.536 - 2026-11-30
+
+- Honor the exact quest log capacity when ranking Journey pickups and shorten one verified Silverpine shoreline map-pin route.
+
 ## 1.5.535 - 2026-11-30
 
 - Find local Journey hand-ins for quests from other zones, restore two exact Hinterlands waypoint links, and add verified Zephras services and dungeon loot portraits.

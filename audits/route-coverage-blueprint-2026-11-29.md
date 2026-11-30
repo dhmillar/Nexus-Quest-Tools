@@ -202,3 +202,14 @@ See the [quest log and routing gap review](quest-route-gap-review-2026-11-29.md)
 - **First checked fixes after the baseline:** stale world-map captions between map hosts and clipped hosts drawing full-canvas routes; one exact Cuergo pirate portrait and two exact Kurzen object-source labels. Scope does not alter routing geometry or drop rates. All 284 pin and 2,000 paired quest-caller rows unchanged in the next tested candidate; 13 scoped regression suites passed.
 
 
+
+### Current continuation: v1.5.536
+
+| Lane | Verified progress | Remaining acceptance gate |
+| --- | --- | --- |
+| Native map pins | [Hinterlands](blueprint-progress-535.md) restored eight exact dry shelf cases; [Silverpine](blueprint-progress-536.md) shortens one exact shoreline pin pair in both directions and factions. Existing independently sampled pin replays stay intact. | Hinterlands eastern pocket has no verified dry exit in the signed local search, and the Silverpine mainland corridor is a separate unresolved case. Do not conflate either with the repaired local links. |
+| Quest tracking and two-map route rendering | [Arathi typed loot](blueprint-progress-531.md), [Hinterlands loot](blueprint-progress-533.md) and [Redridge hand-in](blueprint-progress-534.md) have isolated verified cases. [The no-route transition](blueprint-progress-532.md) no longer touches the world-map canvas when it cannot draw. | Live readable height near the Redridge lower floor and comparable correct floor proofs for remaining caves and overlapping surfaces; a valid 2D pin alone does not establish coverage. Continue separately for starts, active objectives, and hand-ins. |
+| Quest objectives | [Cold held quest items](blueprint-progress-533.md), [custom loot targets](blueprint-progress-534.md), and [dungeon loot targets](blueprint-progress-535.md) now resolve for their exact quest/item pairs with Questie disabled. | Unverified actors, art and rates remain separate. Keep item use, object loot, vendor purchase, and random drop inventory distinct before classifying a missing percentage or portrait. |
+| Level Guide integration | [Manual selection](blueprint-progress-533.md) replaces only a Journey-owned temporary pickup route. [Cross-zone ready turn-ins](blueprint-progress-535.md) show in the current-area plan; [quest-log capacity](blueprint-progress-536.md) constrains verified pickup ranks. | Recheck against a live character with existing saved Journey data, explicit native pins, partial chains and unknown quest eligibility. Proof of planning is not proof of a walking route. |
+
+Counts above belong to their own controlled cohorts. No aggregate route-coverage percentage is established.
