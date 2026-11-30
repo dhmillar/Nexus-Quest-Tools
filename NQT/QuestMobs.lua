@@ -121,6 +121,10 @@ local missingVendorComponents
 function AT.GetQuestObjectiveAcquisitionHint(qid,item)
     if english() and qid==96873 and item==247884 then
         return "Disenchant Hexed Pendant",275724
+    elseif english() and qid==92743 and item==254392 then
+        -- The Badlands crypt object label differs from the quest title.
+        -- https://playermanual.com/games/world-of-warcraft/forever/answers/where-is-conquerors-helm-badlands/
+        return "Loot Conqueror's Helm in the Badlands crypt"
     end
 end
 function AT.GetQuestObjectiveVendor(qid,item)

@@ -2019,12 +2019,18 @@ local function journeyDestination(q,status)
         if routeEligible and outdoor(m) and validPoint(x,y) then return m,x,y end
     elseif status=="objectives" and q.held then
         local queryMap=positive(q.journeyMap) and q.journeyMap or map
+        local offZone
         local function onMap(m)
             if not outdoor(m) then return end
+            local function pendingPoint(x,y)
+                return validPoint(x,y) and safe(AT.IsCompletedNativeQuestObjectivePoint,q.id,m,x,y)~=true
+            end
             local x,y=safe(AT.GetNativeQuestRoutePointForMap,q.id,m)
-            if not validPoint(x,y) then x,y=safe(Q and Q.GetNextWaypointForMap,q.id,m) end
-            if validPoint(x,y) then return m,x,y end
-            local spots=safe(AT.GetObservedQuestObjectiveSpots,q.id,m,true)
+            if pendingPoint(x,y) then return m,x,y end
+            x,y=safe(Q and Q.GetNextWaypointForMap,q.id,m)
+            if pendingPoint(x,y) then return m,x,y end
+            local spots,near=safe(AT.GetObservedQuestObjectiveSpots,q.id,m,m==map)
+            if m==map then offZone=near end
             for _,p in ipairs(type(spots)=="table" and spots or {}) do
                 if p[1]==m and validPoint(p[2],p[3]) then return m,p[2],p[3] end
             end
@@ -2032,6 +2038,12 @@ local function journeyDestination(q,status)
         local m,x,y=onMap(queryMap)
         if not m and queryMap~=map then m,x,y=onMap(map) end
         if m then return m,x,y end
+        -- An explicitly selected held step can use the routing engine's
+        -- exact cross-chart objective evidence. Do not pick a single map
+        -- pin from competing locations or infer one from its catalog zone.
+        local candidates=safe(AT.GetNearbyObservedQuestObjectiveSpots,map,offZone)
+        local p=type(candidates)=="table" and #candidates==1 and candidates[1]
+        if p then return p[1],p[2],p[3] end
     elseif status=="pick_up" and q.confirmed and not q.held and q.status=="Pick up" then
         local g=q.giver
         if g and not g.pickup and not g.startReference and not g.displayOnly

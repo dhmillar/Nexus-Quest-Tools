@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.568 - 2026-11-30
+
+- Keep the live remaining objective in a saved Journey; preserve route progress at tight parallel turns; restore verified Swarm Grows returns; add Freewind Ammunition and the verified Conqueror Helm source hint.
+
 ## 1.5.567 - 2026-11-30
 
 - Restore verified Eastern Stonetalon pin and Poor Old Blanchy return paths; retain the solved world route without stale minimap zoom pixels; add Camp Mojache Ammunition and verified Blue Gold targeting.

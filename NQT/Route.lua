@@ -450,7 +450,7 @@ local function walk(d, scale, xLimit, yLimit)
     end
     local count = #d.path.waypoints
     if count < 2 then return 0 end
-    local candidate, fraction, best
+    local candidate, fraction, best, cursorFraction, cursorOffsetSquared
     local function scan(first,last)
         for i=first,last do
             local ax, ay = offset(d, i)
@@ -461,6 +461,7 @@ local function walk(d, scale, xLimit, yLimit)
                 local t = length > 0 and math.max(0, math.min(1, -(ax*dx+ay*dy)/length)) or 0
                 local px, py = ax+t*dx, ay+t*dy
                 local d2 = px*px+py*py
+                if i==cursor then cursorFraction,cursorOffsetSquared=t,d2 end
                 if not best or d2 < best - .001 or (math.abs(d2-best)<=.001 and math.abs(i-cursor)<math.abs(candidate-cursor)) then
                     candidate, fraction, best = i, t, d2
                 end
@@ -477,6 +478,14 @@ local function walk(d, scale, xLimit, yLimit)
         scan(finish+1,math.min(count-1,cursor+48))
     end
     if not candidate then return end
+    -- A near-tie with a later, nonadjacent edge can be cross-track
+    -- sampling drift on a tight switchback; advancing the trim there
+    -- cannot be undone. Keep the current edge only while both fits are
+    -- within the small tolerance. Ordinary turns and clear rejoins win.
+    if candidate>cursor+1 and cursorOffsetSquared and cursorOffsetSquared<=9
+        and math.sqrt(cursorOffsetSquared)-math.sqrt(best)<=1 then
+        candidate,fraction,best=cursor,cursorFraction,cursorOffsetSquared
+    end
     if best > limitSquared then
         if AT.ReplanQuestWalking then AT.ReplanQuestWalking(d.path)
         elseif AT.CancelQuestWalking then AT.CancelQuestWalking() end

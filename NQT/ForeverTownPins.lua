@@ -9003,6 +9003,7 @@ AT.TownServiceData={
  {map=1441,id=3053,name="Synge",role="vendor",x=0.8044,y=0.7693,faction=0,group="Ammo"},
  {map=1441,id=3689,name="Laer Stepperunner",role="food",x=0.2113,y=0.3189,faction=2},
  {map=1441,id=3689,name="Laer Stepperunner",role="vendor",x=0.2113,y=0.3189,faction=2},
+ {map=1441,id=9551,name="Starn",role="ammunition",x=0.4489,y=0.5068,faction=2},
  {map=1441,id=4317,name="Nyse",role="flight",x=0.4515,y=0.4918,faction=2},
  {map=1441,id=4875,name="Turhaw",role="food",x=0.4546,y=0.5111,faction=2},
  {map=1441,id=4875,name="Turhaw",role="vendor",x=0.4546,y=0.5111,faction=2},

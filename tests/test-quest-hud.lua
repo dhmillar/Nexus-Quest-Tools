@@ -681,6 +681,39 @@ do
 end
 
 do
+    local q,item=92743,254392
+    local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local previous=AT.GetQuestObjectiveAcquisitionHint
+    local resolved={}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",resolved) end
+    GetLocale=function()return "enUS" end
+    AT.GetQuestObjectiveAcquisitionHint=resolved.GetQuestObjectiveAcquisitionHint
+    entries[5]={questID=q,title="A Conqueror's Crown"};dest[q]=1
+    local done=false
+    C_QuestLog.GetQuestObjectives=function(id)
+        if id==q then return {{type="item",objectiveID=465538,itemID=item,numRequired=1,finished=done,text="Conqueror's Crown: 0/1"}} end
+        return orig(id)
+    end
+    AT.RefreshQuestHUD()
+    local row=assert(find("A Conqueror's Crown"))
+    local label=row.objectives[1].text
+    assert(label:find("Loot Conqueror's Helm in the Badlands crypt",1,true),"Native acquisition not shown on held objective")
+    assert(not label:find("%%"))
+    local hint,reagent=resolved.GetQuestObjectiveAcquisitionHint(q,item)
+    assert(hint=="Loot Conqueror's Helm in the Badlands crypt" and reagent==nil)
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,255878) and not resolved.GetQuestObjectiveAcquisitionHint(585,item))
+    local icons=row.objectiveMobIcons or {}
+    assert(not (icons[1] and icons[1].shown))
+    done=true;AT.RefreshQuestHUD();assert(not row.objectives[1].text:find("Badlands crypt",1,true))
+    GetLocale=function()return "deDE" end
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,item))
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,d
+    AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.RefreshQuestHUD()
+    print("PASS Conqueror Crown uses the witnessed crypt object label, no corpse, ID guess or rate")
+end
+
+do
     local q,item=86616,279225
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
     local drop,display,object,target=AT.GetQuestDropMobNames,AT.GetQuestMobDisplayID,AT.GetQuestLootObjectName,AT.SetQuestMobTarget

@@ -1554,6 +1554,42 @@ function AT.IsCompletedNativeQuestObjectivePoint(quest,map,x,y)
     local w,P,Q=worldPosition(pin[1],pin[2],pin[3])
     return world~=nil and w==world and (X-P)^2+(Y-Q)^2<=.25^2
 end
+-- The explicitly-tracked route and Guide use the same spatial gate.
+-- These are candidate points, not a promise of a solved walking route.
+local function nearbyObservedObjectiveSpots(ctx,offZone,seen)
+    if not offZone or #offZone==0 then return end
+    local world,px,py=getPlayerWorld(ctx)
+    if world==nil then return end
+    local nearby,eligible,distant={},{},{}
+    for _,p in ipairs(offZone) do
+        local map,x,y=p[1],p[2],p[3]
+        local key=map..":"..x..":"..y
+        if not eligible[key] and not (seen and seen[key]) and zoneID(map)==map then
+            eligible[key]=true
+            local w,wx,wy=worldPosition(map,x,y)
+            if w==world then
+                local ds=(wx-px)^2+(wy-py)^2
+                if ds<=1600^2 then nearby[#nearby+1]={p=p,ds=ds,key=key}
+                elseif ds<=8192^2 then distant[#distant+1]={p=p,ds=ds,key=key} end
+            end
+        end
+    end
+    -- Bound the multi-goal search; the walking engine still verifies
+    -- every candidate and determines which is actually reachable.
+    local maxGoals=12
+    if #nearby==0 then nearby=distant;maxGoals=6 end
+    table.sort(nearby,function(a,b)return a.ds==b.ds and a.key<b.key or a.ds<b.ds end)
+    local result={}
+    for i=1,math.min(maxGoals,#nearby) do result[i]=nearby[i].p end
+    return result
+end
+
+function AT.GetNearbyObservedQuestObjectiveSpots(map,offZone)
+    if type(offZone)~="table" or #offZone==0 or zoneID(map)~=map then return end
+    -- This read does not enumerate native quest POIs or invoke the solver.
+    return nearbyObservedObjectiveSpots({id=map},offZone)
+end
+
 function AT.GetFocusedQuestRouteTargets(mapID)
     local id,source = AT.GetQuestNavigationID()
     if not id then return end
@@ -1680,34 +1716,9 @@ function AT.GetFocusedQuestRouteTargets(mapID)
     local explicit=source=="hud" or source=="order" or (source=="selected" and id~=ownedSuper)
     local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit)
     for _,p in ipairs(localSpots or {}) do capture(p[2],p[3],p[1],into) end
-    if explicit and #(localSpots or {})==0 and offZone and #offZone>0 then
-        local world,px,py=getPlayerWorld(ctx)
-        if world~=nil then
-            local nearby,eligible,distant={},{},{}
-            for _,p in ipairs(offZone) do
-                local map,x,y=p[1],p[2],p[3]
-                local key=map..":"..x..":"..y
-                if not eligible[key] and not seen[key] and zoneID(map)==map then
-                    eligible[key]=true
-                    local w,wx,wy=worldPosition(map,x,y)
-                    if w==world then
-                        local ds=(wx-px)^2+(wy-py)^2
-                        if ds<=1600^2 then nearby[#nearby+1]={p=p,ds=ds,key=key}
-                        elseif ds<=8192^2 then distant[#distant+1]={p=p,ds=ds,key=key} end
-                    end
-                end
-            end
-            -- Only explicit tracking reaches this branch. Prefer nearby
-            -- candidates and cap distant alternatives before the graph solve.
-            local maxGoals=12
-            if #nearby==0 then nearby=distant;maxGoals=6 end
-            table.sort(nearby,function(a,b)return a.ds==b.ds and a.key<b.key or a.ds<b.ds end)
-            -- Bound the multi-goal search; the walking engine still verifies
-            -- every candidate and determines which is actually reachable.
-            for i=1,math.min(maxGoals,#nearby) do
-                local p=nearby[i].p
-                capture(p[2],p[3],p[1],into)
-            end
+    if explicit and #(localSpots or {})==0 then
+        for _,p in ipairs(nearbyObservedObjectiveSpots(ctx,offZone,seen) or {}) do
+            capture(p[2],p[3],p[1],into)
         end
     end
     if #targets==0 and #backups==0 then
