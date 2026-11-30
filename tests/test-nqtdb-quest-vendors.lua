@@ -64,3 +64,13 @@ for q,rows in pairs(AT.NQTDB.VendorObjectives) do
 end
 assert(qn>=20 and pn>=20)
 print("PASS NQTDB exact vendor objectives:",qn,"quests,",pn,"quest/item pairs; nearest, faction, locale, and native priority")
+
+-- Native Clamlette Surprise objective has a verified local purchase option.
+locale="enUS";side="Horde";zone=1456;x,y=0.457,0.647
+local cheese=resolve(6610,{type="item",objectiveID=382884,itemID=8932,numRequired=20},"Alterac Swiss: 0/20")
+local cheesemonger,cheeseNPC=AT.GetQuestObjectiveVendor(6610,cheese)
+assert(cheesemonger=="Innkeeper Pala" and cheeseNPC==6746,"Missing verified Clamlette Surprise vendor")
+assert(not AT.GetQuestObjectiveVendor(6610,12207) and not AT.GetQuestObjectiveVendor(6610,7974))
+assert(not AT.GetQuestObjectiveVendor(8932,8932),"item ID is not quest ID")
+side="Alliance";assert(not AT.GetQuestObjectiveVendor(6610,cheese))
+side="Horde";zone=1446;assert(not AT.GetQuestObjectiveVendor(6610,cheese),"never show a remote merchant")

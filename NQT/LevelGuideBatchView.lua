@@ -95,8 +95,8 @@ local function gather(w,map,placeID,dungeons,within)
         for _,q in ipairs(p.quests or {}) do
             if id(q.id) then
                 local kind=dungeonKind(q.id,p)
-                local onMap=p.id==placeID or q.held and kind==false and id(map)
-                    and (q.journeyMap==map or q.status=="Turn in" and q.journeyTurnInMap==map)
+                local turnInHere=q.held and q.status=="Turn in" and id(map) and q.journeyTurnInMap==map
+                local onMap=p.id==placeID or turnInHere or q.held and kind==false and id(map) and q.journeyMap==map
                 local offered=placeID and hasOffer(q,placeID)
                 local localAction=kind~=nil and (not kind or dungeons) and q.confirmed and (q.held and onMap or offered)
                 local previous=byID[q.id]

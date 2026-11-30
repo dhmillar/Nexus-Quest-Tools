@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.566 - 2026-11-30
+
+- Recognize verified outdoor hand-ins for held dungeon quests; restore native Swamp of Sorrows and Second Rebellion routes; add Theramore Herbalism and the verified Thunder Bluff cheese vendor.
+
 ## 1.5.565 - 2026-11-30
 
 - Show a sole verified ready handoff on its actual chart, including Linken in UnGoro; restore Desolace pin and Darkshore Buzzbox routes; fix transient MapWise clipping; add Valanaar Mining and Blacksmithing and the matching Luminous Residue acquisition hint.

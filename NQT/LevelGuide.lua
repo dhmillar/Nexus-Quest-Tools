@@ -826,6 +826,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         pinStarts(list,p,false,map)
     end
     local function capturedPOIs(map) if map==currentMap then return currentPOIs end end
+    local handoffPOIs={capturedPOIs=capturedPOIs}
     for map,p in pairs(zones) do
         capturePOIs(map,p)
         pinStarts(safe(C_QuestLine and C_QuestLine.GetAvailableQuestLines,map),p,true,map)
@@ -1173,7 +1174,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                     and d and plausible and pendingChain and canConsider and side>0
                     and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true
                 if isDone~=true and (h or liveOffer or recordedGiver or locked) then
-                    local dialogReady=h and p.kind=="zone" and q==dialogQuest
+                    local dialogReady=h and q==dialogQuest and (p.kind=="zone"
+                        or p.kind=="dungeon" and eligible and factionOkay and safe(IsInInstance)~=true)
                     local status=h and ((dialogReady or ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true
                         or safe(Q and Q.ReadyForTurnIn,q)==true) and "Turn in" or "In log")
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
@@ -1194,11 +1196,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         local liveMap=field(h,"destination") or safe(Q and Q.GetQuestUiMapID,q,false)
                         score.journeyNativeMap=outdoor(liveMap) or positive(liveMap) and zones[liveMap] and liveMap or nil
                         score.journeyMap=score.journeyNativeMap or p.map
-                        if dialogReady then
-                            -- A live held native hand-in proves the local
-                            -- phase and chart. It says nothing about GPS.
-                            score.journeyTurnInMap,score.journeyDialogActor=currentMap,dialogActor
-                        elseif status=="Turn in" and currentMap and p.map~=currentMap and score.journeyMap~=currentMap then
+                        if not dialogReady and status=="Turn in" and currentMap and p.map~=currentMap and score.journeyMap~=currentMap then
                             -- Discover an exact hand-in in the present zone without
                             -- changing the quest's objective map/Browse category.
                             local m,x,y,exact=readyJourneyReference(q,currentMap,capturedPOIs)
@@ -1207,6 +1205,18 @@ function AT.BuildLevelGuide(playerLevel,size)
                     else
                         score.journeyMap=p.map
                         if score.held then score.journeyBrowseMap=p.artMap end
+                    end
+                    if dialogReady then
+                        -- Being at the real outdoor recipient can advance
+                        -- the held phase even when its dungeon log lags.
+                        -- This records the chart, not a route coordinate.
+                        score.journeyTurnInMap,score.journeyDialogActor=currentMap,dialogActor
+                    elseif h and p.kind=="dungeon" and status=="Turn in" and currentArea
+                        and currentArea.kind=="zone" and eligible and factionOkay then
+                        local chart,actor=safe(AT.GetLevelGuideReadyHandoff,score,currentMap,handoffPOIs)
+                        if chart==currentMap and validName(actor) then
+                            score.journeyTurnInMap,score.journeyTurnInActor=chart,actor
+                        end
                     end
                     -- An exact local start pin is usable even when the active
                     -- game does not name its actor. Browser lead pins remain separate.
@@ -1377,7 +1387,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                 if q.confirmed then
                     -- Best Areas may credit this independently verified
                     -- hand-in to the current chart, not its objective zone.
-                    if q.held and currentMap and q.journeyTurnInMap==currentMap then readyTurnInsHere[q.id]=q end
+                    -- A local outdoor recipient does not move a dungeon
+                    -- quest or its XP into the outdoor area's totals.
+                    if p.kind=="zone" and q.held and currentMap and q.journeyTurnInMap==currentMap then
+                        readyTurnInsHere[q.id]=q
+                    end
                     p.count=p.count+1
                     if q.status=="Pick up" then p.available=p.available+1 end
                     p.mix[q.kind]=p.mix[q.kind]+1
@@ -2573,7 +2587,8 @@ end
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.status=="Turn in" and q.held then
-        return q.journeyDialogActor and ("Turn in to "..q.journeyDialogActor..".") or "Turn in this quest."
+        local actor=q.journeyDialogActor or q.journeyTurnInActor
+        return actor and ("Turn in to "..actor..".") or "Turn in this quest."
     end
     if q.status=="In log" and q.held then
         local list=safe(Q and Q.GetQuestObjectives,q.id)

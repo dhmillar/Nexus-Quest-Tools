@@ -264,3 +264,159 @@ held={};event("QUEST_TURNED_IN",Q)
 assert(row(Q).info.status=="turned_in" and not f.nextQuest and saved().map==1454 and saved().skipped[SKIP])
 noWrites()
 print("PASS 3-player Dungeon opt-in, exact newly local alternate native breadcrumb after travel, old ignored step, explicit read-only Map, and genuine held/turn-in phases")
+
+-- Actual Zul'Farrak work turns in to Thadius Grimshade in the Blasted
+-- Lands, not in Tanaris or within the instance. Run the accept/inside/
+-- outside/Continue flow with the old dungeon log still not ready.
+AT.ToggleLevelGuide();AT.char={}
+local MEDALLION=2991
+local LIVE_ITEM=9471
+guid,map,level="Player-123-5641",1419,47
+maps[1419]={name="Blasted Lands",mapType=3}
+function UnitFactionGroup()return "Alliance" end
+function UnitRace()return "Dwarf","Dwarf",3 end
+function UnitClass()return "Hunter","HUNTER",3 end
+local inside,acceptedMed,finishedMed,genericReady=false,false,false,false
+function IsInInstance()return inside,inside and "party" or "none" end
+C_QuestLog.GetQuestUiMapID=function(q)
+ if q==MEDALLION then return SIM_ZF_MAP end -- stale objective chart
+end
+C_QuestLog.IsOnQuest=function(q)return q==MEDALLION and acceptedMed end
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=MEDALLION or finishedMed end
+C_QuestLog.IsQuestDisabledForSession=function()return false end
+C_QuestLog.ReadyForTurnIn=function(q)return q==MEDALLION and genericReady end
+C_QuestLog.IsComplete=C_QuestLog.ReadyForTurnIn
+C_GossipInfo.GetAvailableQuests=function()
+ if talking then return {{questID=MEDALLION,title="Nekrum's Medallion",questLevel=47}} end
+ return {}
+end
+offers,held,objectives={},{},{}
+rewards[MEDALLION]=4550 -- illustrative value returned by the native test reader
+local nativeProgress,continue,haveActor,fromPlayer=false,false,false,false
+local currentID=MEDALLION
+QuestFrameProgressPanel={IsVisible=function()return nativeProgress end}
+QuestFrameCompleteButton={IsVisible=function()return nativeProgress end}
+QuestFrameRewardPanel=nil
+UnitExists=function(unit)return unit=="questnpc" and haveActor end
+UnitIsPlayer=function(unit)if unit=="questnpc" then return fromPlayer end end
+UnitName=function(unit)
+ if unit=="npc" and talking or unit=="questnpc" and haveActor then return "Thadius Grimshade" end
+end
+GetQuestID=function()return currentID end
+IsQuestCompletable=function()return continue end
+for _,module in ipairs({"ForeverVerifiedEndpoints","Quests"}) do
+ assert(loadfile("NQT/"..module..".lua"))("NQT",AT)
+end
+AT.GetQuestHUDManualFocus=function()return 3514 end
+AT.GetWalkingNavigationID=function()return -1,"waypoint" end
+AT.FocusQuestFromWorldMap=function()writes=writes+1 end
+local medic=assert(AT.ForeverSupplementalTurnInReferences[MEDALLION][1])
+assert(medic[1]==1419 and medic[5]==8022 and medic[6]==1 and medic[7]=="Thadius Grimshade")
+local ZF="dungeon:zul'farrak"
+local function phase()
+ local found
+ for _,p in ipairs(w.result.places) do
+  for _,q in ipairs(p.quests) do
+   if q.id==MEDALLION then
+    assert(p.id==ZF and not found,"the quest must remain exactly once in its actual dungeon")
+    found=q
+   end
+  end
+ end
+ return found
+end
+talking=true
+AT.ToggleLevelGuide();w=assert(env.NQTLevelGuide);f=w.batchView;flush()
+assert(w.result.currentMap==1419 and not f.nextQuest and f.dungeon.caption:GetText()=="Dungeons: off")
+click(f.dungeon)
+assert(f.nextQuest==MEDALLION and f.nextStatus=="pick_up")
+click(f.start)
+local medJourney=saved()
+assert(medJourney.dungeons and medJourney.ids[1]==MEDALLION and medJourney.map==1419)
+talking=false;acceptedMed=true
+local medEntry=assert(AT.ForeverLevelGuideQuests[MEDALLION])
+held={{questID=MEDALLION,title=medEntry[9],level=medEntry[2],isComplete=false}}
+objectives[MEDALLION]={{type="item",itemID=LIVE_ITEM,finished=false,numFulfilled=0,numRequired=1,text="Nekrum's Medallion: 0/1"}}
+event("QUEST_ACCEPTED",MEDALLION)
+assert(f.nextQuest==MEDALLION and row(MEDALLION).info.status=="objectives")
+map,inside=SIM_ZF_MAP,true;event("PLAYER_ENTERING_WORLD")
+assert(f.nextQuest==MEDALLION and row(MEDALLION).info.status=="objectives" and not f.trackNext:IsShown())
+objectives[MEDALLION][1].finished,objectives[MEDALLION][1].numFulfilled=true,1
+event("QUEST_LOG_UPDATE")
+map,inside=1419,false;event("PLAYER_ENTERING_WORLD")
+assert(phase().status=="In log" and row(MEDALLION).info.status=="objectives",
+ "bag/objective data alone must never authorize a hand-in")
+local baseline=mapQueries
+event("QUEST_LOG_UPDATE")
+local ordinary=mapQueries-baseline
+nativeProgress,haveActor=true,true
+event("QUEST_PROGRESS",MEDALLION)
+assert(phase().status=="In log","disabled Continue cannot prove readiness")
+continue,fromPlayer=true,true
+event("QUEST_PROGRESS",MEDALLION)
+assert(phase().status=="In log","a player panel is not a native quest recipient")
+fromPlayer=false
+currentID=Q;event("QUEST_PROGRESS",Q)
+assert(phase().status=="In log","another quest's authentic pane cannot advance this log row")
+currentID=MEDALLION
+baseline=mapQueries
+event("QUEST_PROGRESS",MEDALLION)
+local verified=assert(phase())
+assert(verified.status=="Turn in" and verified.journeyTurnInMap==1419
+ and verified.journeyDialogActor=="Thadius Grimshade" and f.nextStatus=="turn_in",
+ "an authentic outdoor hand-in for a held dungeon quest is incorrectly left on the dungeon objective phase")
+assert(row(MEDALLION).info.actionable and f.nextQuest==MEDALLION and saved()==medJourney and mapQueries-baseline==ordinary)
+assert(not f.trackNext:IsShown() and f.mapNext:IsShown())
+openToMap=nil;click(f.mapNext)
+assert(openToMap==1419 and not AT.GetLevelGuideRoutePoint())
+noWrites()
+click(f.bestAreas)
+local dungeonCard
+for _,r in ipairs(f.areaPicker.rows) do
+ if r:IsShown() and r.item then
+  assert(r.item.id~="zone:1419" or r.item.verified==0,"the outdoor turn-in must not double-credit zone XP")
+  if r.item.id==ZF then dungeonCard=r.item end
+ end
+end
+assert(dungeonCard and dungeonCard.verified==4550 and dungeonCard.counts.turn_in==1)
+for _,b in ipairs(frames) do
+ if b.parent==f.areaPicker and b:IsShown() and b.caption and b.caption:GetText()=="Journey" then click(b);break end
+end
+nativeProgress=false;event("QUEST_FINISHED")
+assert(phase().status=="In log" and f.nextStatus=="objectives","the expired pane must not be remembered as a ready phase")
+-- When the plain native readiness catches up, the signed standalone
+-- Thadius chart can remain relevant without keeping any dialog open.
+genericReady=true;event("QUEST_LOG_UPDATE")
+assert(phase().status=="Turn in" and phase().journeyTurnInMap==1419 and f.nextStatus=="turn_in"
+ and AT.GetLevelGuideActionText(phase())=="Turn in to Thadius Grimshade.")
+click(f.dungeon)
+assert(not f.nextQuest and row(MEDALLION).info.status=="dungeon_opt_in")
+click(f.dungeon)
+assert(f.nextQuest==MEDALLION and f.nextStatus=="turn_in" and saved().map==medJourney.map)
+local beforeTurn=saved()
+held,acceptedMed,genericReady,finishedMed={},false,false,true
+event("QUEST_TURNED_IN",MEDALLION)
+assert(row(MEDALLION).info.status=="turned_in" and not f.nextQuest and not phase() and saved()==beforeTurn)
+noWrites()
+print("PASS actual outdoor #2991 dungeon hand-in: accept → dungeon → native NPC → map/XP → turn-in, opt-in and manual navigation intact")
+
+-- First opening the Guide with a previously held ready dungeon quest
+-- should likewise find the verified hand-in only in the actual zone.
+AT.ToggleLevelGuide();AT.char={}
+guid,map="Player-123-5642",1446
+nativeProgress,talking,finishedMed=false,false,false
+acceptedMed,genericReady=true,true
+held={{questID=MEDALLION,title=medEntry[9],level=medEntry[2],isComplete=1}}
+AT.ToggleLevelGuide();w=assert(env.NQTLevelGuide);f=w.batchView;flush()
+assert(not f.nextQuest and not AT.char.levelGuideBatchPilotRecords)
+click(f.dungeon)
+assert(not f.nextQuest and phase().status=="Turn in" and not phase().journeyTurnInMap,
+ "the outdoor dungeon entrance zone is not evidence of the hand-in")
+map=1419;event("ZONE_CHANGED_NEW_AREA")
+assert(f.nextQuest==MEDALLION and f.nextStatus=="turn_in" and f.mapNext:IsShown()
+ and not f.trackNext:IsShown() and phase().journeyTurnInMap==1419 and not AT.char.levelGuideBatchPilotRecords,
+ "plain native ready and a certified local outdoor chart must give a useful first-open without a saved Journey")
+openToMap=nil;click(f.mapNext)
+assert(openToMap==1419 and not AT.char.levelGuideBatchPilotRecords)
+noWrites()
+print("PASS ready dungeon quest first-open: verified Blasted Lands only, not Tanaris or an invented route")
