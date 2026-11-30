@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.632 - 2026-11-30
+
+- Journey names verified turn-in NPCs and their zones even when a walking route is unavailable. For example, it can show Thadius Grimshade in Blasted Lands while you are still in The Hinterlands.
+- Rank Quest shows completed party objective counts as soon as they are confirmed, without waiting for the turn-in flag.
+- Quest Cleaner waits for held quest objectives to load before it marks an item based only on a past turn-in.
+- Two verified waypoint pairs in Dun Morogh and Western Plaguelands use shorter dry routes.
+
 ## 1.5.631 - 2026-11-30
 
 - Build Journey now hides the Browse panels completely, shows how many steps it saved, and keeps the next-action and route status at the top.

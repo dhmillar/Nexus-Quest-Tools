@@ -318,7 +318,7 @@ local function scanLocal(specificQuest)
             else
                 local objectives=call(q.GetQuestObjectives,qid)
                 local progress=encodeProgress(objectives)
-                if progress and progress:sub(2,2)=="1" then
+                if progress and (progress:sub(2,2)=="1" or progress:sub(1,2)=="00") then
                     announce(qid,"P",progress)
                 elseif outbound[qid]=="D:"..qid and is(objectives,"table") then
                     -- A previously complete objective can regress even without numeric progress.
@@ -461,6 +461,7 @@ function AT.GetQuestPartySnapshot(qid,force)
             if number(now) then nextPending[member.guid]={counts=data.counts,partial=data.hasUnknown,at=now} end
             snapshot.verifiedPending=true
         elseif data and #data.counts>0 and not data.hasUnknown then
+            if liveCounts then snapshot.hasSharedResolution=true end
             member.counts=data.counts
             member.status="Objectives complete"
         else

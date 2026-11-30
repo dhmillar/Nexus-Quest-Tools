@@ -65,6 +65,32 @@ log={9};owned[11]=109;AT.RefreshQuestLeftovers()
 log={};now=101;AT.RefreshQuestLeftovers();done[9]=true;watcher.event(nil,"QUEST_TURNED_IN",9)
 combat=true;deferred();assert(AT.GetLeftoverQuestBagHint(0,11)==9 and not buttons[11].mark)
 combat=false;watcher.event(nil,"PLAYER_REGEN_ENABLED");deferred();assert(buttons[11].mark.shown)
+-- An empty objective response on a held quest is not proof that it
+-- has no items; the next update can disclose a previously absent use.
+local orig=C_QuestLog.GetQuestObjectives
+local hydration=0
+C_QuestLog.GetQuestObjectives=function(q)
+    if q~=234 then return orig(q) end
+    if hydration==0 then return {} end
+    if hydration==1 then return {{type="item",itemID=109}} end
+    return {{type="monster",numFulfilled=0,numRequired=1}}
+end
+log={234}
+AT.RefreshQuestLeftovers()
+assert(not AT.GetLeftoverQuestBagHint(0,11) and not buttons[11].mark.shown,
+    "empty objective response must not treat ledger-only quest item as disposable")
+assert(AT.GetLeftoverQuestBagHint(0,2)==1 and buttons[2].mark.shown,
+    "exact inactive links can still qualify while an unrelated quest is loading")
+hydration=1
+watcher.event(nil,"QUEST_LOG_UPDATE");deferred()
+assert(not AT.GetLeftoverQuestBagHint(0,11) and not buttons[11].mark.shown,
+    "newly disclosed active use stays protected")
+hydration=2
+watcher.event(nil,"QUEST_LOG_UPDATE");deferred()
+assert(AT.GetLeftoverQuestBagHint(0,11)==9 and buttons[11].mark.shown,
+    "ledger resolves once there is affirmative coverage without an active use")
+C_QuestLog.GetQuestObjectives=orig
+log={}
 -- With Questie absent, exact item backlinks and native inactive state
 -- allow a turned-in item even when an unrelated row lacks metadata.
 owned[1]=701;owned[2]=3898

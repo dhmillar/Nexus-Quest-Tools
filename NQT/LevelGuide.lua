@@ -2982,7 +2982,16 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
     if q.status=="Turn in" and q.held then
         local actor=q.journeyDialogActor or q.journeyTurnInActor
-        return actor and ("Turn in to "..actor..".") or "Turn in this quest."
+        if validName(actor) then return "Turn in to "..actor.."." end
+        -- This is a passive handoff label. A verified recipient/area is
+        -- useful even when there is no legal waypoint for the step.
+        local origin=outdoorForPlayer()
+        local destination,recipient=safe(AT.GetLevelGuideReadyHandoff,q,origin)
+        if positive(destination) and validName(recipient) then
+            local area=destination~=origin and field(mapInfo(destination),"name")
+            return "Turn in to "..recipient..(validName(area) and (" in "..area) or "").."."
+        end
+        return "Turn in this quest."
     end
     if q.status=="In log" and q.held then
         local split=q.journeySplitDungeonProgress

@@ -20,7 +20,9 @@ end
 local function add(set,v) if id(v) then set[v]=true end end
 local function nativeObjectiveIDs(qid,set)
     local objectives=call(C_QuestLog and C_QuestLog.GetQuestObjectives,qid)
-    if not isa(objectives,"table") then return false end
+    -- The client may return an empty table before objective details arrive.
+    -- It cannot prove a held quest has no undisclosed use for a carried item.
+    if not isa(objectives,"table") or next(objectives)==nil then return false end
     local known=true
     for _,o in pairs(objectives) do
         if not isa(o,"table") or not isa(field(o,"type"),"string") then known=false end
