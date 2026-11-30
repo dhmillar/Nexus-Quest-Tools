@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.562 - 2026-11-30
+
+- Show verified quest-start items already carried in bags; restore exact walking links in Feralas and UnGoro; fix Nearby Services trainer search and ammunition; add verified mob portraits for three quests.
+
 ## 1.5.561 - 2026-11-30
 
 - Reserve a verified occupied quest-log slot while accepted quest counters catch up, without double-counting or changing saved journeys.

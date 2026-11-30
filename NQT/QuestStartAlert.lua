@@ -24,7 +24,7 @@ end
 local function locked() return InCombatLockdown and InCombatLockdown() end
 local function enabled() return AT.db and AT.db.enabled and AT.db.questStartItemAlert ~= false end
 local starterIndex, indexedWitnesses
-local function verifiedQuestForItem(item)
+local function witnessIndex()
     local witnesses=AT.NQTDB and AT.NQTDB.ItemStarterWitnesses
     if witnesses~=indexedWitnesses or not starterIndex then
         starterIndex,indexedWitnesses={},witnesses
@@ -36,7 +36,64 @@ local function verifiedQuestForItem(item)
             end
         end
     end
-    return starterIndex[item] or nil
+    return starterIndex
+end
+local function verifiedQuestForItem(item)
+    return witnessIndex()[item] or nil
+end
+-- Level Guide observes current starter items independently of the optional
+-- secure alert. Reuse the exact item-start witnesses, not all quest-use items.
+-- Cache bag positions (not offers); each census rechecks exact slot metadata.
+local guideSlots,guideSlotIndex,guideSlotOwner
+function AT.InvalidateLevelGuideBagStarts()
+    guideSlots,guideSlotIndex,guideSlotOwner=nil,nil,nil
+end
+local function itemAt(bag,slot)
+    return call(bags.GetContainerItemID,bag,slot)
+        or field(call(bags.GetContainerItemInfo,bag,slot),"itemID")
+end
+local function possibleGuideStarter(index)
+    local count=C_Item and C_Item.GetItemCount
+    if type(count)~="function" then return next(index)~=nil end
+    for item,q in pairs(index) do
+        if positive(q) then
+            local n=call(count,item,false,false,false,false)
+            if not readable(n,"number") or n~=0 then return true end
+        end
+    end
+    return false
+end
+function AT.GetLevelGuideCarriedStarts()
+    if not bags or not quests or type(bags.GetContainerItemQuestInfo)~="function" then return end
+    local index=witnessIndex()
+    if not guideSlots or guideSlotIndex~=index or guideSlotOwner~=AT.char then
+        guideSlots,guideSlotIndex,guideSlotOwner={},index,AT.char
+        if possibleGuideStarter(index) then
+            local last=positive(NUM_BAG_SLOTS) and math.min(4,NUM_BAG_SLOTS) or 4
+            for bag=0,last do
+                local size=call(bags.GetContainerNumSlots,bag)
+                for slot=1,positive(size) and math.min(100,size) or 0 do
+                    local item=itemAt(bag,slot)
+                    if positive(item) and positive(index[item]) then
+                        guideSlots[#guideSlots+1]={bag=bag,slot=slot,item=item}
+                    end
+                end
+            end
+        end
+    end
+    local found={}
+    for _,r in ipairs(guideSlots) do
+        local q=index[r.item]
+        if not found[q] and itemAt(r.bag,r.slot)==r.item then
+            local info=call(bags.GetContainerItemQuestInfo,r.bag,r.slot)
+            if field(info,"questID")==q and field(info,"isQuestItem")==true and field(info,"isActive")==false
+                and call(quests.IsOnQuest,q)==false and call(quests.IsQuestFlaggedCompleted,q)==false
+                and call(quests.IsQuestDisabledForSession,q)==false then
+                found[q]=r.item
+            end
+        end
+    end
+    return found
 end
 local function questFor(bag,slot,item)
     local info
@@ -249,4 +306,3 @@ function AT.InitQuestStartItemAlert()
     end)
     refresh(true)
 end
-

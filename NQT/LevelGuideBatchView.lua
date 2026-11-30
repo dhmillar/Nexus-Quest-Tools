@@ -207,7 +207,7 @@ local function bestAreas(w,dungeons,onlyArea)
                             local row={}
                             for k,v in pairs(q) do row[k]=v end
                             if held then row.status=observed.ready and "Turn in" or "In log" end
-                            if pickup and source.id~=place.id then row.offerPlaceName=safeTitle(source.name) end
+                            if pickup and source.id~=place.id and not q.journeyCarriedStartItem then row.offerPlaceName=safeTitle(source.name) end
                             quests[#quests+1]=row
                             sources[q.id]={quest=q,offerMap=source and source.map}
                             signals[q.id]={eligible=observed.eligible,offer=source~=nil,completed=observed.turnedIn}
@@ -821,7 +821,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local xp=item.xpConfidence=="verified" and (" | %d XP"):format(item.xp)
                         or item.xpConfidence=="estimate" and (" | %d estimated XP"):format(item.xp)
                         or (item.actionable and " | XP unknown" or "")
-                    local source=item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""
+                    local record=selected.sources and selected.sources[item.id]
+                    local carried=record and record.quest.journeyCarriedStartItem
+                    local source=carried and " | Starts from your bags" or item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""
                     row.detail:SetText(stage..source..reason..xp)
                     row.preview:Hide();row.browse:SetShown(i==1)
                     if item.actionable then row.chart=shownRankedMap(selected,item) end
@@ -917,11 +919,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         currentAction:SetText(nextDetail or "")
         local showTrack=nextState=="available" or nextState=="active"
         frame.trackNext:SetShown(showTrack)
-        frame.mapNext:SetShown(not showTrack and frame.nextRecord~=nil)
+        local nextFromBag=frame.nextStatus=="pick_up" and frame.nextRecord and frame.nextRecord.journeyCarriedStartItem
+        frame.mapNext:SetShown(not showTrack and frame.nextRecord~=nil and not nextFromBag)
         frame.browseCurrent:SetShown(nextQuest==nil and id(map))
         frame.trackNext.caption:SetText(nextState=="active" and "Focused" or "Track next")
         hint:SetText(not m and "Journey is unavailable." or notice or anchored and map~=anchored and
             "Location changed. Rebuild explicitly to plan here; the current plan stays saved."
+            or nextFromBag and "No route needed for an item in your bags."
             or nextTitle and nextState=="waypoint" and "Your map pin has priority; the guide will not replace it."
             or nextTitle and nextState=="other" and "Another quest is already tracked; the guide will not replace it."
             or nextTitle and nextState~="available" and nextState~="active" and "No verified available route for the next step."
@@ -947,7 +951,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local trackState=snap.active and r.actionable and q and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
                 row.track:SetShown(trackState=="available" or trackState=="active")
                 row.track.caption:SetText(trackState=="active" and "Focused" or "Track")
-                row.map:SetShown(q~=nil and r.status~="turned_in" and r.status~="skipped" and
+                row.map:SetShown(q~=nil and not q.journeyCarriedStartItem and r.status~="turned_in" and r.status~="skipped" and
                     (id(q.journeyMap) or id(q.journeyOfferMap) or q.giver and id(q.giver.map)))
                 row.skip:SetShown(current~=nil and snap.active and r.status~="turned_in")
                 row.skip.caption:SetText(r.status=="skipped" and "Undo skip" or "Skip")

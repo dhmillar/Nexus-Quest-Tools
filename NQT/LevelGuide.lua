@@ -745,6 +745,8 @@ function AT.BuildLevelGuide(playerLevel,size)
     local places,zones,categories,dungeonAreas,dungeons,current,areaNames,dungeonMaps,rawCurrent=mapSet()
     local currentArea=current and zones[current] or rawCurrent and (zones[rawCurrent] or dungeonMaps[rawCurrent])
     local currentMap=current or currentArea and (currentArea.artMap or currentArea.map)
+    local carriedStarts=level==reported and currentArea and side>0 and positive(race) and positive(class)
+        and safe(AT.GetLevelGuideCarriedStarts) or {}
     local dialogQuest,dialogActor
     if currentArea and currentArea.kind=="zone" then dialogQuest,dialogActor=nativeTurnInDialog() end
     local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
@@ -1044,6 +1046,8 @@ function AT.BuildLevelGuide(playerLevel,size)
             d=native and native[q]
         end
         local liveStart=live[q]
+        local carried=positive(carriedStarts[q]) and d and currentArea
+            and (not liveStart or not liveStart[currentArea.id]) and carriedStarts[q] or nil
         -- An accepted event is stronger than cached POIs and dialogue
         -- lists until the matching held row is readable. A direct positive
         -- native held answer also beats a stale map offer.
@@ -1147,7 +1151,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                 local pendingChain=chain and (not strictReady or documentedPrior and not priorDone)
                 local canOffer=canConsider and strictReady
                 -- An in-person offer can override incomplete local history; a map preview cannot.
-                local liveOffer=liveStart and canConsider and (strictReady or gossipOffer~=nil) and not blockedStarts[q]
+                local liveOffer=(liveStart or carried) and canConsider and (strictReady or gossipOffer~=nil)
+                    and not blockedStarts[q]
                 local recordedGiver
                 if not (h or liveOffer or blockedStarts[q] or pendingChain) and isDone~=true and d and plausible and canOffer
                     and side>0 and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true then
@@ -1241,6 +1246,17 @@ function AT.BuildLevelGuide(playerLevel,size)
                             score.journeyOfferMap=currentMap
                         end
                     end
+                    if not h and carried and liveOffer then
+                        local evidence={}
+                        for k,v in pairs(score.journeyOffers or {}) do evidence[k]=v end
+                        evidence[currentArea.id]="carried_item"
+                        score.journeyOffers=evidence
+                        score.journeyCarriedStartItem=carried
+                        -- The actionable start is in the player's bags, not
+                        -- at the historical loot source or the planned zone.
+                        score.giver={pickup=true,carried=true,item=carried,areas={}}
+                        score.journeyOfferMap=nil
+                    end
                     if d then
                         local ids,seen={},{}
                         for _,item in ipairs(d[10] or {}) do
@@ -1281,7 +1297,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                             if also and also~=p then
                                 local copy={}
                                 for k,v in pairs(score) do copy[k]=v end
-                                if not h then copy.giver=chooseGiver(q,also,side,nativeStarts[q] or observedStarts[q]) end
+                                if not h and not copy.journeyCarriedStartItem then
+                                    copy.giver=chooseGiver(q,also,side,nativeStarts[q] or observedStarts[q])
+                                end
                                 copy.fits=copy.availableHere and level>=also.lo and level<=also.hi
                                 if copy.locked then
                                     also.lockedChains=also.lockedChains or {}
@@ -1387,7 +1405,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,
         retiredPending=retired,woolTier=woolTier,capturedPOIs=capturedPOIs,
-        pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount}
+        pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,carriedStarts=carriedStarts}
 end
 
 
@@ -2057,7 +2075,7 @@ local function noRankedPOIs() end
 function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot)
     if type(q)~="table" or not positive(q.id) or not q.confirmed then return end
     if status=="pick_up" then
-        if q.status=="Pick up" and not q.held and positive(offerMap) then return offerMap end
+        if q.status=="Pick up" and not q.held and not q.journeyCarriedStartItem and positive(offerMap) then return offerMap end
     elseif q.held and status=="turn_in" then
         if positive(q.journeyTurnInMap) then return q.journeyTurnInMap end
         -- Reuse the current census's POIs; rendering never starts another
@@ -2071,7 +2089,7 @@ end
 function AT.ViewLevelGuideJourneyStep(q,status,expectedChart)
     if type(q)~="table" or not positive(q.id) or characterAcceptances()[q.id]==false then return false end
     local expectedPhase=expectedChart and status
-    if not q.held and (characterAcceptances()[q.id] or logIdentity(q.id)) then return false end
+    if not q.held and (q.journeyCarriedStartItem or characterAcceptances()[q.id] or logIdentity(q.id)) then return false end
     if completionFlag(q.id)==true or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id]==true then
         return false
     end
@@ -2462,6 +2480,7 @@ startDescription=function(g)
             requestedItems[g.item]=true;safe(C_Item and C_Item.RequestLoadItemDataByID,g.item)
         end
         local what=validName(item) and item or ("item #"..g.item)
+        if g.carried then return "In bags: "..what end
         if not mapName and validName(g.sourceArea) and (not GetLocale or GetLocale()=="enUS" or GetLocale()=="enGB") then mapName=g.sourceArea end
         if validName(g.sourceName) then
             if g.sourceKind==4 then return "Combine "..g.sourceName.." to make "..what..(mapName and ("  |  "..mapName) or "") end
@@ -2534,7 +2553,14 @@ function AT.GetLevelGuideActionText(q)
         end
         return "Open the quest log to check remaining objectives."
     end
-    if q.status=="Pick up" and q.confirmed then return "Accept this quest from its quest giver." end
+    if q.status=="Pick up" and q.confirmed then
+        local item=q.journeyCarriedStartItem
+        if positive(item) then
+            local name=objectiveItemName(item) or ("item #"..item)
+            return "Use "..name.." from your bags to open the quest."
+        end
+        return "Accept this quest from its quest giver."
+    end
     if not q.confirmed then return "Recorded lead: confirm availability in game." end
 end
 
@@ -3668,12 +3694,21 @@ local function buildWindow()
             return
         end
         if event=="BAG_UPDATE_DELAYED" then
+            safe(AT.InvalidateLevelGuideBagStarts)
             local result=w.result
-            if w:IsShown() and result and result.woolTier~=nil and result.woolTier~=woolPaymentTier() then
-                queueRefresh()
+            if w:IsShown() and result then
+                local previous=result.carriedStarts or {}
+                local current=safe(AT.GetLevelGuideCarriedStarts) or {}
+                local changed
+                for q,item in pairs(previous) do if current[q]~=item then changed=true;break end end
+                if not changed then
+                    for q,item in pairs(current) do if previous[q]~=item then changed=true;break end end
+                end
+                if changed or result.woolTier~=nil and result.woolTier~=woolPaymentTier() then queueRefresh() end
             end
             return
         end
+        if event=="PLAYER_ENTERING_WORLD" then safe(AT.InvalidateLevelGuideBagStarts) end
         if event=="GET_ITEM_INFO_RECEIVED" then
             if requestedItems[qid] then render() end
             return
@@ -3714,6 +3749,7 @@ function AT.ToggleLevelGuide()
     if guide and guide:IsShown() then guide:Hide();return end
     local w=guide or buildWindow()
     if w then
+        safe(AT.InvalidateLevelGuideBagStarts)
         w:Show()
         if w.batchView then w.batchView.areaPicker:Hide();w.batchView:Show() end
         queueRefresh(true)

@@ -11010,6 +11010,13 @@ AT.ObservedQuestCorpseSources={
  [86616]={[279225]={4467}},
  [87288]={[280087]={2042}},
  [90865]={[273322]={249237}},
+ -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
+ -- https://www.wowhead.com/forever/item=6077/maraudine-key-fragment
+ -- https://guide.wow4ever.se/en/items/238463
+ -- https://pullwise.gg/forever/quests/91500
+ [91488]={[238463]={8759,8761}},
+ [91500]={[10597]={8578}},
+ [96222]={[6077]={5402}},
  [91317]={[270435]={259431}},
  [91743]={[247839]={6,80,257}},
  [91751]={[247877]={1922}},

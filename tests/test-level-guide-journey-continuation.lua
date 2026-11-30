@@ -695,3 +695,182 @@ acceptedByClient=false;event("QUEST_LOG_UPDATE")
 assert(#saved().ids==2 and saved().batch==koboldPlan.batch)
 assert(pin==preservedPin and native==OLD_LOCH and manual==OLD_LOCH and writes==0)
 print("PASS #91772 accepted race: actual slots before counters catch up, hidden exact ID, removal, and preserved ready-to-resume membership/navigation")
+
+-- Actual starter item already in the player's bags. No NPC, quest line,
+-- map offer or historic drop position can substitute for the carried item.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5601",2548,45
+local HAMMER,WARMAUL,KIT=94926,266889,247970
+local starts=assert(AT.NQTDB.ItemStarterWitnesses[HAMMER])
+assert(starts[1]==WARMAUL and AT.LevelGuideItemStarts[HAMMER][1]==WARMAUL)
+local playerSide,playerRace="Alliance",1
+local isHeld,isDone,isDisabled=false,false,false
+local localSlots,info={},{}
+local bagScans,slotReads,metaReads=0,0,0
+function UnitFactionGroup()return playerSide end
+function UnitRace()return "Player race","PlayerRace",playerRace end
+local nativeLog=0
+held,offers,objectives={},{},{}
+available=25;rewards[HAMMER]=4850
+C_QuestLog.GetNumQuestLogEntries=function()return #held,nativeLog end
+C_QuestLog.IsOnQuest=function(q)if q==HAMMER then return isHeld end return false end
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=HAMMER or isDone end
+C_QuestLog.IsQuestDisabledForSession=function(q)if q==HAMMER then return isDisabled end return false end
+C_QuestLog.ReadyForTurnIn=function(q)return q==HAMMER and isHeld==true end
+C_QuestLog.GetQuestUiMapID=function()return 2548 end
+C_QuestLog.GetAllCompletedQuestIDs=function()return {} end
+local MEMENTO,NECKLACE=92070,249698
+C_Item={
+ GetItemNameByID=function(i)
+  if i==WARMAUL then return "Komuk's Warmaul" elseif i==NECKLACE then return "Feathered Charm Necklace" end
+ end,
+ GetItemCount=function(item,bank,uses,reagentBank,accountBank)
+  assert(bank==false and uses==false and reagentBank==false and accountBank==false,
+   "item-start evidence cannot include bank stock or item charges")
+  local n=0
+  for _,value in pairs(localSlots) do if value==item then n=n+1 end end
+  return n
+ end,
+}
+C_Container={
+ GetContainerNumSlots=function(b)
+  assert(b>=0 and b<=4,"World Guide must never read bank/other inventory contexts")
+  bagScans=bagScans+1
+  return b==0 and 4 or 0
+ end,
+ GetContainerItemID=function(b,s)slotReads=slotReads+1;return b==0 and localSlots[s] or nil end,
+ GetContainerItemQuestInfo=function(b,s)metaReads=metaReads+1;return b==0 and info[s] or nil end,
+ UseContainerItem=function() writes=writes+1 end,
+}
+GossipFrame=nil;QuestFrameProgressPanel=nil;QuestFrameRewardPanel=nil;QuestFrameDetailPanel=nil
+local navMarker={uiMapID=2548,position={GetXY=function()return .58,.72 end}}
+pin,native,manual=navMarker,OLD_LOCH,OLD_LOCH
+openToMap=nil
+assert(loadfile("NQT/QuestStartAlert.lua"))("NQT",AT)
+local function hammerInfo()
+ for _,p in ipairs(w.result.places) do
+  for _,q in ipairs(p.quests) do if q.id==HAMMER then return q,p end end
+ end
+end
+local function noHammer()
+ local q=hammerInfo()
+ assert(not q or q.status~="Pick up","an ambiguous, absent, blocked or used item cannot act like a current offer")
+ assert(j.nextQuest~=HAMMER)
+end
+local function guideAction()
+ for _,font in ipairs(fonts) do
+  if font.parent==j and font.point and font.point[1]=="TOPLEFT" and font.point[3]==-79 then return font:GetText() end
+ end
+ error("no actual Journey action content")
+end
+-- Cold open, no starter. Even a supplied quest-use item should not trigger
+-- bag metadata reads or become a confirmed offer.
+localSlots[1]=KIT
+info[1]={isQuestItem=true,questID=91772,isActive=false}
+open();flush();noHammer()
+assert(not j.start:IsShown())
+assert(bagScans==0 and metaReads==0,"when carried counts are zero, do not scan inventory")
+-- Genuine native item metadata for a carried starter; no quest world APIs
+-- provide an offer. The user's questing flow should not require a map pin.
+localSlots[2],localSlots[3]=WARMAUL,WARMAUL
+info[2]={isQuestItem=true,questID=HAMMER,isActive=false}
+info[3]={isQuestItem=true,questID=HAMMER,isActive=false}
+event("BAG_UPDATE_DELAYED")
+local candidate,category=hammerInfo()
+assert(candidate and candidate.status=="Pick up" and category.map==2548 and j.nextQuest==HAMMER,
+ "carrying the exact currently available Warmaul quest leaves stock Journey with no actionable path")
+assert(candidate.journeyCarriedStartItem==WARMAUL and candidate.exactXP==4850)
+assert(guideAction():find("Use Komuk's Warmaul from your bags",1,true) and
+ not j.mapNext:IsShown() and not j.trackNext:IsShown() and not row(HAMMER).map:IsShown() and not row(HAMMER).track:IsShown())
+local readsAtMap=mapQueries
+local slotsAtMap=bagScans
+event("USER_WAYPOINT_UPDATED");event("SUPER_TRACKING_CHANGED")
+assert(mapQueries==readsAtMap and bagScans==slotsAtMap,"navigation redraw must not scan bags or offers")
+event("BAG_UPDATE_DELAYED")
+assert(mapQueries==readsAtMap,"ordinary inventory churn without an offer change must not recensus the world")
+button(j.bestAreas)
+local areaSummary=assert(forecast("zone:2548"))
+assert(areaSummary.verified==4850 and #areaSummary.rows==1 and areaSummary.rows[1].id==HAMMER)
+showJourney()
+button(j.start)
+local committed=saved()
+assert(#committed.ids==1 and committed.ids[1]==HAMMER)
+-- Independent eligibility guards must still apply to the very same item.
+level=37;event("PLAYER_LEVEL_UP");noHammer()
+level=45;playerSide,playerRace="Horde",1;event("UNIT_FACTION","player");noHammer()
+playerSide,playerRace="Alliance",2;event("UNIT_FACTION","player");noHammer()
+playerRace=1;isDisabled=true;event("QUEST_LOG_UPDATE");noHammer()
+isDisabled=nil;event("QUEST_LOG_UPDATE");noHammer()
+isDisabled=false;isHeld=nil;event("QUEST_LOG_UPDATE");noHammer()
+isHeld=false;isDone=nil;event("QUEST_LOG_UPDATE");noHammer()
+isDone=false
+local nativeMetadata=C_Container.GetContainerItemQuestInfo
+C_Container.GetContainerItemQuestInfo=nil;event("QUEST_LOG_UPDATE");noHammer()
+C_Container.GetContainerItemQuestInfo=nativeMetadata
+info[2].questID=HAMMER+1;info[3].isActive=true;event("QUEST_LOG_UPDATE");noHammer()
+local opaque={}
+function issecretvalue(value)return value==opaque end
+info[3].isActive=opaque;event("QUEST_LOG_UPDATE");noHammer()
+info[3].isActive=false;event("QUEST_LOG_UPDATE")
+assert(j.nextQuest==HAMMER and row(HAMMER).info.status=="pick_up")
+available=nil;event("QUEST_LOG_UPDATE")
+assert(row(HAMMER).info.status=="capacity_unknown" and not j.nextQuest)
+available=25;event("QUEST_LOG_UPDATE");assert(j.nextQuest==HAMMER)
+-- Losing one stack leaves the second. Losing or selling the last stack
+-- retires its offer without dropping the member from the saved batch.
+localSlots[2]=nil;event("BAG_UPDATE_DELAYED")
+assert(j.nextQuest==HAMMER and saved()==committed)
+localSlots[3]=nil;event("BAG_UPDATE_DELAYED");noHammer()
+assert(row(HAMMER) and not row(HAMMER).info.actionable and saved()==committed)
+-- First open with an existing item also works, even with the separate
+-- HUD popup disabled. Reopen must perform a bounded fresh inventory read.
+AT.ToggleLevelGuide()
+AT.db.questStartItemAlert=false
+localSlots[4]=WARMAUL;info[4]={isQuestItem=true,questID=HAMMER,isActive=false}
+open();flush();assert(j.nextQuest==HAMMER and saved()==committed)
+-- An event can arrive before the bag consumes the starter or sets isActive.
+event("QUEST_ACCEPTED",HAMMER);noHammer()
+assert(not row(HAMMER).info.actionable and saved()==committed)
+isHeld=true;nativeLog,held=1,{real(HAMMER,1)}
+event("QUEST_LOG_UPDATE")
+assert(row(HAMMER).info.status=="turn_in" and row(HAMMER).info.actionable)
+isHeld,isDone=false,true;nativeLog,held=0,{}
+event("QUEST_TURNED_IN",HAMMER);noHammer()
+assert(row(HAMMER).info.status=="turned_in" and saved()==committed)
+assert(pin==navMarker and native==OLD_LOCH and manual==OLD_LOCH and writes==0 and not openToMap)
+assert(bagScans<=45 and metaReads<100,"bounded inventory evidence only; never scan bags every frame")
+print("PASS #94926 actual carried starter, strict native eligibility, duplicate and lost/accepted/finished transitions, no routes/gameplay writes")
+
+-- Carried dungeon starter, presently in another zone. A route to the
+-- historical drop would be misleading; the ranked category is still real.
+AT.ToggleLevelGuide();AT.char={}
+guid,level="Player-123-5602",56
+maps[1447]={name="Azshara",mapType=3}
+assert(AT.NQTDB.ItemStarterWitnesses[MEMENTO][1]==NECKLACE)
+C_QuestLog.IsOnQuest=function()return false end
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=MEMENTO end
+C_QuestLog.IsQuestDisabledForSession=function()return false end
+C_QuestLog.ReadyForTurnIn=function()return false end
+localSlots,info={[4]=NECKLACE},{[4]={isQuestItem=true,questID=MEMENTO,isActive=false}}
+rewards[MEMENTO]=3000
+open();flush()
+assert(not j.nextQuest and not j.start:IsShown(),"a carried dungeon quest is still opt-in")
+button(j.dungeon)
+assert(j.nextQuest==MEMENTO and row(MEMENTO).info.status=="pick_up"
+ and guideAction():find("Use Feathered Charm Necklace from your bags",1,true)
+ and not j.mapNext:IsShown() and not j.trackNext:IsShown())
+button(j.bestAreas)
+local dungeon=assert(forecast("dungeon:blackmaw hold"))
+assert(dungeon.counts.pick_up==1 and dungeon.verified==3000 and dungeon.rows[1].id==MEMENTO
+ and not dungeon.rows[1].offerPlaceName,"keep the objective dungeon, not the player's current zone as a fake starter")
+for _,r in ipairs(j.areaPicker.rows) do
+ if r:IsShown() and r.item==dungeon then button(r.preview);break end
+end
+local itemRow
+for _,r in ipairs(j.areaPicker.rows) do
+ if r:IsShown() and r.item and r.item.id==MEMENTO then itemRow=r;break end
+end
+assert(itemRow and itemRow.detail:GetText():find("Starts from your bags",1,true) and not itemRow.map:IsShown())
+showJourney();button(j.dungeon)
+assert(not j.nextQuest and not j.start:IsShown() and pin==navMarker and writes==0 and not openToMap)
+print("PASS #92070 actual Blackmaw Hold starter found in bags outside the dungeon, Dungeon opt-in and rank category preserved, no phantom pickup map")

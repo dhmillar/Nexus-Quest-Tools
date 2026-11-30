@@ -437,9 +437,28 @@ function AT.FindClosestTownService(role,group)
         end
         return chartWidth
     end
+    local parent,ppx,ppy,parentWidth,parentHeight
+    if not continent then
+        local info=call(C_Map and C_Map.GetMapInfo,map)
+        local candidate=field(info,"parentMapID")
+        -- A visible micro-map can supply its own coordinates but not a
+        -- world projection. Only use a parent chart the game independently
+        -- reports the player's position on; never convert child fractions.
+        if field(info,"mapType")== (mapKind.Micro or 5) and finite(candidate)
+            and candidate~=map and placeKinds[field(call(C_Map and C_Map.GetMapInfo,candidate),"mapType")] then
+            local a,b=chartPosition(candidate)
+            if a then
+                local w,h=call(C_Map and C_Map.GetMapWorldSize,candidate)
+                if finite(w) and w>0 and finite(h) and h>0 then
+                    parent,ppx,ppy,parentWidth,parentHeight=candidate,a,b,w,h
+                end
+            end
+        end
+    end
     local function distanceOnChart(r)
-        if r.map~=map or not point(r.map,r.x,r.y) then return end
-        if sizeOnChart() then return ((r.x-px)*chartWidth)^2+((r.y-py)*chartHeight)^2 end
+        if not point(r.map,r.x,r.y) then return end
+        if r.map==map and sizeOnChart() then return ((r.x-px)*chartWidth)^2+((r.y-py)*chartHeight)^2 end
+        if r.map==parent then return ((r.x-ppx)*parentWidth)^2+((r.y-ppy)*parentHeight)^2 end
     end
     local faction=side()
     local filter=clean(group)
@@ -475,7 +494,7 @@ function AT.FindClosestTownService(role,group)
         for _,r in ipairs(rows) do consider(r) end
     end
     if not best then
-        if continent==nil and not sizeOnChart() then return nil,"Player position is unavailable." end
+        if continent==nil and not parent and not sizeOnChart() then return nil,"Player position is unavailable." end
         return nil,continent~=nil and "No verified match on this continent." or "No verified match on this map."
     end
     local distance=math.sqrt(bestSquared)

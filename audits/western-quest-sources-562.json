@@ -1,0 +1,11 @@
+{
+ "baseline":"bb00161 release 1.5.561",
+ "cohort":{"zoneIDs":[16,405,493],"current71139CustomTypedNonStarterItemSlots":24,"namedMobBefore":3,"namedMobAfter":6,"newExactTargetPortraitPairs":4,"otherBefore":21,"otherAfter":18},
+ "native":"Efficient Games 71139 quests.enUS.json, CC BY 4.0. Mosshoof Runner also exact tagged creature and profile in 71037 and 71139; Rimtori has direct current client-cache player reports from 71037 (2 clients).",
+ "closed":[
+  {"quest":91488,"item":238463,"record":462899,"qty":5,"actors":[[8759,8013],[8761,10957]],"independentSource":"https://guide.wow4ever.se/en/items/238463","rateHeld":"4/10 runner and 1/1 courser each from 1 reporting player; no exact eligible cohort or mode. Stag excluded as only unverified recommendation."},
+  {"quest":91500,"item":10597,"record":462912,"qty":1,"actor":[8578,7872],"independentSources":["https://pullwise.gg/forever/quests/91500","https://www.wowhead.com/forever/quest=91500/an-explosive-gambit"],"rateHeld":"Old actor reference percentage does not describe quest-aware Forever releases."},
+  {"quest":96222,"item":6077,"record":472537,"qty":1,"actor":[5402,9441],"independentSources":["https://www.wowhead.com/forever/quest=96222/khan-hratha","https://www.wowhead.com/forever/npc=5402/khan-hratha"],"rateHeld":"166/175 across all kills not exact held and eligible character rate; older Khan quests with same item are not aliased."}
+ ],
+ "repro":"Run actual portable tests/test-nqtdb-western-561.lua against integrated root; standalone staging wrappers western-561-before.lua and western-561-run.lua. Questie unset, exact native record and name/portrait confirmed before absent after, reject mismatching actor/item/old quest/locale. No drop setting, autoplayer or routing changes."
+}

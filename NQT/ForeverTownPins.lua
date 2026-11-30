@@ -8685,6 +8685,7 @@ AT.TownServiceData={
  {map=1425,id=4314,name="Gorkas",role="flight",x=0.8162,y=0.8188,faction=2},
  {map=1425,id=14731,name="Lard",role="innkeeper",x=0.782,y=0.8129,faction=2},
  {map=1425,id=14731,name="Lard",role="vendor",x=0.782,y=0.8129,faction=2},
+ {map=1425,id=17598,name="Renn'az",role="ammunition",x=0.7685,y=0.8140,faction=2},
  {map=1425,id=14737,name="Smith Slagtree",role="repair",x=0.7726,y=0.8001,faction=2},
  {map=1425,id=14737,name="Smith Slagtree",role="vendor",x=0.7726,y=0.8001,faction=2,group="Blacksmithing Supplies"},
  {map=1425,id=14738,name="Otho Moji'ko",role="vendor",x=0.7927,y=0.7912,faction=2,group="Recipes and Spices"},
