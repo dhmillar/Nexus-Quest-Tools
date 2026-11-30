@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.526 - 2026-11-30
+
+- Use a verified shorter Hillsbrad walking option when other quest goals prevent the shared search from using it. Restore three exact quest item names in cold Level Guide.
+
 ## 1.5.525 - 2026-11-30
 
 - Prefer independently verified shorter walking routes for two exact Swamp of Sorrows manual pin pairs without relaxing route safety.

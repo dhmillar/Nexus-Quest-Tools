@@ -517,7 +517,7 @@ local function exactConnection(D,sx,sy,x,y)
     if bridged then return true,contours end
     return false
 end
-local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipContours,validated)
+local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipContours,validated,visitCap)
     local W=D.ny*D.cells
     local h=factionHazards(D.world)
     local contours,needsBridge
@@ -723,6 +723,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
     if limit==KNOWN_CONNECTED_VISITS and initial/UNIT*TILE/D.cells>=3000 then
         limit=DISTANT_CONNECTED_VISITS
     end
+    if visitCap then limit=math.min(limit,visitCap) end
     push(source,0,initial)
     local done,cancelled,visits,baseSearch
     visits=0
@@ -914,7 +915,7 @@ local function startCell(from)
     verified[from]=nil
     return D,sx,sy,witness
 end
-local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin)
+local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap)
     -- The origin proof belongs to this request, not future player movement or a later objective.
     local witness
     if witnessOrigin then
@@ -1022,7 +1023,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
             C_Timer.After(0,projectBatch)
         end
         projectBatch()
-    end,false,goals,onWork,nil,verifiedContours)
+    end,false,goals,onWork,nil,verifiedContours,visitCap)
     return function() stopped=true;cancel() end
 end
 function api.WalkPath(_,from,to,callback,onWork)
@@ -1459,6 +1460,31 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
     local goals,seen,i,cancel,stopped,projectable={},{},0
     local stride=D.ny*D.cells
     local retries=0
+    -- A distant alternative can disable a signed local contour for all goals.
+    -- Compare one independently eligible singleton but do not introduce its
+    -- contour into the shared solve or change the caller's destination index.
+    local function preferLocalSingleton(route)
+        if not route or #goals<2 or #goals>4 then return false end
+        local choice
+        for _,g in ipairs(goals) do
+            local dx,dy=g[1]-sx,g[2]-sy
+            local bound=sqrt(dx*dx+dy*dy)*(TILE/D.cells)
+            if bound<route.yards and not differentComponent(D,sx,sy,g[1],g[2])
+                and localContours(D,sx,sy,g[1],g[2]) then
+                if choice then return false end
+                choice=g
+            end
+        end
+        if not choice then return false end
+        cancel=beginPath(D,sx,sy,choice[1],choice[2],from,{targets[choice[3]]},function(candidate)
+            if stopped then return end
+            if candidate and candidate.yards<route.yards then
+                candidate.targetIndex=choice[3]
+                callback(candidate)
+            else callback(route) end
+        end,nil,onWork,nil,nil,witness,6000)
+        return true
+    end
     local function plan()
         if stopped then return end
         cancel=beginPath(D,sx,sy,nil,nil,from,targets,function(route,why,winner)
@@ -1473,7 +1499,7 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
                     end
                 end
             end
-            callback(route,why)
+            if not preferLocalSingleton(route) then callback(route,why) end
         end,goals,onWork,nil,nil,witness)
     end
     local function collect()

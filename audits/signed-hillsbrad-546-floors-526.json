@@ -1,0 +1,118 @@
+[
+  {
+    "point": [
+      -23.3,
+      -922.2
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -2,
+      "tileKey": 680,
+      "offset": 4306,
+      "component": 10661
+    },
+    "tile": "33_32",
+    "floor": [
+      {
+        "z": 55.05514144897461,
+        "slope": 7,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "hash": [
+      "da2edb0cad55d3f1a66bd688b6feb30151c06b3d3824eb60fcb20ea5cf532d9e",
+      "93b314e9d5c8f1795e23e0344abcc3ac2317cb4b9fcf989d64a1fedc120af707"
+    ]
+  },
+  {
+    "point": [
+      -602.5,
+      -1008
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -2,
+      "tileY": -2,
+      "tileKey": 657,
+      "offset": 3893,
+      "component": 10661
+    },
+    "tile": "33_33",
+    "floor": [
+      {
+        "z": 55.50178909301758,
+        "slope": 10,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "hash": [
+      "df8bf60d251b46ecebf578d88371ca186570df8838198045b1196579bddd0899",
+      "d32f91d320bcc37dd38146b38a4716d094af19e077e97c3f6da8a1390f3ae2fa"
+    ]
+  },
+  {
+    "point": [
+      -430.507,
+      -82.773
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -1,
+      "tileKey": 681,
+      "offset": 860,
+      "component": 10661
+    },
+    "tile": "32_32",
+    "floor": [
+      {
+        "z": 54.15125274658203,
+        "slope": 2,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "hash": [
+      "e1eb0b980de84d0ff97c739d4b96b3bd865bd6871d819dbed34762f82e0d2a43",
+      "5c19e5d2356f76c67b3993beb042e1d02f125f828edfe205449cc7397f7cb6f0"
+    ]
+  },
+  {
+    "point": [
+      -36.5,
+      -928.4
+    ],
+    "coarse": {
+      "status": "dryCell",
+      "tileX": -1,
+      "tileY": -2,
+      "tileKey": 680,
+      "offset": 4171,
+      "component": 10661
+    },
+    "tile": "33_32",
+    "floor": [
+      {
+        "z": 54.47728729248047,
+        "slope": 1,
+        "headroom": null,
+        "component": 0,
+        "terrain": true,
+        "wallCount": 0
+      }
+    ],
+    "hash": [
+      "da2edb0cad55d3f1a66bd688b6feb30151c06b3d3824eb60fcb20ea5cf532d9e",
+      "93b314e9d5c8f1795e23e0344abcc3ac2317cb4b9fcf989d64a1fedc120af707"
+    ]
+  }
+]
