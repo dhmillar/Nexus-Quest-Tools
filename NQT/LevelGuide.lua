@@ -187,14 +187,25 @@ local function objectiveType(ty,line)
     end
     return 3
 end
-local function readObjectives(q,data,held)
+local function exactShopItem(q,o,line,certified)
+    if not certified or type(o)~="table" or not plain(o) then return end
+    local real,alias=o.itemID,o.itemId
+    if not plain(real) or not plain(alias) or real~=nil and (not positive(real) or real%1~=0)
+        or alias~=nil and (not positive(alias) or alias%1~=0) or real and alias and real~=alias then return end
+    local item=real or alias
+    if not item and validName(line) then
+        item=safe(AT.ResolveRankQuestObjectiveItem,q,o,line)
+    end
+    if positive(item) and certified[item]==true then return item end
+end
+local function readObjectives(q,data,held,shopFacts)
     local catalog=data and data[10] or {}
     local out={}
     local byKind={{},{},{}}
     for _,r in ipairs(catalog) do local k=r[1];if byKind[k] then byKind[k][#byKind[k]+1]=r end end
     local live=held and safe(Q and Q.GetQuestObjectives,q)
-    local function add(kind,id,amount,remaining)
-        out[#out+1]={kind,id,amount,remaining}
+    local function add(kind,id,amount,remaining,shopItem)
+        out[#out+1]={kind,id,amount,remaining,shopItem}
     end
     if type(live)=="table" and #live>0 then
         local ordinal={0,0,0}
@@ -210,7 +221,10 @@ local function readObjectives(q,data,held)
             local needed,fulfilled=field(o,"numRequired"),field(o,"numFulfilled")
             local amount=positive(needed) and needed or tonumber(b) or (backup and backup[3]) or 1
             local id=field(o,"objectID") or field(o,"objectId")
-            if kind==2 then id=field(o,"itemID") or field(o,"itemId") or id
+            local shopItem
+            if kind==2 then
+                shopItem=exactShopItem(q,o,line,shopFacts)
+                id=shopItem or field(o,"itemID") or field(o,"itemId") or id
             elseif kind==1 then id=field(o,"npcID") or field(o,"creatureID") or field(o,"monsterID") or id end
             if kind==2 and not positive(id) and validName(line) then
                 id=safe(AT.GetKnownQuestDropItem,q,line)
@@ -218,13 +232,15 @@ local function readObjectives(q,data,held)
             if not positive(id) and backup and #byKind[kind]==1 then id=backup[2] end
             local current=type(fulfilled)=="number" and fulfilled>=0 and fulfilled%1==0 and fulfilled or tonumber(a) or 0
             local remaining=field(o,"finished")==true and 0 or max(0,amount-current)
-            add(kind,id or 0,amount,remaining)
+            add(kind,id or 0,amount,remaining,shopItem)
         end
         return out
     end
     for _,r in ipairs(catalog) do
         local scripted=r[1]==1 and safe(AT.IsScriptedQuestObjective,q,{type="monster",npcID=r[2]})
-        add(scripted and 3 or r[1],scripted and 0 or r[2],r[3],r[3])
+        local shopItem=r[1]==2 and shopFacts and shopFacts[r[2]]==true and r[2] or nil
+        -- An unloaded live log is not fresh identity/progress for a held quest.
+        add(scripted and 3 or r[1],scripted and 0 or r[2],r[3],r[3],not held and shopItem or nil)
     end
     return out
 end
@@ -237,6 +253,39 @@ local partyDrops={[94617]={[265738]=true},[99257]={[286647]=true}}
 local recordedClassMask={[80411]=8,[82084]=128}
 local bundledFaction={[2769]="Alliance",[2936]="Horde",[2991]="Alliance",
     [4081]="Horde",[4082]="Horde",[96770]="Alliance",[96775]="Horde"}
+-- Recorded stock is a local, faction-compatible option, not proof of current
+-- stock/price, a quest offer, or a drop rate. Avoid the generic item/vendor table.
+local function shopOptions(item,map,side,shops)
+    local stock=AT.NQTDB and AT.NQTDB.ObjectiveVendors
+    local found
+    for _,r in ipairs(stock and stock[item] or {}) do
+        if positive(r[1]) and validName(r[2]) and (r[3]==0 or r[3]==side) and r[4]==map
+            and positive(r[5]) and positive(r[6]) and r[5]<1 and r[6]<1 then
+            local key=("%d:%.8f:%.8f"):format(r[1],r[5],r[6])
+            local offers=shops[key]
+            if not offers then offers={};shops[key]=offers end
+            offers[item]=true;found=true
+        end
+    end
+    return found
+end
+local function shopVisits(shops,remaining)
+    local visits=0
+    -- Only group when each remaining item has recorded stock at the same
+    -- exact NPC/point. A deterministic greedy cover bounds mixed-shops effort.
+    while next(remaining) do
+        local best,nBest=nil,0
+        for key,items in pairs(shops) do
+            local n=0
+            for item in pairs(items) do if remaining[item] then n=n+1 end end
+            if n>nBest or n>0 and n==nBest and key<best then best,nBest=key,n end
+        end
+        if not best then break end
+        for item in pairs(shops[best]) do remaining[item]=nil end
+        visits=visits+1
+    end
+    return visits
+end
 function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     local qLevel=(positive(info.level) and info.level) or data and data[2] or level
     local kills,items,other,unknown,collectionWork=0,0,0,0,0
@@ -245,8 +294,14 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     local shared=partyDrops[q]
     local killByMob,collectByMob={},{}
     local slowest,someKills,someItems
-    for _,ob in ipairs(readObjectives(q,data,info.held)) do
-        local kind,item,_,n=unpack(ob)
+    local shopMap,shopSide=info.shopMap,info.shopSide
+    local db=AT.NQTDB
+    local shopFacts=positive(shopMap) and (shopSide==1 or shopSide==2) and info.status~="Turn in"
+        and db and db.VendorObjectives and db.VendorObjectives[q]
+    local stock,shopping=shopFacts and {} or nil,shopFacts and {} or nil
+    local shopTypes,shopUnits=0,0
+    for _,ob in ipairs(readObjectives(q,data,info.held,shopFacts)) do
+        local kind,item,_,n,shopItem=unpack(ob)
         if kind==1 then
             someKills=true;kills=kills+n
             if positive(item) then killByMob[item]=(killByMob[item] or 0)+n end
@@ -260,12 +315,18 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
                     local expected=n/max(.01,p)*perParty
                     if positive(mob) then collectByMob[mob]=(collectByMob[mob] or 0)+expected
                     else collectionWork=collectionWork+expected end
+                elseif shopItem and shopOptions(shopItem,shopMap,shopSide,stock) then
+                    if not shopping[shopItem] then shopTypes=shopTypes+1 end
+                    shopping[shopItem]=true;shopUnits=shopUnits+n
                 else unknown=unknown+1;collectionWork=collectionWork+n*2.5*perParty end
             end
         else other=other+min(n,3) end
     end
     local category=someKills and (someItems and "mixed" or "kill") or someItems and "collect" or "other"
-    local work=5+kills/speed+collectionWork/speed+other*5
+    local visits=shopTypes>0 and shopVisits(stock,shopping) or 0
+    -- Work units, not measured minutes. A shop stop isn't a sequence of kills
+    -- and doesn't use combat-speed or personal-drop-sharing multipliers.
+    local work=5+kills/speed+collectionWork/speed+other*5+visits*1.5+shopUnits*.25
     for mob,expected in pairs(collectByMob) do
         -- Share credit with a kill objective for the same verified source.
         work=work+max(0,expected-(killByMob[mob] or 0))/speed
@@ -278,7 +339,7 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     -- The first-time quest with the same name (#1707) still gives XP.
     if q==1878 then relative,apiXP=0,nil end
     return {kind=category,work=work,potential=relative,exactXP=positive(apiXP) and apiXP or nil,
-        lowRate=slowest,unknown=unknown>0,kills=kills,items=items,level=qLevel}
+        lowRate=slowest,unknown=unknown>0,kills=kills,items=items,level=qLevel,vendorItems=shopTypes,vendorVisits=visits}
 end
 -- Observed reward samples are not base XP. Prefer the exact quest at
 -- matching level; otherwise estimate only within a supported level band.
@@ -933,6 +994,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
                     local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true) or q==1878 or (d and d[7]==0)
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
+                        shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
                         queryReward=not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
                     if not h then score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
@@ -3145,8 +3207,3 @@ function AT.ToggleLevelGuide()
         queueRefresh(true)
     end
 end
-
-
-
-
-

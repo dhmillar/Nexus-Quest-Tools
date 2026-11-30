@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.517 - 2026-11-30
+
+- Improve Level Guide effort estimates for verified local vendor objectives without treating shop purchases as monster farming or inventing drop rates.
+
 ## 1.5.516 - 2026-11-30
 
 - Fix Level Guide Best Areas ranking, party-size display, and confirmed starters for cross-area dungeons. Restore a verified Hinterlands route approach and two exact combat target links.
