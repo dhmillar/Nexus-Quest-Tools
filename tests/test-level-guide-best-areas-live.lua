@@ -960,3 +960,64 @@ do
  assert((not gone or not has(gone.item.rows,QID)) and C_Map.GetUserWaypoint()==localPin and writes==0)
  print("PASS supplied Mechanical Yeti interactions are not kill or collection work or party-scaled")
 end
+
+-- Only verified healing credits should lose combat party-speed weighting.
+do
+ local cases={
+  {5625,1426,6,"Alliance",3,5,382849,12427,nil,1,"Heal and fortify Mountaineer Dolf"},
+  {5650,1420,6,"Horde",5,5,383114,12428,nil,1,"Heal and fortify Deathguard Kel"},
+  {90902,1420,4,"Horde",5,2,461780,259377,nil,5,"Injured Deathguard healed"},
+  {86813,1447,53,"Alliance",3,3,457454,235909,236987,1,"Panacea administered"}
+ }
+ for _,c in ipairs(cases) do
+  local q,m,l,fac,raceID,classID,credit,actor,alias,need,label=unpack(c,1,11)
+  local zone="zone:"..m
+  AT.ToggleLevelGuide();AT.char={}
+  area,level,side,race,class,guid,cap=m,l,fac,raceID,classID,"Player-593-"..q,25
+  held,finished,offers,blocked,gray={row(q,false)},{},{},{},{}
+  rewards={[q]=620}
+  GetLocale=function()return "enUS" end
+  C_QuestLog.GetQuestUiMapID=function(id)if id==q then return m end end
+  C_QuestLog.GetAllCompletedQuestIDs=function()return finished[q] and {q} or {} end
+  AT.GetLevelGuideQuestLog=function()
+   if #held==0 then return {} end
+   return {[q]={title=data[q][9],level=data[q][2],destination=m,complete=held[1].isComplete==1}}
+  end
+  local fact=assert(AT.NQTDB.ExactInteractionObjectives[q][1])
+  assert(fact[1]==credit and fact[2]==actor and fact[3]==label and fact[4]==alias)
+  local o={type="monster",numRequired=need,numFulfilled=0,finished=false,text=label..": 0/"..need}
+  progress[q]={o}
+  local localPin={uiMapID=m,position={GetXY=function()return .53,.28 end}}
+  C_Map.GetUserWaypoint=function()return localPin end
+  AT.ToggleLevelGuide()
+  w=assert(env.NQTLevelGuide);f=w.batchView;picker=f.areaPicker
+  click(f.bestAreas)
+  local function ranked(kind,work)
+   local a=assert(areaRow(zone)).item
+   local r=assert(has(a.rows,q))
+   assert(r.kindOfWork==kind and (not work or r.work==work) and r.xp==620,
+    q.." "..tostring(r.kindOfWork).." "..tostring(r.work))
+   return r
+  end
+  local expected=5+5*math.min(need,3)
+  for i=1,3 do click(w.partyChoice);click(w.group[i]);ranked("other",expected) end
+  if need==5 then
+   o.numFulfilled=4;o.text=label..": 4/5"
+   observe("QUEST_LOG_UPDATE",q);ranked("other",10)
+  end
+  GetLocale=function()return "deDE" end
+  o.objectiveID,o.npcID,o.text=credit,alias or actor,"Geheilt: "..o.numFulfilled.."/"..need
+  observe("QUEST_LOG_UPDATE",q);ranked("other")
+  o.npcID=actor+100000;observe("QUEST_LOG_UPDATE",q);ranked("kill")
+  o.npcID=alias or actor;o.numRequired=need+1;observe("QUEST_LOG_UPDATE",q);ranked("kill")
+  o.numRequired=nil;o.text="Geheilt: 0/"..(need+1);observe("QUEST_LOG_UPDATE",q);ranked("kill")
+  o.numRequired,o.numFulfilled,o.finished,o.text=need,need,true,"Geheilt: "..need.."/"..need
+  held={row(q,true)};observe("QUEST_LOG_UPDATE",q)
+  local ready=assert(areaRow(zone)).item
+  assert(ready.counts.turn_in==1 and has(ready.rows,q).work==2 and ready.mix.other==0)
+  held={};finished[q]=true;observe("QUEST_TURNED_IN",q)
+  local gone=areaRow(zone)
+  assert((not gone or not has(gone.item.rows,q)) and C_Map.GetUserWaypoint()==localPin and writes==0)
+ end
+ print("PASS exact native healing quest work is not counted as combat for either faction")
+end

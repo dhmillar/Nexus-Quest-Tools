@@ -203,30 +203,41 @@ end
 local yetiItem={382714,12928,"Umi's Mechanical Yeti"}
 local yetiActorFields={"npcID","creatureID","monsterID","objectID","objectId"}
 local yetiItemFields={"itemID","itemId","objectID","objectId"}
-local function isYetiCredit(o,fact,keys,english)
+-- Exact native counts for confirmed healing credits, not combat objectives.
+local healingWork={[5621]={382626,1},[5624]={382847,1},[5625]={382849,1},[5648]={382607,1},
+    [5650]={383114,1},[79963]={446894,1},[86813]={457454,1},[90902]={461780,5},[94489]={468886,7}}
+local function exactWorkCredit(o,fact,keys,english,need,allowCredit)
     if type(o)~="table" or not plain(o) or not plain(o.text) or not plain(o.numRequired)
-        or o.numRequired~=nil and o.numRequired~=1 then return false end
+        or o.numRequired~=nil and o.numRequired~=need then return false end
     local main,alias=o.objectiveID,o.objectiveId
     if not plain(main) or not plain(alias) or main~=nil and main~=fact[1]
         or alias~=nil and alias~=fact[1] then return false end
     local matched=main~=nil or alias~=nil
     for _,key in ipairs(keys) do
         local value=o[key]
-        if not plain(value) or value~=nil and value~=fact[2] then return false end
+        if not plain(value) or value~=nil and value~=fact[2] and (not allowCredit or value~=fact[4]) then return false end
         matched=matched or value~=nil
     end
-    if english and validName(o.text) then
-        local name=o.text:gsub("%s*:%s*%d+%s*/%s*%d+%s*$","")
-        return name==fact[3]
+    if validName(o.text) then
+        local name,count=o.text:match("^(.-)%s*:%s*%d+%s*/%s*(%d+)%s*$")
+        if count and tonumber(count)~=need then return false end
+        if english then return (name or o.text)==fact[3] end
     end
     return matched
 end
 local function readObjectives(q,data,held,shopFacts)
     local catalog=data and data[10] or {}
     local db=AT.NQTDB
-    local npcs=q==5163 and db and db.ExactInteractionObjectives and db.ExactInteractionObjectives[q]
-    local isYeti=type(npcs)=="table" and #npcs==3
-    local locale=isYeti and safe(GetLocale)
+    local heal=healingWork[q]
+    local npcs=(q==5163 or heal) and db and db.ExactInteractionObjectives and db.ExactInteractionObjectives[q]
+    local isYeti=q==5163 and type(npcs)=="table" and #npcs==3
+    local healer
+    if heal then
+        for _,npc in ipairs(npcs or {}) do
+            if npc[1]==heal[1] then healer=npc;break end
+        end
+    end
+    local locale=(isYeti or healer) and safe(GetLocale)
     local english=locale=="enUS" or locale=="enGB"
     local out={}
     local byKind={{},{},{}}
@@ -264,10 +275,13 @@ local function readObjectives(q,data,held,shopFacts)
             if not positive(id) and backup and #byKind[kind]==1 then id=backup[2] end
             local current=type(fulfilled)=="number" and fulfilled>=0 and fulfilled%1==0 and fulfilled or tonumber(a) or 0
             local remaining=finished==true and 0 or max(0,amount-current)
-            local interaction=isYeti and kind==2 and isYetiCredit(o,yetiItem,yetiItemFields,english)
-            if isYeti and kind==1 then
-                for _,npc in ipairs(npcs) do
-                    if isYetiCredit(o,npc,yetiActorFields,english) then interaction=true;break end
+            local interaction=isYeti and kind==2 and exactWorkCredit(o,yetiItem,yetiItemFields,english,1)
+            if kind==1 then
+                if healer then interaction=exactWorkCredit(o,healer,yetiActorFields,english,heal[2],true)
+                elseif isYeti then
+                    for _,npc in ipairs(npcs) do
+                        if exactWorkCredit(o,npc,yetiActorFields,english,1) then interaction=true;break end
+                    end
                 end
             end
             add(interaction and 3 or kind,interaction and 0 or id or 0,amount,remaining,
@@ -279,7 +293,8 @@ local function readObjectives(q,data,held,shopFacts)
         local scripted=r[1]==1 and safe(AT.IsScriptedQuestObjective,q,{type="monster",npcID=r[2]})
         local shopItem=r[1]==2 and shopFacts and shopFacts[r[2]]==true and r[2] or nil
         local supplied=isYeti and r[1]==2 and r[2]==yetiItem[2] and r[3]==1
-        if isYeti and r[1]==1 and r[3]==1 then
+        if healer and r[1]==1 and r[3]==heal[2] and (r[2]==healer[2] or r[2]==healer[4]) then scripted=true
+        elseif isYeti and r[1]==1 and r[3]==1 then
             for _,npc in ipairs(npcs) do
                 if r[2]==npc[2] then scripted=true;break end
             end

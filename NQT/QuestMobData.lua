@@ -5336,6 +5336,7 @@ AT.QuestMobData={ creatures={
     [10428]={"Motega Firemane",28,28,"normal",9902},
     [10431]={"Gregor Greystone",55,55,"normal",9792},
     [10440]={"Baron Rivendare",0,0,"",10729},
+    [10438]={"Maleki the Pallid",0,0,"elite",10546},
     [10441]={"Plagued Rat",0,0,"",1141},
     [10445]={"Selina Dourman",30,30,"normal",9810},
     [10456]={"Prynne",0,0,"",9821},
@@ -10694,6 +10695,11 @@ AT.ObservedQuestCorpseSources={
  -- Directions and item-specific corpse tags agree on all three distinct Dire Maul bosses.
  -- https://www.wowhead.com/forever/quest=96076/in-demand-ancient-elven-curiosities
  [96076]={[272020]={11492},[272021]={11486},[272022]={11501}},
+ -- Native 71139 objective texts and exact creature item tags.
+ -- https://www.wowhead.com/forever/item=279591/mareks-croc-hunting-knife
+ -- https://www.wowhead.com/forever/quest=84330/a-wee-bit-o-necromancy
+ [86758]={[279591]={270693}},
+ [84330]={[227690]={10438}},
  -- In Demand item objectives, confirmed by literal Forever directions and exact creature tags.
  -- https://www.wowhead.com/forever/quest=96075/in-demand-blackrock-legal-records
  [96075]={[272017]={10363},[272018]={9568},[272019]={9019}},

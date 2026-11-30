@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.593 - 2026-11-30
+
+- Treat verified NPC healing as interaction work; restore Stranglethorn pins and standalone Harpy Lieutenants hand-in paths; add a verified Hunter trainer and Daggerfang and Maleki portraits.
+
 ## 1.5.592 - 2026-11-30
 
 - Rank Mechanical Yeti as three interactions instead of combat farming; restore verified Alterac pins and Harpy Lieutenants routes; add Thendal trainers and the Moon-Kissed Blade lumber portrait.

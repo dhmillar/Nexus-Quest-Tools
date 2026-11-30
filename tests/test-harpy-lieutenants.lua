@@ -163,9 +163,9 @@ for _,done in ipairs({false,true})do
   native=n
   local u,v=norm(tm,tx,ty)
   if red then check("provider_missing")
-  elseif done and not n then check("offmesh")
+  elseif done and not n and not AT.NQTDB.StationaryHandInApproaches[875] then check("offmesh")
   else
-   if not n then u,v=.3895,.1337 end
+   if not n then if done then u,v=.5165,.3094 else u,v=.3895,.1337 end end
    check("routed",done and 1770.190671494 or 84.405596867127,u,v)
   end
  end
@@ -182,6 +182,6 @@ selectedQuest=867;check("provider_missing");selectedQuest=875
 setup(true);x=x+1;check("provider_missing")
 setup(true);x,y,z=542.3,-1305.1,93.11951446533203
 local u,v=norm(tm,tx,ty);check("routed",1742.8722149254,u,v)
-native=false;check("offmesh")
-print(red and "BASELINE three absent walking routes, exact controls unchanged" or "CANDIDATE three new both-map walking routes; standalone ready physical goal still off-mesh")
+native=false;if AT.NQTDB.StationaryHandInApproaches[875] then check("routed",1742.8722149254,.5165,.3094) else check("offmesh") end
+print(red and "BASELINE three absent walking routes, exact controls unchanged" or "CANDIDATE three new both-map walking routes; standalone ready uses a verified approach when present")
 
