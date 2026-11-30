@@ -1,0 +1,5 @@
+# Blueprint progress: 1.5.554
+
+- Uses actual current native NPC Continue or Reward evidence on an exact held quest when its cached generic ready flag has not updated. Both screens must be visible and the verified NPC token read; Continue additionally requires IsQuestCompletable. This changes Level Guide's phase and local chart only and retires the proof on closure.
+- Reproduced actual Brohann Caskbelly quest 1469 with stale readiness and a remote objective chart. Journey still follows the saved plan but offers the genuine hand-in first; Best Areas credits actual known native XP once. Saved plan, pin ownership, held state and objective Browse category remain intact. Unreadable, nonmatching, shared, accepted/completed or hidden dialogue cannot fabricate readiness.
+- Independently matched live/native location evidence is still required to display an exact point; wrong-chart and wrong-actor data is not upgraded. Passive Map may display the verified chart, never player movement, acceptance, completion or automatic pin.

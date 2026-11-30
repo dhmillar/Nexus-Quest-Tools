@@ -440,3 +440,84 @@ assert(pin==outboundPin and nativeWrites==0 and waypointWrites==0 and native==0)
 
 print(("MEASURE: %d native map queries per new census, before and after cross-zone discovery"):format(queries))
 print("PASS actual 1469 moved/reloaded hand-in, native pin safety, temporary Browse filters and party pace, fresh objective/map restoration, and genuine retirement")
+-- Live native Continue/Reward can prove a real held turn-in before the cached
+-- objective state (and ReadyForTurnIn) updates. Test a carried quest whose
+-- genuine recipient is now local but whose objective chart is still remote.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5521",1425,48
+held={rowInfo(A,false)};offers={};pin=outboundPin;rewards[A]=4550
+objectives[A]={{type="item",itemID=6287,numFulfilled=1,numRequired=1,text="Atal'ai Tablet Fragment: 1/1",finished=true}}
+C_QuestLog.ReadyForTurnIn=function()return false end
+C_QuestLog.IsComplete=function()return false end
+local progressPanel,rewardPanel,canFinish,npcPresent,fromPlayer=false,false,false,false,false
+local progressControl,rewardControl=true,true
+local dialogID,dialogActor=A,"Brohann Caskbelly"
+local dialogReads=0
+QuestFrameProgressPanel={IsVisible=function()return progressPanel end}
+QuestFrameCompleteButton={IsVisible=function()return progressControl end}
+QuestFrameRewardPanel={IsVisible=function()return rewardPanel end}
+QuestFrameCompleteQuestButton={IsVisible=function()return rewardControl end}
+function UnitExists(unit)return unit=="questnpc" and npcPresent end
+function UnitIsPlayer(unit)if unit=="questnpc" then return fromPlayer end end
+function UnitName(unit)if unit=="questnpc" and npcPresent then return dialogActor end end
+function GetQuestID()dialogReads=dialogReads+1;return dialogID end
+function IsQuestCompletable()return canFinish end
+local function notReady()
+ local q=assert(find(w.result,A))
+ assert(q.status=="In log" and q.journeyTurnInMap==nil)
+end
+open();flush();notReady()
+click(f.start)
+local unchanged=plan()
+map=1453;event("ZONE_CHANGED_NEW_AREA");notReady()
+assert(dialogReads==0)
+progressPanel,npcPresent=true,true
+event("QUEST_PROGRESS");notReady()
+canFinish=true
+local queryBase=mapQueries
+w.scripts.OnEvent(w,"QUEST_LOG_UPDATE")
+w.scripts.OnEvent(w,"QUEST_PROGRESS",A)
+flush()
+local readyNow,category=find(w.result,A)
+assert(readyNow and readyNow.status=="Turn in" and readyNow.journeyTurnInMap==1453 and category.map==1425,
+ "authoritative NPC continuation is ready now; stale objective chart/row must not hide local hand-in")
+assert(readyNow.journeyDialogActor=="Brohann Caskbelly" and f.nextQuest==A and row(A).info.status=="turn_in"
+ and AT.GetLevelGuideActionText(readyNow)=="Turn in to Brohann Caskbelly." and plan()==unchanged)
+assert(mapQueries-queryBase==queries and dialogReads==1,"one coalesced census and no open-dialog queries in background")
+assert(not AT.GetReadyQuestTurnInPoint(A,1453),"dialog does not grant the walking/route resolver any coordinates")
+assert(f.mapNext:IsShown() and not f.trackNext:IsShown(),"phase exposes a passive current chart but no remote waypoint")
+openToMap=nil
+click(f.mapNext)
+assert(openToMap==1453 and nativeWrites==0 and waypointWrites==0 and pin==outboundPin)
+click(f.bestAreas)
+local current=assert(bestArea("zone:1453")).item
+local previous=bestArea("zone:1425")
+assert(current.counts.turn_in==1 and current.verified==4550 and current.rows[1].id==A)
+assert(not previous or previous.item.verified==0,"observed local dialogue cannot credit both charts")
+click(areaControl("Journey"))
+-- Progress closes when Continue leads to the reward panel. There is still
+-- authoritative process evidence while generic quest readiness lags.
+progressPanel,canFinish,rewardPanel=false,false,true
+event("QUEST_COMPLETE",A)
+assert(row(A).info.status=="turn_in")
+readyNow,category=find(w.result,A)
+w.ShowJourneyAreaInBrowser(category)
+w.inQuestLog:SetChecked(false);click(w.inQuestLog);click(browseRow(A))
+assert(w.selectedQuest==A and w.mapButton.map==1453 and not w.art.destination and not w.art.pin:IsShown(),
+ "the verified chart is useful in Browse but cannot produce an exact spot by itself")
+assert(w.objectives.start:GetText():find("Turn in",1,true))
+click(w.batchTab)
+-- A stale getter alone, hidden/disabled contexts, shared-player token, or a
+-- different active quest ID must not promote this exact held objective.
+rewardControl=false;event("QUEST_COMPLETE");notReady()
+rewardControl=true;fromPlayer=true;event("QUEST_COMPLETE");notReady()
+fromPlayer=false;npcPresent=false;event("QUEST_COMPLETE");notReady()
+npcPresent=true;dialogID=A+.5;event("QUEST_COMPLETE");notReady()
+dialogID=OLD;event("QUEST_COMPLETE");notReady()
+dialogID=A;rewardPanel=false;event("QUEST_FINISHED");notReady()
+rewardPanel=true;event("QUEST_COMPLETE")
+assert(row(A).info.status=="turn_in")
+held={};event("QUEST_TURNED_IN",A)
+assert(row(A).info.status=="turned_in" and not f.nextQuest and not find(w.result,A) and plan()==unchanged)
+assert(nativeWrites==0 and waypointWrites==0 and pin==outboundPin)
+print("PASS genuine #1469 native progress/reward promotion across charts, planned ready XP once, standalone route/pin unchanged and stale proof expires")

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.554 - 2026-11-30
+
+- Recognize confirmed NPC hand-ins despite stale quest-log flags, with correct local XP and no assumed map coordinates.
+
 ## 1.5.553 - 2026-11-30
 
 - Reduce callbacks in verified regional approach searches. Replays retain their destinations, distances and status; equal-distance paths can differ.

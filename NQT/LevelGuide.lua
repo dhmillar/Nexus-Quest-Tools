@@ -685,6 +685,25 @@ local function chooseGiver(q,p,side,fallback)
     return pickup
 end
 local readyJourneyReference
+local function nativeTurnInDialog()
+    local reward,complete=_G.QuestFrameRewardPanel,_G.QuestFrameCompleteQuestButton
+    local progress,continue=_G.QuestFrameProgressPanel,_G.QuestFrameCompleteButton
+    local ready=safe(reward and reward.IsVisible,reward)==true
+        and safe(complete and complete.IsVisible,complete)==true
+    if not ready and safe(progress and progress.IsVisible,progress)==true
+        and safe(continue and continue.IsVisible,continue)==true then
+        local eligible=safe(IsQuestCompletable)
+        ready=eligible==true or eligible==1
+    end
+    if ready and safe(UnitExists,"questnpc")==true and safe(UnitIsPlayer,"questnpc")==false then
+        local id,name=safe(GetQuestID),safe(UnitName,"questnpc")
+        if positive(id) and id==floor(id) and validName(name) then return id,name end
+    end
+end
+local function nativeTurnInChart(id)
+    local q,name=nativeTurnInDialog()
+    if q==id then return outdoor(safe(M and M.GetBestMapForUnit,"player")),name end
+end
 local acceptedOwner,acceptedStarts=nil,{}
 local function characterAcceptances()
     if acceptedOwner~=AT.char then acceptedOwner,acceptedStarts=AT.char,{} end
@@ -726,6 +745,8 @@ function AT.BuildLevelGuide(playerLevel,size)
     local places,zones,categories,dungeonAreas,dungeons,current,areaNames,dungeonMaps,rawCurrent=mapSet()
     local currentArea=current and zones[current] or rawCurrent and (zones[rawCurrent] or dungeonMaps[rawCurrent])
     local currentMap=current or currentArea and (currentArea.artMap or currentArea.map)
+    local dialogQuest,dialogActor
+    if currentArea and currentArea.kind=="zone" then dialogQuest,dialogActor=nativeTurnInDialog() end
     local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
     local offerEvidence={}
     local db=AT.NQTDB or {}
@@ -1103,7 +1124,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                     and d and plausible and pendingChain and canConsider and side>0
                     and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true
                 if isDone~=true and (h or liveOffer or recordedGiver or locked) then
-                    local status=h and ((ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true or safe(Q and Q.ReadyForTurnIn,q)==true) and "Turn in" or "In log")
+                    local dialogReady=h and p.kind=="zone" and q==dialogQuest
+                    local status=h and ((dialogReady or ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true
+                        or safe(Q and Q.ReadyForTurnIn,q)==true) and "Turn in" or "In log")
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
                     local qname=h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
@@ -1120,7 +1143,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if score.held and p.kind=="zone" then
                         local liveMap=field(h,"destination") or safe(Q and Q.GetQuestUiMapID,q,false)
                         score.journeyMap=outdoor(liveMap) or positive(liveMap) and zones[liveMap] and liveMap or p.map
-                        if status=="Turn in" and currentMap and p.map~=currentMap and score.journeyMap~=currentMap then
+                        if dialogReady then
+                            -- A live held native hand-in proves the local
+                            -- phase and chart. It says nothing about GPS.
+                            score.journeyTurnInMap,score.journeyDialogActor=currentMap,dialogActor
+                        elseif status=="Turn in" and currentMap and p.map~=currentMap and score.journeyMap~=currentMap then
                             -- Discover an exact hand-in in the present zone without
                             -- changing the quest's objective map/Browse category.
                             local m,x,y,exact=readyJourneyReference(q,currentMap,capturedPOIs)
@@ -1904,7 +1931,11 @@ local function journeyDestination(q,status)
     local map=outdoorForPlayer()
     if not map then return end
     if status=="turn_in" and q.held then
-        local m,x,y,routeEligible=readyJourneyReference(q.id,map)
+        local m,x,y,routeEligible,name=readyJourneyReference(q.id,map)
+        if q.journeyDialogActor then
+            local dialogMap,actor=nativeTurnInChart(q.id)
+            if dialogMap and (m~=dialogMap or not validName(name) or lower(name)~=lower(actor)) then return end
+        end
         if routeEligible and outdoor(m) and validPoint(x,y) then return m,x,y end
     elseif status=="objectives" and q.held then
         local queryMap=positive(q.journeyMap) and q.journeyMap or map
@@ -1931,11 +1962,16 @@ end
 -- Browse uses the same provenance as Journey, but never claims tracking.
 -- Keep approximate hand-ins chart-only; the last objective is not a
 -- substitute for a missing turn-in destination.
-local function heldBrowseLocation(q,status)
+local function heldBrowseLocation(q,status,dialogMap,dialogActor)
     local turnIn=status=="turn_in" or status==nil and q.status=="Turn in"
     local m,x,y,exact,name
     if turnIn then
-        m,x,y,exact,name=readyJourneyReference(q.id,outdoorForPlayer() or q.journeyMap)
+        if status==nil and q.journeyDialogActor then dialogMap,dialogActor=nativeTurnInChart(q.id) end
+        m,x,y,exact,name=readyJourneyReference(q.id,dialogMap or outdoorForPlayer() or q.journeyMap)
+        if dialogMap and (m~=dialogMap or not exact or not validName(name) or lower(name)~=lower(dialogActor)) then
+            local area=field(mapInfo(dialogMap),"name")
+            return dialogMap,nil,"Turn in to "..dialogActor..(validName(area) and (" in "..area) or "")
+        end
         m=m or namedReadyBrowseMap(q.id)
     else
         m,x,y=journeyDestination(q,"objectives")
@@ -1977,14 +2013,15 @@ function AT.ViewLevelGuideJourneyStep(q,status)
         -- coalesced redraw. Check the exact held row without reloading the world.
         local held,row=logIdentity(q.id,true)
         if not held then return false end
+        local dialogMap,dialogActor=nativeTurnInChart(q.id)
         local ready=safe(Q and Q.ReadyForTurnIn,q.id)
         local marker=field(row,"isComplete")
-        if ready==true or ready==1 or marker==true or marker==1 or safe(AT.IsQuestReadyForTurnIn,q.id)==true then
+        if dialogMap or ready==true or ready==1 or marker==true or marker==1 or safe(AT.IsQuestReadyForTurnIn,q.id)==true then
             status="turn_in"
         elseif row and plain(row.isComplete) or ready==false or ready==0 then
             status="objectives"
         elseif status~="objectives" then return false end
-        local map=heldBrowseLocation(q,status)
+        local map=heldBrowseLocation(q,status,dialogMap,dialogActor)
         return openMap(map)
     end
     if status=="turn_in" then return false end
@@ -2407,7 +2444,9 @@ end
 -- visible without recommending it for XP or including it in ranking totals.
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
-    if q.status=="Turn in" and q.held then return "Turn in this quest." end
+    if q.status=="Turn in" and q.held then
+        return q.journeyDialogActor and ("Turn in to "..q.journeyDialogActor..".") or "Turn in this quest."
+    end
     if q.status=="In log" and q.held then
         local list=safe(Q and Q.GetQuestObjectives,q.id)
         if type(list)=="table" then
