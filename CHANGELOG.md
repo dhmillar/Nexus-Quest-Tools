@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.571 - 2026-11-30
+
+- Remember verified Browse selections when changing Level Guide tabs; shorten verified western Wetlands routes, restore Threat from Below, retire stale confirmed Arugal objective lines, and add a verified trainer and two Stalker portraits.
+
 ## 1.5.570 - 2026-11-30
 
 - Continue the accepted verified local quest to its proven hand-in; restore verified Winterspring pins and Badlands Buzzard Wings routes; add Everlook Food and Drink and two verified quest target portraits.

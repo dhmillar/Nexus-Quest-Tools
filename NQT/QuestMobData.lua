@@ -10682,6 +10682,9 @@ AT.ObservedQuestCorpseSources={
  -- https://www.wowhead.com/forever/quest=98283/carnage
  [98233]={[280203]={4392}},
  [98283]={[280331]={271334}},
+ -- Both live spider species are observed sources; not the nonhostile corpse unit.
+ -- https://www.wowhead.com/forever/item=280319/unruptured-stalker-gland
+ [98282]={[280319]={1111,4040}},
  -- Both native Deadliest Catch objectives use this observed Azshara drop.
  -- https://foreverdb.net/item/238507
  [89015]={[238507]={12125}},

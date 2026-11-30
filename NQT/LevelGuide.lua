@@ -3163,13 +3163,25 @@ local function buildWindow()
         if not found then UISpecialFrames[#UISpecialFrames+1]="NQTLevelGuide" end
     end
     w.tabs={}
+    local browseTabs={}
+    local function rememberCurrentBrowseTab()
+        -- Only the explicit choice belongs to the tab; an automatically
+        -- displayed row, a Journey selection, or a route never does.
+        if w.mode=="zones" or w.mode=="dungeons" then browseTabs[w.mode]=w.browseQuest end
+    end
     local tabs={{"forYou","For You",64},{"zones","Zones",58},{"dungeons","Dungeons",73}}
     local offset=17
     for _,d in ipairs(tabs) do
         local mode=d[1]
         w.tabs[mode]=button(canvas,d[2],d[3],21,offset,-59,function()
             if w.batchView then w.batchView:Hide() end
-            w.mode,w.areaOffset,w.questOffset,w.selection,w.selectedQuest,w.browseQuest=mode,1,1,nil,nil,nil
+            rememberCurrentBrowseTab()
+            local choice=browseTabs[mode]
+            w.mode,w.areaOffset,w.questOffset=mode,1,1
+            -- The normal Browse renderer revalidates owner and quest
+            -- phase against its current census, then applies user filters.
+            w.selection,w.selectedQuest,w.browseQuest=choice and choice.place,nil,choice
+            w.followSelection=choice~=nil
             if w.partyMenu then w.partyMenu:Hide() end
             w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
             if w.layout then w.layout() end
@@ -3197,7 +3209,11 @@ local function buildWindow()
     w.ShowJourneyAreaInBrowser=function(place)
         if type(place)~="table" or not place.id then return end
         if w.batchView then w.batchView:Hide() end
+        rememberCurrentBrowseTab()
         w.mode=place.kind=="dungeon" and "dungeons" or "zones"
+        -- Browsing a newly chosen recommendation deliberately replaces
+        -- this tab's prior selection, not the other Browse tab's.
+        browseTabs[w.mode]=nil
         local previousBatch=w.batch
         w.batch=true
         w.search:SetText("");w.low:SetText("1");w.high:SetText("60")

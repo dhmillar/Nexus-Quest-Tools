@@ -882,6 +882,13 @@ local function holdPainted(quest)
         local goal=call(AT.GetSelectedUserWaypoint)
         local prior=painted.snapshot.selected
         if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y then return false end
+    elseif not scopeGuide and not scopeTurnIn then
+        local p=painted.snapshot.selected
+        -- A position gap can coincide with objective credit. Only the
+        -- same exact, positively completed target used by route selection
+        -- can invalidate this held plan; never infer a general phase change.
+        if ordinary(p) and type(p)=="table" and finite(p.map) and frac(p.x,p.y)
+            and call(AT.IsCompletedNativeQuestObjectivePoint,quest,p.map,p.x,p.y)==true then return false end
     end
     mapRoute,travelDetail,routeStatus=painted.snapshot,painted.detail,painted.status
     -- The world route may outlive one position sample, but old minimap
