@@ -8830,6 +8830,7 @@ AT.TownServiceData={
  {map=1434,id=2832,name="Nixxrax Fillamug",role="food",x=0.2708,y=0.7725,faction=0},
  {map=1434,id=2832,name="Nixxrax Fillamug",role="vendor",x=0.2708,y=0.7725,faction=0},
  {map=1434,id=2834,name="Myizz Luckycatch",role="profession",x=0.2747,y=0.7702,faction=0,group="Fishing"},
+ {map=1434,id=7406,name="Oglethorpe Obnoticus",role="profession",x=0.2835,y=0.7626,faction=0,group="Engineering"},
  {map=1434,id=2836,name="Brikk Keencraft",role="profession",x=0.2901,y=0.7548,faction=0,group="Blacksmithing"},
  {map=1434,id=2839,name="Haren Kanmae",role="repair",x=0.2829,y=0.7466,faction=0},
  {map=1434,id=2839,name="Haren Kanmae",role="vendor",x=0.2829,y=0.7466,faction=0,group="Bows and Arrows"},

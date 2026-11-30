@@ -6674,6 +6674,9 @@ AT.QuestMobData={ creatures={
     [246931]={"Mana Wraith",0,0,""},
     [246990]={"Phantasm",0,0,"",130218},
     [246991]={"Magister Hawkhelm",53,53,"normal"},
+    -- Exact names confirmed; leave static art unset until each render ID is observed.
+    [247006]={"Lieutenant Suncrest",53,53,"normal"},
+    [247013]={"Ranger Lydrea",53,53,"normal"},
     [246992]={"Arcane Echo",0,0,"",130218},
     [246993]={"Mana Stalker",0,0,"",130220},
     [247001]={"Saturated Remnant",0,0,"",130223},
@@ -11020,6 +11023,11 @@ AT.ObservedQuestCorpseSources={
  [91317]={[270435]={259431}},
  [91743]={[247839]={6,80,257}},
  [91751]={[247877]={1922}},
+ -- Exact 71139 seal objectives; three distinct observed Forever sources.
+ -- https://db.icy-veins.com/wow-forever/items/246725
+ -- https://www.wowhead.com/forever/npc=246991/magister-hawkhelm
+ -- https://db.icy-veins.com/wow-forever/items/246722
+ [91497]={[246725]={247006},[246721]={246991},[246722]={247013}},
  [91752]={[247886]={248362}},
  [91755]={[247892]={248395}},
  [91775]={[248001]={40,475},[248002]={248464}},

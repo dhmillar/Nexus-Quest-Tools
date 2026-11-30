@@ -183,6 +183,18 @@ local function data(quest)
         local outside=call(IsIndoors)
         if not ordinary(outside) or outside~=false then return nil,"interior" end
     end
+    local playerMap = call(maps.GetBestMapForUnit,"player")
+    if not finite(playerMap) or playerMap <= 0 then return nil,"position" end
+    -- A wide outdoor quest area can overlap a cave below it. Native area
+    -- membership does not prove arrival on an interior or floor chart.
+    if call(IsIndoors)==true then return nil,"interior" end
+    local info = call(maps.GetMapInfo,playerMap)
+    if ordinary(info) and type(info)=="table" and finite(info.mapType) then
+        local kinds=Enum and Enum.UIMapType
+        if info.mapType==(kinds and kinds.Dungeon or 4) or info.mapType==(kinds and kinds.Micro or 5) then
+            return nil,"interior"
+        end
+    end
     local staging,original=AT.GetScrimshankStagingTarget(quest,1446)
     if not staging and not scopeTurnIn and not scopeGuide and not scopeWaypoint and type(GetTaskInfo) == "function" then
         local ok, inside = pcall(GetTaskInfo, quest)
@@ -191,16 +203,6 @@ local function data(quest)
     if not staging and not scopeTurnIn and not scopeGuide and not scopeWaypoint and C_Minimap and C_Minimap.IsInsideQuestBlob then
         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
-    end
-    local playerMap = maps.GetBestMapForUnit("player")
-    if not finite(playerMap) or playerMap <= 0 then return nil,"position" end
-    -- Both planners accept 2D quest POIs. Without a reliable objective floor,
-    -- avoid drawing outdoor routes through cave walls, dungeons, or floor maps.
-    if IsIndoors and IsIndoors() then return nil,"interior" end
-    local info = maps.GetMapInfo and maps.GetMapInfo(playerMap)
-    if info and type(info.mapType)=="number" then
-        local kinds=Enum and Enum.UIMapType
-        if info.mapType==(kinds and kinds.Dungeon or 4) or info.mapType==(kinds and kinds.Micro or 5) then return nil,"interior" end
     end
     local player = maps.GetPlayerMapPosition(playerMap, "player")
     if not ordinary(player) or not player then return end

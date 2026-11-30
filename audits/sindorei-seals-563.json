@@ -1,0 +1,12 @@
+{
+ "baseline":"bb00161 1.5.561; hunk anchors distinct from prior western patch",
+ "scope":{"quest":91497,"faction":"Horde","questItemRows":3,"targetBindingsBefore":0,"targetBindingsAfter":3,"exactStaticPortraitsBefore":0,"exactStaticPortraitsAfter":1},
+ "rows":[
+  {"record":462973,"item":246725,"npc":247006,"name":"Lieutenant Suncrest","art":null,"links":["https://db.icy-veins.com/wow-forever/items/246725","https://foreverquestlog.com/npcs/247006/"]},
+  {"record":462908,"item":246721,"npc":246991,"name":"Magister Hawkhelm","art":144436,"links":["https://pullwise.gg/forever/quests/91497","https://www.wowhead.com/forever/npc=246991/magister-hawkhelm"]},
+  {"record":462974,"item":246722,"npc":247013,"name":"Ranger Lydrea","art":null,"links":["https://db.icy-veins.com/wow-forever/items/246722","https://foreverquestlog.com/npcs/247013/"]}
+ ],
+ "primary":"Efficient Games 71139 native objective records and all three exact Seal item IDs (CC BY 4.0). Independent client/loot records directly pair each item with the NPC; exact Hawkhelm art reused from already shipped data.",
+ "holds":"No profile or trusted static art for Suncrest/Lydrea. NPC 252865 Skyborne Test shown as unconfirmed data artifact with no stack, not an Azshara objective source. No percentages or independent quest eligibility changes.",
+ "repro":"tests/test-nqtdb-seals-561.lua plus stage wrappers seals-561-before.lua and seals-561-run.lua. Exact Questie-off item/target identity and model behavior before absent → after exact. Wrong actor, wrong quest/locale and no invented rate covered."
+}

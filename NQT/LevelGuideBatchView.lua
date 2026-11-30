@@ -78,17 +78,19 @@ local function hasOffer(q,placeID)
     return q and q.confirmed and not q.held and q.status=="Pick up" and q.fits
         and type(q.journeyOffers)=="table" and type(q.journeyOffers[placeID])=="string"
 end
-local function directNPCOffer(q,placeID)
+local function directLocalOffer(q,placeID)
     if not hasOffer(q,placeID) then return end
     local evidence=q.journeyOffers[placeID]
+    if evidence=="carried_item" and id(q.journeyCarriedStartItem) then return "bag" end
     if evidence=="gossip" or evidence=="greeting" or evidence=="detail" then
-        return safeTitle(q.journeyLiveOfferActor)
+        local actor=safeTitle(q.journeyLiveOfferActor)
+        if actor then return "npc",actor end
     end
 end
 local function gather(w,map,placeID,dungeons,within)
     local byID,candidates={},{}
     local hasLocal,outsideHeld,outsidePickup=false,false,false
-    local outsideNPC
+    local outsideVerified
     for _,p in ipairs(w.result and w.result.places or {}) do
         for _,q in ipairs(p.quests or {}) do
             if id(q.id) then
@@ -108,8 +110,8 @@ local function gather(w,map,placeID,dungeons,within)
                         if q.held then outsideHeld=true
                         elseif offered then
                             outsidePickup=true
-                            if directNPCOffer(q,placeID) and (not outsideNPC or q.efficiency>outsideNPC.efficiency
-                                or q.efficiency==outsideNPC.efficiency and q.id<outsideNPC.id) then outsideNPC=q end
+                            if directLocalOffer(q,placeID) and (not outsideVerified or q.efficiency>outsideVerified.efficiency
+                                or q.efficiency==outsideVerified.efficiency and q.id<outsideVerified.id) then outsideVerified=q end
                         end
                     end
                 end
@@ -125,7 +127,7 @@ local function gather(w,map,placeID,dungeons,within)
         end
     end
     add("Turn in");add("In log");add("Pick up")
-    return byID,ids,hasLocal,outsideHeld,outsidePickup,outsideNPC
+    return byID,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified
 end
 local function facts(q,candidate,result,offered)
     local Q=C_QuestLog
@@ -405,7 +407,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 within[q]=not plan.record.skipped[q]
             end
         end
-        local b,ids,hasLocal,outsideHeld,outsidePickup,outsideNPC=gather(w,map,placeID,dungeon,within)
+        local b,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified=gather(w,map,placeID,dungeon,within)
         if id(map) and #ids>0 and AT.BuildJourneyRecommendations then
             local localPlaces,evidence,wanted,groups={},{},{},{}
             for _,q in ipairs(ids) do
@@ -445,7 +447,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 ids=order
             end
         end
-        return map,b,ids,hasLocal,outsideHeld,outsidePickup,outsideNPC
+        return map,b,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified
     end
     local function live(map,by,session,order)
         local state={}
@@ -501,10 +503,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local _,placeID=location(w.result)
         local source=by and by[qid]
         local q=source and source.q
-        local actor=source and source.localAction and directNPCOffer(q,placeID)
-        if not actor then return end
+        if not source or not source.localAction then return end
+        local kind,actor=directLocalOffer(q,placeID)
+        if not kind then return end
         local observed=facts(qid,source,w.result,true)
-        if observed.held==false and observed.turnedIn==false and observed.eligible==true then return q,actor end
+        if observed.held==false and observed.turnedIn==false and observed.eligible==true then return q,kind,actor end
     end
     local function track(qid)
         local m,key=resolve()
@@ -635,15 +638,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame.mapNext=theme.button(frame,"View map",88,22,0,0,function()
         local q=frame.nextRecord
         if q and frame.localOfferPreview then
-            -- This preview was never added to the Journey. A click must
-            -- still identify this exact locally offered quest after redraw.
+            -- This preview was never added to the Journey. An explicit Map
+            -- still needs this exact eligible NPC offer, not its stale
+            -- dialog record or a subsequently carried starter for this ID.
+            if frame.localOfferKind~="npc" then return end
             local ok=refreshEvidence()
             local currentMap,by
             if ok then currentMap,by=inputs(current) end
             local slots=ok and questlogSlots(C_QuestLog,w.result)
-            local offered=slots and slots>0 and currentMap==frame.localOfferPreview
-                and verifiedLocalPreview(q.id,by)
-            if offered then view(offered,"pick_up")
+            local offered,kind
+            if slots and slots>0 and currentMap==frame.localOfferPreview then
+                offered,kind=verifiedLocalPreview(q.id,by)
+            end
+            if offered and kind=="npc" then view(offered,"pick_up")
             else notice="That local offer is no longer verified.";frame:Update() end
         elseif q then view(q,frame.nextStatus) end
     end)
@@ -853,7 +860,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function frame:Update()
         local m,key,canSave=resolve()
         if areaPicker:IsShown() then updateAreas();return end
-        local map,by,ids,hasLocal,outsideHeld,outsidePickup,outsideNPC=inputs(current)
+        local map,by,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified=inputs(current)
         local session=preview(m,key,map,ids)
         local obs,env=live(map,by,session,ids)
         local snap=session and read(m.Reconcile,session,obs,env)
@@ -890,18 +897,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             +(quantities.prerequisite or 0)+(quantities.waiting_for_space or 0)+(quantities.capacity_unknown or 0)
         if blocked>0 then overview:SetText(overview:GetText()..(" | %d blocked or unverified"):format(blocked)) end
         local nextTitle=nextQuest and (by[nextQuest] and safeTitle(by[nextQuest].q.name) or safeTitle(read(C_QuestLog and C_QuestLog.GetTitleForQuestID,nextQuest)) or "Quest #"..nextQuest)
-        frame.localOfferPreview=nil
-        if current and snap and snap.active and id(map) and anchored~=map and outsideNPC
-            and env.logFull==false and not (nextQuest and by[nextQuest] and by[nextQuest].localAction) then
-            local localQuest,actor=verifiedLocalPreview(outsideNPC.id,by)
+        frame.localOfferPreview,frame.localOfferKind=nil,nil
+        if current and snap and snap.active and id(map) and outsideVerified and env.logFull==false
+            and not (nextQuest and by[nextQuest] and by[nextQuest].localAction) then
+            local localQuest,kind,actor=verifiedLocalPreview(outsideVerified.id,by)
             if localQuest then
-                -- Preview the directly witnessed opportunity instead of
-                -- directing the player back to a remote step. Keep the
-                -- saved row list and all navigation under the user's control.
-                frame.localOfferPreview=map
+                -- A same-hub hand-in can directly open the next quest.
+                -- Preview the actionable choice without changing the saved
+                -- batch, whether the player stayed here or travelled.
+                frame.localOfferPreview,frame.localOfferKind=map,kind
                 nextQuest,nextTitle,nextStatus,nextState=localQuest.id,safeTitle(localQuest.name),"Pick up",nil
                 frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,localQuest,"pick_up"
-                nextDetail="Accept from "..actor..". Rebuild journey to add it."
+                local action=kind=="npc" and ("Accept from "..actor..".")
+                    or safeTitle(read(AT.GetLevelGuideActionText,localQuest))
+                nextDetail=(action and action.." " or "").."Rebuild journey to add it."
             end
         end
         local newWork=outsideHeld or outsidePickup and env.logFull==false

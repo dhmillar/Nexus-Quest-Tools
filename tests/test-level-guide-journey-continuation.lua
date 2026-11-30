@@ -217,6 +217,45 @@ assert(getLine():find("New local quests found",1,true) and getLine():find("Rebui
  "the final saved hand-in hides the confirmed new Tordrin offer behind stale wording: "..getLine())
 assert(not j.trackNext:IsShown() and not j.mapNext:IsShown())
 assert(saved().batch==batch and #saved().ids==2 and saved().skipped[SKIP] and not row(B))
+
+-- Real same-hub continuation: Tordrin completes Follow That Kobold!
+-- and can explicitly offer the follow-up before any map POI appears.
+-- Merely standing in the same zone with an old offer must not qualify.
+offers[1429][2]=nil
+local atTordrin=true
+GossipFrame={IsShown=function()return atTordrin end}
+UnitName=function(unit)if atTordrin and unit=="npc" then return "Tordrin Sternblade" end end
+C_GossipInfo={GetAvailableQuests=function()
+ return atTordrin and {{questID=B,title="Shhh! We're Hunting Kobolds",questLevel=4,isIgnored=false,isTrivial=false}} or {}
+end}
+local currentPlan=saved()
+event("GOSSIP_SHOW")
+assert(j.nextQuest==B and j.nextStatus=="pick_up" and getLine():find("Here now:",1,true)
+ and getLine():find("Shhh! We're Hunting Kobolds",1,true),
+ "a verified same-hub follow-up is unavailable in the current Journey until the player rebuilds")
+assert(j.mapNext:IsShown() and not j.trackNext:IsShown()
+ and saved()==currentPlan and saved().skipped[SKIP] and not row(B),
+ "preview must not activate tracking or change the batch before explicit Rebuild")
+openToMap=nil
+button(j.mapNext)
+assert(openToMap==1429 and saved()==currentPlan and not row(B) and writes==0 and native==224 and manual==224)
+openToMap=nil;requests=false
+available=1;event("QUEST_LOG_UPDATE")
+assert(not j.nextQuest and not j.mapNext:IsShown() and getLine():find("Free a quest-log slot",1,true))
+available=nil;event("QUEST_LOG_UPDATE")
+assert(not j.nextQuest and not j.mapNext:IsShown() and getLine():find("Check your quest-log space",1,true))
+available=25;event("QUEST_LOG_UPDATE");assert(j.nextQuest==B and j.mapNext:IsShown())
+atTordrin=false
+w.scripts.OnEvent(w,"GOSSIP_CLOSED")
+button(j.mapNext);flush()
+assert(not openToMap and not j.nextQuest and not j.mapNext:IsShown()
+ and saved()==currentPlan and saved().skipped[SKIP] and writes==0 and pin)
+GossipFrame,C_GossipInfo,UnitName=nil,nil,nil
+offers[1429][2]=offer(B)
+event("QUEST_POI_UPDATE")
+assert(not j.nextQuest and getLine():find("New local quests found",1,true),
+ "a map-only marker still requires explicit Rebuild and cannot impersonate direct NPC proof")
+print("PASS direct same-hub Tordrin continuation, stale Map guard and preserved plan/navigation")
 local before=mapQueries
 event("SUPER_TRACKING_CHANGED");assert(mapQueries==before and not j.nextQuest)
 button(j.start)
@@ -874,3 +913,44 @@ assert(itemRow and itemRow.detail:GetText():find("Starts from your bags",1,true)
 showJourney();button(j.dungeon)
 assert(not j.nextQuest and not j.start:IsShown() and pin==navMarker and writes==0 and not openToMap)
 print("PASS #92070 actual Blackmaw Hold starter found in bags outside the dungeon, Dungeon opt-in and rank category preserved, no phantom pickup map")
+
+-- The item can arrive during a same-zone Journey. Do not override the
+-- still-current local hand-in; after it ends, surface the verified bag
+-- action without turning it into a saved step or treating it as a route.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5623",2548,45
+local BELFRY=95603
+local belfryDone=false
+C_QuestLog.IsOnQuest=function(q)return q==BELFRY and not belfryDone end
+C_QuestLog.IsQuestFlaggedCompleted=function(q)
+ if q==BELFRY then return belfryDone end
+ return q~=HAMMER
+end
+C_QuestLog.ReadyForTurnIn=function(q)return q==BELFRY and not belfryDone end
+localSlots,info={},{}
+held,nativeLog={real(BELFRY,1)},1
+available=25
+openToMap=nil
+open();flush()
+assert(j.nextQuest==BELFRY and j.nextStatus=="turn_in")
+button(j.start)
+local riverJourney=saved()
+assert(riverJourney.map==2548 and row(BELFRY).info.actionable and not row(HAMMER))
+localSlots[1]=WARMAUL;info[1]={isQuestItem=true,questID=HAMMER,isActive=false}
+event("BAG_UPDATE_DELAYED")
+assert(j.nextQuest==BELFRY and j.nextStatus=="turn_in" and not j.localOfferPreview,
+ "a valid locally actionable saved step must outrank a new off-plan bag starter")
+held,nativeLog,belfryDone={},0,true
+event("QUEST_TURNED_IN",BELFRY)
+assert(j.nextQuest==HAMMER and j.nextStatus=="pick_up"
+ and getLine():find("Here now:",1,true) and guideAction():find("Use Komuk's Warmaul from your bags",1,true),
+ "a genuine current carried quest should be visible in the existing same-zone Journey after the local hand-in")
+assert(saved()==riverJourney and row(BELFRY).info.status=="turned_in" and not row(HAMMER)
+ and not j.trackNext:IsShown() and not j.mapNext:IsShown())
+j.trackNext.scripts.OnClick(j.trackNext,"LeftButton")
+j.mapNext.scripts.OnClick(j.mapNext,"LeftButton")
+assert(pin==navMarker and writes==0 and not openToMap and AT.GetLevelGuideRoutePoint()==nil)
+localSlots[1]=nil
+event("BAG_UPDATE_DELAYED")
+assert(not j.nextQuest and not j.localOfferPreview and row(BELFRY).info.status=="turned_in" and saved()==riverJourney)
+print("PASS Riverglades same-zone pending continuation with a verified carried item, local saved priority and live loss")
