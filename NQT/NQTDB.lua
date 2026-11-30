@@ -9552,3 +9552,13 @@ db.MapPinPreferDirectContours={
   },
  }},
 }
+
+do
+-- Exact 71139 verified flat reciprocal dry player origin connectors, Redridge #131/#98407.
+-- Original player observations: Efficient Games (https://efficient.games), CC BY 4.0.
+local _,AT=...;local db=AT.NQTDB
+db.Q1WitnessOrigins=db.Q1WitnessOrigins or {}
+db.Q1WitnessOrigins[196815]=db.Q1WitnessOrigins[196815] or {}
+table.insert(db.Q1WitnessOrigins[196815],{1433,-9262,-2244.2,63.93342590332031,-9269.651741293534,-2248.756218905473,{{-9261.458333333336,-2244.791666666668},{-9261.458333333336,-2246.875},{-9261.458333333336,-2248.958333333332},{-9263.541666666668,-2248.958333333332},{-9265.625,-2248.958333333332},{-9267.708333333336,-2248.958333333332},{-9269.791666666668,-2248.958333333332}},"measured-floor"})
+end
+

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.534 - 2026-11-30
+
+- Add four exact loot-source portraits and enable a verified Redridge hand-in route when the client provides the required lower-floor position.
+
 ## 1.5.533 - 2026-11-30
 
 - Respect manual quest selection while Journey is routing to a pickup; improve two Hinterlands loot routes, recover two missing quest item actions, and add the Bandarion Keep stable master.

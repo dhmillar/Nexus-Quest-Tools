@@ -10672,6 +10672,11 @@ AT.QuestMobData.creatures[265796][5]=6193
 AT.QuestMobData.creatures[272692][5]=147139
 AT.QuestMobData.creatures[275273][5]=148202
 AT.ObservedQuestCorpseSources={
+ -- Exact current quest/item joins corroborated by positive Forever NPC loot records.
+ [94983]={[267234]={258100}},
+ [95212]={[267414]={260157}},
+ [95214]={[267415]={1116}},
+ [95790]={[271972]={261786}},
  -- Quest-scoped positive Forever 1.60.1.71139 loot joins; source identity, not percent.
  -- Preserve the already-supported Forest Walker when exposing observed owlbeasts.
  [92741]={[254378]={256092}},

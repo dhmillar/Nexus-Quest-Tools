@@ -605,6 +605,10 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     end
     local cache = currentTargets(quest, from.map)
     local saved=lastPublished
+    if saved and AT.IsMeasuredFloorOriginCurrent and not AT.IsMeasuredFloorOriginCurrent(saved.path,from) then
+        AT.CancelQuestWalking()
+        saved=nil
+    end
     -- Keep the solved path while its destination is unchanged. The
     -- renderer checks cross-track distance before continuing or replanning.
     -- Rechecking terrain availability under the player every tick used to
@@ -680,10 +684,18 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         state.path,state.waitingPath=state.waitingPath,nil
     end
     if state and state.path and (not lastPublished or lastPublished.path~=state.path) then
+        -- A floor can change at the same XY during a cooperative solve.
+        if state.path.measuredFloorOrigin and AT.IsMeasuredFloorOriginCurrent
+            and not AT.IsMeasuredFloorOriginCurrent(state.path,from) then
+            AT.CancelQuestWalking()
+            return nil,nil,"replan"
+        end
         lastPublished={path=state.path,target=state.best,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav}
     end
     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
     return nil,nil,state and state.failure or "planning"
 end
+
+
 
 

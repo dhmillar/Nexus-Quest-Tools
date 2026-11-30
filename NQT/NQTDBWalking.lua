@@ -264,7 +264,7 @@ local function confirmOrigin(world,x,y,z,map)
     return w==world and (X-x)^2+(Y-y)^2<=16
 end
 -- Audit candidate: exact-coordinate origin connector only. Never admit a new endpoint/floor or enable another addon.
-local function q1Origin(D,p,check)
+local function q1Origin(D,p,check,measuredOnly)
  local src=AT.NQTDB and AT.NQTDB.Q1WitnessOrigins
  if not src or not D or D.cells~=67 or D.navigationBuild~=71139 or not D.endpointFlags2 then return end
  local _,build=call(GetBuildInfo);if build~="71139" then return end
@@ -274,12 +274,21 @@ local function q1Origin(D,p,check)
  local w,x,y=project(p);if w~=D.world then return end
  local fine=TILE/256
  for _,r in ipairs(rows) do
-  if p.map==r[1] and (x-r[2])^2+(y-r[3])^2<=.8^2
+  if (not measuredOnly or r[8]=="measured-floor") and p.map==r[1] and (x-r[2])^2+(y-r[3])^2<=.8^2
     and floor((32*TILE-x)/fine)==floor((32*TILE-r[2])/fine) and floor((32*TILE-y)/fine)==floor((32*TILE-r[3])/fine) then
    local rx=floor(x/TILE*D.cells-D.tx*D.cells);local ry=floor(y/TILE*D.cells-D.ty*D.cells)
    local mask,_,layer,narrow=bits(D,rx,ry)
-   if not mask or layer or not narrow then return end
-   if check and not confirmOrigin(w,x,y,r[4],p.map) then return end
+   if r[8]=="measured-floor" then
+    local px,py,pz,pw=call(UnitPosition,"player")
+    local side=call(UnitFactionGroup,"player")
+    if (issecretvalue and issecretvalue(side)) or side~="Alliance" then return end
+    if not check or not finite(px) or not finite(py) or not finite(pz) or not finite(pw) or pw~=w or pz==0
+       or abs(pz-r[4])>.8 or (px-x)^2+(py-y)^2>.5^2 then return end
+    -- exact whitelisted signed narrow floor does not become coarse-valid
+   else
+    if not mask or layer or not narrow then return end
+    if check and not confirmOrigin(w,x,y,r[4],p.map) then return end
+   end
    local X=floor(r[5]/TILE*D.cells-D.tx*D.cells);local Y=floor(r[6]/TILE*D.cells-D.ty*D.cells)
    local open,_,stack,tight=bits(D,X,Y);if not open or stack or tight then return end
    local h=factionHazards(w);local px,py=x,y;local connectorYards=0
@@ -305,7 +314,7 @@ local function transform(D,point,checkHeight,asOrigin)
     local X,Y=floor(x/TILE*D.cells-D.tx*D.cells),floor(y/TILE*D.cells-D.ty*D.cells)
     local mask,z,layered,narrow=bits(D,X,Y)
     -- Transit-only cells can carry a proven dry edge, not a guessed endpoint.
-    if not mask or layered then return end
+    if not mask or layered then if asOrigin and checkHeight then return q1Origin(D,point,true,true) end; return end
     if narrow then
         -- The tile bake only certifies the centerline. Reserve that point
         -- for a live origin close to it, never a guessed quest destination.
@@ -962,7 +971,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                         end
                         points,cumulativeYards,yards=prefix,distances,yards+offset
                     end
-                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner})
+                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
                     return
                 end
                 local k=keys[i]
@@ -1672,8 +1681,13 @@ local function eligible(origin)
 end
 function AT.GetBundledWalkingAPI(origin,snapshot)
     local D=eligible(origin)
-    -- Layered cells never pass endpoint validation, even with readable X/Y.
+    -- Layered targets remain invalid. An exact measured origin may use
+    -- its dedicated connector only while the current floor is proved.
     if D and transform(D,origin,not snapshot,true) then return api end
+    if D and snapshot then
+        local _,_,witness=q1Origin(D,origin,true,true)
+        if witness and witness[8]=="measured-floor" then return api end
+    end
 end
 function AT.CanCarryBundledCenterline(origin)
     local D=eligible(origin)
@@ -1685,4 +1699,34 @@ function AT.CanCarryBundledCenterline(origin)
     if not mask or stacked or not narrow then return false end
     return confirmOrigin(w,x,y,z,origin.map)
 end
+
+
+-- Keep the route only if the player really traversed the locally proved
+-- prefix. Going past it at another height cannot approve the exit, and
+-- re-entry is checked afresh even after a legitimate exit.
+local measuredFloorExited=setmetatable({},{__mode="k"})
+function AT.IsMeasuredFloorOriginCurrent(path, point)
+    local r=path and path.measuredFloorOrigin
+    if not r then return true end
+    local side=call(UnitFactionGroup,"player")
+    local _,build=call(GetBuildInfo)
+    if (issecretvalue and (issecretvalue(side) or issecretvalue(build))) or side~="Alliance" or build~="71139" then return false end
+    local q,kind=call(AT.GetWalkingNavigationID)
+    if not finite(q) or q<=0 or kind=="guide" or kind=="waypoint"
+        or call(AT.IsQuestTurnInNavigation,q)~=true then return false end
+    local rows=AT.NQTDB and AT.NQTDB.Q1WitnessOrigins
+    rows=rows and rows[q*2+1]
+    local found=false
+    for _,v in ipairs(rows or {}) do if v==r then found=true;break end end
+    if not found then return false end
+    local w,x,y=project(point)
+    if not (finite(w) and finite(x) and finite(y)) or point.map~=r[1] then return false end
+    if (x-r[2])^2+(y-r[3])^2>15^2 then return measuredFloorExited[path]==true end
+    local px,py,pz,pw=call(UnitPosition,"player")
+    local heightOK=finite(px) and finite(py) and finite(pz) and finite(pw) and pw==w and pz~=0
+        and abs(pz-r[4])<=.8 and (px-x)^2+(py-y)^2<=.5^2
+    if heightOK and (x-r[5])^2+(y-r[6])^2<=2^2 then measuredFloorExited[path]=true end
+    return heightOK
+end
+
 
