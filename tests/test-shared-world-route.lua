@@ -312,3 +312,24 @@ do
     CreateFrame,WorldMapFrame.GetCanvas=make,getCanvas
     print("PASS opening an empty map does not touch its canvas; transient setup failure recovers when a route arrives")
 end
+
+-- Outdoors can still return a temporary missing route during zone load;
+-- a cave room may also report indoors before the planner returns interior.
+-- With a tracked quest, fallback enabled and an empty snapshot, neither
+-- case should construct a world-map route surface that cannot draw.
+do
+    local oldCanvas, oldIndoor = WorldMapFrame.GetCanvas, IsIndoors
+    local oldPosition = C_Map.GetPlayerMapPosition
+    local inspected = 0
+    WorldMapFrame.GetCanvas = function() inspected = inspected + 1; return map end
+    AT.db.routeStraightFallback = true
+    IsIndoors = function() return true end
+    AT.RenderWorldQuestRoute("nodata",quest,nil)
+    assert(inspected==0,"indoor no-route fallback cannot render and must not touch the canvas")
+    IsIndoors = function() return false end
+    C_Map.GetPlayerMapPosition = nil
+    AT.RenderWorldQuestRoute("nodata",quest,nil)
+    assert(inspected==0,"no position API means there is no world-map fallback to draw")
+    WorldMapFrame.GetCanvas, IsIndoors, C_Map.GetPlayerMapPosition = oldCanvas, oldIndoor, oldPosition
+    print("PASS world map skips impossible straight fallback without touching the canvas")
+end

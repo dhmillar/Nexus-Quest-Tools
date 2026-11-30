@@ -436,7 +436,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local turnIn=not waypoint and call(AT.IsQuestTurnInNavigation,quest)
     if not walk and not flight and status~="cave_staging" and not (allowBearing and bearingReady) then
         if not calculating and (not allowBearing or waypoint or status=="position" or status=="turnin_missing"
-            or status=="hostile_settlement") then AT.HideWorldQuestRoute();return end
+            or status=="hostile_settlement" or not C_Map.GetPlayerMapPosition
+            or call(IsIndoors)==true) then AT.HideWorldQuestRoute();return end
     end
     local mw,m,r,db=mapWiseSurface(map)
     local nativeVisible=map and call(map.IsVisible,map)

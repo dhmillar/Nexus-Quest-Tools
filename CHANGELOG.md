@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.532 - 2026-11-30
+
+- Avoid inspecting the world map canvas when a tracked quest has no route and a straight line cannot be rendered during cave or coordinate transitions.
+
 ## 1.5.531 - 2026-11-30
 
 - Add a verified closer objective site for Raising Spirits in Arathi Highlands without changing native routes or the hand-in.
