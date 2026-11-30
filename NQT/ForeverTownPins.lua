@@ -8274,6 +8274,7 @@ AT.TownServiceData={
  {map=1453,id=273077,name="Judith Carol",role="profession",x=0.78300,y=0.53000,faction=1,group="Cooking"},
  {map=1457,id=6292,name="Eladriel",role="profession",x=0.64100,y=0.22300,faction=1,group="Skinning"},
  {map=1443,id=12030,name="Malux",role="profession",x=0.23200,y=0.69700,faction=2,group="Skinning"},
+ {map=1429,id=1651,name="Lee Brown",role="profession",x=0.4757,y=0.6234,faction=1,group="Fishing"},
  {map=1429,id=1218,name="Herbalist Pomeroy",role="profession",x=0.40000,y=0.48400,faction=1,group="Herbalism"},
  {map=1444,id=8146,name="Ruw",role="profession",x=0.76000,y=0.43300,faction=2,group="Herbalism"},
  {map=1455,id=6291,name="Balthus Stoneflayer",role="profession",x=0.39900,y=0.32500,faction=1,group="Skinning"},

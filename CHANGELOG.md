@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.572 - 2026-11-30
+
+- Keep verified local dungeon turn-ins that still award XP after a level-up; restore and shorten verified Swamp and Dunemaul paths; add Goldshire Fishing and three confirmed Dire Maul boss portraits.
+
 ## 1.5.571 - 2026-11-30
 
 - Remember verified Browse selections when changing Level Guide tabs; shorten verified western Wetlands routes, restore Threat from Below, retire stale confirmed Arugal objective lines, and add a verified trainer and two Stalker portraits.

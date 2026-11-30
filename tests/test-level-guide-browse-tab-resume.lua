@@ -193,7 +193,7 @@ assert(finish[1]==1453 and finish[5]==5384 and finish[7]=="Brohann Caskbelly")
 assert(dungeonFinish[1]==1419 and dungeonFinish[5]==8022 and dungeonFinish[7]=="Thadius Grimshade")
 held={entry(HANDIN,true),entry(DUNGEON,true),entry(OTHER,false)}
 objectives[HANDIN]={{type="item",itemID=6287,numRequired=1,numFulfilled=1,finished=true,text="Atal'ai Tablet Fragment: 1/1"}}
-objectives[DUNGEON]={{type="item",itemID=8548,numRequired=1,numFulfilled=1,finished=true,text="Nekrum's Medallion: 1/1"}}
+objectives[DUNGEON]={{type="item",itemID=9471,numRequired=1,numFulfilled=1,finished=true,text="Nekrum's Medallion: 1/1"}}
 rewards[HANDIN],rewards[DUNGEON]=4550,4150
 local foreign={uiMapID=1453,position={GetXY=function()return .4,.6 end}}
 pin,native=foreign,224

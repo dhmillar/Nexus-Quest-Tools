@@ -5609,6 +5609,8 @@ AT.QuestMobData={ creatures={
     [11447]={"Mushgog",0,0,""},
     [11467]={"Tsu'zee",0,0,"",11250},
     [11486]={"Prince Tortheldrin",0,0,"",11256},
+    [11492]={"Alzzin the Wildshaper",0,0,"elite",14416},
+    [11501]={"King Gordok",0,0,"elite",11583},
     [11496]={"Immol'thar",0,0,"",14173},
     [11497]={"The Razza",0,0,""},
     [11498]={"Skarr the Unbreakable",0,0,""},
@@ -10685,6 +10687,9 @@ AT.ObservedQuestCorpseSources={
  -- Both live spider species are observed sources; not the nonhostile corpse unit.
  -- https://www.wowhead.com/forever/item=280319/unruptured-stalker-gland
  [98282]={[280319]={1111,4040}},
+ -- Directions and item-specific corpse tags agree on all three distinct Dire Maul bosses.
+ -- https://www.wowhead.com/forever/quest=96076/in-demand-ancient-elven-curiosities
+ [96076]={[272020]={11492},[272021]={11486},[272022]={11501}},
  -- Both native Deadliest Catch objectives use this observed Azshara drop.
  -- https://foreverdb.net/item/238507
  [89015]={[238507]={12125}},

@@ -195,16 +195,31 @@ local function bestAreas(w,dungeons,onlyArea)
             and id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
             local quests,signals,sources,lead={}, {},{},0
             local function add(q)
-                -- Gray/no-XP or out-of-band held work remains in Journey and
-                -- manual Browse, not in this eligible XP ranking.
-                if id(q.id) and q.fits and not q.lowXP then
+                if not id(q.id) or q.lowXP then return end
+                -- The recommended band limits new dungeon work, not a
+                -- verified XP payment already ready at an outdoor recipient
+                -- in this zone. Do not use an estimate or inferred non-gray
+                -- state to admit an out-of-band reward.
+                local readyAboveBand=not q.fits and place.kind=="dungeon" and id(place.hi)
+                    and w.result.level>place.hi and q.held and q.status=="Turn in" and id(q.exactXP)
+                    and localArea and localArea.kind=="zone" and localArea.map==currentMap
+                    and read(IsInInstance)==false and q.journeyTurnInMap==currentMap
+                    and safeTitle(q.journeyTurnInActor or q.journeyDialogActor)
+                    and read(C_QuestLog and C_QuestLog.IsQuestTrivial,q.id)==false
+                if readyAboveBand then
+                    -- Keep the reward under its one real dungeon. An
+                    -- alternative instance choice must not double count it.
+                    local memberships=read(AT.ForeverDungeonsForQuest,q.id)
+                    readyAboveBand=type(memberships)=="table" and #memberships==1
+                end
+                if q.fits or readyAboveBand then
                     if q.confirmed and (q.held or q.status=="Pick up") then
                         local source=bestAreaOffer(q,place,placesByID)
                         local observed=facts(q.id,{q=q,place=place},w.result,source~=nil)
                         local pickup=q.status=="Pick up" and observed.held==false and observed.turnedIn==false
                             and observed.eligible==true
                         local held=q.held and observed.held==true and observed.turnedIn~=true and observed.ready~=nil
-                            and observed.eligible~=false
+                            and observed.eligible~=false and (q.fits or readyAboveBand and observed.ready==true)
                         if pickup or held then
                             local row={}
                             for k,v in pairs(q) do row[k]=v end
