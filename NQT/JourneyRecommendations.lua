@@ -25,8 +25,15 @@ local function routeProof(s,q,action)
    or not id(p.map) or not number(p.x) or not number(p.y) or p.x<=0 or p.y<=0 or p.x>=1 or p.y>=1 then return end
  return {map=p.map,x=p.x,y=p.y,yards=number(p.yards) and scoreN(p.yards,100000) or nil}
 end
-local function compare(a,b)
+local function compare(a,b,preferScore)
  if a.priority~=b.priority then return a.priority>b.priority end
+ if preferScore then
+  if a.actionable~=b.actionable then return a.actionable end
+  -- For explicit Quick/XP, use the actual eligible same-stage work.
+  -- Authored order is still the Balanced default and a tie-breaker;
+  -- it cannot override a deliberate strategy or unlock another stage.
+  if a.actionable and a.score~=b.score then return a.score>b.score end
+ end
  if (a.sequenceRank~=nil)~=(b.sequenceRank~=nil) then return a.sequenceRank~=nil end
  if a.sequenceRank and a.sequenceRank~=b.sequenceRank then return a.sequenceRank<b.sequenceRank end
  if a.score~=b.score then return a.score>b.score end
@@ -137,7 +144,8 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
  local out={actions=actions,blocked=blocked,leads=leads,locked=lock,zonePlans={},profile=profiles[profile.strategy] and profile.strategy or "balanced"}
  local ordered={}
  for _,r in pairs(rowsByQuest) do ordered[#ordered+1]=r end
- table.sort(ordered,compare)
+ local preferScore=profile.strategy=="quick" or profile.strategy=="experience"
+ table.sort(ordered,function(a,b)return compare(a,b,preferScore)end)
  for _,r in ipairs(ordered) do
   if r.actionable and r.action=="pick_up" then
    if slots<=0 then r.actionable,r.blockedReason,r.route,r.requiresRevalidation=false,"log_full",nil,false

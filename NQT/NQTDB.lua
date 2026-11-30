@@ -9521,3 +9521,11 @@ do
  local r=AT.NQTDB.TargetedItemApproaches
  r[654]=r[654] or {}; r[654][1]=r[654][1] or {"item",9440,8,{{1446,.3969,.492}},9437,380421}
 end
+
+-- Exact 71139 verified flat reciprocal dry player origin connectors, Carry Your Weight #791.
+-- Original player observations: Efficient Games (https://efficient.games), CC BY 4.0.
+db.Q1WitnessOrigins=db.Q1WitnessOrigins or {}
+db.Q1WitnessOrigins[1582]=db.Q1WitnessOrigins[1582] or {}
+table.insert(db.Q1WitnessOrigins[1582],{1411,-922.5,-4483.6,29.583858489990234,-927.363184079602,-4485.572139303483,{{-921.875,-4484.375},{-921.875,-4486.458333333332},{-923.9583333333321,-4486.458333333332},{-926.0416666666679,-4486.458333333332},{-928.125,-4486.458333333332}}})
+db.Q1WitnessOrigins[1582]=db.Q1WitnessOrigins[1582] or {}
+table.insert(db.Q1WitnessOrigins[1582],{1411,-348.3,-5206.7,2.633932590484619,-354.2288557213931,-5209.9502487562195,{{-348.9583333333321,-5207.291666666668},{-348.9583333333321,-5209.375},{-351.0416666666679,-5209.375},{-353.125,-5209.375},{-355.2083333333321,-5209.375}}})

@@ -10672,6 +10672,9 @@ AT.QuestMobData.creatures[265796][5]=6193
 AT.QuestMobData.creatures[272692][5]=147139
 AT.QuestMobData.creatures[275273][5]=148202
 AT.ObservedQuestCorpseSources={
+ -- Quest-scoped positive Forever 1.60.1.71139 loot joins; source identity, not percent.
+ -- Preserve the already-supported Forest Walker when exposing observed owlbeasts.
+ [92741]={[254378]={256092}},
  [6]={[182]={103}},
  [11]={[782]={478}},
  [18]={[752]={38}},
@@ -10924,7 +10927,7 @@ AT.ObservedQuestCorpseSources={
  [2973]={[9369]={5278}},
  [2974]={[9460]={7725,7726,7727}},
  [2979]={[9371]={5239}},
- [3128]={[9589]={5276},[9590]={7584},[9592]={7584}},
+ [3128]={[9589]={5276},[9590]={7584},[9592]={7584,2927,2928,2929}},
  [3376]={[10459]={8554}},
  [3521]={[10640]={1986}},
  [3783]={[12366]={7458}},
@@ -11098,3 +11101,6 @@ AT.ObservedQuestCorpseSources={
 -- has four positive variants; 6959 is its unique highest-weight representative.
 -- This is creature art, not a source/rate or a claim about the instance's skin.
 AT.QuestMobData.creatures[7899]=AT.QuestMobData.creatures[7899] or {"Treasure Hunting Pirate",0,0,"",6959}
+-- Representative skins from the exact individual actor's positive Forever 71139 display variants.
+AT.QuestMobData.creatures[7901]=AT.QuestMobData.creatures[7901] or {"Treasure Hunting Swashbuckler",0,0,"",6963}
+AT.QuestMobData.creatures[7902]=AT.QuestMobData.creatures[7902] or {"Treasure Hunting Buccaneer",0,0,"",6957}

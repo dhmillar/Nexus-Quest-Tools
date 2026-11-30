@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.523 - 2026-11-30
+
+- Honor Quick and XP Journey priorities in starter zones. Restore verified Durotar walking links, four loot source targets, and two exact-actor portrait variants.
+
 ## 1.5.522 - 2026-11-30
 
 - Keep approximate or stale hand-in locations from appearing trackable in Journey, and restore four verified Eastern Kingdoms dialogue targets.
