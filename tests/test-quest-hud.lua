@@ -818,6 +818,42 @@ for _,fixture in ipairs({{89013,459525},{91608,463106}})do
 end
 
 do
+    local q,item=3909,11243
+    local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local previous=AT.GetQuestObjectiveAcquisitionHint
+    local resolved={}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",resolved) end
+    GetLocale=function()return "enUS" end
+    AT.GetQuestObjectiveAcquisitionHint=resolved.GetQuestObjectiveAcquisitionHint
+    entries[5]={questID=q,title="The Videre Elixir"};dest[q]=1
+    local done=false
+    C_QuestLog.GetQuestObjectives=function(id)
+        if id==q then return {{type="item",objectiveID=382928,itemID=item,numRequired=1,finished=done,text="Videre Elixir: 0/1"}} end
+        return orig(id)
+    end
+    AT.RefreshQuestHUD()
+    local row=assert(find("The Videre Elixir"))
+    local label=row.objectives[1].text
+    assert(label:find("Trade Evoroot to Gregan Brewspewer in Feralas",1,true),"Native acquisition not shown on held objective")
+    assert(not label:find("%%"))
+    local hint,reagent=resolved.GetQuestObjectiveAcquisitionHint(q,item)
+    assert(hint=="Trade Evoroot to Gregan Brewspewer in Feralas" and reagent==nil)
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,267454) and not resolved.GetQuestObjectiveAcquisitionHint(585,item))
+    assert(not resolved.GetQuestDropMobNames(item,q),"Exchange is not a creature drop")
+    assert(not resolved.GetQuestObjectiveVendor(q,item),"Do not confuse selling bait with selling Elixir")
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(4041,item),"Do not attach the elixir hint to the Evoroot counter")
+    local icons=row.objectiveMobIcons or {}
+    assert(not (icons[1] and icons[1].shown))
+    done=true;AT.RefreshQuestHUD();assert(not row.objectives[1].text:find("Trade Evoroot",1,true))
+    GetLocale=function()return "deDE" end
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,item))
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,d
+    AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.RefreshQuestHUD()
+    print("PASS Feralas elixir exchange is described without fake loot or direct merchant")
+end
+
+do
     local q,item=86616,279225
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
     local drop,display,object,target=AT.GetQuestDropMobNames,AT.GetQuestMobDisplayID,AT.GetQuestLootObjectName,AT.SetQuestMobTarget

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.597 - 2026-11-30
+
+- The Alliance Home on the Range now has clickable Mosshoof Runner and Courser portraits. The Horde quest is unchanged.
+- The Videre Elixir now tells you to trade Evoroot to Gregan Brewspewer in Feralas, without implying the elixir is sold or dropped.
+
 ## 1.5.596 - 2026-11-30
 
 - Keep quests marked failed by the game visible in the saved Level Guide plan but out of XP rankings and actionable Map or Track steps until native recovery.

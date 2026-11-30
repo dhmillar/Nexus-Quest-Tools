@@ -138,6 +138,10 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item)
         -- https://www.wowhead.com/forever/quest=89013/gettin-buzzed
         -- https://www.wowhead.com/forever/quest=91608/gettin-buzzed
         return "Use the Pellet Gun on Wasp Nests",238501
+    elseif english() and qid==3909 and item==11243 then
+        -- Gregan rewards the elixir for Evoroot; the separate Bait purchase does not sell elixir.
+        -- https://db.icy-veins.com/wow-forever/quests/4041
+        return "Trade Evoroot to Gregan Brewspewer in Feralas"
     end
 end
 function AT.GetQuestObjectiveVendor(qid,item)

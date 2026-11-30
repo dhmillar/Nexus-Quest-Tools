@@ -11129,6 +11129,9 @@ AT.ObservedQuestCorpseSources={
  -- https://guide.wow4ever.se/en/items/238463
  -- https://pullwise.gg/forever/quests/91500
  [91488]={[238463]={8759,8761}},
+ -- Separately observed Alliance objective for the same Mosshoof Hide item.
+ -- https://guide.wow4ever.se/en/quests/89001
+ [89001]={[238463]={8759,8761}},
  [91500]={[10597]={8578}},
  [96222]={[6077]={5402}},
  [91317]={[270435]={259431}},
