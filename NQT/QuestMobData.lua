@@ -10710,6 +10710,9 @@ AT.ObservedQuestCorpseSources={
  -- https://www.wowhead.com/forever/npc=269057/mirrorscale
  [92858]={[254692]={222233}},
  [97378]={[277972]={269057}},
+ -- The separate Dragon Journal item is witnessed on the final Blazeroar stage.
+ -- https://www.method.gg/wow-forever/dungeons/alcaz-prison
+ [96772]={[276890]={255702}},
  -- Exact current quest/item joins corroborated by positive Forever NPC loot records.
  [94983]={[267234]={258100}},
  [95212]={[267414]={260157}},

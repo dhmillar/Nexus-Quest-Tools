@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.580 - 2026-11-30
+
+- Keep complementary dungeon objectives and XP attributed correctly; restore verified Tirisfal pins and Coyote Thieves routes; add Bloodhoof Fishing and the verified Dragon Journal portrait.
+
 ## 1.5.579 - 2026-11-30
 
 - Restore exact surveyed Dustwallow pins and Ambermill quest routes; add Loch Modan Fishing and recognize both verified Crude Oil sources without inventing a drop rate.

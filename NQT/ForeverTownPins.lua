@@ -8451,6 +8451,7 @@ AT.TownServiceData={
  {map=1412,id=3075,name="Bronk Steelrage",role="vendor",x=0.4398,y=0.7779,faction=2,group="Armor"},
  {map=1412,id=3076,name="Moorat Longstride",role="general",x=0.4532,y=0.6136,faction=2},
  {map=1412,id=3076,name="Moorat Longstride",role="vendor",x=0.4532,y=0.6136,faction=2},
+ {map=1412,id=5938,name="Uthan Stillwater",role="profession",x=0.4416,y=0.638,faction=2,group="Fishing"},
  {map=1412,id=5939,name="Vira Younghoof",role="profession",x=0.4604,y=0.6392,faction=2,group="First Aid"},
  {map=1412,id=5940,name="Harn Longcast",role="vendor",x=0.4675,y=0.5913,faction=2,group="Fishing Supplies"},
  {map=1412,id=6747,name="Innkeeper Kauth",role="innkeeper",x=0.4595,y=0.6413,faction=2},

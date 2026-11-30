@@ -234,7 +234,7 @@ local function readObjectives(q,data,held,shopFacts)
             local remaining=field(o,"finished")==true and 0 or max(0,amount-current)
             add(kind,id or 0,amount,remaining,shopItem)
         end
-        return out
+        return out,live
     end
     for _,r in ipairs(catalog) do
         local scripted=r[1]==1 and safe(AT.IsScriptedQuestObjective,q,{type="monster",npcID=r[2]})
@@ -242,7 +242,74 @@ local function readObjectives(q,data,held,shopFacts)
         -- An unloaded live log is not fresh identity/progress for a held quest.
         add(scripted and 3 or r[1],scripted and 0 or r[2],r[3],r[3],not held and shopItem or nil)
     end
-    return out
+    return out,live
+end
+-- Both distinct dungeon portions of #1740 are required for its single reward.
+-- Independently witnessed Forever quest text/loot:
+-- https://foreverdb.net/quest/1740-the-orb-of-soranruk
+-- This is not a generic assumption about quests with multiple dungeon entries.
+local dungeonObjectiveSplits={
+    [1740]={
+        [6914]={3,"Blackfathom Deeps","Soran'ruk Fragment"},
+        [6915]={1,"Shadowfang Keep","Large Soran'ruk Fragment"},
+    },
+}
+local function splitDungeonProgress(q,catalog,live)
+    local split=dungeonObjectiveSplits[q]
+    local template=catalog and catalog[10]
+    if not split or type(template)~="table" or #template~=2 then return end
+    local membership=safe(AT.ForeverDungeonsForQuest,q)
+    if type(membership)~="table" or #membership~=2 then return end
+    local ids,byDungeon={},{}
+    for _,c in ipairs(template) do
+        local part=split[c[2]]
+        if c[1]~=2 or not part or c[3]~=part[1] or ids[c[2]] then return end
+        if part[2]~=membership[1] and part[2]~=membership[2] then return end
+        ids[c[2]]=part
+    end
+    if type(live)~="table" or #live~=2 then return false end
+    local seen,labels,pending={},{},0
+    local function itemForLabel(label)
+        local m=labels[label]
+        if m~=nil then return m end
+        for item,part in pairs(ids) do
+            local name=safe(C_Item and C_Item.GetItemNameByID,item)
+            if not validName(name) and safe(GetLocale)=="enUS" then name=part[3] end
+            if name==label then
+                if m then m=false;break end
+                m=item
+            end
+        end
+        labels[label]=m or false
+        return labels[label]
+    end
+    for _,o in ipairs(live) do
+        if field(o,"type")~="item" then return false end
+        local main,alias,line=o.itemID,o.itemId,o.text
+        if not plain(main) or not plain(alias) or not plain(line)
+            or main~=nil and not ids[main] or alias~=nil and not ids[alias]
+            or main and alias and main~=alias then return false end
+        local item=main or alias
+        local need,count,done=field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
+        if validName(line) then
+            local label,n,d=line:match("^(.+):%s*(%d+)%s*/%s*(%d+)$")
+            -- A typed ID and counts are sufficient on other formats. A
+            -- conflicting decoded label/count is never a second item.
+            if label then
+                local named=itemForLabel(label)
+                if not named or item and item~=named or count~=tonumber(n) or need~=tonumber(d) then return false end
+                item=named
+            end
+        end
+        local part=ids[item]
+        if not part or seen[item] or need~=part[1] or not number(count) or count<0 or count%1~=0
+            or type(done)~="boolean" or done~=(count>=need) then return false end
+        seen[item]=true
+        byDungeon["dungeon:"..dungeonKey(part[2])]=not done
+        if not done then pending=pending+1 end
+    end
+    byDungeon.pending=pending
+    return byDungeon
 end
 local tierWeight={[0]=.15,.30,.48,.65,.82,1,1.12,1.25,1.40,1.55,1.7}
 -- Blizzard Nov. 13/17 shared the specific quest-item drops with party members.
@@ -323,7 +390,10 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
         and db and db.VendorObjectives and db.VendorObjectives[q]
     local stock,shopping=shopFacts and {} or nil,shopFacts and {} or nil
     local shopTypes,shopUnits=0,0
-    for _,ob in ipairs(readObjectives(q,data,info.held,shopFacts)) do
+    local objectives,live=readObjectives(q,data,info.held,shopFacts)
+    local splitProgress
+    if info.held and info.status=="In log" then splitProgress=splitDungeonProgress(q,data,live) end
+    for _,ob in ipairs(objectives) do
         local kind,item,_,n,shopItem=unpack(ob)
         if kind==1 then
             someKills=true;kills=kills+n
@@ -362,7 +432,8 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     -- The first-time quest with the same name (#1707) still gives XP.
     if q==1878 then relative,apiXP=0,nil end
     return {kind=category,work=work,potential=relative,exactXP=positive(apiXP) and apiXP or nil,
-        lowRate=slowest,unknown=unknown>0,kills=kills,items=items,level=qLevel,vendorItems=shopTypes,vendorVisits=visits}
+        lowRate=slowest,unknown=unknown>0,kills=kills,items=items,level=qLevel,vendorItems=shopTypes,vendorVisits=visits,
+        journeySplitDungeonProgress=splitProgress}
 end
 -- Observed reward samples are not base XP. Prefer the exact quest at
 -- matching level; otherwise estimate only within a supported level band.

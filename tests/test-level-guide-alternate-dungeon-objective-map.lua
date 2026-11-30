@@ -252,8 +252,97 @@ local function openBrowse(m)
  end
  error("held dungeon quest not in Browse")
 end
+local mode=os.getenv("NQT_ALT_DUNGEON_MAP")
+local function checkSharedAreaXP()
+ local function assertRanks(primaryXP,otherXP,reason)
+  local all=areaButton("All areas");if all then click(all) end
+  local function verify(m,expected)
+   local card=rankedArea(m)
+   if expected==nil then assert(not card,"completed dungeon still recommended for #1740: "..maps[m].name);return end
+   local a=assert(card,"lost genuinely unfinished dungeon "..maps[m].name).item
+   assert(a.verified==expected and a.estimated==0,
+      ("%s independently promises %d verified XP; expected %d"):format(maps[m].name,a.verified or 0,expected))
+   assert(a.counts.objective==1 and a.counts.turn_in==0 and #a.rows==1)
+   local q=a.rows[1]
+   assert(q.id==ORB and q.action=="objective" and q.xp==expected and q.dungeonXP==reason)
+   assert(q.xpConfidence==(expected==0 and "none" or "verified"))
+   assert(a.unknownXP==0 and a.deferredDungeonXP==(reason and 1 or 0))
+   return a
+  end
+  verify(PRIMARY,primaryXP);verify(OTHER,otherXP)
+ end
+ local function row(item,n,need,done,text,alias)
+  return {type="item",itemID=item,itemId=alias,numFulfilled=n,numRequired=need,finished=done,text=text}
+ end
+ local function progress(a,b)
+  objectives[ORB]={a,b}
+  event("QUEST_LOG_UPDATE",ORB)
+ end
+ click(f.bestAreas)
+ assertRanks(0,0,"split")
+ -- Unambiguous native text also works when the generated objective API
+ -- returns counters and localized text but no itemID. Do not use ordinal.
+ C_Item={GetItemNameByID=function(item)
+  return item==6914 and "Bruchstück von Soran'ruk" or item==6915 and "Großes Bruchstück von Soran'ruk"
+ end}
+ local formerLocale=GetLocale
+ GetLocale=function()return "deDE" end
+ progress(row(nil,0,1,false,"Großes Bruchstück von Soran'ruk: 0/1"),
+          row(nil,2,3,false,"Bruchstück von Soran'ruk: 2/3"))
+ assertRanks(0,0,"split")
+ progress(row(nil,0,1,false,"Großes Bruchstück von Soran'ruk: 0/1"),
+          row(nil,3,3,true,"Bruchstück von Soran'ruk: 3/3"))
+ assertRanks(nil,2500,nil)
+ local target=openRanked(OTHER)
+ assert(target.chart==OTHER and target.map:IsShown())
+ clickMap(target.map,OTHER)
+ -- Stale Map closure must not open a now-finished objective chart.
+ local oldHandler=target.map.scripts.OnClick
+ objectives[ORB][1]=row(nil,1,1,true,"Großes Bruchstück von Soran'ruk: 1/1")
+ openToMap=nil;oldHandler(target.map,"LeftButton")
+ assert(not openToMap)
+ assertRanks(nil,nil,nil) -- both finished counters are not native readiness
+ GetLocale=formerLocale
+ C_Item=nil
+ -- A different completion order assigns the payout to the other region.
+ progress(row(6914,0,3,false),row(6915,1,1,true))
+ assertRanks(2500,nil,nil)
+ -- Progress loss is reversible and both real targets reappear.
+ progress(row(6914,0,3,false),row(6915,0,1,false))
+ assertRanks(0,0,"split")
+ -- Missing enumeration, wrong ID, wrong aliases and overlaid labels,
+ -- inconsistent counters, unknown locale, and protected state cannot
+ -- silently complete either region or multiply a reward.
+ local hidden={}
+ function issecretvalue(v)return v==hidden end
+ for _,v in ipairs({
+   {row(6914,3,3,true),row(6915,0,1,false,nil,6914)},
+   {row(6914,2,3,true),row(6915,0,1,false)},
+   {row(6914,3,3,hidden),row(6915,0,1,false)},
+   {row(99999,3,3,true),row(6915,0,1,false)},
+   {row(6914,3,3,true,"Large Soran'ruk Fragment: 1/1"),row(6915,0,1,false)},
+   {row(nil,3,3,true,"Unrecognized Fragment: 3/3"),row(6915,0,1,false)},
+   {row(6914,3,3,true),row(6914,3,3,true)},
+ }) do progress(v[1],v[2]);assertRanks(0,0,"unknown") end
+ objectives[ORB]=nil;event("QUEST_LOG_UPDATE",ORB);assertRanks(0,0,"unknown")
+ issecretvalue=nil
+ -- Exact native English text fallback when item metadata is cold.
+ progress(row(nil,3,3,true,"Soran'ruk Fragment: 3/3"),row(nil,0,1,false,"Large Soran'ruk Fragment: 0/1"))
+ assertRanks(nil,2500,nil)
+ -- Manual Browse never loses a true quest membership merely because it
+ -- isn't a useful remaining regional recommendation.
+ openBrowse(PRIMARY);clickMap(w.mapButton,PRIMARY)
+ openBrowse(OTHER);clickMap(w.mapButton,OTHER)
+ w.search:SetText("");click(w.batchTab)
+ local jump=areaButton("Journey");if jump then click(jump) end
+ progress(row(6914,0,3,false),row(6915,0,1,false))
+ assert(pin==own and native==224 and writes==0 and not AT.char.levelGuideBatchPilotRecords)
+ print("PASS native objective split XP: both, neither, one remaining, rollback, no chart or award guessed")
+end
 assert(not f.nextQuest and f.dungeon.caption:GetText()=="Dungeons: off")
 click(f.dungeon)
+if not mode or mode=="xp" then checkSharedAreaXP() end
+if mode=="xp" then return end
 assert(not f.nextQuest,"the outdoor recipient does not make an unfinished dungeon objective local")
 map,inInstance=PRIMARY,true;event("PLAYER_ENTERING_WORLD")
 assert(w.result.currentMap==PRIMARY and f.nextQuest==ORB and f.nextStatus=="objectives"
@@ -270,15 +359,13 @@ map,inInstance=1421,false;event("PLAYER_ENTERING_WORLD")
 map,inInstance=OTHER,true;event("PLAYER_ENTERING_WORLD")
 assert(w.result.currentMap==OTHER and f.nextQuest==ORB and f.nextStatus=="objectives"
  and not f.trackNext:IsShown() and records[guid]==record)
-local mode=os.getenv("NQT_ALT_DUNGEON_MAP")
 if mode=="ranked" then
  click(f.bestAreas)
  local r=openRanked(OTHER)
  assert(r.item.action=="objective" and r.chart==OTHER,"Ranked alternate opens the primary dungeon")
  clickMap(r.map,OTHER)
  click(areaButton("All areas"))
- r=openRanked(PRIMARY)
- clickMap(r.map,PRIMARY)
+ assert(not rankedArea(PRIMARY),"the already completed Blackfathom step should not remain ranked")
  click(areaButton("Journey"))
 elseif mode=="browse" then
  openBrowse(OTHER)

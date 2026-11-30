@@ -258,6 +258,16 @@ local function bestAreas(w,dungeons,onlyArea)
                             local row={}
                             for k,v in pairs(q) do row[k]=v end
                             if held then row.status=observed.ready and "Turn in" or "In log" end
+                            local split=q.journeySplitDungeonProgress
+                            if place.kind=="dungeon" and row.status=="In log" and split~=nil then
+                                if split and split[place.id]==false then return end
+                                if not split or split.pending~=1 then
+                                    -- A payout is not independently earned in
+                                    -- each necessary dungeon; keep its work/Map.
+                                    row.exactXP,row.estimatedXP,row.potential=nil,nil,0
+                                    row.dungeonXP=split and "split" or "unknown"
+                                end
+                            end
                             if pickup and source.id~=place.id and not q.journeyCarriedStartItem then row.offerPlaceName=safeTitle(source.name) end
                             quests[#quests+1]=row
                             sources[q.id]={quest=q,offerMap=source and source.map}
@@ -301,19 +311,21 @@ local function bestAreas(w,dungeons,onlyArea)
                 local rows=plan and plan.actions or {}
                 local byStatus={pick_up=0,objective=0,turn_in=0}
                 local mix={kill=0,collect=0,mixed=0,other=0}
-                local unknownXP=0
+                local unknownXP,deferredDungeonXP=0,0
                 for _,q in ipairs(rows) do
                     byStatus[q.action]=byStatus[q.action]+1
                     if q.action~="turn_in" then
                         local kind=mix[q.kindOfWork]~=nil and q.kindOfWork or "other"
                         mix[kind]=mix[kind]+1
                     end
-                    if q.xpConfidence=="none" then unknownXP=unknownXP+1 end
+                    if q.dungeonXP then deferredDungeonXP=deferredDungeonXP+1
+                    elseif q.xpConfidence=="none" then unknownXP=unknownXP+1 end
                 end
                 areas[#areas+1]={id=place.id,map=place.map,name=safeTitle(place.name) or ("Map "..place.map),kind=place.kind,
                     lo=place.rangeKnown and place.lo,hi=place.rangeKnown and place.hi,
                     score=plan and plan.score or 0,confirmed=#quests,rows=rows,counts=byStatus,mix=mix,leads=lead,
-                    verified=plan and plan.verifiedXP or 0,estimated=plan and plan.estimatedXP or 0,unknownXP=unknownXP,
+                    verified=plan and plan.verifiedXP or 0,estimated=plan and plan.estimatedXP or 0,
+                    unknownXP=unknownXP,deferredDungeonXP=deferredDungeonXP,
                     here=place.id==currentPlace,blocked=result and result.blocked or {},sources=sources}
             end
         end
@@ -1057,7 +1069,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local reason=item.blockedReason=="log_full" and " | Waiting for quest-log space"
                         or item.blockedReason=="capacity_unknown" and " | Quest-log space unknown"
                         or not item.actionable and " | Cannot verify action" or ""
-                    local xp=item.xpConfidence=="verified" and (" | %d XP"):format(item.xp)
+                    local xp=item.dungeonXP=="split" and " | XP requires both dungeons"
+                        or item.dungeonXP=="unknown" and " | Dungeon progress unverified"
+                        or item.xpConfidence=="verified" and (" | %d XP"):format(item.xp)
                         or item.xpConfidence=="estimate" and (" | %d estimated XP"):format(item.xp)
                         or (item.actionable and " | XP unknown" or "")
                     local record=selected.sources and selected.sources[item.id]
@@ -1076,6 +1090,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end
                     if item.estimated>0 then detail[#detail+1]=("%d est. XP"):format(item.estimated) end
                     if item.unknownXP>0 then detail[#detail+1]=("%d XP unknown"):format(item.unknownXP) end
+                    if item.deferredDungeonXP>0 then detail[#detail+1]=("%d multi-dungeon"):format(item.deferredDungeonXP) end
                     local kinds={}
                     for _,kind in ipairs({"kill","collect","mixed","other"}) do
                         if item.mix[kind]>0 then kinds[#kinds+1]=item.mix[kind].." "..kind end
