@@ -1,6 +1,6 @@
 local AT={char={}}
 C_Map={}
-local env={}
+local env,fonts={},{}
 local function object()
  local obj={shown=true,scripts={},events={},texture=nil}
  for _,k in ipairs({"SetSize","SetPoint","SetAllPoints","SetColorTexture","SetTexCoord","SetJustifyH",
@@ -55,7 +55,12 @@ local function object()
  function obj:SetShown(v) self.shown=v end
  function obj:SetTexture(t) self.texture=t end
  function obj:CreateTexture() return object() end
- function obj:CreateFontString() return object() end
+ function obj:CreateFontString()
+  local font=object()
+  font.parent=self
+  fonts[#fonts+1]=font
+  return font
+ end
  function obj:SetText(t) self.text=t;if self.scripts.OnTextChanged then self.scripts.OnTextChanged() end end
  function obj:GetText() return self.text or "" end
  function obj:SetScript(k,fn) self.scripts[k]=fn end
@@ -563,3 +568,113 @@ held={};event("QUEST_TURNED_IN",A)
 assert(row(A).info.status=="turned_in" and not f.nextQuest and not find(w.result,A) and plan()==unchanged)
 assert(nativeWrites==0 and waypointWrites==0 and pin==outboundPin)
 print("PASS genuine #1469 native progress/reward promotion across charts, planned ready XP once, standalone route/pin unchanged and stale proof expires")
+
+-- This real delivery starts at the Tanaris gravestone and goes to Linken
+-- in Un'Goro. The user can open Journey for the first time while still in
+-- Tanaris. No local NPC or map offer is needed for this actually held work.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5631",1446,52
+local SWORD,LOCAL,OTHER_FINISH=3914,8366,5150
+local turnDone={}
+QuestFrameProgressPanel,QuestFrameRewardPanel=nil,nil
+UnitExists=function()return false end
+C_QuestLog.GetQuestUiMapID=function(q)return (q==SWORD or q==OTHER_FINISH) and 1449 or 1446 end
+C_QuestLog.IsQuestFlaggedCompleted=function(q)
+ return turnDone[q]==true or q~=SWORD and q~=LOCAL and q~=OTHER_FINISH
+end
+C_QuestLog.ReadyForTurnIn=function(q)
+ for _,r in ipairs(held) do if r.questID==q then return r.isComplete==1 end end
+ return false
+end
+C_QuestLog.IsComplete=C_QuestLog.ReadyForTurnIn
+offers,objectives={},{}
+native=0
+pin={uiMapID=1446,position={GetXY=function()return .51,.34 end}}
+local myTanarisPin=pin
+local expected=assert(AT.ForeverVerifiedEndpointReferences[SWORD][1])
+assert(expected[1]==1449 and expected[5]==8737 and expected[7]=="Linken")
+rewards[SWORD]=4750
+held={rowInfo(SWORD,1)}
+available=1 -- a held turn-in requires no new log slot
+open();flush()
+local outside,previousPlace=find(w.result,SWORD)
+assert(outside and outside.held and outside.status=="Turn in" and previousPlace.map==1449)
+local m,x,y=AT.GetReadyQuestTurnInPoint(SWORD,1446)
+assert(m==1449 and x==expected[2] and y==expected[3],"real standalone destination must be available")
+assert(f.nextQuest==SWORD and f.nextStatus=="turn_in" and f.mapNext:IsShown() and not f.trackNext:IsShown(),
+ "cold Tanaris Journey has no next action for this exact held Un'Goro delivery despite a verified destination")
+local function guideLine(offset)
+ for _,font in ipairs(fonts) do
+  if font.parent==f and font.point and font.point[1]=="TOPLEFT" and font.point[3]==offset then return font:GetText() end
+ end
+ error("expected live Journey text")
+end
+assert(guideLine(-61):find("Next area:",1,true)
+ and guideLine(-79):find("Turn in to Linken in Un'Goro Crater.",1,true))
+openToMap=nil
+local reads=mapQueries
+click(f.mapNext)
+assert(openToMap==1449 and mapQueries-reads==queries and not plan()
+ and pin==myTanarisPin and nativeWrites==0 and waypointWrites==0,
+ "the handoff opens only the verified adjoining chart, without a save, track or pin")
+reads=mapQueries
+event("USER_WAYPOINT_UPDATED");event("SUPER_TRACKING_CHANGED")
+assert(mapQueries==reads,"handoff renderer must not scan quest maps on navigation-only refreshes")
+local nativeTurnIn=AT.GetReadyQuestTurnInPoint
+AT.GetReadyQuestTurnInPoint=function(q,...)
+ if q==SWORD then return 1446,.51,.34,"Linken",true,true end
+ return nativeTurnIn(q,...)
+end
+event("QUEST_LOG_UPDATE")
+assert(not f.nextQuest and not f.mapNext:IsShown(),"a matching name on a conflicting chart is not a proven hand-in")
+AT.GetReadyQuestTurnInPoint=nativeTurnIn
+local outdoors=IsInInstance
+function IsInInstance()return true,"party" end
+event("PLAYER_ENTERING_WORLD")
+assert(not f.nextQuest and not f.mapNext:IsShown(),"no suggested outdoor transfer when instance state forbids it")
+IsInInstance=outdoors
+event("PLAYER_ENTERING_WORLD")
+assert(f.nextQuest==SWORD)
+held[1].isComplete=false
+w.scripts.OnEvent(w,"QUEST_LOG_UPDATE")
+openToMap=nil
+click(f.mapNext);flush()
+assert(not openToMap and not f.nextQuest and not f.mapNext:IsShown(),
+ "a previously ready row cannot open a different phase after the authoritative log changes")
+held={rowInfo(SWORD,1),rowInfo(OTHER_FINISH,1)}
+event("QUEST_LOG_UPDATE")
+assert(AT.GetReadyQuestTurnInPoint(OTHER_FINISH,1446)==1449)
+assert(not f.nextQuest and not f.mapNext:IsShown(),"two independent unfinished hand-ins cannot be chosen arbitrarily")
+-- The same journey can perform genuine local work first, then show the
+-- held adjacent destination without enrolling it into the saved local plan.
+available=25
+held={rowInfo(LOCAL,1),rowInfo(SWORD,1)}
+event("QUEST_LOG_UPDATE")
+assert(f.nextQuest==LOCAL and f.nextStatus=="turn_in")
+click(f.start)
+local tanarisBatch=assert(plan())
+assert(tanarisBatch.map==1446 and tanarisBatch.ids[1]==LOCAL and not row(SWORD))
+held={rowInfo(SWORD,1)};turnDone[LOCAL]=true
+event("QUEST_TURNED_IN",LOCAL)
+assert(f.nextQuest==SWORD and f.nextStatus=="turn_in" and row(LOCAL).info.status=="turned_in"
+ and not row(SWORD) and plan()==tanarisBatch and f.mapNext:IsShown() and not f.trackNext:IsShown())
+map=1449;event("ZONE_CHANGED_NEW_AREA")
+assert(f.nextQuest==SWORD and f.nextStatus=="turn_in" and not row(SWORD) and plan()==tanarisBatch
+ and f.mapNext:IsShown() and not f.trackNext:IsShown(),
+ "arrival must retain the same verified hand-in without auto-enrolling it")
+QuestFrameProgressPanel={IsVisible=function()return true end}
+QuestFrameCompleteButton={IsVisible=function()return true end}
+UnitExists=function(unit)return unit=="questnpc"end
+UnitIsPlayer=function(unit)return false end
+UnitName=function(unit)if unit=="questnpc" then return "Linken" end end
+GetQuestID=function()return SWORD end
+IsQuestCompletable=function()return true end
+event("QUEST_PROGRESS",SWORD)
+assert(f.nextQuest==SWORD and f.heldHandoff.actor=="Linken" and plan()==tanarisBatch and guideLine(-61):find("Here now:",1,true))
+openToMap=nil;click(f.mapNext)
+assert(openToMap==1449 and pin==myTanarisPin and nativeWrites==0 and waypointWrites==0)
+held={};turnDone[SWORD]=true
+event("QUEST_TURNED_IN",SWORD)
+assert(not f.nextQuest and not f.mapNext:IsShown() and plan()==tanarisBatch
+ and pin==myTanarisPin and nativeWrites==0 and waypointWrites==0)
+print("PASS exact Linken handoff Tanaris to Un'Goro: cold/full log, stale and competing guards, local priority, arrival and genuine turn-in without ownership changes")

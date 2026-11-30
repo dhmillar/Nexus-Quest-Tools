@@ -2072,6 +2072,40 @@ end
 -- supply the chart of their independently verified offer; it may differ
 -- from both the ranked area and the catalog's original giver location.
 local function noRankedPOIs() end
+function AT.GetLevelGuideReadyHandoff(q,origin,snapshot)
+    if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in"
+        or not positive(origin) or safe(IsInInstance)==true then return end
+    if q.journeyDialogActor then
+        if q.journeyTurnInMap==origin and outdoor(origin)==origin and validName(q.journeyDialogActor) then
+            return origin,q.journeyDialogActor
+        end
+        return
+    end
+    -- A handoff needs a verified recipient and outdoor chart, never the
+    -- previous objective zone or a generic waypoint. Consume only POIs
+    -- already read by the census, not another map or walking search.
+    local m,x,y,exact,recipient=readyJourneyReference(q.id,origin,snapshot and snapshot.capturedPOIs or noRankedPOIs)
+    if not (positive(m) and outdoor(m)==m and validName(recipient)) then return end
+    if exact and validPoint(x,y) then return m,recipient end
+    -- An independently verified stationary recipient can give a chart
+    -- even when no native pin is loaded. Never return its reference XY.
+    local faction=safe(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side then return end
+    local npc
+    local function corroborate(pack)
+        for _,r in ipairs(pack and pack[q.id] or {}) do
+            if r[6]==0 or r[6]==side then
+                if r[1]~=m or r[4]~=1 or not positive(r[5]) or r[7]~=recipient
+                    or npc and npc~=r[5] then return false end
+                npc=r[5]
+            end
+        end
+        return true
+    end
+    if corroborate(AT.ForeverVerifiedEndpointReferences) and corroborate(AT.ForeverSupplementalTurnInReferences)
+        and npc then return m,recipient end
+end
 function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot)
     if type(q)~="table" or not positive(q.id) or not q.confirmed then return end
     if status=="pick_up" then

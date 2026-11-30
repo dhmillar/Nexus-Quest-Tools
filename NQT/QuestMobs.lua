@@ -117,6 +117,12 @@ local function nearbyObservedVendor(qid,item)
     end
 end
 local missingVendorComponents
+-- Forever 71139 quest 96873 explicitly names the disenchant reagent and result.
+function AT.GetQuestObjectiveAcquisitionHint(qid,item)
+    if english() and qid==96873 and item==247884 then
+        return "Disenchant Hexed Pendant",275724
+    end
+end
 function AT.GetQuestObjectiveVendor(qid,item)
     local locale=GetLocale and GetLocale()
     if locale~="enUS" and locale~="enGB" or not pos(qid) or not pos(item) then return end

@@ -509,6 +509,38 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local observed=facts(qid,source,w.result,true)
         if observed.held==false and observed.turnedIn==false and observed.eligible==true then return q,kind,actor end
     end
+    local handoffCensus,handoffChoices
+    local function availableHandoff(by,map,session)
+        if not id(map) or session and not session.active then return end
+        if handoffCensus~=w.result then
+            handoffCensus,handoffChoices=w.result,{}
+            for qid,source in pairs(by) do
+                local q=source.q
+                if q.confirmed and q.held and q.status=="Turn in" and source.place.kind=="zone" then
+                    local observed=facts(qid,source,w.result,false)
+                    if observed.ready==true and observed.turnedIn==false and observed.eligible~=false then
+                        local target,actor=read(AT.GetLevelGuideReadyHandoff,q,map,w.result)
+                        local info=id(target) and read(C_Map and C_Map.GetMapInfo,target)
+                        local area=type(info)=="table" and safeTitle(info.name)
+                        actor=safeTitle(actor)
+                        if id(target) and actor and area then
+                            handoffChoices[#handoffChoices+1]={quest=q,map=target,from=map,actor=actor,area=area}
+                        end
+                    end
+                end
+            end
+        end
+        local choice
+        for _,item in ipairs(handoffChoices or {}) do
+            if not session or not session.record.skipped[item.quest.id] then
+                -- A single proven hand-in can start or resume a route
+                -- preview. Multiple destinations are not auto-ranked here.
+                if choice then return end
+                choice=item
+            end
+        end
+        return choice
+    end
     local function track(qid)
         local m,key=resolve()
         if not m or not key or not id(qid) then return end
@@ -632,12 +664,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.areaPicker:Show();frame:Update()
     end)
     frame.trackNext=theme.button(frame,"Track next",95,22,0,0,function()
-        if not frame.localOfferPreview and frame.nextQuest then track(frame.nextQuest) end
+        if not frame.localOfferPreview and not frame.heldHandoff and frame.nextQuest then track(frame.nextQuest) end
     end)
     frame.trackNext:ClearAllPoints();frame.trackNext:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
     frame.mapNext=theme.button(frame,"View map",88,22,0,0,function()
         local q=frame.nextRecord
-        if q and frame.localOfferPreview then
+        local expected=frame.heldHandoff
+        if q and expected then
+            local fresh
+            if refreshEvidence() then
+                local map,by=inputs(current)
+                if map==expected.from then fresh=availableHandoff(by,map,current) end
+            end
+            if fresh and fresh.quest.id==q.id and fresh.map==expected.map and fresh.actor==expected.actor
+                and read(AT.ViewLevelGuideJourneyStep,fresh.quest,"turn_in",fresh.map)==true then
+                notice=nil
+            else notice="That hand-in is no longer verified." end
+            frame:Update()
+        elseif q and frame.localOfferPreview then
             -- This preview was never added to the Journey. An explicit Map
             -- still needs this exact eligible NPC offer, not its stale
             -- dialog record or a subsequently carried starter for this ID.
@@ -897,7 +941,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             +(quantities.prerequisite or 0)+(quantities.waiting_for_space or 0)+(quantities.capacity_unknown or 0)
         if blocked>0 then overview:SetText(overview:GetText()..(" | %d blocked or unverified"):format(blocked)) end
         local nextTitle=nextQuest and (by[nextQuest] and safeTitle(by[nextQuest].q.name) or safeTitle(read(C_QuestLog and C_QuestLog.GetTitleForQuestID,nextQuest)) or "Quest #"..nextQuest)
-        frame.localOfferPreview,frame.localOfferKind=nil,nil
+        frame.localOfferPreview,frame.localOfferKind,frame.heldHandoff=nil,nil,nil
         if current and snap and snap.active and id(map) and outsideVerified and env.logFull==false
             and not (nextQuest and by[nextQuest] and by[nextQuest].localAction) then
             local localQuest,kind,actor=verifiedLocalPreview(outsideVerified.id,by)
@@ -913,8 +957,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 nextDetail=(action and action.." " or "").."Rebuild journey to add it."
             end
         end
+        if not nextQuest and (not current or snap and snap.active) then
+            local transfer=availableHandoff(by,map,current)
+            if transfer then
+                local q=transfer.quest
+                frame.heldHandoff=transfer
+                nextQuest,nextTitle,nextStatus,nextState=q.id,safeTitle(q.name),"Turn in",nil
+                frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,q,"turn_in"
+                nextDetail="Turn in to "..transfer.actor.." in "..transfer.area.."."
+            end
+        end
         local newWork=outsideHeld or outsidePickup and env.logFull==false
-        nextLine:SetText(nextTitle and (frame.localOfferPreview and "Here now: " or "Next Action: ")..(nextStatus or "Review").." - "..nextTitle
+        local prefix=frame.heldHandoff and (frame.heldHandoff.map==map and "Here now: " or "Next area: ")
+            or frame.localOfferPreview and "Here now: " or "Next Action: "
+        nextLine:SetText(nextTitle and prefix..(nextStatus or "Review").." - "..nextTitle
             or snap and not snap.active and "Resume to check current objectives and turn-ins."
             or newWork and "New local quests found. Choose Rebuild journey."
             or outsidePickup and env.logFull==true and "Free a quest-log slot, then choose Rebuild journey."
@@ -932,7 +988,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.mapNext:SetShown(not showTrack and frame.nextRecord~=nil and not nextFromBag)
         frame.browseCurrent:SetShown(nextQuest==nil and id(map))
         frame.trackNext.caption:SetText(nextState=="active" and "Focused" or "Track next")
-        hint:SetText(not m and "Journey is unavailable." or notice or anchored and map~=anchored and
+        hint:SetText(not m and "Journey is unavailable." or notice
+            or frame.heldHandoff and "Map previews the hand-in without changing your tracking."
+            or anchored and map~=anchored and
             "Location changed. Rebuild explicitly to plan here; the current plan stays saved."
             or nextFromBag and "No route needed for an item in your bags."
             or nextTitle and nextState=="waypoint" and "Your map pin has priority; the guide will not replace it."

@@ -9940,3 +9940,21 @@ db.Q1WitnessOrigins=db.Q1WitnessOrigins or {}
 db.Q1WitnessOrigins[194655]=db.Q1WitnessOrigins[194655] or {}
 table.insert(db.Q1WitnessOrigins[194655],{1447,4172.4,-5276.7,114.65227508544922,4167.164179104478,-5273.631840796021,{{4171.875,-5276.041666666668},{4169.791666666666,-5276.041666666668},{4167.708333333334,-5276.041666666668},{4167.708333333334,-5273.958333333332}},nil,"Horde"})
 end
+
+-- Strict 71139, one Desolace exact native waypoint pairs, no chart expansion.
+do
+ local _,AT=...
+ local d=AT.NQTDB.MapPinDryLinks and AT.NQTDB.MapPinDryLinks[1]
+ if d and d.build=='71139' and d.charts[1443] then
+  table.insert(d.rows,{-211,365,-210,364,{{-1676.041666667,2909.375000000},{-1673.958333333,2907.291666667},{-1671.875000000,2905.208333333},{-1669.791666667,2903.125000000},{-1667.708333333,2901.041666667}},nil,{10799,5422},{{-211,365,-211,365},{-210,364,-210,364}},"exact-pair",nil,{1443,{{-1675.6218905472638,2909.452736318408,-1667.6616915422885,2901.492537313433}}}})
+ end
+end
+
+do
+-- Exact 71139 verified flat reciprocal dry player origin connectors, Darkshore Buzzbox 827 #983.
+-- Original player observations: Efficient Games (https://efficient.games), CC BY 4.0.
+local _,AT=...;local db=AT.NQTDB
+db.Q1WitnessOrigins=db.Q1WitnessOrigins or {}
+db.Q1WitnessOrigins[1967]=db.Q1WitnessOrigins[1967] or {}
+table.insert(db.Q1WitnessOrigins[1967],{1439,6926.5,444,4.728428363800049,6921.393034825871,441.79104477611946,{{6926.041666666668,444.7916666666679},{6926.041666666668,442.7083333333321},{6923.958333333334,442.7083333333321},{6921.875,442.7083333333321}},nil,"Alliance"})
+end

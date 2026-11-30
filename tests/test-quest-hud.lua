@@ -648,6 +648,39 @@ do
     print("PASS exact named object loot sources on matching Rank Quest rows without percentages")
 end
 do
+    local q,item=96873,247884
+    local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local previous=AT.GetQuestObjectiveAcquisitionHint
+    local resolved={}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",resolved) end
+    GetLocale=function()return "enUS" end
+    AT.GetQuestObjectiveAcquisitionHint=resolved.GetQuestObjectiveAcquisitionHint
+    entries[5]={questID=q,title="A Pain in the Neck"};dest[q]=1
+    local done=false
+    C_QuestLog.GetQuestObjectives=function(id)
+        if id==q then return {{type="item",objectiveID=474447,itemID=item,numRequired=3,finished=done,text="Luminous Residue: 0/3"}} end
+        return orig(id)
+    end
+    AT.RefreshQuestHUD()
+    local row=assert(find("A Pain in the Neck"))
+    local label=row.objectives[1].text
+    assert(label:find("Disenchant Hexed Pendant",1,true),"Native acquisition not shown on held objective")
+    assert(not label:find("%%"))
+    local hint,reagent=resolved.GetQuestObjectiveAcquisitionHint(q,item)
+    assert(hint=="Disenchant Hexed Pendant" and reagent==275724)
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,275724) and not resolved.GetQuestObjectiveAcquisitionHint(585,item))
+    local icons=row.objectiveMobIcons or {}
+    assert(not (icons[1] and icons[1].shown))
+    done=true;AT.RefreshQuestHUD();assert(not row.objectives[1].text:find("Disenchant",1,true))
+    GetLocale=function()return "deDE" end
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,item))
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,d
+    AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.RefreshQuestHUD()
+    print("PASS exact Luminous Residue hints to disenchant the pendant and never targets a corpse")
+end
+
+do
     local q,item=86616,279225
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
     local drop,display,object,target=AT.GetQuestDropMobNames,AT.GetQuestMobDisplayID,AT.GetQuestLootObjectName,AT.SetQuestMobTarget

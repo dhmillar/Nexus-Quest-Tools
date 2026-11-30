@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.565 - 2026-11-30
+
+- Show a sole verified ready handoff on its actual chart, including Linken in UnGoro; restore Desolace pin and Darkshore Buzzbox routes; fix transient MapWise clipping; add Valanaar Mining and Blacksmithing and the matching Luminous Residue acquisition hint.
+
 ## 1.5.564 - 2026-11-30
 
 - Restore verified Azshara coastal pin routes and Blackmaw Pouches hand-in routes; preserve solved tracks when map projection data is unreadable; add Gadgetzan Engineering and both Deadliest Catch target bindings; keep verified trophy piles from displaying a kill-drop rate.

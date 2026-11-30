@@ -487,6 +487,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         if finite(l) and finite(t) and finite(right) and finite(b) and right>l and b>t then
             viewBounds={l,right,t,b}
             if finite(scale) and scale>0 then artScale=math.max(1,scale) end
+        elseif type(m.Viewport)=="function" then
+            -- Active MapWise view is measurable only with a readable viewport;
+            -- a transient or empty rectangle does not expose the full canvas.
+            AT.HideWorldQuestRoute()
+            return
         end
     else
         local art=stitch and call(stitch.ArtTopLevel)

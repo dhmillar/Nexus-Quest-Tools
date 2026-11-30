@@ -1908,7 +1908,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 if not findNpc then vendor,npc,display=call(AT.GetQuestObjectiveVendor,row.id,item) end
                 local captureNames,captureIDs
                 if item and not done then captureNames,captureIDs=call(AT.GetQuestCaptureCombatSources,row.id,item) end
-                if not captureNames and not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
+                local acquisition=not done and call(AT.GetQuestObjectiveAcquisitionHint,row.id,item)
+                if not acquisition and not captureNames and not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
                     label=label..objectiveDropSuffix(row.id,item)
                 end
                 local bullet=done and not theme.minimal and "|cff8bd1a2+|r " or ""
@@ -1926,6 +1927,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                     end
                 elseif findNpc then addObjectiveWithNPC(label,findNpc,findId,findDisplay,nil,done,objectiveIndex,objectiveAction)
                 elseif kill then addObjectiveWithMobs(bullet..label,{kill},done,nil,killNpc)
+                elseif acquisition then add(bullet..label.."  |cff9bd6d4"..acquisition.."|r",0)
                 elseif names and #names>0 then
                     -- A sourced collection can have both a clickable creature and a real world object.
                     local object=not done and call(AT.GetQuestLootObjectName,row.id,item)
