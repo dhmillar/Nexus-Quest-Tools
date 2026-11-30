@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.541 - 2026-11-30
+
+- Restore an exact Felwood to Winterspring map-pin link and add the verified Crimson Hammersmith portrait.
+
 ## 1.5.540 - 2026-11-30
 
 - Keep Journey pickup tracking cleared after native acceptance; restore a Badlands route, three capture portraits and two Darnassus service locations.

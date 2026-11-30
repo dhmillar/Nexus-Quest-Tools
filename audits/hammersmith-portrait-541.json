@@ -1,0 +1,9 @@
+{
+ "baseline":"f9e0ab4 v1.5.539",
+ "cohort":"All ten quest/item/NPC rows with existing known-name drops but missing display in the legacy blueprint subsection for Sweet Serenity, Components of Importance and More Components of Importance; 5 unique NPC IDs.",
+ "result":{"target_bindings_unchanged":10,"usable_art_before":0,"usable_art_after":2,"blocked_actor_ids":[9448,7071,7072,7075]},
+ "scope":[5305,8869],
+ "current_observation":{"license":"CC BY 4.0","source":"https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139/creature_details.enUS.json","publisher":"Efficient Games","npc":11120,"name":"Crimson Hammersmith","current_sources":2,"questItem":13351,"displayIdsAllPositiveEqual":[10637,10638,10639,10640],"chosenRepresentative":10637},
+ "corroboration":"https://www.wowhead.com/forever/quest=5305/sweet-serenity",
+ "notes":["No Classic render/watched model substitutions for the eight rows without exact Forever build display evidence. Current local creature detail is missing IDs 9448, 7071, 7072, and 7075 across 71037, 71091, and 71139.","The legacy quest 8869 is a production-only catalog row, not independently established as offered. The added art appears if held and queried, not a new availability or recommendation.","Model weights are render variants, not loot evidence. Numeric drop-rate tables unchanged."]
+}

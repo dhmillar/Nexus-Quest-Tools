@@ -11115,3 +11115,8 @@ AT.QuestMobData.creatures[7899]=AT.QuestMobData.creatures[7899] or {"Treasure Hu
 -- Representative skins from the exact individual actor's positive Forever 71139 display variants.
 AT.QuestMobData.creatures[7901]=AT.QuestMobData.creatures[7901] or {"Treasure Hunting Swashbuckler",0,0,"",6963}
 AT.QuestMobData.creatures[7902]=AT.QuestMobData.creatures[7902] or {"Treasure Hunting Buccaneer",0,0,"",6957}
+-- Crimson Hammersmith #11120: representative of exact positive 71139 native displays 10637-10640.
+-- Efficient Games (CC BY 4.0), https://efficient.games | https://creativecommons.org/licenses/by/4.0/
+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139/creature_details.enUS.json
+-- This adds the portrait only; does not replace loot sources or probabilities.
+AT.QuestMobData.creatures[11120]=AT.QuestMobData.creatures[11120] or {"Crimson Hammersmith",0,0,"",10637}

@@ -1211,14 +1211,54 @@ end
 
 
 
+-- A signed exact pin scope uses either one chart or an ordered chart pair.
+-- Coordinates remain bound to their corresponding chart when reversed.
+local function matchesPinWitness(r,D,from,to,side)
+    local scope=r[11]
+    if type(scope)~="table" or type(scope[2])~="table" or r[9]~="exact-pair"
+        or (r[6] and r[6]~=side) then return false end
+    local a,b=scope[1],scope[1]
+    if type(a)=="table" then a,b=a[1],a[2] end
+    if not (finite(a) and finite(b)) then return false end
+    local forward=from.map==a and to.map==b
+    local reverse=from.map==b and to.map==a
+    if not (forward or reverse) then return false end
+    local w,x,y=project(from)
+    local W,X,Y=project(to)
+    if w~=D.world or W~=D.world then return false end
+    local function exact(u,v,A,B) return (u-A)^2+(v-B)^2<.02^2 end
+    for _,pair in ipairs(scope[2]) do
+        if type(pair)=="table" then
+            local u,v,U,V=unpack(pair)
+            if finite(u) and finite(v) and finite(U) and finite(V)
+                and ((forward and exact(x,y,u,v) and exact(X,Y,U,V))
+                or (reverse and exact(x,y,U,V) and exact(X,Y,u,v))) then return true end
+        end
+    end
+    return false
+end
+
 function api.WalkPinnedPath(owner,from,to,callback,onWork)
     local D=data(from)
     local db=AT.NQTDB and AT.NQTDB.MapPinDryLinks
     local domain=D and db and db[D.world]
     local _,build=call(GetBuildInfo)
-    local domainOK=domain and type(domain.charts)=="table" and from and to
-        and domain.charts[from.map] and domain.charts[to.map] and domain.build==build
+    local worldProof=domain and type(domain.charts)=="table" and from and to and domain.build==build
         and D.navigationBuild==tonumber(build) and D.cells==67 and D.endpointFlags2
+    local domainOK=worldProof and domain.charts[from.map] and domain.charts[to.map]
+    local scopedDomainRow
+    -- An unlisted chart can enter only through one exact two-chart witness.
+    -- Its proof never exposes any of the world's other map-pin overlay rows.
+    if worldProof and not domainOK and from.map~=to.map and (domain.charts[from.map] or domain.charts[to.map]) then
+        local side=playerSide()
+        for _,r in ipairs(domain.rows or {}) do
+            if matchesPinWitness(r,D,from,to,side) then
+                scopedDomainRow=r
+                domainOK=true
+                break
+            end
+        end
+    end
     local allowReverse
     local byWorld=AT.NQTDB and AT.NQTDB.MapPinReverseSearch
     local config=D and byWorld and byWorld[D.world]
@@ -1384,33 +1424,13 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
                 and (px-wx)^2+(py-wy)^2<.05^2 and abs(pz-origin[6])<=.8
             if extension then extension=e[3] end
         end
-        -- Optional exact coordinates only narrow a certified link. They
-        -- never bypass the existing faction, floor, component or guard checks.
-        local pinScope=r[11]
-        local matchesPinScope=pinScope==nil
-        if type(pinScope)=="table" and r[9]=="exact-pair" and (not r[6] or r[6]==side)
-            and from.map==pinScope[1] and to.map==pinScope[1] and type(pinScope[2])=="table" then
-            local w,u,v=project(from)
-            local W,U,V=project(to)
-            if w==D.world and W==D.world and finite(u) and finite(v) and finite(U) and finite(V) then
-                local function exact(x,y,a,b) return (x-a)^2+(y-b)^2<.02^2 end
-                for _,pair in ipairs(pinScope[2]) do
-                    if type(pair)=="table" then
-                        local a,b,A,B=unpack(pair)
-                        if finite(a) and finite(b) and finite(A) and finite(B)
-                            and ((exact(u,v,a,b) and exact(U,V,A,B)) or (exact(u,v,A,B) and exact(U,V,a,b))) then
-                            matchesPinScope=true;break
-                        end
-                    end
-                end
-            end
-        end
+        local matchesPinScope=r[11]==nil or matchesPinWitness(r,D,from,to,side)
         local region=r[8]
         local function applies(box,a,b,group)
             return inScope(box,a,b) and (startGroup~=group or inScope(box,sx,sy) or extension==group)
                 and (goalGroup~=group or inScope(box,tx,ty) or extension==group)
         end
-        if matchesPinScope and g and g[1]~=g[2] and (not r[6] or r[6]==side)
+        if (not scopedDomainRow or r==scopedDomainRow) and matchesPinScope and g and g[1]~=g[2] and (not r[6] or r[6]==side)
             and (r[9]~="exact-pair" or (startGroup==g[1] and goalGroup==g[2]) or (startGroup==g[2] and goalGroup==g[1]))
             and (not region or type(region)=="table" and applies(region[1],x,y,g[1]) and applies(region[2],X,Y,g[2]))
             and proofCell(x,y,g[1]) and proofCell(X,Y,g[2])
