@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.552 - 2026-11-30
+
+- Keep a verified local quest offer visible when the native Accept detail replaces the NPC list, without assuming map position or accepting it.
+
 ## 1.5.551 - 2026-11-30
 
 - Keep separate Ironforge wool donations visible while reserving actual bag materials, and add four verified collection target portraits.

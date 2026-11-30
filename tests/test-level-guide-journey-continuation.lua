@@ -296,3 +296,108 @@ assert(not j.nextQuest and not j.start:IsShown() and not AT.char.levelGuideBatch
  "verified history does not make a wrong-faction map offer eligible")
 noWrites()
 print("PASS actual Farholde 95603→95613→95615 midway first-open, saved preview, resume, strict early-offer rejection, authentic no-Rebuild follow-up, cold and faction guards")
+-- A cold map can have no start POI. Selecting a real NPC's offered quest
+-- replaces Greeting/Gossip with native Accept detail before any acceptance.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5504",1429,4
+held,offers,objectives={},{},{}
+rewards[A]=35
+function UnitFactionGroup()return "Alliance"end
+function UnitRace()return "Human","Human",1 end
+local detailVisible,acceptVisible,npcPresent,fromPlayer,gossipShown=false,false,false,false,false
+local detailID,detailActor=A,"Marshal McBride"
+local detailReads=0
+QuestFrameDetailPanel={IsVisible=function()return detailVisible end}
+QuestFrameAcceptButton={IsVisible=function()return acceptVisible end,IsEnabled=function()return false end}
+function GetQuestID()detailReads=detailReads+1;return detailID end
+function GetTitleText()return AT.ForeverLevelGuideQuests[A][9]end
+function UnitExists(unit)return unit=="questnpc" and npcPresent end
+function UnitIsPlayer(unit)if unit=="questnpc" then return fromPlayer end end
+function UnitName(unit)
+ if unit=="questnpc" and npcPresent or unit=="npc" and gossipShown then return detailActor end
+end
+GossipFrame={IsShown=function()return gossipShown end}
+C_GossipInfo={GetAvailableQuests=function()
+ return {{questID=A,questLevel=4,title=AT.ForeverLevelGuideQuests[A][9],isIgnored=false,isTrivial=false}}
+end}
+C_QuestLog.GetAllCompletedQuestIDs=function()return {} end
+C_QuestLog.IsQuestFlaggedCompleted=function(id)return id~=A end
+local disabled
+C_QuestLog.IsQuestDisabledForSession=function(q)return q==A and disabled==true end
+local function currentInfo(id)
+ for _,p in ipairs(w.result.places) do
+  if p.id=="zone:1429" then
+   for _,q in ipairs(p.quests) do if q.id==id then return q end end
+  end
+ end
+end
+local function notAnOffer()
+ local q=currentInfo(A)
+ assert(not q or q.status~="Pick up","stale, accepted, shared, hidden or blocked detail cannot promote a new offer")
+end
+open();flush()
+assert(not j.nextQuest and not j.start:IsShown() and detailReads==0)
+notAnOffer()
+gossipShown=true;event("GOSSIP_SHOW")
+assert(j.nextQuest==A and row(A).info.status=="pick_up",
+ "existing real NPC gossip should already be an actionable offer")
+gossipShown=false
+detailVisible,acceptVisible,npcPresent=true,true,true
+-- Blizzard's explicit Accept button can be temporarily disabled simply
+-- during the description fade. Visibility with a live quest NPC is evidence.
+local scansBefore=mapQueries
+w.scripts.OnEvent(w,"QUEST_DETAIL",A)
+w.scripts.OnEvent(w,"GOSSIP_CLOSED")
+flush()
+assert(row(A) and row(A).info.status=="pick_up" and j.nextQuest==A,
+ "visible native Accept detail lost a genuine local quest after closing gossip: "..getLine())
+assert(j.start:IsShown() and j.mapNext:IsShown() and not j.trackNext:IsShown())
+assert(mapQueries-scansBefore>0 and mapQueries-scansBefore<60 and detailReads==1,
+ "coalesced native details and gossip closure should still do one bounded guide census")
+local shown=assert(currentInfo(A))
+assert(shown.journeyOffers["zone:1429"]=="detail" and shown.giver.name=="Marshal McBride"
+ and shown.journeyOfferMap==1429 and not shown.giver.map and not shown.giver.x,
+ "the native NPC name and local chart must not create exact position/route proof")
+local picker=j.areaPicker
+button(j.bestAreas)
+local areaReward
+for _,r in ipairs(picker.rows) do
+ if r:IsShown() and r.item and r.item.id=="zone:1429" then areaReward=r.item end
+end
+assert(areaReward and areaReward.verified==35 and areaReward.counts.pick_up==1,
+ "genuine native detail must contribute its measured current reward once")
+for _,b in ipairs(frames) do
+ if b.parent==picker and b.caption and b.caption:GetText()=="Journey" and b:IsShown() then button(b);break end
+end
+-- Contradictory cached coordinates from a different actor on this very map
+-- must not replace the person whose native detail is currently open.
+offers[1429]={{questID=A,isQuestStart=true,startMapID=1429,x=.18,y=.28,questGiverName="Other Actor"}}
+event("QUEST_POI_UPDATE")
+shown=assert(currentInfo(A))
+assert(shown.giver.name=="Marshal McBride" and not shown.giver.x and shown.journeyOfferMap==1429)
+offers[1429]={offer(A)}
+event("QUEST_POI_UPDATE")
+shown=assert(currentInfo(A))
+assert(shown.giver.name=="Marshal McBride" and shown.giver.nativeStart and shown.giver.map==1429 and shown.giver.x,
+ "a separately verified current native POI for the same actor should stay available")
+offers={}
+-- Declining or hiding the pane invalidates its offer immediately, even if the
+-- native detail ID remains readable. Invisible buttons, no NPC, and a party
+-- sharer's player UnitToken are not a current observed local NPC offer.
+detailVisible=false;event("QUEST_FINISHED");notAnOffer();assert(not j.nextQuest)
+detailVisible=true;acceptVisible=false;event("QUEST_DETAIL");notAnOffer()
+acceptVisible=true;npcPresent=false;event("QUEST_DETAIL");notAnOffer()
+npcPresent=true;fromPlayer=true;event("QUEST_DETAIL");notAnOffer()
+fromPlayer=false;detailID=A+.5;event("QUEST_DETAIL");notAnOffer()
+detailID=A;disabled=true;event("QUEST_DETAIL");notAnOffer()
+disabled=false;event("QUEST_DETAIL")
+shown=assert(currentInfo(A));assert(shown.status=="Pick up")
+-- Accept races ahead of the eventual native held row. The stale detail
+-- cannot recreate an offer until authoritative abandonment or a new quest.
+event("QUEST_ACCEPTED",A);notAnOffer()
+held={real(A,false)};event("QUEST_LOG_UPDATE")
+assert(currentInfo(A).status=="In log" and row(A).info.status=="objectives")
+held={};event("QUEST_TURNED_IN",A);notAnOffer()
+assert(pin==foreign and native==224 and manual==224 and writes==0 and not requests)
+assert(not AT.char.levelGuideBatchPilotRecords,"passive dialog review must not save an itinerary")
+print("PASS real Northshire Accept detail: cold open, read-only XP, closure/share/stale phases, chart-only proof and pin integrity")

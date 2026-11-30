@@ -853,6 +853,20 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
         end
     end
+    -- Selecting a native Gossip/Greeting offer may close its list while
+    -- the exact unaccepted detail stays open. This is live NPC evidence,
+    -- not an offer remembered after closing, a party share, or a position.
+    local detail,accept=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton
+    if area and area.kind=="zone" and safe(detail and detail.IsVisible,detail)==true
+        and safe(accept and accept.IsVisible,accept)==true
+        and safe(UnitExists,"questnpc")==true and safe(UnitIsPlayer,"questnpc")==false then
+        -- The stock Accept button may still be disabled during text fade.
+        local id,npc=safe(GetQuestID),safe(UnitName,"questnpc")
+        if positive(id) and id==floor(id) and validName(npc) and not gossipOffers[id] then
+            pin(id,area,live,"detail")
+            gossipOffers[id]={title=safe(GetTitleText),name=npc,detail=true}
+        end
+    end
     for map,starts in pairs(AT.ObservedQuestStarts or {}) do
         local root=outdoor(map) or (zones[map] and map)
         local p=zones[root] or dungeonMaps[map]
@@ -1129,7 +1143,18 @@ function AT.BuildLevelGuide(playerLevel,size)
                             score.giver=details
                         end
                     end
-                    if gossipOffer and not (nativeStarts[q] and nativeStarts[q].map==currentMap) then
+                    local nativeStart=nativeStarts[q]
+                    if gossipOffer and gossipOffer.detail then
+                        -- An open Accept panel proves the actor and chart,
+                        -- not a position. Require a separate matching local POI.
+                        if nativeStart and nativeStart.map==currentMap and validName(nativeStart.name)
+                            and lower(nativeStart.name)==lower(gossipOffer.name) then
+                            score.giver=nativeStart
+                        else
+                            score.giver={name=gossipOffer.name}
+                            score.journeyOfferMap=currentMap
+                        end
+                    elseif gossipOffer and not (nativeStart and nativeStart.map==currentMap) then
                         -- A remote cached POI cannot provide coordinates for
                         -- the actual NPC now offering the quest in person.
                         local giver=currentArea and chooseGiver(q,currentArea,side)
