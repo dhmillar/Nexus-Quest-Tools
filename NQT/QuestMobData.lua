@@ -5690,6 +5690,7 @@ AT.QuestMobData={ creatures={
     [11736]={"Stonelash Pincer",0,0,"",15384},
     [11737]={"Stonelash Flayer",0,0,"",15385},
     [11738]={"Sand Skitterer",0,0,"",8014},
+    [11739]={"Rock Stalker",0,0,"",138641},
     [11748]={"Samantha Swifthoof",40,40,"normal",11687},
     [11749]={"Feran Strongwind",57,57,"normal",11688},
     [11750]={"Ganoosh",8,8,"normal",11694},
@@ -10707,6 +10708,9 @@ AT.ObservedQuestCorpseSources={
  -- https://www.wowhead.com/forever/item=271425/blademasters-banner
  [95912]={[271425]={263071}},
  [91611]={[238507]={12125}},
+ -- Verified Forever 71139 creature/item tags for this exact An Earnest Proposition variant.
+ -- https://www.wowhead.com/forever/item=22381/silithus-venom-sample
+ [97411]={[22381]={11735,11738,11739}},
  -- Exact current Fenris Isle Key tags on four Rot Hide gnolls.
  -- https://foreverquestlog.com/quests/91862/
  [91862]={[267412]={1942,1943,1944,1948}},

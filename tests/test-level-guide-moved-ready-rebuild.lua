@@ -731,6 +731,56 @@ end
 AT.GetReadyQuestTurnInPoint=readRecipient
 event("QUEST_LOG_UPDATE",REMOTE)
 assert(f.nextQuest==LOCALWORK)
+local beforeRank=mapQueries
+click(f.bestAreas)
+local allRanked=areaControl("All areas")
+if allRanked then click(allRanked) end
+local sourceCard=assert(bestArea("zone:1425"))
+local targetCard=assert(bestArea("zone:1453"),"known Stormwind payout is still in the Hinterlands")
+assert(targetCard.item.verified==3850 and targetCard.item.counts.turn_in==1 and targetCard.item.rows[1].id==REMOTE)
+assert(sourceCard.item.verified==4225 and sourceCard.item.counts.objective==1 and sourceCard.item.counts.turn_in==0)
+assert(mapQueries==beforeRank)
+click(targetCard.preview)
+local payout=assert(bestArea(REMOTE))
+assert(payout.item.action=="turn_in" and payout.chart==1453 and payout.map:IsShown())
+openToMap=nil;click(payout.map)
+assert(openToMap==1453 and not plan() and pin==outdoorPin and nativeWrites==0 and waypointWrites==0)
+local priorHandler=payout.map.scripts.OnClick
+held[1].isComplete=false
+objectives[REMOTE][1].finished,objectives[REMOTE][1].numFulfilled=false,0
+openToMap=nil
+priorHandler(payout.map,"LeftButton");flush()
+assert(not openToMap and not bestArea(REMOTE))
+held[1].isComplete=1
+objectives[REMOTE][1].finished,objectives[REMOTE][1].numFulfilled=true,1
+event("QUEST_LOG_UPDATE",REMOTE)
+assert(bestArea(REMOTE) and bestArea(REMOTE).item.xp==3850)
+maps[1432]={name="Loch Modan",mapType=3}
+map=1432;event("ZONE_CHANGED_NEW_AREA")
+assert(bestArea(REMOTE) and bestArea(REMOTE).chart==1453 and bestArea(REMOTE).item.xp==3850)
+rewards[REMOTE]=nil;event("QUEST_DATA_LOAD_RESULT",REMOTE)
+local withoutXP=assert(bestArea(REMOTE))
+assert(withoutXP.chart==1453 and withoutXP.item.xpConfidence~="verified")
+rewards[REMOTE]=3850;event("QUEST_DATA_LOAD_RESULT",REMOTE)
+AT.GetReadyQuestTurnInPoint=function(q,...)
+ if q==REMOTE then return 1453,.69,.4,"Different Recipient",true,true end
+ return readRecipient(q,...)
+end
+event("QUEST_LOG_UPDATE",REMOTE)
+assert(not bestArea(REMOTE))
+AT.GetReadyQuestTurnInPoint=readRecipient
+map=1453
+offers[1453]={{questID=REMOTE,isQuestStart=false,inProgress=false,uiMapID=1453,x=remoteFinish[2],y=remoteFinish[3]}}
+event("ZONE_CHANGED_NEW_AREA")
+assert(bestArea(REMOTE) and bestArea(REMOTE).chart==1453 and bestArea(REMOTE).item.xp==3850)
+click(areaControl("All areas"))
+assert(bestArea("zone:1453").item.verified==3850 and bestArea("zone:1425").item.verified==4225)
+offers[1453]={}
+map=1425;event("ZONE_CHANGED_NEW_AREA")
+click(areaControl("Journey"))
+local durable,originalCatalog=find(w.result,REMOTE)
+assert(originalCatalog.map==1425 and durable.status=="Turn in" and not plan())
+print("PASS verified early Stormwind XP attribution: once, passive map and ready rollback, original quest category preserved")
 click(f.start)
 local localPlan=assert(plan())
 assert(localPlan.map==1425 and #localPlan.ids==1 and localPlan.ids[1]==LOCALWORK)

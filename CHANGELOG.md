@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.587 - 2026-11-30
+
+- Count a verified ready payout in its actual turn-in area; restore verified Burning Steppes and Chill of Death walking lines, add Aerie Peak Food and Drink, and add Silithus Venom Sample portraits.
+
 ## 1.5.586 - 2026-11-30
 
 - Keep Journey on unfinished dungeon objectives; add verified walking lines for Badlands pins and More Wastewander Justice, expose Grimnur in Search All, and add verified Bloodied Insignia portraits.

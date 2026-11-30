@@ -8257,6 +8257,7 @@ AT.TownServiceData={
  {map=1444,id=1695,name="Rendow",role="repair",x=0.8930,y=0.4590,faction=1},
  -- Exact Forever Alliance services at Aerie Peak (1425); see audit sources.
  {map=1425,id=8018,name="Guthrum Thunderfist",role="flight",x=0.111,y=0.461,faction=1},
+ {map=1425,id=4782,name="Truk Wildbeard",role="food",x=0.144,y=0.423,faction=1},
  {map=1425,id=7744,name="Innkeeper Thulfram",role="innkeeper",x=0.142,y=0.416,faction=1},
  {map=1425,id=8161,name="Harggan",role="repair",x=0.134,y=0.441,faction=1},
 -- Matched Forever trainer role and independently corroborated position.

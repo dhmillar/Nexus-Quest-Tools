@@ -203,6 +203,7 @@ local function bestAreas(w,dungeons,onlyArea)
     local localArea=placesByID[currentPlace]
     local localTurnIns=localArea and localArea.kind=="zone" and localArea.map==currentMap
         and w.result.readyTurnInsHere
+    local remoteTurnIns=w.result.readyTurnInsElsewhere or {}
     local sharedReady={}
     if dungeons and localArea and localArea.kind=="zone" and localArea.map==currentMap
         and read(IsInInstance)==false then
@@ -297,8 +298,15 @@ local function bestAreas(w,dungeons,onlyArea)
                 -- but a verified local payout happens once, outside them.
                 for _,q in pairs(sharedReady) do add(q) end
             end
+            if place.kind=="zone" then
+                -- Credit the ready award where it can actually be collected.
+                for _,q in pairs(remoteTurnIns) do
+                    if q.journeyRankedReadyMap==place.map then add(q) end
+                end
+            end
             for _,q in ipairs(place.quests or {}) do
-                if not sharedReady[q.id] and not (localTurnIns and place.kind=="zone" and localTurnIns[q.id]) then add(q) end
+                if not sharedReady[q.id] and not (place.kind=="zone"
+                    and (remoteTurnIns[q.id] or localTurnIns and localTurnIns[q.id])) then add(q) end
             end
             local payment=place.woolPair
             if payment and place.woolTier~=nil and AT.GetLevelGuideWoolWait then

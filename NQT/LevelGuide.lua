@@ -1327,9 +1327,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                     -- an arbitrary catalog/waypoint destination, opts out
                     -- of Journey's authored local ordering.
                     if h and q==1469 and status=="Turn in" and eligible and side==1 and not dialogReady
-                        and p.kind=="zone" and p.map==1425 and currentMap==p.map and safe(IsInInstance)==false then
+                        and p.kind=="zone" and p.map==1425 and currentArea and currentArea.kind=="zone"
+                        and currentMap~=1453 and safe(IsInInstance)==false then
                         local chart,actor=safe(AT.GetLevelGuideReadyHandoff,score,currentMap,handoffPOIs)
-                        if chart==1453 and actor=="Brohann Caskbelly" then score.journeyReadyElsewhere=chart end
+                        if chart==1453 and actor=="Brohann Caskbelly" then
+                            score.journeyRankedReadyMap=chart
+                            if currentMap==p.map then score.journeyReadyElsewhere=chart end
+                        end
                     end
                     -- An exact local start pin is usable even when the active
                     -- game does not name its actor. Browser lead pins remain separate.
@@ -1480,7 +1484,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
     end
     local ratio=relativeSum>0 and exactSum/relativeSum
-    local readyTurnInsHere={}
+    local readyTurnInsHere,readyTurnInsElsewhere={},{}
     for _,p in ipairs(places) do
         p.count,p.leads,p.xpPotential,p.score,p.available=0,0,0,0,0
         p.exactXP,p.xpKnown,p.progressCount=0,0,0
@@ -1509,8 +1513,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                     -- hand-in to the current chart, not its objective zone.
                     -- A local outdoor recipient does not move a dungeon
                     -- quest or its XP into the outdoor area's totals.
-                    if p.kind=="zone" and q.held and currentMap and q.journeyTurnInMap==currentMap then
-                        readyTurnInsHere[q.id]=q
+                    if p.kind=="zone" and q.held and q.status=="Turn in" then
+                        if currentMap and q.journeyTurnInMap==currentMap then
+                            readyTurnInsHere[q.id]=q
+                        elseif q.journeyRankedReadyMap and zones[q.journeyRankedReadyMap] then
+                            readyTurnInsElsewhere[q.id]=q
+                        end
                     end
                     p.count=p.count+1
                     if q.status=="Pick up" then p.available=p.available+1 end
@@ -1537,7 +1545,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         return a.name<b.name
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
-        completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,
+        completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
         retiredPending=retired,woolPair=woolPair,woolTier=woolTier,capturedPOIs=capturedPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,carriedStarts=carriedStarts}
 end
@@ -2265,6 +2273,7 @@ function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot,placeKind)
         if q.status=="Pick up" and not q.held and not q.journeyCarriedStartItem and positive(offerMap) then return offerMap end
     elseif q.held and status=="turn_in" then
         if positive(q.journeyTurnInMap) then return q.journeyTurnInMap end
+        if positive(q.journeyRankedReadyMap) then return q.journeyRankedReadyMap end
         -- Reuse the current census's POIs; rendering never starts another
         -- map scan. A verified named recipient may supply a chart only.
         return readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
