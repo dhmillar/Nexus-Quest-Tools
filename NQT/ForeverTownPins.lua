@@ -8236,6 +8236,7 @@ AT.TownServiceData={
  {map=2482,id=258380,name="Caitir Flinthew",role="innkeeper",x=0.156,y=0.504,faction=1},
  {map=2482,id=265866,name="Trigg Ironhand",role="repair",x=0.156,y=0.506,faction=1},
  -- Zephras Isle, current Forever: exact faction-neutral bank and stable identities.
+ {map=2521,id=254345,name="Syriel Nightrain",role="profession",x=0.579,y=0.755,faction=0,group="Herbalism"},
  {map=2521,id=253004,name="Iaadaria Bitterwind",role="profession",x=0.6634,y=0.795,faction=1,group="Alchemy"},
  {map=2521,id=257036,name="Baelann Favorbreeze",role="bank",x=0.577,y=0.771,faction=0},
  {map=2521,id=265756,name="Genn Fairweather",role="stable",x=0.5381,y=0.8132,faction=0},
@@ -8650,6 +8651,7 @@ AT.TownServiceData={
  {map=1424,id=2394,name="Mallen Swain",role="vendor",x=0.6203,y=0.2086,faction=2,group="Tailoring Supplies"},
  {map=1424,id=2397,name="Derak Nightfall",role="food",x=0.6323,y=0.1943,faction=2},
  {map=1424,id=2397,name="Derak Nightfall",role="vendor",x=0.6323,y=0.1943,faction=2},
+ {map=1424,id=2391,name="Serge Hinott",role="profession",x=0.6163,y=0.1919,faction=2,group="Alchemy"},
  {map=1424,id=2399,name="Daryl Stack",role="profession",x=0.6365,y=0.2085,faction=2,group="Tailoring"},
  {map=1424,id=2401,name="Kayren Soothallow",role="general",x=0.6249,y=0.1997,faction=2},
  {map=1424,id=2401,name="Kayren Soothallow",role="vendor",x=0.6249,y=0.1997,faction=2},
@@ -9999,7 +10001,6 @@ AT.TownServiceClassicReference={
  {map=1412,id=10050,name="Seikwa",role="stable",x=0.4605,y=0.6355,faction=2},
  {map=1416,id=2388,name="Innkeeper Shay",role="food",x=0.6163,y=0.8068,faction=2},
  {map=1416,id=2390,name="Aranae Venomblood",role="profession",x=0.6041,y=0.8124,faction=2,group="Herbalism"},
- {map=1416,id=2391,name="Serge Hinott",role="profession",x=0.6031,y=0.8086,faction=2,group="Alchemy"},
  {map=1416,id=10057,name="Theodore Mont Claire",role="stable",x=0.6109,y=0.8145,faction=2},
  {map=1416,id=11056,name="Alchemist Arbington",role="vendor",x=0.7861,y=0.2865,faction=1},
  {map=1416,id=12596,name="Bibilfaz Featherwhistle",role="flight",x=0.7901,y=0.3062,faction=1},

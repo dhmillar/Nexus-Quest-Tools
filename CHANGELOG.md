@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.550 - 2026-11-30
+
+- Shorten three verified Wetlands routes, complete standalone routing between Hyjal thorn-seed sites, and correct Valanaar and Tarren Mill trainer waypoints.
+
 ## 1.5.549 - 2026-11-30
 
 - Keep six verified Darkshore tasks distinct, improve a Wetlands path and two Hyjal objective routes, and fill verified quest source and Mining trainer gaps.

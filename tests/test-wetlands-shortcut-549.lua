@@ -133,10 +133,16 @@ local fixtures={
  {"ash11084-3-back",1437,-4063.681592039801,-3124.378109452736,10,1437,-4087.5621890547263,-3092.537313432836},
 }
 local expected={609.50056915423,620.75799402985,598.24314427861,612.79779502488}
-local row
-for _,r in ipairs(AT.NQTDB.MapPinDryLinks[0].rows) do
- if r[11] and r[11][1]==1437 and r[7] and r[7][1]==11084 and r[7][2]==10661 then row=r end
+local function matching(f)
+ for _,r in ipairs(AT.NQTDB.MapPinDryLinks[0].rows) do
+  if r[11] and r[11][1]==1437 and r[7] and r[7][1]==11084 and r[7][2]==10661 then
+   local c=r[11][2][1]
+   if c[1]==f[3] and c[2]==f[4] and c[3]==f[7] and c[4]==f[8]
+      or c[1]==f[7] and c[2]==f[8] and c[3]==f[3] and c[4]==f[4] then return r end
+  end
+ end
 end
+
 local function assertPrevious(resultGeometry, oldLen)
  assert(not resultGeometry or resultGeometry.yards>oldLen*.8,"unlisted pin used the scoped shortcut")
 end
@@ -145,10 +151,10 @@ for k,r in ipairs(fixtures) do
  for _,faction in ipairs({"Alliance","Horde"}) do
   local s,p,a,b,n=run(r,"outdoors",faction)
   local oldLen=expected[math.floor((k-1)/2)+1]
-  local isNew=row and r[1]:match("^ash11084%-3")
-  local len=isNew and 52.595839516323 or oldLen
+  local row=matching(r); local isNew=row~=nil
+  local sizes={71.126041589642,60.564877006025,72.023890637513,52.595839516323}; local len=isNew and sizes[math.floor((k-1)/2)+1] or oldLen
   assert(s=="routed" and p and not p.nearbyApproach and a>0 and b>0 and math.abs(p.yards-len)<.001,r[1])
-  assert(not isNew or n<=2,"unexpected callback growth")
+  assert(not isNew or n<=3,"unexpected callback growth")
   local u,v=norm(r[6],r[7],r[8]);local goal=AT.snapshot.selected
   assert(goal.map==r[6] and goal.x==u and goal.y==v)
   if isNew then
@@ -170,5 +176,5 @@ for k,r in ipairs(fixtures) do
   end
  end
 end
-assert(nPass==4,"both factions and directions must use the verified shortcut")
+assert(nPass==16,"all four Wetlands pairs must take the right shortcut")
 print("PASS exact Wetlands shortest reciprocal shortcut, improved routes="..nPass)
