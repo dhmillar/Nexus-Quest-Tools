@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.537 - 2026-11-30
+
+- Resume a saved Journey pickup from an exact alternate local giver; add verified Horde Feralas shortcuts, Westfall hand-in approaches and Ramstein loot portraits.
+
 ## 1.5.536 - 2026-11-30
 
 - Honor the exact quest log capacity when ranking Journey pickups and shorten one verified Silverpine shoreline map-pin route.

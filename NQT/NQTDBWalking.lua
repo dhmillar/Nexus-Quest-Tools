@@ -1384,12 +1384,33 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
                 and (px-wx)^2+(py-wy)^2<.05^2 and abs(pz-origin[6])<=.8
             if extension then extension=e[3] end
         end
+        -- Optional exact coordinates only narrow a certified link. They
+        -- never bypass the existing faction, floor, component or guard checks.
+        local pinScope=r[11]
+        local matchesPinScope=pinScope==nil
+        if type(pinScope)=="table" and r[9]=="exact-pair" and (not r[6] or r[6]==side)
+            and from.map==pinScope[1] and to.map==pinScope[1] and type(pinScope[2])=="table" then
+            local w,u,v=project(from)
+            local W,U,V=project(to)
+            if w==D.world and W==D.world and finite(u) and finite(v) and finite(U) and finite(V) then
+                local function exact(x,y,a,b) return (x-a)^2+(y-b)^2<.02^2 end
+                for _,pair in ipairs(pinScope[2]) do
+                    if type(pair)=="table" then
+                        local a,b,A,B=unpack(pair)
+                        if finite(a) and finite(b) and finite(A) and finite(B)
+                            and ((exact(u,v,a,b) and exact(U,V,A,B)) or (exact(u,v,A,B) and exact(U,V,a,b))) then
+                            matchesPinScope=true;break
+                        end
+                    end
+                end
+            end
+        end
         local region=r[8]
         local function applies(box,a,b,group)
             return inScope(box,a,b) and (startGroup~=group or inScope(box,sx,sy) or extension==group)
                 and (goalGroup~=group or inScope(box,tx,ty) or extension==group)
         end
-        if g and g[1]~=g[2] and (not r[6] or r[6]==side)
+        if matchesPinScope and g and g[1]~=g[2] and (not r[6] or r[6]==side)
             and (r[9]~="exact-pair" or (startGroup==g[1] and goalGroup==g[2]) or (startGroup==g[2] and goalGroup==g[1]))
             and (not region or type(region)=="table" and applies(region[1],x,y,g[1]) and applies(region[2],X,Y,g[2]))
             and proofCell(x,y,g[1]) and proofCell(X,Y,g[2])

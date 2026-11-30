@@ -157,6 +157,11 @@ local function ready(q,who,expected)
  end
  return p
 end
+local hordeYards=1492.900
+for _,r in ipairs(AT.NQTDB.MapPinDryLinks[1].rows) do
+ if r[6]==2 and r[9]=="exact-pair" and r[11] and r[11][1]==1444
+    and r[7][1]==8123 and r[7][2]==979 then hordeYards=1328.130;break end
+end
 local q={out,back};local stock=os.getenv("NQT_EXPECT_STOCK")=="1"
 for _,r in ipairs(q)do
  if stock then blank(r,r==out and "hostile_settlement" or "budget")
@@ -164,7 +169,7 @@ for _,r in ipairs(q)do
   ready(r,"Alliance",1845.666)
   r.view=1444;ready(r,"Alliance",1845.666);r.view=nil
  end
- ready(r,"Horde",1492.900)
+ ready(r,"Horde",hordeYards)
 end
 blank(enemyIn,"hostile_settlement")
 blank(enemyOut,"hostile_settlement")
@@ -187,7 +192,7 @@ for k,v in pairs(h)do temp[k]=v end
 for i,v in ipairs(h[1])do add[i]=v end
 local g=signed[5];local a,b=g[62],g[63];local x,y=(a[1]+b[1])*.5,(a[2]+b[2])*.5
 add[#add+1]={2,x-.5,y-.5,x+.5,y+.5};temp[1]=add;AT.NQTDB.FactionSettlementHazards=temp
-blank(out,"hostile_settlement");ready(out,"Horde",1492.900)
+blank(out,"hostile_settlement");ready(out,"Horde",hordeYards)
 AT.NQTDB.FactionSettlementHazards=h
 ready(back,"Alliance",1845.666)
 print("PASS Feralas exact two-direction Camp Mojache bypass, both maps, pin persistence, no hostile or transition regression")

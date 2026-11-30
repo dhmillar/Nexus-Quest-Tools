@@ -732,7 +732,11 @@ function AT.BuildLevelGuide(playerLevel,size)
             if valid and (not questLines or positive(actual)) then
                 pin(q,p,live,questLines and "quest_line" or "map_offer")
                 local x,y=field(v,"x"),field(v,"y")
-                if positive(q) and positive(nativeMap) and validPoint(x,y) and not nativeStarts[q] then
+                local previous=positive(q) and nativeStarts[q]
+                if positive(q) and positive(nativeMap) and validPoint(x,y)
+                    and (not previous or nativeMap==currentMap and previous.map~=currentMap) then
+                    -- Another city may also expose this quest. A verified
+                    -- current-chart starter wins, not hash iteration order.
                     nativeStarts[q]={map=nativeMap,x=x,y=y,name=field(v,"questGiverName"),nativeStart=true}
                 end
             end
@@ -1030,18 +1034,28 @@ function AT.BuildLevelGuide(playerLevel,size)
                     -- game does not name its actor. Browser lead pins remain separate.
                     if not h and score.journeyOffers and nativeStarts[q] then
                         local details=nativeStarts[q]
-                        if not score.giver or (not score.giver.mapFit or score.giver.displayOnly) and details.map==p.map then
+                        local localOffer=details.map==currentMap and currentArea and score.journeyOffers[currentArea.id]
+                        if not score.giver or (not score.giver.mapFit or score.giver.displayOnly) and details.map==p.map
+                            or localOffer and (score.giver.map~=currentMap or score.giver.displayOnly) then
                             local prior=score.giver
                             if not details.name and prior and prior.map==details.map and validPoint(prior.x,prior.y)
                                 and abs(prior.x-details.x)+abs(prior.y-details.y)<.006 then details.name=prior.name end
                             score.giver=details
                         end
                     end
-                    if gossipOffer and not nativeStarts[q] and (not score.giver
-                        or not validName(score.giver.name) or lower(score.giver.name)~=lower(gossipOffer.name)) then
-                        -- Gossip proves this actor is offering the quest, but
-                        -- cannot turn another catalog actor's coordinates into a pin.
-                        score.giver={name=gossipOffer.name}
+                    if gossipOffer and not (nativeStarts[q] and nativeStarts[q].map==currentMap) then
+                        -- A remote cached POI cannot provide coordinates for
+                        -- the actual NPC now offering the quest in person.
+                        local giver=currentArea and chooseGiver(q,currentArea,side)
+                        if giver and (giver.map==currentMap or outdoor(giver.map)==currentMap)
+                            and validName(giver.name) and lower(giver.name)==lower(gossipOffer.name) then
+                            score.giver=giver
+                        else
+                            -- The dialogue verifies the local chart and actor,
+                            -- not an exact point or a different actor's location.
+                            score.giver={name=gossipOffer.name}
+                            score.journeyOfferMap=currentMap
+                        end
                     end
                     if d then
                         local ids,seen={},{}
@@ -1810,7 +1824,8 @@ function AT.ViewLevelGuideJourneyStep(q,status)
         -- Without verified hand-in map evidence, the last objective is not
         -- a safe substitute for clicking Map on a ready quest.
     else
-        map=journeyDestination(q,status) or q.giver and q.giver.map or q.journeyMap
+        map=journeyDestination(q,status) or q.giver and q.giver.map
+            or status=="pick_up" and q.journeyOfferMap or q.journeyMap
     end
     if not positive(map) then return false end
     return openMap(map)

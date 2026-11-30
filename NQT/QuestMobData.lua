@@ -10682,6 +10682,9 @@ AT.ObservedQuestCorpseSources={
  [92741]={[254378]={256092}},
  [6]={[182]={103}},
  [11]={[782]={478}},
+ -- Exact Forever 71139 corpse observation for the same acquisition item in two quest goals.
+ [5166]={[12735]={10439}},
+ [7485]={[12735]={10439}},
  -- Exact Forever dungeon trophy/quest objective sources, not drop percentages.
  [92065]={[249692]={247234}},
  [96088]={[272026]={5709},[272027]={247234},[272028]={261809}},

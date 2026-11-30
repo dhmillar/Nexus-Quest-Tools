@@ -139,6 +139,11 @@ end
 AT.InitQuestRoute()
 
 -- Only observed pseudo-player positions: no game login, SavedVariables or external addon.
+local hordeExactShortcut=false
+for _,r in ipairs(AT.NQTDB.MapPinDryLinks[1].rows) do
+ if r[6]==2 and r[9]=="exact-pair" and r[11] and r[11][1]==1444
+    and r[7][1]==8123 and r[7][2]==979 then hordeExactShortcut=true;break end
+end
 local fixtures={
  {"1420-1421-1",1420,1772.3,1338.0,89.8929214477539,1421,1292.7,1256.9,"Alliance","routed",8819.701},
  {"1420-1421-1",1420,1772.3,1338.0,89.8929214477539,1421,1292.7,1256.9,"Horde","routed",2129.293},
@@ -189,13 +194,13 @@ local fixtures={
  -- v1.5.507 introduced a signed exact-pair Camp Mojache bypass. Keep the
  -- faction safety assertions and separate enemy-destination tests.
  {"feralas-1-E",1444,-4072.7,363.0,56.42905807495117,1444,-3967.7,172.1,"Alliance","routed",1845.666},
- {"feralas-1-E",1444,-4072.7,363.0,56.42905807495117,1444,-3967.7,172.1,"Horde","routed",1492.9},
+ {"feralas-1-E",1444,-4072.7,363.0,56.42905807495117,1444,-3967.7,172.1,"Horde","routed",(hordeExactShortcut and 1328.130 or 1492.9)},
  {"feralas-1-W",1444,-3967.7,172.1,102.53587341308594,1444,-4072.7,363.0,"Alliance","routed",1845.666},
- {"feralas-1-W",1444,-3967.7,172.1,102.53587341308594,1444,-4072.7,363.0,"Horde","routed",1492.9},
+ {"feralas-1-W",1444,-3967.7,172.1,102.53587341308594,1444,-4072.7,363.0,"Horde","routed",(hordeExactShortcut and 1328.130 or 1492.9)},
  {"feralas-2-E",1444,-4072.7,363.0,56.42905807495117,1444,-3672.3,211.1,"Alliance","routed",2198.977},
- {"feralas-2-E",1444,-4072.7,363.0,56.42905807495117,1444,-3672.3,211.1,"Horde","routed",1803.114},
+ {"feralas-2-E",1444,-4072.7,363.0,56.42905807495117,1444,-3672.3,211.1,"Horde","routed",(hordeExactShortcut and 1651.533 or 1803.114)},
  {"feralas-2-W",1444,-3672.3,211.1,131.03248596191406,1444,-4072.7,363.0,"Alliance","routed",2198.977},
- {"feralas-2-W",1444,-3672.3,211.1,131.03248596191406,1444,-4072.7,363.0,"Horde","routed",1803.114},
+ {"feralas-2-W",1444,-3672.3,211.1,131.03248596191406,1444,-4072.7,363.0,"Horde","routed",(hordeExactShortcut and 1651.533 or 1803.114)},
  {"feralas-3-E",1444,-4182.1,336.2,59.354000091552734,1444,-3967.7,172.1,"Alliance","hostile_settlement",false},
  {"feralas-3-E",1444,-4182.1,336.2,59.354000091552734,1444,-3967.7,172.1,"Horde","routed",1384.755},
  {"feralas-3-W",1444,-3967.7,172.1,102.53587341308594,1444,-4182.1,336.2,"Alliance","budget",false},

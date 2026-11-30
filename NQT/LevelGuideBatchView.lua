@@ -390,7 +390,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local here=map==session.record.map
             for _,q in ipairs(session.record.ids) do
                 local source=by[q]
-                state[q]=facts(q,source,w.result,here and source and source.offer)
+                -- A saved step can have a genuinely local alternate giver
+                -- after travel. Require the current exact offer; never revive
+                -- it from a remote POI, a recorded lead, or a saved ID alone.
+                state[q]=facts(q,source,w.result,source and source.localAction and source.offer)
             end
             local slots=questlogSlots(C_QuestLog)
             local full
@@ -767,7 +770,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 row.track:SetShown(trackState=="available" or trackState=="active")
                 row.track.caption:SetText(trackState=="active" and "Focused" or "Track")
                 row.map:SetShown(q~=nil and r.status~="turned_in" and r.status~="skipped" and
-                    (id(q.journeyMap) or q.giver and id(q.giver.map)))
+                    (id(q.journeyMap) or id(q.journeyOfferMap) or q.giver and id(q.giver.map)))
                 row.skip:SetShown(current~=nil and snap.active and r.status~="turned_in")
                 row.skip.caption:SetText(r.status=="skipped" and "Undo skip" or "Skip")
                 -- The status is independent of title length. Reserve the

@@ -286,6 +286,11 @@ local fixtures={
  {"feralas-41-W",1444,-3967.7,172.1,102.53587341308594,1441,-5059.7,-984.6,"Horde","routed",2156.523},
 }
 
+local hordeExactShortcut=false
+for _,r in ipairs(AT.NQTDB.MapPinDryLinks[1].rows) do
+ if r[6]==2 and r[9]=="exact-pair" and r[11] and r[11][1]==1444
+    and r[7][1]==8123 and r[7][2]==979 then hordeExactShortcut=true;break end
+end
 local tests={
  {"signed-A-B",1444,-4072.7,363,56.42905807495117,1444,-3967.7,172.1},
  {"signed-B-A",1444,-3967.7,172.1,102.53587341308594,1444,-4072.7,363},
@@ -311,7 +316,8 @@ local function verify(r,side,want,wstatus)
  local pin=AT.snapshot.selected
  assert(pin.map==r[6] and math.abs(pin.x-u)+math.abs(pin.y-v)<1e-10)
 end
-verify(f,"Horde",1803.114,"routed");verify(b,"Horde",1803.114,"routed")
+local hordeAC=hordeExactShortcut and 1651.533 or 1803.114
+verify(f,"Horde",hordeAC,"routed");verify(b,"Horde",hordeAC,"routed")
 verify(tests[1],"Alliance",1845.666,"routed");verify(tests[2],"Alliance",1845.666,"routed")
 verify(tests[3],"Alliance",353.312,"routed");verify(tests[4],"Alliance",353.312,"routed")
 if candidate then
