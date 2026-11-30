@@ -258,5 +258,58 @@ held={rowInfo(8366,false)};offers={}
 C_QuestLog.GetQuestUiMapID=function()return 1446 end
 open();assert(f.nextQuest==8366 and f.nextStatus=="objectives" and not plan())
 assert(not AT.char.levelGuideTurnIns and priorCharacter.levelGuideTurnIns[A] and nativeWrites==0 and waypointWrites==0)
+-- A saved plan with multiple held objectives must not advise an old-zone
+-- objective ahead of a proven hand-in after moving. Confirm both active and
+-- cold-resume behavior using the exact second Hinterlands quest and NPC row.
+local B=86616 -- Repurposed Totems, Farseer Maret Firetend, The Hinterlands
+local finishB=assert(AT.ForeverSupplementalTurnInReferences[B][1])
+assert(finishB[1]==1425 and finishB[5]==270263 and finishB[6]==1 and finishB[7]=="Farseer Maret Firetend")
+AT.ToggleLevelGuide()
+AT.char={}
+guid,level,map,pin="Player-123-5360",48,1425,nil
+C_QuestLog.GetQuestUiMapID=function()return 1425 end
+C_QuestLog.GetNextWaypointForMap=function(q,m)
+ if (q==A or q==B) and m==1425 then return .21,.54 end
+end
+rewards[A],rewards[B]=1000,8500 -- illustrative native XP readings, not fixed quest payouts
+objectives[A]={{type="item",itemID=6287,numFulfilled=0,numRequired=1,text="Atal'ai Tablet Fragment: 0/1",finished=false}}
+objectives[B]={{type="item",itemID=279225,numFulfilled=11,numRequired=12,text="Repurposed Totem: 11/12",finished=false}}
+held={rowInfo(B,false),rowInfo(A,false)}
+offers={}
+open()
+assert(f.nextQuest==B and f.nextStatus=="objectives")
+click(f.start)
+local travelPlan=assert(plan())
+assert(travelPlan.map==1425 and travelPlan.ids[1]==B and travelPlan.ids[2]==A)
+local outboundPin={uiMapID=1453, position={GetXY=function()return .36,.63 end}}
+map,pin=1453,outboundPin
+event("ZONE_CHANGED_NEW_AREA")
+assert(f.nextQuest==B and f.nextStatus=="objectives" and plan()==travelPlan,
+ "when no local action is proven, retain the existing held plan order")
+-- The first saved quest is still in progress in the Hinterlands. The other
+-- quest completes and the Stormwind hand-in now has independent exact proof.
+held[2].isComplete=1
+objectives[A][1].numFulfilled,objectives[A][1].finished=1,true
+offers[1453]={{questID=A,isQuestStart=false,inProgress=false,uiMapID=1453,x=.20,y=.20}}
+event("QUEST_LOG_UPDATE")
+assert(f.nextQuest==B and f.nextStatus=="objectives" and plan()==travelPlan and row(A).info.status=="turn_in",
+ "contradictory local points do not promote a ready but unverified turn-in")
+offers[1453][1].x,offers[1453][1].y=finish[2],finish[3]
+event("QUEST_POI_UPDATE")
+assert(f.nextQuest==A and f.nextStatus=="turn_in" and f.rows[1].info.id==A and plan()==travelPlan,
+ "proven local Stormwind hand-in must outrank the still-held remote Hinterlands objective")
+assert(f.mapNext:IsShown() and not f.trackNext:IsShown())
+click(f.mapNext);assert(openToMap==1453 and pin==outboundPin and nativeWrites==0 and waypointWrites==0)
+AT.ToggleLevelGuide();assert(loadfile("NQT/LevelGuide.lua"))("NQT",AT);open();flush()
+assert(f.resume:IsShown() and not f.nextQuest);click(f.resume)
+assert(f.nextQuest==A and f.nextStatus=="turn_in" and plan().map==1425 and plan().ids[1]==B and plan().ids[2]==A,
+ "resume must reuse the real present-area priority without reshuffling persisted IDs")
+local resumedTravel=plan()
+held={rowInfo(B,false)};offers={}
+event("QUEST_TURNED_IN",A)
+assert(f.nextQuest==B and f.nextStatus=="objectives" and row(A).info.status=="turned_in" and plan()==resumedTravel,
+ "after the local hand-in, the remaining held objective must become next")
+assert(pin==outboundPin and nativeWrites==0 and waypointWrites==0 and native==0)
+
 print(("MEASURE: %d native map queries per new census, before and after cross-zone discovery"):format(queries))
 print("PASS moved + leveled actual 1469 hand-in and independent character startup: exact local preview/rebuild, old ineligible quest withheld, remote retirement, unchanged Browse, and no ownership writes")

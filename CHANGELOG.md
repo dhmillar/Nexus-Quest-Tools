@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.538 - 2026-11-30
+
+- Keep Search All useful when only local chart projection is available, add two Elderwild services, prioritize verified local Journey actions after travel and restore two quest item buttons.
+
 ## 1.5.537 - 2026-11-30
 
 - Resume a saved Journey pickup from an exact alternate local giver; add verified Horde Feralas shortcuts, Westfall hand-in approaches and Ramstein loot portraits.

@@ -1408,6 +1408,37 @@ do
         C_QuestLog.IsOnQuest,AT.IsQuestReadyForTurnIn=oldActive,oldReady
     end
     print("PASS Catching Wind and Dutiful Steps exact cold tool fallbacks")
+    do
+        local q=93045
+        local oldRow,oldDistance,oldDB,oldBags,oldItem=entries[5],dest[q],AT.NQTDB,C_Container,C_Item
+        local oldActive,oldReady=C_QuestLog.IsOnQuest,AT.IsQuestReadyForTurnIn
+        local held,verifiedSpell,active,ready=256058,1259904,true,false
+        Questie=nil
+        entries[5]={questID=q,title="Test Your Theory"};dest[q]=1
+        AT.NQTDB=gemDB.NQTDB
+        C_Container=nil
+        GetQuestLogSpecialItemInfo=function()end
+        C_QuestLog.IsOnQuest=function(id)if id==q then return active end if oldActive then return oldActive(id) end end
+        AT.IsQuestReadyForTurnIn=function(id)if id==q then return ready end if oldReady then return oldReady(id) end end
+        C_Item={GetItemIconByID=function()return 133 end,
+            GetItemCount=function(i)return i==held and 1 or 0 end,
+            GetItemSpell=function(i)if i==held then return "Verified use",verifiedSpell end end}
+        AT.RefreshQuestHUD()
+        local row=assert(find("Test Your Theory"))
+        if NQT_TEST_STAFF_BASELINE then assert(not row.item.shown)
+        else assert(row.item.shown and row.item.link=="item:256058") end
+        held=256061;verifiedSpell=1260031;AT.RefreshQuestHUD()
+        if NQT_TEST_STAFF_BASELINE then assert(not row.item.shown)
+        else assert(row.item.shown and row.item.link=="item:256061") end
+        verifiedSpell=1259904;AT.RefreshQuestHUD();assert(not row.item.shown,"do not reuse crafting cast for transformed tool")
+        held=256057;AT.RefreshQuestHUD();assert(not row.item.shown,"crystal reagent is not the cast item")
+        held=258661;verifiedSpell=1260031;AT.RefreshQuestHUD();assert(not row.item.shown,"same-name later staff is not this quest's action")
+        held=256061;ready=true;AT.RefreshQuestHUD();assert(not row.item.shown,"already ready to turn in")
+        ready=false;active=false;AT.RefreshQuestHUD();assert(not row.item.shown,"no inactive action")
+        entries[5],dest[q],AT.NQTDB,C_Container,C_Item=oldRow,oldDistance,oldDB,oldBags,oldItem
+        C_QuestLog.IsOnQuest,AT.IsQuestReadyForTurnIn=oldActive,oldReady
+        print("PASS Test Your Theory exact staff transitions and reagent/variant guards")
+    end
     -- Another character has no native special-item button or bundled entry.
     -- Repair cold spell metadata and show only a game-linked, usable held item.
     local oldBags=C_Container

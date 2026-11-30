@@ -395,10 +395,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 -- it from a remote POI, a recorded lead, or a saved ID alone.
                 state[q]=facts(q,source,w.result,source and source.localAction and source.offer)
             end
+            if not here then
+                -- The saved anchor controls membership, not today's action
+                -- priority. After travel, rank only fresh local members.
+                -- Preview-only steps must not reorder remote held work.
+                local localOrder={}
+                for _,q in ipairs(order) do
+                    if by[q] and by[q].localAction then localOrder[#localOrder+1]=q end
+                end
+                order=localOrder
+            end
             local slots=questlogSlots(C_QuestLog)
             local full
             if slots~=nil then full=slots==0 end
-            return state,{logFull=full,freeSlots=slots,dungeons=dungeon,order=here and order or nil}
+            return state,{logFull=full,freeSlots=slots,dungeons=dungeon,order=order}
         end
         return state,{}
     end

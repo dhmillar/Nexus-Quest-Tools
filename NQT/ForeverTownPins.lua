@@ -8222,6 +8222,9 @@ AT.ObservedQuestTurnIns={
 -- Drakk Stonehand: independently corroborated by Forever Tavern.
 -- Published map points are approximate. Faction and trainer specialty are explicit.
 AT.TownServiceData={
+ -- Forever Elderwild, Mount Hyjal: Alliance innkeeper and repair service.
+ {map=2482,id=258380,name="Caitir Flinthew",role="innkeeper",x=0.156,y=0.504,faction=1},
+ {map=2482,id=265866,name="Trigg Ironhand",role="repair",x=0.156,y=0.506,faction=1},
  -- Zephras Isle, current Forever: exact faction-neutral bank and stable identities.
  {map=2521,id=257036,name="Baelann Favorbreeze",role="bank",x=0.577,y=0.771,faction=0},
  {map=2521,id=265756,name="Genn Fairweather",role="stable",x=0.5381,y=0.8132,faction=0},

@@ -1,0 +1,4 @@
+[
+ {"map":2482,"id":258380,"name":"Caitir Flinthew","role":"innkeeper","x":0.156,"y":0.504,"faction":1,"source":"https://foreverquestlog.com/npcs/258380/","chart":"https://wowfdb.com/zones/mount-hyjal/map/","confirmation":"https://outof.games/realms/forever/npc/258380-caitir-flinthew/"},
+ {"map":2482,"id":265866,"name":"Trigg Ironhand","role":"repair","x":0.156,"y":0.506,"faction":1,"source":"https://outof.games/realms/forever/npc/265866-trigg-ironhand/","chart":"https://wowfdb.com/zones/mount-hyjal/map/","confirmation":"https://azeroth.wiki/forever/map/mount-hyjal/trigg-ironhand"}
+]

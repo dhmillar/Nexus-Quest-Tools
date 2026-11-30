@@ -57,6 +57,7 @@ db.QuestUses={
  [91772]={{247970,1246031}}, -- Native Kobold Tracking Kit; verify spell and possession before drawing.
  [92840]={{254584,1258483}}, -- Index Esoteria: exact provided item and Forever Item Effect.
  [92872]={{278543,1305116}}, -- Pouch of Tomb Dust: exact provided item and Forever Item Effect.
+ [93045]={{256058,1259904},{256061,1260031}}, -- Exact unaugmented and augmented staffs; crystal is a reagent.
  [93404]={{258296,1265776}},
  [95198]={{269000,1284543}}, -- SI:7 Disguise Kit: exact provided item and linked Forever use spell.
 }

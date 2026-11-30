@@ -426,17 +426,39 @@ function AT.FindClosestTownService(role,group)
     if not byRole[role] then return nil,"Unknown service." end
     local _,_,_,_,px,py,instance,map=player()
     if instance then return nil,"Search is available outdoors." end
+    if not point(map,px,py) then return nil,"Player position is unavailable." end
     local continent,ox,oy=world(map,px,py)
-    if not continent then return nil,"Player position is unavailable." end
+    local chartWidth,chartHeight
+    local function sizeOnChart()
+        if chartWidth==nil then
+            local w,h=call(C_Map and C_Map.GetMapWorldSize,map)
+            chartWidth=finite(w) and w>0 and finite(h) and h>0 and w or false
+            chartHeight=chartWidth and h
+        end
+        return chartWidth
+    end
+    local function distanceOnChart(r)
+        if r.map~=map or not point(r.map,r.x,r.y) then return end
+        if sizeOnChart() then return ((r.x-px)*chartWidth)^2+((r.y-py)*chartHeight)^2 end
+    end
     local faction=side()
     local filter=clean(group)
     local best,bestSquared
     local function consider(r)
         if r.role~=role and not (role=="vendor" and (r.shop or aliases[r.role]=="vendor")) then return end
         if not inFaction(r,faction) or not inGroup(r,filter) then return end
-        local id,x,y=world(r.map,r.x,r.y)
-        if id~=continent then return end
-        local distance=(x-ox)^2+(y-oy)^2
+        local distance
+        if continent then
+            local id,x,y=world(r.map,r.x,r.y)
+            if id~=nil then
+                if id~=continent then return end -- Never override a contradictory world.
+                distance=(x-ox)^2+(y-oy)^2
+            end
+        end
+        -- The client's chart dimensions are only meaningful on this same
+        -- player chart. An unprojectable remote row remains unrankable.
+        if not distance then distance=distanceOnChart(r) end
+        if not finite(distance) then return end
         if not best or distance<bestSquared or distance==bestSquared and
             (r.name<best.name or r.name==best.name and
                 (r.map<best.map or r.map==best.map and (r.x<best.x or r.x==best.x and r.y<best.y))) then
@@ -452,10 +474,13 @@ function AT.FindClosestTownService(role,group)
         addNativeFlights(rows,map,faction)
         for _,r in ipairs(rows) do consider(r) end
     end
-    if not best then return nil,"No verified match on this continent." end
+    if not best then
+        if continent==nil and not sizeOnChart() then return nil,"Player position is unavailable." end
+        return nil,continent~=nil and "No verified match on this continent." or "No verified match on this map."
+    end
     local distance=math.sqrt(bestSquared)
     return {map=best.map,id=best.id,name=best.name,role=best.role,group=best.group,
-        x=best.x,y=best.y,distance=distance,rank=distance}
+        x=best.x,y=best.y,distance=distance,rank=distance,localOnly=continent==nil or nil}
 end
 
 local classHex={WARRIOR="c79c6e",PALADIN="f58cba",HUNTER="abd473",ROGUE="fff569",
@@ -1039,7 +1064,7 @@ render=function()
     elseif tracked then status:SetText("Tracking: "..(tracked.name or "Town service"))
     elseif selected and (not results or #results==0) then status:SetText(searching and searchError or "No verified destination nearby.")
     elseif not selected then status:SetText(searching and "Choose a category." or "Choose a service, then click an NPC.")
-    elseif searching then status:SetText("Closest match | Click to track")
+    elseif searching then status:SetText(list[1] and list[1].localOnly and "Closest on this map | Click to track" or "Closest match | Click to track")
     else status:SetText(shown.." "..(shown==1 and "destination" or "destinations").." · Click to track") end
 end
 local function showCollapsed(value)
