@@ -8505,7 +8505,8 @@ AT.QuestMobData={ creatures={
     [275662]={"Spitelash Scout",9,10,"normal",4762},
     [275663]={"Spitelash Attendant",10,11,"normal",4983},
     [275666]={"Aggor the Young",11,11,"elite",791},
-    [275708]={"활짝 핀 덩굴손",9,10,"normal"},
+    [275703]={"Lasher Sproutling",6,7,"normal"},
+    [275708]={"Blooming Lasher",9,10,"normal"},
     [275767]={"Herak the Pillager",11,11,"normal",9447},
     [275789]={"Malah Longwind",8,8,"normal",148387},
     [275811]={"Pal'juh",7,7,"normal",148391},
@@ -10721,6 +10722,10 @@ AT.ObservedQuestCorpseSources={
  -- https://www.wowhead.com/forever/npc=269057/mirrorscale
  [92858]={[254692]={222233}},
  [97378]={[277972]={269057}},
+ -- Exact observed Teldrassil creature drops; keep the two merchant items separate.
+ -- https://www.wowhead.com/forever/item=286017/dewy-lasher-frond
+ -- https://thewowdb.com/wow-forever/npc/blooming-lasher-275708/
+ [99050]={[286017]={275703,275708,276099}},
  -- The separate Dragon Journal item is witnessed on the final Blazeroar stage.
  -- https://www.method.gg/wow-forever/dungeons/alcaz-prison
  [96772]={[276890]={255702}},

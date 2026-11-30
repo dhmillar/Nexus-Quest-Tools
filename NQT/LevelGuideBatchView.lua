@@ -158,6 +158,7 @@ local function facts(q,candidate,result,offered)
         if read(_G.IsQuestFlaggedCompleted,q)==true then done=true end
         if AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q]==true then done=true end
     end
+    if held==true and shown and shown.journeyActiveRepeat and read(AT.IsLevelGuideActiveRepeat,q)==true then done=false end
     local ready
     if held==true then
         if read(AT.IsQuestReadyForTurnIn,q)==true or shown and shown.status=="Turn in" then ready=true

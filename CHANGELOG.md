@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.589 - 2026-11-30
+
+- Distinguish a newly accepted Water Pouch Bounty repeat from prior history; restore verified Westfall and Wayward Weapons routes, add Valanaar Mage and Rogue services, and identify Dewy Lasher Frond sources.
+
 ## 1.5.588 - 2026-11-30
 
 - Restore verified Hinterlands and Durotar waypoint lines and Riverglades quest routes; add three trainer listings, three quest portraits, and a Resaan interaction hint.

@@ -765,3 +765,81 @@ offers={[1454]={{questID=ORC,isQuestStart=true,startMapID=1454},{questID=TROLL,i
 observe("PLAYER_ENTERING_WORLD")
 assert(not has(rankOrg().rows,ORC) and not has(rankOrg().rows,TROLL))
 print("PASS independent Orgrimmar Wool #7826/#7833: two actors, inventory tier/unknown, passive hand-in and exact payout retirement")
+
+-- A completed Water Pouch Bounty repeat must not hide a newly held copy.
+do
+ local FIRST,REPEAT=1707,1878
+ AT.ToggleLevelGuide();AT.char={}
+ area,level,side,race,guid=1446,46,"Alliance",3,"Player-123-5871"
+ held,finished,offers,blocked,gray={row(REPEAT,true)},{[FIRST]=true},{},{},{}
+ rewards={[FIRST]=7500,[REPEAT]=99999}
+ local qdata=assert(data[REPEAT][10][1])
+ assert(qdata[2]==8483 and qdata[3]==5 and data[FIRST][9]==data[REPEAT][9])
+ local actor=assert(AT.ForeverSupplementalTurnInReferences[REPEAT][1])
+ assert(actor[1]==1446 and actor[5]==7408 and actor[7]=="Spigot Operator Luglunket")
+ local repeatable,logAnswers=true,true
+ local priorOn=C_QuestLog.IsOnQuest
+ C_QuestLog.IsOnQuest=function(id)
+  if id==REPEAT and not logAnswers then return false end
+  return priorOn(id)
+ end
+ C_QuestLog.IsRepeatableQuest=function(id)if id==REPEAT then return repeatable end;return false end
+ C_QuestLog.GetAllCompletedQuestIDs=function()return finished[REPEAT] and {FIRST,REPEAT} or {FIRST} end
+ C_QuestLog.GetQuestUiMapID=function(id)if id==REPEAT or id==FIRST then return 1446 end end
+ local pouch={type="item",itemID=8483,numRequired=5,numFulfilled=5,finished=true,text="Wastewander Water Pouches: 5/5"}
+ progress[REPEAT]={pouch}
+ local pinRepeat={uiMapID=1446,position={GetXY=function()return .53,.28 end}}
+ C_Map.GetUserWaypoint=function()return pinRepeat end
+ AT.GetQuestHUDManualFocus=function()return FIRST end
+ local function launch()
+  AT.ToggleLevelGuide()
+  w=assert(env.NQTLevelGuide);f=w.batchView;picker=f.areaPicker
+ end
+ local function readyPin()
+  offers[1446]={{questID=REPEAT,isQuestStart=false,inProgress=false,mapID=1446,x=actor[2],y=actor[3]}}
+ end
+ local function active()return has(assert(place(TAN)).quests,REPEAT) end
+ readyPin();launch()
+ assert(f.nextQuest==REPEAT and f.nextStatus=="turn_in")
+ finished[REPEAT]=true;observe("QUEST_TURNED_IN",REPEAT)
+ assert(not active() and not f.nextQuest and AT.char.levelGuideTurnIns[REPEAT])
+ held={};offers={};observe("QUEST_LOG_UPDATE",REPEAT)
+ finished[REPEAT]=nil
+ offers[1446]={live(REPEAT,1446),live(FIRST,1446)};observe("QUEST_POI_UPDATE")
+ assert(not active() and not has(place(TAN).quests,FIRST))
+ observe("QUEST_ACCEPTED",REPEAT)
+ assert(not active() and not f.nextQuest)
+ held={row(REPEAT,false),row(FIRST,false)}
+ pouch.numFulfilled,pouch.finished,pouch.text=2,false,"Wastewander Water Pouches: 2/5"
+ observe("QUEST_LOG_UPDATE",REPEAT)
+ assert(active() and f.nextQuest==REPEAT and f.nextStatus=="objectives","historical completion hides a genuine new repeat")
+ assert(not has(place(TAN).quests,FIRST) and AT.char.levelGuideTurnIns[REPEAT])
+ assert(active().lowXP and not active().exactXP and not active().estimatedXP)
+ w.ShowJourneyAreaInBrowser(place(TAN))
+ if w.inQuestLog:GetChecked() then w.inQuestLog:SetChecked(false);click(w.inQuestLog) end
+ local visible
+ for _,r in ipairs(w.quests) do if r.record and r.record.id==REPEAT and r:IsShown() then visible=true end end
+ assert(visible)
+ click(w.batchTab);click(f.bestAreas)
+ local areas=areaRow(TAN)
+ assert(not areas or not has(areas.item.rows,REPEAT))
+ navigate("Journey")
+ held={row(REPEAT,true)}
+ pouch.numFulfilled,pouch.finished,pouch.text=5,true,"Wastewander Water Pouches: 5/5";readyPin()
+ observe("QUEST_LOG_UPDATE",REPEAT)
+ assert(f.nextQuest==REPEAT and f.nextStatus=="turn_in" and f.mapNext:IsShown())
+ openToMap=nil;click(f.mapNext);assert(openToMap==1446 and writes==0)
+ AT.ToggleLevelGuide();load("LevelGuide");launch()
+ assert(active() and f.nextQuest==REPEAT and f.nextStatus=="turn_in" and AT.char.levelGuideTurnIns[REPEAT])
+ repeatable=nil;observe("QUEST_LOG_UPDATE",REPEAT);assert(not active() and not f.nextQuest)
+ repeatable=true;logAnswers=false;observe("QUEST_LOG_UPDATE",REPEAT);assert(not active() and not f.nextQuest)
+ logAnswers=true;observe("QUEST_LOG_UPDATE",REPEAT);assert(active() and f.nextQuest==REPEAT)
+ blocked[REPEAT]=true;observe("QUEST_LOG_UPDATE",REPEAT);assert(not active() and not f.nextQuest)
+ blocked[REPEAT]=nil;finished[REPEAT]=true;observe("QUEST_QUERY_COMPLETE",REPEAT)
+ assert(active() and f.nextQuest==REPEAT)
+ local stale=f.mapNext.scripts.OnClick
+ openToMap=nil;observe("QUEST_REMOVED",REPEAT)
+ stale(f.mapNext,"LeftButton")
+ assert(not active() and not f.nextQuest and not openToMap and C_Map.GetUserWaypoint()==pinRepeat and writes==0)
+ print("PASS Water Pouch Bounty repeat: current versus historical, no stale Map or duplicate XP")
+end

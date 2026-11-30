@@ -804,6 +804,13 @@ local function characterAcceptances()
     if acceptedOwner~=AT.char then acceptedOwner,acceptedStarts=AT.char,{} end
     return acceptedStarts
 end
+local WATER_POUCH_REPEAT=1878
+function AT.IsLevelGuideActiveRepeat(id)
+    -- Previous turn-ins are not the current phase of this verified repeat.
+    return plain(id) and id==WATER_POUCH_REPEAT and characterAcceptances()[id]~=false
+        and safe(Q and Q.IsRepeatableQuest,id)==true and safe(Q and Q.IsOnQuest,id)==true
+        and safe(Q and Q.IsQuestDisabledForSession,id)~=true
+end
 function AT.BuildLevelGuide(playerLevel,size)
     local reported=safe(UnitLevel,"player")
     local level=positive(playerLevel) and min(60,floor(playerLevel)) or positive(reported) and min(60,floor(reported)) or 1
@@ -1270,7 +1277,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                 local locked=not (h or liveOffer or recordedGiver or blockedStarts[q]) and isDone==false
                     and d and plausible and pendingChain and canConsider and side>0
                     and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true
-                if isDone~=true and (h or liveOffer or recordedGiver or locked) then
+                local repeatHeld=isDone==true and h~=nil and AT.IsLevelGuideActiveRepeat(q)
+                if (isDone~=true or repeatHeld) and (h or liveOffer or recordedGiver or locked) then
                     local dialogReady=h and q==dialogQuest and (p.kind=="zone"
                         or p.kind=="dungeon" and eligible and factionOkay and safe(IsInInstance)~=true)
                     local status=h and ((dialogReady or ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true
@@ -1280,13 +1288,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
                     local zeroXPRepeat=(q==7806 or q==7812) and d and d[6]==0
                         and safe(Q and Q.IsRepeatableQuest,q)==true
-                    local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true) or q==1878 or zeroXPRepeat or (d and d[7]==0)
+                    local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true) or q==WATER_POUCH_REPEAT or zeroXPRepeat or (d and d[7]==0)
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
                         queryReward=not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
                     if not h then score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
                     score.held=h~=nil
+                    score.journeyActiveRepeat=repeatHeld or nil
                     if score.journeySplitDungeonProgress~=nil then score.journeySplitDungeonID=p.id end
                     score.journeyOffers=liveOffer and offerEvidence[q] or nil
                     score.journeyLiveOfferActor=liveOffer and gossipOffer and gossipOffer.name or nil
@@ -2306,7 +2315,8 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart)
     if type(q)~="table" or not positive(q.id) or characterAcceptances()[q.id]==false then return false end
     local expectedPhase=expectedChart and status
     if not q.held and (q.journeyCarriedStartItem or characterAcceptances()[q.id] or logIdentity(q.id)) then return false end
-    if completionFlag(q.id)==true or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id]==true then
+    if (completionFlag(q.id)==true or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id]==true)
+        and not (q.held and q.journeyActiveRepeat and AT.IsLevelGuideActiveRepeat(q.id)) then
         return false
     end
     if q.held then
@@ -3961,7 +3971,7 @@ local function buildWindow()
         elseif (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and positive(qid) then
             if batchView then safe(batchView.ObserveLocalAcceptance,batchView,qid,false) end
             local accepted=characterAcceptances()
-            if event=="QUEST_REMOVED" and (accepted[qid]=="native_ready"
+            if qid==WATER_POUCH_REPEAT or event=="QUEST_REMOVED" and (accepted[qid]=="native_ready"
                 or accepted[qid]=="native_held" or accepted[qid]==false) then accepted[qid]=false
             else accepted[qid]=nil end
         end
