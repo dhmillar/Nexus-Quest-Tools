@@ -9589,6 +9589,8 @@ AT.TownServiceData={
  {map=2521,id=254081,name="Naeluna Swiftmend",role="class",x=0.4517,y=0.4432,faction=0,group="Druid"},
  {map=2521,id=254084,name="Elayaa Easewind",role="class",x=0.453,y=0.442,faction=0,group="Hunter"},
  {map=2521,id=252377,name="Seena Skybreaker",role="class",x=0.5989,y=0.7287,faction=0,group="Warrior"},
+ {map=2521,id=254086,name="Shenaan Spellwind",role="class",x=0.451,y=0.459,faction=0,group="Mage"},
+ {map=2521,id=254087,name="Miriaan Mistblade",role="class",x=0.431,y=0.433,faction=0,group="Rogue"},
  {map=2521,id=254088,name="Corsan Earthrazer",role="class",x=0.4498,y=0.4515,faction=0,group="Warrior"},
  {map=2521,id=254089,name="Coriella Calmbreeze",role="innkeeper",x=0.4306,y=0.4329,faction=0},
  {map=2521,id=254089,name="Coriella Calmbreeze",role="vendor",x=0.4304,y=0.433,faction=0},

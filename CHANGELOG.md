@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.590 - 2026-11-30
+
+- Show the correct Orb of Soranruk objective in each dungeon, restore verified Arathi and Prowlers of the Barrens walking routes, add Shendar class trainers, and clarify both Gettin Buzzed objectives.
+
 ## 1.5.589 - 2026-11-30
 
 - Distinguish a newly accepted Water Pouch Bounty repeat from prior history; restore verified Westfall and Wayward Weapons routes, add Valanaar Mage and Rogue services, and identify Dewy Lasher Frond sources.

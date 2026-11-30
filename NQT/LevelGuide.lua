@@ -269,6 +269,7 @@ local function splitDungeonProgress(q,catalog,live)
     end
     if type(live)~="table" or #live~=2 then return false end
     local seen,labels,pending={},{},0
+    local pendingText={}
     local function itemForLabel(label)
         local m=labels[label]
         if m~=nil then return m end
@@ -305,10 +306,15 @@ local function splitDungeonProgress(q,catalog,live)
         if not part or seen[item] or need~=part[1] or not number(count) or count<0 or count%1~=0
             or type(done)~="boolean" or done~=(count>=need) then return false end
         seen[item]=true
-        byDungeon["dungeon:"..dungeonKey(part[2])]=not done
-        if not done then pending=pending+1 end
+        local key="dungeon:"..dungeonKey(part[2])
+        byDungeon[key]=not done
+        if not done then
+            pending=pending+1
+            if validName(line) then pendingText[key]=line end
+        end
     end
     byDungeon.pending=pending
+    byDungeon.pendingText=pendingText
     return byDungeon
 end
 local tierWeight={[0]=.15,.30,.48,.65,.82,1,1.12,1.25,1.40,1.55,1.7}
@@ -2775,6 +2781,11 @@ function AT.GetLevelGuideActionText(q)
         return actor and ("Turn in to "..actor..".") or "Turn in this quest."
     end
     if q.status=="In log" and q.held then
+        local split=q.journeySplitDungeonProgress
+        if split~=nil then
+            local text=type(split)=="table" and type(split.pendingText)=="table" and split.pendingText[q.journeySplitDungeonID]
+            return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
+        end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
         if type(list)=="table" then
             for _,objective in ipairs(list) do

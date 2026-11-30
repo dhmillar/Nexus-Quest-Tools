@@ -352,6 +352,62 @@ click(f.start)
 local records=assert(AT.char.levelGuideBatchPilotRecords)
 local record=assert(records[guid])
 assert(record.map==PRIMARY and record.ids[1]==ORB and record.dungeons)
+if mode=="instructions" then
+ local function row(id,n,need,label)
+  return {type="item",itemID=id,numFulfilled=n,numRequired=need,finished=n>=need,text=("%s: %d/%d"):format(label,n,need)}
+ end
+ local function action(chart,line)
+  assert(f.nextQuest==ORB and f.nextStatus=="objectives")
+  if chart then clickMap(f.mapNext,chart) end
+  for _,font in ipairs(fonts) do
+   if font.parent==f and font.point and font.point[1]=="TOPLEFT" and font.point[3]==-79 then
+    assert(font:GetText()==line,font:GetText())
+    return
+   end
+  end
+  error("missing Journey action text")
+ end
+ local small,large="Soran'ruk Fragment","Large Soran'ruk Fragment"
+ local generic="Open the quest log to check remaining objectives."
+ objectives[ORB]={row(6914,2,3,small),row(6915,0,1,large)}
+ event("QUEST_LOG_UPDATE")
+ action(PRIMARY,"Next objective: "..small..": 2/3")
+ map=OTHER;event("PLAYER_ENTERING_WORLD")
+ action(OTHER,"Next objective: "..large..": 0/1")
+ for _,chart in ipairs({OTHER,PRIMARY}) do
+  openBrowse(chart)
+  local expected=chart==OTHER and (large..": 0/1") or (small..": 2/3")
+  assert(w.heroAction:GetText()=="Next objective: "..expected)
+  clickMap(w.mapButton,chart)
+ end
+ w.search:SetText("");click(w.batchTab)
+ local locale,itemAPI=GetLocale,C_Item
+ GetLocale=function()return "deDE" end
+ C_Item={GetItemNameByID=function(id)
+  if id==6914 then return "Fragment von Soran'ruk" end
+  if id==6915 then return "Grosses Fragment von Soran'ruk" end
+ end}
+ map=PRIMARY
+ objectives[ORB]={row(nil,0,1,"Grosses Fragment von Soran'ruk"),row(nil,1,3,"Fragment von Soran'ruk")}
+ event("PLAYER_ENTERING_WORLD")
+ action(PRIMARY,"Next objective: Fragment von Soran'ruk: 1/3")
+ objectives[ORB][2].itemID=6915
+ event("QUEST_LOG_UPDATE")
+ action(nil,generic)
+ GetLocale,C_Item=locale,itemAPI
+ objectives[ORB]={row(6914,3,3,small),row(6915,0,1,large)}
+ event("QUEST_LOG_UPDATE")
+ action(OTHER,"Next objective: "..large..": 0/1")
+ objectives[ORB][2].text=nil
+ event("QUEST_LOG_UPDATE")
+ action(OTHER,generic)
+ local queries=mapQueries
+ f:Update()
+ assert(queries==mapQueries and records[guid]==record and native==224 and pin==own and writes==0)
+ print("PASS split dungeon instructions agree with exact Journey and Browse charts")
+ return
+end
+
 if mode=="phase" then
  objectives[ORB][1].finished,objectives[ORB][1].numFulfilled=true,3
  event("QUEST_LOG_UPDATE",ORB)

@@ -133,6 +133,11 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item)
         -- Resaan is already deceased. The open-hand corpse is not a combat target.
         -- https://www.wowhead.com/forever/quest=94897/the-fate-of-a-loved-one
         return "Search Resaan Nimbuswalker's body in Ban'aethal"
+    elseif english() and item==238503 and (qid==89013 or qid==91608) then
+        -- Both exact native variants teach shooting down Wasp Nests with the supplied tool.
+        -- https://www.wowhead.com/forever/quest=89013/gettin-buzzed
+        -- https://www.wowhead.com/forever/quest=91608/gettin-buzzed
+        return "Use the Pellet Gun on Wasp Nests",238501
     end
 end
 function AT.GetQuestObjectiveVendor(qid,item)

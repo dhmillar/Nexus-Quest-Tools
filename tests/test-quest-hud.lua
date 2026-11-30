@@ -782,6 +782,41 @@ do
     print("PASS exact Resaan corpse interaction is described without a combat target")
 end
 
+for _,fixture in ipairs({{89013,459525},{91608,463106}})do
+    local q,record=unpack(fixture)
+    local item=238503
+    local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local previous=AT.GetQuestObjectiveAcquisitionHint
+    local resolved={}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",resolved) end
+    GetLocale=function()return "enUS" end
+    AT.GetQuestObjectiveAcquisitionHint=resolved.GetQuestObjectiveAcquisitionHint
+    entries[5]={questID=q,title="Gettin' Buzzed"};dest[q]=1
+    local done=false
+    C_QuestLog.GetQuestObjectives=function(id)
+        if id==q then return {{type="item",objectiveID=record,itemID=item,numRequired=5,finished=done,text="Wild Honey: 0/5"}} end
+        return orig(id)
+    end
+    AT.RefreshQuestHUD()
+    local row=assert(find("Gettin' Buzzed"))
+    local label=row.objectives[1].text
+    assert(label:find("Use the Pellet Gun on Wasp Nests",1,true),"Native acquisition not shown on held objective")
+    assert(not label:find("%%"))
+    local hint,reagent=resolved.GetQuestObjectiveAcquisitionHint(q,item)
+    assert(hint=="Use the Pellet Gun on Wasp Nests" and reagent==238501)
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,238501) and not resolved.GetQuestObjectiveAcquisitionHint(585,item))
+    assert(not resolved.GetQuestDropMobNames(item,q),"Do not add an attack target from an incidental tagged source")
+    local icons=row.objectiveMobIcons or {}
+    assert(not (icons[1] and icons[1].shown))
+    done=true;AT.RefreshQuestHUD();assert(not row.objectives[1].text:find("Wasp Nests",1,true))
+    GetLocale=function()return "deDE" end
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,item))
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,d
+    AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.RefreshQuestHUD()
+    print("PASS exact Gettin Buzzed variant describes the supplied tool without a kill macro")
+end
+
 do
     local q,item=86616,279225
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
