@@ -228,3 +228,7 @@ Twelve new cross-zone and four local Arathi replays drew on both maps with the s
 ### Two verified local Arathi pocket links (1.5.609)
 
 The eight previously blank local cases (two exact pairs, two directions and two factions) now draw on both maps. The older 16 Arathi and Hinterlands cases remain unchanged. See [local pocket evidence](arathi-two-native-pockets-609.md).
+
+### Northern Tanaris to Thousand Needles (1.5.610)
+
+Sixteen exact cases now draw where both maps were blank: eight across the northern boundary and eight local pin cases. Both factions and directions are verified without moving the pin. The southern shelf toward Un'Goro is distinct and still open. See [north-boundary evidence and QA](tanaris-needles-native-pins.md).

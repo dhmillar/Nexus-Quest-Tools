@@ -279,3 +279,49 @@ for _,case in ipairs(extraPairs)do
 end
 assert(changes==(stock and 0 or 16))
 print("PASS four exact dry pin pockets; both directions and factions, recovered="..changes)
+
+-- Raw AreaIDs and archived positions independently bind the north Tanaris/Needles charts.
+local northBorderCases={{{"tanaris-needles-3663-3715-out",1446,-6833.830845771145,-3538.3084577114428,127.51065063476562,1441,-6801.9900497512435,-3546.268656716418},{"tanaris-needles-3663-3715-back",1441,-6801.9900497512435,-3546.268656716418,99.03012084960938,1446,-6833.830845771145,-3538.3084577114428},{-6821.875,-3546.875},43.384336488128},{{"tanaris-needles-3650-979-out",1446,-6841.79104477612,-4143.2835820895525,47.04763412475586,1441,-6529.1,-3546},{"tanaris-needles-3650-979-back",1441,-6529.1,-3546,-58.74993896484375,1446,-6841.79104477612,-4143.2835820895525},{-6844.791666666668,-4157.291666666668},1216.5527845289},{{"tanaris-frontier-3663-3600-out",1446,-6849.751243781095,-3538.3084577114428,132.9158935546875,1446,-6881.592039800995,-3538.3084577114428},{"tanaris-frontier-3663-3600-back",1446,-6881.592039800995,-3538.3084577114428,136.55421447753906,1446,-6849.751243781095,-3538.3084577114428},{-6865.625,-3536.458333333332},39.063966115125},{{"needles-slope-3766-3715-out",1441,-6778.109452736318,-3466.666666666667,98.70291137695312,1441,-6770.149253731343,-3466.666666666667},{"needles-slope-3766-3715-back",1441,-6770.149253731343,-3466.666666666667,93.36338806152344,1441,-6778.109452736318,-3466.666666666667},{-6773.958333333332,-3467.708333333332},10.476450640463}}
+local stock=os.getenv("NQT_608_NORTH_TANARIS_BEFORE")=="1"
+local restored=0
+for _,pair in ipairs(northBorderCases)do
+ for _,r in ipairs({pair[1],pair[2]})do
+  for _,f in ipairs({"Alliance","Horde"})do
+   local s,p,mini,canvas,n=run(r,"outdoors",f)
+   print(("seam %s %s %s %.9f %d %d %d"):format(r[1],f,tostring(s),p and p.yards or -1,mini,canvas,n))
+   if stock then assert(s=="unreachable" and not p and mini==0 and canvas==0,r[1].." unpatched result changed")
+   else
+    assert(s=="routed" and p and not p.nearbyApproach and mini>0 and canvas>0 and n<=38,r[1])
+    assert(math.abs(p.yards-pair[4])<.001,r[1].." did not follow the measured path")
+    local u,v=norm(r[6],r[7],r[8]);local selected=AT.snapshot.selected
+    assert(selected.map==r[6] and selected.x==u and selected.y==v,"the selected pin moved")
+    local host=WorldMapFrame.GetMapID
+    WorldMapFrame.GetMapID=function()return r[2] end
+    local active,localPath,localMini,zone=run(r,"outdoors",f)
+    assert(active=="routed" and localPath and localMini>0 and zone>0,r[1].." must draw on the player zone")
+    WorldMapFrame.GetMapID=host
+    local function blank(x,where)
+     local _,p,m,w=run(x,where or "outdoors",f)
+     assert(not p and m==0 and w==0,x[1].." unverified route rendered")
+    end
+    local shifted={unpack(r)};shifted[8]=shifted[8]+.1;blank(shifted)
+    local raised={unpack(r)};raised[5]=raised[5]+12;blank(raised)
+    blank(r,"indoors");blank(r,"instance")
+    clientBuild="71037";blank(r);clientBuild="71139"
+    if r[2]==1446 and r[6]==1441 then
+     local wrongMap={unpack(r)};wrongMap[6]=1446;blank(wrongMap)
+    end
+    local old=AT.NQTDB.FactionSettlementHazards;local guards,rows={},{}
+    for k,v in pairs(old)do guards[k]=v end
+    for k,v in ipairs(old[1] or {})do rows[k]=v end
+    local bx,by=unpack(pair[3]);rows[#rows+1]={f=="Alliance" and 2 or 1,bx-.2,by-.2,bx+.2,by+.2}
+    guards[1]=rows;AT.NQTDB.FactionSettlementHazards=guards
+    blank(r)
+    AT.NQTDB.FactionSettlementHazards=old
+    restored=restored+1
+   end
+  end
+ end
+end
+assert(restored==(stock and 0 or 16))
+print("PASS exact Tanaris and Thousand Needles north-border/nearby dry pin recoveries="..restored)

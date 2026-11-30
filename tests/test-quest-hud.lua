@@ -1174,6 +1174,40 @@ end
 
 
 do
+  local q=95508
+  local old,oldLocale,oldTarget,oldCombat,d=entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestCombatSources,dest[q]
+  local orig=C_QuestLog.GetQuestObjectives
+  local oldDisplay=AT.GetQuestMobDisplayID
+  local db={}
+  for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+  GetLocale=function()return "enUS"end
+  local target
+  AT.SetQuestMobTarget=function(n)target=n;return true end
+  AT.GetQuestCombatSources=db.GetQuestCombatSources
+  AT.GetQuestMobDisplayID=db.GetQuestMobDisplayID
+  entries[5]={questID=q,title="Unwelcome Guests"}
+  dest[q]=1
+  local o={type="monster",objectiveID=470749,text="Assist Walton: 0/1",finished=false}
+  C_QuestLog.GetQuestObjectives=function(quest)if quest==q then return {o} end return orig(quest) end
+  AT.RefreshQuestHUD()
+  local row=assert(find("Unwelcome Guests"))
+  local icon=assert((row.objectiveMobIcons or {})[1],"missing combat portrait on Assist Walton")
+  assert(icon.shown and icon.npcID==261367 and icon.displayID==142854 and icon.mobName=="Terry Longdrink")
+  assert(row.objectives[1].text==o.text)
+  icon.scripts.OnClick(icon,"LeftButton")
+  assert(target=="Terry Longdrink")
+  assert(not db.GetQuestCombatSources(q,{type="monster",objectiveID=470750},o.text))
+  assert(not db.GetQuestCombatSources(q,{type="monster",objectiveID=470749,npcID=261368},o.text))
+  assert(not db.GetQuestCombatSources(q,{type="talkTo",objectiveID=470749},o.text))
+  assert(not db.GetQuestCombatSources(95509,o,o.text))
+  o.finished=true;AT.RefreshQuestHUD();assert(not icon.shown)
+  entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestCombatSources,AT.GetQuestMobDisplayID,dest[q]=old,oldLocale,oldTarget,oldCombat,oldDisplay,d
+  C_QuestLog.GetQuestObjectives=orig
+  AT.RefreshQuestHUD()
+  print("PASS Assist Walton targets Terry Longdrink from the exact combat row")
+end
+
+do
   local q=2681
   local old,oldLocale,oldTarget,oldCombat,d=entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestCombatSources,dest[q]
   local orig=C_QuestLog.GetQuestObjectives

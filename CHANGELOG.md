@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.610 - 2026-11-30
+
+- Two specific Tanaris-Thousand Needles pin connections and two local links now draw walking routes on both maps in both directions for both factions. This does not add a southern route to Un'Goro.
+- The Assist Walton line in Unwelcome Guests now shows Terry Longdrink's portrait and sets him as the macro target when clicked.
+
 ## 1.5.609 - 2026-11-30
 
 - Start your first Journey directly from the verified local Best Areas checklist. Existing Journeys and tracking are unchanged.

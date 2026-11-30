@@ -492,9 +492,11 @@ local combatSources={
     -- names inferred from the zone): https://www.wowhead.com/forever/quest=96060/tempered-expectations
     [96060]={471880,263491,"shen'dralas wildlife slain with the blade",{255174,255207,263681}},
 }
--- These quest counters require weakening named servants next to the stone,
--- then breaking that stone. Do not treat the counter as a normal slain label.
+-- These nonstandard combat counters keep their real objective text instead of using a slain label.
 local combatBranches={
+    -- Assist Walton credits Terry Longdrink; Walton is not a combat target.
+    -- https://www.wowhead.com/forever/quest=95508/unwelcome-guests
+    [95508]={["assist walton"]={470749,261367,"assist walton",{261367}}},
     -- The portal tool summons a real guardian; retain the portal usage objective.
     [5581]={["portals banished"]={383165,11937,"portals banished",{11937}}},
     -- In both faction variants, using the prepared vial forces out the scion.
