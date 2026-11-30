@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.607 - 2026-11-30
+
+- Journey's next-area preview excludes quests you deliberately skipped from its checklist, XP estimate, and slot count. Best Areas still lets you find them.
+- Rank Quest explains where to use the supplied candles for In Memoriam in Riverglades.
+
 ## 1.5.606 - 2026-11-30
 
 - Sixteen exact Alliance pin pairs in Feralas use the verified dry bypass around Camp Mojache, in both directions. The actual hostile settlement remains blocked.

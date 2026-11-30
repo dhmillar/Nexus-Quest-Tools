@@ -118,7 +118,7 @@ local function nearbyObservedVendor(qid,item)
 end
 local missingVendorComponents
 -- Forever 71139 quest 96873 explicitly names the disenchant reagent and result.
-function AT.GetQuestObjectiveAcquisitionHint(qid,item)
+function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
     if english() and qid==96873 and item==247884 then
         return "Disenchant Hexed Pendant",275724
     elseif english() and qid==92743 and item==254392 then
@@ -142,6 +142,10 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item)
         -- Gregan rewards the elixir for Evoroot; the separate Bait purchase does not sell elixir.
         -- https://db.icy-veins.com/wow-forever/quests/4041
         return "Trade Evoroot to Gregan Brewspewer in Feralas"
+    elseif english() and qid==95615 and not item and public(objective,"table") and public(objective.type,"string") and objective.type=="gameObject" and public(objective.objectiveID,"number") and objective.objectiveID==471055 then
+        -- Supplied bundle; the player interacts with the candles, not a corpse.
+        -- https://www.wowhead.com/forever/quest=95615/in-memoriam
+        return "Click memorial candles in the Farholde chapel graveyard"
     elseif english() and qid==99162 then
         -- Three fallen mountaineers; the rifles are recovered, not combat drops.
         -- https://www.wowhead.com/forever/quest=99162/treacherous-cold

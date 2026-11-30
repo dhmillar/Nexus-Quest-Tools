@@ -1908,7 +1908,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 if not findNpc then vendor,npc,display=call(AT.GetQuestObjectiveVendor,row.id,item) end
                 local captureNames,captureIDs
                 if item and not done then captureNames,captureIDs=call(AT.GetQuestCaptureCombatSources,row.id,item) end
-                local acquisition=not done and call(AT.GetQuestObjectiveAcquisitionHint,row.id,item)
+                local acquisition=not done and call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o)
                 if not acquisition and not captureNames and not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
                     label=label..objectiveDropSuffix(row.id,item)
                 end

@@ -1011,8 +1011,21 @@ assert(row(AFTER).info.status=="skipped" and row(INITIAL).info.status=="turned_i
 assert(j.previewNextArea:IsShown(),"verified turn-in plus intentionally skipped remainder should offer next area")
 button(j.previewNextArea)
 assert(j.areaPicker:IsShown() and saved()==finishedWithSkip and saved().skipped[AFTER])
+local independent,skipped
+for _,r in ipairs(j.areaPicker.rows) do
+ if r:IsShown() and r.item then
+  if r.item.id==NEXT then independent=r elseif r.item.id==AFTER then skipped=r end
+ end
+end
+assert(independent and not skipped,"next-area checklist reintroduced the expressly skipped objective")
 assert(pin==navMarker and writes==0 and not openToMap)
 print("PASS verified next area after a partly skipped batch, never after only skips or while saved work remains")
+showJourney();button(j.bestAreas)
+local manualSkipped
+for _,r in ipairs(j.areaPicker.rows) do
+ if r:IsShown() and r.item and r.item.id==AFTER then manualSkipped=r end
+end
+assert(manualSkipped,"ordinary Best Areas must still show the held quest independently of Journey skips")
 showJourney()
 held,nativeLog={real(AFTER,false)},1
 C_QuestLog.GetNextWaypointForMap=function(q,m)if q==AFTER and m==FAR then return .62,.84 end end

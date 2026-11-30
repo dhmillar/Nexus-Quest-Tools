@@ -195,7 +195,7 @@ local function bestAreaOffer(q,place,placesByID)
     end
     return from
 end
-local function bestAreas(w,dungeons,onlyArea)
+local function bestAreas(w,dungeons,onlyArea,excluded)
     local build=AT.BuildJourneyRecommendations
     if type(build)~="function" or not w.result or not id(w.result.level) or w.result.level>=60 then return {} end
     local currentMap,currentPlace=location(w.result)
@@ -246,7 +246,7 @@ local function bestAreas(w,dungeons,onlyArea)
             and id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
             local quests,signals,sources,lead={}, {},{},0
             local function add(q)
-                if not id(q.id) or q.lowXP then return end
+                if not id(q.id) or q.lowXP or excluded and excluded[q.id] then return end
                 -- The recommended band limits new dungeon work, not a
                 -- verified XP payment already ready at an outdoor recipient
                 -- in this zone. Do not use an estimate or inferred non-gray
@@ -891,8 +891,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         refreshEvidence()
         frame:Update()
     end)
+    local nextAreaPreviewRecord
     frame.bestAreas=theme.button(controls,"Best areas",94,21,495,0,function()
-        frame.areaPicker:Show();frame:Update()
+        nextAreaPreviewRecord=nil;frame.areaPicker:Show();frame:Update()
     end)
     frame.trackNext=theme.button(frame,"Track next",95,22,0,0,function()
         if not frame.localOfferPreview and not frame.heldHandoff and frame.nextQuest then track(frame.nextQuest,frame.nextStatus) end
@@ -1032,7 +1033,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- Recheck the same ranked area, quest, phase and chart on click;
         -- an in-flight log event must not turn an old hand-in into a map
         -- for a different phase. This never creates or changes a route.
-        local fresh=refreshEvidence() and bestAreas(w,dungeon,area)[1]
+        local fresh=refreshEvidence() and bestAreas(w,dungeon,area,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped)[1]
         local opened
         for _,q in ipairs(fresh and fresh.rows or {}) do
             if q.id==item.id and q.action==item.action then
@@ -1083,7 +1084,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local pageNext=theme.button(areaPicker,"Next",54,21,0,0,function()switchPage(1)end)
     pageNext:ClearAllPoints();pageNext:SetPoint("BOTTOMRIGHT",areaPicker,"BOTTOMRIGHT",-14,9)
     local chooseAreas=theme.button(areaPicker,"All areas",90,21,0,0,function()
-        areaChoice,areaPage,areaNotice=nil,1,nil;frame:Update()
+        nextAreaPreviewRecord=nil;areaChoice,areaPage,areaNotice=nil,1,nil;frame:Update()
     end)
     chooseAreas:ClearAllPoints();chooseAreas:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",14,9)
     areaPicker:Hide()
@@ -1099,7 +1100,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or nextAreaDungeons~=dungeon or nextAreaMap~=map or nextAreaRecord~=record then
             nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord=w.result,w.journeyStrategy,dungeon,map,record
             nextAreaCandidate=nil
-            for _,a in ipairs(bestAreas(w,dungeon)) do
+            for _,a in ipairs(bestAreas(w,dungeon,nil,record.skipped)) do
                 if a.map~=map then
                     for _,step in ipairs(a.rows) do
                         if not record.skipped[step.id] and step.action~="turn_in" and rankedMap(a,step,w.result)==a.map then
@@ -1117,6 +1118,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame:Update()
         local target=frame.nextAreaCandidate
         if not target then return end
+        nextAreaPreviewRecord=current.record
         areaChoice,areaPage,areaNotice=target,1,nil
         areaPicker:Show();frame:Update()
     end)
@@ -1125,7 +1127,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local function updateAreas()
         local capped=w.result and id(w.result.level) and w.result.level>=60
         if capped then areaChoice,areaPage=nil,1 end
-        local areas=bestAreas(w,dungeon)
+        if nextAreaPreviewRecord and (not current or nextAreaPreviewRecord~=current.record) then
+            nextAreaPreviewRecord,areaChoice,areaPage=nil,nil,1
+        end
+        local areas=bestAreas(w,dungeon,nil,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped)
         local selected
         if areaChoice then
             for _,a in ipairs(areas) do if a.id==areaChoice.id and a.kind==areaChoice.kind then selected=a;break end end
