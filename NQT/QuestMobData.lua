@@ -10747,6 +10747,9 @@ AT.ObservedQuestCorpseSources={
  [95214]={[267415]={1116}},
  -- Mountain of Bones also has ground pickups; expose only the exact living actor here.
  [92844]={[254663]={11561}},
+ -- Reuse the exact observed lumber item for this Forever paladin quest only.
+ -- https://www.foreverdb.app/en/forever/items/6994/whitestone-oak-lumber
+ [95036]={[6994]={641}},
  -- The ritual spawns the Nascent actor, not the ambient Valley Ravager.
  -- https://www.wowhead.com/forever/quest=92873/proof-of-concept
  [92873]={[254842]={253360}},

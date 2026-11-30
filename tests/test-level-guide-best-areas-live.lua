@@ -893,3 +893,70 @@ do
  assert((not gone or not has(gone.item.rows,QID)) and C_Map.GetUserWaypoint()==pinMix and writes==0)
  print("PASS actual Graverobbers display uses remaining verified kills or collections, without changing native XP or Browse")
 end
+
+-- The supplied Mechanical Yeti is not a drop and the three actors are not kills.
+do
+ local QID,OTHER,MAP,ZONE=5163,5082,1452,"zone:1452"
+ AT.ToggleLevelGuide();AT.char={}
+ area,level,side,race,guid,cap=MAP,58,"Alliance",3,"Player-123-5921",25
+ held,finished,offers,blocked,gray={},{},{},{},{}
+ rewards={[QID]=7200,[OTHER]=7200}
+ GetLocale=function()return "enUS" end
+ C_QuestLog.GetQuestUiMapID=function(id)if id==QID or id==OTHER then return MAP end end
+ C_QuestLog.GetAllCompletedQuestIDs=function()return finished[QID] and {QID} or {} end
+ assert(AT.LevelGuideItemStarts[QID][1]==12928)
+ local npc=assert(AT.ForeverSupplementalTurnInReferences[QID][1])
+ assert(npc[1]==MAP and npc[5]==10305)
+ local offer={questID=QID,isQuestStart=true,startMapID=MAP,uiMapID=MAP,x=npc[2],y=npc[3]}
+ offers[MAP]={offer}
+ local localPin={uiMapID=MAP,position={GetXY=function()return .53,.28 end}}
+ C_Map.GetUserWaypoint=function()return localPin end
+ AT.ToggleLevelGuide()
+ w=assert(env.NQTLevelGuide);f=w.batchView;picker=f.areaPicker
+ click(f.bestAreas)
+ local function check(work,kind)
+  local a=assert(areaRow(ZONE)).item
+  local r=assert(has(a.rows,QID))
+  assert(r.work==work and r.kindOfWork==kind and r.xp==7200,tostring(r.kindOfWork).." work "..tostring(r.work))
+  assert(a.mix.kill==0 and a.mix.collect==0 and a.mix.mixed==0)
+ end
+ local function party(i)click(w.partyChoice);click(w.group[i]) end
+ for i=1,3 do party(i);check(20,"other") end
+ offers[MAP]={offer,live(OTHER,MAP)};observe("QUEST_POI_UPDATE")
+ assert(areaRow(ZONE).item.rows[1].id==OTHER)
+ party(1)
+ assert(areaRow(ZONE).item.rows[1].id==QID)
+ offers[MAP]={};observe("QUEST_POI_UPDATE")
+ local a=areaRow(ZONE);assert(not a or not has(a.item.rows,QID))
+ local function typed(ty,n,label)
+  return {type=ty,numRequired=1,numFulfilled=n,finished=n==1,text=label..": "..n.."/1"}
+ end
+ local function set(v,n)
+  v.numFulfilled,v.finished=n,n==1
+  v.text=v.text:gsub("[01]/1$",n.."/1")
+ end
+ local one=typed("monster",0,"Scare Legacki")
+ local two=typed("monster",0,"Scare Sprinkle")
+ local three=typed("monster",0,"Scare Quixxil")
+ local kit=typed("item",1,"Umi's Mechanical Yeti")
+ progress[QID]={three,kit,one,two}
+ held={row(QID,false)};observe("QUEST_ACCEPTED",QID)
+ check(20,"other")
+ set(kit,0);observe("QUEST_LOG_UPDATE",QID);check(25,"other")
+ set(kit,1);set(one,1);observe("QUEST_LOG_UPDATE",QID);check(15,"other")
+ GetLocale=function()return "deDE" end
+ one.objectiveID,one.npcID,one.text=382711,10978,"Legacki erschreckt: 1/1"
+ two.objectiveID,two.npcID,two.text=382712,7583,"Sprinkle erschreckt: 0/1"
+ three.objectiveID,three.npcID,three.text=382713,10977,"Quixxil erschreckt: 0/1"
+ kit.objectiveID,kit.itemID,kit.text=382714,12928,"Umis mechanischer Yeti: 1/1"
+ observe("QUEST_LOG_UPDATE",QID);check(15,"other")
+ two.npcID=10977;observe("QUEST_LOG_UPDATE",QID)
+ assert(has(areaRow(ZONE).item.rows,QID).kindOfWork~="other")
+ two.npcID=7583;set(two,1);set(three,1);held={row(QID,true)};observe("QUEST_LOG_UPDATE",QID)
+ local ready=assert(areaRow(ZONE)).item
+ assert(ready.counts.turn_in==1 and has(ready.rows,QID).work==2 and ready.mix.other==0)
+ held={};finished[QID]=true;observe("QUEST_TURNED_IN",QID)
+ local gone=areaRow(ZONE)
+ assert((not gone or not has(gone.item.rows,QID)) and C_Map.GetUserWaypoint()==localPin and writes==0)
+ print("PASS supplied Mechanical Yeti interactions are not kill or collection work or party-scaled")
+end

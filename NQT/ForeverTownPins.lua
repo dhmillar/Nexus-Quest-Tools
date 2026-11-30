@@ -8377,6 +8377,8 @@ AT.TownServiceData={
  {map=1458,id=4606,name="Aelthalyste",role="class",x=0.493,y=0.171,faction=2,group="Priest"},
  {map=1458,id=4608,name="Father Lazarus",role="class",x=0.476,y=0.189,faction=2,group="Priest"},
  {map=1458,id=260093,name="Garen Largo",role="class",x=0.475,y=0.150,faction=2,group="Warrior"},
+ {map=2521,id=251389,name="Akeri Duskblade",role="class",x=0.4374,y=0.2436,faction=0,group="Rogue"},
+ {map=2521,id=251964,name="Blademaster Ren",role="class",x=0.4365,y=0.2411,faction=0,group="Warrior"},
  {map=2521,id=251379,name="Dorii Brightwhisper",role="class",x=0.416,y=0.237,faction=1,group="Mage"},
  {map=1411,id=3153,name="Frang",role="class",x=0.4291,y=0.6938,faction=2,group="Warrior"},
  {map=1411,id=3154,name="Jen'shan",role="class",x=0.429,y=0.6927,faction=2,group="Hunter"},

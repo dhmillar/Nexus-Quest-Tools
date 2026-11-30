@@ -198,8 +198,36 @@ local function exactShopItem(q,o,line,certified)
     end
     if positive(item) and certified[item]==true then return item end
 end
+-- #5163's monster-shaped credits are item uses on friendly NPCs.
+-- Build 71139 supplies #12928 at acceptance and asks for it back, not loot.
+local yetiItem={382714,12928,"Umi's Mechanical Yeti"}
+local yetiActorFields={"npcID","creatureID","monsterID","objectID","objectId"}
+local yetiItemFields={"itemID","itemId","objectID","objectId"}
+local function isYetiCredit(o,fact,keys,english)
+    if type(o)~="table" or not plain(o) or not plain(o.text) or not plain(o.numRequired)
+        or o.numRequired~=nil and o.numRequired~=1 then return false end
+    local main,alias=o.objectiveID,o.objectiveId
+    if not plain(main) or not plain(alias) or main~=nil and main~=fact[1]
+        or alias~=nil and alias~=fact[1] then return false end
+    local matched=main~=nil or alias~=nil
+    for _,key in ipairs(keys) do
+        local value=o[key]
+        if not plain(value) or value~=nil and value~=fact[2] then return false end
+        matched=matched or value~=nil
+    end
+    if english and validName(o.text) then
+        local name=o.text:gsub("%s*:%s*%d+%s*/%s*%d+%s*$","")
+        return name==fact[3]
+    end
+    return matched
+end
 local function readObjectives(q,data,held,shopFacts)
     local catalog=data and data[10] or {}
+    local db=AT.NQTDB
+    local npcs=q==5163 and db and db.ExactInteractionObjectives and db.ExactInteractionObjectives[q]
+    local isYeti=type(npcs)=="table" and #npcs==3
+    local locale=isYeti and safe(GetLocale)
+    local english=locale=="enUS" or locale=="enGB"
     local out={}
     local byKind={{},{},{}}
     for _,r in ipairs(catalog) do local k=r[1];if byKind[k] then byKind[k][#byKind[k]+1]=r end end
@@ -236,15 +264,29 @@ local function readObjectives(q,data,held,shopFacts)
             if not positive(id) and backup and #byKind[kind]==1 then id=backup[2] end
             local current=type(fulfilled)=="number" and fulfilled>=0 and fulfilled%1==0 and fulfilled or tonumber(a) or 0
             local remaining=finished==true and 0 or max(0,amount-current)
-            add(kind,id or 0,amount,remaining,shopItem)
+            local interaction=isYeti and kind==2 and isYetiCredit(o,yetiItem,yetiItemFields,english)
+            if isYeti and kind==1 then
+                for _,npc in ipairs(npcs) do
+                    if isYetiCredit(o,npc,yetiActorFields,english) then interaction=true;break end
+                end
+            end
+            add(interaction and 3 or kind,interaction and 0 or id or 0,amount,remaining,
+                not interaction and shopItem or nil)
         end
         return out,live,completeMix and ordinal[1]==#byKind[1] and ordinal[2]==#byKind[2] and ordinal[3]==#byKind[3]
     end
     for _,r in ipairs(catalog) do
         local scripted=r[1]==1 and safe(AT.IsScriptedQuestObjective,q,{type="monster",npcID=r[2]})
         local shopItem=r[1]==2 and shopFacts and shopFacts[r[2]]==true and r[2] or nil
+        local supplied=isYeti and r[1]==2 and r[2]==yetiItem[2] and r[3]==1
+        if isYeti and r[1]==1 and r[3]==1 then
+            for _,npc in ipairs(npcs) do
+                if r[2]==npc[2] then scripted=true;break end
+            end
+        end
         -- An unloaded live log is not fresh identity/progress for a held quest.
-        add(scripted and 3 or r[1],scripted and 0 or r[2],r[3],r[3],not held and shopItem or nil)
+        if supplied then add(3,0,1,held and 1 or 0)
+        else add(scripted and 3 or r[1],scripted and 0 or r[2],r[3],r[3],not held and shopItem or nil) end
     end
     return out,live
 end

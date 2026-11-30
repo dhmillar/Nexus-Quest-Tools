@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.592 - 2026-11-30
+
+- Rank Mechanical Yeti as three interactions instead of combat farming; restore verified Alterac pins and Harpy Lieutenants routes; add Thendal trainers and the Moon-Kissed Blade lumber portrait.
+
 ## 1.5.591 - 2026-11-30
 
 - Show the remaining live objective mix in Best Areas; restore verified Hillsbrad pins and Farren objective routes, add a Horde Shaman trainer, and verify Gleaning Our Future sources and portraits.
