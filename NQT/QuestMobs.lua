@@ -142,6 +142,10 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
         -- Gregan rewards the elixir for Evoroot; the separate Bait purchase does not sell elixir.
         -- https://db.icy-veins.com/wow-forever/quests/4041
         return "Trade Evoroot to Gregan Brewspewer in Feralas"
+    elseif english() and qid==3602 and item==10714 then
+        -- Crystals are recovered from deposits; the supplied felhound is optional.
+        -- https://www.wowhead.com/forever/quest=3602/azsharite
+        return "Collect deposits in southern Azshara. The Felhound Tracker Kit can help"
     elseif english() and qid==1166 then
         -- Native objective IDs and observed pickup areas; no cave floor or source rate assumed.
         -- https://everlookdb.com/quest/1166/overlord-mokmorokks-concern

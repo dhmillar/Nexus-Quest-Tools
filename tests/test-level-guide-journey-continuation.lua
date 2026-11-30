@@ -1117,3 +1117,37 @@ assert(row(NEXT).info.status=="ineligible")
 nativeDisabled=false;event("QUEST_LOG_UPDATE");checkZone(false)
 assert(row(NEXT).info.status=="objectives" and pin==navMarker and not openToMap and writes==0)
 print("PASS exhausted zone ignores failed and session-disabled held work; Journey can recover both")
+
+-- A new guide user can already have a real local quest waiting for hand-in.
+-- It is a useful first plan even if no new pickup or objective is available.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-5627",1429,6
+held,nativeLog={real(LETTER,1)},1
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=LETTER end
+C_QuestLog.IsOnQuest=function(q)return q==LETTER end
+C_QuestLog.ReadyForTurnIn=function(q)return q==LETTER end
+C_QuestLog.GetQuestUiMapID=function()return 1429 end
+rewards[LETTER]=140
+assert(loadfile("NQT/ForeverTownPins.lua"))("NQT",AT)
+local actor=assert(AT.ObservedQuestTurnIns[LETTER][1])
+assert(actor[5]==252 and actor[7]=="Tommy Joe Stonefield")
+offers={[1429]={{questID=LETTER,mapID=1429,x=actor[2],y=actor[3],isQuestStart=false,inProgress=false}}}
+AT.GetReadyQuestTurnInPoint=function(q)
+ if q==LETTER then return actor[1],actor[2],actor[3],actor[7],nil,false end
+end
+open();flush();button(j.bestAreas)
+for _,b in ipairs(frames)do if b.parent==j.areaPicker and b.caption and b.caption:GetText()=="All areas" and b:IsShown() then button(b);break end end
+local readyArea=assert(forecast("zone:1429"))
+assert(readyArea.counts.turn_in==1 and readyArea.counts.objective==0 and readyArea.counts.pick_up==0)
+for _,r in ipairs(j.areaPicker.rows)do if r:IsShown() and r.item==readyArea then button(r.preview);break end end
+assert(j.areaPicker.planHere:IsShown(),"verified local hand-in cannot start the first Journey")
+held,nativeLog={},0
+C_QuestLog.IsOnQuest=function(q)return q==LETTER and #held>0 end
+button(j.areaPicker.planHere)
+assert(j.areaPicker:IsShown() and not AT.char.levelGuideBatchPilotRecords,
+ "the stale ready checklist must not start after its only quest disappears")
+held,nativeLog={real(LETTER,1)},1;event("QUEST_LOG_UPDATE")
+button(j.areaPicker.planHere)
+assert(saved().map==1429 and j.nextQuest==LETTER and j.nextStatus=="turn_in")
+assert(pin==navMarker and writes==0 and not openToMap)
+print("PASS an entirely ready local checklist offers a first Journey for the verified recipient")

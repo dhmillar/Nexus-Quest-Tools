@@ -244,3 +244,7 @@ One cross-zone and ten local exact pairs restore 44 cases across both factions a
 ### Loch Modan-Badlands seam and nearby links (1.5.613)
 
 Thirteen exact pairs restore 52 minimap and world-map cases covering both directions and factions. No global Badlands enablement or unproved Wetlands-Loch transition. See [route evidence](loch-badlands-wetlands-native-pins-613.md).
+
+### Kalimdor inland mountain links (1.5.614)
+
+Two Desolace-Shen'dralas dry mountain crossings and 26 local links restore 112 exact blank cases across both maps, factions and directions. No broad terrain admission or swim. See [route evidence](kalimdor-inland-native-pin-links-614.md).

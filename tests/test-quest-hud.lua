@@ -1004,6 +1004,43 @@ do
 end
 
 do
+    local q,item=3602,10714
+    local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local previous=AT.GetQuestObjectiveAcquisitionHint
+    local resolved={}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",resolved) end
+    GetLocale=function()return "enUS" end
+    AT.GetQuestObjectiveAcquisitionHint=resolved.GetQuestObjectiveAcquisitionHint
+    entries[5]={questID=q,title="Azsharite"};dest[q]=1
+    local done=false
+    C_QuestLog.GetQuestObjectives=function(id)
+        if id==q then return {{type="item",objectiveID=382803,itemID=item,numRequired=1,finished=done,text="Crystallized Azsharite: 0/20"}} end
+        return orig(id)
+    end
+    AT.RefreshQuestHUD()
+    local row=assert(find("Azsharite"))
+    local label=row.objectives[1].text
+    assert(label:find("Collect deposits in southern Azshara. The Felhound Tracker Kit can help",1,true),"Native acquisition not shown on held objective")
+    assert(not label:find("%%"))
+    local hint,reagent=resolved.GetQuestObjectiveAcquisitionHint(q,item)
+    assert(hint=="Collect deposits in southern Azshara. The Felhound Tracker Kit can help" and reagent==nil)
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,10834) and not resolved.GetQuestObjectiveAcquisitionHint(585,item))
+    assert(not resolved.GetQuestDropMobNames(item,q),"The crystals are not creature loot")
+    assert(not resolved.GetQuestObjectiveVendor(q,item),"The result is never sold")
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(3621,item),"Only the Azsharite quest gets this hint")
+    local icons=row.objectiveMobIcons or {}
+    assert(not (icons[1] and icons[1].shown))
+    done=true;AT.RefreshQuestHUD();assert(not row.objectives[1].text:find("Collect deposits",1,true))
+    GetLocale=function()return "deDE" end
+    assert(not resolved.GetQuestObjectiveAcquisitionHint(q,item))
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,d
+    AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.RefreshQuestHUD()
+    print("PASS Azsharite shows the actual deposit workflow without blocking optional tracking")
+end
+
+
+do
     local q,item=86616,279225
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
     local drop,display,object,target=AT.GetQuestDropMobNames,AT.GetQuestMobDisplayID,AT.GetQuestLootObjectName,AT.SetQuestMobTarget

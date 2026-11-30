@@ -833,7 +833,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local localIDs={}
         for _,qid in ipairs(ids) do if not (record and record.skipped[qid]) then localIDs[qid]=true end end
         for _,step in ipairs(candidate.rows or {}) do
-            if localIDs[step.id] and step.action~="turn_in" and rankedMap(candidate,step,w.result)==map then return true end
+            -- Onboarding may start with a verified local turn-in. A remote
+            -- continuation still requires a pickup or objective on arrival.
+            if localIDs[step.id] and (not record or step.action~="turn_in") and rankedMap(candidate,step,w.result)==map then return true end
         end
     end
     local function change(op,q)

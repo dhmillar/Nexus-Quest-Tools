@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.614 - 2026-11-30
+
+- A verified local turn-in alone can now start your first Journey from Best Areas. Starting it does not change tracking or pins.
+- Two validated Desolace-Shen'dralas mountain crossings and 26 local Kalimdor walking links now draw on both maps for both factions.
+- Azsharite now points to deposits in southern Azshara and mentions the optional Felhound Tracker Kit.
+
 ## 1.5.613 - 2026-11-30
 
 - When multiple verified hand-ins are nearby, Journey can surface the nearer one using exact locations on the same map. It will not guess if those distances cannot be compared.
