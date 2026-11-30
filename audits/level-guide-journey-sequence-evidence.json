@@ -1,0 +1,517 @@
+{
+  "schemaVersion": 1,
+  "availabilityAuthority": "native_current_character_only",
+  "attribution": "Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0; profiles corroborated against shipped NQT reference coordinates, not a native map observation guarantee.",
+  "scenarios": [
+    {
+      "id": "horde-tirisfal-deathknell-scarlet",
+      "character": {
+        "faction": "Horde",
+        "level": 4,
+        "map": 1420
+      },
+      "order": [
+        380,
+        381,
+        382,
+        383
+      ],
+      "edges": [
+        [
+          380,
+          381
+        ],
+        [
+          381,
+          382
+        ],
+        [
+          382,
+          383
+        ]
+      ],
+      "edgeAuthority": "native_nextQuestId_only",
+      "guaranteedHardEdges": [],
+      "nodes": [
+        {
+          "quest": 380,
+          "title": "Night Web's Hollow",
+          "minLevel": 2,
+          "questLevel": 4,
+          "role": "outdoor_objectives",
+          "giver": {
+            "map": 1420,
+            "x": 0.3213,
+            "y": 0.6606,
+            "actor": 1570,
+            "faction": "Horde"
+          },
+          "handIn": {
+            "map": 1420,
+            "x": 0.3213,
+            "y": 0.6606,
+            "actor": 1570,
+            "faction": "Horde"
+          },
+          "objectiveRecords": [
+            {
+              "criterion": 380388,
+              "entity": 1504,
+              "count": 10,
+              "kind": "monster"
+            },
+            {
+              "criterion": 380389,
+              "entity": 1505,
+              "count": 8,
+              "kind": "monster"
+            }
+          ],
+          "typedBuild": "1.60.1.71139",
+          "nextHint": 381,
+          "xp": {
+            "difficulty": 5,
+            "multiplier": 1,
+            "observedBuild": "1.60.1.70938",
+            "observations": [
+              {
+                "level": 5,
+                "race": "Scourge",
+                "xp": 360,
+                "sources": 1
+              }
+            ]
+          }
+        },
+        {
+          "quest": 381,
+          "title": "The Scarlet Crusade",
+          "minLevel": 2,
+          "questLevel": 4,
+          "role": "outdoor_objectives",
+          "giver": {
+            "map": 1420,
+            "x": 0.3213,
+            "y": 0.6606,
+            "actor": 1570,
+            "faction": "Horde"
+          },
+          "handIn": {
+            "map": 1420,
+            "x": 0.3213,
+            "y": 0.6606,
+            "actor": 1570,
+            "faction": "Horde"
+          },
+          "objectiveRecords": [
+            {
+              "criterion": 380334,
+              "entity": 3266,
+              "count": 12,
+              "kind": "item"
+            }
+          ],
+          "typedBuild": "1.60.1.71139",
+          "nextHint": 382,
+          "xp": {
+            "difficulty": 5,
+            "multiplier": 1,
+            "observedBuild": "1.60.1.70938",
+            "observations": [
+              {
+                "level": 5,
+                "race": "Scourge",
+                "xp": 360,
+                "sources": 1
+              }
+            ]
+          }
+        },
+        {
+          "quest": 382,
+          "title": "The Red Messenger",
+          "minLevel": 2,
+          "questLevel": 5,
+          "role": "outdoor_objectives",
+          "giver": {
+            "map": 1420,
+            "x": 0.3213,
+            "y": 0.6606,
+            "actor": 1570,
+            "faction": "Horde"
+          },
+          "handIn": {
+            "map": 1420,
+            "x": 0.3213,
+            "y": 0.6606,
+            "actor": 1570,
+            "faction": "Horde"
+          },
+          "objectiveRecords": [
+            {
+              "criterion": 380335,
+              "entity": 2885,
+              "count": 1,
+              "kind": "item"
+            }
+          ],
+          "typedBuild": "1.60.1.71139",
+          "nextHint": 383,
+          "xp": {
+            "difficulty": 7,
+            "multiplier": 1,
+            "observedBuild": "1.60.1.70938",
+            "observations": [
+              {
+                "level": 6,
+                "race": "Scourge",
+                "xp": 675,
+                "sources": 1
+              }
+            ]
+          }
+        },
+        {
+          "quest": 383,
+          "title": "Vital Intelligence",
+          "minLevel": 2,
+          "questLevel": 5,
+          "role": "delivery_of_held_item",
+          "giver": {
+            "map": 1420,
+            "x": 0.3213,
+            "y": 0.6606,
+            "actor": 1570,
+            "faction": "Horde"
+          },
+          "handIn": {
+            "map": 1420,
+            "x": 0.6063,
+            "y": 0.5183,
+            "actor": 1515,
+            "faction": "Horde"
+          },
+          "objectiveRecords": [
+            {
+              "criterion": 380246,
+              "entity": 2885,
+              "count": 1,
+              "kind": "item"
+            }
+          ],
+          "typedBuild": "1.60.1.71139",
+          "xp": {
+            "difficulty": 4,
+            "multiplier": 1,
+            "observedBuild": "1.60.1.70938",
+            "observations": [
+              {
+                "level": 6,
+                "race": "Scourge",
+                "xp": 340,
+                "sources": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "horde-durotar-valley-of-trials",
+      "character": {
+        "faction": "Horde",
+        "level": 4,
+        "map": 1411
+      },
+      "order": [
+        788,
+        789
+      ],
+      "edges": [
+        [
+          788,
+          789
+        ]
+      ],
+      "edgeAuthority": "observed_order_only",
+      "guaranteedHardEdges": [],
+      "nodes": [
+        {
+          "quest": 788,
+          "title": "Cutting Teeth",
+          "minLevel": 1,
+          "questLevel": 2,
+          "role": "outdoor_objectives",
+          "giver": {
+            "map": 1411,
+            "x": 0.421,
+            "y": 0.684,
+            "actor": 3143,
+            "faction": "Horde"
+          },
+          "handIn": {
+            "map": 1411,
+            "x": 0.421,
+            "y": 0.684,
+            "actor": 3143,
+            "faction": "Horde"
+          },
+          "objectiveRecords": [
+            {
+              "criterion": 380882,
+              "entity": 3098,
+              "count": 10,
+              "kind": "monster"
+            }
+          ],
+          "typedBuild": "1.60.1.71139",
+          "xp": {
+            "difficulty": 5,
+            "multiplier": 1,
+            "observedBuild": "1.60.1.70959",
+            "observations": [
+              {
+                "level": 2,
+                "race": "Orc",
+                "xp": 170,
+                "sources": 1
+              },
+              {
+                "level": 2,
+                "race": "Troll",
+                "xp": 170,
+                "sources": 1
+              }
+            ]
+          }
+        },
+        {
+          "quest": 789,
+          "title": "Sting of the Scorpid",
+          "minLevel": 1,
+          "questLevel": 3,
+          "role": "outdoor_objectives",
+          "giver": {
+            "map": 1411,
+            "x": 0.421,
+            "y": 0.684,
+            "actor": 3143,
+            "faction": "Horde"
+          },
+          "handIn": {
+            "map": 1411,
+            "x": 0.421,
+            "y": 0.684,
+            "actor": 3143,
+            "faction": "Horde"
+          },
+          "objectiveRecords": [
+            {
+              "criterion": 380649,
+              "entity": 4862,
+              "count": 10,
+              "kind": "item"
+            }
+          ],
+          "typedBuild": "1.60.1.71139",
+          "xp": {
+            "difficulty": 5,
+            "multiplier": 1,
+            "observedBuild": "1.60.1.70959",
+            "observations": [
+              {
+                "level": 4,
+                "race": "Orc",
+                "xp": 250,
+                "sources": 1
+              },
+              {
+                "level": 4,
+                "race": "Troll",
+                "xp": 250,
+                "sources": 1
+              },
+              {
+                "level": 4,
+                "race": "Troll",
+                "xp": 250,
+                "sources": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "alliance-riverglades-farholde",
+      "character": {
+        "faction": "Alliance",
+        "level": 36,
+        "map": 2548
+      },
+      "order": [
+        95603,
+        95613,
+        95615
+      ],
+      "edges": [
+        [
+          95603,
+          95613
+        ],
+        [
+          95613,
+          95615
+        ]
+      ],
+      "edgeAuthority": "shipped_verified_prerequisites",
+      "guaranteedHardEdges": [
+        [
+          95603,
+          95613
+        ],
+        [
+          95613,
+          95615
+        ]
+      ],
+      "nodes": [
+        {
+          "quest": 95603,
+          "title": "Bats in the Belfry",
+          "minLevel": 36,
+          "questLevel": 38,
+          "role": "outdoor_objectives",
+          "giver": {
+            "map": 2548,
+            "x": 0.6178,
+            "y": 0.8318,
+            "actor": 262031,
+            "faction": "Alliance"
+          },
+          "handIn": {
+            "map": 2548,
+            "x": 0.6178,
+            "y": 0.8318,
+            "actor": 262031,
+            "faction": "Alliance"
+          },
+          "objectiveRecords": [
+            {
+              "criterion": 471025,
+              "entity": 262037,
+              "count": 5,
+              "kind": "monster"
+            }
+          ],
+          "typedBuild": "1.60.1.71139",
+          "xp": {
+            "difficulty": 4,
+            "multiplier": 1,
+            "observedBuild": "1.60.1.71091",
+            "observations": [
+              {
+                "level": 36,
+                "race": "NightElf",
+                "xp": 2150,
+                "sources": 1
+              }
+            ]
+          }
+        },
+        {
+          "quest": 95613,
+          "title": "Keeping the Light On",
+          "minLevel": 36,
+          "questLevel": 38,
+          "role": "outdoor_objectives",
+          "giver": {
+            "map": 2548,
+            "x": 0.6178,
+            "y": 0.8318,
+            "actor": 262031,
+            "faction": "Alliance"
+          },
+          "handIn": {
+            "map": 2548,
+            "x": 0.6178,
+            "y": 0.8318,
+            "actor": 262031,
+            "faction": "Alliance"
+          },
+          "objectiveRecords": [
+            {
+              "criterion": 471049,
+              "entity": 17028,
+              "count": 5,
+              "kind": "item"
+            }
+          ],
+          "typedBuild": "1.60.1.71139",
+          "xp": {
+            "difficulty": 4,
+            "multiplier": 1,
+            "observedBuild": "1.60.1.71091",
+            "observations": [
+              {
+                "level": 36,
+                "race": "NightElf",
+                "xp": 2150,
+                "sources": 1
+              }
+            ]
+          }
+        },
+        {
+          "quest": 95615,
+          "title": "In Memoriam",
+          "minLevel": 36,
+          "questLevel": 38,
+          "role": "tracked_item_use",
+          "giver": {
+            "map": 2548,
+            "x": 0.6178,
+            "y": 0.8318,
+            "actor": 262031,
+            "faction": "Alliance"
+          },
+          "handIn": {
+            "map": 2548,
+            "x": 0.6178,
+            "y": 0.8318,
+            "actor": 262031,
+            "faction": "Alliance"
+          },
+          "objectiveRecords": [
+            {
+              "criterion": 471055,
+              "entity": 642517,
+              "count": 3,
+              "kind": "gameObject"
+            },
+            {
+              "criterion": 472117,
+              "entity": 269997,
+              "count": 1,
+              "kind": "item"
+            }
+          ],
+          "typedBuild": "1.60.1.71091",
+          "xp": {
+            "difficulty": 4,
+            "multiplier": 1,
+            "observedBuild": "1.60.1.71091",
+            "observations": [
+              {
+                "level": 36,
+                "race": "NightElf",
+                "xp": 2150,
+                "sources": 1
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

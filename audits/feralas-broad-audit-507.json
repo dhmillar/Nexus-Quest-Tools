@@ -1,0 +1,27 @@
+{
+  "mode": "broad",
+  "unchanged": 282,
+  "restored": 2,
+  "pathYardRange": [
+    1845.666,
+    1845.666
+  ],
+  "callbackRange": [
+    7,
+    7
+  ],
+  "changed": [
+    {
+      "name": "1444-split-979-8123-2-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1845.666,
+      "callbacks": 7
+    },
+    {
+      "name": "1444-split-979-8123-2-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1845.666,
+      "callbacks": 7
+    }
+  ]
+}

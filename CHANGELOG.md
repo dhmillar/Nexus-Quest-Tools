@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.507 - 2026-11-30
+
+- Rebuild the Level Guide around Journey, actionable quest steps, saved plans and Best areas. Add a verified Camp Mojache bypass and three missing objective portraits.
+
 ## 1.5.506 - 2026-11-30
 
 - Restore two verified Farholde walking corridors and two standalone quest objective routes. Add 20 verified quest-object source labels.

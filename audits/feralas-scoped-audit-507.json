@@ -1,0 +1,339 @@
+{
+  "mode": "matrix",
+  "unchanged": 54,
+  "restored": 54,
+  "pathYardRange": [
+    1845.666,
+    1872.843
+  ],
+  "callbackRange": [
+    7,
+    7
+  ],
+  "changed": [
+    {
+      "name": "feralas-scoped-0-0-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1845.666,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-0-0-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1845.666,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-0-1-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1853.626,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-0-1-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1853.626,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-0-2-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1861.586,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-0-2-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1861.586,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-1-0-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1853.626,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-1-0-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1853.626,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-1-1-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1861.586,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-1-1-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1861.586,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-1-2-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1869.546,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-1-2-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1869.546,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-2-0-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1853.626,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-2-0-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1853.626,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-2-1-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1861.586,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-2-1-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1861.586,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-2-2-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1869.546,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-2-2-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1869.546,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-3-0-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1853.626,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-3-0-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1853.626,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-3-1-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1861.586,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-3-1-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1861.586,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-3-2-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1869.546,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-3-2-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1869.546,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-4-0-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1853.626,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-4-0-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1853.626,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-4-1-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1861.586,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-4-1-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1861.586,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-4-2-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1869.546,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-4-2-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1869.546,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-5-0-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1856.923,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-5-0-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1856.923,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-5-1-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1864.883,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-5-1-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1864.883,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-5-2-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1872.843,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-5-2-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1872.843,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-6-0-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1856.923,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-6-0-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1856.923,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-6-1-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1864.883,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-6-1-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1864.883,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-6-2-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1872.843,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-6-2-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1872.843,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-7-0-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1856.923,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-7-0-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1856.923,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-7-1-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1864.883,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-7-1-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1864.883,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-7-2-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1872.843,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-7-2-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1872.843,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-8-0-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1856.923,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-8-0-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1856.923,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-8-1-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1864.883,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-8-1-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1864.883,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-8-2-out|outdoors|Alliance",
+      "previous": "hostile_settlement",
+      "pathYards": 1872.843,
+      "callbacks": 7
+    },
+    {
+      "name": "feralas-scoped-8-2-back|outdoors|Alliance",
+      "previous": "budget",
+      "pathYards": 1872.843,
+      "callbacks": 7
+    }
+  ]
+}

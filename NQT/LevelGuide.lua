@@ -896,7 +896,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                 for _,prior in ipairs(documentedPrior or {}) do if done(prior)==true then priorDone=true;break end end
                 local pendingChain=chain and (not strictReady or documentedPrior and not priorDone)
                 local canOffer=canConsider and strictReady
-                local liveOffer=liveStart and canOffer
+                -- An in-person offer can override incomplete local history; a map preview cannot.
+                local liveOffer=liveStart and canConsider and (strictReady or gossipOffer~=nil) and not blockedStarts[q]
                 local recordedGiver
                 if not (h or liveOffer or blockedStarts[q] or pendingChain) and isDone==false and d and plausible and canOffer
                     and side>0 and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true then
@@ -1563,6 +1564,62 @@ local function trackHeld(q)
     if render then render() end
     return success
 end
+-- Journey actions are additive. Never clear a currently active player pin
+-- or replace independent focus. Pickup routes stay in the existing Guide
+-- route slot and deliberately never create a native user waypoint.
+function AT.GetLevelGuideJourneyTrackState(q,status)
+    if status=="objectives" or status=="turn_in" then
+        local state=heldTrackState(q) or "unavailable"
+        if state~="available" then return state end
+        local map=safe(M and M.GetBestMapForUnit,"player")
+        local info=positive(map) and safe(M and M.GetMapInfo,map)
+        local types=Enum and Enum.UIMapType
+        if not info or field(info,"mapType")~=(types and types.Zone or 3)
+            or safe(IsIndoors)~=false or safe(IsInInstance)~=false then return "unverified" end
+        if status=="turn_in" then
+            local m,x,y=safe(AT.GetReadyQuestTurnInPoint,q.id,map)
+            if m==map and validPoint(x,y) then return "available" end
+        else
+            local x,y=safe(AT.GetNativeQuestRoutePointForMap,q.id,map)
+            if not validPoint(x,y) then x,y=safe(Q and Q.GetNextWaypointForMap,q.id,map) end
+            if validPoint(x,y) then return "available" end
+            local spots=safe(AT.GetObservedQuestObjectiveSpots,q.id,map,false)
+            for _,p in ipairs(type(spots)=="table" and spots or {}) do
+                if p[1]==map and validPoint(p[2],p[3]) then return "available" end
+            end
+        end
+        return "unverified"
+    end
+    if status~="pick_up" or type(q)~="table" or not q.confirmed or q.held
+        or q.status~="Pick up" or not positive(q.id) then return "unavailable" end
+    local g=q.giver
+    if not g or g.pickup or g.startReference or not positive(g.entity) or not positive(g.map)
+        or not validPoint(g.x,g.y) then return "unverified" end
+    local map=safe(M and M.GetBestMapForUnit,"player")
+    local info=safe(M and M.GetMapInfo,g.map)
+    local types=Enum and Enum.UIMapType
+    if map~=g.map or type(info)~="table" or field(info,"mapType")~=(types and types.Zone or 3)
+        or safe(IsIndoors)~=false or safe(IsInInstance)~=false then return "unverified" end
+    if not AT.db or not AT.db.enabled or safe(InCombatLockdown)==true then return "unavailable" end
+    if safe(M and M.HasUserWaypoint)~=false or safe(AT.HasPriorityWaypoint)~=false then return "waypoint" end
+    if trackedGiver then return trackedGiver.id==q.id and not trackedGiver.native and "active" or "other" end
+    if type(AT.GetWalkingNavigationID)~="function" or type(AT.GetQuestHUDManualFocus)~="function"
+        or not C_SuperTrack or type(C_SuperTrack.GetSuperTrackedQuestID)~="function" then return "unavailable" end
+    local function idle(fn)
+        local okay,v=pcall(fn)
+        return okay and plain(v) and (v==nil or v==0)
+    end
+    if not idle(AT.GetQuestHUDManualFocus) or not idle(C_SuperTrack.GetSuperTrackedQuestID)
+        or not idle(AT.GetWalkingNavigationID) then return "other" end
+    return "available"
+end
+function AT.TrackLevelGuideJourneyStep(q,status)
+    local action=AT.GetLevelGuideJourneyTrackState(q,status)
+    if action=="active" then return true,"active" end
+    if action~="available" then return false,action end
+    if status=="pick_up" then return AT.TrackLevelGuideGiver(q,true) end
+    return trackHeld(q)
+end
 function AT.GetActiveLevelGuideObject()
     local g=trackedGiver
     return g and not g.pickup and g.object or nil
@@ -1585,10 +1642,13 @@ local function giverWaypointBlock()
     end
     if M and type(M.SetUserWaypoint)=="function" and not known then return "unavailable" end
 end
-function AT.TrackLevelGuideGiver(q)
+function AT.TrackLevelGuideGiver(q,localOnly)
     local g=q and q.status~="In log" and q.status~="Turn in" and q.giver
     if not g or not positive(g.map) or not validPoint(g.x,g.y) then return false end
     if InCombatLockdown and InCombatLockdown() then return false end
+    if localOnly and trackedGiver then
+        return trackedGiver.id==q.id and not trackedGiver.pickup and not trackedGiver.native or false
+    end
     if trackedGiver and trackedGiver.id==q.id then stopGiver(true);return true end
     if not g.pickup and giverWaypointBlock() then return false end
     if trackedGiver and trackedGiver.native and sameWaypoint(trackedGiver) then safe(M and M.ClearUserWaypoint) end
@@ -1606,7 +1666,7 @@ function AT.TrackLevelGuideGiver(q)
     local pointAPI=_G.UiMapPoint or _G.MapPoint
     local native
     settingWaypoint=true
-    if safe(M and M.CanSetUserWaypointOnMap,g.map)~=false then
+    if not localOnly and safe(M and M.CanSetUserWaypointOnMap,g.map)~=false then
         local point=safe(pointAPI and pointAPI.CreateFromCoordinates,g.map,g.x,g.y)
         if point and M and M.SetUserWaypoint then
             safe(M.SetUserWaypoint,point)
@@ -2074,6 +2134,11 @@ render=function()
     local w=guide
     if not w or not w:IsShown() or not w.result then return end
     local result=w.result
+    if w.batchView and w.batchView:IsShown() then
+        for _,b in pairs(w.tabs) do active(b,false) end
+        active(w.batchTab,true);w.batchView:Update();return
+    end
+    if w.batchTab then active(w.batchTab,false) end
     for mode,b in pairs(w.tabs) do active(b,mode==w.mode) end
     for i,b in ipairs(w.group) do active(b,i==w.size) end
     w.partyChoice.caption:SetText(w.size==1 and "Solo" or (w.size.." players"))
@@ -2429,6 +2494,7 @@ local function buildWindow()
     for _,d in ipairs(tabs) do
         local mode=d[1]
         w.tabs[mode]=button(canvas,d[2],d[3],21,offset,-59,function()
+            if w.batchView then w.batchView:Hide() end
             w.mode,w.areaOffset,w.questOffset,w.selection,w.selectedQuest=mode,1,1,nil,nil
             if w.partyMenu then w.partyMenu:Hide() end
             w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
@@ -2436,6 +2502,23 @@ local function buildWindow()
             render()
         end)
         offset=offset+d[3]+5
+    end
+    if AT.CreateLevelGuideBatchView then
+        w.batchView=AT.CreateLevelGuideBatchView(w,canvas,{fill=fill,label=label,button=button})
+        if w.batchView then
+            w.batchTab=button(canvas,"Journey",72,21,offset,-59,function()
+                w.batchView:Show();render()
+            end)
+        end
+    end
+    w.ShowJourneyAreaInBrowser=function(place)
+        if type(place)~="table" or not place.id then return end
+        if w.batchView then w.batchView:Hide() end
+        w.mode=place.kind=="dungeon" and "dungeons" or "zones"
+        w.search:SetText("");w.low:SetText("1");w.high:SetText("60")
+        w.areaOffset,w.questOffset,w.selection,w.selectedQuest,w.followSelection=1,1,place.id,nil,true
+        if w.layout then w.layout() end
+        render()
     end
     w.group={}
     local menu=CreateFrame("Frame",nil,canvas)
@@ -2999,7 +3082,7 @@ end
 function AT.ToggleLevelGuide()
     if guide and guide:IsShown() then guide:Hide();return end
     local w=guide or buildWindow()
-    if w then w:Show();queueRefresh(true) end
+    if w then w:Show();if w.batchView then w.batchView:Show() end;queueRefresh(true) end
 end
 
 

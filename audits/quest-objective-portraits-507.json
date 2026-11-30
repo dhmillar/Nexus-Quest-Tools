@@ -1,0 +1,25 @@
+[
+  {
+    "q": 92709,
+    "record": 478338,
+    "actor": 252475,
+    "credit": 273972,
+    "label": "Listen to Elaadrin",
+    "kind": "monster",
+    "name": "Elaadrin Evengale",
+    "art": 138152,
+    "proof": "https://www.foreverdb.app/en/forever/quests/92709/a-grand-adventure"
+  },
+  {
+    "q": 92643,
+    "record": 465282,
+    "actor": 253372,
+    "credit": 253372,
+    "label": "Find the Al'Aketh Turncoat",
+    "kind": "talkTo",
+    "mode": "corpse",
+    "name": "Dead Cultist",
+    "art": 136839,
+    "proof": "https://www.foreverdb.app/en/forever/quests/92643/the-turncoat"
+  }
+]

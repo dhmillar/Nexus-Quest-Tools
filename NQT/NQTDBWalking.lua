@@ -1302,6 +1302,7 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
                 and (goalGroup~=group or inScope(box,tx,ty))
         end
         if g and g[1]~=g[2] and (not r[6] or r[6]==side)
+            and (r[9]~="exact-pair" or (startGroup==g[1] and goalGroup==g[2]) or (startGroup==g[2] and goalGroup==g[1]))
             and (not region or type(region)=="table" and applies(region[1],x,y,g[1]) and applies(region[2],X,Y,g[2]))
             and proofCell(x,y,g[1]) and proofCell(X,Y,g[2])
             and not cutSeparated(D,x,y,X,Y) then
