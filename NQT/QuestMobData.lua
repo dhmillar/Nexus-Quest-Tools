@@ -10699,6 +10699,9 @@ AT.ObservedQuestCorpseSources={
  -- Observed Forever loot in Azshara; do not treat the anecdotal count as a rate.
  -- https://www.wowhead.com/forever/quest=91569/blue-gold
  [91569]={[246680]={246920}},
+ -- Exact Riverglades objective and 71139 creature tag; progressive party loot is not a solo rate.
+ -- https://www.wowhead.com/forever/item=271425/blademasters-banner
+ [95912]={[271425]={263071}},
  [91611]={[238507]={12125}},
  -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
  -- https://www.wowhead.com/forever/item=254692/staff-of-ohkzi

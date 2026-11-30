@@ -9135,6 +9135,8 @@ AT.TownServiceData={
  {map=1453,id=1292,name="Maris Granger",role="profession",x=0.7202,y=0.6224,faction=1,city=1453,group="Skinning"},
  {map=1453,id=1295,name="Lara Moore",role="repair",x=0.6223,y=0.677,faction=1,city=1453},
  {map=1453,id=1295,name="Lara Moore",role="vendor",x=0.6223,y=0.677,faction=1,city=1453,group="Armor"},
+ {map=1453,id=1297,name="Lina Stover",role="ammunition",x=0.5873,y=0.689,faction=1,city=1453},
+ {map=1453,id=1298,name="Frederick Stover",role="ammunition",x=0.5857,y=0.6914,faction=1,city=1453},
  {map=1453,id=1297,name="Lina Stover",role="repair",x=0.5873,y=0.689,faction=1,city=1453},
  {map=1453,id=1297,name="Lina Stover",role="vendor",x=0.5873,y=0.689,faction=1,city=1453,group="Ammo"},
  {map=1453,id=1298,name="Frederick Stover",role="repair",x=0.5857,y=0.6914,faction=1,city=1453},

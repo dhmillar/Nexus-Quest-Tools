@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.577 - 2026-11-30
+
+- Restore verified Loch Modan pins and Ogres of Feralas objective routes; add Stormwind ammunition and the verified Blademaster Kaijo portrait.
+
 ## 1.5.576 - 2026-11-30
 
 - Open the verified remaining objective on its actual map from Best Areas; restore eastern Winterspring and Defending the Dead routes; add Ironforge Ammunition and three verified target portraits.
