@@ -500,7 +500,13 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     if info.status=="Turn in" then work=2 end
     local delta=level-qLevel
     local scale=delta<=3 and 1 or max(.16,1-(delta-3)*.15)
-    local apiXP=info.queryReward~=false and (info.status~="In range" or info.queryReward) and safe(Q and Q.GetQuestRewardXP,q)
+    local apiXP
+    if info.queryReward~=false and (info.status~="In range" or info.queryReward) then
+        -- Forever exposes the character reward by ID without selecting a quest.
+        if info.held or info.status=="Pick up" then apiXP=safe(_G.GetQuestLogRewardXP,q) end
+        if not positive(apiXP) or apiXP%1~=0 then apiXP=safe(Q and Q.GetQuestRewardXP,q) end
+        if not positive(apiXP) or apiXP%1~=0 then apiXP=nil end
+    end
     local relative=(qLevel+7)^1.25*(data and tierWeight[data[6]] or .77)*(data and data[7] or 1)*scale
     -- The first-time quest with the same name (#1707) still gives XP.
     if q==1878 then relative,apiXP=0,nil end

@@ -8246,6 +8246,7 @@ AT.TownServiceData={
  {map=2521,id=252388,name="Halavuul Cragwind",role="profession",x=0.654,y=0.805,faction=0,group="Mining"},
  {map=2521,id=251684,name="Strange Hermit",role="profession",x=0.5396,y=0.389,faction=0,group="Engineering"},
  {map=2521,id=257036,name="Baelann Favorbreeze",role="bank",x=0.577,y=0.771,faction=0},
+ {map=2521,id=254411,name="Quel'dora Quickgale",role="pet",x=0.5974,y=0.7276,faction=0},
  {map=2521,id=265756,name="Genn Fairweather",role="stable",x=0.5381,y=0.8132,faction=0},
  -- Exact Horde stable service at Bandarion Keep, Tirisfal Glades.
  {map=1420,id=259190,name="Ephram Barbaro",role="stable",x=0.2020,y=0.4655,faction=2},

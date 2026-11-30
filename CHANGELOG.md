@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.594 - 2026-11-30
+
+- Use Forever exact native XP for held and confirmed pickup quests; restore Barrens pins and Southsea Freebooters routes, add Valanaar Pet Trainer and Winterspring blood sample portraits.
+
 ## 1.5.593 - 2026-11-30
 
 - Treat verified NPC healing as interaction work; restore Stranglethorn pins and standalone Harpy Lieutenants hand-in paths; add a verified Hunter trainer and Daggerfang and Maleki portraits.

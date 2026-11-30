@@ -1021,3 +1021,69 @@ do
  end
  print("PASS exact native healing quest work is not counted as combat for either faction")
 end
+
+-- Forever's native XP API is addressed by quest ID, not quest selection.
+do
+ local HELD,PICK,REMOTE,WRONG=8366,8365,2872,96775
+ AT.ToggleLevelGuide();AT.char={};AT.GetLevelGuideQuestLog=nil
+ area,level,side,race,class,guid,cap=1446,50,"Alliance",3,3,"Player-123-5941",25
+ held,finished,blocked,gray={row(HELD,false)},{},{},{}
+ offers={[1446]={live(PICK,1446)},[1434]={live(REMOTE,1434)},[1412]={live(WRONG,1412)}}
+ C_QuestLog.GetQuestUiMapID=function(id)
+  if id==HELD or id==PICK then return 1446 elseif id==REMOTE then return 1434 elseif id==WRONG then return 1412 end
+ end
+ C_QuestLog.GetAllCompletedQuestIDs=function()return finished[HELD] and {HELD} or {} end
+ local modeled={[HELD]=3700,[PICK]=2900,[REMOTE]=1100,[WRONG]=98765}
+ local reads={}
+ GetQuestLogRewardXP=function(id)reads[id]=(reads[id] or 0)+1;return modeled[id] end
+ C_QuestLog.GetQuestRewardXP=nil
+ local calls=0
+ local function mutation() calls=calls+1 end
+ C_QuestLog.SetSelectedQuest=mutation
+ C_QuestLog.RequestLoadQuestByID=mutation
+ SelectQuestLogEntry=mutation
+ local localPin={uiMapID=1446,position={GetXY=function()return .53,.28 end}}
+ C_Map.GetUserWaypoint=function()return localPin end
+ AT.ToggleLevelGuide()
+ w=assert(env.NQTLevelGuide);f=w.batchView;picker=f.areaPicker
+ click(f.bestAreas)
+ local function ranked(q,region)
+  return assert(has(assert(areaRow(region)).item.rows,q))
+ end
+ local function xp(q,region,value,action)
+  local r=ranked(q,region)
+  assert(r.xp==value and r.xpConfidence=="verified" and r.action==action,
+    q.." expected "..value.." verified, got "..tostring(r.xp).." "..tostring(r.xpConfidence))
+ end
+ xp(HELD,TAN,3700,"objective")
+ xp(PICK,TAN,2900,"pick_up")
+ xp(REMOTE,"zone:1434",1100,"pick_up")
+ assert(assert(areaRow(TAN)).item.verified==6600 and not reads[WRONG])
+ local old=reads[PICK]
+ AT.ScoreLevelGuideQuest(PICK,data[PICK],level,1,{held=false,status="Recorded start",level=data[PICK][2]})
+ assert(reads[PICK]==old)
+ local function reload()observe("QUEST_DATA_LOAD_RESULT",PICK) end
+ modeled[PICK]=0;C_QuestLog.GetQuestRewardXP=function(id)if id==PICK then return 3101 end end
+ reload();xp(PICK,TAN,3101,"pick_up")
+ modeled[PICK]=2801;reload();xp(PICK,TAN,2801,"pick_up")
+ C_QuestLog.GetQuestRewardXP=nil
+ local secret={}
+ local oldSecret=issecretvalue
+ issecretvalue=function(x)return x==secret or oldSecret and oldSecret(x) end
+ for _,invalid in ipairs({secret,0,3000.5}) do
+  modeled[PICK]=invalid;reload();assert(ranked(PICK,TAN).xpConfidence~="verified")
+ end
+ issecretvalue=oldSecret
+ local real=GetQuestLogRewardXP
+ GetQuestLogRewardXP=function(id)if id==PICK then error("unavailable") end;return real(id) end
+ C_QuestLog.GetQuestRewardXP=function(id)if id==PICK then return 3201 end end
+ reload();xp(PICK,TAN,3201,"pick_up")
+ GetQuestLogRewardXP=real
+ modeled[HELD]=3550;level=51;held={row(HELD,true)}
+ observe("PLAYER_LEVEL_UP",51);xp(HELD,TAN,3550,"turn_in")
+ old=reads[HELD];f:Update();assert(reads[HELD]==old)
+ held={};finished[HELD]=true;observe("QUEST_TURNED_IN",HELD)
+ assert(not has(assert(areaRow(TAN)).item.rows,HELD) and not reads[WRONG])
+ assert(calls==0 and writes==0 and C_Map.GetUserWaypoint()==localPin)
+ print("PASS Best Areas uses exact native XP by quest ID without selection or load side effects")
+end

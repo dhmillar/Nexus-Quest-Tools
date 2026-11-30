@@ -10756,6 +10756,16 @@ AT.ObservedQuestCorpseSources={
  -- Reuse the exact observed lumber item for this Forever paladin quest only.
  -- https://www.foreverdb.app/en/forever/items/6994/whitestone-oak-lumber
  [95036]={[6994]={641}},
+ -- Exact 71139 Alliance class variants requiring Winterspring Blood Samples.
+ -- https://www.wowhead.com/forever/item=21928/winterspring-blood-sample
+ [84147]={[21928]={7445,7446}},
+ [84148]={[21928]={7445,7446}},
+ [84149]={[21928]={7445,7446}},
+ [84150]={[21928]={7445,7446}},
+ [84151]={[21928]={7445,7446}},
+ [84152]={[21928]={7445,7446}},
+ [84153]={[21928]={7445,7446}},
+ [84154]={[21928]={7445,7446}},
  -- The ritual spawns the Nascent actor, not the ambient Valley Ravager.
  -- https://www.wowhead.com/forever/quest=92873/proof-of-concept
  [92873]={[254842]={253360}},
