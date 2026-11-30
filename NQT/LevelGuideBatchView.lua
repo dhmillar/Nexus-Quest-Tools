@@ -109,7 +109,7 @@ local function gather(w,map,placeID,dungeons,within)
                 if kind==true and q.held and q.status=="In log" and type(progress)=="table" then
                     pending=progress[p.id]
                 end
-                local localAction=not q.journeyFailed and pending~=false and kind~=nil and (not kind or dungeons) and q.confirmed
+                local localAction=not q.journeyFailed and not q.journeyUnavailable and pending~=false and kind~=nil and (not kind or dungeons) and q.confirmed
                     and (q.held and onMap or offered)
                 local previous=byID[q.id]
                 if not previous or localAction and not previous.localAction

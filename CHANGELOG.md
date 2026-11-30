@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.612 - 2026-11-30
+
+- A disabled local quest no longer hides Preview next area after a Journey is complete. Re-enabling it restores normal local priority.
+- One verified Hillsbrad-Hinterlands crossing and ten exact local Hinterlands links now draw walking routes on both maps.
+- Supplies for the Crossroads identifies the supply crates, rather than showing the pickup as a kill drop.
+
 ## 1.5.611 - 2026-11-30
 
 - Level Guide no longer recommends a zone just because its last held quest is failed or unavailable. The blocked quest remains visible in Browse and saved Journeys.

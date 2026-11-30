@@ -963,6 +963,20 @@ C_QuestLog.IsOnQuest=function(q)return q==NEXT and #held>0 end
 C_QuestLog.GetQuestUiMapID=function()return FAR end
 C_QuestLog.GetNextWaypointForMap=function(q,m)if q==NEXT and m==FAR then return .62,.84 end end
 map,level=1432,40;event("ZONE_CHANGED_NEW_AREA")
+-- One held local quest is outside the finished plan; explicitly disabled
+-- work must not suppress the independently verified next area.
+local blockedLocal=true
+C_QuestLog.IsQuestDisabledForSession=function(q)return q==OLD_LOCH and blockedLocal end
+C_QuestLog.GetQuestUiMapID=function(q)return q==OLD_LOCH and 1432 or FAR end
+C_QuestLog.IsOnQuest=function(q)for _,entry in ipairs(held)do if entry.questID==q then return true end end;return false end
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=NEXT and q~=OLD_LOCH end
+held[2]=real(OLD_LOCH,false);nativeLog=2;event("QUEST_LOG_UPDATE")
+assert(j.previewNextArea:IsShown(),"disabled off-plan local quest blocked the verified next-area preview")
+assert(not row(OLD_LOCH) and saved()==riverJourney and pin==navMarker and writes==0)
+blockedLocal=false;event("QUEST_LOG_UPDATE")
+assert(not j.previewNextArea:IsShown() and getLine():find("New local quests found",1,true),
+ "an enabled local quest again takes precedence over the remote preview")
+held[2]=nil;nativeLog=1;event("QUEST_LOG_UPDATE")
 button(j.bestAreas)
 for _,b in ipairs(frames)do if b.parent==j.areaPicker and b.caption and b.caption:GetText()=="All areas" and b:IsShown() then button(b);break end end
 local remote=assert(forecast("zone:2548"),"native remote candidate should be in Best Areas")

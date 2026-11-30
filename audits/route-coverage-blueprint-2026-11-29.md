@@ -236,3 +236,7 @@ Sixteen exact cases now draw where both maps were blank: eight across the northe
 ### Seven local Un'Goro links (1.5.611)
 
 Twenty-eight exact native cases across both directions and factions now draw on both maps. In southern Tanaris, the expanded layer-aware search still found no dry exit to the mainland; the possible swim is not shipped as a walking route. See [route evidence](ungoro-native-dry-links-611.md).
+
+### Hillsbrad-Hinterlands seam and local links (1.5.612)
+
+One cross-zone and ten local exact pairs restore 44 cases across both factions and directions, with both maps drawing and the selected pin unchanged. The older 284-case replay results remain unchanged, and eastern shelf and unsupported wall candidates remain separately held. See [route evidence](hillsbrad-hinterlands-pin-seam-612.md).
