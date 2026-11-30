@@ -306,3 +306,8 @@ The exact Dustwallow native pin pairs keep the normal graph when the optional si
 ### Ashenvale and Stranglethorn objective routes; exact Wetlands shortcuts (1.5.624)
 
 Two standalone objective families add 28 confirmed paths, with unreachable high shelves still held. Three exact Wetlands native pin pairs shorten the tested legs without changing the solver policy. See [Raene's Glowing Gem](ashenvale-raene-glowing-gem-624.md), [Mogh's Legacy Heart](stranglethorn-mogh-heart-624.md), and [Wetlands detours](wetlands-native-detours-624.md).
+
+
+### Winterspring and Stonetalon native detours; Verog exact approach (1.5.625)
+
+Three independent signed same-chart native pin pairs take shorter verified paths without affecting old guard outcomes. Verog's Head now routes to the paired native-equivalent nearby approach instead of an off-mesh bundled point. See [native detours](winter-stonetalon-native-detours-625.md) and [Verog](barrens-verog-head-route-625.md).

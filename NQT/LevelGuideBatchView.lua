@@ -1160,16 +1160,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     browseArea:ClearAllPoints();browseArea:SetPoint("LEFT",chooseAreas,"RIGHT",6,0)
     -- Retain the finished batch until the player explicitly opens a
     -- verified next area. Do not turn travel, preview or route into a write.
-    local nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord,nextAreaCandidate
-    local function nextArea(map,record)
+    local nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord,nextAreaOnlyObjectives,nextAreaCandidate
+    local function nextArea(map,record,onlyObjectives)
         if nextAreaResult~=w.result or nextAreaStrategy~=w.journeyStrategy
-            or nextAreaDungeons~=dungeon or nextAreaMap~=map or nextAreaRecord~=record then
-            nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord=w.result,w.journeyStrategy,dungeon,map,record
+            or nextAreaDungeons~=dungeon or nextAreaMap~=map or nextAreaRecord~=record or nextAreaOnlyObjectives~=onlyObjectives then
+            nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord,nextAreaOnlyObjectives=w.result,w.journeyStrategy,dungeon,map,record,onlyObjectives
             nextAreaCandidate=nil
             for _,a in ipairs(bestAreas(w,dungeon,nil,record.skipped)) do
                 if a.map~=map then
                     for _,step in ipairs(a.rows) do
-                        if not record.skipped[step.id] and step.action~="turn_in" and rankedMap(a,step,w.result)==a.map then
+                        if not record.skipped[step.id] and step.action~="turn_in" and (not onlyObjectives or step.action=="objective") and rankedMap(a,step,w.result)==a.map then
                             nextAreaCandidate=a
                             return a
                         end
@@ -1366,8 +1366,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.nextAreaCandidate=nil
         if current and snap and snap.active and (quantities.turned_in or 0)>0
             and quantities.turned_in+(quantities.skipped or 0)==count
-            and not nextQuest and not newWork and not outsidePickup and id(map) then
-            frame.nextAreaCandidate=nextArea(map,current.record)
+            and not nextQuest and not newWork and id(map) then
+            -- Full or unreadable local capacity cannot hide already-held remote work.
+            frame.nextAreaCandidate=nextArea(map,current.record,outsidePickup)
         end
         frame.previewNextArea:SetShown(frame.nextAreaCandidate~=nil)
         local prefix=frame.heldHandoff and (frame.heldHandoff.map==map and "Here now: " or "Next area: ")
@@ -1375,11 +1376,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         nextLine:SetText(nextTitle and prefix..(nextStatus or "Review").." - "..nextTitle
             or snap and not snap.active and "Resume to check current objectives and turn-ins."
             or newWork and "New local quests found. Choose Rebuild journey."
+            or frame.nextAreaCandidate and ((outsidePickup and (env.logFull==true
+                and "Free a quest-log slot for local pickups. " or "Check your quest-log space for local pickups. ")
+                or "Journey complete. ").."Next area: "..frame.nextAreaCandidate.name)
             or outsidePickup and env.logFull==true and "Free a quest-log slot, then choose Rebuild journey."
             or outsidePickup and "New offers found. Check your quest-log space."
             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."
             or snap and (quantities.capacity_unknown or 0)>0 and "Verified offers found. Check your quest-log space before picking them up."
-            or frame.nextAreaCandidate and ("Journey complete. Next area: "..frame.nextAreaCandidate.name)
             or "No local quest action confirmed. Browse recorded starts or compare areas.")
         nextLine:SetWidth(math.max(250,canvas:GetWidth()-165))
         nextLine:SetWordWrap(false)

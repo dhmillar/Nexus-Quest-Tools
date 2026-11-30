@@ -1040,6 +1040,34 @@ button(j.previewNextArea)
 assert(j.areaPicker:IsShown() and j.areaPicker.areaProgress:IsShown())
 assert(saved()==riverJourney and pin==navMarker and writes==0 and not openToMap)
 showJourney();assert(j.previewNextArea:IsShown())
+-- A different already-held native objective needs no slot. A real local
+-- offer cannot outrank it when the one remaining log slot is occupied.
+local LOCAL_PICKUP=8366
+local tanarisGiver=assert(AT.LevelGuideQuestGivers[LOCAL_PICKUP][1])
+assert(tanarisGiver[1]==1446)
+local oldComplete=C_QuestLog.IsQuestFlaggedCompleted
+C_QuestLog.IsQuestFlaggedCompleted=function(q)if q==LOCAL_PICKUP then return false end;return oldComplete(q) end
+offers[1446]={{questID=LOCAL_PICKUP,isQuestStart=true,startMapID=1446,
+ x=tanarisGiver[2],y=tanarisGiver[3],questGiverName=tanarisGiver[6]}}
+available,map=1,1446;event("ZONE_CHANGED_NEW_AREA")
+local waiting
+for _,p in ipairs(w.result.places)do
+ if p.id=="zone:1446" then for _,q in ipairs(p.quests)do if q.id==LOCAL_PICKUP then waiting=q end end end
+end
+assert(waiting and waiting.status=="Pick up" and waiting.waitingForSpace=="full")
+assert(j.previewNextArea:IsShown() and getLine():find("Next area: Riverglades",1,true),
+ "a genuinely full-log local offer hid independently actionable held work in Riverglades")
+available=nil;event("QUEST_LOG_UPDATE")
+assert(j.previewNextArea:IsShown() and getLine():find("Check your quest-log space",1,true))
+button(j.previewNextArea)
+assert(j.areaPicker:IsShown() and saved()==riverJourney and pin==navMarker and writes==0 and not openToMap)
+showJourney()
+available=2;button(j.previewNextArea)
+assert(not j.areaPicker:IsShown(),"stale remote preview cannot override newly possible local work")
+assert(not j.previewNextArea:IsShown() and getLine():find("New local quests found",1,true),
+ "the genuine local pickup should take precedence again once there is room")
+available,map=25,1432;offers[1446]=nil;C_QuestLog.IsQuestFlaggedCompleted=oldComplete
+event("ZONE_CHANGED_NEW_AREA");assert(j.previewNextArea:IsShown())
 held,nativeLog={},0;button(j.previewNextArea)
 assert(not j.areaPicker:IsShown(),"stale preview clicked before redraw must not open")
 assert(not j.previewNextArea:IsShown(),"withdrawn remote objective should remove the handoff")

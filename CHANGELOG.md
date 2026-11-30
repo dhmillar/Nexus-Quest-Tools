@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.625 - 2026-11-30
+
+- Three exact native waypoint routes now use verified dry Stonetalon and Winterspring shortcuts. Two Stonetalon cases fall from about 2,000 yards to 43 and 99 yards.
+- Verog's Head now routes to a verified nearby approach instead of an off-mesh bundled point.
+- A full quest log no longer lets a blocked local pickup hide verified work you already hold in another zone. Freeing a slot restores local-first recommendations.
+- Added verified source and portrait links for thirteen exact loot objectives across eleven quest variants.
+
 ## 1.5.624 - 2026-11-30
 
 - Three exact Wetlands native-pin detours now take verified dry walking routes. The longest corrected case falls from about 1,810 yards to 69 yards.
