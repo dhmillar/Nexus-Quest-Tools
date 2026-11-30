@@ -6330,9 +6330,15 @@ db.ObservedTurnInNames={
 -- An exact chest pickup with a separate required combat objective; the
 -- optional Classic aggregate incorrectly suggests a kill-drop percentage.
 db.ContainerOnlyQuestItems={
+ -- Three Document Chests, no corpse report.
+ -- https://www.wowhead.com/forever/quest=5064/grimtotem-spying
+ [5064]={[12765]=true,[12766]=true,[12768]=true},
  -- Four separate Ban'ethil chest acquisitions, not corpse drops.
  -- https://www.wowhead.com/forever/quest=483/the-relics-of-wakening
  [483]={[3405]=true,[3406]=true,[3407]=true,[3408]=true},
+ -- Four separately looted tools; keep each verified object identity.
+ -- https://foreverdb.net/quest/2038-bingles-missing-supplies
+ [2038]={[7343]=true,[7345]=true,[7346]=true,[7376]=true},
  [3962]={[11179]=true},
 }
 db.WitnessedObjectPickups={

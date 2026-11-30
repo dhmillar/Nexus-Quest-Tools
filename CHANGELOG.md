@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.559 - 2026-11-30
+
+- Keep seven verified object pickups labeled correctly without showing a misleading Classic kill-drop percentage.
+
 ## 1.5.558 - 2026-11-30
 
 - Show a newly accepted and natively confirmed ready delivery while its quest-log row catches up, without blocking completion on free quest slots.
