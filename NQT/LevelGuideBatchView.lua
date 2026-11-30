@@ -4,7 +4,15 @@
 local _, AT=...
 local PAGE, CAP=8, 30
 local OUTER_LEFT, OUTER_RIGHT, ROW_INSET=13,17,14
-local MAP_OFFSET, MAP_WIDTH, TRACK_OFFSET, TRACK_WIDTH, SKIP_WIDTH=157,52,80,72,75
+local MAP_OFFSET, MAP_WIDTH, TRACK_OFFSET, TRACK_WIDTH, SKIP_WIDTH=115,41,57,54,52
+local tones={
+    pick_up={1,.77,.28,"Interface\\GossipFrame\\AvailableQuestIcon"},
+    objectives={.50,.79,.93,"Interface\\Icons\\INV_Misc_Map_01"},
+    turn_in={.45,.87,.53,"Interface\\GossipFrame\\ActiveQuestIcon"},
+    turned_in={.57,.71,.59,"Interface\\Buttons\\UI-CheckBox-Check"},
+    skipped={.57,.59,.64,"Interface\\Icons\\INV_Misc_Book_11"},
+}
+local neutralTone={.75,.72,.63,"Interface\\Icons\\INV_Misc_Book_11"}
 local function ordinary(v) return not issecretvalue or not issecretvalue(v) end
 local function id(v) return ordinary(v) and type(v)=="number" and v>=1 and v<=2147483647 and v%1==0 end
 local function read(fn,...)
@@ -440,28 +448,51 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame:SetFrameLevel(canvas:GetFrameLevel()+60)
     frame:EnableMouse(true)
     theme.fill(frame,nil,{.085,.083,.078,1}):SetAllPoints()
-    local title=theme.label(frame,"GameFontNormalLarge","Leveling journey")
-    title:SetPoint("TOPLEFT",14,-13)
-    local overview=theme.label(frame,"GameFontHighlightSmall","")
-    overview:SetPoint("TOPLEFT",14,-41)
+    if frame.SetClipsChildren then frame:SetClipsChildren(true) end
+    local hero=theme.fill(frame,"BORDER",{.128,.111,.082,1})
+    hero:SetPoint("TOPLEFT",8,-5)
+    local accent=theme.fill(frame,"ARTWORK",{.82,.60,.29,1})
+    accent:SetPoint("TOPLEFT",8,-5);accent:SetSize(2,130)
+    local title=theme.label(frame,"GameFontNormalHuge","Leveling journey",{1,.79,.48,1})
+    title:SetPoint("TOPLEFT",65,-10)
+    local overview=theme.label(frame,"GameFontHighlightSmall","",{.90,.80,.65,1})
+    overview:SetPoint("TOPLEFT",66,-41)
+    local sigilBack=theme.fill(frame,"ARTWORK",{.21,.17,.11,1})
+    sigilBack:SetPoint("TOPLEFT",19,-38);sigilBack:SetSize(38,39)
+    local sigil=frame:CreateTexture(nil,"OVERLAY")
+    sigil:SetPoint("CENTER",sigilBack,"CENTER",0,0);sigil:SetSize(23,30)
+    local progressBack=theme.fill(frame,"BORDER",{.23,.20,.14,1})
+    progressBack:SetPoint("TOPLEFT",66,-128);progressBack:SetHeight(3)
+    local progressFill=theme.fill(frame,"ARTWORK",{.47,.77,.48,1})
+    progressFill:SetPoint("TOPLEFT",progressBack,"TOPLEFT");progressFill:SetHeight(3)
+    local planTitle=theme.label(frame,"GameFontNormal","Journey steps",{1,.79,.48,1})
+    planTitle:SetPoint("TOPLEFT",14,-173)
+    local chartTitle=theme.label(frame,"GameFontNormal","Step map",{1,.79,.48,1})
+    frame.chart=theme.journeyChart and theme.journeyChart(frame)
+    local detailTitle=theme.label(frame,"GameFontNormal","",{1,.79,.48,1})
+    local detailBody=theme.label(frame,"GameFontHighlightSmall","",{.90,.84,.75,1})
+    detailTitle:SetWordWrap(false)
+    detailBody:SetWordWrap(true)
+    if not frame.chart then chartTitle:Hide();detailTitle:Hide();detailBody:Hide() end
+    frame.detailTitle,frame.detailBody=detailTitle,detailBody
     local hint=theme.label(frame,"GameFontHighlightSmall","")
-    hint:SetPoint("TOPLEFT",14,-98)
+    hint:SetPoint("TOPLEFT",66,-98)
     hint:SetWordWrap(false)
     local buildFeedback=theme.label(frame,"GameFontHighlightSmall","")
-    buildFeedback:SetPoint("TOPLEFT",14,-117)
+    buildFeedback:SetPoint("TOPLEFT",66,-117)
     buildFeedback:SetWordWrap(false)
     frame.buildFeedback=buildFeedback
-    local nextLine=theme.label(frame,"GameFontHighlightSmall","")
-    nextLine:SetPoint("TOPLEFT",14,-61)
+    local nextLine=theme.label(frame,"GameFontNormalLarge","",{1,.92,.77,1})
+    nextLine:SetPoint("TOPLEFT",66,-61)
     local currentAction=theme.label(frame,"GameFontHighlightSmall","")
-    currentAction:SetPoint("TOPLEFT",14,-79)
+    currentAction:SetPoint("TOPLEFT",66,-79)
     currentAction:SetWordWrap(false)
     local controls=CreateFrame("Frame",nil,frame)
     controls:SetPoint("TOPLEFT",14,-140)
     controls:SetSize(706,25)
     frame.rows={}
     local offset,revision=1,0
-    local current,owner,notice,built
+    local current,owner,notice,built,inspected
     local acceptedLocal
     local dungeon=false
     local storeName="levelGuideBatchPilotRecords"
@@ -487,7 +518,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return m,"local-preview",false
         end
         if owner~=key then
-            owner,current,offset,notice,acceptedLocal=key,nil,1,nil,nil
+            owner,current,offset,notice,acceptedLocal,inspected=key,nil,1,nil,nil,nil
             local c,all=records()
             local saved=all and all[key]
             if c and saved then current=read(m.Restore,key,saved); if not current then notice="Saved plan could not be verified." end end
@@ -855,7 +886,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
     end
     local function change(op,q,shownBuild,shownEnd)
-        built=nil
+        built=nil; if op=="build" or op=="end" or op=="resume" then inspected=nil end
         local m,key,canSave=resolve()
         if not m or not canSave then return end
         if op=="end" and (not shownEnd or shownEnd.owner~=key or shownEnd.record~=(current and current.record)) then
@@ -1065,13 +1096,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
     end)
     frame.browseCurrent:ClearAllPoints();frame.browseCurrent:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
+    local function scrollSteps(_,delta)
+        if not ordinary(delta) or type(delta)~="number" then return end
+        if delta>0 and frame.prev:IsShown() then offset=math.max(1,offset-PAGE);frame:Update()
+        elseif delta<0 and frame.nextPage:IsShown() then offset=offset+PAGE;frame:Update() end
+    end
+    if theme.wheel then theme.wheel(frame,scrollSteps) end
     for i=1,PAGE do
         local row=CreateFrame("Frame",nil,frame)
-        row:SetPoint("TOPLEFT",ROW_INSET,-176-(i-1)*29)
-        row:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-ROW_INSET,-176-(i-1)*29)
-        row:SetHeight(25)
-        row.text=theme.label(row,"GameFontHighlightSmall","")
-        row.text:SetPoint("LEFT",4,0)
+        row:SetPoint("TOPLEFT",ROW_INSET,-198-(i-1)*33)
+        row:SetHeight(29)
+        row.background=theme.fill(row,"BACKGROUND",{.10,.125,.137,1})
+        row.background:SetAllPoints()
+        row.edge=theme.fill(row,"ARTWORK",{.30,.24,.16,1})
+        row.edge:SetPoint("TOPLEFT",0,0);row.edge:SetSize(2,29)
+        row.icon=row:CreateTexture(nil,"ARTWORK")
+        row.icon:SetSize(12,16);row.icon:SetPoint("LEFT",8,0)
+        row.text=theme.label(row,"GameFontHighlight","")
+        row.text:SetPoint("LEFT",25,0)
         row.text:SetWordWrap(false)
         row.status=theme.label(row,"GameFontHighlightSmall","")
         row.status:SetJustifyH("RIGHT")
@@ -1089,7 +1131,48 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if row.info and row.record then view(row.record,row.info.status) end
         end)
         row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-MAP_OFFSET,0)
+        -- Local inspection is separate from Map and Track and never owns GPS.
+        row.inspect=CreateFrame("Button",nil,row)
+        row.inspect:SetPoint("LEFT",row,"LEFT",0,0);row.inspect:SetHeight(29)
+        row.inspect:RegisterForClicks("LeftButtonUp")
+        theme.fill(row.inspect,"HIGHLIGHT",{.94,.72,.41,.11}):SetAllPoints()
+        row.inspect:SetScript("OnClick",function()
+            if row.info and row.record then
+                local id=row.info.id
+                inspected=inspected~=id and id or nil
+                frame:Update()
+            end
+        end)
+        if theme.wheel then
+            theme.wheel(row.inspect,scrollSteps)
+            theme.wheel(row.track,scrollSteps)
+            theme.wheel(row.map,scrollSteps)
+            theme.wheel(row.skip,scrollSteps)
+        end
         frame.rows[i]=row
+    end
+    local function layoutJourney(count,done)
+        local ww,hh=canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT,canvas:GetHeight()-105
+        if ww<=0 or hh<=0 then return 1 end
+        hero:SetSize(ww-16,131)
+        progressBack:SetWidth(ww-144)
+        progressFill:SetWidth(count>0 and math.max(1,(ww-144)*math.min(done,count)/count) or 1)
+        progressFill:SetShown(count>0 and done>0)
+        local listW=frame.chart and math.floor((ww-38)*.56) or ww-2*ROW_INSET
+        local mapX=ROW_INSET+listW+12
+        chartTitle:ClearAllPoints();chartTitle:SetPoint("TOPLEFT",mapX,-173)
+        if frame.chart then
+            local chart=frame.chart
+            chart:ClearAllPoints();chart:SetPoint("TOPLEFT",frame,"TOPLEFT",mapX,-198)
+            local mapW=math.max(1,ww-mapX-ROW_INSET)
+            chart:SetSize(mapW,math.max(1,hh-270))
+            detailTitle:ClearAllPoints();detailTitle:SetPoint("TOPLEFT",mapX,-hh+64)
+            detailTitle:SetWidth(mapW)
+            detailBody:ClearAllPoints();detailBody:SetPoint("TOPLEFT",mapX,-hh+43)
+            detailBody:SetWidth(mapW);detailBody:SetHeight(36)
+        end
+        for _,row in ipairs(frame.rows) do row:SetWidth(listW) end
+        return listW
     end
     local areaPicker=CreateFrame("Frame",nil,frame)
     frame.areaPicker=areaPicker
@@ -1322,6 +1405,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     function frame:Update()
         local m,key,canSave=resolve()
+        if frame.chart then frame.chart:SetShown(not areaPicker:IsShown()) end
         if areaPicker:IsShown() then updateAreas();return end
         local map,by,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified=inputs(current)
         local session=preview(m,key,map,ids)
@@ -1424,9 +1508,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."
             or snap and (quantities.capacity_unknown or 0)>0 and "Verified offers found. Check your quest-log space before picking them up."
             or "No local quest action confirmed. Browse recorded starts or compare areas.")
-        nextLine:SetWidth(math.max(250,canvas:GetWidth()-165))
+        nextLine:SetWidth(math.max(1,canvas:GetWidth()-250))
+        local tone = tones[frame.nextStatus] or neutralTone
+        sigil:SetTexture(tone[4])
+        accent:SetColorTexture(tone[1],tone[2],tone[3],1)
         nextLine:SetWordWrap(false)
-        currentAction:SetWidth(math.max(250,canvas:GetWidth()-85))
+        currentAction:SetWidth(math.max(1,canvas:GetWidth()-135))
         currentAction:SetText(nextDetail or "")
         local showTrack=nextState=="available" or nextState=="active"
         frame.trackNext:SetShown(showTrack)
@@ -1446,7 +1533,26 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or not canSave and "Preview works now. Saving resumes when character information is available."
             or current and "Tracking is optional. This guide never accepts or turns in quests."
             or "Preview works without a saved plan. Build journey to keep your steps.")
-        local hintWidth=math.max(1,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-2*ROW_INSET)
+        local listW=layoutJourney(count,quantities.turned_in or 0)
+        if frame.chart then
+            local displayArea=frame.nextAreaCandidate and frame.nextAreaCandidate.map or map
+            local subject,subjectStage=frame.nextRecord,frame.nextStatus
+            if inspected then
+                local found
+                for _,r in ipairs(snap and snap.rows or {}) do
+                    if r.id==inspected and r.status~="skipped" and r.status~="turned_in" and by[r.id] then
+                        found=true;subject,subjectStage=by[r.id].q,r.status;break
+                    end
+                end
+                if not found then inspected=nil end
+            end
+            frame.chart:ShowStep(subject,subjectStage,displayArea,w.result)
+            detailTitle:SetText(subject and safeTitle(subject.name) or "Area overview")
+            detailBody:SetText(subject and safeTitle(read(AT.GetLevelGuideActionText,subject))
+                or frame.nextAreaCandidate and "Preview this area to see the verified quests waiting there."
+                or "Select a step to inspect its details. Use Track when you want to change your route.")
+        end
+        local hintWidth=math.max(1,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-86)
         hint:SetWidth(hintWidth)
         buildFeedback:SetWidth(hintWidth)
         if built and (built.owner~=key or built.map~=map or not current) then built=nil end
@@ -1482,7 +1588,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local occupied=row.map:IsShown() and MAP_OFFSET+MAP_WIDTH
                     or row.track:IsShown() and TRACK_OFFSET+TRACK_WIDTH
                     or row.skip:IsShown() and SKIP_WIDTH or 0
-                local remaining=canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-2*ROW_INSET-occupied
+                local remaining=listW-occupied
+                local tint=tones[r.status] or neutralTone
+                row.icon:SetTexture(tint[4])
+                row.edge:SetColorTexture(tint[1],tint[2],tint[3],r.id==nextQuest and .92 or .36)
+                row.background:SetColorTexture(r.id==nextQuest and .19 or .099,r.id==nextQuest and .157 or .124,r.id==nextQuest and .107 or .136,1)
+                row.status:SetTextColor(tint[1],tint[2],tint[3],1)
                 local stage=stages[r.status] or "Can't verify"
                 local remote=q and r.status=="turn_in" and id(q.journeyReadyElsewhere)
                     and read(C_Map and C_Map.GetMapInfo,q.journeyReadyElsewhere)
@@ -1495,7 +1606,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 row.status:SetWidth(width)
                 row.status:ClearAllPoints()
                 row.status:SetPoint("RIGHT",row,"RIGHT",-occupied-10,0)
-                row.text:SetWidth(math.max(1,remaining-width-24))
+                row.text:SetWidth(math.max(1,remaining-width-44))
+                row.inspect:SetWidth(math.max(1,remaining-2))
+                row.inspect:SetShown(frame.chart~=nil and q~=nil and r.status~="skipped" and r.status~="turned_in")
             end
         end
     end

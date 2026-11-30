@@ -3464,6 +3464,78 @@ refreshGuideNavigation=function() queueRefresh(false,true) end
 function AT.RefreshLevelGuide()
     queueRefresh()
 end
+-- Journey owns a separate map surface. Share NQT's native tile and pin
+-- renderer, never the Browse frame or its filters, pins, and zoom state.
+local function createJourneyChart(parent)
+    local f=CreateFrame("Frame",nil,parent)
+    f.tiles,f.startMarks,f.areaRing,f.serviceMarks={},{},{},{}
+    if f.SetClipsChildren then f:SetClipsChildren(true) end
+    fill(f,"BACKGROUND",{.055,.071,.077,1}):SetAllPoints()
+    f:EnableMouse(true)
+    guideWheel(f,function(self,delta) zoomGuideMap(self,delta) end)
+    f.fallback=f:CreateTexture(nil,"ARTWORK")
+    f.fallback:SetSize(54,54);f.fallback:SetPoint("CENTER",0,14)
+    f.pin=CreateFrame("Frame",nil,f)
+    f.pin:SetFrameLevel(f:GetFrameLevel()+3)
+    f.pin:SetSize(20,24)
+    f.pin.marker=f.pin:CreateTexture(nil,"OVERLAY")
+    f.pin.marker:SetAllPoints()
+    f.pin.ring=CreateFrame("Frame",nil,f.pin)
+    f.pin.ring:SetAllPoints()
+    for i=1,20 do
+        local d=f.pin.ring:CreateTexture(nil,"OVERLAY")
+        d:SetSize(2.5,2.5);d:SetColorTexture(1,.73,.28,1)
+        local a=i*math.pi/10
+        d:SetPoint("CENTER",f.pin.ring,"CENTER",13*math.cos(a),13*math.sin(a))
+    end
+    f.pin:Hide()
+    f.zoomIn=button(f,"+",22,22,0,0,function() zoomGuideMap(f,1) end)
+    f.zoomOut=button(f,"-",22,22,0,0,function() zoomGuideMap(f,-1) end)
+    for i,b in ipairs({f.zoomOut,f.zoomIn}) do
+        b:ClearAllPoints();b:SetPoint("TOPRIGHT",f,"TOPRIGHT",-(6+(2-i)*26),-6)
+        b:SetFrameLevel(f:GetFrameLevel()+4)
+        guideWheel(b,function(_,d) zoomGuideMap(f,d) end)
+    end
+    f.caption=label(f,"GameFontHighlightSmall","",palette.ink)
+    f.caption:SetPoint("BOTTOMLEFT",9,8);f.caption:SetWordWrap(false)
+    f.artMessage=label(f,"GameFontHighlightSmall","",palette.dim)
+    f.artMessage:SetPoint("CENTER",0,-23)
+    function f:ShowStep(q,phase,area,snapshot)
+        local qid=type(q)=="table" and q.id
+        if self.census~=snapshot or self.questID~=qid or self.phase~=phase or self.area~=area then
+            self.census,self.questID,self.phase,self.area=snapshot,qid,phase,area
+            local map,x,y,exact,name
+            if positive(qid) and phase=="turn_in" and q.held then
+                map,x,y,exact,name=readyJourneyReference(qid,snapshot and snapshot.currentMap or q.journeyMap,
+                    snapshot and snapshot.capturedPOIs or noRankedPOIs)
+                if not exact then x,y=nil,nil end
+                map=map or q.journeyTurnInMap or namedReadyBrowseMap(qid)
+            elseif positive(qid) and phase=="objectives" and q.held then
+                map,x,y=journeyDestination(q,phase)
+                map=map or q.journeyBrowseMap or q.journeyMap
+            elseif positive(qid) and phase=="pick_up" and not q.journeyCarriedStartItem then
+                map,x,y=journeyDestination(q,phase)
+                map=map or q.journeyOfferMap
+            end
+            if not positive(map) then map=area end
+            self.shownMap=map
+            self.location=positive(map) and field(mapInfo(map),"name") or nil
+            self.journeyMarker=positive(map) and validPoint(x,y) and {x=x,y=y,phase=phase,name=name} or nil
+            self.cacheKey=tostring(qid)..":"..tostring(phase)..":"..tostring(map)..":"..tostring(x)..":"..tostring(y)
+        end
+        local width,height=self:GetWidth(),self:GetHeight()
+        if self.lastPaint~=self.cacheKey or self.lastWidth~=width or self.lastHeight~=height then
+            self.lastPaint,self.lastWidth,self.lastHeight=self.cacheKey,width,height
+            art(self,self.shownMap,nil,self.journeyMarker,self.cacheKey)
+        end
+        self.caption:SetWidth(max(1,width-18))
+        local areaName=validName(self.location) and self.location or ""
+        self.caption:SetText(areaName..(areaName~="" and not self.journeyMarker and "  |  Area overview" or ""))
+        self.artMessage:SetText(self.shownMap and "Map art unavailable" or "No area verified yet")
+        self.artMessage:SetShown(not self.baseArt)
+    end
+    return f
+end
 local function buildWindow()
     if not CreateFrame or not UIParent then return end
     local w=CreateFrame("Frame","NQTLevelGuide",UIParent,"BackdropTemplate")
@@ -3613,7 +3685,7 @@ local function buildWindow()
         return true
     end
     if AT.CreateLevelGuideBatchView then
-        w.batchView=AT.CreateLevelGuideBatchView(w,canvas,{fill=fill,label=label,button=button})
+        w.batchView=AT.CreateLevelGuideBatchView(w,canvas,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
         if w.batchView then
             w.batchTab=button(canvas,"Journey",72,21,offset,-59,function()
                 w.batchView:Show();render()

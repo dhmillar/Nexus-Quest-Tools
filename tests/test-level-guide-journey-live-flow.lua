@@ -125,6 +125,10 @@ C_Map.GetMapInfo=function(m)
  if m==1434 then return {mapType=3,name="Stranglethorn Vale"} end
  if m==1415 then return {mapType=2,name="Eastern Kingdoms"} end
 end
+C_Map.GetMapArtLayers=function(map)
+ if map==1425 or map==1434 then return {{layerWidth=568,layerHeight=380,tileWidth=284,tileHeight=190}} end
+end
+C_Map.GetMapArtLayerTextures=function(map) if map==1425 or map==1434 then return {101,102,103,104} end end
 C_Map.GetMapWorldSize=function()return 3000,2000 end
 C_Map.GetPlayerMapPosition=function(map)if map==currentMap then return {GetXY=function()return .51,.53 end} end end
 C_Map.HasUserWaypoint=function()return storePin~=nil end
@@ -183,6 +187,33 @@ AT.ToggleLevelGuide();w=assert(env.NQTLevelGuide);f=assert(w.batchView)
 assert(w.result.currentMap==1425 and row(q) and row(auto),"default Journey hid held objectives on Aerie Peak")
 assert(w.inQuestLog:GetChecked() and not w.inQuestLog:IsShown(),"Browse setting stays saved and no longer blanks Journey")
 assert(native==auto and waypointWrites==0 and acceptCalls==0,"opening never takes over active navigation")
+-- Inspect a held quest in the separate Journey map. This selects the
+-- embedded map/details only, not the route or native quest selection.
+assert(f.chart and f.chart~=w.art and f.chart.baseArt and #f.chart.tiles==4,
+ "Journey needs its own native chart tiles above the tab, not a hidden Browse reference")
+assert(f.chart:GetWidth()>=180 and f.chart:GetHeight()>=180,
+ "map and quest details need a useful visual footprint")
+button(row(q).inspect)
+assert(f.chart.questID==q and f.chart.journeyMarker and f.chart.pin:IsShown())
+assert(f.detailTitle:GetText()=="Repurposed Totems" and f.detailBody:GetText():find("8/12",1,true))
+assert(native==auto and waypointWrites==0 and acceptCalls==0 and not mapOpened)
+button(row(q).inspect)
+for _,size in ipairs({{750,526,160},{870,642,100},{1340,880,70}}) do
+ w:SetSize(size[1],size[2]);w.scalePercent=size[3];w.layout();f:Update()
+ local fullW,fullH=w.canvas:GetWidth()-30,w.canvas:GetHeight()-105
+ local map=f.chart
+ local rowX=f.rows[1].point[2]
+ local mapX,mapY=map.point[4],map.point[5]
+ local detailY=f.detailBody.point[3]
+ assert(type(rowX)=="number" and rowX+f.rows[1]:GetWidth()+8<mapX,
+    "quest row controls must stay inside the left rail")
+ assert(mapX+map:GetWidth()+13<fullW and -mapY+map:GetHeight() < -detailY,
+    "map must not draw over its detail section or outside Journey")
+ assert(-detailY+f.detailBody:GetHeight()<=fullH,
+    "map details must remain in bounds")
+ assert(f.rows[1].text:GetWidth()>=95 and f.rows[1].inspect:GetWidth()<f.rows[1]:GetWidth(),
+    "quest text and local preview hitbox must fit without covering Map/Track")
+end
 button(row(q).track)
 assert(AT.GetQuestHUDManualFocus()==q and AT.GetWalkingNavigationID()==q,"explicit Journey Track did not take over same owned auto watch")
 assert(not row(auto).track:IsShown(),"independent manual focus wins")
@@ -210,6 +241,7 @@ activeOffer,dialog=true,"greeting";event("PLAYER_ENTERING_WORLD")
 assert(row(offer) and row(offer).info.status=="pick_up","direct Forever greeting + single-result log + fallback cap did not produce pickup")
 assert(f.start:IsShown() and waypointWrites==0)
 button(f.bestAreas)
+assert(not f.chart:IsShown(),"Best Areas owns the surface, not the Journey map controls beneath it")
 local seen
 for _,area in ipairs(f.areaPicker.rows) do if area.area and area.area.map==1434 and area.area.confirmed>=1 then seen=true end end
 assert(seen,"Best areas dropped the same verified live availability")

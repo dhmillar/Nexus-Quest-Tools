@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.633 - 2026-11-30
+
+- Journey now puts the next action and plan progress at the top, with quest-log-style steps and WoW native map art side by side.
+- Click a step to inspect its location and objective details without changing tracking. Map zoom and step-list scrolling are separate.
+- Unknown locations show an area overview instead of a guessed pin. Layout scales within the guide window.
+
 ## 1.5.632 - 2026-11-30
 
 - Journey names verified turn-in NPCs and their zones even when a walking route is unavailable. For example, it can show Thadius Grimshade in Blasted Lands while you are still in The Hinterlands.
