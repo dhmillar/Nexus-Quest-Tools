@@ -11374,7 +11374,7 @@ AT.ObservedQuestCorpseSources={
  -- Forever 1.60.1.71139: Primitive Key is linked by the client to these Zul'kunda Bloodscalp creatures; no drop-rate evidence.
  [97329]={[277957]={595,701,588,597,660,671,699}},
  -- Forever 71139 bangle link and the exact Enforcer combat objective in the same Dunemaul compound.
- [97530]={[278186]={5471,5474,5472}},
+ [97530]={[278186]={5471,5474,5472,5473,5475}},
  [97539]={[278225]={2563,2565}},
  [97558]={[278242]={1553,1554},[278243]={1547,1548},[278244]={1544,1545}},
  [97663]={[278515]={2701,2715}},

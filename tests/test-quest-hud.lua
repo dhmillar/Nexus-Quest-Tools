@@ -8460,14 +8460,17 @@ for _,p in ipairs({
 end
 
 for _,p in ipairs({
-    {97530,278186,476052,1,"Dunemaul Dues","Brilliantly Polished Bangle",{{"Dunemaul Enforcer",5472,11544}},{"Dunemaul Brute","Dunemaul Ogre"}},
+    {97530,278186,476052,1,"Dunemaul Dues","Brilliantly Polished Bangle",{{"Dunemaul Ogre Mage",5473,12003},{"Dunemaul Warlock",5475,11542}},{5471,5474,5472}},
 }) do
     local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
     local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
-    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget","ObservedQuestDrops","ClassicQuestDropReferences","NQTDB","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences"}
     local saved,s={},{}
-    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","EverlootDrops","ClassicQuestDropReferences"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
     for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local previousRates,previousClassic=AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=nil,nil
+    local priorGroup=IsInGroup;IsInGroup=function()return false end
     local priorMenu=MenuUtil; MenuUtil=nil
     local target
     AT.SetQuestMobTarget=function(name)target=name end
@@ -8486,24 +8489,49 @@ for _,p in ipairs({
         for _,candidate in ipairs(row.objectiveMobIcons)do
             if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
         end
-        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native Tanaris bangle source: "..name)
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native Dunemaul bangle caster: "..name)
         icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
     end
-    local shownRate=row.objectives[1].text:match("%((%d+)%%%)")
-    assert(shownRate==nil,"retain the stock bangle rate display")
-    local names=table.concat(s.GetQuestDropMobNames(item,q) or {},";")
-    for _,name in ipairs(priorNames)do assert(names:find(name,1,true),"preserve previously available target") end
-    assert(not names:find("Dunemaul Ogre Mage",1,true) and not names:find("Dunemaul Warlock",1,true),"unresolved Tanaris links stay withheld")
-    local outside=table.concat(s.GetQuestDropMobNames(item,5863) or {},";")
-    assert(not outside:find("Dunemaul Enforcer",1,true),"do not leak this item-specific source into the nearby kill quest")
+    local previous={[97530]="Brilliantly Polished Bangle: 0/1"}
+    assert(row.objectives[1].text==previous[q],"keep the exact original label and rate")
+    local priorIDs,count={},0
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown then
+            assert(candidate.dropItem==item,"never cross-assign different quest items")
+            priorIDs[candidate.npcID]=true;count=count+1
+        end
+    end
+    local legacy={[5471]={"Dunemaul Ogre",11545},[5474]={"Dunemaul Brute",11545},[5472]={"Dunemaul Enforcer",11544}}
+    for _,npc in ipairs(priorNames)do assert(priorIDs[npc],"preserve each prior actor") end
+    for _,icon in ipairs(row.objectiveMobIcons)do
+        local known=legacy[icon.npcID]
+        if icon.shown and known then
+            assert(icon.displayID==known[2],"preserve previous exact portrait")
+            icon.scripts.OnClick(icon,"LeftButton");assert(target==known[1],"preserve previous exact macro name")
+        end
+    end
+
+    assert(count==#priorNames+#specs,"exact scoped increase by one source")
+    IsInGroup=function()return true end; AT.RefreshQuestHUD()
+    local partyPrevious={[97530]="Brilliantly Polished Bangle: 0/1"}
+    assert(row.objectives[1].text==partyPrevious[q],"keep original same-group label and rate")
+    IsInGroup=function()return false end
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==itemName..": 0/"..need,"rates-off remains a plain label")
+    local hunted={type="monster",objectID=5472,objectiveID=383580,text="Dunemaul Enforcer slain: 0/10",finished=false}
+    assert(s.GetQuestKillMobName(5863,hunted,hunted.text)=="Dunemaul Enforcer","preserve separate native compound hunt")
+    for _,name in ipairs(s.GetQuestDropMobNames(item,5863) or {})do
+        assert(name~="Dunemaul Ogre Mage" and name~="Dunemaul Warlock" and name~="Dunemaul Enforcer","no scoped bangle association on native hunt")
+    end
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=previousRates,previousClassic
     o.finished=true;AT.RefreshQuestHUD()
-    assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
-    MenuUtil=priorMenu
+    assert((row.objectiveMobIcons[1] and row.objectiveMobIcons[1].shown), "completed objective has only its documented source set")
+    MenuUtil,IsInGroup=priorMenu,priorGroup
     search.scripts.OnEscapePressed(search)
     for _,k in ipairs(keys)do AT[k]=saved[k] end
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
     AT.RefreshQuestHUD()
-    print("PASS exact Tanaris bangle source and earlier targets: "..item)
+    print("PASS exact Dunemaul bangle caster sources, three earlier portraits and independent compound hunt: "..item)
 end
 
 for _,spec in ipairs({

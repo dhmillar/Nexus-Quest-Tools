@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.770 - 2026-12-01
+
+- Restore the verified Tanaris walking route to Marin Noggenfogger for The Thirsty Goblin.
+- Add clickable Dunemaul Ogre Mage and Warlock portraits to the Dunemaul Dues bangle objective.
+
 ## 1.5.769 - 2026-12-01
 
 - Refresh Journey when returning from Browse after crossing a zone, even before the game delivers its zone event.
