@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.697 - 2026-12-01
+
+- Keep failed active dungeon quests visible with retry instructions, without showing them as actionable or earnable XP.
+- Restore 16 objective routes, correct two wrong destinations, and add four returns to Vrang Wildgore for Bruised Pride and Lion Hides.
+- Add the exact Spitelash Siren portrait and macro target for the Eldarath Relic objective.
+
 ## 1.5.696 - 2026-12-01
 
 - Keep a verified ready turn-in visible in Journey while completion history loads, without surfacing stale or repeatable quests.

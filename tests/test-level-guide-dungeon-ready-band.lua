@@ -1109,3 +1109,54 @@ do
  tab("All areas");amount(dungeon(),3200,0)
  print("PASS mixed Stratholme objective does not credit outside XP prematurely and the native ready payout stays actionable")
 end
+-- Real Razorfen Kraul escort: a failed active row is a retry notice,
+-- never a recommended action or another grant of the quest reward.
+do
+ AT.ToggleLevelGuide();AT.char={}
+ local WILLIX,RFK,BARRENS=1144,51105,1413
+ guid,map,level="Player-123-6862",BARRENS,30
+ maps[BARRENS]={name="The Barrens",mapType=3}
+ maps[RFK]={name="Razorfen Kraul",mapType=4,parentMapID=BARRENS}
+ C_Map.GetMapChildrenInfo=function(i,k) if i==1414 and k==4 then return {{name="Razorfen Kraul",mapID=RFK}} end end
+ C_QuestLog.GetQuestUiMapID=function(q) if q==WILLIX then return RFK end end
+ C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+ local failed=false
+ C_QuestLog.IsFailed=function(q)return q==WILLIX and failed end
+ rewards[WILLIX],trivial[WILLIX]=2700,false
+ local function alive()return {questID=WILLIX,title="Willix the Importer",level=30,isComplete=false} end
+ held={alive()}
+ objectives[WILLIX]={{type="event",text="Escort Willix the Importer",finished=false}}
+ offers={}
+ local kept={uiMapID=BARRENS,position={GetXY=function()return .44,.28 end}}
+ pin,native=kept,OPENED
+ AT.ToggleLevelGuide();flush()
+ local ui=assert(env.NQTLevelGuide)
+ local function click(b)assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush()end
+ local function event(e,id)assert(ui.events[e]);ui.scripts.OnEvent(ui,e,id);flush()end
+ local function row()
+  for _,r in ipairs(ui.quests)do if r:IsShown() and r.record and r.record.id==WILLIX then return r end end
+ end
+ click(ui.tabs.dungeons)
+ if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);click(ui.inQuestLog) end
+ ui.search:SetText("Razorfen Kraul")
+ local area
+ for _,r in ipairs(ui.areas)do
+  if r:IsShown() and r.place and r.place.name=="Razorfen Kraul" then area=r;break end
+ end
+ click(area);click(assert(row(),"real held Willix missing in active dungeon"))
+ assert(ui.selectedQuest==WILLIX and ui.mapButton:IsShown(),"active escort has its dungeon map")
+ failed=true; event("QUEST_LOG_UPDATE")
+ local failedRow=assert(row(),"the failed active Razorfen Kraul escort disappeared instead of showing its retry hint")
+ assert(failedRow.record.journeyFailed and ui.selectedQuest==WILLIX
+     and ui.heroAction:GetText():find("Quest failed",1,true)
+     and not ui.mapButton:IsShown() and not ui.nextDungeonMap:IsShown())
+ local s=AT.SummarizeLevelGuideArea(area.place,{failedRow.record},"dungeons")
+ assert(s.confirmed==0 and s.availableXP==0 and pin==kept and writes==0)
+ held={};event("QUEST_REMOVED",WILLIX)
+ assert(not row() and not ui.selectedQuest)
+ failed=false;held={alive()};event("QUEST_ACCEPTED",WILLIX)
+ click(assert(row(),"reaccepted Willix did not recover its walkthrough"))
+ assert(not row().record.journeyFailed and ui.selectedQuest==WILLIX and ui.mapButton:IsShown())
+ assert(pin==kept and native==OPENED and writes==0)
+ print("PASS failed held Willix stays readable with no actionable XP/Map, and fresh reaccept recovers")
+end

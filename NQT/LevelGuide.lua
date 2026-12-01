@@ -3309,8 +3309,11 @@ function AT.GetDungeonGuideQuestList(p,hideHeld)
     local rows={}
     if not p or p.kind~="dungeon" then return rows end
     for _,q in ipairs(p.quests or {}) do
-        local usable=not q.journeyActiveRepeat and not q.journeyUnavailable and not q.journeyFailed
-            and not q.locked and not q.dungeonNeedsPrior
+        -- Keep an exact held failed quest readable for retry, not actionable.
+        local failedHeld=q.held and q.confirmed and q.journeyFailed and positive(q.id)
+            and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
+        local usable=not q.journeyActiveRepeat and not q.locked and not q.dungeonNeedsPrior
+            and (failedHeld or not q.journeyUnavailable and not q.journeyFailed)
         -- Browse keeps held quests in all their real dungeon memberships.
         -- Journey separately filters the remaining objectives worth recommending.
         if usable and (q.held and not hideHeld or not q.held and (q.availableHere or q.dungeonBrowseLowXP) and
