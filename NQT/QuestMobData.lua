@@ -10955,7 +10955,8 @@ AT.ObservedQuestCorpseSources={
  [544]={[3688]={2414},[3689]={2411},[3690]={2412},[3691]={2413}},
  -- Forever 1.60.1.71139: native skull links corroborated by other exact Hillsbrad combat objectives.
  [546]={[3692]={2244,2266,2267,2268,2269,2270,2360,2387,2404,2448,2449,2450,2451,2503,232,2260,2261,2265,2305,2335,2403}},
- [547]={[3693]={2344}},
+ -- Native 71139 sword links and exact Dun Garok targets corroborated by quest #541.
+ [547]={[3693]={2344,2345,2346}},
  [552]={[3708]={2248,2249}},
  -- Forever 71139 links the token to Dalaran Summoner; Dalaran Patrols confirms the actor at the outskirts.
  [556]={[3714]={2271,2272,2415,2358}},

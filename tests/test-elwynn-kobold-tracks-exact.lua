@@ -176,6 +176,17 @@ for _,mode in ipairs({2,1}) do
     local goal=target and target.map==1429 and math.abs(target.x-nx)<1e-7 and math.abs(target.y-ny)<1e-7
     local k=mode..":"..s..":"..n..":"..tostring(poi)
     local E=assert(expected[k])
+    -- Keep the historical missing guard until this exact Lost Books route
+    -- exists; never accept a different destination or a straight bearing.
+    if s=="Alliance" and not turn and (n==36 or n==44) then
+     local q=AT.NQTDB.NativeSurveyLegs[1429]
+     for _,leg in ipairs(q and q.legs or {}) do
+      if leg.forwardOnly and not leg.pinOnly and not leg.questOnly and leg[1][4]==-9468.3 and leg[1][5]==72.8
+         and leg[2][4]==d and leg[2][5]==e then
+       E={"routed",n==36 and 712.68579710725 or 748.24336924576,18,62,true};break
+      end
+     end
+    end
     assert(st==E[1] and math.abs(Y-E[2])<.01 and M==E[3] and W==E[4] and (not not goal)==E[5],"Kobold Tracks exact route or existing flow changed: "..k)
     if mode==2 and poi and s=="Alliance" and changed[n] then
      local q=assert(AT.NQTDB.NativeSurveyLegs[1429])

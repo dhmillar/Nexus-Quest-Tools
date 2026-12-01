@@ -1964,6 +1964,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local allSkipped=count>0 and quantities.skipped==count
         local finishedHistory=count>0 and (quantities.turned_in or 0)>0
             and (quantities.turned_in or 0)+(quantities.skipped or 0)==count
+        local failedHistory=count>0 and (quantities.failed or 0)>0
+            and (quantities.turned_in or 0)+(quantities.skipped or 0)+quantities.failed==count
         if ambiguous and ((count==0 or finishedHistory or allSkipped) and not newWork or capacityHandoff) then
             readyChoices={}
             for _,item in ipairs(ambiguous) do
@@ -2012,6 +2014,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- Skips are not completions, but they must not leave a detour
             -- to already-held, verified remote work hidden from the player.
             frame.nextAreaCandidate=nextArea(map,current.record,true)
+        elseif not readyChoices and current and snap and snap.active and failedHistory
+            and not nextQuest and not newWork and id(map) then
+            -- A native failure is not a completed Journey and must stay in
+            -- the saved batch. Offer exact already-held work without
+            -- replacing the current Journey until the player chooses to.
+            frame.nextAreaCandidate=nextArea(map,current.record,true)
         elseif not readyChoices and current and snap and snap.active and finishedHistory
             and not nextQuest and not newWork and id(map) then
             -- Full or unreadable local capacity cannot hide already-held remote work.
@@ -2036,7 +2044,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or newWork and "New local quests found. Choose Rebuild journey."
             or frame.nextAreaCandidate and (((outsidePickup or waitingForCapacity) and (env.logFull==true
                 and "Free a quest-log slot for local pickups. " or "Check your quest-log space for local pickups. ")
-                or (allSkipped and "No unskipped local work. " or current and "Journey complete. " or "No verified local work. ")).."Next area: "..frame.nextAreaCandidate.name)
+                or (allSkipped and "No unskipped local work. " or failedHistory and "A saved quest failed. "
+                    or current and "Journey complete. " or "No verified local work. ")).."Next area: "..frame.nextAreaCandidate.name)
             or outsidePickup and env.logFull==true and "Free a quest-log slot, then choose Rebuild journey."
             or outsidePickup and "New offers found. Check your quest-log space."
             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."

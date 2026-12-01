@@ -1,0 +1,4 @@
+# Failed saved escort, Book Return routes, and Humbert sword
+After the saved #2845 escort fails, show its failure and allow explicit preview of exact held #6024 in Eastern Plaguelands. The saved plan is not complete and local recovered escort can resume priority. Absence of a verified option does not create one; wrong arrival never plans and no tracking or pin writes.
+Two signed Alliance #91775 paths from verified Dughan contact to native Lost Books #248001 / #463426, both native pin and quest renderers. Existing shorter reverse routes, safety and Kobold Tracks verified unchanged.
+Humbert's Sword #547 exact #3693 objective #380526 adds authentic Dun Garok Rifleman #2345 and Priest #2346. Original Mountaineer and earlier 5% display remain; no new per-creature rate. Separate #541 and both English locale controls preserved.

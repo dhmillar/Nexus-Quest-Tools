@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.754 - 2026-12-01
+
+- Offer a verified held quest in another area when a saved escort fails without clearing the saved Journey.
+- Restore two verified walking directions for Lost Books near Goldshire.
+- Add two verified clickable sources for Humbert's Sword in Dun Garok.
+
 ## 1.5.753 - 2026-12-01
 
 - Show the next verified local pickup when the first Journey suggestion becomes unavailable.

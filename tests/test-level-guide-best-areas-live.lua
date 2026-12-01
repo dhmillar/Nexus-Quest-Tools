@@ -55,7 +55,11 @@ local function object()
  function obj:SetShown(v) self.shown=v end
  function obj:SetTexture(t) self.texture=t end
  function obj:CreateTexture() return object() end
- function obj:CreateFontString() return object() end
+ function obj:CreateFontString()
+  local font=object()
+  self.fonts=self.fonts or {};self.fonts[#self.fonts+1]=font
+  return font
+ end
  function obj:SetText(t) self.text=t;if self.scripts.OnTextChanged then self.scripts.OnTextChanged() end end
  function obj:GetText() return self.text or "" end
  function obj:SetScript(k,fn) self.scripts[k]=fn end
@@ -1208,6 +1212,41 @@ do
  assert(w.rewardQuestCount==2 and w.heroFact:GetText():find("2 confirmed",1,true),
   "a recovered escort should be counted exactly once in Browse")
  print("PASS failed native escort excluded from Journey and verified XP, visible in Browse, stale controls blocked and reaccept recovers")
+ local REMOTE,EPL=6024,1423
+ local beforeInfo=C_Map.GetMapInfo
+ C_Map.GetMapInfo=function(m)if m==EPL then return {name="Eastern Plaguelands",mapType=3} end;return beforeInfo(m) end
+ C_QuestLog.GetQuestUiMapID=function(id)if id==SHAY then return MAP elseif id==REMOTE then return EPL end end
+ C_QuestLog.GetNextWaypointForMap=function(id,m)if id==REMOTE and m==EPL then return .65,.34 end end
+ progress[REMOTE]={{type="item",itemID=15767,numRequired=1,numFulfilled=0,finished=false,text="Hameya's Key: 0/1"}}
+ held={row(SHAY,false),row(REMOTE,false)};level=54
+ observe("QUEST_TURNED_IN",STAVE)
+ click(w.batchTab)
+ assert(f.nextQuest==SHAY and not f.previewNextArea:IsShown(),"local escort takes precedence while it is still live")
+ failed=true;observe("QUEST_LOG_UPDATE",SHAY)
+ assert(not f.nextQuest and f.previewNextArea:IsShown() and f.nextAreaCandidate.map==EPL,
+  "failed saved escort stranded already-held and exactly charted Hameya's Plea")
+ local failureText=false
+ for _,font in ipairs(f.fonts) do
+  local label=font:GetText()
+  if label:find("A saved quest failed.",1,true) and label:find("Next area: Eastern Plaguelands",1,true) then
+   failureText=true
+  end
+ end
+ assert(failureText,"failed step was incorrectly reported as a finished Journey")
+ local displayedFailure
+ for _,r in ipairs(f.rows) do if r:IsShown() and r.info and r.info.id==SHAY then displayedFailure=r end end
+ assert(displayedFailure and displayedFailure.info.status=="failed" and not displayedFailure.info.actionable,
+  "a failed step must stay visible in the saved Journey")
+ assert(AT.char.levelGuideBatchPilotRecords[guid]==saved and writes==0 and C_Map.GetUserWaypoint()==localPin)
+ openToMap=nil;click(f.previewNextArea)
+ assert(f.areaPicker:IsShown() and not f.areaPicker.planHere:IsShown() and not openToMap)
+ local h=assert(areaRow(REMOTE));assert(h.map:IsShown() and h.chart==EPL)
+ click(h.map);assert(openToMap==EPL and writes==0 and AT.char.levelGuideBatchPilotRecords[guid]==saved)
+ navigate("Journey")
+ failed=false;observe("QUEST_LOG_UPDATE",SHAY)
+ assert(f.nextQuest==SHAY and not f.previewNextArea:IsShown() and AT.char.levelGuideBatchPilotRecords[guid]==saved)
+ C_QuestLog.GetNextWaypointForMap=nil
+ print("PASS failed Feralas escort still allows an explicit verified Eastern Plaguelands held objective preview")
 end
 
 do
