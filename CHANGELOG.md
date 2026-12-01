@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.815 - 2026-12-01
+
+- Restore two exact clickable quest targets for Miners Fortune and Raptor Thieves without changing drop rates.
+
 ## 1.5.814 - 2026-12-01
 
 - Add four surveyed outdoor Stranglethorn routes to Panther Mastery or an explicit matching pin.
