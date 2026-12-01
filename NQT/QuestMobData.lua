@@ -10701,6 +10701,10 @@ AT.QuestMobData.creatures[265796][5]=6193
 AT.QuestMobData.creatures[272692][5]=147139
 AT.QuestMobData.creatures[275273][5]=148202
 AT.ObservedQuestCorpseSources={
+ -- Both Desolace Carved Centaur Totems variants explicitly permit any centaur clan.
+ -- Current ordinary loot #4635 in Desolace witnessed #254432; keep the original nine.
+ [93224]={[254432]={12977,4635,4644,4645,4639,4638,4642,4641,4640,4655}},
+ [93225]={[254432]={12977,4635,4644,4645,4639,4638,4642,4641,4640,4655}},
  -- Exact Forever 71139 corpse tags and independently confirmed in-game sources.
  -- https://foreverdb.net/quest/98233-sword-in-the-slime
  -- https://www.wowhead.com/forever/quest=98283/carnage

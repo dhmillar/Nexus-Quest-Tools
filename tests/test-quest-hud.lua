@@ -11014,3 +11014,71 @@ AT.RefreshQuestHUD()
 print("PASS exact To The Victor holy-water crate, no cross-quest, rate or macro leakage")
 
 end
+
+do
+for _,f in ipairs({
+    {93224,466320,"Carved Centaur Totems"},
+    {93225,466323,"Carved Centaur Totems"},
+    {92811,465571,"Economic Warfare"},
+})do
+    local q,oid,title=unpack(f)
+    local item=254432
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","ForeverQuestFacts","ForeverQuestItemNames","ForeverEarlyDropSamples","ForeverGroupedQuestDropSamples","ForeverQuestDropSamples","ForeverSoloQuestWindowSamples","ObservedQuestDrops","ObservedQuestCorpseSources","ClassicQuestCollectNPCs","ClassicQuestCreatureProfiles","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences","NQTDB","ClassicQuestDropReferences","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,file in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","EverlootDrops","ClassicQuestDropReferences"})do
+        assert(loadfile("NQT/"..file..".lua"))("NQT",s)
+    end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local group,rates,oldMenu=IsInGroup,AT.db.rankQuestDropRates,MenuUtil
+    local target;AT.SetQuestMobTarget=function(name)target=name end
+    MenuUtil=nil;IsInGroup=function()return false end;AT.db.rankQuestDropRates=nil
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,numRequired=5,text="Carved Centaur Totem: 0/5",finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row;for _,obj in ipairs(objs)do if obj.qid==q and obj:IsShown() then row=obj;break end end
+    assert(row,"exact quest visible")
+    local oldSources={[12977]=true,[4644]=true,[4645]=true,[4639]=true,[4638]=true,[4642]=true,[4641]=true,[4640]=true,[4655]=true}
+    local function collect()
+        local ids,count={},0
+        for _,i in ipairs(row.objectiveMobIcons)do
+            if i.shown then
+                assert(i.dropItem==item and i.npcID and not ids[i.npcID],"exact item-bound source identities remain distinct")
+                ids[i.npcID]=i;count=count+1
+            end
+        end
+        return ids,count
+    end
+    local ids,count=collect()
+    for npc in pairs(oldSources)do assert(ids[npc],"established exact source must remain") end
+    if q==92811 then
+        assert(not ids[4635] and count==9,"unattributed Economic Warfare remains at original nine")
+    else
+        local i=assert(ids[4635],"targeted Windchaser must be clickable")
+        assert(i.displayID==4871 and count==10)
+        i.scripts.OnClick(i,"LeftButton");assert(target=="Kolkar Windchaser")
+    end
+    local oldRate="Carved Centaur Totem: 0/5 (12%\226\128\14727%)"
+    assert(row.objectives[1].text==oldRate,"original numerical label preserved")
+    IsInGroup=function()return true end;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==oldRate,"existing group label preserved")
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==o.text,"rate toggle still independent")
+    local n,art=s.GetQuestMobDisplayID("Magram Marauder",true,q,item)
+    assert(art==4644 and n,"do not substitute same-name alternate Magram NPC")
+    o.itemID=item+1;AT.RefreshQuestHUD()
+    local noSource,noCount=collect()
+    assert(not noSource[4635] and noCount==0,"wrong item does not inherit source")
+    print("PASS exact Desolace total and stock rates",q)
+    IsInGroup,AT.db.rankQuestDropRates,MenuUtil=group,rates,oldMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+end
+
+end

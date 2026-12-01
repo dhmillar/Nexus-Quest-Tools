@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.782 - 2026-12-01
+
+- Add nine verified Horde walking routes in the Hinterlands.
+- Recognize the latest verified carried Dire Maul items by exact item IDs.
+- Add Kolkar Windchaser as a verified source on both Carved Centaur Totems quests.
+
 ## 1.5.781 - 2026-12-01
 
 - Add four verified Riverglades walking routes for Gnoll Infestation and Unchecked Expansion.
