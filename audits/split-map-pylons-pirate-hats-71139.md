@@ -1,0 +1,4 @@
+# Current dungeon Map, Pylons hand-in and Pirate Hats
+When #1740 updates its current unfinished split leg between draw and click, refresh the stale Browse map button, present verified next Shadowfang map and keep intentional historical Blackfathom map available. No pins or tracking writes.
+Two exact authenticated 71139 cross-zone routes from Desolace to precise Eldre’Thalas chart 2652 with neutral Mordent #253471. Real typed ready, canonical no-POI fallback, native pin, both factions and both chart views/minimap all verified. 1933.56 and 2241.70 yards independently summed and below existing limit; no corridor helper or scope broadening. Unsupported #518 older pose remains held.
+Pirate Hats Ahoy! #8365 / exact Southsea Pirate Hat #20519 / objective #383948 now includes native Andre Firebeard #7883 using model #9073. Prior four targets and displayed rate retained without changed odds; Kregg held. Separate #92859 verified already functional.

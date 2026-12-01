@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.744 - 2026-12-01
+
+- Refresh a dungeon map action if its displayed objective finished before the click.
+- Restore two verified Desolace-to-Eldre Thalas routes for the Fragments of the Pylons hand-in.
+- Add Andre Firebeard as a clickable source for the Southsea Pirate Hat.
+
 ## 1.5.743 - 2026-12-01
 
 - Stop the old pickup route when a quest enters the log even if the game omits its accept event.

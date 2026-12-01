@@ -472,6 +472,22 @@ assert(w.nextDungeonMap and w.nextDungeonMap:IsShown(),
 clickMap(w.nextDungeonMap,OTHER)
 assert(w.mapButton.map==PRIMARY)
 
+-- While Browse still advertises this leg as pending, native quest counts
+-- may finish it. The stale Map control must refresh rather than opening
+-- the (now completed) primary chart as the next objective.
+objectives[ORB][1].finished,objectives[ORB][1].numFulfilled=false,2
+event("QUEST_LOG_UPDATE",ORB)
+assert(w.mapButton:IsShown() and w.mapButton.map==PRIMARY and not w.nextDungeonMap:IsShown())
+local oldPrimary=w.mapButton.scripts.OnClick
+objectives[ORB][1].finished,objectives[ORB][1].numFulfilled=true,3
+openToMap=nil
+oldPrimary(w.mapButton,"LeftButton");flush()
+assert(not openToMap and w.selectedQuest==ORB and w.nextDungeonMap:IsShown(),
+ "stale pending Orb map opened the already-finished dungeon leg")
+clickMap(w.nextDungeonMap,OTHER)
+clickMap(w.mapButton,PRIMARY) -- intentional refreshed historical atlas view
+assert(w.mapButton.map==PRIMARY and pin==own and writes==0)
+
 otherPublished=false;event("QUEST_LOG_UPDATE")
 assert(not w.nextDungeonMap:IsShown(),"unavailable interior chart must not be replaced by its outdoor entrance")
 otherPublished=true;event("QUEST_LOG_UPDATE")

@@ -4572,6 +4572,15 @@ local function buildWindow()
         local q=self.quest
         if q then
             local expected=q.status=="In log" and mixedDungeonQuests[q.id] and self.map or nil
+            local split=q.status=="In log" and q.journeySplitDungeonProgress
+            if type(split)=="table" and split[q.journeySplitDungeonID]==true then
+                -- A pending quest leg is not a historical atlas click.
+                -- Let the active next-dungeon control repaint first.
+                if AT.IsLevelGuideSplitDungeonStepCurrent(q)~=true then
+                    w:RefreshJourneyEvidence();render();return
+                end
+                expected=self.map
+            end
             local scoped,chart=verifiedDungeonLeg(q)
             if scoped then
                 if not chart or chart~=self.map then return end
