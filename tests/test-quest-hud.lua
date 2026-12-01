@@ -5811,3 +5811,41 @@ do
     AT.RefreshQuestHUD()
     print("PASS witnessed Demon Seed stone action on the Altar of Fire only; completion and conflicting IDs")
 end
+
+do
+    local old,orig,locale=entries[5],C_QuestLog.GetQuestObjectives,GetLocale
+    local keys={"GetQuestLootObjectName","GetQuestDropMobNames","NQTDB","ClassicQuestDropReferences","ObservedQuestDrops"}
+    local saved,s={},{}
+    for _,f in ipairs({"QuestMobData","ClassicQuestMobReferences","ClassicQuestDropReferences","EverlootDrops","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    GetLocale=function()return "enUS" end
+    for _,f in ipairs({
+        {78127,"The Dalaran Digest",209844,443949,1,"The Dalaran Digest, Vol. 23",409501,"Dalaran Digest"},
+    }) do
+        local q,title,item,oid,need,caption,object,name=unpack(f,1,8)
+        local prior=dest[q]
+        entries[5],dest[q]={questID=q,title=title},1
+        local o={type="item",itemID=item,objectiveID=oid,numRequired=need,text=caption..": 0/"..need,finished=false}
+        C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+        AT.RefreshQuestHUD()
+        local search
+        for _,o in ipairs(objs)do if o.kind=="EditBox" then search=o;break end end
+        assert(search):SetText(tostring(q))
+        local row=assert(find(title),"object pickup quest absent "..q)
+        local expected=caption:find(name,1,true) and "Loot object" or "Loot: "..name
+        assert(row.objectives[1].text:find(expected,1,true),"missing pinned object pickup "..q..":"..item)
+        assert(not row.objectives[1].text:find("%%") and (not row.objectiveMobHits[1] or not row.objectiveMobHits[1].shown))
+        local text,objectID=s.GetQuestLootObjectName(q,item)
+        assert(text==name and objectID==object,"identical heirloom variants have no unique ID")
+        for _,other in ipairs({78142,78143}) do assert(not s.GetQuestLootObjectName(other,item), "other books must not inherit this source") end
+        assert(not s.GetQuestLootObjectName(q,item+100))
+        o.finished=true;AT.RefreshQuestHUD()
+        assert(not row.objectives[1].text:find(expected,1,true))
+        search.scripts.OnEscapePressed(search)
+        dest[q]=prior
+    end
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale=old,orig,locale
+    AT.RefreshQuestHUD()
+    print("PASS Dalaran Digest library book object observed in current build")
+end

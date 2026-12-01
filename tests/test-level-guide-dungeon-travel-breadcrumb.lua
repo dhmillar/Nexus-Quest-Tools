@@ -198,6 +198,18 @@ click(f.start);assert(saved().dungeons and saved().map==1454 and #saved().ids==2
 click(row(SKIP).skip)
 assert(row(SKIP).info.status=="skipped" and f.nextQuest==Q and saved().skipped[SKIP])
 local plan=saved()
+-- The visible plan still names Deino when the player switches to the city
+-- offering the same quest from Anastasia before the map click is delivered.
+assert(f.mapNext:IsShown())
+openToMap=nil;map=1458;offers[1458]={give(Q,uc)}
+click(f.mapNext)
+assert(openToMap==nil and saved()==plan and writes==0,
+ "stale Journey map replaced Deino's destination with a different pickup")
+assert(row(Q).record.giver.map==1458 and f.mapNext:IsShown())
+click(f.mapNext)
+assert(openToMap==1458 and saved()==plan and writes==0,"fresh verified alternate pickup did not open")
+map=1454;offers[1458]={};event("ZONE_CHANGED_NEW_AREA")
+openToMap=nil
 -- Move without a current local offer; the old city can still expose its own
 -- native POI in the world-map census, so that cached rival cannot be treated as local.
 map=1458;event("ZONE_CHANGED_NEW_AREA")

@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.682 - 2026-12-01
+
+- Fix three Duskwood objective paths that silently selected a different site, and restore three exact Night Watch returns to Commander Althea Ebonlocke.
+- A saved Journey pickup button now refreshes and waits for a new click if the verified pickup map or giver changed.
+- Show the verified Dalaran Digest world-object pickup for its exact quest objective.
+
 ## 1.5.681 - 2026-12-01
 
 - Restore 15 exact Felwood walking paths for Timbermaw Ally, with all checked returns unchanged.

@@ -877,8 +877,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or "This step does not have a verified available route now."
         frame:Update()
     end
+    local function pickupMapProof(q)
+        local g=q and q.giver
+        if not q then return end
+        local map=g and g.map or q.journeyOfferMap or q.journeyMap
+        if not id(map) then return end
+        local actor=safeTitle(g and g.name) or safeTitle(q.journeyLiveOfferActor)
+        return map,actor,g and id(g.entity) and g.entity or nil
+    end
     local function view(q,status,pickupChecked)
         local wasNotice=notice
+        local expectedMap
         -- Waiting on a shared same-item payment does not erase the native
         -- hand-in location for a passive map preview.
         if status=="waiting_for_materials" then status="turn_in" end
@@ -890,6 +899,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         if status=="pick_up" and not pickupChecked then
             local qid=q.id
+            local actor,entity
+            expectedMap,actor,entity=pickupMapProof(q)
+            local savedOwner,savedRecord=characterKey(),current and current.record
             local fresh
             if refreshEvidence() then
                 local _,by=inputs(current)
@@ -904,9 +916,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 frame:Update()
                 return
             end
+            local chart,newActor,newEntity=pickupMapProof(fresh)
+            if not expectedMap or chart~=expectedMap or newActor~=actor or newEntity~=entity
+                or characterKey()~=savedOwner or (current and current.record)~=savedRecord then
+                notice="The pickup changed. Review the refreshed quest before opening its map."
+                frame:Update()
+                return
+            end
             q=fresh
         end
-        local opened,why=read(AT.ViewLevelGuideJourneyStep,q,status,nil,true)
+        local opened,why=read(AT.ViewLevelGuideJourneyStep,q,status,expectedMap,true)
         if opened==true then
             notice=nil
             if wasNotice then frame:Update() end

@@ -1,0 +1,2 @@
+# Keep the rendered Journey pickup consent bound to the destination
+The regular saved pickup is distinct from a special Here now offer. Its actual navigation fixture uses Tabetha's Task with the verified Deino and Anastasia Hartwell branches, moves the player to the alternate city before the old callback runs, then checks that the click refreshes without opening the new map. A second explicit click opens the new verified destination. Both saved Journey and game tracking remain unchanged.
