@@ -2905,7 +2905,11 @@ function AT.GetDungeonGuideWalkthrough(q,p)
         elseif validName(q.journeyLiveOfferActor) then step("Accept the quest from "..q.journeyLiveOfferActor..".")
         else step("The pickup location is not recorded. Check the available quest marker before traveling.") end
         step("Complete the listed quest objectives for "..p.name..".")
+    end
+    if not q.journeyFailed and not q.journeyUnavailable and (not q.held or q.status=="In log") then
         -- A passive preview, not a ready-to-turn-in claim or a waypoint.
+        -- Keep the same handoff visible during active objectives, but never
+        -- advertise a failed/unavailable quest or repeat the ready step.
         -- Only show a stationary, faction-compatible, unambiguous recipient.
         local faction=safe(UnitFactionGroup,"player")
         local side=faction=="Alliance" and 1 or faction=="Horde" and 2
@@ -2922,7 +2926,11 @@ function AT.GetDungeonGuideWalkthrough(q,p)
         inspect(AT.ForeverVerifiedEndpointReferences)
         inspect(AT.ForeverSupplementalTurnInReferences)
         local area=endpoint and not ambiguous and field(mapInfo(endpoint[1]),"name")
-        if validName(area) then step("After the objectives are complete, return to "..endpoint[7].." in "..area..".") end
+        if validName(area) then
+            local when=q.held and "Once your quest log says it is ready, return to "
+                or "After the objectives are complete, return to "
+            step(when..endpoint[7].." in "..area..".")
+        end
     end
     return rows
 end

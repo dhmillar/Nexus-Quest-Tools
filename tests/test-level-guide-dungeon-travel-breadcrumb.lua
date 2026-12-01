@@ -377,6 +377,58 @@ held={{questID=MEDALLION,title=medEntry[9],level=medEntry[2],isComplete=false}}
 objectives[MEDALLION]={{type="item",itemID=LIVE_ITEM,finished=false,numFulfilled=0,numRequired=1,text="Nekrum's Medallion: 0/1"}}
 event("QUEST_ACCEPTED",MEDALLION)
 assert(f.nextQuest==MEDALLION and row(MEDALLION).info.status=="objectives")
+-- The same verified handoff remains useful while the quest is held. Reopen
+-- the actual Dungeon tab and inspect both rendered walkthrough steps.
+click(w.tabs.dungeons)
+w.search:SetText("Zul'Farrak");flush()
+w.inQuestLog:SetChecked(false);click(w.inQuestLog)
+for _,area in ipairs(w.areas) do
+ if area:IsShown() and area.place and area.place.id==ZF then click(area);break end
+end
+local heldRow
+for _,quest in ipairs(w.quests) do
+ if quest:IsShown() and quest.record and quest.record.id==MEDALLION then heldRow=quest;click(quest);break end
+end
+assert(heldRow and phase().status=="In log")
+local activeObjective,passiveHandoff=false,false
+for _,line in ipairs(w.objectives.rows) do
+ if line:IsShown() then
+  local label=line.text:GetText()
+  activeObjective=activeObjective or label:find("Next objective: Nekrum's Medallion: 0/1",1,true)
+  passiveHandoff=passiveHandoff or label:find("Once your quest log says it is ready, return to Thadius Grimshade in Blasted Lands",1,true)
+ end
+end
+assert(activeObjective and passiveHandoff,
+ "The Dungeon guide removes the next handoff from its walkthrough while the player is still doing objectives")
+local place={kind="dungeon",name="Zul'Farrak"}
+local active=assert(phase())
+local function hasPassive(q)
+ for _,line in ipairs(AT.GetDungeonGuideWalkthrough(q,place)) do
+  if line.text:find("Once your quest log says it is ready",1,true) then return true end
+ end
+ return false
+end
+local playerFaction=UnitFactionGroup
+UnitFactionGroup=function()return "Horde" end
+assert(not hasPassive(active),"wrong faction recipient leaked into the held walkthrough")
+UnitFactionGroup=playerFaction
+local verified=AT.ForeverVerifiedEndpointReferences
+local original=verified[MEDALLION]
+verified[MEDALLION]={{1446,.1,.2,1,8023,1,"Different Recipient"}}
+assert(not hasPassive(active),"competing recipient leaked into the held walkthrough")
+verified[MEDALLION]=original
+active.journeyFailed=true
+assert(not hasPassive(active),"failed quest still advertised its eventual handoff")
+active.journeyFailed=nil
+active.journeyUnavailable=true
+assert(not hasPassive(active),"unavailable quest still advertised its eventual handoff")
+active.journeyUnavailable=nil
+active.status="Turn in"
+assert(not hasPassive(active),"ready quest showed a duplicate deferred handoff")
+active.status="In log"
+assert(hasPassive(active) and not AT.GetLevelGuideRoutePoint())
+noWrites()
+click(w.batchTab)
 map,inside=SIM_ZF_MAP,true;event("PLAYER_ENTERING_WORLD")
 assert(f.nextQuest==MEDALLION and row(MEDALLION).info.status=="objectives" and not f.trackNext:IsShown())
 objectives[MEDALLION][1].finished,objectives[MEDALLION][1].numFulfilled=true,1

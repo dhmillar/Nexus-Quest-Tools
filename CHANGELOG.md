@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.638 - 2026-12-01
+
+- Keep verified turn-in guidance visible during active dungeon objectives. The walkthrough does not make the quest ready, place a waypoint, or repeat an already-ready turn-in.
+
 ## 1.5.637 - 2026-12-01
 
 - Dungeon pickup walkthroughs show the later turn-in destination when there is one corroborated, faction-compatible recipient. Previewing the destination does not change tracking.
