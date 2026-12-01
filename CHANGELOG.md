@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.774 - 2026-12-01
+
+- Recognize the Abominable Head and Shattered Necklace you already carry when planning dungeon quest starts.
+- Restore three verified walking routes to Andi Lynn for Dunemaul Compound.
+- Show where to use the Survivor Torch for the Horde version of A Final Death.
+
 ## 1.5.773 - 2026-12-01
 
 - Recognize the verified carried City Architect letter and Grime-Encrusted Ring as dungeon quest starts.

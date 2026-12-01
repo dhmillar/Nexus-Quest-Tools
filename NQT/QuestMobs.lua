@@ -123,6 +123,27 @@ local function nearbyObservedVendor(qid,item)
 end
 local missingVendorComponents
 function AT.GetQuestLootPreparationHint(qid,item,objective)
+    -- Exact Horde Final Death: observed Survivor's Torch use; the amulet still comes from the encounter.
+    if english() and qid==92592 and item==268573 and value(UnitFactionGroup,"player")=="Horde"
+        and public(objective,"table") and public(objective.type,"string") and objective.type=="item"
+        and public(objective.finished,"boolean") and not objective.finished then
+        for _,key in ipairs({"objectiveID","objectiveId"}) do
+            local id=objective[key]
+            if not public(id,"nil") and (not pos(id) or id~=465180) then return end
+        end
+        for _,key in ipairs({"itemID","itemId","objectID","objectId"}) do
+            local id=objective[key]
+            if not public(id,"nil") and (not pos(id) or id~=268573) then return end
+        end
+        local count=C_Item and C_Item.GetItemCount or GetItemCount
+        local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
+        if pos(value(count,274411,false,false)) and type(getSpell)=="function" then
+            local ok,_,spell=pcall(getSpell,274411)
+            if ok and public(spell,"number") and spell==1293966 then
+                return "Use the Survivor's Torch on the bone pile in the ruins"
+            end
+        end
+    end
     -- Forever #95267's authored wreckage location applies to the encounter, not the bait objective.
     if english() and qid==95267 and item==268633 and public(objective,"table")
         and public(objective.type,"string") and objective.type=="item"

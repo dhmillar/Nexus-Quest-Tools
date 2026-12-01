@@ -10450,3 +10450,123 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Sea monster bait preparation, Threshadon portrait and held/spell/scope guards: "..item)
 end
+
+for _,p in ipairs({
+    {92592,268573,465180,1,"Final Death","Reanimator's Amulet",{{"Scourge Reanimator",260148,16197}},{}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget","GetQuestLootPreparationHint","ForeverObservedQuestUses","ForeverProvidedQuestUses","ForeverInstructedQuestUses","ObservedQuestDrops","ClassicQuestDropReferences","NQTDB","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","EverlootDrops","ClassicQuestDropReferences"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local previousRates,previousClassic=AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=nil,nil
+    local oldItems,qty,spell=C_Item,1,1293966
+    local oldFaction,faction=UnitFactionGroup,"Horde"
+    UnitFactionGroup=function()return faction end
+    local oldContainer,oldOnQuest=C_Container,C_QuestLog.IsOnQuest
+    C_Container=nil
+    C_QuestLog.IsOnQuest=function(id)if id==q or id==92591 then return true end if oldOnQuest then return oldOnQuest(id) end end
+    C_Item=setmetatable({GetItemCount=function(id) return id==274411 and qty or 0 end,
+        GetItemIconByID=function(id)if id==274411 then return 133 end end,
+        GetItemSpell=function(id) if id==274411 then return "Survivor's Torch",spell end end},{__index=oldItems or {}})
+    local priorGroup=IsInGroup;IsInGroup=function()return false end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    assert(row.item.shown and row.item.link=="item:274411","existing native-verified manual caller remains available")
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"preserve exact Reanimator portrait: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local previous={[92592]="Reanimator's Amulet: 0/1"}
+    assert(row.objectives[1].text==(previous[q].."  |cff9bd6d4Use the Survivor's Torch on the bone pile in the ruins|r"),"keep the exact original label and rate")
+    local priorIDs,count={},0
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown then
+            assert(candidate.dropItem==item,"never cross-assign different quest items")
+            priorIDs[candidate.npcID]=true;count=count+1
+        end
+    end
+    for _,npc in ipairs(priorNames)do assert(priorIDs[npc],"preserve each prior actor") end
+    for _,icon in ipairs(row.objectiveMobIcons)do
+        if icon.shown then
+            icon.scripts.OnEnter(icon)
+            local hover
+            for _,candidate in ipairs(objs)do if candidate.owner==icon and candidate.portrait then hover=candidate end end
+            assert(hover and hover.shown and hover.instruction.text=="Click to set Auto Macro","portrait remains a target helper without any tooltip odds or action automation")
+            icon.scripts.OnLeave(icon)
+        end
+    end
+
+    assert(count==#priorNames+#specs,"preserve exactly the existing Reanimator source")
+    IsInGroup=function()return true end; AT.RefreshQuestHUD()
+    local partyPrevious={[92592]="Reanimator's Amulet: 0/1"}
+    assert(row.objectives[1].text==(partyPrevious[q].."  |cff9bd6d4Use the Survivor's Torch on the bone pile in the ruins|r"),"keep original same-group label and rate")
+    IsInGroup=function()return false end
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==itemName..": 0/"..need.."  |cff9bd6d4Use the Survivor's Torch on the bone pile in the ruins|r","rates-off remains a plain label")
+    assert(not s.GetQuestLootPreparationHint(92317,item,o),"no hint on adjacent Stolen Life")
+    assert(not s.GetQuestLootPreparationHint(q,item,{type="monster",objectiveID=oid,itemID=item,finished=false}),"no hint on unrelated objective type")
+    qty=0;AT.RefreshQuestHUD()
+    assert(not row.item.shown and not row.objectives[1].text:find("Use the Survivor's Torch",1,true),"neither existing manual item nor cue when absent")
+    qty,spell=1,999;AT.RefreshQuestHUD()
+    assert(not row.item.shown and not row.objectives[1].text:find("Use the Survivor's Torch",1,true),"neither existing manual item nor cue when spell contradicts")
+    spell=1293966;AT.RefreshQuestHUD()
+    assert(row.item.shown and row.item.link=="item:274411","original click-to-use link recovers")
+    assert(not s.GetQuestLootPreparationHint(q,item,{type="monster",objectiveID=oid,itemID=item,finished=false}),"no hint on unrelated objective type")
+    o.objectiveID=465179;AT.RefreshQuestHUD()
+    assert(not row.objectives[1].text:find("Use the Survivor's Torch",1,true),"no cue on contradictory objective ID")
+    o.objectiveID=oid
+    faction="Alliance";AT.RefreshQuestHUD()
+    assert(not row.objectives[1].text:find("Use the Survivor's Torch",1,true),"no cue on contradictory faction")
+    local other=92591
+    local otherDest=dest[other]
+    entries[5],dest[other]={questID=other,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)
+        if id==other then return {{type="item",itemID=item,objectiveID=465179,text=itemName..": 0/"..need,finished=false}} end
+        return orig(id)
+    end
+    search:SetText(tostring(other));AT.RefreshQuestHUD()
+    local earlier=assert(find(title))
+    assert(earlier.objectives[1].text==itemName..": 0/"..need,"same-title Alliance objective keeps native text and no new cue")
+    assert(earlier.item.shown and earlier.item.link=="item:274411","Alliance existing provided torch link is untouched")
+    faction="Horde"
+    entries[5],dest[other]={questID=q,title=title},otherDest
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    search:SetText(tostring(q));AT.RefreshQuestHUD();row=assert(find(title))
+    o.objectiveID=oid
+    assert(not s.GetQuestLootPreparationHint(q,item,{type="item",objectiveID=oid,itemID=1,finished=false}),"no hint on conflicting item")
+    assert(not s.GetQuestLootPreparationHint(q,item,{type="item",objectiveID=oid,itemID=item,finished=true}),"no hint when already complete")
+    GetLocale=function()return "frFR" end
+    assert(not s.GetQuestLootPreparationHint(q,item,o),"no English hint in unrelated locale")
+    GetLocale=function()return "enUS" end
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=previousRates,previousClassic
+    o.finished,o.text=true,itemName..": 1/1";AT.RefreshQuestHUD()
+    assert(row.objectives[1].text:find("1/1",1,true),"completion preserves native amulet progress")
+
+    assert(not row.objectives[1].text:find("Use the Survivor's Torch",1,true),"finished objective has no prep instruction")
+    assert((row.objectiveMobIcons[1] and row.objectiveMobIcons[1].shown), "completed objective has only its documented source set")
+    MenuUtil,IsInGroup,C_Item=priorMenu,priorGroup,oldItems
+    C_Container,C_QuestLog.IsOnQuest,UnitFactionGroup=oldContainer,oldOnQuest,oldFaction
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Final Death torch preparation, Reanimator portrait, original item and same-title guards: "..item)
+end
