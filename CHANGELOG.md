@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.789 - 2026-12-01
+
+- Add eight verified manual map-pin walking directions in Desolace.
+- Show a verified ready turn-in in Best Areas before outdated quest-log flags catch up.
+- Add Withermaw as a clickable source for both Blackmaw Pouches quests without adding a drop rate.
+
 ## 1.5.788 - 2026-12-01
 
 - Add six verified Horde manual map-pin routes between Durotar and the Barrens.

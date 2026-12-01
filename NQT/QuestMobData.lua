@@ -10715,6 +10715,9 @@ AT.ObservedQuestCorpseSources={
  [2880]={[9259]={2641,2642,2643,2644,2645,2646,2647,2648,2654,4466,4467,2640,2649,2650,2651,4465}},
  -- Exact item #8704 was tagged to #485 in each of three native Hinterlands source records.
  [485]={[8704]={2924,2645,2694,4467}},
+ -- Exact native Blackmaw Hold Withermaw loot witness; both same-item typed quest records retain their old four.
+ [96246]={[273050]={247198,250023,255347,255394,247195}},
+ [97327]={[273050]={247198,250023,255347,255394,247195}},
  -- Exact Forever 71139 corpse tags and independently confirmed in-game sources.
  -- https://foreverdb.net/quest/98233-sword-in-the-slime
  -- https://www.wowhead.com/forever/quest=98283/carnage

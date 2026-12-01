@@ -1399,9 +1399,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         if quest.status=="Turn in" and (row.isComplete==false or row.isComplete==0) then
                             local ready=read(Q.ReadyForTurnIn,q)
                             if ready~=true and ready~=1 and read(AT.IsQuestReadyForTurnIn,q)~=true then return true end
-                        elseif quest.status=="In log" and (row.isComplete==true or row.isComplete==1) then
+                        elseif quest.status=="In log" and ordinary(row.isHeader) and row.isHeader~=true then
                             local ready=read(Q.ReadyForTurnIn,q)
-                            if ready~=false and ready~=0 then return true end
+                            -- The exact native readiness can update before
+                            -- the held log row's isComplete marker.
+                            if ready==true or ready==1
+                                or (row.isComplete==true or row.isComplete==1) and ready~=false and ready~=0 then return true end
                         end
                     end
                 end

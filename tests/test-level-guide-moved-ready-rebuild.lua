@@ -799,6 +799,40 @@ local premature=bestArea("zone:1453")
 assert((not premature or premature.item.counts.turn_in==0) and mapQueries-beforeOpen==queries,
  "Best Areas exposed an obsolete ready payout before the queued quest-log update")
 click(assert(areaControl("Journey")))
+local readyAPI,indexAPI=C_QuestLog.ReadyForTurnIn,C_QuestLog.GetLogIndexForQuestID
+local function readySignal(value)
+ C_QuestLog.ReadyForTurnIn=function(q)if q==REMOTE then return value end return readyAPI and readyAPI(q) end
+end
+local function mustNotRefresh()
+ local before=mapQueries
+ click(f.bestAreas)
+ local ranked=bestArea("zone:1453")
+ assert((not ranked or not ranked.item.counts.turn_in or ranked.item.counts.turn_in==0) and mapQueries==before,
+  "cold, false, or unrelated readiness cannot claim a payout or recensus")
+ click(assert(areaControl("Journey")))
+end
+readySignal(false);mustNotRefresh()
+readySignal(nil);mustNotRefresh()
+readySignal(0);mustNotRefresh()
+readySignal(1)
+C_QuestLog.GetLogIndexForQuestID=function(q)if q==REMOTE then return 2 end return indexAPI(q) end
+mustNotRefresh()
+C_QuestLog.GetLogIndexForQuestID=indexAPI
+objectives[REMOTE][1].finished,objectives[REMOTE][1].numFulfilled=true,1 -- log row deliberately stale
+local beforeReadyOpen=mapQueries
+click(f.bestAreas)
+local freshNative=bestArea("zone:1453")
+assert(freshNative and freshNative.item.counts.turn_in==1 and mapQueries-beforeReadyOpen==queries,
+ "Best Areas discarded affirmative native readiness while the same exact held row was stale")
+local settled=mapQueries
+click(assert(areaControl("Journey")));click(f.bestAreas)
+assert(mapQueries==settled and bestArea("zone:1453").item.counts.turn_in==1,
+ "stable native readiness should not cause another census")
+assert(not plan() and pin==outdoorPin and writes==0)
+click(assert(areaControl("Journey")))
+C_QuestLog.ReadyForTurnIn=readyAPI
+print("PASS exact #1469 late affirmative native readiness refreshes Best Areas once, keeps no idle census or native writes")
+
 held[1].isComplete=1
 objectives[REMOTE][1].finished,objectives[REMOTE][1].numFulfilled=true,1
 event("QUEST_LOG_UPDATE",REMOTE)
