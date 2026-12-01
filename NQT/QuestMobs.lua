@@ -123,6 +123,27 @@ local function nearbyObservedVendor(qid,item)
 end
 local missingVendorComponents
 function AT.GetQuestLootPreparationHint(qid,item,objective)
+    -- Forever #95267's authored wreckage location applies to the encounter, not the bait objective.
+    if english() and qid==95267 and item==268633 and public(objective,"table")
+        and public(objective.type,"string") and objective.type=="item"
+        and public(objective.finished,"boolean") and not objective.finished then
+        for _,key in ipairs({"objectiveID","objectiveId"}) do
+            local id=objective[key]
+            if not public(id,"nil") and (not pos(id) or id~=470205) then return end
+        end
+        for _,key in ipairs({"itemID","itemId","objectID","objectId"}) do
+            local id=objective[key]
+            if not public(id,"nil") and (not pos(id) or id~=268633) then return end
+        end
+        local count=C_Item and C_Item.GetItemCount or GetItemCount
+        local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
+        if pos(value(count,268647,false,false)) and type(getSpell)=="function" then
+            local ok,_,spell=pcall(getSpell,268647)
+            if ok and public(spell,"number") and spell==1283137 then
+                return "Throw the bait at fresh wreckage near the murloc islands"
+            end
+        end
+    end
     -- Authored Alliance trial #95986: observed caller use #271779 / #1289490 in 71139.
     if english() and qid==95986 and item==281052 and value(UnitFactionGroup,"player")=="Alliance"
         and public(objective,"table") and public(objective.type,"string") and objective.type=="item"

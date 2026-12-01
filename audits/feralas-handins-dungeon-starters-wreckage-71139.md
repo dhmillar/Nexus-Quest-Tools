@@ -1,0 +1,4 @@
+# Feralas hand-ins, carried dungeon starters, and wreckage cue
+Three independently verified Horde directions to Witch Doctor Uzer'i: two Faerie Dragon Muisek hand-ins and one Natural Materials hand-in, on both route maps in typed-ready and matching native contexts. Unsupported 38 held, other existing routes unchanged; uncertainty in missing-POI fallback not fabricated.
+Deadmines Letter to the City Architect and Gnomeregan Grime-Encrusted Ring are recognized only with exact verified carried native quest identity. The ambiguous two-quest Strange Water Globe remains held. Normal offered inventory/character guards and no automatic navigation retained.
+The Monster Surfaces exact Head objective gets authored manual throw-bait-at-fresh-wreckage guidance only with the correct held item and spell. The separate Bait objective, manual button, Threshadon portrait and odds unchanged.

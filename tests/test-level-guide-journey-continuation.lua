@@ -1044,6 +1044,63 @@ print("PASS #92070 actual Blackmaw Hold starter found in bags outside the dungeo
 end)()
 
 
+;(function()
+ local previousItem=C_Item.GetItemNameByID
+ local previousCompleted=C_QuestLog.IsQuestFlaggedCompleted
+ local previousDisabled=C_QuestLog.IsQuestDisabledForSession
+ local previousSide,previousRace=playerSide,playerRace
+ maps[1426]={name="Dun Morogh",mapType=3}
+ for _,v in ipairs({
+  {373,2874,"Letter to the City Architect",1436,21,"Player-123-7731"},
+  {2945,9326,"Grime-Encrusted Ring",1426,33,"Player-123-7732"},
+ }) do
+  AT.ToggleLevelGuide();AT.char={}
+  local q,item,name=v[1],v[2],v[3]
+  guid,map,level=v[6],v[4],v[5]
+  playerSide,playerRace="Alliance",1
+  held,offers,localSlots,info={},{},{},{}
+  rewards[q]=nil
+  C_Item.GetItemNameByID=function(id)if id==item then return name end return previousItem(id) end
+  local disabled,done=false,false
+  C_QuestLog.IsQuestFlaggedCompleted=function(id)return id~=q or done end
+  C_QuestLog.IsQuestDisabledForSession=function(id)if id==q then return disabled end return previousDisabled(id) end
+  open();flush()
+  button(j.dungeon)
+  assert(not j.nextQuest,"recorded dungeon item is not an actual player offer")
+  localSlots[1]=item;event("BAG_UPDATE_DELAYED")
+  assert(not j.nextQuest,"missing exact item metadata")
+  info[1]={isQuestItem=true,questID=q+1,isActive=false};event("BAG_UPDATE_DELAYED")
+  assert(not j.nextQuest,"contradictory exact item metadata")
+  info[1]={isQuestItem=true,questID=q,isActive=false};event("BAG_UPDATE_DELAYED")
+  assert(j.nextQuest==q and guideAction():find("Use "..name.." from your bags",1,true)
+   and not j.mapNext:IsShown() and not j.trackNext:IsShown(),
+   "missing current verified dungeon starter #"..q)
+  disabled=true;event("UNIT_FACTION")
+  assert(not j.nextQuest,"disabled native quest")
+  disabled,done=false,true;event("QUEST_LOG_UPDATE")
+  assert(not j.nextQuest,"completed native quest")
+  assert(pin==navMarker and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ end
+ local witnesses=AT.NQTDB.ItemStarterWitnesses
+ for q,proof in pairs(witnesses) do assert(proof[1]~=16782,"ambiguous Strange Water Globe cannot be an exact witness: "..q) end
+ for _,q in ipairs({909,6922}) do
+  AT.ToggleLevelGuide();AT.char={}
+  guid,map,level="Player-123-773"..q,1440,30
+  playerSide,playerRace="Horde",2
+  held,offers,localSlots,info={},{},{[1]=16782},{[1]={isQuestItem=true,questID=q,isActive=false}}
+  C_QuestLog.IsQuestFlaggedCompleted=function(id)return id~=q end
+  C_QuestLog.IsQuestDisabledForSession=previousDisabled
+  open();flush();button(j.dungeon)
+  assert(not w.result.carriedStarts[q] and j.nextQuest~=q and pin==navMarker and writes==0,
+   "database alias must not become actionable from the shared globe")
+ end
+ print("PASS exact carried #373/#2945, including cold/wrong/restricted/completed metadata and shared Globe stays unconfirmed")
+ playerSide,playerRace=previousSide,previousRace
+ C_QuestLog.IsQuestDisabledForSession=previousDisabled
+ C_QuestLog.IsQuestFlaggedCompleted=previousCompleted
+ C_Item.GetItemNameByID=previousItem
+end)()
+
 -- The item can arrive during a same-zone Journey. Do not override the
 -- still-current local hand-in; after it ends, surface the verified bag
 -- action without turning it into a saved step or treating it as a route.

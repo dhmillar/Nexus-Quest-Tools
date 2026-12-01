@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.773 - 2026-12-01
+
+- Recognize the verified carried City Architect letter and Grime-Encrusted Ring as dungeon quest starts.
+- Restore three verified walking routes to Witch Doctor Uzer'i in Feralas.
+- Show where to use the bait for The Monster Surfaces.
+
 ## 1.5.772 - 2026-12-01
 
 - Recognize a verified Damp Note already in your bags as a Blackfathom Deeps quest starter in Journey.

@@ -10345,3 +10345,108 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Tallstrider Call manual preparation, Ombassa portrait and held/spell/scope guards: "..item)
 end
+
+for _,p in ipairs({
+    {95267,268633,470205,1,"The Monster Surfaces","Sea Monster's Head",{{"Monstrous Threshadon",260244,992}},{}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget","GetQuestLootPreparationHint","ForeverObservedQuestUses","ForeverProvidedQuestUses","ForeverInstructedQuestUses","ObservedQuestDrops","ClassicQuestDropReferences","NQTDB","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","EverlootDrops","ClassicQuestDropReferences"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local previousRates,previousClassic=AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=nil,nil
+    local oldItems,qty,spell=C_Item,1,1283137
+    local oldContainer,oldOnQuest=C_Container,C_QuestLog.IsOnQuest
+    C_Container=nil
+    C_QuestLog.IsOnQuest=function(id)if id==q then return true end if oldOnQuest then return oldOnQuest(id) end end
+    C_Item=setmetatable({GetItemCount=function(id) return id==268647 and qty or 0 end,
+        GetItemIconByID=function(id)if id==268647 then return 133 end end,
+        GetItemSpell=function(id) if id==268647 then return "Big Ball o' Bait",spell end end},{__index=oldItems or {}})
+    local priorGroup=IsInGroup;IsInGroup=function()return false end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    assert(row.item.shown and row.item.link=="item:268647","existing native-verified manual caller remains available")
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"preserve exact Threshadon portrait: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local previous={[95267]="Sea Monster's Head: 0/1"}
+    assert(row.objectives[1].text==(previous[q].."  |cff9bd6d4Throw the bait at fresh wreckage near the murloc islands|r"),"keep the exact original label and rate")
+    local priorIDs,count={},0
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown then
+            assert(candidate.dropItem==item,"never cross-assign different quest items")
+            priorIDs[candidate.npcID]=true;count=count+1
+        end
+    end
+    for _,npc in ipairs(priorNames)do assert(priorIDs[npc],"preserve each prior actor") end
+    for _,icon in ipairs(row.objectiveMobIcons)do
+        if icon.shown then
+            icon.scripts.OnEnter(icon)
+            local hover
+            for _,candidate in ipairs(objs)do if candidate.owner==icon and candidate.portrait then hover=candidate end end
+            assert(hover and hover.shown and hover.instruction.text=="Click to set Auto Macro","portrait remains a target helper without any tooltip odds or action automation")
+            icon.scripts.OnLeave(icon)
+        end
+    end
+
+    assert(count==#priorNames+#specs,"preserve exactly the existing Threshadon source")
+    IsInGroup=function()return true end; AT.RefreshQuestHUD()
+    local partyPrevious={[95267]="Sea Monster's Head: 0/1"}
+    assert(row.objectives[1].text==(partyPrevious[q].."  |cff9bd6d4Throw the bait at fresh wreckage near the murloc islands|r"),"keep original same-group label and rate")
+    IsInGroup=function()return false end
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==itemName..": 0/"..need.."  |cff9bd6d4Throw the bait at fresh wreckage near the murloc islands|r","rates-off remains a plain label")
+    assert(not s.GetQuestLootPreparationHint(95261,item,o),"no hint on adjacent It Takes Guts")
+    assert(not s.GetQuestLootPreparationHint(q,item,{type="monster",objectiveID=oid,itemID=item,finished=false}),"no hint on unrelated objective type")
+    qty=0;AT.RefreshQuestHUD()
+    assert(not row.item.shown and not row.objectives[1].text:find("Throw the bait",1,true),"neither existing manual item nor cue when absent")
+    qty,spell=1,999;AT.RefreshQuestHUD()
+    assert(not row.item.shown and not row.objectives[1].text:find("Throw the bait",1,true),"neither existing manual item nor cue when spell contradicts")
+    spell=1283137;AT.RefreshQuestHUD()
+    assert(row.item.shown and row.item.link=="item:268647","original click-to-use link recovers")
+    assert(not s.GetQuestLootPreparationHint(q,item,{type="monster",objectiveID=oid,itemID=item,finished=false}),"no hint on unrelated objective type")
+    o.objectiveID=470206;AT.RefreshQuestHUD()
+    assert(not row.objectives[1].text:find("Throw the bait",1,true),"no cue on contradictory objective ID")
+    o.itemID,o.objectiveID,o.text=268647,470206,"Big Ball o' Bait: 0/1"
+    AT.RefreshQuestHUD()
+    assert(row.objectives[1].text=="Big Ball o' Bait: 0/1","sibling bait objective stays native, not marked as head acquisition")
+    for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown or icon.dropItem~=268633,"no head source on the bait objective") end
+    o.itemID,o.text=item,itemName..": 0/"..need
+    o.objectiveID=oid
+    assert(not s.GetQuestLootPreparationHint(q,item,{type="item",objectiveID=oid,itemID=1,finished=false}),"no hint on conflicting item")
+    assert(not s.GetQuestLootPreparationHint(q,item,{type="item",objectiveID=oid,itemID=item,finished=true}),"no hint when already complete")
+    GetLocale=function()return "frFR" end
+    assert(not s.GetQuestLootPreparationHint(q,item,o),"no English hint in unrelated locale")
+    GetLocale=function()return "enUS" end
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=previousRates,previousClassic
+    o.finished,o.text=true,itemName..": 1/1";AT.RefreshQuestHUD()
+    assert(row.objectives[1].text:find("1/1",1,true),"completion preserves native head progress")
+
+    assert(not row.objectives[1].text:find("Throw the bait",1,true),"finished objective has no prep instruction")
+    assert((row.objectiveMobIcons[1] and row.objectiveMobIcons[1].shown), "completed objective has only its documented source set")
+    MenuUtil,IsInGroup,C_Item=priorMenu,priorGroup,oldItems
+    C_Container,C_QuestLog.IsOnQuest=oldContainer,oldOnQuest
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Sea monster bait preparation, Threshadon portrait and held/spell/scope guards: "..item)
+end
