@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.786 - 2026-12-01
+
+- Add 21 verified manual Alliance map-pin routes across the Hinterlands and Feralas.
+- Let Journey preview confirmed dungeon quest pickups in another zone before a plan exists.
+- Restore three clickable Hinterlands sources for Find OOX-09/HL! without changing drop rates.
+
 ## 1.5.785 - 2026-12-01
 
 - Add 17 verified Horde walking directions, including two Feralas turn-in routes to Uzer'i.

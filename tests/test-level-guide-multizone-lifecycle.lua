@@ -337,3 +337,46 @@ click(zfRow.waypoint)
 assert(focusCalls==2 and not pin and native==0 and writes==0)
 print("PASS held Browse Track revalidates both native phase directions without implicitly focusing a changed action")
 print("PASS multi-zone saved lifecycle, actual pickup/accept race, same-zone Rebuild, abandon/reoffer, native pin ownership, read-only dungeon preview and coalescing")
+
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ guid,map,level="Player-123-7861",1449,50
+ held,offers,available={}, {[1446]={offered(ZF)}},25
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=ZF end
+ C_QuestLog.IsQuestTrivial=function()return false end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ local livePin={uiMapID=1449,position={GetXY=function()return .42,.43 end}}
+ pin,openToMap=livePin,nil
+ AT.ToggleLevelGuide();bind();flush()
+ assert(not f.previewNextArea:IsShown(),"a remote dungeon pickup requires Dungeons opt-in")
+ click(f.dungeon)
+ assert(f.previewNextArea:IsShown() and f.nextAreaCandidate.id=="dungeon:zul'farrak",
+  "remote verified Zul'Farrak pickup from Tanaris is missing in fresh Un'Goro Journey")
+ assert(f.nextAreaCandidate.pickupMap==1446 and f.nextAreaCandidate.pickupName=="Tanaris",
+  "the next step goes to Tanaris for pickup rather than into the dungeon")
+ offers={};click(f.previewNextArea)
+ assert(not f.previewNextArea:IsShown() and not ap:IsShown(),"withdrawn remote POI cannot open the old preview")
+ offers={[1446]={offered(ZF)}};available=0;event("QUEST_LOG_UPDATE");flush()
+ assert(not f.previewNextArea:IsShown(),"full log cannot recommend a dungeon pickup")
+ available=nil;event("QUEST_LOG_UPDATE");flush()
+ assert(not f.previewNextArea:IsShown(),"unknown space cannot recommend a dungeon pickup")
+ available=25;event("QUEST_LOG_UPDATE");flush()
+ click(f.dungeon);assert(not f.previewNextArea:IsShown(),"explicit dungeon opt-out must remove next-area recommendation")
+ click(f.dungeon);assert(f.previewNextArea:IsShown())
+ level=39;event("PLAYER_LEVEL_UP",39);flush()
+ assert(not f.previewNextArea:IsShown(),"below exact level requirement cannot rank the offered dungeon quest")
+ level=50;event("PLAYER_LEVEL_UP",50);flush()
+ C_QuestLog.IsQuestDisabledForSession=function(q)return q==ZF end
+ event("QUEST_LOG_UPDATE");flush()
+ assert(not f.previewNextArea:IsShown(),"native restriction must still suppress remote eligibility")
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ event("QUEST_LOG_UPDATE");flush();click(f.previewNextArea)
+ assert(ap:IsShown() and not ap.planHere:IsShown() and not openToMap)
+ local p=assert(area(ZF))
+ assert(p.detail:GetText():find("Starts in Tanaris",1,true) and p.map:IsShown() and p.chart==1446)
+ click(p.map)
+ assert(openToMap==1446,"an explicit Map click previews only the verified outdoor starter chart")
+ openToMap=nil
+ print("PASS fresh opt-in Journey surfaces verified remote Zul'Farrak starter in Tanaris, no auto navigation or saved plan")
+ assert(pin==livePin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+end)()

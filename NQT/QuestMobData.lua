@@ -10713,6 +10713,8 @@ AT.ObservedQuestCorpseSources={
  [7738]={[18972]={5299,5297}},
  -- Native 71139 Hinterlands: five witnessed Troll Tribal Necklace actors plus all eleven earlier sources.
  [2880]={[9259]={2641,2642,2643,2644,2645,2646,2647,2648,2654,4466,4467,2640,2649,2650,2651,4465}},
+ -- Exact item #8704 was tagged to #485 in each of three native Hinterlands source records.
+ [485]={[8704]={2924,2645,2694,4467}},
  -- Exact Forever 71139 corpse tags and independently confirmed in-game sources.
  -- https://foreverdb.net/quest/98233-sword-in-the-slime
  -- https://www.wowhead.com/forever/quest=98283/carnage

@@ -762,12 +762,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
                 order=localOrder
             end
-            local slots=questlogSlots(C_QuestLog,w.result)
-            local full
-            if slots~=nil then full=slots==0 end
-            return state,{logFull=full,freeSlots=slots,dungeons=dungeon,order=order}
         end
-        return state,{}
+        -- An empty local preview can still use verified free quest-log
+        -- space when considering a remote pickup.
+        local slots=questlogSlots(C_QuestLog,w.result)
+        local full
+        if slots~=nil then full=slots==0 end
+        return state,{logFull=full,freeSlots=slots,dungeons=dungeon,order=order}
     end
     local function refreshEvidence()
         if w.RefreshJourneyEvidence then return w:RefreshJourneyEvidence() end
@@ -1788,6 +1789,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if a.map~=map then
                     for _,step in ipairs(a.rows) do
                         if (not skipped or not skipped[step.id]) and step.action~="turn_in" and (not onlyObjectives or step.action=="objective") and rankedMap(a,step,w.result)==a.map then
+                            if a.kind=="dungeon" and step.action=="pick_up" and safeTitle(step.offerPlaceName) then
+                                local source=a.sources and a.sources[step.id]
+                                if source and source.offerMap==a.map then
+                                    a.pickupMap,a.pickupName,a.pickupQuest=a.map,step.offerPlaceName,step.id
+                                end
+                            end
                             nextAreaCandidate=a
                             return a
                         end
@@ -1808,6 +1815,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- A new recommendation is a different decision, not permission
         -- to replace the area named on the old button.
         if not target or not updated or target.id~=expected.id or target.map~=expected.map or target.kind~=expected.kind
+            or target.pickupMap~=expected.pickupMap or target.pickupQuest~=expected.pickupQuest
             or updated.owner~=consent.owner or updated.record~=consent.record or updated.origin~=consent.origin then return end
         nextAreaPreviewRecord,nextAreaPreviewSteps=current and current.record,{}
         for _,step in ipairs(target.rows) do
@@ -2141,7 +2149,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or frame.nextAreaCandidate and (((outsidePickup or waitingForCapacity) and (env.logFull==true
                 and "Free a quest-log slot for local pickups. " or "Check your quest-log space for local pickups. ")
                 or (allSkipped and "No unskipped local work. " or failedHistory and "A saved quest failed. "
-                    or current and "Journey complete. " or "No verified local work. ")).."Next area: "..frame.nextAreaCandidate.name)
+                    or current and "Journey complete. " or "No verified local work. ")).."Next area: "..(frame.nextAreaCandidate.pickupName or frame.nextAreaCandidate.name))
             or outsidePickup and env.logFull==true and "Free a quest-log slot, then choose Rebuild journey."
             or outsidePickup and "New offers found. Check your quest-log space."
             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."
