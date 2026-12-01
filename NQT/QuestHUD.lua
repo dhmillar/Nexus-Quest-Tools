@@ -1420,6 +1420,8 @@ local coldCollectionCaptions={
         ["Marshal Windsor's Lost Information from General Angerforge"]={383461,11464,1},
         ["Marshal Windsor's Lost Information from Golem Lord Argelmach"]={383462,11465,1},
     },
+    -- Client riddle caption for the already bundled Plugger vendor item.
+    [81790]={["An elixir of fire..."]={448966,220168,1}},
     [93406]={["Pieces of Missing Mail"]={466500,258323,4}},
     -- World-object pickups: resolve the exact inventory item, not the container ID.
     [93737]={

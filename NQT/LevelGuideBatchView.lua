@@ -5,6 +5,8 @@ local _, AT=...
 local PAGE, CAP=8, 30
 local JOURNEY_TOP, JOURNEY_BOTTOM=86,19
 local JOURNEY_ROW_TOP, JOURNEY_ROW_HEIGHT, JOURNEY_ROW_STRIDE=198,29,33
+local AREA_ROW_TOP, AREA_ROW_HEIGHT, AREA_ROW_STRIDE=79,36,39
+local AREA_FOOTER_INSET, AREA_BUTTON_HEIGHT, AREA_FOOTER_GAP=9,21,4
 local OUTER_LEFT, OUTER_RIGHT, ROW_INSET=13,17,14
 local MAP_OFFSET, MAP_WIDTH, TRACK_OFFSET, TRACK_WIDTH, SKIP_WIDTH=115,41,57,54,52
 local tones={
@@ -1059,6 +1061,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end)
     local nextAreaPreviewRecord,nextAreaPreviewSteps
     local areaChoice,areaPage,focusedArea=nil,1,nil
+    local areaPageSize=PAGE
     function frame:IsTopZonesShown()
         return self:IsShown() and self.areaPicker:IsShown() and self.areaMode=="topZones"
     end
@@ -1310,9 +1313,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     areaPicker.rows=list
     for i=1,PAGE do
         local row=CreateFrame("Frame",nil,areaPicker)
-        row:SetPoint("TOPLEFT",14,-79-(i-1)*39)
-        row:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-79-(i-1)*39)
-        row:SetHeight(36)
+        row:SetPoint("TOPLEFT",14,-AREA_ROW_TOP-(i-1)*AREA_ROW_STRIDE)
+        row:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-AREA_ROW_TOP-(i-1)*AREA_ROW_STRIDE)
+        row:SetHeight(AREA_ROW_HEIGHT)
         row.name=theme.label(row,"GameFontHighlight","")
         row.name:SetPoint("TOPLEFT",3,-2)
         row.detail=theme.label(row,"GameFontHighlightSmall","")
@@ -1332,14 +1335,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         list[i]=row
     end
     local function switchPage(delta) areaPage=math.max(1,areaPage+delta);frame:Update() end
-    local pageBack=theme.button(areaPicker,"Prev",54,21,0,0,function()switchPage(-1)end)
-    pageBack:ClearAllPoints();pageBack:SetPoint("BOTTOMRIGHT",areaPicker,"BOTTOMRIGHT",-76,9)
-    local pageNext=theme.button(areaPicker,"Next",54,21,0,0,function()switchPage(1)end)
-    pageNext:ClearAllPoints();pageNext:SetPoint("BOTTOMRIGHT",areaPicker,"BOTTOMRIGHT",-14,9)
+    local pageBack=theme.button(areaPicker,"Prev",54,AREA_BUTTON_HEIGHT,0,0,function()switchPage(-1)end)
+    pageBack:ClearAllPoints();pageBack:SetPoint("BOTTOMRIGHT",areaPicker,"BOTTOMRIGHT",-76,AREA_FOOTER_INSET)
+    local pageNext=theme.button(areaPicker,"Next",54,AREA_BUTTON_HEIGHT,0,0,function()switchPage(1)end)
+    pageNext:ClearAllPoints();pageNext:SetPoint("BOTTOMRIGHT",areaPicker,"BOTTOMRIGHT",-14,AREA_FOOTER_INSET)
     local chooseAreas=theme.button(areaPicker,"All areas",90,21,0,0,function()
         nextAreaPreviewRecord,nextAreaPreviewSteps=nil,nil;areaChoice,areaPage,areaNotice=nil,1,nil;frame:Update()
     end)
-    chooseAreas:ClearAllPoints();chooseAreas:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",14,9)
+    chooseAreas:ClearAllPoints();chooseAreas:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",14,AREA_FOOTER_INSET)
     areaPicker:Hide()
     local browseArea=theme.button(areaPicker,"Browse area",95,21,0,0,function()
         if areaChoice and w.ShowJourneyAreaInBrowser then w.ShowJourneyAreaInBrowser(areaChoice) end
@@ -1428,18 +1431,25 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaHint:SetText(areaNotice or top and not selected and not capped and #output>0 and
             ("Level %d  |  Ranked by quest XP, available quests, effort, and level fit."):format(w.result.level)
             or availabilityHint(areas,selected,capped))
-        local maxPage=math.max(1,math.ceil(#output/PAGE))
+        local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
+        local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP-AREA_ROW_HEIGHT
+        local slots=math.max(1,math.min(PAGE,1+math.floor(available/AREA_ROW_STRIDE)))
+        if slots~=areaPageSize then
+            areaPage=1+math.floor(((areaPage-1)*areaPageSize)/slots)
+            areaPageSize=slots
+        end
+        local maxPage=math.max(1,math.ceil(#output/areaPageSize))
         areaPage=math.min(areaPage,maxPage)
         pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage);chooseAreas:SetShown(selected~=nil);browseArea:SetShown(selected~=nil)
         for i,row in ipairs(list) do
-            local item=output[(areaPage-1)*PAGE+i]
+            local item=i<=areaPageSize and output[(areaPage-1)*areaPageSize+i] or nil
             row.area=selected or item
             row.item=item
             row.chart,row.mapOwner,row.mapCharacter=nil,nil,nil
             row.map:Hide()
             row:SetShown(item~=nil)
             if item then
-                local ordinal=top and not selected and ((areaPage-1)*PAGE+i)
+                local ordinal=top and not selected and ((areaPage-1)*areaPageSize+i)
                 row.name:SetText((ordinal and ("#%d   "):format(ordinal) or "")..(safeTitle(item.name) or "Unknown quest"))
                 row.name:SetWidth(math.max(200,canvas:GetWidth()-230))
                 row.detail:SetWidth(math.max(200,canvas:GetWidth()-230))

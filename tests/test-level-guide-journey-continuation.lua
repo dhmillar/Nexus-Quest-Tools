@@ -1410,3 +1410,58 @@ assert(#restored==8 and restored[1]==7 and restored[8]==LETTER and not j.prev:Is
  "restoring height must not strand the player on a compact-mode page")
 assert(pin==navMarker and writes==0 and saved().ids[8]==LETTER)
 print("PASS saved Elwynn Journey tail reachable at compact scale, then restored to full-height page")
+-- Compact Best Areas Preview has a footer of its own. Its last visible
+-- row must end before that footer, and the remainder needs a second page.
+held={}
+for _,id in ipairs(ids) do held[#held+1]=real(id,false);rewards[id]=500 end
+nativeLog=#held
+C_QuestLog.IsQuestTrivial=function()return false end
+C_QuestLog.GetQuestUiMapID=function(q)return 1429 end
+event("QUEST_LOG_UPDATE")
+button(j.bestAreas)
+local previewArea
+for _,r in ipairs(j.areaPicker.rows) do if r:IsShown() and r.item.id=="zone:1429" then previewArea=r;break end end
+assert(previewArea and #previewArea.item.rows==8)
+button(previewArea.preview)
+canvas:SetHeight(500);j:Update()
+local function visibleAreaRows()
+ local rows={}
+ for _,r in ipairs(j.areaPicker.rows) do if r:IsShown() then rows[#rows+1]=r end end
+ return rows
+end
+local nextAreaPage,prevAreaPage
+for _,o in ipairs(frames) do
+ if o.parent==j.areaPicker and o.caption and o.caption:GetText()=="Next" then nextAreaPage=o
+ elseif o.parent==j.areaPicker and o.caption and o.caption:GetText()=="Prev" then prevAreaPage=o end
+end
+assert(#visibleAreaRows()==7 and nextAreaPage:IsShown() and not prevAreaPage:IsShown(),
+ "compact Best Areas draws a row in the footer and does not offer Next")
+button(nextAreaPage)
+assert(#visibleAreaRows()==1 and not nextAreaPage:IsShown() and prevAreaPage:IsShown())
+canvas:SetHeight(620);j:Update()
+assert(#visibleAreaRows()==8 and not nextAreaPage:IsShown() and not prevAreaPage:IsShown())
+assert(pin==navMarker and writes==0 and saved().ids[8]==LETTER)
+-- Top Zones uses the same preview, but enters through a different tab.
+j:ShowTopZones()
+assert(j:IsTopZonesShown())
+for _,r in ipairs(j.areaPicker.rows) do
+ if r:IsShown() and r.item.id=="zone:1429" then previewArea=r;break end
+end
+assert(previewArea.item.kind=="zone")
+button(previewArea.preview)
+local rankedRows=visibleAreaRows()
+local expected={}
+for _,r in ipairs(rankedRows) do expected[r.item.id]=true end
+canvas:SetHeight(500);j:Update()
+local frameHeight=canvas:GetHeight()-86-19
+local footerTop=frameHeight-nextAreaPage.point[#nextAreaPage.point]-nextAreaPage:GetHeight()
+assert(#visibleAreaRows()==7)
+for _,r in ipairs(visibleAreaRows()) do
+ assert(expected[r.item.id]);expected[r.item.id]=nil
+ assert(-r.point[#r.point]+r:GetHeight()<footerTop,"visible row overlaps footer")
+end
+button(nextAreaPage)
+for _,r in ipairs(visibleAreaRows()) do assert(expected[r.item.id]);expected[r.item.id]=nil end
+assert(not next(expected),"compact preview dropped a quest between pages")
+assert(pin==navMarker and writes==0)
+print("PASS compact Best Areas and Top Zones preview paginates all eight quests above the footer without touching navigation")

@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.654 - 2026-12-01
+
+- Keep all Best Areas and Top Zones quest entries reachable at compact sizes. Pages adjust with the available space instead of clipping the footer.
+- Show Plugger Spazzring as the exact vendor for the fire-elixir objective in Materials of Significance, even before the item name loads.
+
 ## 1.5.653 - 2026-12-01
 
 - Keep every saved Journey step reachable when the window is compact or scaled up. Journey repaginates as space changes.

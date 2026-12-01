@@ -1994,6 +1994,39 @@ do
   print("PASS actual Rank Quest only displays missing verified incense ingredients and keeps the native quest progress")
 end
 do
+  local q=81790
+  local old,loc,d,api,resolve=entries[5],GetLocale,dest[q],C_QuestLog.GetQuestObjectives,AT.GetQuestObjectiveVendor
+  local s={}
+  for _,f in ipairs({"QuestMobData","ClassicQuestMobReferences","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+  AT.GetQuestObjectiveVendor=s.GetQuestObjectiveVendor
+  GetLocale=function()return "enUS" end
+  entries[5],dest[q]={questID=q,title="Materials of Significance"},1
+  local adjacent={type="item",finished=false,text="Grave dust of one betrayed...: 0/1"}
+  local o={type="item",finished=false,text="An elixir of fire...: 0/1"}
+  C_QuestLog.GetQuestObjectives=function(id) if id==q then return {adjacent,o} end return api(id) end
+  AT.RefreshQuestHUD()
+  local row=assert(find("Materials of Significance"))
+  local icon,hit=row.objectiveMobIcons[1],row.objectiveMobHits[1]
+  assert(icon and icon.shown and icon.npcID==9499 and icon.displayID==8652,"missing Plugger portrait for cold fire-elixir caption")
+  assert(hit and hit.shown and hit.vendorItem==220168 and hit.mobName=="Plugger Spazzring")
+  assert(row.objectives[1].text==adjacent.text and row.objectives[2].text:find("An elixir of fire",1,true))
+  assert(not row.objectives[2].text:find("%%"))
+  assert(AT.ResolveRankQuestObjectiveItem(q,o,o.text)==220168)
+  assert(not AT.ResolveRankQuestObjectiveItem(q+1,o,o.text))
+  o.objectiveID,o.itemID=448966,220168
+  assert(AT.ResolveRankQuestObjectiveItem(q,o,o.text)==220168)
+  o.objectId=220167
+  assert(not AT.ResolveRankQuestObjectiveItem(q,o,o.text))
+  o.objectId=nil
+  assert(not AT.ResolveRankQuestObjectiveItem(q,o,"An elixir of fire...: 0/2"))
+  GetLocale=function()return "deDE" end
+  assert(not AT.ResolveRankQuestObjectiveItem(q,{type="item"},o.text))
+  entries[5],GetLocale,dest[q],C_QuestLog.GetQuestObjectives,AT.GetQuestObjectiveVendor=old,loc,d,api,resolve
+  AT.RefreshQuestHUD()
+  print("PASS Materials of Significance cold fire-elixir caption shows exact Plugger vendor portrait and hitbox without changing sibling objective")
+end
+
+do
   local q=99141
   local old,loc,d,api,resolve=entries[5],GetLocale,dest[q],C_QuestLog.GetQuestObjectives,AT.GetQuestObjectiveNPC
   local s={}
