@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.813 - 2026-12-01
+
+- Add four surveyed Hinterlands paths for Whiskey Slim's Lost Grog, on both maps and for both factions.
+- Fit the Level Guide when display size or UI scale changes without changing the selected tab or user scale.
+- Restore two missing clickable quest sources without changing their existing drop rates.
+
 ## 1.5.812 - 2026-12-01
 
 - Retire a stale hand-in route when WoW supplies a different verified point, while preserving valid backup approaches.

@@ -4381,16 +4381,19 @@ local function buildWindow()
     w:SetFrameStrata("FULLSCREEN_DIALOG")
     w:SetClampedToScreen(true);w:SetMovable(true);w:SetResizable(true);w:EnableMouse(true)
     w:SetPoint("CENTER",UIParent,"CENTER")
-    local sw,sh=safe(UIParent.GetWidth,UIParent),safe(UIParent.GetHeight,UIParent)
-    local scale=positive(sw) and positive(sh) and max(.4,min(1,(sw-28)/750,(sh-36)/526)) or 1
-    w:SetScale(scale)
-    local maxW=positive(sw) and max(750,floor((sw-8)/scale)) or 1250
-    local maxH=positive(sh) and max(526,floor((sh-8)/scale)) or 860
-    if w.SetResizeBounds then w:SetResizeBounds(750,526,maxW,maxH)
-    elseif w.SetMinResize then w:SetMinResize(750,526);w:SetMaxResize(maxW,maxH) end
     local pref=AT.db or AT.char or {}
-    w:SetSize(min(maxW,max(750,tonumber(pref.levelGuideWidth) or 870)),
-        min(maxH,max(526,tonumber(pref.levelGuideHeight) or 642)))
+    local function fitViewport()
+        local sw,sh=safe(UIParent.GetWidth,UIParent),safe(UIParent.GetHeight,UIParent)
+        local scale=positive(sw) and positive(sh) and max(.1,min(1,(sw-28)/750,(sh-36)/526)) or 1
+        w:SetScale(scale)
+        local maxW=positive(sw) and max(750,floor((sw-8)/scale)) or 1250
+        local maxH=positive(sh) and max(526,floor((sh-8)/scale)) or 860
+        if w.SetResizeBounds then w:SetResizeBounds(750,526,maxW,maxH)
+        elseif w.SetMinResize then w:SetMinResize(750,526);w:SetMaxResize(maxW,maxH) end
+        w:SetSize(w.maximized and maxW or min(maxW,max(750,tonumber(pref.levelGuideWidth) or 870)),
+            w.maximized and maxH or min(maxH,max(526,tonumber(pref.levelGuideHeight) or 642)))
+    end
+    fitViewport()
     local canvas=CreateFrame("Frame",nil,w,"BackdropTemplate")
     w.canvas=canvas
     canvas:SetPoint("TOPLEFT",w,"TOPLEFT")
@@ -5214,26 +5217,19 @@ local function buildWindow()
     w:SetScript("OnSizeChanged",refreshLayout)
     w.toggleMaximize=function()
         finishResize()
-        local currentW=safe(UIParent.GetWidth,UIParent) or sw or 1258
-        local currentH=safe(UIParent.GetHeight,UIParent) or sh or 868
         if not w.maximized then
             local point,relative,relativePoint,x,y
             if w.GetPoint then point,relative,relativePoint,x,y=w:GetPoint(1) end
             w.restoreWindow={width=w:GetWidth(),height=w:GetHeight(),p=point,r=relative,rp=relativePoint,x=x,y=y}
             w.maximized=true
             w:ClearAllPoints();w:SetPoint("CENTER",UIParent,"CENTER")
-            local sizeW=max(750,floor((currentW-8)/scale))
-            local sizeH=max(526,floor((currentH-8)/scale))
-            if w.SetResizeBounds then w:SetResizeBounds(750,526,sizeW,sizeH)
-            elseif w.SetMaxResize then w:SetMaxResize(sizeW,sizeH) end
-            w:SetSize(sizeW,sizeH)
         else
             local previous=w.restoreWindow
             w.maximized,w.restoreWindow=false,nil
             w:ClearAllPoints()
             w:SetPoint(previous.p or "CENTER",previous.r or UIParent,previous.rp or "CENTER",previous.x or 0,previous.y or 0)
-            w:SetSize(previous.width,previous.height)
         end
+        fitViewport()
         grip:SetShown(not w.maximized)
         updateMaximizeArt()
         refreshLayout()
@@ -5243,6 +5239,11 @@ local function buildWindow()
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
+        if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" then
+            fitViewport()
+            if w:IsShown() then refreshLayout() end
+            return
+        end
         if event=="PLAYER_XP_UPDATE" then
             if qid=="player" and w:IsShown() and w.result then
                 local journey=w.batchView
@@ -5359,7 +5360,7 @@ local function buildWindow()
         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
     end)
     layout()
-    for _,e in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","PLAYER_XP_UPDATE","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
+    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","PLAYER_XP_UPDATE","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
         "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED"}) do
         pcall(w.RegisterEvent,w,e)
     end

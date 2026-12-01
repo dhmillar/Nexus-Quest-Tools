@@ -13,6 +13,11 @@ local function object()
  function obj:EnableMouse(value) self.mouseEnabled=value end
  function obj:RegisterForClicks(...) self.clicks={...} end
  function obj:SetPoint(...) self.point={...} end
+ function obj:GetPoint() return unpack(self.point or {}) end
+ function obj:ClearAllPoints() self.point=nil end
+ function obj:SetScale(v) self.scale=v end
+ function obj:GetScale() return self.scale or 1 end
+ function obj:SetResizeBounds(a,b,c,d) self.bounds={a,b,c,d} end
  function obj:SetVertexColor() end
  function obj:SetBlendMode() end
  function obj:SetAlpha(v) self.alpha=v end
@@ -2568,4 +2573,34 @@ do
  disabled=false;j:Update()
  assert(j.nextQuest==BANDANAS and not j.previewNextArea:IsShown() and writes==0 and pin==navMarker)
  print("PASS local offer disabled before census: first Journey previews only still-verifiable remote held work and restores local priority")
+end
+
+-- This exercises actual Guide layout logic with a changing simulated UIParent.
+-- WoW's native clamp/render behavior still needs in-client confirmation.
+do
+ UIParent:SetSize(1920,1080)
+ assert(loadfile("NQT/LevelGuide.lua"))("NQT",AT)
+ open();flush()
+ w.scalePercent=125;w.layout()
+ local standardW,standardH=w:GetWidth(),w:GetHeight()
+ local previousMode=w.mode
+ assert(w.events.DISPLAY_SIZE_CHANGED or w.events.UI_SCALE_CHANGED,"Guide never subscribes to viewport changes")
+ local function viewport(event,ww,hh)
+  UIParent:SetSize(ww,hh)
+  assert(w.events[event],"missing "..event)
+  w.scripts.OnEvent(w,event);flush()
+  assert(w:GetWidth()*w:GetScale()<=ww and w:GetHeight()*w:GetScale()<=hh,"Guide window exceeds viewport")
+  assert(w.canvas:GetWidth()*w.contentZoom<=w:GetWidth()+.001)
+  assert(w.canvas:GetHeight()*w.contentZoom<=w:GetHeight()+.001)
+  assert(w.scalePercent==125 and w.mode==previousMode,"viewport layout mutated explicit scale/selection")
+ end
+ viewport("DISPLAY_SIZE_CHANGED",720,480)
+ viewport("UI_SCALE_CHANGED",640,400)
+ viewport("DISPLAY_SIZE_CHANGED",1920,1080)
+ assert(w:GetWidth()==standardW and w:GetHeight()==standardH,"large viewport did not restore normal dimensions")
+ w.toggleMaximize()
+ viewport("DISPLAY_SIZE_CHANGED",720,480)
+ w.toggleMaximize()
+ assert(w:GetWidth()*w:GetScale()<=720 and w:GetHeight()*w:GetScale()<=480,"restore reintroduced oversized geometry")
+ print("PASS Journey viewport fit shrink, UI scale change, grow and maximized restore")
 end
