@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.675 - 2026-12-01
+
+- Restore 16 missing objective paths for A Bump in the Road and a verified return to Trackmaster Zherin for both factions.
+- Show A Wee Bit O' Necromancy in the Stratholme Dungeon Guide during the dungeon leg and open Eastern Plaguelands for the ready hand-in.
+- Show the verified bowl, moonwell, and bonfire preparation for The Blackwood Corrupted without adding a guessed combat target or drop rate.
+
 ## 1.5.674 - 2026-12-01
 
 - Restore 18 missing Tiger Mastery objective routes, correct two that led to a different site, and restore four returns to Ajeck Rouack.

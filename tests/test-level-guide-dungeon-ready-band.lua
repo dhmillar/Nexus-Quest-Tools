@@ -844,3 +844,54 @@ assert(not find(ID) and not ui.selectedQuest and pin==routePin and writes==0)
 UnitFactionGroup=function()return "Alliance" end
 print("PASS exact Horde #97182 names the Dire Maul Spirit only when ready and leaves navigation unchanged")
 
+
+
+
+-- The exact Stratholme pickup and Eastern Plaguelands return stay separate.
+AT.ToggleLevelGuide();AT.char={}
+local ID,STRAT,EPL=84330,51101,1423
+guid,map,level="Player-123-6751",EPL,59
+maps[EPL]={name="Eastern Plaguelands",mapType=3}
+maps[STRAT]={name="Stratholme",mapType=4} -- synthetic fixture token, not release data
+C_Map.GetMapChildrenInfo=function(i,k) if i==1415 and k==4 then return {{name="Stratholme",mapID=STRAT}} end end
+C_QuestLog.GetQuestUiMapID=function()return nil end
+C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+held,offers={},{}
+local keptPin={uiMapID=EPL,position={GetXY=function()return .53,.55 end}}
+pin,native=keptPin,OPENED
+AT.ToggleLevelGuide();flush()
+local ui=assert(env.NQTLevelGuide)
+local function click(b)assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush()end
+local function event(e,id)assert(ui.events[e]);ui.scripts.OnEvent(ui,e,id);flush()end
+click(ui.tabs.dungeons)
+if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);click(ui.inQuestLog) end
+ui.search:SetText("Stratholme")
+local area
+for _,r in ipairs(ui.areas)do if r:IsShown() and r.place and r.place.name=="Stratholme" then area=r;break end end
+click(area)
+local function find()
+ for _,r in ipairs(ui.quests)do if r:IsShown() and r.record and r.record.id==ID then return r end end
+end
+assert(not find(),"no cold offer without live evidence")
+held={{questID=ID,title="A Wee Bit O' Necromancy",level=60,isComplete=false}}
+objectives[ID]={{type="item",itemID=227690,numRequired=1,numFulfilled=0,finished=false,text="Necrotic Runestone: 0/1"},{type="item",itemID=227687,numRequired=1,numFulfilled=0,finished=false,text="Orthas' Favorite Gold Tooth: 0/1"}}
+event("QUEST_LOG_UPDATE")
+local row=assert(find(),"exact held #84330 missing from Stratholme")
+click(row)
+assert(row.record.status~="Turn in" and ui.objectives.rows[1].text:GetText():find("Necrotic Runestone",1,true))
+assert(ui.mapButton:IsShown() and ui.mapButton.map==STRAT)
+click(ui.mapButton)
+assert(openToMap==STRAT and pin==keptPin and native==OPENED and writes==0)
+local ref=assert(AT.ForeverSupplementalTurnInReferences[ID][1])
+assert(ref[1]==EPL and ref[5]==229018)
+held[1].isComplete=1
+for _,o in ipairs(objectives[ID])do o.numFulfilled=1;o.finished=true;o.text=o.text:gsub("0/1","1/1")end
+offers[EPL]={{questID=ID,mapID=EPL,x=ref[2],y=ref[3],isQuestStart=false,inProgress=false}}
+event("QUEST_LOG_UPDATE")
+row=assert(find());click(row)
+assert(row.record.status=="Turn in" and ui.objectives.rows[1].text:GetText():find("Rotting Dwarf Corpse",1,true))
+assert(ui.mapButton:IsShown() and ui.mapButton.map==EPL);click(ui.mapButton)
+assert(openToMap==EPL and pin==keptPin and native==OPENED and writes==0)
+held={};event("QUEST_TURNED_IN",ID)
+assert(not find() and not ui.selectedQuest and pin==keptPin and writes==0)
+print("PASS exact #84330 moves from Stratholme to the verified Eastern Plaguelands turn-in without changing navigation")

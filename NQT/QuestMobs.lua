@@ -138,6 +138,8 @@ function AT.GetQuestLootPreparationHint(qid,item)
 end
 -- Exact supplied workflows in the observed Forever 71139 quest records.
 local suppliedWorkflows={
+    -- 71139 native bowl instructions and witnessed item use; the final loot object is unlabelled.
+    [4763]={380359,12355,"talisman of corruption","Fill the bowl at Auberdine's moonwell. Gather fruit, nuts, and grain from the northern camps, then place the mixed bowl by the bonfire near Cliffspring River",12346},
     [1861]={381655,7206,"mirror lake water sample","Fill the supplied flask at the base of the Mirror Lake waterfall",7207},
     [6122]={383464,15845,"filled cliffspring falls sampler","Fill the sampler at the cave mouth by Cliffspring Falls in Darkshore",15844},
     [93830]={467551,263030,"waterskin filled","Fill Fennar's supplied waterskin at the pond outside the Deadwood Furbolg den",263029},
