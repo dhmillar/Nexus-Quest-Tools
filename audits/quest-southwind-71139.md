@@ -1,0 +1,2 @@
+# The Spirits of Southwind (#1125): 71139 creature and art IDs
+Exact native slain objectives #381245/#381246 identify Tortured Druid #12178 and Tortured Sentinel #12179 with singleton client models #12269/#12270. Matching captions and witnessed corroboration support target classification; no live same-build kill credit was captured. Real HUD tests verify exact clickable target and contradictory identity/completion guards; no drop claim.

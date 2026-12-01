@@ -718,6 +718,13 @@ local combatSources={
 }
 -- These nonstandard combat counters keep their real objective text instead of using a slain label.
 local combatBranches={
+    -- 71139 native exact objective IDs and one portrait per named Southwind spirit.
+    [1125]={
+        ["tortured druid"]={381245,12178,"tortured druid",{12178}},
+        ["tortured druid slain"]={381245,12178,"tortured druid slain",{12178}},
+        ["tortured sentinel"]={381246,12179,"tortured sentinel",{12179}},
+        ["tortured sentinel slain"]={381246,12179,"tortured sentinel slain",{12179}},
+    },
     -- 71139 instructions and combat observations both confirm this is a hostile kill.
     [93172]={[windHollowCombatCaption]={466278,251676,windHollowCombatCaption,{251676}}},
     -- Katerina is the fight required to reach Folkar; the commander is not a hostile target.
@@ -755,7 +762,11 @@ function AT.GetQuestCombatSources(qid,objective,label)
     if not r or line~=r[3] then return end
     -- This exact observed counter uses its native object field as the
     -- creature identity. Older branches retain their original checks.
-    if qid==93172 then
+    if qid==1125 then
+        local need=objective.numRequired
+        if kind=="event" or (not public(need,"nil") and (not public(need,"number") or need~=8)) then return end
+    end
+    if qid==93172 or qid==1125 then
         for _,k in ipairs({"objectId","objectID"}) do
             local v=objective[k]
             if not public(v,"nil") and (not pos(v) or v~=r[2]) then return end

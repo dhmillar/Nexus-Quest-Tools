@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.689 - 2026-12-01
+
+- Restore fourteen verified Threat of the Winterfall routes and one exact Donova Snowden turn-in path.
+- Keep the quest detail you are reading through rejected and same-zone Journey rebuilds when it still belongs to the plan.
+- Restore the exact Tortured Druid and Tortured Sentinel macro portraits in The Spirits of Southwind.
+
 ## 1.5.688 - 2026-12-01
 
 - Restore the missing exact Stalvan ring route from Commander Althea Ebonlocke.

@@ -198,6 +198,25 @@ assert(f.chart.questID==q and f.chart.journeyMarker and f.chart.pin:IsShown())
 assert(f.detailTitle:GetText()=="Repurposed Totems" and f.detailBody:GetText():find("8/12",1,true))
 assert(native==auto and waypointWrites==0 and acceptCalls==0 and not mapOpened)
 button(row(q).inspect)
+-- Building once makes this a real existing saved plan. Inspect the other
+-- held quest so a reset cannot masquerade as the same default detail.
+button(f.start)
+local readID=f.nextQuest==q and auto or q
+assert(readID~=f.nextQuest)
+button(row(readID).inspect)
+assert(f.chart.questID==readID)
+local original=AT.char.levelGuideBatchPilotRecords[guid]
+local refresh=w.RefreshJourneyEvidence
+w.RefreshJourneyEvidence=function()return false end
+button(f.start)
+assert(f.chart.questID==readID and AT.char.levelGuideBatchPilotRecords[guid]==original,
+ "rejected Rebuild discarded the exact quest being inspected")
+w.RefreshJourneyEvidence=refresh
+button(f.start)
+assert(f.chart.questID==readID and AT.char.levelGuideBatchPilotRecords[guid]~=original,
+ "same-chart Rebuild lost an inspected quest that remained in the plan")
+button(f.finish)
+assert(f.chart.questID~=readID and not AT.char.levelGuideBatchPilotRecords[guid] and native==auto and waypointWrites==0)
 for _,size in ipairs({{750,526,160},{870,642,100},{1340,880,70}}) do
  w:SetSize(size[1],size[2]);w.scalePercent=size[3];w.layout();f:Update()
  local fullW,fullH=w.canvas:GetWidth()-30,w.canvas:GetHeight()-105

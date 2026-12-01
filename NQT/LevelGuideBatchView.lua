@@ -1009,7 +1009,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
     end
     local function change(op,q,shownBuild,shownEnd)
-        built=nil; if op=="build" or op=="end" or op=="resume" then inspected=nil end
+        built=nil
         local m,key,canSave=resolve()
         if not m or not canSave then return end
         if op=="end" and (not shownEnd or shownEnd.owner~=key or shownEnd.record~=(current and current.record)) then
@@ -1081,7 +1081,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         elseif op=="end" then
             local ended=current.record
             if save(key,nil) then
-                current,offset,notice=nil,1,"Journey ended. Manual tracking was not changed."
+                current,offset,inspected,notice=nil,1,nil,"Journey ended. Manual tracking was not changed."
                 if read(AT.StopLevelGuideOwnedPickup,ended.ids)==true then return end
             end
             frame:Update();return
@@ -1090,6 +1090,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         elseif op=="undo" then updated=read(m.UndoSkip,current,q) end
         local record=updated and read(m.Save,updated)
         if record and save(key,record) then
+            if op=="build" and (not current or current.record.map~=record.map) then inspected=nil end
             current=updated
             if op=="resume" or op=="build" then offset=1 end
             if op=="build" then

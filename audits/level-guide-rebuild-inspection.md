@@ -1,0 +1,2 @@
+# Keep the exact inspected quest through a same-zone Journey rebuild
+A rejected Build/Rebuild or Resume does not clear the detail selection. A same-zone committed Rebuild retains it only while the quest remains in the plan and is not skipped, completed or hidden. The actual Aerie Peak UI replay has a saved plan, inspects the non-next quest, rejects one refresh, commits a second and confirms exact selection remains until End. No route or pin is changed.

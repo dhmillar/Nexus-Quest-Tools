@@ -6100,3 +6100,45 @@ do
     AT.RefreshQuestHUD()
     print("PASS exact herb gathering sources, preserve generic trade/vendor items and objective scope")
 end
+
+do
+    local q=1125
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestObjectiveNPC","GetQuestKillMobName","GetQuestCombatSources","GetQuestMobDisplayID","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title="The Spirits of Southwind"},1
+    local specs={{"Tortured Druid",381245,12178,12269},{"Tortured Sentinel",381246,12179,12270}}
+    local rows={}
+    for i,a in ipairs(specs)do rows[i]={type="monster",text=a[1].." slain: 0/8",finished=false} end
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return rows end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find("The Spirits of Southwind"))
+    for i,a in ipairs(specs)do
+        local name,oid,npc,display=unpack(a)
+        local icon=row.objectiveMobIcons[i]
+        assert(icon and icon.shown and icon.npcID==npc and icon.displayID==display, "missing pinned Southwind combat portrait: "..name)
+        icon.scripts.OnClick(icon,"LeftButton"); assert(target==name)
+        local o=rows[i]
+        o.objectiveID,o.objectID=oid,npc
+        local names=s.GetQuestCombatSources(q,o,o.text);assert(names and names[1]==name and #names==1)
+        o.objectID=specs[(i%2)+1][3];assert(not s.GetQuestCombatSources(q,o,o.text));o.objectID=npc
+        o.objectiveID=specs[(i%2)+1][2];assert(not s.GetQuestCombatSources(q,o,o.text));o.objectiveID=oid
+        o.text=name..": 0/8";assert(s.GetQuestCombatSources(q,o,o.text))
+        o.type="talkTo";assert(not s.GetQuestCombatSources(q,o,o.text));o.type="monster"
+        o.finished=true
+    end
+    AT.RefreshQuestHUD();assert(not row.objectiveMobIcons[1].shown and not row.objectiveMobIcons[2].shown)
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS Southwind exact Druid and Sentinel portraits, correct click, and identity/type controls")
+end
