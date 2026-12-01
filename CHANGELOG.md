@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.692 - 2026-12-01
+
+- Correct the selected Dark Iron War camp route and restore the exact Motley Garmason hand-in path.
+- Keep objective-type filters independent when switching between Zones and Dungeons.
+- Add seven verified Maraudon Crystal Carving NPC loot sources and clickable portraits for Twisted Evils.
+
 ## 1.5.691 - 2026-12-01
 
 - Correct or restore nine Swamp of Sorrows objective paths for Draenethyst Crystals and one exact return to Magtoor.

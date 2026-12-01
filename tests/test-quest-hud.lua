@@ -6225,3 +6225,44 @@ do
     AT.RefreshQuestHUD()
     print("PASS both exact native Barrens Kodo sources with unchanged Lost Barrens Kodo and no estimated rates")
 end
+
+do
+    local q,item=7028,17684
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title="Twisted Evils"},1
+    local o={type="item",itemID=item,objectiveID=383740,text="Theradric Crystal Carving: 0/25",finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find("Twisted Evils"))
+    local specs={{"Celebrian Dryad",11793,11714},{"Vile Larva",12218,12346},{"Barbed Lasher",12219,12347},{"Constrictor Vine",12220,12348},{"Creeping Sludge",12222,14350},{"Noxxion",13282,11172},{"Noxxious Scion",13696,13749}}
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing verified Maraudon carving source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    assert(not row.objectives[1].text:find("%%"),"native quest-item association does not establish odds")
+    local names=s.GetQuestDropMobNames(item,q);assert(#names==8 and table.concat(names,","):find("The Nameless Prophet",1,true),"keep prior source")
+    o.finished=true;AT.RefreshQuestHUD()
+    assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS seven witnessed Maraudon carvings portraits and clicks with no estimated rates")
+end

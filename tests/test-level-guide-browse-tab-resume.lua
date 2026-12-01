@@ -245,14 +245,23 @@ openToMap=nil
 click(w.mapButton)
 assert(openToMap==1453 and mapQueries-before<20,"explicit held Map still follows the verified city, not the original catalog")
 openToMap=nil;requests=false
+local function applyKind(kind)
+ for _,tile in ipairs(w.badges) do if tile:IsShown() and tile.key==kind then click(tile);return end end
+ error("missing real objective kind badge "..tostring(kind))
+end
+local zoneKind=query(HANDIN).record.kind
+applyKind(zoneKind);assert(w.questKind==zoneKind)
 click(w.tabs.dungeons)
+assert(w.questKind==nil,"manual tab switch leaked Zones objective filter into Dungeons")
 chooseArea("Zul'Farrak")
 click(query(DUNGEON))
 w.search:SetText("")
 expect(DUNGEON,"dungeons",1419)
 assert(w.selection~="zone:1425")
-click(w.tabs.zones);expect(HANDIN,"zones",1453)
-click(w.tabs.dungeons);expect(DUNGEON,"dungeons",1419)
+local dungeonKind=query(DUNGEON).record.kind
+applyKind(dungeonKind);assert(w.questKind==dungeonKind)
+click(w.tabs.zones);expect(HANDIN,"zones",1453);assert(w.questKind==zoneKind)
+click(w.tabs.dungeons);expect(DUNGEON,"dungeons",1419);assert(w.questKind==dungeonKind)
 journeyInspect();click(w.tabs.dungeons);expect(DUNGEON,"dungeons",1419)
 -- The saved explicit selection is not permission to show a hidden held
 -- quest. It can reappear if the player explicitly changes that filter.

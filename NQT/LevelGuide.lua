@@ -3966,7 +3966,7 @@ local function buildWindow()
         -- displayed row, a Journey selection, or a route never does.
         if w.mode=="zones" or w.mode=="dungeons" then
             browseTabs[w.mode]=w.browseQuest
-            browseFilters[w.mode]={w.search:GetText(),w.low:GetText(),w.high:GetText()}
+            browseFilters[w.mode]={w.search:GetText(),w.low:GetText(),w.high:GetText(),objectiveKind=w.questKind}
         end
     end
     local tabs={{"dungeons","Dungeons",78},{"zones","Zones",59}}
@@ -3979,6 +3979,7 @@ local function buildWindow()
             local choice=browseTabs[mode]
             w.mode,w.areaOffset,w.questOffset=mode,1,1
             local filters=browseFilters[mode]
+            w.questKind=filters and filters.objectiveKind or nil
             local previousBatch=w.batch
             w.batch=true
             w.search:SetText(filters and filters[1] or "")
@@ -4038,6 +4039,7 @@ local function buildWindow()
         -- Browsing a newly chosen recommendation deliberately replaces
         -- this tab's prior selection, not the other Browse tab's.
         browseTabs[w.mode]=nil
+        browseFilters[w.mode]=nil
         -- A prior area badge must not hide the new recommendation.
         w.questKind=nil
         local previousBatch=w.batch
