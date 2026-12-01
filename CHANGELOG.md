@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.739 - 2026-12-01
+
+- Keep already open, verified dungeon hand-in details available after leveling beyond the recommended band.
+- Restore three verified Silverpine walking directions for Beren's Peril, including the return to Allister.
+- Show the verified Forlorn Gardens shrine and return to Mithera while keeping native progress.
+
 ## 1.5.738 - 2026-12-01
 
 - Make Browse zone open your current zone immediately after a zone change.

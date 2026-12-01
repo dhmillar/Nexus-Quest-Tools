@@ -3494,7 +3494,7 @@ local function rankedRecipientDetail(result,choice)
     if not (positive(map) and choice.place=="zone:"..map
         and choice.owner==AT.char and validName(choice.guid) and choice.guid==safe(UnitGUID,"player")) then return end
     if choice.recipientActor then
-        local q=safe(AT.GetLevelGuideSharedReadyRecipient,result,map,choice.id)
+        local q=safe(AT.GetLevelGuideSharedReadyRecipient,result,map,choice.id,true)
         if q and (q.journeyTurnInActor or q.journeyDialogActor)==choice.recipientActor then return q end
         return
     end

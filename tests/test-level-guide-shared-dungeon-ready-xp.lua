@@ -351,6 +351,20 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
  assert(w.mode=="zones" and w.renderedPlaceID=="zone:"..recipientMap and w.selectedQuest==q,
     "verified post-dungeon turn-in Browse missed explicit recipient detail #"..q)
  assert(w.heroAction:GetText():find(who,1,true) and pin==own and writes==0)
+ if q==ORB then
+  level=31;event("PLAYER_LEVEL_UP",level)
+  assert(C_QuestLog.ReadyForTurnIn(q) and held[1].questID==q)
+  assert(w.selectedQuest==q and w.mapButton:IsShown() and w.mapButton.map==recipientMap,
+    "crossing the native dungeon recommendation band dropped the already-open verified exterior reward")
+  level=34;gray[q]=true;event("PLAYER_LEVEL_UP",level)
+  assert(C_QuestLog.ReadyForTurnIn(q) and C_QuestLog.IsQuestTrivial(q) and held[1].questID==q)
+  assert(w.selectedQuest==q and w.rewardSummary.availableXP==0 and w.mapButton:IsShown(),
+    "gray but still held ready quest vanished from its verified recipient detail")
+  openToMap=nil;click(w.mapButton)
+  assert(openToMap==recipientMap and writes==0 and pin==own and native==224)
+  openToMap=nil;requests=false
+  level=fixtureLevel;gray[q]=false;event("PLAYER_LEVEL_UP",level)
+ end
  click(w.mapButton);assert(openToMap==recipientMap)
  openToMap=nil;requests=false
  blocked[q]=true;click(w.mapButton)
@@ -424,14 +438,21 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
  end
  click(f.bestAreas)
  assert(select(2,buckets())==1)
+ if q==ORB then
+  click(assert(select(5,buckets())).preview);click(assert(ranked()).browse)
+  assert(w.selectedQuest==q)
+  level=34;gray[q]=true;event("PLAYER_LEVEL_UP",level)
+  assert(w.selectedQuest==q and w.rewardSummary.availableXP==0)
+ end
  held={};flags[q]=true;dialogQuest=nil;event("QUEST_TURNED_IN",q)
+ if q==ORB then assert(not w.selectedQuest and not w.mapButton.quest) end
  assert(select(2,buckets())==0 and pin==own and native==224 and writes==0)
  AT.ToggleLevelGuide();AT.char={}
  assert(loadfile("NQT/LevelGuide.lua"))("NQT",AT)
  print("PASS exact "..q..": "..bucketCount.." true dungeon objective entries; 1 current outdoor ready payout, native opt-in and pin safeguards")
 end
 if os.getenv("NQT_SHARED_DUNGEON_READY")~="paladin" then
- case(ORB,25,1413,2,"Doan Karhan",1800,false)
+ case(ORB,30,1413,2,"Doan Karhan",1800,false)
 end
 case(TEST,24,1455,3,"Jordan Stilwell",3850,true)
 

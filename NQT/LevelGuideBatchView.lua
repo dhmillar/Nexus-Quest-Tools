@@ -230,7 +230,7 @@ function AT.GetLevelGuideDungeonRewardGate(q,place,status)
         if not split or split.pending~=1 then return split and "split" or "unknown" end
     end
 end
-local function sharedDungeonReady(result,currentMap,onlyQuest)
+local function sharedDungeonReady(result,currentMap,onlyQuest,forDisplay)
     local places=result and result.places or {}
     local sharedReady={}
     if id(currentMap)
@@ -239,14 +239,15 @@ local function sharedDungeonReady(result,currentMap,onlyQuest)
         for _,p in ipairs(places) do
             if p.kind=="dungeon" and id(p.map) then
                 for _,q in ipairs(p.quests or {}) do
-                    if (not onlyQuest or q.id==onlyQuest) and id(q.id) and q.fits and q.confirmed and q.held and q.status=="Turn in" and not q.lowXP
-                        and id(q.exactXP) and q.journeyTurnInMap==currentMap then
+                    if (not onlyQuest or q.id==onlyQuest) and id(q.id) and q.confirmed and q.held and q.status=="Turn in"
+                        and not q.journeyFailed and not q.journeyUnavailable and q.journeyTurnInMap==currentMap
+                        and (forDisplay or q.fits and not q.lowXP and id(q.exactXP)) then
                         local actor=safeTitle(q.journeyTurnInActor or q.journeyDialogActor)
                         if actor then
                             local earlier=seen[q.id]
                             if not earlier then
                                 seen[q.id]={quest=q,place=p,actor=actor}
-                            elseif earlier.actor~=actor or earlier.quest.exactXP~=q.exactXP then
+                            elseif earlier.actor~=actor or not forDisplay and earlier.quest.exactXP~=q.exactXP then
                                 earlier.conflict=true
                             elseif earlier.place~=p then earlier.duplicate=true end
                         end
@@ -260,7 +261,7 @@ local function sharedDungeonReady(result,currentMap,onlyQuest)
                 local state=facts(qid,{q=evidence.quest,place=evidence.place},result,false)
                 if type(memberships)=="table" and #memberships>1 and state.held==true
                     and state.ready==true and state.turnedIn==false and state.eligible~=false
-                    and read(C_QuestLog and C_QuestLog.IsQuestTrivial,qid)==false then
+                    and (forDisplay or read(C_QuestLog and C_QuestLog.IsQuestTrivial,qid)==false) then
                     sharedReady[qid]=evidence.quest
                 end
             end
@@ -268,9 +269,12 @@ local function sharedDungeonReady(result,currentMap,onlyQuest)
     end
     return sharedReady
 end
-function AT.GetLevelGuideSharedReadyRecipient(result,chart,quest)
+function AT.GetLevelGuideSharedReadyRecipient(result,chart,quest,forDisplay)
     local map=location(result)
-    if map==chart and id(quest) then return sharedDungeonReady(result,map,quest)[quest] end
+    -- The player already opened a proven recipient detail. A leveling
+    -- recommendation band need not keep allowing new XP recommendations
+    -- merely for the same held ready quest to remain actionable outside.
+    if map==chart and id(quest) then return sharedDungeonReady(result,map,quest,forDisplay==true)[quest] end
 end
 local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
     local build=AT.BuildJourneyRecommendations

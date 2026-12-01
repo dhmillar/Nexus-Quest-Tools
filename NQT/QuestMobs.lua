@@ -238,6 +238,10 @@ local function samophlangeValveHint(valve)
     return "Close the "..valve.." at the Venture Company research site. After all three valves are closed, use the Control Console again."
 end
 local observedObjectActions={
+    -- Typed area-entry credit points to the shrine, not a clickable world object.
+    [93341]={
+        ["pedestal examined"]={466465,40275,"Find the enchanted pedestal inside the small shrine at the Forlorn Gardens near Shen'dralas, then return to Mithera at the nearby temple","area"},
+    },
     -- 71139 records six advances for the tracks; the quest text names the Goldshire handoff.
     [91772]={
         ["followed kobold tracks"]={463417,563442,"Follow the tracks, then report to Marshal Dughan in Goldshire with your Kobold Tracking Kit"},
@@ -274,11 +278,19 @@ local observedObjectActions={
 local function worldObjectAcquisitionHint(qid,item,objective)
     local actions=pos(qid) and observedObjectActions[qid]
     if not actions or not english() or not public(item,"nil") or not public(objective,"table")
-        or not public(objective.type,"string") or (objective.type~="gameObject" and objective.type~="object")
+        or not public(objective.type,"string")
         or not public(objective.finished,"boolean") or objective.finished then return end
     local label=cleanObjective(objective.text)
     local action=label and actions[label:gsub("[%.!]+$","")]
     if not action then return end
+    if action[4]=="area" then
+        if objective.type~="event" and objective.type~="areaTriggerEnter" then return end
+        for _,k in ipairs({"areaTriggerID","areaTriggerId","areaTriggerEnterID","areaTriggerEnterId"}) do
+            local v=objective[k]
+            if not public(v,"nil") and (not pos(v) or v~=action[2]) then return end
+        end
+        if not public(objective.gameObjectID,"nil") or not public(objective.gameObjectId,"nil") then return end
+    elseif objective.type~="gameObject" and objective.type~="object" then return end
     for _,k in ipairs({"objectiveID","objectiveId"}) do
         local v=objective[k]
         if not public(v,"nil") and (not pos(v) or v~=action[1]) then return end

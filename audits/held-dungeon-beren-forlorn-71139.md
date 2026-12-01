@@ -1,0 +1,4 @@
+# Held dungeon details, Silverpine Beren routes, and Forlorn Gardens
+An already-open #1740 ready recipient stays visible through a live level increase from 30 to 31 outside the original recommendation band. A separate native gray observation leaves the passive recipient and Map available but gives no projected XP. Completion removes stale detail; no pin or tracking writes.
+Verified three signed Horde directions for Silverpine #516, two outward and the canonical Allister return. Both waypoint and quest renderers, typed ready POI and safe canonical singleton fallback verified. Twelve uncertified candidates untouched.
+Forlorn Gardens #93341 preserves the exact typed area entry objective #466465 / 40275 with its native caption and progress; adds the small shrine near Shen’dralas and return to Mithera. No guessed clicks, items, coordinates, odds or portraits.

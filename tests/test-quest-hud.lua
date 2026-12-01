@@ -8344,3 +8344,47 @@ do
     AT.RefreshQuestHUD()
     print("PASS Kobold Tracks: keep progress and preserve native kit behavior; exact Goldshire handoff")
 end
+
+do
+    local q,title=93341,"Forlorn Gardens"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local hint,target,ready=AT.GetQuestObjectiveAcquisitionHint,AT.SetQuestMobTarget,AT.IsQuestReadyForTurnIn
+    local db={}
+    for _,f in ipairs({"NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    AT.GetQuestObjectiveAcquisitionHint=db.GetQuestObjectiveAcquisitionHint
+    AT.SetQuestMobTarget=function()error("Examining the pedestal cannot set a combat macro") end
+    AT.IsQuestReadyForTurnIn=function()return false end
+    GetLocale=function()return "enUS" end
+    local pedestal={type="event",objectiveID=466465,objectID=40275,text="Pedestal examined",finished=false}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {pedestal} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs)do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    local function has(text)return row.objectives[1].text:find(text,1,true)end
+    local action="Find the enchanted pedestal inside the small shrine at the Forlorn Gardens near Shen'dralas, then return to Mithera at the nearby temple"
+    assert(has("Pedestal examined"),"preserve current native pedestal progress")
+    assert(has(action),"missing witnessed Forlorn Gardens shrine and Mithera hint")
+    assert(not db.GetQuestObjectiveAcquisitionHint(93404,nil,pedestal),"Woodwyrd must not inherit the pedestal clue")
+    assert(not row.item.shown,"no invented use button for the pedestal")
+    for _,h in ipairs(row.objectiveMobHits)do assert(not h.shown or not h.npcObjective,"no fabricated pedestal NPC target")end
+    pedestal.objectID=40276;AT.RefreshQuestHUD();assert(not has(action),"wrong area credit must not inherit the pedestal clue")
+    pedestal.objectID=40275;pedestal.objectiveID=466466;AT.RefreshQuestHUD();assert(not has(action))
+    pedestal.objectiveID,pedestal.objectID=nil,nil;AT.RefreshQuestHUD();assert(has(action),"exact native caption works on cold typed record")
+    pedestal.type,pedestal.areaTriggerID="areaTriggerEnter",40275;AT.RefreshQuestHUD();assert(has(action),"exact area-entry type and ID")
+    pedestal.areaTriggerId=40276;AT.RefreshQuestHUD();assert(not has(action),"conflicting area-trigger alias rejects")
+    pedestal.areaTriggerId,pedestal.areaTriggerID=nil,nil
+    pedestal.gameObjectID=40275;AT.RefreshQuestHUD();assert(not has(action),"must not reclassify a game object as an area trigger")
+    pedestal.gameObjectID=nil
+    for _,wrongType in ipairs({"item","gameObject","object","monster"})do
+        pedestal.type=wrongType;AT.RefreshQuestHUD();assert(not has(action))
+    end
+    pedestal.type="event";pedestal.finished=true;AT.RefreshQuestHUD();assert(not has(action))
+    search.scripts.OnEscapePressed(search)
+    AT.GetQuestObjectiveAcquisitionHint,AT.SetQuestMobTarget,AT.IsQuestReadyForTurnIn=hint,target,ready
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS Forlorn Gardens: exact event clue leads to the shrine and preserves the separate Woodwyrd quest")
+end
