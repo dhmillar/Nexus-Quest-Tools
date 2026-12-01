@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.766 - 2026-12-01
+
+- Fix the walking route from Stonefield Farm in Elwynn to Furlbrow in Westfall for a manually placed pin.
+- Add clickable Harvest Reaper and Sister Riven portraits to the matching quest objectives without introducing new rates.
+
 ## 1.5.765 - 2026-12-01
 
 - Restore verified walking routes for two pages of The Green Hills of Stranglethorn, Chapter III.

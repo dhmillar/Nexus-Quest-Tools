@@ -11207,7 +11207,7 @@ AT.ObservedQuestCorpseSources={
  -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
  -- https://www.wowhead.com/forever/item=286415/reliquary-of-tyr
  [99187]={[286415]={247209}},
- [86576]={[277936]={4022,4023,4024,4025,4026,4027}},
+ [86576]={[277936]={4022,4023,4024,4025,4026,4027,5930}},
  [86577]={[277958]={8956,8958},[277959]={8959,8960,8961}},
  -- 71139 exact objective and creature cache; public positive corpse observations.
  -- https://www.wowhead.com/forever/item=279225/vilebranch-totem
@@ -11257,7 +11257,7 @@ AT.ObservedQuestCorpseSources={
  [92706]={[253710]={209797}},
  [92744]={[254548]={126,171,456,513,515,127,458,517}}, -- native 71139 shore murloc item associations
  [92878]={[254877]={222286}},
- [92909]={[255010]={36,114}},
+ [92909]={[255010]={36,114,115}},
  [92960]={[271220]={249230}},
  [93037]={[255875]={11559}},
  [93317]={[257941]={254588}},

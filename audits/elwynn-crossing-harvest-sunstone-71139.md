@@ -1,0 +1,3 @@
+# Elwynn / Westfall exact crossing and two quest targets
+Observed and signed directional route: correct Elwynn chart to Westfall for the exact Stonefield and Furlbrow endpoints, 649.539 yards. Existing reverse and nearby crossing traces retained. Both factions, both world-map chart views and minimap. Wrong chart, floor, version, and unrelated quest guards unchanged.
+Harvester Gyrostabilizer quest 92909 adds Harvest Reaper 115/model 379, leaving legacy Harvest Golem solo rate and separate Isospring objectives intact. Glittering Sunstone quest 86576 adds Sister Riven 5930/model 10875, no new odds. Real solo, party and opt-out display preserved. Added explicit Wild Hearts rate-off assertion as fixture only.

@@ -9799,6 +9799,9 @@ for _,p in ipairs({
             assert(candidate.displayID==246,"preserve original Mottled Worg portrait")
         end
     end
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text=="Discolored Worg Heart: 0/3","Wild Hearts rates-off remains a plain label")
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=previousRates,previousClassic
     o.finished=true;AT.RefreshQuestHUD()
     assert((row.objectiveMobIcons[1] and row.objectiveMobIcons[1].shown), "completed objective has only its documented source set")
     MenuUtil=priorMenu
@@ -9807,4 +9810,81 @@ for _,p in ipairs({
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
     AT.RefreshQuestHUD()
     print("PASS exact Wild Hearts sources, original Mottled Worg portrait and independent Return to Quinn: "..item)
+end
+
+for _,p in ipairs({
+    {92909,255010,465795,5,"Harvesting the Harvesters","Harvester Gyrostabilizer",{{"Harvest Reaper",115,379}},{36,114}},
+    {86576,277936,475779,15,"Bloodfury Trinkets","Glittering Sunstone",{{"Sister Riven",5930,10875}},{4022,4023,4024,4025,4026,4027}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget","ObservedQuestDrops","ClassicQuestDropReferences","NQTDB","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","EverlootDrops","ClassicQuestDropReferences"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local previousRates,previousClassic=AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=nil,nil
+    local priorGroup=IsInGroup;IsInGroup=function()return false end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native material source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local previous={[92909]="Harvester Gyrostabilizer: 0/5 (14%)",[86576]="Glittering Sunstone: 0/15"}
+    assert(row.objectives[1].text==previous[q],"keep the exact original label and rate")
+    local priorIDs,count={},0
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown then
+            assert(candidate.dropItem==item,"never cross-assign different quest items")
+            priorIDs[candidate.npcID]=true;count=count+1
+        end
+    end
+    for _,npc in ipairs(priorNames)do assert(priorIDs[npc],"preserve each prior actor") end
+    assert(count==#priorNames+#specs,"exact scoped increase by one source")
+    IsInGroup=function()return true end; AT.RefreshQuestHUD()
+    local partyPrevious={[92909]="Harvester Gyrostabilizer: 0/5",[86576]="Glittering Sunstone: 0/15"}
+    assert(row.objectives[1].text==partyPrevious[q],"keep original same-group label and rate")
+    IsInGroup=function()return false end
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==itemName..": 0/"..need,"rates-off remains a plain label")
+    if q==92909 then
+        o.itemID,o.objectiveID,o.text=255007,465794,"Golem Isospring: 0/14"
+        AT.RefreshQuestHUD()
+        local ids,count={},0
+        for _,icon in ipairs(row.objectiveMobIcons)do
+            if icon.shown then assert(icon.dropItem==255007);ids[icon.npcID]=true;count=count+1 end
+        end
+        assert(count==3 and ids[36] and ids[114] and ids[480],"keep exactly the three independent Isospring sources")
+        assert(row.objectives[1].text=="Golem Isospring: 0/14","preserve distinct pinned progress")
+        o.itemID,o.objectiveID,o.text=item,oid,itemName..": 0/"..need
+    else
+        for _,name in ipairs(s.GetQuestDropMobNames(item,86574) or {})do
+            assert(name~="Sister Riven","no sunstone source leakage onto adjacent Stonetalon Supply Run")
+        end
+    end
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=previousRates,previousClassic
+    o.finished=true;AT.RefreshQuestHUD()
+    assert((row.objectiveMobIcons[1] and row.objectiveMobIcons[1].shown), "completed objective has only its documented source set")
+    MenuUtil,IsInGroup=priorMenu,priorGroup
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact current native source, previous portraits/rates and adjacent objective: "..item)
 end
