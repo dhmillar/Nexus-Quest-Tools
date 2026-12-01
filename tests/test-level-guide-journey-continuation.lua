@@ -1278,7 +1278,7 @@ end)()
   info[1]={isQuestItem=true,questID=q+1,isActive=false};event("BAG_UPDATE_DELAYED")
   assert(not j.nextQuest,"contradictory exact item metadata")
   if q==95189 then
-   assert(AT.LevelGuideItemStarts[95204][1]==275521 and not AT.NQTDB.ItemStarterWitnesses[95204])
+   assert(AT.LevelGuideItemStarts[95204][1]==275521)
    localSlots[1]=275521;info[1]={isQuestItem=true,questID=q,isActive=false};event("BAG_UPDATE_DELAYED")
    assert(not j.nextQuest,"the other faction's same-named item cannot start the Alliance quest")
    localSlots[1]=item
@@ -1295,6 +1295,57 @@ end)()
  end
  playerSide,playerRace=previousSide,previousRace
  print("PASS exact carried #95189/#98830 with faction-item separation and no map, XP or navigation writes")
+ C_QuestLog.IsQuestDisabledForSession=previousDisabled
+ C_QuestLog.IsQuestFlaggedCompleted=previousCompleted
+ C_Item.GetItemNameByID=previousItem
+end)()
+
+;(function()
+ local previousItem=C_Item.GetItemNameByID
+ local previousCompleted=C_QuestLog.IsQuestFlaggedCompleted
+ local previousDisabled=C_QuestLog.IsQuestDisabledForSession
+ local previousSide,previousRace=playerSide,playerRace
+ maps[1420]={name="Tirisfal Glades",mapType=3}
+ maps[1428]={name="Burning Steppes",mapType=3}
+ for _,v in ipairs({
+  {95204,275521,"Crest of Lordaeron",1420,18,"Player-123-7781","Horde",2},
+  {4264,11446,"A Crumpled Up Note",1428,56,"Player-123-7782","Alliance",1},
+ }) do
+  AT.ToggleLevelGuide();AT.char={}
+  local q,item,name=v[1],v[2],v[3]
+  guid,map,level=v[6],v[4],v[5]
+  playerSide,playerRace=v[7],v[8]
+  held,offers,localSlots,info={},{},{},{}
+  rewards[q]=nil
+  C_Item.GetItemNameByID=function(id)if id==item then return name end return previousItem(id) end
+  local disabled,done=false,false
+  C_QuestLog.IsQuestFlaggedCompleted=function(id)return id~=q or done end
+  C_QuestLog.IsQuestDisabledForSession=function(id)if id==q then return disabled end return previousDisabled(id) end
+  open();flush()
+  button(j.dungeon)
+  assert(not j.nextQuest,"recorded dungeon item is not an actual player offer")
+  localSlots[1]=item;event("BAG_UPDATE_DELAYED")
+  assert(not j.nextQuest,"missing exact item metadata")
+  info[1]={isQuestItem=true,questID=q+1,isActive=false};event("BAG_UPDATE_DELAYED")
+  assert(not j.nextQuest,"contradictory exact item metadata")
+  if q==95204 then
+   assert(AT.LevelGuideItemStarts[95189][1]==268579 and AT.NQTDB.ItemStarterWitnesses[95189][1]==268579)
+   localSlots[1]=268579;info[1]={isQuestItem=true,questID=q,isActive=false};event("BAG_UPDATE_DELAYED")
+   assert(not j.nextQuest,"same-named Alliance crest cannot start the Horde quest")
+   localSlots[1]=item
+  end
+  info[1]={isQuestItem=true,questID=q,isActive=false};event("BAG_UPDATE_DELAYED")
+  assert(j.nextQuest==q and guideAction():find("Use "..name.." from your bags",1,true)
+   and not j.mapNext:IsShown() and not j.trackNext:IsShown(),
+   "missing current verified dungeon starter #"..q)
+  disabled=true;event("UNIT_FACTION")
+  assert(not j.nextQuest,"disabled native quest")
+  disabled,done=false,true;event("QUEST_LOG_UPDATE")
+  assert(not j.nextQuest,"completed native quest")
+  assert(pin==navMarker and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ end
+ playerSide,playerRace=previousSide,previousRace
+ print("PASS exact carried #95204/#4264, reciprocal faction crest separation and no map, XP or navigation writes")
  C_QuestLog.IsQuestDisabledForSession=previousDisabled
  C_QuestLog.IsQuestFlaggedCompleted=previousCompleted
  C_Item.GetItemNameByID=previousItem

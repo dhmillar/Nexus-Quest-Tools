@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.778 - 2026-12-01
+
+- Restore two verified Alliance paths for The People's Militia in Westfall.
+- Recognize the carried Horde Crest of Lordaeron and A Crumpled Up Note in Journey.
+- Restore the Construct Parts and Track object hints when the game exposes only their quest captions.
+
 ## 1.5.777 - 2026-12-01
 
 - Restore 15 verified Horde walking routes for Securing the Lines and Encroachment in Durotar.

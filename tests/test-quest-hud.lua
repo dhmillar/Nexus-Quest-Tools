@@ -10802,3 +10802,67 @@ AT.RefreshQuestHUD()
 print("PASS exact Ti'ik caption and existing numeric/inventory-name paths")
 
 end
+
+do
+for _,test in ipairs({
+    {93737,260880,467283,"The Broken Construct","Obtain Air Construct Core from the Bandit Camp","Air Construct Core","Construct Parts"},
+    {94615,267223,469543,"Foal Play","Find Clues","Pawprint Tracing","Track"},
+}) do
+    local q,item,oid,title,caption,inventory,object=unpack(test)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","GetQuestObjectiveAcquisitionHint","ForeverQuestFacts","ForeverQuestItemNames","ForeverEarlyDropSamples","ForeverGroupedQuestDropSamples","ForeverQuestDropSamples","ForeverSoloQuestWindowSamples","ObservedQuestDrops","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences","NQTDB","ClassicQuestDropReferences"}
+    local saved,s={},{}
+    for _,file in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","EverlootDrops","ClassicQuestDropReferences"})do
+        assert(loadfile("NQT/"..file..".lua"))("NQT",s)
+    end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local group,rates,oldItem=IsInGroup,AT.db.rankQuestDropRates,C_Item
+    C_Item={GetItemNameByID=function() return nil end}
+    IsInGroup=function()return false end;AT.db.rankQuestDropRates=nil
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local function make(text,record,required,explicit)
+        return {type="item",itemID=explicit,objectiveID=record,numRequired=required,text=text,finished=false}
+    end
+    local o=make(caption..": 0/1")
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(title)
+    local row;for _,obj in ipairs(objs)do if obj.qid==q and obj:IsShown() then row=obj;break end end
+    assert(row,"exact native quest visible")
+    local function found() return row.objectives[1].text:find("Loot: "..object,1,true) end
+        assert(found(),"real caption row displays its exact object source")
+        IsInGroup=function()return true end;AT.RefreshQuestHUD();assert(found())
+        AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD();assert(found())
+        for _,bad in ipairs({make(caption..": 0/1",oid+1,1),make(caption..": 0/1",oid,1,item+1),
+            make(caption..": 0/2",oid,2),make(caption),make("Unrelated item: 0/1")})do
+            o=bad;AT.RefreshQuestHUD();assert(not found(),"no exact object on conflicting/unsupported objective")
+        end
+        o=make(caption..": 0/1");GetLocale=function()return "frFR" end;AT.RefreshQuestHUD();assert(not found())
+        GetLocale=function()return "enGB" end;AT.RefreshQuestHUD();assert(found())
+        o.finished,o.text=true,caption..": 1/1";AT.RefreshQuestHUD();assert(not found())
+    o=make(caption..": 0/1",oid,1,item);AT.RefreshQuestHUD()
+    assert(found(),"existing explicit native source preserved")
+    for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown,"no fake macro for ground object") end
+    assert(not row.objectives[1].text:find("%%"),"no unsupported odds")
+    if q==93737 then
+        for _,native in ipairs({
+            {"Obtain Crystallized lightning from the Shriekling Cave",467281,260881},
+            {"Obtain Enchanted Gyrozephyr from Windsong Lake",467282,260883},
+        })do
+            o=make(native[1]..": 0/1");AT.RefreshQuestHUD()
+            assert(found() and row.objectives[1].text:find(native[1],1,true),"both existing sibling object captions preserved")
+            local resolved=AT.ResolveRankQuestObjectiveItem(q,o,o.text)
+            assert(resolved==native[3],"shared object name does not conflate different item IDs")
+        end
+    end
+    IsInGroup,GetLocale,AT.db.rankQuestDropRates,C_Item=group,locale,rates,oldItem
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,dest[q]=old,orig,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact cold object source and explicit native path",q)
+end
+
+end

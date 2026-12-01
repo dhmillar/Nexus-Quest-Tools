@@ -1427,9 +1427,11 @@ local coldCollectionCaptions={
     [93737]={
         ["Obtain Crystallized lightning from the Shriekling Cave"]={467281,260881,1},
         ["Obtain Enchanted Gyrozephyr from Windsong Lake"]={467282,260883,1},
+        ["Obtain Air Construct Core from the Bandit Camp"]={467283,260880,1},
     },
     [93927]={["Raani's Favorite Feather"]={467962,263415,1}},
     [94486]={["Pristine Shriekling Feathers"]={468817,265140,20}},
+    [94615]={["Find Clues"]={469543,267223,1}},
     [90702]={["Object recovered"]={472705,273642,1}},
     [95621]={["Learn why the Kul Tirans are here"]={471121,270151,1}},
     [96772]={["Recover the Journal"]={475392,276890,1}},
