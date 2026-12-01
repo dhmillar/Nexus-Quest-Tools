@@ -499,6 +499,53 @@ end)()
  assert(w.result.level==51 and f.nextStatus=="objectives" and mapQueries==scans+chartCount,
   "overlapping native acceptance and level changes must share one fresh census")
  assert(pin==livePin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ ;(function()
+  assert(loadfile("NQT/QuestMobs.lua"))("NQT",AT)
+  local oldCreature,oldLocale=C_CreatureInfo,GetLocale
+  local name="Southsea Pirate"
+  C_CreatureInfo={GetCreatureName=function(id)if id==7855 then return name end end}
+  GetLocale=function()return "enUS" end
+  local o={type="monster",npcID=7855,objectID=7855,objectiveID=383490,numRequired=10,numFulfilled=7,finished=false}
+  objectives[A]={o}
+  event("QUEST_LOG_UPDATE",A);flush()
+  assert(f.nextQuest==A and f.detailBody:GetText():find("Southsea Pirate: 7/10",1,true),
+   "exact native 7/10 was replaced by a generic check-the-log instruction")
+  local rows,live=AT.GetLevelGuideObjectiveRows(A)
+  assert(live and #rows==1 and rows[1].kind=="kill" and rows[1].npc==7855 and not rows[1].done and rows[1].text=="Southsea Pirate: 7/10")
+  name="Pirate des mers du Sud";GetLocale=function()return "frFR" end
+  event("QUEST_LOG_UPDATE",A);flush()
+  assert(f.detailBody:GetText():find("Pirate des mers du Sud: 7/10",1,true),"use only the verified localized creature label")
+  name=nil
+  assert(not select(2,AT.GetLevelGuideObjectiveRows(A)),"do not invent a localized name when the native lookup is cold")
+  name="Southsea Pirate";GetLocale=function()return "enUS" end
+  o.text="Native objective wording"
+  rows,live=AT.GetLevelGuideObjectiveRows(A)
+  assert(live and rows[1].text==o.text)
+  o.text=nil
+  for _,bad in ipairs({{"npcID",7856},{"objectID",7856},{"numRequired",9},{"numFulfilled",11},{"numFulfilled",7.5},{"finished",true},{"type","event"}})do
+   local k,v=unpack(bad);local original=o[k];o[k]=v
+   assert(not select(2,AT.GetLevelGuideObjectiveRows(A)),"bad exact native combat witness: "..k)
+   o[k]=original
+  end
+  local oldIndex=C_QuestLog.GetLogIndexForQuestID
+  C_QuestLog.GetLogIndexForQuestID=function()return 2 end
+  assert(not select(2,AT.GetLevelGuideObjectiveRows(A)),"wrong indexed held row must not claim live counts")
+  C_QuestLog.GetLogIndexForQuestID=oldIndex
+  held[1].isHidden=true
+  assert(not select(2,AT.GetLevelGuideObjectiveRows(A)))
+  held[1].isHidden=false
+  local nativeRows=held
+  local scriptID,credit=974,10541
+  held={row(scriptID)};C_QuestLog.GetLogIndexForQuestID=function(id)if id==scriptID then return 1 end end
+  C_CreatureInfo.GetCreatureName=function(id)if id==credit then return "Quest credit" end end
+  objectives[scriptID]={{type="monster",npcID=credit,objectID=credit,objectiveID=380862,numRequired=1,numFulfilled=0,finished=false}}
+  assert(AT.IsScriptedQuestObjective(scriptID,objectives[scriptID][1])==true)
+  assert(not select(2,AT.GetLevelGuideObjectiveRows(scriptID)),"Fire Plume Ridge discovery cannot become a fake kill")
+  held=nativeRows;objectives[scriptID]=nil;C_QuestLog.GetLogIndexForQuestID=oldIndex
+  C_CreatureInfo,GetLocale=oldCreature,oldLocale
+  assert(pin==livePin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+  print("PASS typed textless Southsea Pirate live progress, locale, contradiction and scripted credit guards")
+ end)()
  print("PASS same-chart Journey reconciles accepted #8366 details before the queued quest event")
 end)()
 

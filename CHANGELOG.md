@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.803 - 2026-12-01
+
+- Add three verified Alliance manual map-pin walks in Un'Goro.
+- Show verified kill progress in Journey when native formatted objective text is temporarily unavailable.
+- Restore five exact quest-source links in Redridge and Durotar.
+
 ## 1.5.802 - 2026-12-01
 
 - Add two verified Horde walking directions for The Disruption Ends in the Barrens.

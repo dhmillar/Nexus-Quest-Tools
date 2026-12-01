@@ -386,6 +386,26 @@ local expected={["1:Alliance:false"]={"routed",719.81229850746,39,156,6124,true}
 ["81:Horde:true"]={"routed",1022.3970228856,39,208,-1,true},
 ["82:Horde:false"]={"routed",1022.3970228856,39,208,3161,true},
 ["82:Horde:true"]={"routed",1022.3970228856,39,208,-1,true}}
+-- Current independently surveyed manual routes added after this fixture.
+-- Recognize only the exact new pin-only admissions, not any nearby row or an
+-- active/turn-in target. Archived predecessors still assert provider_missing.
+local laterUnGoroPins={
+ [32]={-6752.9,-926.5,{"routed",1015.7802874839,12,124,-1,true}},
+ [38]={-6705.3,-1098,{"routed",364.19551612955,30,46,-1,true}},
+ [48]={-6516.5,-1048.9,{"routed",209.28953596356,28,28,-1,true}},
+}
+local function signedUnGoroPin(i)
+ local allowance=laterUnGoroPins[i]
+ if not allowance then return end
+ local h=AT.NQTDB.NativeSurveyLegs and AT.NQTDB.NativeSurveyLegs[1449]
+ if not h or h.world~=1 or h.side~=1 or h.build~="71139" then return end
+ for _,l in ipairs(h.legs)do
+  local a,b=l[1],l[2]
+  if l.pinOnly==true and l.forwardOnly==true and not l.questOnly and not l.returnQuest
+   and a[4]==-6392.1 and a[5]==-1195.1 and b[4]==allowance[1] and b[5]==allowance[2] then return allowance[3] end
+ end
+end
+
 local changed={[4]=true,[19]=true,[32]=true,[38]=true,[48]=true,[53]=true,[55]=true,[65]=true,[67]=true,[69]=true,[75]=true}
 
 m,tm,mapShown,world=1439,1439,1439,1
@@ -421,7 +441,9 @@ for _,s in ipairs({"Alliance","Horde"}) do side=s
    for j,unit in ipairs(units) do objective[j]={type=unit[4]==1 and "monster" or "item",creatureID=unit[4]==1 and unit[1] or nil,itemID=unit[4]==0 and unit[1] or nil,objectiveID=unit[2],numRequired=unit[3],numFulfilled=j==activeIndex and 1 or unit[3],finished=j~=activeIndex,text="Monsters slain"} end
    assert(priorIndex==activeIndex and not objective[activeIndex].finished)
    local key=i..":"..s..":"..tostring(pin)
-   local E=assert(expected[key])
+   local E=(s=="Alliance" and pin and id==3761 and m==1449 and x==-6392.1 and y==-1195.1
+       and laterUnGoroPins[i] and tx==laterUnGoroPins[i][1] and ty==laterUnGoroPins[i][2] and signedUnGoroPin(i))
+       or assert(expected[key])
    local st,Y,M,W,nav,hit=sample()
    assert(st==E[1] and math.abs(Y-E[2])<.01 and M==E[3] and W==E[4] and nav==E[5] and hit==E[6],"exact missing or existing Kalimdor objective changed: "..key)
    if changed[i] and pin and (id==3161 or (s=="Alliance" and id==6124) or (s=="Horde" and id==3761)) then

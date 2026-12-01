@@ -3099,6 +3099,43 @@ local function heldItemProgressText(qid,o)
     if validName(name) then return ("%s: %d/%d"):format(name,have,need) end
 end
 
+local function heldKillProgressText(qid,o,catalog)
+    local kind=field(o,"type")
+    if (kind~="kill" and kind~="monster") or not plain(o) then return end
+    local npc
+    for _,k in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
+        local v=o[k]
+        if not plain(v) or v~=nil and (not positive(v) or v~=floor(v) or npc and v~=npc) then return end
+        if v~=nil then npc=v end
+    end
+    local need,have,done=field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
+    if not npc or not positive(need) or need~=floor(need) or not number(have) or have~=floor(have) or have>need
+        or type(done)~="boolean" or done~=(have==need) then return end
+    local q=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local exact=false
+    for _,r in ipairs(q and q[10] or {}) do
+        if r[1]==1 and r[2]==npc and r[3]==need then exact=true;break end
+    end
+    if not exact or staticCuringCredit(qid,1,npc,need)
+        or safe(AT.IsScriptedQuestObjective,qid,o)~=false then return end
+    local db=AT.NQTDB
+    local interaction=db and db.ExactInteractionObjectives
+    for _,r in ipairs(interaction and interaction[qid] or {}) do
+        if r[2]==npc or field(o,"objectiveID")==r[1] or field(o,"objectiveId")==r[1] then return end
+    end
+    local i=safe(Q and Q.GetLogIndexForQuestID,qid)
+    local heldRow=positive(i) and i==floor(i) and safe(Q and Q.GetInfo,i)
+    -- Objective APIs may retain metadata after the quest leaves the log.
+    if type(heldRow)~="table" or field(heldRow,"questID")~=qid
+        or not plain(heldRow.isHeader) or heldRow.isHeader==true
+        or not plain(heldRow.isHidden) or heldRow.isHidden==true
+        or safe(Q and Q.IsOnQuest,qid)~=true then return end
+    local locale=safe(GetLocale)
+    local known=(locale=="enUS" or locale=="enGB") and catalog and catalog[npc]
+    local name=safe(C_CreatureInfo and C_CreatureInfo.GetCreatureName,npc) or known and known[1]
+    if validName(name) then return ("%s: %d/%d"):format(name,have,need),npc,name end
+end
+
 local function objectiveIcon(r,catalog,qid)
     local row=positive(r.npc) and catalog and catalog[r.npc]
     if r.kind=="kill" then
@@ -3143,20 +3180,26 @@ function AT.GetLevelGuideObjectiveRows(qid)
         for _,o in ipairs(live) do
             local value=field(o,"text")
             if not validName(value) then value=heldItemProgressText(qid,o) end
+            local exactKill,exactName
+            if not validName(value) then value,exactKill,exactName=heldKillProgressText(qid,o,catalog) end
             if validName(value) then
                 local kind=field(o,"type")
                 local subject=value:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
                     :gsub("^%s*%d+%s*/%s*%d+[%s:]+",""):gsub("[%s:(]*%d+%s*/%s*%d+%)?%s*$",""):gsub(":%s*$","")
                 local nativeNPC=field(o,"npcID") or field(o,"creatureID") or field(o,"monsterID")
-                local knownMob,resolved=safe(AT.GetQuestKillMobName,qid,o,value)
-                local combatNames,combatIDs=safe(AT.GetQuestCombatSources,qid,o,value)
+                local knownMob,resolved=exactName,exactKill
+                local combatNames,combatIDs
+                if not exactKill then
+                    knownMob,resolved=safe(AT.GetQuestKillMobName,qid,o,value)
+                    combatNames,combatIDs=safe(AT.GetQuestCombatSources,qid,o,value)
+                end
                 if combatNames then
                     knownMob=combatNames[1]
                     resolved=combatIDs[knownMob]
                     nativeNPC=nil -- never use the credit creature as portrait fallback
                 end
                 local scripted=safe(AT.IsScriptedQuestObjective,qid,o,value)
-                local isKill=not scripted and (combatNames~=nil or kind=="kill" or kind=="monster" and (knownMob or
+                local isKill=not scripted and (exactKill or combatNames~=nil or kind=="kill" or kind=="monster" and (knownMob or
                     subject:lower():match("%s+slain$") or subject:lower():match("^kill%s") or subject:lower():match("^defeat%s")))
                 local item=kind=="item" and (safe(AT.ResolveRankQuestObjectiveItem,qid,o,value)
                     or field(o,"itemID") or field(o,"itemId") or safe(AT.GetKnownQuestDropItem,qid,subject))
@@ -3513,6 +3556,9 @@ function AT.GetLevelGuideActionText(q)
             for _,objective in ipairs(list) do
                 local text=field(objective,"text")
                 if not validName(text) then text=heldItemProgressText(q.id,objective) end
+                if not validName(text) then
+                    text=heldKillProgressText(q.id,objective,AT.QuestMobData and AT.QuestMobData.creatures)
+                end
                 if field(objective,"finished")==false and validName(text) then
                     return "Next objective: "..text
                 end
