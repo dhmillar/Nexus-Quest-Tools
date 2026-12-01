@@ -4415,6 +4415,16 @@ local function buildWindow()
         end)
         offset=offset+d[3]+5
     end
+    function w:HasJourneyLocationChanged()
+        local result=self.result
+        if type(result)~="table" then return true end
+        local raw=safe(M and M.GetBestMapForUnit,"player")
+        local normalized=outdoor(raw)
+        if not normalized and type(result.currentPlaceID)=="string" and result.currentPlaceID:match("^dungeon:") and positive(raw) then
+            normalized=raw
+        end
+        return normalized~=result.currentMap
+    end
     function w:RefreshJourneyEvidence()
         local result=safe(AT.BuildLevelGuide,nil,self.size)
         if type(result)~="table" then return false end

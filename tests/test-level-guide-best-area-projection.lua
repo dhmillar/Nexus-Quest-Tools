@@ -377,3 +377,43 @@ click(f.browseCurrent)
 assert(f:IsShown() and not f.browseCurrent:IsShown(),"unreadable current chart opened a stale zone")
 assert(writes==0)
 print("PASS live no-work Browse zone follows a verified chart change and fails closed on a cold chart")
+-- Actual Best Areas click after travel, before the game dispatches its
+-- outdoor boundary event. Both quest log rows remain independently held.
+do
+ AT.ToggleLevelGuide();AT.char={}
+ map,level,held,offers=1446,55,{row(8366),row(6024)},{}
+ rewards={[8366]=1700,[6024]=2050}
+ C_QuestLog.IsQuestTrivial=function()return false end
+ C_QuestLog.ReadyForTurnIn=function()return false end
+ AT.ToggleLevelGuide();click(w.batchTab)
+ assert(w.result.currentMap==1446)
+ local baseline=rewardReads
+ click(f.bestAreas)
+ assert(w.result.currentMap==1446 and assert(area("zone:1446")).item.here and rewardReads==baseline,
+  "opening Best Areas in the unchanged chart must not rescan quest rewards")
+ f:ShowJourney()
+ map=1423 -- changed behind the live window, before the event timer
+ click(f.bestAreas)
+ local epl=assert(area("zone:1423"))
+ assert(w.result.currentMap==1423 and epl.item.here and epl.item.counts.objective==1,
+  "Best Areas presented the departed Tanaris census as current after reaching Eastern Plaguelands")
+ assert(not assert(area("zone:1446")).item.here and writes==0 and C_Map.GetUserWaypoint()==pin)
+ local nativeInfo=C_Map.GetMapInfo
+ local subZoneFixture=57001
+ C_Map.GetMapInfo=function(m)
+  if m==subZoneFixture then return {name="Fixture subzone",mapType=5,parentMapID=1423} end
+  return nativeInfo(m)
+ end
+ baseline=rewardReads
+ f:ShowJourney();map=subZoneFixture
+ click(f.bestAreas)
+ assert(rewardReads==baseline and assert(area("zone:1423")).item.here,
+  "same normalized zone must not cause a new quest scan for a child chart")
+ f:ShowJourney();map=nil
+ click(f.bestAreas)
+ assert(w.result.currentMap==nil and not assert(area("zone:1423")).item.here,
+  "a cold chart must not leave a departed zone marked as current")
+ assert(writes==0 and C_Map.GetUserWaypoint()==pin and not AT.char.levelGuideBatchPilotRecords)
+ C_Map.GetMapInfo=nativeInfo
+ print("PASS Best Areas checks a native chart transition before ranking and keeps same-zone opens read-only")
+end

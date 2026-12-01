@@ -1378,7 +1378,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame.bestAreas=theme.button(controls,"Best areas",94,21,495,0,function()
         -- Reuse the snapshot for ordinary browsing. Refresh once when the
         -- exact live row becomes ready or invalidates a prior hand-in.
-        if readyEvidenceChanged() and not refreshEvidence() then
+        local moved=w.HasJourneyLocationChanged and w:HasJourneyLocationChanged()
+        if (moved or readyEvidenceChanged()) and not refreshEvidence() then
             notice="The quest log is updating. Try Best areas again."
             frame:Update()
             return

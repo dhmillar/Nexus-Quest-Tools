@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.761 - 2026-12-01
+
+- Refresh Best Areas from the verified current zone when opening it during a transition.
+- Add the verified clickable source for the Pilfered Windstone objective.
+- Document 289 sampled walking directions without guessing unverified cave or floor locations.
+
 ## 1.5.760 - 2026-12-01
 
 - Rank the verified Arathi objective for Thandol Span in the correct zone without moving its quest reward.
