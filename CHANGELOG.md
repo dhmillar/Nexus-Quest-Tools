@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.678 - 2026-12-01
+
+- Restore 16 missing objective routes and 16 exact returns for Never Coming Back in Ashenvale.
+- A Wee Bit O' Necromancy now switches from the Stratholme runestone to the Undercroft ritual before the quest is ready, without taking over navigation.
+- Show separately verified Pile of Pylon Parts and Mana Sieve preparation for the western and eastern pylon repair objectives.
+
 ## 1.5.677 - 2026-12-01
 
 - Restore eight missing A Solvent Spirit objective routes and three exact returns to Master Vornal.

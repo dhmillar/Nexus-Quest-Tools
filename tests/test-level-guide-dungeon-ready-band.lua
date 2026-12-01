@@ -884,6 +884,26 @@ click(ui.mapButton)
 assert(openToMap==STRAT and pin==keptPin and native==OPENED and writes==0)
 local ref=assert(AT.ForeverSupplementalTurnInReferences[ID][1])
 assert(ref[1]==EPL and ref[5]==229018)
+objectives[ID][1].numFulfilled,objectives[ID][1].finished,objectives[ID][1].text=1,true,"Necrotic Runestone: 1/1"
+openToMap=nil
+click(ui.mapButton)
+assert(openToMap==nil,"stale rendered Stratholme button must not open a changed phase")
+event("QUEST_LOG_UPDATE")
+row=assert(find());click(row)
+assert(row.record.status=="In log" and ui.mapButton:IsShown() and ui.mapButton.map==EPL and not row.waypoint:IsShown())
+assert(ui.objectives.rows[1].text:GetText():find("Take the runestone to the Undercroft",1,true))
+assert(not AT.ViewLevelGuideJourneyStep(row.record,"objectives",STRAT,true))
+row.record.confirmed=true
+assert(AT.GetLevelGuideRankedStepMap(row.record,"objectives",nil,nil,"dungeon")==EPL)
+click(ui.mapButton);assert(openToMap==EPL and pin==keptPin and native==OPENED and writes==0)
+objectives[ID][3]={type="item",itemID=227690,numRequired=1,numFulfilled=0,finished=false,text="Necrotic Runestone: 0/1"}
+event("QUEST_LOG_UPDATE")
+assert(not ui.mapButton:IsShown(),"conflicting runestone rows may not imply a chart")
+objectives[ID][3]=nil
+objectives[ID][2].numFulfilled,objectives[ID][2].finished,objectives[ID][2].text=1,true,"Orthas' Favorite Gold Tooth: 1/1"
+event("QUEST_LOG_UPDATE")
+row=assert(find())
+assert(row.record.status=="In log" and not ui.mapButton:IsShown(),"item counts alone never imply a ready hand-in")
 held[1].isComplete=1
 for _,o in ipairs(objectives[ID])do o.numFulfilled=1;o.finished=true;o.text=o.text:gsub("0/1","1/1")end
 offers[EPL]={{questID=ID,mapID=EPL,x=ref[2],y=ref[3],isQuestStart=false,inProgress=false}}

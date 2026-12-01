@@ -172,6 +172,16 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
         -- The witnessed #254553 cast progressed placement, not possession of the explosives.
         return "Plant the Extra-Destructive Explosives by the hidden forge in the Deadmines"
     end
+    -- The observed #271882 cast increments one matching repair counter per pylon.
+    if english() and qid==96018 and public(item,"nil") and public(objective,"table")
+        and public(objective.itemID,"nil") and public(objective.itemId,"nil")
+        and public(objective.text,"string") then
+        local caption=cleanObjective(objective.text)
+        local side=caption=="western pylon repaired" and "western" or caption=="eastern pylon repaired" and "eastern"
+        if side and AT.IsScriptedQuestObjective(qid,objective,objective.text) then
+            return "Collect Ancient Mana Crystals with the Mana Sieve, then use the Pile of Pylon Parts at the "..side.." pylon"
+        end
+    end
     if english() and pos(qid) and suppliedWorkflows[qid] then return scopedSuppliedStep(qid,item,objective) end
     if english() and qid==96873 and item==247884 then
         return "Disenchant Hexed Pendant",275724

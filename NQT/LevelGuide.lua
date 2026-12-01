@@ -2333,46 +2333,65 @@ local function logIdentity(q,inspectRow)
     end
     return held
 end
--- #97179 has exactly one verified Stratholme material. Other unfinished
--- objectives do not prove an instance trip. Treat opaque/conflicting progress
--- as unverified, and accept the native chart only when its name agrees.
-local function mixedDungeonObjective(q)
-    if q.id~=97179 then return end
-    local live=safe(Q and Q.GetQuestObjectives,q.id)
-    if type(live)~="table" then return "unknown" end
+-- Dungeon and outdoor objectives may share one quest. Confirm the exact item
+-- and progress before showing either chart, never from its row position.
+local mixedDungeonQuests={[97179]=true,[84330]=true}
+local function verifiedMixedItem(live,item,required,englishName)
+    if type(live)~="table" then return end
     -- Blizzard's documented rows do not expose item IDs on all clients.
     -- A nameless row is not evidence, nor is the position in the list.
-    local waterName=safe(C_Item and C_Item.GetItemNameByID,13180) or safe(GetItemInfo,13180)
-    if not validName(waterName) and safe(GetLocale)=="enUS" then waterName="Stratholme Holy Water" end
+    local itemName=safe(C_Item and C_Item.GetItemNameByID,item) or safe(GetItemInfo,item)
+    local locale=safe(GetLocale)
+    if not validName(itemName) and (locale=="enUS" or locale=="enGB") then itemName=englishName end
     local seen,pending
     for _,o in ipairs(live) do
         local id,alias=field(o,"itemID"),field(o,"itemId")
         local line=field(o,"text")
         local label,count,total
         if validName(line) then label,count,total=line:match("^(.+):%s*(%d+)%s*/%s*(%d+)%s*$") end
-        local exactID=id==13180 or alias==13180
-        local exactName=validName(waterName) and label==waterName
+        local exactID=id==item or alias==item
+        local exactName=validName(itemName) and label==itemName
         if exactID or exactName then
             if seen or type(o)~="table" or not plain(o.itemID) or not plain(o.itemId)
-                or id~=nil and id~=13180 or alias~=nil and alias~=13180
-                or label and validName(waterName) and not exactName
-                or field(o,"type")~="item" then return "unknown" end
+                or id~=nil and id~=item or alias~=nil and alias~=item
+                or label and validName(itemName) and not exactName
+                or field(o,"type")~="item" then return end
             local n,need,finished=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
-            if not number(n) or n~=floor(n) or n>5 or need~=5 or type(finished)~="boolean"
-                or finished~=(n==need) or count and (tonumber(count)~=n or tonumber(total)~=need) then return "unknown" end
+            if not number(n) or n~=floor(n) or n>required or need~=required or type(finished)~="boolean"
+                or finished~=(n==need) or count and (tonumber(count)~=n or tonumber(total)~=need) then return end
             seen=true;pending=not finished
         end
     end
-    if not seen then return "unknown" end
-    if not pending then return "done" end
+    if seen then return pending and "pending" or "done" end
+end
+local function mixedDungeonObjective(q)
+    local live=safe(Q and Q.GetQuestObjectives,q.id)
     local chart=q.journeyBrowseMap
     local name=positive(chart) and field(mapInfo(chart),"name")
-    return "pending",validName(name) and dungeonKey(name)==dungeonKey("Stratholme") and chart or nil
+    local strat=validName(name) and dungeonKey(name)==dungeonKey("Stratholme") and chart or nil
+    if q.id==97179 then
+        local state=verifiedMixedItem(live,13180,5,"Stratholme Holy Water")
+        if state=="pending" then return strat,"Collect Stratholme Holy Water in Stratholme." end
+        if state=="done" then return nil,"Stratholme Holy Water collected. Gather any remaining materials." end
+        return nil,"Check holy water progress and remaining materials in your quest log."
+    end
+    local stone=verifiedMixedItem(live,227690,1,"Necrotic Runestone")
+    local tooth=verifiedMixedItem(live,227687,1,"Orthas' Favorite Gold Tooth")
+    if stone=="pending" and tooth=="pending" then return strat,"Collect the Necrotic Runestone from Maleki the Pallid in Stratholme." end
+    if stone=="done" and tooth=="pending" then
+        local ref=AT.ForeverSupplementalTurnInReferences
+        local corpse=ref and ref[q.id] and ref[q.id][1]
+        local zone=corpse and corpse[1]==1423 and corpse[5]==229018 and outdoor(corpse[1])==corpse[1] and corpse[1]
+        -- The verified corpse is sufficient to open its area, not supply GPS
+        -- for an unfinished ritual or infer that the quest is ready.
+        return zone or nil,"Take the runestone to the Undercroft in Eastern Plaguelands."
+    end
+    return nil,"Check the Necromancy objectives in your quest log."
 end
 local function heldTrackState(q,allowAuto)
     if type(q)~="table" or not q.held or not positive(q.id) or q.journeyUnavailable or q.journeyFailed or q.waitingForWool
         or q.status~="In log" and q.status~="Turn in" then return end
-    if q.status=="In log" and q.id==97179 then return end
+    if q.status=="In log" and mixedDungeonQuests[q.id] then return end
     if characterAcceptances()[q.id]==false or type(AT.FocusQuestFromWorldMap)~="function"
         or not logIdentity(q.id) then return "unavailable" end
     return journeyNavigation(q,allowAuto)
@@ -2433,7 +2452,7 @@ local function journeyDestination(q,status)
         end
         if routeEligible and outdoor(m) and validPoint(x,y) then return m,x,y end
     elseif status=="objectives" and q.held then
-        if q.id==97179 then return end
+        if mixedDungeonQuests[q.id] then return end
         if q.journeyLocalObjectiveMap then
             return exactLocalHeldObjective(q.id,map)
         end
@@ -2484,9 +2503,9 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor)
             return dialogMap,nil,"Turn in to "..dialogActor..(validName(area) and (" in "..area) or "")
         end
         m=m or namedReadyBrowseMap(q.id)
-    elseif q.id==97179 then
-        local state,chart=mixedDungeonObjective(q)
-        return chart,nil,state=="done" and "Holy water collected; gather remaining materials." or state=="pending" and "Collect Stratholme Holy Water." or "Check holy water progress in your quest log."
+    elseif mixedDungeonQuests[q.id] then
+        local chart,caption=mixedDungeonObjective(q)
+        return chart,nil,caption
     elseif q.journeyAlternateEntrance~=nil then
         -- A chart-only preview must not substitute the primary dungeon's
         -- outdoor point when the user is working in a different instance.
@@ -2570,7 +2589,7 @@ function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot,placeKind)
         return readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
             snapshot and snapshot.capturedPOIs or noRankedPOIs) or namedReadyBrowseMap(q.id)
     elseif q.held and status=="objectives" then
-        if q.id==97179 then local _,chart=mixedDungeonObjective(q);return chart end
+        if mixedDungeonQuests[q.id] then local chart=mixedDungeonObjective(q);return chart end
         -- A catalog/quest chart can be the pickup or return area. Use
         -- the same exact unfinished outdoor point as Journey and Browse,
         -- rather than losing it when the player switches to Best Areas.
@@ -2619,8 +2638,8 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
         elseif status~="objectives" then return false end
         if expectedPhase and expectedPhase~=status then return false,"phase_changed" end
         if expectedChart then
-            if status=="objectives" and q.id==97179 then
-                local _,chart=mixedDungeonObjective(q);if chart~=expectedChart then return false end
+            if status=="objectives" and mixedDungeonQuests[q.id] then
+                local chart=mixedDungeonObjective(q);if chart~=expectedChart then return false end
             end
             if dialogMap and expectedChart~=dialogMap then return false end
             return openMap(expectedChart)
@@ -3192,12 +3211,7 @@ function AT.GetLevelGuideActionText(q)
         return "Turn in this quest."
     end
     if q.status=="In log" and q.held then
-        if q.id==97179 then
-            local state=mixedDungeonObjective(q)
-            if state=="pending" then return "Collect Stratholme Holy Water in Stratholme." end
-            if state=="done" then return "Stratholme Holy Water collected. Gather any remaining materials." end
-            return "Check holy water progress and remaining materials in your quest log."
-        end
+        if mixedDungeonQuests[q.id] then local _,caption=mixedDungeonObjective(q);return caption end
         local split=q.journeySplitDungeonProgress
         if split~=nil then
             local text=type(split)=="table" and type(split.pendingText)=="table" and split.pendingText[q.journeySplitDungeonID]
@@ -3581,7 +3595,7 @@ render=function()
     end
     w.art:SetHeight(w.mapHeight)
     local map=heldPreview or dest and dest.map or chosen and (chosen.artMap or chosen.map)
-    local mixedSelection=selectedHeld and selectedQuest.id==97179 and selectedQuest.status=="In log"
+    local mixedSelection=selectedHeld and mixedDungeonQuests[selectedQuest.id] and selectedQuest.status=="In log"
     if mixedSelection then map=heldPreview end
     local viewMap=map
     if selectedHeld then viewMap=heldPreview end
@@ -4169,7 +4183,8 @@ local function buildWindow()
     w.mapButton=button(w.art,"View map",72,21,0,0,function(self)
         local q=self.quest
         if q then
-            AT.ViewLevelGuideJourneyStep(q,q.status=="Turn in" and "turn_in" or "objectives")
+            local expected=q.status=="In log" and mixedDungeonQuests[q.id] and self.map or nil
+            AT.ViewLevelGuideJourneyStep(q,q.status=="Turn in" and "turn_in" or "objectives",expected)
         else openMap(self.map) end
     end)
     w.mapButton:ClearAllPoints();w.mapButton:SetPoint("BOTTOMRIGHT",-10,9)

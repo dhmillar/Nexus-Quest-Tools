@@ -1,0 +1,2 @@
+# Powering the Pylons (#96018): exact 71139 repair actions
+Observed item-use records in the pinned 71139 build tie Pile of Pylon Parts #271882 and spell #1289727 to each separate repair ID #471842 (western), #471843 (eastern). The Mana Sieve and crystal preparation remain distinct from both repairs and the parts-possession row. Actual quest HUD test verifies both matching rows and rejects side crossover; no drop probability or guessed path.
