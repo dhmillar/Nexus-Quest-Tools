@@ -1343,3 +1343,49 @@ do
  assert(openToMap==FEL and pin==kept and native==OPENED and writes==0)
  print("PASS exact dungeon ingredients and outdoor Materials of Significance hand-in, no obsolete or guessed chart")
 end
+
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ local QID,ULD=2398,51183 -- fixture-discovered map, no production chart claim
+ guid,map,level="Player-123-7831",1418,40
+ maps[1418]={name="Badlands",mapType=3}
+ maps[ULD]={name="Uldaman",mapType=4,parentMapID=1418}
+ C_Map.GetMapChildrenInfo=function(i,k)if i==1415 and k==4 then return {{name="Uldaman",mapID=ULD}} end end
+ C_QuestLog.GetQuestUiMapID=function()return nil end
+ C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+ C_QuestLog.IsFailed=function()return false end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ UnitFactionGroup=function()return "Alliance" end
+ local d=assert(AT.ForeverLevelGuideQuests[QID])
+ local ref=assert(AT.ForeverTurnInAreaReferences[QID])
+ assert(ref[1]=="Dig Two, Uldaman" and ref[2]=="Baelog")
+ held={{questID=QID,title=d[9],level=d[2],isComplete=true}}
+ offers={}
+ local kept={uiMapID=1418,position={GetXY=function()return .52,.55 end}}
+ pin,native=kept,OPENED;openToMap=nil
+ AT.ToggleLevelGuide();flush()
+ local ui=assert(env.NQTLevelGuide)
+ local function click(b)assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush()end
+ click(ui.tabs.dungeons)
+ if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);click(ui.inQuestLog) end
+ ui.search:SetText("Uldaman")
+ for _,a in ipairs(ui.areas) do if a:IsShown() and a.place and a.place.name=="Uldaman" then click(a);break end end
+ local function find()
+  for _,r in ipairs(ui.quests) do if r:IsShown() and r.record and r.record.id==QID then return r end end
+ end
+ local row=assert(find());click(row)
+ assert(row.record.status=="Turn in")
+ local action=ui.objectives.rows[1].text:GetText()
+ assert(action:find("Baelog",1,true) and action:find("Dig Two, Uldaman",1,true),
+  "live ready Uldaman quest hides exact named Dig Two receiver ("..action..")")
+ local unrelated=AT.GetDungeonGuideWalkthrough(row.record,{kind="dungeon",name="Maraudon"})
+ assert(not unrelated[1].text:find("Dig Two",1,true),"the verified note belongs only to Uldaman")
+ UnitFactionGroup=function()return "Horde" end
+ local opposite=AT.GetDungeonGuideWalkthrough(row.record,{kind="dungeon",name="Uldaman"})
+ assert(not opposite[1].text:find("Dig Two",1,true),"the Alliance reference must not leak to Horde")
+ UnitFactionGroup=function()return "Alliance" end
+ held={};ui.scripts.OnEvent(ui,"QUEST_TURNED_IN",QID);flush()
+ assert(not find() and not ui.selectedQuest, "a turned-in quest cannot keep displaying the ready hint")
+ assert(pin==kept and native==OPENED and writes==0 and not openToMap)
+ print("PASS exact ready Uldaman Baelog Dig Two reference, never a floor/pin claim")
+end)()

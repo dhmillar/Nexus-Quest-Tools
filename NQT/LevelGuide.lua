@@ -3284,10 +3284,11 @@ function AT.GetDungeonGuideWalkthrough(q,p)
         if q.status=="Turn in" and not q.journeyFailed and not q.journeyUnavailable
             and not validName(q.journeyDialogActor or q.journeyTurnInActor)
             and ref and validName(ref[2]) and (ref[4]==0 or ref[4]==side)
-            and validName(ref[1]) and dungeonKey(ref[1])==dungeonKey(p.name) then
-            -- A documented instance recipient gives useful instructions,
-            -- but is not coordinates or permission to track an interior floor.
-            step("Turn in at "..ref[2].." in "..p.name..".")
+            and validName(ref[1]) and (dungeonKey(ref[1])==dungeonKey(p.name)
+                or validName(ref[5]) and dungeonKey(ref[5])==dungeonKey(p.name)) then
+            -- An explicit dungeon scope may own a more specific subarea
+            -- label. This remains guidance only, with no floor coordinates.
+            step("Turn in at "..ref[2].." in "..(validName(ref[5]) and ref[1] or p.name)..".")
         else
             step(AT.GetLevelGuideActionText(q) or "Check the objectives in your quest log.")
         end

@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.783 - 2026-12-01
+
+- Restore 11 verified walking directions in Tanaris, Un'Goro and Darkshore.
+- Show Baelog at Dig Two for the ready Lost Dwarves walkthrough.
+- Add Dark Iron Spy as a verified Underground Map source.
+
 ## 1.5.782 - 2026-12-01
 
 - Add nine verified Horde walking routes in the Hinterlands.
