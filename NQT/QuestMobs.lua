@@ -238,6 +238,11 @@ local function samophlangeValveHint(valve)
     return "Close the "..valve.." at the Venture Company research site. After all three valves are closed, use the Control Console again."
 end
 local observedObjectActions={
+    -- 71139 records two distinct Scholomance burn actions after the named fight.
+    [5382]={
+        ["remains of eva sarkhoff burned"]={383385,176544,"After defeating Doctor Theolen Krastinov, burn Eva Sarkhoff's remains in Scholomance"},
+        ["remains of lucien sarkhoff burned"]={383386,176545,"After defeating Doctor Theolen Krastinov, burn Lucien Sarkhoff's remains in Scholomance"},
+    },
     -- The Scarlet Archive is an observed world-object action, separate from Galford combat.
     [5251]={
         ["archive burned"]={380142,176245,"After defeating Archivist Galford, burn the Scarlet Archive in Stratholme"},

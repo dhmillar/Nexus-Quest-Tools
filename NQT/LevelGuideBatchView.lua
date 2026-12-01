@@ -488,19 +488,8 @@ local function areaProjection(area,level)
     local band=id(lo) and id(hi) and lo<=hi and hi<=60 and ("Levels %d-%d"):format(lo,hi) or "Level band unavailable"
     local xp=area.verified
     if not id(xp) then return band.."  |  No verified ready XP to project" end
-    local levelNow=read(UnitLevel,"player")
-    if not id(level) or level>=60 or levelNow~=level then return band.."  |  Current XP unavailable" end
-    local progress,threshold=read(UnitXP,"player"),read(UnitXPMax,"player")
-    local _,nativeBuild=read(GetBuildInfo)
-    local levels=AT.NQTDB and AT.NQTDB.GuideLevelXP
-    -- Future values are observed Forever build 71139 thresholds. Do not
-    -- extrapolate a different curve just because the current XP bar works.
-    local matches=(nativeBuild==71139 or nativeBuild=="71139")
-        and levels and id(threshold) and levels[level]==threshold
-    local gain,ending,full
-    if type(AT.ProjectLevelGuideLevels)=="function" then
-        gain,ending,full=AT.ProjectLevelGuideLevels(level,xp,progress,threshold,matches==true)
-    end
+    if not id(level) or level>=60 then return band.."  |  Current XP unavailable" end
+    local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,level,xp)
     if gain==nil then return band.."  |  Current XP unavailable" end
     local from=("%s  |  From %d verified ready XP: "):format(band,xp)
     -- This is an estimate at today's quest payouts, not a final reward

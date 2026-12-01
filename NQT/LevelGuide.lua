@@ -3578,7 +3578,7 @@ end
 -- Summaries honor the displayed filters and do not count a held or unlocked
 -- chain step twice; only separately counted locked steps go in the later total.
 function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
-    local r={starts=0,unclassified=0,chain=0,confirmed=0,waitingForSpace=0,leads=0,locked=0,deferredDungeonXP=0,availableXP=0,laterXP=0,unknown=0,laterUnknown=0,estimated=false,laterEstimated=false}
+    local r={starts=0,unclassified=0,chain=0,confirmed=0,waitingForSpace=0,leads=0,locked=0,deferredDungeonXP=0,availableXP=0,verifiedXP=0,laterXP=0,unknown=0,laterUnknown=0,estimated=false,laterEstimated=false}
     local ids,variants={},{}
     local function reward(q,later)
         if q.id then ids[q.id]=true end
@@ -3588,7 +3588,9 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
             if xp then r.laterXP=r.laterXP+xp;r.laterEstimated=r.laterEstimated or not q.exactXP
             else r.laterUnknown=r.laterUnknown+1 end
         else
-            if xp then r.availableXP=r.availableXP+xp;r.estimated=r.estimated or not q.exactXP
+            if xp then
+                r.availableXP=r.availableXP+xp;r.estimated=r.estimated or not q.exactXP
+                if q.exactXP then r.verifiedXP=r.verifiedXP+q.exactXP end
             else r.unknown=r.unknown+1 end
         end
     end
@@ -3662,6 +3664,17 @@ local function fitLine(t,width)
     local size=max(base[2]*.74,min(base[2],floor(base[2]*width/natural*10)/10))
     if abs(prior-size)>.04 and safe(t.SetFont,t,base[1],size,base[3])~=false then t.guideFontSize=size end
 end
+function AT.ProjectLevelGuideCurrentLevels(level,xp)
+    if not positive(level) or safe(UnitLevel,"player")~=level then return end
+    local progress,threshold=safe(UnitXP,"player"),safe(UnitXPMax,"player")
+    local _,nativeBuild=safe(GetBuildInfo)
+    local levels=AT.NQTDB and AT.NQTDB.GuideLevelXP
+    -- The current native bar is usable on its own. Future thresholds
+    -- require both the observed Forever build and a matching curve.
+    local matches=(nativeBuild==71139 or nativeBuild=="71139")
+        and levels and positive(threshold) and levels[level]==threshold
+    return AT.ProjectLevelGuideLevels(level,xp,progress,threshold,matches==true)
+end
 local function renderAreaReward(w,level)
     local sum=w.rewardSummary
     local rewards=""
@@ -3674,11 +3687,16 @@ local function renderAreaReward(w,level)
         if deferred>0 then
             rewards=rewards..(rewards~="" and "  |  " or "")..deferred.." "..(deferred==1 and "reward deferred" or "rewards deferred")
         end
-        local gain,endLevel,full=AT.ProjectLevelGuideLevels(level,currentXP,safe(UnitXP,"player"),safe(UnitXPMax,"player"))
-        if gain and (currentXP>0 or level>=60) then
-            local partial=not full or sum.unknown>0
-            rewards=rewards..("  |  Est. %.1f levels%s"):format(gain,partial and " (partial)" or "")
-            if endLevel>level then rewards=rewards..(" (level %d)"):format(endLevel) end
+        local exact=level>=60 and 0 or sum.verifiedXP
+        local gain,endLevel,full=AT.ProjectLevelGuideCurrentLevels(level,exact)
+        if gain and (exact>0 or level>=60) then
+            if not full then
+                rewards=rewards..("  |  Est. reaches level %d; later thresholds unknown"):format(endLevel)
+            else
+                local partial=sum.unknown>0 or sum.estimated
+                rewards=rewards..("  |  Est. %.1f levels%s"):format(floor(gain*10)/10,partial and " (partial)" or "")
+                if endLevel>level then rewards=rewards..(" (level %d)"):format(endLevel) end
+            end
         end
     end
     if sum and sum.confirmed>0 and sum.locked>0 then

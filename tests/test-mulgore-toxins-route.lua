@@ -135,15 +135,39 @@ for i=1,6 do
    for case=1,6 do
     side=case==1 and "Unknown" or case==6 and "Alliance" or who; clientBuild=case==2 and "71140" or "71139";indoors=case==3;instance=case==4;z=Z+(case==5 and 25 or 0)
     db.NativeSurveyLegs[1412],db.HordeNativeSurveyLegs[1412]=nil,nil;local a,b,c,d=reset();db.NativeSurveyLegs[1412],db.HordeNativeSurveyLegs[1412]=A,B;local A1,B1,C1,D1=reset()
+    local signed=false
+    if case==6 and turn then
+     for _,leg in ipairs((A or {}).legs or {}) do
+      if not leg.pinOnly and not leg.questOnly and leg[1][4]==x and leg[1][5]==y and math.abs(leg[2][4]-tx)<.0001 and math.abs(leg[2][5]-ty)<.0001 then signed=true;break end
+     end
+    end
+    if signed then
+     local dst=AT.snapshot.selected
+     assert(A1 and math.abs(A1.yards-({400.26692353958,414.34898567563,404.51759723594,428.89817637087,432.58685347759,562.22431707872})[i])<.01 and B1>0 and C1>0 and D1=="routed" and dst.map==1412 and math.abs(dst.x-.3254)<1e-8 and math.abs(dst.y-.2072)<1e-8,"independent Alliance turn-in must use exact surveyed recipient")
+    else
     assert((a and a.yards)==(A1 and A1.yards) and b==B1 and c==C1 and d==D1,"new survey leaks outside its authorized scope")
+    end
    end
    z=Z;side=who;clientBuild="71139";indoors=false;instance=false;reset()
    if poi then
     C_Map.HasUserWaypoint=function()return true end
     C_Map.GetUserWaypoint=function()return {uiMapID=1412,position=onMap(1412,tx,ty)} end
     assert(AT.GetWalkingNavigationID()==-1)
-    local group=assert(who=="Horde" and db.HordeNativeSurveyLegs[1412] or db.NativeSurveyLegs[1412]);local n=#group.legs;local rows={} for k=1,6 do rows[k]=group.legs[n-6+k] end
-    for k=0,5 do group.legs[n-k]=nil end;local a,b,c,d=reset();for k=1,6 do group.legs[n-6+k]=rows[k] end;local A,B,C,D=reset()
+    local group=assert(who=="Horde" and db.HordeNativeSurveyLegs[1412] or db.NativeSurveyLegs[1412]);local rows={}
+    local function atSite(v)
+     for k=1,6 do if v[4]==examples[k][4] and v[5]==examples[k][5] then return true end end
+     return false
+    end
+    for j=#group.legs,1,-1 do
+     local leg=group.legs[j]; local p,g=leg[1],leg[2]
+     if leg.questOnly and (p[4]==-583.1 and p[5]==476.3 and atSite(g) or atSite(p) and math.abs(g[4]+583.28538)<.0001 and math.abs(g[5]-476.60105)<.0001) then
+      rows[#rows+1]={j,table.remove(group.legs,j)}
+     end
+    end
+    assert(#rows==12,"original Mazu'kon quest-only rows differ")
+    local a,b,c,d=reset()
+    for j=#rows,1,-1 do table.insert(group.legs,rows[j][1],rows[j][2]) end
+    local A,B,C,D=reset()
     assert((a and a.yards)==(A and A.yards) and b==B and c==C and d==D,"quest-only survey changes a manual pin")
     C_Map.HasUserWaypoint,C_Map.GetUserWaypoint=nil,nil;reset()
    end

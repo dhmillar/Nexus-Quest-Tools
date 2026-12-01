@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.733 - 2026-12-01
+
+- Show levels reached from confirmed XP, without treating estimated quest XP as guaranteed.
+- Restore 17 Mulgore map-pin paths and six Alliance turn-in routes for Talkin' bout Toxins, Mon.
+- Show the exact Eva and Lucien remains steps in Scholomance and keep Krastinov targeting separate.
+
 ## 1.5.732 - 2026-12-01
 
 - Stop counting the full XP reward of a multi-dungeon quest in each individual Browse forecast.

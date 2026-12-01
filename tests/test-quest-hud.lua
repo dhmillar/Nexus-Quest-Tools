@@ -8088,3 +8088,46 @@ do
     AT.RefreshQuestHUD()
     print("PASS The Archivist exact Scarlet Archive action and separate Galford combat")
 end
+
+do
+    local q,title=5382,"Doctor Theolen Krastinov, the Butcher"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestObjectiveAcquisitionHint","GetQuestKillMobName","GetQuestMobDisplayID","SetQuestMobTarget"}
+    local save,db={},{}
+    for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    for _,k in ipairs(keys)do save[k],AT[k]=AT[k],db[k] end
+    GetLocale=function()return "enUS" end
+    local selected
+    AT.SetQuestMobTarget=function(name)selected=name;return true end
+    local doctor={type="monster",objectiveID=383384,objectID=11261,npcID=11261,text="Doctor Theolen Krastinov slain: 0/1",finished=false}
+    local eva={type="gameObject",objectiveID=383385,objectID=176544,text="Remains of Eva Sarkhoff Burned: 0/1",finished=false}
+    local lucien={type="object",objectiveID=383386,objectID=176545,text="Remains of Lucien Sarkhoff Burned: 0/1",finished=false}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {doctor,eva,lucien} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs)do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    local function has(index,text)return row.objectives[index].text:find(text,1,true)end
+    local icon=row.objectiveMobIcons[1]
+    assert(icon and icon.shown and icon.npcID==11261 and icon.displayID==10901 and icon.mobName=="Doctor Theolen Krastinov","preserve distinct existing Doctor combat portrait")
+    icon.scripts.OnClick(icon,"LeftButton");assert(selected=="Doctor Theolen Krastinov","preserve Doctor's manual attack macro")
+    assert(has(2,"Remains of Eva Sarkhoff Burned: 0/1") and has(3,"Remains of Lucien Sarkhoff Burned: 0/1"),"preserve native separate prop progress")
+    local evaAction="After defeating Doctor Theolen Krastinov, burn Eva Sarkhoff's remains in Scholomance"
+    local lucienAction="After defeating Doctor Theolen Krastinov, burn Lucien Sarkhoff's remains in Scholomance"
+    assert(has(2,evaAction),"missing exact post-Krastinov action for Eva's remains")
+    assert(has(3,lucienAction),"missing exact post-Krastinov action for Lucien's remains")
+    assert(not has(1,evaAction) and not has(1,lucienAction) and not row.item.shown,"never invent a quest item or put a remains action on the boss")
+    for _,h in ipairs(row.objectiveMobHits)do assert(not h.shown or not h.npcObjective,"the remains must not create an NPC hit") end
+    eva.objectID=176545;AT.RefreshQuestHUD();assert(not has(2,evaAction) and has(3,lucienAction) and icon.shown)
+    eva.objectID=176544;eva.objectiveID=383386;AT.RefreshQuestHUD();assert(not has(2,evaAction))
+    eva.objectID,eva.objectiveID=nil,nil;AT.RefreshQuestHUD();assert(has(2,evaAction))
+    doctor.finished=true;lucien.finished=true;AT.RefreshQuestHUD();assert(has(2,evaAction) and not has(3,lucienAction),"either remains can be completed independently")
+    eva.finished=true;AT.RefreshQuestHUD();assert(not has(2,evaAction) and not has(3,lucienAction))
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=save[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS Scholomance exact Eva and Lucien remains actions with separate Doctor combat")
+end

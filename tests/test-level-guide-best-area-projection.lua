@@ -157,6 +157,21 @@ assert(summary("Levels 40-50"))
 -- 4,017 verified leaves one XP to the next level. The equally-sized
 -- estimated quest must not tip this into level 51, nor round into it.
 assert(not summary("Est. +0.02 levels"):find("51",1,true))
+click(w.tabs.zones)
+if w.inQuestLog:GetChecked() then w.inQuestLog:SetChecked(false);click(w.inQuestLog) end
+assert(w.renderedPlaceID=="zone:1446" and w.rewardSummary.availableXP==8034)
+assert(not w.heroXP:GetText():find("level 51",1,true) and not w.heroXP:GetText():find("1.0 levels",1,true),
+ "ordinary Tanaris Browse used estimated XP to cross a level the verified payout cannot reach")
+now=147400;ceiling=147600
+event("PLAYER_XP_UPDATE","player")
+assert(w.heroXP:GetText():find("reaches level 51; later thresholds unknown",1,true)
+ and not w.heroXP:GetText():find("Est. 1.0 levels",1,true),
+ "ordinary Browse projected progress on an unverified future XP curve")
+ceiling=147500;now=143483;event("PLAYER_XP_UPDATE","player")
+assert(w.heroXP:GetText():find("(level 51)",1,true))
+now=143482;event("PLAYER_XP_UPDATE","player")
+click(w.batchTab)
+assert(f.areaPicker:IsShown())
 local oldReads=rewardReads
 now=143483;event("PLAYER_XP_UPDATE","party1")
 assert(not summary("Est. +0.02 levels"):find("51",1,true))
