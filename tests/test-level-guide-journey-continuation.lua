@@ -1421,6 +1421,44 @@ button(j.finish)
 assert(plans["Player-123-5628"]==nil and plans["Player-123-5629"]==oldB)
 assert(not j.finish:IsShown() and pin==navMarker and writes==0 and not openToMap)
 print("PASS End Journey affects only the displayed saved plan and leaves navigation untouched")
+;(function()
+ local planA=assert(AT.GuidedBatchModel.Create("Player-123-5628","Riverglades",FAR,{NEXT},false,"balanced"))
+ plans["Player-123-5628"]=assert(AT.GuidedBatchModel.Save(planA))
+ guid="Player-123-5629";j:Update()
+ guid="Player-123-5628";j:Update()
+ assert(j.resume:IsShown() and row(NEXT))
+ guid="Player-123-5629";map=1432
+ button(j.resume)
+ assert(plans["Player-123-5629"]==oldB and j.resume:IsShown(),
+  "stale Resume control activated a different character's saved Journey")
+ map=FAR -- same saved record, movement alone must never block explicit Resume
+ button(j.resume)
+ assert(plans["Player-123-5629"]~=oldB and not j.resume:IsShown() and row(OLD_LOCH))
+ guid="Player-123-5628";j:Update()
+ assert(j.resume:IsShown() and row(NEXT))
+ local replacement=assert(AT.GuidedBatchModel.Create(guid,"Earlier Loch circuit",1432,{OLD_LOCH},false,"balanced"))
+ local replacementRecord=assert(AT.GuidedBatchModel.Save(replacement))
+ plans[guid]=replacementRecord
+ button(j.resume)
+ assert(plans[guid]==replacementRecord and j.resume:IsShown() and row(OLD_LOCH),
+  "stale Resume control overwrote a replacement for the same character")
+ local originalRefresh=w.RefreshJourneyEvidence
+ local midRefreshRecord=assert(AT.GuidedBatchModel.Save(planA))
+ w.RefreshJourneyEvidence=function(self)
+  local ok=originalRefresh(self)
+  plans[guid]=midRefreshRecord
+  return ok
+ end
+ button(j.resume)
+ w.RefreshJourneyEvidence=originalRefresh
+ assert(plans[guid]==midRefreshRecord and j.resume:IsShown() and row(NEXT),
+  "Resume overwrote a same-character replacement made during the live census")
+ button(j.resume)
+ assert(plans[guid]~=midRefreshRecord and plans[guid].map==FAR and not j.resume:IsShown())
+ assert(pin==navMarker and writes==0 and not openToMap)
+ print("PASS stale Resume refreshes rather than activating or overwriting another saved record; a fresh click after movement works")
+end)()
+
 
 
 -- Fresh Journey opened halfway through leveling, in a zone that has no

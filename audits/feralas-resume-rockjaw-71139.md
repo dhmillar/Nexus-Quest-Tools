@@ -1,0 +1,4 @@
+# Feralas and Desolace crossings, journey ownership, and Rockjaw target
+Three exact native-pin directions, 1305.084 to 1369.871 yards, on both maps and for both factions. Thirteen prior directions remain unchanged. Sixty scope checks include nearby pins, quest tracking and chart restrictions; sixteen held cases remain excluded.
+Resume revalidates the displayed owner and plan after the world refresh. A different character or a same-character record replaced before or during census cannot be activated by the old control. Moving while the same plan remains is allowed. No native map, pin or tracking writes.
+Quest 95214 item 267415 adds Rockjaw Backbreaker 1118 model 723. Rockjaw Ambusher remains; the same-title separate 95213 Empty Powder Keg row never gets the powder portrait. No new odds, and real solo, party and rate opt-out labels remain unchanged.

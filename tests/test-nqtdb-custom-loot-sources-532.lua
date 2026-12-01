@@ -25,6 +25,10 @@ for _,r in ipairs(cases)do
    assert(#names==2 and names[1]==name and names[2]=="Zalfan Moonshadow")
    local model,npc=A.GetQuestMobDisplayID("Zalfan Moonshadow",true,q,item)
    assert(npc==268423 and model==145448)
+  elseif q==95214 and build>=767 then
+   assert(#names==2 and names[1]==name and names[2]=="Rockjaw Backbreaker")
+   local model,npc=A.GetQuestMobDisplayID("Rockjaw Backbreaker",true,q,item)
+   assert(npc==1118 and model==723)
   else
    assert(#names==1 and names[1]==name)
   end

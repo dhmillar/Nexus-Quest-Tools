@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.767 - 2026-12-01
+
+- Keep Journey Resume tied to the character and plan shown on screen, even when the character changes before the window refreshes.
+- Restore three verified Feralas and Desolace walking directions for manual map pins.
+- Add a clickable Rockjaw Backbreaker portrait for Stolen Blasting Powder.
+
 ## 1.5.766 - 2026-12-01
 
 - Fix the walking route from Stonefield Farm in Elwynn to Furlbrow in Westfall for a manually placed pin.

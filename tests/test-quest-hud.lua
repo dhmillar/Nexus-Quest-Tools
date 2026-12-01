@@ -9888,3 +9888,81 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact current native source, previous portraits/rates and adjacent objective: "..item)
 end
+
+for _,p in ipairs({
+    {95214,267415,470162,16,"Stolen Blasting Powder","Stolen Blasting Powder",{{"Rockjaw Backbreaker",1118,723}},{1116}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget","ObservedQuestDrops","ClassicQuestDropReferences","NQTDB","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","EverlootDrops","ClassicQuestDropReferences"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local previousRates,previousClassic=AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=nil,nil
+    local priorGroup=IsInGroup;IsInGroup=function()return false end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native powder source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local previous={[95214]="Stolen Blasting Powder: 0/16"}
+    assert(row.objectives[1].text==previous[q],"keep the exact original label and rate")
+    local priorIDs,count={},0
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown then
+            assert(candidate.dropItem==item,"never cross-assign different quest items")
+            priorIDs[candidate.npcID]=true;count=count+1
+        end
+    end
+    for _,npc in ipairs(priorNames)do assert(priorIDs[npc],"preserve each prior actor") end
+    assert(count==#priorNames+#specs,"exact scoped increase by one source")
+    IsInGroup=function()return true end; AT.RefreshQuestHUD()
+    local partyPrevious={[95214]="Stolen Blasting Powder: 0/16"}
+    assert(row.objectives[1].text==partyPrevious[q],"keep original same-group label and rate")
+    IsInGroup=function()return false end
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==itemName..": 0/"..need,"rates-off remains a plain label")
+    local exactId=95213
+    local firstDest=dest[exactId]
+    entries[5],dest[exactId]={questID=exactId,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)
+        if id==exactId then return {{type="item",itemID=268548,objectiveID=470161,text="Empty Powder Keg: 0/1",finished=false}} end
+        return orig(id)
+    end
+    search:SetText(tostring(exactId));AT.RefreshQuestHUD()
+    local earlier=assert(find(title))
+    assert(earlier.objectives[1].text=="Empty Powder Keg: 0/1","same-title earlier quest keeps exact keg/count")
+    for _,icon in ipairs(earlier.objectiveMobIcons)do
+        assert(not icon.shown or icon.dropItem==268548,"never cross-attach powder source to same-title keg")
+    end
+    entries[5],dest[exactId]={questID=q,title=title},firstDest
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    search:SetText(tostring(q));AT.RefreshQuestHUD()
+    row=assert(find(title))
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=previousRates,previousClassic
+    o.finished=true;AT.RefreshQuestHUD()
+    assert((row.objectiveMobIcons[1] and row.objectiveMobIcons[1].shown), "completed objective has only its documented source set")
+    MenuUtil,IsInGroup=priorMenu,priorGroup
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Rockjaw Backbreaker, original Ambusher/rates and independent same-title Empty Powder Keg: "..item)
+end

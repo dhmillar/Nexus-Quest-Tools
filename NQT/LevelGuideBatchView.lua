@@ -1183,6 +1183,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
     end
+    local function resumeMatches(expected,key)
+        local _,all=records()
+        return expected and expected.owner==key and characterKey()==key and current
+            and current.active~=true and expected.record==current.record
+            and all and all[key]==expected.saved
+    end
+    local function rejectResume(expected,key)
+        local _,all=records()
+        if expected and expected.owner==key and owner==key and (not all or all[key]~=expected.saved) then owner=nil end
+        notice="The displayed Journey changed. Review it before resuming."
+        frame:Update()
+    end
     local function change(op,q,shownBuild,shownEnd)
         built=nil
         local m,key,canSave=resolve()
@@ -1191,7 +1203,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             notice="The displayed Journey changed. Review it before ending."
             frame:Update();return
         end
+        if op=="resume" and not resumeMatches(q,key) then rejectResume(q,key);return end
         if op~="end" and not refreshEvidence() then notice="Quest information is still loading.";frame:Update();return end
+        if op=="resume" and not resumeMatches(q,key) then rejectResume(q,key);return end
         local plan=op~="build" and current
         local map,by,ids=inputs(plan)
         if shownBuild and (shownBuild.owner~=key or shownBuild.map~=map or shownBuild.record~=(current and current.record)) then
@@ -1302,7 +1316,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame.start=theme.button(controls,"Build journey",107,21,0,0,function()
         if frame.start:IsShown() and frame.start.shownBuild then change("build",nil,frame.start.shownBuild) end
     end)
-    frame.resume=theme.button(controls,"Resume",70,21,112,0,function()change("resume")end)
+    frame.resume=theme.button(controls,"Resume",70,21,112,0,function()
+        if frame.resume:IsShown() then change("resume",frame.resume.shownResume) end
+    end)
     frame.finish=theme.button(controls,"End journey",82,21,187,0,function()
         if frame.finish:IsShown() then change("end",nil,nil,frame.finish.shownEnd) end
     end)
@@ -2196,7 +2212,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.start.caption:SetText(current and "Rebuild journey" or "Build journey")
         frame.start.shownBuild=canSave and hasLocal and id(map) and {owner=key,map=map,record=current and current.record} or nil
         frame.start:SetShown(frame.start.shownBuild~=nil)
-        frame.resume:SetShown(current~=nil and snap~=nil and not snap.active)
+        local _,storedPlans=records()
+        local savedPlan=canSave and storedPlans and storedPlans[key]
+        frame.resume.shownResume=current and snap and not snap.active and savedPlan
+            and {owner=key,record=current.record,saved=savedPlan} or nil
+        frame.resume:SetShown(frame.resume.shownResume~=nil)
         frame.finish.shownEnd=canSave and current and {owner=key,record=current.record} or nil
         frame.finish:SetShown(frame.finish.shownEnd~=nil)
         frame.dungeon:SetShown(m~=nil and key~=nil)

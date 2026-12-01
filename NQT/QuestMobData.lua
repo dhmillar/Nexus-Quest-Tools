@@ -10803,7 +10803,7 @@ AT.ObservedQuestCorpseSources={
  -- https://www.foreverdroprate.com/mobs/268602
  [94440]={[264693]={1537,1538}},
  [97244]={[277267]={268602}},
- [95214]={[267415]={1116}},
+ [95214]={[267415]={1116,1118}},
  -- Mountain of Bones also has ground pickups; expose only the exact living actor here.
  [92844]={[254663]={11561}},
  -- Reuse the exact observed lumber item for this Forever paladin quest only.
