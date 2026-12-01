@@ -10838,7 +10838,8 @@ AT.ObservedQuestCorpseSources={
  -- Preserve the already-supported Forest Walker when exposing observed owlbeasts.
  [92741]={[254378]={256092}},
  [6]={[182]={103}},
- [11]={[782]={478}},
+ -- Forever 1.60.1.71139: native creature quest-item association, no measured drop odds.
+ [11]={[782]={478,97}},
  -- Exact Forever 71139 corpse observation for the same acquisition item in two quest goals.
  [5166]={[12735]={10439}},
  -- Existing witnessed-item sources reused only for independently typed current quest variants.
@@ -10872,7 +10873,8 @@ AT.ObservedQuestCorpseSources={
  [88]={[1006]={330}},
  -- Forever 1.60.1.71139: the client links both stolen bridge materials to these exact Redridge gnolls, not measured loot odds.
  [89]={[1013]={426,430,446,14271},[2856]={426,430,446,14271}},
- [91]={[1075]={432,433,434,568}},
+ -- Forever 1.60.1.71139: native creature quest-item associations, no measured drop odds.
+ [91]={[1075]={432,433,434,568,429,947}},
  [92]={[2296]={345,547}},
  [98]={[3629]={315}},
  [99]={[3218]={1891,1894,1895,3530}},

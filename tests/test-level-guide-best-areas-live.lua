@@ -914,6 +914,21 @@ do
  local full=progress[QID];progress[QID]={full[1],full[3]};observe("QUEST_LOG_UPDATE",QID);ranked("mixed")
  progress[QID]=full;full[3].finished=false;observe("QUEST_LOG_UPDATE",QID);ranked("mixed")
  full[3].finished=true;observe("QUEST_LOG_UPDATE",QID);ranked("kill")
+ local doneWork=assert(areaRow(ZONE)).item.rows[1].work
+ objective(4,5,3);observe("QUEST_LOG_UPDATE",QID);ranked("mixed")
+ local partialWork=assert(areaRow(ZONE)).item.rows[1].work
+ assert(partialWork>doneWork)
+ progress[QID][3].finished=true;observe("QUEST_LOG_UPDATE",QID);ranked("mixed")
+ local conservative=assert(areaRow(ZONE)).item.rows[1].work
+ assert(conservative>=partialWork,"a contradictory 3/8 completion flag incorrectly discounted outstanding work")
+ objective(4,5,8);progress[QID][3].finished=false;observe("QUEST_LOG_UPDATE",QID);ranked("mixed")
+ assert(assert(areaRow(ZONE)).item.rows[1].work>=partialWork)
+ objective(4,5,8);progress[QID][3].text="Embalming Ichor: 3/8"
+ observe("QUEST_LOG_UPDATE",QID);ranked("mixed")
+ assert(assert(areaRow(ZONE)).item.rows[1].work>=partialWork)
+ objective(4,5,0);observe("QUEST_LOG_UPDATE",QID)
+ assert(assert(areaRow(ZONE)).item.rows[1].work==conservative,
+  "uncertain collection work should not erase the independently verified kills")
  objective(8,5,8);held={row(QID,true)};observe("QUEST_LOG_UPDATE",QID)
  local ready=assert(areaRow(ZONE)).item
  assert(ready.verified==850 and ready.counts.turn_in==1 and ready.mix.kill==0

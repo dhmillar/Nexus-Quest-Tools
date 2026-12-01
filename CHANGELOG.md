@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.708 - 2026-12-01
+
+- Keep Journey effort accurate when the native quest objective count disagrees with its completion flag.
+- Restore ten Headhunting objective walking paths and eight returns to Nimboya; correct twelve wrong destinations.
+- Add three exact gnoll portraits and macro targets for Riverpaw Gnoll Bounty and Solomon's Law.
+
 ## 1.5.707 - 2026-12-01
 
 - Keep verified held Journey objectives available when the player reaches level 60, without showing leveling forecasts.

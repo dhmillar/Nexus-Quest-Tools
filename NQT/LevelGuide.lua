@@ -268,9 +268,23 @@ local function readObjectives(q,data,held,shopFacts)
             if validName(line) then a,b=line:match("(%d+)%s*/%s*(%d+)") end
             local needed,fulfilled=field(o,"numRequired"),field(o,"numFulfilled")
             local finished=field(o,"finished")
-            if completeMix and (not positive(needed) or needed%1~=0 or not number(fulfilled) or fulfilled<0
-                or fulfilled%1~=0 or type(finished)~="boolean" or finished~=(fulfilled>=needed)) then completeMix=false end
-            local amount=positive(needed) and needed or tonumber(b) or (backup and backup[3]) or 1
+            local neededCount=positive(needed) and needed%1==0 and needed or nil
+            local fulfilledCount=number(fulfilled) and fulfilled%1==0 and fulfilled or nil
+            local shownCount,shownNeeded=tonumber(a),tonumber(b)
+            local current=fulfilledCount or shownCount
+            local required=neededCount or (positive(shownNeeded) and shownNeeded)
+            -- Formatted text can lag coherent native numeric progress.
+            -- Only treat it as conflicting when it disputes completion.
+            local textN,textNeed
+            if validName(line) then textN,textNeed=line:match("(%d+)%s*/%s*(%d+)%s*$") end
+            textN,textNeed=tonumber(textN),tonumber(textNeed)
+            local conflicting=neededCount and fulfilledCount and textN and textNeed==neededCount
+                    and (textN>=textNeed)~=(fulfilledCount>=neededCount)
+                or type(finished)=="boolean" and required and current and finished~=(current>=required)
+            if completeMix and (conflicting or not neededCount or not fulfilledCount
+                or type(finished)~="boolean") then completeMix=false end
+            local amount=required or (backup and backup[3]) or 1
+            if conflicting and backup then amount=backup[3] end
             local id=field(o,"objectID") or field(o,"objectId")
             local shopItem
             if kind==2 then
@@ -281,8 +295,9 @@ local function readObjectives(q,data,held,shopFacts)
                 id=safe(AT.GetKnownQuestDropItem,q,line)
             end
             if not positive(id) and backup and #byKind[kind]==1 then id=backup[2] end
-            local current=type(fulfilled)=="number" and fulfilled>=0 and fulfilled%1==0 and fulfilled or tonumber(a) or 0
-            local remaining=finished==true and 0 or max(0,amount-current)
+            -- Preserve useful sparse legacy rows, but a contradictory row
+            -- cannot make either a kill or a collection cheaper.
+            local remaining=conflicting and amount or finished==true and 0 or max(0,amount-(current or 0))
             local interaction=isYeti and kind==2 and exactWorkCredit(o,yetiItem,yetiItemFields,english,1)
             if kind==1 then
                 if healer then interaction=exactWorkCredit(o,healer,yetiActorFields,english,heal[2],true)
