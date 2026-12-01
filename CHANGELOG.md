@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.750 - 2026-12-01
+
+- Recheck the current dungeon quest giver before tracking an alternate pickup from Browse.
+- Restore the alternate Northshire approach to Garrick through quest tracking and a manual map pin.
+- Add Primitive Owlbeast as a verified clickable source for the Hinterlands quill quest.
+
 ## 1.5.749 - 2026-12-01
 
 - Keep verified quest acceptance and removal events before you first open the Level Guide.

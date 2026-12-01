@@ -241,6 +241,54 @@ map=1454;offers[1458]={}
 AT.GetQuestHUDManualFocus,AT.GetWalkingNavigationID=manualReader,navReader
 event("ZONE_CHANGED_NEW_AREA")
 assert(saved()==plan and pin==oldPin and writes==0)
+-- Ordinary Dungeon Browse has its own explicit Track control. It must
+-- defend the exact live giver the player saw, not the departed city.
+do
+ local catalog
+ for _,place in ipairs(w.result.places) do
+  if place.kind=="dungeon" then
+   for _,q in ipairs(place.quests or {}) do if q.id==Q then catalog=place;break end end
+  end
+  if catalog then break end
+ end
+ assert(catalog)
+ click(w.tabs.dungeons);w.search:SetText(catalog.name);flush()
+ for _,area in ipairs(w.areas) do
+  if area:IsShown() and area.place and area.place.id==catalog.id then click(area);break end
+ end
+ local function card()
+  for _,r in ipairs(w.quests) do
+   if r:IsShown() and r.record and r.record.id==Q then return r end
+  end
+ end
+ local old=assert(card())
+ assert(old.record.giver and old.record.giver.name=="Deino" and old.waypoint:IsShown())
+ pin=nil
+ local canPin=C_Map.CanSetUserWaypointOnMap
+ C_Map.CanSetUserWaypointOnMap=function()return false end
+ local scans=mapQueries
+ locationBlock=true;click(old.waypoint)
+ assert(mapQueries==scans and not AT.GetLevelGuideRoutePoint() and writes==0 and old:IsShown(),
+  "a rejected session-disabled click must not rebuild or route")
+ locationBlock=false
+ map=1458;offers[1458]={give(Q,uc)}
+ click(old.waypoint)
+ assert(not AT.GetLevelGuideRoutePoint() and writes==0 and saved()==plan,
+  "stale Dungeon Browse Track focused the departed Deino rather than refreshing the live actor")
+ local current=assert(card())
+ assert(current.record.giver.name=="Anastasia Hartwell" and current.waypoint:IsShown())
+ pin=oldPin;click(current.waypoint)
+ assert(pin==oldPin and not AT.GetLevelGuideRoutePoint() and writes==0)
+ pin=nil;click(assert(card()).waypoint)
+ local id,chart,x,y,giver=AT.GetLevelGuideRoutePoint()
+ assert(id==Q and chart==1458 and x==uc[2] and y==uc[3] and giver=="Anastasia Hartwell" and writes==0)
+ AT.UntrackLevelGuideWaypoint()
+ C_Map.CanSetUserWaypointOnMap=canPin
+ pin,map=oldPin,1454;offers[1458]={}
+ w.search:SetText("");flush()
+ click(w.batchTab);event("ZONE_CHANGED_NEW_AREA")
+ assert(pin==oldPin and saved()==plan and writes==0)
+end
 -- Move without a current local offer; the old city can still expose its own
 -- native POI in the world-map census, so that cached rival cannot be treated as local.
 map=1458;event("ZONE_CHANGED_NEW_AREA")

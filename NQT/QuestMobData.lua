@@ -11193,7 +11193,8 @@ AT.ObservedQuestCorpseSources={
  [8323]={[20404]={11881,11880,15201}},
  [8324]={[20404]={11881,11880,15201}},
  -- Forever 71139 links the quill to Savage Owlbeast; Hunt the Savages confirms it in the Hinterlands.
- [82084]={[221359]={2927,2929},[221361]={5245,5246}},
+ -- Native 71139 loot-window locations now independently place Primitive Owlbeast in the Hinterlands.
+ [82084]={[221359]={2927,2929,2928},[221361]={5245,5246}},
  -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
  -- https://www.wowhead.com/forever/item=286415/reliquary-of-tyr
  [99187]={[286415]={247209}},

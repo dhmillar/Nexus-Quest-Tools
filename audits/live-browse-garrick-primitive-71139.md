@@ -1,0 +1,4 @@
+# Live Browse actor, Northshire alternate approach, and Hinterlands quill
+For Tabetha #2861, stale Browse Track consent cannot start routing to departed Deino. Refresh verified actor on click without a write; a fresh click may track Anastasia under existing guard. Manual pins, static controls and saved Journey coverage unchanged.
+Exact #6 Alliance Northshire trajectory from alternate authorized Willem actor pose to native #380121 head item #182. Both route screens/real waypoint, 374.608 yards, standard two directions and opposition guards unchanged. #94488 has signed terrain but no audited world2991 faction registry and remains rejected.
+A Lesson in Literacy #82084 exact quill #221359 adds Primitive Owlbeast #2928 native model #12238 after native location proof for map #1425. Existing Vicious and Savage, blank rate, and separate ink/papyrus entries preserved. The loot-window records corroborate location, not quill rolls.

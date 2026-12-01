@@ -2936,13 +2936,13 @@ local function giverWaypointBlock()
     end
     if M and type(M.SetUserWaypoint)=="function" and not known then return "unavailable" end
 end
+local function blockedGuidePickup(id)
+    return characterAcceptances()[id]~=nil or logIdentity(id) or completionFlag(id)==true
+        or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[id]==true
+        or safe(Q and Q.IsQuestDisabledForSession,id)==true
+end
 function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
-    if q and positive(q.id) then
-        local id=q.id
-        if characterAcceptances()[id]~=nil or logIdentity(id) or completionFlag(id)==true
-            or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[id]==true
-            or safe(Q and Q.IsQuestDisabledForSession,id)==true then return false end
-    end
+    if q and positive(q.id) and blockedGuidePickup(q.id) then return false end
     local g=q and q.status~="In log" and q.status~="Turn in" and q.giver
     if not g or g.displayOnly or not positive(g.map) or not validPoint(g.x,g.y) then return false end
     if InCombatLockdown and InCombatLockdown() then return false end
@@ -4182,6 +4182,41 @@ local function createJourneyChart(parent)
     end
     return f
 end
+local function trackBrowseQuest(self,row)
+    local q=row.record
+    if not q then return end
+    if q.held then trackHeld(q);return end
+    local expected=q.giver
+    if not expected or not q.confirmed or q.status~="Pick up" or type(q.journeyOffers)~="table"
+        or trackedGiver and trackedGiver.id==q.id then
+        -- Ordinary recorded starts and explicit Stop keep their usual semantics.
+        AT.TrackLevelGuideGiver(q);return
+    end
+    if not (self:IsShown() and row:IsShown() and row.waypoint:IsShown()) then return end
+    if not positive(q.id) or blockedGuidePickup(q.id) or safe(InCombatLockdown)==true then return end
+    local selected=self.renderedPlaceID
+    local owner,guid=AT.char,safe(UnitGUID,"player")
+    if not (self:RefreshJourneyEvidence() and owner==AT.char and safe(UnitGUID,"player")==guid) then return end
+    for _,place in ipairs(self.result.places or {}) do
+        if place.id==selected then
+            for _,fresh in ipairs(place.quests or {}) do
+                if fresh.id==q.id then
+                    local actual=fresh.giver
+                    if fresh.confirmed and not fresh.held and fresh.status=="Pick up"
+                        and type(fresh.journeyOffers)=="table" and actual
+                        and expected.map==actual.map and expected.entity==actual.entity and expected.name==actual.name
+                        and validPoint(expected.x,expected.y) and validPoint(actual.x,actual.y)
+                        and abs(expected.x-actual.x)<.0001 and abs(expected.y-actual.y)<.0001
+                        and AT.TrackLevelGuideGiver(fresh) then return end
+                    break
+                end
+            end
+            break
+        end
+    end
+    -- A refreshed different actor is a new choice, not permission to route.
+    render()
+end
 local function buildWindow()
     if not CreateFrame or not UIParent then return end
     local w=CreateFrame("Frame","NQTLevelGuide",UIParent,"BackdropTemplate")
@@ -4811,10 +4846,7 @@ local function buildWindow()
         row.name=label(row,"GameFontHighlight","");row.name:SetPoint("TOPLEFT",29,-3);row.name:SetWidth(400);row.name:SetWordWrap(false)
         row.detail=label(row,"GameFontHighlightSmall","",palette.dim);row.detail:SetPoint("TOPLEFT",29,-16)
         row.status=label(row,"GameFontHighlightSmall","",palette.teal);row.status:SetPoint("TOPRIGHT",-90,-4);row.status:SetJustifyH("RIGHT")
-        row.waypoint=button(row,"Track",53,20,0,0,function()
-            if row.record and row.record.held then trackHeld(row.record)
-            else AT.TrackLevelGuideGiver(row.record) end
-        end)
+        row.waypoint=button(row,"Track",53,20,0,0,function()trackBrowseQuest(w,row) end)
         local trackIcon=row.waypoint:CreateTexture(nil,"ARTWORK")
         trackIcon:SetSize(12,12);trackIcon:SetPoint("LEFT",4,0)
         if not safe(function()
