@@ -1,0 +1,4 @@
+# Remote outdoor hand-offs, Lazy Peons and Darkshore Buzzboxes
+Dungeon opt-in can now reveal a positively verified remote outdoor ready recipient. Hints use already captured native POIs for matching live held quests with modern references. Remote unknown, conflicting, stale and unverified targets are not shown. Replaying the exact Barrens Orb return reproduces the old failure, proves passive Map only, and withdraws guidance when the POI disappears.
+The Durotar #5441 survey restores seven missing walking routes, two correct already-near arrivals, three misdirected objectives, and five exact Foreman returns. Existing good routes and native pins are unchanged; six failed terrain certifications remain withheld.
+Native 71139 objective and creature associations add four crawler, one thresher and three Moonstalker/Shadowclaw portraits for the three Darkshore Buzzbox quests. No source success rates were added.

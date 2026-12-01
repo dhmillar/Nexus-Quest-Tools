@@ -800,8 +800,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local function verifiedHandoff(qid,source,map)
         local q=source and source.q
         if not (q and q.confirmed and q.held and q.status=="Turn in" and not q.waitingForWool) then return end
-        local outdoorDungeon=source.place.kind=="dungeon" and not dungeon and id(map)
-            and q.journeyTurnInMap==map and read(IsInInstance)==false
+        local outdoorDungeon=source.place.kind=="dungeon" and id(map) and read(IsInInstance)==false
+            and (dungeon or q.journeyTurnInMap==map)
         if source.place.kind~="zone" and not outdoorDungeon then return end
         local observed=facts(qid,source,w.result,false)
         if observed.held~=true or observed.ready~=true or observed.turnedIn==true or observed.eligible==false then return end
@@ -817,13 +817,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local row=id(index) and read(Q and Q.GetInfo,index)
             if type(row)~="table" or not id(row.questID) or row.questID~=qid then return end
         end
-        local target,actor,x,y=read(AT.GetLevelGuideReadyHandoff,q,map,w.result)
+        local target,actor,x,y=read(AT.GetLevelGuideReadyHandoff,q,map,w.result,outdoorDungeon and dungeon)
         local info=id(target) and read(C_Map and C_Map.GetMapInfo,target)
         local area=type(info)=="table" and safeTitle(info.name)
         actor=safeTitle(actor)
-        -- Dungeon opt-out still blocks planning, tracking and XP credit.
-        -- A verified local outdoor payout alone can be inspected on Map.
-        if outdoorDungeon and (target~=map or type(x)~="number" or type(y)~="number"
+        -- A ready dungeon payout needs the exact outdoor recipient. It is
+        -- passive, and a remote detour requires dungeon planning opt-in.
+        if outdoorDungeon and (not dungeon and target~=map or type(x)~="number" or type(y)~="number"
             or not (x>=0 and x<=1 and y>=0 and y<=1)) then return end
         if id(target) and actor and area then
             return {quest=q,map=target,from=map,actor=actor,area=area,x=x,y=y}

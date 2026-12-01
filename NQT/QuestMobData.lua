@@ -11050,9 +11050,9 @@ AT.ObservedQuestCorpseSources={
  -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
  -- https://www.wowhead.com/forever/item=9472/hexxs-key
  [2994]={[9472]={7995}},
- [983]={[5385]={2231,2234}},
- [1001]={[5412]={2185}},
- [1002]={[5413]={2069,2070}},
+ [983]={[5385]={2231,2234,2232,2233,2235,2236}}, -- exact 71139 native crawler item associations
+ [1001]={[5412]={2185,2187}}, -- exact 71139 native thresher item association
+ [1002]={[5413]={2069,2070,2071,2175,2237}}, -- exact 71139 native Moonstalker item associations
  [1008]={[5490]={3712,3713,3715,3717}},
  [1023]={[5463]={3737}},
  [1051]={[5538]={3984}},

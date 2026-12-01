@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.699 - 2026-12-01
+
+- Show verified outdoor dungeon hand-in destinations before arrival when dungeon planning is on.
+- Repair nine missing objective results, three wrong routes and five returns for Lazy Peons in Durotar.
+- Add eight missing Darkshore Buzzbox mob portraits and macro targets without inferring drop rates.
+
 ## 1.5.698 - 2026-12-01
 
 - Show a verified nearby outdoor turn-in in Journey even when dungeon planning is off.

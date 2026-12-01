@@ -1043,12 +1043,35 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
     end
     local currentPOIs
+    local remoteReady={}
     local function capturePOIs(map,p)
         local list=safe(Q and Q.GetQuestsOnMap,map)
-        if map==currentMap then currentPOIs=list end
+        if map==currentMap then currentPOIs=list
+        elseif p.kind=="zone" and type(list)=="table" then
+            -- Keep only genuine ready POIs for held quests with a bundled
+            -- modern endpoint reference. Do not store other maps' offer lists.
+            for _,v in ipairs(list) do
+                local q=field(v,"questID")
+                if positive(q) and field(v,"isQuestStart")==false and field(v,"inProgress")==false
+                    and validPoint(field(v,"x"),field(v,"y"))
+                    and ((AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[q])
+                     or (AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[q]))
+                    and safe(Q and Q.IsOnQuest,q)==true then
+                    local entry=remoteReady[q]
+                    if not entry then remoteReady[q]={map=map,list={v}}
+                    elseif entry.map~=map then entry.conflicting=true
+                    else entry.list[#entry.list+1]=v end
+                end
+            end
+        end
         pinStarts(list,p,false,map)
     end
     local function capturedPOIs(map) if map==currentMap then return currentPOIs end end
+    local function capturedReadyPOIs(map,q)
+        if map==currentMap then return currentPOIs end
+        local e=remoteReady[q]
+        if e and not e.conflicting and e.map==map then return e.list end
+    end
     local handoffPOIs={capturedPOIs=capturedPOIs}
     for map,p in pairs(zones) do
         capturePOIs(map,p)
@@ -1782,7 +1805,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
-        retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,capturedPOIs=capturedPOIs,
+        retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity}
 end
 
@@ -2563,7 +2586,7 @@ end
 -- supply the chart of their independently verified offer; it may differ
 -- from both the ranked area and the catalog's original giver location.
 local function noRankedPOIs() end
-function AT.GetLevelGuideReadyHandoff(q,origin,snapshot)
+function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart)
     if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in"
         or not positive(origin) or safe(IsInInstance)==true then return end
     if q.journeyDialogActor then
@@ -2575,7 +2598,11 @@ function AT.GetLevelGuideReadyHandoff(q,origin,snapshot)
     -- A handoff needs a verified recipient and outdoor chart, never the
     -- previous objective zone or a generic waypoint. Consume only POIs
     -- already read by the census, not another map or walking search.
-    local m,x,y,exact,recipient=readyJourneyReference(q.id,origin,snapshot and snapshot.capturedPOIs or noRankedPOIs)
+    local lookup=snapshot and snapshot.capturedPOIs or noRankedPOIs
+    if includeReadyChart and snapshot and snapshot.capturedReadyPOIs then
+        lookup=function(map) return snapshot.capturedReadyPOIs(map,q.id) end
+    end
+    local m,x,y,exact,recipient=readyJourneyReference(q.id,origin,lookup)
     if not (positive(m) and outdoor(m)==m and validName(recipient)) then return end
     if exact and validPoint(x,y) then return m,recipient,x,y end
     -- An independently verified stationary recipient can give a chart

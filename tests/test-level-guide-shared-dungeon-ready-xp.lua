@@ -337,7 +337,24 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
  end
  click(f.bestAreas)
  assert(select(2,buckets())==0,"credit cannot bypass explicit Dungeon opt-out")
- go("Journey");click(f.dungeon);click(f.bestAreas)
+ go("Journey");click(f.dungeon)
+ if not useDialog then
+  map=1432;event("ZONE_CHANGED_NEW_AREA")
+  assert(f.dungeon.caption:GetText()=="Dungeons: on" and f.heldHandoff
+      and f.heldHandoff.quest.id==q and f.heldHandoff.map==recipientMap
+      and f.mapNext:IsShown() and not f.trackNext:IsShown(),
+   "verified outdoor Doan return is missing before arrival even with dungeon planning on")
+  click(f.mapNext)
+  assert(openToMap==recipientMap and pin==own and native==224 and writes==0
+      and AT.char.levelGuideBatchPilotRecords==nil)
+  openToMap=nil;requests=false
+  offers[recipientMap]=nil;event("QUEST_LOG_UPDATE",q)
+  assert(not f.heldHandoff,"an uncorroborated transfer may not produce a remote dungeon payout")
+  local source=assert(AT.ForeverSupplementalTurnInReferences[q][1])
+  offers[recipientMap]={{questID=q,isQuestStart=false,inProgress=false,mapID=recipientMap,x=source[2],y=source[3]}}
+  map=recipientMap;event("ZONE_CHANGED_NEW_AREA")
+ end
+ click(f.bestAreas)
  assert(select(2,buckets())==1)
  held={};flags[q]=true;dialogQuest=nil;event("QUEST_TURNED_IN",q)
  assert(select(2,buckets())==0 and pin==own and native==224 and writes==0)
