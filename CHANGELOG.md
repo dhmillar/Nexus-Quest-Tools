@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.801 - 2026-12-01
+
+- Add five verified Horde walking directions for two Durotar quests.
+- Restore five verified quest-source links for Mark of Quality, Haze of Evil, and Shizzle's Flyer.
+
 ## 1.5.800 - 2026-12-01
 
 - Add 22 verified Alliance walking directions in Elwynn and Westfall.
