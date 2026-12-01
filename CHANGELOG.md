@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.790 - 2026-12-01
+
+- Add 20 verified Horde walking directions for three Hinterlands quest objectives.
+- Refresh Best Areas when a confirmed hand-in unlocks the next quest.
+- Add exact quest-item prompts for Break Their Chains and The Pariah's Instructions.
+
 ## 1.5.789 - 2026-12-01
 
 - Add eight verified manual map-pin walking directions in Desolace.

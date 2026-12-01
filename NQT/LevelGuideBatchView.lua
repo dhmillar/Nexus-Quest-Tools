@@ -1393,7 +1393,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     seen[q]=true
                     local index=read(Q.GetLogIndexForQuestID,q)
                     local row=id(index) and read(Q.GetInfo,index)
-                    if type(row)=="table" and id(row.questID) and row.questID==q and ordinary(row.isComplete) then
+                    local exact=type(row)=="table" and id(row.questID) and row.questID==q
+                    if not exact and quest.held and quest.status=="Turn in" and not quest.journeyActiveRepeat
+                        and owner and characterKey()==owner and not (w.result.completed and w.result.completed[q]==true)
+                        and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==true
+                        and read(Q.IsRepeatableQuest,q)~=true then
+                        -- A completed predecessor may unlock an offer
+                        -- before the queued turn-in event updates the UI.
+                        return true
+                    end
+                    if exact and ordinary(row.isComplete) then
                         if accepted and ordinary(row.isHeader) and row.isHeader~=true
                             and read(Q.IsQuestDisabledForSession,q)~=true then return true end
                         if quest.status=="Turn in" and (row.isComplete==false or row.isComplete==0) then

@@ -129,6 +129,7 @@ local witnessedEncounterUses={
     [3528]={10662,382655,10465,12346,"Use the Egg of Hakkar in the Sanctum of the Fallen God"},
     [272]={15885,380044,15883,19720,"Combine both pendant halves at the Shrine of Remulos",15882},
     [94888]={nil,469299,265821,1277271,"Use the Twilight Cage Key on a Twilight Cage in Twilight's Shroud",nil,"monster",272737,"farholde scouts rescued"},
+    [94748]={nil,469111,265821,1277271,"Use the Twilight Cage Key to free Rog'mar scouts in Twilight's Shroud",nil,"monster",272737,"rog'mar scout rescued"},
 }
 local function witnessedEncounterHint(qid,item,objective)
     local r=pos(qid) and witnessedEncounterUses[qid]
@@ -459,7 +460,7 @@ local function worldObjectAcquisitionHint(qid,item,objective)
     return action[3]
 end
 function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
-    if qid==3528 or qid==272 or qid==94888 then return witnessedEncounterHint(qid,item,objective) end
+    if qid==3528 or qid==272 or qid==94888 or qid==94748 then return witnessedEncounterHint(qid,item,objective) end
     local objectAction=worldObjectAcquisitionHint(qid,item,objective)
     if objectAction then return objectAction end
     -- Native Ley of the Land: this collection is performed with the supplied wand.

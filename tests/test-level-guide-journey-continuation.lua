@@ -344,6 +344,60 @@ event("QUEST_ACCEPTED",NEXT)
 assert(j.nextQuest==NEXT and j.nextStatus=="objectives" and not row(AFTER).info.actionable)
 held[1].isComplete=1;event("QUEST_LOG_UPDATE")
 assert(j.nextQuest==NEXT and j.nextStatus=="turn_in")
+
+;(function()
+ local original=C_QuestLog.IsQuestFlaggedCompleted
+ local originalIndex=C_QuestLog.GetLogIndexForQuestID
+ C_QuestLog.GetLogIndexForQuestID=function(q)for i,r in ipairs(held)do if r.questID==q then return i end end end
+ held={};offers[FAR]={rowlandOffer(AFTER)}
+ local function hasFollowup()
+  for _,r in ipairs(j.areaPicker.rows)do
+   if r:IsShown() and r.item and r.item.id=="zone:"..FAR then
+    for _,step in ipairs(r.item.rows or {})do
+     if step.id==AFTER and step.action=="pick_up" and step.actionable then return true end
+    end
+   end
+  end
+  return false
+ end
+ local before=mapQueries
+ C_QuestLog.IsQuestFlaggedCompleted=function()return nil end
+ button(j.bestAreas)
+ assert(not hasFollowup() and mapQueries==before,"cold absence is not a turn-in or permission for a follow-up")
+ j:ShowJourney()
+ C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+ button(j.bestAreas)
+ assert(not hasFollowup() and mapQueries==before,"lost row without completed native history cannot unlock a follow-up")
+ j:ShowJourney()
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q==NEXT end
+ local onQuest,isRepeat= C_QuestLog.IsOnQuest,C_QuestLog.IsRepeatableQuest
+ C_QuestLog.IsOnQuest=function(q)if q==NEXT then return true end return onQuest(q) end
+ button(j.bestAreas)
+ assert(not hasFollowup() and mapQueries==before,"still-held native identity cannot count as fresh turn-in")
+ j:ShowJourney()
+ C_QuestLog.IsOnQuest=onQuest
+ C_QuestLog.IsRepeatableQuest=function(q)if q==NEXT then return true end return isRepeat and isRepeat(q) end
+ button(j.bestAreas)
+ assert(not hasFollowup() and mapQueries==before,"historical completion of a repeatable must not trigger a census")
+ j:ShowJourney()
+ C_QuestLog.IsRepeatableQuest=isRepeat
+ local prior=w.result.completed[NEXT];w.result.completed[NEXT]=true
+ button(j.bestAreas)
+ assert(not hasFollowup() and mapQueries==before,"already-known history is not a new turn-in")
+ j:ShowJourney()
+ w.result.completed[NEXT]=prior
+ button(j.bestAreas)
+ assert(hasFollowup() and mapQueries==before+49,
+  "Best Areas lost the freshly unlocked exact Farholde follow-up after its predecessor's native turn-in")
+ assert(saved()==context or saved().batch==context.batch);noWrites()
+ j:ShowJourney();button(j.bestAreas)
+ assert(hasFollowup() and mapQueries==before+49,"stable follow-up must not repeatedly requery map census")
+ print("PASS exact Farholde native turn-in unlocks live follow-up in Best Areas before delayed quest event")
+ j:ShowJourney()
+ C_QuestLog.IsQuestFlaggedCompleted,C_QuestLog.GetLogIndexForQuestID=original,originalIndex
+ offers[FAR]={}
+end)()
+
 held={};event("QUEST_TURNED_IN",NEXT)
 assert(not j.nextQuest and row(NEXT).info.status=="turned_in" and not row(AFTER).info.actionable,
  "recorded follow-up without a genuine current offer must still not be an actionable pickup")
