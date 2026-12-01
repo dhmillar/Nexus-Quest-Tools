@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.802 - 2026-12-01
+
+- Add two verified Horde walking directions for The Disruption Ends in the Barrens.
+- Restore 12 verified quest-source links in Mulgore, Badlands, and Burning Steppes.
+
 ## 1.5.801 - 2026-12-01
 
 - Add five verified Horde walking directions for two Durotar quests.
