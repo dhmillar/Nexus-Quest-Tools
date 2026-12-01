@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.730 - 2026-12-01
+
+- Open exact post-dungeon quest details under the verified outdoor turn-in in Best Areas.
+- Restore 26 Wetlands native waypoints and the missing Dark Iron War hand-in to Motley Garmason.
+- Show where to burn each of the three Highvale documents in Lines of Communication.
+
 ## 1.5.729 - 2026-12-01
 
 - Open exact quest details from Best Areas when a verified turn-in is in a different zone from its objectives.

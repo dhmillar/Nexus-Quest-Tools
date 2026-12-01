@@ -221,49 +221,16 @@ end
 -- Exact native #1654 needs the Deadmines lumber, Shadowfang hammer,
 -- and its remaining materials before one outdoor reward can be paid.
 local multiDungeonPayout={[1654]=true}
-local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
-    local build=AT.BuildJourneyRecommendations
-    if type(build)~="function" or not w.result or not id(w.result.level) then return {} end
-    local capped=w.result.level>=60
-    if capped and not heldAtCap then return {} end
-    local grayOnly=not capped and heldAtCap=="held"
-    local heldOnly=capped or grayOnly
-    local currentMap,currentPlace=location(w.result)
-    local slots=questlogSlots(C_QuestLog,w.result)
-    local places=w.result.places or {}
-    local areas,placesByID={},{}
-    for _,p in ipairs(places) do placesByID[p.id]=p end
-    local localArea=placesByID[currentPlace]
-    local localTurnIns=localArea and localArea.kind=="zone" and localArea.map==currentMap
-        and w.result.readyTurnInsHere
-    local remoteTurnIns=w.result.readyTurnInsElsewhere or {}
+local function sharedDungeonReady(result,currentMap,onlyQuest)
+    local places=result and result.places or {}
     local sharedReady={}
-    local sampled,originX,originY,worldWidth,worldHeight
-    local function valid(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=1 end
-    local function nearbyTurnIn(q,place)
-        if place~=localArea or place.kind~="zone" or place.map~=currentMap or read(IsInInstance)~=false then return end
-        local chart,actor,x,y=read(AT.GetLevelGuideReadyHandoff,q,currentMap,w.result)
-        if chart~=currentMap or not safeTitle(actor) or not (valid(x) and valid(y)) then return end
-        if not sampled then
-            sampled=true
-            local p=read(C_Map and C_Map.GetPlayerMapPosition,currentMap,"player")
-            originX,originY=read(function()if p then return p:GetXY() end end)
-            worldWidth,worldHeight=read(C_Map and C_Map.GetMapWorldSize,currentMap)
-        end
-        if valid(originX) and valid(originY)
-            and type(worldWidth)=="number" and worldWidth>0 and worldWidth<1000000
-            and type(worldHeight)=="number" and worldHeight>0 and worldHeight<1000000 then
-            local yards=math.sqrt(((x-originX)*worldWidth)^2+((y-originY)*worldHeight)^2)
-            return {questID=q.id,map=chart,verified=true,yards=yards}
-        end
-    end
-    if dungeons and localArea and localArea.kind=="zone" and localArea.map==currentMap
+    if id(currentMap)
         and read(IsInInstance)==false then
         local seen={}
         for _,p in ipairs(places) do
             if p.kind=="dungeon" and id(p.map) then
                 for _,q in ipairs(p.quests or {}) do
-                    if id(q.id) and q.fits and q.confirmed and q.held and q.status=="Turn in" and not q.lowXP
+                    if (not onlyQuest or q.id==onlyQuest) and id(q.id) and q.fits and q.confirmed and q.held and q.status=="Turn in" and not q.lowXP
                         and id(q.exactXP) and q.journeyTurnInMap==currentMap then
                         local actor=safeTitle(q.journeyTurnInActor or q.journeyDialogActor)
                         if actor then
@@ -281,13 +248,56 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
         for qid,evidence in pairs(seen) do
             if evidence.duplicate and not evidence.conflict then
                 local memberships=read(AT.ForeverDungeonsForQuest,qid)
-                local state=facts(qid,{q=evidence.quest,place=evidence.place},w.result,false)
+                local state=facts(qid,{q=evidence.quest,place=evidence.place},result,false)
                 if type(memberships)=="table" and #memberships>1 and state.held==true
                     and state.ready==true and state.turnedIn==false and state.eligible~=false
                     and read(C_QuestLog and C_QuestLog.IsQuestTrivial,qid)==false then
                     sharedReady[qid]=evidence.quest
                 end
             end
+        end
+    end
+    return sharedReady
+end
+function AT.GetLevelGuideSharedReadyRecipient(result,chart,quest)
+    local map=location(result)
+    if map==chart and id(quest) then return sharedDungeonReady(result,map,quest)[quest] end
+end
+local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
+    local build=AT.BuildJourneyRecommendations
+    if type(build)~="function" or not w.result or not id(w.result.level) then return {} end
+    local capped=w.result.level>=60
+    if capped and not heldAtCap then return {} end
+    local grayOnly=not capped and heldAtCap=="held"
+    local heldOnly=capped or grayOnly
+    local currentMap,currentPlace=location(w.result)
+    local slots=questlogSlots(C_QuestLog,w.result)
+    local places=w.result.places or {}
+    local areas,placesByID={},{}
+    for _,p in ipairs(places) do placesByID[p.id]=p end
+    local localArea=placesByID[currentPlace]
+    local localTurnIns=localArea and localArea.kind=="zone" and localArea.map==currentMap
+        and w.result.readyTurnInsHere
+    local remoteTurnIns=w.result.readyTurnInsElsewhere or {}
+    local sharedReady=dungeons and localArea and localArea.kind=="zone" and localArea.map==currentMap
+        and sharedDungeonReady(w.result,currentMap) or {}
+    local sampled,originX,originY,worldWidth,worldHeight
+    local function valid(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=1 end
+    local function nearbyTurnIn(q,place)
+        if place~=localArea or place.kind~="zone" or place.map~=currentMap or read(IsInInstance)~=false then return end
+        local chart,actor,x,y=read(AT.GetLevelGuideReadyHandoff,q,currentMap,w.result)
+        if chart~=currentMap or not safeTitle(actor) or not (valid(x) and valid(y)) then return end
+        if not sampled then
+            sampled=true
+            local p=read(C_Map and C_Map.GetPlayerMapPosition,currentMap,"player")
+            originX,originY=read(function()if p then return p:GetXY() end end)
+            worldWidth,worldHeight=read(C_Map and C_Map.GetMapWorldSize,currentMap)
+        end
+        if valid(originX) and valid(originY)
+            and type(worldWidth)=="number" and worldWidth>0 and worldWidth<1000000
+            and type(worldHeight)=="number" and worldHeight>0 and worldHeight<1000000 then
+            local yards=math.sqrt(((x-originX)*worldWidth)^2+((y-originY)*worldHeight)^2)
+            return {questID=q.id,map=chart,verified=true,yards=yards}
         end
     end
     for _,place in ipairs(places) do

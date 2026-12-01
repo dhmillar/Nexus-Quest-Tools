@@ -2381,7 +2381,8 @@ local function selectGuideQuest(w,q)
         local recipientChart=previous and previous.id==q.id and previous.place==w.selection
             and previous.owner==AT.char and previous.guid==safe(UnitGUID,"player") and previous.recipientChart
         w.browseQuest={id=q.id,place=w.selection,owner=AT.char,guid=safe(UnitGUID,"player"),
-            held=q.held==true,confirmed=q.confirmed==true,recipientChart=recipientChart}
+            held=q.held==true,confirmed=q.confirmed==true,recipientChart=recipientChart,
+            recipientActor=recipientChart and previous.recipientActor}
     end
 end
 local function sameWaypoint(giver)
@@ -3490,8 +3491,14 @@ end
 local function rankedRecipientDetail(result,choice)
     local map=choice and choice.recipientChart
     local payout=choice and remoteOutdoorPayout[choice.id]
-    if not (payout and payout[2]==map and choice.place=="zone:"..map
+    if not (positive(map) and choice.place=="zone:"..map
         and choice.owner==AT.char and validName(choice.guid) and choice.guid==safe(UnitGUID,"player")) then return end
+    if choice.recipientActor then
+        local q=safe(AT.GetLevelGuideSharedReadyRecipient,result,map,choice.id)
+        if q and (q.journeyTurnInActor or q.journeyDialogActor)==choice.recipientActor then return q end
+        return
+    end
+    if not (payout and payout[2]==map) then return end
     local q=(result.readyTurnInsElsewhere or {})[choice.id] or (result.readyTurnInsHere or {})[choice.id]
     if q and q.held and q.confirmed and q.status=="Turn in" and not q.journeyFailed and not q.journeyUnavailable
         and (q.journeyRankedReadyMap==map or q.journeyTurnInMap==map) then return q end
@@ -4330,6 +4337,10 @@ local function buildWindow()
                 held=quest.held==true,confirmed=true,inspectHeld=quest.held==true}
             if quest.status=="Turn in" and quest.journeyRankedReadyMap==place.map and remoteOutdoorPayout[quest.id] then
                 w.browseQuest.recipientChart=place.map
+            elseif place.kind=="zone" and quest.status=="Turn in" and quest.journeyTurnInMap==place.map then
+                local native=safe(AT.GetLevelGuideSharedReadyRecipient,w.result,place.map,quest.id)
+                local actor=native and (native.journeyTurnInActor or native.journeyDialogActor)
+                if validName(actor) then w.browseQuest.recipientChart,w.browseQuest.recipientActor=place.map,actor end
             end
         end
         if w.layout then w.layout() end

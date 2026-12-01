@@ -193,7 +193,15 @@ local wp={uiMapID=m,position=onMap(tm,tx,ty)}
 C_Map.HasUserWaypoint=function()return true end
 C_Map.GetUserWaypoint=function()return wp end
 assert(AT.GetWalkingNavigationID()==-1)
-notRouted();assert(C_Map.GetUserWaypoint()==wp,"manual pin cleared")
+local signed=false
+for _,leg in ipairs((AT.NQTDB.NativeSurveyLegs[m] or {}).legs or {}) do
+ if leg.pinOnly and leg[1][4]==x and leg[1][5]==y and leg[2][4]==tx and leg[2][5]==ty then signed=true;break end
+end
+if signed then
+ local s,d,a,b,gx,gy=render()
+ assert(s=="routed" and d and math.abs(d-155.88341778439)<.015 and a>0 and b>0 and math.abs(gx-tx)<.001 and math.abs(gy-ty)<.001,"signed manual pin did not render its exact independent WALK route")
+else notRouted() end
+assert(C_Map.GetUserWaypoint()==wp,"manual pin cleared")
 AT.IsLevelGuideNativeWaypoint=function(p)return p~=nil end
 AT.GetLevelGuideRoutePoint=function()local U,V=norm(tm,tx,ty);return 303,tm,U,V,"Motley Garmason" end
 local nav,source=AT.GetWalkingNavigationID();assert(nav==303 and source=="guide")

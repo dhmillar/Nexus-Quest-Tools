@@ -7951,3 +7951,51 @@ for _,spec in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Great Outdoors campfire and boosted-rest criteria: "..owner)
 end
+
+do
+    local q,title=2995,"Lines of Communication"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local hint,target=AT.GetQuestObjectiveAcquisitionHint,AT.SetQuestMobTarget
+    local db={}
+    assert(loadfile("NQT/QuestMobs.lua"))("NQT",db)
+    AT.GetQuestObjectiveAcquisitionHint=db.GetQuestObjectiveAcquisitionHint
+    AT.SetQuestMobTarget=function()error("Burning documents is not a combat action") end
+    GetLocale=function()return "enUS" end
+    local specs={
+        {382531,144071,"Highvale Records","gameObject"},
+        {382532,144072,"Highvale Notes","object"},
+        {382533,144073,"Highvale Report","gameObject"},
+    }
+    local objectives={}
+    for _,s in ipairs(specs)do
+        objectives[#objectives+1]={type=s[4],objectiveID=s[1],objectID=s[2],text="Burn the "..s[3]..": 0/1",finished=false}
+    end
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return objectives end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs)do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    local location="at Quel'Danil Lodge in the Hinterlands"
+    local function has(index,text)return row.objectives[index].text:find(text,1,true)end
+    for i,s in ipairs(specs)do
+        assert(has(i,"Burn the "..s[3]..": 0/1"),"preserve native objective progress")
+        assert(has(i,"Burn the "..s[3].." "..location),"missing exact Quel'Danil Lodge action for "..s[3])
+    end
+    for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown,"no fabricated document NPC or macro") end
+    assert(not row.item.shown,"do not invent a quest item for the world-object action")
+    objectives[1].finished=true;objectives[1].text="Burn the Highvale Records: 1/1"
+    AT.RefreshQuestHUD();assert(not has(1,location) and has(2,location) and has(3,location))
+    objectives[2].objectID=144073;AT.RefreshQuestHUD();assert(not has(2,location),"another document cannot unlock a matching hint")
+    objectives[2].objectID=144072;objectives[2].objectiveID=382533;AT.RefreshQuestHUD();assert(not has(2,location))
+    objectives[2].objectiveID=nil;objectives[2].objectID=nil;AT.RefreshQuestHUD();assert(has(2,location),"exact cold caption works when object fields are unavailable")
+    objectives[2].type="monster";AT.RefreshQuestHUD();assert(not has(2,location))
+    objectives[2].type="object";objectives[2].finished=true;objectives[3].finished=true
+    AT.RefreshQuestHUD();assert(not has(2,location) and not has(3,location))
+    search.scripts.OnEscapePressed(search)
+    AT.GetQuestObjectiveAcquisitionHint,AT.SetQuestMobTarget=hint,target
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Lines of Communication document actions at Quel'Danil Lodge")
+end

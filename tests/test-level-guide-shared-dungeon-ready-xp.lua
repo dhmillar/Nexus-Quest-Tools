@@ -341,6 +341,17 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
  assert(openToMap==recipientMap and pin==own and native==224 and writes==0
     and AT.char.levelGuideBatchPilotRecords==nil)
  openToMap=nil;requests=false
+ click(target.browse)
+ assert(w.mode=="zones" and w.renderedPlaceID=="zone:"..recipientMap and w.selectedQuest==q,
+    "verified post-dungeon turn-in Browse missed explicit recipient detail #"..q)
+ assert(w.heroAction:GetText():find(who,1,true) and pin==own and writes==0)
+ click(w.mapButton);assert(openToMap==recipientMap)
+ openToMap=nil;requests=false
+ blocked[q]=true;click(w.mapButton)
+ assert(not openToMap and not w.selectedQuest,"disabled shared reward cannot reuse stale Browse map")
+ blocked[q]=nil;event("QUEST_LOG_UPDATE",q)
+ click(w.batchTab)
+ assert(f.areaPicker:IsShown() and ranked() and ranked().map:IsShown())
  -- XP accounting must not remove either actual dungeon membership from
  -- the ordinary Dungeons view. It is still the same exact held quest.
  click(w.tabs.dungeons)

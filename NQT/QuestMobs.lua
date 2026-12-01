@@ -233,7 +233,38 @@ local function campfireAcquisitionHint(qid,item,objective)
     if phase==2 then return "Sit beside "..fire end
     return "Stay by "..fire.." until Boosted Rest appears"
 end
+-- Verified 71139 world-object actions, not loot, NPC encounters, or items to cast.
+local observedObjectActions={
+    [2995]={
+        ["burn the highvale records"]={382531,144071,"Burn the Highvale Records at Quel'Danil Lodge in the Hinterlands"},
+        ["burn the highvale notes"]={382532,144072,"Burn the Highvale Notes at Quel'Danil Lodge in the Hinterlands"},
+        ["burn the highvale report"]={382533,144073,"Burn the Highvale Report at Quel'Danil Lodge in the Hinterlands"},
+    },
+}
+local function worldObjectAcquisitionHint(qid,item,objective)
+    local actions=pos(qid) and observedObjectActions[qid]
+    if not actions or not english() or not public(item,"nil") or not public(objective,"table")
+        or not public(objective.type,"string") or (objective.type~="gameObject" and objective.type~="object")
+        or not public(objective.finished,"boolean") or objective.finished then return end
+    local label=cleanObjective(objective.text)
+    local action=label and actions[label:gsub("[%.!]+$","")]
+    if not action then return end
+    for _,k in ipairs({"objectiveID","objectiveId"}) do
+        local v=objective[k]
+        if not public(v,"nil") and (not pos(v) or v~=action[1]) then return end
+    end
+    for _,k in ipairs({"objectID","objectId","gameObjectID","gameObjectId"}) do
+        local v=objective[k]
+        if not public(v,"nil") and (not pos(v) or v~=action[2]) then return end
+    end
+    for _,k in ipairs({"itemID","itemId","npcID","creatureID","monsterID"}) do
+        if not public(objective[k],"nil") then return end
+    end
+    return action[3]
+end
 function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
+    local objectAction=worldObjectAcquisitionHint(qid,item,objective)
+    if objectAction then return objectAction end
     local campfire=campfireAcquisitionHint(qid,item,objective)
     if campfire then return campfire end
     local placement=pos(qid) and observedAreaPlacements[qid]
