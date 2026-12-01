@@ -5966,3 +5966,43 @@ do
     AT.RefreshQuestHUD()
     print("PASS Exact Goblin Tome and Research Notes show witnessed sources without corpse or drop rate")
 end
+
+do
+    local old, orig, locale, prior = entries[5], C_QuestLog.GetQuestObjectives, GetLocale, dest[93739]
+    local keys={ "GetQuestObjectiveNPC", "GetQuestMobDisplayID", "GetQuestKillMobName", "GetQuestCombatSources", "NQTDB", "SetQuestMobTarget" }
+    local saved, s = {}, {}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",s) end
+    for _,k in ipairs(keys) do saved[k],AT[k]=AT[k],s[k] end
+    AT.SetQuestMobTarget=function() error("Nazgrel instructions must not configure a combat macro") end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[93739]={questID=93739,title="Exploring the Horde"},1
+    local o={type="monster",text="Obtain Instructions from Nazgrel: 0/1",finished=false}
+    C_QuestLog.GetQuestObjectives=function(id) if id==93739 then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs) do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText("93739")
+    local row=assert(find("Exploring the Horde"))
+    local icon,hit=row.objectiveMobIcons[1],row.objectiveMobHits[1]
+    assert(icon and icon.shown and icon.npcID==3230 and icon.displayID==1872,
+        "missing pinned 71139 Nazgrel dialogue portrait")
+    assert(hit and hit.shown and hit.npcObjective==1 and hit.objectiveAction=="exact")
+    icon.scripts.OnClick(icon,"LeftButton")
+    o.objectiveID,o.npcID=467266,3230
+    assert(s.GetQuestObjectiveNPC(93739,o,o.text)=="Nazgrel")
+    assert(not s.GetQuestKillMobName(93739,o,o.text) and not s.GetQuestCombatSources(93739,o,o.text))
+    o.npcID=3231
+    assert(not s.GetQuestObjectiveNPC(93739,o,o.text),"contradictory NPC must not resolve")
+    assert(not s.GetQuestObjectiveNPC(93737,o,o.text),"Alliance sibling must not inherit Nazgrel")
+    assert(s.GetQuestObjectiveNPC(93739,{type="talkTo"},"Speak with Vol'jin: 0/1")=="Vol'jin")
+    assert(s.GetQuestObjectiveNPC(93739,{type="talkTo"},"Speak with Cairne Bloodhoof: 0/1")=="Cairne Bloodhoof")
+    o.npcID=nil
+    o.finished=true
+    AT.RefreshQuestHUD()
+    assert(not icon.shown and not hit.shown)
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys) do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[93739]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS Nazgrel exact dialogue portrait, no combat macro and completion guard")
+end

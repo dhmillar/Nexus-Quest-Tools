@@ -103,7 +103,7 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
         xp=xp,xpConfidence=xpConfirmed and "verified" or xp>0 and "estimate" or "none",work=work,effort=effort,reward=reward,
         kindOfWork=text(action=="objective" and q.remainingKind) or text(q.kind),offerPlaceName=action=="pick_up" and text(q.offerPlaceName) or nil,
         dungeonXP=p.kind=="dungeon" and action=="objective"
-          and (q.dungeonXP=="split" or q.dungeonXP=="unknown") and q.dungeonXP or nil,
+          and (q.dungeonXP=="split" or q.dungeonXP=="unknown" or q.dungeonXP=="mixed") and q.dungeonXP or nil,
         priority=priority[action] or 0,score=rank,route=allowed and r or nil,requiresRevalidation=allowed and true or false}
       local old=rowsByQuest[q.id]
       if action~="complete" and (not old or choosePlace(entry,old)) then rowsByQuest[q.id]=entry end

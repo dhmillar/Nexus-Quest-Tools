@@ -1034,3 +1034,65 @@ held={};event("QUEST_TURNED_IN",ID)
 assert(not find(ID) and not ui.selectedQuest and pin==keptPin and writes==0)
 UnitFactionGroup=function()return "Alliance" end
 print("PASS exact Horde #97185 names the spawned Scholomance hand-in without an outdoor pickup map or guessed location")
+
+
+-- A real Stratholme objective is not a separately earned full reward.
+do
+ AT.ToggleLevelGuide();AT.char={}
+ local ID,COMP,STRAT,EPL=84330,5305,51104,1423
+ guid,map,level="Player-123-6861",EPL,59
+ maps[EPL]={name="Eastern Plaguelands",mapType=3}
+ maps[STRAT]={name="Stratholme",mapType=4}
+ C_Map.GetMapChildrenInfo=function(i,k) if i==1415 and k==4 then return {{name="Stratholme",mapID=STRAT}} end end
+ C_QuestLog.GetQuestUiMapID=function()return nil end
+ C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+ rewards[ID],rewards[COMP],trivial[ID],trivial[COMP]=6900,3200,false,false
+ held={{questID=ID,title="A Wee Bit O' Necromancy",level=60,isComplete=false},
+       {questID=COMP,title="Sweet Serenity",level=60,isComplete=false}}
+ local function ob(item,n,name) return {type="item",itemID=item,numRequired=1,numFulfilled=n,finished=n==1,text=name..": "..n.."/1"} end
+ objectives[ID]={ob(227690,0,"Necrotic Runestone"),ob(227687,0,"Orthas' Favorite Gold Tooth")}
+ objectives[COMP]={ob(13351,0,"Crimson Hammersmith's Apron")}
+ offers={}
+ local kept={uiMapID=EPL,position={GetXY=function()return .53,.55 end}}
+ pin,native=kept,OPENED
+ AT.ToggleLevelGuide();flush()
+ local ui=assert(env.NQTLevelGuide)
+ local f=ui.batchView
+ local function click(b)assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush()end
+ local function event(e,id)assert(ui.events[e]);ui.scripts.OnEvent(ui,e,id);flush()end
+ click(ui.batchTab)
+ if f.dungeon.caption:GetText()=="Dungeons: off" then click(f.dungeon) end
+ click(f.bestAreas)
+ local function dungeon()
+  for _,r in ipairs(f.areaPicker.rows)do if r:IsShown() and r.item and r.item.kind=="dungeon" and r.item.name=="Stratholme" then return r end end
+ end
+ local function tab(name)
+  for _,r in ipairs(frames)do if r.parent==f.areaPicker and r.caption and r.caption:GetText()==name and r:IsShown() then click(r);return end end
+  error("missing forecast control "..name)
+ end
+ local function ranked(id)
+  for _,r in ipairs(f.areaPicker.rows)do if r:IsShown() and r.item and r.item.id==id then return r end end
+ end
+ local function amount(x,n,d)
+  assert(x and x.item.verified==n and x.item.deferredDungeonXP==d,("Stratholme amount: expected %s/%s observed %s/%s"):format(n,d,tostring(x and x.item.verified),tostring(x and x.item.deferredDungeonXP)))
+ end
+ local area=dungeon();amount(area,3200,1)
+ click(area.preview)
+ assert(ranked(ID) and ranked(ID).chart==STRAT and ranked(ID).item.dungeonXP=="mixed")
+ objectives[ID][1]=ob(227690,1,"Necrotic Runestone")
+ event("QUEST_LOG_UPDATE")
+ assert(ranked(ID) and ranked(ID).chart==EPL and ranked(ID).item.dungeonXP=="mixed")
+ tab("All areas");amount(dungeon(),3200,1)
+ objectives[ID][2]=ob(227687,1,"Orthas' Favorite Gold Tooth")
+ local ref=assert(AT.ForeverSupplementalTurnInReferences[ID][1])
+ offers[EPL]={{questID=ID,mapID=EPL,x=ref[2],y=ref[3],isQuestStart=false,inProgress=false}}
+ held[1].isComplete=1
+ event("QUEST_LOG_UPDATE")
+ area=dungeon();amount(area,10100,0)
+ click(area.preview)
+ assert(ranked(ID) and ranked(ID).chart==EPL and ranked(ID).item.action=="turn_in")
+ held={held[2]};event("QUEST_TURNED_IN",ID)
+ assert(not ranked(ID) and pin==kept and native==OPENED and writes==0)
+ tab("All areas");amount(dungeon(),3200,0)
+ print("PASS mixed Stratholme objective does not credit outside XP prematurely and the native ready payout stays actionable")
+end

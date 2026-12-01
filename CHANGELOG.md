@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.686 - 2026-12-01
+
+- Restore 13 missing Centaur Bounty objective paths and 13 verified returns to Felgur Twocuts in Desolace.
+- Do not count the full XP for verified mixed dungeon/outdoor quests while only the dungeon objective is underway; keep both maps and native-ready payout accessible.
+- Add a verified Nazgrel dialogue portrait for his exact Exploring the Horde objective.
+
 ## 1.5.685 - 2026-12-01
 
 - Restore four missing verified Alliance approaches for Barbecued Buzzard Wings in Badlands.

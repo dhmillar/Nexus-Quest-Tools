@@ -299,7 +299,10 @@ local function bestAreas(w,dungeons,onlyArea,excluded)
                             for k,v in pairs(q) do row[k]=v end
                             if held then row.status=observed.ready and "Turn in" or "In log" end
                             local split=q.journeySplitDungeonProgress
-                            if place.kind=="dungeon" and row.status=="In log" and split~=nil then
+                            if place.kind=="dungeon" and row.status=="In log" and read(AT.IsLevelGuideMixedDungeonQuest,q.id)==true then
+                                row.exactXP,row.estimatedXP,row.potential=nil,nil,0
+                                row.dungeonXP="mixed"
+                            elseif place.kind=="dungeon" and row.status=="In log" and split~=nil then
                                 if split and split[place.id]==false then return end
                                 if not split or split.pending~=1 then
                                     -- A payout is not independently earned in
@@ -1534,6 +1537,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         or item.blockedReason=="capacity_unknown" and " | Quest-log space unknown"
                         or not item.actionable and " | Cannot verify action" or ""
                     local xp=item.dungeonXP=="split" and " | XP requires both dungeons"
+                        or item.dungeonXP=="mixed" and " | XP requires work outside this dungeon"
                         or item.dungeonXP=="unknown" and " | Dungeon progress unverified"
                         or item.xpConfidence=="verified" and (" | %d XP"):format(item.xp)
                         or item.xpConfidence=="estimate" and (" | %d estimated XP"):format(item.xp)
@@ -1555,7 +1559,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end
                     if item.estimated>0 then detail[#detail+1]=("%d est. XP"):format(item.estimated) end
                     if item.unknownXP>0 then detail[#detail+1]=("%d XP unknown"):format(item.unknownXP) end
-                    if item.deferredDungeonXP>0 then detail[#detail+1]=("%d multi-dungeon"):format(item.deferredDungeonXP) end
+                    if item.deferredDungeonXP>0 then detail[#detail+1]=("%d rewards deferred"):format(item.deferredDungeonXP) end
                     local kinds={}
                     for _,kind in ipairs({"kill","collect","mixed","other"}) do
                         if item.mix[kind]>0 then kinds[#kinds+1]=item.mix[kind].." "..kind end

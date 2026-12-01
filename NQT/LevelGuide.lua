@@ -2352,6 +2352,7 @@ end
 -- Dungeon and outdoor objectives may share one quest. Confirm the exact item
 -- and progress before showing either chart, never from its row position.
 local mixedDungeonQuests={[97179]=true,[84330]=true}
+function AT.IsLevelGuideMixedDungeonQuest(q) return plain(q) and mixedDungeonQuests[q]==true end
 local function verifiedMixedItem(live,item,required,englishName)
     if type(live)~="table" then return end
     -- Blizzard's documented rows do not expose item IDs on all clients.

@@ -1,0 +1,2 @@
+# Exploring the Horde (#93739): exact Nazgrel dialogue
+The exact native text of objective #467266 identifies Nazgrel NPC #3230; same-build native model #1872 and two pinned gossip interactions corroborate identity. This is not a claimed quest-progress event. Actual Rank Quest verifies the click does not change the combat macro, existing Vol'jin/Cairne sources stay intact, false identity is rejected, and the completed step retires.
