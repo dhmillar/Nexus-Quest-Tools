@@ -572,3 +572,54 @@ do
  checkPlan(plan,kept)
  print("PASS verified Stormwind hand-in survives cold history, not repeatable/stale ready or confirmed turn-in")
 end
+
+-- #2937's accepted chart and its actual outdoor objective chart differ.
+do
+ AT.ToggleLevelGuide();AT.char={}
+ local SHADRA,PRIOR,DUROTAR,HINTERLANDS=2937,790,1411,1425
+ guid,map,level="Player-123-7211",DUROTAR,53
+ maps[DUROTAR]={name="Durotar",mapType=3};maps[1424]={name="Hillsbrad Foothills",mapType=3}
+ UnitFactionGroup=function()return "Horde" end
+ UnitRace=function()return "Troll","Troll",8 end
+ UnitClass=function()return "Hunter","HUNTER",3 end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=SHADRA end
+ C_QuestLog.GetAllCompletedQuestIDs=function()return {PRIOR} end
+ local hasPoint=false
+ C_QuestLog.GetQuestUiMapID=function(q)if q==SHADRA then return HINTERLANDS end end
+ C_QuestLog.GetNextWaypointForMap=function(q,m)
+  if q==SHADRA and m==HINTERLANDS and hasPoint then return .37,.72 end
+ end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ C_QuestLog.ReadyForTurnIn=function()return false end
+ local originalPin={uiMapID=DUROTAR,position={GetXY=function()return .27,.45 end}}
+ pin,native=originalPin,manual;held,offers,objectives={},{},{}
+ local s=assert(AT.GuidedBatchModel.Create(guid,"shadra-saved",DUROTAR,{PRIOR},false,"balanced"))
+ AT.char.levelGuideBatchPilotRecords={[guid]=assert(AT.GuidedBatchModel.Save(s))}
+ activeOffer,activeNPC,dialog=false,nil,nil
+ open()
+ if j.resume:IsShown() then button(j.resume) end
+ local plan=saved()
+ activeOffer,activeNPC,dialog=true,SHADRA,"Master Gadrin";event("GOSSIP_SHOW")
+ assert(j.nextQuest==SHADRA and j.nextStatus=="pick_up","verified Master Gadrin continuation is missing")
+ held={real(SHADRA,false)}
+ objectives[SHADRA]={{type="item",itemID=9324,numRequired=1,numFulfilled=0,finished=false,text="Shadra's Venom: 0/1"}}
+ activeOffer=false;event("QUEST_ACCEPTED",SHADRA)
+ map=1432;event("ZONE_CHANGED_NEW_AREA")
+ assert(not j.localHeldPreview,"unrelated intermediate chart must not adopt Shadra")
+ map=HINTERLANDS;event("ZONE_CHANGED_NEW_AREA")
+ assert(not j.localHeldPreview,"an authored zone without fresh local objective proof must not adopt Shadra")
+ hasPoint=true;objectives[SHADRA][1].itemID=6287;event("QUEST_LOG_UPDATE")
+ assert(not j.localHeldPreview,"only the exact venom objective can restore this action")
+ objectives[SHADRA][1].itemID=9324;event("QUEST_LOG_UPDATE")
+ assert(j.localHeldPreview and j.nextQuest==SHADRA and j.nextStatus=="objectives","verified accepted Shadra did not resume at her live Hinterlands objective")
+ assert(action():find("Shadra's Venom",1,true))
+ assert(j.mapNext:IsShown() and not j.trackNext:IsShown())
+ openToMap=nil;button(j.mapNext)
+ assert(openToMap==HINTERLANDS)
+ hasPoint=false;openToMap=nil;button(j.mapNext)
+ assert(not openToMap and not j.localHeldPreview)
+ checkPlan(plan,originalPin)
+ held={};event("QUEST_REMOVED",SHADRA);assert(not j.localHeldPreview)
+ checkPlan(plan,originalPin)
+ print("PASS exact Gadrin acceptance follows only the verified incomplete Shadra objective across charts, retaining the saved plan and waypoint")
+end

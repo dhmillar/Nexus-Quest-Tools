@@ -11136,6 +11136,8 @@ AT.ObservedQuestCorpseSources={
  [4292]={[11510]={9684}},
  [4301]={[11476]={9622}},
  -- Forever 1.60.1.71139: exact native gland links for the ordinary hive enemies, not the later Queen encounter.
+ -- Forever 1.60.1.71139: Old Grizzlegut is linked to the Feralas Ironfur Liver, not the two sibling ingredients.
+ [1452]={[6258]={5268,5272,5274,5352}},
  [4496]={[11837]={6555,6551,6552,6553,6554}},
  [4502]={[11829]={6520,6521}},
  [4503]={[11830]={9162,9163,9164},[11831]={9166,9167}},

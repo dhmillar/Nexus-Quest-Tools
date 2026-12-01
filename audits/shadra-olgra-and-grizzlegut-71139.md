@@ -1,0 +1,4 @@
+# Cross-chart Shadra, Olgra routes, and Old Grizzlegut
+Native #2937, Horde: witnessed Gadrin pickup in Durotar, exact native chart and unfinished #9324 objective in the Hinterlands. The continuation remains dormant on intermediate maps, does not override saved valid work, and never writes a waypoint or tracking. Exact positive, ambiguous, missing point and removal replays.
+Her Name Is Olgra #95774: 16 missing objective paths and one Mankrik #3432 return. Those 17 physical directions also restore 17 independent native pin calls, not 34 different routes. Authenticated dry reciprocal terrain, 11 ambiguous sites held, prior validated returns and pins unchanged.
+Rhapsody's Kalimdor Kocktail #1452: Old Grizzlegut #5352 is an exact pinned native source of Ironfur Liver #6258, native build 71139, objective #381435. Preserves three other Ironfur bears, Roc and Groddoc ingredients, existing portrait artwork and unreported odds.

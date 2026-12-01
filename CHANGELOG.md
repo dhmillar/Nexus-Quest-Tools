@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.721 - 2026-12-01
+
+- Keep Summoning Shadra in Journey after travel, resuming only at a verified active Hinterlands objective.
+- Restore 17 Horde walking paths for Her Name Is Olgra, usable for its objectives, Mankrik turn-in and exact native map pins.
+- Add the confirmed Old Grizzlegut portrait and macro target to Rhapsody's Kalimdor Kocktail.
+
 ## 1.5.720 - 2026-12-01
 
 - Keep the exact next step when you close the Level Guide to use a quest-starting item.

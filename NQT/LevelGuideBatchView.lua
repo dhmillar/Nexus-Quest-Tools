@@ -733,6 +733,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         elseif w:IsShown() and frame:IsShown() and frame.localOfferPreview
             and (not frame.areaPicker or not frame.areaPicker:IsShown()) and frame.nextQuest==qid and current and current.active and characterKey()==owner then
             acceptedLocal={id=qid,map=frame.localOfferPreview,batch=current.record.batch}
+            -- The exact Gadrin offer starts in Durotar but sends us to a
+            -- different outdoor objective. Never generalize from a title.
+            if qid==2937 and frame.localOfferPreview==1411 and frame.localOfferKind=="npc"
+                and frame.nextRecord and frame.nextRecord.journeyLiveOfferActor=="Master Gadrin"
+                and read(UnitFactionGroup,"player")=="Horde" then
+                acceptedLocal.objectiveMap=1425
+            end
         elseif pending and current and current.active and read(liveMap)==pending.map
             and characterKey()==pending.owner and AT.char==pending.character and current.record==pending.record
             and not current.record.skipped[qid] then
@@ -797,17 +804,43 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not a or not current then return end
         -- A verified ready departure can survive an intermediate chart
         -- without making that chart a new objective or accepting new proof.
-        if current.record.batch~=a.batch or id(map) and map~=a.map and not a.turnInMap then
+        if current.record.batch~=a.batch or id(map) and map~=a.map and not a.turnInMap and not a.objectiveMap then
             acceptedLocal=nil;return
         end
         if not id(map) or not snap or not snap.active or savedLocalStep(snap,by)
             or current.record.skipped[a.id] then return end
         return a,by[a.id]
     end
+    local function shadraObjectiveHere(a,map)
+        if a.id~=2937 or a.objectiveMap~=map or read(IsInInstance)~=false
+            or read(UnitFactionGroup,"player")~="Horde" then return false end
+        local Q=C_QuestLog
+        if read(Q and Q.IsOnQuest,a.id)~=true
+            or read(Q and Q.GetQuestUiMapID,a.id,false)~=map then return false end
+        local x,y=read(Q and Q.GetNextWaypointForMap,a.id,map)
+        if not (type(x)=="number" and x>0 and x<1 and type(y)=="number" and y>0 and y<1) then return false end
+        local rows=read(Q and Q.GetQuestObjectives,a.id)
+        local o=type(rows)=="table" and #rows==1 and rows[1]
+        if type(o)~="table" or not ordinary(o) or not ordinary(o.type) or o.type~="item"
+            or not ordinary(o.itemID) or not ordinary(o.itemId)
+            or not ordinary(o.numRequired) or not ordinary(o.numFulfilled) or not ordinary(o.finished)
+            or o.numRequired~=1 or o.numFulfilled~=0 or o.finished~=false then return false end
+        if o.itemID~=nil or o.itemId~=nil then
+            return (o.itemID==nil or o.itemID==9324) and (o.itemId==nil or o.itemId==9324)
+                and (o.itemID==9324 or o.itemId==9324)
+        end
+        local item=read(C_Item and C_Item.GetItemNameByID,9324)
+        local locale=read(GetLocale)
+        if not safeTitle(item) and (locale=="enUS" or locale=="enGB") then item="Shadra's Venom" end
+        local line=safeTitle(o.text)
+        local name,n,d
+        if line then name,n,d=line:match("^(.+):%s*(%d+)%s*/%s*(%d+)$") end
+        return safeTitle(item)~=nil and name==item and tonumber(n)==0 and tonumber(d)==1
+    end
     local function localAcceptedStep(map,by,snap)
         local a,source=scopedAcceptance(map,by,snap)
         local q=source and source.q
-        if not (a and map==a.map and source and source.localAction and q.confirmed and q.held and q.status=="In log") then return end
+        if not (a and source and source.localAction and (map==a.map or shadraObjectiveHere(a,map)) and q.confirmed and q.held and q.status=="In log") then return end
         local observed=facts(a.id,source,w.result,false)
         if observed.held==true and observed.ready==false and observed.turnedIn==false and observed.eligible~=false then
             a.turnInMap=nil
@@ -848,9 +881,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function localAcceptedHandoff(map,by,snap)
         local a,source=scopedAcceptance(map,by,snap)
-        if not a or map~=a.map and map~=a.turnInMap then return end
+        if not a or map~=a.map and map~=a.turnInMap and map~=a.objectiveMap then return end
         local transfer=verifiedHandoff(a.id,source,map)
-        if transfer and (map==a.map or transfer.map==a.turnInMap) then
+        if transfer and (map==a.map or map==a.objectiveMap or transfer.map==a.turnInMap) then
             -- The user already accepted this exact branch; this is not an
             -- automatic choice between unrelated ready quests. Map is passive.
             a.turnInMap=transfer.map
