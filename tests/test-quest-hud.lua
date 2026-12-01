@@ -10241,3 +10241,107 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Cuergo mast preparation, three pirate portraits, and no prep on mismatched or completed objectives: "..item)
 end
+
+for _,p in ipairs({
+    {95986,281052,471755,1,"King of the Wild Plains","Ombassa's Hide",{{"Ombassa",263315,4424}},{}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget","GetQuestLootPreparationHint","ForeverObservedQuestUses","ForeverProvidedQuestUses","ForeverInstructedQuestUses","ObservedQuestDrops","ClassicQuestDropReferences","NQTDB","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","EverlootDrops","ClassicQuestDropReferences"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local previousRates,previousClassic=AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=nil,nil
+    local oldItems,qty,spell=C_Item,1,1289490
+    local oldFaction,faction=UnitFactionGroup,"Alliance"
+    UnitFactionGroup=function()return faction end
+    local oldContainer,oldOnQuest=C_Container,C_QuestLog.IsOnQuest
+    C_Container=nil
+    C_QuestLog.IsOnQuest=function(id)if id==q then return true end if oldOnQuest then return oldOnQuest(id) end end
+    C_Item=setmetatable({GetItemCount=function(id) return id==271779 and qty or 0 end,
+        GetItemIconByID=function(id)if id==271779 then return 133 end end,
+        GetItemSpell=function(id) if id==271779 then return "Tallstrider Call",spell end end},{__index=oldItems or {}})
+    local priorGroup=IsInGroup;IsInGroup=function()return false end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    assert(row.item.shown and row.item.link=="item:271779","existing native-verified manual caller remains available")
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"preserve exact Ombassa portrait: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local previous={[95986]="Ombassa's Hide: 0/1"}
+    assert(row.objectives[1].text==(previous[q].."  |cff9bd6d4Use Tallstrider Call on the hill with the lions|r"),"keep the exact original label and rate")
+    local priorIDs,count={},0
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown then
+            assert(candidate.dropItem==item,"never cross-assign different quest items")
+            priorIDs[candidate.npcID]=true;count=count+1
+        end
+    end
+    for _,npc in ipairs(priorNames)do assert(priorIDs[npc],"preserve each prior actor") end
+    for _,icon in ipairs(row.objectiveMobIcons)do
+        if icon.shown then
+            icon.scripts.OnEnter(icon)
+            local hover
+            for _,candidate in ipairs(objs)do if candidate.owner==icon and candidate.portrait then hover=candidate end end
+            assert(hover and hover.shown and hover.instruction.text=="Click to set Auto Macro","portrait remains a target helper without any tooltip odds or action automation")
+            icon.scripts.OnLeave(icon)
+        end
+    end
+
+    assert(count==#priorNames+#specs,"preserve exactly the existing Ombassa source")
+    IsInGroup=function()return true end; AT.RefreshQuestHUD()
+    local partyPrevious={[95986]="Ombassa's Hide: 0/1"}
+    assert(row.objectives[1].text==(partyPrevious[q].."  |cff9bd6d4Use Tallstrider Call on the hill with the lions|r"),"keep original same-group label and rate")
+    IsInGroup=function()return false end
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==itemName..": 0/"..need.."  |cff9bd6d4Use Tallstrider Call on the hill with the lions|r","rates-off remains a plain label")
+    assert(not s.GetQuestLootPreparationHint(96105,item,{type="item",objectiveID=477630,itemID=item,finished=false}),"protect separate unwitnessed Horde variant")
+    qty=0;AT.RefreshQuestHUD()
+    assert(not row.item.shown and not row.objectives[1].text:find("Use Tallstrider Call",1,true),"neither existing manual item nor cue when absent")
+    qty,spell=1,999;AT.RefreshQuestHUD()
+    assert(not row.item.shown and not row.objectives[1].text:find("Use Tallstrider Call",1,true),"neither existing manual item nor cue when spell contradicts")
+    spell=1289490;AT.RefreshQuestHUD()
+    assert(row.item.shown and row.item.link=="item:271779","original click-to-use link recovers")
+    assert(not s.GetQuestLootPreparationHint(q,item,{type="monster",objectiveID=oid,itemID=item,finished=false}),"no hint on unrelated objective type")
+    faction="Horde";AT.RefreshQuestHUD()
+    assert(not row.objectives[1].text:find("Use Tallstrider Call",1,true),"no cue for contradictory character faction")
+    faction="Alliance";AT.RefreshQuestHUD()
+    o.objectiveID=471756;AT.RefreshQuestHUD()
+    assert(not row.objectives[1].text:find("Use Tallstrider Call",1,true),"no hint on conflicting objective ID")
+    o.objectiveID=oid
+    assert(not s.GetQuestLootPreparationHint(q,item,{type="item",objectiveID=oid,itemID=1,finished=false}),"no hint on conflicting item")
+    assert(not s.GetQuestLootPreparationHint(q,item,{type="item",objectiveID=oid,itemID=item,finished=true}),"no hint when already complete")
+    GetLocale=function()return "frFR" end
+    assert(not s.GetQuestLootPreparationHint(q,item,o),"no English hint in unrelated locale")
+    GetLocale=function()return "enUS" end
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=previousRates,previousClassic
+    o.finished,o.text=true,itemName..": 1/1";AT.RefreshQuestHUD()
+    assert(row.objectives[1].text:find("1/1",1,true),"completion preserves native hide progress")
+
+    assert(not row.objectives[1].text:find("Use Tallstrider Call",1,true),"finished objective has no prep instruction")
+    assert((row.objectiveMobIcons[1] and row.objectiveMobIcons[1].shown), "completed objective has only its documented source set")
+    MenuUtil,IsInGroup,C_Item=priorMenu,priorGroup,oldItems
+    C_Container,C_QuestLog.IsOnQuest,UnitFactionGroup=oldContainer,oldOnQuest,oldFaction
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Tallstrider Call manual preparation, Ombassa portrait and held/spell/scope guards: "..item)
+end

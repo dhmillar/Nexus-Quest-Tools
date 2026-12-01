@@ -1001,6 +1001,48 @@ assert(itemRow and itemRow.detail:GetText():find("Starts from your bags",1,true)
 showJourney();button(j.dungeon)
 assert(not j.nextQuest and not j.start:IsShown() and pin==navMarker and writes==0 and not openToMap)
 print("PASS #92070 actual Blackmaw Hold starter found in bags outside the dungeon, Dungeon opt-in and rank category preserved, no phantom pickup map")
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ local DAMP,NOTE=6564,16790
+ guid,map,level="Player-123-5606",1440,25
+ maps[1440]={name="Ashenvale",mapType=3}
+ local oldSide,oldRace=playerSide,playerRace
+ playerSide,playerRace="Horde",2
+ held,offers={},{}
+ local oldItemName=C_Item.GetItemNameByID
+ C_Item.GetItemNameByID=function(i) if i==NOTE then return "Damp Note" end return oldItemName(i) end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=DAMP end
+ localSlots,info={},{}
+ local unavailable,done=false,false
+ local previousDisabled=C_QuestLog.IsQuestDisabledForSession
+ C_QuestLog.IsQuestDisabledForSession=function(q)if q==DAMP then return unavailable end return previousDisabled(q) end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=DAMP or done end
+ rewards[DAMP]=nil
+ open();flush()
+ assert(not j.nextQuest and not j.start:IsShown(), "dungeon option stays off until chosen")
+ button(j.dungeon)
+ assert(not j.nextQuest, "catalog and recorded drop alone are not an actionable pickup")
+ localSlots[1]=NOTE;event("BAG_UPDATE_DELAYED")
+ assert(not j.nextQuest, "unreadable native starter metadata cannot grant pickup")
+ info[1]={isQuestItem=true,questID=6565,isActive=false};event("BAG_UPDATE_DELAYED")
+ assert(not j.nextQuest, "same item with different quest identity cannot grant pickup")
+ info[1]={isQuestItem=true,questID=DAMP,isActive=false};event("BAG_UPDATE_DELAYED")
+ assert(j.nextQuest==DAMP and guideAction():find("Use Damp Note from your bags",1,true)
+  and not j.mapNext:IsShown() and not j.trackNext:IsShown(),
+  "carried exact Damp Note in Blackfathom Deeps plan was missing an actionable bag pickup")
+ assert(pin==navMarker and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ unavailable=true;event("UNIT_FACTION")
+ assert(not j.nextQuest, "native session restriction must win over bag identity")
+ unavailable=false;playerSide=nil;event("UNIT_FACTION")
+ assert(not j.nextQuest, "unknown faction must stay unconfirmed")
+ playerSide="Horde";done=true;event("QUEST_LOG_UPDATE")
+ assert(not j.nextQuest, "completed quest must not resurface from a leftover item")
+ C_Item.GetItemNameByID=oldItemName
+ C_QuestLog.IsQuestDisabledForSession=previousDisabled
+ playerSide,playerRace=oldSide,oldRace
+ print("PASS exact Damp Note starter in BFD Journey, reject absent/unknown/contradictory/restricted/completed evidence, no XP or navigation invented")
+end)()
+
 
 -- The item can arrive during a same-zone Journey. Do not override the
 -- still-current local hand-in; after it ends, surface the verified bag

@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.772 - 2026-12-01
+
+- Recognize a verified Damp Note already in your bags as a Blackfathom Deeps quest starter in Journey.
+- Restore one verified walking route for Vengeance on the Northspring in Feralas.
+- Show the Tallstrider Call hint for the Alliance King of the Wild Plains quest when the correct item is held.
+
 ## 1.5.771 - 2026-12-01
 
 - Restore three Tanaris walking routes for Thistleshrub Valley and Dunemaul Compound quest objectives and matching map pins.

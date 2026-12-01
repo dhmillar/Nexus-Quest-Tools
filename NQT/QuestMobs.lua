@@ -123,6 +123,27 @@ local function nearbyObservedVendor(qid,item)
 end
 local missingVendorComponents
 function AT.GetQuestLootPreparationHint(qid,item,objective)
+    -- Authored Alliance trial #95986: observed caller use #271779 / #1289490 in 71139.
+    if english() and qid==95986 and item==281052 and value(UnitFactionGroup,"player")=="Alliance"
+        and public(objective,"table") and public(objective.type,"string") and objective.type=="item"
+        and public(objective.finished,"boolean") and not objective.finished then
+        for _,key in ipairs({"objectiveID","objectiveId"}) do
+            local id=objective[key]
+            if not public(id,"nil") and (not pos(id) or id~=471755) then return end
+        end
+        for _,key in ipairs({"itemID","itemId","objectID","objectId"}) do
+            local id=objective[key]
+            if not public(id,"nil") and (not pos(id) or id~=281052) then return end
+        end
+        local count=C_Item and C_Item.GetItemCount or GetItemCount
+        local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
+        if pos(value(count,271779,false,false)) and type(getSpell)=="function" then
+            local ok,_,spell=pcall(getSpell,271779)
+            if ok and public(spell,"number") and spell==1289490 then
+                return "Use Tallstrider Call on the hill with the lions"
+            end
+        end
+    end
     -- Forever #2882: the key portraits are the summoned pirates, not fixed ambient sources.
     if english() and qid==2882 and item==9275 and public(objective,"table")
         and public(objective.type,"string") and objective.type=="item"
