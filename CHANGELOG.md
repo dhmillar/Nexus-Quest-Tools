@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.700 - 2026-12-01
+
+- Restore 48 objective routes and seven returns to Pozzik for Load Lightening in Thousand Needles.
+- Count Test of Righteousness XP once after the actual ready turn-in, not in every dungeon forecast.
+- Add five missing native NPC source entries to Murloc Gills, Keep An Eye Out and Up to Snuff.
+
 ## 1.5.699 - 2026-12-01
 
 - Show verified outdoor dungeon hand-in destinations before arrival when dungeon planning is on.

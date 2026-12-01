@@ -259,6 +259,22 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
  click(f.dungeon);click(f.bestAreas)
  local r,counted,total,incomplete=buckets()
  assert(r==0 and counted==bucketCount and incomplete==bucketCount,"actual alternate dungeon objective paths missing before readiness")
+ if q==TEST then
+  local deferred=0
+  for _,a in ipairs(f.areaPicker.rows) do
+   if a:IsShown() and a.item and a.item.rows then
+    for _,step in ipairs(a.item.rows) do
+     if step.id==q and step.action=="objective" then
+      assert(not step.xp or step.xp==0,
+       "a single dungeon forecast credited the multi-area Test of Righteousness reward before readiness")
+      assert(step.dungeonXP=="mixed" and a.item.deferredDungeonXP==1 and a.item.verified==0)
+      deferred=deferred+1
+     end
+    end
+   end
+  end
+  assert(deferred==bucketCount and pin==own and writes==0)
+ end
  held[1].isComplete=1
  for _,o in ipairs(objectives[q])do o.numFulfilled=o.numRequired;o.finished=true end
  if useDialog then

@@ -218,6 +218,9 @@ local function bestAreaOffer(q,place,placesByID)
     end
     return from
 end
+-- Exact native #1654 needs the Deadmines lumber, Shadowfang hammer,
+-- and its remaining materials before one outdoor reward can be paid.
+local multiDungeonPayout={[1654]=true}
 local function bestAreas(w,dungeons,onlyArea,excluded)
     local build=AT.BuildJourneyRecommendations
     if type(build)~="function" or not w.result or not id(w.result.level) or w.result.level>=60 then return {} end
@@ -318,7 +321,8 @@ local function bestAreas(w,dungeons,onlyArea,excluded)
                             for k,v in pairs(q) do row[k]=v end
                             if held then row.status=observed.ready and "Turn in" or "In log" end
                             local split=q.journeySplitDungeonProgress
-                            if place.kind=="dungeon" and row.status=="In log" and read(AT.IsLevelGuideMixedDungeonQuest,q.id)==true then
+                            if place.kind=="dungeon" and row.status=="In log"
+                                and (multiDungeonPayout[q.id] or read(AT.IsLevelGuideMixedDungeonQuest,q.id)==true) then
                                 row.exactXP,row.estimatedXP,row.potential=nil,nil,0
                                 row.dungeonXP="mixed"
                             elseif place.kind=="dungeon" and row.status=="In log" and split~=nil then
