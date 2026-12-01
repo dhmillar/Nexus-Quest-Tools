@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.676 - 2026-12-01
+
+- Restore 22 missing dry walking paths for Horde Plainstrider Menace objectives without changing known return behavior.
+- In Collection of Goods, show Stratholme only while verified holy water is outstanding; the return to Ott opens in Hillsbrad when ready.
+- Explain the verified five-gem Amulet of Union combination for The Pariah's Instructions without inventing a drop or target.
+
 ## 1.5.675 - 2026-12-01
 
 - Restore 16 missing objective paths for A Bump in the Road and a verified return to Trackmaster Zherin for both factions.

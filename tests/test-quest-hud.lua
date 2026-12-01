@@ -4802,7 +4802,7 @@ do
     -- Paired releases predate one or both independently fixture-pinned mappings.
     -- Let them reach the named HUD regression without relaxing this exact census.
     local expectedDelta=0
-    for _,q in ipairs({84551,2952,2947,5306,5305,5307,7668,7487,7581,5103,2198,7650,7651,97182,84330}) do
+    for _,q in ipairs({84551,2952,2947,5306,5305,5307,7668,7487,7581,5103,2198,7650,7651,97182,84330,97179}) do
         local memberships=AT.ForeverDungeonsForQuest(q)
         if memberships then assert(#memberships==1);expectedDelta=expectedDelta+1 end
     end
@@ -5588,4 +5588,42 @@ do
     AT.GetQuestObjectiveAcquisitionHint=previous
     AT.RefreshQuestHUD()
     print("PASS Blackwood bowl preparation on the exact talisman objective, mismatch and completion guards")
+end
+
+do
+    local old,orig,locale=entries[5],C_QuestLog.GetQuestObjectives,GetLocale
+    local previous=AT.GetQuestObjectiveAcquisitionHint
+    local data={}
+    for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",data) end
+    AT.GetQuestObjectiveAcquisitionHint=data.GetQuestObjectiveAcquisitionHint
+    GetLocale=function()return "enUS" end
+    for _,f in ipairs({
+        {7067,"The Pariah's Instructions",383776,17758,"Amulet of Union","Use a Khan gem to combine all five gems with the Amulet of Spirits",17761},
+    }) do
+        local q,title,oid,item,caption,detail,tool=unpack(f)
+        local prior=dest[q]
+        entries[5],dest[q]={questID=q,title=title},1
+        local o={type="item",text=caption..": 0/1",finished=false}
+        C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end;return orig(id) end
+        AT.RefreshQuestHUD()
+        local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+        assert(search):SetText(tostring(q))
+        local row=assert(find(title))
+        assert(row.objectives[1].text:find(detail,1,true),"missing witnessed Amulet of Union transformation "..q)
+        assert(not row.objectives[1].text:find("%%") and (not row.objectiveMobHits[1] or not row.objectiveMobHits[1].shown))
+        local hint,supplied=data.GetQuestObjectiveAcquisitionHint(q,item,o)
+        assert(hint==detail and supplied==tool)
+        o.objectiveID,o.objectId=oid,item
+        assert(data.GetQuestObjectiveAcquisitionHint(q,item,o)==detail)
+        o.objectId=tool;assert(not data.GetQuestObjectiveAcquisitionHint(q,item,o))
+        o.objectId=nil;assert(not data.GetQuestObjectiveAcquisitionHint(q+1,item,o))
+        o.finished=true;AT.RefreshQuestHUD()
+        assert(not row.objectives[1].text:find(detail,1,true))
+        search.scripts.OnEscapePressed(search)
+        dest[q]=prior
+    end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale=old,orig,locale
+    AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.RefreshQuestHUD()
+    print("PASS Amulet of Union crafting instructions on the exact quest objective, mismatch and completion guards")
 end

@@ -138,6 +138,8 @@ function AT.GetQuestLootPreparationHint(qid,item)
 end
 -- Exact supplied workflows in the observed Forever 71139 quest records.
 local suppliedWorkflows={
+    -- Two 71139 casts of item #17761/21957 each progressed this exact result objective.
+    [7067]={383776,17758,"amulet of union","Use a Khan gem to combine all five gems with the Amulet of Spirits",17761},
     -- 71139 native bowl instructions and witnessed item use; the final loot object is unlabelled.
     [4763]={380359,12355,"talisman of corruption","Fill the bowl at Auberdine's moonwell. Gather fruit, nuts, and grain from the northern camps, then place the mixed bowl by the bonfire near Cliffspring River",12346},
     [1861]={381655,7206,"mirror lake water sample","Fill the supplied flask at the base of the Mirror Lake waterfall",7207},

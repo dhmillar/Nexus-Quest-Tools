@@ -895,3 +895,82 @@ assert(openToMap==EPL and pin==keptPin and native==OPENED and writes==0)
 held={};event("QUEST_TURNED_IN",ID)
 assert(not find() and not ui.selectedQuest and pin==keptPin and writes==0)
 print("PASS exact #84330 moves from Stratholme to the verified Eastern Plaguelands turn-in without changing navigation")
+
+
+-- Native progress for one dungeon ingredient does not stand in for all materials.
+AT.ToggleLevelGuide();AT.char={}
+local ID,STRAT,HILL=97179,51102,1424
+guid,map,level="Player-123-6761",HILL,60
+maps[HILL]={name="Hillsbrad Foothills",mapType=3}
+maps[STRAT]={name="Stratholme",mapType=4}
+C_Map.GetMapChildrenInfo=function(i,k) if i==1415 and k==4 then return {{name="Stratholme",mapID=STRAT}} end end
+C_QuestLog.GetQuestUiMapID=function() return nil end
+C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+UnitFactionGroup=function()return "Horde" end
+held,offers={},{}
+local keptPin={uiMapID=HILL,position={GetXY=function()return .53,.55 end}}
+pin,native=keptPin,OPENED
+AT.ToggleLevelGuide();flush()
+local ui=assert(env.NQTLevelGuide)
+local function click(b)assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush()end
+local function event(e,id)assert(ui.events[e]);ui.scripts.OnEvent(ui,e,id);flush()end
+click(ui.tabs.dungeons)
+if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);click(ui.inQuestLog) end
+ui.search:SetText("Stratholme")
+local area
+for _,r in ipairs(ui.areas)do if r:IsShown() and r.place and r.place.name=="Stratholme" then area=r;break end end
+click(area)
+local function find(id)
+ for _,r in ipairs(ui.quests)do if r:IsShown() and r.record and r.record.id==id then return r end end
+end
+local function obj(id,n,need,text) return {type="item",itemID=id,numRequired=need,numFulfilled=n,finished=n==need,text=text} end
+assert(not find(ID) and not find(7642),"no cold or Alliance substituting offer")
+held={{questID=ID,title="Collection of Goods",level=60,isComplete=false}}
+local oldLocale,oldItems=GetLocale,C_Item
+local waterLabel="Eau sacrée de Stratholme"
+GetLocale=function() return "frFR" end
+C_Item=setmetatable({GetItemNameByID=function(id) if id==13180 then return waterLabel end end},{__index=oldItems})
+local water=obj(nil,4,5,waterLabel..": 4/5") -- real API row shape without addon IDs
+local cloth=obj(14047,39,40,"Étoffe runique: 39/40")
+objectives[ID]={water,cloth}
+event("QUEST_LOG_UPDATE")
+local row=assert(find(ID),"exact held #97179 missing from Stratholme")
+click(row)
+assert(ui.mapButton:IsShown() and ui.mapButton.map==STRAT and not row.waypoint:IsShown())
+assert(ui.objectives.rows[1].text:GetText():find("Collect Stratholme Holy Water",1,true))
+click(ui.mapButton);assert(openToMap==STRAT and pin==keptPin and native==OPENED and writes==0)
+water.numFulfilled,water.finished,water.text=5,true,waterLabel..": 5/5"
+openToMap=nil
+click(ui.mapButton);assert(openToMap==nil,"stale shown button incorrectly reopened Stratholme")
+event("QUEST_LOG_UPDATE")
+row=assert(find(ID));assert(not ui.mapButton:IsShown() and not row.waypoint:IsShown() and ui.art.artKey~=(tostring(STRAT)..":true"))
+assert(ui.objectives.rows[1].text:GetText():find("Gather any remaining materials",1,true))
+objectives[ID][3]=obj(13180,4,5,waterLabel..": 4/5")
+event("QUEST_LOG_UPDATE")
+assert(not ui.mapButton:IsShown() and ui.objectives.rows[1].text:GetText():find("Check holy water progress",1,true))
+objectives[ID]={obj(nil,4,5,waterLabel..": 5/5"),cloth}
+event("QUEST_LOG_UPDATE")
+assert(not ui.mapButton:IsShown() and ui.objectives.rows[1].text:GetText():find("Check holy water progress",1,true))
+objectives[ID]={obj(13180,4,5,waterLabel..": 4/5"),cloth}
+event("QUEST_LOG_UPDATE")
+assert(ui.mapButton:IsShown() and ui.mapButton.map==STRAT,"typed ID remains supported")
+objectives[ID]={cloth}
+event("QUEST_LOG_UPDATE")
+assert(not ui.mapButton:IsShown() and ui.objectives.rows[1].text:GetText():find("Check holy water progress",1,true))
+GetLocale,C_Item=oldLocale,oldItems
+objectives[ID]={water,obj(14047,40,40,"Runecloth: 40/40")}
+local ref=assert(AT.ForeverSupplementalTurnInReferences[ID][1])
+assert(ref[1]==HILL and ref[5]==3539)
+held[1].isComplete=1
+offers[HILL]={{questID=ID,mapID=HILL,x=ref[2],y=ref[3],isQuestStart=false,inProgress=false}}
+event("QUEST_LOG_UPDATE")
+row=assert(find(ID));click(row)
+assert(row.record.status=="Turn in" and ui.objectives.rows[1].text:GetText():find("Ott",1,true))
+assert(ui.mapButton:IsShown() and ui.mapButton.map==HILL);click(ui.mapButton)
+assert(openToMap==HILL and pin==keptPin and native==OPENED and writes==0)
+held={};event("QUEST_TURNED_IN",ID)
+assert(not find(ID) and not ui.selectedQuest and pin==keptPin and writes==0)
+UnitFactionGroup=function()return "Alliance" end
+GetLocale,C_Item=oldLocale,oldItems
+assert(not AT.ForeverDungeonsForQuest(7642),"Alliance counterpart not established")
+print("PASS exact #97179 requires independently verified unfinished holy water for Stratholme; stale/missing/duplicate blocked; ready to Ott in Hillsbrad")
