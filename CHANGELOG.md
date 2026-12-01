@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.655 - 2026-12-01
+
+- Keep saved Journeys moving when a full quest log blocks a pickup. Preview verified work already in the log and restore the pickup when a slot opens.
+- Restore the Big Game Hunter walking route from a third verified Nesingwary starting position for both factions.
+
 ## 1.5.654 - 2026-12-01
 
 - Keep all Best Areas and Top Zones quest entries reachable at compact sizes. Pages adjust with the available space instead of clipping the footer.

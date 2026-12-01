@@ -1599,7 +1599,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         if offset>displayCount then offset=math.max(1,1+journeyPageSize*math.floor(math.max(0,displayCount-1)/journeyPageSize)) end
         frame.nextAreaCandidate=nil
-        if not readyChoices and current and snap and snap.active and (quantities.turned_in or 0)>0
+        local waitingForCapacity=(quantities.waiting_for_space or 0)>0 or (quantities.capacity_unknown or 0)>0
+        if not readyChoices and current and snap and snap.active and waitingForCapacity
+            and not nextQuest and not newWork and id(map) then
+            -- Capacity blocks pickups, not verified held work. Preview it
+            -- without replacing or mutating the current saved Journey.
+            frame.nextAreaCandidate=nextArea(map,current.record,true)
+        elseif not readyChoices and current and snap and snap.active and (quantities.turned_in or 0)>0
             and quantities.turned_in+(quantities.skipped or 0)==count
             and not nextQuest and not newWork and id(map) then
             -- Full or unreadable local capacity cannot hide already-held remote work.
@@ -1618,7 +1624,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or snap and not snap.active and "Resume to check current objectives and turn-ins."
             or newWork and "New local quests found. Choose Rebuild journey."
             or readyChoices and "Ready to turn in: choose a quest"
-            or frame.nextAreaCandidate and ((outsidePickup and (env.logFull==true
+            or frame.nextAreaCandidate and (((outsidePickup or waitingForCapacity) and (env.logFull==true
                 and "Free a quest-log slot for local pickups. " or "Check your quest-log space for local pickups. ")
                 or (current and "Journey complete. " or "No verified local work. ")).."Next area: "..frame.nextAreaCandidate.name)
             or outsidePickup and env.logFull==true and "Free a quest-log slot, then choose Rebuild journey."

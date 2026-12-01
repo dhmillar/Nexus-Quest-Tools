@@ -1465,3 +1465,30 @@ for _,r in ipairs(visibleAreaRows()) do assert(expected[r.item.id]);expected[r.i
 assert(not next(expected),"compact preview dropped a quest between pages")
 assert(pin==navMarker and writes==0)
 print("PASS compact Best Areas and Top Zones preview paginates all eight quests above the footer without touching navigation")
+-- A saved Journey, not just a fresh preview, can be blocked by the
+-- full quest log. Preserve the plan but surface the verified held work
+-- in the next area without forcing the player to end their Journey.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-6532",1429,10
+held,nativeLog,available={real(NEXT,false)},1,1
+offers={[1429]={offer(BANDANAS)}}
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=NEXT and q~=BANDANAS end
+C_QuestLog.GetQuestUiMapID=function(q)return q==NEXT and FAR or 1429 end
+local paused=assert(AT.GuidedBatchModel.Create(guid,"Elwynn pickups",map,{BANDANAS},false,"balanced"))
+AT.char.levelGuideBatchPilotRecords={[guid]=assert(AT.GuidedBatchModel.Save(paused))}
+open();flush();button(j.resume)
+local retained=saved()
+assert(row(BANDANAS).info.status=="waiting_for_space" and not j.nextQuest)
+assert(j.previewNextArea:IsShown() and j.nextAreaCandidate.map==FAR,
+ "saved Journey with a blocked local pickup hid a verified held objective in the next zone")
+button(j.previewNextArea)
+assert(j.areaPicker:IsShown() and not j.areaPicker.planHere:IsShown() and saved()==retained)
+for _,b in ipairs(frames) do
+ if b.parent==j.areaPicker and b.caption and b.caption:GetText()=="Journey" then button(b);break end
+end
+available=nil;event("QUEST_LOG_UPDATE")
+assert(j.previewNextArea:IsShown() and row(BANDANAS).info.status=="capacity_unknown" and saved()==retained)
+available=2;event("QUEST_LOG_UPDATE")
+assert(not j.previewNextArea:IsShown() and j.nextQuest==BANDANAS and saved()==retained)
+assert(pin==navMarker and writes==0)
+print("PASS a saved Journey blocked by full/unknown capacity offers held remote work and recovers its local pickup without writes")
