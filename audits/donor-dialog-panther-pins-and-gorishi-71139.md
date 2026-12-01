@@ -1,0 +1,4 @@
+# Exact donation dialogue, Panther Mastery pins, and Gorishi targets
+Only a currently completable native dialogue with the known matching recipient can prioritize the second donation for a verified single stack. Closing it, a mismatched actor or ID, or unreadable inventory preserves the existing deterministic policy. No native actions or pin writes.
+Stranglethorn Panther Mastery #191 gains 60 missing native objective pin paths and three reverse native pin paths. Five wrong objective destinations and three missing hand-ins are separately corrected. Working quest and pin winners verified unchanged; uncertain coverage remains held.
+WoW Forever 71139, Bungle in the Jungle #4496, objective #382786, Gorishi Scent Gland #11837: Wasp #6551, Worker #6552, Reaver #6553 and Stinger #6554 join the existing Tunneler. Excludes the later summoned Queen/Guard encounter and adds no drop percentage.

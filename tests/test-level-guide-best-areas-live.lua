@@ -1251,6 +1251,25 @@ do
  assert(has(assert(areaRow(ZONE)).item.rows,SILK_A) and has(assert(areaRow(ZONE)).item.rows,SILK_B))
  spendable=60;observe("BAG_UPDATE_DELAYED")
  current(1,900)
+ local dialogOpen,actor,dialogID=true,"Bubulo Acerbus",SILK_B
+ local priorExists,priorIsPlayer,priorName=UnitExists,UnitIsPlayer,UnitName
+ QuestFrameProgressPanel={IsVisible=function()return dialogOpen end}
+ QuestFrameCompleteButton={IsVisible=function()return true end}
+ IsQuestCompletable=function()return true end
+ UnitExists=function(unit)if unit=="questnpc" then return true end;if priorExists then return priorExists(unit) end end
+ UnitIsPlayer=function(unit)if unit=="questnpc" then return false end;if priorIsPlayer then return priorIsPlayer(unit) end end
+ UnitName=function(unit)if unit=="questnpc" then return actor end;if priorName then return priorName(unit) end end
+ GetQuestID=function()return dialogID end
+ observe("QUEST_PROGRESS",SILK_B)
+ assert(has(place(ZONE).quests,SILK_B).journeyDialogActor=="Bubulo Acerbus","real native donation dialog was not captured")
+ current(1,875)
+ assert(has(assert(areaRow(ZONE)).item.rows,SILK_B) and not has(assert(areaRow(ZONE)).item.rows,SILK_A))
+ spendable=120;observe("BAG_UPDATE_DELAYED");current(2,1775)
+ spendable=60;actor="Mistina Steelshield";observe("QUEST_PROGRESS",SILK_B);current(1,900)
+ actor="Bubulo Acerbus";dialogID=SILK_A;observe("QUEST_PROGRESS",SILK_A);current(1,900)
+ dialogID=SILK_B;observe("QUEST_PROGRESS",SILK_B);current(1,875)
+ dialogOpen=false;observe("QUEST_FINISHED");current(1,900)
+ dialogOpen=true;observe("QUEST_PROGRESS",SILK_B);current(1,875)
  spendable=nil;observe("BAG_UPDATE_DELAYED")
  current(1,900)
  spendable=0;observe("BAG_UPDATE_DELAYED")

@@ -467,6 +467,11 @@ local woolByFaction={
     [2]={7826,7833,map=1454}, -- Rashona Straglash / Vehena: only native held work
 }
 local silkPairSpec={7803,7808,map=1455,localOffers=true}
+local paymentDonor={
+    [7802]="Mistina Steelshield",[7807]="Bubulo Acerbus",
+    [7803]="Mistina Steelshield",[7808]="Bubulo Acerbus",
+    [7826]="Rashona Straglash",[7833]="Vehena",
+}
 local function woolPaymentTier(item)
     local readCount=C_Item and C_Item.GetItemCount
     local owned=safe(readCount or GetItemCount,item or 2592,false,false,false,false)
@@ -476,9 +481,12 @@ local function woolPaymentTier(item)
 end
 -- Applies only to an exact pair of native-ready rows within a given plan.
 -- Unknown inventory may rely on one native-ready row, never on both.
-function AT.GetLevelGuideWoolWait(tier,readyIronforge,readyGnomeregan)
-    if tier==0 then return readyIronforge,readyGnomeregan end
-    if tier==1 or tier==-1 then return false,readyIronforge and readyGnomeregan end
+function AT.GetLevelGuideWoolWait(tier,readyA,readyB,preferB)
+    if tier==0 then return readyA,readyB end
+    if (tier==1 or tier==-1) and readyA and readyB then
+        if tier==1 and preferB then return true,false end
+        return false,true
+    end
 end
 -- The pools stay independent even when the same two donors have both
 -- cloth tiers active. An unknown or single stock can pay at most once.
@@ -489,7 +497,7 @@ function AT.GetLevelGuidePaymentWaits(source,usable)
         local pair,tier=unpack(group)
         if pair and tier~=nil then
             local a,b=pair[1],pair[2]
-            local waitA,waitB=AT.GetLevelGuideWoolWait(tier,usable(a),usable(b))
+            local waitA,waitB=AT.GetLevelGuideWoolWait(tier,usable(a),usable(b),source.paymentDialog==b)
             if waitA then out[a]=true end
             if waitB then out[b]=true end
         end
@@ -1732,6 +1740,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.fits=score.availableHere
                     if p.kind=="dungeon" then score.fits=score.availableHere and level>=p.lo and level<=p.hi end
                     score.efficiency=score.potential/sqrt(score.work)
+                    -- Only an exact, currently completable native recipient can
+                    -- select the second recipient for a verified single stack.
+                    -- Unknown bag stock, proximity and generic gossip cannot.
+                    if dialogReady and score.confirmed and score.fits and currentArea==p and safe(IsInInstance)==false
+                        and paymentDonor[q]==dialogActor and validName(dialogActor)
+                        and (p.woolTier==1 and q==p.woolPair[2] or p.silkTier==1 and q==p.silkPair[2]) then
+                        p.paymentDialog=q
+                    end
                     if score.locked then
                         p.lockedChains=p.lockedChains or {}
                         p.lockedChains[#p.lockedChains+1]=score
@@ -1896,7 +1912,8 @@ function AT.BuildLevelGuide(playerLevel,size)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
         retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
-        pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity}
+        pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
+        paymentDialog=currentArea and currentArea.paymentDialog}
 end
 
 

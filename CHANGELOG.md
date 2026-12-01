@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.717 - 2026-12-01
+
+- Honor the exact open donation dialogue when only one stack can be handed in.
+- Restore 63 Panther Mastery map-pin paths and correct five quest objectives plus three missing hand-ins.
+- Add four verified clickable Gorishi Scent Gland sources to Bungle in the Jungle.
+
 ## 1.5.716 - 2026-12-01
 
 - Keep the two exact Ironforge Silk donations distinct and count only the payments the current bag stock can cover.

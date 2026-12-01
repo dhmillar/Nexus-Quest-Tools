@@ -2,6 +2,11 @@
 -- No claim that any controlled origin/pin is the user's unspecified coordinate.
 local AT={db={enabled=true,showQuestRoute=true,routeStraightFallback=false},char={}}
 local root=os.getenv("NQT_ADDON_ROOT") or "NQT"
+local function routeRelease()
+ local f=assert(io.open(root.."/NQT.toc","r"))
+ local toc=f:read("*a");f:close()
+ return assert(tonumber(toc:match("## Version:%s*1%.5%.(%d+)")),"exact archive version required")
+end
 local function mod(f)assert(loadfile(root.."/"..f..".lua"))("NQT",AT)end
 local function nop()end
 local widgetList={}
@@ -170,7 +175,16 @@ local wp={uiMapID=m,position=onMap(tm,tx,ty)}
 C_Map.HasUserWaypoint=function()return true end
 C_Map.GetUserWaypoint=function()return wp end
 assert(AT.GetWalkingNavigationID()==-1)
-no();assert(C_Map.GetUserWaypoint()==wp,"manual pin cleared")
+-- The old signed #191 trail is quest-only. Release 717 adds a separately
+-- audited native waypoint to the same exact solid-ground endpoint.
+for _,faction in ipairs({"Alliance","Horde"})do
+ side=faction;start(cases[1])
+ if routeRelease()>=717 then yes(496.25163974792,.03) else no() end
+ assert(C_Map.GetUserWaypoint()==wp,"manual pin cleared")
+ start(cases[1]);z=z+20;no()
+ start(cases[1]);clientBuild="71037";no();clientBuild="71139"
+end
+start(cases[1])
 AT.IsLevelGuideNativeWaypoint=function(p)return p~=nil end
 AT.GetLevelGuideRoutePoint=function()local U,V=norm(tm,tx,ty);return 191,tm,U,V,"Panther site" end
 local nav,source=AT.GetWalkingNavigationID();assert(nav==191 and source=="guide")
