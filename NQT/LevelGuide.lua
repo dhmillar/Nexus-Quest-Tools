@@ -959,12 +959,15 @@ local function characterAcceptances()
     if acceptedOwner~=AT.char then acceptedOwner,acceptedStarts=AT.char,{} end
     return acceptedStarts
 end
-local WATER_POUCH_REPEAT=1878
+local WATER_POUCH_REPEAT,BLACKROCK_WEEKLY=1878,96075
 function AT.IsLevelGuideActiveRepeat(id)
-    -- Previous turn-ins are not the current phase of this verified repeat.
-    return plain(id) and id==WATER_POUCH_REPEAT and characterAcceptances()[id]~=false
-        and safe(Q and Q.IsRepeatableQuest,id)==true and safe(Q and Q.IsOnQuest,id)==true
-        and safe(Q and Q.IsQuestDisabledForSession,id)~=true
+    -- Previous turn-ins are not the current phase of a verified repeat.
+    if not plain(id) or id~=WATER_POUCH_REPEAT and id~=BLACKROCK_WEEKLY
+        or characterAcceptances()[id]==false or safe(Q and Q.IsRepeatableQuest,id)~=true
+        or safe(Q and Q.IsOnQuest,id)~=true or safe(Q and Q.IsQuestDisabledForSession,id)==true then return false end
+    -- The audited weekly must be uncompleted in the current native cycle.
+    -- Keep older character history, but never treat it as this cycle's state.
+    return id==WATER_POUCH_REPEAT or completionFlag(id)==false
 end
 function AT.BuildLevelGuide(playerLevel,size)
     local reported=safe(UnitLevel,"player")
@@ -3434,7 +3437,7 @@ function AT.GetDungeonGuideQuestList(p,hideHeld)
         -- Keep an exact held failed quest readable for retry, not actionable.
         local failedHeld=q.held and q.confirmed and q.journeyFailed and positive(q.id)
             and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
-        local usable=not q.journeyActiveRepeat and not q.locked and not q.dungeonNeedsPrior
+        local usable=(not q.journeyActiveRepeat or q.id==BLACKROCK_WEEKLY) and not q.locked and not q.dungeonNeedsPrior
             and (failedHeld or not q.journeyUnavailable and not q.journeyFailed)
         -- Browse keeps held quests in all their real dungeon memberships.
         -- Journey separately filters the remaining objectives worth recommending.
@@ -4839,7 +4842,7 @@ local function buildWindow()
             local accepted=characterAcceptances()
             -- The exact removal event wins over the previous held row even
             -- after an ordinary quest has finished its acceptance transition.
-            if qid==WATER_POUCH_REPEAT or event=="QUEST_REMOVED" then accepted[qid]=false
+            if qid==WATER_POUCH_REPEAT or qid==BLACKROCK_WEEKLY or event=="QUEST_REMOVED" then accepted[qid]=false
             else accepted[qid]=nil end
         end
         local tracking=trackedGiver

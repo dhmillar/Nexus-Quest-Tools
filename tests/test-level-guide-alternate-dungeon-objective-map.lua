@@ -641,4 +641,30 @@ do
  assert(w.selectedQuest==QID and not w.nextDungeonMap:IsShown()
     and pin==own and native==224 and writes==0 and AT.char.levelGuideBatchPilotRecords==nil)
  print("PASS grouped weekly Blackrock records retain no floor guess, no plan, and only the live verified next dungeon")
+ -- Current native weekly state is separate from the same character's
+ -- persistent evidence from a previous turn-in.
+ local currentComplete=false
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q==QID and currentComplete end
+ C_QuestLog.IsRepeatableQuest=function(q)return q==QID end
+ progress(true,true,true)
+ held[1].isComplete=1;currentComplete=true
+ event("QUEST_TURNED_IN",QID)
+ local function current()
+  for _,r in ipairs(w.quests) do if r:IsShown() and r.record and r.record.id==QID then return r end end
+ end
+ assert(not current() and AT.char.levelGuideTurnIns[QID]==true)
+ held={};currentComplete=false;event("QUEST_LOG_UPDATE")
+ assert(not current(),"previous-week history cannot infer a cold repeat offer")
+ held={{questID=QID,title=catalog[9],level=60,isComplete=false}}
+ progress(false,false,true)
+ event("QUEST_ACCEPTED",QID)
+ assert(current() and current().record.status=="In log" and AT.char.levelGuideTurnIns[QID]==true,
+  "exact newly accepted weekly still disappeared behind previous turn-in history")
+ browse("Blackrock Depths")
+ assert(w.nextDungeonMap:IsShown());clickMap(w.nextDungeonMap,SPIRE)
+ event("QUEST_REMOVED",QID)
+ assert(not current() and AT.char.levelGuideTurnIns[QID]==true,
+  "weekly reset must beat the still-held stale native row")
+ assert(pin==own and native==224 and writes==0)
+ print("PASS exact weekly reacceptance works with preserved history and stale reset refusal")
 end

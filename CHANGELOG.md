@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.711 - 2026-12-01
+
+- Restore 18 Valley of Trials walking paths for native pins and Vile Familiars objectives, and correct six mismatched quest-only destinations.
+- Show newly active Blackrock Legal Records after a verified weekly reset without clearing historical turn-ins.
+- Add seven exact Troll Temper source portraits in Zul'Farrak.
+
 ## 1.5.710 - 2026-12-01
 
 - Restore twelve verified Shadowglen walking routes for both native map pins and Balance of Nature objectives.

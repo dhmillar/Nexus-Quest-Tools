@@ -1,0 +1,4 @@
+# Valley of Trials, current weekly state, and Troll Temper
+Eighteen audited physical paths serve both the native C_Map pins and #792 objectives. Six corrected objective-only matches leave the corresponding already-working ordinary pins alone. Both map renderers are tested. Stacked Zureetha return geometry is not inferred.
+Exact #96075 is Pix Xizzix's weekly. Blizzard confirmed that these quests are removed on reset (https://worldofwarcraft.blizzard.com/en-us/news/24315281/wow-forever-hotfixes-november-16-2026). The current repeat requires positive native held and repeatability plus a negative current completion flag, preserving past character history. Completion/removal beats a stale row and never fabricates a cold offer.
+Seven exact #3042 actor/item associations reuse existing art, complement prior targets, and do not claim measured rates.
