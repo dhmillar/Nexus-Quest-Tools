@@ -710,3 +710,48 @@ held={};update("QUEST_TURNED_IN",FIERY)
 assert(not findFiery(FIERY) and not ui.selectedQuest and pin==routePin and writes==0)
 print("PASS exact Hot Fiery Death stays separate from #5124 and maps ready hand-in to Winterspring")
 
+
+-- An item-start dungeon quest can be native-ready for an outdoor recipient.
+AT.ToggleLevelGuide();AT.char={}
+local NECK,ULD,IRON=2198,51097,1455
+guid,map,level="Player-123-6721",IRON,60
+maps[IRON]={name="Ironforge",mapType=3}
+maps[ULD]={name="Uldaman",mapType=4}
+C_Map.GetMapChildrenInfo=function(i,k)
+ if (i==1415 or i==1414) and k==4 then return {{name="Uldaman",mapID=ULD}} end
+end
+C_QuestLog.GetQuestUiMapID=function() return nil end
+C_QuestLog.IsQuestFlaggedCompleted=function() return false end
+held,offers={},{}
+local routePin={uiMapID=IRON,position={GetXY=function() return .53,.55 end}}
+pin,native=routePin,OPENED
+AT.ToggleLevelGuide();flush()
+local ui=assert(env.NQTLevelGuide)
+local function press(b) assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush() end
+local function update(e,id) assert(ui.events[e]);ui.scripts.OnEvent(ui,e,id);flush() end
+press(ui.tabs.dungeons)
+if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);press(ui.inQuestLog) end
+ui.search:SetText("Uldaman")
+local area
+for _,r in ipairs(ui.areas) do if r:IsShown() and r.place and r.place.name=="Uldaman" then area=r;break end end
+press(area)
+local function findNeck(id)
+ for _,r in ipairs(ui.quests)do if r:IsShown() and r.record and r.record.id==id then return r end end
+end
+assert(not findNeck(NECK),"dungeon membership must not imply a cold item offer")
+local endref=assert(AT.ForeverSupplementalTurnInReferences[NECK][1])
+assert(endref[1]==IRON and endref[5]==6826)
+held={{questID=NECK,title="The Shattered Necklace",level=60,isComplete=1}}
+objectives[NECK]={{type="item",itemID=7666,numRequired=1,numFulfilled=1,finished=true,text="Shattered Necklace: 1/1"}}
+offers={[IRON]={{questID=NECK,mapID=IRON,x=endref[2],y=endref[3],isQuestStart=false,inProgress=false}}}
+update("QUEST_LOG_UPDATE")
+local row=assert(findNeck(NECK),"exact native-ready #2198 missing from Uldaman")
+press(row)
+assert(row.record.status=="Turn in" and ui.objectives.rows[1].text:GetText():find("Talvash",1,true))
+assert(not findNeck(2199) and ui.mapButton:IsShown() and ui.mapButton.map==IRON)
+press(ui.mapButton)
+assert(openToMap==IRON and pin==routePin and native==OPENED and writes==0)
+held={};update("QUEST_TURNED_IN",NECK)
+assert(not findNeck(NECK) and not ui.selectedQuest and pin==routePin and writes==0)
+print("PASS exact Shattered Necklace stays separate from #2199 and maps ready hand-in to Ironforge")
+

@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.672 - 2026-12-01
+
+- Restore seven verified Taste of Ash objective routes for both factions without replacing any existing return paths.
+- List The Shattered Necklace in Uldaman and open the verified Ironforge turn-in map when ready, without changing your route.
+- Show verified object pickup hints for all three relics in The Great Cat Spirit, without guessed drop chances.
+
 ## 1.5.671 - 2026-12-01
 
 - Restore two missing routes, correct three alternate paths that led to the wrong objective, and restore two turn-in paths for A Bundle of Trouble in Elwynn.
