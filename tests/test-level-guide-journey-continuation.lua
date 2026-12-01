@@ -239,6 +239,31 @@ assert(j.mapNext:IsShown() and not j.trackNext:IsShown()
 openToMap=nil
 button(j.mapNext)
 assert(openToMap==1429 and saved()==currentPlan and not row(B) and writes==0 and native==224 and manual==224)
+requests=false
+local retainedRemote=held[1]
+local originalPin=pin
+AT.ToggleLevelGuide()
+assert(not w:IsShown())
+atTordrin=false;w.scripts.OnEvent(w,"GOSSIP_CLOSED")
+held={retainedRemote,real(B,false)}
+event("QUEST_ACCEPTED",B)
+open();flush()
+assert(j.nextQuest==B and j.nextStatus=="objectives" and getLine():find("Here now:",1,true),
+ "closed Guide forgot the explicitly previewed exact Tordrin follow-up")
+assert(saved()==currentPlan and not row(B) and saved().skipped[SKIP] and #saved().ids==2 and pin==originalPin)
+noWrites()
+held={retainedRemote};event("QUEST_REMOVED",B)
+atTordrin=true;event("GOSSIP_SHOW")
+assert(j.nextQuest==B and j.nextStatus=="pick_up" and j.mapNext:IsShown())
+-- After removal the original map authorization is consumed. A hidden
+-- acceptance of the same exact quest without a new View Map cannot re-mint it.
+AT.ToggleLevelGuide();atTordrin=false;w.scripts.OnEvent(w,"GOSSIP_CLOSED")
+held={retainedRemote,real(B,false)};event("QUEST_ACCEPTED",B)
+open();flush()
+assert(j.nextQuest~=B and saved()==currentPlan and pin==originalPin and writes==0,
+ "mere prior visibility incorrectly authorized a hidden continuation")
+held={retainedRemote};event("QUEST_REMOVED",B)
+atTordrin=true;event("GOSSIP_SHOW")
 openToMap=nil;requests=false
 available=1;event("QUEST_LOG_UPDATE")
 assert(not j.nextQuest and not j.mapNext:IsShown() and getLine():find("Free a quest-log slot",1,true))

@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.681 - 2026-12-01
+
+- Restore 15 exact Felwood walking paths for Timbermaw Ally, with all checked returns unchanged.
+- Keep a verified Journey follow-up when you open its map, close the guide to play, then accept that quest in the same area.
+- Add the exact timed Altar of Fire action for The Demon Seed, without adding a guessed combat target or route.
+
 ## 1.5.680 - 2026-12-01
 
 - Restore three exact objective paths and one turn-in for The Black Shield in Dustwallow Marsh.

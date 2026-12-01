@@ -4666,7 +4666,11 @@ local function buildWindow()
         local batchView=w.batchView
         if positive(acceptedID) and acceptedID==floor(acceptedID) then
             characterAcceptances()[acceptedID]=true
-            if batchView then safe(batchView.ObserveLocalAcceptance,batchView,acceptedID,true) end
+            if batchView then
+                safe(batchView.ObserveLocalAcceptance,batchView,acceptedID,true,function()
+                    if safe(IsInInstance)~=true then return outdoor(safe(M and M.GetBestMapForUnit,"player")) end
+                end)
+            end
         elseif (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and positive(qid) then
             if batchView then safe(batchView.ObserveLocalAcceptance,batchView,qid,false) end
             local accepted=characterAcceptances()

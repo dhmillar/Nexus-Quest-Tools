@@ -5773,3 +5773,41 @@ do
     AT.RefreshQuestHUD()
     print("PASS Vylestem preparation retains the exact Noxxious Scion portrait and macro")
 end
+
+do
+    local q=924
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestObjectiveAcquisitionHint","GetQuestObjectiveNPC","GetQuestKillMobName","GetQuestCombatSources"}
+    local saved,s={},{}
+    for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title="The Demon Seed"},1
+    local o={type="gameObject",text="Destroy the Demon Seed: 0/1",finished=false}
+    local separate={type="item",text="Flawed Power Stone: 0/1",itemID=4986,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id) if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find("The Demon Seed"))
+    local detail="Bring a Flawed Power Stone to the Altar of Fire atop Dreadmist Peak before it expires"
+    assert(row.objectives[1].text:find(detail,1,true),"missing witnessed Demon Seed altar guidance")
+    assert(not row.objectives[1].text:find("%%") and (not row.objectiveMobHits[1] or not row.objectiveMobHits[1].shown))
+    o.objectiveID,o.objectID=380688,3525
+    assert(s.GetQuestObjectiveAcquisitionHint(q,nil,o)==detail)
+    assert(not s.GetQuestKillMobName(q,o,o.text) and not s.GetQuestCombatSources(q,o,o.text))
+    o.objectID=3526;assert(not s.GetQuestObjectiveAcquisitionHint(q,nil,o));o.objectID=3525
+    o.itemID=4986;assert(not s.GetQuestObjectiveAcquisitionHint(q,nil,o));o.itemID=nil
+    assert(not s.GetQuestObjectiveAcquisitionHint(q,4986,separate))
+    o.type="object";assert(s.GetQuestObjectiveAcquisitionHint(q,nil,o)==detail)
+    o.type="monster";assert(not s.GetQuestObjectiveAcquisitionHint(q,nil,o));o.type="gameObject"
+    o.objectiveID=380689;assert(not s.GetQuestObjectiveAcquisitionHint(q,nil,o));o.objectiveID=380688
+    assert(not s.GetQuestObjectiveAcquisitionHint(926,nil,o))
+    o.finished=true;AT.RefreshQuestHUD(); assert(not row.objectives[1].text:find(detail,1,true))
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS witnessed Demon Seed stone action on the Altar of Fire only; completion and conflicting IDs")
+end

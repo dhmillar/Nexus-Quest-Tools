@@ -198,6 +198,18 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
         -- The witnessed vial cast fills the preparation item; native instructions connect it to the combat step.
         return "Fill the vial at Maraudon's orange crystal pool, then use it on the vines to summon a Noxxious Scion"
     end
+    if english() and qid==924 and public(item,"nil") and public(objective,"table")
+        and public(objective.type,"string") and (objective.type=="gameObject" or objective.type=="object")
+        and public(objective.itemID,"nil") and public(objective.itemId,"nil")
+        and public(objective.text,"string") and cleanObjective(objective.text)=="destroy the demon seed" then
+        for _,key in ipairs({"objectiveID","objectiveId","objectID","objectId","numRequired"}) do
+            local v=objective[key]
+            local expected=key=="numRequired" and 1 or (key=="objectiveID" or key=="objectiveId") and 380688 or 3525
+            if not public(v,"nil") and (not public(v,"number") or v~=expected) then return end
+        end
+        -- Forever 71139 cast #5099 advances this specific Altar of Fire objective.
+        return "Bring a Flawed Power Stone to the Altar of Fire atop Dreadmist Peak before it expires"
+    end
     if english() and pos(qid) and suppliedWorkflows[qid] then return scopedSuppliedStep(qid,item,objective) end
     if english() and qid==96873 and item==247884 then
         return "Disenchant Hexed Pendant",275724

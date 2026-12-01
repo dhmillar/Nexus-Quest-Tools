@@ -530,7 +530,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame.rows={}
     local offset,revision=1,0
     local current,owner,notice,built,inspected
-    local acceptedLocal
+    local acceptedLocal,openedOffer
     local dungeon=false
     local storeName="levelGuideBatchPilotRecords"
     local function records()
@@ -550,12 +550,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local m,key=model(),characterKey()
         if not m then return end
         if not key then
-            current,owner,offset,notice,dungeon,acceptedLocal=nil,nil,1,nil,false,nil
+            current,owner,offset,notice,dungeon,acceptedLocal,openedOffer=nil,nil,1,nil,false,nil,nil
             if not w.journeyStrategy then w.journeyStrategy="balanced" end
             return m,"local-preview",false
         end
         if owner~=key then
-            owner,current,offset,notice,acceptedLocal,inspected=key,nil,1,nil,nil,nil
+            owner,current,offset,notice,acceptedLocal,inspected,openedOffer=key,nil,1,nil,nil,nil,nil
             local c,all=records()
             local saved=all and all[key]
             if c and saved then current=read(m.Restore,key,saved); if not current then notice="Saved plan could not be verified." end end
@@ -681,12 +681,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     -- This is a session-only continuation of the exact offer already
     -- shown in Here now. It never changes the saved Journey membership.
-    function frame:ObserveLocalAcceptance(qid,accepted)
+    function frame:ObserveLocalAcceptance(qid,accepted,liveMap)
+        local pending=openedOffer and openedOffer.id==qid and openedOffer
+        if pending then openedOffer=nil end -- exact one-time continuation, never persisted
         if not accepted then
             if acceptedLocal and acceptedLocal.id==qid then acceptedLocal=nil end
         elseif w:IsShown() and frame:IsShown() and frame.localOfferPreview
             and (not frame.areaPicker or not frame.areaPicker:IsShown()) and frame.nextQuest==qid and current and current.active and characterKey()==owner then
             acceptedLocal={id=qid,map=frame.localOfferPreview,batch=current.record.batch}
+        elseif pending and current and current.active and read(liveMap)==pending.map
+            and characterKey()==pending.owner and AT.char==pending.character and current.record==pending.record
+            and not current.record.skipped[qid] then
+            acceptedLocal={id=qid,map=pending.map,batch=current.record.batch}
         end
     end
     local function savedLocalStep(snap,by)
@@ -904,6 +910,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if opened==true then
             notice=nil
             if wasNotice then frame:Update() end
+            return true
         elseif why=="phase_changed" then
             refreshEvidence()
             notice="The quest step changed. Review the new action before opening the map."
@@ -1128,11 +1135,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     end
                 else offered,kind=verifiedLocalPreview(q.id,by) end
             end
+            openedOffer=nil
             if offered and offered.id==q.id and kind==expectedKind then
-                if kind=="npc" then view(offered,"pick_up",true)
+                local opened
+                if kind=="npc" then opened=view(offered,"pick_up",true)
                 elseif read(AT.ViewLevelGuideJourneyStep,offered,"pick_up",currentMap)==true then
-                    notice=nil;frame:Update()
+                    opened=true;notice=nil;frame:Update()
                 else notice="That local offer is no longer verified.";frame:Update() end
+                local guid=characterKey()
+                if opened and current and current.active and guid and guid==owner then
+                    openedOffer={id=q.id,map=currentMap,owner=guid,character=AT.char,record=current.record}
+                end
             else notice="That local offer is no longer verified.";frame:Update() end
         elseif q and frame.localHeldPreview then
             local m,key=resolve()
