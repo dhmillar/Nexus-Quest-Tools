@@ -3,6 +3,8 @@
 -- No movement, interaction, or native user-waypoint mutation.
 local _, AT=...
 local PAGE, CAP=8, 30
+local JOURNEY_TOP, JOURNEY_BOTTOM=86,19
+local JOURNEY_ROW_TOP, JOURNEY_ROW_HEIGHT, JOURNEY_ROW_STRIDE=198,29,33
 local OUTER_LEFT, OUTER_RIGHT, ROW_INSET=13,17,14
 local MAP_OFFSET, MAP_WIDTH, TRACK_OFFSET, TRACK_WIDTH, SKIP_WIDTH=115,41,57,54,52
 local tones={
@@ -476,8 +478,8 @@ end
 function AT.CreateLevelGuideBatchView(w,canvas,theme)
     if not model() then return end
     local frame=CreateFrame("Frame",nil,canvas)
-    frame:SetPoint("TOPLEFT",canvas,"TOPLEFT",OUTER_LEFT,-86)
-    frame:SetPoint("BOTTOMRIGHT",canvas,"BOTTOMRIGHT",-OUTER_RIGHT,19)
+    frame:SetPoint("TOPLEFT",canvas,"TOPLEFT",OUTER_LEFT,-JOURNEY_TOP)
+    frame:SetPoint("BOTTOMRIGHT",canvas,"BOTTOMRIGHT",-OUTER_RIGHT,JOURNEY_BOTTOM)
     frame:SetFrameLevel(canvas:GetFrameLevel()+60)
     frame:EnableMouse(true)
     theme.fill(frame,nil,{.085,.083,.078,1}):SetAllPoints()
@@ -1036,8 +1038,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         dungeon,notice=nextDungeons,nil
         if nextDungeons or not read(AT.StopLevelGuideDungeonPickup) then frame:Update() end
     end)
-    frame.prev=theme.button(controls,"Prev",42,21,595,0,function()offset=math.max(1,offset-PAGE);frame:Update()end)
-    frame.nextPage=theme.button(controls,"Next",42,21,642,0,function()offset=offset+PAGE;frame:Update()end)
+    local journeyPageSize=PAGE
+    frame.prev=theme.button(controls,"Prev",42,21,595,0,function()offset=math.max(1,offset-journeyPageSize);frame:Update()end)
+    frame.nextPage=theme.button(controls,"Next",42,21,642,0,function()offset=offset+journeyPageSize;frame:Update()end)
     frame.strategy=theme.button(controls,"Plan: Balanced",105,21,385,0,function()
         local m,key,canSave=resolve()
         if not m then return end
@@ -1167,14 +1170,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function scrollSteps(_,delta)
         if not ordinary(delta) or type(delta)~="number" then return end
-        if delta>0 and frame.prev:IsShown() then offset=math.max(1,offset-PAGE);frame:Update()
-        elseif delta<0 and frame.nextPage:IsShown() then offset=offset+PAGE;frame:Update() end
+        if delta>0 and frame.prev:IsShown() then offset=math.max(1,offset-journeyPageSize);frame:Update()
+        elseif delta<0 and frame.nextPage:IsShown() then offset=offset+journeyPageSize;frame:Update() end
     end
     if theme.wheel then theme.wheel(frame,scrollSteps) end
     for i=1,PAGE do
         local row=CreateFrame("Frame",nil,frame)
-        row:SetPoint("TOPLEFT",ROW_INSET,-198-(i-1)*33)
-        row:SetHeight(29)
+        row:SetPoint("TOPLEFT",ROW_INSET,-JOURNEY_ROW_TOP-(i-1)*JOURNEY_ROW_STRIDE)
+        row:SetHeight(JOURNEY_ROW_HEIGHT)
         row.background=theme.fill(row,"BACKGROUND",{.10,.125,.137,1})
         row.background:SetAllPoints()
         row.edge=theme.fill(row,"ARTWORK",{.30,.24,.16,1})
@@ -1223,7 +1226,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.rows[i]=row
     end
     local function layoutJourney(count,done)
-        local ww,hh=canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT,canvas:GetHeight()-105
+        local ww,hh=canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT,canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
         if ww<=0 or hh<=0 then return 1 end
         hero:SetSize(ww-16,131)
         progressBack:SetWidth(ww-144)
@@ -1486,18 +1489,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local m,key,canSave=resolve()
         if frame.chart then frame.chart:SetShown(not areaPicker:IsShown()) end
         if areaPicker:IsShown() then updateAreas();return end
+        local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
+        local slots=math.max(1,math.min(PAGE,1+math.floor((frameHeight-JOURNEY_ROW_TOP-JOURNEY_ROW_HEIGHT)/JOURNEY_ROW_STRIDE)))
+        if slots~=journeyPageSize then
+            journeyPageSize=slots
+            offset=1+slots*math.floor((offset-1)/slots)
+        end
         local map,by,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified=inputs(current)
         local session=preview(m,key,map,ids)
         local obs,env=live(map,by,session,ids)
         local snap=session and read(m.Reconcile,session,obs,env)
         local count=snap and #snap.rows or 0
-        if count>0 and offset>count then offset=math.max(1,1+PAGE*math.floor((count-1)/PAGE)) end
+        if count>0 and offset>count then offset=math.max(1,1+journeyPageSize*math.floor((count-1)/journeyPageSize)) end
         local anchored=session and session.record.map
         local place=anchored and read(C_Map and C_Map.GetMapInfo,anchored)
         local name=type(place)=="table" and safeTitle(place.name)
         if not name and anchored then name="map "..anchored end
         local quantities=snap and snap.counts or {}
-        overview:SetText(snap and ("%s: %s | %d turned in | %d skipped | Rows %d-%d of %d"):format(current and "Journey" or "Preview",name or "Current location",quantities.turned_in or 0,quantities.skipped or 0,offset,math.min(count,offset+PAGE-1),count)
+        overview:SetText(snap and ("%s: %s | %d turned in | %d skipped | Rows %d-%d of %d"):format(current and "Journey" or "Preview",name or "Current location",quantities.turned_in or 0,quantities.skipped or 0,offset,math.min(count,offset+journeyPageSize-1),count)
             or not id(map) and "Current area cannot be verified yet. Browse available areas."
             or ("%d confirmed local quests. Choose Best areas to compare other zones."):format(#ids))
         local nextQuest=snap and snap.nextQuest
@@ -1578,7 +1587,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,q,"turn_in"
             nextDetail="Turn in to "..transfer.actor.." in "..transfer.area.."."
         end
-        if offset>displayCount then offset=math.max(1,1+PAGE*math.floor(math.max(0,displayCount-1)/PAGE)) end
+        if offset>displayCount then offset=math.max(1,1+journeyPageSize*math.floor(math.max(0,displayCount-1)/journeyPageSize)) end
         frame.nextAreaCandidate=nil
         if not readyChoices and current and snap and snap.active and (quantities.turned_in or 0)>0
             and quantities.turned_in+(quantities.skipped or 0)==count
@@ -1668,12 +1677,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.dungeon:SetShown(m~=nil and key~=nil)
         frame.dungeon.caption:SetText(dungeon and "Dungeons: on" or "Dungeons: off")
         frame.strategy.caption:SetText(w.journeyStrategy=="quick" and "Plan: Quick" or w.journeyStrategy=="experience" and "Plan: XP" or "Plan: Balanced")
-        frame.prev:SetShown(offset>1 and displayCount>PAGE);frame.nextPage:SetShown(offset+PAGE-1<displayCount)
+        frame.prev:SetShown(offset>1 and displayCount>journeyPageSize);frame.nextPage:SetShown(offset+journeyPageSize-1<displayCount)
         for i,row in ipairs(frame.rows) do
             local choice=readyChoices and readyChoices[offset+i-1]
             local r
             if choice then r={id=choice.quest.id,status="turn_in"}
             elseif not readyChoices and snap then r=snap.rows[offset+i-1] end
+            if i>journeyPageSize then r,choice=nil,nil end
             row.readyChoice=choice
             row.info=r;row:SetShown(r~=nil)
             if r then

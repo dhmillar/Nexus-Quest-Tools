@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.653 - 2026-12-01
+
+- Keep every saved Journey step reachable when the window is compact or scaled up. Journey repaginates as space changes.
+- Show a target-only Trevan Rol portrait for the note dialogue in A Moon-Kissed Blade.
+- Route Horde players to both verified Lack of Surplus objective spots in Swamp of Sorrows and back for turn-in. The nearer route is shorter and both maps use the verified walking paths.
+
 ## 1.5.652 - 2026-12-01
 
 - Horde Riverglades quests A Message in Blood and Food for the Taking now draw routes to the verified objective areas and back to Kromrosh on both maps.

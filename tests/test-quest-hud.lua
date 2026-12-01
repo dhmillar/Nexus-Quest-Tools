@@ -1121,6 +1121,42 @@ do
 end
 
 do
+    local q=95036
+    local old,loc,d,api,resolve,has=entries[5],GetLocale,dest[q],C_QuestLog.GetQuestObjectives,AT.GetQuestObjectiveNPC,AT.HasQuestDialogueItems
+    local s={}
+    for _,f in ipairs({"QuestMobData","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    AT.HasQuestDialogueItems,AT.GetQuestObjectiveNPC=s.HasQuestDialogueItems,s.GetQuestObjectiveNPC
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title="A Moon-Kissed Blade"},1
+    local o={type="item",finished=false,text="0/1 Collect the note from Trevan"}
+    C_QuestLog.GetQuestObjectives=function(id) if id==q then return {o} end return api(id) end
+    AT.RefreshQuestHUD()
+    local row=assert(find("A Moon-Kissed Blade"))
+    local icon=row.objectiveMobIcons[1]
+    assert(icon and icon.shown and icon.npcID==248840 and icon.displayID==129405,"missing exact Trevan dialogue portrait")
+    local hit=row.objectiveMobHits[1]
+    assert(hit and hit.shown and hit.objectiveAction=="exact" and not hit.vendorItem)
+    local oldMacro=AT.SetQuestMobTarget
+    AT.SetQuestMobTarget=function()error("Trevan dialogue must never set a kill macro")end
+    hit.scripts.OnClick(hit,"LeftButton")
+    AT.SetQuestMobTarget=oldMacro
+    assert(not row.objectives[1].text:find("%%"))
+    o.objectiveID,o.itemID=469963,267454
+    assert(s.GetQuestObjectiveNPC(q,o,o.text)=="Trevan Rol")
+    o.objectId=267361
+    assert(not s.GetQuestObjectiveNPC(q,o,o.text))
+    o.objectId=nil
+    assert(not s.GetQuestObjectiveNPC(q,o,"0/1 Collect another note"))
+    assert(not s.GetQuestObjectiveNPC(q,o,"0/2 Collect the note from Trevan"))
+    o.finished=true
+    AT.RefreshQuestHUD()
+    assert(not icon.shown and not hit.shown)
+    entries[5],GetLocale,dest[q],C_QuestLog.GetQuestObjectives,AT.GetQuestObjectiveNPC,AT.HasQuestDialogueItems=old,loc,d,api,resolve,has
+    AT.RefreshQuestHUD()
+    print("PASS Moon-Kissed Blade: exact Trevan note dialogue portrait, valid target action, no percentage, native conflict/completion guards")
+end
+
+do
     local q,item=592,3913
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
     local previous=AT.GetQuestObjectiveAcquisitionHint

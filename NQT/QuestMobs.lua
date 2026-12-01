@@ -501,6 +501,10 @@ local reportSources={[99141]={
     {383641,16764,"warsong scout update",12862},
     {383642,16763,"warsong runner update",12863},
     {383643,16765,"warsong outrider update",12864},
+},[95036]={
+    -- Forever 71139 explicitly instructs speaking to Trevan Rol for the note.
+    -- Keep this exact one-item dialogue separate from the other three materials.
+    {469963,267454,"collect the note from trevan",248840,"exact",1},
 },[2944]={
     -- Exact Forever snapshot output; keep the supplied camera and the target separate.
     -- https://www.wowhead.com/forever/quest=2944/the-super-snapper-fx
@@ -529,6 +533,14 @@ local function reportNPC(qid,objective,label)
                 if not pos(v) or v~=wanted then mismatch=true;break end
                 matches=true
             end
+        end
+        if r[6] then
+            local required=objective.numRequired
+            local count=public(label,"string") and tonumber(label:match("%d+%s*/%s*(%d+)"))
+            if not public(required,"nil") and (not pos(required) or required~=r[6])
+                or count and count~=r[6]
+                or not count and not pos(required) and not pos(objective.objectiveID) and not pos(objective.objectiveId)
+                then mismatch=true end
         end
         if matches and not mismatch and (not namedItem or namedItem==r[2])
             and (not r[5] or cleaned==r[3]) then

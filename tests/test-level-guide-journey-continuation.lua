@@ -1377,3 +1377,36 @@ assert(not j.nextQuest and j.previewNextArea:IsShown() and j.nextAreaCandidate.m
 available=2;event("QUEST_LOG_UPDATE")
 assert(not j.previewNextArea:IsShown() and j.nextQuest==BANDANAS)
 assert(pin==navMarker and writes==0 and not AT.char.levelGuideBatchPilotRecords)
+
+
+-- The Level Guide can reach a 500-unit content canvas at large scale.
+-- An entire real saved Elwynn circuit must remain reachable without
+-- letting lower Journey rows extend below the frame.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-6521",1429,10
+local ids={7,21,33,47,54,60,BANDANAS,LETTER}
+local journey=assert(AT.GuidedBatchModel.Create(guid,"Elwynn circuit",map,ids,false,"balanced"))
+AT.char.levelGuideBatchPilotRecords={[guid]=assert(AT.GuidedBatchModel.Save(journey))}
+held,offers,nativeLog,available={}, {},0,25
+C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+open();flush()
+local canvas=j.parent
+canvas:SetHeight(500)
+j:Update()
+local shown={}
+for _,r in ipairs(j.rows) do if r:IsShown() then shown[#shown+1]=r.info.id end end
+assert(#shown==6 and j.nextPage:IsShown() and not j.prev:IsShown(),
+ "a compact Journey renders extra rows outside its panel instead of paging them")
+button(j.nextPage)
+local tail={}
+for _,r in ipairs(j.rows) do if r:IsShown() then tail[#tail+1]=r.info.id end end
+assert(#tail==2 and tail[2]==LETTER and not j.nextPage:IsShown() and j.prev:IsShown(),
+ "the last two saved steps need reachable Next/Prev controls")
+assert(pin==navMarker and writes==0 and saved().ids[8]==LETTER)
+canvas:SetHeight(620);j:Update()
+local restored={}
+for _,r in ipairs(j.rows) do if r:IsShown() then restored[#restored+1]=r.info.id end end
+assert(#restored==8 and restored[1]==7 and restored[8]==LETTER and not j.prev:IsShown() and not j.nextPage:IsShown(),
+ "restoring height must not strand the player on a compact-mode page")
+assert(pin==navMarker and writes==0 and saved().ids[8]==LETTER)
+print("PASS saved Elwynn Journey tail reachable at compact scale, then restored to full-height page")
