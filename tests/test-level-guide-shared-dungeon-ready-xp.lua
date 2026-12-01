@@ -281,7 +281,7 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
    local tile
    for _,a in ipairs(w.areas) do if a:IsShown() and a.place and a.place.name==name then tile=a;break end end
    click(assert(tile,"missing actual Dungeon Browse area: "..name))
-   for _,b in ipairs(w.quests) do if b:IsShown() and b.record and b.record.id==q then click(b);return end end
+   for _,b in ipairs(w.quests) do if b:IsShown() and b.record and b.record.id==q then click(b);return b end end
    error("missing held Paladin quest in "..name)
   end
   local lumber,hammer
@@ -289,7 +289,11 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
    if o.itemID==6994 then lumber=o elseif o.itemID==6895 then hammer=o end
   end
   assert(lumber and hammer and lumber.numRequired==1 and hammer.numRequired==1)
-  dungeonCard("Deadmines")
+  local card=dungeonCard("Deadmines")
+  assert(w.rewardSummary.availableXP==0 and w.rewardSummary.deferredDungeonXP==1
+   and w.heroXP:GetText():find("reward deferred",1,true),
+   "Deadmines Browse forecast incorrectly pays the whole Test of Righteousness")
+  assert(card.detail:GetText():find("XP requires work outside this dungeon",1,true) and not card.detail:GetText():find(tostring(xp).." XP",1,true))
   assert(w.mapButton:IsShown() and w.mapButton.map==ADM)
   local oldMap=w.mapButton.scripts.OnClick
   lumber.numFulfilled,lumber.finished=1,true
@@ -299,6 +303,8 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
   assert(w.selectedQuest==q and not w.mapButton:IsShown()
       and w.heroAction:GetText():find("Lumber collected",1,true))
   dungeonCard("Shadowfang Keep")
+  assert(w.rewardSummary.availableXP==0 and w.rewardSummary.deferredDungeonXP==1
+   and w.heroXP:GetText():find("reward deferred",1,true))
   assert(w.mapButton:IsShown() and w.mapButton.map==ASF)
   click(w.mapButton);assert(openToMap==ASF)
   openToMap=nil;requests=false
@@ -366,6 +372,8 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
   local visible
   for _,b in ipairs(w.quests)do if b:IsShown() and b.record and b.record.id==q then visible=b;break end end
   assert(visible and visible.record.held and visible.record.status=="Turn in","native held dungeon membership was removed from Browse")
+  assert(w.rewardSummary.availableXP==xp and (w.rewardSummary.deferredDungeonXP or 0)==0
+   and visible.detail:GetText():find(tostring(xp).." XP",1,true),"ready rewards must retain verified native XP")
  end
  w.search:SetText("");click(w.batchTab)
  assert(f.areaPicker:IsShown() and ranked() and ranked().map:IsShown())

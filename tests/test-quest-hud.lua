@@ -8047,3 +8047,44 @@ do
     AT.RefreshQuestHUD()
     print("PASS Samophlange three independent valve hints and the conditional manual console return")
 end
+
+do
+    local q,title=5251,"The Archivist"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestObjectiveAcquisitionHint","GetQuestKillMobName","GetQuestMobDisplayID","SetQuestMobTarget"}
+    local save,db={},{}
+    for _,f in ipairs({"QuestMobData","NQTDB","LevelGuideData","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    for _,k in ipairs(keys)do save[k],AT[k]=AT[k],db[k] end
+    GetLocale=function()return "enUS" end
+    local selected
+    AT.SetQuestMobTarget=function(name)selected=name;return true end
+    local galford={type="monster",objectiveID=380141,objectID=10811,npcID=10811,text="Archivist Galford slain: 0/1",finished=false}
+    local archive={type="gameObject",objectiveID=380142,objectID=176245,text="Archive Burned: 0/1",finished=false}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {galford,archive} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs)do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    local function has(index,text)return row.objectives[index].text:find(text,1,true)end
+    local icon=row.objectiveMobIcons[1]
+    assert(icon and icon.shown and icon.npcID==10811 and icon.displayID==10544 and icon.mobName=="Archivist Galford","preserve distinct existing Galford combat portrait")
+    icon.scripts.OnClick(icon,"LeftButton");assert(selected=="Archivist Galford","preserve Galford's manual attack macro")
+    assert(has(2,"Archive Burned: 0/1"),"native object progress remains visible")
+    local action="After defeating Archivist Galford, burn the Scarlet Archive in Stratholme"
+    assert(has(2,action),"missing exact Scarlet Archive action on the burn objective")
+    assert(not has(1,action) and not row.item.shown,"never invent a missing item or put the archive action on Galford")
+    for _,h in ipairs(row.objectiveMobHits)do assert(not h.shown or not h.npcObjective,"the archive must not create an NPC hit") end
+    archive.objectID=10811;AT.RefreshQuestHUD();assert(not has(2,action) and icon.shown)
+    archive.objectID=176245;archive.objectiveID=380141;AT.RefreshQuestHUD();assert(not has(2,action))
+    archive.objectID,archive.objectiveID=nil,nil;AT.RefreshQuestHUD();assert(has(2,action))
+    archive.type="monster";AT.RefreshQuestHUD();assert(not has(2,action))
+    archive.type="object";galford.finished=true;AT.RefreshQuestHUD();assert(has(2,action))
+    archive.finished=true;AT.RefreshQuestHUD();assert(not has(2,action))
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=save[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS The Archivist exact Scarlet Archive action and separate Galford combat")
+end

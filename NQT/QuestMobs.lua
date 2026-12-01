@@ -238,6 +238,10 @@ local function samophlangeValveHint(valve)
     return "Close the "..valve.." at the Venture Company research site. After all three valves are closed, use the Control Console again."
 end
 local observedObjectActions={
+    -- The Scarlet Archive is an observed world-object action, separate from Galford combat.
+    [5251]={
+        ["archive burned"]={380142,176245,"After defeating Archivist Galford, burn the Scarlet Archive in Stratholme"},
+    },
     -- Each valve advanced independently in 71139. Only the console is sequenced last.
     [900]={
         ["shut off main control valve"]={380816,4072,samophlangeValveHint("Main Control Valve")},

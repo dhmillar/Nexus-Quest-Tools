@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.732 - 2026-12-01
+
+- Stop counting the full XP reward of a multi-dungeon quest in each individual Browse forecast.
+- Restore 35 missing Ambermill Investigations walks in Silverpine, including five returns to Allister and matching map pins.
+- Identify the Scarlet Archive as the next step after Galford for The Archivist.
+
 ## 1.5.731 - 2026-12-01
 
 - Show the verified outdoor Undercroft step of A Wee Bit O' Necromancy even when dungeon recommendations are off.

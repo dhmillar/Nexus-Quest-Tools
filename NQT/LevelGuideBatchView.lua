@@ -221,6 +221,15 @@ end
 -- Exact native #1654 needs the Deadmines lumber, Shadowfang hammer,
 -- and its remaining materials before one outdoor reward can be paid.
 local multiDungeonPayout={[1654]=true}
+function AT.GetLevelGuideDungeonRewardGate(q,place,status)
+    if not (place and place.kind=="dungeon" and q and (status or q.status)=="In log") then return end
+    if multiDungeonPayout[q.id] or read(AT.IsLevelGuideMixedDungeonQuest,q.id)==true then return "mixed" end
+    local split=q.journeySplitDungeonProgress
+    if split~=nil then
+        if split and split[place.id]==false then return "done_here" end
+        if not split or split.pending~=1 then return split and "split" or "unknown" end
+    end
+end
 local function sharedDungeonReady(result,currentMap,onlyQuest)
     local places=result and result.places or {}
     local sharedReady={}
@@ -341,19 +350,11 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
                                 if not held or observed.ready then return end
                                 row.exactXP,row.estimatedXP,row.potential=nil,nil,0
                             end
-                            local split=q.journeySplitDungeonProgress
-                            if place.kind=="dungeon" and row.status=="In log"
-                                and (multiDungeonPayout[q.id] or read(AT.IsLevelGuideMixedDungeonQuest,q.id)==true) then
+                            local gate=AT.GetLevelGuideDungeonRewardGate(q,place,row.status)
+                            if gate=="done_here" then return end
+                            if gate then
                                 row.exactXP,row.estimatedXP,row.potential=nil,nil,0
-                                row.dungeonXP="mixed"
-                            elseif place.kind=="dungeon" and row.status=="In log" and split~=nil then
-                                if split and split[place.id]==false then return end
-                                if not split or split.pending~=1 then
-                                    -- A payout is not independently earned in
-                                    -- each necessary dungeon; keep its work/Map.
-                                    row.exactXP,row.estimatedXP,row.potential=nil,nil,0
-                                    row.dungeonXP=split and "split" or "unknown"
-                                end
+                                row.dungeonXP=gate
                             end
                             if pickup and source.id~=place.id and not q.journeyCarriedStartItem then row.offerPlaceName=safeTitle(source.name) end
                             quests[#quests+1]=row

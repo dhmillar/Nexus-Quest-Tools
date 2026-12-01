@@ -3578,7 +3578,7 @@ end
 -- Summaries honor the displayed filters and do not count a held or unlocked
 -- chain step twice; only separately counted locked steps go in the later total.
 function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
-    local r={starts=0,unclassified=0,chain=0,confirmed=0,waitingForSpace=0,leads=0,locked=0,availableXP=0,laterXP=0,unknown=0,laterUnknown=0,estimated=false,laterEstimated=false}
+    local r={starts=0,unclassified=0,chain=0,confirmed=0,waitingForSpace=0,leads=0,locked=0,deferredDungeonXP=0,availableXP=0,laterXP=0,unknown=0,laterUnknown=0,estimated=false,laterEstimated=false}
     local ids,variants={},{}
     local function reward(q,later)
         if q.id then ids[q.id]=true end
@@ -3608,7 +3608,14 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
             elseif q.status=="Pick up" then r.starts=r.starts+1
             else r.unclassified=r.unclassified+1 end
             local waiting=paymentWaits[q.id]
-            if not waiting and not (q.held and not q.fits) then reward(q,false) end
+            if not waiting and not (q.held and not q.fits) then
+                local gate=safe(AT.GetLevelGuideDungeonRewardGate,q,p)
+                if gate then
+                    if q.id then ids[q.id]=true end
+                    if q.variantKey then variants[q.variantKey]=true end
+                    if gate~="done_here" then r.deferredDungeonXP=r.deferredDungeonXP+1 end
+                else reward(q,false) end
+            end
         elseif not q.confirmed then
             r.leads=r.leads+1
         end
@@ -3660,7 +3667,13 @@ local function renderAreaReward(w,level)
     local rewards=""
     if sum and w.rewardQuestCount>0 then
         local currentXP=level>=60 and 0 or sum.availableXP
-        rewards="XP at current level: "..xpText(currentXP,level>=60 and 0 or sum.unknown,sum.estimated)
+        local deferred=level<60 and (sum.deferredDungeonXP or 0) or 0
+        if currentXP>0 or sum.unknown>0 or deferred==0 then
+            rewards="XP at current level: "..xpText(currentXP,level>=60 and 0 or sum.unknown,sum.estimated)
+        end
+        if deferred>0 then
+            rewards=rewards..(rewards~="" and "  |  " or "")..deferred.." "..(deferred==1 and "reward deferred" or "rewards deferred")
+        end
         local gain,endLevel,full=AT.ProjectLevelGuideLevels(level,currentXP,safe(UnitXP,"player"),safe(UnitXPMax,"player"))
         if gain and (currentXP>0 or level>=60) then
             local partial=not full or sum.unknown>0
@@ -4003,7 +4016,13 @@ render=function()
             end
             if q.chain then row.detail:SetText("Follow-up  |  "..row.detail:GetText())
             elseif not q.confirmed then row.detail:SetText("Unverified lead  |  "..row.detail:GetText()) end
-            if q.exactXP then row.detail:SetText(("%d XP  |  "):format(q.exactXP)..row.detail:GetText())
+            local payout=safe(AT.GetLevelGuideDungeonRewardGate,q,chosen)
+            if payout then
+                local reason=payout=="mixed" and "XP requires work outside this dungeon"
+                    or payout=="done_here" and "This dungeon leg is done"
+                    or payout=="split" and "XP requires both dungeons" or "Dungeon progress unverified"
+                row.detail:SetText(reason.."  |  "..row.detail:GetText())
+            elseif q.exactXP then row.detail:SetText(("%d XP  |  "):format(q.exactXP)..row.detail:GetText())
             elseif q.estimatedXP then row.detail:SetText(("Est. %d XP  |  "):format(q.estimatedXP)..row.detail:GetText()) end
             if w.mode=="dungeons" and q.lowXP then row.detail:SetText("Low XP  |  "..row.detail:GetText()) end
             local selected=heldTrack=="active" or not heldTrack and canTrack and trackedGiver and trackedGiver.id==q.id
