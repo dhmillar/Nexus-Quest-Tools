@@ -148,18 +148,23 @@ local suppliedWorkflows={
     [95293]={470286,268824,"friz's package delivered","Deliver The Friz Special to Captain Bentcoin in Eastwind Shore",268824},
     [96084]={472121,281228,"filled freshwater phial","Fill the supplied phial at the pools in the plains north of Farholde Keep",281229},
 }
-local function scopedSuppliedStep(qid,item,o)
-    local row=pos(qid) and suppliedWorkflows[qid]
+-- Unlike a quest container, these observed herb nodes are optional sources for trade goods.
+local alchemyHerbRows={
+    peacebloom={464213,2447,"peacebloom","Herbalism: gather Peacebloom or Wilted Peacebloom",nil,5},
+    silverleaf={464214,765,"silverleaf","Herbalism: gather Silverleaf or Stunted Silverleaf",nil,5},
+}
+local function scopedSuppliedStep(row,item,o)
     if not row or not public(o,"table") or not public(o.type,"string") or o.type~="item"
         or not public(o.text,"string") or cleanObjective(o.text)~=row[3] then return end
     if (issecretvalue and issecretvalue(item)) or (item~=nil and item~=row[2]) then return end
+    local required=row[6] or 1
     for _,k in ipairs({"objectiveID","objectiveId","itemID","itemId","objectID","objectId","numRequired"}) do
         local v=o[k]
-        local expected=k=="numRequired" and 1 or (k=="objectiveID" or k=="objectiveId") and row[1] or row[2]
+        local expected=k=="numRequired" and required or (k=="objectiveID" or k=="objectiveId") and row[1] or row[2]
         if (issecretvalue and issecretvalue(v)) or (v~=nil and v~=expected) then return end
     end
     local count=tonumber(o.text:match("%d+%s*/%s*(%d+)"))
-    if count and count~=1 then return end
+    if count and count~=required then return end
     if not (count or o.numRequired or o.objectiveID or o.objectiveId) then return end
     return row[4],row[5]
 end
@@ -210,7 +215,11 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
         -- Forever 71139 cast #5099 advances this specific Altar of Fire objective.
         return "Bring a Flawed Power Stone to the Altar of Fire atop Dreadmist Peak before it expires"
     end
-    if english() and pos(qid) and suppliedWorkflows[qid] then return scopedSuppliedStep(qid,item,objective) end
+    if english() and qid==92109 and public(objective,"table") and public(objective.text,"string") then
+        local row=alchemyHerbRows[cleanObjective(objective.text)]
+        if row then return scopedSuppliedStep(row,item,objective) end
+    end
+    if english() and pos(qid) and suppliedWorkflows[qid] then return scopedSuppliedStep(suppliedWorkflows[qid],item,objective) end
     if english() and qid==96873 and item==247884 then
         return "Disenchant Hexed Pendant",275724
     elseif english() and qid==92743 and item==254392 then

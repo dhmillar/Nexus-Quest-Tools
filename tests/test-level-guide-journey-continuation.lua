@@ -283,15 +283,23 @@ assert(not j.nextQuest and getLine():find("New local quests found",1,true),
 print("PASS direct same-hub Tordrin continuation, stale Map guard and preserved plan/navigation")
 local before=mapQueries
 event("SUPER_TRACKING_CHANGED");assert(mapQueries==before and not j.nextQuest)
+offers[1429]={offer(B)} -- skipped offer briefly unavailable on the same chart
+event("QUEST_POI_UPDATE")
 button(j.start)
-assert(saved().batch~=batch and saved().skipped[SKIP])
+assert(saved().batch~=batch and saved().skipped[SKIP],"same-chart Rebuild forgot an explicit skip when its offer disappeared")
 assert(row(A) and row(A).info.status=="turned_in" and #saved().ids==3,
  "same-zone Rebuild forgot the previously verified turn-in when adding Tordrin's follow-up")
 assert(j.nextQuest==B and row(B).info.status=="pick_up" and row(SKIP).info.status=="skipped")
 assert(getLine():find("Shhh! We're Hunting Kobolds",1,true) and row(B).record.giver.name=="Tordrin Sternblade")
 assert(not j.trackNext:IsShown() and j.mapNext:IsShown())
 noWrites()
-print("PASS Northshire finished saved path -> verified Tordrin offer, with capacity controls, no implicit route or membership, explicit rebuild preserves the existing skip")
+offers[1429]={offer(B),offer(SKIP)}
+event("QUEST_POI_UPDATE")
+assert(row(SKIP).info.status=="skipped" and saved().skipped[SKIP] and j.nextQuest==B)
+button(row(SKIP).skip)
+assert(not saved().skipped[SKIP] and row(SKIP).info.status=="pick_up")
+noWrites()
+print("PASS a returning same-chart offer stays skipped through Rebuild until an explicit Undo skip")
 
 -- A player often opens Journey midway through an authored hub itinerary,
 -- not at its first quest. The completed predecessor won't be in the current

@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.688 - 2026-12-01
+
+- Restore the missing exact Stalvan ring route from Commander Althea Ebonlocke.
+- Preserve manual skips through a same-zone Journey rebuild even if the offer temporarily disappears.
+- Show independently verified Peacebloom and Silverleaf sources for My First Alchemy Set.
+
 ## 1.5.687 - 2026-12-01
 
 - Restore five missing exact routes for Supplies and Studies in Badlands without changing verified returns.

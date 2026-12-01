@@ -1053,9 +1053,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     for _,qid in ipairs(retain) do ids[#ids+1]=qid end
                 end
                 -- A same-chart rebuild extends the Journey. Keep confirmed
-                -- payouts in spare rows so later handoffs still know that
-                -- real work finished. Never evict current/pending work and
-                -- never copy old history into a different chart's plan.
+                -- payouts and explicit skips in spare rows; a missing
+                -- offer is not permission to undo the player's skip.
+                -- Never evict current/pending work or copy to a new chart.
                 if not q and current.record.map==map and #ids<CAP then
                     local kept={}
                     for _,qid in ipairs(ids) do kept[qid]=true end
@@ -1063,7 +1063,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         if #ids>=CAP then break end
                         if not kept[qid] then
                             local observed=facts(qid,by[qid],w.result,false)
-                            if observed.turnedIn==true and observed.held~=true then ids[#ids+1]=qid end
+                            if observed.turnedIn==true and observed.held~=true then
+                                ids[#ids+1]=qid;kept[qid]=true
+                            end
+                        end
+                    end
+                    for _,qid in ipairs(current.record.ids) do
+                        if #ids>=CAP then break end
+                        if not kept[qid] and current.record.skipped[qid] then
+                            ids[#ids+1]=qid;kept[qid]=true
                         end
                     end
                 end
