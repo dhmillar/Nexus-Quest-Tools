@@ -1,0 +1,4 @@
+# Verified alternate offers, Goldshire tracks, and Halikor sources
+Exact native Gadrin #808/#826 verified snapshot promotes other live action when the first becomes ineligible. Does not guess offers or rescan the atlas. Both disabled yields no action, explicit Map only and saved finished plan/foreign pins unchanged.
+Four exact signed Alliance #91772 paths to the native tracks #463417 / object #563442 from the observed Dughan contact. Native pin and tracked before/after, both maps, old returns and Book Return unchanged. Thirty-two scope guards; independent Book Return remains a later cohort.
+Native Halikor #266852 model #10933 now shown for independently proven Durotar #97282 / #277665 and #96875 / #275720 only. Earlier lizards, blank rate, separate spines/hoof and crafted Cured Light Hide unaffected. Loot observations establish location, not drop rates.

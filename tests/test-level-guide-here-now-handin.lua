@@ -695,3 +695,69 @@ do
  print("PASS exact Zevrost acceptance follows only the verified incomplete Heart objective and never another character")
 end
 
+
+
+-- Two independently witnessed Master Gadrin offers for Echo Isles. A live
+-- session disable can precede the next quest-log census.
+do
+ AT.ToggleLevelGuide();AT.char={}
+ local FIRST,SECOND,PRIOR,DUROTAR=808,826,790,1411
+ guid,map,level="Player-123-7531",DUROTAR,10
+ maps[DUROTAR]={name="Durotar",mapType=3}
+ UnitFactionGroup=function()return "Horde" end
+ UnitRace=function()return "Troll","Troll",8 end
+ UnitClass=function()return "Hunter","HUNTER",3 end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=FIRST and q~=SECOND end
+ C_QuestLog.GetAllCompletedQuestIDs=function()return {PRIOR} end
+ C_QuestLog.GetQuestUiMapID=function()return DUROTAR end
+ C_QuestLog.ReadyForTurnIn=function()return false end
+ local disabled={}
+ C_QuestLog.IsQuestDisabledForSession=function(q)return disabled[q]==true end
+ local ownPin={uiMapID=DUROTAR,position={GetXY=function()return .27,.45 end}}
+ pin,native=ownPin,manual;held,offers,objectives={},{},{}
+ local s=assert(AT.GuidedBatchModel.Create(guid,"gadrin-choices",DUROTAR,{PRIOR},false,"balanced"))
+ AT.char.levelGuideBatchPilotRecords={[guid]=assert(AT.GuidedBatchModel.Save(s))}
+ activeOffer,activeNPC,dialog=false,nil,nil
+ open()
+ if j.resume:IsShown() then button(j.resume) end
+ local plan=saved()
+ activeOffer,dialog=true,"Master Gadrin"
+ C_GossipInfo.GetAvailableQuests=function()
+  local rows={}
+  if activeOffer then
+   for _,q in ipairs({FIRST,SECOND}) do
+    local d=assert(AT.ForeverLevelGuideQuests[q])
+    rows[#rows+1]={questID=q,title=d[9],questLevel=d[2],isIgnored=false,isTrivial=false}
+   end
+  end
+  return rows
+ end
+ event("GOSSIP_SHOW")
+ local initial=j.nextQuest
+ assert((initial==FIRST or initial==SECOND) and j.localOfferKind=="npc" and j.mapNext:IsShown(),
+  "two real Gadrin offers must establish an initial Journey recommendation")
+ local alternate=initial==FIRST and SECOND or FIRST
+ local seen={}
+ for _,p in ipairs(w.result.places) do
+  for _,q in ipairs(p.quests) do
+   if q.journeyLiveOfferActor=="Master Gadrin" and q.status=="Pick up" then seen[q.id]=true end
+  end
+ end
+ assert(seen[FIRST] and seen[SECOND],"fixture must independently prove both live NPC offers")
+ local scans=mapQueries
+ disabled[initial]=true
+ event("SUPER_TRACKING_CHANGED")
+ assert(mapQueries==scans,"the fallback must use exact current eligibility without rescanning the entire atlas")
+ assert(j.nextQuest==alternate and j.nextStatus=="pick_up" and j.mapNext:IsShown(),
+  "first local offer becoming disabled stranded another independently verified Gadrin pickup")
+ openToMap=nil;requests=false
+ button(j.mapNext)
+ assert(openToMap==DUROTAR,"only the explicitly clicked alternate should open its verified map")
+ openToMap=nil;requests=false
+ disabled[alternate]=true;event("SUPER_TRACKING_CHANGED")
+ assert(not j.nextQuest and not j.mapNext:IsShown(),"disabled choices cannot remain actionable")
+ disabled[initial]=nil;event("QUEST_LOG_UPDATE")
+ assert(j.nextQuest==initial and j.mapNext:IsShown(),"a freshly restored real offer must regain the action")
+ checkPlan(plan,ownPin)
+ print("PASS alternate exact Master Gadrin pickups survive session eligibility changes without an extra atlas scan, with no automatic tracking")
+end

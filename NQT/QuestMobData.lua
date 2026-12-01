@@ -11354,14 +11354,14 @@ AT.ObservedQuestCorpseSources={
  [96130]={[270302]={268558}},
  [96241]={[273001]={264096}},
  [96260]={[273181]={264081}},
- [96875]={[275720]={3130,3131}},
+ [96875]={[275720]={3130,3131,266852}},
  [96898]={[275851]={267006,275437}},
  [97003]={[276070]={267307}},
  [97009]={[276100]={249230}},
  -- Forever 71139 key links corroborated by the separate Stockpile combat and head objectives.
  [97047]={[216616]={939,978,813}},
  [97223]={[277128]={268530}},
- [97282]={[277665]={3130,3131}},
+ [97282]={[277665]={3130,3131,266852}},
  -- Forever 1.60.1.71139: Primitive Key is linked by the client to these Zul'kunda Bloodscalp creatures; no drop-rate evidence.
  [97329]={[277957]={595,701,588,597,660,671,699}},
  -- Forever 71139 bangle link and the exact Enforcer combat objective in the same Dunemaul compound.

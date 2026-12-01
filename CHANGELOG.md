@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.753 - 2026-12-01
+
+- Show the next verified local pickup when the first Journey suggestion becomes unavailable.
+- Restore four verified walking directions to the Goldshire kobold tracks.
+- Add Halikor as a clickable source for two exact Thunder Ridge quest objectives.
+
 ## 1.5.752 - 2026-12-01
 
 - Preserve a verified Journey pickup when you close the Guide to accept the quest.

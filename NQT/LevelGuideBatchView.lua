@@ -140,8 +140,10 @@ local function gather(w,map,placeID,dungeons,within)
                         if q.held then outsideHeld=true
                         elseif offered then
                             outsidePickup=true
-                            if directLocalOffer(q,placeID) and (not outsideVerified or q.efficiency>outsideVerified.efficiency
-                                or q.efficiency==outsideVerified.efficiency and q.id<outsideVerified.id) then outsideVerified=q end
+                            if directLocalOffer(q,placeID) then
+                                outsideVerified=outsideVerified or {}
+                                outsideVerified[q.id]=true
+                            end
                         end
                     end
                 end
@@ -1928,7 +1930,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         elseif not transfer and current and snap and snap.active and id(map) and outsidePickup
             and env.logFull==false and not savedLocalStep(snap,by) then
             local localQuest,kind,actor
-            if outsideVerified then localQuest,kind,actor=verifiedLocalPreview(outsideVerified.id,by) end
+            -- A cached direct offer may go stale before the next census.
+            -- Validate each eligible local choice before ranking it so one
+            -- unavailable quest cannot hide a still verified alternative.
+            for qid in pairs(outsideVerified or {}) do
+                local q,offerKind,offerActor=verifiedLocalPreview(qid,by)
+                if q and (not localQuest or q.efficiency>localQuest.efficiency
+                    or q.efficiency==localQuest.efficiency and q.id<localQuest.id) then
+                    localQuest,kind,actor=q,offerKind,offerActor
+                end
+            end
             if not localQuest then localQuest,kind,actor=verifiedChainOffer(map,by,snap) end
             if localQuest then
                 -- A same-hub hand-in can directly open the next quest.

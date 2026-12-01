@@ -9062,3 +9062,68 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Metallic Fragments sources, prior six portraits and independent Sinew roster: "..item)
 end
+
+for _,p in ipairs({
+    {97282,277665,475722,5,"Stormy Potential","Charged Thunder Lizard Organ",{{"Halikor",266852,10933}},{3130,3131}},
+    {96875,275720,474490,5,"Beasts of Thunder Ridge","Rough Lizard Hide",{{"Halikor",266852,10933}},{3130,3131}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native Halikor material source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local previous={[97282]="Charged Thunder Lizard Organ: 0/5",[96875]="Rough Lizard Hide: 0/5"}
+    assert(row.objectives[1].text==previous[q],"preserve each exact stock label/rate")
+    local priorIDs={}
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown and candidate.dropItem==item then priorIDs[candidate.npcID]=true end
+        assert(not candidate.shown or candidate.dropItem==item,"no cross-mapped Halikor material objectives")
+    end
+    for _,npc in ipairs(priorNames)do assert(priorIDs[npc],"preserve both Thunder Lizard stock portraits") end
+    local spines=s.GetQuestDropMobNames(275719,96874)
+    local _,spineNPC=s.GetQuestMobDisplayID("Halikor",true,96874,275719)
+    assert(spines and #spines==3 and spineNPC==266852,"preserve the separate 3-target spines recipe")
+    local hoof=s.GetQuestDropMobNames(275723,96877)
+    local _,hoofNPC=s.GetQuestMobDisplayID("Halikor",true,96877,275723)
+    assert(hoof and #hoof==1 and hoofNPC==266852,"preserve the exact Halikor hoof")
+    assert(not s.GetQuestDropMobNames(4231,96875),"Cured Light Hide is a crafting ingredient, not corpse loot")
+    if q==96875 then
+        local crafted={type="item",itemID=4231,objectiveID=474491,text="Cured Light Hide: 0/2",finished=false}
+        local host=C_QuestLog.GetQuestObjectives
+        C_QuestLog.GetQuestObjectives=function(id)if id==q then return {crafted} end return orig(id) end
+        AT.RefreshQuestHUD()
+        assert(row.objectives[1].text:find("Cured Light Hide: 0/2",1,true),"preserve exact independent crafted ingredient")
+        for _,candidate in ipairs(row.objectiveMobIcons)do assert(not candidate.shown,"no Halikor source on crafted hide") end
+        C_QuestLog.GetQuestObjectives=host
+    end
+    o.finished=true;AT.RefreshQuestHUD()
+    assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Halikor source, prior lizards, separate Weathered Spines/Hoof/Cured Hide: "..item)
+end
