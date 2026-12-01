@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.793 - 2026-12-01
+
+- Add 11 verified coastal Stranglethorn routes for two quest objectives and manual pins.
+- Refresh Journey when the game confirms a quest log slot has opened.
+- Add five verified Wildvine sources to ten Wild Leather quests without changing drop rates.
+
 ## 1.5.792 - 2026-12-01
 
 - Add two verified Chapter III turn-in routes to Barnil Stonepot in Stranglethorn.

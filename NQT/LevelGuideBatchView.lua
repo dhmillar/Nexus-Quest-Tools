@@ -1366,6 +1366,37 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         refreshEvidence()
         frame:Update()
     end)
+    function w:HasJourneyCapacityOpened()
+        local r,Q=self.result,C_QuestLog
+        if not r or not Q or not r.pickupCapacity or not logCount(r.listedQuestCount)
+            or r.listedQuestCount==0 or type(r.listedQuestIDs)~="table" then return false end
+        local entries,n=read(Q.GetNumQuestLogEntries)
+        if not logCount(entries) and not logCount(n) then entries,n=read(_G.GetNumQuestLogEntries) end
+        if not logCount(entries) or (n~=nil and not logCount(n))
+            or (n and n>=r.listedQuestCount) then return false end
+        local liveSlots=questlogSlots(Q)
+        local cachedSlots=questlogSlots(Q,r)
+        if not (liveSlots and liveSlots>0) or (cachedSlots and cachedSlots>0) then return false end
+        -- The live count can briefly lag a newly accepted quest. Require
+        -- a coherent set of readable native rows and explicit departure
+        -- of a previously listed ID before dropping the cached occupancy.
+        local seen,count={},0
+        for i=1,entries do
+            local row=read(Q.GetInfo,i)
+            if type(row)~="table" or not ordinary(row.isHeader) then return false end
+            if row.isHeader~=true then
+                if not id(row.questID) or seen[row.questID] then return false end
+                seen[row.questID],count=true,count+1
+            end
+        end
+        if count>=r.listedQuestCount or n and n~=count then return false end
+        local conservative=questlogSlots(Q,{listedQuestCount=count,pendingLogSlots=r.pendingLogSlots})
+        if not (conservative and conservative>0) then return false end
+        for q in pairs(r.listedQuestIDs) do
+            if not seen[q] and read(Q.IsOnQuest,q)==false then return true end
+        end
+        return false
+    end
     local nextAreaPreviewRecord,nextAreaPreviewSteps
     local areaChoice,areaPage,focusedArea=nil,1,nil
     local areaPageSize=PAGE

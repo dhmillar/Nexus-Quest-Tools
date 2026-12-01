@@ -1978,7 +1978,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
         retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
-        pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
+        pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
         paymentDialog=currentArea and currentArea.paymentDialog}
 end
 
@@ -4456,7 +4456,8 @@ local function buildWindow()
                 local liveLevel=safe(UnitLevel,"player")
                 local leveled=positive(liveLevel) and liveLevel<=60 and liveLevel%1==0
                     and w.result and liveLevel~=w.result.level
-                if (leveled or w:HasJourneyLocationChanged()) and not w:RefreshJourneyEvidence() then return end
+                if (leveled or w:HasJourneyLocationChanged() or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened())
+                    and not w:RefreshJourneyEvidence() then return end
                 rememberCurrentBrowseTab()
                 -- Resume an inspected Journey destination after visiting a Browse tab.
                 -- Top Zones owns its own selection and must never reopen as Journey.

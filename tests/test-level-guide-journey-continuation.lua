@@ -2208,10 +2208,10 @@ AT.ToggleLevelGuide();AT.char={}
 guid,map,level="Player-123-6533",1429,10
 local recipients={[B]=assert(AT.ObservedQuestTurnIns[B][1]),[LETTER]=assert(AT.ObservedQuestTurnIns[LETTER][1])}
 assert(recipients[B][5]==240 and recipients[LETTER][5]==252)
-held,nativeLog,available={real(B,1),real(LETTER,1)},2,2
+held,nativeLog,available={real(B,1),real(LETTER,1),real(217,false)},3,3
 C_QuestLog.IsOnQuest=function(q)for _,r in ipairs(held) do if r.questID==q then return true end end;return false end
-C_QuestLog.ReadyForTurnIn=C_QuestLog.IsOnQuest
-C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=B and q~=LETTER and q~=BANDANAS end
+C_QuestLog.ReadyForTurnIn=function(q)return (q==B or q==LETTER) and C_QuestLog.IsOnQuest(q) end
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=B and q~=LETTER and q~=BANDANAS and q~=217 end
 C_QuestLog.GetQuestUiMapID=function()return 1429 end
 C_Map.GetPlayerMapPosition=function()end -- no basis for ordering these two
 offers={[1429]={offer(BANDANAS)}}
@@ -2267,6 +2267,44 @@ assert(not j.readyPreview and j.readyChoices and #j.readyChoices==2,
  "returning to the giver area cannot restore an expired inspection")
 print("PASS exact turn-in inspection survives automatic distance updates but expires on lost native authority or a chart change")
 end
+do
+ local function reopen()
+  button(w.tabs.zones);button(w.batchTab)
+ end
+ local function staysBlocked(reason)
+  local reads=mapQueries
+  reopen()
+  assert(mapQueries==reads and j.readyChoices and not j.nextQuest and saved()==frozen,reason)
+ end
+ staysBlocked("same native count must not recensus the Journey")
+ nativeLog=2
+ staysBlocked("contradictory aggregate and exact listed rows cannot prove capacity")
+ nativeLog=3;held={real(B,1),real(LETTER,1)}
+ staysBlocked("a temporarily missing row with stable aggregate cannot prove capacity")
+ nativeLog=2
+ local isOn=C_QuestLog.IsOnQuest
+ C_QuestLog.IsOnQuest=function(q)if q==217 then return true end;return isOn(q) end
+ staysBlocked("a still-held or hidden quest cannot prove actual removal")
+ C_QuestLog.IsOnQuest=function(q)if q==217 then return nil end;return isOn(q) end
+ staysBlocked("unknown native held state cannot prove actual removal")
+ C_QuestLog.IsOnQuest=isOn
+ -- The Classic fallback can report entry count only, including headings.
+ -- Actual ordered typed rows then prove the same occupied count.
+ local entries,getInfo,index=C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.GetLogIndexForQuestID
+ local legacy=GetNumQuestLogEntries
+ C_QuestLog.GetNumQuestLogEntries=function()return nil end
+ GetNumQuestLogEntries=function()return #held+1 end
+ C_QuestLog.GetInfo=function(i)if i==1 then return {isHeader=true} end;return getInfo(i-1) end
+ C_QuestLog.GetLogIndexForQuestID=function(q)local i=index(q);return i and i+1 end
+ local reads=mapQueries
+ reopen()
+ assert(mapQueries>reads,"one recensus must substantiate capacity against new exact native rows")
+ C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.GetLogIndexForQuestID,GetNumQuestLogEntries=entries,getInfo,index,legacy
+end
+assert(not j.readyChoices and j.nextQuest==BANDANAS and saved()==frozen,"before queued update, changing capacity must restore verified saved pickup when opening Journey")
+do local same=mapQueries;button(w.tabs.zones);button(w.batchTab);assert(mapQueries==same) end
+assert(pin==navMarker and writes==0 and not openToMap)
+print("PASS no-event quest-log space recovery on Journey re-entry")
 available=nil;event("QUEST_LOG_UPDATE")
 assert(j.readyChoices and #j.readyChoices==2 and saved()==frozen)
 available=2;held,nativeLog={real(LETTER,1)},1
