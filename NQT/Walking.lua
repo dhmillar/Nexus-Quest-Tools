@@ -543,6 +543,14 @@ chooseWalkingPath = function(job)
     end,function(why) return budget(why) or tryVerifiedBackup(job,why) or tryNearbyApproach(job,why) end)
 end
 
+local function positivelyCompletedNativeTarget(quest,point)
+    if not goodPlace(point) then return false end
+    local completed=safe(AT.IsCompletedNativeQuestObjectivePoint,quest,point.map,point.x,point.y)
+    if not clean(completed) or completed~=true then return false end
+    local active,source=safe(AT.GetWalkingNavigationID)
+    return finite(active) and active==quest and clean(source) and source~="guide" and source~="waypoint"
+end
+
 currentTargets = function(quest, map, force)
     if quest==WAYPOINT_ID then
         -- Read on every waypoint job validation so replacement/clear never
@@ -589,8 +597,15 @@ currentTargets = function(quest, map, force)
     local now=time()
     if #list==0 and lastGoodTargets and not lastGoodTargets.liveUnit and lastGoodTargets.quest==quest and lastGoodTargets.map==map and lastGoodTargets.turnIn==turnIn
         and now-lastGoodTargets.at < 2 then
-        candidateCache={quest=quest,map=map,at=now,turnIn=turnIn,points=lastGoodTargets.points,backups=lastGoodTargets.backups,key=lastGoodTargets.key,stale=true}
-        return candidateCache
+        if not turnIn then
+            for _,p in ipairs(lastGoodTargets.points) do
+                if positivelyCompletedNativeTarget(quest,p) then lastGoodTargets=nil;break end
+            end
+        end
+        if lastGoodTargets then
+            candidateCache={quest=quest,map=map,at=now,turnIn=turnIn,points=lastGoodTargets.points,backups=lastGoodTargets.backups,key=lastGoodTargets.key,stale=true}
+            return candidateCache
+        end
     end
     candidateCache = {quest=quest, map=map, at=now, turnIn=turnIn, points=list, backups=backups, key=table.concat(signature, "|")}
     candidateCache.liveUnit=#list==1 and (list[1].liveFinisher==true or list[1].liveObjective==true)
@@ -691,6 +706,17 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     end
     local cache = currentTargets(quest, from.map)
     local saved=lastPublished
+    -- Native objective credit can land inside the sampling interval even
+    -- with a healthy player position. Drop only a proven completed target,
+    -- and never reuse it while the fresh remaining-objective query runs.
+    local published=saved and saved.quest==quest and saved.map==from.map and saved.target
+    local queued=state and state.quest==quest and state.from.map==from.map and state.best
+    if quest~=WAYPOINT_ID and not cache.turnIn
+        and (positivelyCompletedNativeTarget(quest,published) or (queued~=published and positivelyCompletedNativeTarget(quest,queued))) then
+        AT.CancelQuestWalking()
+        cache=currentTargets(quest,from.map,true)
+        saved=nil
+    end
     if saved and saved.path.signedAlternative then
         local _,source=AT.GetWalkingNavigationID()
         local onQuest=safe(C_QuestLog and C_QuestLog.IsOnQuest,quest)

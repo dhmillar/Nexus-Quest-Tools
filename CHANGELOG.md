@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.811 - 2026-12-01
+
+- Clear superseded objective routes from both maps as soon as WoW confirms completion, then show the verified next objective.
+- Restore six missing quest-source links in Deadmines, Loch Modan, and the Barrens without changing drop rates.
+
 ## 1.5.810 - 2026-12-01
 
 - Add seven verified Alliance manual-pin walks from the Northshire outdoor hub.
