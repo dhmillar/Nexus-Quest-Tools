@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.775 - 2026-12-01
+
+- Restore eight verified Hinterlands walking paths for the Horde Message to the Wildhammer quest.
+- Recognize the carried Essence of Eranikus and Head of Balnazzar as verified dungeon starters.
+- Show where to use the Toxin Extractor at Gloomrise.
+
 ## 1.5.774 - 2026-12-01
 
 - Recognize the Abominable Head and Shattered Necklace you already carry when planning dungeon quest starts.

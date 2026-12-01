@@ -123,6 +123,27 @@ local function nearbyObservedVendor(qid,item)
 end
 local missingVendorComponents
 function AT.GetQuestLootPreparationHint(qid,item,objective)
+    -- Exact Gloomrise sample objective; the sibling extractor ownership row remains separate.
+    if english() and qid==96241 and item==273001 and value(UnitFactionGroup,"player")=="Horde"
+        and public(objective,"table") and public(objective.type,"string") and objective.type=="item"
+        and public(objective.finished,"boolean") and not objective.finished then
+        for _,key in ipairs({"objectiveID","objectiveId"}) do
+            local id=objective[key]
+            if not public(id,"nil") and (not pos(id) or id~=472575) then return end
+        end
+        for _,key in ipairs({"itemID","itemId","objectID","objectId"}) do
+            local id=objective[key]
+            if not public(id,"nil") and (not pos(id) or id~=273001) then return end
+        end
+        local count=C_Item and C_Item.GetItemCount or GetItemCount
+        local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
+        if pos(value(count,273015,false,false)) and type(getSpell)=="function" then
+            local ok,_,spell=pcall(getSpell,273015)
+            if ok and public(spell,"number") and spell==1291549 then
+                return "Use the Toxin Extractor on Gnawed Corpses at Gloomrise"
+            end
+        end
+    end
     -- Exact Horde Final Death: observed Survivor's Torch use; the amulet still comes from the encounter.
     if english() and qid==92592 and item==268573 and value(UnitFactionGroup,"player")=="Horde"
         and public(objective,"table") and public(objective.type,"string") and objective.type=="item"

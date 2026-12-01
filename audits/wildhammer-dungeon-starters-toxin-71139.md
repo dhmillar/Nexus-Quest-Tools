@@ -1,0 +1,5 @@
+# Wildhammer objective lanes, exact dungeon starters, and Gloomrise cue
+Eight independently signed Horde exact Message to the Wildhammer objective routes 310.202–405.709 yards; same exact native points and both map surfaces. Existing faction guards and established paths preserved; 76 unverified directions not added.
+Journey recognizes the carried Essence of Eranikus 3373/10454 and Head of Balnazzar 5262/13250 behind existing exact bag/item/progress guards. No new coordinates, payment/XP inferences, or automatic tracking.
+Raw tag-81 audit: 141 positive start-item quest rows, 60 share an item in the full native corpus; 102 in shipped main explicit dungeon lists and 39 not in those main lists. Of 75 unique-plus-main-listed, 73 match shipped item IDs. Counts are evidence triage, not available quest coverage.
+Gloomrise exact 96241 token only shows authored Toxin Extractor cue on the unfinished sample objective with valid held item/spell. Manual controls, corpse portrait, and no-rate labels unchanged.
