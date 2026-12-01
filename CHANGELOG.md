@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.804 - 2026-12-01
+
+- Add 36 verified Horde manual map-pin routes from two exact points near Camp Mojache.
+- Show verified Fire Plume Ridge discovery progress when native formatted text is unavailable.
+- Restore five exact quest-source links in Ashenvale, Stonetalon, and two dungeons.
+
 ## 1.5.803 - 2026-12-01
 
 - Add three verified Alliance manual map-pin walks in Un'Goro.

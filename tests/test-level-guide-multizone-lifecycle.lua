@@ -540,7 +540,8 @@ end)()
   C_CreatureInfo.GetCreatureName=function(id)if id==credit then return "Quest credit" end end
   objectives[scriptID]={{type="monster",npcID=credit,objectID=credit,objectiveID=380862,numRequired=1,numFulfilled=0,finished=false}}
   assert(AT.IsScriptedQuestObjective(scriptID,objectives[scriptID][1])==true)
-  assert(not select(2,AT.GetLevelGuideObjectiveRows(scriptID)),"Fire Plume Ridge discovery cannot become a fake kill")
+  local discovery,discoveryLive=AT.GetLevelGuideObjectiveRows(scriptID)
+  assert(not discoveryLive or discovery[1].kind=="other" and not discovery[1].npc,"Fire Plume Ridge discovery cannot become a fake kill")
   held=nativeRows;objectives[scriptID]=nil;C_QuestLog.GetLogIndexForQuestID=oldIndex
   C_CreatureInfo,GetLocale=oldCreature,oldLocale
   assert(pin==livePin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
@@ -845,4 +846,64 @@ end)()
  assert(mapQueries==before+chartCount and w.renderedPlaceID==zf.id and phase()~="Turn in")
  assert(pin==heldPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
  print("PASS selected Zul'Farrak retires exact verified native payment and stale inspected detail")
+end)()
+
+
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ local q=974
+ guid,map,level="Player-123-8041",1449,55
+ held,offers,available={row(q)}, {},25
+ held[1].isComplete=false
+ C_QuestLog.IsQuestFlaggedCompleted=function(id)return id~=q end
+ C_QuestLog.ReadyForTurnIn=function()return false end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ C_QuestLog.GetLogIndexForQuestID=function(id)if id==q then return 1 end end
+ C_QuestLog.GetQuestUiMapID=function(id)if id==q then return 1449 end end
+ GetLocale=function()return "enUS" end
+ local originalPin={uiMapID=1449,position={GetXY=function()return .44,.45 end}}
+ pin,openToMap=originalPin,nil
+ C_CreatureInfo={GetCreatureName=function(id)if id==10541 then return "Quest credit marker" end end}
+ local discovery={type="monster",npcID=10541,objectID=10541,objectiveID=380862,numRequired=1,numFulfilled=0,finished=false}
+ local tool={text="Krakle's Thermometer: 1/1",type="item",itemID=12472,numRequired=1,numFulfilled=1,finished=true}
+ objectives[q]={discovery,tool}
+ assert(AT.IsScriptedQuestObjective(q,discovery)==true)
+ AT.ToggleLevelGuide();bind();flush()
+ local caption="Find the hottest area of Fire Plume Ridge"
+ assert(f.nextQuest==q and f.detailBody:GetText():find(caption..": 0/1",1,true),
+  "the cold scripted native progress is absent from the active Journey detail")
+ local function check(want,done)
+  local records,live=AT.GetLevelGuideObjectiveRows(q)
+  assert(live and #records==2 and records[1].text==want and records[1].done==done
+   and records[1].kind=="other" and not records[1].npc and not records[1].mob
+   and records[2].kind=="collect" and records[2].item==12472 and records[2].text==tool.text and records[2].done)
+ end
+ local function noDiscovery(reason)
+  local records,live=AT.GetLevelGuideObjectiveRows(q)
+  assert(live and #records==1 and records[1].kind=="collect" and records[1].item==12472 and records[1].text==tool.text,reason)
+ end
+ check(caption..": 0/1",false)
+ discovery.numFulfilled,discovery.finished=1,true
+ check(caption..": 1/1",true)
+ event("QUEST_LOG_UPDATE",q);flush()
+ assert(f.nextStatus=="objectives","completed scripted objective does not make the native quest ready")
+ discovery.finished=false;noDiscovery("invalid completed count flag cannot claim credit")
+ discovery.numFulfilled,discovery.finished=0,false
+ discovery.text="Literal native thermometer hint"
+ check(discovery.text,false)
+ discovery.text=nil
+ for _,bad in ipairs({{"objectiveID",380863},{"npcID",999},{"objectID",999},{"numRequired",2},{"numFulfilled",2}})do
+  local field,value=unpack(bad);local original=discovery[field];discovery[field]=value
+  noDiscovery("contradictory authored discovery witness: "..field);discovery[field]=original
+ end
+ discovery.objectiveID=nil;noDiscovery("credit ID without exact objective ID is insufficient")
+ discovery.objectiveID=380862
+ GetLocale=function()return "frFR" end
+ noDiscovery("unverified localized scripted caption is not fabricated")
+ GetLocale=function()return "enGB" end
+ check(caption..": 0/1",false)
+ held[1].isHidden=true;noDiscovery("a hidden quest cannot borrow exact visible scripted progress")
+ held[1].isHidden=false
+ assert(pin==originalPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ print("PASS native textless Fire Plume discovery and thermometer keep separate exact counters, no kill or route")
 end)()
