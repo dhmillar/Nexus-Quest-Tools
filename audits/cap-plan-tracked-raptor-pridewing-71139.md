@@ -1,0 +1,4 @@
+# Cap preview, tracked Raptor returns, and Pridewing sources
+Exact #6024 objective row previously failed to create its verified holding-only plan when the user opened before cap and arrived after cap. Plan here now reuses the visible and current exact held projection with wrong-zone, missing-chart and absent-waypoint all refused. No automatic map/tracking/pin and no XP or new pickups at cap.
+Six signed #196 routes for typed/safe fallback Hemet #715, quest-only. The whole previous native route trace is identical. Existing broader graph/hazard behavior, 25 directional outcomes and 108 guards remain unchanged.
+Stonetalon Supply Run #86574 / #475774 exact native supplies #277917 now includes Pridewing Consort #4014 model #2297 and Patriarch #4015 model #4585. Old three, adjacent harpy, stock no-percentage and completion verified. Uncertain Katerina candidate not included.

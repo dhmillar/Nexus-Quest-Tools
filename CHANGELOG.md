@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.758 - 2026-12-01
+
+- Let you build a verified held-only Journey after reaching level 60 on the way to a previewed area.
+- Restore six Raptor Mastery tracked returns while keeping working manual-pin routes unchanged.
+- Add two clickable Pridewing sources to Stonetalon Supply Run.
+
 ## 1.5.757 - 2026-12-01
 
 - Refresh a stale Browse Track button when the game changes the quest phase before the click.

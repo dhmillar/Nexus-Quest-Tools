@@ -1769,8 +1769,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame.previewNextArea:Hide()
     local planHere
     planHere=theme.button(areaPicker,"Plan here",86,21,0,0,function()
-        if areaPicker:IsShown() and planHere:IsShown() and (nextAreaPreviewRecord or not current) and areaChoice then
-            change("build",{record=nextAreaPreviewRecord,area=areaChoice,owner=areaPicker.planHereOwner,previewedSteps=nextAreaPreviewSteps})
+        local shown=focusedArea
+        if areaPicker:IsShown() and planHere:IsShown() and (nextAreaPreviewRecord or not current) and areaChoice
+            and shown and shown.id==areaChoice.id and shown.kind==areaChoice.kind and shown.map==areaChoice.map then
+            -- Use the preview actually drawn for this click. A level-up
+            -- can restrict the original area card to held work while the
+            -- player travels, without changing the area or their consent.
+            change("build",{record=nextAreaPreviewRecord,area=shown,owner=areaPicker.planHereOwner,previewedSteps=nextAreaPreviewSteps})
         end
     end)
     areaPicker.planHere=planHere

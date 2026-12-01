@@ -1726,6 +1726,43 @@ do
   "level-60 Plan here rejected visible verified held work or silently added a new pickup")
  assert(pin==navMarker and writes==0 and not openToMap)
  print("PASS arrival creates an explicit capped held-only Journey, with no added leveling pickup")
+
+ ;(function()
+ -- Open the original preview at 59, then ding 60 while traveling.
+ -- The same displayed Plan here button must respect its now held-only mode.
+ button(j.finish)
+ map,level=WPL,59;event("PLAYER_LEVEL_UP")
+ assert(j.previewNextArea:IsShown() and j.nextAreaCandidate.map==EPL and not j.nextAreaCandidate.heldOnly)
+ button(j.previewNextArea);assert(target())
+ level=60;event("PLAYER_LEVEL_UP")
+ map=EPL;event("ZONE_CHANGED_NEW_AREA")
+ assert(target() and not target().detail:GetText():find("XP",1,true)
+  and not j.areaPicker.areaProgress:IsShown() and j.areaPicker.planHere:IsShown())
+ local function unsaved()
+  return not (AT.char.levelGuideBatchPilotRecords and AT.char.levelGuideBatchPilotRecords[guid])
+ end
+ assert(unsaved())
+ map=WPL -- the chart changed before its event and old click
+ button(j.areaPicker.planHere)
+ assert(unsaved() and not j.areaPicker.planHere:IsShown() and not openToMap)
+ map=EPL;event("ZONE_CHANGED_NEW_AREA")
+ assert(j.areaPicker.planHere:IsShown())
+ local proofChart,proofPoint=C_QuestLog.GetQuestUiMapID,C_QuestLog.GetNextWaypointForMap
+ C_QuestLog.GetQuestUiMapID=function()end
+ C_QuestLog.GetNextWaypointForMap=function()end
+ button(j.areaPicker.planHere)
+ assert(unsaved() and not j.areaPicker.planHere:IsShown() and not openToMap,
+  "an old held-only preview must not commit after losing destination proof")
+ C_QuestLog.GetQuestUiMapID,C_QuestLog.GetNextWaypointForMap=proofChart,proofPoint
+ event("QUEST_LOG_UPDATE")
+ assert(j.areaPicker.planHere:IsShown() and unsaved())
+ button(j.areaPicker.planHere)
+ local arrived=AT.char.levelGuideBatchPilotRecords and AT.char.levelGuideBatchPilotRecords[guid]
+ assert(arrived and arrived.map==EPL and #arrived.ids==1 and arrived.ids[1]==HELD,
+  "Plan here ignored the now held-only preview after leveling to cap while traveling")
+ assert(j.nextQuest==HELD and not j.areaPicker:IsShown() and pin==navMarker and writes==0 and not openToMap)
+ print("PASS mid-travel cap transition preserves explicit held-only Plan here and excludes unheld offers")
+ end)()
 end
 
 -- Below the cap, exact held gray work is still a valid continuation; it is
