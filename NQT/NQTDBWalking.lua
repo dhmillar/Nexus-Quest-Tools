@@ -1062,6 +1062,7 @@ end
 -- subcells; never snap a nearby 2D pin, or guess a floor from a different build.
 local function surveyedLeg(from,to,checkOnly,pinTarget)
     local r=from and to and from.map==to.map and AT.NQTDB and AT.NQTDB.NativeSurveyLegs and AT.NQTDB.NativeSurveyLegs[from.map]
+    if from and to and from.map==to.map and playerSide()==2 and AT.NQTDB and AT.NQTDB.HordeNativeSurveyLegs then r=AT.NQTDB.HordeNativeSurveyLegs[from.map] or r end
     if not r or playerSide()~=r.side then return end
     local _,build=call(GetBuildInfo)
     if (issecretvalue and issecretvalue(build)) or build~=r.build then return end

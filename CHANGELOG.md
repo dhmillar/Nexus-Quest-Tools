@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.645 - 2026-12-01
+
+- Journey keeps verified active objectives in view when a full or unreadable quest log blocks a local pickup. The local offer takes priority again when a slot opens.
+- Horde Riverglades quest #94483 gains a 1,235-yard route to a second observed objective and back to its hand-in; the first tested route is about 161 yards shorter.
+
 ## 1.5.644 - 2026-12-01
 
 - Digging Through the Ooze uses a verified shorter Wetlands route, about 1,870 yards instead of 2,359. The walking overlay follows 169 verified nearby clicked locations without moving the pin.

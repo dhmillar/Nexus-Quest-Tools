@@ -1585,7 +1585,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not nextQuest and not newWork and id(map) then
             -- Full or unreadable local capacity cannot hide already-held remote work.
             frame.nextAreaCandidate=nextArea(map,current.record,outsidePickup)
-        elseif not readyChoices and not current and not nextQuest and not hasLocal and id(map) then
+        elseif not readyChoices and not current and not nextQuest and (not hasLocal or env.logFull~=false) and id(map) then
             -- A first Journey can start with an already-held log in another
             -- area. Preview its verified objective; do not create a route or
             -- a plan from the player's old zone or from catalog guesses.

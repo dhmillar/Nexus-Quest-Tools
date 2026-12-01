@@ -1360,3 +1360,20 @@ assert(j.areaPicker.planHere:IsShown() and not AT.char.levelGuideBatchPilotRecor
 button(j.areaPicker.planHere)
 assert(saved().map==FAR and row(NEXT) and pin==navMarker and writes==0)
 print("PASS cold mid-level Journey finds verified already-held next area, checks stale offers, and waits for explicit arrival planning")
+
+-- A genuine offer in Elwynn cannot suppress a verified held objective
+-- elsewhere if one full quest-log slot makes the offer unusable.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-6441",1429,10
+held,nativeLog,available={real(NEXT,false)},1,1
+offers={[1429]={offer(BANDANAS)}}
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=NEXT and q~=BANDANAS end
+C_QuestLog.GetQuestUiMapID=function(q)return q==NEXT and FAR or 1429 end
+open();flush()
+assert(not j.nextQuest and j.previewNextArea:IsShown() and j.nextAreaCandidate.map==FAR,
+ "blocked local pickup hid a verified held objective in the next zone")
+available=nil;event("QUEST_LOG_UPDATE")
+assert(not j.nextQuest and j.previewNextArea:IsShown() and j.nextAreaCandidate.map==FAR)
+available=2;event("QUEST_LOG_UPDATE")
+assert(not j.previewNextArea:IsShown() and j.nextQuest==BANDANAS)
+assert(pin==navMarker and writes==0 and not AT.char.levelGuideBatchPilotRecords)
