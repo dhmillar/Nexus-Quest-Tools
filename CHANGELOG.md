@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.673 - 2026-12-01
+
+- Restore six missing Enchanted Glade objective routes without changing existing turn-ins.
+- Name Lorekeeper Lydros for exact held Volumes II and III in Dire Maul without adding a waypoint.
+- Show the verified Stratholme Supply Crate source for Houses of the Holy without a drop percentage.
+
 ## 1.5.672 - 2026-12-01
 
 - Restore seven verified Taste of Ash objective routes for both factions without replacing any existing return paths.

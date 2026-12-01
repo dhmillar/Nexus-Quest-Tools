@@ -260,6 +260,8 @@ AT.ForeverVerifiedEndpointReferences={
 -- Only the actual recipient is listed, never the quest giver as a proxy.
 -- Original source attribution above; cross-checks: https://www.wowhead.com/forever/
 AT.ForeverTurnInAreaReferences={
+ [7650]={"Dire Maul","Lorekeeper Lydros",true,0},
+ [7651]={"Dire Maul","Lorekeeper Lydros",true,0},
  [2398]={"Dig Two, Uldaman","Baelog",true,1}, -- Forever quest 2398; QuestieDB's (-1,-1) is deliberately not a waypoint
  [2882]={"Land's End Beach, Tanaris","Pirate's Treasure!",false,0}, -- several valid chest spawns; never invent a single waypoint
  [95816]={"Three Corners trading camp, Redridge Mountains","Elaine Compton",true,1}, -- https://foreverquestlog.com/quests/95816/ ; coordinates disagree across sources

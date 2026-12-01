@@ -755,3 +755,48 @@ held={};update("QUEST_TURNED_IN",NECK)
 assert(not findNeck(NECK) and not ui.selectedQuest and pin==routePin and writes==0)
 print("PASS exact Shattered Necklace stays separate from #2199 and maps ready hand-in to Ironforge")
 
+
+-- Two exact book quests share the named Athenaeum recipient, never a synthetic point.
+AT.ToggleLevelGuide();AT.char={}
+local DM=51098
+guid,map,level="Player-123-6731",1419,60
+maps[1419]={name="Blasted Lands",mapType=3}
+maps[DM]={name="Dire Maul",mapType=4}
+C_Map.GetMapChildrenInfo=function(i,k)
+ if (i==1415 or i==1414) and k==4 then return {{name="Dire Maul",mapID=DM}} end
+end
+C_QuestLog.GetQuestUiMapID=function()return nil end
+C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+held,offers={},{}
+local routePin={uiMapID=1419,position={GetXY=function()return .53,.55 end}}
+pin,native=routePin,OPENED
+AT.ToggleLevelGuide();flush()
+local ui=assert(env.NQTLevelGuide)
+local function press(b)assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush()end
+local function update(e,id)assert(ui.events[e]);ui.scripts.OnEvent(ui,e,id);flush()end
+press(ui.tabs.dungeons)
+if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);press(ui.inQuestLog) end
+ui.search:SetText("Dire Maul")
+local area
+for _,r in ipairs(ui.areas)do if r:IsShown() and r.place and r.place.name=="Dire Maul" then area=r;break end end
+press(area)
+local function findBook(id)
+ for _,r in ipairs(ui.quests)do if r:IsShown() and r.record and r.record.id==id then return r end end
+end
+assert(not findBook(7650) and not findBook(7651),"dungeon membership is not a cold offer")
+for _,q in ipairs({{7650,18770,"II"},{7651,18771,"III"}}) do
+ local title="Enchanted Thorium Platemail: Volume "..q[3]
+ held[#held+1]={questID=q[1],title=title,level=60,isComplete=1}
+ objectives[q[1]]={{type="item",itemID=q[2],numRequired=1,numFulfilled=1,finished=true,text=title..": 1/1"}}
+end
+update("QUEST_LOG_UPDATE")
+for _,id in ipairs({7650,7651})do
+ local row=assert(findBook(id),"exact native-ready book missing from Dire Maul: "..id)
+ press(row)
+ assert(row.record.status=="Turn in" and ui.objectives.rows[1].text:GetText():find("Lorekeeper Lydros in Dire Maul",1,true))
+ assert(pin==routePin and native==OPENED and writes==0)
+end
+held={held[2]};update("QUEST_TURNED_IN",7650)
+assert(not findBook(7650) and findBook(7651) and not findBook(7649) and pin==routePin and writes==0)
+print("PASS exact Volumes II and III name Lorekeeper Lydros, retire independently, and leave map pins unchanged")
+
