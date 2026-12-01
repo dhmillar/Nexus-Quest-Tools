@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.659 - 2026-12-01
+
+- Shorten a verified Horde Hillsbrad–Arathi native pin pair from 2,443 to 1,683 yards in both directions. Alliance hazards and quest routing are unchanged.
+- Open the next verified dungeon map directly from the walkthrough without replacing the active Journey or pin.
+- Show the required Muisek Vessel corpse-use step for three verified capture quests, without removing the combat targets.
+
 ## 1.5.658 - 2026-12-01
 
 - Respect newly placed native map pins while their coordinates load. An older local Nearby Services route no longer shows in their place.

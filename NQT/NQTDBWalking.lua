@@ -1061,8 +1061,8 @@ end
 -- Exact, collision-sampled native leg. Endpoints must remain in their surveyed
 -- subcells; never snap a nearby 2D pin, or guess a floor from a different build.
 local function surveyedLeg(from,to,checkOnly,pinTarget)
-    local r=from and to and from.map==to.map and AT.NQTDB and AT.NQTDB.NativeSurveyLegs and AT.NQTDB.NativeSurveyLegs[from.map]
-    if from and to and from.map==to.map and playerSide()==2 and AT.NQTDB and AT.NQTDB.HordeNativeSurveyLegs then r=AT.NQTDB.HordeNativeSurveyLegs[from.map] or r end
+    local r=from and to and AT.NQTDB and AT.NQTDB.NativeSurveyLegs and AT.NQTDB.NativeSurveyLegs[from.map]
+    if from and to and playerSide()==2 and AT.NQTDB and AT.NQTDB.HordeNativeSurveyLegs then r=AT.NQTDB.HordeNativeSurveyLegs[from.map] or r end
     if not r or playerSide()~=r.side then return end
     local _,build=call(GetBuildInfo)
     if (issecretvalue and issecretvalue(build)) or build~=r.build then return end
@@ -1080,6 +1080,9 @@ local function surveyedLeg(from,to,checkOnly,pinTarget)
         local rev,first,expectedZ,midX,midY,tail
         for n=1,2 do
             local reverse=n==2;local src,dst=reverse and b or a, reverse and a or b
+            local sourceMap,targetMap
+            if leg.maps then sourceMap=leg.maps[reverse and 2 or 1];targetMap=leg.maps[reverse and 1 or 2] end
+            local charts=(sourceMap and from.map==sourceMap and to.map==targetMap) or (not sourceMap and from.map==to.map)
             local exact=I==dst[1] and J==dst[2] and (X-dst[4])^2+(Y-dst[5])^2<=.2^2
             local chain
             if not exact and pinTarget and leg.pinPads then
@@ -1101,7 +1104,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget)
                     end
                 end
             end
-            if exact or chain then
+            if charts and (exact or chain) then
                 if i==src[1] and j==src[2] and (x-src[4])^2+(y-src[5])^2<=.2^2 then
                     rev,first,expectedZ=reverse,reverse and #leg[3] or 1,src[3]
                 elseif member then
@@ -1124,7 +1127,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget)
                 if intersects(h.rows,x,y,X,Y) then return false end
                 local dl=sqrt((X-x)^2+(Y-y)^2)
                 if dl>.00001 then
-                    local projected=v or projectOut(w,X,Y,from.map)
+                    local projected=v or projectOut(w,X,Y,from.map) or (leg.maps and projectOut(w,X,Y,to.map))
                     if not projected then return false end
                     d=d+dl;p[#p+1]=projected;c[#p]=d
                 end
@@ -1496,7 +1499,7 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         ((from.map==guard.a[1] and to.map==guard.b[1]) or (from.map==guard.b[1] and to.map==guard.a[1]))
     local sameByWorld=AT.NQTDB and AT.NQTDB.MapPinExactSameGroup
     local sameByMap=D and sameByWorld and sameByWorld[D.world]
-    local same=from and to and from.map==to.map and sameByMap and sameByMap[from.map]
+    local same=from and to and sameByMap and sameByMap[from.map]
     if same and (same.build~=build or D.navigationBuild~=tonumber(build) or D.cells~=67
         or not D.endpointFlags2 or same.faction~=playerSide()) then same=nil end
     local shortcut,shortcutRow,shortcutBack,shortcutEndcap=nativePinWitness(D,from,to,build)

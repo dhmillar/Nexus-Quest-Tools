@@ -876,6 +876,51 @@ do
 end
 
 do
+    local old,orig,locale=entries[5],C_QuestLog.GetQuestObjectives,GetLocale
+    local keys={"GetQuestLootPreparationHint","GetQuestCaptureCombatSources","GetQuestMobDisplayID","SetQuestMobTarget"}
+    local previous,s={},{}
+    for _,f in ipairs({"QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do previous[k],AT[k]=AT[k],s[k] end
+    local picked
+    AT.SetQuestMobTarget=function(n)picked=n;return true end
+    GetLocale=function()return "enUS" end
+    for _,f in ipairs({
+        {3123,9594,381982,"Testing the Vessel","Wildkin Muisek: 0/10",9618,"Use the Muisek Vessel on a slain owlbeast","Savage Owlbeast",2929},
+        {3124,9595,381834,"Hippogryph Muisek","Hippogryph Muisek: 0/10",9619,"Use the Muisek Vessel on a slain Frayfeather hippogryph","Frayfeather Hippogryph",5300},
+        {3125,9596,382211,"Faerie Dragon Muisek","Faerie Dragon Muisek: 0/8",9620,"Use the Muisek Vessel on a slain Sprite Darter or Sprite Dragon","Sprite Darter",5278},
+    }) do
+        local q,item,record,title,label,tool,hint,name,npc=unpack(f)
+        local prevDest=dest[q]
+        entries[5],dest[q]={questID=q,title=title},1
+        local progress={type="item",objectiveID=record,itemID=item,text=label,finished=false}
+        local vessel={type="item",itemID=tool,text="Muisek Vessel: 1/1",finished=true}
+        C_QuestLog.GetQuestObjectives=function(id)if id==q then return {progress,vessel} end return orig(id) end
+        AT.RefreshQuestHUD()
+        local row=assert(find(title))
+        assert(row.objectives[1].text:find(hint,1,true),"missing exact Muisek corpse-use step "..q)
+        assert(not row.objectives[1].text:find("%%") and not row.objectives[2].text:find("slain",1,true))
+        local found
+        for _,icon in ipairs(row.objectiveMobIcons)do
+            if icon.shown and icon.npcID==npc then
+                found=true
+                icon.scripts.OnClick(icon,"LeftButton");assert(picked==name)
+            end
+        end
+        assert(found)
+        progress.finished=true;AT.RefreshQuestHUD()
+        assert(not row.objectives[1].text:find(hint,1,true))
+        assert(not s.GetQuestLootPreparationHint(q,tool))
+        dest[q]=prevDest
+    end
+    GetLocale=function()return "deDE" end
+    assert(not s.GetQuestLootPreparationHint(3123,9594))
+    for _,k in ipairs(keys)do AT[k]=previous[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale=old,orig,locale
+    AT.RefreshQuestHUD()
+    print("PASS three Muisek steps show exact post-kill vessel instructions, retain live target macros, and no drop rate")
+end
+
+do
     local q,item=92743,254392
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
     local previous=AT.GetQuestObjectiveAcquisitionHint

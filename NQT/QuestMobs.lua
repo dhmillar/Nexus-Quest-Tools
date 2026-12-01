@@ -122,6 +122,13 @@ function AT.GetQuestLootPreparationHint(qid,item)
     -- https://www.wowhead.com/forever/quest=6027/book-of-the-ancients
     if english() and qid==6027 and item==15803 then
         return "Place the Gem of the Serpent on the Serpent Statue at Ranazjar Isle"
+    elseif english() and qid==3123 and item==9594 then
+        -- Forever 71139 tracks the vessel use as progress, not a corpse drop.
+        return "Use the Muisek Vessel on a slain owlbeast"
+    elseif english() and qid==3124 and item==9595 then
+        return "Use the Muisek Vessel on a slain Frayfeather hippogryph"
+    elseif english() and qid==3125 and item==9596 then
+        return "Use the Muisek Vessel on a slain Sprite Darter or Sprite Dragon"
     elseif english() and qid==7003 and item==18956 then
         -- Native Forever 71139 objective #383268 requires the provided item #18904.
         return "Use Zorbin's Ultra-Shrinker on a giant before looting its zapped form"

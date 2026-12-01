@@ -467,6 +467,21 @@ assert(line:find("complete here",1,true) and line:find("Shadowfang Keep",1,true)
 assert(w.mapButton.map==PRIMARY and not w.art.destination and writes==0,
  "guidance is a description, not consent to change the viewed chart or track")
 
+assert(w.nextDungeonMap and w.nextDungeonMap:IsShown(),
+ "completed leg names the remaining dungeon but gives no direct way to open its chart")
+clickMap(w.nextDungeonMap,OTHER)
+assert(w.mapButton.map==PRIMARY)
+
+otherPublished=false;event("QUEST_LOG_UPDATE")
+assert(not w.nextDungeonMap:IsShown(),"unavailable interior chart must not be replaced by its outdoor entrance")
+otherPublished=true;event("QUEST_LOG_UPDATE")
+assert(w.nextDungeonMap:IsShown())
+local staleNextMap=w.nextDungeonMap.scripts.OnClick
+objectives[ORB][1].numFulfilled,objectives[ORB][1].finished=2,false
+openToMap=nil
+staleNextMap(w.nextDungeonMap,"LeftButton")
+assert(openToMap==nil and not w.nextDungeonMap:IsShown(),"stale next-leg click opened a destination after progress rolled back")
+
 objectives[ORB][1].finished,objectives[ORB][1].numFulfilled=false,2
 objectives[ORB][2].finished,objectives[ORB][2].numFulfilled=true,1
 event("QUEST_LOG_UPDATE")

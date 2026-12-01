@@ -1962,7 +1962,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 if not item and not done then combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label) end
                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
                 if vendor then addObjectiveWithNPC(label,vendor,npc,display,item,done)
-                elseif captureNames then addObjectiveWithMobs(bullet..label,captureNames,false,nil,captureIDs)
+                elseif captureNames then
+                    local prep=call(AT.GetQuestLootPreparationHint,row.id,item)
+                    if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end
+                    addObjectiveWithMobs(bullet..label,captureNames,false,nil,captureIDs)
                 elseif combatNames then addObjectiveWithMobs(bullet..label,combatNames,done,nil,combatIDs)
                 elseif choices then
                     add(bullet..label,0)

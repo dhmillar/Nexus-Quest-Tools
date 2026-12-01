@@ -2966,6 +2966,24 @@ function AT.GetDungeonGuideWalkthrough(q,p)
     end
     return rows
 end
+local function nextDungeonStep(q,snapshot)
+    local split=q and q.journeySplitDungeonProgress
+    if not (q and q.held and q.status=="In log" and not q.journeyFailed and not q.journeyUnavailable
+        and type(split)=="table" and split[q.journeySplitDungeonID]==false and split.pending==1
+        and validName(split.remainingDungeon)) then return end
+    local target="dungeon:"..dungeonKey(split.remainingDungeon)
+    for _,place in ipairs(snapshot and snapshot.places or {}) do
+        if place.kind=="dungeon" and place.id==target and positive(place.artMap) then
+            for _,candidate in ipairs(place.quests or {}) do
+                if candidate.id==q.id and candidate.held and candidate.status=="In log"
+                    and not candidate.journeyFailed and not candidate.journeyUnavailable
+                    and candidate.journeyBrowseMap==place.artMap then
+                    return candidate,place.artMap
+                end
+            end
+        end
+    end
+end
 local function drawGuideObjectives(w,q,location,place)
     local panel,content=w.objectives,w.objectivesContent
     local rows=AT.GetLevelGuideObjectiveRows(q.id)
@@ -3487,6 +3505,13 @@ render=function()
     w.mapButton:SetShown(positive(viewMap) and not (selectedQuest and selectedQuest.journeyFailed))
     w.mapButton.map=viewMap
     w.mapButton.quest=selectedHeld and selectedQuest or nil
+    if w.nextDungeonMap then
+        local target,chart
+        if w.mode=="dungeons" and chosen then target,chart=nextDungeonStep(selectedQuest,result) end
+        local guid=safe(UnitGUID,"player")
+        w.nextDungeonMap.proof=target and validName(guid) and {owner=AT.char,guid=guid,place=chosen.id,id=target.id,map=chart} or nil
+        w.nextDungeonMap:SetShown(w.nextDungeonMap.proof~=nil)
+    end
     local starts,considered={},{}
     if positive(map) then
         for _,p in ipairs(result.places) do
@@ -4066,6 +4091,26 @@ local function buildWindow()
     end)
     w.mapButton:ClearAllPoints();w.mapButton:SetPoint("BOTTOMRIGHT",-10,9)
     w.mapButton:SetFrameLevel(w.art:GetFrameLevel()+2)
+    w.nextDungeonMap=button(w.art,"Next dungeon map",115,21,0,0,function(self)
+        local proof=self.proof
+        if not (proof and self:IsShown() and w:IsShown() and w.mode=="dungeons"
+            and not (w.batchView and w.batchView:IsShown()) and proof.owner==AT.char
+            and proof.guid==safe(UnitGUID,"player") and w.renderedPlaceID==proof.place and w.selectedQuest==proof.id) then return end
+        if not w:RefreshJourneyEvidence() then return end
+        local fresh,chart
+        for _,p in ipairs(w.result.places or {}) do
+            if p.id==proof.place and p.kind=="dungeon" then
+                for _,q in ipairs(p.quests or {}) do
+                    if q.id==proof.id then fresh,chart=nextDungeonStep(q,w.result);break end
+                end
+                break
+            end
+        end
+        if fresh and chart==proof.map then AT.ViewLevelGuideJourneyStep(fresh,"objectives",chart,true) end
+        render()
+    end)
+    w.nextDungeonMap:ClearAllPoints();w.nextDungeonMap:SetPoint("RIGHT",w.mapButton,"LEFT",-7,0)
+    w.nextDungeonMap:SetFrameLevel(w.art:GetFrameLevel()+2);w.nextDungeonMap:Hide()
     local preview=w.art
     preview:EnableMouse(true)
     guideWheel(preview,function(self,delta) zoomGuideMap(self,delta) end)
