@@ -652,6 +652,26 @@ function AT.GetQuestObjectiveNPC(qid,objective,label)
     local kind=objective.type
     if not public(kind,"string") then return end
     if reportSources[qid] and kind=="item" then return reportNPC(qid,objective,label) end
+    if qid==97074 and kind=="criteriaTree" then
+        -- 71139 objective #475024 credits Apprentice Riding criteria #231896;
+        -- the actual trainer is Jartsam #4753, verified by trainer gossip #98352.
+        if cleanObjective(label)~="learn: apprentice riding" or not public(objective.finished,"boolean") or objective.finished then return end
+        for _,k in ipairs({"objectiveID","objectiveId"}) do
+            local v=objective[k]
+            if not public(v,"nil") and (not pos(v) or v~=475024) then return end
+        end
+        for _,k in ipairs({"objectID","objectId","criteriaTreeID","criteriaTreeId"}) do
+            local v=objective[k]
+            if not public(v,"nil") and (not pos(v) or v~=231896) then return end
+        end
+        for _,k in ipairs({"npcID","creatureID","monsterID"}) do
+            local v=objective[k]
+            if not public(v,"nil") and (not pos(v) or v~=4753) then return end
+        end
+        local trainer=mob(4753)
+        if trainer then return trainer[1],4753,trainer[5],"exact" end
+        return
+    end
     if not npcObjectiveKinds[kind] then return end
     local line=cleanObjective(label)
     if not line or line=="" then return end

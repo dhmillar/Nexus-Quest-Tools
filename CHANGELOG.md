@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.723 - 2026-12-01
+
+- Remember the zone or dungeon you explicitly opened when returning from Journey, even if you have not selected a quest.
+- Add nine Riverglades native pin paths and fix eleven separate objective and turn-in cases for Herbs for the Bruised and Weary.
+- Add an exact clickable trainer portrait for Learning to Ride, without a combat macro, opening dialogue or buying training.
+
 ## 1.5.722 - 2026-12-01
 
 - Keep Vek'zol in Journey after accepting it in Orgrimmar, resuming only when WoW confirms the active Heart objective in the Blasted Lands.

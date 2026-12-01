@@ -303,3 +303,27 @@ assert(w.selectedQuest~=HANDIN and not query(HANDIN) and not (w.browseQuest and 
 click(w.tabs.dungeons);expect(DUNGEON,"dungeons",1419)
 assert(pin==foreign and native==224 and writes==0 and AT.char.levelGuideBatchPilotRecords==nil)
 print("PASS independent explicit Zones/Dungeons selections through Journey and Best Areas; real remote ready maps, unchanged hide-held and native pin, completion cannot resurrect the old Browse choice")
+
+-- A manually opened dungeon is a real Browse choice even before a quest is clicked.
+local localArea=assert(w.renderedPlaceID)
+local another
+for _,r in ipairs(w.areas) do
+ if r:IsShown() and r.place and r.place.id~=localArea then another=r;break end
+end
+assert(another,"need another real visible dungeon for the resume case")
+local chosenID,chosenName=another.place.id,another.place.name
+click(another)
+assert(w.selection==chosenID and not w.browseQuest and not w.selectedQuest)
+journeyInspect()
+click(w.tabs.dungeons)
+assert(w.selection==chosenID and w.heroName:GetText()==chosenName and not w.browseQuest and not w.selectedQuest,
+ "returning to Dungeons forgot the explicitly opened area before a quest was selected")
+click(w.tabs.zones)
+assert(w.mode=="zones" and w.renderedPlaceID~=chosenID)
+click(w.tabs.dungeons)
+assert(w.selection==chosenID and w.heroName:GetText()==chosenName and pin==foreign and native==224 and writes==0)
+w.search:SetText("not-a-dungeon-query")
+assert(w.heroName:GetText()=="No matching areas","a remembered area must not bypass an explicit search")
+w.search:SetText("")
+assert(w.selection==chosenID and w.heroName:GetText()==chosenName and not w.browseQuest)
+print("PASS explicit dungeon area survives Journey and Zones visits without inventing a quest choice or changing navigation")

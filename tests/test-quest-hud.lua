@@ -7645,3 +7645,39 @@ do
     AT.RefreshQuestHUD()
     print("PASS exact Shadra summoning preparation, held parchment and combat portrait, identity/completion guards")
 end
+
+do
+    local q,oid,tree,npc=97074,475024,231896,4753
+    local title="Learning to Ride"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestObjectiveNPC","GetQuestKillMobName","GetQuestCombatSources","GetQuestMobDisplayID","NQTDB","SetQuestMobTarget"}
+    local save,db={},{}
+    for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    for _,k in ipairs(keys)do save[k],AT[k]=AT[k],db[k] end
+    AT.SetQuestMobTarget=function()error("Trainer objective must never set a combat macro")end
+    GetLocale=function()return "enUS" end
+    local objective={type="criteriaTree",objectiveID=oid,objectID=tree,text="Learn: Apprentice Riding: 0/1",finished=false}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {objective} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    local icon,hit=row.objectiveMobIcons[1],row.objectiveMobHits[1]
+    assert(icon and icon.shown and icon.npcID==npc and icon.displayID==5070 and icon.mobName=="Jartsam","missing exact noncombat Jartsam training portrait")
+    assert(hit and hit.shown and hit.npcObjective==1 and hit.objectiveAction=="exact","Jartsam must be target-only")
+    icon.scripts.OnClick(icon,"LeftButton")
+    hit.scripts.OnClick(hit,"LeftButton")
+    assert(not db.GetQuestKillMobName(q,objective,objective.text) and not db.GetQuestCombatSources(q,objective,objective.text))
+    objective.objectID=tree+1;AT.RefreshQuestHUD();assert(not icon.shown and not hit.shown)
+    objective.objectID=tree;objective.objectiveID=oid+1;AT.RefreshQuestHUD();assert(not icon.shown and not hit.shown)
+    objective.objectiveID,objective.objectID=nil,nil;AT.RefreshQuestHUD();assert(icon.shown,"exact native caption works when IDs are unavailable")
+    objective.type="monster";AT.RefreshQuestHUD();assert(not icon.shown and not hit.shown)
+    objective.type="criteriaTree";objective.finished=true;AT.RefreshQuestHUD();assert(not icon.shown and not hit.shown)
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=save[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Jartsam riding trainer portrait and noncombat target-only hit")
+end

@@ -4181,7 +4181,17 @@ local function buildWindow()
         if not found then UISpecialFrames[#UISpecialFrames+1]="NQTLevelGuide" end
     end
     w.tabs={}
-    local browseTabs,browseFilters={},{}
+    local browseTabs,browseFilters,browseAreas={},{},{}
+    local function chooseBrowseArea(id)
+        local guid=safe(UnitGUID,"player")
+        if validName(guid) and (w.mode=="zones" or w.mode=="dungeons") then
+            browseAreas[w.mode]={id=id,owner=AT.char,guid=guid}
+        end
+    end
+    local function rememberedBrowseArea()
+        local choice=browseAreas[w.mode]
+        if choice and choice.owner==AT.char and choice.guid==safe(UnitGUID,"player") then return choice.id end
+    end
     local function rememberCurrentBrowseTab()
         -- Only the explicit choice belongs to the tab; an automatically
         -- displayed row, a Journey selection, or a route never does.
@@ -4209,8 +4219,8 @@ local function buildWindow()
             w.batch=previousBatch
             -- The normal Browse renderer revalidates owner and quest
             -- phase against its current census, then applies user filters.
-            w.selection,w.selectedQuest,w.browseQuest=choice and choice.place,nil,choice
-            w.followSelection=choice~=nil
+            w.selection,w.selectedQuest,w.browseQuest=choice and choice.place or rememberedBrowseArea(),nil,choice
+            w.followSelection=w.selection~=nil
             if w.partyMenu then w.partyMenu:Hide() end
             w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
             if w.layout then w.layout() end
@@ -4261,6 +4271,7 @@ local function buildWindow()
         -- this tab's prior selection, not the other Browse tab's.
         browseTabs[w.mode]=nil
         browseFilters[w.mode]=nil
+        chooseBrowseArea(place.id)
         -- A prior area badge must not hide the new recommendation.
         w.questKind=nil
         local previousBatch=w.batch
@@ -4368,7 +4379,8 @@ local function buildWindow()
     local filterChange=function()
         if w.batch then return end
         local choice=w.browseQuest
-        w.areaOffset,w.questOffset,w.selection,w.followSelection=1,1,choice and choice.place,choice~=nil
+        local place=choice and choice.place or rememberedBrowseArea()
+        w.areaOffset,w.questOffset,w.selection,w.followSelection=1,1,place,place~=nil
         render()
     end
     for _,e in ipairs({w.search,w.low,w.high}) do e:SetScript("OnTextChanged",filterChange) end
@@ -4603,7 +4615,8 @@ local function buildWindow()
     for i=1,60 do
         local row=button(browse,"",286,32,17,-342-(i-1)*34,function(self)
             if not self.place then return end
-            menu:Hide();w.selection=self.place.id;w.questOffset=1;w.selectedQuest,w.browseQuest=nil,nil;render()
+            menu:Hide();chooseBrowseArea(self.place.id)
+            w.selection=self.place.id;w.questOffset=1;w.selectedQuest,w.browseQuest=nil,nil;render()
         end)
         row.index=label(row,"GameFontHighlightSmall","",palette.gold);row.index:SetPoint("LEFT",8,0)
         row.name=label(row,"GameFontHighlight","");row.name:SetPoint("TOPLEFT",30,-4);row.name:SetWidth(247);row.name:SetWordWrap(false)

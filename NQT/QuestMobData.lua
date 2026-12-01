@@ -3360,6 +3360,7 @@ AT.QuestMobData={ creatures={
     [4784]={"Argent Guard Manados",23,23,"normal",5084},
     [4786]={"Dawnwatcher Shaedlass",22,22,"normal",5225},
     [4787]={"Argent Guard Thaelrid",0,0,"",4946},
+    [4753]={"Jartsam",45,45,"normal",5070}, -- exact Forever 1.60.1.71139 trainer query
     [4788]={"Fallenroot Satyr",20,21,"elite",2012},
     [4789]={"Fallenroot Rogue",21,21,"elite",2011},
     [4791]={"Nazeer Bloodpike",48,48,"normal",4685},
