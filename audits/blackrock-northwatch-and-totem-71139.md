@@ -1,0 +1,4 @@
+# Grouped Blackrock records, Northwatch and Totem of Infliction
+The level-60 weekly #96075 uses the exact item identities for two Spire objectives and one Depths objective, grouped by canonical map. Counts are evaluated independently of row order. The player can open the independently verified next dungeon without choosing a floor or changing navigation; missing values do not authorize a chart.
+Northwatch #891 now follows the authenticated medal approach and returns to Captain Brightsun. Both factions and renderers are tested; observed split or missing endpoints are kept in the coverage ledger instead of guessed.
+Twelve native actor records support their exact ghoul fang, spider venom, or skeleton finger objective for #101. Cross-item targets, existing source models and previous rate visibility stay unchanged.

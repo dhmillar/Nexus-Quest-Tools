@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.705 - 2026-12-01
+
+- Open the correct next dungeon in Blackrock Legal Records based on three exact objective rows.
+- Correct a Guns of Northwatch objective route and restore its exact return to Captain Brightsun.
+- Add 12 native monster sources for the three Totem of Infliction materials, without adding drop rates.
+
 ## 1.5.704 - 2026-12-01
 
 - Restore six Tirisfal Scarlet Crusade objective routes and two exact returns to Zygand; correct four wrong destinations.

@@ -323,6 +323,11 @@ local dungeonObjectiveSplits={
         [6914]={3,"Blackfathom Deeps","Soran'ruk Fragment"},
         [6915]={1,"Shadowfang Keep","Large Soran'ruk Fragment"},
     },
+    [96075]={
+        [272017]={1,"Blackrock Spire","Nefarion's Remit"},
+        [272018]={1,"Blackrock Spire","Overseer's License"},
+        [272019]={1,"Blackrock Depths","Bronzebeard Wedding Contract"},
+    },
 }
 -- Localized native rows can be ID-less. Request only known item ids in
 -- documented objective phases, never an ID guessed from displayed text.
@@ -344,19 +349,25 @@ end
 local function splitDungeonProgress(q,catalog,live)
     local split=dungeonObjectiveSplits[q]
     local template=catalog and catalog[10]
-    if not split or type(template)~="table" or #template~=2 then return end
+    if not split then return end
+    local expected=0
+    for _ in pairs(split) do expected=expected+1 end
+    if type(template)~="table" or #template~=expected then return false end
     local membership=safe(AT.ForeverDungeonsForQuest,q)
-    if type(membership)~="table" or #membership~=2 then return end
-    local ids,byDungeon={},{}
+    if type(membership)~="table" or #membership<2 or #membership>expected then return false end
+    local ids,byDungeon,represented={},{},{}
     for _,c in ipairs(template) do
         local part=split[c[2]]
-        if c[1]~=2 or not part or c[3]~=part[1] or ids[c[2]] then return end
-        if part[2]~=membership[1] and part[2]~=membership[2] then return end
-        ids[c[2]]=part
+        if c[1]~=2 or not part or c[3]~=part[1] or ids[c[2]] then return false end
+        local member
+        for _,name in ipairs(membership) do if name==part[2] then member=true;break end end
+        if not member then return false end
+        ids[c[2]],represented[part[2]]=part,true
     end
-    if type(live)~="table" or #live~=2 then return false end
+    for _,name in ipairs(membership) do if not represented[name] then return false end end
+    if type(live)~="table" or #live~=expected then return false end
     local seen,labels,pending={},{},0
-    local pendingText={}
+    local pendingText,pendingIDs={},{}
     local function itemForLabel(label)
         local m=labels[label]
         if m~=nil then return m end
@@ -393,13 +404,18 @@ local function splitDungeonProgress(q,catalog,live)
             or type(done)~="boolean" or done~=(count>=need) then return false end
         seen[item]=true
         local key="dungeon:"..dungeonKey(part[2])
-        byDungeon[key]=not done
         if not done then
-            pending=pending+1
-            byDungeon.remainingDungeon=part[2]
-            if validName(line) then pendingText[key]=line end
-        end
+            if byDungeon[key]~=true then
+                pending=pending+1
+                byDungeon.remainingDungeon=part[2]
+            end
+            byDungeon[key]=true
+            if validName(line) and (not pendingIDs[key] or item<pendingIDs[key]) then
+                pendingText[key],pendingIDs[key]=line,item
+            end
+        elseif byDungeon[key]==nil then byDungeon[key]=false end
     end
+    if pending~=1 then byDungeon.remainingDungeon=nil end
     byDungeon.pending=pending
     byDungeon.pendingText=pendingText
     return byDungeon

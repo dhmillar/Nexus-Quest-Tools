@@ -586,3 +586,59 @@ completed,held=true,{}
 event("QUEST_TURNED_IN",ORB)
 assert(not f.nextQuest and records[guid]==record and writes==0 and pin==own)
 print("PASS exact #1740 primary->outdoors->alternate objectives->Doan Karhan, "..(mode or "Journey")..", unchanged pin and saved journey")
+do
+ -- Real weekly three-objective split; chart tokens are from the mock
+ -- native map API, not a substituted floor or exact boss coordinate.
+ AT.ToggleLevelGuide();AT.char={}
+ local QID,SPIRE,DEPTHS=96075,51004,51005
+ level,map,guid,inInstance=60,SPIRE,"Player-123-5761",true
+ ready,completed=false,false
+ local n1,n2,n3="Nefarion's Remit","Overseer's License","Bronzebeard Wedding Contract"
+ local catalog=assert(AT.ForeverLevelGuideQuests[QID])
+ assert(catalog[10][1][2]==272017 and catalog[10][2][2]==272018 and catalog[10][3][2]==272019)
+ maps[SPIRE]={name="Blackrock Spire",mapType=4,parentMapID=1428}
+ maps[DEPTHS]={name="Blackrock Depths",mapType=4,parentMapID=1428}
+ maps[1428]={name="Burning Steppes",mapType=3}
+ C_Map.GetMapChildrenInfo=function(i,k)
+  if i==1415 and k==4 then return {{name=maps[SPIRE].name,mapID=SPIRE},{name=maps[DEPTHS].name,mapID=DEPTHS}} end
+ end
+ C_QuestLog.GetQuestUiMapID=function(q)if q==QID then return SPIRE end end
+ C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+ held={{questID=QID,title=catalog[9],level=60,isComplete=false}}
+ offers={}
+ local function objective(item,name,done)
+  return {type="item",itemID=item,finished=done,numFulfilled=done and 1 or 0,numRequired=1,text=name..(done and ": 1/1" or ": 0/1")}
+ end
+ local function progress(a,b,c,reversed)
+  local l={objective(272017,n1,a),objective(272018,n2,b),objective(272019,n3,c)}
+  objectives[QID]=reversed and {l[3],l[2],l[1]} or l
+  event("QUEST_LOG_UPDATE",QID)
+ end
+ objectives[QID]={objective(272017,n1,false),objective(272018,n2,false),objective(272019,n3,false)}
+ AT.ToggleLevelGuide();flush();w=assert(env.NQTLevelGuide);f=w.batchView
+ click(w.tabs.dungeons)
+ if w.inQuestLog:GetChecked() then w.inQuestLog:SetChecked(false);click(w.inQuestLog) end
+ local function browse(name)
+  w.search:SetText(name)
+  for _,a in ipairs(w.areas) do if a:IsShown() and a.place and a.place.name==name then click(a);break end end
+  for _,r in ipairs(w.quests) do
+   if r:IsShown() and r.record and r.record.id==QID then click(r);return end
+  end
+  error("missing actual Blackrock Legal Records in "..name)
+ end
+ browse("Blackrock Spire")
+ progress(false,true,false,true)
+ assert(not w.nextDungeonMap:IsShown() and w.mapButton.map==SPIRE)
+ progress(true,true,false,false)
+ assert(w.selectedQuest==QID and w.nextDungeonMap:IsShown()
+     and w.heroAction:GetText():find("Blackrock Depths",1,true),
+  "the last needed Blackrock Depths record cannot be opened after both Spire records are collected")
+ clickMap(w.nextDungeonMap,DEPTHS)
+ browse("Blackrock Depths")
+ progress(false,false,true,true)
+ assert(w.nextDungeonMap:IsShown());clickMap(w.nextDungeonMap,SPIRE)
+ objectives[QID][1].finished=nil;event("QUEST_LOG_UPDATE",QID)
+ assert(w.selectedQuest==QID and not w.nextDungeonMap:IsShown()
+    and pin==own and native==224 and writes==0 and AT.char.levelGuideBatchPilotRecords==nil)
+ print("PASS grouped weekly Blackrock records retain no floor guess, no plan, and only the live verified next dungeon")
+end
