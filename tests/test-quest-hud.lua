@@ -6717,3 +6717,56 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS eight added exact Westfall Gnoll Paw portraits and macro clicks; original targets preserved")
 end
+
+for _,p in ipairs({
+    {459,3297,380235,8,"The Woodland Protector","Fel Moss",{{"Grell",1988,6806}},{"Grellkin"}},
+    {3521,10639,382368,7,"Iverron's Antidote","Hyacinth Mushroom",{{"Grell",1988,6806},{"Grellkin",1989,3023}},{}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact Shadowglen source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local shownRate=row.objectives[1].text:match("%((%d+)%%%)")
+    assert(not shownRate,"preserve the original rate-free display")
+    local names=table.concat(s.GetQuestDropMobNames(item,q) or {},";")
+    for _,name in ipairs(priorNames)do assert(names:find(name,1,true),"preserve previously available target") end
+    if q==3521 then
+        local object,objID=s.GetQuestLootObjectName(q,item)
+        assert(object=="Hyacinth Mushroom" and objID==152094,"exact independent gather alternative")
+        assert(row.objectives[1].text:find("Also loot object",1,true),"actual HUD retains mushroom pickup beside combat portrait")
+        local spider=s.GetQuestDropMobNames(10640,q)
+        assert(spider and table.concat(spider,";"):find("Webwood Spider",1,true),"unchanged third objective")
+        assert(s.GetQuestLootObjectName(q,10641)=="Moonpetal Lily","unchanged second objective")
+    end
+    o.finished=true;AT.RefreshQuestHUD()
+    assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Shadowglen portrait/macro sources and independent mushroom gathering alternative")
+end

@@ -4226,6 +4226,7 @@ local function buildWindow()
     end)
     local clear=button(browse,"Clear filters",100,24,574,-85,function()
         w.batch=true;w.search:SetText("");w.low:SetText("");w.high:SetText("");w.batch=nil
+        w.questKind=nil -- this tab only; keep the shared In Quest Log preference
         filterChange()
     end)
     w.filters={filterTitle,w.search,at,w.low,sep,w.high,mine,clear,rule}

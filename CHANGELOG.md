@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.703 - 2026-12-01
+
+- Restore 15 missing Jarl Needs Eyes objective routes and two returns in Dustwallow Marsh.
+- Clear the quest-type filter along with search and level filters in the current Browse tab.
+- Show the native Grell and Grellkin sources and the alternate mushroom pickup in Shadowglen.
+
 ## 1.5.702 - 2026-12-01
 
 - Restore 26 missing Horde Tribes at War objective routes in the Barrens.

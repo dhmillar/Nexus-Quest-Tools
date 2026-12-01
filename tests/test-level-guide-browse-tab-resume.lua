@@ -272,6 +272,20 @@ applyKind(dungeonKind);assert(w.questKind==dungeonKind)
 click(w.tabs.zones);expect(HANDIN,"zones",1453);assert(w.questKind==zoneKind)
 click(w.tabs.dungeons);expect(DUNGEON,"dungeons",1419);assert(w.questKind==dungeonKind)
 journeyInspect();click(w.tabs.dungeons);expect(DUNGEON,"dungeons",1419)
+-- Clear all filters in this tab, not the other tab or hide-held policy.
+applyKind(dungeonKind=="kill" and "collect" or "kill")
+w.search:SetText("zulfarrak");w.low:SetText("43");w.high:SetText("55")
+assert(not query(DUNGEON),"the contrasting objective filter should hide the selected dungeon quest")
+local clear
+for _,part in ipairs(w.filters) do
+ if part.caption and part.caption:GetText()=="Clear filters" then clear=part;break end
+end
+click(assert(clear))
+assert(w.questKind==nil and w.search:GetText()=="" and w.low:GetText()=="" and w.high:GetText()==""
+    and not w.inQuestLog:GetChecked(),"Clear filters left the quest-type filter active")
+expect(DUNGEON,"dungeons",1419)
+click(w.tabs.zones);expect(HANDIN,"zones",1453);assert(w.questKind==zoneKind)
+click(w.tabs.dungeons);expect(DUNGEON,"dungeons",1419);assert(w.questKind==nil)
 -- The saved explicit selection is not permission to show a hidden held
 -- quest. It can reappear if the player explicitly changes that filter.
 w.inQuestLog:SetChecked(true);click(w.inQuestLog)
