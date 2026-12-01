@@ -226,6 +226,8 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
     if type(build)~="function" or not w.result or not id(w.result.level) then return {} end
     local capped=w.result.level>=60
     if capped and not heldAtCap then return {} end
+    local grayOnly=not capped and heldAtCap=="held"
+    local heldOnly=capped or grayOnly
     local currentMap,currentPlace=location(w.result)
     local slots=questlogSlots(C_QuestLog,w.result)
     local places=w.result.places or {}
@@ -293,8 +295,9 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
             and id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
             local quests,signals,sources,lead={}, {},{},0
             local function add(q)
-                if not id(q.id) or not capped and q.lowXP or excluded and excluded[q.id] then return end
-                if capped and not (q.held and q.status=="In log" and not q.journeyFailed
+                if not id(q.id) or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
+                if grayOnly and (place.kind~="zone" or not q.lowXP) then return end
+                if heldOnly and not (q.held and q.status=="In log" and not q.journeyFailed
                     and not q.journeyUnavailable and not q.journeyActiveRepeat) then return end
                 -- The recommended band limits new dungeon work, not a
                 -- verified XP payment already ready at an outdoor recipient
@@ -312,19 +315,19 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
                     local memberships=read(AT.ForeverDungeonsForQuest,q.id)
                     readyAboveBand=type(memberships)=="table" and #memberships==1
                 end
-                if q.fits or readyAboveBand or capped then
+                if q.fits or readyAboveBand or heldOnly then
                     if q.confirmed and (q.held or q.status=="Pick up") then
                         local source=bestAreaOffer(q,place,placesByID)
                         local observed=facts(q.id,{q=q,place=place},w.result,source~=nil)
                         local pickup=q.status=="Pick up" and observed.held==false and observed.turnedIn==false
                             and observed.eligible==true
                         local held=q.held and observed.held==true and observed.turnedIn~=true and observed.ready~=nil
-                            and observed.eligible~=false and (q.fits or readyAboveBand and observed.ready==true)
+                            and observed.eligible~=false and (q.fits or grayOnly or readyAboveBand and observed.ready==true)
                         if pickup or held then
                             local row={}
                             for k,v in pairs(q) do row[k]=v end
                             if held then row.status=observed.ready and "Turn in" or "In log" end
-                            if capped then
+                            if heldOnly then
                                 if not held or observed.ready then return end
                                 row.exactXP,row.estimatedXP,row.potential=nil,nil,0
                             end
@@ -347,7 +350,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
                             sources[q.id]={quest=q,offerMap=source and source.map}
                             signals[q.id]={eligible=observed.eligible,offer=source~=nil,completed=observed.turnedIn, proximity=held and observed.ready and nearbyTurnIn(q,place) or nil}
                         end
-                    elseif not capped and q.status=="Recorded start" and not q.confirmed then lead=lead+1 end
+                    elseif not heldOnly and q.status=="Recorded start" and not q.confirmed then lead=lead+1 end
                 end
             end
             -- Attribute verified local turn-ins once, without touching the
@@ -398,7 +401,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
                     score=plan and plan.score or 0,confirmed=#quests,rows=rows,counts=byStatus,mix=mix,leads=lead,
                     verified=plan and plan.verifiedXP or 0,estimated=plan and plan.estimatedXP or 0,
                     unknownXP=unknownXP,deferredDungeonXP=deferredDungeonXP,
-                    here=place.id==currentPlace,blocked=result and result.blocked or {},sources=sources,heldOnly=capped}
+                    here=place.id==currentPlace,blocked=result and result.blocked or {},sources=sources,heldOnly=heldOnly}
             end
         end
     end
@@ -1108,7 +1111,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if op=="build" and q then
             if key~=q.owner or (current and current.record)~=q.record or map~=q.area.map then frame:Update();return end
             local heldOnly=q.area.heldOnly==true and q.previewedSteps~=nil
-            local candidate=bestAreas(w,dungeon,q.area,q.record and q.record.skipped,heldOnly)[1]
+            local candidate=bestAreas(w,dungeon,q.area,q.record and q.record.skipped,heldOnly and "held" or nil)[1]
             if heldOnly and not (candidate and candidate.heldOnly) then frame:Update();return end
             if not arrivalMatch(candidate,q.record,map,ids,q.previewedSteps) then frame:Update();return end
             local kept,heldIDs={},{}
@@ -1501,7 +1504,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- Recheck the same ranked area, quest, phase and chart on click;
         -- an in-flight log event must not turn an old hand-in into a map
         -- for a different phase. This never creates or changes a route.
-        local fresh=refreshEvidence() and bestAreas(w,dungeon,area,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,nextAreaPreviewSteps~=nil)[1]
+        local fresh=refreshEvidence() and bestAreas(w,dungeon,area,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,(area.heldOnly and "held") or nextAreaPreviewSteps~=nil)[1]
         local opened
         for _,q in ipairs(fresh and fresh.rows or {}) do
             if q.id==item.id and q.action==item.action then
@@ -1582,7 +1585,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord,nextAreaOnlyObjectives=w.result,w.journeyStrategy,dungeon,map,record,onlyObjectives
             nextAreaCandidate=nil
             local skipped=record and record.skipped
-            for _,a in ipairs(bestAreas(w,dungeon,nil,skipped,true)) do
+            local function findArea(mode)
+            for _,a in ipairs(bestAreas(w,dungeon,nil,skipped,mode)) do
                 if a.map~=map then
                     for _,step in ipairs(a.rows) do
                         if (not skipped or not skipped[step.id]) and step.action~="turn_in" and (not onlyObjectives or step.action=="objective") and rankedMap(a,step,w.result)==a.map then
@@ -1592,6 +1596,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     end
                 end
             end
+            end
+            if findArea(true) then return nextAreaCandidate end
+            if w.result and id(w.result.level) and w.result.level<60 then findArea("held") end
         end
         return nextAreaCandidate
     end
@@ -1624,13 +1631,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     planHere:ClearAllPoints();planHere:SetPoint("LEFT",browseArea,"RIGHT",6,0);planHere:Hide()
     local function updateAreas()
         local capped=w.result and id(w.result.level) and w.result.level>=60
-        local heldPreview=capped and nextAreaPreviewSteps~=nil and frame.areaMode~="topZones" and areaChoice~=nil
+        local heldPreview=nextAreaPreviewSteps~=nil and frame.areaMode~="topZones" and areaChoice and (capped or areaChoice.heldOnly)
         if capped and not heldPreview then areaChoice,areaPage=nil,1 end
         if nextAreaPreviewRecord and (not current or nextAreaPreviewRecord~=current.record) then
             nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
         end
         local top=frame.areaMode=="topZones"
-        local areas=bestAreas(w,not top and dungeon,heldPreview and areaChoice or nil,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview)
+        local areas=bestAreas(w,not top and dungeon,heldPreview and areaChoice or nil,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil)
         local topZones=top and AT.RankJourneyLevelingZones(areas,w.result and w.result.level)
         local selected
         if areaChoice then

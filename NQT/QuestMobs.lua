@@ -796,6 +796,8 @@ local combatSources={
 }
 -- These nonstandard combat counters keep their real objective text instead of using a slain label.
 local combatBranches={
+    -- 71139: eliminate the upstream contaminant, Krek #263615.
+    [96085]={["contaminant eliminated"]={472122,263615,"contaminant eliminated",{263615},"strictMonster"}},
     -- 71139 native exact objective IDs and one portrait per named Southwind spirit.
     [1125]={
         ["tortured druid"]={381245,12178,"tortured druid",{12178}},
@@ -844,7 +846,8 @@ function AT.GetQuestCombatSources(qid,objective,label)
         local need=objective.numRequired
         if kind=="event" or (not public(need,"nil") and (not public(need,"number") or need~=8)) then return end
     end
-    if qid==93172 or qid==1125 then
+    if r[5]=="strictMonster" and (kind=="event" or public(objective.finished,"boolean") and objective.finished) then return end
+    if qid==93172 or qid==1125 or r[5]=="strictMonster" then
         for _,k in ipairs({"objectId","objectID"}) do
             local v=objective[k]
             if not public(v,"nil") and (not pos(v) or v~=r[2]) then return end
@@ -886,6 +889,13 @@ function AT.GetQuestKillMobName(qid,objective,label)
     -- disagrees with the interaction record instead of falling back to kill.
     local interactions=AT.NQTDB and AT.NQTDB.ExactInteractionObjectives
     local caption=line:gsub("[%.!]+$","")
+    local branch=combatBranches[qid] and combatBranches[qid][caption]
+    -- A strict native combat branch owns this caption, including rejected IDs.
+    if branch and branch[5]=="strictMonster" then
+        local names,ids=AT.GetQuestCombatSources(qid,objective,label)
+        local name=names and names[1]
+        return name,name and ids[name]
+    end
     for _,r in ipairs(interactions and interactions[qid] or {}) do
         if caption==normalize(r[3]):gsub("[%.!]+$","") then return end
     end

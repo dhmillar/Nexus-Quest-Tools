@@ -1693,3 +1693,56 @@ do
  assert(pin==navMarker and writes==0 and not openToMap)
  print("PASS arrival creates an explicit capped held-only Journey, with no added leveling pickup")
 end
+
+-- Below the cap, exact held gray work is still a valid continuation; it is
+-- never an XP recommendation or an invitation to take gray pickups.
+do
+ AT.ToggleLevelGuide();AT.char={}
+ local LOCH,WETLANDS,QID=1432,1437,217
+ guid,map,level="Player-123-7261",WETLANDS,45
+ maps[LOCH]={name="Loch Modan",mapType=3};maps[WETLANDS]={name="Wetlands",mapType=3}
+ held,nativeLog,available={real(QID,false)},1,25
+ offers={};rewards={[QID]=0}
+ objectives={[QID]={
+  {type="monster",npcID=1205,numRequired=1,numFulfilled=1,finished=true,text="Grawmug slain: 1/1"},
+  {type="monster",npcID=1206,numRequired=1,numFulfilled=0,finished=false,text="Gnasher slain: 0/1"},
+  {type="monster",npcID=1207,numRequired=1,numFulfilled=0,finished=false,text="Brawler slain: 0/1"},
+ }}
+ C_QuestLog.IsOnQuest=function(q)return q==QID and #held>0 end
+ C_QuestLog.ReadyForTurnIn=function()return false end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=QID end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ C_QuestLog.IsQuestTrivial=function(q)return q==QID end
+ local point=false
+ C_QuestLog.GetQuestUiMapID=function(q)if q==QID and point then return LOCH end end
+ C_QuestLog.GetNextWaypointForMap=function(q,m)
+  if q==QID and m==LOCH and point and #held>0 then return .55,.48 end
+ end
+ open();flush()
+ assert(not j.previewNextArea:IsShown(),"catalog zone alone must not propose gray held work")
+ point=true;event("QUEST_LOG_UPDATE",QID)
+ assert(j.previewNextArea:IsShown() and j.nextAreaCandidate.map==LOCH and j.nextAreaCandidate.heldOnly,
+        "below-cap Journey lost the exact held gray objective in Loch Modan")
+ button(j.previewNextArea)
+ local function target()
+  for _,r in ipairs(j.areaPicker.rows) do if r:IsShown() and r.item and r.item.id==QID then return r end end
+ end
+ local r=assert(target())
+ assert(r.map:IsShown() and r.chart==LOCH and not r.detail:GetText():find("XP",1,true)
+        and not j.areaPicker.areaProgress:IsShown() and not j.areaPicker.planHere:IsShown())
+ openToMap=nil;button(r.map);assert(openToMap==LOCH)
+ openToMap=nil
+ point=false;button(r.map)
+ assert(not openToMap and (not target() or not target().map:IsShown()))
+ point=true;event("QUEST_LOG_UPDATE",QID)
+ j:ShowJourney();button(j.previewNextArea)
+ map=LOCH;event("ZONE_CHANGED_NEW_AREA")
+ assert(j.areaPicker.planHere:IsShown())
+ button(j.areaPicker.planHere)
+ local plan=AT.char.levelGuideBatchPilotRecords and AT.char.levelGuideBatchPilotRecords[guid]
+ assert(plan and plan.map==LOCH and #plan.ids==1 and plan.ids[1]==QID and j.nextQuest==QID)
+ button(j.bestAreas);assert(not target() and not j.areaPicker.areaProgress:IsShown())
+ assert(pin==navMarker and writes==0 and not openToMap)
+ print("PASS verified held gray work has a passive remote preview below cap without new pickups, XP ranking, or navigation mutation")
+end
+

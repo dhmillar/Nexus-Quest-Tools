@@ -7764,3 +7764,39 @@ do
     AT.RefreshQuestHUD()
     print("PASS Standing Our Ground: phase-gated Aamelia follow only, dialogue and explicit Ferauu behavior preserved")
 end
+
+do
+    local q,oid,npc=96085,472122,263615
+    local title="Upstream Contamination"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestObjectiveNPC","GetQuestKillMobName","GetQuestCombatSources","GetQuestMobDisplayID","ForeverLevelGuideQuests","NQTDB","SetQuestMobTarget"}
+    local save,db={},{}
+    for _,f in ipairs({"QuestMobData","NQTDB","LevelGuideData","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    for _,k in ipairs(keys)do save[k],AT[k]=AT[k],db[k] end
+    local selected
+    AT.SetQuestMobTarget=function(name)selected=name;return true end
+    GetLocale=function()return "enUS" end
+    local objective={type="monster",objectiveID=oid,objectID=npc,text="Contaminant eliminated: 0/1",finished=false}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {objective} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    local icon=row.objectiveMobIcons[1]
+    assert(icon and icon.shown and icon.npcID==npc and icon.displayID==143766 and icon.mobName=="Krek the Noxious","missing current Krek portrait for cold Contaminant eliminated objective")
+    assert(row.objectives[1].text:find("Contaminant eliminated",1,true))
+    icon.scripts.OnClick(icon,"LeftButton");assert(selected=="Krek the Noxious","Krek sets the exact combat macro")
+    objective.npcID=npc;objective.objectID=npc+1;AT.RefreshQuestHUD();assert(not icon.shown,"no legacy fallback when native object contradicts")
+    objective.objectID=npc;objective.objectiveID=oid+1;AT.RefreshQuestHUD();assert(not icon.shown,"reject contradictory objective")
+    objective.npcID,objective.objectID,objective.objectiveID=nil,nil,nil;AT.RefreshQuestHUD();assert(icon.shown)
+    objective.type="event";AT.RefreshQuestHUD();assert(not icon.shown)
+    assert(not db.GetQuestCombatSources(96084,objective,objective.text),"water sampler sibling must not inherit Krek")
+    objective.type="monster";objective.finished=true;AT.RefreshQuestHUD();assert(not icon.shown)
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=save[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS Upstream Contamination: exact Krek combat portrait and macro from native credit caption")
+end

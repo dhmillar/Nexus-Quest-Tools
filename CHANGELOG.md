@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.726 - 2026-12-01
+
+- When there is no verified XP step, Journey can preview a gray quest you already hold on its proven objective map.
+- Correct two Proving Your Worth objective routes and restore the missing ready return to Sven, including its native map pin.
+- Add Krek the Noxious as a clickable target on the exact Upstream Contamination kill objective.
+
 ## 1.5.725 - 2026-12-01
 
 - Show verified outdoor hand-ins for Deliver the Gems and Translating the Journal even though WoW groups them with Uldaman.
