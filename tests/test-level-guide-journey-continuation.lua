@@ -1629,6 +1629,40 @@ local frozen=saved()
 assert(j.readyChoices and #j.readyChoices==2 and not j.nextQuest,
  "full saved Journey hides both verified turn-ins that could free a slot")
 assert(getLine():find("quest-log space",1,true) and saved()==frozen and not j.readyPreview)
+do
+local handin=assert(row(B));assert(handin.readyChoice and handin.inspect:IsShown())
+button(handin.inspect)
+assert(j.readyPreview and j.readyPreview.quest.id==B and j.detailTitle:GetText()==AT.ForeverLevelGuideQuests[B][9])
+local oldPosition=C_Map.GetPlayerMapPosition
+C_Map.GetPlayerMapPosition=function(m)if m==1429 then return {GetXY=function()return recipients[LETTER][2],recipients[LETTER][3] end} end end
+local worldSize=C_Map.GetMapWorldSize
+C_Map.GetMapWorldSize=function(m)if m==1429 then return 3500,3000 end;return worldSize and worldSize(m) end
+event("ZONE_CHANGED_INDOORS")
+assert(j.readyPreview and j.readyPreview.quest.id==B and j.detailTitle:GetText()==AT.ForeverLevelGuideQuests[B][9],
+ "a fresh nearest result overwrote the player's explicit verified recipient inspection")
+handin=assert(row(B));openToMap=nil
+button(handin.map)
+assert(openToMap==1429 and j.readyPreview and j.readyPreview.quest.id==B)
+openToMap=nil
+local disabledForSession=C_QuestLog.IsQuestDisabledForSession
+C_QuestLog.IsQuestDisabledForSession=function(q)if q==B then return true end;return disabledForSession and disabledForSession(q) end
+button(handin.map)
+assert(not openToMap and not j.readyPreview and j.heldHandoff and j.heldHandoff.quest.id==LETTER,
+ "a disabled selected recipient must expire and cannot use stale Map")
+C_QuestLog.IsQuestDisabledForSession=disabledForSession
+C_Map.GetMapWorldSize=worldSize
+C_Map.GetPlayerMapPosition=oldPosition
+event("QUEST_LOG_UPDATE")
+handin=assert(row(B));button(handin.inspect)
+assert(j.readyPreview and j.readyPreview.quest.id==B)
+map=1432;event("ZONE_CHANGED_NEW_AREA")
+assert(not j.readyPreview and not openToMap and saved()==frozen and pin==navMarker and writes==0,
+ "changing charts must retire the previous local recipient inspection")
+map=1429;event("ZONE_CHANGED_NEW_AREA")
+assert(not j.readyPreview and j.readyChoices and #j.readyChoices==2,
+ "returning to the giver area cannot restore an expired inspection")
+print("PASS exact turn-in inspection survives automatic distance updates but expires on lost native authority or a chart change")
+end
 available=nil;event("QUEST_LOG_UPDATE")
 assert(j.readyChoices and #j.readyChoices==2 and saved()==frozen)
 available=2;held,nativeLog={real(LETTER,1)},1

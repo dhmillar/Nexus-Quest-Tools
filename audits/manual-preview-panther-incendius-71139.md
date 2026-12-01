@@ -1,0 +1,4 @@
+# Manual hand-in preview, Panther returns, and native item identities
+Explicit chosen actor/quest from verified ready chooser stays selected after same-chart current coordinates recalculate automatic nearest. Invalidate when proof is lost or the player moves charts; only explicit Map, no tracking/pin/plan writes. Automatic nearest unaffected without an explicit choice.
+Nine independently verified #192 canonical returns to Earlgadin #718, both renderer scopes, typed-ready and canonical fallback, manual pins. Fine signed terrain works without changing generic narrow-cell guards. Close by inaccurate X/Y, bad Z or unrelated contexts remain held, and 22 prior outcomes unchanged.
+Exact #3911/#11129 now shows native Lord Incendius #9017, other same-name #7201 and #3907/#4263 unchanged. Rackmore #6161 exact Golden #15881 adds native Myrmidon #4714 without changing Silver, Oracle, legacy rates, or other objectives.

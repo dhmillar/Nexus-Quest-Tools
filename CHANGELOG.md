@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.756 - 2026-12-01
+
+- Keep an explicitly selected ready quest in the Journey hand-in preview while it remains verified.
+- Restore nine more verified Panther Mastery returns without changing narrow-terrain safeguards.
+- Add verified clickable sources for The Last Element and Rackmore's Golden Key.
+
 ## 1.5.755 - 2026-12-01
 
 - Clear an old Journey pickup route only after a successful rebuild removes that pickup.

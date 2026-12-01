@@ -9240,3 +9240,73 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Torn Fin Eye source with separate elixir and Down the Coast: "..item)
 end
+
+for _,p in ipairs({
+    {3911,11129,382934,10,"The Last Element","Essence of the Elements",{{"Lord Incendius",9017,1204}},{}},
+    {6161,15881,383685,1,"Claim Rackmore's Treasure!","Rackmore's Golden Key",{{"Slitherblade Myrmidon",4714,6748}},{"Slitherblade Oracle"}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native scoped source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local previous={[3911]="Essence of the Elements: 0/10",[6161]="Rackmore's Golden Key: 0/1"}
+    assert(row.objectives[1].text==previous[q],"preserve each exact stock label/rate")
+    local names=table.concat(s.GetQuestDropMobNames(item,q) or {},";")
+    for _,name in ipairs(priorNames)do assert(names:find(name,1,true),"preserve the verified earlier source") end
+    if q==3911 then
+        assert(names=="Lord Incendius","do not copy the sibling quest's extra source cohort")
+        local existing=s.GetQuestDropMobNames(item,7201)
+        assert(existing and #existing==12,"the same-title #7201 retains its existing twelve targets")
+        local aliasModel,aliasID=s.GetQuestMobDisplayID("Lord Incendius",true,7201,item)
+        assert(aliasID==9017 and aliasModel==1204,"same-title #7201 Incendius already works")
+        for _,sibling in ipairs({{3907,383196},{4263,383234}})do
+            local kill={type="monster",objectiveID=sibling[2],objectID=9017,text="Lord Incendius slain: 0/1",finished=false}
+            assert(s.GetQuestKillMobName(sibling[1],kill,kill.text)=="Lord Incendius","keep the independent Incendius kill criteria")
+        end
+    else
+        local silver={type="item",itemID=15878,objectiveID=383684,text="Rackmore's Silver Key: 0/1",finished=false}
+        local host=C_QuestLog.GetQuestObjectives
+        C_QuestLog.GetQuestObjectives=function(id)if id==q then return {silver} end return orig(id) end
+        AT.RefreshQuestHUD()
+        local silverSource,count=false,0
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate.shown then
+                count=count+1
+                silverSource=silverSource or (candidate.npcID==11562 and candidate.dropItem==15878)
+            end
+        end
+        assert(count==1 and silverSource,"the Silver Key retains its independent source; don't cross-map Gold")
+        C_QuestLog.GetQuestObjectives=host
+        local kill={type="monster",objectiveID=383533,objectID=4714,text="Slitherblade Myrmidon slain: 0/7",finished=false}
+        assert(s.GetQuestKillMobName(6143,kill,kill.text)=="Slitherblade Myrmidon","keep the independent #6143 combat target")
+    end
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact scoped dungeon or island source, with adjacent sources preserved: "..item)
+end

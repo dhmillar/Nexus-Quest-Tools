@@ -11139,6 +11139,8 @@ AT.ObservedQuestCorpseSources={
  [3521]={[10639]={1988,1989},[10640]={1986}}, -- native Hyacinth Mushroom also obtainable through Grell
  [3783]={[12366]={7458}},
  [3882]={[11114]={9162,9163,9164}},
+ -- 71139 Incendius item link independently corroborated in Blackrock Depths.
+ [3911]={[11129]={9017}},
  [4061]={[11266]={7039}},
  [4102]={[11503]={7100,7101}},
  [4289]={[11478]={6514},[11479]={6513},[11480]={6516}},
@@ -11160,7 +11162,8 @@ AT.ObservedQuestCorpseSources={
  [5741]={[15750]={13019}},
  [6027]={[15803]={12369}},
  [6128]={[15852]={3234,3236}}, -- native Forever 71139 quest-item associations
- [6161]={[15878]={11562},[15881]={4718}},
+ -- 71139 Myrmidon carries Gold only; the exact Ranazjar Isle combat target corroborates locality.
+ [6161]={[15878]={11562},[15881]={4718,4714}},
  [6162]={[15879]={9464}},
  [6283]={[16190]={12579}},
  [6284]={[16192]={11921}},

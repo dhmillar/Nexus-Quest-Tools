@@ -972,7 +972,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         if runner and math.sqrt(runner)-math.sqrt(distance)>1 then return best end
     end
-    local function availableHandoff(by,map,session,deferRemote)
+    local function availableHandoff(by,map,session,deferRemote,inspectedChoice)
         if not id(map) or session and not session.active then return end
         if handoffCensus~=w.result or handoffOrigin~=map or handoffDungeon~=dungeon then
             handoffCensus,handoffChoices,handoffOrigin,handoffDungeon=w.result,{},map,dungeon
@@ -999,6 +999,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return nil,items
         end
         if localCount>1 then
+            -- Distance is only the automatic recommendation. Keep an
+            -- exact inspection the player deliberately chose while the
+            -- same local actor/quest still qualifies for this chooser.
+            if inspectedChoice and inspectedChoice.from==map and inspectedChoice.map==map then
+                for _,item in ipairs(localItems) do
+                    if item.quest.id==inspectedChoice.quest.id and item.actor==inspectedChoice.actor then
+                        local _,reviewItems=review(localItems)
+                        return nil,reviewItems,localItems
+                    end
+                end
+            end
             local best=nearestKnownHandoff(localItems,map)
             if best then return best,nil,localItems end
             local _,reviewItems=review(localItems)
@@ -1968,7 +1979,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local newWork=outsideHeld or outsidePickup and env.logFull==false
         local ambiguous,motion
         if not transfer and not nextQuest and (not current or snap and snap.active) then
-            transfer,ambiguous,motion=availableHandoff(by,map,current,newWork)
+            local choice=frame.readyPreview
+            if choice and (choice.owner~=key or choice.record~=(current and current.record)) then choice=nil end
+            transfer,ambiguous,motion=availableHandoff(by,map,current,newWork,choice)
         end
         local readyChoices,readyPreview
         local waitingForCapacity=(quantities.waiting_for_space or 0)>0 or (quantities.capacity_unknown or 0)>0
