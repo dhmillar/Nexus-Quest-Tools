@@ -364,3 +364,45 @@ blocked[SHONI]=true;redraw("QUEST_LOG_UPDATE")
 assert(not current() and not wnd.selectedQuest)
 assert(pin==pinBefore and native==OPENED and writes==0)
 print("PASS exact Stormwind offer survives cold advisory history; bare, withdrawn and disabled offers do not")
+
+-- 71139 exposes two titles with different item IDs. Only a native-held
+-- exact 84551 belongs in the documented Dire Maul walkthrough; do not
+-- guess that the historical #7501 starter means the variant is offered.
+AT.ToggleLevelGuide();AT.char={}
+local VARIANT,CLASSIC,DIRE=84551,7501,51029 -- test chart token, not official map ID
+guid,map,level="Player-123-6625",1444,58
+maps[1444]={name="Feralas",mapType=3}
+maps[DIRE]={name="Dire Maul",mapType=4,parentMapID=1444}
+C_Map.GetMapChildrenInfo=function(m,kind)if m==1414 and kind==4 then return {{name="Dire Maul",mapID=DIRE}} end end
+function UnitClass()return "Paladin","PALADIN",2 end
+C_QuestLog.GetQuestTagInfo=function(q)if q==VARIANT then return {tagID=81} end end
+C_QuestLog.GetQuestUiMapID=function()return nil end
+C_QuestLog.GetAllCompletedQuestIDs=function()return {} end
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q==CLASSIC end
+held,offers,blocked,trivial,rewards={},{},{},{},{}
+local actualPin={uiMapID=map,position={GetXY=function()return .53,.55 end}}
+pin,native=actualPin,OPENED
+AT.ToggleLevelGuide();flush()
+local wnd=assert(env.NQTLevelGuide)
+local function click(b) assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush() end
+local function redraw(e,q) assert(wnd.events[e]);wnd.scripts.OnEvent(wnd,e,q);flush() end
+click(wnd.tabs.dungeons)
+if wnd.inQuestLog:GetChecked() then wnd.inQuestLog:SetChecked(false);click(wnd.inQuestLog) end
+wnd.search:SetText("Dire Maul")
+local area
+for _,r in ipairs(wnd.areas)do if r:IsShown() and r.place and r.place.name=="Dire Maul" then area=r;break end end
+click(area)
+local function exact()
+ for _,r in ipairs(wnd.quests)do if r:IsShown() and r.record and r.record.id==VARIANT then return r end end
+end
+assert(not exact(),"cold metadata must not create an offer")
+held={{questID=VARIANT,title="The Light and How To Swing It",level=60,isComplete=false}}
+objectives[VARIANT]={{type="item",itemID=228690,numRequired=1,numFulfilled=0,finished=false,text="The Light and How to Swing It: 0/1"}}
+redraw("QUEST_LOG_UPDATE")
+local r=assert(exact(),"native-held 84551 has no Dire Maul walkthrough with the optional map API missing")
+click(r)
+assert(wnd.objectives.rows[1].text:GetText():find("Next objective:",1,true) and wnd.mapButton.map==DIRE and wnd.mapButton:IsShown())
+assert(pin==actualPin and native==OPENED and writes==0)
+held={};redraw("QUEST_REMOVED",VARIANT)
+assert(not exact() and not wnd.selectedQuest and pin==actualPin and writes==0)
+print("PASS exact native-held #84551 Dire Maul walkthrough, no cold copy of #7501 and no navigation changes")

@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.664 - 2026-12-01
+
+- Draw missing Proof of Demise walking routes to both Scarlet Insignia Ring sites from Burgess's verified alternate approach. Existing turn-ins remain unchanged.
+- Show the native-held The Light and How To Swing It variant in the Dire Maul walkthrough, without guessing an offer or using the Classic item ID.
+- Show missing verified turn-in names for Archmage Theocritus' Research Journal and Farsen's Watch. Native quest pins still take priority.
+
 ## 1.5.663 - 2026-12-01
 
 - Draw the Horde Discipline route in Tirisfal from three verified Zygand positions and use the exact turn-in approach instead of the nearby fallback.

@@ -6,6 +6,10 @@
 -- Observed interactions: Efficient Games (https://efficient.games), CC BY 4.0.
 local _,AT=...
 AT.ForeverVerifiedEndpointReferences={
+ -- Direct Forever 71139 Nov 30 takes records; outdoor display only, never a native pin.
+ -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/7ade9ee34008a898c5ae9eba388e0b2017b6fcf8/data/wowf/1.60.1.71139/npcs.json
+ [79092]={{1453,.4901,.8649,1,211033,1,"Garion Wendell"}},
+ [96392]={{1426,.6481,.5848,1,264936,1,"Earthseer Farsen"}},
  -- Matching live Forever quest title and single QuestieDB ender; EG Link 71139 confirms the location of that NPC.
  [1948]={{1445,0.4601,0.5711,1,6546,0,"Tabetha"}},
  [1952]={{1445,0.4601,0.5711,1,6546,0,"Tabetha"}},
