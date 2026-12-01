@@ -203,7 +203,39 @@ local observedAreaPlacements={
     [7843]={19036,23514,"message to the wildhammer delivered","Plant the Final Message by the well in the center of Aerie Peak"},
     [2932]={15002,18887,"place the grim message","Once the Witherbark Skulls are gathered, plant Nimboya's Laden Pike at Hiri'watha or Zun'watha"},
 }
+-- Forever 71139 names the correct campfire in each variant's native
+-- instructions; each caption has its own criteria tree, not a world object ID.
+local campfireCriteria={
+    [95998]={"Sam",{471841,225069},{471934,225134}},
+    [96607]={"Eleanor",{473701,227693},{473702,227696}},
+}
+local function campfireAcquisitionHint(qid,item,objective)
+    local camp=pos(qid) and campfireCriteria[qid]
+    if not camp or not english() or not public(item,"nil") or not public(objective,"table")
+        or not public(objective.type,"string") or objective.type~="criteriaTree"
+        or not public(objective.finished,"boolean") or objective.finished then return end
+    local caption=cleanObjective(objective.text)
+    local phase=caption=="sit near the campfire" and 2 or caption=="gain the boosted rest buff" and 3
+    if not phase then return end
+    local ids=camp[phase]
+    for _,k in ipairs({"objectiveID","objectiveId"}) do
+        local v=objective[k]
+        if not public(v,"nil") and (not pos(v) or v~=ids[1]) then return end
+    end
+    for _,k in ipairs({"objectID","objectId","criteriaTreeID","criteriaTreeId"}) do
+        local v=objective[k]
+        if not public(v,"nil") and (not pos(v) or v~=ids[2]) then return end
+    end
+    for _,k in ipairs({"itemID","itemId","npcID","creatureID","monsterID"}) do
+        if not public(objective[k],"nil") then return end
+    end
+    local fire=camp[1].."'s Basic Campfire"
+    if phase==2 then return "Sit beside "..fire end
+    return "Stay by "..fire.." until Boosted Rest appears"
+end
 function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
+    local campfire=campfireAcquisitionHint(qid,item,objective)
+    if campfire then return campfire end
     local placement=pos(qid) and observedAreaPlacements[qid]
     if placement and english() and public(item,"nil") and public(objective,"table")
         and public(objective.type,"string") and (objective.type=="event" or objective.type=="object")

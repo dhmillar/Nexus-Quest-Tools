@@ -1,0 +1,4 @@
+# Verified recipient Browse, Arathi Badges paths, and campfire instructions
+The ranked row can display the exact currently verified ready quest at the real remote recipient without modifying normal area counts, waypoints or tracking. Both #293 and #5245 replay actual selection and return; revoked phase/marker cannot create a stale quest display.
+Stromgarde Badges #682: 12 objective approaches and 6 exact verified returns to Captain Nials #2700, same 18 physical paths independently usable as native waypoints on both renderers. Authenticated Alliance poses and reciprocal dry terrain; 15 unverified or ambiguous directions remain held. Adjacent route fixtures unchanged.
+The Great Outdoors #95998 and #96607: only the exact unfinished native criteria receive Sam/Eleanor campfire sit and separate Boosted Rest waiting guidance. Independent native progress witness where available; no inferred prop ID, NPC, timer, movement, waypoints or odds.

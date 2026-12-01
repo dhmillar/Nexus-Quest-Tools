@@ -1160,8 +1160,21 @@ for i,case in ipairs({
   local exact=assert(bestArea(QID))
   assert(exact.map:IsShown() and exact.chart==DEST and exact.item.action=="turn_in")
   openToMap=nil;click(exact.map);assert(openToMap==DEST and pin==originalPin and nativeWrites==0 and waypointWrites==0)
+  click(exact.browse)
+  assert(w.mode=="zones" and w.renderedPlaceID=="zone:"..DEST and w.selectedQuest==QID,
+   "ranked verified remote recipient Browse missed the specific quest #"..QID)
+  assert(pin==originalPin and nativeWrites==0 and waypointWrites==0)
+  for _,listed in ipairs(w.quests) do
+   if listed:IsShown() and listed.record and listed.record.id==QID then click(listed);break end
+  end
+  assert(w.selectedQuest==QID)
+  openToMap=nil;click(w.mapButton);assert(openToMap==DEST)
+  openToMap=nil
   ready=false;held[1].isComplete=false
   objectives[QID][1].numFulfilled,objectives[QID][1].finished=0,false
+  click(w.mapButton)
+  assert(not openToMap and not w.selectedQuest,"a stale recipient detail cannot open the map after reverting to objectives")
+  click(w.batchTab)
   event("QUEST_LOG_UPDATE",QID)
   assert(not bestArea(QID),"recipient preview must retire after a new incomplete objective")
   assert(pin==originalPin and not plan() and nativeWrites==0 and waypointWrites==0)

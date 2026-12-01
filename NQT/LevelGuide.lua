@@ -2377,8 +2377,11 @@ local function selectGuideQuest(w,q)
     if w:IsShown() and w.mode~="forYou" and w.renderedPlaceID
         and not (w.batchView and w.batchView:IsShown()) then
         w.selection=w.renderedPlaceID
+        local previous=w.browseQuest
+        local recipientChart=previous and previous.id==q.id and previous.place==w.selection
+            and previous.owner==AT.char and previous.guid==safe(UnitGUID,"player") and previous.recipientChart
         w.browseQuest={id=q.id,place=w.selection,owner=AT.char,guid=safe(UnitGUID,"player"),
-            held=q.held==true,confirmed=q.confirmed==true}
+            held=q.held==true,confirmed=q.confirmed==true,recipientChart=recipientChart}
     end
 end
 local function sameWaypoint(giver)
@@ -3484,10 +3487,24 @@ end
 
 -- Filters are a view, not a new quest selection. Keep only the explicit
 -- area/quest pair, and retire it if fresh gameplay evidence invalidates it.
+local function rankedRecipientDetail(result,choice)
+    local map=choice and choice.recipientChart
+    local payout=choice and remoteOutdoorPayout[choice.id]
+    if not (payout and payout[2]==map and choice.place=="zone:"..map
+        and choice.owner==AT.char and validName(choice.guid) and choice.guid==safe(UnitGUID,"player")) then return end
+    local q=(result.readyTurnInsElsewhere or {})[choice.id] or (result.readyTurnInsHere or {})[choice.id]
+    if q and q.held and q.confirmed and q.status=="Turn in" and not q.journeyFailed and not q.journeyUnavailable
+        and (q.journeyRankedReadyMap==map or q.journeyTurnInMap==map) then return q end
+end
 local function rememberedBrowseQuest(w,result)
     local choice=w.browseQuest
     if not choice then return end
     choice.pending=nil
+    if choice.recipientChart then
+        if rankedRecipientDetail(result,choice) then return choice end
+        w.browseQuest,w.selectedQuest=nil,nil
+        return
+    end
     local heldDungeon
     if choice.owner==AT.char then
         for _,p in ipairs(result.places) do
@@ -3683,7 +3700,12 @@ render=function()
     for i=#entries,1,-1 do
         local p=entries[i]
         local all=currentQuestView(p,w.mode,w.hideHeld)
-        if w.hideHeld and browseChoice and browseChoice.inspectHeld and browseChoice.held
+        local recipient=browseChoice and browseChoice.place==p.id and rankedRecipientDetail(result,browseChoice)
+        if recipient then
+            local listed
+            for _,q in ipairs(all) do if q.id==recipient.id then listed=true;break end end
+            if not listed then all[#all+1]=recipient end
+        elseif w.hideHeld and browseChoice and browseChoice.inspectHeld and browseChoice.held
             and browseChoice.place==p.id then
             -- Explicit inspection reveals only the selected held quest,
             -- without changing the saved In Quest Log filter.
@@ -3862,10 +3884,13 @@ render=function()
     if mixedSelection then map=heldPreview end
     local viewMap=map
     if selectedHeld then viewMap=heldPreview end
+    local recipientProof=selectedQuest and browseChoice and browseChoice.recipientChart and browseChoice
+    if recipientProof then viewMap=recipientProof.recipientChart end
     if browseChoice and browseChoice.pending and not selectedQuest then viewMap=nil end
     w.mapButton:SetShown(positive(viewMap) and not (selectedQuest and selectedQuest.journeyFailed))
     w.mapButton.map=viewMap
     w.mapButton.quest=selectedHeld and selectedQuest or nil
+    w.mapButton.recipientProof=recipientProof
     if w.nextDungeonMap then
         local target,chart
         if w.mode=="dungeons" and chosen then target,chart=nextDungeonStep(selectedQuest,result) end
@@ -4303,6 +4328,9 @@ local function buildWindow()
         if quest and positive(quest.id) then
             w.browseQuest={id=quest.id,place=place.id,owner=AT.char,guid=safe(UnitGUID,"player"),
                 held=quest.held==true,confirmed=true,inspectHeld=quest.held==true}
+            if quest.status=="Turn in" and quest.journeyRankedReadyMap==place.map and remoteOutdoorPayout[quest.id] then
+                w.browseQuest.recipientChart=place.map
+            end
         end
         if w.layout then w.layout() end
         render()
@@ -4466,6 +4494,14 @@ local function buildWindow()
         w.badges[i]=tile
     end
     w.mapButton=button(w.art,"View map",72,21,0,0,function(self)
+        local proof=self.recipientProof
+        if proof then
+            if w.browseQuest~=proof or not w:IsShown() or not self:IsShown() or not w:RefreshJourneyEvidence() then return end
+            local current=rankedRecipientDetail(w.result,proof)
+            if current then AT.ViewLevelGuideJourneyStep(current,"turn_in",proof.recipientChart,true) end
+            render()
+            return
+        end
         local q=self.quest
         if q then
             local expected=q.status=="In log" and mixedDungeonQuests[q.id] and self.map or nil

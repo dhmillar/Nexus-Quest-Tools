@@ -7910,3 +7910,44 @@ do
     AT.RefreshQuestHUD()
     print("PASS exact Nimboya pike placement, existing held Pike and noncombat guards")
 end
+
+for _,spec in ipairs({
+    {95998,471841,225069,471934,225134,"Sam"},
+    {96607,473701,227693,473702,227696,"Eleanor"},
+}) do
+    local q,firstID,firstTree,secondID,secondTree,owner=unpack(spec)
+    local title="The Great Outdoors"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local hint,target=AT.GetQuestObjectiveAcquisitionHint,AT.SetQuestMobTarget
+    local db={}
+    assert(loadfile("NQT/QuestMobs.lua"))("NQT",db)
+    AT.GetQuestObjectiveAcquisitionHint=db.GetQuestObjectiveAcquisitionHint
+    AT.SetQuestMobTarget=function()error("Waiting next to a campfire is not a combat action") end
+    GetLocale=function()return "enUS" end
+    local first={type="criteriaTree",objectiveID=firstID,objectID=firstTree,text="Sit near the campfire: 0/1",finished=false}
+    local second={type="criteriaTree",objectiveID=secondID,objectID=secondTree,text="Gain the Boosted Rest buff: 0/1",finished=false}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {first,second} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs)do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    local campfire=owner.."'s Basic Campfire"
+    local function has(index,text)return row.objectives[index].text:find(text,1,true)end
+    assert(has(1,"Sit beside "..campfire),"missing exact campfire owner for resting")
+    assert(has(2,"Stay by "..campfire.." until Boosted Rest appears"),"missing wait instruction for the separate buff criterion")
+    for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown,"no fabricated campfire target") end
+    assert(not has(1,owner=="Sam" and "Eleanor" or "Sam"),"do not mix faction versions")
+    first.finished=true;AT.RefreshQuestHUD();assert(not has(1,campfire) and has(2,campfire))
+    second.objectID=secondTree+1;AT.RefreshQuestHUD();assert(not has(2,campfire))
+    second.objectID=secondTree;second.objectiveID=secondID+1;AT.RefreshQuestHUD();assert(not has(2,campfire))
+    second.objectiveID=nil;second.objectID=nil;AT.RefreshQuestHUD();assert(has(2,campfire),"exact typed caption still works when identity is unavailable")
+    second.type="item";AT.RefreshQuestHUD();assert(not has(2,campfire))
+    second.type="criteriaTree";second.finished=true;AT.RefreshQuestHUD();assert(not has(2,campfire))
+    search.scripts.OnEscapePressed(search)
+    AT.GetQuestObjectiveAcquisitionHint,AT.SetQuestMobTarget=hint,target
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Great Outdoors campfire and boosted-rest criteria: "..owner)
+end

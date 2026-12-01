@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.729 - 2026-12-01
+
+- Open exact quest details from Best Areas when a verified turn-in is in a different zone from its objectives.
+- Restore 18 Alliance Stromgarde Badges walking paths for objectives, Captain Nials returns and matching map pins.
+- Name the correct campfire and explain the separate Boosted Rest step for both versions of The Great Outdoors.
+
 ## 1.5.728 - 2026-12-01
 
 - Open the selected quest detail from a ranked Journey row instead of resetting to the zone list.
