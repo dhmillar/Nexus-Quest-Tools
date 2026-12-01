@@ -17,7 +17,17 @@ for _,r in ipairs(cases)do
  assert(A.ResolveRankQuestObjectiveItem(q,o,label..": 0/"..need)==item)
  local names=A.GetQuestDropMobNames(item,q)
  if before then assert(not names,"baseline has no candidate "..q) else
-  assert(#names==1 and names[1]==name)
+  local toc=assert(io.open("NQT/NQT.toc","r"))
+  local build=tonumber(toc:read("*a"):match("## Version: 1%.5%.(%d+)"))
+  toc:close()
+  assert(build,"missing NQT archive version")
+  if q==94983 and build>=757 then
+   assert(#names==2 and names[1]==name and names[2]=="Zalfan Moonshadow")
+   local model,npc=A.GetQuestMobDisplayID("Zalfan Moonshadow",true,q,item)
+   assert(npc==268423 and model==145448)
+  else
+   assert(#names==1 and names[1]==name)
+  end
   local d,a=A.GetQuestMobDisplayID(name,true,q,item)
   assert(a==id and d==art)
   assert(not A.GetQuestMobDisplayID("Different creature",true,q,item,id))

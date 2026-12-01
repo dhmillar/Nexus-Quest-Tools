@@ -1,0 +1,4 @@
+# Browse Track phase, Raptor returns, and Stronghold sources
+For held #2768, reject prior click consent if native phase no longer matches drawn action; redraw and require fresh explicit click. Existing native phase proof reused, no extra scan when stable, no automatic focus and voluntary pins/combat remain protected.
+Five exact canonical Hemet #715 returns #196/#197 and actual matching manual pins both maps, typed native and safe fallback. Normal graph components and neighboring coordinate refusals preserved; prior six native relays unchanged. Existing Panther fixtures recognize only the new proven cases.
+Zalfan Moonshadow #268423 actual native art #145448 is a new clickable source for #94975 ear and #94983 bangle in Krol’dok Stronghold. Existing actor lists, distinct item lanes and old displays remain, no rate for Zalfan inferred from an old sample.

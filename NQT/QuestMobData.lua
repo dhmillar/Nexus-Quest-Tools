@@ -10790,7 +10790,9 @@ AT.ObservedQuestCorpseSources={
  -- https://www.method.gg/wow-forever/dungeons/alcaz-prison
  [96772]={[276890]={255702}},
  -- Exact current quest/item joins corroborated by positive Forever NPC loot records.
- [94983]={[267234]={258100}},
+ [94983]={[267234]={258100,268423}},
+ -- Native 71139 actor links corroborated by the exact Stronghold combat objective #96771.
+ [94975]={[267091]={258042,258100,258102,258104,268423}},
  -- The Alliance collection and the supplied Horde handoff share an item, not a source.
  -- https://guide.wow4ever.se/en/npc/250660
  [95250]={[268518]={250660}},

@@ -314,4 +314,26 @@ for _,r in ipairs(w.quests)do if r:IsShown() and r.record and r.record.id==ZF th
 click(zfRow)
 assert(w.mapButton.map==SIM_ZF_MAP and not w.art.destination and not w.art.pin:IsShown())
 click(w.mapButton);assert(openToMap==SIM_ZF_MAP and writes==0)
+assert(zfRow.waypoint:IsShown() and zfRow.record.status=="In log" and zfRow.heldTrack=="available")
+local ready=false
+C_QuestLog.ReadyForTurnIn=function(q)return q==ZF and ready end
+local focusCalls=0
+AT.FocusQuestFromWorldMap=function(q)
+ assert(q==ZF);focusCalls=focusCalls+1
+ return true
+end
+ready=true;held[1].isComplete=1 -- before the queued native Quest Log update
+click(zfRow.waypoint)
+assert(focusCalls==0 and zfRow.record.status=="Turn in",
+ "old held objective Track focused the newly ready dungeon quest before showing its turn-in phase")
+assert(w.selectedQuest==ZF and not pin and native==0 and writes==0)
+click(zfRow.waypoint)
+assert(focusCalls==1,"explicit click on refreshed turn-in must still reach native focus")
+ready=false;held[1].isComplete=false
+click(zfRow.waypoint)
+assert(focusCalls==1 and zfRow.record.status=="In log",
+ "old turn-in Track focused the current objective before showing the phase reset")
+click(zfRow.waypoint)
+assert(focusCalls==2 and not pin and native==0 and writes==0)
+print("PASS held Browse Track revalidates both native phase directions without implicitly focusing a changed action")
 print("PASS multi-zone saved lifecycle, actual pickup/accept race, same-zone Rebuild, abandon/reoffer, native pin ownership, read-only dungeon preview and coalescing")

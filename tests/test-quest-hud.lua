@@ -9310,3 +9310,59 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact scoped dungeon or island source, with adjacent sources preserved: "..item)
 end
+
+for _,p in ipairs({
+    {94975,267091,469490,15,"A Token of Vengeance","Cultist Ear",{{"Zalfan Moonshadow",268423,145448}},{258042,258104,258102,258100}},
+    {94983,267234,469528,8,"Twilight Mementos","Twilight Bangle",{{"Zalfan Moonshadow",268423,145448}},{258100}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native Stronghold source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local previous={[94975]="Cultist Ear: 0/15 (32%)",[94983]="Twilight Bangle: 0/8"}
+    assert(row.objectives[1].text==previous[q],"preserve each exact stock label/rate")
+    local priorIDs,count={},0
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown then
+            assert(candidate.dropItem==item,"never cross-assign bangle and ear source rows")
+            priorIDs[candidate.npcID]=true;count=count+1
+        end
+    end
+    for _,npc in ipairs(priorNames)do assert(priorIDs[npc],"preserve every earlier Stronghold portrait") end
+    assert(count==#priorNames+1,"exact scoped increase of one source")
+    local kill={type="monster",objectiveID=475395,objectID=268423,text="Zalfan Moonshadow slain: 0/1",finished=false}
+    assert(s.GetQuestKillMobName(96771,kill,kill.text)=="Zalfan Moonshadow","preserve independent #96771 combat")
+    local outside=table.concat(s.GetQuestDropMobNames(item,96771) or {},";")
+    assert(not outside:find("Zalfan Moonshadow",1,true),"keep material links attached only to their exact collection quests")
+    o.finished=true;AT.RefreshQuestHUD()
+    assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Krol'dok material sources and independent Vengeance of the Highborne: "..item)
+end

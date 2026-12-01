@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.757 - 2026-12-01
+
+- Refresh a stale Browse Track button when the game changes the quest phase before the click.
+- Restore five verified Raptor Mastery hand-in routes in Stranglethorn.
+- Add Zalfan Moonshadow as a verified source for two distinct Stronghold materials.
+
 ## 1.5.756 - 2026-12-01
 
 - Keep an explicitly selected ready quest in the Journey hand-in preview while it remains verified.

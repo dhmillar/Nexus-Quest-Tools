@@ -182,6 +182,18 @@ for _,mode in ipairs({2,1}) do
     local goal=target and target.map==1434 and math.abs(target.x-nx)<1e-7 and math.abs(target.y-ny)<1e-7
     local k=mode..":"..s..":"..n..":"..tostring(poi)
     local E=assert(expected[k])
+    local hemet={[21]={1651.9701606114,28,218},[23]={1559.7818493459,22,196},
+     [25]={1575.360610971,26,192},[27]={1616.9995026282,30,210},[41]={1719.1463130366,24,194}}
+    if (id==196 or id==197) and turn and hemet[n] then
+     local q=(s=="Horde" and AT.NQTDB.HordeNativeSurveyLegs or AT.NQTDB.NativeSurveyLegs)[1434]
+     for _,leg in ipairs(q and q.legs or {}) do
+      local p,g=leg[1],leg[2]
+      if leg.forwardOnly and not leg.pinOnly and not leg.questOnly and p[4]==a and p[5]==b
+         and math.abs(g[4]-d)<.00001 and math.abs(g[5]-e)<.00001 then
+       local R=hemet[n];E={"routed",R[1],R[2],R[3],true};break
+      end
+     end
+    end
     local addedReturns={[1]={1498.9395405626,8,162},[5]={1416.6126037738,22,194},
      [7]={1375.3101913236,24,178},[9]={1345.6717656256,24,186},[11]={1347.836308099,20,182},
      [13]={1248.8789769134,24,188},[15]={1143.1490526783,30,160},

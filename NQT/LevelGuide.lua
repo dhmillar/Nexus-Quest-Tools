@@ -2873,6 +2873,23 @@ function AT.IsLevelGuideSplitDungeonStepCurrent(q)
     return type(now)=="table" and now[place]==true
 end
 
+local function heldGuideLivePhase(quest,status)
+    local held,row=logIdentity(quest,true)
+    if not held then return end
+    local dialogMap,dialogActor=nativeTurnInChart(quest)
+    local ready=safe(Q and Q.ReadyForTurnIn,quest)
+    local marker=field(row,"isComplete")
+    local notReady=not dialogMap and (ready==false or ready==0) and status=="turn_in"
+        and coherentIncompleteObjective(quest)
+    if notReady then
+        status="objectives"
+    elseif dialogMap or ready==true or ready==1 or marker==true or marker==1 or safe(AT.IsQuestReadyForTurnIn,quest)==true then
+        status="turn_in"
+    elseif row and plain(row.isComplete) or ready==false or ready==0 then
+        status="objectives"
+    elseif status~="objectives" then return end
+    return status,dialogMap,dialogActor
+end
 function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
     if type(q)~="table" or not positive(q.id) or characterAcceptances()[q.id]==false then return false end
     if safe(Q and Q.IsQuestDisabledForSession,q.id)==true then return false end
@@ -2886,20 +2903,9 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
         if q.journeyFailed or safe(Q and Q.IsFailed,q.id)==true then return false end
         -- UI rows may outlive a turn-in or readiness change until the next
         -- coalesced redraw. Check the exact held row without reloading the world.
-        local held,row=logIdentity(q.id,true)
-        if not held then return false end
-        local dialogMap,dialogActor=nativeTurnInChart(q.id)
-        local ready=safe(Q and Q.ReadyForTurnIn,q.id)
-        local marker=field(row,"isComplete")
-        local notReady=not dialogMap and (ready==false or ready==0) and status=="turn_in"
-            and coherentIncompleteObjective(q.id)
-        if notReady then
-            status="objectives"
-        elseif dialogMap or ready==true or ready==1 or marker==true or marker==1 or safe(AT.IsQuestReadyForTurnIn,q.id)==true then
-            status="turn_in"
-        elseif row and plain(row.isComplete) or ready==false or ready==0 then
-            status="objectives"
-        elseif status~="objectives" then return false end
+        local dialogMap,dialogActor
+        status,dialogMap,dialogActor=heldGuideLivePhase(q.id,status)
+        if not status then return false end
         if expectedPhase and expectedPhase~=status then return false,"phase_changed" end
         if expectedChart then
             if status=="objectives" and mixedDungeonQuests[q.id] then
@@ -4205,7 +4211,19 @@ end
 local function trackBrowseQuest(self,row)
     local q=row.record
     if not q then return end
-    if q.held then trackHeld(q);return end
+    if q.held then
+        if not (self:IsShown() and row:IsShown() and row.waypoint:IsShown())
+            or heldTrackState(q)~="available" then return end
+        local shown=q.status=="Turn in" and "turn_in" or "objectives"
+        local phase=heldGuideLivePhase(q.id,shown)
+        if phase~=shown or safe(Q and Q.IsQuestDisabledForSession,q.id)==true then
+            -- A click on the old phase is not consent to track a different
+            -- destination. Repaint the actual phase before another click.
+            if self:RefreshJourneyEvidence() then render() end
+            return
+        end
+        trackHeld(q);return
+    end
     local expected=q.giver
     if not expected or not q.confirmed or q.status~="Pick up" or type(q.journeyOffers)~="table"
         or trackedGiver and trackedGiver.id==q.id then
