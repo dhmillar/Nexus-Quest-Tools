@@ -936,6 +936,18 @@ assert(openToMap==STRAT and pin==keptPin and native==OPENED and writes==0)
 local ref=assert(AT.ForeverSupplementalTurnInReferences[ID][1])
 assert(ref[1]==EPL and ref[5]==229018)
 objectives[ID][1].numFulfilled,objectives[ID][1].finished,objectives[ID][1].text=1,true,"Necrotic Runestone: 1/1"
+event("BAG_UPDATE_DELAYED")
+assert(ui.selectedQuest==ID and ui.mapButton:IsShown() and ui.mapButton.map==EPL,
+ "visible Necromancy Browse route did not follow exact native Runestone progress on the bag event")
+do
+ local afterBag,priorMap=mapQueries,openToMap
+ event("BAG_UPDATE_DELAYED")
+ assert(mapQueries==afterBag and openToMap==priorMap and ui.mapButton.map==EPL and pin==keptPin and writes==0)
+end
+objectives[ID][1].numFulfilled,objectives[ID][1].finished,objectives[ID][1].text=0,false,"Necrotic Runestone: 0/1"
+event("QUEST_LOG_UPDATE")
+assert(ui.mapButton:IsShown() and ui.mapButton.map==STRAT)
+objectives[ID][1].numFulfilled,objectives[ID][1].finished,objectives[ID][1].text=1,true,"Necrotic Runestone: 1/1"
 openToMap=nil
 click(ui.mapButton)
 assert(openToMap==nil,"stale rendered Stratholme button must not open a changed phase")

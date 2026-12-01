@@ -8226,3 +8226,40 @@ do
     AT.RefreshQuestHUD()
     print("PASS More Valuable Than Gold: exact Loose Floorboard action stays separate from ready trunk")
 end
+
+do
+    local q,title=95322,"Get the Goods"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local hint,target,ready=AT.GetQuestObjectiveAcquisitionHint,AT.SetQuestMobTarget,AT.IsQuestReadyForTurnIn
+    local db={}
+    for _,f in ipairs({"NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    AT.GetQuestObjectiveAcquisitionHint=db.GetQuestObjectiveAcquisitionHint
+    AT.SetQuestMobTarget=function()error("Examining a trunk cannot set a combat macro") end
+    AT.IsQuestReadyForTurnIn=function()return false end
+    GetLocale=function()return "enUS" end
+    local trunk={type="gameObject",objectiveID=470256,objectID=639870,text="Bloodsail Trunk examined: 0/1",finished=false}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {trunk} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs)do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    local function has(text)return row.objectives[1].text:find(text,1,true)end
+    local action="Examine the Bloodsail Trunk on the hill outside Booty Bay"
+    assert(has("Bloodsail Trunk examined: 0/1"),"preserve current native treasure progress")
+    assert(has(action),"missing exact Booty Bay hill clue on the Bloodsail Trunk objective")
+    assert(not db.GetQuestObjectiveAcquisitionHint(95325,nil,trunk),"follow-up must not inherit the trunk clue")
+    assert(not row.item.shown,"no invented use button for the trunk")
+    for _,h in ipairs(row.objectiveMobHits)do assert(not h.shown or not h.npcObjective,"no fabricated trunk NPC")end
+    trunk.objectID=639871;AT.RefreshQuestHUD();assert(not has(action),"wrong object must not inherit the trunk clue")
+    trunk.objectID=639870;trunk.objectiveID=470257;AT.RefreshQuestHUD();assert(not has(action))
+    trunk.objectiveID,trunk.objectID=nil,nil;AT.RefreshQuestHUD();assert(has(action),"exact native caption works on cold typed record")
+    trunk.type="item";AT.RefreshQuestHUD();assert(not has(action))
+    trunk.type="gameObject";trunk.finished=true;AT.RefreshQuestHUD();assert(not has(action))
+    search.scripts.OnEscapePressed(search)
+    AT.GetQuestObjectiveAcquisitionHint,AT.SetQuestMobTarget,AT.IsQuestReadyForTurnIn=hint,target,ready
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS Get the Goods: exact Bloodsail Trunk clue without bleed into follow-up")
+end

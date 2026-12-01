@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.736 - 2026-12-01
+
+- Update the displayed next Necromancy objective as soon as the verified item progress arrives, even if the quest-log event lags.
+- Restore ten true Barrens native waypoint paths without changing Gann quest tracking.
+- Point Get the Goods to the Bloodsail Trunk on the hill outside Booty Bay.
+
 ## 1.5.735 - 2026-12-01
 
 - Show newly verified ready turn-ins in Best Areas without waiting for the next quest-log event.

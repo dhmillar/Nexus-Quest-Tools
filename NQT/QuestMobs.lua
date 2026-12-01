@@ -238,6 +238,10 @@ local function samophlangeValveHint(valve)
     return "Close the "..valve.." at the Venture Company research site. After all three valves are closed, use the Control Console again."
 end
 local observedObjectActions={
+    -- 71139 explicitly places this observed shipment chest outside Booty Bay.
+    [95322]={
+        ["bloodsail trunk examined"]={470256,639870,"Examine the Bloodsail Trunk on the hill outside Booty Bay"},
+    },
     -- The witnessed treasure action is the loose floorboard, not the ready trunk.
     [96337]={
         ["find mason connery's treasure"]={472910,653847,"Follow Mason Connery's note to the Loose Floorboard"},

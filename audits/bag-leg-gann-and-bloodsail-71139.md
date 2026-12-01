@@ -1,0 +1,4 @@
+# Mixed-leg bag event, Barrens Gann waypoints, and Bloodsail trunk
+Exact #84330 native runestone progress can change during BAG_UPDATE_DELAYED before the normal quest log event. Repaint only the selected mixed leg when it actually changes to or from its confirmed state. Award, action, pin and automatic tracking untouched; a stable unrelated bag event does not trigger map reads.
+Gann's Reclamation #843: ten authentic native pin-only directions verified in the Barrens from exact signed points, both maps. All 42 established pins and all quest-mode routes preserved. No claims about the mobile quest recipient resolver.
+Get the Goods #95322 native itemless world-object #470256/#639870 retains the examined counter and named Booty Bay hill when unfinished. No speculative pin, rates or quest continuation signals.

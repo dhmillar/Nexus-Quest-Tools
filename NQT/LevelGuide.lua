@@ -5004,6 +5004,17 @@ local function buildWindow()
                 if not changed then
                     for q,item in pairs(current) do if previous[q]~=item then changed=true;break end end
                 end
+                local cached=w.heldBrowse
+                local held=cached and cached.q
+                if not changed and held and w.selectedQuest==held.id and w.mode=="dungeons"
+                    and not (w.batchView and w.batchView:IsShown())
+                    and held.status=="In log" and mixedDungeonQuests[held.id] then
+                    -- Inventory can update before the quest-log event.
+                    -- Re-read only the visible exact phase; unrelated bag
+                    -- activity must not restart the quest census.
+                    local chart,_,caption=heldBrowseLocation(held)
+                    changed=chart~=cached.map or caption~=cached.text
+                end
                 if changed or result.woolTier~=nil and result.woolTier~=woolPaymentTier()
                     or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh() end
             end
