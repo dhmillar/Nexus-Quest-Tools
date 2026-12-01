@@ -1433,6 +1433,8 @@ local coldCollectionCaptions={
     [90702]={["Object recovered"]={472705,273642,1}},
     [95621]={["Learn why the Kul Tirans are here"]={471121,270151,1}},
     [96772]={["Recover the Journal"]={475392,276890,1}},
+    -- The current native caption is longer than the inventory name "Ti'ik's Head".
+    [98203]={["Witch Doctor Ti'ik's Head"]={476999,279913,1}},
 }
 local function exactColdCollection(qid,objective,label)
     local quest=id(qid) and coldCollectionCaptions[qid]

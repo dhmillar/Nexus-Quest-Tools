@@ -1249,6 +1249,57 @@ end)()
  C_Item.GetItemNameByID=previousItem
 end)()
 
+;(function()
+ local previousItem=C_Item.GetItemNameByID
+ local previousCompleted=C_QuestLog.IsQuestFlaggedCompleted
+ local previousDisabled=C_QuestLog.IsQuestDisabledForSession
+ local previousSide,previousRace=playerSide,playerRace
+ maps[1420]={name="Tirisfal Glades",mapType=3}
+ maps[1444]={name="Feralas",mapType=3}
+ for _,v in ipairs({
+  {95189,268579,"Crest of Lordaeron",1420,18,"Player-123-7771","Alliance",1},
+  {98830,284660,"Tortheldrin's Broken Glaive",1444,58,"Player-123-7772","Horde",2},
+ }) do
+  AT.ToggleLevelGuide();AT.char={}
+  local q,item,name=v[1],v[2],v[3]
+  guid,map,level=v[6],v[4],v[5]
+  playerSide,playerRace=v[7],v[8]
+  held,offers,localSlots,info={},{},{},{}
+  rewards[q]=nil
+  C_Item.GetItemNameByID=function(id)if id==item then return name end return previousItem(id) end
+  local disabled,done=false,false
+  C_QuestLog.IsQuestFlaggedCompleted=function(id)return id~=q or done end
+  C_QuestLog.IsQuestDisabledForSession=function(id)if id==q then return disabled end return previousDisabled(id) end
+  open();flush()
+  button(j.dungeon)
+  assert(not j.nextQuest,"recorded dungeon item is not an actual player offer")
+  localSlots[1]=item;event("BAG_UPDATE_DELAYED")
+  assert(not j.nextQuest,"missing exact item metadata")
+  info[1]={isQuestItem=true,questID=q+1,isActive=false};event("BAG_UPDATE_DELAYED")
+  assert(not j.nextQuest,"contradictory exact item metadata")
+  if q==95189 then
+   assert(AT.LevelGuideItemStarts[95204][1]==275521 and not AT.NQTDB.ItemStarterWitnesses[95204])
+   localSlots[1]=275521;info[1]={isQuestItem=true,questID=q,isActive=false};event("BAG_UPDATE_DELAYED")
+   assert(not j.nextQuest,"the other faction's same-named item cannot start the Alliance quest")
+   localSlots[1]=item
+  end
+  info[1]={isQuestItem=true,questID=q,isActive=false};event("BAG_UPDATE_DELAYED")
+  assert(j.nextQuest==q and guideAction():find("Use "..name.." from your bags",1,true)
+   and not j.mapNext:IsShown() and not j.trackNext:IsShown(),
+   "missing current verified dungeon starter #"..q)
+  disabled=true;event("UNIT_FACTION")
+  assert(not j.nextQuest,"disabled native quest")
+  disabled,done=false,true;event("QUEST_LOG_UPDATE")
+  assert(not j.nextQuest,"completed native quest")
+  assert(pin==navMarker and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ end
+ playerSide,playerRace=previousSide,previousRace
+ print("PASS exact carried #95189/#98830 with faction-item separation and no map, XP or navigation writes")
+ C_QuestLog.IsQuestDisabledForSession=previousDisabled
+ C_QuestLog.IsQuestFlaggedCompleted=previousCompleted
+ C_Item.GetItemNameByID=previousItem
+end)()
+
 -- The item can arrive during a same-zone Journey. Do not override the
 -- still-current local hand-in; after it ends, surface the verified bag
 -- action without turning it into a saved step or treating it as a route.

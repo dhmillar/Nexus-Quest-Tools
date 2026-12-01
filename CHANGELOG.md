@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.777 - 2026-12-01
+
+- Restore 15 verified Horde walking routes for Securing the Lines and Encroachment in Durotar.
+- Recognize two more carried dungeon starters, the Alliance Crest of Lordaeron and Tortheldrin's Broken Glaive.
+- Restore Witch Doctor Ti'ik's clickable portrait when the game exposes only the native quest caption.
+
 ## 1.5.776 - 2026-12-01
 
 - Keep drop-rate objective labels to the percentage when the sample matches your current solo or party mode.

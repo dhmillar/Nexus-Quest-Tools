@@ -10733,3 +10733,72 @@ print("PASS exact real Kobold Candles party rate only, solo/macro/master control
 
 
 end
+
+do
+local q,item,oid,npc,pic,title=98203,279913,476999,270772,146443,"Witch Doctor Ti'ik"
+local caption="Witch Doctor Ti'ik's Head"
+local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","ForeverQuestFacts","ForeverQuestItemNames","ForeverEarlyDropSamples","ForeverGroupedQuestDropSamples","ForeverQuestDropSamples","ForeverSoloQuestWindowSamples","ObservedQuestDrops","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences","NQTDB","ClassicQuestDropReferences","SetQuestMobTarget"}
+local saved,s={},{}
+for _,file in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","EverlootDrops","ClassicQuestDropReferences"}) do
+    assert(loadfile("NQT/"..file..".lua"))("NQT",s)
+end
+for _,k in ipairs(keys) do saved[k],AT[k]=AT[k],s[k] end
+local group,rates,oldItem,oldMenu=IsInGroup,AT.db.rankQuestDropRates,C_Item,MenuUtil
+local target
+MenuUtil=nil;C_Item={GetItemNameByID=function() return nil end}
+AT.SetQuestMobTarget=function(name) target=name end
+IsInGroup=function() return false end
+AT.db.rankQuestDropRates=nil
+GetLocale=function()return "enUS" end
+entries[5],dest[q]={questID=q,title=title},1
+local function make(text,record,required,explicit)
+    return {type="item",itemID=explicit,objectiveID=record,numRequired=required,text=text,finished=false}
+end
+local o=make(caption..": 0/1")
+C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+AT.RefreshQuestHUD()
+local search
+for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+assert(search):SetText(title)
+local row;for _,obj in ipairs(objs) do if obj.qid==q and obj:IsShown() then row=obj;break end end
+assert(row,"exact native quest visible")
+local function portrait()
+    local icon,count
+    for _,i in ipairs(row.objectiveMobIcons)do
+        if i.shown then count=(count or 0)+1;if i.npcID==npc and i.displayID==pic and i.dropItem==item then icon=i end end
+    end
+    return count==1 and icon
+end
+    assert(row.objectives[1].text==caption..": 0/1")
+    local icon=assert(portrait(),"caption-only live objective uses exact authored source")
+    icon.scripts.OnClick(icon,"LeftButton");assert(target==title)
+    icon.scripts.OnEnter(icon)
+    local tip; for _,child in ipairs(objs)do if child.owner==icon and child.portrait then tip=child end end
+    assert(tip and tip.shown and tip.instruction.text=="Click to set Auto Macro")
+    icon.scripts.OnLeave(icon)
+    IsInGroup=function()return true end;AT.RefreshQuestHUD()
+    assert(portrait() and row.objectives[1].text==caption..": 0/1","same target, no invented group rate")
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+    assert(portrait() and row.objectives[1].text==caption..": 0/1","target not coupled to rate display")
+    for _,bad in ipairs({
+        make(caption..": 0/1",oid+1,1),make(caption..": 0/1",oid,1,item+1),make(caption..": 0/2",oid,2),
+        make(caption..": 0/1",nil,nil),make("Generic Head: 0/1"),
+    })do
+        if bad.text==caption..": 0/1" and bad.objectiveID==nil and bad.itemID==nil then bad.text=caption end
+        o=bad;AT.RefreshQuestHUD();assert(not portrait(),"not enough or contradictory identity must not infer a macro")
+    end
+    o=make(caption..": 0/1");GetLocale=function() return "frFR" end;AT.RefreshQuestHUD();assert(not portrait())
+    GetLocale=function() return "enGB" end;AT.RefreshQuestHUD();assert(portrait())
+o=make(caption..": 0/1",oid,1,item);AT.RefreshQuestHUD()
+assert(portrait(),"native explicit item path remains unchanged")
+o=make("Ti'ik's Head: 0/1");AT.RefreshQuestHUD()
+assert(portrait(),"already-correct inventory-name path remains unchanged")
+IsInGroup,GetLocale,AT.db.rankQuestDropRates,C_Item,MenuUtil=group,locale,rates,oldItem,oldMenu
+search.scripts.OnEscapePressed(search)
+for _,k in ipairs(keys)do AT[k]=saved[k] end
+entries[5],C_QuestLog.GetQuestObjectives,dest[q]=old,orig,prior
+AT.RefreshQuestHUD()
+print("PASS exact Ti'ik caption and existing numeric/inventory-name paths")
+
+end
