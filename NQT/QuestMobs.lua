@@ -123,29 +123,35 @@ local function nearbyObservedVendor(qid,item)
 end
 local missingVendorComponents
 -- Exact typed item objectives with a verified held manual encounter item.
+-- item, objective, held tool, spell, hint[, second held item, type, native creature credit, exact caption].
 local witnessedEncounterUses={
     [3062]={9528,381981,9530,11840,"Blow the Hatetalon Horn by the Hatetalon stones to summon Edana"},
     [3528]={10662,382655,10465,12346,"Use the Egg of Hakkar in the Sanctum of the Fallen God"},
+    [272]={15885,380044,15883,19720,"Combine both pendant halves at the Shrine of Remulos",15882},
+    [94888]={nil,469299,265821,1277271,"Use the Twilight Cage Key on a Twilight Cage in Twilight's Shroud",nil,"monster",272737,"farholde scouts rescued"},
 }
 local function witnessedEncounterHint(qid,item,objective)
     local r=pos(qid) and witnessedEncounterUses[qid]
     if not r or not english() or item~=r[1] or not public(objective,"table")
-        or not public(objective.type,"string") or objective.type~="item"
-        or not public(objective.finished,"boolean") or objective.finished then return end
+        or not public(objective.type,"string") or objective.type~=(r[7] or "item")
+        or not public(objective.finished,"boolean") or objective.finished
+        or (r[9] and cleanObjective(objective.text)~=r[9]) then return end
     for _,key in ipairs({"objectiveID","objectiveId"}) do
         local v=objective[key]
         if not public(v,"nil") and (not pos(v) or v~=r[2]) then return end
     end
-    for _,key in ipairs({"itemID","itemId","objectID","objectId"}) do
+    for _,key in ipairs({"itemID","itemId","objectID","objectId","npcID","monsterID","creatureID"}) do
         local v=objective[key]
-        if not public(v,"nil") and (not pos(v) or v~=r[1]) then return end
-    end
-    for _,key in ipairs({"npcID","monsterID","creatureID"}) do
-        if not public(objective[key],"nil") then return end
+        local want
+        if key=="itemID" or key=="itemId" then want=r[1]
+        elseif key=="objectID" or key=="objectId" then want=r[8] or r[1]
+        else want=r[8] end
+        if not public(v,"nil") and (not pos(v) or v~=want) then return end
     end
     local count=C_Item and C_Item.GetItemCount or GetItemCount
     local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
-    if pos(value(count,r[3],false,false)) and type(getSpell)=="function" then
+    if pos(value(count,r[3],false,false)) and (not r[6] or pos(value(count,r[6],false,false)))
+        and type(getSpell)=="function" then
         local ok,_,spell=pcall(getSpell,r[3])
         if ok and public(spell,"number") and spell==r[4] then return r[5] end
     end
@@ -453,7 +459,7 @@ local function worldObjectAcquisitionHint(qid,item,objective)
     return action[3]
 end
 function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
-    if qid==3528 then return witnessedEncounterHint(qid,item,objective) end
+    if qid==3528 or qid==272 or qid==94888 then return witnessedEncounterHint(qid,item,objective) end
     local objectAction=worldObjectAcquisitionHint(qid,item,objective)
     if objectAction then return objectAction end
     -- Native Ley of the Land: this collection is performed with the supplied wand.

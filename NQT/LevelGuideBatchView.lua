@@ -1387,11 +1387,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         for _,place in ipairs(w.result and w.result.places or {}) do
             for _,quest in ipairs(place.quests or {}) do
                 local q=quest.id
-                if id(q) and quest.held and (quest.status=="Turn in" or quest.status=="In log") and not seen[q] then
+                local accepted=quest.confirmed and quest.fits and not quest.held and quest.status=="Pick up"
+                if id(q) and (accepted or quest.held and (quest.status=="Turn in" or quest.status=="In log"))
+                    and not seen[q] then
                     seen[q]=true
                     local index=read(Q.GetLogIndexForQuestID,q)
                     local row=id(index) and read(Q.GetInfo,index)
                     if type(row)=="table" and id(row.questID) and row.questID==q and ordinary(row.isComplete) then
+                        if accepted and ordinary(row.isHeader) and row.isHeader~=true
+                            and read(Q.IsQuestDisabledForSession,q)~=true then return true end
                         if quest.status=="Turn in" and (row.isComplete==false or row.isComplete==0) then
                             local ready=read(Q.ReadyForTurnIn,q)
                             if ready~=true and ready~=1 and read(AT.IsQuestReadyForTurnIn,q)~=true then return true end
@@ -1407,7 +1411,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     frame.bestAreas=theme.button(controls,"Best areas",94,21,495,0,function()
         -- Reuse the snapshot for ordinary browsing. Refresh once when the
-        -- exact live row becomes ready or invalidates a prior hand-in.
+        -- exact live row changes from pickup, objectives or hand-in.
         local moved=w.HasJourneyLocationChanged and w:HasJourneyLocationChanged()
         local liveLevel=read(UnitLevel,"player")
         local leveled=id(liveLevel) and liveLevel<=60 and w.result and liveLevel~=w.result.level

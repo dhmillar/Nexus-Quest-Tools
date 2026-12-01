@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.788 - 2026-12-01
+
+- Add six verified Horde manual map-pin routes between Durotar and the Barrens.
+- Fix a Best Areas refresh gap immediately after a verified quest pickup.
+- Show exact item-use directions for the Twilight Cage Key and the Trial of the Sea Lion pendant.
+
 ## 1.5.787 - 2026-12-01
 
 - Add 16 verified Tanaris turn-in routes, with a guard against stale waypoints on unfinished quests.

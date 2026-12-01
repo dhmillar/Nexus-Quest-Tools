@@ -11431,3 +11431,78 @@ for _,v in ipairs({
 end
 
 end
+
+do
+for _,v in ipairs({
+    {272,15885,380044,15883,19720,"Trial of the Sea Lion","Pendant of the Sea Lion","Half Pendant of Aquatic Endurance","Combine both pendant halves at the Shrine of Remulos",nil,nil,nil,15882},
+    {94888,nil,469299,265821,1277271,"No Soldier Left Behind","Farholde Scouts rescued","Twilight Cage Key","Use the Twilight Cage Key on a Twilight Cage in Twilight's Shroud",256799,139889,"Twilight Champion",nil},
+})do
+    local q,item,oid,tool,spell,title,caption,toolName,instruction,npc,picture,targetName,otherItem=unpack(v,1,13)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestCombatSources","GetQuestLootPreparationHint","GetQuestObjectiveAcquisitionHint","GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","ObservedQuestCorpseSources","ClassicQuestCollectNPCs","ClassicQuestCreatureProfiles","NQTDB","ClassicQuestDropReferences","ObservedQuestDrops","ForeverQuestFacts","ForeverQuestItemNames","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences","ForeverProvidedQuestUses","ForeverObservedQuestUses","ForeverInstructedQuestUses","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","ClassicQuestDropReferences","EverlootDrops","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local group,rates,menu=IsInGroup,AT.db.rankQuestDropRates,MenuUtil
+    local oldItem,oldContainer,oldOnQuest=C_Item,C_Container,C_QuestLog.IsOnQuest
+    local owns,liveSpell,ownsOther=true,spell,true
+    C_Container=nil
+    C_QuestLog.IsOnQuest=function(id)if id==q then return true end if oldOnQuest then return oldOnQuest(id) end end
+    C_Item=setmetatable({GetItemCount=function(id)return (id==tool and owns or otherItem and id==otherItem and ownsOther) and 1 or 0 end,
+        GetItemIconByID=function(id)if id==tool then return 133 end end,
+        GetItemSpell=function(id)if id==tool then return toolName,liveSpell end end},{__index=oldItem or {}})
+    IsInGroup=function()return false end;AT.db.rankQuestDropRates=nil;MenuUtil=nil
+    GetLocale=function()return "enUS" end
+    local target;AT.SetQuestMobTarget=function(name)target=name end
+    entries[5],dest[q]={questID=q,title=title},1
+    local need=item and 1 or 5
+    local o={type=item and "item" or "monster",itemID=item,objectiveID=oid,numRequired=need,text=caption..": 0/"..need,finished=false,npcID=item and nil or 272737}
+    if item then o.npcID=nil end
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row;for _,obj in ipairs(objs)do if obj.qid==q and obj:IsShown() then row=obj;break end end
+    assert(row,"exact real quest visible")
+    local function found() return row.objectives[1].text:find(instruction,1,true) end
+        assert(found() and row.item.shown and row.item.link=="item:"..tool)
+        for _,k in ipairs({"objectiveID","objectID","itemID","npcID"})do
+            local id=o[k];o[k]=999;AT.RefreshQuestHUD();assert(not found(),"reject contradictory "..k);o[k]=id
+        end
+        liveSpell=999;AT.RefreshQuestHUD();assert(not found() and not row.item.shown)
+        liveSpell=spell;owns=false;AT.RefreshQuestHUD();assert(not found() and not row.item.shown)
+        owns=true;AT.RefreshQuestHUD();assert(found() and row.item.shown)
+        if otherItem then
+            ownsOther=false;AT.RefreshQuestHUD();assert(not found() and row.item.shown,"existing button alone survives incomplete components")
+            ownsOther=true;AT.RefreshQuestHUD();assert(found())
+        end
+        GetLocale=function() return "frFR" end;AT.RefreshQuestHUD();assert(not found())
+        GetLocale=function() return "enGB" end;AT.RefreshQuestHUD();assert(found())
+    local count=0
+    for _,i in ipairs(row.objectiveMobIcons)do
+        if i.shown then
+            assert(i.npcID==npc and i.displayID==picture and i.dropItem==item)
+            i.scripts.OnClick(i,"LeftButton");assert(target==targetName)
+            count=count+1
+        end
+    end
+    assert(count==(npc and 1 or 0),"existing Champion retained; no fake pendant portrait")
+    local annotated=o.text.."  |cff9bd6d4"..instruction.."|r"
+    assert(row.objectives[1].text==annotated,"archived solo label unchanged")
+    IsInGroup=function()return true end;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==annotated,"archived party label unchanged")
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD();assert(row.objectives[1].text==annotated)
+    assert(not s.GetQuestObjectiveAcquisitionHint(q==272 and 30 or 94748,item,o),"no new instruction on a separate analogue")
+    o.finished,o.text=true,caption..": "..need.."/"..need;AT.RefreshQuestHUD();assert(not found())
+    assert(row.objectives[1].text:find(need.."/"..need,1,true),"native progress unchanged")
+    IsInGroup,AT.db.rankQuestDropRates,MenuUtil=group,rates,menu
+    C_Item,C_Container,C_QuestLog.IsOnQuest=oldItem,oldContainer,oldOnQuest
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact manual encounter prep and original controls",q)
+end
+
+
+end

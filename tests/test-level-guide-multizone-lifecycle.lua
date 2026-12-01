@@ -405,3 +405,47 @@ print("PASS multi-zone saved lifecycle, actual pickup/accept race, same-zone Reb
  print("PASS exact arrived dungeon pickup Plan here uses only previewed action, rejects withdrawal and preserves navigation")
 
 end)()
+
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ guid,map,level="Player-123-7881",1446,50
+ held,offers,available={}, {[1446]={offered(A)}},25
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=A end
+ C_QuestLog.IsQuestTrivial=function()return false end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ C_QuestLog.GetLogIndexForQuestID=function(q)for i,r in ipairs(held) do if r.questID==q then return i end end end
+ C_QuestLog.GetNextWaypointForMap=function(q,m)if q==A and m==1446 and C_QuestLog.IsOnQuest(q) then return .72,.45 end end
+ C_QuestLog.ReadyForTurnIn=function()return false end
+ local livePin={uiMapID=1446,position={GetXY=function()return .42,.43 end}}
+ pin,openToMap=livePin,nil
+ AT.ToggleLevelGuide();bind();flush()
+ assert(f.nextQuest==A and f.nextStatus=="pick_up","the prior phase must be an actually offered pickup")
+ local scans=mapQueries
+ click(f.bestAreas)
+ assert(area("zone:1446") and mapQueries==scans,"unchanged pickup must not cause a new map census")
+ f:ShowJourney()
+ local getIndex=C_QuestLog.GetLogIndexForQuestID
+ C_QuestLog.GetLogIndexForQuestID=function(q)if q==A then return 1 end return getIndex(q) end
+ held={row(B)}
+ click(f.bestAreas)
+ assert(mapQueries==scans,"a contradictory indexed row cannot trigger a new census")
+ f:ShowJourney()
+ C_QuestLog.GetLogIndexForQuestID=getIndex
+ held={};offers={}
+ C_QuestLog.IsQuestDisabledForSession=function(q)return q==A end
+ click(f.bestAreas)
+ assert(not area("zone:1446") and mapQueries==scans,
+  "withdrawn and native inactive pickup cannot become an objective or trigger a census")
+ f:ShowJourney()
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ held={row(A)};held[1].isComplete=false
+ click(f.bestAreas)
+ local tanaris=area("zone:1446")
+ assert(tanaris and tanaris.item.rows[1].id==A and tanaris.item.rows[1].action=="objective" and tanaris.item.rows[1].actionable,
+  "new exact native held quest disappeared from Best Areas before QUEST_LOG_UPDATE")
+ assert(mapQueries==scans+chartCount,"native acceptance should use one census")
+ f:ShowJourney();click(f.bestAreas)
+ assert(mapQueries==scans+chartCount,"settled held state must not cause a duplicate census")
+ print("PASS Best Areas picks up newly held exact Tanaris objective without stale disappearance or idle census")
+ assert(pin==livePin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+end)()
