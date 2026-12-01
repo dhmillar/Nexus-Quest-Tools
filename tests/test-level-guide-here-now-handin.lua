@@ -399,6 +399,15 @@ C_Map.GetPlayerMapPosition=function(m)if m==1429 then return {GetXY=function()re
 event("QUEST_LOG_UPDATE")
 assert(j.heldHandoff and j.heldHandoff.quest.id==B,
  "two verified local hand-ins hid the nearest known recipient")
+-- Crossing Goldshire's subzone boundary does not change the Elwynn
+-- chart or quest log; the recommendation must still follow the player.
+px,py=tommy[2],tommy[3];event("ZONE_CHANGED")
+assert(j.heldHandoff and j.heldHandoff.quest.id==LETTER,
+ "same-zone travel left Journey recommending its old nearest recipient")
+px,py=dughan[2],dughan[3];event("ZONE_CHANGED_INDOORS")
+assert(j.heldHandoff and j.heldHandoff.quest.id==B,
+ "entering a building left Journey recommending its old nearest recipient")
+checkPlan(secondPlan,ownPin)
 checkPlan(secondPlan,ownPin)
 px,py=tommy[2],tommy[3]
 button(j.mapNext)

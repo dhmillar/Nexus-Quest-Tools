@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.650 - 2026-12-01
+
+- Journey refreshes its nearest verified hand-in when you cross a subzone or go indoors, without changing your saved plan or map pin.
+
 ## 1.5.649 - 2026-12-01
 
 - A Boar's Delight now draws a verified walk of about 1,355 yards from Gobam to the tested objective and back when ready to turn in. The route displays on both maps.
