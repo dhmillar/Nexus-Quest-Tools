@@ -380,6 +380,7 @@ local function splitDungeonProgress(q,catalog,live)
         byDungeon[key]=not done
         if not done then
             pending=pending+1
+            byDungeon.remainingDungeon=part[2]
             if validName(line) then pendingText[key]=line end
         end
     end
@@ -3114,6 +3115,10 @@ function AT.GetLevelGuideActionText(q)
         local split=q.journeySplitDungeonProgress
         if split~=nil then
             local text=type(split)=="table" and type(split.pendingText)=="table" and split.pendingText[q.journeySplitDungeonID]
+            if type(split)=="table" and split[q.journeySplitDungeonID]==false
+                and split.pending==1 and validName(split.remainingDungeon) then
+                return "Objectives complete here. Continue in "..split.remainingDungeon.."."
+            end
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)

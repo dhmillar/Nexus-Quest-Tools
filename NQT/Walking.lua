@@ -102,9 +102,12 @@ end
 
 function AT.GetSelectedUserWaypoint()
     local pin=AT.GetNativeUserWaypoint()
-    -- A hidden native position is not a reason to discard the exact
-    -- service coordinates the player selected.
-    return pin or projectedNativeWaypoint() or (not nativePresent() and openMapWaypoint()) or townWaypoint()
+    -- Placement owns priority even while its coordinates cannot be read.
+    -- Do not substitute an older service or OpenMap target for a new pin.
+    if nativePresent(pin) then
+        return pin or projectedNativeWaypoint() or safe(AT.GetConfirmedTownServiceNativeWaypoint)
+    end
+    return openMapWaypoint() or townWaypoint()
 end
 
 function AT.HasNavigationWaypoint()

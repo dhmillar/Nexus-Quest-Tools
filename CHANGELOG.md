@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.658 - 2026-12-01
+
+- Respect newly placed native map pins while their coordinates load. An older local Nearby Services route no longer shows in their place.
+- Tell players which dungeon to visit next after finishing one leg of Orb of Soran'ruk, when live objective counters confirm it.
+- Add two verified Frayfeather targets for Metallic Fragments and show the required Ultra-Shrinker step for Zapped Giants.
+
 ## 1.5.657 - 2026-12-01
 
 - Use a verified 199-yard walking route instead of a 919-yard detour for a Swamp of Sorrows map-pin pair, in both directions for both factions. Existing quest routes stay unchanged.

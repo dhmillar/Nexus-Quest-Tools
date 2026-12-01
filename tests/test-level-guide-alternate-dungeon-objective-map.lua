@@ -458,6 +458,30 @@ map,inInstance=1421,false;event("PLAYER_ENTERING_WORLD")
 map,inInstance=OTHER,true;event("PLAYER_ENTERING_WORLD")
 assert(w.result.currentMap==OTHER and f.nextQuest==ORB and f.nextStatus=="objectives"
  and not f.trackNext:IsShown() and records[guid]==record)
+-- If the player browses a finished regional leg, show the confirmed
+-- remaining instance instead of sending them back to the general log.
+openBrowse(PRIMARY)
+local line=assert(w.objectives.rows[1]).text:GetText()
+assert(line:find("complete here",1,true) and line:find("Shadowfang Keep",1,true),
+ "completed Dungeon leg fails to name the independently verified next leg")
+assert(w.mapButton.map==PRIMARY and not w.art.destination and writes==0,
+ "guidance is a description, not consent to change the viewed chart or track")
+
+objectives[ORB][1].finished,objectives[ORB][1].numFulfilled=false,2
+objectives[ORB][2].finished,objectives[ORB][2].numFulfilled=true,1
+event("QUEST_LOG_UPDATE")
+openBrowse(OTHER)
+line=assert(w.objectives.rows[1]).text:GetText()
+assert(line:find("complete here",1,true) and line:find("Blackfathom Deeps",1,true))
+objectives[ORB][2].numFulfilled=0 -- contradictory completion/count, no destination claim
+event("QUEST_LOG_UPDATE")
+line=assert(w.objectives.rows[1]).text:GetText()
+assert(line:find("check remaining objectives",1,true) and not line:find("Blackfathom Deeps",1,true))
+objectives[ORB][1].finished,objectives[ORB][1].numFulfilled=true,3
+objectives[ORB][2].finished,objectives[ORB][2].numFulfilled=false,0
+event("QUEST_LOG_UPDATE")
+print("PASS finished dungeon card names the other verified leg in either order, never on conflicting native progress")
+w.search:SetText("");click(w.batchTab)
 if mode=="ranked" then
  click(f.bestAreas)
  local r=openRanked(OTHER)

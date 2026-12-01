@@ -122,6 +122,9 @@ function AT.GetQuestLootPreparationHint(qid,item)
     -- https://www.wowhead.com/forever/quest=6027/book-of-the-ancients
     if english() and qid==6027 and item==15803 then
         return "Place the Gem of the Serpent on the Serpent Statue at Ranazjar Isle"
+    elseif english() and qid==7003 and item==18956 then
+        -- Native Forever 71139 objective #383268 requires the provided item #18904.
+        return "Use Zorbin's Ultra-Shrinker on a giant before looting its zapped form"
     elseif english() and qid==8414 and item==12840 then
         return "Equip an Argent Dawn Commission before looting"
     end

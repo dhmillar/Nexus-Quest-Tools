@@ -1,0 +1,8 @@
+# Zapped Giants: show the native required preparation
+
+Baseline: cumulative Frayfeather candidate. [Efficient Games Nov 30 Forever 1.60.1.71139 native quests](https://github.com/JIVESCORP/eg-link-output-wowf/blob/7ade9ee34008a898c5ae9eba388e0b2017b6fcf8/data/wowf/1.60.1.71139/quests.enUS.json), CC BY 4.0: Zapped Giants #7003, native objective #383268, collect 15 Miniaturization Residue item #18956, exact supplied tool #18904. It explicitly requires using Zorbin's Ultra-Shrinker before taking residue from the transformed giant.
+
+[Same pinned live item-use export](https://github.com/JIVESCORP/eg-link-output-wowf/blob/7ade9ee34008a898c5ae9eba388e0b2017b6fcf8/data/wowf/1.60.1.71139/item_uses.json), CC BY 4.0: quests/7003/18904 records a successful use of spell 23359 on untransformed Shore Strider #5359 with objective gain, providing a plausible explanation for the independent one-off corpse observation associating #5359 with residue. The supported interaction is to use the shrinker on the starting actor; it is not evidence that a straight kill without shrinking drops residue. Do not append #5359 as a kill target or import any rate or coordinates.
+
+Actual Rank Quest HUD fails first on stock with the missing prerequisite; now the exact objective gives the actionable preparation and preserves all five transformed macro targets. Wrong item/quest/locale and finished objective do not display the hint. No changes to rate data, runtime source IDs, item-button logic, or route. Full HUD 96 PASS groups. No game or release update.
+Pinned item-use SHA-256: D4A711FA73C72642F79AFE8266C83D15C02F9A17C9E886D69D3FE74D67859117.

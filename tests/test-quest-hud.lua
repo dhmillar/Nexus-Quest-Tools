@@ -835,6 +835,47 @@ do
 end
 
 do
+    local q,item=7003,18956
+    local entry,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestLootPreparationHint","GetQuestDropMobNames","GetQuestMobDisplayID","SetQuestMobTarget"}
+    local previous,s={},{}
+    for _,f in ipairs({"QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do previous[k],AT[k]=AT[k],s[k] end
+    local selected
+    AT.SetQuestMobTarget=function(n)selected=n;return true end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title="Zapped Giants"},1
+    local residue={type="item",objectiveID=383268,itemID=item,finished=false,text="Miniaturization Residue: 0/15"}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {residue} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local row=assert(find("Zapped Giants"))
+    local hint="Use Zorbin's Ultra-Shrinker on a giant before looting its zapped form"
+    assert(row.objectives[1].text:find(hint,1,true),"missing exact Zorbin shrinking prerequisite")
+    local found,n=false,0
+    for _,icon in ipairs(row.objectiveMobIcons)do
+        if icon.shown and icon.mobName then
+            n=n+1
+            assert(icon.mobName:match("^Zapped ") and icon.npcID~=5359)
+            icon.scripts.OnClick(icon,"LeftButton")
+            assert(selected==icon.mobName)
+            if icon.mobName=="Zapped Shore Strider" then found=true end
+        end
+    end
+    assert(n==5 and found,"preserve all five transformed targets")
+    assert(not row.objectives[1].text:find("%%"))
+    assert(not s.GetQuestLootPreparationHint(7721,item) and not s.GetQuestLootPreparationHint(q,18904))
+    GetLocale=function()return "deDE" end
+    assert(not s.GetQuestLootPreparationHint(q,item))
+    GetLocale=function()return "enUS" end
+    residue.finished=true;AT.RefreshQuestHUD()
+    assert(not row.objectives[1].text:find(hint,1,true))
+    for _,k in ipairs(keys)do AT[k]=previous[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=entry,orig,locale,d
+    AT.RefreshQuestHUD()
+    print("PASS Zapped Giants shows required Ultra-Shrinker step, preserves all five transformed macros, rejects unzapped actor")
+end
+
+do
     local q,item=92743,254392
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
     local previous=AT.GetQuestObjectiveAcquisitionHint
@@ -2074,6 +2115,58 @@ do
 end
 
 do
+  local q,item=3128,9592
+  local old,loc,d,api,oldMenu=entries[5],GetLocale,dest[q],C_QuestLog.GetQuestObjectives,MenuUtil
+  local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","SetQuestMobTarget"}
+  local saved,s={},{}
+  for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+  for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+  local picked
+  AT.SetQuestMobTarget=function(n)picked=n;return true end
+  GetLocale=function()return "enUS" end
+  entries[5],dest[q]={questID=q,title="Natural Materials"},1
+  C_QuestLog.GetQuestObjectives=function(id)
+    if id==q then return {{type="item",itemID=item,objectiveID=382283,finished=false,text="Metallic Fragments: 0/40"}} end
+    return api(id)
+  end
+  MenuUtil=nil
+  AT.RefreshQuestHUD()
+  local row=assert(find("Natural Materials"))
+  local expected={[5300]={"Frayfeather Hippogryph",3210},[5304]={"Frayfeather Stagwing",10890}}
+  local found,oldCount={},0
+  for _,icon in ipairs(row.objectiveMobIcons)do
+    if icon.shown and icon.npcID then
+      local r=expected[icon.npcID]
+      if r then
+        found[icon.npcID]=true
+        assert(icon.displayID==r[2]);picked=nil
+        icon.scripts.OnClick(icon,"LeftButton");assert(picked==r[1])
+      else oldCount=oldCount+1 end
+    end
+  end
+  assert(found[5300] and found[5304],"missing both witnessed Frayfeather Metallic Fragments targets")
+  assert(oldCount==4 and not row.objectives[1].text:find("%%"))
+  local menu={}
+  MenuUtil={CreateContextMenu=function(owner,build)
+    build(owner,{CreateButton=function(_,name,select)menu[name]=select end})
+  end}
+  AT.RefreshQuestHUD()
+  local visible={}
+  for _,icon in ipairs(row.objectiveMobIcons)do
+    if icon.shown and icon.overflow then icon.scripts.OnClick(icon,"LeftButton")
+    elseif icon.shown and icon.mobName then visible[icon.mobName]=true end
+  end
+  for _,r in pairs(expected)do
+    assert(visible[r[1]] or menu[r[1]],"no ability to select "..r[1])
+    if menu[r[1]] then picked=nil;menu[r[1]]();assert(picked==r[1]) end
+  end
+  for _,k in ipairs(keys)do AT[k]=saved[k] end
+  entries[5],GetLocale,dest[q],C_QuestLog.GetQuestObjectives,MenuUtil=old,loc,d,api,oldMenu
+  AT.RefreshQuestHUD()
+  print("PASS Natural Materials Metallic Fragments: actual both Frayfeather target portraits plus compact overflow")
+end
+
+do
   local q=81790
   local old,loc,d,api,resolve=entries[5],GetLocale,dest[q],C_QuestLog.GetQuestObjectives,AT.GetQuestObjectiveVendor
   local s={}
@@ -2218,7 +2311,7 @@ do
     SetPortraitTextureFromCreatureDisplayID=nativePortrait
     icons[1].scripts.OnClick(icons[1],"LeftButton")
     assert(chosen=="Second Named Mob" and opened==beforeOpen)
-    assert(icons[3].mobName=="Test Raptor" and icons[3]:GetWidth()==18 and view.objectives[2].anchor[2]-(icons[3].anchor[4]+18)>=7);icons[3].scripts.OnClick(icons[3]);assert(chosen=="Test Raptor" and opened==beforeOpen);assert(icons[4].mobName=="Test Raptor" and icons[4].npcObjective==3 and not icons[5],"known rescue NPC gets a portrait; unknown kill does not"); chosen=nil; icons[4].scripts.OnClick(icons[4]); hits[3].scripts.OnClick(hits[3],"LeftButton"); assert(not chosen,"NPC actions must not change Auto Macro")
+    assert(icons[3].mobName=="Test Raptor" and icons[3]:GetWidth()==18 and view.objectives[2].anchor[2]-(icons[3].anchor[4]+18)>=7);icons[3].scripts.OnClick(icons[3]);assert(chosen=="Test Raptor" and opened==beforeOpen);assert(icons[4].mobName=="Test Raptor" and icons[4].npcObjective==3 and (not icons[5] or not icons[5].shown),"known rescue NPC gets a portrait; unknown kill does not"); chosen=nil; icons[4].scripts.OnClick(icons[4]); hits[3].scripts.OnClick(hits[3],"LeftButton"); assert(not chosen,"NPC actions must not change Auto Macro")
     do
         local oldObjectives,oldVendor=C_QuestLog.GetQuestObjectives,AT.GetQuestObjectiveVendor
         AT.GetQuestObjectiveVendor=function(q,item) if q==12 and item==9001 then return "Known Vendor",77,123 end end

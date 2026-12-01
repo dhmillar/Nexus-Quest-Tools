@@ -575,6 +575,12 @@ function AT.GetTownServiceWaypoint()
     end
     return tracked
 end
+-- Fallback only for a service whose native marker is positively known to
+-- have been placed by NQT. A merely local service cannot own a native pin.
+function AT.GetConfirmedTownServiceNativeWaypoint()
+    local p=AT.GetTownServiceWaypoint()
+    if p and same(p,p.stock) and same(p,ownedNative) then return p end
+end
 local render
 local merchantObserver,lastMerchant
 local function observeMerchant()
