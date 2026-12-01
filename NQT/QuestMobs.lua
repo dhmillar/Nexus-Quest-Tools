@@ -138,8 +138,11 @@ function AT.GetQuestLootPreparationHint(qid,item)
 end
 -- Exact supplied workflows in the observed Forever 71139 quest records.
 local suppliedWorkflows={
+    [1861]={381655,7206,"mirror lake water sample","Fill the supplied flask at the base of the Mirror Lake waterfall",7207},
+    [6122]={383464,15845,"filled cliffspring falls sampler","Fill the sampler at the cave mouth by Cliffspring Falls in Darkshore",15844},
     [93830]={467551,263030,"waterskin filled","Fill Fennar's supplied waterskin at the pond outside the Deadwood Furbolg den",263029},
     [95293]={470286,268824,"friz's package delivered","Deliver The Friz Special to Captain Bentcoin in Eastwind Shore",268824},
+    [96084]={472121,281228,"filled freshwater phial","Fill the supplied phial at the pools in the plains north of Farholde Keep",281229},
 }
 local function scopedSuppliedStep(qid,item,o)
     local row=pos(qid) and suppliedWorkflows[qid]

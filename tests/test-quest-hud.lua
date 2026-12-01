@@ -953,6 +953,43 @@ do
 end
 
 do
+    local old,orig,locale=entries[5],C_QuestLog.GetQuestObjectives,GetLocale
+    local previous=AT.GetQuestObjectiveAcquisitionHint
+    local data={}
+    for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",data) end
+    AT.GetQuestObjectiveAcquisitionHint=data.GetQuestObjectiveAcquisitionHint
+    GetLocale=function()return "enUS" end
+    for _,f in ipairs({
+        {1861,"Mirror Lake",381655,7206,"Mirror Lake Water Sample","Fill the supplied flask at the base of the Mirror Lake waterfall",7207},
+        {6122,"The Principal Source",383464,15845,"Filled Cliffspring Falls Sampler","Fill the sampler at the cave mouth by Cliffspring Falls in Darkshore",15844},
+        {96084,"Something's in the Water",472121,281228,"Filled Freshwater Phial","Fill the supplied phial at the pools in the plains north of Farholde Keep",281229},
+    }) do
+        local q,title,oid,item,caption,detail,tool=unpack(f)
+        local prior=dest[q]
+        entries[5],dest[q]={questID=q,title=title},1
+        local o={type="item",text=caption..": 0/1",finished=false}
+        C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end;return orig(id) end
+        AT.RefreshQuestHUD()
+        local row=assert(find(title))
+        assert(row.objectives[1].text:find(detail,1,true),"missing exact water sampling step "..q)
+        assert(not row.objectives[1].text:find("%%") and (not row.objectiveMobHits[1] or not row.objectiveMobHits[1].shown))
+        local hint,supplied=data.GetQuestObjectiveAcquisitionHint(q,item,o)
+        assert(hint==detail and supplied==tool)
+        o.objectiveID,o.objectId=oid,item
+        assert(data.GetQuestObjectiveAcquisitionHint(q,item,o)==detail)
+        o.objectId=tool;assert(not data.GetQuestObjectiveAcquisitionHint(q,item,o))
+        o.objectId=nil;assert(not data.GetQuestObjectiveAcquisitionHint(q+1,item,o))
+        o.finished=true;AT.RefreshQuestHUD()
+        assert(not row.objectives[1].text:find(detail,1,true))
+        dest[q]=prior
+    end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale=old,orig,locale
+    AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.RefreshQuestHUD()
+    print("PASS three independently observed water sampler workflows on exact cold Rank Quest result rows")
+end
+
+do
     local q,item=92743,254392
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
     local previous=AT.GetQuestObjectiveAcquisitionHint

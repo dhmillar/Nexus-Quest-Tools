@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.662 - 2026-12-01
+
+- Draw four previously missing Alliance High Stakes legs to two verified objective sites and back. Previously working manual pins and routes keep their original behavior.
+- Use the mouse wheel anywhere in the paged Best Areas and Top Zones preview, including over its card buttons.
+- Add verified Rank Quest water-sampling steps for Mirror Lake, The Principal Source, and Something's in the Water.
+
 ## 1.5.661 - 2026-12-01
 
 - Draw the missing Alliance Foal Play route from Benjy's verified approach. Existing turn-ins and manual pins are unchanged.

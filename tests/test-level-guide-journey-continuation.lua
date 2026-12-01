@@ -1465,6 +1465,21 @@ for _,r in ipairs(visibleAreaRows()) do assert(expected[r.item.id]);expected[r.i
 assert(not next(expected),"compact preview dropped a quest between pages")
 assert(pin==navMarker and writes==0)
 print("PASS compact Best Areas and Top Zones preview paginates all eight quests above the footer without touching navigation")
+
+-- Usable without reaching down to the footer, including over a card action.
+local function wheel(panel,delta)
+ assert(panel.scripts.OnMouseWheel,"selected Best Areas/Top Zones preview has no scroll handler")
+ panel.scripts.OnMouseWheel(panel,delta);flush()
+end
+local last=visibleAreaRows()[1].item.id
+wheel(j.areaPicker,1)
+assert(#visibleAreaRows()==7 and nextAreaPage:IsShown())
+wheel(visibleAreaRows()[1].browse,-1)
+assert(#visibleAreaRows()==1 and visibleAreaRows()[1].item.id==last)
+wheel(j.areaPicker,-1)
+assert(#visibleAreaRows()==1 and not nextAreaPage:IsShown())
+assert(pin==navMarker and writes==0)
+print("PASS compact area preview wheel works over the pane and Browse button; bounds and navigation preserved")
 -- A saved Journey, not just a fresh preview, can be blocked by the
 -- full quest log. Preserve the plan but surface the verified held work
 -- in the next area without forcing the player to end their Journey.

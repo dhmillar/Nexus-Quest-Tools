@@ -1343,6 +1343,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         nextAreaPreviewRecord,nextAreaPreviewSteps=nil,nil;areaChoice,areaPage,areaNotice=nil,1,nil;frame:Update()
     end)
     chooseAreas:ClearAllPoints();chooseAreas:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",14,AREA_FOOTER_INSET)
+    if theme.wheel then
+        local function scrollArea(_,delta)
+            if not frame:IsShown() or not areaPicker:IsShown() then return end
+            if delta>0 and pageBack:IsShown() then switchPage(-1)
+            elseif delta<0 and pageNext:IsShown() then switchPage(1) end
+        end
+        theme.wheel(areaPicker,scrollArea)
+        for _,row in ipairs(list) do
+            theme.wheel(row.preview,scrollArea)
+            theme.wheel(row.map,scrollArea)
+            theme.wheel(row.browse,scrollArea)
+        end
+    end
     areaPicker:Hide()
     local browseArea=theme.button(areaPicker,"Browse area",95,21,0,0,function()
         if areaChoice and w.ShowJourneyAreaInBrowser then w.ShowJourneyAreaInBrowser(areaChoice) end
