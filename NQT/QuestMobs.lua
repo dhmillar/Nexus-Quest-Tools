@@ -426,6 +426,29 @@ end
 function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
     local objectAction=worldObjectAcquisitionHint(qid,item,objective)
     if objectAction then return objectAction end
+    -- Bone Raising is a hybrid summon/slay objective, not an ordinary kill-only target.
+    if english() and qid==92894 and public(item,"nil") and public(objective,"table")
+        and public(objective.type,"string") and objective.type=="monster"
+        and public(objective.finished,"boolean") and not objective.finished
+        and cleanObjective(objective.text)=="summon or slay haggard bones" then
+        for _,key in ipairs({"objectiveID","objectiveId"}) do
+            local v=objective[key]
+            if not public(v,"nil") and (not pos(v) or v~=465787) then return end
+        end
+        for _,key in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
+            local v=objective[key]
+            if not public(v,"nil") and (not pos(v) or v~=253446) then return end
+        end
+        if not public(objective.itemID,"nil") or not public(objective.itemId,"nil") then return end
+        local count=C_Item and C_Item.GetItemCount or GetItemCount
+        local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
+        if pos(value(count,255403,false,false)) and type(getSpell)=="function" then
+            local ok,_,spell=pcall(getSpell,255403)
+            if ok and public(spell,"number") and spell==1259093 then
+                return "Use the Enhanced Necromancy Staff on the emerging undead in the Valley of Bones"
+            end
+        end
+    end
     local campfire=campfireAcquisitionHint(qid,item,objective)
     if campfire then return campfire end
     local placement=pos(qid) and observedAreaPlacements[qid]

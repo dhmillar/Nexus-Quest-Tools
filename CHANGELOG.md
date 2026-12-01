@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.779 - 2026-12-01
+
+- Restore four verified Alliance walks in Elwynn and a Bloodsail route in Stranglethorn.
+- Recognize the carried Bloodied Insignia and Grimtotem Satchel in Journey.
+- Show the exact manual staff hint for Bone Raising.
+
 ## 1.5.778 - 2026-12-01
 
 - Restore two verified Alliance paths for The People's Militia in Westfall.

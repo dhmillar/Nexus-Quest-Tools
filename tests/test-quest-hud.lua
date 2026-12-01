@@ -10866,3 +10866,56 @@ for _,test in ipairs({
 end
 
 end
+
+do
+local q,title,caption,oid,npc,item,spell=92894,"Bone Raising","Summon or Slay Haggard Bones",465787,253446,255403,1259093
+local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+local keys={"GetQuestKillMobName","GetQuestCombatSources","GetQuestObjectiveAcquisitionHint","GetQuestSpecialItemFallback","GetQuestItemTargets","IsScriptedQuestObjective","ForeverQuestItemNames","ForeverItemQuestUses","ForeverQuestFacts","ForeverObservedQuestUses","ForeverProvidedQuestUses","ForeverInstructedQuestUses","NQTDB"}
+local saved,s={},{}
+for _,file in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","QuestItems"})do
+    assert(loadfile("NQT/"..file..".lua"))("NQT",s)
+end
+for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+local oldItem,oldContainer,oldOnQuest=C_Item,C_Container,C_QuestLog.IsOnQuest
+local owned,liveSpell=true,spell
+C_Container=nil
+C_QuestLog.IsOnQuest=function(id) if id==q then return true end if oldOnQuest then return oldOnQuest(id) end end
+C_Item=setmetatable({
+    GetItemCount=function(id) return id==item and owned and 1 or 0 end,
+    GetItemIconByID=function(id) if id==item then return 133 end end,
+    GetItemSpell=function(id) if id==item then return "Enhanced Necromancy Staff",liveSpell end end,
+},{__index=oldItem or {}})
+GetLocale=function()return "enUS" end
+entries[5],dest[q]={questID=q,title=title},1
+local o={type="monster",text=caption..": 0/10",objectiveID=oid,npcID=npc,finished=false}
+local reputation={type="reputation",objectiveID=465788,text="Magram Clan reputation: 9000/9000",finished=true}
+C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o,reputation} end return orig(id) end
+AT.RefreshQuestHUD()
+local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+assert(search):SetText(title)
+local row;for _,obj in ipairs(objs)do if obj.qid==q and obj:IsShown() then row=obj;break end end
+assert(row,"exact native quest visible")
+local instruction="Use the Enhanced Necromancy Staff on the emerging undead in the Valley of Bones"
+local function found()return row.objectives[1].text:find(instruction,1,true) end
+assert(row.item.shown and row.item.link=="item:"..item,"existing exact provided staff remains independently clickable")
+    assert(found())
+    assert(not row.objectives[2].text:find(instruction,1,true),"no instruction on the reputation gate")
+    for _,k in ipairs({"objectiveID","npcID","objectID","itemID"})do
+        local id=o[k];o[k]=999;AT.RefreshQuestHUD();assert(not found(),"do not override contradictory identity: "..k);o[k]=id
+    end
+    liveSpell=999;AT.RefreshQuestHUD();assert(not found() and not row.item.shown)
+    liveSpell=spell;owned=false;AT.RefreshQuestHUD();assert(not found() and not row.item.shown)
+    owned=true;AT.RefreshQuestHUD();assert(found() and row.item.shown)
+    GetLocale=function()return "frFR" end;AT.RefreshQuestHUD();assert(not found())
+    GetLocale=function()return "enGB" end;AT.RefreshQuestHUD();assert(found())
+    o.finished,o.text=true,caption..": 10/10";AT.RefreshQuestHUD();assert(not found(),"finished counter does not repeat instruction")
+    assert(row.objectives[1].text:find("10/10",1,true),"native progress remains")
+for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown,"do not force a kill macro for the native hybrid step") end
+C_Item,C_Container,C_QuestLog.IsOnQuest=oldItem,oldContainer,oldOnQuest
+search.scripts.OnEscapePressed(search)
+for _,k in ipairs(keys)do AT[k]=saved[k] end
+entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+AT.RefreshQuestHUD()
+print("PASS exact Bone Raising hybrid method and existing manual item")
+
+end
