@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.637 - 2026-12-01
+
+- Dungeon pickup walkthroughs show the later turn-in destination when there is one corroborated, faction-compatible recipient. Previewing the destination does not change tracking.
+
 ## 1.5.636 - 2026-12-01
 
 - Level Guide: ranked Top Zones, a dedicated Dungeon quest planner with pickup walkthroughs, and live progress for exact item objectives missing native text.

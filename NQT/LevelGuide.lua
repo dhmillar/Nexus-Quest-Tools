@@ -2905,6 +2905,24 @@ function AT.GetDungeonGuideWalkthrough(q,p)
         elseif validName(q.journeyLiveOfferActor) then step("Accept the quest from "..q.journeyLiveOfferActor..".")
         else step("The pickup location is not recorded. Check the available quest marker before traveling.") end
         step("Complete the listed quest objectives for "..p.name..".")
+        -- A passive preview, not a ready-to-turn-in claim or a waypoint.
+        -- Only show a stationary, faction-compatible, unambiguous recipient.
+        local faction=safe(UnitFactionGroup,"player")
+        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+        local endpoint,ambiguous
+        local function inspect(pack)
+            for _,r in ipairs(pack and pack[q.id] or {}) do
+                if (r[6]==0 or r[6]==side) and r[4]==1 and positive(r[5])
+                    and validName(r[7]) and outdoor(r[1])==r[1] then
+                    if endpoint and (endpoint[1]~=r[1] or endpoint[5]~=r[5] or endpoint[7]~=r[7]) then ambiguous=true;break end
+                    endpoint=r
+                end
+            end
+        end
+        inspect(AT.ForeverVerifiedEndpointReferences)
+        inspect(AT.ForeverSupplementalTurnInReferences)
+        local area=endpoint and not ambiguous and field(mapInfo(endpoint[1]),"name")
+        if validName(area) then step("After the objectives are complete, return to "..endpoint[7].." in "..area..".") end
     end
     return rows
 end

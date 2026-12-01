@@ -328,6 +328,44 @@ end
 talking=true
 AT.ToggleLevelGuide();w=assert(env.NQTLevelGuide);f=w.batchView;flush()
 assert(w.result.currentMap==1419 and not f.nextQuest and f.dungeon.caption:GetText()=="Dungeons: off")
+click(w.tabs.dungeons)
+w.search:SetText("Zul'Farrak");flush()
+for _,area in ipairs(w.areas) do
+ if area:IsShown() and area.place and area.place.id==ZF then click(area);break end
+end
+local offer
+for _,quest in ipairs(w.quests) do
+ if quest:IsShown() and quest.record and quest.record.id==MEDALLION then offer=quest;click(quest);break end
+end
+assert(offer,"Nekrum's Medallion must be selectable in the Dungeon guide")
+local handoff
+for _,line in ipairs(w.objectives.rows) do
+ if line:IsShown() and line.text:GetText():find("After the objectives are complete, return to Thadius Grimshade in Blasted Lands",1,true) then handoff=true end
+end
+assert(handoff,"The pickup walkthrough omits the verified post-dungeon handoff")
+-- Inspect the same unaccepted quest without modifying the live event/session.
+local q=offer.record
+local selectedDungeon
+for _,entry in ipairs(w.result.places) do if entry.id==ZF then selectedDungeon=entry;break end end
+assert(selectedDungeon)
+local function hasRecipient()
+ for _,step in ipairs(AT.GetDungeonGuideWalkthrough(q,selectedDungeon)) do
+  if step.text:find("After the objectives are complete, return to",1,true) then return true end
+ end
+ return false
+end
+assert(hasRecipient())
+local originalFaction=UnitFactionGroup
+UnitFactionGroup=function() return "Horde" end
+assert(not hasRecipient(),"An Alliance-only handoff leaked to Horde")
+UnitFactionGroup=originalFaction
+local verified=AT.ForeverVerifiedEndpointReferences[MEDALLION]
+AT.ForeverVerifiedEndpointReferences[MEDALLION]={{1419,.670,.195,1,98765,1,"Conflicting same-faction NPC"}}
+assert(not hasRecipient(),"Two compatible distinct recipient identities must suppress the handoff")
+AT.ForeverVerifiedEndpointReferences[MEDALLION]=verified
+assert(hasRecipient(),"The original evidence must still render after controls are restored")
+noWrites()
+w.search:SetText("");click(w.batchTab)
 click(f.dungeon)
 assert(f.nextQuest==MEDALLION and f.nextStatus=="pick_up")
 click(f.start)
