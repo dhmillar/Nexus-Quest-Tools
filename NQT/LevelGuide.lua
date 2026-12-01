@@ -2397,7 +2397,7 @@ local function logIdentity(q,inspectRow)
 end
 -- Dungeon and outdoor objectives may share one quest. Confirm the exact item
 -- and progress before showing either chart, never from its row position.
-local mixedDungeonQuests={[97179]=true,[84330]=true}
+local mixedDungeonQuests={[97179]=true,[84330]=true,[81790]=true}
 function AT.IsLevelGuideMixedDungeonQuest(q) return plain(q) and mixedDungeonQuests[q]==true end
 local function verifiedMixedItem(live,item,required,englishName)
     if type(live)~="table" then return end
@@ -2426,15 +2426,22 @@ local function verifiedMixedItem(live,item,required,englishName)
     end
     if seen then return pending and "pending" or "done" end
 end
-local righteousLegs={
-    [dungeonKey("Deadmines")]={item=6994,label="Whitestone Oak Lumber",done="Lumber collected. Check the remaining materials."},
-    [dungeonKey("Shadowfang Keep")]={item=6895,label="Jordan's Smithing Hammer",done="Hammer collected. Check the remaining materials."},
+local verifiedDungeonLegs={
+    [1654]={
+        [dungeonKey("Deadmines")]={item=6994,label="Whitestone Oak Lumber",done="Lumber collected. Check the remaining materials."},
+        [dungeonKey("Shadowfang Keep")]={item=6895,label="Jordan's Smithing Hammer",done="Hammer collected. Check the remaining materials."},
+    },
+    [81790]={
+        [dungeonKey("Blackrock Depths")]={item=220168,label="Triple-Brewed Molten Lager",done="Lager collected. Check the remaining materials."},
+        [dungeonKey("Maraudon")]={item=220167,label="Shimmering Grave Dust",done="Grave dust collected. Check the remaining materials."},
+    },
 }
-local function righteousDungeonLeg(q)
-    if q.id~=1654 or not q.held or q.status~="In log" then return end
+local function verifiedDungeonLeg(q)
+    local legs=verifiedDungeonLegs[q.id]
+    if not legs or not q.held or q.status~="In log" then return end
     local chart=q.journeyBrowseMap
     local name=positive(chart) and field(mapInfo(chart),"name")
-    local leg=validName(name) and righteousLegs[dungeonKey(name)]
+    local leg=validName(name) and legs[dungeonKey(name)]
     if not leg then return end
     local live=safe(Q and Q.GetQuestObjectives,q.id)
     local progress=verifiedMixedItem(live,leg.item,1,leg.label)
@@ -2443,6 +2450,11 @@ local function righteousDungeonLeg(q)
     return true,nil,"Check this dungeon's objective in your quest log."
 end
 local function mixedDungeonObjective(q)
+    if q.id==81790 then
+        local scoped,chart,caption=verifiedDungeonLeg(q)
+        if scoped then return chart,caption end
+        return nil,"Check the remaining materials in your quest log."
+    end
     local live=safe(Q and Q.GetQuestObjectives,q.id)
     local chart=q.journeyBrowseMap
     local name=positive(chart) and field(mapInfo(chart),"name")
@@ -2574,7 +2586,7 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor)
     local turnIn=status=="turn_in" or status==nil and q.status=="Turn in"
     local m,x,y,exact,name
     if not turnIn then
-        local scoped,chart,caption=righteousDungeonLeg(q)
+        local scoped,chart,caption=verifiedDungeonLeg(q)
         if scoped then return chart,nil,caption end
     end
     if turnIn then
@@ -3297,7 +3309,7 @@ function AT.GetLevelGuideActionText(q)
         return "Turn in this quest."
     end
     if q.status=="In log" and q.held then
-        local scoped,_,legCaption=righteousDungeonLeg(q)
+        local scoped,_,legCaption=verifiedDungeonLeg(q)
         if scoped then return legCaption end
         if mixedDungeonQuests[q.id] then local _,caption=mixedDungeonObjective(q);return caption end
         local split=q.journeySplitDungeonProgress
@@ -4295,7 +4307,7 @@ local function buildWindow()
         local q=self.quest
         if q then
             local expected=q.status=="In log" and mixedDungeonQuests[q.id] and self.map or nil
-            local scoped,chart=righteousDungeonLeg(q)
+            local scoped,chart=verifiedDungeonLeg(q)
             if scoped then
                 if not chart or chart~=self.map then return end
                 expected=chart

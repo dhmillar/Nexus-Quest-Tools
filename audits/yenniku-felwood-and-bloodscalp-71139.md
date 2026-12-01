@@ -1,0 +1,4 @@
+# Yenniku, four ritual materials, and Bloodscalp key sources
+The native #581 route audit finds 17 missing walking paths, six wrong target substitutions, and four missing exact Nimboya returns. Both renderers, unrelated pins and existing valid paths are checked. Three ambiguous/missing caps were not guessed.
+The pinned #81790 four-item quest uses the exact Blackrock Depths lager and Maraudon dust objective, and does not route to a finished leg. Live player observations corroborate both memberships; outdoor materials do not inherit either chart. Only the verified native ready state opens Gregory in Felwood. See https://www.wowhead.com/forever/quest=81790/materials-of-significance for reported acquisitions.
+The five new 71139 #97329 key portraits are exact file-backed Bloodscalp actor/item associations. Existing sources, models and drop-rate display remain unchanged.

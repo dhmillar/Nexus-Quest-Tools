@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.706 - 2026-12-01
+
+- Restore 17 Hunt for Yenniku objective routes and four returns to Nimboya; correct six wrong goals.
+- Keep Materials of Significance on its exact unfinished dungeon ingredient or verified outdoor turn-in.
+- Add five exact native Bloodscalp key sources and macro portraits.
+
 ## 1.5.705 - 2026-12-01
 
 - Open the correct next dungeon in Blackrock Legal Records based on three exact objective rows.

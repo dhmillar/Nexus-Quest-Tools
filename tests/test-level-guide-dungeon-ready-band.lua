@@ -1189,3 +1189,74 @@ do
  assert(pin==kept and native==OPENED and writes==0)
  print("PASS failed held Willix stays readable with no actionable XP/Map, and fresh reaccept recovers")
 end
+do
+ AT.ToggleLevelGuide();AT.char={}
+ local QID,BRD,MARA,FEL=81790,51106,51107,1448
+ guid,map,level="Player-123-6863",FEL,53
+ UnitClass=function() return "Paladin","PALADIN",2 end
+ maps[FEL]={name="Felwood",mapType=3}
+ maps[BRD]={name="Blackrock Depths",mapType=4,parentMapID=1428}
+ maps[MARA]={name="Maraudon",mapType=4,parentMapID=1443}
+ C_Map.GetMapChildrenInfo=function(i,k)
+  if k~=4 then return end
+  if i==1415 then return {{name="Blackrock Depths",mapID=BRD}} end
+  if i==1414 then return {{name="Maraudon",mapID=MARA}} end
+ end
+ C_QuestLog.GetQuestUiMapID=function(q)if q==QID then return BRD end end
+ C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+ C_QuestLog.IsFailed=function()return false end
+ local d=assert(AT.ForeverLevelGuideQuests[QID])
+ assert(d[10][1][2]==220166 and d[10][2][2]==220167 and d[10][3][2]==220168 and d[10][4][2]==220169)
+ held={{questID=QID,title=d[9],level=d[2],isComplete=false}}
+ offers={}
+ local function objective(id,name,n,need)
+  return {itemID=id,type="item",numFulfilled=n,numRequired=need,finished=n==need,text=name..": "..n.."/"..need}
+ end
+ local core=objective(220166,"Fiery Infernal Core",2,3)
+ local dust=objective(220167,"Shimmering Grave Dust",0,1)
+ local lager=objective(220168,"Triple-Brewed Molten Lager",0,1)
+ local symbol=objective(220169,"Symbol of Faith",0,1)
+ objectives[QID]={core,dust,lager,symbol}
+ local kept={uiMapID=FEL,position={GetXY=function()return .52,.55 end}}
+ pin,native=kept,OPENED;openToMap=nil
+ AT.ToggleLevelGuide();flush()
+ local ui=assert(env.NQTLevelGuide)
+ local function click(b)assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush()end
+ local function event(e,id)assert(ui.events[e]);ui.scripts.OnEvent(ui,e,id);flush()end
+ click(ui.tabs.dungeons)
+ if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);click(ui.inQuestLog) end
+ local function browse(name)
+  ui.search:SetText(name)
+  for _,a in ipairs(ui.areas) do if a:IsShown() and a.place and a.place.name==name then click(a);break end end
+  for _,r in ipairs(ui.quests) do
+   if r:IsShown() and r.record and r.record.id==QID then click(r);return r end
+  end
+  error("missing held Materials of Significance in "..name)
+ end
+ local function finish(o)
+  o.numFulfilled,o.finished=o.numRequired,true
+  o.text=o.text:gsub(": %d+/%d+$",": "..o.numRequired.."/"..o.numRequired)
+ end
+ browse("Blackrock Depths")
+ assert(ui.mapButton:IsShown() and ui.mapButton.map==BRD)
+ finish(lager)
+ ui.mapButton.scripts.OnClick(ui.mapButton,"LeftButton")
+ assert(not openToMap,"after lager purchase the stale map opened Blackrock Depths")
+ event("QUEST_LOG_UPDATE",QID)
+ assert(ui.selectedQuest==QID and not ui.mapButton:IsShown())
+ browse("Maraudon")
+ assert(ui.mapButton:IsShown() and ui.mapButton.map==MARA)
+ finish(dust);event("QUEST_LOG_UPDATE",QID)
+ assert(ui.selectedQuest==QID and not ui.mapButton:IsShown()
+    and ui.heroAction:GetText():find("remaining",1,true))
+ finish(core);finish(symbol);held[1].isComplete=1
+ local ref=assert(AT.ForeverSupplementalTurnInReferences[QID][1])
+ assert(ref[1]==FEL and ref[5]==221636 and ref[7]=="Gregory")
+ offers[FEL]={{questID=QID,mapID=FEL,x=ref[2],y=ref[3],isQuestStart=false,inProgress=false}}
+ event("QUEST_LOG_UPDATE",QID)
+ browse("Maraudon")
+ assert(ui.mapButton:IsShown() and ui.mapButton.map==FEL)
+ click(ui.mapButton)
+ assert(openToMap==FEL and pin==kept and native==OPENED and writes==0)
+ print("PASS exact dungeon ingredients and outdoor Materials of Significance hand-in, no obsolete or guessed chart")
+end
