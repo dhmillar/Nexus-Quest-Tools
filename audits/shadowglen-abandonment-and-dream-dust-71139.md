@@ -1,0 +1,4 @@
+# Shadowglen pin rendering, quest abandonment, and Dream Dust
+The native Alliance Shadowglen #457 audit restores twelve authenticated objective walking paths and the corresponding ordinary native pin requests. They are the same physical paths, not twenty-four independent roads. Existing hand-ins, working alternative approaches and unsurveyed adjacent pins are unchanged on both renderers.
+An exact ordinary quest-removal signal retires the stale log identity and stale Map immediately. After true withdrawal, a fresh native offer can be shown and accepted normally. The guide never changes the saved plan or unrelated pin in this case.
+Current build 71139 #1116 and source creature records establish four additional native macro portraits, including both whelps, without changing existing models or claiming measured drop odds.

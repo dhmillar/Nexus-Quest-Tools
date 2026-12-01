@@ -4837,8 +4837,9 @@ local function buildWindow()
             end
             if batchView then safe(batchView.ObserveLocalAcceptance,batchView,qid,false) end
             local accepted=characterAcceptances()
-            if qid==WATER_POUCH_REPEAT or event=="QUEST_REMOVED" and (accepted[qid]=="native_ready"
-                or accepted[qid]=="native_held" or accepted[qid]=="native_partial" or accepted[qid]==false) then accepted[qid]=false
+            -- The exact removal event wins over the previous held row even
+            -- after an ordinary quest has finished its acceptance transition.
+            if qid==WATER_POUCH_REPEAT or event=="QUEST_REMOVED" then accepted[qid]=false
             else accepted[qid]=nil end
         end
         local tracking=trackedGiver

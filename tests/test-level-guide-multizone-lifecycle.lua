@@ -241,7 +241,14 @@ assert(f.nextQuest==A and rowView(A).info.status=="objectives" and not rowView(A
 assert(not AT.ViewLevelGuideJourneyStep(beforeAcceptance,"pick_up") and not AT.TrackLevelGuideGiver(beforeAcceptance,true),
  "archived pickup records cannot bypass current held identity after the accept witness retires")
 talking=false;event("GOSSIP_CLOSED");flush()
-held={};offers[1446]={offered(A),offered(B)};event("QUEST_REMOVED",A);flush()
+-- Confirmed ordinary abandonment can precede both the log row and
+-- IsOnQuest updating. The old row and old map controls must retire now.
+local abandoned=rowView(A).record
+offers[1446]={offered(A),offered(B)};event("QUEST_REMOVED",A);flush()
+assert(rowView(A).info.status~="objectives" and not rowView(A).track:IsShown(),
+ "an abandoned quest returned through its stale confirmed native log row")
+assert(not AT.ViewLevelGuideJourneyStep(abandoned,"objectives") and AT.GetLevelGuideRoutePoint()==nil)
+held={};event("QUEST_LOG_UPDATE",A);flush()
 assert(rowView(A).info.status=="pick_up" and rowView(A).track:IsShown(),
  "real abandon makes the new native offer actionable again")
 event("QUEST_ACCEPTED",1,A) -- older event form with log row index, then quest ID

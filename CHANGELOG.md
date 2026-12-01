@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.710 - 2026-12-01
+
+- Restore twelve verified Shadowglen walking routes for both native map pins and Balance of Nature objectives.
+- Retire abandoned Journey quests immediately even when the game briefly returns the old quest-log row.
+- Add four missing native Dream Dust portraits and macro targets.
+
 ## 1.5.709 - 2026-12-01
 
 - Use the correct available Stratholme wing chart for Sweet Serenity and Corruption.
