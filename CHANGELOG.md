@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.760 - 2026-12-01
+
+- Rank the verified Arathi objective for Thandol Span in the correct zone without moving its quest reward.
+- Restore two verified Horde hand-in routes to Cook Torka.
+- Add Shore Crawler as a clickable source for Beast Entrails.
+
 ## 1.5.759 - 2026-12-01
 
 - Show both verified local turn-ins when the Guide cannot choose a closer one.

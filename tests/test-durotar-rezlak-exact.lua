@@ -180,6 +180,16 @@ for _,mode in ipairs({2,1}) do
     local goal=target and target.map==1411 and math.abs(target.x-nx)<1e-7 and math.abs(target.y-ny)<1e-7
     local k=mode..":"..s..":"..n..":"..tostring(poi)
     local E=assert(expected[k])
+    if s=="Horde" and id==96825 and turn and (n==129 or n==131) then
+     local q=AT.NQTDB.HordeNativeSurveyLegs[1411]
+     for _,leg in ipairs(q and q.legs or {}) do
+      local p,g=leg[1],leg[2]
+      if leg.forwardOnly and not leg.pinOnly and not leg.questOnly and p[4]==a and p[5]==b
+        and math.abs(g[4]-d)<.00001 and math.abs(g[5]-e)<.00001 then
+       E=n==129 and {"routed",565.54056453253,34,120,true} or {"routed",538.40233848371,36,108,true};break
+      end
+     end
+    end
     assert(st==E[1] and math.abs(Y-E[2])<.01 and M==E[3] and W==E[4] and (not not goal)==E[5],"Winds in the Desert exact route or existing flow changed: "..k)
     if mode==2 and poi and changed[n] then
      local q=assert((s=="Horde" and AT.NQTDB.HordeNativeSurveyLegs or AT.NQTDB.NativeSurveyLegs)[1411])

@@ -297,6 +297,24 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
     local localTurnIns=localArea and localArea.kind=="zone" and localArea.map==currentMap
         and w.result.readyTurnInsHere
     local remoteTurnIns=w.result.readyTurnInsElsewhere or {}
+    -- A signed live objective override is action geography, not a
+    -- reclassification of the quest's atlas row or proof of its payout.
+    local localObjectives={}
+    if localArea and localArea.kind=="zone" and localArea.map==currentMap then
+        for _,place in ipairs(places) do
+            if place~=localArea and place.kind=="zone" then
+                for _,q in ipairs(place.quests or {}) do
+                    if id(q.id) and q.held and q.confirmed and q.status=="In log"
+                        and not q.journeyUnavailable and q.journeyLocalObjectiveMap==currentMap then
+                        local state=facts(q.id,{q=q,place=place},w.result,false)
+                        if state.held==true and state.ready==false and state.turnedIn~=true and state.eligible~=false then
+                            localObjectives[q.id]={quest=q,place=place}
+                        end
+                    end
+                end
+            end
+        end
+    end
     local sharedReady=dungeons and localArea and localArea.kind=="zone" and localArea.map==currentMap
         and sharedDungeonReady(w.result,currentMap) or {}
     local sampled,originX,originY,worldWidth,worldHeight
@@ -322,7 +340,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
         if (not onlyArea or onlyArea.id==place.id and onlyArea.kind==place.kind)
             and id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
             local quests,signals,sources,lead={}, {},{},0
-            local function add(q)
+            local function add(q,originalPlace)
                 if not id(q.id) or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
                 if grayOnly and (place.kind~="zone" or not q.lowXP) then return end
                 if heldOnly and not (q.held and q.status=="In log" and not q.journeyFailed
@@ -371,9 +389,10 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
                                 row.exactXP,row.estimatedXP,row.potential=nil,nil,0
                                 row.dungeonXP=gate
                             end
+                            if originalPlace then row.exactXP,row.estimatedXP,row.potential=nil,nil,0 end
                             if pickup and source.id~=place.id and not q.journeyCarriedStartItem then row.offerPlaceName=safeTitle(source.name) end
                             quests[#quests+1]=row
-                            sources[q.id]={quest=q,offerMap=source and source.map}
+                            sources[q.id]={quest=q,offerMap=source and source.map,browsePlace=originalPlace}
                             signals[q.id]={eligible=observed.eligible,offer=source~=nil,completed=observed.turnedIn, proximity=held and observed.ready and nearbyTurnIn(q,place) or nil}
                         end
                     elseif not heldOnly and q.status=="Recorded start" and not q.confirmed then lead=lead+1 end
@@ -386,6 +405,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
                 -- A shared dungeon quest requires work in several places,
                 -- but a verified local payout happens once, outside them.
                 for _,q in pairs(sharedReady) do add(q) end
+                for _,objective in pairs(localObjectives) do add(objective.quest,objective.place) end
             end
             if place.kind=="zone" then
                 -- Credit the ready award where it can actually be collected.
@@ -394,7 +414,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
                 end
             end
             for _,q in ipairs(place.quests or {}) do
-                if not sharedReady[q.id] and not (place.kind=="zone"
+                if not sharedReady[q.id] and not localObjectives[q.id] and not (place.kind=="zone"
                     and (remoteTurnIns[q.id] or localTurnIns and localTurnIns[q.id])) then add(q) end
             end
             if AT.GetLevelGuidePaymentWaits and (place.woolPair or place.silkPair) then
@@ -412,21 +432,24 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
                 local rows=plan and plan.actions or {}
                 local byStatus={pick_up=0,objective=0,turn_in=0}
                 local mix={kill=0,collect=0,mixed=0,other=0}
-                local unknownXP,deferredDungeonXP=0,0
+                local unknownXP,deferredDungeonXP,deferredOutdoorXP=0,0,0
                 for _,q in ipairs(rows) do
                     byStatus[q.action]=byStatus[q.action]+1
                     if q.action~="turn_in" then
                         local kind=mix[q.kindOfWork]~=nil and q.kindOfWork or "other"
                         mix[kind]=mix[kind]+1
                     end
-                    if q.dungeonXP then deferredDungeonXP=deferredDungeonXP+1
+                    if sources[q.id] and sources[q.id].browsePlace then
+                        q.outdoorRewardDeferred=true
+                        deferredOutdoorXP=deferredOutdoorXP+1
+                    elseif q.dungeonXP then deferredDungeonXP=deferredDungeonXP+1
                     elseif q.xpConfidence=="none" then unknownXP=unknownXP+1 end
                 end
                 areas[#areas+1]={id=place.id,map=place.map,name=safeTitle(place.name) or ("Map "..place.map),kind=place.kind,
                     lo=place.rangeKnown and place.lo,hi=place.rangeKnown and place.hi,
                     score=plan and plan.score or 0,confirmed=#quests,rows=rows,counts=byStatus,mix=mix,leads=lead,
                     verified=plan and plan.verifiedXP or 0,estimated=plan and plan.estimatedXP or 0,
-                    unknownXP=unknownXP,deferredDungeonXP=deferredDungeonXP,
+                    unknownXP=unknownXP,deferredDungeonXP=deferredDungeonXP,deferredOutdoorXP=deferredOutdoorXP,
                     here=place.id==currentPlace,blocked=result and result.blocked or {},sources=sources,heldOnly=heldOnly}
             end
         end
@@ -1686,7 +1709,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local steps=item.actionable and fresh.rows or fresh.blocked
                 for _,step in ipairs(steps or {}) do
                     if step.id==item.id and step.action==item.action then
-                        w.ShowJourneyAreaInBrowser(fresh,source.quest)
+                        w.ShowJourneyAreaInBrowser(source.browsePlace or fresh,source.quest)
                         return
                     end
                 end
@@ -1849,6 +1872,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local xp=selected.heldOnly and "" or item.dungeonXP=="split" and " | XP requires both dungeons"
                         or item.dungeonXP=="mixed" and " | XP requires work outside this dungeon"
                         or item.dungeonXP=="unknown" and " | Dungeon progress unverified"
+                        or item.outdoorRewardDeferred and " | Reward not attributed here"
                         or item.xpConfidence=="verified" and (" | %d XP"):format(item.xp)
                         or item.xpConfidence=="estimate" and (" | %d estimated XP"):format(item.xp)
                         or (item.actionable and " | XP unknown" or "")
@@ -1870,7 +1894,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end
                     if item.estimated>0 then detail[#detail+1]=("%d est. XP"):format(item.estimated) end
                     if item.unknownXP>0 then detail[#detail+1]=("%d XP unknown"):format(item.unknownXP) end
-                    if item.deferredDungeonXP>0 then detail[#detail+1]=("%d rewards deferred"):format(item.deferredDungeonXP) end
+                    local deferred=(item.deferredDungeonXP or 0)+(item.deferredOutdoorXP or 0)
+                    if deferred>0 then detail[#detail+1]=("%d reward%s deferred"):format(deferred,deferred==1 and "" or "s") end
                     local kinds={}
                     for _,kind in ipairs({"kill","collect","mixed","other"}) do
                         if item.mix[kind]>0 then kinds[#kinds+1]=item.mix[kind].." "..kind end

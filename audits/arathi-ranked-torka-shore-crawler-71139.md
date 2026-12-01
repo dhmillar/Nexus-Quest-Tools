@@ -1,0 +1,4 @@
+# Ranked live Arathi objective, Torka returns, and Shore Crawler
+Exact current #633 objective with proven existing native nearby cross-chart locator ranks once in Arathi. Original Wetlands Browse exact detail remains and no unknown or Wetlands reward is credited toward Arathi. Lost or changed evidence restores previous ranking, and neither map nor route changes automatically.
+Two Horde #96825 signed Torka #3191 paths verified through tracked ready/fallback and native pin on both map surfaces. Prior Rezlak and Torka, all Alliance results, and eight uncertain cases remain unchanged.
+Exact It Takes Guts #95261 Beast Entrails #268632 includes mapped native Shore Crawler #256807 model #999. Other eight, separate mushroom row and blank prior rate remain; exact current locality evidence does not measure loot chances.

@@ -268,6 +268,71 @@ assert(f.resume:IsShown());click(f.resume)
 assert(f.nextQuest==SPAN and f.nextStatus=="objectives" and f.trackNext:IsShown(),
  "saved Journey hides Track despite exact remaining Arathi cache and a certified real same-world route")
 assert(f.trackNext.caption:GetText()=="Track next" and not AT.GetQuestHUDManualFocus())
+do
+ local oldX,oldY=x,y
+ local oldPlan=AT.char.levelGuideBatchPilotRecords[UnitGUID("player")]
+ local point=AT.NQTDB.ExactDuplicateApproaches[SPAN][1][4][1]
+ local c=charts[1417]
+ here=1417;x,y=c[5]-(c[5]-c[3])*point[3]+5,c[6]-(c[6]-c[4])*point[2]+5
+ event("ZONE_CHANGED_NEW_AREA")
+ assert(f.nextQuest==SPAN and f.nextRecord.journeyLocalObjectiveMap==1417,
+  "fixture needs live verified exact Arathi continuation while the native catalog map remains Wetlands")
+ click(f.bestAreas)
+ local localCard,oldCard
+ for _,r in ipairs(f.areaPicker.rows)do
+  if r:IsShown() and r.item then
+   for _,q in ipairs(r.item.rows) do
+    if q.id==SPAN then
+     if r.item.map==1417 then localCard=r elseif r.item.map==1437 then oldCard=r end
+    end
+   end
+  end
+ end
+ assert(localCard and not oldCard,"Best Areas ranks the Wetlands catalog region for a currently verified Arathi-only objective")
+ assert(localCard.item.counts.objective==1 and localCard.item.verified==0 and localCard.item.estimated==0
+  and localCard.item.deferredOutdoorXP==1,"verified Arathi work must not guess a local payment")
+ click(localCard.preview)
+ local moved
+ for _,r in ipairs(f.areaPicker.rows)do if r:IsShown() and r.item and r.item.id==SPAN then moved=r end end
+ assert(moved and moved.chart==1417 and moved.map:IsShown()
+  and moved.detail:GetText():find("Reward not attributed here",1,true))
+ mapOpen=nil;click(moved.map);assert(mapOpen==1417)
+ credit.objectiveID=380408;mapOpen=nil
+ click(moved.map);assert(not mapOpen,"an old Arathi ranking cannot open a lost exact objective")
+ for _,r in ipairs(frames) do
+  if r.parent==f.areaPicker and r.caption and r.caption:GetText()=="All areas" then click(r);break end
+ end
+ local fallback
+ for _,r in ipairs(f.areaPicker.rows) do
+  if r:IsShown() and r.item and r.item.rows then
+   for _,q in ipairs(r.item.rows) do
+    if q.id==SPAN then
+     assert(r.item.map==1437 and r.item.verified==1400,"unproved Arathi action must not replace the original regional forecast")
+     fallback=true
+    end
+   end
+  end
+ end
+ assert(fallback,"original Wetlands forecast should remain available after losing live Arathi proof")
+ credit.objectiveID=380407;event("QUEST_LOG_UPDATE")
+ for _,r in ipairs(f.areaPicker.rows)do
+  if r:IsShown() and r.item and r.item.rows and r.item.map==1417 then click(r.preview);break end
+ end
+ moved=nil
+ for _,r in ipairs(f.areaPicker.rows)do if r:IsShown() and r.item and r.item.id==SPAN then moved=r end end
+ assert(moved and moved.browse:IsShown())
+ click(moved.browse)
+ assert(w.renderedPlaceID=="zone:1437" and w.selectedQuest==SPAN and w.mapButton.map==1417,
+  "ranked Browse must retain the original exact Wetlands quest detail and live Arathi objective")
+ click(w.batchTab)
+ assert(AT.char.levelGuideBatchPilotRecords[UnitGUID("player")]==oldPlan and pinWrites==0 and focusWrites==0 and protectedWrites==0)
+ here,x,y=1437,oldX,oldY;event("ZONE_CHANGED_NEW_AREA")
+ for _,r in ipairs(frames)do
+  if r.parent==f.areaPicker and r.caption and r.caption:GetText()=="Journey" then click(r);break end
+ end
+ mapOpen=nil
+ print("PASS current verified Arathi cache belongs to local ranking once without relocating Browse, navigation or the saved Journey")
+end
 pin={uiMapID=1437,position=vec(.5,.5)}
 local goodPin=pin
 event("USER_WAYPOINT_UPDATED")

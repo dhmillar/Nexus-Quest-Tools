@@ -11311,7 +11311,7 @@ AT.ObservedQuestCorpseSources={
  -- Boots of Valor observed in Forever: https://foreverdb.net/item/16734
  [8959]={[16734]={10506}},
  [84194]={[16734]={10506}},
- [95261]={[268632]={255851,255901,258331,259055,260235,263307,263343,263348}},
+ [95261]={[268632]={255851,255901,258331,259055,260235,263307,263343,263348,256807}},
  -- Exact current 71139 item objective; five distinct observed Forever sources with exact art.
  -- https://foreverdb.net/item/18335
  [7667]={[18335]={9216,10406,10414,10811,11444}},
