@@ -336,6 +336,26 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
   end end
  end
  assert(confirmedCopies==bucketCount,"exact current receiver must have been proven independently from dungeon copying")
+ if q==ORB then
+  for _,over in ipairs({31,33}) do
+   level=over;event("PLAYER_LEVEL_UP",level)
+   local ready,numberSeen,credit,_,recipient=buckets()
+   assert(ready==1 and numberSeen==1 and credit==xp and recipient,
+    "verified #1740 one-time exterior cash-in missed at level "..over)
+  end
+  rewards[q]=nil;event("QUEST_LOG_UPDATE",q)
+  assert(not select(5,buckets()),"missing native award cannot create above-band estimated XP")
+  rewards[q]=xp;gray[q]=nil;event("QUEST_LOG_UPDATE",q)
+  assert(not select(5,buckets()),"unknown native nontrivial status cannot create above-band credit")
+  gray[q]=true;event("QUEST_LOG_UPDATE",q)
+  assert(not select(5,buckets()),"native gray must not recommend the exterior payout for leveling")
+  gray[q]=false
+  local nativeOffer=offers[recipientMap]
+  map=1432;offers[recipientMap]=nil;event("ZONE_CHANGED_NEW_AREA")
+  assert(not select(5,buckets()),"without recipient-chart proof no above-band credit")
+  offers[recipientMap]=nativeOffer;map=recipientMap;level=fixtureLevel;event("PLAYER_LEVEL_UP",level)
+  assert(pin==own and writes==0 and native==224 and not AT.char.levelGuideBatchPilotRecords)
+ end
  local pay,shown,verified,_,award=buckets()
  assert(pay==1 and shown==1 and verified==xp and award,
    ("one ready %s payout became %d rows in Best Areas (%d XP credited)"):format(d[9],pay,verified))

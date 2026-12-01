@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.740 - 2026-12-01
+
+- Count the verified outdoor dungeon-quest hand-in reward once when you outlevel either dungeon recommendation.
+- Restore four verified walking directions from the Hinterlands into Hillsbrad for both factions.
+- Add the missing Savage Owlbeast portrait and target to A Lesson in Literacy, without estimating a drop rate.
+
 ## 1.5.739 - 2026-12-01
 
 - Keep already open, verified dungeon hand-in details available after leveling beyond the recommended band.

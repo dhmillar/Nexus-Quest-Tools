@@ -241,7 +241,7 @@ local function sharedDungeonReady(result,currentMap,onlyQuest,forDisplay)
                 for _,q in ipairs(p.quests or {}) do
                     if (not onlyQuest or q.id==onlyQuest) and id(q.id) and q.confirmed and q.held and q.status=="Turn in"
                         and not q.journeyFailed and not q.journeyUnavailable and q.journeyTurnInMap==currentMap
-                        and (forDisplay or q.fits and not q.lowXP and id(q.exactXP)) then
+                        and (forDisplay or not q.lowXP and id(q.exactXP)) then
                         local actor=safeTitle(q.journeyTurnInActor or q.journeyDialogActor)
                         if actor then
                             local earlier=seen[q.id]
@@ -338,18 +338,24 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
                     local memberships=read(AT.ForeverDungeonsForQuest,q.id)
                     readyAboveBand=type(memberships)=="table" and #memberships==1
                 end
-                if q.fits or readyAboveBand or heldOnly then
+                local exactSharedPayout=place==localArea and sharedReady[q.id]==q
+                if q.fits or readyAboveBand or exactSharedPayout or heldOnly then
                     if q.confirmed and (q.held or q.status=="Pick up") then
                         local source=bestAreaOffer(q,place,placesByID)
                         local observed=facts(q.id,{q=q,place=place},w.result,source~=nil)
                         local pickup=q.status=="Pick up" and observed.held==false and observed.turnedIn==false
                             and observed.eligible==true
                         local held=q.held and observed.held==true and observed.turnedIn~=true and observed.ready~=nil
-                            and observed.eligible~=false and (q.fits or grayOnly or readyAboveBand and observed.ready==true)
+                            and observed.eligible~=false and (q.fits or grayOnly or (readyAboveBand or exactSharedPayout) and observed.ready==true)
                         if pickup or held then
                             local row={}
                             for k,v in pairs(q) do row[k]=v end
                             if held then row.status=observed.ready and "Turn in" or "In log" end
+                            if exactSharedPayout then
+                                -- This row is the one proven outdoor cash-in,
+                                -- not a recommended run at this player level.
+                                row.fits=true
+                            end
                             if heldOnly then
                                 if not held or observed.ready then return end
                                 row.exactXP,row.estimatedXP,row.potential=nil,nil,0

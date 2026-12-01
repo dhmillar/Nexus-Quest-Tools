@@ -1,0 +1,4 @@
+# Above-band outdoor award, Hinterlands chart seam, and quill source
+The Orb of Soran’ruk #1740 counts once in the correct outdoor area at levels 31 and 33 only with a held native-ready, nontrivial, exact positive reward and agreeing membership records. Both dungeon Browse entries remain. No estimate for absent native reward; no gray or off-chart credit, no writes.
+Four signed native pin directions from Hinterlands to Hillsbrad, both factions and minimap plus both chart views. Eight controls including reverse directions preserved, no chart or floor fallback expanded and twelve uncertified cases unchanged.
+A Lesson in Literacy #82084, Pristine Owlbeast Quill #221359 / native #449288. Savage Owlbeast #2929 with existing native display #12238 independently localized by #7829. Existing Vicious Owlbeast and rate behavior unchanged; Primitive Owlbeast and uncorroborated other materials held.

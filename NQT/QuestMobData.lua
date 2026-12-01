@@ -11186,7 +11186,8 @@ AT.ObservedQuestCorpseSources={
  -- https://worldofwarcraft.blizzard.com/en-us/news/24315281/wow-forever-hotfixes-november-25-2026
  [8323]={[20404]={11881,11880,15201}},
  [8324]={[20404]={11881,11880,15201}},
- [82084]={[221359]={2927},[221361]={5245,5246}},
+ -- Forever 71139 links the quill to Savage Owlbeast; Hunt the Savages confirms it in the Hinterlands.
+ [82084]={[221359]={2927,2929},[221361]={5245,5246}},
  -- Exact 71139 quest item objectives (Efficient Games CC BY 4.0) and Forever item/creature loot observations.
  -- https://www.wowhead.com/forever/item=286415/reliquary-of-tyr
  [99187]={[286415]={247209}},
