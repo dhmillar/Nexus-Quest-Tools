@@ -1,0 +1,2 @@
+# 71139 observed Stratholme, Alcaz and Defias NPC loot
+Nine independently witnessed item/source links add six Stratholme Flesh Does Not Lie sources (#5212), two Alcaz Blood Red Bandana sources (#96334) and Defias Watchman to Red Silk Bandanas (#214). The exact HUD replay exercises all portraits, leaves prior sources, and avoids assigning a unique ID to an ambiguous Alcaz Jailer. Native eligible observations establish sources, not rates or locations.

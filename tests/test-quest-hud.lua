@@ -6266,3 +6266,52 @@ do
     AT.RefreshQuestHUD()
     print("PASS seven witnessed Maraudon carvings portraits and clicks with no estimated rates")
 end
+
+for _,p in ipairs({
+    {214,915,380017,10,"Red Silk Bandanas","Red Silk Bandana",{{"Defias Watchman",1725,184},{"Defias Digger",824,556},{"Defias Worker",1727,341}}},
+    {5212,13174,382779,20,"The Flesh Does Not Lie","Plagued Flesh Sample",{{"Plague Ghoul",10405,559},{"Ghoul Ravener",10406,10626},{"Fleshflayer Ghoul",10407,414},{"Crypt Crawler",10412,6841},{"Venom Belcher",10417,12819},{"Shrieking Banshee",10463,10728},{"Mangled Cadaver",10382,4631}}},
+    {96334,274028,472865,8,"Blood Red Bandanas","Blood Red Bandana",{{"Alcaz Chaplain",255262,138722},{"Renegade Conjurer",255364,2561},{"Defias Bounty Hunter",255309,138839},{"Overseer Wrex",255391,7914}}},
+}) do
+    local q,item,oid,need,title,itemName,specs=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing verified dungeon item source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    assert(not row.objectives[1].text:find("%%"),"native quest-item association does not establish odds")
+    if q==96334 then
+        local names=s.GetQuestDropMobNames(item,q)
+        assert(table.concat(names,","):find("Alcaz Jailer",1,true))
+        local art,id,shared=s.GetQuestMobDisplayID("Alcaz Jailer",true,q,item)
+        assert(art==138843 and id==nil and shared, "keep ambiguous jailer identity unresolved")
+    end
+    o.finished=true;AT.RefreshQuestHUD()
+    assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact observed dungeon item sources, prior names and no fabricated rates: "..q)
+end

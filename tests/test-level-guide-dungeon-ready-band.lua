@@ -403,8 +403,21 @@ local r=assert(exact(),"native-held 84551 has no Dire Maul walkthrough with the 
 click(r)
 assert(wnd.objectives.rows[1].text:GetText():find("Next objective:",1,true) and wnd.mapButton.map==DIRE and wnd.mapButton:IsShown())
 assert(pin==actualPin and native==OPENED and writes==0)
-held={};redraw("QUEST_REMOVED",VARIANT)
-assert(not exact() and not wnd.selectedQuest and pin==actualPin and writes==0)
+local retained=held
+local oldHold=C_QuestLog.IsOnQuest
+C_QuestLog.IsOnQuest=function(q)if q==VARIANT then return true end end
+held={};redraw("QUEST_LOG_UPDATE")
+assert(wnd.browseQuest and wnd.browseQuest.id==VARIANT and wnd.browseQuest.pending,
+ "native-held quest lost its selected walkthrough when one log row dropped out")
+assert(not exact() and not wnd.selectedQuest and not wnd.mapButton:IsShown()
+ and wnd.heroAction:GetText():find("Waiting for the quest log",1,true))
+held=retained;redraw("QUEST_LOG_UPDATE")
+assert(exact() and wnd.selectedQuest==VARIANT and wnd.mapButton.map==DIRE and wnd.mapButton:IsShown())
+held={};redraw("QUEST_LOG_UPDATE")
+assert(wnd.browseQuest and wnd.browseQuest.pending)
+redraw("QUEST_REMOVED",VARIANT)
+assert(not exact() and not wnd.selectedQuest and not wnd.browseQuest and pin==actualPin and writes==0)
+C_QuestLog.IsOnQuest=oldHold
 print("PASS exact native-held #84551 Dire Maul walkthrough, no cold copy of #7501 and no navigation changes")
 
 -- The loaded quest identifies the exact machine-reward step, not the

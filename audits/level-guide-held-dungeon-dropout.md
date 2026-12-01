@@ -1,0 +1,2 @@
+# An active Dungeon selection survives one missing native log row
+A previously selected, confirmed Dungeon quest remains selected only as a waiting placeholder if WoW still confirms that exact quest is active and its known dungeon remains present. Map/Track are unavailable during the gap. Exact removal, turn-in or hidden/disabled/failed evidence wins over stale association. The actual Dire Maul replay preserves the native pin and restores the chosen walkthrough only from a refreshed positive row.

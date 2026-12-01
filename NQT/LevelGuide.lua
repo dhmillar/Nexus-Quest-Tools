@@ -3266,9 +3266,15 @@ local function rememberedBrowseQuest(w,result)
     local choice=w.browseQuest
     if not choice then return end
     choice.pending=nil
+    local heldDungeon
     if choice.owner==AT.char then
         for _,p in ipairs(result.places) do
             if p.id==choice.place then
+                if choice.held and p.kind=="dungeon" then
+                    for _,name in ipairs(safe(AT.ForeverDungeonsForQuest,choice.id) or {}) do
+                        if dungeonKey(p.name)==dungeonKey(name) then heldDungeon=true;break end
+                    end
+                end
                 for _,q in ipairs(p.quests) do
                     if q.id==choice.id and (not choice.held or q.held)
                         and (not choice.confirmed or q.confirmed) then
@@ -3282,12 +3288,14 @@ local function rememberedBrowseQuest(w,result)
     end
     local id=choice.id
     if choice.owner==AT.char and validName(choice.guid) and choice.guid==safe(UnitGUID,"player")
-        and not choice.held and choice.confirmed and result.pendingAccepted and result.pendingAccepted[id]
+        and choice.confirmed and (heldDungeon or not choice.held and result.pendingAccepted and result.pendingAccepted[id])
         and not (result.hiddenQuestIDs and result.hiddenQuestIDs[id])
+        and not (result.retiredPending and result.retiredPending[id])
         and not (result.completed and result.completed[id]==true)
-        and safe(Q and Q.IsOnQuest,id)==true and safe(Q and Q.IsQuestDisabledForSession,id)~=true then
-        -- Keep the user's selected pickup while the live log catches up.
-        -- There is still no current row to render or act on.
+        and characterAcceptances()[id]~=false and safe(Q and Q.IsOnQuest,id)==true
+        and safe(Q and Q.IsQuestDisabledForSession,id)~=true and safe(Q and Q.IsFailed,id)~=true then
+        -- The exact held quest may still exist while one native log row
+        -- catches up. Keep only the selection, with no stale actions.
         choice.pending=true
         return choice
     end
@@ -3621,6 +3629,7 @@ render=function()
     if mixedSelection then map=heldPreview end
     local viewMap=map
     if selectedHeld then viewMap=heldPreview end
+    if browseChoice and browseChoice.pending and not selectedQuest then viewMap=nil end
     w.mapButton:SetShown(positive(viewMap) and not (selectedQuest and selectedQuest.journeyFailed))
     w.mapButton.map=viewMap
     w.mapButton.quest=selectedHeld and selectedQuest or nil
@@ -4683,6 +4692,10 @@ local function buildWindow()
                 end)
             end
         elseif (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and positive(qid) then
+            if w.browseQuest and w.browseQuest.id==qid then w.browseQuest,w.selectedQuest=nil,nil end
+            for mode,choice in pairs(browseTabs) do
+                if choice.id==qid then browseTabs[mode]=nil end
+            end
             if batchView then safe(batchView.ObserveLocalAcceptance,batchView,qid,false) end
             local accepted=characterAcceptances()
             if qid==WATER_POUCH_REPEAT or event=="QUEST_REMOVED" and (accepted[qid]=="native_ready"

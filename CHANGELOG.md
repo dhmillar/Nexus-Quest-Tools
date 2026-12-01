@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.693 - 2026-12-01
+
+- Restore the exact native Ursius objective route and return to Storm Shadowhoof in Winterspring.
+- Keep a selected verified Dungeon walkthrough waiting during a brief missing active quest row; never restore it after explicit removal.
+- Add nine observed NPC quest loot sources across Stratholme, Alcaz and Red Silk Bandanas.
+
 ## 1.5.692 - 2026-12-01
 
 - Correct the selected Dark Iron War camp route and restore the exact Motley Garmason hand-in path.
