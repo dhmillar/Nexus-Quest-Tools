@@ -1554,3 +1554,41 @@ available=2;event("QUEST_LOG_UPDATE")
 assert(not j.previewNextArea:IsShown() and j.nextQuest==BANDANAS and saved()==retained)
 assert(pin==navMarker and writes==0)
 print("PASS a saved Journey blocked by full/unknown capacity offers held remote work and recovers its local pickup without writes")
+-- A full saved Journey may have two equally viable native Elwynn hand-ins.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-6533",1429,10
+local recipients={[B]=assert(AT.ObservedQuestTurnIns[B][1]),[LETTER]=assert(AT.ObservedQuestTurnIns[LETTER][1])}
+assert(recipients[B][5]==240 and recipients[LETTER][5]==252)
+held,nativeLog,available={real(B,1),real(LETTER,1)},2,2
+C_QuestLog.IsOnQuest=function(q)for _,r in ipairs(held) do if r.questID==q then return true end end;return false end
+C_QuestLog.ReadyForTurnIn=C_QuestLog.IsOnQuest
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=B and q~=LETTER and q~=BANDANAS end
+C_QuestLog.GetQuestUiMapID=function()return 1429 end
+C_Map.GetPlayerMapPosition=function()end -- no basis for ordering these two
+offers={[1429]={offer(BANDANAS)}}
+for q,r in pairs(recipients) do
+ offers[1429][#offers[1429]+1]={questID=q,mapID=1429,x=r[2],y=r[3],isQuestStart=false,inProgress=false}
+end
+
+function GetLocale()return "enUS" end
+C_QuestLog.GetNextWaypointForMap=nil
+C_QuestLog.GetLogIndexForQuestID=function(q)
+ for i,r in ipairs(held)do if r.questID==q then return i end end
+end
+for _,m in ipairs({"ForeverVerifiedEndpoints","Quests"})do assert(loadfile("NQT/"..m..".lua"))("NQT",AT)end
+local full=assert(AT.GuidedBatchModel.Create(guid,"Elwynn pickups",map,{BANDANAS},false,"balanced"))
+AT.char.levelGuideBatchPilotRecords={[guid]=assert(AT.GuidedBatchModel.Save(full))}
+open();flush();button(j.resume)
+local frozen=saved()
+
+assert(j.readyChoices and #j.readyChoices==2 and not j.nextQuest,
+ "full saved Journey hides both verified turn-ins that could free a slot")
+assert(getLine():find("quest-log space",1,true) and saved()==frozen and not j.readyPreview)
+available=nil;event("QUEST_LOG_UPDATE")
+assert(j.readyChoices and #j.readyChoices==2 and saved()==frozen)
+available=2;held,nativeLog={real(LETTER,1)},1
+event("QUEST_TURNED_IN",B)
+assert(not j.readyChoices and j.nextQuest==BANDANAS and saved()==frozen,
+ "an opened slot must restore the saved pickup without a rebuild")
+assert(pin==navMarker and writes==0 and not openToMap)
+print("PASS full or unreadable capacity shows verified hand-ins; freeing a slot restores the saved pickup")

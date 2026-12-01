@@ -1697,10 +1697,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             transfer,ambiguous,motion=availableHandoff(by,map,current,newWork)
         end
         local readyChoices,readyPreview
+        local waitingForCapacity=(quantities.waiting_for_space or 0)>0 or (quantities.capacity_unknown or 0)>0
+        local capacityHandoff=current and snap and snap.active and waitingForCapacity and not nextQuest
         local allSkipped=count>0 and quantities.skipped==count
         local finishedHistory=count>0 and (quantities.turned_in or 0)>0
             and (quantities.turned_in or 0)+(quantities.skipped or 0)==count
-        if (count==0 or finishedHistory) and not newWork and ambiguous then
+        if ambiguous and ((count==0 or finishedHistory) and not newWork or capacityHandoff) then
             readyChoices={}
             for _,item in ipairs(ambiguous) do
                 local choice={quest=item.quest,map=item.map,from=item.from,actor=item.actor,area=item.area,
@@ -1727,7 +1729,6 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         if offset>displayCount then offset=math.max(1,1+journeyPageSize*math.floor(math.max(0,displayCount-1)/journeyPageSize)) end
         frame.nextAreaCandidate=nil
-        local waitingForCapacity=(quantities.waiting_for_space or 0)>0 or (quantities.capacity_unknown or 0)>0
         if not readyChoices and current and snap and snap.active and waitingForCapacity
             and not nextQuest and not newWork and id(map) then
             -- Capacity blocks pickups, not verified held work. Preview it
@@ -1754,8 +1755,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or (frame.localOfferPreview or frame.localHeldPreview) and "Here now: " or "Next Action: "
         nextLine:SetText(nextTitle and prefix..(nextStatus or "Review").." - "..nextTitle
             or snap and not snap.active and "Resume to check current objectives and turn-ins."
+            or readyChoices and (capacityHandoff and "Free quest-log space: choose a verified turn-in"
+                or "Ready to turn in: choose a quest")
             or newWork and "New local quests found. Choose Rebuild journey."
-            or readyChoices and "Ready to turn in: choose a quest"
             or frame.nextAreaCandidate and (((outsidePickup or waitingForCapacity) and (env.logFull==true
                 and "Free a quest-log slot for local pickups. " or "Check your quest-log space for local pickups. ")
                 or (allSkipped and "No unskipped local work. " or current and "Journey complete. " or "No verified local work. ")).."Next area: "..frame.nextAreaCandidate.name)

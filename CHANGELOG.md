@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.695 - 2026-12-01
+
+- Show verified turn-ins that can free a slot when a saved Journey is blocked by a full or unreadable quest log.
+- Restore 13 objective routes and two exact returns for The Night Watch, Part 1 in Duskwood.
+- Add the missing mob portraits and macro targets for Holy Diver and Brought to Heel.
+
 ## 1.5.694 - 2026-12-01
 
 - Restore six verified Carved Centaur Totem routes and three return routes to Gurda Wildmane in Desolace.

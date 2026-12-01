@@ -6545,6 +6545,7 @@ AT.QuestMobData={ creatures={
     [221333]={"Doomkin",0,0,"",118604},
     [221575]={"Elrick",0,0,"",118686},
     [221656]={"Stern-faced Bar Patron",0,0,""},
+    [271903]={"Stormscale Beastmistress",0,0,"",4975},
     [221740]={"Calefactus the Unleashed",50,50,"elite"},
     -- Exact quest #81924 objective 2: matching death and gain at the same position, Forever 71139.
     -- Data from Efficient Games, CC BY 4.0: https://github.com/JIVESCORP/eg-link-output-wowf/tree/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71139
@@ -9120,6 +9121,9 @@ AT.QuestMobData={ creatures={
     [99411]={277154},
     [99435]={12580},
 },dropMobs={
+    -- Native quests explicitly name these actors and both exact 71139 templates list the objective item.
+    [220213]={221740},
+    [280686]={271903},
     [159]={6,38,40,46,80,116,257,285,474,475,478,732,1501,1502,1506,1507,1522,1525,1526,1527,1529,1532,1535,1536,1537,1538,1657,1667,1890,1917,1919,1941,2021,2949,2950,2952,2978,3101,3103,3111,3112,3114,3117,3118,3119,3128,3129,3183,3197,3198,3207,10358,251145,251160,251448,251451,252666,257521,260428,260431,267006,275437,275662,275663},
     [182]={103},
     [723]={157,454,547},
