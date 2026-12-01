@@ -1,0 +1,2 @@
+# #7029 Vyletongue Corruption: preserve the verified Scion portrait and teach the prerequisite action
+Pinned native 1.60.1.71139 use #17693/spell #21884 matches the gain for the separate filled vial step. The exact native instructions identify the orange crystal pool and later plant action that releases Noxxious Scion #13696/model #13749. Only the qualified Alliance quest gets the preparation alongside the existing clickable portrait. No attribution of the vial fill to kill credit, suspected Horde-variant facts, or drop chance.

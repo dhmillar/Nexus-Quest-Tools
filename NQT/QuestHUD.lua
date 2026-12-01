@@ -1966,7 +1966,9 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                     local prep=call(AT.GetQuestLootPreparationHint,row.id,item)
                     if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end
                     addObjectiveWithMobs(bullet..label,captureNames,false,nil,captureIDs)
-                elseif combatNames then addObjectiveWithMobs(bullet..label,combatNames,done,nil,combatIDs)
+                elseif combatNames then
+                    if is(acquisition,"string") and acquisition~="" then label=label.."  |cff9bd6d4"..acquisition.."|r" end
+                    addObjectiveWithMobs(bullet..label,combatNames,done,nil,combatIDs)
                 elseif choices then
                     add(bullet..label,0)
                     for _,choice in ipairs(choices) do

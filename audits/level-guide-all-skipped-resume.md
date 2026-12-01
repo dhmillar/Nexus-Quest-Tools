@@ -1,0 +1,2 @@
+# All-skipped active Journey can preview verified held work
+A player resuming in a new zone can deliberately skip old local steps yet still have verified held work elsewhere. Reuse the same next-area evidence and click revalidation, but restrict this case to existing held objectives and never label skips as a completed Journey. The actual Journey replay preserves the saved plan and both skips, rejects a stale preview, and retains the original native pin; an unfinished unskipped local step continues to take precedence.

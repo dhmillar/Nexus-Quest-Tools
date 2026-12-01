@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.680 - 2026-12-01
+
+- Restore three exact objective paths and one turn-in for The Black Shield in Dustwallow Marsh.
+- Let an active saved Journey with every local step skipped preview verified held work in another area without marking the plan complete.
+- Show Vyletongue Corruption's verified vial preparation beside the existing clickable Noxxious Scion portrait.
+
 ## 1.5.679 - 2026-12-01
 
 - Restore 13 missing Westfall objective paths for Red Leather Bandanas, preserving existing returns.

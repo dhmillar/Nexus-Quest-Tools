@@ -5734,3 +5734,42 @@ do
     AT.RefreshQuestHUD()
     print("PASS witnessed Woodwyrd water use, separate collection unchanged; completion and conflicting IDs")
 end
+
+do
+    local q=7029
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestObjectiveAcquisitionHint","GetQuestObjectiveNPC","GetQuestKillMobName","GetQuestCombatSources","GetQuestMobDisplayID","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title="Vyletongue Corruption"},1
+    local o={type="monster",text="Vylestem Vines healed: 0/8",finished=false}
+    local separate={type="item",text="Filled Cerulean Vial: 0/1",itemID=17696,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o,separate} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find("Vyletongue Corruption"))
+    local detail="Fill the vial at Maraudon's orange crystal pool, then use it on the vines to summon a Noxxious Scion"
+    assert(row.objectives[1].text:find(detail,1,true),"missing witnessed Vylestem preparation beside the combat portrait")
+    assert(not row.objectives[2].text:find(detail,1,true))
+    local icon=row.objectiveMobIcons[1]
+    assert(icon and icon.shown and icon.npcID==13696 and icon.displayID==13749)
+    icon.scripts.OnClick(icon,"LeftButton"); assert(target=="Noxxious Scion")
+    assert(not row.objectives[1].text:find("%%"))
+    o.objectiveID,o.objectID=383835,13696
+    assert(s.GetQuestObjectiveAcquisitionHint(q,nil,o)==detail)
+    o.objectID=13697;assert(not s.GetQuestObjectiveAcquisitionHint(q,nil,o));o.objectID=13696
+    assert(not s.GetQuestObjectiveAcquisitionHint(7041,nil,o))
+    assert(not s.GetQuestObjectiveAcquisitionHint(q,17696,separate))
+    o.finished=true;AT.RefreshQuestHUD();assert(not row.objectives[1].text:find(detail,1,true))
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS Vylestem preparation retains the exact Noxxious Scion portrait and macro")
+end

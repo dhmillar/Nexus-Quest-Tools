@@ -1107,7 +1107,7 @@ assert(not j.previewNextArea:IsShown(),"withdrawn remote objective should remove
 print("PASS exhausted Journey offers a verified remote batch preview, never starts it or replaces tracking")
 
 -- A skipped local step remains unfinished, but must not dead-end a batch
--- that contains a real turn-in. A skipped-only batch is not completion.
+-- that contains a real turn-in. A skipped-only batch is not completion but can preview known held remote work.
 AT.ToggleLevelGuide();AT.char={}
 guid,map,level="Player-123-5624",FAR,40
 AT.GuidedSequence=nil -- exercise the generic batch without a preseeded chapter
@@ -1126,7 +1126,21 @@ button(row(INITIAL).skip);button(row(AFTER).skip)
 held[3]=real(NEXT,false);nativeLog=3
 C_QuestLog.GetNextWaypointForMap=function(q,m)if q==NEXT and m==FAR then return .62,.84 end end
 map=1432;event("ZONE_CHANGED_NEW_AREA")
-assert(not j.previewNextArea:IsShown(),"skipped-only batch must not qualify")
+assert(j.previewNextArea:IsShown() and j.nextAreaCandidate.map==FAR,
+ "all-skipped saved Journey hides verified held remote work")
+assert(getLine():find("No unskipped local work",1,true) and not getLine():find("Journey complete",1,true))
+local allSkippedPlan=saved()
+assert(allSkippedPlan.skipped[INITIAL] and allSkippedPlan.skipped[AFTER] and allSkippedPlan.map==FAR)
+held,nativeLog={real(INITIAL,1),real(AFTER,false)},2
+button(j.previewNextArea)
+assert(not j.areaPicker:IsShown() and not j.previewNextArea:IsShown(),"withdrawn objective used stale preview")
+held[3]=real(NEXT,false);nativeLog=3
+event("QUEST_LOG_UPDATE")
+assert(j.previewNextArea:IsShown())
+button(j.previewNextArea)
+assert(j.areaPicker:IsShown() and not j.areaPicker.planHere:IsShown() and saved()==allSkippedPlan)
+assert(pin==navMarker and writes==0 and saved().skipped[INITIAL] and saved().skipped[AFTER])
+showJourney()
 button(row(AFTER).skip)
 assert(not j.previewNextArea:IsShown(),"unfinished non-skipped work must not qualify")
 button(row(INITIAL).skip)

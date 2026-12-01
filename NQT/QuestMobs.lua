@@ -189,6 +189,15 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
         -- Witnessed #258296 casts advanced extinguishing, not the separate water pickup.
         return "Use the Vial of Earth Song Water on Woodwyrd at the Forlorn Gardens in Desolace"
     end
+    if english() and qid==7029 and public(item,"nil") and public(objective,"table")
+        and public(objective.itemID,"nil") and public(objective.itemId,"nil")
+        and public(objective.text,"string") and cleanObjective(objective.text)=="vylestem vines healed"
+        and (public(objective.objectID,"nil") or public(objective.objectID,"number") and objective.objectID==13696)
+        and (public(objective.objectId,"nil") or public(objective.objectId,"number") and objective.objectId==13696)
+        and AT.GetQuestCombatSources(qid,objective,objective.text) then
+        -- The witnessed vial cast fills the preparation item; native instructions connect it to the combat step.
+        return "Fill the vial at Maraudon's orange crystal pool, then use it on the vines to summon a Noxxious Scion"
+    end
     if english() and pos(qid) and suppliedWorkflows[qid] then return scopedSuppliedStep(qid,item,objective) end
     if english() and qid==96873 and item==247884 then
         return "Disenchant Hexed Pendant",275724
