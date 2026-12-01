@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.663 - 2026-12-01
+
+- Draw the Horde Discipline route in Tirisfal from three verified Zygand positions and use the exact turn-in approach instead of the nearby fallback.
+- Restore the correct living animal portrait for each faction version of Curing the Sick. Clicking targets the animal for treatment, not combat.
+
 ## 1.5.662 - 2026-12-01
 
 - Draw four previously missing Alliance High Stakes legs to two verified objective sites and back. Previously working manual pins and routes keep their original behavior.

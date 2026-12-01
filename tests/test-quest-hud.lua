@@ -990,6 +990,45 @@ do
 end
 
 do
+    local old,orig,locale=entries[5],C_QuestLog.GetQuestObjectives,GetLocale
+    local keys={"GetQuestObjectiveNPC","GetQuestKillMobName","GetQuestCombatSources","SetQuestMobTarget"}
+    local saved,data={},{}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",data) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],data[k] end
+    AT.SetQuestMobTarget=function()error("Applying salve must not configure a combat macro")end
+    GetLocale=function()return "enUS"end
+    for _,f in ipairs({
+        {6124,383497,12299,12298,10091,"Sickly Deer cured","Sickly Deer",6129},
+        {6129,383980,12297,12296,14951,"Sickly Gazelle cured","Sickly Gazelle",6124},
+    }) do
+        local q,record,credit,npc,display,caption,name,other=unpack(f)
+        local prior=dest[q]
+        entries[5],dest[q]={questID=q,title="Curing the Sick"},1
+        local o={type="monster",text="0/10 "..caption,finished=false}
+        C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+        AT.RefreshQuestHUD()
+        local row=assert(find("Curing the Sick"))
+        local icon,hit=row.objectiveMobIcons[1],row.objectiveMobHits[1]
+        assert(icon and icon.shown and icon.npcID==npc and icon.displayID==display,"missing exact sick-animal healing portrait "..q)
+        assert(hit and hit.shown and hit.objectiveAction=="heal" and hit.npcObjective==1)
+        icon.scripts.OnClick(icon,"LeftButton");hit.scripts.OnClick(hit,"LeftButton")
+        o.objectiveID,o.npcID=record,credit
+        assert(data.GetQuestObjectiveNPC(q,o,o.text)==name,"show sick animal, not cured credit actor")
+        assert(not data.GetQuestKillMobName(q,o,o.text) and not data.GetQuestCombatSources(q,o,o.text))
+        assert(not data.GetQuestObjectiveNPC(other,o,o.text))
+        o.npcID=credit+2000;assert(not data.GetQuestObjectiveNPC(q,o,o.text))
+        o.npcID=npc;assert(data.GetQuestObjectiveNPC(q,o,o.text)==name)
+        o.finished=true;AT.RefreshQuestHUD()
+        assert(not icon.shown and not hit.shown)
+        dest[q]=prior
+    end
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale=old,orig,locale
+    AT.RefreshQuestHUD()
+    print("PASS both exact Curing the Sick variants show the living healing target, not the cured credit or a combat macro")
+end
+
+do
     local q,item=92743,254392
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
     local previous=AT.GetQuestObjectiveAcquisitionHint
