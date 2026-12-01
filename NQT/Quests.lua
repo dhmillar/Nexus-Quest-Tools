@@ -1007,6 +1007,14 @@ observedTurnIn=function(id,map,x,y,reference,skipName)
                 if isType(actual,"string") and actual~="" then name=actual;break end
             end
         end
+    elseif kind==2 and not reference and (not isType(name,"string") or name=="") then
+        local locale=call(GetLocale)
+        local names=AT.NQTDB and AT.NQTDB.ObservedObjectTurnInNames
+        local exact=names and names[id]
+        if (locale=="enUS" or locale=="enGB") and exact and exact[1]==m and exact[4]==entity and exact[5]==side
+            and math.abs(px-exact[2])<=.004 and math.abs(py-exact[3])<=.004
+            and (not map or math.abs(x-exact[2])<=.004 and math.abs(y-exact[3])<=.004)
+            then name=exact[6] end
     end
     if not isType(name,"string") or name=="" then name=nil end
     return m,px,py,name,kind==1 and name~=nil

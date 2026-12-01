@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.665 - 2026-12-01
+
+- Draw the missing Duskbat Wing and Darkhound Hide routes for Hides for the Forsaken from two verified Shelene approaches, in addition to the exact turn-in.
+- Show the exact Sparklematic reward step in Gnomeregan and identify the machine without creating a speculative waypoint.
+- Name six previously unnamed confirmed object turn-ins without changing route points or taking priority over native pins.
+
 ## 1.5.664 - 2026-12-01
 
 - Draw missing Proof of Demise walking routes to both Scarlet Insignia Ring sites from Burgess's verified alternate approach. Existing turn-ins remain unchanged.

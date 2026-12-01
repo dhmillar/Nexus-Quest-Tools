@@ -2931,7 +2931,19 @@ function AT.GetDungeonGuideWalkthrough(q,p)
     local rows={}
     local function step(text) rows[#rows+1]={kind="description",text=(#rows+1)..". "..text} end
     if q.held then
-        step(AT.GetLevelGuideActionText(q) or "Check the objectives in your quest log.")
+        local ref=AT.ForeverTurnInAreaReferences and AT.ForeverTurnInAreaReferences[q.id]
+        local faction=safe(UnitFactionGroup,"player")
+        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+        if q.status=="Turn in" and not q.journeyFailed and not q.journeyUnavailable
+            and not validName(q.journeyDialogActor or q.journeyTurnInActor)
+            and ref and validName(ref[2]) and (ref[4]==0 or ref[4]==side)
+            and validName(ref[1]) and dungeonKey(ref[1])==dungeonKey(p.name) then
+            -- A documented instance recipient gives useful instructions,
+            -- but is not coordinates or permission to track an interior floor.
+            step("Turn in at "..ref[2].." in "..p.name..".")
+        else
+            step(AT.GetLevelGuideActionText(q) or "Check the objectives in your quest log.")
+        end
     else
         if q.waitingForSpace then step(AT.GetLevelGuideActionText(q)) end
         local source=startDescription(q.giver)

@@ -5153,3 +5153,78 @@ do
     AT.RefreshQuestHUD()
     print("PASS 71139 witnessed Journal and Farsen turn-ins display without synthetic GPS")
 end
+
+do
+    local oldEntries,oldMap=entries,map
+    local oldCount,oldInfo,oldOn,oldIndex=C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.IsOnQuest,C_QuestLog.GetLogIndexForQuestID
+    local oldWP,oldPOI,oldReady=C_QuestLog.GetNextWaypoint,C_QuestLog.GetQuestsOnMap,C_QuestLog.ReadyForTurnIn
+    local oldLocale,oldSide=GetLocale,UnitFactionGroup
+    local oldPack,oldDB,oldBuilder=AT.ObservedQuestTurnIns,AT.NQTDB,AT.GetRankQuestNPCMacro
+    local pack={}
+    for _,a in ipairs({"ForeverTownPins","NQTDB"})do assert(loadfile("NQT/"..a..".lua"))("NQT",pack) end
+    AT.ObservedQuestTurnIns,AT.NQTDB=pack.ObservedQuestTurnIns,pack.NQTDB
+    AT.GetRankQuestNPCMacro=function()error("An object turn-in must not construct an NPC target")end
+    local function line(row,wanted)
+        for _,v in ipairs(row.objectives) do if v.shown and v.text==wanted then return true end end
+    end
+    for _,f in ipairs({
+        {595,"The Bloodsail Buccaneers","Bloodsail Correspondence","Alliance",1434,.2722,.6944},
+        {894,"Samophlange","Control Console","Horde",1413,.5236,.1166},
+        {900,"Samophlange","Control Console","Horde",1413,.5236,.1166},
+        {901,"Samophlange","Control Console","Horde",1413,.5236,.1166},
+        {2741,"The Super Egg-O-Matic","Egg-O-Matic","Horde",1446,.5235,.2697},
+        {96337,"More Valuable Than Gold","Connery's Trunk","Horde",1436,.4341,.6781},
+    }) do
+        local q,title,name,side,m,x,y=unpack(f)
+        local native
+        GetLocale=function()return "enUS" end
+        UnitFactionGroup=function()return side end
+        entries,map={{isHeader=true,title=names[1]},{questID=q,title=title}},m
+        C_QuestLog.GetNumQuestLogEntries=function()return #entries end
+        C_QuestLog.GetInfo=function(i)return entries[i] end
+        C_QuestLog.IsOnQuest=function(id)return id==q end
+        C_QuestLog.GetLogIndexForQuestID=function(id)if id==q then return 2 end end
+        C_QuestLog.GetNextWaypoint=function()end
+        C_QuestLog.GetQuestsOnMap=function(id)if id==m and native then return {native} end end
+        C_QuestLog.ReadyForTurnIn=function(id)return id==q end
+        AT.BrowseQuestHUD(nil);AT.RefreshQuestHUD()
+        local search
+        for _,o in ipairs(objs) do if o.kind=="EditBox" then search=o;break end end
+        assert(search):SetText(tostring(q))
+        local row=assert(find(title))
+        assert(line(row,name),"missing verified object turn-in name "..q)
+        assert(not row.turnInLabel and (not row.npcHit or not row.npcHit.shown))
+        local nav=AT.IsQuestTurnInNavigation
+        AT.IsQuestTurnInNavigation=function(id)return id==q end
+        local rm,rx,ry=AT.GetQuestTurnInPoint(q);assert(rm==m and rx==x and ry==y,"never move the existing route")
+        local nm,nx,ny,label,click=AT.GetReadyQuestTurnInPoint(q)
+        assert(nm==m and nx==x and ny==y and label==name and not click)
+        native={questID=q,isQuestStart=false,inProgress=false,x=x+.001,y=y+.001}
+        nm,nx,ny,label,click=AT.GetReadyQuestTurnInPoint(q,m)
+        assert(nm==m and nx==native.x and ny==native.y and label==name and not click)
+        native.x=x+.015
+        nm,nx,ny,label=AT.GetReadyQuestTurnInPoint(q,m)
+        assert(nm==m and nx==native.x and ny==native.y and not label,"do not attach object name to conflicting live pin")
+        AT.IsQuestTurnInNavigation=nav
+        native=nil
+        local witnessed=AT.ObservedQuestTurnIns[q][1]
+        local savedObject=witnessed[5]
+        witnessed[5]=savedObject+1
+        nm,nx,ny,label=AT.GetReadyQuestTurnInPoint(q);assert(nm==m and nx==x and ny==y and not label)
+        witnessed[5]=savedObject
+        GetLocale=function()return "frFR" end
+        nm,nx,ny,label=AT.GetReadyQuestTurnInPoint(q); assert(nm==m and nx==x and ny==y and not label)
+        GetLocale=function()return "enUS" end
+        UnitFactionGroup=function()return side=="Alliance" and "Horde" or "Alliance" end
+        nm,nx,ny,label=AT.GetReadyQuestTurnInPoint(q); assert(nm==m and nx==x and ny==y and not label)
+        search.scripts.OnEscapePressed(search)
+    end
+    assert(not AT.NQTDB.ObservedObjectTurnInNames[926] and not AT.NQTDB.ObservedObjectTurnInNames[2742])
+    entries,map=oldEntries,oldMap
+    C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.IsOnQuest,C_QuestLog.GetLogIndexForQuestID=oldCount,oldInfo,oldOn,oldIndex
+    C_QuestLog.GetNextWaypoint,C_QuestLog.GetQuestsOnMap,C_QuestLog.ReadyForTurnIn=oldWP,oldPOI,oldReady
+    GetLocale,UnitFactionGroup=oldLocale,oldSide
+    AT.ObservedQuestTurnIns,AT.NQTDB,AT.GetRankQuestNPCMacro=oldPack,oldDB,oldBuilder
+    AT.RefreshQuestHUD()
+    print("PASS six witnessed turn-in object labels preserve existing routes and native pins, never show NPC targets")
+end

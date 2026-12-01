@@ -406,3 +406,41 @@ assert(pin==actualPin and native==OPENED and writes==0)
 held={};redraw("QUEST_REMOVED",VARIANT)
 assert(not exact() and not wnd.selectedQuest and pin==actualPin and writes==0)
 print("PASS exact native-held #84551 Dire Maul walkthrough, no cold copy of #7501 and no navigation changes")
+
+-- The loaded quest identifies the exact machine-reward step, not the
+-- similarly titled #2951 or its repeatable #2953 follow-up.
+AT.ToggleLevelGuide();AT.char={}
+local SPARK,GNOMER=2952,51090 -- fixture map token; build does not expose numeric ID here
+guid,map,level="Player-123-6641",1426,31
+maps[1426]={name="Dun Morogh",mapType=3}
+maps[GNOMER]={name="Gnomeregan",mapType=4,parentMapID=1426}
+C_Map.GetMapChildrenInfo=function(m,k)if m==1415 and k==4 then return {{name="Gnomeregan",mapID=GNOMER}} end end
+C_QuestLog.GetQuestUiMapID=function()return nil end
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q==2951 end
+local d=assert(AT.ForeverLevelGuideQuests[SPARK])
+held,offers={},{}
+local keep={uiMapID=1426,position={GetXY=function()return .53,.55 end}}
+pin,native=keep,OPENED
+AT.ToggleLevelGuide();flush()
+local game=assert(env.NQTLevelGuide)
+local function press(b) assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush() end
+local function update(event,q) assert(game.events[event]);game.scripts.OnEvent(game,event,q);flush() end
+press(game.tabs.dungeons)
+if game.inQuestLog:GetChecked() then game.inQuestLog:SetChecked(false);press(game.inQuestLog) end
+game.search:SetText("Gnomeregan")
+local a
+for _,r in ipairs(game.areas)do if r:IsShown() and r.place and r.place.name=="Gnomeregan" then a=r;break end end
+press(a)
+local function found()
+ for _,r in ipairs(game.quests)do if r:IsShown() and r.record and r.record.id==SPARK then return r end end
+end
+assert(not found(),"stock data must not synthesize a current machine offer")
+held={{questID=SPARK,title=d[9],level=d[2],isComplete=1}}
+update("QUEST_LOG_UPDATE")
+local r=assert(found(),"exact held Sparklematic #2952 missing from Gnomeregan's walkthrough")
+press(r)
+assert(r.record.status=="Turn in" and game.objectives.rows[1].text:GetText():find("Sparklematic 5200",1,true))
+assert(pin==keep and native==OPENED and writes==0 and not game.art.destination)
+held={};update("QUEST_TURNED_IN",SPARK)
+assert(not found() and not game.selectedQuest and pin==keep and writes==0)
+print("PASS exact native-ready #2952 in Gnomeregan names the verified machine without offer, route or pin mutation")
