@@ -1,0 +1,2 @@
+# Hidden old quest row cannot mask a proven Journey turn-in
+Hidden active rows remain unavailable. Only the exact explicit turn-in recorded for this character can keep the saved row marked complete while the hidden native row lingers, unless a known active repeat invalidates the earlier completion. Actual Journey replay checks no Map or Track, no actionable reappearance and saved plan/navigation unchanged. Routine nearest-handoff throttling checks owner identity at the sample interval rather than on every frame.

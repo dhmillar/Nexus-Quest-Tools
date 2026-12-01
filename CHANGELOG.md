@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.685 - 2026-12-01
+
+- Restore four missing verified Alliance approaches for Barbecued Buzzard Wings in Badlands.
+- Keep proven Journey turn-ins marked complete when WoW briefly exposes their old hidden log row.
+- Show the separately sourced Goblin Tome and Basilisks Research Notes pickups.
+
 ## 1.5.684 - 2026-12-01
 
 - Restore twelve verified Northfold Manor objective routes and twelve returns to Captain Nials in Arathi Highlands.

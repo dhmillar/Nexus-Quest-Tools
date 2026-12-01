@@ -160,7 +160,12 @@ local function gather(w,map,placeID,dungeons,within)
     return byID,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified
 end
 local function facts(q,candidate,result,offered)
-    if result and result.hiddenQuestIDs and result.hiddenQuestIDs[q] then return {eligible=false} end
+    if result and result.hiddenQuestIDs and result.hiddenQuestIDs[q] then
+        -- A hidden row cannot expose actionable work. Keep only a verified
+        -- explicit turn-in for this character, never hide it behind stale UI.
+        local ledger=AT.char and AT.char.levelGuideTurnIns
+        return {eligible=false,turnedIn=(ledger and ledger[q]==true and read(AT.IsLevelGuideActiveRepeat,q)~=true) or nil}
+    end
     local Q=C_QuestLog
     local shown=candidate and candidate.q
     local place=candidate and candidate.place
@@ -1567,11 +1572,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame:SetScript("OnUpdate",function(_,delta)
         local proof=handoffMotion
         if not proof or not w:IsShown() or not frame:IsShown() or areaPicker:IsShown() or frame.readyPreview
-            or characterKey()~=proof.owner or (current and current.record)~=proof.record
+            or (current and current.record)~=proof.record
             or current and not current.active or w.result~=proof.census then return end
         elapsed=elapsed+delta
         if elapsed<1 then return end
         elapsed=0
+        if characterKey()~=proof.owner then return end
         local choice=nearestKnownHandoff(proof.items,proof.map)
         if (choice and choice.quest.id or false)~=proof.quest then
             -- Repaint the decision from the existing census. Walking must

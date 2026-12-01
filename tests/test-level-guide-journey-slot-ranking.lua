@@ -382,3 +382,14 @@ assert(f.nextQuest~=HELD,"a hidden quest must not be the active recommendation")
 held[1].isHidden=false;event("QUEST_LOG_UPDATE")
 assert(row(HELD).info.status=="turn_in","a visible quest must return to its real phase")
 noWrites()
+local retainedHistory=saved()
+held[1].isHidden=true
+event("QUEST_TURNED_IN",HELD) -- client still exposes the old hidden row
+assert(w.result.hiddenQuestIDs[HELD],"fixture did not preserve the stale native hidden row")
+assert(row(HELD) and row(HELD).info.status=="turned_in" and not row(HELD).info.actionable,
+ "the hidden native row overrode exact same-character turn-in")
+assert(not row(HELD).track:IsShown() and not row(HELD).map:IsShown() and f.nextQuest~=HELD)
+event("QUEST_LOG_UPDATE")
+assert(row(HELD).info.status=="turned_in" and saved()==retainedHistory)
+noWrites()
+print("PASS verified turn-in beats stale hidden row without reviving active work or changing plan")
