@@ -4387,8 +4387,8 @@ local function buildWindow()
             browseAreas[w.mode]={id=id,owner=AT.char,guid=guid}
         end
     end
-    local function rememberedBrowseArea()
-        local choice=browseAreas[w.mode]
+    local function rememberedBrowseArea(mode)
+        local choice=browseAreas[mode or w.mode]
         if choice and choice.owner==AT.char and choice.guid==safe(UnitGUID,"player") then return choice.id end
     end
     local function rememberCurrentBrowseTab()
@@ -4411,7 +4411,9 @@ local function buildWindow()
         w.tabs[mode]=button(canvas,d[2],d[3],21,offset,-59,function()
             -- Dungeon recommendations depend on level bands. An explicit
             -- tab click can precede the queued level-up redraw.
-            if mode=="dungeons" and w:HasGuideLevelChanged() and not w:RefreshJourneyEvidence() then return end
+            if mode=="dungeons" and (w:HasGuideLevelChanged()
+                or w.HasSelectedDungeonAccepted and w:HasSelectedDungeonAccepted(rememberedBrowseArea(mode)))
+                and not w:RefreshJourneyEvidence() then return end
             if w.batchView then w.batchView:Hide() end
             rememberCurrentBrowseTab()
             local choice=browseTabs[mode]

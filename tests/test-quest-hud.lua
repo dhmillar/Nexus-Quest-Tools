@@ -12370,3 +12370,107 @@ end
 
 
 end
+
+do
+for _,p in ipairs({
+    {82,8587,379952,5,"Noxious Lair Investigation","Centipaar Insect Parts",4,{{5457,11107,"Centipaar Swarmer"},{5460,11079,"Centipaar Sandreaver"}}},
+    {367,2858,380346,5,"A New Plague","Darkhound Blood",2,{{1549,3916,"Ravenous Darkhound"}}},
+    {443,3236,380437,8,"Rot Hide Ichor","Rot Hide Ichor",3,{{1943,10856,"Raging Rot Hide"},{1944,10850,"Rot Hide Bruiser"}}},
+    {447,3253,380257,6,"A Recipe For Death","Grizzled Bear Heart",2,{{12432,982,"Old Vicejaw"}}},
+    {447,3254,380258,6,"A Recipe For Death","Skittering Blood",2,{{12433,368,"Krethis Shadowspinner"}}},
+    {451,3258,380357,1,"A Recipe For Death","Hardened Tumor",2,{{1767,441,"Vile Fin Shredder"},{1768,346,"Vile Fin Tidehunter"},{1908,540,"Vile Fin Oracle"},{1909,757,"Vile Fin Lakestalker"}}},
+})do
+    local q,item,oid,need,title,caption,priorCount,positives=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"SetQuestMobTarget","GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","ObservedQuestCorpseSources","ObservedQuestCorpseSupplements","ClassicQuestCollectNPCs","ClassicQuestCreatureProfiles","NQTDB","ClassicQuestDropReferences","ObservedQuestDrops","ForeverQuestFacts","ForeverQuestItemNames","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","ClassicQuestDropReferences","EverlootDrops","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local group,rates,menu=IsInGroup,AT.db.rankQuestDropRates,MenuUtil
+    IsInGroup=function()return false end;AT.db.rankQuestDropRates=nil;MenuUtil=nil
+    GetLocale=function()return "enUS" end
+    local target;AT.SetQuestMobTarget=function(name)target=name end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,numRequired=need,text=caption..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row;for _,obj in ipairs(objs)do if obj.qid==q and obj:IsShown() then row=obj;break end end
+    assert(row,"exact real quest visible")
+    local function collect()
+        local ids,count={},0
+        for _,i in ipairs(row.objectiveMobIcons)do
+            if i.shown then assert(i.npcID and i.dropItem==o.itemID and not ids[i.npcID]);ids[i.npcID]=i;count=count+1 end
+        end
+        return ids,count
+    end
+    local ids,count=collect()
+    local baseNames=s.GetQuestDropMobNames(item,338)
+    assert(#baseNames==priorCount,"preserve all stock base names "..#baseNames)
+    for _,name in ipairs(baseNames)do
+        local pic,id=s.GetQuestMobDisplayID(name,true,338,item)
+        if id and pic then assert(ids[id] and ids[id].displayID==pic,"preserve stock portrait "..name) end
+    end
+    for _,actor in ipairs(positives)do
+        local id,pic,name=unpack(actor)
+            local icon=assert(ids[id],"exact native portrait expected: "..name)
+            assert(icon.displayID==pic and icon.mobName==name)
+            icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+            icon.scripts.OnEnter(icon)
+            local tip;for _,child in ipairs(objs)do if child.portrait and child.owner==icon then tip=child end end
+            assert(tip and tip.shown and tip.instruction.text=="Click to set Auto Macro")
+            icon.scripts.OnLeave(icon)
+    end
+    assert(count==priorCount+#positives)
+    local solo={[8587]=25,[2858]=35,[3236]=30,[3253]=38,[3254]=55,[3258]=5}
+    local party={[8587]=25,[2858]=35,[3236]=30,[3253]=25,[3254]=35,[3258]=15}
+    assert(row.objectives[1].text==o.text.." ("..solo[item].."%)","existing solo rate unchanged")
+    IsInGroup=function()return true end;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==o.text.." ("..party[item].."%)","existing party rate unchanged")
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD();assert(row.objectives[1].text==o.text)
+    local options={}
+    MenuUtil={CreateContextMenu=function(_,build)
+        build(nil,{CreateButton=function(_,name,action) options[name]=action end})
+    end}
+    AT.RefreshQuestHUD()
+    local one={}
+    for _,i in ipairs(row.objectiveMobIcons)do
+        if i.shown and i.overflow then i.scripts.OnClick(i,"LeftButton")
+        elseif i.shown and i.mobName then one[i.mobName]=i end
+    end
+    if priorCount>3 then assert(next(options)) end
+    do
+        for _,actor in ipairs(positives)do
+            local name=actor[3]
+            local click=options[name] or (one[name] and function() local i=one[name];i.scripts.OnClick(i,"LeftButton") end)
+            target=nil;assert(click)();assert(target==name)
+        end
+    end
+    MenuUtil=nil;AT.RefreshQuestHUD()
+    local inherited=s.GetQuestDropMobNames(item,338)
+    assert(#inherited==priorCount,"unrelated generic material roster stays original")
+    for _,actor in ipairs(positives)do
+        for _,name in ipairs(inherited)do assert(name~=actor[3],"material sources must not leak across quests") end
+    end
+    local idList={}
+    for _,actor in ipairs(positives) do idList[actor[1]]=true end
+    local siblings=q==447 and (item==3253 and {{3254,380258,6,"Skittering Blood"}} or {{3253,380257,6,"Grizzled Bear Heart"}})
+        or q==451 and {{3256,380355,6,"Lake Skulker Moss"},{3257,380356,6,"Lake Creeper Moss"}} or nil
+    for _,side in ipairs(siblings or {})do
+        o.itemID,o.objectiveID,o.numRequired,o.text=side[1],side[2],side[3],side[4]..": 0/"..side[3]
+        AT.RefreshQuestHUD()
+        for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown or not idList[icon.npcID],"no leakage across native item objectives") end
+    end
+    o.itemID,o.objectiveID,o.numRequired,o.text=item+999999,0,1,"Unrelated item: 0/1";AT.RefreshQuestHUD()
+    for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown,"no unrelated item inheritance") end
+    IsInGroup,AT.db.rankQuestDropRates,MenuUtil=group,rates,menu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact native Tanaris / Tirisfal / Silverpine targets and mode controls",q)
+end
+
+
+end

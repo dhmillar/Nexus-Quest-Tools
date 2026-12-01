@@ -618,3 +618,80 @@ end)()
   and not AT.char.levelGuideBatchPilotRecords)
  print("PASS Dungeons uses live entry/exit levels around Zul'Farrak with no redundant refresh, plan or navigation change")
 end)()
+
+
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ guid,map,level="Player-123-7981",1446,48
+ held,offers,available={}, {[1446]={offered(ZF)}},25
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=ZF and q~=B end
+ C_QuestLog.ReadyForTurnIn=function()return false end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ C_QuestLog.GetLogIndexForQuestID=function(q)if q==ZF and #held>0 then return 1 end end
+ local userPin={uiMapID=1446,position={GetXY=function()return .44,.45 end}}
+ pin,openToMap=userPin,nil
+ AT.ToggleLevelGuide();bind();flush()
+ local zf,uld
+ for _,p in ipairs(w.result.places) do
+  if p.id=="dungeon:zul'farrak" then zf=p elseif p.id=="dungeon:uldaman" then uld=p end
+ end
+ assert(zf and uld)
+ local function reopen()
+  click(w.tabs.zones);click(w.tabs.dungeons)
+ end
+ local function contains(text)
+  return w.heroFact:GetText():find(text,1,true)
+ end
+ w.ShowJourneyAreaInBrowser(uld)
+ local reads=mapQueries
+ held={row(ZF)};held[1].isComplete=false
+ reopen()
+ assert(w.renderedPlaceID==uld.id and mapQueries==reads and contains("0 in log"),
+  "an accepted quest in an unrelated dungeon cannot refresh or steal the selected tile")
+ held={};w.ShowJourneyAreaInBrowser(zf)
+ assert(w.renderedPlaceID==zf.id and contains("0 in log") and contains("Recommended"))
+ local function noRefresh(why)
+  reopen()
+  assert(w.renderedPlaceID==zf.id and mapQueries==reads and contains("0 in log"),why)
+ end
+ noRefresh("stable selected recommendation must not recensus")
+ held={row(B)};held[1].isComplete=false
+ noRefresh("a conflicting indexed row cannot prove the selected pickup accepted")
+ held={row(ZF)};held[1].isComplete=false;held[1].isHeader=true
+ noRefresh("a header cannot prove the selected pickup accepted")
+ held[1].isHeader=false;held[1].isHidden=true
+ noRefresh("a hidden row cannot prove visible dungeon work")
+ held[1].isHidden=false
+ C_QuestLog.IsQuestDisabledForSession=function(q)return q==ZF end
+ noRefresh("disabled native eligibility cannot refresh the selected dungeon")
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ click(w.tabs.zones)
+ local cached=w.result
+ event("QUEST_LOG_UPDATE",ZF)
+ assert(w.result==cached,"fixture requires the event to remain queued")
+ click(w.tabs.dungeons)
+ assert(w.renderedPlaceID==zf.id and contains("1 in log"),
+  "actual newly accepted dungeon quest vanished from the selected tile's live in-log count")
+ assert(mapQueries==reads+chartCount,"exact acceptance should cause one census")
+ w.inQuestLog:SetChecked(false);click(w.inQuestLog)
+ local found
+ for _,r in ipairs(w.quests) do
+  local q=r.record
+  if r:IsShown() and q and q.id==ZF then found=q;break end
+ end
+ assert(found and found.held and found.status=="In log" and not w.selectedQuest,
+  "the exact held Phase replaces the stale pickup without auto-selection")
+ flush();reopen()
+ assert(mapQueries==reads+chartCount and contains("1 in log"))
+ assert(pin==userPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ held={};event("QUEST_LOG_UPDATE",ZF);flush()
+ assert(contains("0 in log") and contains("Recommended"),"ordinary reoffer control must reset the selected pickup")
+ click(w.tabs.zones);reads=mapQueries;level=49
+ held={row(ZF)};held[1].isComplete=false
+ event("PLAYER_LEVEL_UP",49);event("QUEST_LOG_UPDATE",ZF)
+ click(w.tabs.dungeons);flush()
+ assert(w.result.level==49 and contains("1 in log") and mapQueries==reads+chartCount,
+  "overlapping exact acceptance and native level-up must use one census")
+ assert(pin==userPin and writes==0 and not openToMap and w.renderedPlaceID==zf.id)
+ print("PASS selected Dungeons refreshes exact newly held #2768 once, without changing other tiles, selection, plan or pin")
+end)()

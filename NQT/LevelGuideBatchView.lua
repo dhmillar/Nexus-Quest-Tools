@@ -1411,6 +1411,29 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.areaMode="topZones";frame:Show();frame.areaPicker:Show()
         refreshEvidence();frame:Update()
     end
+    local function exactVisibleNativeHold(Q,q)
+        local index=read(Q.GetLogIndexForQuestID,q)
+        local row=id(index) and read(Q.GetInfo,index)
+        return type(row)=="table" and id(row.questID) and row.questID==q
+            and ordinary(row.isHeader) and row.isHeader~=true
+            and ordinary(row.isHidden) and row.isHidden~=true
+            and ordinary(row.isComplete) and read(Q.IsOnQuest,q)==true
+            and read(Q.IsQuestDisabledForSession,q)~=true
+    end
+    function w:HasSelectedDungeonAccepted(selected)
+        local Q=C_QuestLog
+        if not Q or type(selected)~="string" then return false end
+        for _,p in ipairs(self.result and self.result.places or {}) do
+            if p.kind=="dungeon" and p.id==selected then
+                for _,q in ipairs(p.quests or {}) do
+                    if id(q.id) and q.confirmed and q.fits and q.status=="Pick up" and not q.held
+                        and exactVisibleNativeHold(Q,q.id) then return true end
+                end
+                return false
+            end
+        end
+        return false
+    end
     function w:HasJourneyDisplayedPhaseChanged()
         local quest,Q=frame.nextRecord,C_QuestLog
         -- Reconcile can already read some new phases; the visible
@@ -1433,13 +1456,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==true
                 and read(Q.IsRepeatableQuest,q)~=true
         end
-        local index=read(Q.GetLogIndexForQuestID,q)
-        local row=id(index) and read(Q.GetInfo,index)
-        if not (type(row)=="table" and id(row.questID) and row.questID==q
-            and ordinary(row.isHeader) and row.isHeader~=true
-            and ordinary(row.isHidden) and row.isHidden~=true
-            and ordinary(row.isComplete) and read(Q.IsOnQuest,q)==true
-            and read(Q.IsQuestDisabledForSession,q)~=true) then return false end
+        if not exactVisibleNativeHold(Q,q) then return false end
         if pickup then return true end
         -- An explicit positive native hand-in signal can precede both the
         -- quest event and row bookkeeping. Rebuild the normal snapshot;

@@ -10704,6 +10704,12 @@ AT.QuestMobData.creatures[275273][5]=148202
 -- Exact native 71139 locally observed loot which supplements (does not replace)
 -- existing corpse lists. These are source associations, not confirmed rates.
 AT.ObservedQuestCorpseSupplements={
+ -- Legacy quest/item sources independently corroborated by native 71139 creature questItems.
+ [82]={[8587]={5457,5460}},
+ [367]={[2858]={1549}},
+ [443]={[3236]={1943,1944}},
+ [447]={[3253]={12432},[3254]={12433}},
+ [451]={[3258]={1767,1768,1908,1909}},
  [179]={[750]={704,705}},
  [418]={[3173]={2163}},
  [103]={[814]={573}},

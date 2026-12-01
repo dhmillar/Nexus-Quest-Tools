@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.798 - 2026-12-01
+
+- Add a verified Alliance walking route for Preventative Measures in Riverglades.
+- Update the selected dungeon when the game confirms a quest has entered the log.
+- Restore 11 verified quest-source links across Tanaris, Tirisfal, and Silverpine.
+
 ## 1.5.797 - 2026-12-01
 
 - Restore routes for supported quests with several valid objectives when the normal router finds no path.
