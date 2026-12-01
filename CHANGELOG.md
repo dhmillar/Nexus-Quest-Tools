@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.687 - 2026-12-01
+
+- Restore five missing exact routes for Supplies and Studies in Badlands without changing verified returns.
+- Rank equally rewarding local turn-ins using verified same-chart proximity, without treating straight-line distance as an available walking route.
+- Add the exact Alvarion and Sylvanas noncombat portraits to their verified dialogue objectives.
+
 ## 1.5.686 - 2026-12-01
 
 - Restore 13 missing Centaur Bounty objective paths and 13 verified returns to Felgur Twocuts in Desolace.

@@ -6006,3 +6006,55 @@ do
     AT.RefreshQuestHUD()
     print("PASS Nazgrel exact dialogue portrait, no combat macro and completion guard")
 end
+
+for _, qid in ipairs({92679,93739}) do
+    local old, orig, locale, prior = entries[5], C_QuestLog.GetQuestObjectives, GetLocale, dest[qid]
+    local keys={"GetQuestObjectiveNPC","GetQuestMobDisplayID","GetQuestKillMobName","GetQuestCombatSources","NQTDB","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",s) end
+    for _,k in ipairs(keys) do saved[k],AT[k]=AT[k],s[k] end
+    AT.SetQuestMobTarget=function() error("Dialogue must not configure a combat macro") end
+    GetLocale=function()return "enUS" end
+    local title=qid==92679 and "Blood Tithe" or "Exploring the Horde"
+    entries[5],dest[qid]={questID=qid,title=title},1
+    local actors=qid==92679 and {
+        {"Alvarion Windfield",465403,252448,144573,"Listen to Alvarion Windfield's Story"},
+    } or {{"Lady Sylvanas Windrunner",479027,10181,11657,"Speak with Lady Sylvanas Windrunner"}}
+    local objectives={}
+    for i,m in ipairs(actors) do objectives[i]={type="monster",text=m[5]..": 0/1",finished=false} end
+    C_QuestLog.GetQuestObjectives=function(id) if id==qid then return objectives end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs) do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText(tostring(qid))
+    local row=assert(find(title))
+    for i,m in ipairs(actors)do
+        local name,oid,npc,display=unpack(m)
+        local icon,hit=row.objectiveMobIcons[i],row.objectiveMobHits[i]
+        assert(icon and icon.shown and icon.npcID==npc and icon.displayID==display, "missing exact witnessed dialogue portrait: "..name)
+        assert(hit and hit.shown and hit.npcObjective==i and hit.objectiveAction=="exact")
+        icon.scripts.OnClick(icon,"LeftButton")
+        local o=objectives[i]
+        o.objectiveID,o.npcID=oid,npc
+        assert(s.GetQuestObjectiveNPC(qid,o,o.text)==name)
+        assert(not s.GetQuestKillMobName(qid,o,o.text) and not s.GetQuestCombatSources(qid,o,o.text))
+        o.npcID=npc+900000
+        assert(not s.GetQuestObjectiveNPC(qid,o,o.text),"contradictory actor may not satisfy this dialogue")
+        o.npcID=npc
+    end
+    if qid==92679 then
+        assert(s.GetQuestObjectiveNPC(qid,{type="talkTo"},"Find Aamelia Windfield: 0/1")=="Aamelia Windfield")
+    else
+        assert(s.GetQuestObjectiveNPC(qid,{type="monster"},"Obtain Instructions from Nazgrel: 0/1")=="Nazgrel")
+        assert(s.GetQuestObjectiveNPC(qid,{type="talkTo"},"Speak with Vol'jin: 0/1")=="Vol'jin")
+        assert(s.GetQuestObjectiveNPC(qid,{type="talkTo"},"Speak with Cairne Bloodhoof: 0/1")=="Cairne Bloodhoof")
+    end
+    for _,o in ipairs(objectives)do o.finished=true end
+    AT.RefreshQuestHUD()
+    for i=1,#actors do assert(not row.objectiveMobIcons[i].shown and not row.objectiveMobHits[i].shown) end
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys) do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[qid]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Alvarion or Sylvanas dialogue, preserves sibling steps, guarded noncombat click")
+end

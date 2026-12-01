@@ -92,7 +92,13 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
       if q.lowXP then xp,xpConfirmed,relative=0,false,0 end
       local localArea=here~=nil and placeID==here or here==nil and world~=nil and p.map==world
       local work=math.max(1,scoreN(q.work,500))
-      local travel=r and r.yards and (r.yards/120) or (localArea and 4 or 22)
+      -- Exact endpoint proximity adjusts ranking only; it is not a
+      -- verified walk, shortcut, route permission, or time estimate.
+      local near=type(s)=="table" and s.proximity
+      local close=action=="turn_in" and localArea and type(near)=="table" and near.verified==true
+        and near.questID==q.id and near.map==world and near.map==p.map and number(near.yards) and near.yards>=0
+        and scoreN(near.yards,100000) or nil
+      local travel=r and r.yards and (r.yards/120) or close and close/120 or (localArea and 4 or 22)
       -- Units are a ranking heuristic, not a promised time-to-complete.
       local effort=work+travel+((action=="pick_up") and 1.5 or 0)
       if action=="turn_in" then effort=1+travel end

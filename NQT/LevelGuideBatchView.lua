@@ -231,6 +231,25 @@ local function bestAreas(w,dungeons,onlyArea,excluded)
         and w.result.readyTurnInsHere
     local remoteTurnIns=w.result.readyTurnInsElsewhere or {}
     local sharedReady={}
+    local sampled,originX,originY,worldWidth,worldHeight
+    local function valid(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=1 end
+    local function nearbyTurnIn(q,place)
+        if place~=localArea or place.kind~="zone" or place.map~=currentMap or read(IsInInstance)~=false then return end
+        local chart,actor,x,y=read(AT.GetLevelGuideReadyHandoff,q,currentMap,w.result)
+        if chart~=currentMap or not safeTitle(actor) or not (valid(x) and valid(y)) then return end
+        if not sampled then
+            sampled=true
+            local p=read(C_Map and C_Map.GetPlayerMapPosition,currentMap,"player")
+            originX,originY=read(function()if p then return p:GetXY() end end)
+            worldWidth,worldHeight=read(C_Map and C_Map.GetMapWorldSize,currentMap)
+        end
+        if valid(originX) and valid(originY)
+            and type(worldWidth)=="number" and worldWidth>0 and worldWidth<1000000
+            and type(worldHeight)=="number" and worldHeight>0 and worldHeight<1000000 then
+            local yards=math.sqrt(((x-originX)*worldWidth)^2+((y-originY)*worldHeight)^2)
+            return {questID=q.id,map=chart,verified=true,yards=yards}
+        end
+    end
     if dungeons and localArea and localArea.kind=="zone" and localArea.map==currentMap
         and read(IsInInstance)==false then
         local seen={}
@@ -314,7 +333,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded)
                             if pickup and source.id~=place.id and not q.journeyCarriedStartItem then row.offerPlaceName=safeTitle(source.name) end
                             quests[#quests+1]=row
                             sources[q.id]={quest=q,offerMap=source and source.map}
-                            signals[q.id]={eligible=observed.eligible,offer=source~=nil,completed=observed.turnedIn}
+                            signals[q.id]={eligible=observed.eligible,offer=source~=nil,completed=observed.turnedIn, proximity=held and observed.ready and nearbyTurnIn(q,place) or nil}
                         end
                     elseif q.status=="Recorded start" and not q.confirmed then lead=lead+1 end
                 end

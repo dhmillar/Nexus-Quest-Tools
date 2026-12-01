@@ -495,3 +495,41 @@ enabled=true
 assert(AT.ViewLevelGuideJourneyStep(b,"turn_in")==true and openToMap==1429)
 openToMap=nil;requests=false;checkPlan(secondPlan,ownPin)
 print("PASS stale Journey Map refuses a disabled quest until the client unblocks it")
+
+
+-- Best Areas uses direct endpoint distance as a ranking hint only.
+do
+ AT.ToggleLevelGuide();AT.char={}
+ guid,map,level="Player-123-6871",1429,26
+ held={real(B,1),real(LETTER,1)}
+ questMaps[B],questMaps[LETTER]=1429,1429
+ rewards[B],rewards[LETTER]=2500,2500
+ C_QuestLog.IsQuestTrivial=function() return false end
+ C_QuestLog.IsQuestFlaggedCompleted=function() return false end
+ C_QuestLog.GetNextWaypointForMap=nil
+ C_Map.GetPlayerMapPosition=function(m) if m==1429 then return {GetXY=function()return px,py end} end end
+ px,py=tommy[2],tommy[3]
+ local kept=pin
+ open();flush()
+ button(j.strategy);button(j.bestAreas)
+ local function area()
+  for _,a in ipairs(j.areaPicker.rows)do
+   if a:IsShown() and a.item and a.item.id=="zone:1429" then return a end
+  end
+ end
+ local function top()
+  for _,a in ipairs(j.areaPicker.rows)do
+   if a:IsShown() and a.item and (a.item.id==B or a.item.id==LETTER) then return a.item end
+  end
+ end
+ local a=assert(area())
+ assert(a.item.verified==5000 and a.item.counts.turn_in==2)
+ button(a.preview)
+ assert(top() and top().id==LETTER and not top().route,"equal XP ready steps ignore the nearer verified Tommy Joe hand-in")
+ px,py=dughan[2],dughan[3]
+ event("QUEST_LOG_UPDATE")
+ assert(top() and top().id==B and not top().route and not AT.char.levelGuideBatchPilotRecords,
+  "updated current evidence fails to prefer the exact nearer Marshal Dughan or wrote a plan")
+ assert(pin==kept and writes==0)
+ print("PASS local turn-in proximity breaks equal XP order without fabricating a route or changing the verified reward")
+end

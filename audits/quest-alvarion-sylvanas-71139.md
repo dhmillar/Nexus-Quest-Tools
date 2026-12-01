@@ -1,0 +1,2 @@
+# Native 71139 Alvarion and Sylvanas dialogue portraits
+Exact native dialogue objective #465403/#92679 maps to Alvarion NPC #252448 and #479027/#93739 maps to Sylvanas NPC #10181. Four and two observed conversation windows respectively corroborate the identities, not quest progress. Other verified interlocutors remain intact. The HUD treats both as noncombat and rejects conflicting ids or completed objectives.

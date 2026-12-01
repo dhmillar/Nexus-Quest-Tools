@@ -1,0 +1,2 @@
+# Use proven same-chart turn-in proximity only for ranking
+Best Areas keeps native-ready reward amounts and the existing scoring weights. A separately validated same-chart ready endpoint and player position supply a direct-distance cost hint. It never becomes route proof, geometry or ETA, and unavailable geometry leaves the preexisting heuristic unchanged. The actual two-turn-in Elwynn replay reverses equal-XP order with player position while keeping verified XP, remaining counts and native tracking.
