@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.749 - 2026-12-01
+
+- Keep verified quest acceptance and removal events before you first open the Level Guide.
+- Restore two verified native map-pin directions near the Woodwyrd objective in Eldre Thalas.
+- Add Captain Melrache as a clickable source for the Scarlet Insignia.
+
 ## 1.5.748 - 2026-12-01
 
 - Keep verified quest turn-ins that occur before the Level Guide is first opened.

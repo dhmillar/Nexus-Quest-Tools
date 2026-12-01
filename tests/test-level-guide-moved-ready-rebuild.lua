@@ -1299,3 +1299,51 @@ for j,case in ipairs({
 end
 assert(#courierMissing==0,"dungeon tag hid verified outdoor courier hand-ins: #"..table.concat(courierMissing,", #"))
 
+
+
+-- Acquire a known quest with the Guide never opened. The per-ID held
+-- evidence is live while the quest-log rows have not caught up.
+do
+ local QID=86616
+ map,level,available=1425,48,25
+ held,offers={},{}
+ C_QuestLog.GetQuestUiMapID=function(q)if q==QID then return map end end
+ C_QuestLog.IsOnQuest=function(q)return q==QID end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)if q==QID then return false end;return true end
+ C_QuestLog.ReadyForTurnIn=function(q)if q==QID then return false end end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ C_QuestLog.IsQuestTrivial=function()return false end
+ objectives={[QID]={{type="item",itemID=279225,numFulfilled=11,numRequired=12,finished=false}}}
+ local own={uiMapID=1425,position={GetXY=function()return .28,.46 end}}
+ pin,native=own,0
+ local function bootstrap(character)
+  if w:IsShown() then AT.ToggleLevelGuide() end
+  frames={};env.NQTLevelGuide=nil;AT.char={};guid=character
+  assert(loadfile("NQT/LevelGuide.lua"))("NQT",AT)
+ end
+ local function dispatch(event,a,b)
+  for _,frame in ipairs(frames) do
+   if frame.events[event] and frame.scripts.OnEvent then frame.scripts.OnEvent(frame,event,a,b) end
+  end
+ end
+ bootstrap("Player-123-7491");open();flush()
+ assert(not f.nextQuest,"a partial counter without an observed acceptance or readable row is not proof")
+ bootstrap("Player-123-7492")
+ local scans=mapQueries
+ dispatch("QUEST_ACCEPTED",1,QID)
+ assert(not env.NQTLevelGuide and mapQueries==scans)
+ open();flush()
+ assert(f.nextQuest==QID and f.nextStatus=="objectives",
+  "native acceptance before first Guide open lost the exact interim Vilebranch work")
+ assert(not plan() and pin==own and nativeWrites==0 and waypointWrites==0)
+ objectives[QID][1].itemId=6287;event("QUEST_LOG_UPDATE",QID)
+ assert(not f.nextQuest,"conflicting typed aliases are not an exact objective")
+ objectives[QID][1].itemId=nil
+ bootstrap("Player-123-7493")
+ dispatch("QUEST_ACCEPTED",QID)
+ dispatch("QUEST_REMOVED",QID)
+ open();flush()
+ assert(not f.nextQuest and not plan() and pin==own and nativeWrites==0 and waypointWrites==0,
+   "the explicitly removed interim step returned from stale per-ID APIs")
+end
+print("PASS pre-open acceptance with exact native partial progress, removal race and no navigation writes")

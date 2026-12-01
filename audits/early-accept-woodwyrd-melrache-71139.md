@@ -1,0 +1,4 @@
+# Early accepted quest proof, Woodwyrd pins and Proof of Demise
+An actual #86616 acceptance plus matching typed partial objective may populate Journey while the native row catches up. Untyped, removed and conflicting observations and different characters are not eligible; no eager UI or navigation/plan changes. Exact HUD fixtures send real event payload to subscribed frames and retain both original origin assertions.
+Two independently verified native-pin-only routes near Woodwyrd in chart 2652, both factions/maps. Existing alternatives, quest arrival behaviour and general service-pin arrival unchanged; no new quest return. Other uncertain directions kept out.
+Proof of Demise #374 / native Scarlet Insignia #2875 / objective #380172 gains Captain Melrache #1665 using native model #1739. Five existing sources and unknown rate unchanged, exact #372 target unchanged.

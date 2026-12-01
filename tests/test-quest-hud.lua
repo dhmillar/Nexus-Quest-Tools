@@ -2908,10 +2908,31 @@ assert(AT.db.questHUDFontOffset==1 and qrow.child[1].appliedFont[2]==11 and qrow
 assert(qrow.h>before and plus.label.appliedFont[2]==11)
 minus.scripts.OnClick(minus)
 assert(AT.db.questHUDFontOffset==0 and qrow.child[1].appliedFont[2]==10)
-local watch
-for _,o in ipairs(objs) do if o.scripts.OnEvent and o.registeredEvents and o.registeredEvents.QUEST_ACCEPTED then watch=o end end
-assert(watch);watch.scripts.OnEvent(watch,"QUEST_ACCEPTED",90);assert(AT.char.zoneQuestOrigins[90]==1)
-watch.scripts.OnEvent(watch,"QUEST_TURNED_IN",90);assert(not AT.char.zoneQuestOrigins[90])
+-- Direct Rank Quest component tests keep its listener even when another
+-- module also subscribes; lifecycle events are dispatched as WoW broadcasts them.
+local watch=assert(startupWatcher)
+do
+local function dispatchQuestEvent(event,...)
+    local listeners={}
+    for _,frame in ipairs(objs)do
+        local callback=frame.scripts.OnEvent
+        if callback and frame.registeredEvents and frame.registeredEvents[event] then
+            listeners[#listeners+1]={frame,callback}
+        end
+    end
+    for _,listener in ipairs(listeners)do listener[2](listener[1],event,...) end
+end
+local acceptedByOther=false
+local otherWatcher=CreateFrame("Frame")
+otherWatcher:RegisterEvent("QUEST_ACCEPTED")
+otherWatcher:SetScript("OnEvent",function(_,event,logIndex,questID)
+    acceptedByOther=event=="QUEST_ACCEPTED" and logIndex==7 and questID==90
+end)
+dispatchQuestEvent("QUEST_ACCEPTED",7,90)
+assert(acceptedByOther and AT.char.zoneQuestOrigins[90]==1)
+dispatchQuestEvent("QUEST_TURNED_IN",90)
+assert(not AT.char.zoneQuestOrigins[90])
+end
 local color=find("Map"); assert(color)
 entries[5].level=26
 function GetQuestDifficultyColor(n) assert(n==26+math.max(0,AT.db.questHUDFontOffset or 0));return {r=1,g=.82,b=.05} end
@@ -8822,4 +8843,62 @@ for _,p in ipairs({
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
     AT.RefreshQuestHUD()
     print("PASS exact native Maury key sources and separate kill quests: "..item)
+end
+
+for _,p in ipairs({
+    {374,2875,380172,10,"Proof of Demise","Scarlet Insignia Ring",{{"Captain Melrache",1665,1739}},{"Captain Perrine","Captain Vachon","Scarlet Friar","Scarlet Missionary","Scarlet Zealot"}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native Scarlet ring source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    if not MELRACHE_RATE_DIAGNOSTIC then
+        GetLocale=function()return "enGB" end; AT.RefreshQuestHUD()
+        local british
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate.shown and candidate.npcID==1665 and candidate.dropItem==2875 then british=candidate;break end
+        end
+        assert(british,"preserve exact enGB actor and item identity")
+        GetLocale=function()return "enUS" end; AT.RefreshQuestHUD()
+    end
+    local shownRate=row.objectives[1].text:match("%((%d+)%%%)")
+    assert(shownRate==nil,"retain stock ring rate display")
+    local names=table.concat(s.GetQuestDropMobNames(item,q) or {},";")
+    for _,name in ipairs(priorNames)do assert(names:find(name,1,true),"preserve previously available target") end
+    local kill={type="monster",objectiveID=380302,objectID=1665,text="Captain Melrache slain: 0/1",finished=false}
+    local killName=s.GetQuestKillMobName(372,kill,kill.text)
+    assert(killName=="Captain Melrache","preserve the exact separate #372 kill target")
+    local outside=table.concat(s.GetQuestDropMobNames(item,372) or {},";")
+    assert(not outside:find("Captain Melrache",1,true),"do not leak exact ring item source into #372")
+    o.finished=true;AT.RefreshQuestHUD()
+    assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact native Scarlet ring source and separate Melrache kill quest: "..item)
 end

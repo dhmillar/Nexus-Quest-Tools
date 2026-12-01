@@ -985,6 +985,11 @@ local function characterAcceptances()
     if acceptedOwner~=AT.char then acceptedOwner,acceptedStarts=AT.char,{} end
     return acceptedStarts
 end
+local function acceptedEventQuestID(qid,second)
+    if not plain(second) then return end
+    local id=second==nil and qid or second
+    if positive(id) and id==floor(id) then return id end
+end
 local WATER_POUCH_REPEAT,BLACKROCK_WEEKLY=1878,96075
 function AT.IsLevelGuideActiveRepeat(id)
     -- Previous turn-ins are not the current phase of a verified repeat.
@@ -5069,8 +5074,7 @@ local function buildWindow()
             newGossipOffer=type(guid)=="string" and validName(actor) and positive(chart)
                 and {owner=AT.char,guid=guid,actor=actor,chart=chart} or nil
         elseif event=="GOSSIP_CLOSED" or event=="QUEST_FINISHED" then newGossipOffer=nil end
-        local acceptedID
-        if event=="QUEST_ACCEPTED" and plain(second) then acceptedID=second==nil and qid or second end
+        local acceptedID=event=="QUEST_ACCEPTED" and acceptedEventQuestID(qid,second)
         local batchView=w.batchView
         if batchView and not w:IsShown() then
             if event=="PLAYER_ENTERING_WORLD" then safe(batchView.ForgetClosedBagOffer,batchView)
@@ -5135,16 +5139,28 @@ local function buildWindow()
     end
     return w
 end
--- The first Guide open can happen after a real hand-in but before the
--- client publishes completion history. Witness just that native event;
--- no window, quest census or navigation work is needed at startup.
+-- Witness exact native lifecycle events between login and the first open.
+-- No window, quest census or navigation work is needed at startup.
 do
     local witness=safe(CreateFrame,"Frame")
     if witness then
-        safe(witness.RegisterEvent,witness,"QUEST_TURNED_IN")
-        safe(witness.SetScript,witness,"OnEvent",function(_,event,qid)
-            if not guide and event=="QUEST_TURNED_IN" and positive(qid) and qid==floor(qid)
-                and observedGuideCompletions() then AT.InvalidateZoneQuestProgress(qid) end
+        for _,event in ipairs({"QUEST_TURNED_IN","QUEST_ACCEPTED","QUEST_REMOVED"}) do
+            safe(witness.RegisterEvent,witness,event)
+        end
+        safe(witness.SetScript,witness,"OnEvent",function(_,event,qid,second)
+            if guide or not observedGuideCompletions() then return end
+            if event=="QUEST_ACCEPTED" then
+                local accepted=acceptedEventQuestID(qid,second)
+                if accepted then characterAcceptances()[accepted]=true end
+            elseif positive(qid) and qid==floor(qid) then
+                if event=="QUEST_REMOVED" then characterAcceptances()[qid]=false
+                elseif event=="QUEST_TURNED_IN" then
+                    local accepted=characterAcceptances()
+                    if qid==WATER_POUCH_REPEAT or qid==BLACKROCK_WEEKLY then accepted[qid]=false
+                    else accepted[qid]=nil end
+                    AT.InvalidateZoneQuestProgress(qid)
+                end
+            end
         end)
     end
 end
