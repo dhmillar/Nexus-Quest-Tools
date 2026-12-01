@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.722 - 2026-12-01
+
+- Keep Vek'zol in Journey after accepting it in Orgrimmar, resuming only when WoW confirms the active Heart objective in the Blasted Lands.
+- Shorten 11 verified Tanaris map-pin walks by 136 to 162 yards each and correct two wrong Wastewander Justice objective destinations.
+- Show the Shadra'Alor altar step beside the unfinished venom objective while carrying the exact quest parchment.
+
 ## 1.5.721 - 2026-12-01
 
 - Keep Summoning Shadra in Journey after travel, resuming only at a verified active Hinterlands objective.

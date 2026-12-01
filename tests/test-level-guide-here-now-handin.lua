@@ -623,3 +623,55 @@ do
  checkPlan(plan,originalPin)
  print("PASS exact Gadrin acceptance follows only the verified incomplete Shadra objective across charts, retaining the saved plan and waypoint")
 end
+
+-- #91548 Vek'zol requires the Heart in the Blasted Lands, not where Zevrost offers the quest.
+do
+ AT.ToggleLevelGuide();AT.char={}
+ local VEKZOL,PRIOR,ORGRIMMAR,BLASTED=91548,91547,1454,1419
+ guid,map,level="Player-123-7221",ORGRIMMAR,50
+ maps[ORGRIMMAR]={name="Orgrimmar",mapType=3};maps[BLASTED]={name="Blasted Lands",mapType=3}
+ UnitFactionGroup=function()return "Horde" end
+ UnitRace=function()return "Scourge","Scourge",5 end
+ UnitClass=function()return "Warlock","WARLOCK",9 end
+ local done=false
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=VEKZOL and (q~=PRIOR or done) end
+ C_QuestLog.GetAllCompletedQuestIDs=function()return done and {PRIOR} or {} end
+ local point=false
+ C_QuestLog.GetQuestUiMapID=function(q)if q==VEKZOL then return BLASTED elseif q==PRIOR then return ORGRIMMAR end end
+ C_QuestLog.GetNextWaypointForMap=function(q,m)
+  if q==VEKZOL and m==BLASTED and point then return .395,.338 end
+ end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ C_QuestLog.ReadyForTurnIn=function(q)return q==PRIOR and not done end
+ local keep={uiMapID=ORGRIMMAR,position={GetXY=function()return .31,.55 end}}
+ pin,native=keep,manual;held,offers,objectives={real(PRIOR,1)},{},{}
+ local existing=assert(AT.GuidedBatchModel.Create(guid,"vekzol-saved",ORGRIMMAR,{PRIOR},false,"balanced"))
+ AT.char.levelGuideBatchPilotRecords={[guid]=assert(AT.GuidedBatchModel.Save(existing))}
+ activeOffer,activeNPC,dialog=false,nil,nil
+ open()
+ if j.resume:IsShown() then button(j.resume) end
+ local plan=saved()
+ held={};done=true;event("QUEST_TURNED_IN",PRIOR)
+ activeOffer,activeNPC,dialog=true,VEKZOL,"Zevrost";event("GOSSIP_SHOW")
+ assert(j.nextQuest==VEKZOL and j.nextStatus=="pick_up" and j.nextRecord.journeyLiveOfferActor=="Zevrost","verified Zevrost offer is missing")
+ held={real(VEKZOL,false)}
+ objectives[VEKZOL]={{type="item",itemID=246780,numRequired=1,numFulfilled=0,finished=false,text="Heart of Vek'zol: 0/1"}}
+ activeOffer=false;event("QUEST_ACCEPTED",VEKZOL)
+ map=1432;event("ZONE_CHANGED_NEW_AREA")
+ assert(not j.localHeldPreview,"unrelated transit chart must not adopt Vek'zol")
+ map=BLASTED;event("ZONE_CHANGED_NEW_AREA")
+ assert(not j.localHeldPreview,"the named zone alone does not prove the Vek'zol objective")
+ point=true;objectives[VEKZOL][1].itemID=246770;event("QUEST_LOG_UPDATE")
+ assert(not j.localHeldPreview,"the precursor Tome is not the required Heart")
+ objectives[VEKZOL][1].itemID=246780;event("QUEST_LOG_UPDATE")
+ assert(j.localHeldPreview and j.nextQuest==VEKZOL and j.nextStatus=="objectives","verified accepted Vek'zol did not resume at the live Heart objective")
+ assert(action():find("Heart of Vek'zol",1,true) and j.mapNext:IsShown() and not j.trackNext:IsShown())
+ openToMap=nil;button(j.mapNext);assert(openToMap==BLASTED)
+ checkPlan(plan,keep)
+ local priorGUID=guid;guid="Player-123-7222";event("PLAYER_ENTERING_WORLD")
+ assert(not j.localHeldPreview,"a different character inherited the off-plan Vek'zol continuation")
+ guid=priorGUID;event("PLAYER_ENTERING_WORLD")
+ assert(not j.localHeldPreview and saved()==plan and pin==keep and writes==0)
+ print("PASS exact Zevrost acceptance follows only the verified incomplete Heart objective and never another character")
+end
+

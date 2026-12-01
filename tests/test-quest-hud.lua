@@ -7592,3 +7592,56 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Kalimdor Kocktail ingredient sources and earlier targets: "..item)
 end
+
+do
+    local q,parchment,venom,oid=2937,9323,9324,382148
+    local title,token="Summoning Shadra","item:9323"
+    local oldEntries,oldMap=entries,map
+    local oldCount,oldInfo,oldOn,oldIndex=C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.IsOnQuest,C_QuestLog.GetLogIndexForQuestID
+    local oldWP,oldObjectives,oldSpecial=C_QuestLog.GetNextWaypoint,C_QuestLog.GetQuestObjectives,GetQuestLogSpecialItemInfo
+    local oldItem,oldBags,oldReady,oldInstance,locale=C_Item,C_Container,AT.IsQuestReadyForTurnIn,IsInInstance,GetLocale
+    local keys={"SetRankQuestItemTargets","ForeverProvidedQuestUses","GetQuestLootPreparationHint","GetQuestDropMobNames","GetQuestMobDisplayID","SetQuestMobTarget"}
+    local save,db={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    for _,k in ipairs(keys)do save[k],AT[k]=AT[k],db[k] end
+    GetLocale=function()return "enUS" end
+    local held,verified,selected=true
+    local objective={type="item",itemID=venom,objectiveID=oid,text="Shadra's Venom: 0/1",finished=false}
+    entries={{isHeader=true,title=names[1]},{questID=q,title=title}}
+    map=1;IsInInstance=function()return false,"none" end
+    C_QuestLog.GetNumQuestLogEntries=function()return #entries end
+    C_QuestLog.GetInfo=function(i)return entries[i] end
+    C_QuestLog.IsOnQuest=function(id)return id==q end
+    C_QuestLog.GetLogIndexForQuestID=function(id)if id==q then return 2 end end
+    C_QuestLog.GetNextWaypoint=function(id)if id==q then return 1,.5,.5 end end
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {objective} end end
+    AT.IsQuestReadyForTurnIn=function()return false end
+    GetQuestLogSpecialItemInfo=function()end
+    C_Container=nil
+    C_Item={GetItemIconByID=function(i)if i==parchment then return 134939 end end,
+        GetItemCount=function(i)return i==parchment and held and 1 or 0 end,
+        GetItemSpell=function(i)if i==parchment then return "Summon Shadra",11548 end end}
+    AT.SetRankQuestItemTargets=function(rows,scroll,check)if rows then verified=check(q,2,token) end end
+    AT.SetQuestMobTarget=function(name)selected=name;return true end
+    AT.BrowseQuestHUD(nil);AT.RefreshQuestHUD()
+    local row=assert(find(title))
+    assert(row.item.shown and row.item.link==token and verified==token,"preserve confirmed clickable parchment")
+    local function hasHint()
+        return row.objectives[1].text:find("Read the parchment at the altar of Shadra'Alor to summon Shadra",1,true)
+    end
+    local icon=row.objectiveMobIcons[1]
+    assert(icon and icon.shown and icon.npcID==2707 and icon.displayID==7536 and icon.dropItem==venom,"preserve existing exact Shadra portrait")
+    icon.scripts.OnClick(icon,"LeftButton");assert(selected=="Shadra","preserve exact Shadra macro")
+    assert(hasHint(),"Missing exact Shadra altar preparation on the venom objective")
+    held=false;AT.RefreshQuestHUD();assert(not hasHint() and not row.item.shown and not verified,"no suggestion or click when parchment is missing")
+    held=true;objective.objectiveID=oid+1;AT.RefreshQuestHUD();assert(not hasHint(),"reject contradictory native objective")
+    objective.objectiveID=oid;objective.finished=true;AT.RefreshQuestHUD();assert(not hasHint(),"no preparation on completed objectives")
+    objective.finished=false;GetLocale=function()return "deDE" end;AT.RefreshQuestHUD();assert(not hasHint(),"do not inject unlocalized preparation")
+    entries,map=oldEntries,oldMap
+    C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.IsOnQuest,C_QuestLog.GetLogIndexForQuestID=oldCount,oldInfo,oldOn,oldIndex
+    C_QuestLog.GetNextWaypoint,C_QuestLog.GetQuestObjectives,GetQuestLogSpecialItemInfo=oldWP,oldObjectives,oldSpecial
+    C_Item,C_Container,AT.IsQuestReadyForTurnIn,IsInInstance,GetLocale=oldItem,oldBags,oldReady,oldInstance,locale
+    for _,k in ipairs(keys)do AT[k]=save[k] end
+    AT.RefreshQuestHUD()
+    print("PASS exact Shadra summoning preparation, held parchment and combat portrait, identity/completion guards")
+end

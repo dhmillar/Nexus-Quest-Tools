@@ -1963,7 +1963,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
                 if vendor then addObjectiveWithNPC(label,vendor,npc,display,item,done)
                 elseif captureNames then
-                    local prep=call(AT.GetQuestLootPreparationHint,row.id,item)
+                    local prep=call(AT.GetQuestLootPreparationHint,row.id,item,o)
                     if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end
                     addObjectiveWithMobs(bullet..label,captureNames,false,nil,captureIDs)
                 elseif combatNames then
@@ -1978,7 +1978,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 elseif kill then addObjectiveWithMobs(bullet..label,{kill},done,nil,killNpc)
                 elseif acquisition then add(bullet..label.."  |cff9bd6d4"..acquisition.."|r",0)
                 elseif names and #names>0 then
-                    local prep=not done and call(AT.GetQuestLootPreparationHint,row.id,item)
+                    local prep=not done and call(AT.GetQuestLootPreparationHint,row.id,item,o)
                     if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end
                     -- A sourced collection can have both a clickable creature and a real world object.
                     local object=not done and call(AT.GetQuestLootObjectName,row.id,item)

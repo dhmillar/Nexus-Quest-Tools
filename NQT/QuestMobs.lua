@@ -5,6 +5,11 @@ end
 local function pos(value)
     return public(value,"number") and value>0 and value%1==0
 end
+local function value(fn,...)
+    if type(fn)~="function" then return end
+    local ok,v=pcall(fn,...)
+    if ok and (not issecretvalue or not issecretvalue(v)) then return v end
+end
 local function english()
     local locale=GetLocale and GetLocale();return locale=="enUS" or locale=="enGB"
 end
@@ -117,7 +122,24 @@ local function nearbyObservedVendor(qid,item)
     end
 end
 local missingVendorComponents
-function AT.GetQuestLootPreparationHint(qid,item)
+function AT.GetQuestLootPreparationHint(qid,item,objective)
+    -- 71139: parchment #9323 / spell #11548 summons Shadra; it does not award venom.
+    if english() and qid==2937 and item==9324 and public(objective,"table")
+        and public(objective.type,"string") and objective.type=="item"
+        and public(objective.finished,"boolean") and not objective.finished then
+        for _,key in ipairs({"objectiveID","objectiveId"}) do
+            local id=objective[key]
+            if not public(id,"nil") and (not pos(id) or id~=382148) then return end
+        end
+        for _,key in ipairs({"itemID","itemId","objectID","objectId"}) do
+            local id=objective[key]
+            if not public(id,"nil") and (not pos(id) or id~=9324) then return end
+        end
+        local count=C_Item and C_Item.GetItemCount or GetItemCount
+        if pos(value(count,9323,false,false)) then
+            return "Read the parchment at the altar of Shadra'Alor to summon Shadra"
+        end
+    end
     -- Separate the required summoning step from Kragaru’s existing corpse source.
     -- https://www.wowhead.com/forever/quest=6027/book-of-the-ancients
     if english() and qid==6027 and item==15803 then
@@ -315,11 +337,6 @@ function AT.GetQuestObjectiveVendor(qid,item)
 end
 -- The live merchant inventory is stronger evidence than an incomplete vendor
 -- database. Intersect stock with unfinished objectives by exact item ID.
-local function value(fn,...)
-    if type(fn)~="function" then return end
-    local ok,v=pcall(fn,...)
-    if ok and (not issecretvalue or not issecretvalue(v)) then return v end
-end
 missingVendorComponents=function(qid,objectives)
     local r=questVendorComponents[qid]
     local q=C_QuestLog

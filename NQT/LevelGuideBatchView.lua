@@ -506,6 +506,18 @@ local function model()
     end
     return m
 end
+-- Only independently corroborated exact quest transitions are eligible.
+-- These are chart/identity checks, not map pins, route endpoints or offers.
+local acceptedObjectiveTransitions={
+    [2937]={from=1411,actor="Master Gadrin",to=1425,faction="Horde",item=9324,label="Shadra's Venom"},
+    [91548]={from=1454,actor="Zevrost",to=1419,faction="Horde",class="WARLOCK",item=246780,label="Heart of Vek'zol"},
+}
+local function transitionMatchesCharacter(spec)
+    if read(UnitFactionGroup,"player")~=spec.faction then return false end
+    if not spec.class then return true end
+    local _,class=read(UnitClass,"player")
+    return class==spec.class
+end
 function AT.CreateLevelGuideBatchView(w,canvas,theme)
     if not model() then return end
     local frame=CreateFrame("Frame",nil,canvas)
@@ -733,12 +745,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         elseif w:IsShown() and frame:IsShown() and frame.localOfferPreview
             and (not frame.areaPicker or not frame.areaPicker:IsShown()) and frame.nextQuest==qid and current and current.active and characterKey()==owner then
             acceptedLocal={id=qid,map=frame.localOfferPreview,batch=current.record.batch}
-            -- The exact Gadrin offer starts in Durotar but sends us to a
-            -- different outdoor objective. Never generalize from a title.
-            if qid==2937 and frame.localOfferPreview==1411 and frame.localOfferKind=="npc"
-                and frame.nextRecord and frame.nextRecord.journeyLiveOfferActor=="Master Gadrin"
-                and read(UnitFactionGroup,"player")=="Horde" then
-                acceptedLocal.objectiveMap=1425
+            local spec=acceptedObjectiveTransitions[qid]
+            if spec and frame.localOfferPreview==spec.from and frame.localOfferKind=="npc"
+                and frame.nextRecord and frame.nextRecord.journeyLiveOfferActor==spec.actor
+                and transitionMatchesCharacter(spec) then
+                acceptedLocal.objectiveMap=spec.to
             end
         elseif pending and current and current.active and read(liveMap)==pending.map
             and characterKey()==pending.owner and AT.char==pending.character and current.record==pending.record
@@ -811,9 +822,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or current.record.skipped[a.id] then return end
         return a,by[a.id]
     end
-    local function shadraObjectiveHere(a,map)
-        if a.id~=2937 or a.objectiveMap~=map or read(IsInInstance)~=false
-            or read(UnitFactionGroup,"player")~="Horde" then return false end
+    local function acceptedObjectiveHere(a,map)
+        local spec=acceptedObjectiveTransitions[a.id]
+        if not spec or a.objectiveMap~=map or spec.to~=map or read(IsInInstance)~=false
+            or not transitionMatchesCharacter(spec) then return false end
         local Q=C_QuestLog
         if read(Q and Q.IsOnQuest,a.id)~=true
             or read(Q and Q.GetQuestUiMapID,a.id,false)~=map then return false end
@@ -826,12 +838,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or not ordinary(o.numRequired) or not ordinary(o.numFulfilled) or not ordinary(o.finished)
             or o.numRequired~=1 or o.numFulfilled~=0 or o.finished~=false then return false end
         if o.itemID~=nil or o.itemId~=nil then
-            return (o.itemID==nil or o.itemID==9324) and (o.itemId==nil or o.itemId==9324)
-                and (o.itemID==9324 or o.itemId==9324)
+            return (o.itemID==nil or o.itemID==spec.item) and (o.itemId==nil or o.itemId==spec.item)
+                and (o.itemID==spec.item or o.itemId==spec.item)
         end
-        local item=read(C_Item and C_Item.GetItemNameByID,9324)
+        local item=read(C_Item and C_Item.GetItemNameByID,spec.item)
         local locale=read(GetLocale)
-        if not safeTitle(item) and (locale=="enUS" or locale=="enGB") then item="Shadra's Venom" end
+        if not safeTitle(item) and (locale=="enUS" or locale=="enGB") then item=spec.label end
         local line=safeTitle(o.text)
         local name,n,d
         if line then name,n,d=line:match("^(.+):%s*(%d+)%s*/%s*(%d+)$") end
@@ -840,7 +852,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local function localAcceptedStep(map,by,snap)
         local a,source=scopedAcceptance(map,by,snap)
         local q=source and source.q
-        if not (a and source and source.localAction and (map==a.map or shadraObjectiveHere(a,map)) and q.confirmed and q.held and q.status=="In log") then return end
+        if not (a and source and source.localAction and (map==a.map or acceptedObjectiveHere(a,map)) and q.confirmed and q.held and q.status=="In log") then return end
         local observed=facts(a.id,source,w.result,false)
         if observed.held==true and observed.ready==false and observed.turnedIn==false and observed.eligible~=false then
             a.turnInMap=nil
