@@ -1083,6 +1083,44 @@ end
 
 
 do
+    local old,orig,locale=entries[5],C_QuestLog.GetQuestObjectives,GetLocale
+    local previous=AT.GetQuestObjectiveAcquisitionHint
+    local data={}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",data) end
+    AT.GetQuestObjectiveAcquisitionHint=data.GetQuestObjectiveAcquisitionHint
+    GetLocale=function()return "enUS" end
+    for _,f in ipairs({
+        {93830,"Water of Hyjal",467551,263030,"Waterskin filled","Fill Fennar's supplied waterskin at the pond outside the Deadwood Furbolg den",263029},
+        {95293,"Smuggler's Special",470286,268824,"Friz's Package delivered","Deliver The Friz Special to Captain Bentcoin in Eastwind Shore",268824},
+    }) do
+        local q,title,record,result,caption,detail,reagent=unpack(f)
+        local prior=dest[q]
+        entries[5],dest[q]={questID=q,title=title},1
+        local objective={type="item",text=caption..": 0/1"}
+        C_QuestLog.GetQuestObjectives=function(id) if id==q then return {objective} end;return orig(id) end
+        AT.RefreshQuestHUD()
+        local row=assert(find(title))
+        assert(row.objectives[1].text:find(detail,1,true),"missing supplied-step hint "..q)
+        assert(not row.objectives[1].text:find("%%") and (not row.objectiveMobHits[1] or not row.objectiveMobHits[1].shown))
+        objective.objectiveID,objective.objectId=record,result
+        local hint,item=data.GetQuestObjectiveAcquisitionHint(q,result,objective)
+        assert(hint==detail and item==reagent)
+        objective.objectId=result+1
+        assert(not data.GetQuestObjectiveAcquisitionHint(q,result,objective))
+        objective.objectId=nil;objective.numRequired=2
+        assert(not data.GetQuestObjectiveAcquisitionHint(q,result,objective))
+        objective.numRequired=nil;objective.finished=true
+        AT.RefreshQuestHUD()
+        assert(not row.objectives[1].text:find(detail,1,true))
+        dest[q]=prior
+    end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale=old,orig,locale
+    AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.RefreshQuestHUD()
+    print("PASS exact supplied waterskin and package workflows in cold Rank Quest without fake corpse targets")
+end
+
+do
     local q,item=592,3913
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
     local previous=AT.GetQuestObjectiveAcquisitionHint

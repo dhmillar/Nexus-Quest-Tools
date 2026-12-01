@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.651 - 2026-12-01
+
+- Rank Quest now tells you where to fill Fennar's waterskin in Water of Hyjal and whom to deliver the package to in Smuggler's Special. It shows both hints before item names load and removes them when the objectives are done.
+
 ## 1.5.650 - 2026-12-01
 
 - Journey refreshes its nearest verified hand-in when you cross a subzone or go indoors, without changing your saved plan or map pin.

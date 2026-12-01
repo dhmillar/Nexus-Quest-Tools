@@ -126,8 +126,29 @@ function AT.GetQuestLootPreparationHint(qid,item)
         return "Equip an Argent Dawn Commission before looting"
     end
 end
+-- Exact supplied workflows in the observed Forever 71139 quest records.
+local suppliedWorkflows={
+    [93830]={467551,263030,"waterskin filled","Fill Fennar's supplied waterskin at the pond outside the Deadwood Furbolg den",263029},
+    [95293]={470286,268824,"friz's package delivered","Deliver The Friz Special to Captain Bentcoin in Eastwind Shore",268824},
+}
+local function scopedSuppliedStep(qid,item,o)
+    local row=pos(qid) and suppliedWorkflows[qid]
+    if not row or not public(o,"table") or not public(o.type,"string") or o.type~="item"
+        or not public(o.text,"string") or cleanObjective(o.text)~=row[3] then return end
+    if (issecretvalue and issecretvalue(item)) or (item~=nil and item~=row[2]) then return end
+    for _,k in ipairs({"objectiveID","objectiveId","itemID","itemId","objectID","objectId","numRequired"}) do
+        local v=o[k]
+        local expected=k=="numRequired" and 1 or (k=="objectiveID" or k=="objectiveId") and row[1] or row[2]
+        if (issecretvalue and issecretvalue(v)) or (v~=nil and v~=expected) then return end
+    end
+    local count=tonumber(o.text:match("%d+%s*/%s*(%d+)"))
+    if count and count~=1 then return end
+    if not (count or o.numRequired or o.objectiveID or o.objectiveId) then return end
+    return row[4],row[5]
+end
 -- Forever 71139 quest 96873 explicitly names the disenchant reagent and result.
 function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
+    if english() and pos(qid) and suppliedWorkflows[qid] then return scopedSuppliedStep(qid,item,objective) end
     if english() and qid==96873 and item==247884 then
         return "Disenchant Hexed Pendant",275724
     elseif english() and qid==92743 and item==254392 then
