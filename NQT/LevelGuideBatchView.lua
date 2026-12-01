@@ -801,7 +801,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local q=source and source.q
         if not (q and q.confirmed and q.held and q.status=="Turn in" and not q.waitingForWool and source.place.kind=="zone") then return end
         local observed=facts(qid,source,w.result,false)
-        if observed.held~=true or observed.ready~=true or observed.turnedIn~=false or observed.eligible==false then return end
+        if observed.held~=true or observed.ready~=true or observed.turnedIn==true or observed.eligible==false then return end
+        if observed.turnedIn==nil then
+            -- Cold completion history is not negative evidence. Trust this
+            -- hand-in only with independent exact live non-repeat/ready proof.
+            local Q=C_QuestLog
+            if not w.result or w.result.historyLoaded or w.result.pendingAccepted and w.result.pendingAccepted[qid]
+                or read(Q and Q.IsRepeatableQuest,qid)~=false then return end
+            local ready=read(Q and Q.ReadyForTurnIn,qid)
+            if ready~=true and ready~=1 then return end
+            local index=read(Q and Q.GetLogIndexForQuestID,qid)
+            local row=id(index) and read(Q and Q.GetInfo,index)
+            if type(row)~="table" or not id(row.questID) or row.questID~=qid then return end
+        end
         local target,actor,x,y=read(AT.GetLevelGuideReadyHandoff,q,map,w.result)
         local info=id(target) and read(C_Map and C_Map.GetMapInfo,target)
         local area=type(info)=="table" and safeTitle(info.name)

@@ -533,3 +533,42 @@ do
  assert(pin==kept and writes==0)
  print("PASS local turn-in proximity breaks equal XP order without fabricating a route or changing the verified reward")
 end
+-- Native quest history may still be loading at login. This is a genuinely
+-- held non-repeatable, verified ready quest, not an inferred past completion.
+do
+ AT.ToggleLevelGuide();AT.char={}
+ guid,map,level="Player-123-6872",1453,44
+ activeOffer,activeNPC,dialog=false,nil,nil
+ C_QuestLog.GetAllCompletedQuestIDs=function()end
+ GetQuestsCompleted=nil
+ IsQuestFlaggedCompleted=nil
+ C_QuestLog.IsQuestFlaggedCompleted=function()end
+ C_QuestLog.IsRepeatableQuest=function(q)if q==SONG then return false end end
+ held={real(SONG,1)}
+ local handIn=assert(AT.ForeverSupplementalTurnInReferences[SONG][1])
+ setReady(SONG,1453,handIn);questMaps[SONG]=1453
+ local previous=assert(AT.GuidedBatchModel.Create(guid,"Stormwind",map,{OLD},false,"balanced"))
+ AT.char.levelGuideBatchPilotRecords={[guid]=assert(AT.GuidedBatchModel.Save(previous))}
+ local kept=pin
+ open();flush();button(j.resume)
+ local plan=saved()
+ verifyCandidate(SONG,1453,"Brohann Caskbelly")
+ assert(not w.result.historyLoaded and w.result.completed[SONG]==nil)
+ assert(j.heldHandoff and j.heldHandoff.quest.id==SONG and j.mapNext:IsShown(),
+  "cold completion history hid the exact native ready Stormwind hand-in from the saved Journey")
+ readOnlyMap(1453);checkPlan(plan,kept)
+ C_QuestLog.IsRepeatableQuest=function()return true end;event("QUEST_LOG_UPDATE")
+ assert(not j.heldHandoff,"unknown history must not shortcut repeatable hand-ins")
+ C_QuestLog.IsRepeatableQuest=function()return false end
+ readyIds[SONG]=false;event("QUEST_LOG_UPDATE")
+ assert(not j.heldHandoff,"an old row marker cannot replace positive native readiness during cold history")
+ readyIds[SONG]=true;event("QUEST_LOG_UPDATE")
+ assert(j.heldHandoff and j.heldHandoff.quest.id==SONG)
+ C_QuestLog.IsQuestFlaggedCompleted=function()return false end;event("QUEST_LOG_UPDATE")
+ assert(j.heldHandoff and j.heldHandoff.quest.id==SONG)
+ -- The explicit event wins even if the native ready row has not cleared.
+ event("QUEST_TURNED_IN",SONG)
+ assert(not j.heldHandoff and not j.mapNext:IsShown())
+ checkPlan(plan,kept)
+ print("PASS verified Stormwind hand-in survives cold history, not repeatable/stale ready or confirmed turn-in")
+end

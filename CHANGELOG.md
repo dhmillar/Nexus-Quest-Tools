@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.696 - 2026-12-01
+
+- Keep a verified ready turn-in visible in Journey while completion history loads, without surfacing stale or repeatable quests.
+- Restore two authenticated Glittering Sunstone routes for Bloodfury Trinkets in Stonetalon.
+- Add five native mob portraits and macro targets for Shroud of the Winter Wilds, separated by ingredient.
+
 ## 1.5.695 - 2026-12-01
 
 - Show verified turn-ins that can free a slot when a saved Journey is blocked by a full or unreadable quest log.

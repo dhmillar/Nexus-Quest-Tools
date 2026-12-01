@@ -1,0 +1,4 @@
+# Cold history, Stonetalon and Winterspring native coverage
+Journey requires a fresh native exact row, direct ready status and explicit non-repeatability to display an exact recipient while historical data is unresolved. Completion, hidden, pending, and malformed evidence stay blocked. An explicit Map click rechecks the live phase, and read-only inspection does not alter the saved plan or map pin.
+Bloodfury Trinkets (#86576) now routes from a live Maggran Earthbinder approach to both verified Glittering Sunstone objectives; existing paths and Mor'rogal returns are unchanged. Route proof includes both renderers and isolation from manual pins.
+The native Shroud of the Winter Wilds quest (#92859) has three chimaera and two owl sources linked exactly to their separate ingredients, with native display IDs and no inferred rates.
