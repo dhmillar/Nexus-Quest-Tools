@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.808 - 2026-12-01
+
+- Add two verified Horde turn-in routes to Cook Torka in Durotar.
+- Restore four verified source links across Arathi, Felwood, and Winterspring.
+
 ## 1.5.807 - 2026-12-01
 
 - Add a verified manual map-pin walk from the Ruins of Aboraz to the Booty Bay outskirts.
