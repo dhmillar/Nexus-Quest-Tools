@@ -587,17 +587,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local acceptedLocal,openedOffer,closedBagOffer
     local dungeon=false
     local storeName="levelGuideBatchPilotRecords"
-    local preferenceName="levelGuideJourneyDungeonPreferences"
-    local function dungeonPreference(key,value)
+    local function previewPreference(key,name,value,valid)
         local character=AT.char
         if type(character)~="table" or not key or characterKey()~=key then return end
-        local prefs=character[preferenceName]
-        if prefs==nil and type(value)=="boolean" then
-            prefs={};character[preferenceName]=prefs
-        end
+        local prefs=character[name]
+        if prefs==nil and valid(value) then prefs={};character[name]=prefs end
         if type(prefs)~="table" then return end
-        if type(value)=="boolean" then prefs[key]=value end
-        if type(prefs[key])=="boolean" then return prefs[key] end
+        if valid(value) then prefs[key]=value end
+        if valid(prefs[key]) then return prefs[key] end
+    end
+    local function isBool(v) return type(v)=="boolean" end
+    local function isStrategy(v) return v=="balanced" or v=="quick" or v=="experience" end
+    local function dungeonPreference(key,value)
+        return previewPreference(key,"levelGuideJourneyDungeonPreferences",value,isBool)
+    end
+    local function strategyPreference(key,value)
+        return previewPreference(key,"levelGuideJourneyStrategyPreferences",value,isStrategy)
     end
     local function records()
         local character=AT.char
@@ -617,7 +622,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not m then return end
         if not key then
             current,owner,offset,notice,dungeon,acceptedLocal,openedOffer,closedBagOffer=nil,nil,1,nil,false,nil,nil,nil
-            if not w.journeyStrategy then w.journeyStrategy="balanced" end
+            w.journeyStrategy="balanced"
             return m,"local-preview",false
         end
         if owner~=key then
@@ -625,14 +630,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local c,all=records()
             local saved=all and all[key]
             if c and saved then current=read(m.Restore,key,saved); if not current then notice="Saved plan could not be verified." end end
-            local preference=dungeonPreference(key)
+            local preference,strategy=dungeonPreference(key),strategyPreference(key)
             if current then
                 dungeon=current.record.dungeons==true
                 -- Preserve a legacy plan choice without creating a plan or
                 -- overriding an independently saved preview preference.
                 if preference==nil then dungeonPreference(key,dungeon) end
-            else dungeon=preference==true end
-            w.journeyStrategy=current and current.record.strategy or "balanced"
+                w.journeyStrategy=current.record.strategy or "balanced"
+                if strategy==nil then strategyPreference(key,w.journeyStrategy) end
+            else
+                dungeon,w.journeyStrategy=preference==true,strategy or "balanced"
+            end
         end
         return m,key,true
     end
@@ -1265,6 +1273,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             current=updated
         end
+        if canSave then strategyPreference(key,nextStrategy) end
         w.journeyStrategy,offset,notice=nextStrategy,1,nil
         refreshEvidence()
         frame:Update()

@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.746 - 2026-12-01
+
+- Remember Balanced, Quick, or XP per character before building a Journey.
+- Restore 15 verified Alliance walking directions toward Freshwater Fiends and their matching map-pin routes.
+- Add the missing Kobold Geomancer portrait and target to both Gold Dust Exchange and Kobold Candles.
+
 ## 1.5.745 - 2026-12-01
 
 - Remember the Dungeons preview setting per character even before building a Journey.

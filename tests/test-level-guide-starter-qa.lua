@@ -173,6 +173,46 @@ objectives[LOOT]={{type="item",itemID=4862,numRequired=10,numFulfilled=9,finishe
 event("QUEST_LOG_UPDATE")
 assert(f.nextQuest==KILL and f.strategy.caption:GetText()=="Plan: Balanced")
 assert(row(LOOT).record.work<row(KILL).record.work and row(LOOT).record.exactXP>row(KILL).record.exactXP)
+
+-- The standalone course must resume the chosen real next action without
+-- creating a Journey or taking ownership of navigation.
+do
+ local function reloadPreview()
+  AT.ToggleLevelGuide()
+  assert(loadfile("NQT/LevelGuide.lua"))("NQT",AT)
+  AT.ToggleLevelGuide();w=assert(env.NQTLevelGuide);f=w.batchView;p=f.areaPicker
+ end
+ local owner=UnitGUID
+ local player=owner("player")
+ local untouched=writes
+ click(f.dungeon)
+ click(f.strategy)
+ assert(f.strategy.caption:GetText()=="Plan: Quick" and f.nextQuest==LOOT and not AT.char.levelGuideBatchPilotRecords)
+ reloadPreview()
+ assert(f.strategy.caption:GetText()=="Plan: Quick" and f.nextQuest==LOOT and not AT.char.levelGuideBatchPilotRecords,
+  "explicit preview strategy reset after reload and switched the real Durotar next action")
+ assert(f.dungeon.caption:GetText()=="Dungeons: on")
+ click(f.strategy);reloadPreview()
+ assert(f.strategy.caption:GetText()=="Plan: XP" and f.nextQuest==LOOT and not AT.char.levelGuideBatchPilotRecords)
+ UnitGUID=function()return "Player-51-7462" end
+ reloadPreview()
+ assert(f.strategy.caption:GetText()=="Plan: Balanced" and f.nextQuest==KILL and f.dungeon.caption:GetText()=="Dungeons: off")
+ UnitGUID=owner
+ reloadPreview()
+ assert(f.strategy.caption:GetText()=="Plan: XP" and f.nextQuest==LOOT and f.dungeon.caption:GetText()=="Dungeons: on")
+ local old=assert(AT.GuidedBatchModel.Create(player,"legacy-course",1411,{KILL,LOOT},false,"balanced"))
+ AT.char.levelGuideBatchPilotRecords={[player]=assert(AT.GuidedBatchModel.Save(old))}
+ reloadPreview()
+ assert(f.strategy.caption:GetText()=="Plan: Balanced" and f.resume:IsShown() and not f.nextQuest
+  and f.dungeon.caption:GetText()=="Dungeons: off","a new preview preference must not override a saved course")
+ assert(AT.char.levelGuideBatchPilotRecords[player].strategy=="balanced")
+ click(f.finish);reloadPreview()
+ assert(f.strategy.caption:GetText()=="Plan: XP" and f.nextQuest==LOOT
+  and not AT.char.levelGuideBatchPilotRecords[player] and not AT.GetLevelGuideRoutePoint() and writes==untouched)
+ click(f.strategy);click(f.dungeon);reloadPreview()
+ assert(f.strategy.caption:GetText()=="Plan: Balanced" and f.nextQuest==KILL and f.dungeon.caption:GetText()=="Dungeons: off")
+end
+
 click(f.start)
 click(f.strategy);local quick=f.nextQuest
 click(f.strategy);local xp=f.nextQuest

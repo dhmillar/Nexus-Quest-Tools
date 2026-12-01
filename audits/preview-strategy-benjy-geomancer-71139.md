@@ -1,0 +1,4 @@
+# Journey preview strategy, Freshwater Fiends, and Jasperlode sources
+Preserve explicit strategy across pre-Build reload independently of Dungeons, current character only. Actual Durotar Quick keeps nearly completed #789 selected. Keep legacy saved Journey strategy, do not create or resume a plan or alter navigation.
+Fifteen signed Eastern Kingdoms Riverglades 2548 Alliance outward directions for current #94614 confirmed by native typed objective and Benjy Wheeler #258317. Both maps, real user pin and quest mode, 251.39–310.15 yards. Fifteen established outgoing and fifteen returns untouched. Other Riverglades chart protected; no ambiguous Hinterlands or other cohort routes added.
+Gold Dust Exchange #47 and Kobold Candles #60 get native model #163 of exact Kobold Geomancer #476 on each independently authenticated objective item only. Existing actors, native rates and independent #91723 already-working kill unchanged.
