@@ -1,7 +1,7 @@
 local _, AT = ...
 local panel, minimapButton, checks, status, targetStatus, primaryChoice, markerStatus
 local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton
-local homeTabButton,homeCategoryButton,companionStatus
+local homeTabButton,homeCategoryButton,companionStatus,ammoPreviewButton
 local finderTabs={{"browser","Group Browser"},{"listing","Create Listing"},{"who","Who List"}}
 local finderCategories={{"dungeons","Dungeons"},{"quests","Quests & Zones"},{"battlegrounds","Battlegrounds"},{"custom","Custom"}}
 local function finderChoice(choices,key)
@@ -45,6 +45,9 @@ local function refreshPanel()
         deadzonePreviewButton:SetText(preview and "Done Moving" or "Preview / Move")
         deadzonePreviewHint:SetShown(preview == true)
     end
+    if ammoPreviewButton then
+        ammoPreviewButton:SetText(AT.HunterAmmo and AT.HunterAmmo.IsPreview() and "Done Moving" or "Preview / Move")
+    end
     if buffPreviewButton then
         buffPreviewButton:SetText(AT.IsSmartBuffPreview and AT.IsSmartBuffPreview() and "Done Moving" or "Preview / Move")
     end
@@ -71,6 +74,8 @@ local function refreshPanel()
     end
 end
 
+AT.OnHunterAmmoPreviewChanged=refreshPanel
+
 local function updateState()
     if AT.RefreshSmartTargetButton then AT.RefreshSmartTargetButton() end
     if AT.RefreshSmartTargetBarKeys then AT.RefreshSmartTargetBarKeys() end
@@ -83,6 +88,8 @@ local function updateState()
     if AT.RefreshDungeonPosition then AT.RefreshDungeonPosition() end
     if AT.RefreshDungeonFinderTools then AT.RefreshDungeonFinderTools() end
     if AT.RefreshHunterDeadzone then AT.RefreshHunterDeadzone() end
+    if AT.HunterAmmo then AT.HunterAmmo.Refresh() end
+    if AT.RefreshHunterAmmoVendor then AT.RefreshHunterAmmoVendor() end
     if AT.RefreshPetBar then AT.RefreshPetBar() end
     if AT.RefreshVendorIcons then AT.RefreshVendorIcons() end
     if AT.RefreshBagItemLocks then AT.RefreshBagItemLocks() end
@@ -367,7 +374,7 @@ local function buildPanel()
     local classNames={"Smart Buff","Hunter","Paladin","Warlock"}
     local classHelp={
         "Configure shared buff reminders, the Smart Buff macro, and pet health bars.",
-        "Set up the Hunter Deadzone warning and optional pet XP bar.",
+        "Set up the Hunter Deadzone warning, pet XP, and ammo reminders.",
         "Choose blessing assignments for your Paladin.",
         "Choose a weapon-stone reminder for your Warlock.",
     }
@@ -501,6 +508,7 @@ local function buildPanel()
         "Shows a thin blue experience bar under your own Hunter pet's health bar. Requires Pet Bar under Smart Buff. Hides when no pet XP is available.")
     hunter:HookScript("OnHide",function()
         if AT.SetHunterDeadzonePreview then AT.SetHunterDeadzonePreview(false) end
+        if AT.HunterAmmo then AT.HunterAmmo.SetPreview(false) end
     end)
 
     card(paladin,-43,139,"Blessing setup")
@@ -565,6 +573,44 @@ local function buildPanel()
             if apply then apply() end
         end)
     end
+    -- Direct entry lets a Hunter choose an exact stack count.
+    local function ammoThreshold(key,y,fallback,help,refresh)
+        shellText(hunter,"Ammo at or below",19,controlY(y)-6,13,{.87,.78,.62})
+        local input=CreateFrame("EditBox",nil,hunter,"InputBoxTemplate")
+        AT.ScaleSettingsInput(input)
+        input:SetPoint("TOPLEFT",135,controlY(y));input:SetSize(76,25)
+        input:SetAutoFocus(false);input:SetNumeric(true);input:SetMaxLetters(5)
+        local function load() input:SetText(tostring(AT.db[key] or fallback)) end
+        local function save()
+            local n=tonumber(input:GetText())
+            if not n then load();return end
+            n=math.floor(math.max(0,math.min(99999,n)))
+            if AT.db[key]~=n then AT.db[key]=n;refresh() end
+            load()
+        end
+        input:SetScript("OnEditFocusLost",save)
+        input:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+        input:SetScript("OnEscapePressed",function(self) load();self:ClearFocus() end)
+        hunter:HookScript("OnShow",load)
+        hunter:HookScript("OnHide",function() if input:HasFocus() then input:ClearFocus() end end)
+        AT.AttachSettingsTooltip(input,key=="hunterAmmoAlertThreshold" and "Low Ammo Icon threshold" or "Ammo Vendor threshold",help,"ANCHOR_TOP")
+        load()
+    end
+    local function refreshAmmo() if AT.HunterAmmo then AT.HunterAmmo.Refresh() end end
+    local function refreshAmmoVendors() if AT.RefreshHunterAmmoVendor then AT.RefreshHunterAmmoVendor() end end
+    card(hunter,-231,196,"Ammunition")
+    option(hunter,"hunterAmmoAlertEnabled","Low Ammo Icon",-159,
+        "Show the equipped arrow or bullet icon and remaining ammo at your chosen count. Right-click the icon to dismiss this warning until it can trigger again.")
+    ammoPreviewButton=setupButton(hunter,"Preview / Move",158,397,-159,function()
+        if AT.HunterAmmo then AT.HunterAmmo.SetPreview(not AT.HunterAmmo.IsPreview());refreshPanel() end
+    end,false,"Show and drag the ammo icon. Its position is saved when you release it.")
+    ammoThreshold("hunterAmmoAlertThreshold",-193,200,"Show the low-ammo icon at this count or lower. Use 0 for empty only.",refreshAmmo)
+    sizeSlider("hunterAmmoAlertScale","Icon size",-193,50,200,1,100,"%","Resize the low-ammo icon and count.",refreshAmmo,300,220,hunter)
+    option(hunter,"hunterAmmoVendorEnabled","Nearby Ammo Vendor Alert",-251,
+        "When low on ammo, ask before pinning a nearby ammo vendor. Never buys ammunition or opens a shop automatically.")
+    ammoThreshold("hunterAmmoVendorThreshold",-288,400,"Ask about nearby ammo vendors at this count or lower. Use 0 for empty only.",refreshAmmoVendors)
+
+
     sizeSlider("vendorIconSize","Vendor icon",-10,16,64,1,34," px","Change the size of the service icons above vendors and trainers.",AT.RefreshVendorIconSizes,300,220)
     sizeSlider("friendlyNPCNameSize","NPC Name Scale",-59,7,24,1,10," pt",
         "Set the fixed size of friendly NPC names and subtitles.",AT.RefreshCompactNPCNames,300,220)

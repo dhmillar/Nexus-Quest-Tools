@@ -189,7 +189,7 @@ for _,f in ipairs(frames)do
   end
  end
 end
-assert(counts.CheckButton>=25 and counts.Slider==9 and counts.EditBox==1 and counts.Button>=20 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
+assert(counts.CheckButton>=25 and counts.Slider==10 and counts.EditBox==3 and counts.Button>=20 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
 assert(captions["Show my position"] and captions["Mute target macro sounds"] and captions["Saved overrides"])
 assert(captions["Place primary macro"]:find("current enemy",1,true))
 assert(not controlsByName["Vendor name"] and controlsByName["Vendor icon"] and captions["Vendor Icons"]:find("fixed-size NPC names",1,true))
@@ -283,6 +283,31 @@ function AT.SetHunterDeadzonePreview(show)bow=show end
 bowPreview:Fire("OnClick");assert(bow)
 selected(warlock,{stone},{macro,blessings,optionsByName["Pet Bar"]})
 assert(not bow,"changing tabs exits the preview")
+local low=assert(optionsByName["Low Ammo Icon"])
+local near=assert(optionsByName["Nearby Ammo Vendor Alert"])
+local lowInput=assert(controlsByName["Low Ammo Icon threshold"])
+local nearInput=assert(controlsByName["Ammo Vendor threshold"])
+local ammoScale=assert(controlsByName["Icon size"])
+selected(hunter,{low,near,lowInput,nearInput,ammoScale},petControls)
+assert(lowInput:GetText()=="200" and nearInput:GetText()=="400")
+for _,f in ipairs({low,near,lowInput,nearInput,ammoScale}) do
+ assert(f.point[3]-f.height>=-439,"ammo controls keep within the Hunter panel")
+end
+local preview,lowRefresh,vendorRefresh=false,0,0
+AT.HunterAmmo={IsPreview=function()return preview end, SetPreview=function(v)preview=v end, Refresh=function()lowRefresh=lowRefresh+1 end}
+AT.RefreshHunterAmmoVendor=function()vendorRefresh=vendorRefresh+1 end
+for _,f in ipairs({low,near}) do f:SetChecked(true);f:Fire("OnClick") end
+assert(AT.db.hunterAmmoAlertEnabled and AT.db.hunterAmmoVendorEnabled)
+lowInput:SetText("0");lowInput:Fire("OnEditFocusLost")
+nearInput:SetText("729");nearInput:Fire("OnEditFocusLost")
+ammoScale.scripts.OnValueChanged(ammoScale,146)
+assert(AT.db.hunterAmmoAlertThreshold==0 and AT.db.hunterAmmoVendorThreshold==729 and AT.db.hunterAmmoAlertScale==146)
+assert(lowRefresh==4 and vendorRefresh==3,"every committed change refreshes the proper warning")
+local ammoPreview
+for _,f in ipairs(frames) do if f~=bowPreview and f.kind=="Button" and f.parent==low.parent and f:GetText()=="Preview / Move" then ammoPreview=f end end
+assert(ammoPreview):Fire("OnClick");assert(preview and ammoPreview:GetText()=="Done Moving")
+selected(warlock,{stone},{low,near});assert(not preview)
+print("PASS Hunter options, independent thresholds, scaling, preview entry point and cleanup")
 local picks={}
 MenuUtil.CreateContextMenu=function(owner,init)
     assert(owner==stone)

@@ -39,6 +39,11 @@ local defaults = {
     friendlyBarWidth = 64,
     friendlyBarHeight = 9,
     hunterDeadzone = true,
+    hunterAmmoAlertEnabled = false,
+    hunterAmmoAlertThreshold = 200,
+    hunterAmmoAlertScale = 100,
+    hunterAmmoVendorEnabled = false,
+    hunterAmmoVendorThreshold = 400,
     petBarEnabled = false,
     petBarFriendlyNames = "",
     petBarExtendedRange = false,
@@ -199,6 +204,8 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Dungeon Finder Tools", AT.InitDungeonFinderTools)
         safeInit("Boss Target Marking", AT.InitBossTargetMarking)
         safeInit("Hunter Deadzone", AT.InitHunterDeadzone)
+        safeInit("Hunter low ammo", AT.HunterAmmo and AT.HunterAmmo.Init)
+        safeInit("Hunter ammo vendors", AT.InitHunterAmmoVendor)
         safeInit("Pet Bar", AT.InitPetBar)
         safeInit("Vendor Icons", AT.InitVendorIcons)
         safeInit("Town Services", AT.RefreshTownServicesWindow)

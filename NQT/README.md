@@ -24,6 +24,15 @@ The Nameplates settings tab has Vendor Icons, Friendly Names, Friendly Bars, and
 ## Class settings
 Open `/nqt` and choose **Classes**. **Smart Buff** has the shared reminder controls, **Place Smart Buff macro**, and **Pet Bar** settings, including named friendly pets. Pet Bar is available to all classes. **Hunter** has Hunter Deadzone. **Paladin** has **Blessing assignments**, with spell icons for class defaults, named overrides, and blessing choices, and **Warlock** has the **Weapon stone** reminder. You can edit all four tabs from any character. Preferences are shared across your characters, and the addon applies only the settings relevant to the class you are playing.
 
+### Hunter ammunition
+
+Open **Classes → Hunter → Ammunition**. Both reminders start off.
+
+- **Low Ammo Icon** shows the equipped bullets or arrows and your carried count at or below the threshold. Set Icon size and use **Preview / Move** to drag it into place. Right-click the live icon to dismiss this warning.
+- **Nearby Ammo Vendor Alert** has a separate threshold. Choose **Pin Vendor** to set a route, or decline to leave your route alone. A verified in-range vendor can also be marked and pinged if the client allows it. Browsing and alerts never buy ammo.
+
+Use a threshold of 0 if you only want to be reminded when you run out.
+
 ## Install or update
 Install this build as Interface/AddOns/NQT with NQT.toc directly inside it. For upgrades from AutoTrack, follow the repository migration instructions.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.635 - 2026-12-01
+
+- Hunters can set a movable, scalable low-ammo icon with its own threshold and right-click dismissal.
+- Hunters can set a separate nearby ammo vendor reminder. Pin a vendor from the prompt, with a mark and ping when the client exposes the exact vendor in range.
+
 ## 1.5.634 - 2026-12-01
 
 - If Journey cannot rank multiple verified ready turn-ins and has no active steps, it now shows destination choices instead of an empty list. Inspection or Map never changes your tracking.
