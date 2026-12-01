@@ -692,6 +692,40 @@ do
     dest[97029]=nil
     entries[5]=visited;dest[99130]=nil
 
+    -- Replay exact 71139 item counters with neither inventory names nor links ready.
+    local originalItem, originalItemInfo=C_Item,GetItemInfo
+    C_Item={};GetItemInfo=nil
+    for _,r in ipairs({
+        {93737,"The Broken Construct",467281,260881,"Obtain Crystallized lightning from the Shriekling Cave","Construct Parts",616468},
+        {93737,"The Broken Construct",467282,260883,"Obtain Enchanted Gyrozephyr from Windsong Lake","Construct Parts",616466},
+        {93927,"A Last Request",467962,263415,"Raani's Favorite Feather","Raani Windgazer",617675},
+    }) do
+        local q,title,record,item,caption,objectName,objectID=unpack(r)
+        local oldDest=dest[q]
+        entries[5]={questID=q,title=title}
+        dest[q]=1
+        local objective={type="item",text=caption..": 0/1",finished=false}
+        C_QuestLog.GetQuestObjectives=function(id)
+            if id==q then return {objective} end
+            return priorObjectives(id)
+        end
+        AT.RefreshQuestHUD()
+        local row=assert(find(title))
+        assert(row.objectives[1].text:find("Loot: "..objectName,1,true),
+            "cold object source missing: "..q..":"..item.." "..row.objectives[1].text)
+        assert(not row.objectives[1].text:find("%%"))
+        assert(not row.objectiveMobHits[1] or not row.objectiveMobHits[1].shown)
+        local name,oid=source.GetQuestLootObjectName(q,item)
+        assert(name==objectName and oid==objectID)
+        objective.objectiveID=record
+        assert(AT.ResolveRankQuestObjectiveItem(q,objective,objective.text)==item)
+        objective.objectID=objectID  -- This ID names the container, not the item.
+        assert(not AT.ResolveRankQuestObjectiveItem(q,objective,objective.text))
+        objective.objectID=nil
+        assert(not AT.ResolveRankQuestObjectiveItem(q,objective,caption..": 0/2"))
+        entries[5],dest[q]=visited,oldDest
+    end
+    C_Item,GetItemInfo=originalItem,originalItemInfo
     AT.NQTDB,GetLocale,C_QuestLog.GetQuestObjectives=priorDB,priorLocale,priorObjectives
     AT.GetQuestLootObjectName=priorObject
     AT.RefreshQuestHUD()

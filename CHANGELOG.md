@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.647 - 2026-12-01
+
+- Restored Rank Quest pickup hints for two parts in The Broken Construct and Raani's Favorite Feather in A Last Request, even before WoW loads the item names. The hints show the pickup source without displaying a combat target or drop percentage.
+
 ## 1.5.646 - 2026-12-01
 
 - Elwynn quest #18 (Brotherhood of Thieves): the verified walk from Deputy Willem to the tested bandana objective is about 31 yards shorter (191 to 160), on both maps. The turn-in route remains available.

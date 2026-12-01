@@ -1421,6 +1421,12 @@ local coldCollectionCaptions={
         ["Marshal Windsor's Lost Information from Golem Lord Argelmach"]={383462,11465,1},
     },
     [93406]={["Pieces of Missing Mail"]={466500,258323,4}},
+    -- World-object pickups: resolve the exact inventory item, not the container ID.
+    [93737]={
+        ["Obtain Crystallized lightning from the Shriekling Cave"]={467281,260881,1},
+        ["Obtain Enchanted Gyrozephyr from Windsong Lake"]={467282,260883,1},
+    },
+    [93927]={["Raani's Favorite Feather"]={467962,263415,1}},
     [94486]={["Pristine Shriekling Feathers"]={468817,265140,20}},
     [90702]={["Object recovered"]={472705,273642,1}},
     [95621]={["Learn why the Kul Tirans are here"]={471121,270151,1}},
