@@ -379,6 +379,21 @@ local scriptedObjectives={
 -- Exact monster-shaped interaction/discovery credits from WoW: Forever
 -- client build 71139, Efficient Games (CC BY 4.0). Preserve native counters.
 local scriptedCreditSets={
+    -- Native monster-shaped action credits, not hostile units: exact 71139
+    -- enUS quest-cache objective/credit IDs and explicit player instructions.
+    [974]={{380862,10541,"Find the hottest area of Fire Plume Ridge"}},
+    [3912]={{477491,271897,"Videre Elixir Used at Gravestone"}},
+    [92753]={{465741,253370,"Explosives placed"}},
+    [92819]={{474501,266995,"Detonator used"}},
+    [92872]={{476295,269668,"Pouch of Tomb Dust thrown into the sea behind Stromgarde"}},
+    [93045]={{465999,253754,"Dispel the Accursed Skull"}},
+    [93196]={{466302,254362,"Khan Jehn resurrected"}},
+    [93383]={{466461,254777,"Personal Survival Pack safely discharged"}},
+    [96302]={{472782,264528,"Warding Ritual performed"}},
+    [96435]={{474262,266513,"Warlock Bones Thrown on Slime Altar"}},
+    [96979]={{474629,267213,"Galvinquam's Drinking Gourd refilled"}},
+    [97485]={{476016,269255,"Spread incense"}},
+    [98252]={{477150,271182,"Eye of Kilrogg guided to the road"}},
     [98067]={{476834,270418,"Cenarion Hold depths entrance"},{476835,270419,"Darnassus Bank"},{476836,270420,"Craftsman's Terrace Inn"},{476837,270421,"City Gate"}},
     [95316]={{472684,263806,"Vessel Workstation disrupted"},{472685,263808,"Disease Workstation disrupted"},{472686,263807,"Alchemy Workstation disrupted"},{472687,264352,"Slime Workstation disrupted"}},
     [95925]={{471744,263458,"Pillar of Assimilation"},{471746,263277,"The Achromatic Crystal"},{471870,263461,"The Western Gates"},{471871,263460,"The Regrowth Vestibule"},{471872,263462,"The Unearthed Stone Watcher"}},

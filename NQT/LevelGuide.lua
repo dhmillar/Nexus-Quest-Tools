@@ -1151,7 +1151,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                 held[q]=held[q] or {title=field(v,"title"),level=field(v,"level")}
                 candidates[q]=true
                 local logState=field(v,"isComplete")
-                if logState==true or logState==1 then ready[q]=true end
+                if logState==true or logState==1 then ready[q]=true
+                elseif logState==false or logState==0 then
+                    -- Native state for this exact quest supersedes the older HUD snapshot.
+                    -- Leave unknowns untouched; dialog and live API positives still apply.
+                    ready[q]=nil
+                end
             end
         end
     end
@@ -1174,10 +1179,13 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
     end
     local spec=woolByFaction[side]
+    local function nativeReady(q)
+        local state=safe(Q and Q.ReadyForTurnIn,q)
+        return state==true or state==1
+    end
     local function woolReady(q)
         if ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true then return true end
-        local api=safe(Q and Q.ReadyForTurnIn,q)
-        return api==true or api==1
+        return nativeReady(q)
     end
     local woolPair
     if spec and zones[spec.map] then
@@ -1436,7 +1444,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     local dialogReady=h and not failed and q==dialogQuest and (p.kind=="zone"
                         or p.kind=="dungeon" and eligible and factionOkay and safe(IsInInstance)~=true)
                     local status=h and (not failed and (dialogReady or ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true
-                        or safe(Q and Q.ReadyForTurnIn,q)==true) and "Turn in" or "In log")
+                        or nativeReady(q)) and "Turn in" or "In log")
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
                     local qname=h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end

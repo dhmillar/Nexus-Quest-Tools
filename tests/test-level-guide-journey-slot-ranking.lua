@@ -336,3 +336,40 @@ assert(calls==2 and row(HELD).info.status=="objectives")
 click(row(HELD).track)
 assert(calls==3 and last=="objectives")
 noWrites()
+-- A native readiness answer in the numeric form used by the compatibility
+-- path is sufficient even when the log row has no completion field yet.
+held[1]=entry(HELD,nil)
+local nativeReady=C_QuestLog.ReadyForTurnIn
+local readiness=1
+C_QuestLog.ReadyForTurnIn=function(q) if q==HELD then return readiness end end
+event("QUEST_LOG_UPDATE")
+assert(row(HELD).info.status=="turn_in","numeric native readiness was ignored when ranking a held quest")
+readiness=0;event("QUEST_LOG_UPDATE")
+assert(row(HELD).info.status=="objectives","numeric false cannot promote a held quest")
+readiness=1;disabled=HELD;event("QUEST_LOG_UPDATE")
+assert(row(HELD).info.status=="ineligible","readiness must not override a disabled quest")
+disabled=nil;C_QuestLog.ReadyForTurnIn=nativeReady
+noWrites()
+print("PASS held Journey moves to turn-in for a numeric native readiness result, without choosing an action")
+-- A consumed/removed objective item can make a ready collection quest
+-- incomplete while QuestHUD still exposes its previous completed row.
+AT.GetLevelGuideQuestLog=function() return {[HELD]={title="cached",complete=true}} end
+held[1]=entry(HELD,false)
+C_QuestLog.ReadyForTurnIn=function(q) if q==HELD then return false end end
+AT.IsQuestReadyForTurnIn=function(q) if q==HELD then return false end end
+event("QUEST_LOG_UPDATE")
+assert(row(HELD).info.status=="objectives","a cached HUD completion overrides both current native negatives")
+held[1]=entry(HELD,1);event("QUEST_LOG_UPDATE")
+assert(row(HELD).info.status=="turn_in","a current positive log row must restore turn-in")
+noWrites()
+print("PASS native row replaces stale cached HUD completion when a quest loses readiness")
+held[1]=entry(HELD,nil);event("QUEST_LOG_UPDATE")
+assert(row(HELD).info.status=="turn_in","an unavailable log field is not evidence against cached readiness")
+held[1]=entry(HELD,0)
+C_QuestLog.ReadyForTurnIn=function(q) if q==HELD then return true end end
+event("QUEST_LOG_UPDATE")
+assert(row(HELD).info.status=="turn_in","live native readiness can precede the log row")
+C_QuestLog.ReadyForTurnIn=function(q) if q==HELD then return 0 end end
+event("QUEST_LOG_UPDATE")
+assert(row(HELD).info.status=="objectives","numeric negative log state must retire stale cached readiness")
+noWrites()

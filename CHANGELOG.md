@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.642 - 2026-12-01
+
+- Journey re-checks a cached ready quest against the current log, so a spent item does not keep a stale turn-in recommendation.
+- Thirteen exact scripted quest objectives are displayed as actions, not kills.
+
 ## 1.5.641 - 2026-12-01
 
 - Confirmed low-XP dungeon pickups stay listed with their walkthrough without counting as leveling recommendations.
