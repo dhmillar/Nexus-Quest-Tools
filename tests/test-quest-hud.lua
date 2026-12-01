@@ -6142,3 +6142,47 @@ do
     AT.RefreshQuestHUD()
     print("PASS Southwind exact Druid and Sentinel portraits, correct click, and identity/type controls")
 end
+
+do
+    local old,orig,locale=entries[5],C_QuestLog.GetQuestObjectives,GetLocale
+    local previous=AT.GetQuestObjectiveAcquisitionHint
+    local data={}
+    for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",data) end
+    AT.GetQuestObjectiveAcquisitionHint=data.GetQuestObjectiveAcquisitionHint
+    GetLocale=function()return "enUS" end
+    for _,f in ipairs({
+        {6123,"Gathering the Cure",383541,2449,"Earthroot","Herbalism: gather Earthroot",15851},
+        {6128,"Gathering the Cure",383678,2449,"Earthroot","Herbalism: gather Earthroot",15852},
+    }) do
+        local q,title,oid,item,caption,detail,tool=unpack(f)
+        local prior=dest[q]
+        entries[5],dest[q]={questID=q,title=title},1
+        local o={type="item",text=caption..": 0/5",finished=false}
+        C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end;return orig(id) end
+        AT.RefreshQuestHUD()
+        local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+        assert(search):SetText(tostring(q))
+        local row=assert(find(title))
+        assert(row.objectives[1].text:find(detail,1,true),"missing witnessed Gathering the Cure Earthroot source "..q)
+        assert(not row.objectives[1].text:find("%%") and (not row.objectiveMobHits[1] or not row.objectiveMobHits[1].shown))
+        local hint,supplied=data.GetQuestObjectiveAcquisitionHint(q,item,o)
+        assert(hint==detail and supplied==nil)
+        o.objectiveID,o.objectId=oid,item
+        assert(data.GetQuestObjectiveAcquisitionHint(q,item,o)==detail)
+        o.objectId=tool;assert(not data.GetQuestObjectiveAcquisitionHint(q,item,o))
+        o.objectId=nil;assert(not data.GetQuestObjectiveAcquisitionHint(q+1,item,o))
+        o.finished=true;AT.RefreshQuestHUD()
+        assert(not row.objectives[1].text:find(detail,1,true))
+        assert(not data.GetQuestObjectiveAcquisitionHint(q,tool,{type="item",text="Earthroot: 0/5"}))
+        local sibling=q==6123 and 6128 or 6123
+        assert(not data.GetQuestObjectiveAcquisitionHint(sibling,item,{type="item",text="Earthroot: 0/5",objectiveID=oid}))
+        if q==6123 then assert(data.GetQuestLootObjectName(q,tool)=="Lunar Fungal Bloom") end
+        assert(not (data.NQTDB.ContainerOnlyQuestItems[q] or {})[item],"do not restrict how these common herbs can be obtained")
+        search.scripts.OnEscapePressed(search)
+        dest[q]=prior
+    end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale=old,orig,locale
+    AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.RefreshQuestHUD()
+    print("PASS exact Earthroot sources in both Gathering the Cure variants; keeps fungal pickup")
+end

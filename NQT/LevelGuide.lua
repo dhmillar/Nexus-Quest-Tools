@@ -4032,6 +4032,8 @@ local function buildWindow()
         -- Browsing a newly chosen recommendation deliberately replaces
         -- this tab's prior selection, not the other Browse tab's.
         browseTabs[w.mode]=nil
+        -- A prior area badge must not hide the new recommendation.
+        w.questKind=nil
         local previousBatch=w.batch
         w.batch=true
         w.search:SetText("");w.low:SetText("1");w.high:SetText("60")

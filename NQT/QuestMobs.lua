@@ -149,9 +149,13 @@ local suppliedWorkflows={
     [96084]={472121,281228,"filled freshwater phial","Fill the supplied phial at the pools in the plains north of Farholde Keep",281229},
 }
 -- Unlike a quest container, these observed herb nodes are optional sources for trade goods.
-local alchemyHerbRows={
-    peacebloom={464213,2447,"peacebloom","Herbalism: gather Peacebloom or Wilted Peacebloom",nil,5},
-    silverleaf={464214,765,"silverleaf","Herbalism: gather Silverleaf or Stunted Silverleaf",nil,5},
+local questHerbRows={
+    [92109]={
+        peacebloom={464213,2447,"peacebloom","Herbalism: gather Peacebloom or Wilted Peacebloom",nil,5},
+        silverleaf={464214,765,"silverleaf","Herbalism: gather Silverleaf or Stunted Silverleaf",nil,5},
+    },
+    [6123]={earthroot={383541,2449,"earthroot","Herbalism: gather Earthroot",nil,5}},
+    [6128]={earthroot={383678,2449,"earthroot","Herbalism: gather Earthroot",nil,5}},
 }
 local function scopedSuppliedStep(row,item,o)
     if not row or not public(o,"table") or not public(o.type,"string") or o.type~="item"
@@ -215,8 +219,9 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
         -- Forever 71139 cast #5099 advances this specific Altar of Fire objective.
         return "Bring a Flawed Power Stone to the Altar of Fire atop Dreadmist Peak before it expires"
     end
-    if english() and qid==92109 and public(objective,"table") and public(objective.text,"string") then
-        local row=alchemyHerbRows[cleanObjective(objective.text)]
+    local herbs=pos(qid) and questHerbRows[qid]
+    if herbs and english() and public(objective,"table") and public(objective.text,"string") then
+        local row=herbs[cleanObjective(objective.text)]
         if row then return scopedSuppliedStep(row,item,objective) end
     end
     if english() and pos(qid) and suppliedWorkflows[qid] then return scopedSuppliedStep(suppliedWorkflows[qid],item,objective) end

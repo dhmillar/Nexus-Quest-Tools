@@ -198,6 +198,14 @@ assert(note:find("Levels 10-25",1,true) and note:find("680 verified ready XP",1,
 assert(area(R1).detail:GetText():find("680 XP",1,true) and area(R2).detail:GetText():find("estimated XP",1,true))
 click(area(R1).browse)
 assert(w.renderedPlaceID==NEAR and w.result.currentMap==1411 and w.mode=="zones" and writes==0)
+local oldKind
+for _,r in ipairs(w.quests)do if r:IsShown() and r.record and r.record.id==R1 then oldKind=r.record.kind end end
+assert(oldKind,"fixture requires the actual recommended Barrens quest")
+local staleKind
+for _,badge in ipairs(w.badges)do
+ if badge:IsShown() and badge.key~=oldKind then click(badge);staleKind=badge.key;break end
+end
+assert(staleKind and w.questKind==staleKind)
 -- The player's own change of location leaves the old plan by design until
 -- they choose to rebuild. At level ten one more exact offer becomes eligible.
 map=1413;level=10;event("ZONE_CHANGED_NEW_AREA")
@@ -225,7 +233,7 @@ go("Browse area")
 local function browseQuest(id)
  for _,r in ipairs(w.quests)do if r:IsShown() and r.record and r.record.id==id then return r end end
 end
-local visible=assert(browseQuest(R1));assert(visible.waypoint:IsShown())
+local visible=assert(browseQuest(R1),"recommendation lost its exact quest to a prior objective filter");assert(visible.waypoint:IsShown() and w.questKind==nil)
 assert(not AT.GetLevelGuideRoutePoint())
 done[R1]=true
 click(visible.waypoint)

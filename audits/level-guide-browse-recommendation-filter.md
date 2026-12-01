@@ -1,0 +1,2 @@
+# Recommended area Browse does not inherit the previous objective-type badge
+The actual Durotar-to-Barrens replay applies a different objective-kind badge, then uses a genuine Best Areas recommendation. Browse always keeps its existing saved tab and hide-held semantics, but the explicit recommendation can no longer inherit a filter that hides the recommended quest. Journey and player navigation are unchanged.

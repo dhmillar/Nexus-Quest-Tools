@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.690 - 2026-12-01
+
+- Restore the exact Rabid Thistle Bear capture route for Plagued Lands in Darkshore.
+- Opening a Journey recommendation in Browse clears the previous objective type filter so the listed quests are visible.
+- Show independently verified Earthroot acquisition hints for both factions in Gathering the Cure.
+
 ## 1.5.689 - 2026-12-01
 
 - Restore fourteen verified Threat of the Winterfall routes and one exact Donova Snowden turn-in path.
