@@ -1401,6 +1401,62 @@ end)()
  C_Item.GetItemNameByID=previousItem
 end)()
 
+;(function()
+ local previousItem=C_Item.GetItemNameByID
+ local previousCompleted=C_QuestLog.IsQuestFlaggedCompleted
+ local previousDisabled=C_QuestLog.IsQuestDisabledForSession
+ local previousSide,previousRace=playerSide,playerRace
+ local previousClass=UnitClass
+ maps[1444]={name="Feralas",mapType=3}
+ for _,v in ipairs({
+  {84549,228693,"The Arcanist's Cookbook",1444,58,"Player-123-7801","Alliance",1,7500,18358,"Mage","MAGE",8},
+  {84550,228692,"Codex of Defense",1444,58,"Player-123-7802","Horde",2,7499,18357,"Warrior","WARRIOR",1},
+ }) do
+  AT.ToggleLevelGuide();AT.char={}
+  local q,item,name=v[1],v[2],v[3]
+  guid,map,level=v[6],v[4],v[5]
+  playerSide,playerRace=v[7],v[8]
+  held,offers,localSlots,info={},{},{},{}
+  rewards[q]=nil
+  C_Item.GetItemNameByID=function(id)if id==item then return name end return previousItem(id) end
+  local disabled,done=false,false
+  C_QuestLog.IsQuestFlaggedCompleted=function(id)return id~=q or done end
+  C_QuestLog.IsQuestDisabledForSession=function(id)if id==q then return disabled end return previousDisabled(id) end
+  open();flush()
+  button(j.dungeon)
+  assert(not j.nextQuest,"recorded dungeon item is not an actual player offer")
+  localSlots[1]=item;event("BAG_UPDATE_DELAYED")
+  assert(not j.nextQuest,"missing exact item metadata")
+  info[1]={isQuestItem=true,questID=q+1,isActive=false};event("BAG_UPDATE_DELAYED")
+  assert(not j.nextQuest,"contradictory exact item metadata")
+  assert(AT.LevelGuideItemStarts[v[9]][1]==v[10] and item~=v[10])
+  localSlots[1]=v[10];info[1]={isQuestItem=true,questID=q,isActive=false};event("BAG_UPDATE_DELAYED")
+  assert(not j.nextQuest,"older same-titled tome cannot start the current exact quest")
+  localSlots[1]=item
+  info[1]={isQuestItem=true,questID=q,isActive=true};event("BAG_UPDATE_DELAYED")
+  assert(not j.nextQuest,"active quest tome is not a new starter")
+  info[1]={isQuestItem=true,questID=q,isActive=false};event("BAG_UPDATE_DELAYED")
+  assert(j.nextQuest==q and guideAction():find("Use "..name.." from your bags",1,true)
+   and not j.mapNext:IsShown() and not j.trackNext:IsShown(),
+   "missing current verified dungeon starter #"..q)
+  disabled=true;event("UNIT_FACTION")
+  assert(not j.nextQuest,"disabled native quest")
+  disabled=false
+  UnitClass=function()return nil end;event("UNIT_FACTION")
+  assert(not j.nextQuest,"unreadable character class cannot confirm a tome")
+  UnitClass=function()return v[11],v[12],v[13] end
+  done=true;event("QUEST_LOG_UPDATE")
+  assert(not j.nextQuest,"completed native quest")
+  assert(pin==navMarker and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ end
+ playerSide,playerRace=previousSide,previousRace
+ print("PASS exact carried Dire Maul #84549/#84550, never import legacy alias or issue navigation/action writes")
+ C_QuestLog.IsQuestDisabledForSession=previousDisabled
+ C_QuestLog.IsQuestFlaggedCompleted=previousCompleted
+ UnitClass=previousClass
+ C_Item.GetItemNameByID=previousItem
+end)()
+
 -- The item can arrive during a same-zone Journey. Do not override the
 -- still-current local hand-in; after it ends, surface the verified bag
 -- action without turning it into a saved step or treating it as a route.

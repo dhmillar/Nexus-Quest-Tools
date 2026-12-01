@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.780 - 2026-12-01
+
+- Add 17 verified walking routes to the Eastern Kingdoms Riverglades.
+- Recognize the two current Dire Maul book starters when carried.
+- Show the verified Leyline Rift instruction for Ley of the Land.
+
 ## 1.5.779 - 2026-12-01
 
 - Restore four verified Alliance walks in Elwynn and a Bloodsail route in Stranglethorn.

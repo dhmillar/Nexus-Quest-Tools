@@ -10919,3 +10919,56 @@ AT.RefreshQuestHUD()
 print("PASS exact Bone Raising hybrid method and existing manual item")
 
 end
+
+do
+local q,title,caption,oid,tear,item,spell=91685,"Ley of the Land","Tear of Mennar",463174,246938,247238,1244625
+local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+local keys={"GetQuestKillMobName","GetQuestCombatSources","GetQuestObjectiveAcquisitionHint","GetQuestSpecialItemFallback","GetQuestItemTargets","IsScriptedQuestObjective","ForeverQuestItemNames","ForeverItemQuestUses","ForeverQuestFacts","ForeverObservedQuestUses","ForeverProvidedQuestUses","ForeverInstructedQuestUses","NQTDB"}
+local saved,s={},{}
+for _,file in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","QuestItems"})do
+    assert(loadfile("NQT/"..file..".lua"))("NQT",s)
+end
+for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+local oldItem,oldContainer,oldOnQuest,oldFaction=C_Item,C_Container,C_QuestLog.IsOnQuest,UnitFactionGroup
+local faction="Horde";UnitFactionGroup=function()return faction end
+local owned,liveSpell=true,spell
+C_Container=nil
+C_QuestLog.IsOnQuest=function(id) if id==q then return true end if oldOnQuest then return oldOnQuest(id) end end
+C_Item=setmetatable({
+    GetItemCount=function(id) return id==item and owned and 1 or 0 end,
+    GetItemIconByID=function(id) if id==item then return 133 end end,
+    GetItemSpell=function(id) if id==item then return "Mana-Siphoning Wand",liveSpell end end,
+},{__index=oldItem or {}})
+GetLocale=function()return "enUS" end
+entries[5],dest[q]={questID=q,title=title},1
+local o={type="item",text=caption..": 0/1",objectiveID=oid,itemID=tear,finished=false}
+C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+AT.RefreshQuestHUD()
+local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+assert(search):SetText(title)
+local row;for _,obj in ipairs(objs)do if obj.qid==q and obj:IsShown() then row=obj;break end end
+assert(row,"exact native quest visible")
+local instruction="Use the Mana-Siphoning Wand on the Leyline Rift in Lake Mennar"
+local function found()return row.objectives[1].text:find(instruction,1,true) end
+assert(row.item.shown and row.item.link=="item:"..item,"existing exact provided staff remains independently clickable")
+    assert(found())
+    for _,k in ipairs({"objectiveID","npcID","objectID","itemID"})do
+        local id=o[k];o[k]=999;AT.RefreshQuestHUD();assert(not found(),"do not override contradictory identity: "..k);o[k]=id
+    end
+    faction="Alliance";AT.RefreshQuestHUD();assert(not found());faction="Horde"
+    liveSpell=999;AT.RefreshQuestHUD();assert(not found() and not row.item.shown)
+    liveSpell=spell;owned=false;AT.RefreshQuestHUD();assert(not found() and not row.item.shown)
+    owned=true;AT.RefreshQuestHUD();assert(found() and row.item.shown)
+    GetLocale=function()return "frFR" end;AT.RefreshQuestHUD();assert(not found())
+    GetLocale=function()return "enGB" end;AT.RefreshQuestHUD();assert(found())
+    o.finished,o.text=true,caption..": 1/1";AT.RefreshQuestHUD();assert(not found(),"finished counter does not repeat instruction")
+    assert(row.objectives[1].text:find("1/1",1,true),"native progress remains")
+for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown,"no creature macro for this item use") end
+C_Item,C_Container,C_QuestLog.IsOnQuest,UnitFactionGroup=oldItem,oldContainer,oldOnQuest,oldFaction
+search.scripts.OnEscapePressed(search)
+for _,k in ipairs(keys)do AT[k]=saved[k] end
+entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+AT.RefreshQuestHUD()
+print("PASS exact Ley of the Land rift target and existing manual wand")
+
+end
