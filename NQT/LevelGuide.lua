@@ -1617,7 +1617,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                                     copy.journeyAlternateEntrance=also.map or false
                                     if copy.journeySplitDungeonID then copy.journeySplitDungeonID=also.id end
                                 end
-                                if not h and not copy.journeyCarriedStartItem then
+                                -- A live exact offer belongs to the giver, not the dungeon.
+                                -- Keep its evidence (including chart-only dialogue);
+                                -- a different dungeon must not substitute historical GPS.
+                                if not h and not copy.journeyCarriedStartItem
+                                    and not (liveOffer and (gossipOffer or nativeStart)) then
                                     copy.giver=chooseGiver(q,also,side,nativeStarts[q] or observedStarts[q])
                                 end
                                 copy.fits=copy.availableHere and level>=also.lo and level<=also.hi

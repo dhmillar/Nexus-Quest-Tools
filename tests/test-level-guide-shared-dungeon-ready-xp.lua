@@ -335,3 +335,58 @@ if os.getenv("NQT_SHARED_DUNGEON_READY")~="paladin" then
  case(ORB,25,1413,2,"Doan Karhan",1800,false)
 end
 case(TEST,24,1455,3,"Jordan Stilwell",3850,true)
+
+-- A native Accept pane proves Doan Karhan's name, not GPS. Every Orb
+-- dungeon card must keep the same source strength; a copied alternate
+-- cannot replace it with a point from historical records.
+AT.char={}
+guid,map,level="Player-123-6534",1413,25
+race,side,class,classID="Orc","Horde","Warlock",9
+held,offers,flags={}, {},{}
+dialogQuest,dialogActor=ORB,"Doan Karhan"
+QuestFrameProgressPanel.IsVisible=function()return false end
+QuestFrameCompleteButton.IsVisible=function()return false end
+QuestFrameDetailPanel={IsVisible=function()return dialogQuest~=nil end}
+QuestFrameAcceptButton={IsVisible=function()return dialogQuest~=nil end}
+AT.ToggleLevelGuide()
+local wnd=assert(env.NQTLevelGuide)
+local function click(b) assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush() end
+click(wnd.tabs.dungeons)
+for _,dungeon in ipairs(AT.ForeverDungeonsForQuest(ORB)) do
+ wnd.search:SetText(dungeon)
+ local chosen
+ for _,a in ipairs(wnd.areas)do if a:IsShown() and a.place and a.place.name==dungeon then chosen=a;break end end
+ click(chosen)
+ local visible
+ for _,b in ipairs(wnd.quests)do if b:IsShown() and b.record and b.record.id==ORB then visible=b;break end end
+ assert(visible and visible.record.status=="Pick up")
+ local q=visible.record
+ assert(q.giver and q.giver.name=="Doan Karhan" and not q.giver.map and not visible.waypoint:IsShown(),
+  "Dungeon copy incorrectly invents a verified route from an Accept pane without a point: "..dungeon)
+ assert(AT.GetDungeonGuideWalkthrough(q,chosen.place)[1].text:find("Doan Karhan",1,true))
+end
+assert(writes==0)
+-- The dialog may close while the guide is open; neither copy stays confirmed
+-- without fresh client proof. A fresh exact map observation restores them.
+local function redraw(kind)
+ assert(wnd.events[kind]);wnd.scripts.OnEvent(wnd,kind);flush()
+end
+local function copies(wantLive,wantPosition)
+ local count=0
+ for _,place in ipairs(wnd.result.places) do
+  if place.kind=="dungeon" then
+   for _,q in ipairs(place.quests) do
+    if q.id==ORB and q.status=="Pick up" and q.confirmed then
+     count=count+1
+     assert(not wantPosition or q.giver.map==1413 and q.giver.x==.493 and q.giver.y==.572)
+    end
+   end
+  end
+ end
+ assert(count==(wantLive and 2 or 0))
+end
+dialogQuest=nil;redraw("QUEST_FINISHED");copies(false)
+offers[1413]={{questID=ORB,isQuestStart=true,startMapID=1413,x=.493,y=.572,questGiverName="Doan Karhan"}}
+redraw("QUEST_POI_UPDATE");copies(true,true)
+assert(writes==0)
+print("PASS both Orb of Soran'ruk dungeon cards preserve the native pickup evidence strength, never invent GPS, and update on dialog closure and fresh POI")

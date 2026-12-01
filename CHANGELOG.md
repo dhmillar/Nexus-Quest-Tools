@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.657 - 2026-12-01
+
+- Use a verified 199-yard walking route instead of a 919-yard detour for a Swamp of Sorrows map-pin pair, in both directions for both factions. Existing quest routes stay unchanged.
+- Keep shared dungeon quest pickup information consistent across both dungeon entries. A live offer without verified coordinates no longer gets an obsolete Track button on the alternate entry.
+
 ## 1.5.656 - 2026-12-01
 
 - Use a verified 192-yard walking route instead of the 599-yard detour for a Silverpine map-pin pair. Applies in both directions for both factions; quest routing is unchanged.
