@@ -1418,8 +1418,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not Q or not quest or not id(quest.id) or not quest.confirmed then return false end
         local pickup=quest.status=="Pick up" and quest.fits and not quest.held
         local objective=quest.status=="In log" and quest.held and not quest.journeyFailed
-        if not (pickup or objective) then return false end
+        local payable=quest.status=="Turn in" and quest.held and not quest.journeyActiveRepeat
+        if not (pickup or objective or payable) then return false end
         local q=quest.id
+        if payable then
+            local r=self.result
+            if not owner or characterKey()~=owner or not r or r.completed and r.completed[q]==true
+                or type(Q.GetLogIndexForQuestID)~="function" then return false end
+            local ok,index=pcall(Q.GetLogIndexForQuestID,q)
+            -- Abandoning the row (or not seeing a cached row) is not
+            -- redemption. Only fresh same-character native history plus
+            -- explicit no-longer-held proof can refresh the ordinary plan.
+            return ok and ordinary(index) and (index==nil or index==0)
+                and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==true
+                and read(Q.IsRepeatableQuest,q)~=true
+        end
         local index=read(Q.GetLogIndexForQuestID,q)
         local row=id(index) and read(Q.GetInfo,index)
         if not (type(row)=="table" and id(row.questID) and row.questID==q

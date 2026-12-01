@@ -407,6 +407,72 @@ assert(j.nextQuest==AFTER and j.nextStatus=="pick_up" and row(AFTER).info.action
  "after the exact predecessor turns in, a real freshly offered follow-up should become Next Action without Rebuild")
 assert(not j.trackNext:IsShown() and j.mapNext:IsShown() and pin==foreign)
 noWrites()
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ guid,map,level="Player-123-7961",FAR,38
+ local previousPin=pin
+ local nav={uiMapID=FAR,position={GetXY=function()return .62,.81 end}}
+ pin=nav;held={real(NEXT,1)};offers[FAR]={rowlandOffer(AFTER)}
+ local completed,wasHeld,repeats=false,nil,false
+ local oldCompleted,oldHeld,oldRepeat,oldIndex=C_QuestLog.IsQuestFlaggedCompleted,C_QuestLog.IsOnQuest,C_QuestLog.IsRepeatableQuest,C_QuestLog.GetLogIndexForQuestID
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)
+  if q==NEXT then return completed end
+  return q==INITIAL
+ end
+ C_QuestLog.IsOnQuest=function(q)
+  if q==NEXT and wasHeld~=nil then return wasHeld end
+  return oldHeld(q)
+ end
+ C_QuestLog.IsRepeatableQuest=function(q)if q==NEXT then return repeats end return oldRepeat and oldRepeat(q) end
+ C_QuestLog.GetLogIndexForQuestID=function(q)
+  for i,r in ipairs(held)do if r.questID==q then return i end end
+ end
+ local model=assert(AT.GuidedBatchModel.Create(guid,"Farholde redemption",FAR,{NEXT,AFTER},false,"balanced"))
+ AT.char.levelGuideBatchPilotRecords={[guid]=assert(AT.GuidedBatchModel.Save(model))}
+ open();flush();button(j.resume)
+ local existing=saved()
+ local index=C_QuestLog.GetLogIndexForQuestID
+ local function arm()
+  completed,wasHeld,repeats=false,nil,false
+  C_QuestLog.GetLogIndexForQuestID=index
+  held={real(NEXT,1)}
+  event("QUEST_LOG_UPDATE")
+  assert(j.nextQuest==NEXT and j.nextStatus=="turn_in" and not row(AFTER).info.actionable)
+  button(w.tabs.zones) -- retain exact shown phase while the player hands it in
+ end
+ local function noRenew(reason)
+  local reads=mapQueries;button(w.batchTab)
+  assert(not row(AFTER).info.actionable and mapQueries==reads and saved()==existing,reason)
+  noWrites()
+ end
+ arm();held={};completed=false
+ noRenew("abandonment/absent exact completion cannot renew the Farholde chain")
+ arm();held={};completed=nil
+ noRenew("unknown native completion cannot renew the chain")
+ arm();held={};completed=true;repeats=true
+ noRenew("repeatable history cannot prove new redemption")
+ arm();held={};completed=true;wasHeld=true
+ noRenew("a contradictory still-held result cannot prove redemption")
+ arm();held={};completed=true
+ local knownHeld=C_QuestLog.IsOnQuest
+ C_QuestLog.IsOnQuest=function(q)if q==NEXT then return nil end return knownHeld(q) end
+ noRenew("unknown native held status cannot prove redemption")
+ C_QuestLog.IsOnQuest=knownHeld
+ arm();held={real(B,false)};completed=true
+ C_QuestLog.GetLogIndexForQuestID=function(q)if q==NEXT then return 1 end return index(q) end
+ noRenew("contradictory native index cannot prove that the previous step was redeemed")
+ arm();held={};completed=true
+ local before=mapQueries;button(w.batchTab)
+ assert(j.nextQuest==AFTER and j.nextStatus=="pick_up" and row(AFTER).info.actionable,
+  "Journey lost the exact Farholde follow-up after native hand-in before the queued event")
+ assert(row(NEXT).info.status=="turned_in" and mapQueries==before+49 and saved()==existing and pin==nav)
+ button(w.tabs.zones);button(w.batchTab)
+ assert(j.nextQuest==AFTER and mapQueries==before+49 and saved()==existing)
+ noWrites()
+ C_QuestLog.IsQuestFlaggedCompleted,C_QuestLog.IsOnQuest,C_QuestLog.IsRepeatableQuest,C_QuestLog.GetLogIndexForQuestID=oldCompleted,oldHeld,oldRepeat,oldIndex
+ pin=previousPin
+ print("PASS exact native Farholde redemption unlocks the verified saved follow-up before the queued event")
+end)()
 -- Two unrelated first opens cannot borrow the previous character's plan
 -- or turn-ins, even if a map exposes stale pins for both exact chain IDs.
 AT.ToggleLevelGuide();AT.char={};guid="Player-123-5451"

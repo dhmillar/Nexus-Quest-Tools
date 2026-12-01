@@ -10703,6 +10703,10 @@ AT.QuestMobData.creatures[275273][5]=148202
 -- Exact native 71139 locally observed loot which supplements (does not replace)
 -- existing corpse lists. These are source associations, not confirmed rates.
 AT.ObservedQuestCorpseSupplements={
+ [103]={[814]={573}},
+ [117]={[1274]={573}},
+ [703]={[3404]={4692}},
+ [2751]={[5635]={3276,3277}},
  [92553]={[6889]={259394}},
  [96081]={[4338]={260995,263071}},
 }

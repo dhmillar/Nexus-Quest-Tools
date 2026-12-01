@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.796 - 2026-12-01
+
+- Show the verified Farholde follow-up in a saved Journey after confirmed turn-in.
+- Add five verified source links for Flask of Oil, Hops, Sharp Claw, and Buzzard Wing.
+
 ## 1.5.795 - 2026-12-01
 
 - Add four verified Alliance walking directions in Shen'dralas and Darkshore.
