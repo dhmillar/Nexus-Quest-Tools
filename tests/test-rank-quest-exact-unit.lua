@@ -11,8 +11,8 @@ end
 UIParent=frame(0)
 local viewport=frame(0)
 viewport.GetRect=function()return 0,0,160,160 end
-function CreateFrame()
- local f={attrs={},scripts={}}
+function CreateFrame(kind,_,parent,template)
+ local f={attrs={},scripts={},kind=kind,template=template}
  function f:SetAttribute(k,v) self.attrs[k]=v end
  function f:GetAttribute(k) return self.attrs[k] end
  function f:SetScript(k,v) self.scripts[k]=v end
@@ -75,7 +75,15 @@ do
     local row={qid=q,itemTiles={},objectiveMobHits={tile}}
     local visited=browse
     AT.SetRankQuestItemTargets({row},zone);AT.SyncRankQuestItemButtons()
-    local button=assert(created[1])
+    local button
+    for _,candidate in ipairs(created) do
+        if candidate.kind=="Button" and type(candidate.template)=="string"
+           and candidate.template:find("SecureActionButtonTemplate",1,true) and candidate.scripts.PreClick then
+            assert(not button,"multiple secure item action buttons")
+            button=candidate
+        end
+    end
+    assert(button,"missing secure item action button")
     assert(button:IsShown() and browse==visited,"idle never scans nearby units")
     assert(button:GetAttribute("nqtIdentity1")==id and not button:GetAttribute("type1"))
     world={target={id=wrong},player={id=id},nameplate1={id=wrong},nameplate2={id=id}}

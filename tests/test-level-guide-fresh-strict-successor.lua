@@ -347,3 +347,40 @@ offers[1436]={};event("QUEST_POI_UPDATE")
 assert(not pickup() and journey.nextQuest~=nextq,"completion alone must not promote a recorded lead")
 assert(writes==0)
 print("PASS Redridge to Westfall #143→#144: stale or pending prerequisite blocked, exact current offer only after real turn-in")
+
+
+-- A first-time Guide can open after the genuine turn-in while native
+-- completion history still has not published the character's quest.
+do
+ AT.ToggleLevelGuide()
+ frames={}
+ AT.char={}
+ env.NQTLevelGuide=nil
+ guid="Player-123-7481"
+ held={};offers={[1436]={nextStart}}
+ C_QuestLog.IsQuestFlaggedCompleted=function()return nil end
+ assert(loadfile("NQT/LevelGuide.lua"))("NQT",AT)
+ local function dispatch(event,id)
+  for _,frame in ipairs(frames) do
+   if frame.events[event] and frame.scripts.OnEvent then frame.scripts.OnEvent(frame,event,id) end
+  end
+ end
+ local scans=mapQueries
+ dispatch("QUEST_TURNED_IN",prior)
+ assert(not env.NQTLevelGuide and mapQueries==scans and not AT.char.levelGuideBatchPilotRecords)
+ AT.ToggleLevelGuide();wnd=assert(env.NQTLevelGuide);flush();journey=wnd.batchView
+ assert(pickup() and journey.nextQuest==nextq and journey.nextStatus=="pick_up",
+  "a witnessed Redridge hand-in before the first Guide open did not unlock the verified Westfall offer")
+ assert(pin==playerPin and writes==0)
+ offers[1436]={};wnd.scripts.OnEvent(wnd,"QUEST_POI_UPDATE");flush()
+ assert(not pickup() and journey.nextQuest~=nextq,"a witnessed hand-in cannot create a recorded-only offer")
+ AT.ToggleLevelGuide()
+ frames={};AT.char={};env.NQTLevelGuide=nil
+ guid="Player-123-7482";offers={[1436]={nextStart}}
+ assert(loadfile("NQT/LevelGuide.lua"))("NQT",AT)
+ AT.ToggleLevelGuide();wnd=assert(env.NQTLevelGuide);flush();journey=wnd.batchView
+ assert(not pickup() and journey.nextQuest~=nextq and not AT.char.levelGuideTurnIns,
+   "another character inherited the pre-open turn-in")
+ assert(pin==playerPin and writes==0)
+end
+print("PASS pre-open native turn-in history retains the exact successor, requires the live offer, and stays character-local")

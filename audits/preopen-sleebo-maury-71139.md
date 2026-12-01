@@ -1,0 +1,4 @@
+# Pre-open Guide history, Gaseous Gold, and Maury key
+A lightweight native event witness keeps actual #143 turn-in before the first window. The exact #144 local offer remains independently required; other characters, missing offer, native history, pin and plan do not get invented.
+One 559.404-yard current signed direction for #96063 to neutral Sleebo #263367, Eastern Kingdoms Riverglades 2548, native waypoint and quest mode on both maps for both factions. Native typed ready or safe prior singleton fallback accepted. Seven working controls unchanged, Eight nearby uncertain and prior eighty-five held.
+Cracking Maury’s Foot #613 / native key #3930 / #381333 includes Mosh’Ogg Mauler #678, Warmonger #709, Spellcrafter #710 and existing Shaman without introducing a rate. Butcher withheld, other native exact references #97386/#97405 stay unchanged.

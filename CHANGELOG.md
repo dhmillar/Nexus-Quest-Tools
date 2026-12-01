@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.748 - 2026-12-01
+
+- Keep verified quest turn-ins that occur before the Level Guide is first opened.
+- Restore the verified direction back to Sleebo for Gaseous Gold on both maps.
+- Add three verified clickable sources for Maury's Key.
+
 ## 1.5.747 - 2026-12-01
 
 - Recover the verified next dungeon map when a previously failed quest-item lookup succeeds.

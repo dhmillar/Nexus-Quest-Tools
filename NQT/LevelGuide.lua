@@ -5135,6 +5135,19 @@ local function buildWindow()
     end
     return w
 end
+-- The first Guide open can happen after a real hand-in but before the
+-- client publishes completion history. Witness just that native event;
+-- no window, quest census or navigation work is needed at startup.
+do
+    local witness=safe(CreateFrame,"Frame")
+    if witness then
+        safe(witness.RegisterEvent,witness,"QUEST_TURNED_IN")
+        safe(witness.SetScript,witness,"OnEvent",function(_,event,qid)
+            if not guide and event=="QUEST_TURNED_IN" and positive(qid) and qid==floor(qid)
+                and observedGuideCompletions() then AT.InvalidateZoneQuestProgress(qid) end
+        end)
+    end
+end
 function AT.ToggleLevelGuide()
     if guide and guide:IsShown() then guide:Hide();return end
     local w=guide or buildWindow()

@@ -67,6 +67,11 @@ local function object()
     for _,k in ipairs({"SetAllPoints","SetFrameStrata","SetMovable","SetResizable","SetClampedToScreen","SetResizeBounds",
        "RegisterForClicks","RegisterForDrag","RegisterEvent","EnableMouse","SetColorTexture","SetJustifyH",
        "SetWordWrap","SetTexCoord","ClearAllPoints","SetAlpha","SetScrollChild","SetAutoFocus","SetMaxLetters","SetFontObject","SetTextInsets","SetVertexColor"}) do o[k]=noop end
+    -- Record actual subscriptions so tests address the same listener WoW would.
+    function o:RegisterEvent(event)
+        self.registeredEvents=self.registeredEvents or {}
+        self.registeredEvents[event]=true
+    end
     function o:SetVertexColor(...) self.vertexColor={...} end
     function o:ClearFocus() self.focused=false end
     function o:HasFocus() return self.focused==true end
@@ -137,7 +142,7 @@ C_Timer={NewTicker=function(_,fn) areaTick=fn end,After=function(delay,fn)
 end}
 AT.InitQuestHUD()
 local startupWatcher
-for _,f in ipairs(objs) do if f.scripts.OnEvent then startupWatcher=f end end
+for _,f in ipairs(objs) do if f.scripts.OnEvent and f.registeredEvents and f.registeredEvents.QUEST_ACCEPTED then startupWatcher=f end end
 assert(startupWatcher and not objs[1]:IsShown() and #boot==1)
 startupWatcher.scripts.OnEvent(startupWatcher,"PLAYER_ENTERING_WORLD")
 startupWatcher.scripts.OnEvent(startupWatcher,"QUEST_LOG_UPDATE")
@@ -214,7 +219,7 @@ do
     local panel=body.parent
     local watcher,search,glass,widgets,party=nil,nil,nil,{},nil
     for _,o in ipairs(objs) do
-        if o.scripts.OnEvent then watcher=o end
+        if o.scripts.OnEvent and o.registeredEvents and o.registeredEvents.GLOBAL_MOUSE_DOWN then watcher=o end
         if o.parent==body and o.kind=="EditBox" then search=o end
         if o.parent==body and o.icon and o.icon.texture and o.icon.texture:find("PartyPerson",1,true) then party=o end
         if o.parent==body and o.icon and o.points and o.points.TOPRIGHT and o.points.TOPRIGHT[5]==-35 then glass=o end
@@ -2904,7 +2909,7 @@ assert(qrow.h>before and plus.label.appliedFont[2]==11)
 minus.scripts.OnClick(minus)
 assert(AT.db.questHUDFontOffset==0 and qrow.child[1].appliedFont[2]==10)
 local watch
-for _,o in ipairs(objs) do if o.scripts.OnEvent then watch=o end end
+for _,o in ipairs(objs) do if o.scripts.OnEvent and o.registeredEvents and o.registeredEvents.QUEST_ACCEPTED then watch=o end end
 assert(watch);watch.scripts.OnEvent(watch,"QUEST_ACCEPTED",90);assert(AT.char.zoneQuestOrigins[90]==1)
 watch.scripts.OnEvent(watch,"QUEST_TURNED_IN",90);assert(not AT.char.zoneQuestOrigins[90])
 local color=find("Map"); assert(color)
@@ -8768,4 +8773,53 @@ for _,p in ipairs({
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
     AT.RefreshQuestHUD()
     print("PASS exact native Kurzen key sources, separate witnessed uniform: "..item)
+end
+
+for _,p in ipairs({
+    {613,3930,381333,1,"Cracking Maury's Foot","Maury's Key",{{"Mosh'Ogg Mauler",678,416},{"Mosh'Ogg Warmonger",709,655},{"Mosh'Ogg Spellcrafter",710,6704}},{"Mosh'Ogg Shaman"}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native Maury key source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local shownRate=row.objectives[1].text:match("%((%d+)%%%)")
+    assert(shownRate==nil,"retain stock key rate display")
+    local names=table.concat(s.GetQuestDropMobNames(item,q) or {},";")
+    for _,name in ipairs(priorNames)do assert(names:find(name,1,true),"preserve previously available target") end
+    assert(not names:find("Mosh'Ogg Butcher",1,true),"unverified locality stays withheld")
+    for _,adjacent in ipairs({97386,97405})do
+        local outside=table.concat(s.GetQuestDropMobNames(item,adjacent) or {},";")
+        for _,targetSpec in ipairs(specs)do assert(not outside:find(targetSpec[1],1,true),"keep the key separate from independent kill quests") end
+    end
+    o.finished=true;AT.RefreshQuestHUD()
+    assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact native Maury key sources and separate kill quests: "..item)
 end
