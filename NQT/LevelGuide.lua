@@ -4382,8 +4382,11 @@ local function buildWindow()
     w:SetClampedToScreen(true);w:SetMovable(true);w:SetResizable(true);w:EnableMouse(true)
     w:SetPoint("CENTER",UIParent,"CENTER")
     local pref=AT.db or AT.char or {}
-    local function fitViewport()
+    local fittedWidth,fittedHeight
+    local function fitViewport(onlyIfChanged)
         local sw,sh=safe(UIParent.GetWidth,UIParent),safe(UIParent.GetHeight,UIParent)
+        if onlyIfChanged and sw==fittedWidth and sh==fittedHeight then return false end
+        fittedWidth,fittedHeight=sw,sh
         local scale=positive(sw) and positive(sh) and max(.1,min(1,(sw-28)/750,(sh-36)/526)) or 1
         w:SetScale(scale)
         local maxW=positive(sw) and max(750,floor((sw-8)/scale)) or 1250
@@ -4392,6 +4395,7 @@ local function buildWindow()
         elseif w.SetMinResize then w:SetMinResize(750,526);w:SetMaxResize(maxW,maxH) end
         w:SetSize(w.maximized and maxW or min(maxW,max(750,tonumber(pref.levelGuideWidth) or 870)),
             w.maximized and maxH or min(maxH,max(526,tonumber(pref.levelGuideHeight) or 642)))
+        return true
     end
     fitViewport()
     local canvas=CreateFrame("Frame",nil,w,"BackdropTemplate")
@@ -5240,8 +5244,7 @@ local function buildWindow()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
         if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" then
-            fitViewport()
-            if w:IsShown() then refreshLayout() end
+            if fitViewport(true) and w:IsShown() then refreshLayout() end
             return
         end
         if event=="PLAYER_XP_UPDATE" then

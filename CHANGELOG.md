@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.814 - 2026-12-01
+
+- Add four surveyed outdoor Stranglethorn routes to Panther Mastery or an explicit matching pin.
+- Skip redundant Level Guide redraws when the display reports an unchanged viewport.
+
 ## 1.5.813 - 2026-12-01
 
 - Add four surveyed Hinterlands paths for Whiskey Slim's Lost Grog, on both maps and for both factions.

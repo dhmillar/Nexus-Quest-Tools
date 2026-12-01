@@ -2602,5 +2602,16 @@ do
  viewport("DISPLAY_SIZE_CHANGED",720,480)
  w.toggleMaximize()
  assert(w:GetWidth()*w:GetScale()<=720 and w:GetHeight()*w:GetScale()<=480,"restore reintroduced oversized geometry")
- print("PASS Journey viewport fit shrink, UI scale change, grow and maximized restore")
+ local oldSetScale=w.SetScale
+ local calls=0
+ w.SetScale=function(self,value) calls=calls+1; oldSetScale(self,value) end
+ UIParent:SetSize(1220,780)
+ w.scripts.OnEvent(w,"DISPLAY_SIZE_CHANGED");flush()
+ assert(calls==1,"new dimensions must fit immediately")
+ w.scripts.OnEvent(w,"UI_SCALE_CHANGED");flush()
+ w.scripts.OnEvent(w,"DISPLAY_SIZE_CHANGED");flush()
+ assert(calls==1,"duplicate viewport events refit unchanged window")
+ viewport("DISPLAY_SIZE_CHANGED",1440,860)
+ assert(calls==2,"distinct dimensions must still refit")
+ print("PASS Journey viewport events refit once per distinct UI size")
 end
