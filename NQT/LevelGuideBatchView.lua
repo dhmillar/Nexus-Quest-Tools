@@ -587,6 +587,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local acceptedLocal,openedOffer,closedBagOffer
     local dungeon=false
     local storeName="levelGuideBatchPilotRecords"
+    local preferenceName="levelGuideJourneyDungeonPreferences"
+    local function dungeonPreference(key,value)
+        local character=AT.char
+        if type(character)~="table" or not key or characterKey()~=key then return end
+        local prefs=character[preferenceName]
+        if prefs==nil and type(value)=="boolean" then
+            prefs={};character[preferenceName]=prefs
+        end
+        if type(prefs)~="table" then return end
+        if type(value)=="boolean" then prefs[key]=value end
+        if type(prefs[key])=="boolean" then return prefs[key] end
+    end
     local function records()
         local character=AT.char
         if type(character)~="table" then return end
@@ -613,7 +625,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local c,all=records()
             local saved=all and all[key]
             if c and saved then current=read(m.Restore,key,saved); if not current then notice="Saved plan could not be verified." end end
-            dungeon=current and current.record.dungeons==true or false
+            local preference=dungeonPreference(key)
+            if current then
+                dungeon=current.record.dungeons==true
+                -- Preserve a legacy plan choice without creating a plan or
+                -- overriding an independently saved preview preference.
+                if preference==nil then dungeonPreference(key,dungeon) end
+            else dungeon=preference==true end
             w.journeyStrategy=current and current.record.strategy or "balanced"
         end
         return m,key,true
@@ -1228,6 +1246,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             current=updated
         end
+        if canSave then dungeonPreference(key,nextDungeons) end
         dungeon,notice=nextDungeons,nil
         if nextDungeons or not read(AT.StopLevelGuideDungeonPickup) then frame:Update() end
     end)

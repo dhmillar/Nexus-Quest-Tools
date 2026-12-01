@@ -406,3 +406,41 @@ assert(not AT.GetLevelGuideRoutePoint() and not mini and not world,
  "ending the Journey left its owned pickup route active on both maps")
 assert(miniCalls==endingMini+1 and worldCalls==endingWorld+1)
 print("PASS End Journey retires its transient route and preserves explicit Browse/native pins")
+
+
+-- Standalone preview preference is not a saved plan. Recreating the window
+-- is the same path we use above for real addon reloads.
+do
+ local priorPin,priorWrites=pin,writes
+ guid="Player-123-7451";AT.char={}
+ reload()
+ assert(f.dungeon.caption:GetText()=="Dungeons: off")
+ click(f.dungeon)
+ assert(f.dungeon.caption:GetText()=="Dungeons: on" and not AT.char.levelGuideBatchPilotRecords)
+ reload()
+ assert(f.dungeon.caption:GetText()=="Dungeons: on" and not AT.char.levelGuideBatchPilotRecords,
+  "an explicit standalone Dungeons preference silently reset before the first Build")
+ local original=AT.char
+ guid="Player-123-7452";reload()
+ assert(f.dungeon.caption:GetText()=="Dungeons: off" and not AT.char.levelGuideBatchPilotRecords)
+ local legacy=assert(AT.GuidedBatchModel.Create(guid,"legacy-dungeon",1446,{ZF},true,"balanced"))
+ AT.char.levelGuideBatchPilotRecords={[guid]=assert(AT.GuidedBatchModel.Save(legacy))}
+ reload()
+ assert(f.dungeon.caption:GetText()=="Dungeons: on" and f.resume:IsShown() and not f.nextQuest)
+ assert(saved().batch=="legacy-dungeon" and saved().dungeons)
+ click(f.finish);reload()
+ assert(f.dungeon.caption:GetText()=="Dungeons: on" and not AT.char.levelGuideBatchPilotRecords[guid])
+ guid="Player-123-7451";AT.char=original;reload()
+ assert(f.dungeon.caption:GetText()=="Dungeons: on")
+ click(f.dungeon);reload()
+ assert(f.dungeon.caption:GetText()=="Dungeons: off" and not AT.char.levelGuideBatchPilotRecords[guid])
+ local active=assert(AT.GuidedBatchModel.Create(guid,"restored-precedence",1446,{ZF},true,"balanced"))
+ AT.char.levelGuideBatchPilotRecords[guid]=assert(AT.GuidedBatchModel.Save(active))
+ reload()
+ assert(f.dungeon.caption:GetText()=="Dungeons: on" and f.resume:IsShown() and not f.nextQuest,
+  "the standalone destination preference overwrote a saved Journey")
+ assert(saved().batch=="restored-precedence" and saved().dungeons)
+ assert(pin==priorPin and writes==priorWrites)
+end
+
+print("PASS standalone Dungeon choice persists across reload with alt isolation, legacy and restored plan precedence, no navigation writes")

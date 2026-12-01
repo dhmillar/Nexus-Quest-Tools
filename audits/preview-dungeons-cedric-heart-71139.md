@@ -1,0 +1,4 @@
+# Per-character dungeon preview, Riverglades Cedric, and Silithid Heart
+Persist an explicit pre-build Dungeons preview across reload with current GUID isolation. Existing Journey option takes precedence and the preview never opens, creates, or resumes a plan or changes tracking.
+Three certified chart 2548 Eastern Kingdoms Riverglades #94678 Alliance returns to Cedric Dalton #259353 with matching native pin, both maps, typed POI and independently safe existing fallback. Kalimdor 2482 explicitly out of scope. Twenty-one working states unchanged; 18 unverified held. No broad alias.
+Parts of the Swarm #1148 exact Silithid Heart #5855 / #381505 gains independently corroborated Silithid Invader #4131, native model #11143. Existing sources and siblings unchanged, Ravager unverified, no probability.

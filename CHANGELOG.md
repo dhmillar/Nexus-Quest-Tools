@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.745 - 2026-12-01
+
+- Remember the Dungeons preview setting per character even before building a Journey.
+- Restore three verified Alliance hand-in routes and matching waypoint directions for Gnoll Infestation.
+- Add the missing Silithid Invader portrait and clickable target to Silithid Heart.
+
 ## 1.5.744 - 2026-12-01
 
 - Refresh a dungeon map action if its displayed objective finished before the click.
