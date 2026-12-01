@@ -1,0 +1,4 @@
+# Rebuild ownership, Panther Mastery, and Torn Fin Eye
+Actual #2768 route owned by Journey retires only after a committed replacement no longer includes that pickup. Existing included route or failed save retain old plan and route. Foreign pins, manual tracked quest, same-quest Browse and no duplicate map refresh preserved.
+Eleven exact naturally signed #192 Stranglethorn paths: ten outbound Panther #684/#380120 and canonical neutral Erlgadin #718 ready/fallback return. Both factions/screens and true map pins; other nine offmesh and eleven nearby cases conservative and unchanged. Independent dry proof, typed case and exact scope replay.
+Exact Torn Fin Eye #515/#3510 adds native Tidehunter #2377 model #1079 with independent #536 Western Strand locality. Prior three item sources, blank rate and separate components unchanged; #501 remains unproven.

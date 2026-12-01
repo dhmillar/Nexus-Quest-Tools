@@ -1231,6 +1231,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         elseif op=="undo" then updated=read(m.UndoSkip,current,q) end
         local record=updated and read(m.Save,updated)
         if record and save(key,record) then
+            local replaced=op=="build" and current and current.record
             if op=="build" and (not current or current.record.map~=record.map) then inspected=nil end
             current=updated
             if op=="resume" or op=="build" then offset=1 end
@@ -1240,6 +1241,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             notice=nil
             if op=="skip" and read(AT.StopLevelGuideOwnedPickup,q)==true then return end
+            if replaced then
+                local retained,retired={},{}
+                for _,qid in ipairs(record.ids) do retained[qid]=true end
+                for _,qid in ipairs(replaced.ids) do
+                    if not retained[qid] then retired[#retired+1]=qid end
+                end
+                -- A successful Rebuild may discard a former pickup. Retire
+                -- only that old Journey's transient route; independent
+                -- native or Browse-owned destinations are not ours to clear.
+                if #retired>0 and read(AT.StopLevelGuideOwnedPickup,retired)==true then return end
+            end
         else notice="The plan could not be changed." end
         frame:Update()
     end

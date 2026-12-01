@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.755 - 2026-12-01
+
+- Clear an old Journey pickup route only after a successful rebuild removes that pickup.
+- Restore ten Panther Mastery approaches and one turn-in route in Stranglethorn.
+- Add Torn Fin Tidehunter as a verified clickable source for Torn Fin Eye.
+
 ## 1.5.754 - 2026-12-01
 
 - Offer a verified held quest in another area when a saved escort fails without clearing the saved Journey.

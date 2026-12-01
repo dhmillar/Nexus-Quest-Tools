@@ -406,6 +406,49 @@ assert(not AT.GetLevelGuideRoutePoint() and not mini and not world,
  "ending the Journey left its owned pickup route active on both maps")
 assert(miniCalls==endingMini+1 and worldCalls==endingWorld+1)
 print("PASS End Journey retires its transient route and preserves explicit Browse/native pins")
+do
+ local incoming=retained
+ local previousOffers=offers[1446]
+ pin=nil;event("USER_WAYPOINT_UPDATED")
+ click(f.start)
+ click(row(ZF).track)
+ assert(AT.GetLevelGuideRoutePoint()==ZF and mini==ZF and world==ZF)
+ local oldPlan=saved()
+ click(f.start)
+ assert(saved()~=oldPlan and row(ZF) and AT.GetLevelGuideRoutePoint()==ZF,
+  "rebuilding a retained exact pickup must not interrupt its active route")
+ pin=incoming;event("USER_WAYPOINT_UPDATED")
+ offers[1446]={knownOffer(SECOND)}
+ oldPlan=saved()
+ local beforeMini,beforeWorld,beforeWrites=miniCalls,worldCalls,writes
+ local beforeManual,beforeNative=manual,native
+ local saveModel=AT.GuidedBatchModel.Save
+ AT.GuidedBatchModel.Save=function()return nil end
+ click(f.start)
+ AT.GuidedBatchModel.Save=saveModel
+ assert(saved()==oldPlan and AT.GetLevelGuideRoutePoint()==ZF and mini==ZF and world==ZF,
+  "a failed plan commit must not retire an active Journey pickup")
+ assert(miniCalls==beforeMini and worldCalls==beforeWorld and writes==beforeWrites and pin==incoming)
+ click(f.start)
+ assert(saved()~=oldPlan and row(OUT) and row(SECOND) and not row(ZF),
+  "native withdrawal must drop the pickup from the rebuilt plan")
+ assert(not AT.GetLevelGuideRoutePoint() and not mini and not world,
+  "Rebuild discarded a Journey pickup but kept its old navigation on both route consumers")
+ assert(miniCalls==beforeMini+1 and worldCalls==beforeWorld+1 and pin==incoming and writes==beforeWrites)
+ assert(manual==beforeManual and native==beforeNative,"Rebuild cannot change manual/native quest selection")
+ offers[1446]=previousOffers;event("QUEST_LOG_UPDATE")
+ pin=nil;event("USER_WAYPOINT_UPDATED")
+ click(f.start)
+ assert(AT.TrackLevelGuideGiver(row(ZF).record))
+ local browse=assert(pin)
+ beforeWrites=writes
+ offers[1446]={knownOffer(SECOND)}
+ click(f.start)
+ assert(not row(ZF) and pin==browse and AT.IsLevelGuideNativeWaypoint(browse) and writes==beforeWrites,
+  "Rebuild cannot clear an independently selected Browse pin even if its quest was dropped")
+ offers[1446]=previousOffers
+ print("PASS rebuilt Journey retires only its discarded pickup, not retained routes or independent Browse/native pins")
+end
 
 
 -- Standalone preview preference is not a saved plan. Recreating the window

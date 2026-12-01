@@ -9188,3 +9188,55 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Dun Garok sword sources with Mountaineer and independent Battle of Hillsbrad: "..item)
 end
+
+for _,p in ipairs({
+    {515,3510,380395,5,"Elixir of Agony","Torn Fin Eye",{{"Torn Fin Tidehunter",2377,1079}},{"Torn Fin Coastrunner","Torn Fin Muckdweller","Torn Fin Oracle"}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native Torn Fin Eye source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    assert(row.objectives[1].text=="Torn Fin Eye: 0/5","preserve exact stock Torn Fin Eye label/rate")
+    local names=table.concat(s.GetQuestDropMobNames(item,q) or {},";")
+    for _,name in ipairs(priorNames)do assert(names:find(name,1,true),"preserve the existing three Torn Fin sources") end
+    local scale=table.concat(s.GetQuestDropMobNames(3509,q) or {},";")
+    assert(scale=="Daggerspine Shorehunter;Daggerspine Shorestalker;Daggerspine Siren","preserve exact distinct Daggerspine scale sources")
+    for _,other in ipairs({3508,3388})do
+        assert(not s.GetQuestDropMobNames(other,q),"prepare/obtain the mix and elixir separately; no Tidehunter bleed")
+    end
+    local kill={type="monster",objectiveID=381161,objectID=2377,text="Torn Fin Tidehunter slain: 0/10",finished=false}
+    assert(s.GetQuestKillMobName(536,kill,kill.text)=="Torn Fin Tidehunter","preserve separate #536 combat objective")
+    local outside=table.concat(s.GetQuestDropMobNames(item,536) or {},";")
+    assert(not outside:find("Torn Fin Tidehunter",1,true),"do not leak the eye into independent #536")
+    o.finished=true;AT.RefreshQuestHUD()
+    assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Torn Fin Eye source with separate elixir and Down the Coast: "..item)
+end
