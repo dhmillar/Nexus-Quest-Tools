@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.649 - 2026-12-01
+
+- A Boar's Delight now draws a verified walk of about 1,355 yards from Gobam to the tested objective and back when ready to turn in. The route displays on both maps.
+
 ## 1.5.648 - 2026-12-01
 
 - Big Game Hunter in Stranglethorn now draws a verified walking route between Hemet Nesingwary and Bangalash, including the return when ready to turn in, on the minimap and world map.

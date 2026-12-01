@@ -1,0 +1,4 @@
+# A Boar's Delight (#94734), Riverglades
+Horde Gobam (66.97%,17.31%) to the independently observed objective at world (-8021.6,-4552.6) and back. Baseline 1.5.648 tests report no route; candidate reports 1354.59 yards and paints both minimap and full map. Complete-ready turn-in confirmed with and without a native quest POI. Active objective was tested with the native quest POI and no claim is made for other objective points.
+Raw official build 71139 geometry independently confirms 543 reciprocal WALKs, minimum 5.737 yards headroom, maximum 1.283-yard step, and both cardinal alternatives around each diagonal. Both exact endcaps single-layer. Exact recorded NPC coordinate also supported.
+Only adds to Horde survey list. Existing faction/zone/position/build protections are unchanged. 18 off-scope regression controls validated (Alliance, unknown faction, wrong build/height, indoors and instance).
