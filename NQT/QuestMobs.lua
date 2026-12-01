@@ -122,6 +122,8 @@ function AT.GetQuestLootPreparationHint(qid,item)
     -- https://www.wowhead.com/forever/quest=6027/book-of-the-ancients
     if english() and qid==6027 and item==15803 then
         return "Place the Gem of the Serpent on the Serpent Statue at Ranazjar Isle"
+    elseif english() and qid==8414 and item==12840 then
+        return "Equip an Argent Dawn Commission before looting"
     end
 end
 -- Forever 71139 quest 96873 explicitly names the disenchant reagent and result.

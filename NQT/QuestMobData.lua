@@ -11276,6 +11276,8 @@ AT.ObservedQuestCorpseSources={
  [84179]={[16715]={10596},[16719]={10440}},
  [84187]={[16715]={10596},[16719]={10440}},
  [95288]={[268796]={257901,257910}},
+ -- Exact 71139 Dispelling Evil and witnessed Western Plaguelands source.
+ [8414]={[12840]={1783}},
 
  -- Exact 71139 Lightforge Legplates in grouped Baron Rivendare loot (Efficient Games CC BY 4.0); no probability.
  [8954]={[16728]={10440}},

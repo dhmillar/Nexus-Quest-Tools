@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.634 - 2026-12-01
+
+- If Journey cannot rank multiple verified ready turn-ins and has no active steps, it now shows destination choices instead of an empty list. Inspection or Map never changes your tracking.
+- Added a verified Alliance collection approach for Shriekling Talons in Unwelcome Visitors.
+- Added the confirmed Skeletal Flayer source and the Argent Dawn Commission reminder for Dispelling Evil.
+
 ## 1.5.633 - 2026-11-30
 
 - Journey now puts the next action and plan progress at the top, with quest-log-style steps and WoW native map art side by side.

@@ -829,3 +829,29 @@ event("QUEST_TURNED_IN",REMOTE)
 assert(row(REMOTE).info.status=="turned_in" and not AT.GetLevelGuideRoutePoint()
  and nativeWrites==0 and waypointWrites==0 and pin==outdoorPin and native==0 and plan()==resumed)
 print("PASS local Hinterlands work > remote ready Stormwind delivery, then real arrival/turn-in with preserved saved order and manual pin")
+
+-- Two actual held quests with distinct verified recipients and no normal
+-- action in the current zone must offer both destinations without guessing.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-6341",1446,48
+retired={}
+held={rowInfo(REMOTE,1),rowInfo(LOCALWORK,1)}
+offers={}
+objectives[LOCALWORK]={{type="item",itemID=279225,numRequired=12,numFulfilled=12,finished=true}}
+open();flush()
+assert(f.nextQuest==nil and f.readyChoices and #f.readyChoices==2,
+ "Ambiguous verified turn-ins vanished from the fresh Journey")
+local a,b=assert(row(REMOTE)),assert(row(LOCALWORK))
+assert(a.status:GetText()=="Stormwind City" and b.status:GetText()=="The Hinterlands")
+assert(not a.track:IsShown() and not b.skip:IsShown() and plan()==nil)
+openToMap=nil;click(a.inspect)
+assert(f.readyPreview.quest.id==REMOTE and f.chart.shownMap==1453 and openToMap==nil)
+assert(f.detailBody:GetText():find("Brohann Caskbelly",1,true))
+click(b.map);assert(openToMap==1425 and pin==outdoorPin and nativeWrites==0 and waypointWrites==0 and plan()==nil)
+local stale=a.map
+held={rowInfo(LOCALWORK,1)};retired[REMOTE]=true
+openToMap=nil;click(stale)
+assert(not f.readyChoices and f.nextQuest==LOCALWORK and openToMap==nil and f.readyPreview==nil,
+ "A cached two-choice row must not open an obsolete or reassigned destination")
+assert(pin==outdoorPin and nativeWrites==0 and waypointWrites==0 and plan()==nil)
+print("PASS ambiguous verified turn-in choices, passive chart, stale-click protection, and untouched navigation")

@@ -752,25 +752,33 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return transfer
         end
     end
-    local handoffCensus,handoffChoices
+    local handoffCensus,handoffChoices,handoffOrigin
     local function availableHandoff(by,map,session,deferRemote)
         if not id(map) or session and not session.active then return end
-        if handoffCensus~=w.result then
-            handoffCensus,handoffChoices=w.result,{}
+        if handoffCensus~=w.result or handoffOrigin~=map then
+            handoffCensus,handoffChoices,handoffOrigin=w.result,{},map
             for qid,source in pairs(by) do
                 local transfer=verifiedHandoff(qid,source,map)
                 if transfer then handoffChoices[#handoffChoices+1]=transfer end
             end
         end
-        local localItems,remoteCount,there={},0,nil
+        local localItems,remoteItems={},{}
         for _,item in ipairs(handoffChoices or {}) do
             if not session or not session.record.skipped[item.quest.id] then
                 if item.map==map then localItems[#localItems+1]=item
-                else remoteCount=remoteCount+1;there=item end
+                elseif not deferRemote then remoteItems[#remoteItems+1]=item end
             end
         end
         local localCount=#localItems
         if localCount==1 then return localItems[1] end
+        local function review(items)
+            table.sort(items,function(a,b)
+                if a.area~=b.area then return a.area<b.area end
+                if a.actor~=b.actor then return a.actor<b.actor end
+                return a.quest.id<b.quest.id
+            end)
+            return nil,items
+        end
         if localCount>1 then
             -- Compare only fully verified destinations on the same chart.
             -- This is direct proximity, not a terrain or travel-time estimate.
@@ -779,18 +787,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local px,py=read(function()if pos then return pos:GetXY() end end)
             local width,height=read(C_Map and C_Map.GetMapWorldSize,map)
             if not (coord(px) and coord(py) and type(width)=="number" and width>0 and width<1e7
-                and type(height)=="number" and height>0 and height<1e7) then return end
+                and type(height)=="number" and height>0 and height<1e7) then return review(localItems) end
             local best,distance,runner
             for _,item in ipairs(localItems) do
-                if not (coord(item.x) and coord(item.y)) then return end
+                if not (coord(item.x) and coord(item.y)) then return review(localItems) end
                 local d=((item.x-px)*width)^2+((item.y-py)*height)^2
                 if not distance or d<distance then best,distance,runner=item,d,distance
                 elseif not runner or d<runner then runner=d end
             end
             if runner and math.sqrt(runner)-math.sqrt(distance)>1 then return best end
-            return
+            return review(localItems)
         end
-        if not deferRemote and localCount==0 and remoteCount==1 then return there end
+        if #remoteItems==1 then return remoteItems[1] end
+        if #remoteItems>1 then return review(remoteItems) end
     end
     local function track(qid,expectedStage)
         local m,key=resolve()
@@ -1096,6 +1105,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
     end)
     frame.browseCurrent:ClearAllPoints();frame.browseCurrent:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
+    local function reviewTurnIn(expect,openMap)
+        local _,owner=resolve()
+        if not expect or owner~=expect.owner or (current and current.record)~=expect.record or not refreshEvidence() then return end
+        frame:Update()
+        for _,choice in ipairs(frame.readyChoices or {}) do
+            if choice.quest.id==expect.quest.id and choice.map==expect.map and choice.from==expect.from and choice.actor==expect.actor then
+                if openMap then
+                    read(AT.ViewLevelGuideJourneyStep,choice.quest,"turn_in",choice.map)
+                else
+                    frame.readyPreview=choice
+                    frame:Update()
+                end
+                return
+            end
+        end
+    end
     local function scrollSteps(_,delta)
         if not ordinary(delta) or type(delta)~="number" then return end
         if delta>0 and frame.prev:IsShown() then offset=math.max(1,offset-PAGE);frame:Update()
@@ -1128,7 +1153,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end)
         row.track:ClearAllPoints();row.track:SetPoint("RIGHT",row,"RIGHT",-TRACK_OFFSET,0)
         row.map=theme.button(row,"Map",MAP_WIDTH,20,0,0,function()
-            if row.info and row.record then view(row.record,row.info.status) end
+            if row.readyChoice then reviewTurnIn(row.readyChoice,true)
+            elseif row.info and row.record then view(row.record,row.info.status) end
         end)
         row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-MAP_OFFSET,0)
         -- Local inspection is separate from Map and Track and never owns GPS.
@@ -1137,7 +1163,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         row.inspect:RegisterForClicks("LeftButtonUp")
         theme.fill(row.inspect,"HIGHLIGHT",{.94,.72,.41,.11}):SetAllPoints()
         row.inspect:SetScript("OnClick",function()
-            if row.info and row.record then
+            if row.readyChoice then reviewTurnIn(row.readyChoice,false)
+            elseif row.info and row.record then
                 local id=row.info.id
                 inspected=inspected~=id and id or nil
                 frame:Update()
@@ -1412,7 +1439,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local obs,env=live(map,by,session,ids)
         local snap=session and read(m.Reconcile,session,obs,env)
         local count=snap and #snap.rows or 0
-        if offset>count then offset=math.max(1,1+PAGE*math.floor(math.max(0,count-1)/PAGE)) end
+        if count>0 and offset>count then offset=math.max(1,1+PAGE*math.floor((count-1)/PAGE)) end
         local anchored=session and session.record.map
         local place=anchored and read(C_Map and C_Map.GetMapInfo,anchored)
         local name=type(place)=="table" and safeTitle(place.name)
@@ -1471,9 +1498,25 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
         local newWork=outsideHeld or outsidePickup and env.logFull==false
+        local ambiguous
         if not transfer and not nextQuest and (not current or snap and snap.active) then
-            transfer=availableHandoff(by,map,current,newWork)
+            transfer,ambiguous=availableHandoff(by,map,current,newWork)
         end
+        local readyChoices,readyPreview
+        if count==0 and not newWork and ambiguous then
+            readyChoices={}
+            for _,item in ipairs(ambiguous) do
+                local choice={quest=item.quest,map=item.map,from=item.from,actor=item.actor,area=item.area,
+                    owner=key,record=current and current.record}
+                readyChoices[#readyChoices+1]=choice
+                local p=frame.readyPreview
+                if p and p.owner==key and p.record==choice.record and p.quest.id==choice.quest.id
+                    and p.map==choice.map and p.from==choice.from and p.actor==choice.actor then readyPreview=choice end
+            end
+            overview:SetText(("%d verified turn-ins  |  Select a quest to review its destination."):format(#readyChoices))
+        end
+        frame.readyChoices,frame.readyPreview=readyChoices,readyPreview
+        local displayCount=readyChoices and #readyChoices or count
         if transfer then
             local q=transfer.quest
             frame.heldHandoff=transfer
@@ -1481,13 +1524,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,q,"turn_in"
             nextDetail="Turn in to "..transfer.actor.." in "..transfer.area.."."
         end
+        if offset>displayCount then offset=math.max(1,1+PAGE*math.floor(math.max(0,displayCount-1)/PAGE)) end
         frame.nextAreaCandidate=nil
-        if current and snap and snap.active and (quantities.turned_in or 0)>0
+        if not readyChoices and current and snap and snap.active and (quantities.turned_in or 0)>0
             and quantities.turned_in+(quantities.skipped or 0)==count
             and not nextQuest and not newWork and id(map) then
             -- Full or unreadable local capacity cannot hide already-held remote work.
             frame.nextAreaCandidate=nextArea(map,current.record,outsidePickup)
-        elseif not current and not nextQuest and not hasLocal and id(map) then
+        elseif not readyChoices and not current and not nextQuest and not hasLocal and id(map) then
             -- A first Journey can start with an already-held log in another
             -- area. Preview its verified objective; do not create a route or
             -- a plan from the player's old zone or from catalog guesses.
@@ -1500,6 +1544,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         nextLine:SetText(nextTitle and prefix..(nextStatus or "Review").." - "..nextTitle
             or snap and not snap.active and "Resume to check current objectives and turn-ins."
             or newWork and "New local quests found. Choose Rebuild journey."
+            or readyChoices and "Ready to turn in: choose a quest"
             or frame.nextAreaCandidate and ((outsidePickup and (env.logFull==true
                 and "Free a quest-log slot for local pickups. " or "Check your quest-log space for local pickups. ")
                 or (current and "Journey complete. " or "No verified local work. ")).."Next area: "..frame.nextAreaCandidate.name)
@@ -1519,7 +1564,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.trackNext:SetShown(showTrack)
         local nextFromBag=frame.nextStatus=="pick_up" and frame.nextRecord and frame.nextRecord.journeyCarriedStartItem
         frame.mapNext:SetShown(not showTrack and frame.nextRecord~=nil and not nextFromBag and journeyHasDungeonWork(frame.nextRecord,frame.nextStatus))
-        frame.browseCurrent:SetShown(nextQuest==nil and not frame.nextAreaCandidate and id(map))
+        frame.browseCurrent:SetShown(nextQuest==nil and not readyChoices and not frame.nextAreaCandidate and id(map))
         frame.trackNext.caption:SetText(nextState=="active" and "Focused" or "Track next")
         hint:SetText(not m and "Journey is unavailable." or notice
             or frame.heldHandoff and "Map previews the hand-in without changing your tracking."
@@ -1546,9 +1591,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
                 if not found then inspected=nil end
             end
+            if readyPreview then subject,subjectStage,displayArea=readyPreview.quest,"turn_in",readyPreview.map end
             frame.chart:ShowStep(subject,subjectStage,displayArea,w.result)
             detailTitle:SetText(subject and safeTitle(subject.name) or "Area overview")
-            detailBody:SetText(subject and safeTitle(read(AT.GetLevelGuideActionText,subject))
+            detailBody:SetText(readyPreview and ("Turn in to "..readyPreview.actor.." in "..readyPreview.area..".")
+                or subject and safeTitle(read(AT.GetLevelGuideActionText,subject))
+                or readyChoices and "These destinations are confirmed. Choose which quest to preview without changing tracking."
                 or frame.nextAreaCandidate and "Preview this area to see the verified quests waiting there."
                 or "Select a step to inspect its details. Use Track when you want to change your route.")
         end
@@ -1566,22 +1614,26 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.dungeon:SetShown(m~=nil and key~=nil)
         frame.dungeon.caption:SetText(dungeon and "Dungeons: on" or "Dungeons: off")
         frame.strategy.caption:SetText(w.journeyStrategy=="quick" and "Plan: Quick" or w.journeyStrategy=="experience" and "Plan: XP" or "Plan: Balanced")
-        frame.prev:SetShown(offset>1 and count>PAGE);frame.nextPage:SetShown(offset+PAGE-1<count)
+        frame.prev:SetShown(offset>1 and displayCount>PAGE);frame.nextPage:SetShown(offset+PAGE-1<displayCount)
         for i,row in ipairs(frame.rows) do
-            local r=snap and snap.rows[offset+i-1]
+            local choice=readyChoices and readyChoices[offset+i-1]
+            local r
+            if choice then r={id=choice.quest.id,status="turn_in"}
+            elseif not readyChoices and snap then r=snap.rows[offset+i-1] end
+            row.readyChoice=choice
             row.info=r;row:SetShown(r~=nil)
             if r then
-                local q=by[r.id] and by[r.id].q
+                local q=choice and choice.quest or by[r.id] and by[r.id].q
                 row.record=q
                 local n=q and safeTitle(q.name) or safeTitle(read(C_QuestLog and C_QuestLog.GetTitleForQuestID,r.id)) or "Quest #"..r.id
                 row.text:SetText(("%02d  %s"):format(offset+i-1,n))
                 local hasWork=journeyHasDungeonWork(q,r.status)
-                local trackState=snap.active and r.actionable and q and hasWork and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
+                local trackState=snap and snap.active and not choice and r.actionable and q and hasWork and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
                 row.track:SetShown(trackState=="available" or trackState=="active")
                 row.track.caption:SetText(trackState=="active" and "Focused" or "Track")
-                row.map:SetShown(q~=nil and hasWork and r.status~="failed" and not q.journeyCarriedStartItem and r.status~="turned_in" and r.status~="skipped" and
+                row.map:SetShown(choice~=nil or q~=nil and hasWork and r.status~="failed" and not q.journeyCarriedStartItem and r.status~="turned_in" and r.status~="skipped" and
                     (id(q.journeyMap) or id(q.journeyOfferMap) or q.giver and id(q.giver.map)))
-                row.skip:SetShown(current~=nil and snap.active and r.status~="turned_in")
+                row.skip:SetShown(not choice and current~=nil and snap and snap.active and r.status~="turned_in")
                 row.skip.caption:SetText(r.status=="skipped" and "Undo skip" or "Skip")
                 -- The status is independent of title length. Reserve the
                 -- leftmost visible control's actual hitbox before laying out text.
@@ -1591,14 +1643,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local remaining=listW-occupied
                 local tint=tones[r.status] or neutralTone
                 row.icon:SetTexture(tint[4])
-                row.edge:SetColorTexture(tint[1],tint[2],tint[3],r.id==nextQuest and .92 or .36)
+                row.edge:SetColorTexture(tint[1],tint[2],tint[3],(r.id==nextQuest or readyPreview and r.id==readyPreview.quest.id) and .92 or .36)
                 row.background:SetColorTexture(r.id==nextQuest and .19 or .099,r.id==nextQuest and .157 or .124,r.id==nextQuest and .107 or .136,1)
                 row.status:SetTextColor(tint[1],tint[2],tint[3],1)
                 local stage=stages[r.status] or "Can't verify"
                 local remote=q and r.status=="turn_in" and id(q.journeyReadyElsewhere)
                     and read(C_Map and C_Map.GetMapInfo,q.journeyReadyElsewhere)
                 local region=type(remote)=="table" and safeTitle(remote.name)
-                if region then stage=stage..": "..region end
+                if choice then stage=choice.area elseif region then stage=stage..": "..region end
                 row.status:SetText(stage)
                 local natural=read(row.status.GetUnboundedStringWidth,row.status)
                 if type(natural)~="number" or natural<=0 or natural>=2000 then natural=#stage*8.5 end

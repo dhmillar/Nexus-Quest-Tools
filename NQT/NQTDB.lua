@@ -11434,3 +11434,17 @@ db.MapPinNativeShortcuts[0][1426]={build="71139",tile={448,12075,611141074},comp
 db.MapPinNativeShortcuts[0][1422]={build="71139",tile={816,11235,2054597732},component=19333,rows={
  {{2957.213930348259,-1787.064676616915,371,-225,188,186.9248046875},{2989.054726368159,-1723.383084577114,375,-217,228,228.018447875977},{{2957.291666666666,-1786.458333333332},{2957.291666666666,-1726.041666666668},{2959.375,-1723.958333333332},{2959.375,-1719.791666666668},{2961.458333333334,-1717.708333333332},{2961.458333333334,-1713.541666666668},{2965.625,-1709.375},{2965.625,-1707.291666666668},{2969.791666666666,-1707.291666666668},{2973.958333333334,-1703.125},{2976.041666666666,-1703.125},{2978.125,-1701.041666666668},{2996.875,-1701.041666666668},{2998.958333333334,-1703.125},{3001.041666666666,-1703.125},{3005.208333333334,-1707.291666666668},{3005.208333333334,-1709.375},{2990.625,-1723.958333333332},{2988.541666666666,-1723.958333333332}}},
 }}
+
+
+-- WoW Forever 71139 held item credit: Unwelcome Visitors / Shriekling Talons.
+-- Efficient Games observed objective credit, CC BY 4.0 (https://efficient.games).
+-- This is an observed collection point, not a promised spawn or drop.
+do
+ local db=AT.NQTDB
+ db.ExactDuplicateApproaches=db.ExactDuplicateApproaches or {}
+ db.ExactDuplicateApproaches[92741]=db.ExactDuplicateApproaches[92741] or {}
+ db.ExactDuplicateApproaches[92741][1]=db.ExactDuplicateApproaches[92741][1]
+  or {"item",254378,8,{{2521,.5616,.4011}},nil,465531,routeFaction="Alliance"}
+ db.ExactObjectiveRouteFaction=db.ExactObjectiveRouteFaction or {}
+ db.ExactObjectiveRouteFaction[92741]=db.ExactObjectiveRouteFaction[92741] or "Alliance"
+end
