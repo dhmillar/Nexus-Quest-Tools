@@ -402,6 +402,40 @@ redraw("QUEST_LOG_UPDATE")
 local r=assert(exact(),"native-held 84551 has no Dire Maul walkthrough with the optional map API missing")
 click(r)
 assert(wnd.objectives.rows[1].text:GetText():find("Next objective:",1,true) and wnd.mapButton.map==DIRE and wnd.mapButton:IsShown())
+do
+ local beforeTitle,language=C_QuestLog.GetTitleForQuestID,GetLocale
+ local english="The Light and How To Swing It"
+ local nativeCaption="Das Licht und wie man es schwingt" -- fixture: wording comes from the exact native ID, not our translation
+ local cold=held[1]
+ cold.title=nil
+ GetLocale=function()return "deDE" end
+ C_QuestLog.GetTitleForQuestID=function(q)
+  if q==VARIANT then return nativeCaption end
+  if q==CLASSIC then return "An unrelated classic variant title" end
+ end
+ redraw("QUEST_DATA_LOAD_RESULT",VARIANT)
+ assert(exact() and wnd.selectedQuest==VARIANT and wnd.objectives.title:GetText()==nativeCaption,
+  "the exact held Dire Maul title stays bundled English when its same-ID native title loads")
+ assert(wnd.mapButton:IsShown() and wnd.mapButton.map==DIRE)
+ nativeCaption=nil
+ redraw("QUEST_DATA_LOAD_RESULT",VARIANT)
+ assert(wnd.selectedQuest==VARIANT and wnd.objectives.title:GetText()==english,
+  "a cold or unrelated native title must retain the real bundled English label")
+ nativeCaption="<NYI> An internal placeholder"
+ redraw("QUEST_DATA_LOAD_RESULT",VARIANT)
+ assert(wnd.selectedQuest==VARIANT and wnd.objectives.title:GetText()==english,
+  "placeholder native title cannot displace the known bundled held quest")
+ cold.title="The native quest-log title"
+ nativeCaption="A secondary lookup title"
+ redraw("QUEST_DATA_LOAD_RESULT",VARIANT)
+ assert(wnd.selectedQuest==VARIANT and wnd.objectives.title:GetText()==cold.title,
+  "literal exact held row title stays authoritative")
+ cold.title=english
+ C_QuestLog.GetTitleForQuestID,GetLocale=beforeTitle,language
+ redraw("QUEST_LOG_UPDATE")
+ assert(wnd.selectedQuest==VARIANT and wnd.mapButton.map==DIRE and pin==actualPin and native==OPENED and writes==0)
+ print("PASS exact held #84551 native title hydrates in place without borrowing #7501, changing phase, selection or navigation")
+end
 assert(pin==actualPin and native==OPENED and writes==0)
 local retained=held
 local oldHold=C_QuestLog.IsOnQuest

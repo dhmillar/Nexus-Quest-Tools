@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.810 - 2026-12-01
+
+- Add seven verified Alliance manual-pin walks from the Northshire outdoor hub.
+- Restore two missing Rank Quest source links in Tanaris and Badlands without changing drop rates.
+- Resolve exact held dungeon quest titles in place when the native localized title arrives.
+
 ## 1.5.809 - 2026-12-01
 
 - Add a verified Alliance turn-in route to Remy Two Times in Elwynn Forest.

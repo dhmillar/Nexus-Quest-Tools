@@ -1646,6 +1646,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                     local status=h and (not failed and (dialogReady or phaseReady) and "Turn in" or "In log")
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
                     local qname=h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
+                    if not validName(qname) and h and listedQuestIDs[q] and not hiddenQuestIDs[q]
+                        and safe(Q and Q.IsOnQuest,q)==true then
+                        -- The exact visible native log row can be held before
+                        -- its formatted title hydrates. Use only its own live
+                        -- title lookup; availability and phase stay unchanged.
+                        local nativeTitle=safe(Q and Q.GetTitleForQuestID,q)
+                        if validName(nativeTitle) and plausibleQuest(q,nativeTitle) then qname=nativeTitle end
+                    end
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
                     local zeroXPRepeat=(q==7806 or q==7812) and d and d[6]==0
                         and safe(Q and Q.IsRepeatableQuest,q)==true
