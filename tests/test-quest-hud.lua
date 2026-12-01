@@ -921,6 +921,38 @@ do
 end
 
 do
+    local q=96082
+    local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestObjectiveNPC","GetQuestKillMobName","GetQuestCombatSources","SetQuestMobTarget"}
+    local saved,data={},{}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",data) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],data[k] end
+    AT.SetQuestMobTarget=function()error("Bandaging must not configure a kill macro")end
+    GetLocale=function()return "enUS"end
+    entries[5],dest[q]={questID=q,title="Doctor's Orderly"},1
+    local o={type="monster",text="0/3 Wounded Soldier treated",finished=false}
+    local tool={type="item",itemID=272126,text="Bandages: 1/1",finished=true}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o,tool} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local row=assert(find("Doctor's Orderly"))
+    local icon,hit=row.objectiveMobIcons[1],row.objectiveMobHits[1]
+    assert(icon and icon.shown and icon.npcID==263614 and icon.displayID==140907,"missing exact Wounded Soldier treatment portrait")
+    assert(hit and hit.shown and hit.objectiveAction=="heal" and hit.npcObjective==1 and not hit.vendorItem)
+    icon.scripts.OnClick(icon,"LeftButton");hit.scripts.OnClick(hit,"LeftButton")
+    assert(not row.objectives[1].text:find("%%"))
+    o.objectiveID,o.npcID=472119,263614
+    assert(data.GetQuestObjectiveNPC(q,o,o.text)=="Wounded Soldier" and not data.GetQuestKillMobName(q,o,o.text) and not data.GetQuestCombatSources(q,o,o.text))
+    o.npcID=263615;assert(not data.GetQuestObjectiveNPC(q,o,o.text))
+    o.npcID=263614;o.objectiveID=472120;assert(not data.GetQuestObjectiveNPC(q,o,o.text))
+    o.objectiveID=472119;o.finished=true;AT.RefreshQuestHUD();assert(not icon.shown and not hit.shown)
+    GetLocale=function()return "deDE"end;assert(not data.GetQuestObjectiveNPC(q,o,o.text))
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,d
+    AT.RefreshQuestHUD()
+    print("PASS Doctor's Orderly exact Wounded Soldier heal portrait, no kill macro, exact ID and completion guards")
+end
+
+do
     local q,item=92743,254392
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
     local previous=AT.GetQuestObjectiveAcquisitionHint

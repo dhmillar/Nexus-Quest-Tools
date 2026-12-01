@@ -1,6 +1,13 @@
 # Changelog
 
 
+## 1.5.661 - 2026-12-01
+
+- Draw the missing Alliance Foal Play route from Benjy's verified approach. Existing turn-ins and manual pins are unchanged.
+- Show Shoni's current verified Underground Assault offer in Deadmines while quest history loads, without bypassing hard prerequisites.
+- Show the correct Wounded Soldier portrait and treatment target for Doctor's Orderly, without a combat macro.
+- Keep a native map pin in pin mode even when the route planner switches providers, so it cannot pick a quest-only shortcut.
+
 ## 1.5.660 - 2026-12-01
 
 - Draw walking routes to both verified Gahz'ridian tablet sites from Marvon. Existing shorter turn-in routes are unchanged.

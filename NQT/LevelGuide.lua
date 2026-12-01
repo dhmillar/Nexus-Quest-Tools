@@ -1585,7 +1585,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if p.kind=="dungeon" then
                         score.dungeonBrowseLowXP=not h and liveOffer and xpTooLow or nil
                         score.dungeonHistoryKnown=isDone~=nil
-                        score.dungeonNeedsPrior=pendingChain and not (gossipOffer or carried or h) or nil
+                        -- An advisory chain edge is not a hard prerequisite.
+                        -- A named current-chart offer can establish eligibility
+                        -- without historical completion; bare or remote POIs cannot.
+                        local exactAdvisoryOffer=not strictChains[q] and liveOffer and nativeStart
+                            and nativeStart.map==currentMap and validName(nativeStart.name)
+                        score.dungeonNeedsPrior=pendingChain and not (gossipOffer or carried or h or exactAdvisoryOffer) or nil
                         score.dungeonPrior=documentedPrior
                     end
                     score.locked=locked and true or false

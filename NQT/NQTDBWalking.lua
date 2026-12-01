@@ -1074,7 +1074,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget)
     local function index(x,y)return floor((32*TILE-y)/cell),floor((32*TILE-x)/cell) end
     local i,j=index(x,y);local I,J=index(X,Y)
     for _,leg in ipairs(r.legs) do
-        if not leg.pinOnly or pinTarget then
+        if (not leg.pinOnly or pinTarget) and (not leg.questOnly or not pinTarget) then
         local a,b=leg[1],leg[2]
         local member=leg[4][i*16384+j]
         local rev,first,expectedZ,midX,midY,tail
@@ -1149,8 +1149,8 @@ local function surveyedLeg(from,to,checkOnly,pinTarget)
 end
 
 
-function api.WalkPath(_,from,to,callback,onWork)
-    local leg=surveyedLeg(from,to);if leg then callback(leg);return function()end end
+function api.WalkPath(_,from,to,callback,onWork,pinTarget)
+    local leg=surveyedLeg(from,to,false,pinTarget);if leg then callback(leg);return function()end end
     local D,sx,sy,witness=startCell(from)
     local tx,ty=transform(D,to,false)
     if not(sx and tx) then return nil,"offmesh" end
@@ -1503,7 +1503,7 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
     if same and (same.build~=build or D.navigationBuild~=tonumber(build) or D.cells~=67
         or not D.endpointFlags2 or same.faction~=playerSide()) then same=nil end
     local shortcut,shortcutRow,shortcutBack,shortcutEndcap=nativePinWitness(D,from,to,build)
-    if not (domainOK or allowReverse or allowRelay or same or shortcut) then return api.WalkPath(owner,from,to,callback,onWork) end
+    if not (domainOK or allowReverse or allowRelay or same or shortcut) then return api.WalkPath(owner,from,to,callback,onWork,true) end
     local saved=verified[from]
     local _,sx,sy=startCell(from)
     local tx,ty=transform(D,to,false)
@@ -1511,7 +1511,7 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
     -- exact connected pin groups. Do not synthesize a new live snapshot.
     local function existing()
         verified[from]=saved
-        return api.WalkPath(owner,from,to,callback,onWork)
+        return api.WalkPath(owner,from,to,callback,onWork,true)
     end
     if sx and not tx then
         local approach,why=knownPinApproach(D,from,to,build)

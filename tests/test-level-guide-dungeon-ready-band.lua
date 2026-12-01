@@ -318,3 +318,49 @@ if os.getenv("NQT_DUNGEON_READY_BAND")~="deadmines" then
  case({ZUL,54,55,1419,"Zul'Farrak",AT.ForeverSupplementalTurnInReferences[ZUL][1],1850})
 end
 case({DEF,26,27,1436,"Deadmines",AT.ObservedQuestTurnIns[DEF][1],940})
+
+-- "Speak with Shoni" is a documented breadcrumb, not an established
+-- hard prerequisite. Keep Shoni's exact native offer in the actual
+-- Deadmines pane while character completion history is cold.
+local SHONI,BREADCRUMB=2040,2041
+guid,map,level="Player-123-6527",1453,20
+maps[1453]={name="Stormwind City",mapType=3}
+held,offers,blocked,trivial,rewards={},{},{},{},{[SHONI]=3700}
+C_QuestLog.GetAllCompletedQuestIDs=function()return nil end
+local prior=nil
+C_QuestLog.IsQuestFlaggedCompleted=function(q)if q==BREADCRUMB then return prior end end
+C_QuestLog.GetQuestUiMapID=function(q)if q==SHONI then return MESH end end
+local g=assert(AT.LevelGuideQuestGivers[SHONI][1])
+assert(g[1]==1453 and g[6]=="Shoni the Shilent" and AT.NQTDB.GuideChainPredecessors[SHONI][1]==BREADCRUMB
+ and not AT.NQTDB.RecordedStartPrerequisites[SHONI])
+local pinBefore={uiMapID=1453,position={GetXY=function()return .53,.55 end}}
+pin,native=pinBefore,OPENED
+local exact={questID=SHONI,isQuestStart=true,startMapID=1453,x=g[2],y=g[3],questGiverName=g[6]}
+offers[1453]={exact}
+AT.ToggleLevelGuide();flush()
+local wnd=assert(env.NQTLevelGuide)
+local function click(b) assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush() end
+local function redraw(e) assert(wnd.events[e]);wnd.scripts.OnEvent(wnd,e);flush() end
+click(wnd.tabs.dungeons)
+wnd.search:SetText("Deadmines")
+local card
+for _,r in ipairs(wnd.areas)do if r:IsShown() and r.place and r.place.name=="Deadmines" then card=r;break end end
+click(card)
+local function current()
+ for _,r in ipairs(wnd.quests)do
+  if r:IsShown() and r.record and r.record.id==SHONI and r.record.status=="Pick up" then return r end
+ end
+end
+local r=assert(current(),"Deadmines hides Shoni's exact live offer while advisory history is pending")
+click(r)
+assert(wnd.selectedQuest==SHONI and wnd.objectives.scroll:IsShown())
+offers[1453]={};redraw("QUEST_POI_UPDATE")
+assert(not current() and not wnd.selectedQuest)
+offers[1453]={{questID=SHONI,isQuestStart=true}};redraw("QUEST_POI_UPDATE")
+assert(not current(),"bare POI cannot bypass pending advisory history")
+offers[1453]={exact};redraw("QUEST_POI_UPDATE")
+assert(current())
+blocked[SHONI]=true;redraw("QUEST_LOG_UPDATE")
+assert(not current() and not wnd.selectedQuest)
+assert(pin==pinBefore and native==OPENED and writes==0)
+print("PASS exact Stormwind offer survives cold advisory history; bare, withdrawn and disabled offers do not")
