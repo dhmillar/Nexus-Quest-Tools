@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.731 - 2026-12-01
+
+- Show the verified outdoor Undercroft step of A Wee Bit O' Necromancy even when dungeon recommendations are off.
+- Restore four Badlands native waypoint paths and correct three Barbecued Buzzard Wings objective destinations.
+- Explain Samophlange's three valves and which console to use afterward.
+
 ## 1.5.730 - 2026-12-01
 
 - Open exact post-dungeon quest details under the verified outdoor turn-in in Best Areas.

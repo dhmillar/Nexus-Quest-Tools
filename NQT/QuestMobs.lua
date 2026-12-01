@@ -234,7 +234,16 @@ local function campfireAcquisitionHint(qid,item,objective)
     return "Stay by "..fire.." until Boosted Rest appears"
 end
 -- Verified 71139 world-object actions, not loot, NPC encounters, or items to cast.
+local function samophlangeValveHint(valve)
+    return "Close the "..valve.." at the Venture Company research site. After all three valves are closed, use the Control Console again."
+end
 local observedObjectActions={
+    -- Each valve advanced independently in 71139. Only the console is sequenced last.
+    [900]={
+        ["shut off main control valve"]={380816,4072,samophlangeValveHint("Main Control Valve")},
+        ["shut off fuel control valve"]={380817,61936,samophlangeValveHint("Fuel Control Valve")},
+        ["shut off regulator valve"]={380818,61935,samophlangeValveHint("Regulator Valve")},
+    },
     [2995]={
         ["burn the highvale records"]={382531,144071,"Burn the Highvale Records at Quel'Danil Lodge in the Hinterlands"},
         ["burn the highvale notes"]={382532,144072,"Burn the Highvale Notes at Quel'Danil Lodge in the Hinterlands"},

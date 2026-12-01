@@ -946,6 +946,23 @@ assert(ui.objectives.rows[1].text:GetText():find("Take the runestone to the Unde
 assert(not AT.ViewLevelGuideJourneyStep(row.record,"objectives",STRAT,true))
 row.record.confirmed=true
 assert(AT.GetLevelGuideRankedStepMap(row.record,"objectives",nil,nil,"dungeon")==EPL)
+click(ui.batchTab)
+assert(ui.batchView.nextQuest==ID and ui.batchView.nextStatus=="objectives" and ui.batchView.mapNext:IsShown()
+ and not ui.batchView.trackNext:IsShown() and ui.batchView.dungeon.caption:GetText()=="Dungeons: off",
+ "verified outdoor Undercroft leg missing in Journey while dungeon work is off")
+openToMap=nil;click(ui.batchView.mapNext);assert(openToMap==EPL)
+openToMap=nil
+objectives[ID][1].numFulfilled,objectives[ID][1].finished,objectives[ID][1].text=0,false,"Necrotic Runestone: 0/1"
+click(ui.batchView.mapNext)
+assert(not openToMap and ui.batchView.nextQuest~=ID,"old local action opened another leg")
+objectives[ID][1].numFulfilled,objectives[ID][1].finished,objectives[ID][1].text=1,true,"Necrotic Runestone: 1/1"
+event("QUEST_LOG_UPDATE")
+assert(ui.batchView.nextQuest==ID)
+map=1432;event("ZONE_CHANGED_NEW_AREA")
+assert(ui.batchView.nextQuest~=ID)
+map=EPL;event("ZONE_CHANGED_NEW_AREA")
+assert(ui.batchView.nextQuest==ID and pin==keptPin and writes==0 and not AT.char.levelGuideBatchPilotRecords)
+click(ui.tabs.dungeons)
 click(ui.mapButton);assert(openToMap==EPL and pin==keptPin and native==OPENED and writes==0)
 objectives[ID][3]={type="item",itemID=227690,numRequired=1,numFulfilled=0,finished=false,text="Necrotic Runestone: 0/1"}
 event("QUEST_LOG_UPDATE")

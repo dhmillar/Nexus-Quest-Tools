@@ -135,15 +135,38 @@ for i=1,#examples do
    for case=1,6 do
     side=case==1 and "Unknown" or case==6 and "Horde" or who; clientBuild=case==2 and "71140" or "71139";indoors=case==3;instance=case==4;z=Z+(case==5 and 25 or 0)
     db.NativeSurveyLegs[1418],db.HordeNativeSurveyLegs[1418]=nil,nil;local a,b,c,d=reset();db.NativeSurveyLegs[1418],db.HordeNativeSurveyLegs[1418]=A,B;local A1,B1,C1,D1=reset()
+    local independentlySigned=false
+    if case==6 and i==4 and not turn then
+     for _,l in ipairs((B or {}).legs or {}) do
+      if not l.pinOnly and l[1][4]==x and l[1][5]==y and l[2][4]==tx and l[2][5]==ty then independentlySigned=true;break end
+     end
+    end
+    if independentlySigned then
+     local dst=AT.snapshot.selected
+     assert(A1 and math.abs(A1.yards-916.83772509634)<.01 and B1>0 and C1>0 and D1=="routed" and dst.map==1418 and math.abs(dst.x-nx)<1e-8 and math.abs(dst.y-ny)<1e-8,"verified Horde objective uses exact surveyed destination")
+    else
     assert((a and a.yards)==(A1 and A1.yards) and b==B1 and c==C1 and d==D1,"new survey leaks outside its authorized scope")
+    end
    end
    z=Z;side=who;clientBuild="71139";indoors=false;instance=false;reset()
    if poi then
     C_Map.HasUserWaypoint=function()return true end
     C_Map.GetUserWaypoint=function()return {uiMapID=1418,position=onMap(1418,tx,ty)} end
     assert(AT.GetWalkingNavigationID()==-1)
-    local group=assert(db.NativeSurveyLegs[1418]);local n=#group.legs;local rows={} for k=1,4 do rows[k]=group.legs[n-4+k] end
-    for k=0,3 do group.legs[n-k]=nil end;local a,b,c,d=reset();for k=1,4 do group.legs[n-4+k]=rows[k] end;local A,B,C,D=reset()
+    local group=assert(db.NativeSurveyLegs[1418]);local rows={}
+    local function oldQuestOnly(leg)
+     local p,g=leg[1],leg[2]
+     return leg.questOnly and (p[4]==-6768.4 and p[5]==-3128.4 and
+      (g[4]==-6892.7 and g[5]==-2432.2 or g[4]==-6905.4 and g[5]==-2480.2 or g[4]==-7158.7 and g[5]==-2686.1)
+      or p[4]==-6771.4 and p[5]==-3133.2 and g[4]==-7063.2 and g[5]==-2339.8)
+    end
+    for j=#group.legs,1,-1 do
+     if oldQuestOnly(group.legs[j]) then rows[#rows+1]={j,table.remove(group.legs,j)} end
+    end
+    assert(#rows==4,"missing original quest-only survey scope")
+    local a,b,c,d=reset()
+    for j=#rows,1,-1 do table.insert(group.legs,rows[j][1],rows[j][2]) end
+    local A,B,C,D=reset()
     assert((a and a.yards)==(A and A.yards) and b==B and c==C and d==D,"quest-only survey changes a manual pin")
     C_Map.HasUserWaypoint,C_Map.GetUserWaypoint=nil,nil;reset()
    end

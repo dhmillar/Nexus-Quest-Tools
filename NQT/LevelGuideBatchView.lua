@@ -1300,6 +1300,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not frame.localOfferPreview and not frame.heldHandoff and frame.nextQuest then track(frame.nextQuest,frame.nextStatus,frame.nextRecord) end
     end)
     frame.trackNext:ClearAllPoints();frame.trackNext:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
+    local function localOutdoorDungeonStep(map)
+        -- This exact remaining leg belongs to the Undercroft, not
+        -- Stratholme. Keep Dungeon opt-in and navigation untouched.
+        local quest=84330
+        if dungeon or map~=1423 or read(IsInInstance)~=false
+            or current and current.record.skipped[quest] then return end
+        local state=w.result
+        for _,place in ipairs(state and state.places or {}) do
+            if place.kind=="dungeon" then
+                for _,q in ipairs(place.quests or {}) do
+                    if q.id==quest and q.held and q.confirmed and q.status=="In log" and not q.journeyFailed
+                        and not q.journeyUnavailable and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,quest)~=true
+                        and read(C_QuestLog and C_QuestLog.IsFailed,quest)~=true
+                        and read(AT.GetLevelGuideRankedStepMap,q,"objectives",nil,state,place.kind)==map then return q end
+                end
+            end
+        end
+    end
     frame.mapNext=theme.button(frame,"View map",88,22,0,0,function()
         local q=frame.nextRecord
         local expected=frame.heldHandoff
@@ -1359,6 +1377,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     openedOffer={id=q.id,map=currentMap,owner=guid,character=AT.char,record=current.record}
                 end
             else notice="That local offer is no longer verified.";frame:Update() end
+        elseif q and frame.outdoorDungeonProof then
+            local proof=frame.outdoorDungeonProof
+            local fresh
+            if proof.owner==characterKey() and proof.record==(current and current.record) and refreshEvidence() then
+                local map=location(w.result)
+                if map==proof.map then fresh=localOutdoorDungeonStep(map) end
+            end
+            if fresh and fresh.id==q.id and read(AT.ViewLevelGuideJourneyStep,fresh,"objectives",proof.map,true)==true then
+                notice=nil
+            else notice="That local objective is no longer verified." end
+            frame:Update()
         elseif q and frame.localHeldPreview then
             local m,key=resolve()
             local fresh
@@ -1870,6 +1899,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             nextDetail="Turn in to "..transfer.actor.." in "..transfer.area.."."
         end
         if offset>displayCount then offset=math.max(1,1+journeyPageSize*math.floor(math.max(0,displayCount-1)/journeyPageSize)) end
+        frame.outdoorDungeonProof=nil
+        local localOutdoor=not nextQuest and not readyChoices and localOutdoorDungeonStep(map)
+        if localOutdoor then
+            frame.outdoorDungeonProof={owner=key,record=current and current.record,map=map}
+            nextQuest,nextTitle,nextStatus,nextState=localOutdoor.id,safeTitle(localOutdoor.name),stages.objectives,nil
+            frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,localOutdoor,"objectives"
+            nextDetail=safeTitle(read(AT.GetLevelGuideActionText,localOutdoor))
+        end
         frame.nextAreaCandidate=nil
         if not readyChoices and current and snap and snap.active and waitingForCapacity
             and not nextQuest and not newWork and id(map) then
@@ -1935,6 +1972,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.trackNext.caption:SetText(nextState=="active" and "Focused" or "Track next")
         hint:SetText(not m and "Journey is unavailable." or notice
             or frame.heldHandoff and "Map previews the hand-in without changing your tracking."
+            or frame.outdoorDungeonProof and "Map previews this outdoor objective without changing your tracking."
             or anchored and map~=anchored and
             "Location changed. Rebuild explicitly to plan here; the current plan stays saved."
             or nextFromBag and "No route needed for an item in your bags."

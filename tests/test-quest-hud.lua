@@ -7999,3 +7999,51 @@ do
     AT.RefreshQuestHUD()
     print("PASS exact Lines of Communication document actions at Quel'Danil Lodge")
 end
+
+do
+    local q,title=900,"Samophlange"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local hint,target,oldReady=AT.GetQuestObjectiveAcquisitionHint,AT.SetQuestMobTarget,AT.IsQuestReadyForTurnIn
+    local db={}
+    assert(loadfile("NQT/QuestMobs.lua"))("NQT",db)
+    AT.GetQuestObjectiveAcquisitionHint=db.GetQuestObjectiveAcquisitionHint
+    AT.SetQuestMobTarget=function()error("Closing a valve is not a combat action") end
+    AT.IsQuestReadyForTurnIn=function()return false end
+    GetLocale=function()return "enUS" end
+    local specs={{380816,4072,"Main Control Valve"},{380817,61936,"Fuel Control Valve"},{380818,61935,"Regulator Valve"}}
+    local objectives={}
+    for _,s in ipairs(specs)do
+        objectives[#objectives+1]={type="gameObject",objectiveID=s[1],objectID=s[2],text="Shut off "..s[3]..": 0/1",finished=false}
+    end
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return objectives end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs)do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    local suffix="After all three valves are closed, use the Control Console again."
+    local function has(index,text)return row.objectives[index].text:find(text,1,true)end
+    for i,s in ipairs(specs)do
+        assert(has(i,"Shut off "..s[3]..": 0/1"),"preserve native valve progress")
+        assert(has(i,"Close the "..s[3].." at the Venture Company research site."),"missing exact Samophlange valve action: "..s[3])
+        assert(has(i,suffix),"console instruction must be conditional on all valves")
+    end
+    assert(not row.item.shown,"do not invent an item for a valve")
+    for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown,"no fabricated valve attack target") end
+    for _,sibling in ipairs({894,901,902})do
+        assert(not db.GetQuestObjectiveAcquisitionHint(sibling,nil,objectives[1]),"same-name stages cannot inherit valve action")
+    end
+    objectives[3].finished=true;AT.RefreshQuestHUD()
+    assert(has(1,suffix) and has(2,suffix) and not has(3,suffix),"any valve order is supported")
+    objectives[2].objectID=4072;AT.RefreshQuestHUD();assert(not has(2,suffix),"wrong world object is not a valid valve")
+    objectives[2].objectID=61936;objectives[2].objectiveID=380818;AT.RefreshQuestHUD();assert(not has(2,suffix))
+    objectives[2].objectID,objectives[2].objectiveID=nil,nil;AT.RefreshQuestHUD();assert(has(2,suffix))
+    objectives[2].finished=true;objectives[1].finished=true;AT.RefreshQuestHUD()
+    assert(not has(1,suffix) and not has(2,suffix) and not has(3,suffix),"hide completed valve hints and let native readiness control turn-in")
+    search.scripts.OnEscapePressed(search)
+    AT.GetQuestObjectiveAcquisitionHint,AT.SetQuestMobTarget,AT.IsQuestReadyForTurnIn=hint,target,oldReady
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS Samophlange three independent valve hints and the conditional manual console return")
+end
