@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.714 - 2026-12-01
+
+- Keep the saved Journey if the originally previewed work is no longer available on arrival.
+- Restore eleven Tirisfal walking paths for Tomb Weed and native pins; correct one quest-only goal.
+- Add fifteen exact indoor Temple of Atal'Hakkar source portraits and macro targets.
+
 ## 1.5.713 - 2026-12-01
 
 - Recheck changed native readiness before Best Areas lists a payout.

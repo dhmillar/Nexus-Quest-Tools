@@ -1,0 +1,4 @@
+# Explicit arrival choice and two exact source audits
+An arrival button associated with exact previewed quest IDs cannot overwrite a saved Journey using a different same-zone quest if every original step disappears. Same-quest phase advancement still provides the explicitly reviewed handoff. No plan or pin changes without the verified matching work.
+Ten exact #99142 walks plus one Holland return also restore the corresponding eleven native pin paths, not a second group of routes. One wrong quest-only destination is corrected without affecting a known-good pin. Evidence is dry and both renderers are replayed.
+Fifteen exact current-build #1445 linked indoor creature records support the fetish objective. Existing four portraits, rates and reused native models stay unchanged. Four ambiguous or exterior candidates held.

@@ -1026,9 +1026,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local localIDs={}
         for _,qid in ipairs(ids) do if not (record and record.skipped[qid]) then localIDs[qid]=true end end
         for _,step in ipairs(candidate.rows or {}) do
-            -- A previously previewed exact step can become a local hand-in.
-            -- Do not substitute an unrelated or distant turn-in on arrival.
-            if localIDs[step.id] and (not record or step.action~="turn_in" or previewedSteps and previewedSteps[step.id]) then
+            -- The same exact previewed step can change phase. An unrelated
+            -- quest in that zone cannot authorize replacing a saved plan.
+            if localIDs[step.id] and (not previewedSteps or previewedSteps[step.id])
+                and (not record or step.action~="turn_in" or previewedSteps and previewedSteps[step.id]) then
                 local source=candidate.sources[step.id]
                 local item=source and source.quest.journeyCarriedStartItem
                 -- Verified bag starts are actionable here without a map or

@@ -7221,3 +7221,47 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Bloodied Insignia sources and earlier targets: "..item)
 end
+
+for _,p in ipairs({
+    {1445,6181,381339,20,"The Temple of Atal'Hakkar","Fetish of Hakkar",{{"Atal'ai Warrior",5256,7709},{"Atal'ai Witch Doctor",5259,6670},{"Unliving Atal'ai",5267,4771},{"Atal'ai Corpse Eater",5270,4778},{"Atal'ai Deathwalker",5271,4773},{"Atal'ai High Priest",5273,6675},{"Jammal'an the Prophet",5710,6708},{"Ogom the Wretched",5711,6709},{"Zolo",5712,6699},{"Gasher",5713,6698},{"Loro",5714,6700},{"Hukku",5715,6702},{"Zul'Lor",5716,6701},{"Mijan",5717,6707},{"Atal'alarion",8580,7873}},{"Atal'ai Priest","Cursed Atal'ai","Enthralled Atal'ai","Mummified Atal'ai"}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native Temple fetish source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local shownRate=row.objectives[1].text:match("%((%d+)%%%)")
+    assert(shownRate==nil,"preserve prior Temple fetish drop-rate display")
+    local names=table.concat(s.GetQuestDropMobNames(item,q) or {},";")
+    for _,name in ipairs(priorNames)do assert(names:find(name,1,true),"preserve previously available target") end
+    o.finished=true;AT.RefreshQuestHUD()
+    assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Atal\x27Hakkar fetish sources and earlier targets: "..item)
+end

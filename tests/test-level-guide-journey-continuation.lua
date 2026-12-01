@@ -1227,6 +1227,29 @@ assert(arrival:IsShown() and saved()==finishedWithSkip,"arrival must present the
 map=1432;button(arrival)
 assert(saved()==finishedWithSkip and j.areaPicker:IsShown(),"stale arrival button cannot build in a different zone")
 map=FAR;event("ZONE_CHANGED_NEW_AREA")
+-- Freshwater Fiends is real same-zone work, but was not in the
+-- preview that authorized this button. Replacing an active plan need
+-- not silently switch to it when the displayed original drops out.
+do
+ local OTHER=94614
+ local previousCompleted=C_QuestLog.IsQuestFlaggedCompleted
+ local previousWaypoint=C_QuestLog.GetNextWaypointForMap
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)
+  if q==OTHER then return false end
+  return previousCompleted(q)
+ end
+ C_QuestLog.GetNextWaypointForMap=function(q,m)
+  if q==OTHER and m==FAR then return .62,.84 end
+  return previousWaypoint(q,m)
+ end
+ held,nativeLog={real(OTHER,false)},1
+ button(arrival)
+ assert(saved()==finishedWithSkip and j.areaPicker:IsShown() and not arrival:IsShown(),
+  "a different same-zone quest silently replaced the verified preview and active plan")
+ C_QuestLog.IsQuestFlaggedCompleted, C_QuestLog.GetNextWaypointForMap=previousCompleted,previousWaypoint
+end
+held,nativeLog={real(NEXT,false)},1;event("QUEST_LOG_UPDATE")
+assert(arrival:IsShown() and saved()==finishedWithSkip)
 held,nativeLog={},0
 button(arrival)
 assert(saved()==finishedWithSkip and j.areaPicker:IsShown(),"arrival with no verified work must not rebuild")
