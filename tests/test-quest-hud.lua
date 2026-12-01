@@ -7681,3 +7681,39 @@ do
     AT.RefreshQuestHUD()
     print("PASS exact Jartsam riding trainer portrait and noncombat target-only hit")
 end
+
+do
+    local q,oid,credit,npc=94568,474392,264712,252476
+    local title="The Cult's True Plans"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestObjectiveNPC","GetQuestKillMobName","GetQuestCombatSources","GetQuestMobDisplayID","ForeverLevelGuideQuests","NQTDB","SetQuestMobTarget"}
+    local save,db={},{}
+    for _,f in ipairs({"QuestMobData","NQTDB","LevelGuideData","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    for _,k in ipairs(keys)do save[k],AT[k]=AT[k],db[k] end
+    AT.SetQuestMobTarget=function()error("Conversation cannot configure a combat macro")end
+    GetLocale=function()return "enUS" end
+    local objective={type="monster",objectiveID=oid,objectID=credit,npcID=credit,text="Learn what you can from the crystal: 0/1",finished=false}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {objective} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    local icon,hit=row.objectiveMobIcons[1],row.objectiveMobHits[1]
+    assert(icon and icon.shown and icon.npcID==npc and icon.displayID==137873 and icon.mobName=="Talaanis Shadowsong","missing exact noncombat Talaanis crystal-conversation portrait")
+    assert(hit and hit.shown and hit.npcObjective==1 and hit.objectiveAction=="exact","Talaanis must be target-only")
+    icon.scripts.OnClick(icon,"LeftButton")
+    hit.scripts.OnClick(hit,"LeftButton")
+    assert(not db.GetQuestKillMobName(q,objective,objective.text) and not db.GetQuestCombatSources(q,objective,objective.text),"never show Lorthuna as a kill for this conversation")
+    objective.objectID=credit+1;AT.RefreshQuestHUD();assert(not icon.shown and not hit.shown)
+    objective.objectID=credit;objective.npcID=credit+1;AT.RefreshQuestHUD();assert(not icon.shown and not hit.shown)
+    objective.npcID=credit;objective.objectiveID=oid+1;AT.RefreshQuestHUD();assert(not icon.shown and not hit.shown)
+    objective.objectiveID,objective.objectID,objective.npcID=nil,nil,nil;AT.RefreshQuestHUD();assert(icon.shown,"exact native caption works when IDs are unavailable")
+    objective.finished=true;AT.RefreshQuestHUD();assert(not icon.shown and not hit.shown)
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=save[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Talaanis crystal conversation and suppression of combat credit proxy")
+end

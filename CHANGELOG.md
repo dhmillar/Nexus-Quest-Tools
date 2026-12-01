@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.724 - 2026-12-01
+
+- Credit the confirmed turn-in XP for Cleansing the Eye and Troubled Spirits of Kel'Theril to the actual reward zones.
+- Correct two Protect the Frontier quest targets and restore two Guard Thomas return paths for quest tracking and native pins.
+- Show Talaanis as the target-only contact for the crystal conversation in The Cult's True Plans, rather than treating its quest credit as a kill.
+
 ## 1.5.723 - 2026-12-01
 
 - Remember the zone or dungeon you explicitly opened when returning from Journey, even if you have not selected a quest.

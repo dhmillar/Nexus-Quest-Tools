@@ -687,6 +687,12 @@ function AT.GetQuestObjectiveNPC(qid,objective,label)
         local exact=normalize(fact[3]):gsub("[%.!]+$","")
         if exact==line then
             if not public(rawID,"nil") and (not pos(rawID) or rawID~=fact[1]) then return end
+            if fact[6]=="object" then
+                for _,field in ipairs({"objectID","objectId"}) do
+                    local v=objective[field]
+                    if not public(v,"nil") and (not pos(v) or v~=fact[4]) then return end
+                end
+            end
             for _,field in ipairs({"npcID","creatureID","monsterID"}) do
                 local v=objective[field]
                 if not public(v,"nil") and (not pos(v) or (v~=fact[2] and v~=fact[4])) then return end

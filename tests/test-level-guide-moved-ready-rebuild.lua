@@ -1101,3 +1101,71 @@ do
  assert(not find(w.result,KOR),"do not introduce unsupported faction or class fallback")
  print("PASS exact held Kor Gem walkthrough below normal dungeon band, chart-only maps, exact ready hand-in and no cold or unsupported fallback")
 end
+
+-- An objective can belong to one zone and pay out in a different verified chart.
+local missingPayouts={}
+for i,case in ipairs({
+ {293,1437,"Wetlands",1453,"Stormwind City",1284,"Archbishop Benedictus",{2944}},
+ {5245,1452,"Winterspring",1423,"Eastern Plaguelands",10304,"Aurora Skycaller",{12896,12897,12898,12899}},
+}) do
+ AT.ToggleLevelGuide();AT.char={}
+ local QID,ORIGIN,ORIGIN_NAME,DEST,DEST_NAME,NPC,ACTOR,ITEMS=unpack(case)
+ guid,map,level="Player-123-724"..i,ORIGIN,assert(AT.ForeverLevelGuideQuests[QID])[2]
+ maps[ORIGIN]={name=ORIGIN_NAME,mapType=3};maps[DEST]={name=DEST_NAME,mapType=3}
+ UnitFactionGroup=function()return "Alliance" end
+ UnitRace=function()return "Dwarf","Dwarf",3 end
+ UnitClass=function()return "Hunter","HUNTER",3 end
+ local ref=assert(AT.ForeverSupplementalTurnInReferences[QID][1])
+ assert(ref[1]==DEST and ref[5]==NPC and ref[6]==1 and ref[7]==ACTOR)
+ local ready=false
+ C_QuestLog.IsOnQuest=function(q)return q==QID and held[1] and held[1].questID==q or false end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=QID end
+ C_QuestLog.GetAllCompletedQuestIDs=function()return {} end
+ C_QuestLog.GetQuestUiMapID=function(q)if q==QID then return ORIGIN end end -- native still shows where work happened
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ C_QuestLog.IsQuestTrivial=function(q)if q==QID then return false end end
+ C_QuestLog.ReadyForTurnIn=function(q)if q==QID then return ready end end
+ C_QuestLog.GetNextWaypointForMap=function(q,m)if q==QID and m==ORIGIN and not ready then return .55,.49 end end
+ offers={};held={rowInfo(QID,false)};objectives={[QID]={}}
+ local xp=1600+i -- controlled exact native API values, not data imports
+ rewards={[QID]=xp}
+ for _,item in ipairs(ITEMS) do
+  objectives[QID][#objectives[QID]+1]={type="item",itemID=item,numRequired=1,numFulfilled=0,finished=false}
+ end
+ local originalPin={uiMapID=ORIGIN,position={GetXY=function()return .27,.45 end}}
+ pin=originalPin
+ open();flush()
+ local function presentRanked()
+  local origin=bestArea("zone:"..ORIGIN)
+  local dest=bestArea("zone:"..DEST)
+  return origin and origin.item,dest and dest.item
+ end
+ click(f.bestAreas)
+ local origin,dest=presentRanked()
+ assert(origin and origin.counts.objective==1 and origin.verified==xp
+  and not (dest and dest.counts.turn_in>0),"must not move unfinished work to the payout chart")
+ ready=true;held[1].isComplete=1
+ for _,o in ipairs(objectives[QID]) do o.numFulfilled,o.finished=1,true end
+ event("QUEST_LOG_UPDATE",QID)
+ origin,dest=presentRanked()
+ assert(not (dest and dest.counts.turn_in>0),"static endpoint alone must not relocate the payout")
+ offers[DEST]={{questID=QID,mapID=DEST,x=ref[2],y=ref[3],isQuestStart=false,inProgress=false}}
+ event("QUEST_POI_UPDATE",QID)
+ origin,dest=presentRanked()
+ if not (dest and dest.counts.turn_in==1 and dest.verified==xp and dest.rows[1].id==QID
+  and not (origin and origin.counts.turn_in>0)) then
+  missingPayouts[#missingPayouts+1]=QID
+ else
+  click(assert(bestArea("zone:"..DEST)).preview)
+  local exact=assert(bestArea(QID))
+  assert(exact.map:IsShown() and exact.chart==DEST and exact.item.action=="turn_in")
+  openToMap=nil;click(exact.map);assert(openToMap==DEST and pin==originalPin and nativeWrites==0 and waypointWrites==0)
+  ready=false;held[1].isComplete=false
+  objectives[QID][1].numFulfilled,objectives[QID][1].finished=0,false
+  event("QUEST_LOG_UPDATE",QID)
+  assert(not bestArea(QID),"recipient preview must retire after a new incomplete objective")
+  assert(pin==originalPin and not plan() and nativeWrites==0 and waypointWrites==0)
+  print("PASS #"..QID.." moves ready XP and passive map to the actual verified outdoor payee exactly once")
+ end
+end
+assert(#missingPayouts==0,"verified outdoor payout stayed attributed to objective chart: #"..table.concat(missingPayouts,", #"))

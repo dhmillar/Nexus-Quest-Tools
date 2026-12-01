@@ -995,10 +995,12 @@ function AT.IsLevelGuideActiveRepeat(id)
     -- Keep older character history, but never treat it as this cycle's state.
     return id==WATER_POUCH_REPEAT or completionFlag(id)==false
 end
--- Two observed objective charts are not the actual area of the payout.
+-- For these exact quests, the observed objective chart is not the payout chart.
 local remoteOutdoorPayout={
     [1469]={1425,1453,"Brohann Caskbelly"},
     [249]={1433,1429,"Theocritus",true},
+    [293]={1437,1453,"Archbishop Benedictus",true},
+    [5245]={1452,1423,"Aurora Skycaller",true},
 }
 function AT.BuildLevelGuide(playerLevel,size)
     local reported=safe(UnitLevel,"player")
