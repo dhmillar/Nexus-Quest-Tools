@@ -1,0 +1,4 @@
+# Chapter III route and Wild Hearts audit
+Same-world exact endpoints, no increased distance cap: page 2745 checked for tracked quest and native pin; page 2748 checked for tracked quest. Its existing manual-pin trace is unchanged, including waypoint coordinates and cumulative length. The two older exact routes and unrelated pages were kept.
+Wild Hearts gets Worg 1765 with model 11421 on the exact Discolored Worg Heart objective. Mottled Worg remains. The existing 37%–47% range is not a new Worg rate; no new probability was added.
+Guide: reviewed tag-81 named-dungeon membership; 385 mapped, 15 outdoor, 160 unresolved of 560 total. These are identity checks, not guide completion or route coverage. Native quest 94969 names an escort but has no independently verified held state, location or recipient in the available evidence. Do not substitute the explicitly NYI 95056.

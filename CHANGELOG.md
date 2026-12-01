@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.765 - 2026-12-01
+
+- Restore verified walking routes for two pages of The Green Hills of Stranglethorn, Chapter III.
+- Add Worg as a clickable source for Wild Hearts without changing the existing drop-rate display.
+
 ## 1.5.764 - 2026-12-01
 
 - Refresh Best Areas when you level up before the game delivers its level event.
