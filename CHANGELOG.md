@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.701 - 2026-12-01
+
+- Restore 144 objective routes and four returns to Kravel for Rocket Car Parts.
+- Keep quests usable at the level cap without displaying stale or estimated XP.
+- Add three missing native portraits and macro targets for Bounty: Gnarlpine Furbolg.
+
 ## 1.5.700 - 2026-12-01
 
 - Restore 48 objective routes and seven returns to Pozzik for Load Lightening in Thousand Needles.

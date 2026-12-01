@@ -1498,7 +1498,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true) or q==WATER_POUCH_REPEAT or zeroXPRepeat or (d and d[7]==0)
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
-                        queryReward=not failed and not xpTooLow and (h~=nil or level>=minLevel)})
+                        queryReward=level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
                     if not h then score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
                     score.held=h~=nil
@@ -1732,6 +1732,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         p.mix={kill=0,collect=0,mixed=0,other=0,turnin=0}
         p.leadMix={kill=0,collect=0,mixed=0,other=0,turnin=0}
         local function normalize(q)
+            -- A capped character can still work on this quest, but neither
+            -- a stale native amount nor an estimate is earnable leveling XP.
+            if level>=60 then q.exactXP,q.estimatedXP=nil,nil;return end
             q.estimatedXP=not q.exactXP and q.potential>0
                 and (estimate(q.id,q.potential,q.level,level) or ratio and max(25,25*floor(q.potential*ratio/25+.5))) or nil
             local xp=q.exactXP or q.estimatedXP

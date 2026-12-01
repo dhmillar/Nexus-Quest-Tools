@@ -9121,6 +9121,7 @@ AT.QuestMobData={ creatures={
     [99411]={277154},
     [99435]={12580},
 },dropMobs={
+    [5220]={2152,14428,14429}, -- native 71139 Gnarlpine Fang item associations
     -- Native quests explicitly name these actors and both exact 71139 templates list the objective item.
     [220213]={221740},
     [280686]={271903},

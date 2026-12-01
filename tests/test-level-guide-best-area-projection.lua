@@ -323,5 +323,23 @@ end
 print("PASS Top Zones ranked comparison 1-5, verified Tanaris/EPL source gating, level change, XP and count reaction, map pin preserved")
 level,now,ceiling=60,0,0;event("PLAYER_LEVEL_UP")
 assert(p.hint:GetText():find("Level cap",1,true) and not p.areaProgress:IsShown() and not p.rows[1]:IsShown())
+-- At the live cap, the real ready #5206 stays in Browse, but a stale
+-- positive reward and fallback for #6024 must not look earnable.
+rewards[6024]=0
+click(w.tabs.zones)
+if w.inQuestLog:GetChecked() then w.inQuestLog:SetChecked(false);click(w.inQuestLog) end
+w.search:SetText("Eastern Plaguelands")
+event("QUEST_LOG_UPDATE")
+local function browseReward(q)
+ for _,row in ipairs(w.quests) do if row:IsShown() and row.record and row.record.id==q then return row end end
+end
+local ready,heldRow=assert(browseReward(5206)),assert(browseReward(6024))
+assert(ready.record.held and ready.record.status=="Turn in" and heldRow.record.status=="In log")
+assert(not ready.record.exactXP and not ready.detail:GetText():find("4125 XP",1,true),
+ "at level 60 a stale positive reward appears as earnable on the real ready quest row")
+assert(not heldRow.record.estimatedXP and not heldRow.detail:GetText():find("Est. ",1,true),
+ "at level 60 a missing live amount was shown as a positive estimate")
+click(ready)
+assert(w.selectedQuest==5206 and ready:IsShown() and C_Map.GetUserWaypoint()==pin and writes==0)
 assert(C_Map.GetUserWaypoint()==pin and C_SuperTrack.GetSuperTrackedQuestID()==8366 and writes==0)
 print("PASS Best Areas level band and actionable verified-only projection: native progress updates, near-cap boundary, incomplete/unmatched/restricted thresholds, estimated and waiting excluded, zero routing writes")
