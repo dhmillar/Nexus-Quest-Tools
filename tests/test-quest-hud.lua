@@ -2290,7 +2290,7 @@ do
   MenuUtil=nil
   AT.RefreshQuestHUD()
   local row=assert(find("Natural Materials"))
-  local expected={[5300]={"Frayfeather Hippogryph",3210},[5304]={"Frayfeather Stagwing",10890}}
+  local expected={[5300]={"Frayfeather Hippogryph",3210},[5304]={"Frayfeather Stagwing",10890},[5305]={"Frayfeather Skystormer",3211},[7808]={"Marauding Owlbeast",12238}}
   local found,oldCount={},0
   for _,icon in ipairs(row.objectiveMobIcons)do
     if icon.shown and icon.npcID then
@@ -2302,7 +2302,7 @@ do
       else oldCount=oldCount+1 end
     end
   end
-  assert(found[5300] and found[5304],"missing both witnessed Frayfeather Metallic Fragments targets")
+  assert(found[5300] and found[5304] and found[5305] and found[7808],"missing specific native Metallic Fragments targets")
   assert(oldCount==4 and not row.objectives[1].text:find("%%"))
   local menu={}
   MenuUtil={CreateContextMenu=function(owner,build)
@@ -9000,4 +9000,65 @@ for _,p in ipairs({
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
     AT.RefreshQuestHUD()
     print("PASS exact native Stranglethorn material source with earlier and separate targets: "..item)
+end
+
+for _,p in ipairs({
+    {3128,9592,382283,40,"Natural Materials","Metallic Fragments",{{"Marauding Owlbeast",7808,12238},{"Frayfeather Skystormer",5305,3211}},{5300,5304,2928,2929,2927,7584}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native Metallic Fragments source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    assert(row.objectives[1].text=="Metallic Fragments: 0/40","preserve previous exact Metallic Fragments label/rate")
+    local priorIDs={}
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown and candidate.dropItem==item then priorIDs[candidate.npcID]=true end
+        assert(not candidate.shown or candidate.dropItem~=9591,"no Sinew identity on Fragments")
+    end
+    for _,npc in ipairs(priorNames)do assert(priorIDs[npc],"preserve the six previous Fragments portraits") end
+    local sinew={type="item",itemID=9591,objectiveID=382282,text="Resilient Sinew: 0/20",finished=false}
+    local host=C_QuestLog.GetQuestObjectives
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {sinew} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local seen,count={},0
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown then
+            assert(candidate.dropItem==9591,"never cross-map Fragments into Sinew")
+            seen[candidate.npcID]=true;count=count+1
+        end
+    end
+    assert(count==9,"preserve exact nine existing Sinew portraits")
+    for _,npc in ipairs({5347,5300,5306,5305,5304,7808,2928,2929,2927})do assert(seen[npc],"prior Sinew roster changed") end
+    C_QuestLog.GetQuestObjectives=host
+    o.finished=true;AT.RefreshQuestHUD()
+    assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Metallic Fragments sources, prior six portraits and independent Sinew roster: "..item)
 end

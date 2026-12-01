@@ -5129,9 +5129,9 @@ local function buildWindow()
         local acceptedID=event=="QUEST_ACCEPTED" and acceptedEventQuestID(qid,second)
         local batchView=w.batchView
         if batchView and not w:IsShown() then
-            if event=="PLAYER_ENTERING_WORLD" then safe(batchView.ForgetClosedBagOffer,batchView)
+            if event=="PLAYER_ENTERING_WORLD" then safe(batchView.ForgetClosedBagOffer,batchView,false,true)
             elseif event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED_INDOORS" then
-                safe(batchView.ForgetClosedBagOffer,batchView,outdoorForPlayer())
+                safe(batchView.ForgetClosedBagOffer,batchView,outdoorForPlayer(),true)
             end
         end
         if positive(acceptedID) and acceptedID==floor(acceptedID) then

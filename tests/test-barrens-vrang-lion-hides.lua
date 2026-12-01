@@ -127,9 +127,15 @@ end
 local function scoped(q)
  local A,B,C,D=sample()
  local saved={}
- for i=1,6 do saved[i]=table.remove(q.legs) end
+ local endpoints={[470.6]=-1932.2,[537.4]=-1910.8,[656.7]=-1959,[664]=-2015.5,[665.1]=-1858.9,[678.6]=-2118.9}
+ for i=#q.legs,1,-1 do
+  local leg=q.legs[i]
+  if leg.forwardOnly and not leg.pinOnly and not leg.questOnly and leg[1][4]==786.3 and leg[1][5]==-1813.6
+     and endpoints[leg[2][4]]==leg[2][5] then saved[#saved+1]={i,table.remove(q.legs,i)} end
+ end
+ assert(#saved==6,"exact Vrang guard set missing")
  local a,b,c,d=sample()
- for i=6,1,-1 do table.insert(q.legs,saved[i]) end
+ for i=#saved,1,-1 do table.insert(q.legs,saved[i][1],saved[i][2]) end
  assert(A==a and B==b and C==c and D==d,"unsupported or adjacent exact pin changed")
 end
 for _,mode in ipairs({2,1}) do
@@ -153,6 +159,19 @@ for _,mode in ipairs({2,1}) do
     local goal=target and target.map==1413 and math.abs(target.x-nx)<1e-7 and math.abs(target.y-ny)<1e-7
     local k=mode..":"..s..":"..n..":"..tostring(poi)
     local E=assert(expected[k])
+    -- Wrenix has its own signed, independently validated route after this Vrang
+    -- fixture. Recognize that exact new record, not a version or a weaker test.
+    if n==29 then
+     local list=s=="Horde" and AT.NQTDB.HordeNativeSurveyLegs or AT.NQTDB.NativeSurveyLegs
+     local q=list and list[1413]
+     for _,leg in ipairs(q and q.legs or {}) do
+      local a,b=leg[1],leg[2]
+      if leg.forwardOnly and not leg.pinOnly and not leg.questOnly and a[4]==-1378.7 and a[5]==-3597.4
+         and math.abs(b[4]+844.7482)<.00001 and math.abs(b[5]+3767.16329)<.00001 then
+       E={"routed",1049.7519166348,18,154,true};break
+      end
+     end
+    end
     assert(st==E[1] and math.abs(Y-E[2])<.01 and M==E[3] and W==E[4] and (not not goal)==E[5],"Vrang exact route or existing flow changed: "..k)
     if mode==2 and poi and s=="Horde" and changed[n] then
      local q=assert(AT.NQTDB.HordeNativeSurveyLegs[1413])

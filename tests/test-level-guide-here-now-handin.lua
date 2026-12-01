@@ -574,7 +574,7 @@ do
 end
 
 -- #2937's accepted chart and its actual outdoor objective chart differ.
-do
+for _,scenario in ipairs({"open","closed","departed"}) do
  AT.ToggleLevelGuide();AT.char={}
  local SHADRA,PRIOR,DUROTAR,HINTERLANDS=2937,790,1411,1425
  guid,map,level="Player-123-7211",DUROTAR,53
@@ -601,9 +601,25 @@ do
  local plan=saved()
  activeOffer,activeNPC,dialog=true,SHADRA,"Master Gadrin";event("GOSSIP_SHOW")
  assert(j.nextQuest==SHADRA and j.nextStatus=="pick_up","verified Master Gadrin continuation is missing")
+ if scenario~="open" then
+  assert(j.mapNext:IsShown())
+  openToMap=nil;button(j.mapNext)
+  assert(openToMap==DUROTAR,"Map must really open verified Gadrin pickup before the Guide is closed")
+  AT.ToggleLevelGuide()
+  assert(not w:IsShown())
+  openToMap=nil;requests=false
+  if scenario=="departed" then
+   map=1432;event("ZONE_CHANGED_NEW_AREA")
+   map=DUROTAR;event("ZONE_CHANGED_NEW_AREA")
+  end
+ end
  held={real(SHADRA,false)}
  objectives[SHADRA]={{type="item",itemID=9324,numRequired=1,numFulfilled=0,finished=false,text="Shadra's Venom: 0/1"}}
  activeOffer=false;event("QUEST_ACCEPTED",SHADRA)
+ if scenario~="open" then
+  assert(not openToMap and not requests,"native acceptance cannot open a map")
+  open()
+ end
  map=1432;event("ZONE_CHANGED_NEW_AREA")
  assert(not j.localHeldPreview,"unrelated intermediate chart must not adopt Shadra")
  map=HINTERLANDS;event("ZONE_CHANGED_NEW_AREA")
@@ -611,6 +627,9 @@ do
  hasPoint=true;objectives[SHADRA][1].itemID=6287;event("QUEST_LOG_UPDATE")
  assert(not j.localHeldPreview,"only the exact venom objective can restore this action")
  objectives[SHADRA][1].itemID=9324;event("QUEST_LOG_UPDATE")
+ if scenario=="departed" then
+  assert(not j.localHeldPreview and not openToMap,"leaving pickup chart must retire the closed Guide map proof")
+ else
  assert(j.localHeldPreview and j.nextQuest==SHADRA and j.nextStatus=="objectives","verified accepted Shadra did not resume at her live Hinterlands objective")
  assert(action():find("Shadra's Venom",1,true))
  assert(j.mapNext:IsShown() and not j.trackNext:IsShown())
@@ -618,6 +637,7 @@ do
  assert(openToMap==HINTERLANDS)
  hasPoint=false;openToMap=nil;button(j.mapNext)
  assert(not openToMap and not j.localHeldPreview)
+ end
  checkPlan(plan,originalPin)
  held={};event("QUEST_REMOVED",SHADRA);assert(not j.localHeldPreview)
  checkPlan(plan,originalPin)

@@ -768,7 +768,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             closedBagOffer={id=q.id,item=heldItem,map=chart,owner=key,character=AT.char,record=current.record}
         end
     end
-    function frame:ForgetClosedBagOffer(keepMap)
+    function frame:ForgetClosedBagOffer(keepMap,checkMapPickup)
+        if checkMapPickup and openedOffer and openedOffer.objectiveMap
+            and (keepMap==false or id(keepMap) and openedOffer.map~=keepMap) then openedOffer=nil end
         if closedBagOffer and closedBagOffer.map~=keepMap then closedBagOffer=nil end
     end
     -- This is a session-only continuation of the exact offer already
@@ -795,6 +797,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and characterKey()==pending.owner and AT.char==pending.character and current.record==pending.record
             and not current.record.skipped[qid] then
             acceptedLocal={id=qid,map=pending.map,batch=current.record.batch}
+            local spec=acceptedObjectiveTransitions[qid]
+            if spec and pending.objectiveMap==spec.to and pending.map==spec.from
+                and transitionMatchesCharacter(spec) then
+                acceptedLocal.objectiveMap=spec.to
+            end
         end
     end
     local function savedLocalStep(snap,by)
@@ -1409,6 +1416,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local guid=characterKey()
                 if opened and current and current.active and guid and guid==owner then
                     openedOffer={id=q.id,map=currentMap,owner=guid,character=AT.char,record=current.record}
+                    -- Carry only the same audited live NPC proof the visible
+                    -- acceptance branch uses, while the player closes Guide
+                    -- to accept this explicit Map pickup in the game.
+                    local spec=acceptedObjectiveTransitions[offered.id]
+                    if spec and kind=="npc" and currentMap==spec.from
+                        and offered.journeyLiveOfferActor==spec.actor and transitionMatchesCharacter(spec) then
+                        openedOffer.objectiveMap=spec.to
+                    end
                 end
             else notice="That local offer is no longer verified.";frame:Update() end
         elseif q and frame.outdoorDungeonProof then

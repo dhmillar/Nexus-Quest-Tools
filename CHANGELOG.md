@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.752 - 2026-12-01
+
+- Preserve a verified Journey pickup when you close the Guide to accept the quest.
+- Restore the verified walking direction to Wrenix for Parts and Pieces.
+- Add two verified Metallic Fragments sources while keeping the Sinew objective separate.
+
 ## 1.5.751 - 2026-12-01
 
 - Stop showing a stale hand-in when the game verifies a required single quest item is incomplete.

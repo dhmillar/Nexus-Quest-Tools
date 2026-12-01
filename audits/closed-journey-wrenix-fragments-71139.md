@@ -1,0 +1,4 @@
+# Journey reopened pickup, Wrenix return, and Metallic Fragments
+An exact known Master Gadrin #2937 pickup can continue to the observed Hinterlands native #9324 objective after the player closes the Guide, accepts, and reopens. Leaving the pickup area before acceptance invalidates the bounded proof. No auto map/tracker/pin/plan writes, wrong item, absent waypoint or stale action cannot promote.
+Signed #97253 canonical Wrenix #7161 chart 1413 return is 1049.752 yards on both maps; genuine typed-ready and safe no-POI fallback, separate manual pin. No live new faction eligibility claims. Previous 20 sampled paths and separate Vrang six controls preserved.
+Natural Materials #3128 Metallic Fragments #9592 adds two exact native sources #7808/#5305 and keeps old six. The separate nine Sinew portraits and blank rate remain; current build evidence localizes both new creature sources, but does not measure drop rates.
