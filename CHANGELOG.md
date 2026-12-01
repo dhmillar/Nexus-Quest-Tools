@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.768 - 2026-12-01
+
+- Restore five verified Hinterlands walking directions for manual map pins.
+- Add a clickable Angerclaw Grizzly portrait for Putrescent Bear Organs in Felwood.
+
 ## 1.5.767 - 2026-12-01
 
 - Keep Journey Resume tied to the character and plan shown on screen, even when the character changes before the window refreshes.

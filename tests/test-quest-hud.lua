@@ -9966,3 +9966,81 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Rockjaw Backbreaker, original Ambusher/rates and independent same-title Empty Powder Keg: "..item)
 end
+
+for _,p in ipairs({
+    {86577,277958,475820,8,"A Sampling of Putrescence","Putrescent Bear Organs",{{"Angerclaw Grizzly",8957,9277}},{8956,8958}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget","ObservedQuestDrops","ClassicQuestDropReferences","NQTDB","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","EverlootDrops","ClassicQuestDropReferences"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local previousRates,previousClassic=AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=nil,nil
+    local priorGroup=IsInGroup;IsInGroup=function()return false end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native bear organ source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local previous={[86577]="Putrescent Bear Organs: 0/8"}
+    assert(row.objectives[1].text==previous[q],"keep the exact original label and rate")
+    local priorIDs,count={},0
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown then
+            assert(candidate.dropItem==item,"never cross-assign different quest items")
+            priorIDs[candidate.npcID]=true;count=count+1
+        end
+    end
+    for _,npc in ipairs(priorNames)do assert(priorIDs[npc],"preserve each prior actor") end
+    assert(count==#priorNames+#specs,"exact scoped increase by one source")
+    IsInGroup=function()return true end; AT.RefreshQuestHUD()
+    local partyPrevious={[86577]="Putrescent Bear Organs: 0/8"}
+    assert(row.objectives[1].text==partyPrevious[q],"keep original same-group label and rate")
+    IsInGroup=function()return false end
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==itemName..": 0/"..need,"rates-off remains a plain label")
+    o.itemID,o.objectiveID,o.text=277959,475821,"Putrescent Wolf Organs: 0/10"
+    AT.RefreshQuestHUD()
+    assert(row.objectives[1].text=="Putrescent Wolf Organs: 0/10","keep native sibling item and count")
+    local wolfIDs,wolfCount={},0
+    for _,icon in ipairs(row.objectiveMobIcons)do
+        if icon.shown then
+            assert(icon.dropItem==277959,"bear and wolf organ icons stay separate")
+            wolfIDs[icon.npcID]=true;wolfCount=wolfCount+1
+        end
+    end
+    assert(wolfCount==3 and wolfIDs[8959] and wolfIDs[8960] and wolfIDs[8961],"preserve all three independent wolf sources")
+    o.itemID,o.objectiveID,o.text=item,oid,itemName..": 0/"..need
+    local hunted={type="monster",objectID=8957,objectiveID=381344,text="Angerclaw Grizzly slain: 0/12",finished=false}
+    assert(s.GetQuestKillMobName(4120,hunted,hunted.text)=="Angerclaw Grizzly","preserve separate native hunt")
+    for _,name in ipairs(s.GetQuestDropMobNames(item,4120) or {})do
+        assert(name~="Angerclaw Grizzly","no new bear organ sourcing on separate hunt")
+    end
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=previousRates,previousClassic
+    o.finished=true;AT.RefreshQuestHUD()
+    assert((row.objectiveMobIcons[1] and row.objectiveMobIcons[1].shown), "completed objective has only its documented source set")
+    MenuUtil,IsInGroup=priorMenu,priorGroup
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Grizzly bear organs, prior portraits/rates and three distinct wolf sources: "..item)
+end

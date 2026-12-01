@@ -1,0 +1,3 @@
+# Hinterlands local routes and Felwood bear organs
+Five independently observed same-chart directional manual-pin paths from 192.390 to 227.913 yards, checked on the minimap and zone/continent world-map views for both factions. Nineteen working exact outputs remain unchanged. Twenty-four unresolved directions are not treated as verified, and none are claimed as quest actor routes. Wrong builds, charts, floors, offset endpoints and Quest priority remained held.
+For quest 86577 item 277958, added Angerclaw Grizzly 8957 with model 9277. The adjacent wolf objective and separate Grizzly hunt are unchanged. No new odds. Guide audit empty native availability, completion history and mid-level travel all passed with no new defect reproduced in this release.

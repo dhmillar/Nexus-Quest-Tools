@@ -11208,7 +11208,7 @@ AT.ObservedQuestCorpseSources={
  -- https://www.wowhead.com/forever/item=286415/reliquary-of-tyr
  [99187]={[286415]={247209}},
  [86576]={[277936]={4022,4023,4024,4025,4026,4027,5930}},
- [86577]={[277958]={8956,8958},[277959]={8959,8960,8961}},
+ [86577]={[277958]={8956,8958,8957},[277959]={8959,8960,8961}},
  -- 71139 exact objective and creature cache; public positive corpse observations.
  -- https://www.wowhead.com/forever/item=279225/vilebranch-totem
  [86616]={[279225]={4467}},
