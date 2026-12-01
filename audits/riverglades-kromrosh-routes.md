@@ -1,0 +1,5 @@
+# Kromrosh route evidence, 1.5.652
+Horde Riverglades A Message in Blood #93786 and Food for the Taking #93787. Each of six actual Quests.lua flows on the 1.5.651 baseline reported hostile_settlement and painted nothing, even for the Horde player. The new surveyed path keeps enemy settlement guards active and uses only verified dry crossings between Kromrosh and one documented objective point per quest.
+The paths are 1438.19 and 1555.22 yards respectively, each visible on minimap and full world map. Turn-in tested with and without native POI; current objective tested with native POI. Does not cover unverified points.
+Official 71139 values: 598 and 639 reciprocal WALK steps; over 3.4266 yards minimum headroom; no step above 1.021 yards; both cardinal flanks at every diagonal and single-layer endcaps. Alliance/unknown faction, wrong build, indoor, instance and wrong elevation preserved in 36 comparisons.
+Independent raw geometry: ../../night-651-krom/verification.json. Behavioral fail-first fixture tests/test-riverglades-kromrosh-routes.lua.
