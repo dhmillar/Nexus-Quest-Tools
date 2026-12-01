@@ -1041,7 +1041,29 @@ assert(pin==navMarker and writes==0 and not openToMap and AT.GetLevelGuideRouteP
 localSlots[1]=nil
 event("BAG_UPDATE_DELAYED")
 assert(not j.nextQuest and not j.localOfferPreview and row(BELFRY).info.status=="turned_in" and saved()==riverJourney)
-print("PASS Riverglades same-zone pending continuation with a verified carried item, local saved priority and live loss")
+do
+local bagQuestHeld=false
+C_QuestLog.IsOnQuest=function(q)return q==HAMMER and bagQuestHeld end
+C_QuestLog.GetQuestUiMapID=function(q)if q==HAMMER then return 2548 end end
+localSlots[1]=WARMAUL;info[1]={isQuestItem=true,questID=HAMMER,isActive=false}
+event("BAG_UPDATE_DELAYED")
+assert(j.nextQuest==HAMMER and j.localOfferKind=="bag" and not j.mapNext:IsShown())
+AT.ToggleLevelGuide()
+assert(not w:IsShown())
+localSlots[1],info[1]=nil,nil
+bagQuestHeld=true;held,nativeLog={real(HAMMER,false)},1
+local beforeClick=mapQueries
+event("QUEST_ACCEPTED",HAMMER)
+assert(mapQueries==beforeClick,"closing and real acceptance must not rescan maps while Guide is hidden")
+open();flush()
+assert(j.nextQuest==HAMMER and j.nextStatus=="objectives" and j.localHeldPreview
+ and not row(HAMMER) and saved()==riverJourney and pin==navMarker and writes==0 and not openToMap,
+ "closing Guide to use the verified carried item lost the exact new off-plan quest, or altered the saved plan")
+bagQuestHeld=false;held,nativeLog={},0
+event("QUEST_REMOVED",HAMMER)
+assert(not j.nextQuest and not row(HAMMER) and saved()==riverJourney)
+print("PASS Riverglades same-zone carried pickup continuation, including genuine acceptance with Guide closed")
+end
 
 -- Journey remains saved after its last local turn-in. From another zone,
 -- open a strictly verified next-area preview without taking over the pin.

@@ -559,7 +559,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame.rows={}
     local offset,revision=1,0
     local current,owner,notice,built,inspected
-    local acceptedLocal,openedOffer
+    local acceptedLocal,openedOffer,closedBagOffer
     local dungeon=false
     local storeName="levelGuideBatchPilotRecords"
     local function records()
@@ -579,12 +579,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local m,key=model(),characterKey()
         if not m then return end
         if not key then
-            current,owner,offset,notice,dungeon,acceptedLocal,openedOffer=nil,nil,1,nil,false,nil,nil
+            current,owner,offset,notice,dungeon,acceptedLocal,openedOffer,closedBagOffer=nil,nil,1,nil,false,nil,nil,nil
             if not w.journeyStrategy then w.journeyStrategy="balanced" end
             return m,"local-preview",false
         end
         if owner~=key then
-            owner,current,offset,notice,acceptedLocal,inspected,openedOffer=key,nil,1,nil,nil,nil,nil
+            owner,current,offset,notice,acceptedLocal,inspected,openedOffer,closedBagOffer=key,nil,1,nil,nil,nil,nil,nil
             local c,all=records()
             local saved=all and all[key]
             if c and saved then current=read(m.Restore,key,saved); if not current then notice="Saved plan could not be verified." end end
@@ -703,11 +703,31 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local observed=facts(qid,source,w.result,true)
         if observed.held==false and observed.turnedIn==false and observed.eligible==true then return q,kind,actor end
     end
+    function frame:RememberClosedBagOffer()
+        closedBagOffer=nil
+        local key=characterKey()
+        local q=frame:IsShown() and not frame.areaPicker:IsShown() and frame.localOfferKind=="bag"
+            and frame.nextStatus=="pick_up" and frame.nextRecord
+        local chart=frame.localOfferPreview
+        local heldItem=q and q.journeyCarriedStartItem
+        local carried=w.result and w.result.carriedStarts
+        if key and key==owner and current and current.active and q and id(q.id) and q.id==frame.nextQuest
+            and id(chart) and id(heldItem) and carried and carried[q.id]==heldItem and not current.record.skipped[q.id] then
+            closedBagOffer={id=q.id,item=heldItem,map=chart,owner=key,character=AT.char,record=current.record}
+        end
+    end
+    function frame:ForgetClosedBagOffer(keepMap)
+        if closedBagOffer and closedBagOffer.map~=keepMap then closedBagOffer=nil end
+    end
     -- This is a session-only continuation of the exact offer already
     -- shown in Here now. It never changes the saved Journey membership.
     function frame:ObserveLocalAcceptance(qid,accepted,liveMap)
         local pending=openedOffer and openedOffer.id==qid and openedOffer
-        if pending then openedOffer=nil end -- exact one-time continuation, never persisted
+        if pending then openedOffer=nil end
+        if closedBagOffer and closedBagOffer.id==qid then
+            pending=pending or closedBagOffer
+            closedBagOffer=nil
+        end -- exact one-time continuation, never persisted
         if not accepted then
             if acceptedLocal and acceptedLocal.id==qid then acceptedLocal=nil end
         elseif w:IsShown() and frame:IsShown() and frame.localOfferPreview

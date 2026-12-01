@@ -4858,6 +4858,7 @@ local function buildWindow()
         refreshLayout()
     end
     w:SetScript("OnHide",function()
+        if w.batchView then safe(w.batchView.RememberClosedBagOffer,w.batchView) end
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
@@ -4907,6 +4908,12 @@ local function buildWindow()
         local acceptedID
         if event=="QUEST_ACCEPTED" and plain(second) then acceptedID=second==nil and qid or second end
         local batchView=w.batchView
+        if batchView and not w:IsShown() then
+            if event=="PLAYER_ENTERING_WORLD" then safe(batchView.ForgetClosedBagOffer,batchView)
+            elseif event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED_INDOORS" then
+                safe(batchView.ForgetClosedBagOffer,batchView,outdoorForPlayer())
+            end
+        end
         if positive(acceptedID) and acceptedID==floor(acceptedID) then
             characterAcceptances()[acceptedID]=true
             if batchView then
@@ -4965,6 +4972,7 @@ function AT.ToggleLevelGuide()
         safe(AT.InvalidateLevelGuideBagStarts)
         w:Show()
         if w.batchView then
+            safe(w.batchView.ForgetClosedBagOffer,w.batchView)
             if w.batchView.ShowJourney then w.batchView:ShowJourney()
             else w.batchView.areaPicker:Hide();w.batchView:Show() end
         end

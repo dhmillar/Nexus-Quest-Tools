@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.720 - 2026-12-01
+
+- Keep the exact next step when you close the Level Guide to use a quest-starting item.
+- Fix four wrong War on the Woodpaw objective destinations and restore two missing Feralas returns to Hadoken, also usable as native map pins.
+- Add three verified Woodpaw creature portraits and click targets to the same quest without guessing rates.
+
 ## 1.5.719 - 2026-12-01
 
 - Show the held Seeking the Kor Gem walkthrough, including a verified Darkshore hand-in, without inventing a map route.
