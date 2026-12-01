@@ -844,9 +844,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if #remoteItems==1 then return remoteItems[1] end
         if #remoteItems>1 then return review(remoteItems) end
     end
-    local function track(qid,expectedStage)
+    local function pickupCoord(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=1 end
+    local function pickupMapProof(q)
+        local g=q and q.giver
+        if not q then return end
+        local map=g and g.map or q.journeyOfferMap or q.journeyMap
+        if not id(map) then return end
+        local actor=safeTitle(g and g.name) or safeTitle(q.journeyLiveOfferActor)
+        return map,actor,g and id(g.entity) and g.entity or nil,
+            g and pickupCoord(g.x) and g.x or nil,g and pickupCoord(g.y) and g.y or nil
+    end
+    local function track(qid,expectedStage,shown)
         local m,key=resolve()
         if not m or not key or not id(qid) then return end
+        local chart,actor,entity,x,y
+        local savedRecord=current and current.record
+        if expectedStage=="pick_up" and shown and shown.id==qid then
+            chart,actor,entity,x,y=pickupMapProof(shown)
+        end
         if not refreshEvidence() then notice="Quest information is still loading.";frame:Update();return end
         local map,by,ids=inputs(current)
         local session=preview(m,key,map,ids)
@@ -869,6 +884,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame:Update()
             return
         elseif chosen and q and journeyHasDungeonWork(q,chosen.status) then
+            if expectedStage=="pick_up" then
+                local now,who,npc,px,py=pickupMapProof(q)
+                if not chart or now~=chart or who~=actor or npc~=entity or x==nil or y==nil or px==nil or py==nil
+                    or math.abs(x-px)>0.0001 or math.abs(y-py)>0.0001
+                    or characterKey()~=key or (current and current.record)~=savedRecord then
+                    notice="The pickup changed. Review the refreshed quest before tracking."
+                    frame:Update()
+                    return
+                end
+            end
             success,why=read(AT.TrackLevelGuideJourneyStep,q,chosen.status,source.place.kind=="dungeon")
         end
         notice=success and "Step focused. Follow a walking route if one is available."
@@ -877,14 +902,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or "This step does not have a verified available route now."
         frame:Update()
     end
-    local function pickupMapProof(q)
-        local g=q and q.giver
-        if not q then return end
-        local map=g and g.map or q.journeyOfferMap or q.journeyMap
-        if not id(map) then return end
-        local actor=safeTitle(g and g.name) or safeTitle(q.journeyLiveOfferActor)
-        return map,actor,g and id(g.entity) and g.entity or nil
-    end
+
     local function view(q,status,pickupChecked)
         local wasNotice=notice
         local expectedMap
@@ -1104,7 +1122,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.areaMode=nil;frame.areaPicker:Show();frame:Update()
     end)
     frame.trackNext=theme.button(frame,"Track next",95,22,0,0,function()
-        if not frame.localOfferPreview and not frame.heldHandoff and frame.nextQuest then track(frame.nextQuest,frame.nextStatus) end
+        if not frame.localOfferPreview and not frame.heldHandoff and frame.nextQuest then track(frame.nextQuest,frame.nextStatus,frame.nextRecord) end
     end)
     frame.trackNext:ClearAllPoints();frame.trackNext:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
     frame.mapNext=theme.button(frame,"View map",88,22,0,0,function()
@@ -1231,7 +1249,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end)
         row.skip:ClearAllPoints();row.skip:SetPoint("RIGHT",row,"RIGHT",0,0)
         row.track=theme.button(row,"Track",TRACK_WIDTH,20,0,0,function()
-            if row.info and row.info.actionable then track(row.info.id,row.info.status) end
+            if row.info and row.info.actionable then track(row.info.id,row.info.status,row.record) end
         end)
         row.track:ClearAllPoints();row.track:SetPoint("RIGHT",row,"RIGHT",-TRACK_OFFSET,0)
         row.map=theme.button(row,"Map",MAP_WIDTH,20,0,0,function()

@@ -210,6 +210,37 @@ click(f.mapNext)
 assert(openToMap==1458 and saved()==plan and writes==0,"fresh verified alternate pickup did not open")
 map=1454;offers[1458]={};event("ZONE_CHANGED_NEW_AREA")
 openToMap=nil
+-- The active Track controls must not reinterpret the same stale UI intent.
+local manualReader,navReader=AT.GetQuestHUDManualFocus,AT.GetWalkingNavigationID
+AT.GetQuestHUDManualFocus=function()return 0 end
+AT.GetWalkingNavigationID=function()return 0,"hud" end
+pin,native=nil,0
+event("USER_WAYPOINT_UPDATED")
+event("QUEST_POI_UPDATE")
+assert(f.trackNext:IsShown() and row(Q).track:IsShown(),"verified Deino pickup did not expose Track")
+map=1458;offers[1458]={give(Q,uc)}
+click(f.trackNext)
+assert(not AT.GetLevelGuideRoutePoint() and writes==0 and saved()==plan,
+ "stale next Track focused another pickup")
+assert(f.trackNext:IsShown())
+click(f.trackNext)
+local routed,chart,x,y,giver=AT.GetLevelGuideRoutePoint()
+assert(routed==Q and chart==1458 and x==uc[2] and y==uc[3] and giver=="Anastasia Hartwell" and writes==0)
+AT.UntrackLevelGuideWaypoint()
+map=1454;offers[1458]={};event("ZONE_CHANGED_NEW_AREA")
+assert(row(Q).track:IsShown())
+map=1458;offers[1458]={give(Q,uc)}
+click(row(Q).track)
+assert(not AT.GetLevelGuideRoutePoint() and writes==0 and saved()==plan,
+ "stale row Track focused another pickup")
+assert(row(Q).track:IsShown())
+pin=oldPin -- game receives an external pin before the next click, not yet rendered
+click(row(Q).track)
+assert(pin==oldPin and not AT.GetLevelGuideRoutePoint() and writes==0)
+map=1454;offers[1458]={}
+AT.GetQuestHUDManualFocus,AT.GetWalkingNavigationID=manualReader,navReader
+event("ZONE_CHANGED_NEW_AREA")
+assert(saved()==plan and pin==oldPin and writes==0)
 -- Move without a current local offer; the old city can still expose its own
 -- native POI in the world-map census, so that cached rival cannot be treated as local.
 map=1458;event("ZONE_CHANGED_NEW_AREA")

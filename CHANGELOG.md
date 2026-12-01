@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.683 - 2026-12-01
+
+- Correct six Mulgore objective destinations and restore six exact Horde returns to Mazu'kon.
+- Both Journey Track buttons now require another click if the verified pickup giver or location changes, rather than starting a route you did not choose.
+- Show the verified Scrolls object pickup for Secrets of the Dreamers, separate from other books.
+
 ## 1.5.682 - 2026-12-01
 
 - Fix three Duskwood objective paths that silently selected a different site, and restore three exact Night Watch returns to Commander Althea Ebonlocke.

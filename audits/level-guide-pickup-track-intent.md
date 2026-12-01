@@ -1,0 +1,2 @@
+# Keep stale Journey pickup Track clicks from choosing a different giver
+Both active-control callbacks now pass the already-rendered quest proof. Verified fresh source, saved plan, unique character, chart, exact actor and target position must agree before an active track begins. The real Tabetha alternate-city replay checks both hero and row controls, a fresh exact focused route, and external pin priority without writes.
