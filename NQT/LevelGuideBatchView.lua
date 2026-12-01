@@ -1057,10 +1057,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         if op=="build" and q then
             if key~=q.owner or (current and current.record)~=q.record or map~=q.area.map then frame:Update();return end
-            local candidate=bestAreas(w,dungeon,q.area,q.record and q.record.skipped)[1]
+            local heldOnly=q.area.heldOnly==true and q.previewedSteps~=nil
+            local candidate=bestAreas(w,dungeon,q.area,q.record and q.record.skipped,heldOnly)[1]
+            if heldOnly and not (candidate and candidate.heldOnly) then frame:Update();return end
             if not arrivalMatch(candidate,q.record,map,ids,q.previewedSteps) then frame:Update();return end
-            local kept={}
-            for _,qid in ipairs(ids) do if not (q.record and q.record.skipped[qid]) then kept[#kept+1]=qid end end
+            local kept,heldIDs={},{}
+            if heldOnly then
+                for _,step in ipairs(candidate.rows) do
+                    local source=candidate.sources[step.id]
+                    if step.action=="objective" and step.actionable and source and source.quest.held then heldIDs[step.id]=true end
+                end
+            end
+            for _,qid in ipairs(ids) do
+                if (not heldOnly or heldIDs[qid]) and not (q.record and q.record.skipped[qid]) then kept[#kept+1]=qid end
+            end
             ids=kept
         end
         local obs,env=live(map,by,current,ids)
@@ -1075,7 +1085,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 -- Don't silently discard an already saved local task when
                 -- the client has reported acceptance but not its log row.
                 local pending=w.result and w.result.pendingAccepted
-                if pending and current.record.map==map then
+                if pending and not (q and q.area.heldOnly) and current.record.map==map then
                     local retain,inPlan={},{}
                     for _,qid in ipairs(ids) do inPlan[qid]=true end
                     for _,qid in ipairs(current.record.ids) do

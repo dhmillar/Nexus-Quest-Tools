@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.715 - 2026-12-01
+
+- Let level-60 Plan here save the exact verified held objective after arriving, without adding leveling pickups.
+- Restore nine Elwynn native pin routes and two missing Riverpaw Gnoll Bounty objectives; fix one wrong quest goal.
+- Add eleven exact Scarlet Monastery source portraits and macro targets for Hearts of Zeal.
+
 ## 1.5.714 - 2026-12-01
 
 - Keep the saved Journey if the originally previewed work is no longer available on arrival.

@@ -1654,4 +1654,20 @@ do
  held={};event("QUEST_REMOVED",HELD)
  assert(not target() and pin==navMarker and writes==0 and not AT.char.levelGuideBatchPilotRecords)
  print("PASS capped Journey retains only exact held remote work, rankings remain capped, no route or write")
+ j:ShowJourney()
+ local PICKUP=6026
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=HELD and q~=PICKUP end
+ local giver=assert(AT.LevelGuideMoreOffers[PICKUP][1]);assert(giver[1]==EPL)
+ offers[EPL]={{questID=PICKUP,isQuestStart=true,startMapID=EPL,x=giver[2],y=giver[3],questGiverName=giver[6]}}
+ held,nativeLog={real(HELD,false)},1;event("QUEST_ACCEPTED",HELD)
+ assert(j.previewNextArea:IsShown())
+ button(j.previewNextArea)
+ map=EPL;event("ZONE_CHANGED_NEW_AREA")
+ assert(j.areaPicker.planHere:IsShown() and not AT.char.levelGuideBatchPilotRecords)
+ button(j.areaPicker.planHere)
+ local plan=AT.char.levelGuideBatchPilotRecords and AT.char.levelGuideBatchPilotRecords[guid]
+ assert(plan and plan.map==EPL and #plan.ids==1 and plan.ids[1]==HELD and j.nextQuest==HELD,
+  "level-60 Plan here rejected visible verified held work or silently added a new pickup")
+ assert(pin==navMarker and writes==0 and not openToMap)
+ print("PASS arrival creates an explicit capped held-only Journey, with no added leveling pickup")
 end

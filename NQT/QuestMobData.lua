@@ -11072,7 +11072,8 @@ AT.ObservedQuestCorpseSources={
  [1105]={[5795]={4142,4143,4144}},
  [1107]={[5796]={871,873,875,877,879}},
  [1108]={[5797]={2893,2894}},
- [1113]={[5805]={4281}},
+ -- Forever 1.60.1.71139: exact item links for Scarlet Monastery Crusaders; exclude the unrelated seasonal snowman.
+ [1113]={[5805]={4281,3974,3975,3976,3977,4280,4282,4283,4285,4287,4300,6487}},
  -- Forever 1.60.1.71139: include the exact whelps named by the quest and additional native item-linked dragonkin; no measured odds.
  [1116]={[5803]={742,744,745,740,741,746,14445}},
  [1131]={[5837]={4548}},
