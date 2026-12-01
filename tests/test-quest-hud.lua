@@ -5528,7 +5528,7 @@ do
         assert(not row.objectives[1].text:find("%%") and (not row.objectiveMobHits[1] or not row.objectiveMobHits[1].shown))
         local text,objectID=s.GetQuestLootObjectName(q,item)
         assert(text==name and objectID==object,"identical heirloom variants have no unique ID")
-        for _,other in ipairs({7642,9556,97179}) do assert(not s.GetQuestLootObjectName(other,item), "unattributed sibling stays unchanged") end
+        for _,other in ipairs({7642,97179}) do assert(not s.GetQuestLootObjectName(other,item), "unattributed sibling stays unchanged") end
         assert(not s.GetQuestLootObjectName(q,item+100))
         o.finished=true;AT.RefreshQuestHUD()
         assert(not row.objectives[1].text:find(expected,1,true))
@@ -5538,7 +5538,7 @@ do
     for _,k in ipairs(keys)do AT[k]=saved[k] end
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale=old,orig,locale
     AT.RefreshQuestHUD()
-    print("PASS Stratholme Holy Water exact crate for Houses of the Holy, not other Holy Water quests")
+    print("PASS Stratholme Holy Water exact crate for Houses of the Holy, separate Collection of Goods quests unchanged")
 end
 
 do
@@ -10970,5 +10970,47 @@ for _,k in ipairs(keys)do AT[k]=saved[k] end
 entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
 AT.RefreshQuestHUD()
 print("PASS exact Ley of the Land rift target and existing manual wand")
+
+end
+
+do
+local q,title,item,oid,name=9556,"To The Victor...",13180,382077,"Stratholme Supply Crate"
+local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+local keys={"GetQuestLootObjectName","GetQuestDropMobNames","NQTDB","ClassicQuestDropReferences","ObservedQuestDrops","ForeverQuestFacts","ForeverQuestItemNames","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences"}
+local saved,s={},{}
+for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","ClassicQuestDropReferences","EverlootDrops","NQTDB","QuestMobs"})do
+    assert(loadfile("NQT/"..f..".lua"))("NQT",s)
+end
+for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+local group,rates=IsInGroup,AT.db.rankQuestDropRates
+IsInGroup=function()return false end;AT.db.rankQuestDropRates=nil
+GetLocale=function()return "enUS" end
+entries[5],dest[q]={questID=q,title=title},1
+local o={type="item",itemID=item,objectiveID=oid,numRequired=1,text="Stratholme Holy Water: 0/1",finished=false}
+C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+AT.RefreshQuestHUD()
+local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+assert(search):SetText(tostring(q))
+local row;for _,obj in ipairs(objs)do if obj.qid==q and obj:IsShown() then row=obj;break end end
+assert(row,"exact quest visible")
+local hint="Loot: "..name
+local function found()return row.objectives[1].text:find(hint,1,true) end
+    local full=o.text.."  |cff9bd6d4"..hint.."|r"
+    assert(row.objectives[1].text==full)
+    IsInGroup=function()return true end;AT.RefreshQuestHUD();assert(row.objectives[1].text==full)
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD();assert(row.objectives[1].text==full)
+    local n,id=s.GetQuestLootObjectName(q,item);assert(n==name and id==181085)
+    o.itemID=item+1;AT.RefreshQuestHUD();assert(not found());o.itemID=item
+    o.finished,o.text=true,"Stratholme Holy Water: 1/1";AT.RefreshQuestHUD();assert(not found())
+assert(not row.objectives[1].text:find("%%"),"no unsupported percentage from observed windows")
+for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown,"no creature macro for supply crate") end
+local n,id=s.GetQuestLootObjectName(5243,item);assert(n==name and id==181085)
+for _,other in ipairs({7642,97179})do assert(not s.GetQuestLootObjectName(other,item),"unattributed Collection of Goods rows remain unchanged") end
+IsInGroup,AT.db.rankQuestDropRates=group,rates
+search.scripts.OnEscapePressed(search)
+for _,k in ipairs(keys)do AT[k]=saved[k] end
+entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+AT.RefreshQuestHUD()
+print("PASS exact To The Victor holy-water crate, no cross-quest, rate or macro leakage")
 
 end

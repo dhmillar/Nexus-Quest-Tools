@@ -1411,11 +1411,13 @@ end)()
  for _,v in ipairs({
   {84549,228693,"The Arcanist's Cookbook",1444,58,"Player-123-7801","Alliance",1,7500,18358,"Mage","MAGE",8},
   {84550,228692,"Codex of Defense",1444,58,"Player-123-7802","Horde",2,7499,18357,"Warrior","WARRIOR",1},
+  {7498,18356,"Garona: A Study on Stealth and Treachery",1444,58,"Player-123-7811","Alliance",1,7499,18357,"Rogue","ROGUE",4},
  }) do
   AT.ToggleLevelGuide();AT.char={}
   local q,item,name=v[1],v[2],v[3]
   guid,map,level=v[6],v[4],v[5]
   playerSide,playerRace=v[7],v[8]
+  UnitClass=function()return v[11],v[12],v[13] end
   held,offers,localSlots,info={},{},{},{}
   rewards[q]=nil
   C_Item.GetItemNameByID=function(id)if id==item then return name end return previousItem(id) end
@@ -1431,7 +1433,7 @@ end)()
   assert(not j.nextQuest,"contradictory exact item metadata")
   assert(AT.LevelGuideItemStarts[v[9]][1]==v[10] and item~=v[10])
   localSlots[1]=v[10];info[1]={isQuestItem=true,questID=q,isActive=false};event("BAG_UPDATE_DELAYED")
-  assert(not j.nextQuest,"older same-titled tome cannot start the current exact quest")
+  assert(not j.nextQuest,"different tome cannot start the current exact quest")
   localSlots[1]=item
   info[1]={isQuestItem=true,questID=q,isActive=true};event("BAG_UPDATE_DELAYED")
   assert(not j.nextQuest,"active quest tome is not a new starter")
@@ -1450,7 +1452,7 @@ end)()
   assert(pin==navMarker and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
  end
  playerSide,playerRace=previousSide,previousRace
- print("PASS exact carried Dire Maul #84549/#84550, never import legacy alias or issue navigation/action writes")
+ print("PASS exact carried Dire Maul #84549/#84550/#7498, never import legacy alias or issue navigation/action writes")
  C_QuestLog.IsQuestDisabledForSession=previousDisabled
  C_QuestLog.IsQuestFlaggedCompleted=previousCompleted
  UnitClass=previousClass

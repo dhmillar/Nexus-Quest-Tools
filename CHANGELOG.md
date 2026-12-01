@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.781 - 2026-12-01
+
+- Add four verified Riverglades walking routes for Gnoll Infestation and Unchecked Expansion.
+- Recognize the carried Garona tome in Journey.
+- Show the verified Stratholme Supply Crate source for To The Victor.
+
 ## 1.5.780 - 2026-12-01
 
 - Add 17 verified walking routes to the Eastern Kingdoms Riverglades.
