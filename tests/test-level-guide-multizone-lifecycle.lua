@@ -758,4 +758,44 @@ end)()
  assert(mapQueries==scans+chartCount and phase()=="Turn in" and not w.browseQuest)
  assert(pin==heldPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
  print("PASS selected Zul'Farrak refreshes verified Divino-matic Rod ready phase before queued repaint")
+ local completed,repeatable=false,false
+ local oldHeld=C_QuestLog.IsOnQuest
+ local heldOverride=false
+ C_QuestLog.IsOnQuest=function(q)if q==ZF and heldOverride then return true end;return oldHeld(q) end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)if q==ZF then return completed end;return q~=B end
+ C_QuestLog.IsRepeatableQuest=function(q)return q==ZF and repeatable end
+ C_QuestLog.GetLogIndexForQuestID=function(q)if q==ZF and #held>0 then return 1 end end
+ local before=mapQueries
+ local function holds(reason)
+  reopen()
+  assert(w.renderedPlaceID==zf.id and phase()=="Turn in" and mapQueries==before,reason)
+ end
+ holds("still-held ready quest must reuse the current census")
+ held={};completed=false;holds("unknown redemption after possible abandonment must not renew")
+ completed=nil;holds("unknown current native completion cannot prove redemption")
+ completed=true;repeatable=true;holds("active repeatable history cannot prove a new payment")
+ repeatable=false;heldOverride=true;holds("positive still-held proof contradicts completed history")
+ heldOverride=false;held={row(B)};holds("contradictory native index cannot count as redeemed")
+ held={}
+ w.ShowJourneyAreaInBrowser(other);reopen()
+ assert(w.renderedPlaceID==other.id and mapQueries==before,"redemption in an unrelated dungeon cannot refresh or change the chosen tile")
+ held={row(ZF)};held[1].isComplete=false;completed=false
+ w.ShowJourneyAreaInBrowser(zf)
+ local picked
+ for _,r in ipairs(w.quests)do if r:IsShown() and r.record and r.record.id==ZF then picked=r;break end end
+ click(assert(picked))
+ assert(w.browseQuest and w.browseQuest.id==ZF,"fixture needs an explicitly inspected old ready quest")
+ click(w.tabs.zones)
+ held={};completed=true
+ local cached=w.result
+ event("QUEST_LOG_UPDATE",ZF)
+ assert(w.result==cached)
+ click(w.tabs.dungeons)
+ assert(w.renderedPlaceID==zf.id and w.heroFact:GetText():find("0 in log",1,true) and phase()~="Turn in" and not w.browseQuest,
+  "already redeemed dungeon quest still offers a stale turn-in or stale detail on tile re-entry")
+ assert(mapQueries==before+chartCount and w.result.completed[ZF]==true)
+ flush();reopen()
+ assert(mapQueries==before+chartCount and w.renderedPlaceID==zf.id and phase()~="Turn in")
+ assert(pin==heldPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ print("PASS selected Zul'Farrak retires exact verified native payment and stale inspected detail")
 end)()

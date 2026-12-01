@@ -1424,6 +1424,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local ready=read(Q.ReadyForTurnIn,q)
         return ready==true or ready==1
     end
+    local function exactFreshRedemption(Q,r,q)
+        if not r or r.completed and r.completed[q]==true
+            or type(Q.GetLogIndexForQuestID)~="function" then return false end
+        local ok,index=pcall(Q.GetLogIndexForQuestID,q)
+        -- Abandoning or temporarily losing a row is not redemption.
+        return ok and ordinary(index) and (index==nil or index==0)
+            and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==true
+            and read(Q.IsRepeatableQuest,q)~=true
+    end
     function w:HasSelectedDungeonPhaseChanged(selected)
         local Q=C_QuestLog
         if not Q or type(selected)~="string" then return false end
@@ -1432,9 +1441,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 for _,q in ipairs(p.quests or {}) do
                     local pickup=q.status=="Pick up" and q.fits and not q.held
                     local objective=q.status=="In log" and q.held and not q.journeyFailed
-                    if id(q.id) and q.confirmed and (pickup or objective)
-                        and exactVisibleNativeHold(Q,q.id)
-                        and (pickup or explicitNativeReady(Q,q.id)) then return true end
+                    local payable=q.status=="Turn in" and q.held and not q.journeyActiveRepeat
+                    if id(q.id) and q.confirmed then
+                        if payable and exactFreshRedemption(Q,self.result,q.id) then return true end
+                        if (pickup or objective) and exactVisibleNativeHold(Q,q.id)
+                            and (pickup or explicitNativeReady(Q,q.id)) then return true end
+                    end
                 end
                 return false
             end
@@ -1452,16 +1464,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not (pickup or objective or payable) then return false end
         local q=quest.id
         if payable then
-            local r=self.result
-            if not owner or characterKey()~=owner or not r or r.completed and r.completed[q]==true
-                or type(Q.GetLogIndexForQuestID)~="function" then return false end
-            local ok,index=pcall(Q.GetLogIndexForQuestID,q)
-            -- Abandoning the row (or not seeing a cached row) is not
-            -- redemption. Only fresh same-character native history plus
-            -- explicit no-longer-held proof can refresh the ordinary plan.
-            return ok and ordinary(index) and (index==nil or index==0)
-                and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==true
-                and read(Q.IsRepeatableQuest,q)~=true
+            return owner~=nil and characterKey()==owner and exactFreshRedemption(Q,self.result,q)
         end
         if not exactVisibleNativeHold(Q,q) then return false end
         if pickup then return true end

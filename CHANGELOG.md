@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.800 - 2026-12-01
+
+- Add 22 verified Alliance walking directions in Elwynn and Westfall.
+- Clear a dungeon quest from the selected panel after its hand-in is confirmed.
+- Restore nine verified quest-source links in Dustwallow and Thousand Needles.
+
 ## 1.5.799 - 2026-12-01
 
 - Add 15 verified walking directions for two Hinterlands objectives.
