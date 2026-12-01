@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.799 - 2026-12-01
+
+- Add 15 verified walking directions for two Hinterlands objectives.
+- Show Turn in on the selected dungeon when the game confirms the quest is ready.
+- Restore 13 verified quest-source links across five Stranglethorn quests.
+
 ## 1.5.798 - 2026-12-01
 
 - Add a verified Alliance walking route for Preventative Measures in Riverglades.

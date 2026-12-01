@@ -1420,14 +1420,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and ordinary(row.isComplete) and read(Q.IsOnQuest,q)==true
             and read(Q.IsQuestDisabledForSession,q)~=true
     end
-    function w:HasSelectedDungeonAccepted(selected)
+    local function explicitNativeReady(Q,q)
+        local ready=read(Q.ReadyForTurnIn,q)
+        return ready==true or ready==1
+    end
+    function w:HasSelectedDungeonPhaseChanged(selected)
         local Q=C_QuestLog
         if not Q or type(selected)~="string" then return false end
         for _,p in ipairs(self.result and self.result.places or {}) do
             if p.kind=="dungeon" and p.id==selected then
                 for _,q in ipairs(p.quests or {}) do
-                    if id(q.id) and q.confirmed and q.fits and q.status=="Pick up" and not q.held
-                        and exactVisibleNativeHold(Q,q.id) then return true end
+                    local pickup=q.status=="Pick up" and q.fits and not q.held
+                    local objective=q.status=="In log" and q.held and not q.journeyFailed
+                    if id(q.id) and q.confirmed and (pickup or objective)
+                        and exactVisibleNativeHold(Q,q.id)
+                        and (pickup or explicitNativeReady(Q,q.id)) then return true end
                 end
                 return false
             end
@@ -1461,8 +1468,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- An explicit positive native hand-in signal can precede both the
         -- quest event and row bookkeeping. Rebuild the normal snapshot;
         -- never infer readiness, chart, or recipient from objectives alone.
-        local ready=read(Q.ReadyForTurnIn,q)
-        return ready==true or ready==1
+        return explicitNativeReady(Q,q)
     end
     local function readyEvidenceChanged()
         local Q=C_QuestLog

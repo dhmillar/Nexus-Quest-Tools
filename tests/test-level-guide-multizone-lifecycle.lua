@@ -695,3 +695,67 @@ end)()
  assert(pin==userPin and writes==0 and not openToMap and w.renderedPlaceID==zf.id)
  print("PASS selected Dungeons refreshes exact newly held #2768 once, without changing other tiles, selection, plan or pin")
 end)()
+
+
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ guid,map,level="Player-123-7991",1446,48
+ held,offers,available={row(ZF)}, {},25
+ held[1].isComplete=false
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=ZF and q~=B end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ C_QuestLog.GetLogIndexForQuestID=function(q)if q==ZF then return 1 end end
+ local ready=false
+ C_QuestLog.ReadyForTurnIn=function(q)if q==ZF then return ready end end
+ local objective={text="Divino-matic Rod: 0/1",type="item",itemID=8548,numFulfilled=0,numRequired=1,finished=false}
+ objectives[ZF]={objective}
+ local heldPin={uiMapID=1446,position={GetXY=function()return .44,.45 end}}
+ pin,openToMap=heldPin,nil
+ AT.ToggleLevelGuide();bind();flush()
+ local zf,other
+ for _,p in ipairs(w.result.places)do
+  if p.id=="dungeon:zul'farrak" then zf=p elseif p.id=="dungeon:uldaman" then other=p end
+ end
+ assert(zf and other)
+ w.ShowJourneyAreaInBrowser(zf)
+ if w.inQuestLog:GetChecked() then w.inQuestLog:SetChecked(false);click(w.inQuestLog) end
+ local function phase()
+  for _,r in ipairs(w.quests)do if r:IsShown() and r.record and r.record.id==ZF then return r.record.status end end
+ end
+ local function reopen()
+  click(w.tabs.zones);click(w.tabs.dungeons)
+ end
+ assert(phase()=="In log")
+ local scans=mapQueries
+ local function hold(reason)
+  reopen()
+  assert(phase()=="In log" and w.renderedPlaceID==zf.id and mapQueries==scans,reason)
+ end
+ hold("false readiness cannot advance the held dungeon quest")
+ ready=nil;hold("unknown readiness cannot advance the held dungeon quest")
+ ready=0;hold("numeric false readiness cannot advance the held dungeon quest")
+ objective.text,objective.numFulfilled,objective.finished="Divino-matic Rod: 1/1",1,true
+ hold("a finished item alone cannot replace explicit native readiness")
+ ready=1
+ local index=C_QuestLog.GetLogIndexForQuestID
+ C_QuestLog.GetLogIndexForQuestID=function(q)if q==ZF then return 2 end end
+ hold("wrong native index cannot fabricate a newly ready dungeon hand-in")
+ C_QuestLog.GetLogIndexForQuestID=index
+ held[1].isHidden=true;hold("hidden native identity cannot advance a visible dungeon row");held[1].isHidden=false
+ C_QuestLog.IsQuestDisabledForSession=function(q)return q==ZF end
+ hold("disabled native quest cannot advance to a hand-in")
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ w.ShowJourneyAreaInBrowser(other);reopen()
+ assert(w.renderedPlaceID==other.id and mapQueries==scans and not phase(),
+  "ready state in another dungeon cannot refresh or steal the chosen tile")
+ w.ShowJourneyAreaInBrowser(zf)
+ click(w.tabs.zones);event("QUEST_LOG_UPDATE",ZF)
+ click(w.tabs.dungeons)
+ assert(w.renderedPlaceID==zf.id and phase()=="Turn in",
+  "the selected Dungeon still shows In log after native hand-in readiness")
+ assert(mapQueries==scans+chartCount,"exact hand-in readiness should cause one census")
+ flush();reopen()
+ assert(mapQueries==scans+chartCount and phase()=="Turn in" and not w.browseQuest)
+ assert(pin==heldPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ print("PASS selected Zul'Farrak refreshes verified Divino-matic Rod ready phase before queued repaint")
+end)()
