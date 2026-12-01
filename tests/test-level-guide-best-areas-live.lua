@@ -1247,6 +1247,52 @@ do
  assert(f.nextQuest==SHAY and not f.previewNextArea:IsShown() and AT.char.levelGuideBatchPilotRecords[guid]==saved)
  C_QuestLog.GetNextWaypointForMap=nil
  print("PASS failed Feralas escort still allows an explicit verified Eastern Plaguelands held objective preview")
+ local NORTH,SOUTH=2867,2871
+ openToMap=nil
+ local locale,position=GetLocale,C_Map.GetPlayerMapPosition
+ GetLocale=function()return "enUS" end
+ held={row(SHAY,false),row(NORTH,false),row(SOUTH,false)}
+ offers[MAP]={}
+ C_Map.GetPlayerMapPosition=function()return nil end -- no honest distance tie-break
+ for _,id in ipairs({NORTH,SOUTH}) do
+  local proof=assert(AT.ForeverSupplementalTurnInReferences[id][1])
+  assert(proof[1]==MAP and proof[6]==1)
+  offers[MAP][#offers[MAP]+1]={questID=id,mapID=MAP,x=proof[2],y=proof[3],isQuestStart=false,inProgress=false}
+ end
+ C_QuestLog.GetQuestUiMapID=function(id)if id==SHAY or id==NORTH or id==SOUTH then return MAP end end
+ C_QuestLog.ReadyForTurnIn=function(id)
+  for _,live in ipairs(held) do if live.questID==id and id~=SHAY and live.isComplete==1 then return true end end
+  return nil
+ end
+ failed=true;observe("QUEST_LOG_UPDATE",SHAY)
+ assert(not f.heldHandoff and not f.readyChoices and not openToMap,"unknown readiness cannot create a hand-in choice")
+ held[2].isComplete=1;observe("QUEST_LOG_UPDATE",NORTH)
+ assert(f.heldHandoff and f.heldHandoff.quest.id==NORTH and not f.readyChoices and not openToMap,
+  "the single verified local hand-in still needs only a passive preview")
+ held[3].isComplete=1;observe("QUEST_LOG_UPDATE",SOUTH)
+ assert(not f.heldHandoff and f.readyChoices and #f.readyChoices==2,
+  "failed saved escort hid the two independently verified local Feralas hand-ins")
+
+ assert(AT.char.levelGuideBatchPilotRecords[guid]==saved and not f.previewNextArea:IsShown() and not openToMap)
+ area=EPL;observe("ZONE_CHANGED_NEW_AREA")
+ assert(not f.readyChoices and not f.heldHandoff and not openToMap,"unrelated chart does not use the local-only failed-plan recovery")
+ area=MAP;observe("ZONE_CHANGED_NEW_AREA")
+ assert(f.readyChoices and #f.readyChoices==2 and not openToMap)
+ local failedRow,choose
+ for _,r in ipairs(f.rows) do
+  if r:IsShown() and r.info and r.info.id==SHAY then failedRow=r end
+  if r:IsShown() and r.info and r.info.id==NORTH then choose=r end
+ end
+ assert(failedRow and failedRow.info.status=="failed" and not failedRow.info.actionable and choose and choose.map:IsShown(),
+  "verified options must not erase the failed saved step")
+ openToMap=nil;click(choose.map)
+ assert(openToMap==MAP and C_Map.GetUserWaypoint()==localPin and writes==0 and AT.char.levelGuideBatchPilotRecords[guid]==saved)
+ failed=false;observe("QUEST_LOG_UPDATE",SHAY)
+ assert(f.nextQuest==SHAY and not f.readyChoices and AT.char.levelGuideBatchPilotRecords[guid]==saved,
+  "recovered active escort keeps normal next-step priority")
+ GetLocale,C_Map.GetPlayerMapPosition=locale,position
+ print("PASS failed saved Shay escort no longer hides two verified ready Feralas hand-ins or removes the failed row")
+
 end
 
 do

@@ -2092,7 +2092,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if item.map~=map then readyOnlyHere=false;break end
             end
         end
-        if ambiguous and ((count==0 or finishedHistory or allSkipped) and (not newWork or readyOnlyHere) or capacityHandoff) then
+        if ambiguous and ((count==0 or finishedHistory or allSkipped) and (not newWork or readyOnlyHere)
+            or capacityHandoff or failedHistory and readyOnlyHere) then
             readyChoices={}
             for _,item in ipairs(ambiguous) do
                 local choice={quest=item.quest,map=item.map,from=item.from,actor=item.actor,area=item.area,
@@ -2109,10 +2110,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             handoffMotion={items=motion,map=map,owner=key,record=current and current.record,census=w.result,
                 quest=transfer and transfer.quest.id or false}
         end
-        -- Ready previews are passive; a player with a skipped batch must
-        -- still be able to undo any skip without losing the saved plan.
-        local skippedWithChoices=readyChoices and allSkipped and count or 0
-        local displayCount=readyChoices and #readyChoices+skippedWithChoices or count
+        -- Ready previews are passive. Preserve the saved skipped/failed
+        -- batch while the player chooses a separate verified hand-in.
+        local savedRowsWithChoices=readyChoices and (allSkipped or failedHistory) and count or 0
+        local displayCount=readyChoices and #readyChoices+savedRowsWithChoices or count
         if transfer then
             local q=transfer.quest
             frame.heldHandoff=transfer
@@ -2258,7 +2259,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local choice=readyChoices and readyChoices[index]
             local r
             if choice then r={id=choice.quest.id,status="turn_in"}
-            elseif snap and (not readyChoices or skippedWithChoices>0) then
+            elseif snap and (not readyChoices or savedRowsWithChoices>0) then
                 r=snap.rows[readyChoices and index-#readyChoices or index]
             end
             if i>journeyPageSize then r,choice=nil,nil end

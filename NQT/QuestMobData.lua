@@ -10701,6 +10701,11 @@ AT.QuestMobData.creatures[265796][5]=6193
 AT.QuestMobData.creatures[272692][5]=147139
 AT.QuestMobData.creatures[275273][5]=148202
 AT.ObservedQuestCorpseSources={
+ -- Forever 71139 positioned Stranglethorn page loot; exact chapter/item only, packed rates unchanged.
+ [339]={[2728]={667,669,694,780,1907,262397,813},[2732]={669,674,694,696,697,939,1096,1907,4506,262397,660}},
+ [340]={[2734]={674,709,937,1907,1094},[2738]={587,667,696,709,782,1565,1907,4505,942},[2740]={595,671,674,697,702,782,1096,1144,1491,938,978}},
+ [341]={[2742]={672,701,702,780,877,1096,1144,1565,4458,262397,1564},[2744]={588,660,667,670,696,697,871,1142},[2745]={587,597,667,674,702,780,1096,1907}},
+ [342]={[2751]={669,671,674,701,938,940,1096,262397,941}},
  -- Both Desolace Carved Centaur Totems variants explicitly permit any centaur clan.
  -- Current ordinary loot #4635 in Desolace witnessed #254432; keep the original nine.
  [93224]={[254432]={12977,4635,4644,4645,4639,4638,4642,4641,4640,4655}},

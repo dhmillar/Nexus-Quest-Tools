@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.791 - 2026-12-01
+
+- Add 13 verified active or manual walking directions in Riverglades.
+- Keep confirmed local turn-in choices available when a saved Journey quest has failed.
+- Add ten verified clickable source entries for Green Hills of Stranglethorn pages without changing rates.
+
 ## 1.5.790 - 2026-12-01
 
 - Add 20 verified Horde walking directions for three Hinterlands quest objectives.
