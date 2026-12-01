@@ -1569,6 +1569,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     end
                     score.chain=chain
                     if p.kind=="dungeon" then
+                        score.dungeonBrowseLowXP=not h and liveOffer and xpTooLow or nil
                         score.dungeonHistoryKnown=isDone~=nil
                         score.dungeonNeedsPrior=pendingChain and not (gossipOffer or carried or h) or nil
                         score.dungeonPrior=documentedPrior
@@ -3143,7 +3144,7 @@ function AT.GetDungeonGuideQuestList(p,hideHeld)
             and not q.locked and not q.dungeonNeedsPrior
         -- Browse keeps held quests in all their real dungeon memberships.
         -- Journey separately filters the remaining objectives worth recommending.
-        if usable and (q.held and not hideHeld or not q.held and q.availableHere and
+        if usable and (q.held and not hideHeld or not q.held and (q.availableHere or q.dungeonBrowseLowXP) and
             (q.confirmed or q.dungeonHistoryKnown and q.status=="Recorded start")) then
             rows[#rows+1]=q
         end
@@ -3376,7 +3377,11 @@ render=function()
     local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ((waiting>0 and not result.pickupCapacity and "%d first-batch matches" or "%d confirmed matches"):format(total-recorded-waiting))
         or ("%d confirmed quests"):format(total-recorded-waiting)) or ""
     if chosen and chosen.kind=="dungeon" then
-        fact=((result.level>=chosen.lo and result.level<=chosen.hi) and (total-recorded-waiting>0 and "Recommended  |  " or "In level range  |  ") or "Outside level band  |  ")..("%d confirmed  |  %d in log  |  %d cataloged"):format(total-recorded-waiting,chosen.heldCount,chosen.catalogCount)
+        local recommended=false
+        for _,q in ipairs(list) do
+            if q.confirmed and q.fits and not q.lowXP and not q.waitingForSpace then recommended=true;break end
+        end
+        fact=((result.level>=chosen.lo and result.level<=chosen.hi) and (recommended and "Recommended  |  " or "In level range  |  ") or "Outside level band  |  ")..("%d confirmed  |  %d in log  |  %d cataloged"):format(total-recorded-waiting,chosen.heldCount,chosen.catalogCount)
     elseif offers>0 then fact=fact..("  |  %d ready to pick up"):format(offers) end
     if waiting>0 then
         fact=fact..(result.pickupCapacity=="unknown" and ("  |  %d need a space check"):format(waiting)
@@ -3541,7 +3546,7 @@ render=function()
             local g=q.giver
             local heldTrack=heldTrackState(q)
             row.heldTrack=heldTrack
-            local canTrack=heldTrack~=nil or g and not g.displayOnly and positive(g.map) and validPoint(g.x,g.y)
+            local canTrack=heldTrack~=nil or g and not q.dungeonBrowseLowXP and not g.displayOnly and positive(g.map) and validPoint(g.x,g.y)
             row.waypoint:SetShown(canTrack and true or false)
             if g then row.detail:SetText(startDescription(g))
             elseif chosen and chosen.kind=="dungeon" and q.held then
@@ -3553,6 +3558,7 @@ render=function()
             elseif not q.confirmed then row.detail:SetText("Unverified lead  |  "..row.detail:GetText()) end
             if q.exactXP then row.detail:SetText(("%d XP  |  "):format(q.exactXP)..row.detail:GetText())
             elseif q.estimatedXP then row.detail:SetText(("Est. %d XP  |  "):format(q.estimatedXP)..row.detail:GetText()) end
+            if w.mode=="dungeons" and q.lowXP then row.detail:SetText("Low XP  |  "..row.detail:GetText()) end
             local selected=heldTrack=="active" or not heldTrack and canTrack and trackedGiver and trackedGiver.id==q.id
             row.waypoint.caption:SetText(heldTrack and (heldTrack=="active" and "Active" or "Track") or selected and "Stop" or "Track")
             active(row.waypoint,selected)

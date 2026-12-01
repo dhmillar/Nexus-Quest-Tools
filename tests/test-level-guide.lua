@@ -333,6 +333,27 @@ assert(g.quests[1].shown and g.quests[1].name.text:find("Deadmines passage",1,tr
 assert(g.areas[1].index.text=="")
 assert(g.heroFact.text==(AT.GetDungeonGuideQuestList and "Recommended  |  1 confirmed  |  0 in log  |  2 cataloged" or "1 confirmed  |  0 in log  |  2 cataloged"))
 assert(g.heroXP.text:find("725 XP",1,true) and g.mapBand.text=="LEVELS 17-26",g.mapBand.text)
+do
+ local q=assert(g.quests[1].record).id
+ local saved=C_QuestLog.IsQuestTrivial
+ C_QuestLog.IsQuestTrivial=function(id) if id==q then return true elseif saved then return saved(id) end end
+ g.scripts.OnEvent(g,"QUEST_LOG_UPDATE")
+ local offered=g.quests[1]
+ assert(offered.shown and offered.record.id==q and offered.record.status=="Pick up"
+  and not offered.record.fits,"Confirmed trivial Deadmines offer must remain listed without an XP recommendation")
+ assert(offered.detail.text:find("Low XP",1,true) and not offered.waypoint.shown)
+ assert(g.heroFact.text:find("In level range",1,true) and not g.heroFact.text:find("Recommended",1,true))
+ offered.scripts.OnClick(offered)
+ assert(g.objectives.rows[1].shown and g.objectives.rows[1].text.text:find("Pick up",1,true))
+ local blocked=C_QuestLog.IsQuestDisabledForSession
+ C_QuestLog.IsQuestDisabledForSession=function(id) return id==q or blocked and blocked(id) end
+ g.scripts.OnEvent(g,"QUEST_LOG_UPDATE")
+ assert(not g.quests[1].shown,"A session-disabled trivial offer must stay out of the list")
+ C_QuestLog.IsQuestDisabledForSession=blocked
+ C_QuestLog.IsQuestTrivial=saved
+ g.scripts.OnEvent(g,"QUEST_LOG_UPDATE")
+ assert(g.heroFact.text:find("Recommended",1,true))
+end
 local playerXP=0
 UnitXP=function()return playerXP end
 UnitXPMax=function()return 1000 end

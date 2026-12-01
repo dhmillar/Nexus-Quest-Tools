@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.641 - 2026-12-01
+
+- Confirmed low-XP dungeon pickups stay listed with their walkthrough without counting as leveling recommendations.
+
 ## 1.5.640 - 2026-12-01
 
 - Journey shows verified live item progress in the brief interval after quest acceptance, even before the native quest-log row is ready.
