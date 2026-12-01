@@ -1871,11 +1871,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not nextQuest and not newWork and id(map) then
             -- Full or unreadable local capacity cannot hide already-held remote work.
             frame.nextAreaCandidate=nextArea(map,current.record,outsidePickup)
-        elseif not readyChoices and not current and not nextQuest and (not hasLocal or env.logFull~=false) and id(map) then
+        elseif not readyChoices and not current and not nextQuest and id(map) then
             -- A first Journey can start with an already-held log in another
             -- area. Preview its verified objective; do not create a route or
             -- a plan from the player's old zone or from catalog guesses.
-            frame.nextAreaCandidate=nextArea(map,nil,env.logFull~=false)
+            -- The reconciled next action, not cached local membership, decides
+            -- whether the preview is blocked. Only held objectives may
+            -- outrank a blocked local candidate.
+            frame.nextAreaCandidate=nextArea(map,nil,hasLocal or env.logFull~=false)
         end
         frame.nextAreaContext=frame.nextAreaCandidate and {owner=key,record=current and current.record,origin=map} or nil
         frame.previewNextArea:SetShown(frame.nextAreaCandidate~=nil)

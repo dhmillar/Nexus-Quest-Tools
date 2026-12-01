@@ -1,0 +1,4 @@
+# Live local availability, Swamp native pins, and Wildhammer placement
+An explicitly unavailable current offer cannot hide the verified remote held objective just because its cached catalog candidate was shown. Local live work goes back ahead when eligibility returns. No automatic tracking, coordinate fabrication, or speculative pickup.
+Draenethyst Crystals #1389 Swamp of Sorrows: restore four actual native pin-only routes between Magtoor and confirmed dry points on both factions and both map surfaces. Existing quest in-progress and ready turn-in paths unchanged. Legacy quest-only fixture now isolates the original quest-only rows instead of taking arbitrary last rows. Ambiguous crystal layers held.
+Final Message to the Wildhammer #7843 native held #19036/spell #23514 and exact unfinished caption: plant by the Aerie Peak well. Existing deliberate item click unchanged; no automatic item use, guessed numbered objective, waypoint, or rate.

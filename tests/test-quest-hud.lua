@@ -7800,3 +7800,57 @@ do
     AT.RefreshQuestHUD()
     print("PASS Upstream Contamination: exact Krek combat portrait and macro from native credit caption")
 end
+
+do
+    local q,item,expected=7843,19036,23514
+    local title,token="The Final Message to the Wildhammer","item:19036"
+    local oldEntries,oldMap=entries,map
+    local oldCount,oldInfo,oldOn,oldIndex=C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.IsOnQuest,C_QuestLog.GetLogIndexForQuestID
+    local oldWP,oldObjectives,oldSpecial=C_QuestLog.GetNextWaypoint,C_QuestLog.GetQuestObjectives,GetQuestLogSpecialItemInfo
+    local oldItem,oldBags,oldReady,oldInstance,locale=C_Item,C_Container,AT.IsQuestReadyForTurnIn,IsInInstance,GetLocale
+    local keys={"SetRankQuestItemTargets","ForeverObservedQuestUses","GetQuestObjectiveAcquisitionHint","SetQuestMobTarget"}
+    local save,db={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    for _,k in ipairs(keys)do save[k],AT[k]=AT[k],db[k] end
+    GetLocale=function()return "enUS" end
+    local held,spell,verified=true,expected
+    local objective={type="event",text="Message to the Wildhammer Delivered: 0/1",finished=false}
+    entries={{isHeader=true,title=names[1]},{questID=q,title=title}}
+    map=1;IsInInstance=function()return false,"none" end
+    C_QuestLog.GetNumQuestLogEntries=function()return #entries end
+    C_QuestLog.GetInfo=function(i)return entries[i] end
+    C_QuestLog.IsOnQuest=function(id)return id==q end
+    C_QuestLog.GetLogIndexForQuestID=function(id)if id==q then return 2 end end
+    C_QuestLog.GetNextWaypoint=function(id)if id==q then return 1,.5,.5 end end
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {objective} end end
+    AT.IsQuestReadyForTurnIn=function()return false end
+    GetQuestLogSpecialItemInfo=function()end
+    C_Container=nil
+    C_Item={GetItemIconByID=function(i)if i==item then return 134939 end end,
+        GetItemCount=function(i)return i==item and held and 1 or 0 end,
+        GetItemSpell=function(i)if i==item then return "Place the Wildhammer message",spell end end}
+    AT.SetRankQuestItemTargets=function(rows,scroll,check)if rows then verified=check(q,2,token) end end
+    AT.SetQuestMobTarget=function()error("A placement objective must not target a creature")end
+    AT.BrowseQuestHUD(nil);AT.RefreshQuestHUD()
+    local row=assert(find(title))
+    assert(row.item.shown and row.item.link==token and verified==token,"preserve confirmed clickable Wildhammer item")
+    local function hasHint()
+        return row.objectives[1].text:find("Plant the Final Message by the well in the center of Aerie Peak",1,true)
+    end
+    assert(hasHint(),"Missing exact Aerie Peak well placement on the delivery objective")
+    local icon=row.objectiveMobIcons[1]
+    assert(not icon or not icon.shown,"never invent a combat or NPC button for the well")
+    spell=expected+1;AT.RefreshQuestHUD();assert(not hasHint() and not row.item.shown and not verified)
+    spell=expected;held=false;AT.RefreshQuestHUD();assert(not hasHint() and not row.item.shown and not verified)
+    held=true;objective.objectID=999999;AT.RefreshQuestHUD();assert(not hasHint(),"reject a conflicting typed object")
+    objective.objectID=nil;objective.finished=true;AT.RefreshQuestHUD();assert(not hasHint(),"do not repeat placement after quest objective advances")
+    objective.finished=false;objective.text="Another message delivered: 0/1";AT.RefreshQuestHUD();assert(not hasHint())
+    objective.text="Message to the Wildhammer Delivered: 0/1";GetLocale=function()return "deDE" end;AT.RefreshQuestHUD();assert(not hasHint())
+    entries,map=oldEntries,oldMap
+    C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.IsOnQuest,C_QuestLog.GetLogIndexForQuestID=oldCount,oldInfo,oldOn,oldIndex
+    C_QuestLog.GetNextWaypoint,C_QuestLog.GetQuestObjectives,GetQuestLogSpecialItemInfo=oldWP,oldObjectives,oldSpecial
+    C_Item,C_Container,AT.IsQuestReadyForTurnIn,IsInInstance,GetLocale=oldItem,oldBags,oldReady,oldInstance,locale
+    for _,k in ipairs(keys)do AT[k]=save[k] end
+    AT.RefreshQuestHUD()
+    print("PASS exact Aerie Peak well placement, existing held Wildhammer item and noncombat guards")
+end

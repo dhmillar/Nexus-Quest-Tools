@@ -1746,3 +1746,35 @@ do
  print("PASS verified held gray work has a passive remote preview below cap without new pickups, XP ranking, or navigation mutation")
 end
 
+
+-- The local offer can become session-disabled before the next quest census.
+do
+ AT.ToggleLevelGuide();AT.char={}
+ local NEXT,FAR=217,1432 -- Loch Modan, native pickup floor 10
+ maps[FAR]={name="Loch Modan",mapType=3}
+ guid,map,level="Player-123-7271",1429,10
+ held,nativeLog,available={real(NEXT,false)},1,25
+ offers={[1429]={offer(BANDANAS)}};rewards={}
+ objectives={[NEXT]={
+  {type="monster",npcID=1205,numRequired=1,numFulfilled=0,finished=false,text="Grawmug slain: 0/1"},
+  {type="monster",npcID=1206,numRequired=1,numFulfilled=0,finished=false,text="Gnasher slain: 0/1"},
+  {type="monster",npcID=1207,numRequired=1,numFulfilled=0,finished=false,text="Brawler slain: 0/1"},
+ }}
+ C_QuestLog.GetQuestUiMapID=function(q)return q==NEXT and FAR or 1429 end
+ C_QuestLog.GetNextWaypointForMap=function(q,m)if q==NEXT and m==FAR then return .5,.5 end end
+ C_QuestLog.IsOnQuest=function(q)return q==NEXT end
+ C_QuestLog.IsQuestTrivial=function()return false end
+ C_QuestLog.ReadyForTurnIn=function()return false end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=NEXT and q~=BANDANAS end
+ local disabled=false
+ C_QuestLog.IsQuestDisabledForSession=function(q)return q==BANDANAS and disabled end
+ open();flush()
+ assert(j.nextQuest==BANDANAS and not j.previewNextArea:IsShown(),"local Bandanas should initially take precedence")
+ disabled=true;j:Update()
+ assert(not j.nextQuest and row(BANDANAS).info.status=="ineligible","native ineligible result should outrank cached local offer")
+ assert(j.previewNextArea:IsShown() and j.nextAreaCandidate.map==FAR,
+        "a disabled cached local offer stranded verified remote held work at first open")
+ disabled=false;j:Update()
+ assert(j.nextQuest==BANDANAS and not j.previewNextArea:IsShown() and writes==0 and pin==navMarker)
+ print("PASS local offer disabled before census: first Journey previews only still-verifiable remote held work and restores local priority")
+end

@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.727 - 2026-12-01
+
+- Keep verified remote held objectives visible when a stale local offer has become ineligible.
+- Restore four missing native waypoint paths around Draenethyst Crystals in Swamp of Sorrows without changing working quest routes.
+- Show where to plant the Final Message by the well at Aerie Peak while retaining the existing item button.
+
 ## 1.5.726 - 2026-12-01
 
 - When there is no verified XP step, Journey can preview a gray quest you already hold on its proven objective map.

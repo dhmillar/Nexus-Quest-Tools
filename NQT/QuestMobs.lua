@@ -198,6 +198,24 @@ local function scopedSuppliedStep(row,item,o)
 end
 -- Forever 71139 quest 96873 explicitly names the disenchant reagent and result.
 function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
+    -- 71139: the legacy area objective has no numbered identity in the
+    -- client record. The native instructions and observed #19036 use agree.
+    if qid==7843 and english() and public(item,"nil") and public(objective,"table")
+        and public(objective.type,"string") and (objective.type=="event" or objective.type=="object")
+        and public(objective.finished,"boolean") and not objective.finished
+        and cleanObjective(objective.text)=="message to the wildhammer delivered" then
+        for _,k in ipairs({"itemID","itemId","objectID","objectId","npcID","creatureID","monsterID"}) do
+            if not public(objective[k],"nil") then return end
+        end
+        local count=C_Item and C_Item.GetItemCount or GetItemCount
+        local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
+        if pos(value(count,19036,false,false)) and type(getSpell)=="function" then
+            local ok,_,spell=pcall(getSpell,19036)
+            if ok and public(spell,"number") and spell==23514 then
+                return "Plant the Final Message by the well in the center of Aerie Peak"
+            end
+        end
+    end
     if english() and qid==92753 and public(item,"nil") and public(objective,"table")
         and public(objective.itemID,"nil") and public(objective.itemId,"nil")
         and public(objective.text,"string") and cleanObjective(objective.text)=="explosives placed"

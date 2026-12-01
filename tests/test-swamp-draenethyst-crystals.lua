@@ -142,8 +142,17 @@ for i=1,6 do
     C_Map.HasUserWaypoint=function()return true end
     C_Map.GetUserWaypoint=function()return {uiMapID=1435,position=onMap(1435,tx,ty)} end
     assert(AT.GetWalkingNavigationID()==-1)
-    local group=assert(who=="Horde" and db.HordeNativeSurveyLegs[1435] or db.NativeSurveyLegs[1435]);local n=#group.legs; local count=who=="Horde" and 5 or 6; local rows={} for k=1,count do rows[k]=group.legs[n-count+k] end
-    for k=0,count-1 do group.legs[n-k]=nil end;local a,b,c,d=reset();for k=1,count do group.legs[n-count+k]=rows[k] end;local A,B,C,D=reset()
+    local group=assert(who=="Horde" and db.HordeNativeSurveyLegs[1435] or db.NativeSurveyLegs[1435]);local count=who=="Horde" and 5 or 6; local rows={}
+    -- Test only the quest survey additions, not later independently certified native-only legs.
+    for j=#group.legs,1,-1 do
+     local leg=group.legs[j]
+     if leg.questOnly and not leg.pinOnly then rows[#rows+1]={j,table.remove(group.legs,j)} end
+     if #rows==count then break end
+    end
+    assert(#rows==count,"original quest-only survey scope changed")
+    local a,b,c,d=reset()
+    for j=#rows,1,-1 do table.insert(group.legs,rows[j][1],rows[j][2]) end
+    local A,B,C,D=reset()
     assert((a and a.yards)==(A and A.yards) and b==B and c==C and d==D,"quest-only survey changes a manual pin")
     C_Map.HasUserWaypoint,C_Map.GetUserWaypoint=nil,nil;reset()
    end
