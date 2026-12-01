@@ -3350,7 +3350,7 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
             r.waitingForSpace=r.waitingForSpace+1
             if q.id then ids[q.id]=true end
             if q.variantKey then variants[q.variantKey]=true end
-        elseif q.confirmed and not q.journeyUnavailable then
+        elseif q.confirmed and not q.journeyUnavailable and not q.journeyFailed then
             r.confirmed=r.confirmed+1
             if q.chain then r.chain=r.chain+1
             elseif q.status=="Pick up" then r.starts=r.starts+1
@@ -3513,16 +3513,19 @@ render=function()
     local here=chosen and chosen.here and chosen.kind=="zone"
     w.heroBand:SetText((band and ("LEVELS  "..band) or "")..(here and (band and "   /   YOU ARE HERE" or "YOU ARE HERE") or ""))
     local list=chosen and views[chosen.id] or {}
-    local total,offers,turnIns,recorded,waiting=0,0,0,0,0
+    local total,offers,turnIns,recorded,waiting,unavailable=0,0,0,0,0,0
     local mix={kill=0,collect=0,mixed=0,other=0}
     local selectedQuest,selectedIndex
     local wanted=w.selectedQuest
     if browseChoice then wanted=chosen and chosen.id==browseChoice.place and browseChoice.id or nil end
     for i,q in ipairs(list) do
         total=total+1
-        if q.waitingForSpace then waiting=waiting+1
-        elseif q.status=="Pick up" then offers=offers+1 elseif not q.confirmed then recorded=recorded+1 end
-        if q.status=="Turn in" and not q.waitingForWool then turnIns=turnIns+1 end
+        if q.journeyUnavailable or q.journeyFailed then unavailable=unavailable+1
+        else
+            if q.waitingForSpace then waiting=waiting+1
+            elseif q.status=="Pick up" then offers=offers+1 elseif not q.confirmed then recorded=recorded+1 end
+            if q.status=="Turn in" and not q.waitingForWool then turnIns=turnIns+1 end
+        end
         if q.id==wanted then selectedQuest,selectedIndex=q,i end
     end
     if browseChoice and selectedQuest and w.selectedQuest~=selectedQuest.id
@@ -3530,15 +3533,18 @@ render=function()
         w.questOffset=selectedIndex
     end
     w.selectedQuest=selectedQuest and selectedQuest.id or nil
-    for _,q in ipairs(chosen and tabsByPlace[chosen.id] or {}) do if q.confirmed then mix[q.kind]=mix[q.kind]+1 end end
-    local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ((waiting>0 and not result.pickupCapacity and "%d first-batch matches" or "%d confirmed matches"):format(total-recorded-waiting))
-        or ("%d confirmed quests"):format(total-recorded-waiting)) or ""
+    for _,q in ipairs(chosen and tabsByPlace[chosen.id] or {}) do
+        if q.confirmed and not q.journeyUnavailable and not q.journeyFailed then mix[q.kind]=mix[q.kind]+1 end
+    end
+    local confirmed=total-unavailable-recorded-waiting
+    local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ((waiting>0 and not result.pickupCapacity and "%d first-batch matches" or "%d confirmed matches"):format(confirmed))
+        or ("%d confirmed quests"):format(confirmed)) or ""
     if chosen and chosen.kind=="dungeon" then
         local recommended=false
         for _,q in ipairs(list) do
-            if q.confirmed and q.fits and not q.lowXP and not q.waitingForSpace then recommended=true;break end
+            if q.confirmed and q.fits and not q.lowXP and not q.waitingForSpace and not q.journeyFailed and not q.journeyUnavailable then recommended=true;break end
         end
-        fact=((result.level>=chosen.lo and result.level<=chosen.hi) and (recommended and "Recommended  |  " or "In level range  |  ") or "Outside level band  |  ")..("%d confirmed  |  %d in log  |  %d cataloged"):format(total-recorded-waiting,chosen.heldCount,chosen.catalogCount)
+        fact=((result.level>=chosen.lo and result.level<=chosen.hi) and (recommended and "Recommended  |  " or "In level range  |  ") or "Outside level band  |  ")..("%d confirmed  |  %d in log  |  %d cataloged"):format(confirmed,chosen.heldCount,chosen.catalogCount)
     elseif offers>0 then fact=fact..("  |  %d ready to pick up"):format(offers) end
     if waiting>0 then
         fact=fact..(result.pickupCapacity=="unknown" and ("  |  %d need a space check"):format(waiting)
@@ -3554,7 +3560,7 @@ render=function()
     end
     w.heroFact:SetText(fact)
     local sum=not browseOnly and chosen and summaries[chosen.id]
-    w.rewardSummary,w.rewardQuestCount=sum,total-recorded-waiting
+    w.rewardSummary,w.rewardQuestCount=sum,confirmed
     renderAreaReward(w,result.level)
     local selectedStart=selectedQuest and selectedQuest.giver
     local dest=selectedStart and positive(selectedStart.map) and validPoint(selectedStart.x,selectedStart.y) and selectedStart or nil

@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.691 - 2026-12-01
+
+- Correct or restore nine Swamp of Sorrows objective paths for Draenethyst Crystals and one exact return to Magtoor.
+- Keep a failed quest inspectable without inflating the confirmed quest count or suggesting it is ready.
+- Show the verified Barrens Kodo portrait alongside Lost Barrens Kodo for the native Kodo Horn objective.
+
 ## 1.5.690 - 2026-12-01
 
 - Restore the exact Rabid Thistle Bear capture route for Plagued Lands in Darkshore.

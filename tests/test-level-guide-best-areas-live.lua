@@ -1176,6 +1176,8 @@ do
   if r.record and r.record.id==SHAY and r:IsShown() then click(r);break end
  end
  assert(w.heroAction:GetText():find("Quest failed",1,true) and not w.mapButton:IsShown())
+ assert(w.rewardQuestCount==1 and w.heroFact:GetText():find("1 confirmed",1,true),
+  "Browse counted the unavailable escort as a confirmed quest")
  click(w.batchTab);navigate("Journey")
  failed,staleReady=false,false;observe("QUEST_LOG_UPDATE",SHAY)
  assert(f.nextQuest==SHAY and f.nextStatus=="objectives")
@@ -1187,6 +1189,9 @@ do
  assert(f.nextQuest~=SHAY)
  held={row(SHAY,false),row(STAVE,false)};observe("QUEST_LOG_UPDATE",SHAY)
  assert(f.nextQuest==SHAY and f.nextStatus=="objectives" and writes==0 and C_Map.GetUserWaypoint()==localPin)
+ w.ShowJourneyAreaInBrowser(place(ZONE))
+ assert(w.rewardQuestCount==2 and w.heroFact:GetText():find("2 confirmed",1,true),
+  "a recovered escort should be counted exactly once in Browse")
  print("PASS failed native escort excluded from Journey and verified XP, visible in Browse, stale controls blocked and reaccept recovers")
 end
 

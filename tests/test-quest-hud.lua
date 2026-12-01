@@ -6186,3 +6186,42 @@ do
     AT.RefreshQuestHUD()
     print("PASS exact Earthroot sources in both Gathering the Cure variants; keeps fungal pickup")
 end
+
+do
+    local q,item=6128,15852
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title="Gathering the Cure"},1
+    local o={type="item",itemID=item,objectiveID=383679,text="Kodo Horn: 0/5",finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find("Gathering the Cure"))
+    local specs={{"Lost Barrens Kodo",3234,10918},{"Barrens Kodo",3236,1453}}
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact Kodo Horn source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    assert(not row.objectives[1].text:find("%%"),"native quest-item association does not establish odds")
+    assert(not s.GetKnownQuestDropItem(6123,"Kodo Horn"),"Alliance Gathering the Cure has no Kodo Horn objective")
+    o.finished=true;AT.RefreshQuestHUD()
+    assert(row.objectiveMobIcons[1].shown and row.objectiveMobIcons[2].shown,"preserve ordinary completed item-row presentation")
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS both exact native Barrens Kodo sources with unchanged Lost Barrens Kodo and no estimated rates")
+end
