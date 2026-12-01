@@ -1,0 +1,4 @@
+# Barrens, Westfall and the two verified Paladin dungeon legs
+Native #878 restores 26 true walking paths from a uniquely identified Horde Mangletooth approach. Different effects of layered floor geometry are left unresolved; no missing return route is counted. Both maps and external pins are tested.
+Native #1654 item #6994 is the Deadmines lumber leg, and #6895 is the Shadowfang hammer leg. Browse validates those exact current objective states, refuses stale Map clicks, and leaves other source choices and the ready Ironforge payout untouched. The previous XP attribution guard still passes.
+Eight native Riverpaw profiles list item #725 for the live #102 objective. The user-facing HUD replay checks existing and new portraits/click targets without adding numerical drop rates or altered models.

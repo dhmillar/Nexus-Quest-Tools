@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.702 - 2026-12-01
+
+- Restore 26 missing Horde Tribes at War objective routes in the Barrens.
+- Show Deadmines or Shadowfang Keep in Test of Righteousness only while its exact local objective remains.
+- Add eight verified Riverpaw portraits and macro targets for Patrolling Westfall.
+
 ## 1.5.701 - 2026-12-01
 
 - Restore 144 objective routes and four returns to Kravel for Rocket Car Parts.

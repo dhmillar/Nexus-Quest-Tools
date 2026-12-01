@@ -274,6 +274,39 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
    end
   end
   assert(deferred==bucketCount and pin==own and writes==0)
+  click(assert(w.tabs.dungeons and w.tabs.dungeons:IsShown() and w.tabs.dungeons,"Dungeons tab hidden"))
+  if w.inQuestLog:GetChecked() then w.inQuestLog:SetChecked(false);click(w.inQuestLog) end
+  local function dungeonCard(name)
+   w.search:SetText(name)
+   local tile
+   for _,a in ipairs(w.areas) do if a:IsShown() and a.place and a.place.name==name then tile=a;break end end
+   click(assert(tile,"missing actual Dungeon Browse area: "..name))
+   for _,b in ipairs(w.quests) do if b:IsShown() and b.record and b.record.id==q then click(b);return end end
+   error("missing held Paladin quest in "..name)
+  end
+  local lumber,hammer
+  for _,o in ipairs(objectives[q]) do
+   if o.itemID==6994 then lumber=o elseif o.itemID==6895 then hammer=o end
+  end
+  assert(lumber and hammer and lumber.numRequired==1 and hammer.numRequired==1)
+  dungeonCard("Deadmines")
+  assert(w.mapButton:IsShown() and w.mapButton.map==ADM)
+  local oldMap=w.mapButton.scripts.OnClick
+  lumber.numFulfilled,lumber.finished=1,true
+  oldMap(w.mapButton,"LeftButton")
+  assert(not openToMap,"stale Deadmines map opened after the exact lumber objective was complete")
+  event("QUEST_LOG_UPDATE",q)
+  assert(w.selectedQuest==q and not w.mapButton:IsShown()
+      and w.heroAction:GetText():find("Lumber collected",1,true))
+  dungeonCard("Shadowfang Keep")
+  assert(w.mapButton:IsShown() and w.mapButton.map==ASF)
+  click(w.mapButton);assert(openToMap==ASF)
+  openToMap=nil;requests=false
+  hammer.finished=nil;event("QUEST_LOG_UPDATE",q)
+  assert(not w.mapButton:IsShown(),"unreadable hammer progress cannot authorize a chart")
+  hammer.finished=false
+  w.search:SetText("");click(w.batchTab)
+  assert(f.areaPicker:IsShown() and pin==own and native==224 and writes==0)
  end
  held[1].isComplete=1
  for _,o in ipairs(objectives[q])do o.numFulfilled=o.numRequired;o.finished=true end
