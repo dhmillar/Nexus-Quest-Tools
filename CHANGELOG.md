@@ -1,6 +1,13 @@
 # Changelog
 
 
+## 1.5.698 - 2026-12-01
+
+- Show a verified nearby outdoor turn-in in Journey even when dungeon planning is off.
+- Restore 16 new verified Thousand Needles objective paths and two missing returns to Trackmaster Zherin.
+- Add Skeletal Fiend and Stormhide portraits and macro targets, without changing existing drop rates.
+- Update the route, quest and Level Guide blueprint with verified improvements and remaining gaps.
+
 ## 1.5.697 - 2026-12-01
 
 - Keep failed active dungeon quests visible with retry instructions, without showing them as actionable or earnable XP.

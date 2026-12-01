@@ -799,7 +799,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function verifiedHandoff(qid,source,map)
         local q=source and source.q
-        if not (q and q.confirmed and q.held and q.status=="Turn in" and not q.waitingForWool and source.place.kind=="zone") then return end
+        if not (q and q.confirmed and q.held and q.status=="Turn in" and not q.waitingForWool) then return end
+        local outdoorDungeon=source.place.kind=="dungeon" and not dungeon and id(map)
+            and q.journeyTurnInMap==map and read(IsInInstance)==false
+        if source.place.kind~="zone" and not outdoorDungeon then return end
         local observed=facts(qid,source,w.result,false)
         if observed.held~=true or observed.ready~=true or observed.turnedIn==true or observed.eligible==false then return end
         if observed.turnedIn==nil then
@@ -818,6 +821,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local info=id(target) and read(C_Map and C_Map.GetMapInfo,target)
         local area=type(info)=="table" and safeTitle(info.name)
         actor=safeTitle(actor)
+        -- Dungeon opt-out still blocks planning, tracking and XP credit.
+        -- A verified local outdoor payout alone can be inspected on Map.
+        if outdoorDungeon and (target~=map or type(x)~="number" or type(y)~="number"
+            or not (x>=0 and x<=1 and y>=0 and y<=1)) then return end
         if id(target) and actor and area then
             return {quest=q,map=target,from=map,actor=actor,area=area,x=x,y=y}
         end
@@ -834,7 +841,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return transfer
         end
     end
-    local handoffCensus,handoffChoices,handoffOrigin
+    local handoffCensus,handoffChoices,handoffOrigin,handoffDungeon
     local handoffMotion,elapsed= nil,0
     local function nearestKnownHandoff(localItems,map)
         -- Same chart and observed coordinates only; this ranks proximity,
@@ -856,8 +863,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function availableHandoff(by,map,session,deferRemote)
         if not id(map) or session and not session.active then return end
-        if handoffCensus~=w.result or handoffOrigin~=map then
-            handoffCensus,handoffChoices,handoffOrigin=w.result,{},map
+        if handoffCensus~=w.result or handoffOrigin~=map or handoffDungeon~=dungeon then
+            handoffCensus,handoffChoices,handoffOrigin,handoffDungeon=w.result,{},map,dungeon
             for qid,source in pairs(by) do
                 local transfer=verifiedHandoff(qid,source,map)
                 if transfer then handoffChoices[#handoffChoices+1]=transfer end

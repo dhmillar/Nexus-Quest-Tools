@@ -321,7 +321,21 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
  map=recipientMap;if useDialog then dialogQuest=q end
  event("ZONE_CHANGED_NEW_AREA")
  assert(select(5,buckets()))
- go("Journey");click(f.dungeon);click(f.bestAreas)
+ go("Journey");click(f.dungeon)
+ if not useDialog then
+  assert(f.dungeon.caption:GetText()=="Dungeons: off" and f.heldHandoff and f.heldHandoff.quest.id==q
+      and f.mapNext:IsShown() and not f.trackNext:IsShown(),
+   "a verified outdoor Doan hand-in vanished while dungeon work was opted out")
+  click(f.mapNext)
+  assert(openToMap==recipientMap and pin==own and native==224 and writes==0
+      and AT.char.levelGuideBatchPilotRecords==nil)
+  openToMap=nil;requests=false
+  map=1432;event("ZONE_CHANGED_NEW_AREA")
+  assert(not f.heldHandoff,"dungeon opt-out should not show a remote hand-in detour")
+  map=recipientMap;event("ZONE_CHANGED_NEW_AREA")
+  assert(f.heldHandoff and f.heldHandoff.quest.id==q)
+ end
+ click(f.bestAreas)
  assert(select(2,buckets())==0,"credit cannot bypass explicit Dungeon opt-out")
  go("Journey");click(f.dungeon);click(f.bestAreas)
  assert(select(2,buckets())==1)
