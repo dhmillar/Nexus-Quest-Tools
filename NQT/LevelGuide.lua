@@ -2819,7 +2819,20 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
         local dialogMap,dialogActor=nativeTurnInChart(q.id)
         local ready=safe(Q and Q.ReadyForTurnIn,q.id)
         local marker=field(row,"isComplete")
-        if dialogMap or ready==true or ready==1 or marker==true or marker==1 or safe(AT.IsQuestReadyForTurnIn,q.id)==true then
+        local notReady
+        if not dialogMap and (ready==false or ready==0) and status=="turn_in" then
+            -- Coherent live counts plus an explicit native not-ready result
+            -- beat a stale completion bit on a visible hand-in control.
+            local objectives=safe(Q and Q.GetQuestObjectives,q.id)
+            for _,o in ipairs(type(objectives)=="table" and objectives or {}) do
+                local n,needed=field(o,"numFulfilled"),field(o,"numRequired")
+                if number(n) and n==floor(n) and n>=0 and positive(needed) and needed==floor(needed)
+                    and n<needed and field(o,"finished")==false then notReady=true;break end
+            end
+        end
+        if notReady then
+            status="objectives"
+        elseif dialogMap or ready==true or ready==1 or marker==true or marker==1 or safe(AT.IsQuestReadyForTurnIn,q.id)==true then
             status="turn_in"
         elseif row and plain(row.isComplete) or ready==false or ready==0 then
             status="objectives"

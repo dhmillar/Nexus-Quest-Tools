@@ -7398,3 +7398,55 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Gorishi gland sources and earlier targets: "..item)
 end
+
+for _,p in ipairs({
+    {821,4893,381056,5,"Chen's Empty Keg","Savannah Lion Tusk",{{"Humar the Pridelord",5828,4424},{"Dishu",5865,1043}},{"Savannah Highmane","Savannah Huntress","Savannah Matriarch","Savannah Patriarch","Savannah Prowler"}},
+    {821,4895,381058,1,"Chen's Empty Keg","Thunder Lizard Horn",{{"Stormhide",3238,1539},{"Thunderhead",3239,1538},{"Owatanka",3473,10934},{"Thunderstomp",5832,6085}},{"Stormsnout"}},
+    {821,4894,381057,5,"Chen's Empty Keg","Plainstrider Kidney",{},{"Greater Plainstrider","Ornery Plainstrider","Fleeting Plainstrider"}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native Chen keg ingredient source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local shownRate=row.objectives[1].text:match("%((%d+)%%%)")
+    assert(shownRate==({[4893]="17",[4895]="14"})[item],"preserve prior ingredient drop-rate display")
+    local names=table.concat(s.GetQuestDropMobNames(item,q) or {},";")
+    for _,name in ipairs(priorNames)do assert(names:find(name,1,true),"preserve previously available target") end
+    for _,other in ipairs({4893,4894,4895})do
+        if other~=item then
+            local otherNames=table.concat(s.GetQuestDropMobNames(other,q) or {},";")
+            for _,m in ipairs(specs)do assert(not otherNames:find(m[1],1,true),"no cross-ingredient source leakage") end
+        end
+    end
+    o.finished=true;AT.RefreshQuestHUD()
+    assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Chen keg ingredient sources and earlier targets: "..item)
+end

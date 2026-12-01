@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.718 - 2026-12-01
+
+- Revalidate a stale Journey hand-in Map click against live incomplete objectives.
+- Restore 56 Shadowmaw Panther Mastery objective approaches and 28 returns; 71 of those directions also restore missing native map pins.
+- Add six verified clickable Chen's Empty Keg wildlife sources while retaining the existing displayed percentages.
+
 ## 1.5.717 - 2026-12-01
 
 - Honor the exact open donation dialogue when only one stack can be handed in.

@@ -343,6 +343,26 @@ assert(f.nextQuest==A and f.nextStatus=="turn_in" and f.rows[1].info.id==A and p
  "proven local Stormwind hand-in must outrank the still-held remote Hinterlands objective")
 assert(f.mapNext:IsShown() and not f.trackNext:IsShown())
 click(f.mapNext);assert(openToMap==1453 and pin==outboundPin and nativeWrites==0 and waypointWrites==0)
+local savedReady,savedHUDReady=C_QuestLog.ReadyForTurnIn,AT.IsQuestReadyForTurnIn
+local nowReady=false
+C_QuestLog.ReadyForTurnIn=function(q)if q==A then return nowReady end;if savedReady then return savedReady(q) end end
+AT.IsQuestReadyForTurnIn=function(q)if q==A then return true end;if savedHUDReady then return savedHUDReady(q) end end
+objectives[A][1].numFulfilled,objectives[A][1].finished=0,false
+objectives[A][1].text="Atal'ai Tablet Fragment: 0/1"
+openToMap=nil
+assert(held[2].isComplete==1 and row(A).info.status=="turn_in","expected stale rendered and native markers")
+click(f.mapNext)
+assert(not openToMap and plan()==travelPlan and pin==outboundPin and nativeWrites==0 and waypointWrites==0,
+ "stale Map action opened the hand-in despite explicit native not-ready and live incomplete item")
+nowReady=nil;openToMap=nil
+click(f.mapNext)
+assert(openToMap==1453,"nil native readiness is not an explicit veto of held-ready fallback")
+nowReady=true;openToMap=nil
+objectives[A][1].numFulfilled,objectives[A][1].finished=1,true
+objectives[A][1].text="Atal'ai Tablet Fragment: 1/1"
+click(f.mapNext)
+assert(openToMap==1453 and pin==outboundPin and nativeWrites==0 and waypointWrites==0)
+C_QuestLog.ReadyForTurnIn,AT.IsQuestReadyForTurnIn=savedReady,savedHUDReady
 AT.ToggleLevelGuide();assert(loadfile("NQT/LevelGuide.lua"))("NQT",AT);open();flush()
 assert(f.resume:IsShown() and not f.nextQuest);click(f.resume)
 assert(f.nextQuest==A and f.nextStatus=="turn_in" and plan().map==1425 and plan().ids[1]==B and plan().ids[2]==A,
