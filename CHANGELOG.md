@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.713 - 2026-12-01
+
+- Recheck changed native readiness before Best Areas lists a payout.
+- Restore 15 Tirisfal walking paths for native pins and Sticks and Bones objectives/returns; correct three wrong quest destinations.
+- Add six missing native Bloodied Insignia source portraits and macro targets.
+
 ## 1.5.712 - 2026-12-01
 
 - Open the verified Morganth hand-in in Elwynn without displacing active Redridge work.

@@ -1190,7 +1190,35 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.areaMode="topZones";frame:Show();frame.areaPicker:Show()
         refreshEvidence();frame:Update()
     end
+    local function readyEvidenceChanged()
+        local Q=C_QuestLog
+        if not Q or not Q.GetLogIndexForQuestID or not Q.GetInfo then return false end
+        local seen={}
+        for _,place in ipairs(w.result and w.result.places or {}) do
+            for _,quest in ipairs(place.quests or {}) do
+                local q=quest.id
+                if id(q) and quest.held and quest.status=="Turn in" and not seen[q] then
+                    seen[q]=true
+                    local index=read(Q.GetLogIndexForQuestID,q)
+                    local row=id(index) and read(Q.GetInfo,index)
+                    if type(row)=="table" and id(row.questID) and row.questID==q and ordinary(row.isComplete)
+                        and (row.isComplete==false or row.isComplete==0) then
+                        local ready=read(Q.ReadyForTurnIn,q)
+                        if ready~=true and ready~=1 and read(AT.IsQuestReadyForTurnIn,q)~=true then return true end
+                    end
+                end
+            end
+        end
+        return false
+    end
     frame.bestAreas=theme.button(controls,"Best areas",94,21,495,0,function()
+        -- Reuse the snapshot for ordinary browsing. If the live exact row
+        -- contradicts known readiness, rebuild once before showing rewards.
+        if readyEvidenceChanged() and not refreshEvidence() then
+            notice="The quest log is updating. Try Best areas again."
+            frame:Update()
+            return
+        end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
         frame.areaMode=nil;frame.areaPicker:Show();frame:Update()
     end)

@@ -10821,7 +10821,8 @@ AT.ObservedQuestCorpseSources={
  [95790]={[271972]={261786}},
  -- Exact held Insignia sources with nonambiguous actor names.
  -- https://db.icy-veins.com/wow-forever/items/268540
- [95195]={[268540]={250622,250656,255964}},
+ -- Forever 1.60.1.71139: exact creature quest-item links in the ruins; retain the item-start behavior and existing sources.
+ [95195]={[268540]={250622,250656,255964,250624,250627,250630,250689,255109,250623}},
  -- Exact 71139 class/profession objective items and independently witnessed sources.
  -- https://db.icy-veins.com/wow-forever/items/263993
  -- https://guide.wow4ever.se/en/quests/95217

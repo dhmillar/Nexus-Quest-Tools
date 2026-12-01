@@ -754,6 +754,23 @@ end
 AT.GetReadyQuestTurnInPoint=readRecipient
 event("QUEST_LOG_UPDATE",REMOTE)
 assert(f.nextQuest==LOCALWORK)
+-- The player loses the item after the last observed ready phase, before the
+-- queued quest event. Open Best Areas now, using the newer exact native row.
+held[1].isComplete=false
+objectives[REMOTE][1].finished,objectives[REMOTE][1].numFulfilled=false,0
+C_QuestLog.GetLogIndexForQuestID=function(id)
+ for i,r in ipairs(held) do if r.questID==id then return i end end
+end
+local beforeOpen=mapQueries
+click(f.bestAreas)
+local premature=bestArea("zone:1453")
+assert((not premature or premature.item.counts.turn_in==0) and mapQueries-beforeOpen==queries,
+ "Best Areas exposed an obsolete ready payout before the queued quest-log update")
+click(assert(areaControl("Journey")))
+held[1].isComplete=1
+objectives[REMOTE][1].finished,objectives[REMOTE][1].numFulfilled=true,1
+event("QUEST_LOG_UPDATE",REMOTE)
+assert(f.nextQuest==LOCALWORK and not plan() and pin==outdoorPin)
 local beforeRank=mapQueries
 click(f.bestAreas)
 local allRanked=areaControl("All areas")
