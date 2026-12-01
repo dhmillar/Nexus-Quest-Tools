@@ -10709,6 +10709,10 @@ AT.ObservedQuestCorpseSources={
  [96391]={[274268]={6124,6123}},
  -- #92070 direct quest-tagged 71139 drop, not a new Level Guide pickup or route.
  [92070]={[249698]={247235}},
+ -- Native 71139 Feralas: exact Elder Rage Scar loot tagged #7738, not the separate hides quest.
+ [7738]={[18972]={5299,5297}},
+ -- Native 71139 Hinterlands: five witnessed Troll Tribal Necklace actors plus all eleven earlier sources.
+ [2880]={[9259]={2641,2642,2643,2644,2645,2646,2647,2648,2654,4466,4467,2640,2649,2650,2651,4465}},
  -- Exact Forever 71139 corpse tags and independently confirmed in-game sources.
  -- https://foreverdb.net/quest/98233-sword-in-the-slime
  -- https://www.wowhead.com/forever/quest=98283/carnage

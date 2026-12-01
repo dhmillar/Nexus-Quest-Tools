@@ -1976,6 +1976,33 @@ print("PASS cold mid-level Journey finds verified already-held next area, checks
 end)()
 
 
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ local QID=83 -- exact Red Linen Goods, min level 4, Sara Timberlain in Elwynn
+ guid,map,level="Player-123-7851",1429,3
+ held,nativeLog,available={},0,25
+ assert(AT.ForeverLevelGuideQuests[QID][1]==4)
+ offers={[1429]={offer(QID)}}
+ C_QuestLog.IsOnQuest=function()return false end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=QID end
+ C_QuestLog.IsQuestTrivial=function()return false end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ open();flush()
+ assert(w.result.level==3 and not j.nextQuest and not j.start:IsShown(),"below minimum must not show a real offer")
+ button(w.tabs.zones)
+ level=4 -- native answer changes before the queued level-up notification
+ button(w.batchTab)
+ assert(w.result.level==4 and j.nextQuest==QID and j.nextStatus=="pick_up",
+  "Journey reopened with stale level and hid newly eligible Elwynn pickup")
+ button(w.tabs.zones);local scans=mapQueries;button(w.batchTab)
+ assert(j.nextQuest==QID and mapQueries==scans,"same-level reopen should not rescan")
+ button(w.tabs.zones);level=nil;button(w.batchTab)
+ assert(w.result.level==4 and j.nextQuest==QID and mapQueries==scans,"unreadable level must not erase verified prior state")
+ level=4
+ print("PASS exact Sara Timberlain pickup appears at level four on same-chart Journey tab, no scans for stable or unknown")
+ assert(pin==navMarker and writes==0 and not AT.char.levelGuideBatchPilotRecords)
+end)()
+
 -- A genuine offer in Elwynn cannot suppress a verified held objective
 -- elsewhere if one full quest-log slot makes the offer unusable.
 AT.ToggleLevelGuide();AT.char={}

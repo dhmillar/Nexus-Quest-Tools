@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.785 - 2026-12-01
+
+- Add 17 verified Horde walking directions, including two Feralas turn-in routes to Uzer'i.
+- Refresh Journey when a level-up makes same-zone quests eligible.
+- Restore six clickable source portraits in Feralas and the Hinterlands without changing drop percentages.
+
 ## 1.5.784 - 2026-12-01
 
 - Add 23 verified walking directions in Tanaris and Feralas.

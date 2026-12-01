@@ -11205,3 +11205,95 @@ local q,oid,title,item=92070,464121,"A Lost Memento",249698
 
 
 end
+
+do
+for _,p in ipairs({
+    {7738,18972,383989,1,"Perfect Yeti Hide","Perfect Yeti Hide",{5299},{{5297,3209,"Elder Rage Scar"}}},
+    {2880,9259,382218,5,"Troll Necklace Bounty","Troll Tribal Necklace",{2641,2642,2643,2644,2645,2646,2647,2648,2654,4466,4467},
+        {{2640,6542,"Vilebranch Witch Doctor"},{2649,6479,"Witherbark Scalper"},{2650,6480,"Witherbark Zealot"},{2651,6483,"Witherbark Hideskinner"},{4465,6508,"Vilebranch Warrior"}}},
+})do
+    local q,item,oid,need,title,caption,priorIds,positives=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"SetQuestMobTarget","GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","ObservedQuestCorpseSources","ClassicQuestCollectNPCs","ClassicQuestCreatureProfiles","NQTDB","ClassicQuestDropReferences","ObservedQuestDrops","ForeverQuestFacts","ForeverQuestItemNames","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","ClassicQuestDropReferences","EverlootDrops","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local group,rates,menu=IsInGroup,AT.db.rankQuestDropRates,MenuUtil
+    IsInGroup=function()return false end;AT.db.rankQuestDropRates=nil;MenuUtil=nil
+    GetLocale=function()return "enUS" end
+    local target;AT.SetQuestMobTarget=function(name)target=name end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,numRequired=need,text=caption..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row;for _,obj in ipairs(objs)do if obj.qid==q and obj:IsShown() then row=obj;break end end
+    assert(row,"exact real quest visible")
+    local function collect()
+        local ids,count={},0
+        for _,i in ipairs(row.objectiveMobIcons)do
+            if i.shown then assert(i.npcID and i.dropItem==o.itemID and not ids[i.npcID]);ids[i.npcID]=i;count=count+1 end
+        end
+        return ids,count
+    end
+    local ids,count=collect()
+    for _,id in ipairs(priorIds)do assert(ids[id],"preserve exact prior source "..id) end
+    for _,actor in ipairs(positives)do
+        local id,pic,name=unpack(actor)
+            local icon=assert(ids[id],"exact native portrait expected: "..name)
+            assert(icon.displayID==pic and icon.mobName==name)
+            icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+            icon.scripts.OnEnter(icon)
+            local tip;for _,child in ipairs(objs)do if child.portrait and child.owner==icon then tip=child end end
+            assert(tip and tip.shown and tip.instruction.text=="Click to set Auto Macro")
+            icon.scripts.OnLeave(icon)
+    end
+    assert(count==#priorIds+#positives)
+    local stock=caption..": 0/"..need..(q==2880 and " (20%)" or "")
+    assert(row.objectives[1].text==stock,"archived solo label unchanged")
+    IsInGroup=function()return true end;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==stock,"archived group label unchanged")
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD();assert(row.objectives[1].text==o.text)
+    if q==2880 then
+        local options={}
+        MenuUtil={CreateContextMenu=function(_,build)
+            build(nil,{CreateButton=function(_,name,action) options[name]=action end})
+        end}
+        AT.RefreshQuestHUD()
+        for _,i in ipairs(row.objectiveMobIcons)do
+            if i.shown and i.overflow then i.scripts.OnClick(i,"LeftButton") end
+        end
+        assert(next(options),"modern overflow built from the real buttons")
+        local tooltipAvailable={}
+        for _,i in ipairs(row.objectiveMobIcons)do
+            if i.shown and i.mobName then tooltipAvailable[i.mobName]=i end
+        end
+        for _,actor in ipairs(positives)do
+            local name=actor[3]
+            local click=options[name] or (tooltipAvailable[name] and function() local i=tooltipAvailable[name];i.scripts.OnClick(i,"LeftButton") end)
+            assert(click,"every new named target is genuinely selectable in modern overflow")
+            target=nil;click();assert(target==name)
+        end
+        MenuUtil=nil;AT.RefreshQuestHUD()
+    end
+    if q==7738 then
+        local same=s.GetQuestDropMobNames(18947,7734)
+        assert(#same==3 and table.concat(same,","):find("Elder Rage Scar",1,true),"separate Improved Quality sources remain unchanged")
+        local other=s.GetQuestDropMobNames(item,7733)
+        assert(#other==1 and other[1]=="Ferocious Rage Scar","no new generic scope in unrelated hides quest")
+    else
+        local other=s.GetQuestDropMobNames(item,485)
+        assert(#other==11,"no new generic scope in unrelated Hinterlands quest")
+    end
+    o.itemID=item+999999;AT.RefreshQuestHUD()
+    for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown,"no unrelated item inheritance") end
+    IsInGroup,AT.db.rankQuestDropRates,MenuUtil=group,rates,menu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact regional sources and stock controls",q)
+end
+
+end

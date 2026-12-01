@@ -4451,9 +4451,12 @@ local function buildWindow()
         w.batchView=AT.CreateLevelGuideBatchView(w,canvas,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
         if w.batchView then
             w.batchTab=button(canvas,"Journey",77,21,17,-59,function()
-                -- The visible Browse snapshot can still be from a departed
-                -- chart while the client's zone event waits to be processed.
-                if w:HasJourneyLocationChanged() and not w:RefreshJourneyEvidence() then return end
+                -- Browse can retain a snapshot while the zone or level-up
+                -- notification is queued. Use only a valid native level.
+                local liveLevel=safe(UnitLevel,"player")
+                local leveled=positive(liveLevel) and liveLevel<=60 and liveLevel%1==0
+                    and w.result and liveLevel~=w.result.level
+                if (leveled or w:HasJourneyLocationChanged()) and not w:RefreshJourneyEvidence() then return end
                 rememberCurrentBrowseTab()
                 -- Resume an inspected Journey destination after visiting a Browse tab.
                 -- Top Zones owns its own selection and must never reopen as Journey.
