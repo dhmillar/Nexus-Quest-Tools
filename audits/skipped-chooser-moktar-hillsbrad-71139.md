@@ -1,0 +1,4 @@
+# Skipped local choices, Moktar walking routes, and Hillsbrad skull sources
+Exact Tanaris #8366 Skip leaves two independently verified held deliveries #1469 and #86616. Render both passive choices only when the applicable local objectives have been explicitly skipped. Undo Skip restores the local entry; no automatic tracking or waypoint changes.
+The Swarm Grows #1147 gains two signed, endcap-verified native pin directions in Thousand Needles on both maps and the matching missing Horde hand-in directions to Moktar. Established pins retained; ten unsupported cases held.
+Souvenirs of Death #546 adds seven confirmed creature source portraits for Hillsbrad Human Skull #3692 objective #380516. The names are authenticated in current creature templates and separately matched to local quest targets. Existing targets and displayed rate preserved; three uncorroborated links held. No new drop probabilities.

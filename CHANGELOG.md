@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.737 - 2026-12-01
+
+- After skipping all local objectives, show any verified remote hand-ins as optional choices without replacing your current journey.
+- Restore two verified Thousand Needles walking directions and their matching Moktar hand-in paths.
+- Add seven missing clickable mob portraits to Souvenirs of Death without changing observed drop rates.
+
 ## 1.5.736 - 2026-12-01
 
 - Update the displayed next Necromancy objective as soon as the verified item progress arrives, even if the quest-log event lags.

@@ -1888,7 +1888,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local allSkipped=count>0 and quantities.skipped==count
         local finishedHistory=count>0 and (quantities.turned_in or 0)>0
             and (quantities.turned_in or 0)+(quantities.skipped or 0)==count
-        if ambiguous and ((count==0 or finishedHistory) and not newWork or capacityHandoff) then
+        if ambiguous and ((count==0 or finishedHistory or allSkipped) and not newWork or capacityHandoff) then
             readyChoices={}
             for _,item in ipairs(ambiguous) do
                 local choice={quest=item.quest,map=item.map,from=item.from,actor=item.actor,area=item.area,
@@ -1905,7 +1905,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             handoffMotion={items=motion,map=map,owner=key,record=current and current.record,census=w.result,
                 quest=transfer and transfer.quest.id or false}
         end
-        local displayCount=readyChoices and #readyChoices or count
+        -- Ready previews are passive; a player with a skipped batch must
+        -- still be able to undo any skip without losing the saved plan.
+        local skippedWithChoices=readyChoices and allSkipped and count or 0
+        local displayCount=readyChoices and #readyChoices+skippedWithChoices or count
         if transfer then
             local q=transfer.quest
             frame.heldHandoff=transfer
@@ -1998,7 +2001,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or not canSave and "Preview works now. Saving resumes when character information is available."
             or current and "Tracking is optional. This guide never accepts or turns in quests."
             or "Preview works without a saved plan. Build journey to keep your steps.")
-        local listW=layoutJourney(count,quantities.turned_in or 0)
+        local listW=layoutJourney(displayCount,quantities.turned_in or 0)
         if frame.chart then
             local displayArea=frame.nextAreaCandidate and frame.nextAreaCandidate.map or map
             local subject,subjectStage=frame.nextRecord,frame.nextStatus
@@ -2036,10 +2039,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.strategy.caption:SetText(w.journeyStrategy=="quick" and "Plan: Quick" or w.journeyStrategy=="experience" and "Plan: XP" or "Plan: Balanced")
         frame.prev:SetShown(offset>1 and displayCount>journeyPageSize);frame.nextPage:SetShown(offset+journeyPageSize-1<displayCount)
         for i,row in ipairs(frame.rows) do
-            local choice=readyChoices and readyChoices[offset+i-1]
+            local index=offset+i-1
+            local choice=readyChoices and readyChoices[index]
             local r
             if choice then r={id=choice.quest.id,status="turn_in"}
-            elseif not readyChoices and snap then r=snap.rows[offset+i-1] end
+            elseif snap and (not readyChoices or skippedWithChoices>0) then
+                r=snap.rows[readyChoices and index-#readyChoices or index]
+            end
             if i>journeyPageSize then r,choice=nil,nil end
             row.readyChoice=choice
             row.info=r;row:SetShown(r~=nil)

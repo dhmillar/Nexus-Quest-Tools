@@ -935,6 +935,33 @@ map=1425;event("ZONE_CHANGED_NEW_AREA")
 assert(f.nextQuest==LOCALWORK and not f.readyPreview and plan()==kept)
 assert(pin==outdoorPin and nativeWrites==0 and waypointWrites==0)
 
+-- A deliberate skip is not a completion, but it still leaves no local action.
+do
+ AT.ToggleLevelGuide();AT.char={}
+ guid,map,level="Player-123-7371",1446,48
+ retired={}
+ local LOCAL=8366
+ local done=C_QuestLog.IsQuestFlaggedCompleted
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)if q==LOCAL then return false end;return done(q) end
+ held={rowInfo(LOCAL,false),rowInfo(REMOTE,1),rowInfo(LOCALWORK,1)}
+ local session=assert(AT.GuidedBatchModel.Create(guid,"journey-skipped",1446,{LOCAL},false,"balanced"))
+ AT.char.levelGuideBatchPilotRecords={[guid]=assert(AT.GuidedBatchModel.Save(session))}
+ open();flush();click(f.resume)
+ click(assert(row(LOCAL)).skip)
+ local kept=plan()
+ assert(kept and kept.skipped[LOCAL] and not f.nextQuest)
+ assert(f.readyChoices and #f.readyChoices==2,
+  "all-skipped saved Journey withheld two confirmed remote hand-ins")
+ click(assert(row(REMOTE)).inspect)
+ assert(f.readyPreview.quest.id==REMOTE and f.chart.shownMap==1453 and plan()==kept)
+ openToMap=nil;click(assert(row(LOCALWORK)).map)
+ assert(openToMap==1425 and plan()==kept and pin==outdoorPin and nativeWrites==0 and waypointWrites==0)
+ click(assert(row(LOCAL)).skip)
+ assert(not plan().skipped[LOCAL] and f.nextQuest==LOCAL and not f.readyChoices)
+ openToMap=nil
+ C_QuestLog.IsQuestFlaggedCompleted=done
+end
+
 -- Exact partial item progress can arrive between acceptance and a readable
 -- quest-log row. The item getter is narrower than relying on title or bag count.
 AT.ToggleLevelGuide();AT.char={}
