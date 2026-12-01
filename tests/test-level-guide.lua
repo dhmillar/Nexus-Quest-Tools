@@ -433,6 +433,18 @@ assert(maximize.normal.texCoord[1]==.25)
 assert(not g.scaleMenu:IsShown() and g.scaleSlider.value==100 and g.scaleSlider.minimum==70 and g.scaleSlider.maximum==160)
 g.scaleButton.scripts.OnClick()
 assert(g.scaleMenu:IsShown() and not g.partyMenu:IsShown() and g.scaleMenu.parent==g and g.scaleButton.caption.text=="Scale")
+assert(g.scaleSlider.thumb and g.scaleSlider.thumb.texture:find("WHITE8X8",1,true),"Guide must render a visible thumb without depending on a legacy slider skin")
+assert(g.scaleSlider.mouseEnabled and g.scaleSlider:GetFrameLevel()>g.scaleMenu:GetFrameLevel())
+g.scaleSlider:SetValue(90)
+local from90=g.contentZoom
+g.scaleUp.scripts.OnClick(g.scaleUp)
+assert(g.scaleLabel.text=="95%" and AT.char.levelGuideScale==95 and g.contentZoom>from90)
+g.scaleSlider.scripts.OnMouseWheel(g.scaleSlider,-1)
+assert(g.scaleLabel.text=="90%" and AT.char.levelGuideScale==90)
+g.scaleDown.scripts.OnClick(g.scaleDown)
+assert(g.scaleLabel.text=="85%" and g.contentZoom<from90)
+g.scaleReset.scripts.OnClick(g.scaleReset)
+assert(g.scaleLabel.text=="100%" and AT.char.levelGuideScale==100 and g.scaleMenu:IsShown())
 local sliderWidth=g.scaleSlider:GetWidth()
 local menuPoint=g.scaleMenu.point
 local normalZoom=g.contentZoom

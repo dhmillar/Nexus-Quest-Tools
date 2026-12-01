@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.639 - 2026-12-01
+
+- Level Guide: visible Scale slider and thumb, step buttons, mouse-wheel support and Reset. The guide applies and remembers changes, without a fixed row budget swallowing higher settings.
+- Dungeon cards show the current listed count and the catalog count independently. Zone and Dungeon search and level filters no longer leak into each other.
+
 ## 1.5.638 - 2026-12-01
 
 - Keep verified turn-in guidance visible during active dungeon objectives. The walkthrough does not make the quest ready, place a waypoint, or repeat an already-ready turn-in.

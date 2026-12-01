@@ -328,6 +328,18 @@ end
 talking=true
 AT.ToggleLevelGuide();w=assert(env.NQTLevelGuide);f=w.batchView;flush()
 assert(w.result.currentMap==1419 and not f.nextQuest and f.dungeon.caption:GetText()=="Dungeons: off")
+click(w.tabs.zones)
+w.search:SetText("Blasted Lands");w.low:SetText("1");w.high:SetText("10");flush()
+click(w.tabs.dungeons)
+assert(w.search:GetText()=="" and w.low:GetText()=="" and w.high:GetText()=="",
+ "Outdoor search and ranges must not zero the Dungeon tab")
+w.search:SetText("Zul'Farrak");w.low:SetText("44");w.high:SetText("54");flush()
+click(w.tabs.zones)
+assert(w.search:GetText()=="Blasted Lands" and w.low:GetText()=="1" and w.high:GetText()=="10",
+ "Outdoor filters must survive Dungeon browsing")
+click(w.tabs.dungeons)
+assert(w.search:GetText()=="Zul'Farrak" and w.low:GetText()=="44" and w.high:GetText()=="54",
+ "Dungeon filters must survive outdoor browsing")
 click(w.tabs.dungeons)
 w.search:SetText("Zul'Farrak");flush()
 for _,area in ipairs(w.areas) do
@@ -338,6 +350,24 @@ for _,quest in ipairs(w.quests) do
  if quest:IsShown() and quest.record and quest.record.id==MEDALLION then offer=quest;click(quest);break end
 end
 assert(offer,"Nekrum's Medallion must be selectable in the Dungeon guide")
+local dungeonRow
+for _,area in ipairs(w.areas) do
+ if area:IsShown() and area.place and area.place.id==ZF then dungeonRow=area;break end
+end
+assert(dungeonRow and dungeonRow.place.catalogCount>0)
+assert(dungeonRow.total:GetText():match("^[1-9]%d* listed$"),"A visible dungeon quest should count as listed")
+assert(dungeonRow.chain:GetText()==dungeonRow.place.catalogCount.." known","Catalog count must not masquerade as zero chain starts")
+-- Cold completion history and no current NPC offer: catalog is still known.
+talking=false;local completionFlag,completionList=C_QuestLog.IsQuestFlaggedCompleted,C_QuestLog.GetAllCompletedQuestIDs
+C_QuestLog.GetAllCompletedQuestIDs=nil
+C_QuestLog.IsQuestFlaggedCompleted=function() return nil end
+event("GOSSIP_CLOSED")
+for _,area in ipairs(w.areas) do
+ if area:IsShown() and area.place and area.place.id==ZF then dungeonRow=area;break end
+end
+assert(dungeonRow.total:GetText()=="0 listed" and dungeonRow.chain:GetText():match("^[1-9]%d* known$"),
+ "Cold history must not erase known dungeon totals or invent available pickups")
+C_QuestLog.IsQuestFlaggedCompleted,C_QuestLog.GetAllCompletedQuestIDs=completionFlag,completionList;talking=true;event("GOSSIP_SHOW")
 local handoff
 for _,line in ipairs(w.objectives.rows) do
  if line:IsShown() and line.text:GetText():find("After the objectives are complete, return to Thadius Grimshade in Blasted Lands",1,true) then handoff=true end
@@ -377,6 +407,26 @@ held={{questID=MEDALLION,title=medEntry[9],level=medEntry[2],isComplete=false}}
 objectives[MEDALLION]={{type="item",itemID=LIVE_ITEM,finished=false,numFulfilled=0,numRequired=1,text="Nekrum's Medallion: 0/1"}}
 event("QUEST_ACCEPTED",MEDALLION)
 assert(f.nextQuest==MEDALLION and row(MEDALLION).info.status=="objectives")
+click(w.tabs.dungeons)
+local function visibleDungeon()
+ for _,area in ipairs(w.areas) do
+  if area:IsShown() and area.place and area.place.id==ZF then return area end
+ end
+end
+local initial=assert(visibleDungeon())
+local checked=w.inQuestLog:GetChecked()
+local function counts()
+ local entry=assert(visibleDungeon())
+ return tonumber(entry.total:GetText():match("^%d+")),entry.chain:GetText()
+end
+local original,known=counts()
+w.inQuestLog:SetChecked(not checked);click(w.inQuestLog)
+local changed,sameKnown=counts()
+assert(changed==original+(checked and 1 or -1) and sameKnown==known,
+ "Held quest toggle adjusts listed counts only")
+w.inQuestLog:SetChecked(checked);click(w.inQuestLog)
+assert(counts()==original)
+click(w.batchTab)
 -- The same verified handoff remains useful while the quest is held. Reopen
 -- the actual Dungeon tab and inspect both rendered walkthrough steps.
 click(w.tabs.dungeons)

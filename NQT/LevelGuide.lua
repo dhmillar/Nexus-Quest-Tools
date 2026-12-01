@@ -3502,8 +3502,15 @@ render=function()
             row.detail:SetWordWrap(false);fitLine(row.detail,w.areaWidth-inset-68)
             local sum=summaries[p.id]
             row.summary=sum
-            row.total:SetText(sum and ("%d start%s"):format(sum.starts,sum.starts==1 and "" or "s") or "")
-            row.chain:SetText(sum and ("%d chain%s"):format(sum.chain,sum.chain==1 and "" or "s") or "")
+            if w.mode=="dungeons" then
+                -- The visible quest list alone neither describes the catalog
+                -- nor proves that a quest can be picked up on this character.
+                row.total:SetText(("%d listed"):format(#views[p.id]))
+                row.chain:SetText(("%d known"):format(p.catalogCount or 0))
+            else
+                row.total:SetText(sum and ("%d start%s"):format(sum.starts,sum.starts==1 and "" or "s") or "")
+                row.chain:SetText(sum and ("%d chain%s"):format(sum.chain,sum.chain==1 and "" or "s") or "")
+            end
             local relative=(entries[1] and visibleScores[entries[1].id] or 0)
             row.bar:SetWidth(max(1,min(1,visibleScores[p.id]/max(1,relative))*(w.areaWidth-42)))
             row.bar:SetShown(visibleScores[p.id]>0)
@@ -3768,11 +3775,14 @@ local function buildWindow()
         if not found then UISpecialFrames[#UISpecialFrames+1]="NQTLevelGuide" end
     end
     w.tabs={}
-    local browseTabs={}
+    local browseTabs,browseFilters={},{}
     local function rememberCurrentBrowseTab()
         -- Only the explicit choice belongs to the tab; an automatically
         -- displayed row, a Journey selection, or a route never does.
-        if w.mode=="zones" or w.mode=="dungeons" then browseTabs[w.mode]=w.browseQuest end
+        if w.mode=="zones" or w.mode=="dungeons" then
+            browseTabs[w.mode]=w.browseQuest
+            browseFilters[w.mode]={w.search:GetText(),w.low:GetText(),w.high:GetText()}
+        end
     end
     local tabs={{"dungeons","Dungeons",78},{"zones","Zones",59}}
     local offset=190
@@ -3783,6 +3793,13 @@ local function buildWindow()
             rememberCurrentBrowseTab()
             local choice=browseTabs[mode]
             w.mode,w.areaOffset,w.questOffset=mode,1,1
+            local filters=browseFilters[mode]
+            local previousBatch=w.batch
+            w.batch=true
+            w.search:SetText(filters and filters[1] or "")
+            w.low:SetText(filters and filters[2] or "")
+            w.high:SetText(filters and filters[3] or "")
+            w.batch=previousBatch
             -- The normal Browse renderer revalidates owner and quest
             -- phase against its current census, then applies user filters.
             w.selection,w.selectedQuest,w.browseQuest=choice and choice.place,nil,choice
@@ -3861,10 +3878,10 @@ local function buildWindow()
     -- The popup belongs to the fixed outer window, never the scaled canvas.
     local scaleMenu=CreateFrame("Frame",nil,w)
     w.scaleMenu=scaleMenu
-    scaleMenu:SetSize(218,70);scaleMenu:SetPoint("TOPRIGHT",w,"TOPRIGHT",-60,-63)
+    scaleMenu:SetSize(252,86);scaleMenu:SetPoint("TOPRIGHT",w,"TOPRIGHT",-60,-50)
     scaleMenu:SetFrameLevel(w:GetFrameLevel()+40);scaleMenu:EnableMouse(true)
     local scaleBack=fill(scaleMenu,"BACKGROUND",{.115,.105,.087,1});scaleBack:SetAllPoints()
-    local scaleEdge=rect(scaleMenu,"ARTWORK",{.55,.40,.23,1},0,0,205,1)
+    rect(scaleMenu,"ARTWORK",{.55,.40,.23,1},0,0,252,1)
     local scaleTitle=label(scaleMenu,"GameFontNormal","Interface scale",palette.gold)
     scaleTitle:SetPoint("TOPLEFT",10,-8)
     w.scaleLabel=label(scaleMenu,"GameFontHighlightSmall","",palette.ink);w.scaleLabel:SetPoint("TOPRIGHT",-10,-11)
@@ -3872,11 +3889,16 @@ local function buildWindow()
     local slider=CreateFrame("Slider",nil,scaleMenu)
     w.scaleSlider=slider
     slider:SetOrientation("HORIZONTAL")
-    slider:SetPoint("TOPLEFT",10,-27);slider:SetSize(184,18)
-    local bar=fill(slider,"BACKGROUND",{.44,.35,.22,1});bar:SetSize(183,3);bar:SetPoint("CENTER")
-    slider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+    slider:SetPoint("TOPLEFT",40,-30);slider:SetSize(172,24)
+    slider:SetFrameLevel(scaleMenu:GetFrameLevel()+2)
+    local track=fill(slider,"ARTWORK",{.46,.36,.24,1});track:SetPoint("LEFT");track:SetPoint("RIGHT");track:SetHeight(5)
+    slider:SetThumbTexture("Interface\\Buttons\\WHITE8X8")
     local thumb=slider:GetThumbTexture()
-    if thumb then thumb:SetSize(24,24) end
+    if thumb then
+        thumb:SetSize(12,18)
+        if thumb.SetVertexColor then thumb:SetVertexColor(.98,.78,.43,1) end
+        if thumb.SetDrawLayer then thumb:SetDrawLayer("OVERLAY") end
+    end
     slider:SetMinMaxValues(70,160);slider:SetValueStep(5)
     if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
     slider:SetValue(w.scalePercent)
@@ -3887,6 +3909,9 @@ local function buildWindow()
         pref.levelGuideScale=w.scalePercent
         if w.layout then w.layout();render() end
     end)
+    w.scaleDown=button(scaleMenu,"-",24,24,10,-30,function() slider:SetValue(max(70,w.scalePercent-5)) end)
+    w.scaleUp=button(scaleMenu,"+",24,24,218,-30,function() slider:SetValue(min(160,w.scalePercent+5)) end)
+    w.scaleReset=button(scaleMenu,"Reset",55,20,187,-59,function() slider:SetValue(100) end)
     scaleMenu:Hide()
     w.scaleButton=button(canvas,"Scale",74,23,0,0,function()
         scaleMenu:SetShown(not scaleMenu:IsShown())
@@ -3895,7 +3920,11 @@ local function buildWindow()
     end)
     w.scaleButton:ClearAllPoints();w.scaleButton:SetPoint("TOPRIGHT",-163,-10)
     w.scaleButton:SetFrameLevel(close:GetFrameLevel())
-    guideWheel(w.scaleButton,function() end);guideWheel(slider,function() end);guideWheel(scaleMenu,function() end)
+    guideWheel(w.scaleButton,function() end)
+    local function scaleWheel(_,delta)
+        if type(delta)=="number" and delta~=0 then slider:SetValue(max(70,min(160,w.scalePercent+(delta>0 and 5 or -5)))) end
+    end
+    guideWheel(slider,scaleWheel);guideWheel(scaleMenu,scaleWheel)
     w.scaleButton:SetScript("OnEnter",function(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self,"ANCHOR_BOTTOM");GameTooltip:SetText("Level Guide interface scale");GameTooltip:Show()
@@ -4280,7 +4309,10 @@ local function buildWindow()
         end
         local defaultZoom=min(width/900,height/heightForRows(10))
         local requested=defaultZoom*pct/100
-        local zoom=min(width/900,height/heightForRows(rowCap),requested)
+        -- Row caps describe the display, not a second throttle on the slider.
+        -- Shrink the row count before clamping the interface at its minimum usable size.
+        local zoom=pct<=100 and min(width/900,height/heightForRows(rowCap),requested)
+            or min(width/900,height/heightForRows(4),requested)
         w.scaleLabel:SetText(("%d%%"):format(pct))
         w.scaleHint:SetText(requested>zoom+.001 and "Adjusted to fit this window" or "")
         local ww,hh=width/zoom,height/zoom
