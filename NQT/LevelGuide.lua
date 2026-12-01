@@ -3024,9 +3024,20 @@ function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
     return true
 end
 local function navigate(direction,which)
-    if which=="area" then guide.areaOffset=max(1,guide.areaOffset+direction)
+    local before=guide.areaOffset
+    if which=="area" then guide.areaOffset=max(1,before+direction)
     else guide.questOffset=max(1,guide.questOffset+direction) end
     render()
+    if which=="area" and guide.areaOffset~=before and guide.browseLayer:IsShown()
+        and (guide.mode=="zones" or guide.mode=="dungeons") then
+        local first=guide.areas[1]
+        local who=safe(UnitGUID,"player")
+        if first and first:IsShown() and first.place and validName(first.place.id) and validName(who) then
+            guide.browseAreaScroll[guide.mode]={id=first.place.id,owner=AT.char,guid=who,
+                selection=guide.selection,search=guide.search:GetText(),low=guide.low:GetText(),
+                high=guide.high:GetText(),kind=guide.questKind}
+        end
+    end
 end
 local function guideWheel(frame,action)
     frame:EnableMouseWheel(true)
@@ -3938,7 +3949,16 @@ render=function()
     if chosen==nil then chosen,where=top,1 end
     w.renderedPlaceID=chosen and chosen.id
     local areaLimit,questLimit=w.areaLimit or 5,w.questLimit or 6
-    if where and w.followSelection then w.areaOffset=where end
+    local restore=w.restoreBrowseAreaAnchor
+    w.restoreBrowseAreaAnchor=nil
+    local restored
+    if restore then
+        for i,p in ipairs(entries) do
+            if p.id==restore then w.areaOffset=i;restored=true;break end
+        end
+        if not restored then w.browseAreaScroll[w.mode]=nil end
+    end
+    if not restored and where and w.followSelection then w.areaOffset=where end
     w.followSelection=nil
     w.areaOffset=max(1,min(max(1,#entries-areaLimit+1),w.areaOffset))
     w.headerSub:SetText(("Level %d"):format(result.level))
@@ -4458,10 +4478,13 @@ local function buildWindow()
     end
     w.tabs={}
     local browseTabs,browseFilters,browseAreas={},{},{}
+    w.browseAreaScroll={}
     local function chooseBrowseArea(id)
         local guid=safe(UnitGUID,"player")
         if validName(guid) and (w.mode=="zones" or w.mode=="dungeons") then
             browseAreas[w.mode]={id=id,owner=AT.char,guid=guid}
+            -- Explicit area selection takes precedence over past scrolling.
+            w.browseAreaScroll[w.mode]=nil
         end
     end
     local function rememberedBrowseArea(mode)
@@ -4507,6 +4530,16 @@ local function buildWindow()
             -- phase against its current census, then applies user filters.
             w.selection,w.selectedQuest,w.browseQuest=choice and choice.place or rememberedBrowseArea(),nil,choice
             w.followSelection=w.selection~=nil
+            local anchor=w.browseAreaScroll[mode]
+            w.restoreBrowseAreaAnchor=nil
+            if anchor then
+                local who=safe(UnitGUID,"player")
+                if anchor.owner==AT.char and validName(who) and anchor.guid==who and anchor.selection==w.selection
+                    and anchor.search==w.search:GetText() and anchor.low==w.low:GetText()
+                    and anchor.high==w.high:GetText() and anchor.kind==w.questKind then
+                    w.restoreBrowseAreaAnchor=anchor.id
+                else w.browseAreaScroll[mode]=nil end
+            end
             if w.partyMenu then w.partyMenu:Hide() end
             w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
             if w.layout then w.layout() end

@@ -327,3 +327,49 @@ assert(w.heroName:GetText()=="No matching areas","a remembered area must not byp
 w.search:SetText("")
 assert(w.selection==chosenID and w.heroName:GetText()==chosenName and not w.browseQuest)
 print("PASS explicit dungeon area survives Journey and Zones visits without inventing a quest choice or changing navigation")
+
+
+;(function()
+ local function scrollAreas(d)
+  w.areaSurface.scripts.OnMouseWheel(w.areaSurface,d)
+ end
+ local function firstArea()
+  return assert(w.areas[1].place.id)
+ end
+ scrollAreas(-1);scrollAreas(-1);scrollAreas(-1)
+ local dungeonAnchor=firstArea()
+ assert(w.areaOffset>1 and dungeonAnchor~=chosenID)
+ journeyInspect();click(w.tabs.dungeons)
+ assert(w.selection==chosenID and firstArea()==dungeonAnchor,
+  "returning to the selected Dungeon loses the actual browsed scroll anchor")
+ click(w.tabs.zones)
+ w.search:SetText("");w.low:SetText("");w.high:SetText("")
+ scrollAreas(-1);scrollAreas(-1)
+ local zoneAnchor=firstArea()
+ assert(zoneAnchor~=dungeonAnchor and w.areaOffset>1)
+ journeyInspect();click(w.tabs.zones)
+ assert(firstArea()==zoneAnchor,"a Zone wheel anchor must be independent of Dungeons")
+ click(w.tabs.dungeons)
+ assert(w.selection==chosenID and firstArea()==dungeonAnchor)
+ -- A different explicit area choice invalidates the old wheel anchor.
+ local newTile=assert(w.areas[2]);local newID=assert(newTile.place.id)
+ click(newTile)
+ assert(w.selection==newID)
+ journeyInspect();click(w.tabs.dungeons)
+ assert(w.selection==newID and firstArea()~=dungeonAnchor,
+  "opening a new Dungeon must use its normal selection, not the old viewport")
+ scrollAreas(-1);local moved=firstArea()
+ w.search:SetText("Gnomeregan")
+ journeyInspect();click(w.tabs.dungeons)
+ assert(w.heroName:GetText()=="Gnomeregan" and firstArea()~=moved,
+  "a new filter cannot restore an excluded stale dungeon anchor")
+ w.search:SetText("")
+ scrollAreas(-1);scrollAreas(-1);local template=firstArea()
+ assert(w.areaOffset>1)
+ journeyInspect()
+ guid="Player-123-8072";AT.char={}
+ click(w.tabs.dungeons)
+ assert(firstArea()~=template and w.areaOffset==1,"a different character must not inherit the old scroll")
+ assert(pin==foreign and native==224 and writes==0 and not AT.char.levelGuideBatchPilotRecords)
+ print("PASS deliberate per-character Zones and Dungeons area scroll survives other Guide tabs without inheriting stale anchors")
+end)()

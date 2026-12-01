@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.807 - 2026-12-01
+
+- Add a verified manual map-pin walk from the Ruins of Aboraz to the Booty Bay outskirts.
+- Keep your Zones and Dungeons scroll positions when returning from Journey.
+- Restore seven verified quest-source links in Hillsbrad and Alterac.
+
 ## 1.5.806 - 2026-12-01
 
 - Clear a stale turn-in line if WoW confirms its target changed during a brief position gap.
