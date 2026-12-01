@@ -1,0 +1,4 @@
+# Revalidate Browse, Blixie route coverage, and saber inspections
+Before leaving Journey, ranked per-quest Browse re-reads exact eligible row, phase and current evidence. If a remote ready quest reverted from the old turn-in, refresh selection and stay in Journey rather than switching to an empty recipient detail. True #293/#5245 rows work when proof returns. Gray and multi-dungeon paths retain filters and waypoint.
+Stolen Enchanting Supplies #91725: eight signed Alliance native pin directions and four corresponding quest steps from exact Blixie contact pose. Existing route champions unchanged; no claim about initial pickup or unsupported hand-in; 13 held.
+Your First Feline Friend #95511 four witnessed native inspection pairs use exact existing creature portraits and deliberate target-only action. No mount selection, purchase, spell, attack macro, odd or route mutation.

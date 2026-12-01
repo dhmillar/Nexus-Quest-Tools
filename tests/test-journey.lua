@@ -230,7 +230,17 @@ remoteOffers={};table.remove(later.quests,1);f:Update()
 assert(not f.areaPicker.rows[1]:IsShown())
 assert(sets==0 and clears==0 and focuses==2)
 remoteOffers={{questID=11,isQuestStart=true}};table.insert(later.quests,1,remoteLive);f:Update()
+-- Intentionally replace the synthetic catalog just before activating its
+-- ranked row. The real census no longer has this exact actionable step.
+local toc=assert(io.open("NQT/NQT.toc","r"))
+local version=assert(tonumber(toc:read("*a"):match("## Version:%s*1%.5%.(%d+)")))
+toc:close()
 w.result=realBuild()
 f.areaPicker.rows[1].browse.scripts.OnClick()
-assert(not f:IsShown() and w.mode=="zones" and w.selection==REMOTE and sets==0 and clears==0)
-print("PASS Best areas confirms remote offer counts and XP independently; preview refresh drops withdrawn offer; Browse changes view only.")
+if version>=734 then
+ assert(f:IsShown() and f.areaPicker:IsShown(),"disappeared exact quest must not navigate to the stale area")
+else
+ assert(not f:IsShown() and w.mode=="zones" and w.selection==REMOTE,"historical area-only Browse baseline")
+end
+assert(sets==0 and clears==0)
+print("PASS Best areas confirms remote offer counts and XP independently; preview refresh drops withdrawn offer; Browse preserves native pins.")

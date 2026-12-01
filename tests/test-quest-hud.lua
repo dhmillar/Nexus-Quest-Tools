@@ -8131,3 +8131,60 @@ do
     AT.RefreshQuestHUD()
     print("PASS Scholomance exact Eva and Lucien remains actions with separate Doctor combat")
 end
+
+do
+    local q,title=95511,"Your First Feline Friend"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestObjectiveNPC","GetQuestKillMobName","GetQuestCombatSources","GetQuestMobDisplayID","NQTDB","SetQuestMobTarget"}
+    local save,db={},{}
+    for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    for _,k in ipairs(keys)do save[k],AT[k]=AT[k],db[k] end
+    AT.SetQuestMobTarget=function()error("Saber inspection cannot configure a combat action")end
+    GetLocale=function()return "enUS" end
+    local mounts={
+        {"Striped Frostsaber",470820,261529,6080},
+        {"Striped Nightsaber",470842,261578,6448},
+        {"Spotted Frostsaber",470844,261579,6444},
+        {"Striped Dawnsaber",473469,265472,144509},
+    }
+    local objectives={}
+    for i,m in ipairs(mounts)do
+        objectives[i]={type="talkTo",text="Inspect the "..m[1]..": 0/1",finished=false}
+    end
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return objectives end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for i,m in ipairs(mounts)do
+        local name,oid,npc,display=unpack(m)
+        local icon,hit=row.objectiveMobIcons[i],row.objectiveMobHits[i]
+        assert(icon and icon.shown and icon.npcID==npc and icon.displayID==display and icon.mobName=="Riding "..name,"missing exact first-saber portrait: "..name)
+        assert(hit and hit.shown and hit.npcObjective==i and hit.objectiveAction=="exact","inspection is target-only, not training or selection")
+        icon.scripts.OnClick(icon,"LeftButton")
+        hit.scripts.OnClick(hit,"LeftButton")
+        local o=objectives[i]
+        o.objectiveID,o.objectID,o.npcID=oid,npc,npc
+        assert(db.GetQuestObjectiveNPC(q,o,o.text)=="Riding "..name)
+        local wrong=mounts[(i%4)+1][3]
+        o.objectID=wrong;assert(not db.GetQuestObjectiveNPC(q,o,o.text))
+        o.objectID=npc;o.npcID=wrong;assert(not db.GetQuestObjectiveNPC(q,o,o.text))
+        o.npcID=npc;o.objectiveID=oid+1;assert(not db.GetQuestObjectiveNPC(q,o,o.text))
+        o.objectiveID=oid
+        assert(not db.GetQuestKillMobName(q,o,o.text) and not db.GetQuestCombatSources(q,o,o.text))
+        assert(not db.GetQuestObjectiveNPC(99214,o,o.text),"do not spill into An Epic Ride")
+    end
+    assert(not row.item.shown,"inspection does not manufacture a quest item")
+    objectives[2].finished=true;AT.RefreshQuestHUD()
+    for _,hit in ipairs(row.objectiveMobHits)do assert(not hit.shown or hit.npcObjective~=2,"remove only finished inspection") end
+    for _,o in ipairs(objectives)do o.finished=true end
+    AT.RefreshQuestHUD()
+    for i=1,#mounts do assert(not row.objectiveMobIcons[i].shown and not row.objectiveMobHits[i].shown) end
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=save[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS four exact first-saber noncombat inspections, preserving adjacent Epic Ride")
+end

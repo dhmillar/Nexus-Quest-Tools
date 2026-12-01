@@ -1524,6 +1524,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if mapCache[key]==nil then mapCache[key]=rankedMap(area,item,w.result) or false end
         return mapCache[key]
     end
+    local function freshRankedArea(area)
+        if not refreshEvidence() then return end
+        local mode=area.heldOnly and "held" or nextAreaPreviewSteps~=nil
+        return bestAreas(w,dungeon,area,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,mode)[1]
+    end
     local function openRankedMap(row)
         local area,item,shownMap=row.area,row.item,row.chart
         if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and areaChoice
@@ -1533,7 +1538,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- Recheck the same ranked area, quest, phase and chart on click;
         -- an in-flight log event must not turn an old hand-in into a map
         -- for a different phase. This never creates or changes a route.
-        local fresh=refreshEvidence() and bestAreas(w,dungeon,area,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,(area.heldOnly and "held") or nextAreaPreviewSteps~=nil)[1]
+        local fresh=freshRankedArea(area)
         local opened
         for _,q in ipairs(fresh and fresh.rows or {}) do
             if q.id==item.id and q.action==item.action then
@@ -1573,11 +1578,25 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-88,0)
         row.map:Hide()
         row.browse=theme.button(row,"Browse",76,20,0,0,function()
-            if row.area and w.ShowJourneyAreaInBrowser then
-                local source=row.item and row.area.sources and row.area.sources[row.item.id]
-                if source and not refreshEvidence() then return end
-                w.ShowJourneyAreaInBrowser(row.area,source and source.quest)
+            local area,item=row.area,row.item
+            if not (area and row:IsShown() and row.browse:IsShown() and w:IsShown()
+                and frame:IsShown() and areaPicker:IsShown() and w.ShowJourneyAreaInBrowser) then return end
+            if not areaChoice then w.ShowJourneyAreaInBrowser(area);return end
+            if area.id~=areaChoice.id or area.kind~=areaChoice.kind or not item
+                or row.browseOwner~=AT.char or row.browseCharacter~=characterKey() then return end
+            local fresh=freshRankedArea(area)
+            local source=fresh and fresh.sources[item.id]
+            if source then
+                local steps=item.actionable and fresh.rows or fresh.blocked
+                for _,step in ipairs(steps or {}) do
+                    if step.id==item.id and step.action==item.action then
+                        w.ShowJourneyAreaInBrowser(fresh,source.quest)
+                        return
+                    end
+                end
             end
+            areaNotice="That quest step changed. Review the refreshed steps."
+            frame:Update()
         end)
         row.browse:ClearAllPoints();row.browse:SetPoint("RIGHT",row,"RIGHT",0,0)
         list[i]=row
@@ -1712,6 +1731,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             row.area=selected or item
             row.item=item
             row.chart,row.mapOwner,row.mapCharacter=nil,nil,nil
+            row.browseOwner,row.browseCharacter=nil,nil
             row.map:Hide()
             row:SetShown(item~=nil)
             if item then
@@ -1736,6 +1756,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local source=carried and " | Starts from your bags" or item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""
                     row.detail:SetText(stage..source..reason..xp)
                     row.preview:Hide();row.browse:SetShown(record~=nil)
+                    if record then row.browseOwner,row.browseCharacter=AT.char,characterKey() end
                     if item.actionable then row.chart=shownRankedMap(selected,item) end
                     if id(row.chart) then
                         row.mapOwner,row.mapCharacter=AT.char,characterKey()

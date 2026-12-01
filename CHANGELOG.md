@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.734 - 2026-12-01
+
+- Keep Journey open and refresh the selected ranked quest if its ready turn-in changes before you click Browse.
+- Restore eight Elwynn map-pin paths and four matching Stolen Enchanting Supplies objective routes.
+- Add four target-only saber portraits to Your First Feline Friend.
+
 ## 1.5.733 - 2026-12-01
 
 - Show levels reached from confirmed XP, without treating estimated quest XP as guaranteed.

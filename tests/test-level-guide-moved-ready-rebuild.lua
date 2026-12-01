@@ -1160,6 +1160,15 @@ for i,case in ipairs({
   local exact=assert(bestArea(QID))
   assert(exact.map:IsShown() and exact.chart==DEST and exact.item.action=="turn_in")
   openToMap=nil;click(exact.map);assert(openToMap==DEST and pin==originalPin and nativeWrites==0 and waypointWrites==0)
+  ready=false;held[1].isComplete=false
+  objectives[QID][1].numFulfilled,objectives[QID][1].finished=0,false
+  click(exact.browse)
+  assert(f:IsShown() and f.areaPicker:IsShown() and not bestArea(QID),
+   "stale ranked recipient Browse discarded the Journey to open an empty wrong zone #"..QID)
+  ready=true;held[1].isComplete=1
+  objectives[QID][1].numFulfilled,objectives[QID][1].finished=1,true
+  event("QUEST_LOG_UPDATE",QID)
+  exact=assert(bestArea(QID))
   click(exact.browse)
   assert(w.mode=="zones" and w.renderedPlaceID=="zone:"..DEST and w.selectedQuest==QID,
    "ranked verified remote recipient Browse missed the specific quest #"..QID)
