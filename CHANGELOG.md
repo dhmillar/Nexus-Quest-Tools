@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.742 - 2026-12-01
+
+- Keep the verified outdoor Undercroft step in Journey even when Dungeons is enabled.
+- Restore 14 verified walking routes for Thistleshrub Valley, including the return to Tran'rek.
+- Add verified in-game directions for Fargodeep Mine and Forgotten Pools.
+
 ## 1.5.741 - 2026-12-01
 
 - Align the Browse detail and summary with the verified outdoor dungeon-quest reward in Best Areas.

@@ -1308,7 +1308,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- This exact remaining leg belongs to the Undercroft, not
         -- Stratholme. Keep Dungeon opt-in and navigation untouched.
         local quest=84330
-        if dungeon or map~=1423 or read(IsInInstance)~=false
+        -- Offering dungeon runs is independent of this outdoor leg.
+        if map~=1423 or read(IsInInstance)~=false
             or current and current.record.skipped[quest] then return end
         local state=w.result
         for _,place in ipairs(state and state.places or {}) do

@@ -1,0 +1,4 @@
+# Current outdoor Undercroft, Thistleshrub Valley, and scouting clues
+Keep authenticated held #84330 visible whether Dungeons is on or off when its current leg is outdoor Undercroft. An old click after return to the real Stratholme phase must not launch the outdated EPL map. No plan/routing writes or unrelated dungeon unlock.
+Fourteen signed Horde and Alliance Tanaris #3362 route directions, thirteen tracked outward and canonical return to Tran’rek. Both scopes and both maps passed. Twelve existing returns stable, two uncertain held and 13 older tests passed.
+Use exact typed objective and native geography for Fargodeep Mine #62 and Forgotten Pools #870; preserve captions, objective progress and completion. Treat area entry differently from item use, interaction, NPC and target or pin. No new artwork, item rates, or assumed coordinates.

@@ -238,9 +238,16 @@ local function samophlangeValveHint(valve)
     return "Close the "..valve.." at the Venture Company research site. After all three valves are closed, use the Control Console again."
 end
 local observedObjectActions={
+    -- Same-build observed outdoor area objectives; the native text gives the approach.
+    [62]={
+        ["scout through the fargodeep mine"]={385474,44590,"Scout the Fargodeep Mine south of Goldshire, between the Stonefield and Maclure homesteads","areaTriggerEnter"},
+    },
+    [870]={
+        ["explore the waters of the forgotten pools"]={385484,216,"Search the waters of the Forgotten Pools northwest of the Crossroads","areaTrigger"},
+    },
     -- Typed area-entry credit points to the shrine, not a clickable world object.
     [93341]={
-        ["pedestal examined"]={466465,40275,"Find the enchanted pedestal inside the small shrine at the Forlorn Gardens near Shen'dralas, then return to Mithera at the nearby temple","area"},
+        ["pedestal examined"]={466465,40275,"Find the enchanted pedestal inside the small shrine at the Forlorn Gardens near Shen'dralas, then return to Mithera at the nearby temple","areaTriggerEnter"},
     },
     -- 71139 records six advances for the tracks; the quest text names the Goldshire handoff.
     [91772]={
@@ -283,8 +290,8 @@ local function worldObjectAcquisitionHint(qid,item,objective)
     local label=cleanObjective(objective.text)
     local action=label and actions[label:gsub("[%.!]+$","")]
     if not action then return end
-    if action[4]=="area" then
-        if objective.type~="event" and objective.type~="areaTriggerEnter" then return end
+    if action[4] then
+        if objective.type~="event" and objective.type~=action[4] then return end
         for _,k in ipairs({"areaTriggerID","areaTriggerId","areaTriggerEnterID","areaTriggerEnterId"}) do
             local v=objective[k]
             if not public(v,"nil") and (not pos(v) or v~=action[2]) then return end

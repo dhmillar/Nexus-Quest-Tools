@@ -8479,3 +8479,42 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Tanaris bangle source and earlier targets: "..item)
 end
+
+for _,spec in ipairs({
+    {62,385474,44590,76,"The Fargodeep Mine","Scout through the Fargodeep Mine","areaTriggerEnter","Scout the Fargodeep Mine south of Goldshire, between the Stonefield and Maclure homesteads"},
+    {870,385484,216,877,"The Forgotten Pools","Explore the waters of the Forgotten Pools","areaTrigger","Search the waters of the Forgotten Pools northwest of the Crossroads"},
+})do
+    local q,oid,aid,follow,title,caption,kind,action=unpack(spec)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local hint,ready,macro=AT.GetQuestObjectiveAcquisitionHint,AT.IsQuestReadyForTurnIn,AT.SetQuestMobTarget
+    local db={}
+    for _,f in ipairs({"NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    AT.GetQuestObjectiveAcquisitionHint=db.GetQuestObjectiveAcquisitionHint
+    AT.IsQuestReadyForTurnIn=function()return false end
+    AT.SetQuestMobTarget=function()error("scouting cannot set a combat macro")end
+    GetLocale=function()return "enUS" end
+    local scouting={type="event",objectiveID=oid,objectID=aid,text=caption,finished=false}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {scouting} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs)do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    local function has(text)return row.objectives[1].text:find(text,1,true)end
+    assert(has(caption),"preserve native scouting status")
+    assert(has(action),"missing witnessed outdoor scouting approach: "..title)
+    assert(not row.item.shown,"no item invented for exploration")
+    for _,h in ipairs(row.objectiveMobHits)do assert(not h.shown or not h.npcObjective,"no NPC invented for exploration")end
+    scouting.type=kind;AT.RefreshQuestHUD();assert(has(action),"raw native trigger type must work")
+    scouting.type=kind=="areaTrigger" and "areaTriggerEnter" or "areaTrigger";AT.RefreshQuestHUD();assert(not has(action),"wrong trigger type")
+    scouting.type,scouting.areaTriggerId="event",aid+1;AT.RefreshQuestHUD();assert(not has(action),"contradictory native trigger alias")
+    scouting.objectiveID,scouting.objectID,scouting.areaTriggerId=nil,nil,nil;AT.RefreshQuestHUD();assert(has(action),"cold exact caption")
+    assert(not db.GetQuestObjectiveAcquisitionHint(follow,nil,scouting),"no carryover into follow-up quest")
+    scouting.finished=true;AT.RefreshQuestHUD();assert(not has(action),"remove stale approach once finished")
+    search.scripts.OnEscapePressed(search)
+    AT.GetQuestObjectiveAcquisitionHint,AT.IsQuestReadyForTurnIn,AT.SetQuestMobTarget=hint,ready,macro
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS witnessed outdoor scouting approach: "..title)
+end

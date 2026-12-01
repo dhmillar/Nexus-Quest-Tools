@@ -962,6 +962,22 @@ click(ui.batchTab)
 assert(ui.batchView.nextQuest==ID and ui.batchView.nextStatus=="objectives" and ui.batchView.mapNext:IsShown()
  and not ui.batchView.trackNext:IsShown() and ui.batchView.dungeon.caption:GetText()=="Dungeons: off",
  "verified outdoor Undercroft leg missing in Journey while dungeon work is off")
+click(ui.batchView.dungeon)
+assert(ui.batchView.dungeon.caption:GetText()=="Dungeons: on" and ui.batchView.nextQuest==ID
+ and ui.batchView.nextStatus=="objectives" and ui.batchView.mapNext:IsShown() and not ui.batchView.trackNext:IsShown(),
+ "enabling dungeon recommendations hid the verified outdoor Undercroft objective")
+openToMap=nil;click(ui.batchView.mapNext);assert(openToMap==EPL and pin==keptPin and writes==0)
+openToMap=nil
+objectives[ID][1].numFulfilled,objectives[ID][1].finished,objectives[ID][1].text=0,false,"Necrotic Runestone: 0/1"
+click(ui.batchView.mapNext)
+assert(not openToMap and ui.batchView.nextQuest~=ID,
+ "Dungeons on cannot turn a stale outdoor action into an interior map")
+objectives[ID][1].numFulfilled,objectives[ID][1].finished,objectives[ID][1].text=1,true,"Necrotic Runestone: 1/1"
+event("QUEST_LOG_UPDATE")
+assert(ui.batchView.nextQuest==ID)
+click(ui.batchView.dungeon)
+assert(ui.batchView.dungeon.caption:GetText()=="Dungeons: off" and ui.batchView.nextQuest==ID
+ and ui.batchView.mapNext:IsShown() and not ui.batchView.trackNext:IsShown())
 openToMap=nil;click(ui.batchView.mapNext);assert(openToMap==EPL)
 openToMap=nil
 objectives[ID][1].numFulfilled,objectives[ID][1].finished,objectives[ID][1].text=0,false,"Necrotic Runestone: 0/1"
