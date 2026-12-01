@@ -484,3 +484,42 @@ assert(openToMap==1455 and pin==currentPin and native==OPENED and writes==0)
 held={};update("QUEST_TURNED_IN",RING)
 assert(not findRing() and not ringWindow.selectedQuest and pin==currentPin and writes==0)
 print("PASS exact Alliance Gnomeregan ring card points to Talvash in Ironforge, native completion retires it, no pin or tracking changes")
+
+-- Forever #5306 requires the exact snakestone from Lower Blackrock Spire.
+AT.ToggleLevelGuide();AT.char={}
+local SNAKE,SPIRE=5306,51091 -- test-only native instance chart token
+guid,map,level="Player-123-6661",1452,60
+maps[1452]={name="Winterspring",mapType=3}
+maps[SPIRE]={name="Lower Blackrock Spire",mapType=4}
+C_Map.GetMapChildrenInfo=function(i,k)if i==1415 and k==4 then return {{name="Lower Blackrock Spire",mapID=SPIRE}} end end
+C_QuestLog.GetQuestUiMapID=function()return nil end
+C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+held,offers={},{}
+local priorPin={uiMapID=1452,position={GetXY=function()return .53,.55 end}}
+pin,native=priorPin,OPENED
+AT.ToggleLevelGuide();flush()
+local guide=assert(env.NQTLevelGuide)
+local function press(b) assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush() end
+local function update(e,q) assert(guide.events[e]);guide.scripts.OnEvent(guide,e,q);flush() end
+press(guide.tabs.dungeons)
+if guide.inQuestLog:GetChecked() then guide.inQuestLog:SetChecked(false);press(guide.inQuestLog) end
+guide.search:SetText("Blackrock Spire")
+local spire
+for _,r in ipairs(guide.areas) do if r:IsShown() and r.place and r.place.name=="Blackrock Spire" then spire=r;break end end
+press(spire)
+local function findSnake()
+ for _,r in ipairs(guide.quests)do if r:IsShown() and r.record and r.record.id==SNAKE then return r end end
+end
+assert(not findSnake(),"dungeon membership must not imply a currently available profession offer")
+held={{questID=SNAKE,title="Snakestone of the Shadow Huntress",level=60,isComplete=false}}
+objectives[SNAKE]={{type="item",itemID=13352,numRequired=1,numFulfilled=0,finished=false,text="Vosh'gajin's Snakestone: 0/1"}}
+update("QUEST_LOG_UPDATE")
+local r=assert(findSnake(),"exact native-held #5306 missing from Blackrock Spire walkthrough")
+press(r)
+assert(guide.objectives.rows[1].text:GetText():find("Vosh'gajin",1,true))
+assert(guide.mapButton:IsShown() and guide.mapButton.map==SPIRE)
+press(guide.mapButton)
+assert(openToMap==SPIRE and pin==priorPin and native==OPENED and writes==0)
+held={};update("QUEST_REMOVED",SNAKE)
+assert(not findSnake() and not guide.selectedQuest and pin==priorPin and writes==0)
+print("PASS exact native-held #5306 opens the live Lower Blackrock Spire chart, without inferring profession offer or replacing navigation")

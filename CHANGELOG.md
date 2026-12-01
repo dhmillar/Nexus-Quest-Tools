@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.667 - 2026-12-01
+
+- Draw missing Rear Guard Patrol routes from two verified Linnea approaches to three objective sites, with exact turn-ins.
+- Show active Snakestone of the Shadow Huntress in the Lower Blackrock Spire walkthrough without creating a waypoint.
+- Restore Sentinel Shaya's exact portrait and noncombat treatment action in Garments of the Moon.
+
 ## 1.5.666 - 2026-12-01
 
 - Draw routes to three verified Vile Fin shoreline sites for the third Hides for the Forsaken objective and back to Shelene. No route is invented for other sites.

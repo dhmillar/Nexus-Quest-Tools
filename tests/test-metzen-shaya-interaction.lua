@@ -14,7 +14,9 @@ for _,entry in ipairs({
  local q,oid,npc,label,name=unpack(entry)
  active[q]={{type="monster",objectiveID=oid,npcID=npc,text=label..": 0/1",finished=false}}
  local rows,live=AT.GetLevelGuideObjectiveRows(q)
- assert(live and rows[1].mob==name and rows[1].npc==npc and rows[1].kind=="other" and not rows[1].display)
+ assert(live and rows[1].mob==name and rows[1].npc==npc and rows[1].kind=="other")
+ -- The exact 71139 Shaya portrait is now verified; only that actor may gain art.
+ if q==5621 and rows[1].display then assert(rows[1].display==12476) else assert(not rows[1].display) end
  assert(not AT.GetQuestKillMobName(q,active[q][1],label))
  active[q][1].objectiveID=oid+1;rows=AT.GetLevelGuideObjectiveRows(q);assert(not rows[1].npc)
 end

@@ -5885,7 +5885,7 @@ AT.QuestMobData={ creatures={
     [12425]={"Flint Shadowmore",60,60,"elite"},
     [12427]={"Mountaineer Dolf",0,0,"",12474},
     [12428]={"Deathguard Kel",0,0,"",12475},
-    [12429]={"Sentinel Shaya",0,0,""}, -- exact 71139 objective and Forever NPC ID; model unverified
+    [12429]={"Sentinel Shaya",0,0,"",12476}, -- exact Forever 71139 objective and creature display
     [12430]={"Grunt Kor'ja",7,7,"normal",12477},
     [12431]={"Gorefang",13,13,"rare",11413},
     [12432]={"Old Vicejaw",14,14,"rare",982},
