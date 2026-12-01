@@ -1144,6 +1144,22 @@ for i,case in ipairs({
  local origin,dest=presentRanked()
  assert(origin and origin.counts.objective==1 and origin.verified==xp
   and not (dest and dest.counts.turn_in>0),"must not move unfinished work to the payout chart")
+ -- Native readiness and the recipient update can arrive before any
+ -- user-facing event has redrawn this guide.
+ ready=true;held[1].isComplete=1
+ for _,o in ipairs(objectives[QID]) do o.numFulfilled,o.finished=1,true end
+ offers[DEST]={{questID=QID,mapID=DEST,x=ref[2],y=ref[3],isQuestStart=false,inProgress=false}}
+ click(f.bestAreas)
+ origin,dest=presentRanked()
+ assert(dest and dest.counts.turn_in==1 and dest.verified==xp
+  and not (origin and origin.counts.turn_in>0),
+  "Best Areas opened with old objective evidence after exact native completion #"..QID)
+ local stableReads=mapQueries
+ click(f.bestAreas)
+ assert(mapQueries==stableReads,"stable native readiness must reuse the census")
+ offers[DEST]=nil;ready=false;held[1].isComplete=false
+ for _,o in ipairs(objectives[QID]) do o.numFulfilled,o.finished=0,false end
+ event("QUEST_LOG_UPDATE",QID)
  ready=true;held[1].isComplete=1
  for _,o in ipairs(objectives[QID]) do o.numFulfilled,o.finished=1,true end
  event("QUEST_LOG_UPDATE",QID)

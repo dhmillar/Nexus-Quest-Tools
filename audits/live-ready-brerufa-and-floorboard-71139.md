@@ -1,0 +1,4 @@
+# Live readiness refresh, Brerufa routes, and Loose Floorboard
+A true new native ready state for the exact held quest arriving before its quest-log event can now refresh Best Areas on first click. Old state and native rejection remain guarded. Exact #293 and #5245 recipient/reward, stable subsequent click does not rescan map POIs, no route writes.
+Balance Through Strength #93952 Riverglades: seven real matching quest and native pin directions for both factions from authenticated Brerufa approaches, 801–1288 yards. Fourteen prior working directions stay the same, and six unsupported endcaps or corridors were held.
+More Valuable Than Gold #96337 exact unfinished #472910/#653847 uses the actual Loose Floorboard. No guessed use action or GPS, and separate ready Connery's Trunk stays unchanged.

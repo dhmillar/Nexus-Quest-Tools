@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.735 - 2026-12-01
+
+- Show newly verified ready turn-ins in Best Areas without waiting for the next quest-log event.
+- Restore seven Riverglades routes for Balance Through Strength, usable for both quest tracking and native pins.
+- Point the unfinished Mason Connery treasure objective to the Loose Floorboard, not the separate turn-in trunk.
+
 ## 1.5.734 - 2026-12-01
 
 - Keep Journey open and refresh the selected ranked quest if its ready turn-in changes before you click Browse.

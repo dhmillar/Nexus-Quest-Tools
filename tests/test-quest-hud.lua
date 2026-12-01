@@ -8188,3 +8188,41 @@ do
     AT.RefreshQuestHUD()
     print("PASS four exact first-saber noncombat inspections, preserving adjacent Epic Ride")
 end
+
+do
+    local q,title=96337,"More Valuable Than Gold"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local hint,target,ready=AT.GetQuestObjectiveAcquisitionHint,AT.SetQuestMobTarget,AT.IsQuestReadyForTurnIn
+    local db={}
+    for _,f in ipairs({"NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    AT.GetQuestObjectiveAcquisitionHint=db.GetQuestObjectiveAcquisitionHint
+    AT.SetQuestMobTarget=function()error("Searching a floorboard cannot set a combat macro") end
+    AT.IsQuestReadyForTurnIn=function()return false end
+    GetLocale=function()return "enUS" end
+    local floorboard={type="gameObject",objectiveID=472910,objectID=653847,text="Find Mason Connery's Treasure: 0/1",finished=false}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {floorboard} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs)do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    local function has(text)return row.objectives[1].text:find(text,1,true)end
+    local action="Follow Mason Connery's note to the Loose Floorboard"
+    assert(has("Find Mason Connery's Treasure: 0/1"),"preserve current native treasure progress")
+    assert(has(action),"missing witnessed Loose Floorboard clue on the treasure objective")
+    local turnin=assert(db.NQTDB.ObservedObjectTurnInNames[q])
+    assert(turnin[4]==611086 and turnin[6]=="Connery's Trunk","keep the exact independent ready turn-in")
+    assert(not row.item.shown,"no invented use button for the note")
+    for _,h in ipairs(row.objectiveMobHits)do assert(not h.shown or not h.npcObjective,"no fabricated floorboard NPC")end
+    floorboard.objectID=611086;AT.RefreshQuestHUD();assert(not has(action),"the ready trunk is not the in-progress floorboard")
+    floorboard.objectID=653847;floorboard.objectiveID=472911;AT.RefreshQuestHUD();assert(not has(action))
+    floorboard.objectiveID,floorboard.objectID=nil,nil;AT.RefreshQuestHUD();assert(has(action),"exact native caption works on cold typed record")
+    floorboard.type="item";AT.RefreshQuestHUD();assert(not has(action))
+    floorboard.type="gameObject";floorboard.finished=true;AT.RefreshQuestHUD();assert(not has(action))
+    search.scripts.OnEscapePressed(search)
+    AT.GetQuestObjectiveAcquisitionHint,AT.SetQuestMobTarget,AT.IsQuestReadyForTurnIn=hint,target,ready
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS More Valuable Than Gold: exact Loose Floorboard action stays separate from ready trunk")
+end

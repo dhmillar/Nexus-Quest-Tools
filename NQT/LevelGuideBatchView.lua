@@ -1261,14 +1261,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         for _,place in ipairs(w.result and w.result.places or {}) do
             for _,quest in ipairs(place.quests or {}) do
                 local q=quest.id
-                if id(q) and quest.held and quest.status=="Turn in" and not seen[q] then
+                if id(q) and quest.held and (quest.status=="Turn in" or quest.status=="In log") and not seen[q] then
                     seen[q]=true
                     local index=read(Q.GetLogIndexForQuestID,q)
                     local row=id(index) and read(Q.GetInfo,index)
-                    if type(row)=="table" and id(row.questID) and row.questID==q and ordinary(row.isComplete)
-                        and (row.isComplete==false or row.isComplete==0) then
-                        local ready=read(Q.ReadyForTurnIn,q)
-                        if ready~=true and ready~=1 and read(AT.IsQuestReadyForTurnIn,q)~=true then return true end
+                    if type(row)=="table" and id(row.questID) and row.questID==q and ordinary(row.isComplete) then
+                        if quest.status=="Turn in" and (row.isComplete==false or row.isComplete==0) then
+                            local ready=read(Q.ReadyForTurnIn,q)
+                            if ready~=true and ready~=1 and read(AT.IsQuestReadyForTurnIn,q)~=true then return true end
+                        elseif quest.status=="In log" and (row.isComplete==true or row.isComplete==1) then
+                            local ready=read(Q.ReadyForTurnIn,q)
+                            if ready~=false and ready~=0 then return true end
+                        end
                     end
                 end
             end
@@ -1276,8 +1280,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return false
     end
     frame.bestAreas=theme.button(controls,"Best areas",94,21,495,0,function()
-        -- Reuse the snapshot for ordinary browsing. If the live exact row
-        -- contradicts known readiness, rebuild once before showing rewards.
+        -- Reuse the snapshot for ordinary browsing. Refresh once when the
+        -- exact live row becomes ready or invalidates a prior hand-in.
         if readyEvidenceChanged() and not refreshEvidence() then
             notice="The quest log is updating. Try Best areas again."
             frame:Update()
