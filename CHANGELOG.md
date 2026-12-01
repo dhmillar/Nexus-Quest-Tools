@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.751 - 2026-12-01
+
+- Stop showing a stale hand-in when the game verifies a required single quest item is incomplete.
+- Restore six verified Horde walking directions for Bruised Pride and Lion Hides.
+- Add verified clickable sources for two Stranglethorn quest materials.
+
 ## 1.5.750 - 2026-12-01
 
 - Recheck the current dungeon quest giver before tracking an alternate pickup from Browse.

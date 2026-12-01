@@ -1013,6 +1013,24 @@ local outdoorCourierHandIns={
     [2318]={1418,"Jarkal Mossmeld"},
     [2340]={1454,"Dran Droffers"},
 }
+local function coherentIncompleteObjective(q,requireExactSingleItem)
+    local objectives=safe(Q and Q.GetQuestObjectives,q)
+    if requireExactSingleItem then
+        -- Census decisions need stronger proof than rejecting a stale Map
+        -- click. Match a single entire catalog objective to the live row.
+        local catalog=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+        local known=catalog and catalog[10]
+        if not (type(known)=="table" and #known==1 and known[1][1]==2
+            and type(objectives)=="table" and #objectives==1 and heldItemProgressIdentity) then return end
+        local item,have,need=heldItemProgressIdentity(q,objectives[1])
+        return item and have<need or nil
+    end
+    for _,o in ipairs(type(objectives)=="table" and objectives or {}) do
+        local n,needed=field(o,"numFulfilled"),field(o,"numRequired")
+        if number(n) and n==floor(n) and n>=0 and positive(needed) and needed==floor(needed)
+            and n<needed and field(o,"finished")==false then return true end
+    end
+end
 function AT.BuildLevelGuide(playerLevel,size)
     local reported=safe(UnitLevel,"player")
     local level=positive(playerLevel) and min(60,floor(playerLevel)) or positive(reported) and min(60,floor(reported)) or 1
@@ -1327,6 +1345,15 @@ function AT.BuildLevelGuide(playerLevel,size)
         local state=safe(Q and Q.ReadyForTurnIn,q)
         return state==true or state==1
     end
+    local function guidePhaseReady(q)
+        local state=safe(Q and Q.ReadyForTurnIn,q)
+        if state==true or state==1 then return true end
+        local legacy=ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true
+        -- Only an explicit native negative plus coherent, incomplete live
+        -- progress outweighs a stale ready bit. Unknown stays compatible.
+        if legacy and (state==false or state==0) and coherentIncompleteObjective(q,true) then return false,true end
+        return legacy
+    end
     local function woolReady(q)
         if ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true then return true end
         return nativeReady(q)
@@ -1604,8 +1631,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if dialogReady and q==1442 and (currentMap~=1439 or dialogActor~="Thundris Windweaver") then
                         dialogReady=false
                     end
-                    local status=h and (not failed and (dialogReady or ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true
-                        or nativeReady(q)) and "Turn in" or "In log")
+                    local phaseReady,liveIncomplete
+                    if h and not failed and not dialogReady then phaseReady,liveIncomplete=guidePhaseReady(q) end
+                    local status=h and (not failed and (dialogReady or phaseReady) and "Turn in" or "In log")
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
                     local qname=h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
@@ -1618,6 +1646,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
                     if not h then score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
                     score.held=h~=nil
+                    score.journeyLiveIncomplete=liveIncomplete or nil
                     score.journeyFailed=failed or nil
                     score.waitingForWool=woolTier==0 and woolPair and status=="Turn in"
                         and (q==woolPair[1] or q==woolPair[2]) or nil
@@ -2862,17 +2891,8 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
         local dialogMap,dialogActor=nativeTurnInChart(q.id)
         local ready=safe(Q and Q.ReadyForTurnIn,q.id)
         local marker=field(row,"isComplete")
-        local notReady
-        if not dialogMap and (ready==false or ready==0) and status=="turn_in" then
-            -- Coherent live counts plus an explicit native not-ready result
-            -- beat a stale completion bit on a visible hand-in control.
-            local objectives=safe(Q and Q.GetQuestObjectives,q.id)
-            for _,o in ipairs(type(objectives)=="table" and objectives or {}) do
-                local n,needed=field(o,"numFulfilled"),field(o,"numRequired")
-                if number(n) and n==floor(n) and n>=0 and positive(needed) and needed==floor(needed)
-                    and n<needed and field(o,"finished")==false then notReady=true;break end
-            end
-        end
+        local notReady=not dialogMap and (ready==false or ready==0) and status=="turn_in"
+            and coherentIncompleteObjective(q.id)
         if notReady then
             status="objectives"
         elseif dialogMap or ready==true or ready==1 or marker==true or marker==1 or safe(AT.IsQuestReadyForTurnIn,q.id)==true then

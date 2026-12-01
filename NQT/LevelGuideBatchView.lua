@@ -186,7 +186,8 @@ local function facts(q,candidate,result,offered)
         or not (shown and shown.held) and read(Q and Q.IsFailed,q)==true)
     local ready
     if held==true and not failed then
-        if read(AT.IsQuestReadyForTurnIn,q)==true or shown and shown.status=="Turn in" then ready=true
+        if shown and shown.journeyLiveIncomplete then ready=false
+        elseif read(AT.IsQuestReadyForTurnIn,q)==true or shown and shown.status=="Turn in" then ready=true
         elseif shown and shown.held then ready=false
         else ready=boolean(read(Q and Q.ReadyForTurnIn,q)) end
     end

@@ -1,0 +1,4 @@
+# Exact ready rollback, Vrang lion hides, and Stranglethorn sources
+In the actual #1469 Journey, coherent native incomplete evidence now overrides stale Ready only if the independently verified catalog has exactly one typed item and the live objective matches its ID, amount and count. Native false is required. Native true, unknown, wrong item, unreadable data and older multi-objective #604 controls remain unchanged. No nav or plan writes.
+Six authentic Horde Barrens #95494 directions from Vrang #3682 to observed item #269715 objective #470742. Prior six hand-ins preserved, same-mode Alliance guard and both map renderers. Ambiguous neighboring starts held.
+Native source proof adds Thrashtail #1550 for #605 #3918/#380217 and Elder Shadowmaw #1713 for #570 #3838/#380591. Existing sources, separate Tigress Fang and previous rate display unchanged; no new rate for either source.

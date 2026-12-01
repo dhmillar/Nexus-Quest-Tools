@@ -354,10 +354,22 @@ assert(held[2].isComplete==1 and row(A).info.status=="turn_in","expected stale r
 click(f.mapNext)
 assert(not openToMap and plan()==travelPlan and pin==outboundPin and nativeWrites==0 and waypointWrites==0,
  "stale Map action opened the hand-in despite explicit native not-ready and live incomplete item")
+assert(row(A).info.status=="objectives" and f.nextQuest==B and plan()==travelPlan,
+ "the refreshed Journey still recommends a false Brohann hand-in from stale native and HUD bits")
+objectives[A][1].itemID=279225;event("QUEST_LOG_UPDATE",A)
+assert(f.nextQuest==A and f.nextStatus=="turn_in","a coherent but wrong typed item is not rollback proof")
+objectives[A][1].itemID=6287
+objectives[A][1].numRequired=nil;event("QUEST_LOG_UPDATE",A)
+assert(f.nextQuest==A and f.nextStatus=="turn_in","an unreadable objective is not a native rollback proof")
+objectives[A][1].numRequired=1
 nowReady=nil;openToMap=nil
+event("QUEST_LOG_UPDATE",A)
+assert(f.nextQuest==A and f.nextStatus=="turn_in")
 click(f.mapNext)
 assert(openToMap==1453,"nil native readiness is not an explicit veto of held-ready fallback")
 nowReady=true;openToMap=nil
+event("QUEST_LOG_UPDATE",A)
+assert(f.nextQuest==A and f.nextStatus=="turn_in","a positive native Ready answer must beat the old counter")
 objectives[A][1].numFulfilled,objectives[A][1].finished=1,true
 objectives[A][1].text="Atal'ai Tablet Fragment: 1/1"
 click(f.mapNext)
