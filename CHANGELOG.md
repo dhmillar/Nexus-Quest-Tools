@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.670 - 2026-12-01
+
+- Restore 18 verified previously missing Tanaris objective approaches for Quinn, for both factions. Existing return routes are unchanged.
+- Show The Prison's Bindings under Dire Maul while collecting Satyr Blood and use the verified Blasted Lands hand-in when ready.
+- Show all three exact inspection portraits for An Epic Ride without setting a combat macro.
+
 ## 1.5.669 - 2026-12-01
 
 - Repair Vrang's Game routes to the intended Barrens traps, and restore three missing returns to Vrang.

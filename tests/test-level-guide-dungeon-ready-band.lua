@@ -612,3 +612,56 @@ for _,rec in ipairs({{7668,18880,"The Darkreaver Menace","Darkreaver's Head","Sc
 end
 print("PASS the exact class and attunement quest work maps show Scholomance and Blackrock Depths without changing navigation")
 
+
+-- Dire Maul objective versus separately verified outdoor hand-in.
+AT.ToggleLevelGuide();AT.char={}
+local PRISON,DM,BLASTED=7581,51095,1419
+guid,map,level="Player-123-6701",BLASTED,60
+maps[BLASTED]={name="Blasted Lands",mapType=3}
+maps[DM]={name="Dire Maul",mapType=4}
+C_Map.GetMapChildrenInfo=function(i,k)
+ if (i==1415 or i==1414) and k==4 then return {{name="Dire Maul",mapID=DM}} end
+end
+C_QuestLog.GetQuestUiMapID=function() return nil end
+C_QuestLog.IsQuestFlaggedCompleted=function() return false end
+held,offers={},{}
+local routePin={uiMapID=BLASTED,position={GetXY=function() return .53,.55 end}}
+pin,native=routePin,OPENED
+AT.ToggleLevelGuide();flush()
+local ui=assert(env.NQTLevelGuide)
+local function press(b) assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush() end
+local function update(e,id) assert(ui.events[e]);ui.scripts.OnEvent(ui,e,id);flush() end
+press(ui.tabs.dungeons)
+if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);press(ui.inQuestLog) end
+ui.search:SetText("Dire Maul")
+local area
+for _,r in ipairs(ui.areas) do if r:IsShown() and r.place and r.place.name=="Dire Maul" then area=r;break end end
+press(area)
+local function findPrison()
+ for _,r in ipairs(ui.quests)do if r:IsShown() and r.record and r.record.id==PRISON then return r end end
+end
+assert(not findPrison(),"dungeon membership must not imply a cold Warlock offer")
+held={{questID=PRISON,title="The Prison's Bindings",level=60,isComplete=false}}
+objectives[PRISON]={{type="item",itemID=18603,numRequired=15,numFulfilled=14,finished=false,text="Satyr Blood: 14/15"}}
+update("QUEST_LOG_UPDATE")
+local row=assert(findPrison(),"exact native-held #7581 missing from Dire Maul")
+press(row)
+assert(ui.objectives.rows[1].text:GetText():find("Satyr Blood",1,true))
+assert(ui.mapButton:IsShown() and ui.mapButton.map==DM)
+press(ui.mapButton)
+assert(openToMap==DM and pin==routePin and native==OPENED and writes==0)
+local endref=assert(AT.ForeverSupplementalTurnInReferences[PRISON][1])
+assert(endref[1]==BLASTED and endref[5]==14463)
+held[1].isComplete=1
+objectives[PRISON][1].numFulfilled=15;objectives[PRISON][1].finished=true;objectives[PRISON][1].text="Satyr Blood: 15/15"
+offers={[BLASTED]={{questID=PRISON,mapID=BLASTED,x=endref[2],y=endref[3],isQuestStart=false,inProgress=false}}}
+update("QUEST_LOG_UPDATE")
+row=assert(findPrison());press(row)
+assert(row.record.status=="Turn in" and ui.objectives.rows[1].text:GetText():find("Daio",1,true))
+assert(ui.mapButton:IsShown() and ui.mapButton.map==BLASTED)
+press(ui.mapButton)
+assert(openToMap==BLASTED and pin==routePin and native==OPENED and writes==0)
+held={};update("QUEST_TURNED_IN",PRISON)
+assert(not findPrison() and not ui.selectedQuest and pin==routePin and writes==0)
+print("PASS exact Prison's Bindings uses Dire Maul objective then native-verified Daio in Blasted Lands without changing navigation")
+

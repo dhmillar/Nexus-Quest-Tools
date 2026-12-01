@@ -4802,7 +4802,7 @@ do
     -- Paired releases predate one or both independently fixture-pinned mappings.
     -- Let them reach the named HUD regression without relaxing this exact census.
     local expectedDelta=0
-    for _,q in ipairs({84551,2952,2947,5306,5305,5307,7668,7487}) do
+    for _,q in ipairs({84551,2952,2947,5306,5305,5307,7668,7487,7581}) do
         local memberships=AT.ForeverDungeonsForQuest(q)
         if memberships then assert(#memberships==1);expectedDelta=expectedDelta+1 end
     end
@@ -5345,4 +5345,46 @@ do
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[92849]=old,orig,locale,prior
     AT.RefreshQuestHUD()
     print("PASS Fillion Flamebreeze exact discovery portrait, no combat macro and completion guard")
+end
+
+do
+    local old, orig, locale, prior = entries[5], C_QuestLog.GetQuestObjectives, GetLocale, dest[99214]
+    local keys={"GetQuestObjectiveNPC","GetQuestMobDisplayID","GetQuestKillMobName","GetQuestCombatSources","NQTDB","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",s) end
+    for _,k in ipairs(keys) do saved[k],AT[k]=AT[k],s[k] end
+    AT.SetQuestMobTarget=function() error("Mount inspection must not configure a combat macro") end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[99214]={questID=99214,title="An Epic Ride"},1
+    local mounts={{"Swift Stormsaber",479641,276730,14632},{"Swift Mistsaber",479642,276731,14332},{"Swift Frostsaber",479643,276732,14331}}
+    local objectives={}
+    for i,m in ipairs(mounts) do objectives[i]={type="talkTo",text=m[1]..": 0/1",finished=false} end
+    C_QuestLog.GetQuestObjectives=function(id) if id==99214 then return objectives end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs) do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText("99214")
+    local row=assert(find("An Epic Ride"))
+    for i,m in ipairs(mounts)do
+        local name,oid,npc,display=unpack(m)
+        local icon,hit=row.objectiveMobIcons[i],row.objectiveMobHits[i]
+        assert(icon and icon.shown and icon.npcID==npc and icon.displayID==display,"missing exact An Epic Ride inspection portrait: "..name)
+        assert(hit and hit.shown and hit.npcObjective==i and hit.objectiveAction=="exact", "inspection hit "..i.." got "..tostring(hit and hit.npcObjective))
+        icon.scripts.OnClick(icon,"LeftButton")
+        local o=objectives[i]
+        o.objectiveID,o.npcID=oid,npc
+        assert(s.GetQuestObjectiveNPC(99214,o,o.text)==name)
+        assert(not s.GetQuestKillMobName(99214,o,o.text) and not s.GetQuestCombatSources(99214,o,o.text))
+        o.npcID=mounts[(i%3)+1][3]
+        assert(not s.GetQuestObjectiveNPC(99214,o,o.text),"another mount may not satisfy this inspection")
+        o.npcID=npc
+    end
+    for _,o in ipairs(objectives)do o.finished=true end
+    AT.RefreshQuestHUD()
+    for i=1,#mounts do assert(not row.objectiveMobIcons[i].shown and not row.objectiveMobHits[i].shown) end
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys) do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[99214]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS An Epic Ride three exact noncombat mount inspection portraits and completion guard")
 end
