@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.818 - 2026-12-01
+
+- Restored left-click tracking from native quest markers on the world map. Right-clicks, modifiers, and user-pin precedence are unchanged.
+
 ## 1.5.817 - 2026-12-01
 
 - Fixed Next and Previous when the Level Guide has more ready hand-ins than rows in the saved plan.

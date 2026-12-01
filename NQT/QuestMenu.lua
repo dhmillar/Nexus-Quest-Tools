@@ -445,10 +445,20 @@ local function scanWorldMapPins()
     if type(enum)~="function" then return end
     local function bindPins(template)
         for pin in enum(map,template) do
-            if not mapPinHooks[pin] and type(readFrame(pin,"OnClick"))=="function" then
-                mapPinHooks[pin]=pcall(hooksecurefunc,pin,"OnClick",function(obj,key)
-                    plainMapClick(key,worldMapPinID(obj))
-                end)
+            if not mapPinHooks[pin] then
+                -- MapCanvas quest markers are Frames. Their native action
+                -- method handles the accepted click, not a Button OnClick.
+                local method
+                if type(readFrame(pin,"OnMouseClickAction"))=="function" then
+                    method="OnMouseClickAction"
+                elseif type(readFrame(pin,"OnClick"))=="function" then
+                    method="OnClick"
+                end
+                if method then
+                    mapPinHooks[pin]=pcall(hooksecurefunc,pin,method,function(obj,key)
+                        plainMapClick(key,worldMapPinID(obj))
+                    end)
+                end
             end
         end
     end

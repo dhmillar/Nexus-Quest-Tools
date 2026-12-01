@@ -47,6 +47,15 @@ WorldMapFrame={
         return function()i=i+1;return (pins[template] or {})[i] end
     end,
     AcquirePin=function(_,template,id)
+        if template=="QuestCompletePinTemplate" then
+            -- MapCanvas frames dispatch the actual click through this mixin
+            -- method, not a Button OnClick script.
+            local pin={owningMap=WorldMapFrame,questID=id}
+            function pin:OnMouseClickAction(key)
+                if key=="LeftButton" then current=current==self.questID and 0 or self.questID end
+            end
+            pins[template]={pin};return pin
+        end
         local pin={owningMap=WorldMapFrame,questID=id,OnClick=function(self,key)
             if key=="LeftButton" then current=self.questID end
         end}
@@ -160,3 +169,20 @@ assert(selected and select(2,AT.GetWalkingNavigationID())=="waypoint")
 assert(AT.ClearNavigationWaypoint())
 AT.RefreshQuests();normal()
 print("PASS resume nearest clears map and HUD intent, leaves native waypoint alone, and defers combat writes")
+
+-- Real native MapCanvas method, independent of the legacy global POI hook.
+open=true
+local modern=WorldMapFrame:AcquirePin("QuestCompletePinTemplate",12)
+drain()
+modern:OnMouseClickAction("LeftButton")
+assert(AT.GetQuestHUDManualFocus()==12 and current==12,"MapCanvas click must focus the ready quest instead of Auto")
+modern:OnMouseClickAction("LeftButton")
+assert(AT.GetQuestHUDManualFocus()==12 and current==12,"explicit re-click must not leave native tracking cleared")
+modern.questID=11 -- recycled MapCanvas frame
+modern:OnMouseClickAction("RightButton")
+assert(AT.GetQuestHUDManualFocus()==12,"right-click must not take tracking ownership")
+ctrl=true;modern:OnMouseClickAction("LeftButton");ctrl=false
+assert(AT.GetQuestHUDManualFocus()==12,"modified click must not take tracking ownership")
+modern:OnMouseClickAction("LeftButton")
+assert(AT.GetQuestHUDManualFocus()==11 and current==11,"pooled map frame must follow its current quest ID")
+print("PASS real MapCanvas click switches tracking, restores repeat-click selection once, and does not capture modifier or right clicks")

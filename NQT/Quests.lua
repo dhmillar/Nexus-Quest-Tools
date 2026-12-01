@@ -3,7 +3,7 @@ local Q, M, S = C_QuestLog, C_Map, C_SuperTrack
 local ENTER_YARDS, EXIT_YARDS, ORDER_LIMIT = 100, 125, 10
 local focus, ownedWatch, ownedSuper, lastNear, focusFromOrder, running, queued, initialized
 local manualHUDQuest, manualWasReady, retiringManual, manualFromMap
-local restoreMapQuestOnce
+local restoreMapQuestOnce, reassertMapQuestOnce
 local focusTurnIn, observedTurnIn, resolveTurnInPoint, recordedTurnInPoint
 local autoFocusArea
 
@@ -700,7 +700,7 @@ function AT.ResumeNearestQuestTracking()
     local order=trackingOrder()
     if order and #order>0 then AT.char.questOrderPaused=true end
     if manualHUDQuest then retiringManual=manualHUDQuest end
-    manualHUDQuest,manualWasReady,manualFromMap,restoreMapQuestOnce=nil,nil,nil,nil
+    manualHUDQuest,manualWasReady,manualFromMap,restoreMapQuestOnce,reassertMapQuestOnce=nil,nil,nil,nil,nil
     AT.db.autoFocus=true
     -- RefreshQuests defers native changes in combat or while a pin owns routing.
     AT.RefreshQuests()
@@ -717,7 +717,10 @@ function AT.FocusQuestFromWorldMap(id)
     local unchanged=manualHUDQuest==id and manualFromMap and AT.GetQuestHUDManualFocus()
     if not unchanged then manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),true end
     local releasedPickup=call(AT.ReleaseLevelGuideJourneyPickup)==true
-    if releasedPickup or not unchanged then AT.RefreshQuests() end
+    -- A repeat native click may have toggled this same quest off. Reapply
+    -- this explicit user action once, not on every tracking refresh.
+    reassertMapQuestOnce=unchanged and getSuper()==0 and id or nil
+    if releasedPickup or not unchanged or reassertMapQuestOnce then AT.RefreshQuests() end
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
     if releasedPickup and AT.RefreshWorldRoute then AT.RefreshWorldRoute() end
     return true
@@ -725,6 +728,8 @@ end
 
 local function run()
     local db = AT.db
+    local reassertMapQuest=reassertMapQuestOnce
+    reassertMapQuestOnce=nil
     if not db or not Q or (InCombatLockdown and InCombatLockdown()) then return end
     if not db.enabled then manualHUDQuest,manualWasReady,retiringManual,manualFromMap=nil,nil,nil,nil; release(); return end
     local hasWaypoint=AT.HasPriorityWaypoint or AT.GetSelectedUserWaypoint
@@ -755,6 +760,10 @@ local function run()
             if focusFromOrder then focusFromOrder=nil;save() end
             if S and manualFromMap then
                 local selected=getSuper()
+                if reassertMapQuest==focus and selected==0 then
+                    call(S.SetSuperTrackedQuestID,focus)
+                    selected=getSuper()
+                end
                 -- Native map close can clear its selection. Restore it once;
                 -- never fight another consumer of native tracking on a timer.
                 if restoreMapQuestOnce==focus and call(WorldMapFrame and WorldMapFrame.IsShown,WorldMapFrame)~=true then
