@@ -523,3 +523,46 @@ assert(openToMap==SPIRE and pin==priorPin and native==OPENED and writes==0)
 held={};update("QUEST_REMOVED",SNAKE)
 assert(not findSnake() and not guide.selectedQuest and pin==priorPin and writes==0)
 print("PASS exact native-held #5306 opens the live Lower Blackrock Spire chart, without inferring profession offer or replacing navigation")
+
+-- The two exact profession steps are held walks, not cold offers inferred from an instance tag.
+AT.ToggleLevelGuide();AT.char={}
+local STRAT=51092 -- test-only native instance chart token
+guid,map,level="Player-123-6681",1452,60
+maps[1452]={name="Winterspring",mapType=3}
+maps[STRAT]={name="Stratholme",mapType=4}
+C_Map.GetMapChildrenInfo=function(i,k) if i==1415 and k==4 then return {{name="Stratholme",mapID=STRAT}} end end
+C_QuestLog.GetQuestUiMapID=function() return nil end
+C_QuestLog.IsQuestFlaggedCompleted=function() return false end
+held,offers={},{}
+local heldPin={uiMapID=1452,position={GetXY=function() return .53,.55 end}}
+pin,native=heldPin,OPENED
+AT.ToggleLevelGuide();flush()
+local guide=assert(env.NQTLevelGuide)
+local function press(b) assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush() end
+local function update(e,q) assert(guide.events[e]);guide.scripts.OnEvent(guide,e,q);flush() end
+press(guide.tabs.dungeons)
+if guide.inQuestLog:GetChecked() then guide.inQuestLog:SetChecked(false);press(guide.inQuestLog) end
+guide.search:SetText("Stratholme")
+local area
+for _,r in ipairs(guide.areas) do if r:IsShown() and r.place and r.place.name=="Stratholme" then area=r;break end end
+press(area)
+local function findQuest(id)
+ for _,r in ipairs(guide.quests) do if r:IsShown() and r.record and r.record.id==id then return r end end
+end
+for _,rec in ipairs({{5305,13351,"Sweet Serenity","Crimson Hammersmith's Apron"},{5307,13350,"Corruption","Black Guard Swordsmith's Insignia"}}) do
+ local id,item,title,caption=unpack(rec)
+ assert(not findQuest(id),"profession quest must not be inferred available from cold history")
+ held={{questID=id,title=title,level=60,isComplete=false}}
+ objectives[id]={{type="item",itemID=item,numRequired=1,numFulfilled=0,finished=false,text=caption..": 0/1"}}
+ update("QUEST_LOG_UPDATE")
+ local row=assert(findQuest(id),"exact native-held "..id.." missing from Stratholme walkthrough")
+ press(row)
+ assert(guide.objectives.rows[1].text:GetText():find(caption,1,true))
+ assert(guide.mapButton:IsShown() and guide.mapButton.map==STRAT)
+ press(guide.mapButton)
+ assert(openToMap==STRAT and pin==heldPin and native==OPENED and writes==0)
+ held={};update("QUEST_REMOVED",id)
+ assert(not findQuest(id) and not guide.selectedQuest and pin==heldPin and writes==0)
+end
+print("PASS exact held Stratholme profession quests show distinct objectives and never imply a cold offer or change navigation")
+

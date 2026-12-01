@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.668 - 2026-12-01
+
+- Add 13 verified Rear Guard Patrol outbound approaches and restore the missing return to Linnea from one of those sites. Keep shorter existing routes and native map pins unchanged.
+- Show Sweet Serenity and Corruption under Stratholme when the native log confirms they are held. Each walkthrough shows its own exact objective and retains your active route.
+
 ## 1.5.667 - 2026-12-01
 
 - Draw missing Rear Guard Patrol routes from two verified Linnea approaches to three objective sites, with exact turn-ins.
