@@ -197,23 +197,27 @@ local function scopedSuppliedStep(row,item,o)
     return row[4],row[5]
 end
 -- Forever 71139 quest 96873 explicitly names the disenchant reagent and result.
+-- 71139: these legacy area captions have no numbered objective identity.
+-- Native instructions and witnessed item use corroborate each placement.
+local observedAreaPlacements={
+    [7843]={19036,23514,"message to the wildhammer delivered","Plant the Final Message by the well in the center of Aerie Peak"},
+    [2932]={15002,18887,"place the grim message","Once the Witherbark Skulls are gathered, plant Nimboya's Laden Pike at Hiri'watha or Zun'watha"},
+}
 function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
-    -- 71139: the legacy area objective has no numbered identity in the
-    -- client record. The native instructions and observed #19036 use agree.
-    if qid==7843 and english() and public(item,"nil") and public(objective,"table")
+    local placement=pos(qid) and observedAreaPlacements[qid]
+    if placement and english() and public(item,"nil") and public(objective,"table")
         and public(objective.type,"string") and (objective.type=="event" or objective.type=="object")
-        and public(objective.finished,"boolean") and not objective.finished
-        and cleanObjective(objective.text)=="message to the wildhammer delivered" then
+        and public(objective.finished,"boolean") and not objective.finished then
+        local caption=cleanObjective(objective.text)
+        if not caption or caption:gsub("[%.!]+$","")~=placement[3] then return end
         for _,k in ipairs({"itemID","itemId","objectID","objectId","npcID","creatureID","monsterID"}) do
             if not public(objective[k],"nil") then return end
         end
         local count=C_Item and C_Item.GetItemCount or GetItemCount
         local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
-        if pos(value(count,19036,false,false)) and type(getSpell)=="function" then
-            local ok,_,spell=pcall(getSpell,19036)
-            if ok and public(spell,"number") and spell==23514 then
-                return "Plant the Final Message by the well in the center of Aerie Peak"
-            end
+        if pos(value(count,placement[1],false,false)) and type(getSpell)=="function" then
+            local ok,_,spell=pcall(getSpell,placement[1])
+            if ok and public(spell,"number") and spell==placement[2] then return placement[4] end
         end
     end
     if english() and qid==92753 and public(item,"nil") and public(objective,"table")

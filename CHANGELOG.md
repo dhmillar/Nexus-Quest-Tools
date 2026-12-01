@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.728 - 2026-12-01
+
+- Open the selected quest detail from a ranked Journey row instead of resetting to the zone list.
+- Restore nine Desolace native waypoint paths and three quest routes for Carved Centaur Totems.
+- Explain where to plant Nimboya's Laden Pike for Grim Message without changing the manual item button.
+
 ## 1.5.727 - 2026-12-01
 
 - Keep verified remote held objectives visible when a stale local offer has become ineligible.

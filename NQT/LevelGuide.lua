@@ -3683,6 +3683,14 @@ render=function()
     for i=#entries,1,-1 do
         local p=entries[i]
         local all=currentQuestView(p,w.mode,w.hideHeld)
+        if w.hideHeld and browseChoice and browseChoice.inspectHeld and browseChoice.held
+            and browseChoice.place==p.id then
+            -- Explicit inspection reveals only the selected held quest,
+            -- without changing the saved In Quest Log filter.
+            for _,q in ipairs(currentQuestView(p,w.mode,false)) do
+                if q.id==browseChoice.id and q.held then all[#all+1]=q;break end
+            end
+        end
         tabsByPlace[p.id]=all
         if w.questKind then
             local relevant={}
@@ -4275,7 +4283,7 @@ local function buildWindow()
             end
         end
     end
-    w.ShowJourneyAreaInBrowser=function(place)
+    w.ShowJourneyAreaInBrowser=function(place,quest)
         if type(place)~="table" or not place.id then return end
         if w.batchView then w.batchView:Hide() end
         rememberCurrentBrowseTab()
@@ -4292,6 +4300,10 @@ local function buildWindow()
         w.search:SetText("");w.low:SetText("1");w.high:SetText("60")
         w.batch=previousBatch
         w.areaOffset,w.questOffset,w.selection,w.selectedQuest,w.browseQuest,w.followSelection=1,1,place.id,nil,nil,true
+        if quest and positive(quest.id) then
+            w.browseQuest={id=quest.id,place=place.id,owner=AT.char,guid=safe(UnitGUID,"player"),
+                held=quest.held==true,confirmed=true,inspectHeld=quest.held==true}
+        end
         if w.layout then w.layout() end
         render()
     end

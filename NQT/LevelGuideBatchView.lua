@@ -1544,7 +1544,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-88,0)
         row.map:Hide()
         row.browse=theme.button(row,"Browse",76,20,0,0,function()
-            if row.area and w.ShowJourneyAreaInBrowser then w.ShowJourneyAreaInBrowser(row.area) end
+            if row.area and w.ShowJourneyAreaInBrowser then
+                local source=row.item and row.area.sources and row.area.sources[row.item.id]
+                if source and not refreshEvidence() then return end
+                w.ShowJourneyAreaInBrowser(row.area,source and source.quest)
+            end
         end)
         row.browse:ClearAllPoints();row.browse:SetPoint("RIGHT",row,"RIGHT",0,0)
         list[i]=row
@@ -1702,7 +1706,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local carried=record and record.quest.journeyCarriedStartItem
                     local source=carried and " | Starts from your bags" or item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""
                     row.detail:SetText(stage..source..reason..xp)
-                    row.preview:Hide();row.browse:SetShown(i==1)
+                    row.preview:Hide();row.browse:SetShown(record~=nil)
                     if item.actionable then row.chart=shownRankedMap(selected,item) end
                     if id(row.chart) then
                         row.mapOwner,row.mapCharacter=AT.char,characterKey()

@@ -1730,6 +1730,18 @@ do
  local r=assert(target())
  assert(r.map:IsShown() and r.chart==LOCH and not r.detail:GetText():find("XP",1,true)
         and not j.areaPicker.areaProgress:IsShown() and not j.areaPicker.planHere:IsShown())
+ ;(function()
+ local hide=w.hideHeld
+ button(r.browse)
+ assert(w.mode=="zones" and w.renderedPlaceID=="zone:"..LOCH and w.selectedQuest==QID,
+        "ranked quest-row Browse discarded the specific quest and opened only the area")
+ assert(w.hideHeld==hide and pin==navMarker and writes==0)
+ for _,qrow in ipairs(w.quests) do
+  if hide and qrow:IsShown() and qrow.record and qrow.record.held then assert(qrow.record.id==QID) end
+ end
+ end)()
+ button(w.batchTab)
+ r=assert(target())
  openToMap=nil;button(r.map);assert(openToMap==LOCH)
  openToMap=nil
  point=false;button(r.map)
@@ -1743,7 +1755,7 @@ do
  assert(plan and plan.map==LOCH and #plan.ids==1 and plan.ids[1]==QID and j.nextQuest==QID)
  button(j.bestAreas);assert(not target() and not j.areaPicker.areaProgress:IsShown())
  assert(pin==navMarker and writes==0 and not openToMap)
- print("PASS verified held gray work has a passive remote preview below cap without new pickups, XP ranking, or navigation mutation")
+ print("PASS verified gray preview, direct exact quest detail with In Quest Log filter preserved, passive map, and explicit arrival only")
 end
 
 
