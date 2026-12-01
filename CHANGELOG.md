@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.809 - 2026-12-01
+
+- Add a verified Alliance turn-in route to Remy Two Times in Elwynn Forest.
+- Restore three missing quest-source links for Gravelsnout Surveyors and Rage Scar yetis without changing drop rates.
+
 ## 1.5.808 - 2026-12-01
 
 - Add two verified Horde turn-in routes to Cook Torka in Durotar.
