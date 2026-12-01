@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.646 - 2026-12-01
+
+- Elwynn quest #18 (Brotherhood of Thieves): the verified walk from Deputy Willem to the tested bandana objective is about 31 yards shorter (191 to 160), on both maps. The turn-in route remains available.
+
 ## 1.5.645 - 2026-12-01
 
 - Journey keeps verified active objectives in view when a full or unreadable quest log blocks a local pickup. The local offer takes priority again when a slot opens.
