@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.704 - 2026-12-01
+
+- Restore six Tirisfal Scarlet Crusade objective routes and two exact returns to Zygand; correct four wrong destinations.
+- Hide unavailable Journey map buttons when only uncharted materials remain, without dropping the active quest.
+- Add nine missing native portraits and macro targets for Blackrock Menace and War Banners.
+
 ## 1.5.703 - 2026-12-01
 
 - Restore 15 missing Jarl Needs Eyes objective routes and two returns in Dustwallow Marsh.

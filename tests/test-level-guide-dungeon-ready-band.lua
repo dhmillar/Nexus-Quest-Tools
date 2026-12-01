@@ -930,6 +930,7 @@ assert(not find() and not ui.selectedQuest and pin==keptPin and writes==0)
 print("PASS exact #84330 moves from Stratholme to the verified Eastern Plaguelands turn-in without changing navigation")
 
 
+do
 -- Native progress for one dungeon ingredient does not stand in for all materials.
 AT.ToggleLevelGuide();AT.char={}
 local ID,STRAT,HILL=97179,51102,1424
@@ -972,6 +973,28 @@ click(row)
 assert(ui.mapButton:IsShown() and ui.mapButton.map==STRAT and not row.waypoint:IsShown())
 assert(ui.objectives.rows[1].text:GetText():find("Collect Stratholme Holy Water",1,true))
 click(ui.mapButton);assert(openToMap==STRAT and pin==keptPin and native==OPENED and writes==0)
+openToMap=nil
+local journey=ui.batchView
+map=STRAT;event("ZONE_CHANGED_NEW_AREA");click(ui.batchTab)
+if journey.dungeon.caption:GetText()=="Dungeons: off" then click(journey.dungeon) end
+click(journey.start)
+local plan=assert(AT.char.levelGuideBatchPilotRecords[guid])
+local function planRow()
+ for _,r in ipairs(journey.rows) do if r:IsShown() and r.info and r.info.id==ID then return r end end
+end
+assert(journey.nextQuest==ID and journey.mapNext:IsShown())
+water.numFulfilled,water.finished,water.text=5,true,waterLabel..": 5/5"
+event("QUEST_LOG_UPDATE")
+local activeStep=assert(planRow())
+assert(journey.nextQuest==ID and activeStep.info.status=="objectives"
+    and not journey.mapNext:IsShown() and not activeStep.map:IsShown()
+    and AT.char.levelGuideBatchPilotRecords[guid]==plan,
+ "Journey offers a dead map after the only verified dungeon objective is complete")
+water.numFulfilled,water.finished,water.text=4,false,waterLabel..": 4/5"
+event("QUEST_LOG_UPDATE")
+assert(journey.mapNext:IsShown() and AT.char.levelGuideBatchPilotRecords[guid]==plan)
+map=HILL;event("ZONE_CHANGED_NEW_AREA");click(ui.tabs.dungeons)
+assert(ui.selectedQuest==ID and ui.mapButton:IsShown())
 water.numFulfilled,water.finished,water.text=5,true,waterLabel..": 5/5"
 openToMap=nil
 click(ui.mapButton);assert(openToMap==nil,"stale shown button incorrectly reopened Stratholme")
@@ -1001,6 +1024,10 @@ row=assert(find(ID));click(row)
 assert(row.record.status=="Turn in" and ui.objectives.rows[1].text:GetText():find("Ott",1,true))
 assert(ui.mapButton:IsShown() and ui.mapButton.map==HILL);click(ui.mapButton)
 assert(openToMap==HILL and pin==keptPin and native==OPENED and writes==0)
+openToMap=nil;click(ui.batchTab)
+assert(journey.nextQuest==ID and journey.nextStatus=="turn_in" and journey.mapNext:IsShown())
+click(journey.mapNext);assert(openToMap==HILL and AT.char.levelGuideBatchPilotRecords[guid]==plan)
+click(ui.tabs.dungeons)
 held={};event("QUEST_TURNED_IN",ID)
 assert(not find(ID) and not ui.selectedQuest and pin==keptPin and writes==0)
 UnitFactionGroup=function()return "Alliance" end
@@ -1008,6 +1035,8 @@ GetLocale,C_Item=oldLocale,oldItems
 assert(not AT.ForeverDungeonsForQuest(7642),"Alliance counterpart not established")
 print("PASS exact #97179 requires independently verified unfinished holy water for Stratholme; stale/missing/duplicate blocked; ready to Ott in Hillsbrad")
 
+
+end
 
 -- Exact Horde Scholomance return: the spawned recipient is not the outdoor starter.
 AT.ToggleLevelGuide();AT.char={}

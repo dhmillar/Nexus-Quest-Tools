@@ -9121,6 +9121,7 @@ AT.QuestMobData={ creatures={
     [99411]={277154},
     [99435]={12580},
 },dropMobs={
+    [3337]={1034,1035,1057,1037,271346,271348,271351}, -- preserve prior Dragonmaw and exact native 71139 banner sources
     [5220]={2152,14428,14429}, -- native 71139 Gnarlpine Fang item associations
     -- Native quests explicitly name these actors and both exact 71139 templates list the objective item.
     [220213]={221740},
@@ -10858,7 +10859,7 @@ AT.ObservedQuestCorpseSources={
  [96088]={[272026]={5709},[272027]={247234},[272028]={261809}},
  [18]={[752]={38}},
  [19]={[1260]={486}},
- [20]={[3014]={437,440,485}},
+ [20]={[3014]={437,440,485,435,436,615,4064,4463}}, -- exact native 71139 Battleworn Axe sources
  [33]={[750]={69,299}},
  [34]={[3631]={345}},
  [46]={[780]={46,732}},

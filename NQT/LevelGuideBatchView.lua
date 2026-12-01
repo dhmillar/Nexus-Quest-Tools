@@ -1798,8 +1798,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         currentAction:SetText(nextDetail or "")
         local showTrack=nextState=="available" or nextState=="active"
         frame.trackNext:SetShown(showTrack)
+        local stepMapAvailable={}
+        local function hasStepMap(q,status)
+            if status~="objectives" or not q or read(AT.IsLevelGuideMixedDungeonQuest,q.id)~=true then return true end
+            if stepMapAvailable[q]==nil then
+                stepMapAvailable[q]=id(read(AT.GetLevelGuideRankedStepMap,q,status,nil,w.result))
+            end
+            return stepMapAvailable[q]
+        end
         local nextFromBag=frame.nextStatus=="pick_up" and frame.nextRecord and frame.nextRecord.journeyCarriedStartItem
-        frame.mapNext:SetShown(not showTrack and frame.nextRecord~=nil and not nextFromBag and journeyHasDungeonWork(frame.nextRecord,frame.nextStatus))
+        frame.mapNext:SetShown(not showTrack and frame.nextRecord~=nil and not nextFromBag
+            and journeyHasDungeonWork(frame.nextRecord,frame.nextStatus) and hasStepMap(frame.nextRecord,frame.nextStatus))
         frame.browseCurrent:SetShown(nextQuest==nil and not readyChoices and not frame.nextAreaCandidate and id(map))
         frame.trackNext.caption:SetText(nextState=="active" and "Focused" or "Track next")
         hint:SetText(not m and "Journey is unavailable." or notice
@@ -1868,7 +1877,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local trackState=snap and snap.active and not choice and r.actionable and q and hasWork and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
                 row.track:SetShown(trackState=="available" or trackState=="active")
                 row.track.caption:SetText(trackState=="active" and "Focused" or "Track")
-                row.map:SetShown(choice~=nil or q~=nil and hasWork and r.status~="failed" and not q.journeyCarriedStartItem and r.status~="turned_in" and r.status~="skipped" and
+                row.map:SetShown(choice~=nil or q~=nil and hasWork and hasStepMap(q,r.status) and r.status~="failed" and not q.journeyCarriedStartItem and r.status~="turned_in" and r.status~="skipped" and
                     (id(q.journeyMap) or id(q.journeyOfferMap) or q.giver and id(q.giver.map)))
                 row.skip:SetShown(not choice and current~=nil and snap and snap.active and r.status~="turned_in")
                 row.skip.caption:SetText(r.status=="skipped" and "Undo skip" or "Skip")

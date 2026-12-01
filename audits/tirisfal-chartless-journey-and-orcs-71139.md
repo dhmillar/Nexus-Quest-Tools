@@ -1,0 +1,4 @@
+# Tirisfal, chartless Journey steps, and native orc portraits
+Native #370 has six newly restored objective paths, four repaired goal substitutions, and two newly restored exact Horde returns. Both map views, working references and user pins remain unchanged. Unproven endpoints and surface exits were not filled.
+A saved Collection of Goods Journey now keeps the active quest when holy water is complete and alternate materials have no verified map destination. Hero and row Map controls disappear, an unfinished exact dungeon leg restores the map, and verified Ott ready handoff remains viewable without changing the saved plan or pin.
+Nine native 71139 actor records corroborate exact Blackrock Menace and War Banners objective items. Existing models and original sources remain intact. No drop chance or position was inferred.
