@@ -4802,7 +4802,7 @@ do
     -- Paired releases predate one or both independently fixture-pinned mappings.
     -- Let them reach the named HUD regression without relaxing this exact census.
     local expectedDelta=0
-    for _,q in ipairs({84551,2952}) do
+    for _,q in ipairs({84551,2952,2947}) do
         local memberships=AT.ForeverDungeonsForQuest(q)
         if memberships then assert(#memberships==1);expectedDelta=expectedDelta+1 end
     end
@@ -5227,4 +5227,46 @@ do
     AT.ObservedQuestTurnIns,AT.NQTDB,AT.GetRankQuestNPCMacro=oldPack,oldDB,oldBuilder
     AT.RefreshQuestHUD()
     print("PASS six witnessed turn-in object labels preserve existing routes and native pins, never show NPC targets")
+end
+
+do
+    local old,orig,locale=entries[5],C_QuestLog.GetQuestObjectives,GetLocale
+    local keys={"GetQuestLootObjectName","GetQuestDropMobNames","NQTDB","ClassicQuestDropReferences","ObservedQuestDrops"}
+    local saved,s={},{}
+    for _,f in ipairs({"QuestMobData","ClassicQuestMobReferences","ClassicQuestDropReferences","EverlootDrops","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    GetLocale=function()return "enUS" end
+    for _,f in ipairs({
+        {947,"Cave Mushrooms",5270,381215,1,"Death Cap",11713,"Death Cap"},
+        {982,"Deep Ocean, Vast Sea",12191,381026,1,"Silver Dawning's Lockbox",175165,"Silver Dawning's Lockbox"},
+        {982,"Deep Ocean, Vast Sea",12192,381027,1,"Mist Veil's Lockbox",175166,"Mist Veil's Lockbox"},
+        {5213,"The Active Agent",13176,382804,1,"Scourge Data",176249,"Scourge Data"},
+        {6123,"Gathering the Cure",15851,383542,12,"Lunar Fungus",177750,"Lunar Fungal Bloom"},
+        {96403,"Important Heirlooms",274289,473157,8,"Dwarven Heirloom",nil,"Dwarven Heirloom"},
+    }) do
+        local q,title,item,oid,need,caption,object,name=unpack(f,1,8)
+        local prior=dest[q]
+        entries[5],dest[q]={questID=q,title=title},1
+        local o={type="item",itemID=item,objectiveID=oid,numRequired=need,text=caption..": 0/"..need,finished=false}
+        C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+        AT.RefreshQuestHUD()
+        local search
+        for _,o in ipairs(objs)do if o.kind=="EditBox" then search=o;break end end
+        assert(search):SetText(tostring(q))
+        local row=assert(find(title),"object pickup quest absent "..q)
+        local expected=caption==name and "Loot object" or "Loot: "..name
+        assert(row.objectives[1].text:find(expected,1,true),"missing pinned object pickup "..q..":"..item)
+        assert(not row.objectives[1].text:find("%%") and (not row.objectiveMobHits[1] or not row.objectiveMobHits[1].shown))
+        local text,objectID=s.GetQuestLootObjectName(q,item)
+        assert(text==name and objectID==object,"identical heirloom variants have no unique ID")
+        assert(not s.GetQuestLootObjectName(q,item+100))
+        o.finished=true;AT.RefreshQuestHUD()
+        assert(not row.objectives[1].text:find(expected,1,true))
+        search.scripts.OnEscapePressed(search)
+        dest[q]=prior
+    end
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale=old,orig,locale
+    AT.RefreshQuestHUD()
+    print("PASS six exact witnessed object pickup hints, no corpse target or percentage and completion guards")
 end

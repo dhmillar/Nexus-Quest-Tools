@@ -444,3 +444,43 @@ assert(pin==keep and native==OPENED and writes==0 and not game.art.destination)
 held={};update("QUEST_TURNED_IN",SPARK)
 assert(not found() and not game.selectedQuest and pin==keep and writes==0)
 print("PASS exact native-ready #2952 in Gnomeregan names the verified machine without offer, route or pin mutation")
+
+-- This Alliance ring is a Gnomeregan chain step; on native ready its
+-- verified turn-in is Talvash in Ironforge, not the dungeon machine.
+AT.ToggleLevelGuide();AT.char={}
+local RING,GNOME_MAP=2947,51090 -- synthetic native chart token for this fixture
+guid,map,level="Player-123-6651",1455,34
+maps[1455]={name="Ironforge",mapType=3}
+maps[GNOME_MAP]={name="Gnomeregan",mapType=4,parentMapID=1426}
+C_Map.GetMapChildrenInfo=function(i,k)if i==1415 and k==4 then return {{name="Gnomeregan",mapID=GNOME_MAP}} end end
+C_QuestLog.GetQuestUiMapID=function()return nil end
+C_QuestLog.IsQuestFlaggedCompleted=function(q)return q==2945 end
+local verified=assert(AT.ForeverSupplementalTurnInReferences[RING][1])
+assert(verified[1]==1455 and verified[5]==6826 and verified[6]==1 and verified[7]=="Talvash del Kissel")
+held={{questID=RING,title="Return of the Ring",level=34,isComplete=1}}
+objectives[RING]={{type="item",itemID=9362,numRequired=1,numFulfilled=1,finished=true,text="Brilliant Gold Ring: 1/1"}}
+offers={[1455]={{questID=RING,mapID=1455,x=verified[2],y=verified[3],isQuestStart=false,inProgress=false}}}
+local currentPin={uiMapID=1455,position={GetXY=function()return .53,.55 end}}
+pin,native=currentPin,OPENED
+AT.ToggleLevelGuide();flush()
+local ringWindow=assert(env.NQTLevelGuide)
+local function press(b) assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush() end
+local function update(e,q) assert(ringWindow.events[e]);ringWindow.scripts.OnEvent(ringWindow,e,q);flush() end
+press(ringWindow.tabs.dungeons)
+if ringWindow.inQuestLog:GetChecked() then ringWindow.inQuestLog:SetChecked(false);press(ringWindow.inQuestLog) end
+ringWindow.search:SetText("Gnomeregan")
+local gnome
+for _,r in ipairs(ringWindow.areas) do if r:IsShown() and r.place and r.place.name=="Gnomeregan" then gnome=r;break end end
+press(gnome)
+local function findRing()
+ for _,r in ipairs(ringWindow.quests)do if r:IsShown() and r.record and r.record.id==RING then return r end end
+end
+local r=assert(findRing(),"the exact native-ready Alliance ring has no Gnomeregan walkthrough")
+press(r)
+assert(r.record.status=="Turn in" and ringWindow.objectives.rows[1].text:GetText():find("Talvash del Kissel",1,true))
+assert(ringWindow.mapButton:IsShown() and ringWindow.mapButton.map==1455)
+press(ringWindow.mapButton)
+assert(openToMap==1455 and pin==currentPin and native==OPENED and writes==0)
+held={};update("QUEST_TURNED_IN",RING)
+assert(not findRing() and not ringWindow.selectedQuest and pin==currentPin and writes==0)
+print("PASS exact Alliance Gnomeregan ring card points to Talvash in Ironforge, native completion retires it, no pin or tracking changes")

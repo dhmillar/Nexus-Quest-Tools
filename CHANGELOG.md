@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.666 - 2026-12-01
+
+- Draw routes to three verified Vile Fin shoreline sites for the third Hides for the Forsaken objective and back to Shelene. No route is invented for other sites.
+- Show the exact Alliance Return of the Ring in the Gnomeregan walkthrough, with the verified turn-in in Ironforge.
+- Show verified object sources on six previously bare Rank Quest objective lines, including lockboxes, Death Cap and Lunar Fungal Bloom.
+
 ## 1.5.665 - 2026-12-01
 
 - Draw the missing Duskbat Wing and Darkhound Hide routes for Hides for the Forsaken from two verified Shelene approaches, in addition to the exact turn-in.
