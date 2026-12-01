@@ -11226,7 +11226,7 @@ AT.ObservedQuestCorpseSources={
  [96222]={[6077]={5402}},
  [91317]={[270435]={259431}},
  [91743]={[247839]={6,80,257}},
- [91751]={[247877]={1922}},
+ [91751]={[247877]={1922,118}},
  -- Exact 71139 seal objectives; three distinct observed Forever sources.
  -- https://db.icy-veins.com/wow-forever/items/246725
  -- https://www.wowhead.com/forever/npc=246991/magister-hawkhelm

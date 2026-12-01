@@ -123,6 +123,20 @@ local function nearbyObservedVendor(qid,item)
 end
 local missingVendorComponents
 function AT.GetQuestLootPreparationHint(qid,item,objective)
+    -- Forever #91751 explicitly asks for Elwynn wolf skinning; don't imply a loot window alone completes it.
+    if english() and qid==91751 and item==247877 and public(objective,"table")
+        and public(objective.type,"string") and objective.type=="item"
+        and public(objective.finished,"boolean") and not objective.finished then
+        for _,key in ipairs({"objectiveID","objectiveId"}) do
+            local id=objective[key]
+            if not public(id,"nil") and (not pos(id) or id~=463372) then return end
+        end
+        for _,key in ipairs({"itemID","itemId","objectID","objectId"}) do
+            local id=objective[key]
+            if not public(id,"nil") and (not pos(id) or id~=247877) then return end
+        end
+        return "Skin wolves after looting"
+    end
     -- 71139: parchment #9323 / spell #11548 summons Shadra; it does not award venom.
     if english() and qid==2937 and item==9324 and public(objective,"table")
         and public(objective.type,"string") and objective.type=="item"

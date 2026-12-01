@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.769 - 2026-12-01
+
+- Refresh Journey when returning from Browse after crossing a zone, even before the game delivers its zone event.
+- Restore five Horde objective routes in the Hinterlands for Cannibalistic Cousins and Stalking the Stalkers.
+- Add the Prowler portrait and a skinning hint for Rough Wolf Pelts.
+
 ## 1.5.768 - 2026-12-01
 
 - Restore five verified Hinterlands walking directions for manual map pins.

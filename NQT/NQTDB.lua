@@ -14202,3 +14202,35 @@ do
  end
  register()
 end
+
+-- Five independently replayed Horde objective gaps for #7844 and #7828.
+-- Reuse the already measured immutable path data, not the manual pin scope.
+do
+ local d=db.HordeNativeSurveyLegs and db.HordeNativeSurveyLegs[1425]
+ if d and d.build=="71139" and d.world==0 and d.side==2 then
+  local exact={
+   {332.7,-4100.2,239.4,-4254.5},
+   {92,-4466.2,199.2,-4320.9},
+   {199.2,-4320.9,92,-4466.2},
+   {287.8,-3726.4,262.1,-3906.2},
+   {206.9,-3584.2,355.1,-3478},
+  }
+  local original,additional=d.legs,{}
+  for _,leg in ipairs(original) do
+   if leg.forwardOnly and leg.pinOnly and not leg.questOnly and leg.maps and leg.maps[1]==1425 and leg.maps[2]==1425 then
+    local a,b=leg[1],leg[2]
+    for _,v in ipairs(exact) do
+     if a[4]==v[1] and a[5]==v[2] and b[4]==v[3] and b[5]==v[4] then
+      additional[#additional+1]={a,b,leg[3],leg[4],maps=leg.maps,forwardOnly=true,questOnly=true}
+      break
+     end
+    end
+   end
+  end
+  if #additional==#exact then
+   d.legs={}
+   for i,leg in ipairs(original) do d.legs[i]=leg end
+   for _,leg in ipairs(additional) do d.legs[#d.legs+1]=leg end
+  end
+ end
+end

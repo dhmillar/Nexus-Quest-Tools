@@ -1490,6 +1490,32 @@ assert(j.areaPicker.planHere:IsShown() and not AT.char.levelGuideBatchPilotRecor
 button(j.areaPicker.planHere)
 assert(saved().map==FAR and row(NEXT) and pin==navMarker and writes==0)
 print("PASS cold mid-level Journey finds verified already-held next area, checks stale offers, and waits for explicit arrival planning")
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ guid,map,level="Player-123-7520",FAR,40
+ held,nativeLog={real(NEXT,false),real(OLD_LOCH,false)},2
+ available=23
+ open();flush()
+ assert(j.nextQuest==NEXT, "starting chart should show held Riverglades objective")
+ button(w.tabs.zones)
+ map=1432
+ button(w.batchTab)
+ assert(j.nextQuest==OLD_LOCH, "returning to Journey from Browse used the departed chart before the native zone event")
+ button(w.tabs.zones)
+ local before=mapQueries
+ button(w.batchTab)
+ assert(j.nextQuest==OLD_LOCH and mapQueries==before, "same verified chart unnecessarily recensus on Journey tab")
+ button(w.tabs.zones)
+ local oldMap=C_Map.GetBestMapForUnit
+ C_Map.GetBestMapForUnit=function() return nil end
+ button(w.batchTab)
+ assert(not j.nextQuest and not getLine():find("Here now:",1,true), "cold native map left a stale local Journey action")
+ C_Map.GetBestMapForUnit=oldMap
+ button(w.tabs.zones);button(w.batchTab)
+ assert(j.nextQuest==OLD_LOCH)
+ assert(pin==navMarker and writes==0 and not AT.char.levelGuideBatchPilotRecords)
+end)()
+
 
 -- A genuine offer in Elwynn cannot suppress a verified held objective
 -- elsewhere if one full quest-log slot makes the offer unusable.

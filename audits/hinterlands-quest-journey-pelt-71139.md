@@ -1,0 +1,3 @@
+# Hinterlands active objectives, live Journey chart, and wolf pelt method
+Five independently verified Horde exact active objective walks, two Cannibalistic Cousins and three Stalking the Stalkers, on both route surfaces. Nineteen adjacent tracked alternatives and both factions' native manual-pin route traces are unchanged. Guide resumes with normalized verified current chart, avoids a census on the same chart and cannot navigate based on cold/stale local text.
+Rough Wolf Pelt 247877 adds exact Prowler 118 and model 11415 with authored Skin wolves after looting cue. Existing Gray Wolf and counter remain, and all real solo/party/off rate labels are unchanged. No automated skinning or new drop chance.
