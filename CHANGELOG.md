@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.741 - 2026-12-01
+
+- Align the Browse detail and summary with the verified outdoor dungeon-quest reward in Best Areas.
+- Restore six verified cross-zone walking directions between Tanaris and Thousand Needles.
+- Add the missing Dunemaul Enforcer portrait and target to the Dunemaul Dues bangle objective.
+
 ## 1.5.740 - 2026-12-01
 
 - Count the verified outdoor dungeon-quest hand-in reward once when you outlevel either dungeon recommendation.

@@ -3740,6 +3740,23 @@ render=function()
         local all=currentQuestView(p,w.mode,w.hideHeld)
         local recipient=browseChoice and browseChoice.place==p.id and rankedRecipientDetail(result,browseChoice)
         if recipient then
+            local payout
+            if browseChoice.recipientActor and not recipient.fits and result.level<60 then
+                payout=safe(AT.GetLevelGuideSharedReadyRecipient,result,browseChoice.recipientChart,recipient.id)
+            end
+            if payout and positive(payout.exactXP) and payout.exactXP==recipient.exactXP then
+                -- Credit this exact outdoor hand-in in Browse only. The
+                -- underlying dungeon record and its band stay unchanged.
+                local cached=w.exteriorAwardBrowse
+                if not cached or cached.source~=recipient then
+                    local outdoorReward={}
+                    for k,v in pairs(recipient) do outdoorReward[k]=v end
+                    outdoorReward.fits=true
+                    cached={source=recipient,row=outdoorReward}
+                    w.exteriorAwardBrowse=cached
+                end
+                recipient=cached.row
+            end
             local listed
             for _,q in ipairs(all) do if q.id==recipient.id then listed=true;break end end
             if not listed then all[#all+1]=recipient end

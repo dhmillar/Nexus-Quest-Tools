@@ -8432,3 +8432,50 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Hinterlands quill source and earlier targets: "..item)
 end
+
+for _,p in ipairs({
+    {97530,278186,476052,1,"Dunemaul Dues","Brilliantly Polished Bangle",{{"Dunemaul Enforcer",5472,11544}},{"Dunemaul Brute","Dunemaul Ogre"}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native Tanaris bangle source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local shownRate=row.objectives[1].text:match("%((%d+)%%%)")
+    assert(shownRate==nil,"retain the stock bangle rate display")
+    local names=table.concat(s.GetQuestDropMobNames(item,q) or {},";")
+    for _,name in ipairs(priorNames)do assert(names:find(name,1,true),"preserve previously available target") end
+    assert(not names:find("Dunemaul Ogre Mage",1,true) and not names:find("Dunemaul Warlock",1,true),"unresolved Tanaris links stay withheld")
+    local outside=table.concat(s.GetQuestDropMobNames(item,5863) or {},";")
+    assert(not outside:find("Dunemaul Enforcer",1,true),"do not leak this item-specific source into the nearby kill quest")
+    o.finished=true;AT.RefreshQuestHUD()
+    assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Tanaris bangle source and earlier targets: "..item)
+end

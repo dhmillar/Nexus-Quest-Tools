@@ -1,0 +1,4 @@
+# Outdoor Browse reward, Tanaris and Needles seam, and Dunemaul bangle
+Actual Browse now agrees with verified Best Areas XP at L31/L33 for native nontrivial, exact held #1740 ready payout, only on matching actor/chart. Cold native award does not leave stale verified credit; verified Map remains, and cap shows no old XP. No writes.
+Six new signed native pins (five Tanaris to Thousand Needles, one reverse), both factions and both world chart views plus minimap. Thirty old routes unchanged, twelve uncertain held; separate Tanaris/Un’Goro unsafe rim screenings remain untouched.
+Dunemaul Dues #97530 exact Brilliantly Polished Bangle #278186 / objective #476052 gains native Dunemaul Enforcer #5472 model #11544, supported independently by native #5863 locality. Existing targets remain. No observed rate, guess or cross-quest link.

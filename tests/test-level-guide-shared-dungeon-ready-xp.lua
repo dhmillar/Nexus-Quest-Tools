@@ -342,6 +342,28 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
    local ready,numberSeen,credit,_,recipient=buckets()
    assert(ready==1 and numberSeen==1 and credit==xp and recipient,
     "verified #1740 one-time exterior cash-in missed at level "..over)
+   click(recipient.preview);click(assert(ranked()).browse)
+   assert(w.selectedQuest==q and w.rewardSummary.availableXP==xp and w.rewardSummary.verifiedXP==xp
+    and w.heroXP:GetText():find(tostring(xp).." XP",1,true),
+    "outdoor Browse forecast omitted the exact Best Areas award at level "..over)
+   local shownRow
+   for _,row in ipairs(w.quests) do
+    if row:IsShown() and row.record and row.record.id==q then shownRow=row;break end
+   end
+   assert(shownRow and shownRow.detail:GetText():find(tostring(xp).." XP",1,true)
+    and not shownRow.detail:GetText():find("Outside leveling band",1,true))
+   if over==33 then
+    rewards[q]=nil;event("QUEST_LOG_UPDATE",q)
+    assert(w.selectedQuest==q and w.rewardSummary.verifiedXP==0 and w.mapButton:IsShown())
+    rewards[q]=xp;event("QUEST_LOG_UPDATE",q)
+    assert(w.selectedQuest==q and w.rewardSummary.verifiedXP==xp and w.mapButton:IsShown())
+    level=60;gray[q]=true;event("PLAYER_LEVEL_UP",level)
+    assert(w.selectedQuest==q and w.rewardSummary.availableXP==0 and w.mapButton:IsShown()
+     and not w.heroXP:GetText():find(tostring(xp).." XP",1,true),
+     "capped exact hand-in must stay browseable but never project the prior award")
+    level=over;gray[q]=false;event("PLAYER_LEVEL_UP",level)
+   end
+   click(w.batchTab);go("All areas")
   end
   rewards[q]=nil;event("QUEST_LOG_UPDATE",q)
   assert(not select(5,buckets()),"missing native award cannot create above-band estimated XP")
