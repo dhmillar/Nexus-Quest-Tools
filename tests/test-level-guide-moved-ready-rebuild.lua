@@ -711,6 +711,29 @@ local target,actor=AT.GetLevelGuideReadyHandoff(remoteQuest,1425,w.result)
 assert(target==1453 and actor=="Brohann Caskbelly","fixture requires independently confirmed remote ready recipient")
 assert(f.nextQuest==LOCALWORK and f.nextStatus=="objectives",
  "an already-ready Stormwind delivery displaced real Hinterlands work in a fresh Journey")
+do
+ local o=objectives[LOCALWORK][1]
+ local function liveRow()
+  local data,live=AT.GetLevelGuideObjectiveRows(LOCALWORK)
+  return data[1],live
+ end
+ local first,live=liveRow()
+ assert(live and first.text=="Vilebranch Totem: 11/12" and first.item==279225,"real held progress replaced by blank/zero")
+ assert(guideLine(-79):find("Vilebranch Totem: 11/12",1,true) and f.detailBody:GetText():find("11/12",1,true))
+ o.numFulfilled=9;event("QUEST_LOG_UPDATE",LOCALWORK)
+ assert(guideLine(-79):find("9/12",1,true) and f.detailBody:GetText():find("9/12",1,true))
+ o.text="Localized client wording";event("QUEST_LOG_UPDATE",LOCALWORK)
+ assert(f.detailBody:GetText():find(o.text,1,true) and not f.detailBody:GetText():find("9/12",1,true))
+ o.text=nil
+ for _,case in ipairs({{"objectID",555},{"itemID",555},{"numRequired",11},{"numFulfilled",-1},{"numFulfilled",1.5},{"finished",true}}) do
+  local key,val=unpack(case);local old=o[key];o[key]=val
+  assert(not select(2,liveRow()),"invalid counter or mismatched ID was promoted to live progress: "..key)
+  o[key]=old
+ end
+ o.numFulfilled=11;event("QUEST_LOG_UPDATE",LOCALWORK)
+ assert(nativeWrites==0 and waypointWrites==0 and not plan())
+end
+print("PASS live textless item progress, exact ID/goal/phase gates, native wording priority and passive recount")
 local ordinaryCensus=mapQueries
 event("QUEST_LOG_UPDATE",REMOTE)
 assert(mapQueries-ordinaryCensus==queries,"remote eligibility must reuse the normal map census")

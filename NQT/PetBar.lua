@@ -231,9 +231,58 @@ local function petPlate()
         end
     end
 end
+-- Restrict to known friendly-target cleanses, never offensive purges or self cleanses.
+local spells={{527,"Magic"},{988,"Magic"},{528,"Disease"},{552,"Disease"},
+    {1152,"Poison","Disease"},{4987,"Magic","Poison","Disease"},{475,"Curse"},
+    {2782,"Curse"},{8946,"Poison"},{2893,"Poison"},{526,"Poison"},{2870,"Disease"}}
+local known,ownMend
+local function learned(id)
+    return safe(IsPlayerSpell,id)==true or safe(IsSpellKnown,id)==true or safe(C_SpellBook and C_SpellBook.IsSpellKnown,id,Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player)==true
+end
+local mendTypes={Poison=true,Magic=true,Disease=true,Curse=true}
+local function public(v) return not issecretvalue or not issecretvalue(v) end
+local function getIcon(unit)
+    if not known then
+        known={}
+        ownMend=learned(136) and (learned(19572) or learned(19573))
+        for _,s in ipairs(spells) do
+            if learned(s[1]) then
+                for i=2,#s do known[s[i]]=true end
+            end
+        end
+    end
+    local chanceOnly=unit=="pet" and ownMend
+    if not next(known) and not chanceOnly then return end
+    for i=1,40 do
+        local icon,kind
+        if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+            local a=C_UnitAuras.GetAuraDataByIndex(unit,i,chanceOnly and "HARMFUL" or "HARMFUL|RAID")
+            if not public(a) or not a then return end
+            icon,kind=a.icon,a.dispelName
+        elseif UnitDebuff then
+            local n,b,c,d,e=UnitDebuff(unit,i,not chanceOnly and "RAID" or nil)
+            if not public(n) or not n then return end
+            if public(d) and type(d)=="string" then icon,kind=b,d else icon,kind=c,e end
+        else return end
+        if public(kind) and type(kind)=="string" and (known[kind] or chanceOnly and mendTypes[kind]) and public(icon) and
+            (type(icon)=="number" and icon>0 or type(icon)=="string" and icon~="") then return icon end
+    end
+end
+local function paintDispel(display,unit)
+    if not display then return end
+    local icon=unit and safe(getIcon,unit)
+    if not icon then if display.dispel then display.dispel:Hide() end;return end
+    if not display.dispel then
+        display.dispel=display:CreateTexture(nil,"OVERLAY")
+        display.dispel:SetPoint("BOTTOM",display.petName,"TOP",0,2)
+    end
+    local size=math.min(24,math.max(14,(display.petHeight or 8)+9))
+    display.dispel:SetSize(size,size);display.dispel:SetTexture(icon);display.dispel:Show()
+end
 local function detach()
     restorePetLabels()
     if not bar then return end
+    paintDispel(bar,nil)
     if bar.xp then bar.xp:Hide() end
     bar:Hide()
     if anchoredPlate then
@@ -547,6 +596,7 @@ local function dropNamed(plate)
     if not entry then return end
     namedBars[plate]=nil
     releaseNamedArts(entry)
+    paintDispel(entry.display,nil)
     entry.display:Hide()
     entry.display:ClearAllPoints()
 end
@@ -575,7 +625,7 @@ local function updateNamed(token,plate)
         end
     else e.screen=true end
     if not paintHealth(d,token,read(UnitHealth,token,"number"),read(UnitHealthMax,token,"number")) then releaseNamedArts(e);d:Hide();return end
-    if e.name~=name then d.petName:SetText(name);e.name=name end
+    if e.name~=name then d.petName:SetText(name);e.name=name;paintDispel(d,token) end
     replaceNamedArt(e)
     d:Show()
 end
@@ -636,7 +686,19 @@ local function scheduleBootstrap()
 end
 local function petEvent(_,event,unit)
     if writing then return end
-    if event=="CVAR_UPDATE" then
+    if event=="UNIT_AURA" then
+        if not public(unit) or type(unit)~="string" then return end
+        if anchoredPlate and (unit=="pet" or unit==anchoredToken) then paintDispel(bar,"pet") end
+        for _,e in pairs(namedBars) do
+            if unit==e.token or safe(UnitIsUnit,unit,e.token) then paintDispel(e.display,e.token) end
+        end
+        return
+    elseif event=="SPELLS_CHANGED" or event=="PLAYER_TALENT_UPDATE" or event=="ACTIVE_TALENT_GROUP_CHANGED" then
+        known=nil
+        if anchoredPlate then paintDispel(bar,"pet") end
+        for _,e in pairs(namedBars) do paintDispel(e.display,e.token) end
+        return
+    elseif event=="CVAR_UPDATE" then
         if type(unit)=="string" and (not issecretvalue or not issecretvalue(unit)) then
             local key=unit:lower()
             if not cvarRetried and (key==modernPetCVar:lower() or key==legacyPetCVar:lower()) and getPetCVar(unit)=="0" then
@@ -723,6 +785,10 @@ function AT.RefreshPetBar()
         return
     end
     if not listening then
+        events:RegisterEvent("UNIT_AURA")
+        events:RegisterEvent("SPELLS_CHANGED")
+        pcall(events.RegisterEvent,events,"PLAYER_TALENT_UPDATE")
+        pcall(events.RegisterEvent,events,"ACTIVE_TALENT_GROUP_CHANGED")
         events:RegisterEvent("PLAYER_ENTERING_WORLD")
         events:RegisterEvent("PLAYER_LOGOUT")
         events:RegisterEvent("CVAR_UPDATE")
@@ -756,6 +822,7 @@ function AT.RefreshPetBar()
         return
     end
     bar.petName:SetText(read(UnitName,"pet","string") or "")
+    paintDispel(bar,"pet")
     hideStockArt(plate,token or "pet")
     renderStatus=nil
     bar:Show()

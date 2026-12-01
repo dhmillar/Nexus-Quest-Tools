@@ -1,5 +1,12 @@
 # Changelog
 
+
+## 1.5.636 - 2026-12-01
+
+- Level Guide: ranked Top Zones, a dedicated Dungeon quest planner with pickup walkthroughs, and live progress for exact item objectives missing native text.
+- Own and configured friendly Pet Bars show debuffs the viewing character can dispel; no actions are cast automatically.
+- Added verified scripted-objective handling and regression coverage for eleven cross-zone quest legs.
+
 ## 1.5.635 - 2026-12-01
 
 - Hunters can set a movable, scalable low-ammo icon with its own threshold and right-click dismissal.

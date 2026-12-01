@@ -72,7 +72,7 @@ function UnitHealth(unit) assert(unit=="pet");reads=reads+1;return sample.health
 function UnitHealthMax(unit) assert(unit=="pet");return sample.maximum end
 function UnitName(unit) assert(unit=="pet");return sample.name,"Owner information" end
 local function region()
-    return {SetAllPoints=function()end,SetColorTexture=function()end,SetPoint=function(self,...)self.point={...} end,
+    return {SetSize=function()end,SetTexture=function(self,v)self.texture=v end,Show=function(self)self.shown=true end,Hide=function(self)self.shown=false end,SetAllPoints=function()end,SetColorTexture=function()end,SetPoint=function(self,...)self.point={...} end,
         SetWidth=function()end,SetHeight=function()end,SetShadowOffset=function()end,GetFont=function()return "MockFont" end,SetFont=function()end,
         SetText=function(self,v)self.text=v end}
 end
@@ -132,6 +132,28 @@ end
 assert(bar.height==8 and not bar.interactive and bar.range[1]==0 and bar.range[2]==100)
 assert(watcher.events.UNIT_HEALTH=="pet" and watcher.events.UNIT_PET=="player" and watcher.events.UNIT_NAME_UPDATE=="pet")
 assert(bar.petName.text=="Ember" and bar.petName.point[1]=="BOTTOM" and bar.petName.point[2]==bar and bar.petName.point[3]=="TOP")
+local debuffs={{dispelName="Poison",icon=11},{dispelName="Magic",icon=22}}
+IsPlayerSpell=function(id)return id==527 end
+C_UnitAuras={GetAuraDataByIndex=function(u,i,f)assert(u=="pet" and f=="HARMFUL|RAID");return debuffs[i] end}
+watcher.onEvent(watcher,"SPELLS_CHANGED")
+assert(bar.dispel.shown and bar.dispel.texture==22 and bar.dispel.point[2]==bar.petName)
+debuffs[2]=nil
+watcher.onEvent(watcher,"UNIT_AURA","pet")
+assert(not bar.dispel.shown)
+IsPlayerSpell=function(id)return id==1152 end
+watcher.onEvent(watcher,"SPELLS_CHANGED")
+assert(bar.dispel.shown and bar.dispel.texture==11)
+IsPlayerSpell=function(id)return id==136 end
+C_UnitAuras.GetAuraDataByIndex=function(u,i,f)assert(u=="pet" and f=="HARMFUL");return debuffs[i] end
+watcher.onEvent(watcher,"SPELLS_CHANGED")
+assert(not bar.dispel.shown,"baseline Mend Pet cannot cleanse")
+IsPlayerSpell=function(id)return id==136 or id==19572 end
+watcher.onEvent(watcher,"PLAYER_TALENT_UPDATE")
+assert(bar.dispel.shown and bar.dispel.texture==11,"learned Improved Mend Pet may cleanse own pet")
+C_UnitAuras.GetAuraDataByIndex=function()error("inaccessible")end
+watcher.onEvent(watcher,"UNIT_AURA","pet")
+assert(not bar.dispel.shown)
+IsPlayerSpell=nil;C_UnitAuras=nil;watcher.onEvent(watcher,"SPELLS_CHANGED")
 -- Optional XP belongs to the player's hunter pet and shares the health bar's anchor.
 local class,currentXP,nextXP,xpReads="HUNTER",0,100,0
 function UnitClass(u) assert(u=="player");return "Localized class",class end
@@ -399,6 +421,23 @@ assert(applied=="CAT, Other Name" and AT.db.petBarEnabled==false)
 local namedWatcher=watcher
 assert(namedWatcher~=ownWatcher and other.UnitFrame.a==0)
 assert(barsByPlate[other].value==49 and barsByPlate[other].red and barsByPlate[other].petName.text=="Cat")
+-- Observer has no local pet or owner addon. A paladin's known spells decide.
+local catEffects={{dispelName="Magic",icon=92},{dispelName="Poison",icon=91}}
+C_UnitAuras={GetAuraDataByIndex=function(u,i)if u=="nameplate9" then return catEffects[i] end end}
+IsPlayerSpell=function(id)return id==1152 end
+ownWatcher.onEvent(ownWatcher,"SPELLS_CHANGED")
+local catIcon=barsByPlate[other].dispel
+assert(catIcon.shown and catIcon.texture==91 and not barsByPlate[named2].dispel)
+IsPlayerSpell=function(id)return id==4987 end
+ownWatcher.onEvent(ownWatcher,"SPELLS_CHANGED")
+assert(catIcon.shown and catIcon.texture==92)
+IsPlayerSpell=function(id)return id==136 or id==19572 end
+ownWatcher.onEvent(ownWatcher,"PLAYER_TALENT_UPDATE")
+assert(not catIcon.shown,"Improved Mend cannot cleanse someone else's Cat")
+catEffects={}
+ownWatcher.onEvent(ownWatcher,"UNIT_AURA","nameplate9")
+assert(not catIcon.shown)
+IsPlayerSpell=nil;C_UnitAuras=nil;ownWatcher.onEvent(ownWatcher,"SPELLS_CHANGED")
 assert(barsByPlate[named2].value==75 and barsByPlate[named2].green==1)
 assert(not barsByPlate[enemy] and not barsByPlate[sameNamePlayer] and not barsByPlate[sameNameNPC] and not barsByPlate[unnamed])
 AT.db.petBarShowPercent=false

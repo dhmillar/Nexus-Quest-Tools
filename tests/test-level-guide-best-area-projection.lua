@@ -234,7 +234,8 @@ assert(later and later.confirmed and later.waitingForSpace=="batch"
  "a capacity-limited offer is planned later, not hidden or presented as unavailable in-game")
 -- Reproduce the actual badge flow: the lower Collect quest survives the
 -- filter without magically gaining the unfiltered batch's XP budget.
-click(w.tabs.forYou)
+click(w.tabs.forYou or w.tabs.zones)
+if w.rankTab then w.search:SetText('Tanaris') end
 local function badge(kind)
  for _,b in ipairs(w.badges)do if b.key==kind then return b end end
 end
@@ -269,6 +270,7 @@ rewards[8365],rewards[8366]=nil,4017
 event("QUEST_LOG_UPDATE")
 local tanarisBand=AT.LevelGuideZoneRanges[1446]
 AT.LevelGuideZoneRanges[1446]=nil;event("QUEST_LOG_UPDATE")
+if w.rankTab then click(f.bestAreas);areas();click(assert(area("zone:1446")).preview) end
 summary("Level band unavailable")
 AT.LevelGuideZoneRanges[1446]=tanarisBand
 -- The known Zul'Farrak band is distinct from its outdoor starter's band.
@@ -291,6 +293,34 @@ click(r.preview)
 assert(summary("Levels 53-60"))
 summary("From 6175 verified ready XP: est. reaches level 60 (cap)")
 assert(not p.areaProgress:GetText():find("level 61",1,true))
+-- The visible Top Zones screen starts from verified active work, not raw
+-- counts. Preview is passive. No dungeon or recorded-only zone leaks in.
+if w.rankTab then assert(not w.tabs.forYou);click(w.rankTab) else f:ShowTopZones() end;assert(f:IsTopZonesShown())
+local top=assert(area("zone:1423"))
+assert(top.name:GetText():find("#1",1,true) and top.detail:GetText():find("2 ready",1,true)
+ and top.detail:GetText():find("6175 XP",1,true))
+click(top.preview);summary("6175 verified ready XP")
+for _,entry in ipairs(p.rows) do if entry:IsShown() then assert(entry.item.id==5206 or entry.item.id==6024) end end
+f:ShowJourney();assert(not f:IsTopZonesShown() and f:IsShown())
+f:ShowTopZones()
+do
+ local sample={}
+ local function z(i,x,n,lo,hi,kind)
+  local r={id=i,name="Region "..i,kind=kind or "zone",verified=x,estimated=0,score=n,lo=lo,hi=hi,rows={}}
+  for j=1,n do r.rows[j]=j end
+  sample[#sample+1]=r;return r
+ end
+ z(1,1000,3,35,45);z(2,1000,3,50,55);z(3,800,2,35,45);z(4,700,2,35,45)
+ z(5,600,1,35,45);z(6,500,1,35,45);z(7,999999,8,35,45,"dungeon");z(8,999999,0,35,45)
+ local order=AT.RankJourneyLevelingZones(sample,40)
+ assert(#order==5 and order[1].id==1 and order[2].id==2 and order[5].id==5)
+ assert(AT.RankJourneyLevelingZones(sample,53)[1].id==2)
+ sample[6].verified=12000
+ assert(AT.RankJourneyLevelingZones(sample,40)[1].id==6)
+ sample[6].rows={};assert(AT.RankJourneyLevelingZones(sample,40)[1].id==1)
+ assert(#AT.RankJourneyLevelingZones({},40)==0 and #AT.RankJourneyLevelingZones(sample,60)==0)
+end
+print("PASS Top Zones ranked comparison 1-5, verified Tanaris/EPL source gating, level change, XP and count reaction, map pin preserved")
 level,now,ceiling=60,0,0;event("PLAYER_LEVEL_UP")
 assert(p.hint:GetText():find("Level cap",1,true) and not p.areaProgress:IsShown() and not p.rows[1]:IsShown())
 assert(C_Map.GetUserWaypoint()==pin and C_SuperTrack.GetSuperTrackedQuestID()==8366 and writes==0)

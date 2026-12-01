@@ -225,6 +225,14 @@ local function exactWorkCredit(o,fact,keys,english,need,allowCredit)
     end
     return matched
 end
+-- The authored Curing the Sick instructions and catalog credit identities
+-- describe use of a salve. The live objective IDs are not witnessed, so
+-- don't change the held log, progress or targeting from this static evidence.
+local function staticCuringCredit(q,kind,credit,amount)
+    if kind~=1 or amount~=10 then return end
+    if q==6124 and credit==12299 then return "Cure sickly deer" end
+    if q==6129 and credit==12297 then return "Cure sickly gazelles" end
+end
 local function readObjectives(q,data,held,shopFacts)
     local catalog=data and data[10] or {}
     local db=AT.NQTDB
@@ -291,6 +299,7 @@ local function readObjectives(q,data,held,shopFacts)
     end
     for _,r in ipairs(catalog) do
         local scripted=r[1]==1 and safe(AT.IsScriptedQuestObjective,q,{type="monster",npcID=r[2]})
+        if staticCuringCredit(q,r[1],r[2],r[3]) then scripted=true end
         local shopItem=r[1]==2 and shopFacts and shopFacts[r[2]]==true and r[2] or nil
         local supplied=isYeti and r[1]==2 and r[2]==yetiItem[2] and r[3]==1
         if healer and r[1]==1 and r[3]==heal[2] and (r[2]==healer[2] or r[2]==healer[4]) then scripted=true
@@ -1558,6 +1567,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                         end
                     end
                     score.chain=chain
+                    if p.kind=="dungeon" then
+                        score.dungeonHistoryKnown=isDone~=nil
+                        score.dungeonNeedsPrior=pendingChain and not (gossipOffer or carried or h) or nil
+                        score.dungeonPrior=documentedPrior
+                    end
                     score.locked=locked and true or false
                     score.confirmed=not (recordedGiver or locked)
                     score.eligible=true
@@ -2682,6 +2696,25 @@ local function objectiveItemName(id)
     end
     return name
 end
+-- A held item objective can arrive with an ID and progress before the client
+-- supplies its formatted text. Never replace that live progress with 0/N.
+local function heldItemProgressText(qid,o)
+    if field(o,"type")~="item" or not plain(o) then return end
+    local item,alt,object=field(o,"itemID"),field(o,"itemId"),field(o,"objectID") or field(o,"objectId")
+    item=item or alt
+    if not positive(item) or item~=floor(item) or alt and alt~=item or object and object~=item then return end
+    local need,have,done=field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
+    if not positive(need) or need~=floor(need) or not number(have) or have~=floor(have) or have>need
+        or type(done)~="boolean" or done~=(have==need) then return end
+    local q=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid] or nativeQuestDetail(qid,"NativeQuestDetails")
+    for _,r in ipairs(q and q[10] or {}) do
+        if r[1]==2 and r[2]==item and r[3]==need then
+            local name=objectiveItemName(item)
+            if validName(name) then return ("%s: %d/%d"):format(name,have,need) end
+        end
+    end
+end
+
 local function objectiveIcon(r,catalog,qid)
     local row=positive(r.npc) and catalog and catalog[r.npc]
     if r.kind=="kill" then
@@ -2725,6 +2758,7 @@ function AT.GetLevelGuideObjectiveRows(qid)
     if type(live)=="table" then
         for _,o in ipairs(live) do
             local value=field(o,"text")
+            if not validName(value) then value=heldItemProgressText(qid,o) end
             if validName(value) then
                 local kind=field(o,"type")
                 local subject=value:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
@@ -2764,9 +2798,12 @@ function AT.GetLevelGuideObjectiveRows(qid)
         local kind,id,n=unpack(o)
         if (kind==1 or kind==2) and positive(n) then
             local name
-            local scripted=kind==1 and safe(AT.IsScriptedQuestObjective,qid,{type="monster",npcID=id})
+            local scripted,scriptedName
+            if kind==1 then scripted,scriptedName=safe(AT.IsScriptedQuestObjective,qid,{type="monster",npcID=id}) end
+            local cure=staticCuringCredit(qid,kind,id,n)
+            if cure then scripted,scriptedName=true,english and cure or nil end
             if scripted then
-                name=english and "Confront Lorthuna" or safe(C_QuestLog and C_QuestLog.GetTitleForQuestID,qid)
+                name=scriptedName or safe(C_QuestLog and C_QuestLog.GetTitleForQuestID,qid)
             elseif kind==1 and positive(id) then
                 local entry=english and catalog and catalog[id]
                 name=safe(C_CreatureInfo and C_CreatureInfo.GetCreatureName,id)
@@ -2852,9 +2889,32 @@ function AT.GetLevelGuideRewardRows(qid)
     return rows
 end
 local startDescription
-local function drawGuideObjectives(w,q,location)
+function AT.GetDungeonGuideWalkthrough(q,p)
+    if not q or not p or p.kind~="dungeon" then return {} end
+    local rows={}
+    local function step(text) rows[#rows+1]={kind="description",text=(#rows+1)..". "..text} end
+    if q.held then
+        step(AT.GetLevelGuideActionText(q) or "Check the objectives in your quest log.")
+    else
+        if q.waitingForSpace then step(AT.GetLevelGuideActionText(q)) end
+        local source=startDescription(q.giver)
+        if q.giver and q.giver.carried then step("Use the quest-starting item in your bags: "..source:gsub("^In bags: ","")..".")
+        elseif q.giver and q.giver.pickup then step(source..". Use the item to begin the quest.")
+        elseif q.giver and q.giver.startReference then step("Possible pickup: "..source..". Confirm the offer before traveling.")
+        elseif source~="" then step((q.confirmed and "Pick up: " or "Check this recorded starter: ")..source..".")
+        elseif validName(q.journeyLiveOfferActor) then step("Accept the quest from "..q.journeyLiveOfferActor..".")
+        else step("The pickup location is not recorded. Check the available quest marker before traveling.") end
+        step("Complete the listed quest objectives for "..p.name..".")
+    end
+    return rows
+end
+local function drawGuideObjectives(w,q,location,place)
     local panel,content=w.objectives,w.objectivesContent
     local rows=AT.GetLevelGuideObjectiveRows(q.id)
+    if w.mode=="dungeons" and place then
+        local steps=AT.GetDungeonGuideWalkthrough(q,place)
+        for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
+    end
     local rewards=AT.GetLevelGuideRewardRows(q.id)
     if #rewards>0 then
         rows[#rows+1]={kind="description",text="Quest Rewards"}
@@ -3003,6 +3063,7 @@ function AT.GetLevelGuideActionText(q)
         if type(list)=="table" then
             for _,objective in ipairs(list) do
                 local text=field(objective,"text")
+                if not validName(text) then text=heldItemProgressText(q.id,objective) end
                 if field(objective,"finished")==false and validName(text) then
                     return "Next objective: "..text
                 end
@@ -3042,7 +3103,23 @@ local function rememberedBrowseQuest(w,result)
     end
     w.browseQuest,w.selectedQuest=nil,nil
 end
+function AT.GetDungeonGuideQuestList(p,hideHeld)
+    local rows={}
+    if not p or p.kind~="dungeon" then return rows end
+    for _,q in ipairs(p.quests or {}) do
+        local usable=not q.journeyActiveRepeat and not q.journeyUnavailable and not q.journeyFailed
+            and not q.locked and not q.dungeonNeedsPrior
+        -- Browse keeps held quests in all their real dungeon memberships.
+        -- Journey separately filters the remaining objectives worth recommending.
+        if usable and (q.held and not hideHeld or not q.held and q.availableHere and
+            (q.confirmed or q.dungeonHistoryKnown and q.status=="Recorded start")) then
+            rows[#rows+1]=q
+        end
+    end
+    return rows
+end
 local function currentQuestView(p,mode,hideHeld)
+    if mode=="dungeons" then return AT.GetDungeonGuideQuestList(p,hideHeld) end
     local out={}
     for _,q in ipairs(p.quests) do
         if not (hideHeld and (q.status=="In log" or q.status=="Turn in"))
@@ -3161,6 +3238,7 @@ render=function()
     if not w or not w:IsShown() or not w.result then return end
     local result=w.result
     local journey=w.batchView and w.batchView:IsShown()
+    local ranking=journey and w.batchView.IsTopZonesShown and w.batchView:IsTopZonesShown()
     -- Separate tab ownership, not an overlay: Browse rows and map controls
     -- must neither draw outside Journey nor receive input behind it.
     w.browseLayer:SetShown(not journey)
@@ -3172,9 +3250,12 @@ render=function()
     w.partyChoice.caption:SetText(w.size==1 and "Solo" or (w.size.." players"))
     if journey then
         for _,b in pairs(w.tabs) do active(b,false) end
-        active(w.batchTab,true);w.batchView:Update();return
+        active(w.batchTab,not ranking)
+        if w.rankTab then active(w.rankTab,ranking==true) end
+        w.batchView:Update();return
     end
     if w.batchTab then active(w.batchTab,false) end
+    if w.rankTab then active(w.rankTab,false) end
     for mode,b in pairs(w.tabs) do active(b,mode==w.mode) end
     local manual=w.mode~="forYou"
     local browseChoice=manual and rememberedBrowseQuest(w,result)
@@ -3226,6 +3307,9 @@ render=function()
     local top=entries[1]
     local chosen,where
     for i,p in ipairs(entries) do if p.id==w.selection then chosen,where=p,i;break end end
+    if chosen==nil and w.mode=="zones" and w.search:GetText()=="" then
+        for i,p in ipairs(entries) do if p.here then chosen,where=p,i;break end end
+    end
     if chosen==nil then chosen,where=top,1 end
     w.renderedPlaceID=chosen and chosen.id
     local areaLimit,questLimit=w.areaLimit or 5,w.questLimit or 6
@@ -3260,7 +3344,7 @@ render=function()
     local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ((waiting>0 and not result.pickupCapacity and "%d first-batch matches" or "%d confirmed matches"):format(total-recorded-waiting))
         or ("%d confirmed quests"):format(total-recorded-waiting)) or ""
     if chosen and chosen.kind=="dungeon" then
-        fact=("%d confirmed  |  %d in log  |  %d cataloged"):format(total-recorded-waiting,chosen.heldCount,chosen.catalogCount)
+        fact=((result.level>=chosen.lo and result.level<=chosen.hi) and (total-recorded-waiting>0 and "Recommended  |  " or "In level range  |  ") or "Outside level band  |  ")..("%d confirmed  |  %d in log  |  %d cataloged"):format(total-recorded-waiting,chosen.heldCount,chosen.catalogCount)
     elseif offers>0 then fact=fact..("  |  %d ready to pick up"):format(offers) end
     if waiting>0 then
         fact=fact..(result.pickupCapacity=="unknown" and ("  |  %d need a space check"):format(waiting)
@@ -3268,6 +3352,12 @@ render=function()
             or ("  |  %d later pickups"):format(waiting))
     end
     if recorded>0 then fact=fact..("  |  %d unverified lead%s"):format(recorded,recorded==1 and "" or "s") end
+    local hiddenHeld=false
+    if chosen and w.hideHeld and total==0 then
+        for _,q in ipairs(chosen.quests) do
+            if q.held and not q.journeyUnavailable then hiddenHeld=true;break end
+        end
+    end
     w.heroFact:SetText(fact)
     local sum=not browseOnly and chosen and summaries[chosen.id]
     w.rewardSummary,w.rewardQuestCount=sum,total-recorded-waiting
@@ -3300,6 +3390,7 @@ render=function()
             or waiting>0 and (result.pickupCapacity=="unknown" and "Check your quest-log space before picking up more quests."
                 or result.pickupCapacity=="full" and "Free a quest-log slot to pick up more quests."
                 or "These are later pickups. You can use the open slot for one instead.")
+            or hiddenHeld and "Uncheck In Quest Log to show your objectives and turn-ins."
             or recorded>0 and "Unverified leads are not confirmed pickups."
             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
             or suggestion(nil))
@@ -3319,7 +3410,7 @@ render=function()
     w.objectives.empty:SetShown(selectedQuest==nil)
     w.objectives.start:SetShown(selectedQuest~=nil)
     if selectedQuest then
-        drawGuideObjectives(w,selectedQuest,location);fitLine(w.objectives.title,w.questWidth-18)
+        drawGuideObjectives(w,selectedQuest,location,chosen);fitLine(w.objectives.title,w.questWidth-18)
     else
         w.objectives.title:SetText("Quest Details");fitLine(w.objectives.title,w.questWidth-18)
     end
@@ -3414,6 +3505,8 @@ render=function()
             local canTrack=heldTrack~=nil or g and not g.displayOnly and positive(g.map) and validPoint(g.x,g.y)
             row.waypoint:SetShown(canTrack and true or false)
             if g then row.detail:SetText(startDescription(g))
+            elseif chosen and chosen.kind=="dungeon" and q.held then
+                row.detail:SetText(AT.GetLevelGuideActionText(q) or row.detail:GetText())
             elseif chosen and chosen.kind=="dungeon" then
                 row.detail:SetText(row.detail:GetText().."  |  Start not recorded")
             end
@@ -3541,7 +3634,7 @@ local function buildWindow()
     local w=CreateFrame("Frame","NQTLevelGuide",UIParent,"BackdropTemplate")
     guide=w
     local savedSize=tonumber(AT.char and AT.char.levelGuidePartySize) or 1
-    w.mode,w.size,w.areaOffset,w.questOffset="forYou",min(3,max(1,floor(savedSize))),1,1
+    w.mode,w.size,w.areaOffset,w.questOffset="zones",min(3,max(1,floor(savedSize))),1,1
     w:SetFrameStrata("FULLSCREEN_DIALOG")
     w:SetClampedToScreen(true);w:SetMovable(true);w:SetResizable(true);w:EnableMouse(true)
     w:SetPoint("CENTER",UIParent,"CENTER")
@@ -3655,8 +3748,8 @@ local function buildWindow()
         -- displayed row, a Journey selection, or a route never does.
         if w.mode=="zones" or w.mode=="dungeons" then browseTabs[w.mode]=w.browseQuest end
     end
-    local tabs={{"forYou","For You",64},{"zones","Zones",58},{"dungeons","Dungeons",73}}
-    local offset=17
+    local tabs={{"dungeons","Dungeons",78},{"zones","Zones",59}}
+    local offset=190
     for _,d in ipairs(tabs) do
         local mode=d[1]
         w.tabs[mode]=button(canvas,d[2],d[3],21,offset,-59,function()
@@ -3684,12 +3777,29 @@ local function buildWindow()
         refreshQueued=nil
         return true
     end
+    w.OnJourneyViewChanged=render
     if AT.CreateLevelGuideBatchView then
         w.batchView=AT.CreateLevelGuideBatchView(w,canvas,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
         if w.batchView then
-            w.batchTab=button(canvas,"Journey",72,21,offset,-59,function()
-                w.batchView:Show();render()
+            w.batchTab=button(canvas,"Journey",77,21,17,-59,function()
+                rememberCurrentBrowseTab()
+                -- Resume an inspected Journey destination after visiting a Browse tab.
+                -- Top Zones owns its own selection and must never reopen as Journey.
+                local resumed=not w.batchView:IsShown() and w.batchView.areaMode~="topZones"
+                if resumed then w.batchView:Show()
+                elseif w.batchView.ShowJourney then w.batchView:ShowJourney()
+                else w.batchView.areaPicker:Hide();w.batchView:Show() end
+                render()
             end)
+            if w.batchView.ShowTopZones then
+                w.rankTab=button(canvas,"Top Zones",86,21,99,-59,function()
+                    rememberCurrentBrowseTab()
+                    if w.partyMenu then w.partyMenu:Hide() end
+                    if w.scaleMenu then w.scaleMenu:Hide() end
+                    w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
+                    w.batchView:ShowTopZones();render()
+                end)
+            end
         end
     end
     w.ShowJourneyAreaInBrowser=function(place)
@@ -4337,7 +4447,10 @@ function AT.ToggleLevelGuide()
     if w then
         safe(AT.InvalidateLevelGuideBagStarts)
         w:Show()
-        if w.batchView then w.batchView.areaPicker:Hide();w.batchView:Show() end
+        if w.batchView then
+            if w.batchView.ShowJourney then w.batchView:ShowJourney()
+            else w.batchView.areaPicker:Hide();w.batchView:Show() end
+        end
         queueRefresh(true)
     end
 end

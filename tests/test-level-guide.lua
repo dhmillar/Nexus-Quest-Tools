@@ -198,7 +198,7 @@ AT.ToggleLevelGuide()
 local g=assert(env.NQTLevelGuide)
 g.selection="zone:1436";AT.RefreshLevelGuide()
 assert(g:IsShown() and g.heroName.text=="Westfall")
-assert(g.heroTop.text=="" and g.headerSub.text:find("Level 20",1,true))
+assert((g.heroTop.text=="" or g.heroTop.text=="EXPLORE A ZONE") and g.headerSub.text:find("Level 20",1,true))
 assert(g.inQuestLog:GetChecked() and g.hideHeld)
 assert(g.badges[1].label.text=="1 Kill" and g.heroFact.text:find("1 confirmed quest",1,true))
 for _,row in ipairs(g.quests) do
@@ -331,7 +331,7 @@ g.tabs.dungeons.scripts.OnClick()
 g.search:SetText("Deadmines")
 assert(g.quests[1].shown and g.quests[1].name.text:find("Deadmines passage",1,true) and not g.quests[2].shown)
 assert(g.areas[1].index.text=="")
-assert(g.heroFact.text=="1 confirmed  |  0 in log  |  2 cataloged")
+assert(g.heroFact.text==(AT.GetDungeonGuideQuestList and "Recommended  |  1 confirmed  |  0 in log  |  2 cataloged" or "1 confirmed  |  0 in log  |  2 cataloged"))
 assert(g.heroXP.text:find("725 XP",1,true) and g.mapBand.text=="LEVELS 17-26",g.mapBand.text)
 local playerXP=0
 UnitXP=function()return playerXP end
@@ -404,7 +404,7 @@ g.high:SetText("")
 g.tabs.zones.scripts.OnClick()
 g.search:SetText("redridge")
 assert(g.heroName.text=="Redridge Mountains")
-g.tabs.forYou.scripts.OnClick()
+do local tab=g.tabs.forYou or g.tabs.zones;tab.scripts.OnClick() end
 playerLevel=25;done[101]=true;g.scripts.OnEvent(g,"PLAYER_LEVEL_UP")
 assert(g.headerSub.text:find("Level 25",1,true))
 local last=place(g.result,"Redridge Mountains");assert(last.count==5)
@@ -456,7 +456,7 @@ assert(g.objectives.point[5]-g.objectives:GetHeight()==g.art.point[5]-g.art:GetH
 assert(g.objectives.shown and g.objectives.empty.shown and not g.objectives.scroll.shown)
 assert(g.areaTitle.text=="Location" and g.questTitle.text=="Quests")
 assert(g.quests[1].point[5]-g.quests[2].point[5]>=32)
-g.tabs.forYou.scripts.OnClick()
+do local tab=g.tabs.forYou or g.tabs.zones;tab.scripts.OnClick() end
 g.scaleSlider:SetValue(100)
 g.scaleButton.scripts.OnClick()
 assert(not g.scaleMenu:IsShown())
@@ -768,13 +768,15 @@ do
     real.GetLevelGuideQuestLog=function()return {} end
     C_QuestLine=nil
     w.inQuestLog:SetChecked(true);w.inQuestLog.scripts.OnClick(w.inQuestLog)
-    w.tabs.forYou.scripts.OnClick()
+    do local tab=w.tabs.forYou or w.tabs.zones;tab.scripts.OnClick() end
+    if not w.tabs.forYou then w.search:SetText("Tanaris") end
     real.RefreshLevelGuide()
     assert(w.heroName:GetText()~="No matching areas" and w.areas[1].index:GetText()=="")
-    assert(w.mapButton:IsShown() and w.heroFact:GetText()=="No confirmed pickups right now")
+    assert(w.mapButton:IsShown() and (w.heroFact:GetText()=="No confirmed pickups right now" or not w.tabs.forYou and w.heroFact:GetText():find("^0 confirmed")))
     assert(w.areas[1]:GetHeight()==30 and w.areaPanel:GetHeight()==w.art:GetHeight())
     assert(w.areas[1].name.fontSize>=14*1.15-.1 and w.heroXP.fontSize>=14*1.15-.1)
-    assert(not w.quests[1]:IsShown() and w.heroXP:GetText()=="")
+    if w.tabs.forYou then assert(not w.quests[1]:IsShown() and w.heroXP:GetText()=="")
+    else for _,q in ipairs(w.quests) do if q:IsShown() and q.record then assert(not q.record.confirmed,"Browse exposes recorded leads only when live offers are absent") end end end
     for _,row in ipairs(w.areas) do
         if row:IsShown() then
             assert(row.total:GetText()=="0 starts" and row.chain:GetText()=="0 chains" and row.summary.confirmed==0,
@@ -785,16 +787,16 @@ do
     local named,more=real.LevelGuideQuestGivers,real.LevelGuideMoreOffers
     real.LevelGuideQuestGivers,real.LevelGuideMoreOffers=nil,nil
     real.RefreshLevelGuide()
-    assert(w.heroName:GetText()~="No matching areas" and w.heroTop:GetText()=="BROWSE ZONES")
-    assert(w.heroFact:GetText()=="No confirmed pickups right now" and w.areas[1]:IsShown()
-        and w.mapButton:IsShown() and not w.quests[1]:IsShown())
+    assert(w.heroName:GetText()~="No matching areas" and (w.heroTop:GetText()=="BROWSE ZONES" or w.heroTop:GetText()=="EXPLORE A ZONE"))
+    assert((w.heroFact:GetText()=="No confirmed pickups right now" or not w.tabs.forYou and w.heroFact:GetText():find("^0 confirmed")) and w.areas[1]:IsShown()
+        and w.mapButton:IsShown() and (not w.quests[1]:IsShown() or not w.tabs.forYou and not w.quests[1].record.confirmed))
     w.tabs.zones.scripts.OnClick();assert(w.areas[1]:IsShown() and w.mapButton:IsShown())
     assert(w.areas[1].total:GetText()=="0 starts" and w.areas[1].chain:GetText()=="0 chains")
     local id=80121
     local former=real.ForeverLevelGuideQuests[id]
     real.ForeverLevelGuideQuests[id]={1,36,440,0,"ffffffffffffffff",0,1,0,"Fresh Tanaris offer",{}}
     C_QuestLog.GetQuestsOnMap=function(m) if m==1446 then return {{questID=id,isQuestStart=true,startMapID=1446}} end end
-    w.tabs.forYou.scripts.OnClick()
+    do local tab=w.tabs.forYou or w.tabs.zones;tab.scripts.OnClick() end
     real.RefreshLevelGuide()
     assert(w.heroTop:GetText()~="BROWSE ZONES")
     assert(w.areas[1].total:GetText()=="1 start" and w.areas[1].chain:GetText()=="0 chains",

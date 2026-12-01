@@ -369,24 +369,71 @@ function AT.GetQuestObjectiveTargetChoices(qid,objective,label)
     end
     return choices
 end
--- Both factions describe a scripted encounter, not a kill of the credit creature.
--- Keep progress native; this guard does not test the portal or infer completion.
-local scriptedObjectives={[92646]=466100,[93835]=467563}
+-- Some quest objectives use monster-shaped counters for a scripted action, not a kill.
+-- Progress is always native. Current 71139 records for discovery and refuse: Efficient Games, CC BY 4.0.
+local scriptedObjectives={
+    [92646]={466100,256634,"Confront Lorthuna"}, [93835]={467563,256634,"Confront Lorthuna"},
+    [984]={385490,277995,"Find a corrupt furbolg camp"},
+    [97536]={476060,269319,"Experimental Refuse discarded"},
+}
+-- Exact monster-shaped interaction/discovery credits from WoW: Forever
+-- client build 71139, Efficient Games (CC BY 4.0). Preserve native counters.
+local scriptedCreditSets={
+    [98067]={{476834,270418,"Cenarion Hold depths entrance"},{476835,270419,"Darnassus Bank"},{476836,270420,"Craftsman's Terrace Inn"},{476837,270421,"City Gate"}},
+    [95316]={{472684,263806,"Vessel Workstation disrupted"},{472685,263808,"Disease Workstation disrupted"},{472686,263807,"Alchemy Workstation disrupted"},{472687,264352,"Slime Workstation disrupted"}},
+    [95925]={{471744,263458,"Pillar of Assimilation"},{471746,263277,"The Achromatic Crystal"},{471870,263461,"The Western Gates"},{471871,263460,"The Regrowth Vestibule"},{471872,263462,"The Unearthed Stone Watcher"}},
+}
+local scriptedCreditFields={"objectiveID","objectiveId","npcID","creatureID","monsterID","objectId","objectID"}
+local function matchScriptedCreditSet(choices,objective,label)
+    local localeOK=english()
+    local caption=localeOK and cleanObjective(label)
+    if caption then caption=caption:gsub("[%.!]+$","") end
+    local labelChoice
+    for _,choice in ipairs(choices) do
+        if caption==choice[3]:lower() then labelChoice=choice;break end
+    end
+    for _,choice in ipairs(choices) do
+        if not labelChoice or labelChoice==choice then
+            local consistent,found=true,false
+            for _,key in ipairs(scriptedCreditFields) do
+                local v=objective[key]
+                if not public(v,"nil") then
+                    local wanted=(key=="objectiveID" or key=="objectiveId") and choice[1] or choice[2]
+                    if not pos(v) or v~=wanted then consistent=false;break end
+                    found=true
+                end
+            end
+            if consistent and (found or labelChoice==choice) then return true,localeOK and choice[3] or nil end
+        end
+    end
+    return false
+end
 function AT.IsScriptedQuestObjective(qid,objective,label)
+    local choices=pos(qid) and scriptedCreditSets[qid]
+    if choices then
+        if not public(objective,"table") then return false end
+        local kind=objective.type
+        if not public(kind,"string") or (kind~="monster" and kind~="kill" and kind~="event") then return false end
+        return matchScriptedCreditSet(choices,objective,label)
+    end
     local expected=pos(qid) and scriptedObjectives[qid]
     if not expected or not public(objective,"table") then return false end
     local kind=objective.type
     if not public(kind,"string") or (kind~="monster" and kind~="kill" and kind~="event") then return false end
     local found=false
-    for _,key in ipairs({"objectiveID","objectiveId","npcID","creatureID","monsterID","objectId"}) do
+    for _,key in ipairs({"objectiveID","objectiveId","npcID","creatureID","monsterID","objectId","objectID"}) do
         local v=objective[key]
         if not public(v,"nil") then
-            if not pos(v) or v~=((key=="objectiveID" or key=="objectiveId") and expected or 256634) then return false end
+            local wanted=(key=="objectiveID" or key=="objectiveId") and expected[1] or expected[2]
+            if not pos(v) or v~=wanted then return false end
             found=true
         end
     end
-    local name=cleanObjective(label)
-    return found or english() and name and name:gsub("[%.!]+$","")=="confront lorthuna" or false
+    local localeOK=english()
+    local name=localeOK and cleanObjective(label)
+    local caption=expected[3]:lower():gsub("[%.!]+$","")
+    if found or name and name:gsub("[%.!]+$","")==caption then return true,localeOK and expected[3] or nil end
+    return false
 end
 local npcPrefixes={"find","found","locate","located","seek out","meet","speak to","speak with","talk to","talk with","report to","return to","rescue","free","escort","protect","aid","help","interact with","check on"}
 local npcSuffixes={"found","located","met","spoken to","talked to","reported to","rescued","freed","escorted","protected","helped","aided","interacted with","checked on"}

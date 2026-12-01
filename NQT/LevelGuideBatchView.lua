@@ -378,6 +378,38 @@ local function bestAreas(w,dungeons,onlyArea,excluded)
     end)
     return areas
 end
+-- Compare only actionable outdoor batches. Relative scales keep a large XP
+-- number from drowning out the number of things the player can actually do.
+-- Estimated rewards are useful, but never shown as verified or as XP/hour.
+function AT.RankJourneyLevelingZones(areas,level)
+    if not id(level) or level>=60 then return {} end
+    local candidates,mostXP,mostWork,mostSteps={},1,1,1
+    for _,a in ipairs(areas or {}) do
+        local n=a.kind=="zone" and #(a.rows or {}) or 0
+        if n>0 then
+            local xp=(a.verified or 0)+.75*(a.estimated or 0)
+            local work=math.max(0,a.score or 0)
+            local gap=id(a.lo) and id(a.hi) and math.max(0,a.lo-level,level-a.hi) or nil
+            candidates[#candidates+1]={area=a,xp=xp,n=n,work=work,
+                fit=gap and 1/(1+.22*gap) or .5}
+            mostXP,mostWork,mostSteps=math.max(mostXP,xp),math.max(mostWork,work),math.max(mostSteps,n)
+        end
+    end
+    for _,v in ipairs(candidates) do
+        v.rank=.50*v.xp/mostXP+.23*v.n/mostSteps+.17*v.work/mostWork+.10*v.fit
+    end
+    table.sort(candidates,function(a,b)
+        if a.rank~=b.rank then return a.rank>b.rank end
+        if a.area.verified~=b.area.verified then return a.area.verified>b.area.verified end
+        if a.area.here~=b.area.here then return a.area.here end
+        if a.area.name~=b.area.name then return a.area.name<b.area.name end
+        return tostring(a.area.id)<tostring(b.area.id)
+    end)
+    local out={}
+    for i=1,math.min(5,#candidates) do out[i]=candidates[i].area end
+    return out
+end
+
 local planPhases={turn_in="turn_in",objective="objectives",pick_up="pick_up"}
 local function rankedMap(area,item,snapshot)
     local source=item.actionable and area.sources and area.sources[item.id]
@@ -1023,9 +1055,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end)
     local nextAreaPreviewRecord,nextAreaPreviewSteps
     local areaChoice,areaPage,focusedArea=nil,1,nil
+    function frame:IsTopZonesShown()
+        return self:IsShown() and self.areaPicker:IsShown() and self.areaMode=="topZones"
+    end
+    function frame:ShowJourney()
+        self.areaMode=nil;self.areaPicker:Hide();self:Show();self:Update()
+    end
+    function frame:ShowTopZones()
+        nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
+        frame.areaMode="topZones";frame:Show();frame.areaPicker:Show()
+        refreshEvidence();frame:Update()
+    end
     frame.bestAreas=theme.button(controls,"Best areas",94,21,495,0,function()
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
-        frame.areaPicker:Show();frame:Update()
+        frame.areaMode=nil;frame.areaPicker:Show();frame:Update()
     end)
     frame.trackNext=theme.button(frame,"Track next",95,22,0,0,function()
         if not frame.localOfferPreview and not frame.heldHandoff and frame.nextQuest then track(frame.nextQuest,frame.nextStatus) end
@@ -1219,7 +1262,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     areaProgress:Hide()
     local areaNotice
     local areaBack=theme.button(areaPicker,"Journey",90,21,0,0,function()
-        areaNotice=nil;areaPicker:Hide();frame:Update()
+        areaNotice=nil;frame:ShowJourney()
+        if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
     end)
     areaBack:ClearAllPoints();areaBack:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-12)
     local mapCensus,mapCache
@@ -1332,6 +1376,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         for _,step in ipairs(target.rows) do
             if step.action~="turn_in" and rankedMap(target,step,w.result)==target.map then nextAreaPreviewSteps[step.id]=true end
         end
+        frame.areaMode=nil
         areaChoice,areaPage,areaNotice=target,1,nil
         areaPicker:Show();frame:Update()
     end)
@@ -1351,7 +1396,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if nextAreaPreviewRecord and (not current or nextAreaPreviewRecord~=current.record) then
             nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
         end
-        local areas=bestAreas(w,dungeon,nil,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped)
+        local top=frame.areaMode=="topZones"
+        local areas=bestAreas(w,not top and dungeon,nil,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped)
+        local topZones=top and AT.RankJourneyLevelingZones(areas,w.result and w.result.level)
         local selected
         if areaChoice then
             for _,a in ipairs(areas) do if a.id==areaChoice.id and a.kind==areaChoice.kind then selected=a;break end end
@@ -1372,9 +1419,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if selected then
             for _,q in ipairs(selected.rows) do output[#output+1]=q end
             for _,q in ipairs(selected.blocked) do output[#output+1]=q end
-        else output=areas end
-        areaTitle:SetText(selected and ("Preview: "..selected.name) or "Best areas to level")
-        areaHint:SetText(areaNotice or availabilityHint(areas,selected,capped))
+        else output=topZones or areas end
+        areaTitle:SetText(selected and ("Preview: "..selected.name) or (top and "Top leveling zones" or "Best areas to level"))
+        areaHint:SetText(areaNotice or top and not selected and not capped and #output>0 and
+            ("Level %d  |  Ranked by quest XP, available quests, effort, and level fit."):format(w.result.level)
+            or availabilityHint(areas,selected,capped))
         local maxPage=math.max(1,math.ceil(#output/PAGE))
         areaPage=math.min(areaPage,maxPage)
         pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage);chooseAreas:SetShown(selected~=nil);browseArea:SetShown(selected~=nil)
@@ -1386,7 +1435,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             row.map:Hide()
             row:SetShown(item~=nil)
             if item then
-                row.name:SetText(safeTitle(item.name) or "Unknown quest")
+                local ordinal=top and not selected and ((areaPage-1)*PAGE+i)
+                row.name:SetText((ordinal and ("#%d   "):format(ordinal) or "")..(safeTitle(item.name) or "Unknown quest"))
                 row.name:SetWidth(math.max(200,canvas:GetWidth()-230))
                 row.detail:SetWidth(math.max(200,canvas:GetWidth()-230))
                 if selected then
@@ -1412,6 +1462,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     end
                 else
                     local detail={("%d ready"):format(#item.rows)}
+                    if ordinal and id(item.lo) and id(item.hi) then detail[#detail+1]=("Levels %d-%d"):format(item.lo,item.hi) end
                     if item.confirmed>#item.rows then detail[#detail+1]=("%d waiting"):format(item.confirmed-#item.rows) end
                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end
                     if item.estimated>0 then detail[#detail+1]=("%d est. XP"):format(item.estimated) end

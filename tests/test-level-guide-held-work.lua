@@ -118,6 +118,7 @@ held,offered,completed=false,false,false
 held=true
 AT.ToggleLevelGuide()
 local g=assert(env.NQTLevelGuide)
+if not g.tabs.forYou then g.selection="zone:1436";AT.RefreshLevelGuide() end
 assert(g:IsShown() and g.heroName.text=="Westfall")
 assert(g.inQuestLog:GetChecked() and not g.quests[1].record)
 assert(g.heroAction.text:find("Uncheck In Quest Log",1,true))
@@ -139,7 +140,7 @@ g.inQuestLog:SetChecked(false);g.inQuestLog.scripts.OnClick(g.inQuestLog);assert
 turned=true;held=false
 g.scripts.OnEvent(g,"QUEST_TURNED_IN",501)
 assert(not g.quests[1].record)
-print("For You frame: gray held row, action, update to turnkey, removal; no starter waypoint or XP estimate.")
+print("Guide browse: gray held row, action, update to turnkey, removal; no starter waypoint or XP estimate.")
 
 
 
