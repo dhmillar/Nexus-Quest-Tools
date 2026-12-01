@@ -1210,3 +1210,52 @@ do
  print("PASS failed native escort excluded from Journey and verified XP, visible in Browse, stale controls blocked and reaccept recovers")
 end
 
+do
+ AT.ToggleLevelGuide();AT.char={}
+ local SILK_A,SILK_B,MAP,ZONE=7803,7808,1455,"zone:1455"
+ area,level,side,race,guid,cap=MAP,38,"Alliance",3,"Player-123-5923",25
+ held,finished,blocked,gray={row(SILK_A,true),row(SILK_B,true)},{},{},{}
+ rewards={[SILK_A]=900,[SILK_B]=875}
+ C_QuestLog.GetQuestRewardXP=function(q)return rewards[q] end
+ C_QuestLog.GetQuestUiMapID=function(q)if q==SILK_A or q==SILK_B then return MAP end end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=SILK_A and q~=SILK_B end
+ C_QuestLog.IsQuestTrivial=function()return false end
+ local spendable=120
+ C_Item={GetItemCount=function(item,inBank,includeUses,reagentBank,accountBank)
+  if item~=4306 then return 0 end
+  assert(inBank==false and includeUses==false and reagentBank~=true and accountBank~=true)
+  if spendable==nil then error("bag count not readable") end
+  return spendable
+ end}
+ offers={[MAP]={}}
+ for _,q in ipairs({SILK_A,SILK_B}) do
+  local ref=assert(AT.ForeverSupplementalTurnInReferences[q][1])
+  assert(ref[1]==MAP and ref[5]==(q==SILK_A and 14723 or 14724))
+  offers[MAP][#offers[MAP]+1]={questID=q,mapID=MAP,x=ref[2],y=ref[3],isQuestStart=false,inProgress=false}
+  progress[q]={{type="item",itemID=4306,numRequired=60,numFulfilled=60,finished=true}}
+ end
+ local kept={uiMapID=MAP,position={GetXY=function()return .3,.36 end}}
+ C_Map.GetUserWaypoint=function()return kept end
+ AT.ToggleLevelGuide()
+ w=assert(env.NQTLevelGuide);f=w.batchView;picker=f.areaPicker
+ click(f.bestAreas)
+ local function current(n,xp)
+  local a=assert(areaRow(ZONE)).item
+  assert(a.counts.turn_in==n and a.verified==xp,
+    ("two real Ironforge silk donations have the wrong shared-stock budget: expected %s/%s, got %s/%s, tier %s"):format(n,xp,a.counts.turn_in,a.verified,tostring(w.result.silkTier)))
+ end
+ current(2,1775)
+ local each=assert(place(ZONE))
+ local a,b=has(each.quests,SILK_A),has(each.quests,SILK_B)
+ assert(a and b and a.status=="Turn in" and b.status=="Turn in")
+ assert(has(assert(areaRow(ZONE)).item.rows,SILK_A) and has(assert(areaRow(ZONE)).item.rows,SILK_B))
+ spendable=60;observe("BAG_UPDATE_DELAYED")
+ current(1,900)
+ spendable=nil;observe("BAG_UPDATE_DELAYED")
+ current(1,900)
+ spendable=0;observe("BAG_UPDATE_DELAYED")
+ local blockedArea=areaRow(ZONE)
+ assert(not blockedArea or blockedArea.item.counts.turn_in==0 and blockedArea.item.verified==0)
+ assert(C_Map.GetUserWaypoint()==kept and writes==0)
+ print("PASS independent exact Ironforge Silk donors and spendable stock verified in current areas")
+end

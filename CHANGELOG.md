@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.716 - 2026-12-01
+
+- Keep the two exact Ironforge Silk donations distinct and count only the payments the current bag stock can cover.
+- Restore 68 Tiger Mastery walking paths: 59 objectives and nine returns, also available for native map pins.
+- Add eight native Pyrewood Shackle sources including six nighttime Moonrage forms.
+
 ## 1.5.715 - 2026-12-01
 
 - Let level-60 Plan here save the exact verified held objective after arriving, without adding leveling pickups.

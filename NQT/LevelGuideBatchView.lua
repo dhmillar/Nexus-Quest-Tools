@@ -368,21 +368,11 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
                 if not sharedReady[q.id] and not (place.kind=="zone"
                     and (remoteTurnIns[q.id] or localTurnIns and localTurnIns[q.id])) then add(q) end
             end
-            local payment=place.woolPair
-            if payment and place.woolTier~=nil and AT.GetLevelGuideWoolWait then
-                local first,second
-                for _,q in ipairs(quests) do
-                    if q.held and q.status=="Turn in" then
-                        if q.id==payment[1] then first=true elseif q.id==payment[2] then second=true end
-                    end
-                end
-                local waitA,waitB=AT.GetLevelGuideWoolWait(place.woolTier,first,second)
-                if waitA or waitB then
-                    for i=#quests,1,-1 do
-                        local q=quests[i].id
-                        if q==payment[1] and waitA or q==payment[2] and waitB then table.remove(quests,i) end
-                    end
-                end
+            if AT.GetLevelGuidePaymentWaits and (place.woolPair or place.silkPair) then
+                local ready={}
+                for _,q in ipairs(quests) do if q.held and q.status=="Turn in" then ready[q.id]=true end end
+                local waits=AT.GetLevelGuidePaymentWaits(place,function(q)return ready[q] end)
+                for i=#quests,1,-1 do if waits[quests[i].id] then table.remove(quests,i) end end
             end
             if #quests>0 or lead>0 then
                 local result=read(build,{places={{id=place.id,map=place.map,kind=place.kind,name=place.name,quests=quests}}},{
@@ -667,18 +657,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 -- it from a remote POI, a recorded lead, or a saved ID alone.
                 state[q]=facts(q,source,w.result,source and source.localAction and source.offer)
             end
-            local tier=w.result and w.result.woolTier
-            local payment=w.result and w.result.woolPair
-            if payment and tier~=nil and AT.GetLevelGuideWoolWait then
-                local function usable(q)
+            if AT.GetLevelGuidePaymentWaits and w.result and (w.result.woolPair or w.result.silkPair) then
+                local waits=AT.GetLevelGuidePaymentWaits(w.result,function(q)
                     local o=state[q]
                     return o and o.held==true and o.ready==true and o.turnedIn~=true
                         and o.eligible~=false and not session.record.skipped[q]
-                end
-                local a,b=payment[1],payment[2]
-                local waitA,waitB=AT.GetLevelGuideWoolWait(tier,usable(a),usable(b))
-                if waitA then state[a].waitingForMaterials=true end
-                if waitB then state[b].waitingForMaterials=true end
+                end)
+                for q in pairs(waits) do state[q].waitingForMaterials=true end
             end
             if not here then
                 -- The saved anchor controls membership, not today's action
@@ -811,7 +796,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function verifiedHandoff(qid,source,map)
         local q=source and source.q
-        if not (q and q.confirmed and q.held and q.status=="Turn in" and not q.waitingForWool) then return end
+        if not (q and q.confirmed and q.held and q.status=="Turn in" and not q.waitingForWool and not q.waitingForSilk) then return end
         local outdoorDungeon=source.place.kind=="dungeon" and id(map) and read(IsInInstance)==false
             and (dungeon or q.journeyTurnInMap==map)
         if source.place.kind~="zone" and not outdoorDungeon then return end
@@ -1940,7 +1925,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 row.edge:SetColorTexture(tint[1],tint[2],tint[3],(r.id==nextQuest or readyPreview and r.id==readyPreview.quest.id) and .92 or .36)
                 row.background:SetColorTexture(r.id==nextQuest and .19 or .099,r.id==nextQuest and .157 or .124,r.id==nextQuest and .107 or .136,1)
                 row.status:SetTextColor(tint[1],tint[2],tint[3],1)
-                local stage=stages[r.status] or "Can't verify"
+                local stage=r.status=="waiting_for_materials" and q and q.silkDonation and "Check Silk Cloth"
+                    or stages[r.status] or "Can't verify"
                 local remote=q and r.status=="turn_in" and id(q.journeyReadyElsewhere)
                     and read(C_Map and C_Map.GetMapInfo,q.journeyReadyElsewhere)
                 local region=type(remote)=="table" and safeTitle(remote.name)

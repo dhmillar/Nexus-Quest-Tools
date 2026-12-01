@@ -466,9 +466,10 @@ local woolByFaction={
     [1]={7802,7807,map=1455,localOffers=true}, -- Mistina Steelshield / Bubulo Acerbus
     [2]={7826,7833,map=1454}, -- Rashona Straglash / Vehena: only native held work
 }
-local function woolPaymentTier()
+local silkPairSpec={7803,7808,map=1455,localOffers=true}
+local function woolPaymentTier(item)
     local readCount=C_Item and C_Item.GetItemCount
-    local owned=safe(readCount or GetItemCount,2592,false,false,false,false)
+    local owned=safe(readCount or GetItemCount,item or 2592,false,false,false,false)
     if not number(owned) or owned~=floor(owned) then return -1 end
     if owned>=120 then return 2 end
     return owned>=60 and 1 or 0
@@ -479,12 +480,28 @@ function AT.GetLevelGuideWoolWait(tier,readyIronforge,readyGnomeregan)
     if tier==0 then return readyIronforge,readyGnomeregan end
     if tier==1 or tier==-1 then return false,readyIronforge and readyGnomeregan end
 end
+-- The pools stay independent even when the same two donors have both
+-- cloth tiers active. An unknown or single stock can pay at most once.
+function AT.GetLevelGuidePaymentWaits(source,usable)
+    local out={}
+    if type(source)~="table" then return out end
+    for _,group in ipairs({{source.woolPair,source.woolTier},{source.silkPair,source.silkTier}}) do
+        local pair,tier=unpack(group)
+        if pair and tier~=nil then
+            local a,b=pair[1],pair[2]
+            local waitA,waitB=AT.GetLevelGuideWoolWait(tier,usable(a),usable(b))
+            if waitA then out[a]=true end
+            if waitB then out[b]=true end
+        end
+    end
+    return out
+end
 -- These class-only offers omit a class mask in the raw quest export.
 -- Forever Dungeon Journal's Zul'Farrak records identify the Rogue and Mage routes.
 local recordedClassMask={[80411]=8,[82084]=128}
 local bundledFaction={[2769]="Alliance",[2936]="Horde",[2991]="Alliance",
     [4081]="Horde",[4082]="Horde",[96770]="Alliance",[96775]="Horde",
-    [7802]="Alliance",[7807]="Alliance",[7826]="Horde",[7833]="Horde"}
+    [7802]="Alliance",[7807]="Alliance",[7803]="Alliance",[7808]="Alliance",[7826]="Horde",[7833]="Horde"}
 -- Recorded stock is a local, faction-compatible option, not proof of current
 -- stock/price, a quest offer, or a drop rate. Avoid the generic item/vendor table.
 local function shopOptions(item,map,side,shops)
@@ -1292,16 +1309,20 @@ function AT.BuildLevelGuide(playerLevel,size)
         if ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true then return true end
         return nativeReady(q)
     end
-    local woolPair
-    if spec and zones[spec.map] then
-        local first=held[spec[1]]~=nil and done(spec[1])~=true
-        local second=held[spec[2]]~=nil and done(spec[2])~=true
+    local function activePayment(pair)
+        if not pair or not zones[pair.map] then return end
+        local first=held[pair[1]]~=nil and done(pair[1])~=true
+        local second=held[pair[2]]~=nil and done(pair[2])~=true
         -- Spending the first stack can leave one visible companion quest
         -- with a briefly stale Ready flag. Keep its exact material gate.
-        if first and second or first and woolReady(spec[1]) or second and woolReady(spec[2]) then woolPair=spec end
+        if first and second or first and woolReady(pair[1]) or second and woolReady(pair[2]) then return pair end
     end
+    local silkSpec=side==1 and silkPairSpec or nil
+    local woolPair,silkPair=activePayment(spec),activePayment(silkSpec)
     local woolTier=woolPair and woolPaymentTier() or nil
+    local silkTier=silkPair and woolPaymentTier(4306) or nil
     if woolPair then zones[woolPair.map].woolPair,zones[woolPair.map].woolTier=woolPair,woolTier end
+    if silkPair then zones[silkPair.map].silkPair,zones[silkPair.map].silkTier=silkPair,silkTier end
     local pending,retired={},{}
     local pendingLogSlots=0
     local function livePartialObjective(q)
@@ -1566,6 +1587,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.journeyFailed=failed or nil
                     score.waitingForWool=woolTier==0 and woolPair and status=="Turn in"
                         and (q==woolPair[1] or q==woolPair[2]) or nil
+                    score.silkDonation=silkSpec and p.map==silkSpec.map and (q==silkSpec[1] or q==silkSpec[2]) or nil
+                    score.waitingForSilk=score.silkDonation and silkTier==0 and status=="Turn in" or nil
                     score.journeyUnavailable=h~=nil and (failed or not eligible) or nil
                     score.journeyActiveRepeat=repeatHeld or nil
                     if score.journeySplitDungeonProgress~=nil then score.journeySplitDungeonID=p.id end
@@ -1678,6 +1701,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         local separate=separateQuestTasks[q] and (h or liveOffer)
                             or spec and (q==spec[1] or q==spec[2]) and p.map==spec.map
                                 and (h or spec.localOffers and liveOffer and offerEvidence[q] and offerEvidence[q][p.id])
+                            or score.silkDonation and (h or liveOffer and offerEvidence[q] and offerEvidence[q][p.id])
                         if #ids>0 and q~=1878 and q~=1707 and not separate then
                             table.sort(ids)
                             score.variantKey=lower(qname):gsub("%s+"," ")..":"..table.concat(ids,",")
@@ -1832,7 +1856,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             if q.confirmed and q.held and not q.fits and not q.journeyUnavailable then p.progressCount=p.progressCount+1 end
             q.waitingForSpace=q.confirmed and q.fits and q.status=="Pick up"
                 and (pickupCapacity or firstPickups and not firstPickups[q.id] and "batch") or nil
-            if q.fits and not q.waitingForSpace and not q.waitingForWool then
+            if q.fits and not q.waitingForSpace and not q.waitingForWool and not q.waitingForSilk then
                 if q.confirmed then
                     -- Best Areas may credit this independently verified
                     -- hand-in to the current chart, not its objective zone.
@@ -1871,7 +1895,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
-        retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
+        retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity}
 end
 
@@ -2526,7 +2550,7 @@ local function mixedDungeonObjective(q)
     return nil,"Check the Necromancy objectives in your quest log."
 end
 local function heldTrackState(q,allowAuto)
-    if type(q)~="table" or not q.held or not positive(q.id) or q.journeyUnavailable or q.journeyFailed or q.waitingForWool
+    if type(q)~="table" or not q.held or not positive(q.id) or q.journeyUnavailable or q.journeyFailed or q.waitingForWool or q.waitingForSilk
         or q.status~="In log" and q.status~="Turn in" then return end
     if q.status=="In log" and mixedDungeonQuests[q.id] then return end
     if characterAcceptances()[q.id]==false or type(AT.FocusQuestFromWorldMap)~="function"
@@ -3341,6 +3365,7 @@ function AT.GetLevelGuideActionText(q)
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
     if q.journeyUnavailable then return "Quest unavailable in this session." end
     if q.waitingForWool then return "Collect 60 Wool Cloth before turning in this quest." end
+    if q.waitingForSilk then return "Collect 60 Silk Cloth before turning in this quest." end
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
@@ -3479,16 +3504,11 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
             else r.unknown=r.unknown+1 end
         end
     end
-    local pair,waitFirst,waitSecond=p.woolPair
-    if pair and p.woolTier~=nil then
-        local first,second
-        for _,q in ipairs(rows) do
-            if q.held and q.confirmed and q.fits and q.status=="Turn in" then
-                if q.id==pair[1] then first=true elseif q.id==pair[2] then second=true end
-            end
-        end
-        waitFirst,waitSecond=AT.GetLevelGuideWoolWait(p.woolTier,first,second)
+    local ready={}
+    for _,q in ipairs(rows) do
+        if q.held and q.confirmed and q.fits and q.status=="Turn in" then ready[q.id]=true end
     end
+    local paymentWaits=AT.GetLevelGuidePaymentWaits(p,function(q)return ready[q] end)
     for _,q in ipairs(rows) do
         if q.waitingForSpace then
             r.waitingForSpace=r.waitingForSpace+1
@@ -3499,7 +3519,7 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
             if q.chain then r.chain=r.chain+1
             elseif q.status=="Pick up" then r.starts=r.starts+1
             else r.unclassified=r.unclassified+1 end
-            local waiting=pair and (waitFirst and q.id==pair[1] or waitSecond and q.id==pair[2])
+            local waiting=paymentWaits[q.id]
             if not waiting and not (q.held and not q.fits) then reward(q,false) end
         elseif not q.confirmed then
             r.leads=r.leads+1
@@ -3610,7 +3630,7 @@ render=function()
         local score=p.score
         if w.hideHeld or w.questKind then
             score=0
-            for _,q in ipairs(views[p.id]) do if q.confirmed and not q.journeyUnavailable and not q.waitingForSpace and not q.waitingForWool then score=score+q.efficiency+q.potential*.10 end end
+            for _,q in ipairs(views[p.id]) do if q.confirmed and not q.journeyUnavailable and not q.waitingForSpace and not q.waitingForWool and not q.waitingForSilk then score=score+q.efficiency+q.potential*.10 end end
         end
         visibleScores[p.id]=score
         if w.mode=="forYou" and #views[p.id]==0 then table.remove(entries,i) end
@@ -3660,6 +3680,11 @@ render=function()
     local total,offers,turnIns,recorded,waiting,unavailable=0,0,0,0,0,0
     local mix={kill=0,collect=0,mixed=0,other=0}
     local selectedQuest,selectedIndex
+    local readyPayments={}
+    for _,q in ipairs(list) do
+        if q.held and q.confirmed and q.status=="Turn in" and not q.journeyUnavailable and not q.journeyFailed then readyPayments[q.id]=true end
+    end
+    local browsePaymentWaits=AT.GetLevelGuidePaymentWaits(chosen,function(q)return readyPayments[q] end)
     local wanted=w.selectedQuest
     if browseChoice then wanted=chosen and chosen.id==browseChoice.place and browseChoice.id or nil end
     for i,q in ipairs(list) do
@@ -3668,7 +3693,7 @@ render=function()
         else
             if q.waitingForSpace then waiting=waiting+1
             elseif q.status=="Pick up" then offers=offers+1 elseif not q.confirmed then recorded=recorded+1 end
-            if q.status=="Turn in" and not q.waitingForWool then turnIns=turnIns+1 end
+            if q.status=="Turn in" and not browsePaymentWaits[q.id] then turnIns=turnIns+1 end
         end
         if q.id==wanted then selectedQuest,selectedIndex=q,i end
     end
@@ -4805,7 +4830,8 @@ local function buildWindow()
                 if not changed then
                     for q,item in pairs(current) do if previous[q]~=item then changed=true;break end end
                 end
-                if changed or result.woolTier~=nil and result.woolTier~=woolPaymentTier() then queueRefresh() end
+                if changed or result.woolTier~=nil and result.woolTier~=woolPaymentTier()
+                    or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh() end
             end
             return
         end

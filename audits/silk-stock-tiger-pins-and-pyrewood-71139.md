@@ -1,0 +1,4 @@
+# Silk budgets, Tiger Mastery pins, and nighttime Pyrewood
+Exact level-guide Silk quests #7803/#7808 are separate actors and share only their real spendable Silk stock, independently of the existing Wool pool. Verified counts and XP budget retain both at 120, one at 60 or unknown, none at zero. Both shared controls guard native tracking and respect previously saved skips.
+Exact #186 Tiger Mastery survey restores 59 objective paths and nine returns to Ajeck Rouack, also usable for precisely those 68 native user pin requests. Both maps and factions, scope controls and prior correct paths are independently checked. Two uncertain directions held.
+Native #99 typed item/source association expands the exact creature list to night/form alternatives and correct daytime names with existing models. No measured rate is added.
