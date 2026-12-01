@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.725 - 2026-12-01
+
+- Show verified outdoor hand-ins for Deliver the Gems and Translating the Journal even though WoW groups them with Uldaman.
+- Restore 13 Mulgore native pin walks and fix 15 separate Stronger than Steel quest route cases.
+- Show Aamelia as the follow target after her readiness dialogue in Standing Our Ground; keep Ferauu combat targeting separate.
+
 ## 1.5.724 - 2026-12-01
 
 - Credit the confirmed turn-in XP for Cleansing the Eye and Troubled Spirits of Kel'Theril to the actual reward zones.

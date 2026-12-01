@@ -645,13 +645,41 @@ local function reportNPC(qid,objective,label)
     end
 end
 local windHollowCombatCaption="wind hollow freed"
-function AT.GetQuestObjectiveNPC(qid,objective,label)
+local aameliaFollowCaption="follow aamelia and make your final stand"
+local function isStandingOurGroundPhase(objective,label,objectiveID,objectID,caption,finished)
+    if not public(objective,"table") or not public(objective.type,"string") or objective.type~="monster"
+        or not public(objective.finished,"boolean") or objective.finished~=finished or cleanObjective(label)~=caption then return end
+    for _,k in ipairs({"objectiveID","objectiveId"}) do
+        local v=objective[k]
+        if not public(v,"nil") and (not pos(v) or v~=objectiveID) then return end
+    end
+    for _,k in ipairs({"objectID","objectId","npcID","creatureID","monsterID"}) do
+        local v=objective[k]
+        if not public(v,"nil") and (not pos(v) or v~=objectID) then return end
+    end
+    return true
+end
+function AT.GetQuestObjectiveNPC(qid,objective,label,objectives)
     if AT.IsScriptedQuestObjective(qid,objective,label) then return end
     local locale=GetLocale and GetLocale()
     if (locale~="enUS" and locale~="enGB") or not pos(qid) or not public(objective,"table") then return end
     local kind=objective.type
     if not public(kind,"string") then return end
     if reportSources[qid] and kind=="item" then return reportNPC(qid,objective,label) end
+    if qid==92693 and cleanObjective(label)==aameliaFollowCaption then
+        -- 71139: #474454 is Aamelia's readiness dialogue, then #465421
+        -- credits Ferauu but directs the player to follow Aamelia #252800.
+        if not isStandingOurGroundPhase(objective,label,465421,252863,aameliaFollowCaption,false)
+            or not public(objectives,"table") then return end
+        for _,prior in ipairs(objectives) do
+            if public(prior,"table") and isStandingOurGroundPhase(prior,prior.text,474454,252800,"speak with aamelia windfield",true) then
+                local unit=mob(252800)
+                if unit then return unit[1],252800,unit[5],"exact" end
+                return
+            end
+        end
+        return
+    end
     if qid==97074 and kind=="criteriaTree" then
         -- 71139 objective #475024 credits Apprentice Riding criteria #231896;
         -- the actual trainer is Jartsam #4753, verified by trainer gossip #98352.
@@ -852,6 +880,7 @@ function AT.GetQuestKillMobName(qid,objective,label)
     if not public(kind,"string") or (kind~="monster" and kind~="kill") then return end
     local line=cleanObjective(label)
     if not line or line=="" then return end
+    if qid==92693 and line==aameliaFollowCaption then return end
     -- A monster-shaped dialogue/capture counter is not a combat target.
     -- Reject its exact quest-scoped caption even when supplied identity
     -- disagrees with the interaction record instead of falling back to kill.

@@ -7717,3 +7717,50 @@ do
     AT.RefreshQuestHUD()
     print("PASS exact Talaanis crystal conversation and suppression of combat credit proxy")
 end
+
+do
+    local q=92693
+    local title="Standing Our Ground"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestObjectiveNPC","GetQuestKillMobName","GetQuestCombatSources","GetQuestMobDisplayID","ForeverLevelGuideQuests","NQTDB","SetQuestMobTarget"}
+    local save,db={},{}
+    for _,f in ipairs({"QuestMobData","NQTDB","LevelGuideData","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    for _,k in ipairs(keys)do save[k],AT[k]=AT[k],db[k] end
+    AT.SetQuestMobTarget=function()error("Selecting Aamelia must not set a combat macro")end
+    GetLocale=function()return "enUS" end
+    local dialogue={type="monster",objectiveID=474454,objectID=252800,npcID=252800,text="Speak with Aamelia Windfield: 0/1",finished=false}
+    local follow={type="monster",objectiveID=465421,objectID=252863,npcID=252863,text="Follow Aamelia and make your final stand: 0/1",finished=false}
+    local phases={dialogue,follow}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return phases end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    local function npcHit(index)
+        for _,h in ipairs(row.objectiveMobHits)do
+            if h and h.shown and h.npcObjective==index then return h end
+        end
+    end
+    assert(npcHit(1) and npcHit(1).npcID==252800 and not npcHit(2),"preserve initial dialogue without a premature follow action")
+    dialogue.finished=true
+    dialogue.text="Speak with Aamelia Windfield: 1/1"
+    AT.RefreshQuestHUD()
+    local icon,hit=row.objectiveMobIcons[1],npcHit(2)
+    assert(icon and icon.shown and icon.npcID==252800 and icon.displayID==137628 and hit and hit.npcID==252800,"missing Aamelia as the exact post-dialogue follow target")
+    assert(hit.objectiveAction=="exact" and not npcHit(1),"follow hit must be target-only after the dialogue")
+    icon.scripts.OnClick(icon,"LeftButton")
+    hit.scripts.OnClick(hit,"LeftButton")
+    assert(not db.GetQuestKillMobName(q,follow,follow.text) and not db.GetQuestCombatSources(q,follow,follow.text),"do not treat follow credit as an explicit kill")
+    assert(db.GetQuestKillMobName(q,follow,"Ferauu the Bludgeon slain: 0/1")=="Ferauu the Bludgeon","do not change the independently named combat path")
+    follow.objectID=252864;AT.RefreshQuestHUD();assert(not npcHit(2))
+    follow.objectID=252863;dialogue.objectiveID=474455;AT.RefreshQuestHUD();assert(not npcHit(2),"contradictory dialogue must not unlock follow")
+    dialogue.objectiveID=474454;phases={follow,dialogue};AT.RefreshQuestHUD();assert(npcHit(1) and npcHit(1).npcID==252800,"use identity, not API array order")
+    follow.finished=true;AT.RefreshQuestHUD();assert(not npcHit(1) and not npcHit(2))
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=save[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS Standing Our Ground: phase-gated Aamelia follow only, dialogue and explicit Ferauu behavior preserved")
+end

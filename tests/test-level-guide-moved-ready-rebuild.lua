@@ -1169,3 +1169,68 @@ for i,case in ipairs({
  end
 end
 assert(#missingPayouts==0,"verified outdoor payout stayed attributed to objective chart: #"..table.concat(missingPayouts,", #"))
+
+-- These wording-confirmed courier steps are dungeon-tagged, but the
+-- current quest is only a delivery to a real outdoor recipient.
+local courierMissing={}
+for j,case in ipairs({
+ {2318,1418,"Badlands","Jarkal Mossmeld",6868},
+ {2340,1454,"Orgrimmar","Dran Droffers",6986,7887},
+}) do
+ AT.ToggleLevelGuide();AT.char={}
+ local QID,CHART,NAME,ACTOR,NPC,ITEM=unpack(case)
+ map,level,guid=CHART,assert(AT.ForeverLevelGuideQuests[QID])[2],"Player-123-725"..j
+ UnitFactionGroup=function()return "Horde" end
+ UnitRace=function()return "Orc","Orc",2 end
+ UnitClass=function()return "Hunter","HUNTER",3 end
+ maps[CHART]={name=NAME,mapType=3}
+ C_QuestLog.GetQuestUiMapID=function()return nil end
+ C_QuestLog.GetNextWaypointForMap=function()return nil end
+ C_QuestLog.IsOnQuest=function(q)return q==QID and held[1] and held[1].questID==q or false end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=QID end
+ C_QuestLog.GetAllCompletedQuestIDs=function()return {} end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ C_QuestLog.IsQuestTrivial=function(q)if q==QID then return false end end
+ C_QuestLog.ReadyForTurnIn=function(q)return q==QID and held[1] and held[1].isComplete==1 or false end
+ C_QuestLog.IsComplete=C_QuestLog.ReadyForTurnIn
+ C_QuestLog.GetQuestTagInfo=function(q)if q==QID then return {tagID=81} end end
+ local refs=(AT.ForeverVerifiedEndpointReferences[QID] or AT.ForeverQuestNPCReferences[QID])
+ local ref=assert(refs[1]);assert(ref[1]==CHART and ref[5]==NPC and ref[6]==2 and ref[7]==ACTOR)
+ local visible=false
+ local name="Unrelated NPC"
+ QuestFrameProgressPanel={IsVisible=function()return visible end}
+ QuestFrameCompleteButton={IsVisible=function()return true end}
+ QuestFrameRewardPanel={IsVisible=function()return false end}
+ IsQuestCompletable=function()return visible end
+ UnitExists=function(unit)return unit=="questnpc" and visible end
+ UnitIsPlayer=function(unit)if unit=="questnpc" then return false end end
+ UnitName=function(unit)if unit=="questnpc" and visible then return name end end
+ GetQuestID=function()return visible and QID end
+ offers,held,objectives={},{},{}
+ if ITEM then objectives[QID]={{type="item",itemID=ITEM,numRequired=1,numFulfilled=1,finished=true}} end
+ local keep={uiMapID=CHART,position={GetXY=function()return .37,.55 end}}
+ pin=keep;open();flush()
+ assert(not find(w.result,QID),"recorded courier must not appear without native evidence")
+ held={rowInfo(QID,1)};visible=true
+ event("QUEST_PROGRESS",QID)
+ assert(not find(w.result,QID),"unrelated actor must not prove this unnamed courier's chart")
+ name=ACTOR
+ event("QUEST_PROGRESS",QID)
+ local q,p=find(w.result,QID)
+ if not (q and p and p.kind=="zone" and p.map==CHART and q.status=="Turn in" and q.journeyDialogActor==ACTOR) then
+  courierMissing[#courierMissing+1]=QID
+ else
+  assert(f.nextQuest==QID and f.nextStatus=="turn_in","verified outdoor delivery must remain actionable with Dungeons off")
+  w.ShowJourneyAreaInBrowser(p)
+  if w.inQuestLog:GetChecked() then w.inQuestLog:SetChecked(false);click(w.inQuestLog) end
+  local exact
+  for _,r in ipairs(w.quests)do if r:IsShown() and r.record and r.record.id==QID then exact=r;break end end
+  click(assert(exact));assert(w.mapButton:IsShown() and w.mapButton.map==CHART)
+  openToMap=nil;click(w.mapButton);assert(openToMap==CHART and pin==keep and nativeWrites==0 and waypointWrites==0)
+  visible=false;held={};event("QUEST_REMOVED",QID)
+  assert(not find(w.result,QID),"the removed delivery must retire")
+  print("PASS exact outdoor courier #"..QID.." has a verified hand-in in Journey and Zones, not a dungeon assignment")
+ end
+end
+assert(#courierMissing==0,"dungeon tag hid verified outdoor courier hand-ins: #"..table.concat(courierMissing,", #"))
+

@@ -1946,7 +1946,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 local done=field(o,"finished")==true
                 local findNpc,findId,findDisplay,objectiveAction
                 if not done and (not item or call(AT.HasQuestDialogueItems,row.id)) then
-                    findNpc,findId,findDisplay,objectiveAction=call(AT.GetQuestObjectiveNPC,row.id,o,label)
+                    findNpc,findId,findDisplay,objectiveAction=call(AT.GetQuestObjectiveNPC,row.id,o,label,list)
                 end
                 local vendor,npc,display
                 if not findNpc then vendor,npc,display=call(AT.GetQuestObjectiveVendor,row.id,item) end

@@ -1002,6 +1002,12 @@ local remoteOutdoorPayout={
     [293]={1437,1453,"Archbishop Benedictus",true},
     [5245]={1452,1423,"Aurora Skycaller",true},
 }
+-- The raw dungeon tag describes the chain, not these exact courier legs.
+-- Only a current confirmed hand-in can place these quests in the guide.
+local outdoorCourierHandIns={
+    [2318]={1418,"Jarkal Mossmeld"},
+    [2340]={1454,"Dran Droffers"},
+}
 function AT.BuildLevelGuide(playerLevel,size)
     local reported=safe(UnitLevel,"player")
     local level=positive(playerLevel) and min(60,floor(playerLevel)) or positive(reported) and min(60,floor(reported)) or 1
@@ -1470,6 +1476,11 @@ function AT.BuildLevelGuide(playerLevel,size)
         local outdoors=safe(AT.IsForeverOutdoorQuest,q)==true
         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
+        local courier=outdoorCourierHandIns[q]
+        if h and courier and q==dialogQuest and side==2 and currentMap==courier[1]
+            and dialogActor==courier[2] and safe(IsInInstance)==false then
+            p,outdoors=zones[currentMap],true
+        end
         -- A held Paladin Kor Gem quest spans the BFD approach and a Darkshore
         -- handoff. The native record has no stable area; surface a walkthrough,
         -- not a new pickup, mandatory instance claim, or guessed phase map.
