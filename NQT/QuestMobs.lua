@@ -122,7 +122,36 @@ local function nearbyObservedVendor(qid,item)
     end
 end
 local missingVendorComponents
+-- Exact typed item objectives with a verified held manual encounter item.
+local witnessedEncounterUses={
+    [3062]={9528,381981,9530,11840,"Blow the Hatetalon Horn by the Hatetalon stones to summon Edana"},
+    [3528]={10662,382655,10465,12346,"Use the Egg of Hakkar in the Sanctum of the Fallen God"},
+}
+local function witnessedEncounterHint(qid,item,objective)
+    local r=pos(qid) and witnessedEncounterUses[qid]
+    if not r or not english() or item~=r[1] or not public(objective,"table")
+        or not public(objective.type,"string") or objective.type~="item"
+        or not public(objective.finished,"boolean") or objective.finished then return end
+    for _,key in ipairs({"objectiveID","objectiveId"}) do
+        local v=objective[key]
+        if not public(v,"nil") and (not pos(v) or v~=r[2]) then return end
+    end
+    for _,key in ipairs({"itemID","itemId","objectID","objectId"}) do
+        local v=objective[key]
+        if not public(v,"nil") and (not pos(v) or v~=r[1]) then return end
+    end
+    for _,key in ipairs({"npcID","monsterID","creatureID"}) do
+        if not public(objective[key],"nil") then return end
+    end
+    local count=C_Item and C_Item.GetItemCount or GetItemCount
+    local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
+    if pos(value(count,r[3],false,false)) and type(getSpell)=="function" then
+        local ok,_,spell=pcall(getSpell,r[3])
+        if ok and public(spell,"number") and spell==r[4] then return r[5] end
+    end
+end
 function AT.GetQuestLootPreparationHint(qid,item,objective)
+    if qid==3062 then return witnessedEncounterHint(qid,item,objective) end
     -- Exact Gloomrise sample objective; the sibling extractor ownership row remains separate.
     if english() and qid==96241 and item==273001 and value(UnitFactionGroup,"player")=="Horde"
         and public(objective,"table") and public(objective.type,"string") and objective.type=="item"
@@ -424,6 +453,7 @@ local function worldObjectAcquisitionHint(qid,item,objective)
     return action[3]
 end
 function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
+    if qid==3528 then return witnessedEncounterHint(qid,item,objective) end
     local objectAction=worldObjectAcquisitionHint(qid,item,objective)
     if objectAction then return objectAction end
     -- Native Ley of the Land: this collection is performed with the supplied wand.

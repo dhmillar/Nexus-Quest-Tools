@@ -1165,22 +1165,26 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame:Update()
         end
     end
-    local function arrivalMatch(candidate,record,map,ids,previewedSteps)
-        if not (candidate and (current and current.record)==record and candidate.kind=="zone" and map==candidate.map) then return end
+    local function arrivalMatch(candidate,record,map,ids,previewedSteps,pickupQuest)
+        if not (candidate and (current and current.record)==record and map==candidate.map) then return end
+        local dungeonPickup=candidate.kind=="dungeon" and id(pickupQuest) and previewedSteps and previewedSteps[pickupQuest]
+        if candidate.kind~="zone" and not dungeonPickup then return end
         local localIDs={}
         for _,qid in ipairs(ids) do if not (record and record.skipped[qid]) then localIDs[qid]=true end end
         for _,step in ipairs(candidate.rows or {}) do
             -- The same exact previewed step can change phase. An unrelated
             -- quest in that zone cannot authorize replacing a saved plan.
             if localIDs[step.id] and (not previewedSteps or previewedSteps[step.id])
+                and (not dungeonPickup or step.id==pickupQuest and step.action=="pick_up")
                 and (not record or step.action~="turn_in" or previewedSteps and previewedSteps[step.id]) then
                 local source=candidate.sources[step.id]
                 local item=source and source.quest.journeyCarriedStartItem
                 -- Verified bag starts are actionable here without a map or
                 -- a giver. Never ask the map/routing helpers for a fake point.
                 local carried=w.result and w.result.carriedStarts
-                if step.action=="pick_up" and id(item) and carried and carried[step.id]==item then return true end
-                if rankedMap(candidate,step,w.result)==map then return true end
+                if not dungeonPickup and step.action=="pick_up" and id(item) and carried and carried[step.id]==item then return true end
+                if (not dungeonPickup or source and source.offerMap==map)
+                    and rankedMap(candidate,step,w.result)==map then return true end
             end
         end
     end
@@ -1218,7 +1222,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local heldOnly=q.area.heldOnly==true and q.previewedSteps~=nil
             local candidate=bestAreas(w,dungeon,q.area,q.record and q.record.skipped,heldOnly and "held" or nil)[1]
             if heldOnly and not (candidate and candidate.heldOnly) then frame:Update();return end
-            if not arrivalMatch(candidate,q.record,map,ids,q.previewedSteps) then frame:Update();return end
+            if not arrivalMatch(candidate,q.record,map,ids,q.previewedSteps,q.pickupQuest) then frame:Update();return end
             local kept,heldIDs={},{}
             if heldOnly then
                 for _,step in ipairs(candidate.rows) do
@@ -1227,7 +1231,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
             for _,qid in ipairs(ids) do
-                if (not heldOnly or heldIDs[qid]) and not (q.record and q.record.skipped[qid]) then kept[#kept+1]=qid end
+                if (not q.pickupQuest or qid==q.pickupQuest) and (not heldOnly or heldIDs[qid])
+                    and not (q.record and q.record.skipped[qid]) then kept[#kept+1]=qid end
             end
             ids=kept
         end
@@ -1835,7 +1840,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- Use the preview actually drawn for this click. A level-up
             -- can restrict the original area card to held work while the
             -- player travels, without changing the area or their consent.
-            change("build",{record=nextAreaPreviewRecord,area=shown,owner=areaPicker.planHereOwner,previewedSteps=nextAreaPreviewSteps})
+            change("build",{record=nextAreaPreviewRecord,area=shown,owner=areaPicker.planHereOwner,
+                previewedSteps=nextAreaPreviewSteps,pickupQuest=areaChoice.pickupQuest})
         end
     end)
     areaPicker.planHere=planHere
@@ -1861,9 +1867,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 lo=areaChoice.lo,hi=areaChoice.hi,rows={},blocked={},heldOnly=heldPreview}
         end
         local canPlan
-        if (nextAreaPreviewRecord or not current) and selected and selected.kind=="zone" and selected.map==location(w.result) then
+        if (nextAreaPreviewRecord or not current) and selected and selected.map==location(w.result) then
             local map,_,ids=inputs(nil)
-            canPlan=arrivalMatch(selected,nextAreaPreviewRecord,map,ids,nextAreaPreviewSteps)
+            canPlan=arrivalMatch(selected,nextAreaPreviewRecord,map,ids,nextAreaPreviewSteps,areaChoice.pickupQuest)
         end
         areaPicker.planHereOwner=canPlan and characterKey() or nil
         planHere:SetShown(areaPicker.planHereOwner~=nil)

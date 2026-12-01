@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.787 - 2026-12-01
+
+- Add 16 verified Tanaris turn-in routes, with a guard against stale waypoints on unfinished quests.
+- Enable Journey planning for the exact dungeon pickup after arrival in its pickup zone.
+- Restore the Hatetalon Horn button for Dark Heart and show where to use the Egg of Hakkar.
+
 ## 1.5.786 - 2026-12-01
 
 - Add 21 verified manual Alliance map-pin routes across the Hinterlands and Feralas.

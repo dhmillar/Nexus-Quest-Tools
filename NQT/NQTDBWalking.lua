@@ -1116,6 +1116,13 @@ local function surveyedLeg(from,to,checkOnly,pinTarget)
                 if rev~=nil then tail=chain;break end
             end
         end
+        if rev~=nil and leg.returnQuest and not pinTarget then
+            -- A stale objective can retain the exact NPC point after transition.
+            -- A signed return is separate from active or Guide point selection.
+            local quest,source=call(AT.GetWalkingNavigationID)
+            if not finite(quest) or quest~=leg.returnQuest or source=="guide" or source=="waypoint"
+                or call(AT.IsQuestTurnInNavigation,quest)~=true then rev=nil end
+        end
         if rev~=nil then
             local px,py,z,world=call(UnitPosition,"player")
             if not(finite(px) and finite(py) and finite(z) and finite(world) and world==w and (px-x)^2+(py-y)^2<.02^2 and abs(z-expectedZ)<=2) then return end

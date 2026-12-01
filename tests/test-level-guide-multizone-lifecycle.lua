@@ -379,4 +379,29 @@ print("PASS multi-zone saved lifecycle, actual pickup/accept race, same-zone Reb
  openToMap=nil
  print("PASS fresh opt-in Journey surfaces verified remote Zul'Farrak starter in Tanaris, no auto navigation or saved plan")
  assert(pin==livePin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ map=1434;maps[1434]={name="Stranglethorn Vale",mapType=3}
+ event("ZONE_CHANGED_NEW_AREA");flush()
+ assert(ap:IsShown() and not ap.planHere:IsShown(),"a different outdoor chart cannot arm the plan")
+ map=1446;event("ZONE_CHANGED_NEW_AREA");flush()
+ assert(ap:IsShown() and ap.planHere:IsShown() and not AT.char.levelGuideBatchPilotRecords,
+  "arrived at exact remote dungeon pickup but preview never offered Plan here")
+ held={row(ZF)};click(ap.planHere)
+ assert(not AT.char.levelGuideBatchPilotRecords and not ap.planHere:IsShown(),
+  "an already accepted native objective cannot consume stale pickup consent")
+ held={};event("QUEST_LOG_UPDATE");flush()
+ assert(ap.planHere:IsShown())
+ offers={};click(ap.planHere)
+ assert(not AT.char.levelGuideBatchPilotRecords and not ap.planHere:IsShown(),
+  "withdrawn starter cannot create a saved plan at arrival")
+ offers={[1446]={offered(ZF),offered(A)}}
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=ZF and q~=A end
+ event("QUEST_LOG_UPDATE");flush()
+ assert(ap.planHere:IsShown())
+ click(ap.planHere)
+ local plan=assert(AT.char.levelGuideBatchPilotRecords[guid])
+ assert(plan.map==1446 and plan.dungeons and #plan.ids==1 and plan.ids[1]==ZF,
+  "explicit dungeon Plan here must keep only the proven previewed quest, not new unrelated local work")
+ assert(pin==livePin and writes==0 and not openToMap)
+ print("PASS exact arrived dungeon pickup Plan here uses only previewed action, rejects withdrawal and preserves navigation")
+
 end)()

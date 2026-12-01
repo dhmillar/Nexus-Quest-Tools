@@ -10486,6 +10486,8 @@ AT.ForeverATTQuestNPCReferences={
 -- Explicit server objective instruction joined to a unique quest-class On Use item and spell in Forever 1.60.1.71139.
 -- Client table exports: https://github.com/ATTWoWAddon/AllTheThings (numeric IDs only).
 AT.ForeverInstructedQuestUses={
+ -- #3062 native item drop + authored instruction, with observed untied #9530 cast in Feralas.
+ [3062]={{9530,11840}},
  [29]={{15877,19719}},
  [1089]={{5687,6658}},
  [3912]={{11243,417627}},
