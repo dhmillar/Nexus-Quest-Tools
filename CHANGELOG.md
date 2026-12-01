@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.817 - 2026-12-01
+
+- Fixed Next and Previous when the Level Guide has more ready hand-ins than rows in the saved plan.
+
 ## 1.5.816 - 2026-12-01
 
 - Added three terrain-verified Durotar walking approaches for Securing the Lines and Encroachment, for quest routes and map pins.

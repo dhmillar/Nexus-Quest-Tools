@@ -2304,6 +2304,22 @@ local frozen=saved()
 assert(j.readyChoices and #j.readyChoices==2 and not j.nextQuest,
  "full saved Journey hides both verified turn-ins that could free a slot")
 assert(getLine():find("quest-log space",1,true) and saved()==frozen and not j.readyPreview)
+;(function()
+ local pane=j.parent
+ local previousHeight=pane:GetHeight()
+ pane:SetHeight(350);j:Update()
+ assert(j.readyChoices and #j.readyChoices==2 and j.nextPage:IsShown(),"fixture needs two verified turn-ins and one visible row")
+ local first=j.rows[1].info.id
+ local second=j.readyChoices[2].quest.id
+ button(j.nextPage)
+ assert(j.prev:IsShown() and j.rows[1].info.id==second,"Next resets to page one when the full log exposes more hand-ins than saved steps")
+ assert(saved()==frozen and pin==navMarker and writes==0)
+ button(j.prev)
+ assert(j.rows[1].info.id==first)
+ pane:SetHeight(previousHeight);j:Update()
+ print("PASS compact Journey verified turn-ins can page beyond the saved-plan row count")
+end)()
+
 do
 local handin=assert(row(B));assert(handin.readyChoice and handin.inspect:IsShown())
 button(handin.inspect)

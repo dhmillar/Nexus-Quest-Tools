@@ -2094,13 +2094,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local obs,env=live(map,by,session,ids)
         local snap=session and read(m.Reconcile,session,obs,env)
         local count=snap and #snap.rows or 0
-        if count>0 and offset>count then offset=math.max(1,1+journeyPageSize*math.floor((count-1)/journeyPageSize)) end
+        -- The ready hand-in chooser can have more rows than the saved plan.
+        -- Only clamp the shared page cursor once the displayed list is known.
+        local summaryOffset=count>0 and offset>count and (1+journeyPageSize*math.floor((count-1)/journeyPageSize)) or offset
         local anchored=session and session.record.map
         local place=anchored and read(C_Map and C_Map.GetMapInfo,anchored)
         local name=type(place)=="table" and safeTitle(place.name)
         if not name and anchored then name="map "..anchored end
         local quantities=snap and snap.counts or {}
-        overview:SetText(snap and ("%s: %s | %d turned in | %d skipped | Rows %d-%d of %d"):format(current and "Journey" or "Preview",name or "Current location",quantities.turned_in or 0,quantities.skipped or 0,offset,math.min(count,offset+journeyPageSize-1),count)
+        overview:SetText(snap and ("%s: %s | %d turned in | %d skipped | Rows %d-%d of %d"):format(current and "Journey" or "Preview",name or "Current location",quantities.turned_in or 0,quantities.skipped or 0,summaryOffset,math.min(count,summaryOffset+journeyPageSize-1),count)
             or not id(map) and "Current area cannot be verified yet. Browse available areas."
             or ("%d confirmed local quests. Choose Best areas to compare other zones."):format(#ids))
         local nextQuest=snap and snap.nextQuest
