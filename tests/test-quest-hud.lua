@@ -13185,3 +13185,100 @@ end
 
 
 end
+
+do
+for _,p in ipairs({
+    {1366,6067,381234,15,"Centaur Bounty","Centaur Ear",5,{{4632,9447,"Kolkar Centaur"},{4633,9445,"Kolkar Scout"},{4634,4874,"Kolkar Mauler"},{4635,4871,"Kolkar Windchaser"},{4636,9448,"Kolkar Battle Lord"},{4637,9446,"Kolkar Destroyer"},{4639,9428,"Magram Outrunner"},{4643,9430,"Magram Pack Runner"},{4645,4583,"Magram Mauler"},{4646,9420,"Gelkis Outrunner"},{4647,9421,"Gelkis Scout"},{4648,9422,"Gelkis Stamper"},{4649,9423,"Gelkis Windchaser"},{4651,9424,"Gelkis Earthcaller"},{4652,9426,"Gelkis Mauler"},{4653,9425,"Gelkis Marauder"},{4654,9434,"Maraudine Scout"},{4655,9435,"Maraudine Wrangler"},{4656,9436,"Maraudine Mauler"},{4657,9438,"Maraudine Windchaser"},{4658,9440,"Maraudine Stormer"},{4659,9439,"Maraudine Marauder"},{5600,4860,"Khan Dez'hepah"},{5601,9433,"Khan Jehn"},{5602,9427,"Khan Shaka"}}},
+    {1387,6067,381331,15,"Centaur Bounty","Centaur Ear",6,{{4632,9447,"Kolkar Centaur"},{4633,9445,"Kolkar Scout"},{4634,4874,"Kolkar Mauler"},{4635,4871,"Kolkar Windchaser"},{4636,9448,"Kolkar Battle Lord"},{4637,9446,"Kolkar Destroyer"},{4643,9430,"Magram Pack Runner"},{4645,4583,"Magram Mauler"},{4646,9420,"Gelkis Outrunner"},{4647,9421,"Gelkis Scout"},{4648,9422,"Gelkis Stamper"},{4649,9423,"Gelkis Windchaser"},{4651,9424,"Gelkis Earthcaller"},{4652,9426,"Gelkis Mauler"},{4653,9425,"Gelkis Marauder"},{4654,9434,"Maraudine Scout"},{4655,9435,"Maraudine Wrangler"},{4656,9436,"Maraudine Mauler"},{4657,9438,"Maraudine Windchaser"},{4658,9440,"Maraudine Stormer"},{4659,9439,"Maraudine Marauder"},{5600,4860,"Khan Dez'hepah"},{5601,9433,"Khan Jehn"},{5602,9427,"Khan Shaka"}}},
+})do
+    local q,item,oid,need,title,caption,priorCount,positives=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"SetQuestMobTarget","GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","ObservedQuestCorpseSources","ObservedQuestCorpseSupplements","ClassicQuestCollectNPCs","ClassicQuestCreatureProfiles","NQTDB","ClassicQuestDropReferences","ObservedQuestDrops","ForeverQuestFacts","ForeverQuestItemNames","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","ClassicQuestDropReferences","EverlootDrops","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local group,rates,menu=IsInGroup,AT.db.rankQuestDropRates,MenuUtil
+    IsInGroup=function()return false end;AT.db.rankQuestDropRates=nil;MenuUtil=nil
+    GetLocale=function()return "enUS" end
+    local target;AT.SetQuestMobTarget=function(name)target=name end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,numRequired=need,text=caption..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row;for _,obj in ipairs(objs)do if obj.qid==q and obj:IsShown() then row=obj;break end end
+    assert(row,"exact real quest visible")
+    local function collect()
+        local ids,count={},0
+        for _,i in ipairs(row.objectiveMobIcons)do
+            if i.shown then assert(i.npcID and i.dropItem==o.itemID and not ids[i.npcID]);ids[i.npcID]=i;count=count+1 end
+        end
+        return ids,count
+    end
+    local ids,count=collect()
+    local expected={[1366]={4644,4638,4642,4641,4640},[1387]={4644,4639,4638,4642,4641,4640}}
+    assert(#expected[q]==priorCount)
+    for _,id in ipairs(expected[q])do assert(ids[id],"preserve exact stock portrait "..id) end
+    for _,actor in ipairs(positives)do
+        local id,pic,name=unpack(actor)
+            local icon=assert(ids[id],"exact native portrait expected: "..name)
+            assert(icon.displayID==pic and icon.mobName==name)
+            icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+            icon.scripts.OnEnter(icon)
+            local tip;for _,child in ipairs(objs)do if child.portrait and child.owner==icon then tip=child end end
+            assert(tip and tip.shown and tip.instruction.text=="Click to set Auto Macro")
+            icon.scripts.OnLeave(icon)
+    end
+    assert(count==priorCount+#positives)
+    local dash="\226\128\147"
+    local rate={[6067]="17%"..dash.."29%"}
+    local stock=o.text.." ("..rate[item]..")"
+    assert(row.objectives[1].text==stock,"existing solo rate unchanged")
+    IsInGroup=function()return true end;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==stock,"existing party rate unchanged")
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD();assert(row.objectives[1].text==o.text)
+    local options={}
+    MenuUtil={CreateContextMenu=function(_,build)
+        build(nil,{CreateButton=function(_,name,action) options[name]=action end})
+    end}
+    AT.RefreshQuestHUD()
+    local one={}
+    for _,i in ipairs(row.objectiveMobIcons)do
+        if i.shown and i.overflow then i.scripts.OnClick(i,"LeftButton")
+        elseif i.shown and i.mobName then one[i.mobName]=i end
+    end
+    if priorCount>3 then assert(next(options)) end
+    do
+        for _,actor in ipairs(positives)do
+            local name=actor[3]
+            local click=options[name] or (one[name] and function() local i=one[name];i.scripts.OnClick(i,"LeftButton") end)
+            target=nil;assert(click)();assert(target==name)
+        end
+    end
+    MenuUtil=nil;AT.RefreshQuestHUD()
+    local inherited=s.GetQuestDropMobNames(item,338)
+    local numbers={}
+    for _,name in ipairs(inherited)do
+        local _,id=s.GetQuestMobDisplayID(name,true,338,item)
+        if id then numbers[id]=true end
+    end
+    for _,actor in ipairs(positives)do assert((numbers[actor[1]]==true)==(actor[1]==4639),"unscoped ear roster unchanged") end
+    assert(not ids[12976] and not ids[12977],"staged-only wave actors are not proven normal sources")
+    o.itemID,o.objectiveID,o.numRequired,o.text=254432,466320,5,"Carved Centaur Totem: 0/5"
+    AT.RefreshQuestHUD()
+    assert(not (s.ObservedQuestCorpseSupplements and s.ObservedQuestCorpseSupplements[q] and s.ObservedQuestCorpseSupplements[q][254432]),"no cross-scope supplement")
+    assert(table.concat(s.GetQuestDropMobNames(254432,q),",")==table.concat(s.GetQuestDropMobNames(254432,338),","),"preserve authentic generic totem data")
+    o.itemID,o.objectiveID,o.numRequired,o.text=item+999999,0,1,"Unrelated item: 0/1";AT.RefreshQuestHUD()
+    for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown,"no unrelated item inheritance") end
+    IsInGroup,AT.db.rankQuestDropRates,MenuUtil=group,rates,menu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Desolace bounty faction source and mode controls",q)
+end
+
+
+
+end

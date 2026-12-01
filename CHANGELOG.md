@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.806 - 2026-12-01
+
+- Clear a stale turn-in line if WoW confirms its target changed during a brief position gap.
+- Restore 49 verified quest-source links across the two Desolace Centaur Bounty variants.
+
 ## 1.5.805 - 2026-12-01
 
 - Add two verified Alliance manual map-pin walks in Menethil Harbor.

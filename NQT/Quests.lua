@@ -919,6 +919,31 @@ local function nativeTurnIn(id,map,lookup)
     end
 end
 
+-- During a player-position gap, only positive current native evidence can
+-- displace a published ready route. An empty/uncertain read or a reordered
+-- list that still contains the same hand-in does not invalidate it.
+function AT.HasReplacedNativeQuestTurnInPoint(id,map,x,y)
+    if not validID(map) or not xyValid(x,y) or not AT.IsQuestTurnInNavigation(id) then return false end
+    local w,ox,oy=worldPosition(map,x,y)
+    if w==nil or not finite(ox) or not finite(oy) then return false end
+    local points=call(Q.GetQuestsOnMap,map)
+    if not isType(points,"table") then return false end
+    local changed=false
+    for _,p in ipairs(points) do
+        if field(p,"questID")==id and pointOnQuestMap(p,map) and turnInPin(p) then
+            local px,py=field(p,"x"),field(p,"y")
+            if xyValid(px,py) and matchesTurnInReference(id,map,px,py) then
+                local world,wx,wy=worldPosition(map,px,py)
+                if world==w and finite(wx) and finite(wy) then
+                    if (wx-ox)^2+(wy-oy)^2<=2^2 then return false end
+                    changed=true
+                end
+            end
+        end
+    end
+    return changed
+end
+
 -- Keep a small session-local index of maps where the client has already
 -- exposed real ready-for-turn-in POIs. Keep the map IDs, never coordinates:
 -- always re-query the native pin so changed phasing does not reuse stale data.
