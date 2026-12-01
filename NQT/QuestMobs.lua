@@ -1389,7 +1389,9 @@ function AT.GetQuestDropMobNames(item,qid)
     local direct=byQuest and byQuest[item]
     local inferred=pos(qid) and AT.ClassicQuestCollectNPCs and AT.ClassicQuestCollectNPCs[qid]
     local classic=inferred and inferred[item]
-    local key=(direct or classic) and qid..":"..item or item
+    local bySupplement=pos(qid) and AT.ObservedQuestCorpseSupplements and AT.ObservedQuestCorpseSupplements[qid]
+    local supplement=bySupplement and bySupplement[item]
+    local key=(direct or classic or supplement) and qid..":"..item or item
     if itemNames[key]~=nil then return itemNames[key] or nil end
     local rows=pack and pack.items and pack.items[item]
     local names,seen,shared={}, {}, {}
@@ -1415,6 +1417,7 @@ function AT.GetQuestDropMobNames(item,qid)
         if exactDropSources[item] then add(exactDropSources[item]) end
     end
     if #names==0 then for _,npc in ipairs(classic or {}) do add(npc) end end
+    for _,npc in ipairs(supplement or {}) do add(npc) end
     table.sort(names)
     -- Keep the verified portrait on the primary row; other known sources remain individually clickable.
     if item==20404 and direct and (qid==8318 or qid==8323 or qid==8324) then

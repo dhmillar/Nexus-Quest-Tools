@@ -501,3 +501,65 @@ end)()
  assert(pin==livePin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
  print("PASS same-chart Journey reconciles accepted #8366 details before the queued quest event")
 end)()
+
+
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ guid,map,level="Player-123-7951",1446,51
+ held={row(A)};held[1].isComplete=false;available=25
+ local giver=assert(AT.LevelGuideQuestGivers[A][1]);assert(giver[5]==7882 and giver[6]=="Security Chief Bilgewhizzle")
+ offers={[1446]={{questID=A,mapID=1446,x=giver[2],y=giver[3],isQuestStart=false,inProgress=false}}}
+ local originalPin={uiMapID=1446,position={GetXY=function()return .42,.43 end}}
+ pin,openToMap=originalPin,nil
+ local signal=false
+ C_QuestLog.ReadyForTurnIn=function(q)if q==A then return signal end end
+ C_QuestLog.GetLogIndexForQuestID=function(q)if q==A then return 1 end end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ local nativeWork={}
+ for _,unit in ipairs({"Southsea Pirates","Southsea Freebooters","Southsea Dock Workers","Southsea Swashbucklers"}) do
+  nativeWork[#nativeWork+1]={text=unit.." slain: 9/10",type="monster",numFulfilled=9,numRequired=10,finished=false}
+ end
+ objectives[A]=nativeWork
+ AT.ToggleLevelGuide();bind();flush()
+ assert(f.nextQuest==A and f.nextStatus=="objectives" and f.detailBody:GetText():find("9/10",1,true))
+ local scans=mapQueries
+ local function reopen()
+  click(w.tabs.zones);click(w.batchTab)
+ end
+ local function noReady(reason)
+  reopen()
+  assert(f.nextStatus~="turn_in" and mapQueries==scans,reason)
+ end
+ noReady("native false cannot mark the objective ready")
+ signal=0;noReady("native numeric false cannot mark the objective ready")
+ signal=nil;noReady("native unknown cannot mark the objective ready")
+ signal=1
+ local index=C_QuestLog.GetLogIndexForQuestID
+ C_QuestLog.GetLogIndexForQuestID=function(q)if q==A then return 2 end end
+ noReady("wrong native index cannot trigger a refresh")
+ C_QuestLog.GetLogIndexForQuestID=index
+ signal=false;reopen() -- restore the displayed incomplete quest
+ held[1].isHidden=true;signal=1
+ noReady("a hidden native row cannot be treated as a visible ready step")
+ held[1].isHidden=false;signal=false;reopen()
+ C_QuestLog.IsQuestDisabledForSession=function(q)return q==A end
+ signal=1;noReady("a disabled ready signal is not an actionable turn-in")
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ signal=false;reopen()
+ assert(f.nextQuest==A and f.nextStatus=="objectives" and mapQueries==scans)
+ for _,o in ipairs(nativeWork) do o.numFulfilled,o.finished=10,true end
+ signal=1;reopen()
+ assert(f.nextQuest==A and f.nextStatus=="turn_in" and f.detailBody:GetText():find("Turn in",1,true),
+  "Journey hides the newly ready hand-in until the queued quest event")
+ assert(mapQueries==scans+chartCount,"native ready transition must share one ordinary census")
+ reopen()
+ assert(mapQueries==scans+chartCount and f.nextStatus=="turn_in","the settled held turn-in must not rescan")
+ assert(pin==originalPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ assert(not f.heldHandoff and f.detailBody:GetText()=="Turn in this quest.",
+  "readiness without verified recipient evidence cannot manufacture an exact handoff")
+ map=1434;maps[1434]={name="Stranglethorn Vale",mapType=3}
+ reopen()
+ assert(w.result.currentMap==1434 and not f.heldHandoff and pin==originalPin and writes==0 and not openToMap,
+  "the old Tanaris home chart cannot be treated as the player’s current hand-in location")
+ print("PASS late exact native ready #8366 advances Journey without waiting for the queued event")
+end)()

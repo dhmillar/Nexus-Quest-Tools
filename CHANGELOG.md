@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.795 - 2026-12-01
+
+- Add four verified Alliance walking directions in Shen'dralas and Darkshore.
+- Show ready-to-turn-in state in Journey when the game confirms it.
+- Add locally verified sources for Restocking the Larders and Wound Dressings.
+
 ## 1.5.794 - 2026-12-01
 
 - Add nine verified outdoor walking directions in Tanaris.

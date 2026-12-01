@@ -1411,20 +1411,28 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.areaMode="topZones";frame:Show();frame.areaPicker:Show()
         refreshEvidence();frame:Update()
     end
-    function w:HasJourneyDisplayedPickupAccepted()
+    function w:HasJourneyDisplayedPhaseChanged()
         local quest,Q=frame.nextRecord,C_QuestLog
-        -- Reconcile can already read the new held phase; the visible
+        -- Reconcile can already read some new phases; the visible
         -- detail/Map still needs fresh source metadata for this exact step.
-        if not Q or not quest or not id(quest.id) or not quest.confirmed or not quest.fits
-            or quest.held or quest.status~="Pick up" then return false end
+        if not Q or not quest or not id(quest.id) or not quest.confirmed then return false end
+        local pickup=quest.status=="Pick up" and quest.fits and not quest.held
+        local objective=quest.status=="In log" and quest.held and not quest.journeyFailed
+        if not (pickup or objective) then return false end
         local q=quest.id
         local index=read(Q.GetLogIndexForQuestID,q)
         local row=id(index) and read(Q.GetInfo,index)
-        return type(row)=="table" and id(row.questID) and row.questID==q
+        if not (type(row)=="table" and id(row.questID) and row.questID==q
             and ordinary(row.isHeader) and row.isHeader~=true
             and ordinary(row.isHidden) and row.isHidden~=true
             and ordinary(row.isComplete) and read(Q.IsOnQuest,q)==true
-            and read(Q.IsQuestDisabledForSession,q)~=true
+            and read(Q.IsQuestDisabledForSession,q)~=true) then return false end
+        if pickup then return true end
+        -- An explicit positive native hand-in signal can precede both the
+        -- quest event and row bookkeeping. Rebuild the normal snapshot;
+        -- never infer readiness, chart, or recipient from objectives alone.
+        local ready=read(Q.ReadyForTurnIn,q)
+        return ready==true or ready==1
     end
     local function readyEvidenceChanged()
         local Q=C_QuestLog

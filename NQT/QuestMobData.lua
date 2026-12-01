@@ -10700,6 +10700,12 @@ AT.QuestMobData.creatures[265003][5]=144349
 AT.QuestMobData.creatures[265796][5]=6193
 AT.QuestMobData.creatures[272692][5]=147139
 AT.QuestMobData.creatures[275273][5]=148202
+-- Exact native 71139 locally observed loot which supplements (does not replace)
+-- existing corpse lists. These are source associations, not confirmed rates.
+AT.ObservedQuestCorpseSupplements={
+ [92553]={[6889]={259394}},
+ [96081]={[4338]={260995,263071}},
+}
 AT.ObservedQuestCorpseSources={
  -- Forever 71139 positioned Desolace Elemental Air and alternate Feralas Wild Leather Vest Wildvine; exact quests/items, packed rates unchanged.
  [8410]={[7069]={2762,11576}},

@@ -4457,7 +4457,7 @@ local function buildWindow()
                 local leveled=positive(liveLevel) and liveLevel<=60 and liveLevel%1==0
                     and w.result and liveLevel~=w.result.level
                 if (leveled or w:HasJourneyLocationChanged()
-                    or w.HasJourneyDisplayedPickupAccepted and w:HasJourneyDisplayedPickupAccepted()
+                    or w.HasJourneyDisplayedPhaseChanged and w:HasJourneyDisplayedPhaseChanged()
                     or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened())
                     and not w:RefreshJourneyEvidence() then return end
                 rememberCurrentBrowseTab()
