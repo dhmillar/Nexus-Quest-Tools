@@ -972,7 +972,8 @@ local function nativeTurnInDialog()
     end
     if ready and safe(UnitExists,"questnpc")==true and safe(UnitIsPlayer,"questnpc")==false then
         local id,name=safe(GetQuestID),safe(UnitName,"questnpc")
-        if positive(id) and id==floor(id) and validName(name) then return id,name end
+        if positive(id) and id==floor(id) and validName(name)
+            and (id~=1442 or name=="Thundris Windweaver") then return id,name end
     end
 end
 local function nativeTurnInChart(id)
@@ -1467,6 +1468,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         local outdoors=safe(AT.IsForeverOutdoorQuest,q)==true
         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
+        -- A held Paladin Kor Gem quest spans the BFD approach and a Darkshore
+        -- handoff. The native record has no stable area; surface a walkthrough,
+        -- not a new pickup, mandatory instance claim, or guessed phase map.
+        if h and q==1442 and side==1 and class==2 then p=dungeons[dungeonKey("Blackfathom Deeps")] end
         if not p and positive(area) then
             p=not outdoors and dungeonAreas[area]
             if not p and categories[area]==nil then
@@ -1578,6 +1583,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                     local failed=h~=nil and safe(Q and Q.IsFailed,q)==true
                     local dialogReady=h and not failed and q==dialogQuest and (p.kind=="zone"
                         or p.kind=="dungeon" and eligible and factionOkay and safe(IsInInstance)~=true)
+                    if dialogReady and q==1442 and (currentMap~=1439 or dialogActor~="Thundris Windweaver") then
+                        dialogReady=false
+                    end
                     local status=h and (not failed and (dialogReady or ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true
                         or nativeReady(q)) and "Turn in" or "In log")
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
@@ -2485,7 +2493,7 @@ local function logIdentity(q,inspectRow)
 end
 -- Dungeon and outdoor objectives may share one quest. Confirm the exact item
 -- and progress before showing either chart, never from its row position.
-local mixedDungeonQuests={[97179]=true,[84330]=true,[81790]=true}
+local mixedDungeonQuests={[97179]=true,[84330]=true,[81790]=true,[1442]=true}
 function AT.IsLevelGuideMixedDungeonQuest(q) return plain(q) and mixedDungeonQuests[q]==true end
 local function verifiedMixedItem(live,item,required,englishName)
     if type(live)~="table" then return end
@@ -2538,6 +2546,19 @@ local function verifiedDungeonLeg(q)
     return true,nil,"Check this dungeon's objective in your quest log."
 end
 local function mixedDungeonObjective(q)
+    if q.id==1442 then
+        local live=safe(Q and Q.GetQuestObjectives,q.id)
+        local state=verifiedMixedItem(live,6995,1,"Corrupted Kor Gem")
+        if state=="pending" then
+            local chart=safe(Q and Q.GetQuestUiMapID,q.id,false)
+            local name=positive(chart) and field(mapInfo(chart),"name")
+            local kinds=Enum and Enum.UIMapType
+            local exact=validName(name) and dungeonKey(name)==dungeonKey("Blackfathom Deeps")
+                and field(mapInfo(chart),"mapType")==((kinds and kinds.Dungeon) or 4) and chart
+            return exact or nil,"Look for the Corrupted Kor Gem among the naga at Blackfathom Deeps in northwest Ashenvale. You do not need to clear the dungeon."
+        elseif state=="done" then return nil,"The Corrupted Kor Gem is collected. Check your quest log before returning to Thundris Windweaver in Darkshore."
+        else return nil,"Check your Corrupted Kor Gem progress in the quest log." end
+    end
     if q.id==81790 then
         local scoped,chart,caption=verifiedDungeonLeg(q)
         if scoped then return chart,caption end

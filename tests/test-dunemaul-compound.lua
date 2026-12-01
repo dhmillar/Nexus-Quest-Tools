@@ -2,6 +2,11 @@
 -- No claim that any controlled origin/pin is the user's unspecified coordinate.
 local AT={db={enabled=true,showQuestRoute=true,routeStraightFallback=false},char={}}
 local root=os.getenv("NQT_ADDON_ROOT") or "NQT"
+local function routeRelease()
+ local f=assert(io.open(root.."/NQT.toc","r"))
+ local toc=f:read("*a");f:close()
+ return assert(tonumber(toc:match("## Version:%s*1%.5%.(%d+)")),"exact archive version required")
+end
 local function mod(f)assert(loadfile(root.."/"..f..".lua"))("NQT",AT)end
 local function nop()end
 local widgetList={}
@@ -172,7 +177,12 @@ complete=false;slots[1].finished=false
 native=true;local u,v=norm(tm,tx,ty);render(1841.6918288557,u,v)
 native=false;render(1597.6571542289,.3883,.5249)
 x,y,z,tx,ty=unpack(pts[1]);native=true;complete=true;slots[1].finished=true
-for _,s in ipairs({"Alliance","unknown",secret})do side=s;render(false)end
+-- Release 719 independently signed this specific Alliance return from the
+-- original world position to the existing Andi Lynn pin; not a faction bypass.
+side="Alliance"
+local au,av=norm(tm,tx,ty)
+if routeRelease()>=719 then render(1847.6504897458,au,av) else render(false) end
+for _,s in ipairs({"unknown",secret})do side=s;render(false)end
 side="Horde";complete=false;slots[1].finished=false;render(false);complete=true;slots[1].finished=true
 z=z+12;render(false);z=z-12
 x=x+1;render(false);x=x-1

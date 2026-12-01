@@ -1024,3 +1024,80 @@ do
     and not openToMap and plan()==savedPlan and pin==kept)
  print("PASS verified Morganth cross-chart award, exact local priority, no plan/route mutation")
 end
+
+do
+ AT.ToggleLevelGuide();AT.char={}
+ local KOR,DARK,ASH,BFD=1442,1439,1440,50002
+ map,level,guid=DARK,22,"Player-123-6310"
+ local side,class="Alliance",2
+ UnitClass=function()return class==2 and "Paladin" or "Hunter",class==2 and "PALADIN" or "HUNTER",class end
+ UnitFactionGroup=function()return side end
+ maps[DARK]={name="Darkshore",mapType=3}
+ maps[ASH]={name="Ashenvale",mapType=3}
+ maps[BFD]={name="Blackfathom Deeps",mapType=4,parentMapID=ASH}
+ C_Map.GetMapChildrenInfo=function(m,kind)if m==1414 and kind==4 then return {{name="Blackfathom Deeps",mapID=BFD}} end;return {} end
+ C_QuestLog.GetQuestUiMapID=function()return nil end
+ C_QuestLog.GetNextWaypointForMap=function()return nil end
+ C_QuestLog.IsOnQuest=function(q)return q==KOR and held[1]~=nil end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=KOR end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ C_QuestLog.ReadyForTurnIn=function(q)return q==KOR and held[1] and held[1].isComplete==1 or false end
+ C_QuestLog.IsComplete=C_QuestLog.ReadyForTurnIn
+ C_QuestLog.GetQuestTagInfo=function(q)if q==KOR then return {tagID=81} end end
+ objectives={[KOR]={{type="item",itemID=6995,numRequired=1,numFulfilled=0,finished=false,
+  text="Corrupted Kor Gem: 0/1"}}}
+ offers,held={}, {rowInfo(KOR,false)}
+ rewards[KOR]=440
+ local npcVisible,actor=false,"Thundris Windweaver"
+ QuestFrameProgressPanel={IsVisible=function()return npcVisible end}
+ QuestFrameCompleteButton={IsVisible=function()return true end}
+ QuestFrameRewardPanel={IsVisible=function()return false end}
+ IsQuestCompletable=function()return npcVisible end
+ UnitExists=function(unit)return unit=="questnpc" and npcVisible end
+ UnitIsPlayer=function(unit)if unit=="questnpc" then return false end end
+ UnitName=function(unit)if unit=="questnpc" and npcVisible then return actor end end
+ GetQuestID=function()return npcVisible and KOR end
+ local userPin={uiMapID=DARK,position={GetXY=function()return .36,.57 end}}
+ pin,native=userPin,0
+ open();flush()
+ local q,p=find(w.result,KOR)
+ assert(q and p and p.kind=="dungeon" and p.name=="Blackfathom Deeps",
+  "exact held Kor Gem vanished despite an existing dungeon-tagged live quest and typed 6995 objective")
+ w.ShowJourneyAreaInBrowser(p)
+ local function selected()
+  for _,r in ipairs(w.quests) do if r:IsShown() and r.record and r.record.id==KOR then return r end end
+ end
+ click(assert(selected(),"actual below-band Dungeon Browse must show the exact held quest"))
+ local steps=AT.GetDungeonGuideWalkthrough(q,p)
+ assert(w.selectedQuest==KOR and w.objectives.title:GetText()=="Seeking the Kor Gem"
+  and #steps>0 and steps[1].text:find("northwest Ashenvale",1,true)
+  and not w.mapButton:IsShown() and not w.art.pin:IsShown(),
+  "the outdoor approach is useful advice, not a fake instance pin or Map")
+ assert(AT.GetLevelGuideRankedStepMap(q,"objectives",nil,w.result,p.kind)==nil
+  and AT.GetLevelGuideJourneyTrackState(q,"objectives")~="available")
+ actor="Unrelated Dungeon NPC";npcVisible=true;event("QUEST_PROGRESS",KOR)
+ assert(find(w.result,KOR).status=="In log" and not w.mapButton:IsShown(),"wrong actor must never flip the live phase")
+ actor,npcVisible="Thundris Windweaver",false
+ C_QuestLog.GetQuestUiMapID=function(id)if id==KOR then return DARK end end
+ event("QUEST_POI_UPDATE")
+ assert(not w.mapButton:IsShown(),"native giver chart was not the exact dungeon objective chart")
+ C_QuestLog.GetQuestUiMapID=function(id)if id==KOR then return BFD end end
+ event("QUEST_POI_UPDATE")
+ assert(w.mapButton:IsShown() and w.mapButton.map==BFD and not w.art.pin:IsShown(),"live exact chart may be viewed without making a pin")
+ openToMap=nil;click(w.mapButton);assert(openToMap==BFD and pin==userPin)
+ C_QuestLog.GetQuestUiMapID=function()return nil end
+ held[1].isComplete=1
+ objectives[KOR][1].numFulfilled,objectives[KOR][1].finished,objectives[KOR][1].text=1,true,"Corrupted Kor Gem: 1/1"
+ npcVisible=true
+ event("QUEST_PROGRESS",KOR)
+ q,p=find(w.result,KOR)
+ assert(q and q.status=="Turn in" and q.journeyTurnInMap==DARK and q.journeyDialogActor=="Thundris Windweaver")
+ assert(w.mapButton:IsShown() and w.mapButton.map==DARK)
+ openToMap=nil;click(w.mapButton);assert(openToMap==DARK and pin==userPin and nativeWrites==0 and waypointWrites==0)
+ npcVisible=false;held={};event("QUEST_REMOVED",KOR)
+ assert(not find(w.result,KOR),"static note is not a cold quest offer")
+ side,class="Horde",3;held={rowInfo(KOR,false)}
+ AT.ToggleLevelGuide();AT.char={};open();flush()
+ assert(not find(w.result,KOR),"do not introduce unsupported faction or class fallback")
+ print("PASS exact held Kor Gem walkthrough below normal dungeon band, chart-only maps, exact ready hand-in and no cold or unsupported fallback")
+end

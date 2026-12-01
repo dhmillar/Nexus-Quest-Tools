@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.719 - 2026-12-01
+
+- Show the held Seeking the Kor Gem walkthrough, including a verified Darkshore hand-in, without inventing a map route.
+- Restore seven Dunemaul Compound native pin paths and fix separate quest approaches and returns in Tanaris.
+- Add four verified A Solvent Spirit portraits and click targets, while keeping its ingredient lists and displayed percentages separate.
+
 ## 1.5.718 - 2026-12-01
 
 - Revalidate a stale Journey hand-in Map click against live incomplete objectives.

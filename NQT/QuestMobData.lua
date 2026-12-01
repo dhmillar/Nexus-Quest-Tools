@@ -11019,7 +11019,8 @@ AT.ObservedQuestCorpseSources={
  [813]={[4886]={3127}},
  [816]={[4891]={3110,3231}},
  [817]={[4892]={3121}},
- [818]={[4887]={3103,3104},[4888]={3106,3107}},
+ -- Forever 1.60.1.71139: exact Durotar makrura eye and crawler mucus associations; keep the ingredient groups separate.
+ [818]={[4887]={3103,3104,3105,3141},[4888]={3106,3107,3108,3228}},
  -- Forever 1.60.1.71139: exact Barrens item links, separately scoped to tusks and horns; kidney sources unchanged.
  [821]={[4893]={3241,3243,3415,3416,3425,5828,5865},[4894]={3245,3246,3244},[4895]={3240,3238,3239,3473,5832}},
  [822]={[4896]={3234,3237},[4897]={3249},[4898]={3238}},
