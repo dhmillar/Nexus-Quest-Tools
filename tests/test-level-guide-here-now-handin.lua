@@ -399,6 +399,29 @@ C_Map.GetPlayerMapPosition=function(m)if m==1429 then return {GetXY=function()re
 event("QUEST_LOG_UPDATE")
 assert(j.heldHandoff and j.heldHandoff.quest.id==B,
  "two verified local hand-ins hid the nearest known recipient")
+-- Walking in the same subzone emits no quest or zone event. The existing
+-- exact endpoint census stays intact while the recommendation follows XY.
+local tick=assert(j.scripts.OnUpdate,"Journey has no live nearest hand-in update within one subzone")
+local beforeMotion=mapQueries
+px,py=tommy[2],tommy[3]
+tick(j,.3)
+assert(j.heldHandoff.quest.id==B and mapQueries==beforeMotion)
+tick(j,.8)
+assert(j.heldHandoff and j.heldHandoff.quest.id==LETTER and mapQueries==beforeMotion,
+ "walking left the old hand-in or rebuilt the quest census")
+checkPlan(secondPlan,ownPin)
+px,py=(dughan[2]+tommy[2])/2,(dughan[3]+tommy[3])/2
+tick(j,1)
+assert(not j.heldHandoff and mapQueries==beforeMotion,"same-chart tie must never select an arbitrary winner")
+px,py=dughan[2],dughan[3]
+tick(j,1)
+assert(j.heldHandoff and j.heldHandoff.quest.id==B and mapQueries==beforeMotion)
+w:Hide()
+px,py=tommy[2],tommy[3]
+tick(j,1)
+assert(j.heldHandoff.quest.id==B and mapQueries==beforeMotion,"hidden Journey updates its hand-in")
+w:Show()
+px,py=dughan[2],dughan[3]
 -- Crossing Goldshire's subzone boundary does not change the Elwynn
 -- chart or quest log; the recommendation must still follow the player.
 px,py=tommy[2],tommy[3];event("ZONE_CHANGED")

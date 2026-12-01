@@ -796,6 +796,25 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
     end
     local handoffCensus,handoffChoices,handoffOrigin
+    local handoffMotion,elapsed= nil,0
+    local function nearestKnownHandoff(localItems,map)
+        -- Same chart and observed coordinates only; this ranks proximity,
+        -- not the length or availability of a walking path.
+        local function coord(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=1 end
+        local pos=read(C_Map and C_Map.GetPlayerMapPosition,map,"player")
+        local px,py=read(function()if pos then return pos:GetXY() end end)
+        local width,height=read(C_Map and C_Map.GetMapWorldSize,map)
+        if not (coord(px) and coord(py) and type(width)=="number" and width>0 and width<1e7
+            and type(height)=="number" and height>0 and height<1e7) then return end
+        local best,distance,runner
+        for _,item in ipairs(localItems) do
+            if not (coord(item.x) and coord(item.y)) then return end
+            local d=((item.x-px)*width)^2+((item.y-py)*height)^2
+            if not distance or d<distance then best,distance,runner=item,d,distance
+            elseif not runner or d<runner then runner=d end
+        end
+        if runner and math.sqrt(runner)-math.sqrt(distance)>1 then return best end
+    end
     local function availableHandoff(by,map,session,deferRemote)
         if not id(map) or session and not session.active then return end
         if handoffCensus~=w.result or handoffOrigin~=map then
@@ -823,23 +842,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return nil,items
         end
         if localCount>1 then
-            -- Compare only fully verified destinations on the same chart.
-            -- This is direct proximity, not a terrain or travel-time estimate.
-            local function coord(v) return type(v)=="number" and v>=0 and v<=1 end
-            local pos=read(C_Map and C_Map.GetPlayerMapPosition,map,"player")
-            local px,py=read(function()if pos then return pos:GetXY() end end)
-            local width,height=read(C_Map and C_Map.GetMapWorldSize,map)
-            if not (coord(px) and coord(py) and type(width)=="number" and width>0 and width<1e7
-                and type(height)=="number" and height>0 and height<1e7) then return review(localItems) end
-            local best,distance,runner
-            for _,item in ipairs(localItems) do
-                if not (coord(item.x) and coord(item.y)) then return review(localItems) end
-                local d=((item.x-px)*width)^2+((item.y-py)*height)^2
-                if not distance or d<distance then best,distance,runner=item,d,distance
-                elseif not runner or d<runner then runner=d end
-            end
-            if runner and math.sqrt(runner)-math.sqrt(distance)>1 then return best end
-            return review(localItems)
+            local best=nearestKnownHandoff(localItems,map)
+            if best then return best,nil,localItems end
+            local _,reviewItems=review(localItems)
+            return nil,reviewItems,localItems
         end
         if #remoteItems==1 then return remoteItems[1] end
         if #remoteItems>1 then return review(remoteItems) end
@@ -1558,7 +1564,23 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
     end
+    frame:SetScript("OnUpdate",function(_,delta)
+        local proof=handoffMotion
+        if not proof or not w:IsShown() or not frame:IsShown() or areaPicker:IsShown() or frame.readyPreview
+            or characterKey()~=proof.owner or (current and current.record)~=proof.record
+            or current and not current.active or w.result~=proof.census then return end
+        elapsed=elapsed+delta
+        if elapsed<1 then return end
+        elapsed=0
+        local choice=nearestKnownHandoff(proof.items,proof.map)
+        if (choice and choice.quest.id or false)~=proof.quest then
+            -- Repaint the decision from the existing census. Walking must
+            -- not perform new catalog, quest map, or route scans every tick.
+            frame:Update()
+        end
+    end)
     function frame:Update()
+        handoffMotion=nil
         local m,key,canSave=resolve()
         if frame.chart then frame.chart:SetShown(not areaPicker:IsShown()) end
         if areaPicker:IsShown() then updateAreas();return end
@@ -1632,9 +1654,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
         local newWork=outsideHeld or outsidePickup and env.logFull==false
-        local ambiguous
+        local ambiguous,motion
         if not transfer and not nextQuest and (not current or snap and snap.active) then
-            transfer,ambiguous=availableHandoff(by,map,current,newWork)
+            transfer,ambiguous,motion=availableHandoff(by,map,current,newWork)
         end
         local readyChoices,readyPreview
         local allSkipped=count>0 and quantities.skipped==count
@@ -1653,6 +1675,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             overview:SetText(("%d verified turn-ins  |  Select a quest to review its destination."):format(#readyChoices))
         end
         frame.readyChoices,frame.readyPreview=readyChoices,readyPreview
+        if motion and not readyPreview and characterKey()==key then
+            handoffMotion={items=motion,map=map,owner=key,record=current and current.record,census=w.result,
+                quest=transfer and transfer.quest.id or false}
+        end
         local displayCount=readyChoices and #readyChoices or count
         if transfer then
             local q=transfer.quest

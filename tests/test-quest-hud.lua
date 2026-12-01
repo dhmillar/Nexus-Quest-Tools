@@ -5887,3 +5887,43 @@ do
     AT.RefreshQuestHUD()
     print("PASS Secrets of the Dreamers exact Scrolls pickup observed in current build")
 end
+
+do
+    local old,orig,locale=entries[5],C_QuestLog.GetQuestObjectives,GetLocale
+    local keys={"GetQuestLootObjectName","GetQuestDropMobNames","NQTDB","ClassicQuestDropReferences","ObservedQuestDrops"}
+    local saved,s={},{}
+    for _,f in ipairs({"QuestMobData","ClassicQuestMobReferences","ClassicQuestDropReferences","EverlootDrops","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    GetLocale=function()return "enUS" end
+    for _,f in ipairs({
+        {84398,"A Study of the Light",228135,452524,1,"A Study of the Light",463207,"Book"},
+        {84400,"The Knight and the Lady",228138,452526,1,"The Knight and the Lady",463208,"Book"},
+        {84402,"Necromancy 101",228141,452528,1,"Necromancy 101",463211,"Book"},
+    }) do
+        local q,title,item,oid,need,caption,object,name=unpack(f,1,8)
+        local prior=dest[q]
+        entries[5],dest[q]={questID=q,title=title},1
+        local o={type="item",itemID=item,objectiveID=oid,numRequired=need,text=caption..": 0/"..need,finished=false}
+        C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+        AT.RefreshQuestHUD()
+        local search
+        for _,o in ipairs(objs)do if o.kind=="EditBox" then search=o;break end end
+        assert(search):SetText(tostring(q))
+        local row=assert(find(title),"object pickup quest absent "..q)
+        local expected=caption:find(name,1,true) and "Loot object" or "Loot: "..name
+        assert(row.objectives[1].text:find(expected,1,true),"missing pinned object pickup "..q..":"..item)
+        assert(not row.objectives[1].text:find("%%") and (not row.objectiveMobHits[1] or not row.objectiveMobHits[1].shown))
+        local text,objectID=s.GetQuestLootObjectName(q,item)
+        assert(text==name and objectID==object,"identical heirloom variants have no unique ID")
+        for _,other in ipairs({84398,84400,84402,78127}) do if other~=q then assert(not s.GetQuestLootObjectName(other,item),"same object label cannot leak across book quests") end end
+        assert(not s.GetQuestLootObjectName(q,item+100))
+        o.finished=true;AT.RefreshQuestHUD()
+        assert(not row.objectives[1].text:find(expected,1,true))
+        search.scripts.OnEscapePressed(search)
+        dest[q]=prior
+    end
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale=old,orig,locale
+    AT.RefreshQuestHUD()
+    print("PASS Three distinct Plaguelands library books show exact witnessed pickup despite shared object label")
+end

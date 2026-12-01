@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.684 - 2026-12-01
+
+- Restore twelve verified Northfold Manor objective routes and twelve returns to Captain Nials in Arathi Highlands.
+- When Journey has multiple verified local hand-ins, the recommendation follows where you walk without repeatedly checking the quest catalog or changing tracking.
+- Show the independently recorded source of each of three exact Plaguelands books.
+
 ## 1.5.683 - 2026-12-01
 
 - Correct six Mulgore objective destinations and restore six exact Horde returns to Mazu'kon.
