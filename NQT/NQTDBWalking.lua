@@ -1060,7 +1060,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
 end
 -- Exact, collision-sampled native leg. Endpoints must remain in their surveyed
 -- subcells; never snap a nearby 2D pin, or guess a floor from a different build.
-local function surveyedLeg(from,to,checkOnly)
+local function surveyedLeg(from,to,checkOnly,pinTarget)
     local r=from and to and from.map==to.map and AT.NQTDB and AT.NQTDB.NativeSurveyLegs and AT.NQTDB.NativeSurveyLegs[from.map]
     if not r or playerSide()~=r.side then return end
     local _,build=call(GetBuildInfo)
@@ -1075,10 +1075,31 @@ local function surveyedLeg(from,to,checkOnly)
     for _,leg in ipairs(r.legs) do
         local a,b=leg[1],leg[2]
         local member=leg[4][i*16384+j]
-        local rev,first,expectedZ,midX,midY
+        local rev,first,expectedZ,midX,midY,tail
         for n=1,2 do
             local reverse=n==2;local src,dst=reverse and b or a, reverse and a or b
-            if I==dst[1] and J==dst[2] and (X-dst[4])^2+(Y-dst[5])^2<=.2^2 then
+            local exact=I==dst[1] and J==dst[2] and (X-dst[4])^2+(Y-dst[5])^2<=.2^2
+            local chain
+            if not exact and pinTarget and leg.pinPads then
+                local pad=leg.pinPads[reverse and 1 or 2]
+                local cx,cy=32*TILE-(J+.5)*cell,32*TILE-(I+.5)*cell
+                local k,root=I*16384+J,dst[1]*16384+dst[2]
+                if pad and pad[k] and (X-cx)^2+(Y-cy)^2<=.8^2 then
+                    -- Only an unambiguous physically sampled destination is valid.
+                    -- Walk the measured reciprocal parents; never bridge the pad.
+                    local nodes={}
+                    for step=1,32 do
+                        if k==root and pad[k]==-1 then chain=nodes;break end
+                        local parent=pad[k]
+                        if not parent or parent<0 then break end
+                        local i,j=floor(k/16384),k%16384
+                        if abs(i-floor(parent/16384))+abs(j-parent%16384)~=1 then break end
+                        nodes[#nodes+1]={32*TILE-(j+.5)*cell,32*TILE-(i+.5)*cell}
+                        k=parent
+                    end
+                end
+            end
+            if exact or chain then
                 if i==src[1] and j==src[2] and (x-src[4])^2+(y-src[5])^2<=.2^2 then
                     rev,first,expectedZ=reverse,reverse and #leg[3] or 1,src[3]
                 elseif member then
@@ -1087,7 +1108,7 @@ local function surveyedLeg(from,to,checkOnly)
                         rev,first,expectedZ,midX,midY=reverse,reverse and member[1] or member[2],member[3],cx,cy
                     end
                 end
-                if rev~=nil then break end
+                if rev~=nil then tail=chain;break end
             end
         end
         if rev~=nil then
@@ -1111,6 +1132,9 @@ local function surveyedLeg(from,to,checkOnly)
             for k=first,rev and 1 or #leg[3],rev and -1 or 1 do
                 local v=leg[3][k]
                 if not push(v[1],v[2]) then return end
+            end
+            if tail then
+                for k=#tail,1,-1 do if not push(tail[k][1],tail[k][2]) then return end end
             end
             if not push(X,Y,to) or #p<2 then return end
             return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1}
@@ -1430,7 +1454,7 @@ local function nativePinContour(D,sx,sy,tx,ty,from,to,chart,row,reverse,onEndcap
 end
 
 function api.WalkPinnedPath(owner,from,to,callback,onWork)
-    local leg=surveyedLeg(from,to);if leg then callback(leg);return function()end end
+    local leg=surveyedLeg(from,to,false,true);if leg then callback(leg);return function()end end
     local D=data(from)
     local db=AT.NQTDB and AT.NQTDB.MapPinDryLinks
     local domain=D and db and db[D.world]
@@ -1921,12 +1945,12 @@ local function eligible(origin)
         or call(IsFlying)==true or call(UnitOnTaxi,"player")==true then return end
     return D
 end
-function AT.GetBundledWalkingAPI(origin,snapshot,goal)
+function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget)
     local D=eligible(origin)
     -- Layered targets remain invalid. An exact measured origin may use
     -- its dedicated connector only while the current floor is proved.
     if D and transform(D,origin,not snapshot,true) then return api end
-    if D and goal and surveyedLeg(origin,goal,true) then return api end
+    if D and goal and surveyedLeg(origin,goal,true,pinTarget) then return api end
     if D and snapshot then
         local _,_,witness=q1Origin(D,origin,true,true)
         if witness and witness[8]=="measured-floor" then return api end

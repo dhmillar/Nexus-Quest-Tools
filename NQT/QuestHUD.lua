@@ -1411,8 +1411,44 @@ local function factDropItem(qid,objective,wanted)
     if #facts==3 and not unresolved then return possible end
 end
 
+-- These exact enUS native captions in the 71139 quest cache are not the
+-- inventory names. Resolve only verified objective/item pairs, never by
+-- quest-log position or quantity alone (both Windsor items share a name).
+-- Source: Efficient Games observed Forever cache (CC BY 4.0), pinned build 71139.
+local coldCollectionCaptions={
+    [4282]={
+        ["Marshal Windsor's Lost Information from General Angerforge"]={383461,11464,1},
+        ["Marshal Windsor's Lost Information from Golem Lord Argelmach"]={383462,11465,1},
+    },
+    [93406]={["Pieces of Missing Mail"]={466500,258323,4}},
+    [94486]={["Pristine Shriekling Feathers"]={468817,265140,20}},
+    [90702]={["Object recovered"]={472705,273642,1}},
+    [95621]={["Learn why the Kul Tirans are here"]={471121,270151,1}},
+    [96772]={["Recover the Journal"]={475392,276890,1}},
+}
+local function exactColdCollection(qid,objective,label)
+    local quest=id(qid) and coldCollectionCaptions[qid]
+    if not quest then return end
+    local locale=call(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local caption=dropName(label)
+    local expected=caption and quest[caption]
+    if not expected then return end
+    for _,key in ipairs({"objectiveID","objectiveId","itemID","itemId","objectID","objectId","numRequired"}) do
+        local v=objective[key]
+        local want=key=="numRequired" and expected[3]
+            or (key=="objectiveID" or key=="objectiveId") and expected[1] or expected[2]
+        if not ordinary(v) or (v~=nil and v~=want) then return nil,true end
+    end
+    local count=tonumber(label:match("%d+%s*/%s*(%d+)"))
+    if count and count~=expected[3] then return nil,true end
+    if not (count or objective.numRequired or objective.objectiveID or objective.objectiveId) then return nil,true end
+    return expected[2],true
+end
 local function objectiveDropItem(qid,objective,label)
     if field(objective,"type")~="item" then return end
+    local coldItem,coldMatch=exactColdCollection(qid,objective,label)
+    if coldMatch then return coldItem end
     local exact=field(objective,"itemID")
     if not id(exact) then exact=field(objective,"itemId") end
     if id(exact) then return exact end

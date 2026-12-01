@@ -298,7 +298,7 @@ local function apiForWalking(from, quest, snapshot, key, targets)
         local ok, nav = pcall(api.NavVersion)
         if ok and type(nav) == "string" and nav ~= "" then return api, nav, road end
     end
-    local api,nav,road=checked(AT.GetBundledWalkingAPI and AT.GetBundledWalkingAPI(from,snapshot,targets and #targets==1 and targets[1] or nil),false)
+    local api,nav,road=checked(AT.GetBundledWalkingAPI and AT.GetBundledWalkingAPI(from,snapshot,targets and #targets==1 and targets[1] or nil,quest==WAYPOINT_ID),false)
     if api then return api,nav,road end
     api,nav,road=checked(AT.GetRoadWalkingAPI and AT.GetRoadWalkingAPI(from),true)
     return api,nav,road,lastFailure

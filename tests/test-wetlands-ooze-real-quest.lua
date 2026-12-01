@@ -1,0 +1,131 @@
+-- Read-only packaged runtime + solver at independently known map chart rectangles.
+-- No claim that any controlled origin/pin is the user's unspecified coordinate.
+local AT={db={enabled=true,showQuestRoute=true,routeStraightFallback=false},char={}}
+local addon=os.getenv("NQT_ADDON_ROOT") or "NQT"
+local function mod(f)assert(loadfile(addon.."/"..f..".lua"))("NQT",AT)end
+local function nop()end
+local widgetList={}
+local function widget()
+ local f={shown=false,SetPoint=nop,ClearAllPoints=nop,SetAllPoints=nop,SetSize=nop,SetFrameLevel=nop, EnableMouse=nop,
+  SetShadowOffset=nop,SetTextColor=nop,SetColorTexture=nop,SetThickness=nop,SetStartPoint=nop,SetEndPoint=nop,SetScript=nop,RegisterEvent=nop,UnregisterEvent=nop, SetTexture=nop,Hide=function(f)f.shown=false end,Show=function(f)f.shown=true end}
+ function f:IsShown()return self.shown end
+ function f:SetText(v)self.text=v end
+ return f
+end
+function CreateFrame(_,_,parent)
+ local f=widget()
+ f.parent=parent
+ f.CreateLine=function()local line=widget();line.isLine=true;line.parent=f;widgetList[#widgetList+1]=line;return line end
+ f.CreateFontString=function()local str=widget();str.isText=true;str.parent=f;widgetList[#widgetList+1]=str;return str end
+ f.CreateTexture=widget;return f
+end
+Minimap={GetWidth=function()return 170 end,GetHeight=function()return 170 end,GetFrameLevel=function()return 1 end}
+C_Minimap={GetViewRadius=function()return 150 end}
+function GetMinimapShape()return "SQUARE" end
+-- Published chart rectangles for WoW Forever build 71139. Test points
+-- independently sampled from dry terrain; not a claim about a live pin.
+local mapShown=1449
+local chart={[1437]={1437,0,3,1415,-4904.1665039062,-4525,-2147.9165039062,-389.58331298828},[2548]={2548,0,3,1415,-9700,-6741.666015625,-6466.666015625,-1891.666015625},[1452]={1452,1,3,1414,3799.9997558594,-7416.6665039062,8533.3330078125,-316.66665649414},[2482]={2482,1,3,1414,3989.5830078125,-4395.833984375,6304.166015625,-922.916015625},[1450]={1450,1,3,1414,6952.0830078125,-3689.5832519531,8491.666015625,-1381.25}}
+local worldCanvas={GetWidth=function()return 1200 end,GetHeight=function()return 800 end,GetFrameLevel=function()return 5 end}
+WorldMapFrame={IsVisible=function()return true end,GetMapID=function()return mapShown end,GetCanvas=function()return worldCanvas end}
+local m,x,y,z,tm,tx,ty,N,t,mode,side,indoors,instance,world=1446,0,0,0,1449,0,0,0,1,"outdoors","Alliance",false,false,1
+local crossProject="available"
+local function norm(i,X,Y)
+ local a=chart[i];if a then return (a[8]-Y)/(a[8]-a[6]),(a[7]-X)/(a[7]-a[5])end
+end
+local function vec(a,b)return {GetXY=function()return a,b end}end
+CreateVector2D=vec
+local function onMap(i,X,Y)
+ local u,v=norm(i,X,Y)
+ if u and u>=0 and u<=1 and v>=0 and v<=1 then return vec(u,v)end
+end
+C_Map={
+ GetBestMapForUnit=function()return m end,
+ GetMapInfo=function(i)local a=chart[i];if a then return {mapType=a[3],parentMapID=a[4]}end end,
+ GetMapWorldSize=function(i)local a=chart[i];if a then return a[8]-a[6],a[7]-a[5]end end,
+ GetPlayerMapPosition=function(i)return onMap(i,x,y)end,
+ GetMapPosFromWorldPos=function(w,p,i)
+  local X,Y=p:GetXY()
+  if crossProject=="not-ready" then return end
+  if i then
+   if not chart[i] or chart[i][2]~=w then return end
+   return i,onMap(i,X,Y)
+  end
+  local best,vec
+  for k,r in pairs(chart) do
+   local v=r[2]==w and r[3]==3 and onMap(k,X,Y)
+   if v and (not best or k<best) then best,vec=k,v end
+  end
+  return best,vec
+ end,
+ GetWorldPosFromMapPos=function(i,p)
+  local a=chart[i];if not a then return end
+  local U,V=p:GetXY();return a[2],vec(a[7]-(a[7]-a[5])*V,a[8]-(a[8]-a[6])*U)
+ end,
+ HasUserWaypoint=function()return false end,
+ GetUserWaypoint=function()return nil end,
+}
+function UnitPosition() return x,y,z,world end
+local clientBuild="71139"
+function GetBuildInfo()return "1.60.1",clientBuild end
+function UnitFactionGroup()return side end
+function IsIndoors()return indoors end
+function IsInInstance()return instance end
+function GetTime()return t end
+local q={}
+C_Timer={After=function(_,f)q[#q+1]=f end}
+local function drain()
+ local callbacks=0
+ while #q>0 do callbacks=callbacks+1;assert(callbacks<2500,"cooperative callback cap");table.remove(q,1)()end
+ return callbacks
+end
+local id,objective,native=0,nil,false
+local onQuest,ready=true,false
+C_SuperTrack={GetSuperTrackedQuestID=function()return id end}
+C_QuestLog={
+ IsOnQuest=function(q)return q==id and onQuest end, ReadyForTurnIn=function(q)return q==id and ready end,
+ GetQuestObjectives=function(q)return q==id and {objective} or {} end,
+ GetNextWaypointForMap=function(q,map) if q==id and native and map==tm then return norm(map,tx,ty) end end,
+ GetNextWaypoint=function(q) if q==id and native then return tm,norm(tm,tx,ty) end end,
+ GetQuestsOnMap=function()return {}end,
+}
+function GetLocale()return "enUS"end
+for _,f in ipairs({"Quests","ForeverQuestFacts","ForeverTownPins","ForeverVerifiedEndpoints","LevelGuideData","LevelGuideGivers","Route","Walking","WorldRoute","NQTDB","NQTDBRouteTiles","NQTDBRouteWorld0","NQTDBRouteWorld1","NQTDBDryComponents","NQTDBDryLandmarks","NQTDBWalking"})do mod(f)end
+local worldRender=AT.RenderWorldQuestRoute
+function AT.RenderWorldQuestRoute(status,quest,route)
+ AT.worldStatus,AT.snapshot=status,route
+ worldRender(status,quest,route)
+end
+local raw,called=AT.GetFocusedQuestWalkingPath,0
+function AT.GetFocusedQuestWalkingPath(...)called=called+1;return raw(...)end
+local function update()t=t+1;AT.RefreshQuestRoute();local n=drain();t=t+.1;AT.RefreshQuestRoute();return n end
+
+AT.InitQuestRoute()
+
+
+local function painted()
+ local a,b=0,0
+ for _,l in ipairs(widgetList)do if l.isLine and l.shown and l.parent.shown then
+  if l.parent.parent==worldCanvas then b=b+1 else a=a+1 end
+ end end
+ return a,b
+end
+local quests=0
+id,m,world,tm,mapShown=470,1437,0,1437,1437
+for _,turn in ipairs({false,true})do ready=turn
+  x,y,z=turn and -2872.8 or -3748,turn and -2249 or -874.3, turn and 27.998251 or 10.35812
+  tx,ty=turn and -3748 or -2872.8,turn and -874.3 or -2249
+  for _,poi in ipairs({false,true})do
+    native=poi;instance=false;side="Alliance";onQuest=true
+    objective={type="item",itemID=3349,objectiveID=380636,numRequired=1,finished=turn}
+    AT.CancelQuestWalking();t=t+40;update()
+    local pp=AT.snapshot and AT.snapshot.path
+    local a,b=painted();local goal=AT.snapshot and AT.snapshot.selected
+    print(turn and "turnin" or "objective",poi and "native-poi" or "standalone",AT.worldStatus,pp and pp.yards,a,b,goal and goal.x,goal and goal.y)
+    assert(pp and pp.yards>1860 and pp.yards<1880 and not pp.nearbyApproach and a>0 and b>0)
+    if not poi then assert(goal and goal.map==1437 and goal.x==(turn and .1172 or .4496) and goal.y==(turn and .5805 or .263))end
+    quests=quests+1
+  end
+end
+assert(quests==4)
+

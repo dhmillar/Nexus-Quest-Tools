@@ -1688,6 +1688,74 @@ do
 end
 
 do
+    local saved={}
+    local rankKeys={"ForeverQuestFacts","ForeverQuestItemNames","GetQuestDropMobNames","GetQuestMobDisplayID","SetQuestMobTarget"}
+    for _,k in ipairs(rankKeys)do saved[k]=AT[k] end
+    local old,oldLocale,orig,oldItem,oldGetItem=entries[5],GetLocale,C_QuestLog.GetQuestObjectives,C_Item,GetItemInfo
+    local data={}
+    for _,f in ipairs({"ForeverQuestFacts","LevelGuideData","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"})do
+        assert(loadfile("NQT/"..f..".lua"))("NQT",data)
+    end
+    for _,k in ipairs(rankKeys)do AT[k]=data[k] end
+    GetLocale=function()return "enUS" end
+    C_Item={};GetItemInfo=nil
+    local selected={}
+    AT.SetQuestMobTarget=function(n)selected[#selected+1]=n;return true end
+    local group={
+      {90702,"Disturbed Grave",{{472705,273642,1,"Object recovered","Fleshflay Ravener",249228}}},
+      {95621,"Trouble in the Valley",{{471121,270151,1,"Learn why the Kul Tirans are here","Corporal Adamore",262119}}},
+      {96772,"The Dragon's Journal",{{475392,276890,1,"Recover the Journal","Blazeroar",255702}}},
+      {94486,"Feathers for Binding",{{468817,265140,20,"Pristine Shriekling Feathers","Shadowgale Shriekling",256092,142400}}},
+      {4282,"A Shred of Hope",{
+        {383461,11464,1,"Marshal Windsor's Lost Information from General Angerforge","General Angerforge",9033},
+        {383462,11465,1,"Marshal Windsor's Lost Information from Golem Lord Argelmach","Golem Lord Argelmach",8983}}},
+      {93406,"Unfrozen Deliveries",{{466500,258323,4,"Pieces of Missing Mail","Ice Thistle Yeti",7458}}},
+    }
+    for _,fixture in ipairs(group)do
+        local q,title,hits=unpack(fixture)
+        local oldD=dest[q]
+        dest[q]=1;entries[5]={questID=q,title=title}
+        local live={}
+        for k,row in ipairs(hits)do
+            local _,_,need,caption=unpack(row)
+            live[k]={type="item",text=caption..": 0/"..need,numRequired=need,finished=false}
+        end
+        C_QuestLog.GetQuestObjectives=function(id)if id==q then return live end;return orig(id) end
+        AT.RefreshQuestHUD()
+        local row=assert(find(title) or find("["..data.ForeverQuestFacts[q][2].."] "..title))
+        for k,fact in ipairs(hits)do
+            local oid,item,need,caption,name,npc,display=unpack(fact)
+            assert(AT.ResolveRankQuestObjectiveItem(q,live[k],live[k].text)==item, "stock cold caption does not resolve: "..q..":"..item)
+            local icon=row.objectiveMobIcons[k]
+            assert(icon.shown and icon.mobName==name and icon.npcID==npc and (not display or icon.displayID==display),"wrong corpse portrait for "..q..":"..item)
+            icon.scripts.OnClick(icon,"LeftButton")
+            assert(selected[#selected]==name)
+            assert(AT.ResolveRankQuestObjectiveItem(q,{type="item",objectiveID=oid,objectId=item,numRequired=need},live[k].text)==item)
+            assert(not AT.ResolveRankQuestObjectiveItem(q,{type="item",objectiveID=oid+100,objectId=item,numRequired=need},live[k].text))
+            assert(not AT.ResolveRankQuestObjectiveItem(q,{type="item",objectiveID=oid,itemID=item+100,numRequired=need},live[k].text))
+            assert(not AT.ResolveRankQuestObjectiveItem(q,{type="item",objectiveID=oid,objectID=item+100,numRequired=need},live[k].text))
+            assert(not AT.ResolveRankQuestObjectiveItem(q,{type="item",objectiveID=oid,numRequired=need+100},live[k].text))
+            assert(AT.ResolveRankQuestObjectiveItem(q,{type="item"},"0/"..need.." "..caption)==item)
+            assert(not AT.ResolveRankQuestObjectiveItem(q,{type="item",numRequired=need},caption..": 0/"..(need+1)))
+            local prior,protected=issecretvalue,{}
+            issecretvalue=function(v)return v==protected or prior and prior(v) end
+            assert(not AT.ResolveRankQuestObjectiveItem(q,{type="item",objectiveID=protected,numRequired=need},live[k].text))
+            issecretvalue=prior
+            assert(not AT.ResolveRankQuestObjectiveItem(q,{type="monster",objectiveID=oid,objectId=item,numRequired=need},live[k].text))
+            assert(not AT.ResolveRankQuestObjectiveItem(99700,{type="item",numRequired=need},live[k].text))
+            GetLocale=function()return "frFR" end
+            if q==4282 then assert(not AT.ResolveRankQuestObjectiveItem(q,{type="item",objectiveID=oid,numRequired=need},live[k].text)) end
+            GetLocale=function()return "enUS" end
+        end
+        dest[q]=oldD
+    end
+    for _,k in ipairs(rankKeys)do AT[k]=saved[k] end
+    entries[5],GetLocale,C_QuestLog.GetQuestObjectives,C_Item,GetItemInfo=old,oldLocale,orig,oldItem,oldGetItem
+    AT.RefreshQuestHUD()
+    print("PASS cold native collection aliases in Rank Quest: real corpse icons/clicks, duplicate item count, conflict and locale guards")
+end
+
+do
     local q=92328
     local old,oldDest,oldLocale,orig,oldKill,oldCombat,oldNPC,oldDisplay=entries[5],dest[q],GetLocale,
         C_QuestLog.GetQuestObjectives,AT.GetQuestKillMobName,AT.GetQuestCombatSources,AT.GetQuestObjectiveNPC,AT.GetQuestMobDisplayID

@@ -1,0 +1,5 @@
+# Wetlands native route and freehand map pins, 71139
+
+Digging Through the Ooze (#470) uses a signed walking route between Sida and the verified item 3349 location. The old 2,359.24-yard route is now 1,870.38 yards to the objective and 1,870.43 back to the actual turn-in in the real quest-log fixture. The chart contains a 744-edge reciprocal native path. Each diagonal requires both valid perpendicular legs; the minimum measured headroom is 19.125 yards.
+
+Tested both maps for exact quest and native-pin directions. Nearby native pins on 169 separately surveyed small cells now follow that route to their exact clicked points. These already routed, and each tested route is at least 443.73 yards shorter; this is not 169 newly reachable destinations. Nearby cells must be single-layer open terrain with verified reciprocal WALK parents, bounded headroom and slopes, and a narrowly bounded end connector. Off-scope pin types, wrong factions or build, wrong player floor, indoors and unsurveyed cells still use the old behavior. This does not claim live-client or whole-zone coverage.

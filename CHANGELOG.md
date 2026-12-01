@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.644 - 2026-12-01
+
+- Digging Through the Ooze uses a verified shorter Wetlands route, about 1,870 yards instead of 2,359. The walking overlay follows 169 verified nearby clicked locations without moving the pin.
+- Seven collection objectives restore their verified loot-source portraits and clickable targets when the native item cache is cold, including two different Windsor targets from the same quest.
+
 ## 1.5.643 - 2026-12-01
 
 - Foreman's Plight gains walking routes to the crate and back to the ready turn-in. The tested pickup leg is 1,427 yards rather than 5,436, and both maps draw it from the player.
