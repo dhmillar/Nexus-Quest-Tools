@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.816 - 2026-12-01
+
+- Added three terrain-verified Durotar walking approaches for Securing the Lines and Encroachment, for quest routes and map pins.
+- Added the clickable Greater Thunderhawk target for Cry of the Thunderhawk without changing estimated drop rates.
+
 ## 1.5.815 - 2026-12-01
 
 - Restore two exact clickable quest targets for Miners Fortune and Raptor Thieves without changing drop rates.

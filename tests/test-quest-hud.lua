@@ -14038,3 +14038,87 @@ end
 
 
 end
+
+do
+for _,p in ipairs({
+    {913,5164,380786,1,"Cry of the Thunderhawk","Thunderhawk Wings",2,{{3249,1974,"Greater Thunderhawk"}}},
+})do
+    local q,item,oid,need,title,caption,priorCount,positives=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"SetQuestMobTarget","GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","ObservedQuestCorpseSources","ObservedQuestCorpseSupplements","ClassicQuestCollectNPCs","ClassicQuestCreatureProfiles","NQTDB","ClassicQuestDropReferences","ObservedQuestDrops","ForeverQuestFacts","ForeverQuestItemNames","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","ClassicQuestDropReferences","EverlootDrops","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local group,rates,menu=IsInGroup,AT.db.rankQuestDropRates,MenuUtil
+    IsInGroup=function()return false end;AT.db.rankQuestDropRates=nil;MenuUtil=nil
+    GetLocale=function()return "enUS" end
+    local target;AT.SetQuestMobTarget=function(name)target=name end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,numRequired=need,text=caption..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row;for _,obj in ipairs(objs)do if obj.qid==q and obj:IsShown() then row=obj;break end end
+    assert(row,"exact real quest visible")
+    local function collect()
+        local ids,count={},0
+        for _,i in ipairs(row.objectiveMobIcons)do
+            if i.shown then assert(i.npcID and i.dropItem==o.itemID and not ids[i.npcID]);ids[i.npcID]=i;count=count+1 end
+        end
+        return ids,count
+    end
+    local ids,count=collect()
+    local expected={[913]={3247,3424}}
+    assert(#expected[q]==priorCount)
+    for _,id in ipairs(expected[q])do assert(ids[id],"preserve exact stock portrait "..id) end
+    for _,actor in ipairs(positives)do
+        local id,pic,name=unpack(actor)
+            local icon=assert(ids[id],"exact native portrait expected: "..name)
+            assert(icon.displayID==pic and icon.mobName==name)
+            icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+            icon.scripts.OnEnter(icon)
+            local tip;for _,child in ipairs(objs)do if child.portrait and child.owner==icon then tip=child end end
+            assert(tip and tip.shown and tip.instruction.text=="Click to set Auto Macro")
+            icon.scripts.OnLeave(icon)
+    end
+    assert(count==priorCount+#positives)
+    local rates={[5164]={"50%","50%"}}
+    assert(row.objectives[1].text==o.text.." ("..rates[item][1]..")","existing solo rate unchanged")
+    IsInGroup=function()return true end;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==o.text.." ("..rates[item][2]..")","existing party rate unchanged")
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD();assert(row.objectives[1].text==o.text)
+    local options={}
+    MenuUtil={CreateContextMenu=function(_,build)
+        build(nil,{CreateButton=function(_,name,action) options[name]=action end})
+    end}
+    AT.RefreshQuestHUD()
+    local one={}
+    for _,i in ipairs(row.objectiveMobIcons)do
+        if i.shown and i.overflow then i.scripts.OnClick(i,"LeftButton")
+        elseif i.shown and i.mobName then one[i.mobName]=i end
+    end
+    if priorCount+#positives>3 then assert(next(options)) end
+    do
+        for _,actor in ipairs(positives)do
+            local name=actor[3]
+            local click=options[name] or (one[name] and function() local i=one[name];i.scripts.OnClick(i,"LeftButton") end)
+            target=nil;assert(click)();assert(target==name)
+        end
+    end
+    MenuUtil=nil;AT.RefreshQuestHUD()
+    local other=s.GetQuestDropMobNames(4897,822) or {}
+    assert(#other==1 and other[1]=="Greater Thunderhawk","unrelated Chen's Empty Keg saliva stays distinct")
+    o.itemID,o.objectiveID,o.numRequired,o.text=item+999999,0,1,"Unrelated item: 0/1";AT.RefreshQuestHUD()
+    for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown,"no unrelated item inheritance") end
+    IsInGroup,AT.db.rankQuestDropRates,MenuUtil=group,rates,menu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Greater Thunderhawk wing source control",q)
+end
+
+
+
+end
