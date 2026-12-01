@@ -392,6 +392,29 @@ setReady(B,1429,AT.ObservedQuestTurnIns[B][1])
 map=1429;event("ZONE_CHANGED_NEW_AREA")
 verifyCandidate(B,1429,"Marshal Dughan");verifyCandidate(LETTER,1429,"Tommy Joe Stonefield")
 assert(not j.heldHandoff,"equally local candidates must not receive an arbitrary winner")
+assert(j.readyChoices and #j.readyChoices==2 and row(B) and row(LETTER) and row(B).map:IsShown(),
+ "two verified local ready quests require a chooser, not a forced rebuild of the completed saved Journey")
+assert(getLine():find("choose a quest",1,true))
+for _,choice in ipairs({B,LETTER}) do
+ openToMap=nil;requests=false
+ button(assert(row(choice)).map)
+ assert(openToMap==1429 and saved()==secondPlan and j.readyChoices and #j.readyChoices==2)
+ checkPlan(secondPlan,ownPin)
+end
+openToMap=nil;requests=false
+checkPlan(secondPlan,ownPin)
+do
+ local localWork=60 -- Kobold Candles, genuinely held Elwynn objective
+ local previous=C_QuestLog.IsQuestFlaggedCompleted
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)if q==localWork then return false end;return previous(q) end
+ held[#held+1]=real(localWork,false);questMaps[localWork]=1429
+ event("QUEST_LOG_UPDATE",localWork)
+ assert(not j.readyChoices and j.start:IsShown() and getLine():find("New local quests found",1,true),
+  "an independently held unfinished objective must keep its normal Rebuild path")
+ held[#held]=nil;event("QUEST_LOG_UPDATE",localWork)
+ C_QuestLog.IsQuestFlaggedCompleted=previous
+ assert(j.readyChoices and #j.readyChoices==2 and saved()==secondPlan and writes==0)
+end
 local dughan=AT.ObservedQuestTurnIns[B][1]
 local tommy=AT.ObservedQuestTurnIns[LETTER][1]
 local px,py=dughan[2],dughan[3]

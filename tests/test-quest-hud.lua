@@ -9418,3 +9418,57 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Pridewing Stonetalon Supplies, earlier sources and independent harpy quest: "..item)
 end
+
+for _,p in ipairs({
+    {891,5078,380867,10,"The Guns of Northwatch","Theramore Medal",{{"Cannoneer Whessan",3455,1864}},{3385,3386,3393,3454}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native Northwatch medal source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local priorIDs,count={},0
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown then
+            assert(candidate.dropItem==item,"never cross-assign different quest items")
+            priorIDs[candidate.npcID]=true;count=count+1
+        end
+    end
+    for _,npc in ipairs(priorNames)do assert(priorIDs[npc],"preserve every earlier Northwatch portrait") end
+    assert(count==#priorNames+#specs,"exact scoped increase of Northwatch sources")
+    local outside=table.concat(s.GetQuestDropMobNames(item,87760) or {},";")
+    assert(not outside:find("Cannoneer Whessan",1,true),"do not attach medals to an unrelated quest")
+    assert(row.objectives[1].text=="Theramore Medal: 0/10","keep the exact existing label without unsupported odds")
+    local kill={type="monster",objectiveID=380865,objectID=3455,text="Cannoneer Whessan slain: 0/1",finished=false}
+    assert(s.GetQuestKillMobName(q,kill,kill.text)=="Cannoneer Whessan","preserve the independent slain objective")
+    o.finished=true;AT.RefreshQuestHUD()
+    assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Northwatch medal source, earlier sources and independent named kill: "..item)
+end

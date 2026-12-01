@@ -110,7 +110,7 @@ local function journeyHasDungeonWork(q,status)
 end
 local function gather(w,map,placeID,dungeons,within)
     local byID,candidates={},{}
-    local hasLocal,outsideHeld,outsidePickup=false,false,false
+    local hasLocal,outsideHeld,outsidePickup,outsideObjective=false,false,false,false
     local outsideVerified
     for _,p in ipairs(w.result and w.result.places or {}) do
         for _,q in ipairs(p.quests or {}) do
@@ -137,7 +137,9 @@ local function gather(w,map,placeID,dungeons,within)
                     hasLocal=true
                     if not within or within[q.id] then candidates[#candidates+1]=q.id end
                     if within and within[q.id]==nil then
-                        if q.held then outsideHeld=true
+                        if q.held then
+                            outsideHeld=true
+                            outsideObjective=outsideObjective or q.status=="In log"
                         elseif offered then
                             outsidePickup=true
                             if directLocalOffer(q,placeID) then
@@ -159,7 +161,7 @@ local function gather(w,map,placeID,dungeons,within)
         end
     end
     add("Turn in");add("In log");add("Pick up")
-    return byID,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified
+    return byID,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified,outsideObjective
 end
 local function facts(q,candidate,result,offered)
     if result and result.hiddenQuestIDs and result.hiddenQuestIDs[q] then
@@ -658,7 +660,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 within[q]=not plan.record.skipped[q]
             end
         end
-        local b,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified=gather(w,map,placeID,dungeon,within)
+        local b,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified,outsideObjective=gather(w,map,placeID,dungeon,within)
         if id(map) and #ids>0 and AT.BuildJourneyRecommendations then
             local localPlaces,evidence,wanted,groups={},{},{},{}
             for _,q in ipairs(ids) do
@@ -698,7 +700,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 ids=order
             end
         end
-        return map,b,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified
+        return map,b,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified,outsideObjective
     end
     local function live(map,by,session,order)
         local state={}
@@ -1909,7 +1911,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             journeyPageSize=slots
             offset=1+slots*math.floor((offset-1)/slots)
         end
-        local map,by,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified=inputs(current)
+        local map,by,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified,outsideObjective=inputs(current)
         local session=preview(m,key,map,ids)
         local obs,env=live(map,by,session,ids)
         local snap=session and read(m.Reconcile,session,obs,env)
@@ -1996,7 +1998,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and (quantities.turned_in or 0)+(quantities.skipped or 0)==count
         local failedHistory=count>0 and (quantities.failed or 0)>0
             and (quantities.turned_in or 0)+(quantities.skipped or 0)+quantities.failed==count
-        if ambiguous and ((count==0 or finishedHistory or allSkipped) and not newWork or capacityHandoff) then
+        -- The same local hand-ins can count as held discoveries. They
+        -- must not suppress their own chooser, or require rebuilding a
+        -- finished batch when no other actionable local work is present.
+        local readyOnlyHere=ambiguous and not outsideObjective and not (outsidePickup and env.logFull==false)
+        if readyOnlyHere then
+            for _,item in ipairs(ambiguous) do
+                if item.map~=map then readyOnlyHere=false;break end
+            end
+        end
+        if ambiguous and ((count==0 or finishedHistory or allSkipped) and (not newWork or readyOnlyHere) or capacityHandoff) then
             readyChoices={}
             for _,item in ipairs(ambiguous) do
                 local choice={quest=item.quest,map=item.map,from=item.from,actor=item.actor,area=item.area,

@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.759 - 2026-12-01
+
+- Show both verified local turn-ins when the Guide cannot choose a closer one.
+- Restore nine verified Winds in the Desert approaches and returns in Durotar.
+- Add Cannoneer Whessan as a clickable source for Theramore Medals.
+
 ## 1.5.758 - 2026-12-01
 
 - Let you build a verified held-only Journey after reaching level 60 on the way to a previewed area.

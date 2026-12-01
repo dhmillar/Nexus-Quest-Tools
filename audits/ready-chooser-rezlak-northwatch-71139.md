@@ -1,0 +1,4 @@
+# Local hand-in chooser, Durotar Rezlak, and Northwatch medals
+The exact #91772 and #106 local hand-ins can be chosen individually when native distance is unavailable, even with a finished existing plan. An additional verified unfinished local quest #60 still shows normal Rebuild. Use explicit Map only; no saved plan/pin/tracker changes.
+Nine exact same-build #834 directions, six outside sack objectives #4918/#380769 and three canonical neutral Rezlak #3293 returns. Both factions/screens, native and typed or exact fallback, previous paths and guards preserved, six uncertain and all Torka retained.
+Exact #891 Theramore Medal #5078 / objective #380867 gains Cannoneer Whessan #3455 model #1864. His own combat objective #380865 remains separate, original four actors and blank rate unchanged. Nearby and completion controls pass.
