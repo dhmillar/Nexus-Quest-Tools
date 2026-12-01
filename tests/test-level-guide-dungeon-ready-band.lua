@@ -974,3 +974,43 @@ UnitFactionGroup=function()return "Alliance" end
 GetLocale,C_Item=oldLocale,oldItems
 assert(not AT.ForeverDungeonsForQuest(7642),"Alliance counterpart not established")
 print("PASS exact #97179 requires independently verified unfinished holy water for Stratholme; stale/missing/duplicate blocked; ready to Ott in Hillsbrad")
+
+
+-- Exact Horde Scholomance return: the spawned recipient is not the outdoor starter.
+AT.ToggleLevelGuide();AT.char={}
+local ID,SCHOLO=97185,51103
+guid,map,level="Player-123-6771",1420,60
+maps[1420]={name="Tirisfal Glades",mapType=3}
+maps[SCHOLO]={name="Scholomance",mapType=4}
+C_Map.GetMapChildrenInfo=function(i,k) if i==1415 and k==4 then return {{name="Scholomance",mapID=SCHOLO}} end end
+C_QuestLog.GetQuestUiMapID=function()return nil end
+C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+UnitFactionGroup=function()return "Horde" end
+held,offers={},{}
+local keptPin={uiMapID=1420,position={GetXY=function()return .53,.55 end}}
+pin,native=keptPin,OPENED
+AT.ToggleLevelGuide();flush()
+local ui=assert(env.NQTLevelGuide)
+local function click(b)assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush()end
+local function event(e,id)assert(ui.events[e]);ui.scripts.OnEvent(ui,e,id);flush()end
+click(ui.tabs.dungeons)
+if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);click(ui.inQuestLog) end
+ui.search:SetText("Scholomance")
+local area
+for _,r in ipairs(ui.areas)do if r:IsShown() and r.place and r.place.name=="Scholomance" then area=r;break end end
+click(area)
+local function find(id)
+ for _,r in ipairs(ui.quests)do if r:IsShown() and r.record and r.record.id==id then return r end end
+end
+assert(not find(ID),"no cold class offer")
+held={{questID=ID,title="Justice and Retribution",level=60,isComplete=1}}
+objectives[ID]={{type="item",itemID=276783,numRequired=1,numFulfilled=1,finished=true,text="Quest material: 1/1"},{type="item",itemID=18792,numRequired=1,numFulfilled=1,finished=true,text="Quest material: 1/1"}}
+event("QUEST_LOG_UPDATE")
+local row=assert(find(ID),"exact held #97185 missing from Scholomance")
+click(row)
+assert(row.record.status=="Turn in" and ui.objectives.rows[1].text:GetText():find("Darkreaver's Fallen Charger in Scholomance",1,true))
+assert(not ui.mapButton:IsShown() and pin==keptPin and native==OPENED and writes==0)
+held={};event("QUEST_TURNED_IN",ID)
+assert(not find(ID) and not ui.selectedQuest and pin==keptPin and writes==0)
+UnitFactionGroup=function()return "Alliance" end
+print("PASS exact Horde #97185 names the spawned Scholomance hand-in without an outdoor pickup map or guessed location")

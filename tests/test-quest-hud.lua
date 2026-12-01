@@ -4802,7 +4802,7 @@ do
     -- Paired releases predate one or both independently fixture-pinned mappings.
     -- Let them reach the named HUD regression without relaxing this exact census.
     local expectedDelta=0
-    for _,q in ipairs({84551,2952,2947,5306,5305,5307,7668,7487,7581,5103,2198,7650,7651,97182,84330,97179}) do
+    for _,q in ipairs({84551,2952,2947,5306,5305,5307,7668,7487,7581,5103,2198,7650,7651,97182,84330,97179,97185}) do
         local memberships=AT.ForeverDungeonsForQuest(q)
         if memberships then assert(#memberships==1);expectedDelta=expectedDelta+1 end
     end
@@ -5626,4 +5626,39 @@ do
     AT.GetQuestObjectiveAcquisitionHint=previous
     AT.RefreshQuestHUD()
     print("PASS Amulet of Union crafting instructions on the exact quest objective, mismatch and completion guards")
+end
+
+do
+    local q=92753
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestObjectiveAcquisitionHint","GetQuestObjectiveNPC","GetQuestKillMobName","GetQuestCombatSources"}
+    local saved,s={},{}
+    for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title="Destruction in Deadmines"},1
+    local o={type="monster",text="Explosives placed: 0/1",finished=false}
+    local separate={type="item",text="Extra-Destructive Explosives: 0/1",itemID=254553,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id) if id==q then return {o,separate} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find("Destruction in Deadmines"))
+    local detail="Plant the Extra-Destructive Explosives by the hidden forge in the Deadmines"
+    assert(row.objectives[1].text:find(detail,1,true),"missing witnessed Deadmines forge objective guidance")
+    assert(not row.objectives[2].text:find(detail,1,true),"separate possession objective must stay unchanged")
+    assert(not row.objectives[1].text:find("%%") and (not row.objectiveMobHits[1] or not row.objectiveMobHits[1].shown))
+    o.objectiveID,o.objectID=465741,253370
+    assert(s.GetQuestObjectiveAcquisitionHint(q,nil,o)==detail)
+    assert(not s.GetQuestKillMobName(q,o,o.text) and not s.GetQuestCombatSources(q,o,o.text))
+    o.objectID=253371;assert(not s.GetQuestObjectiveAcquisitionHint(q,nil,o));o.objectID=253370
+    o.itemID=254553;assert(not s.GetQuestObjectiveAcquisitionHint(q,nil,o));o.itemID=nil
+    assert(not s.GetQuestObjectiveAcquisitionHint(q,254553,separate))
+    o.finished=true;AT.RefreshQuestHUD(); assert(not row.objectives[1].text:find(detail,1,true))
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS witnessed Deadmines forge action on placement objective only; completion and conflicting IDs")
 end

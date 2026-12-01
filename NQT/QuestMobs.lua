@@ -165,6 +165,13 @@ local function scopedSuppliedStep(qid,item,o)
 end
 -- Forever 71139 quest 96873 explicitly names the disenchant reagent and result.
 function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
+    if english() and qid==92753 and public(item,"nil") and public(objective,"table")
+        and public(objective.itemID,"nil") and public(objective.itemId,"nil")
+        and public(objective.text,"string") and cleanObjective(objective.text)=="explosives placed"
+        and AT.IsScriptedQuestObjective(qid,objective,objective.text) then
+        -- The witnessed #254553 cast progressed placement, not possession of the explosives.
+        return "Plant the Extra-Destructive Explosives by the hidden forge in the Deadmines"
+    end
     if english() and pos(qid) and suppliedWorkflows[qid] then return scopedSuppliedStep(qid,item,objective) end
     if english() and qid==96873 and item==247884 then
         return "Disenchant Hexed Pendant",275724

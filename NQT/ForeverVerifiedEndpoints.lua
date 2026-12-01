@@ -260,6 +260,7 @@ AT.ForeverVerifiedEndpointReferences={
 -- Only the actual recipient is listed, never the quest giver as a proxy.
 -- Original source attribution above; cross-checks: https://www.wowhead.com/forever/
 AT.ForeverTurnInAreaReferences={
+ [97185]={"Scholomance","Darkreaver's Fallen Charger",true,2},
  [97182]={"Dire Maul","Ancient Equine Spirit",true,2},
  [7650]={"Dire Maul","Lorekeeper Lydros",true,0},
  [7651]={"Dire Maul","Lorekeeper Lydros",true,0},

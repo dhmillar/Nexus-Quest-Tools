@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.677 - 2026-12-01
+
+- Restore eight missing A Solvent Spirit objective routes and three exact returns to Master Vornal.
+- Identify the summoned Darkreaver's Fallen Charger for the ready Horde Scholomance quest Justice and Retribution, without adding a guessed waypoint.
+- Clarify the verified forge placement objective for Destruction in Deadmines without fabricating a target or drop.
+
 ## 1.5.676 - 2026-12-01
 
 - Restore 22 missing dry walking paths for Horde Plainstrider Menace objectives without changing known return behavior.

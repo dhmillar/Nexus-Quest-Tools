@@ -1,0 +1,2 @@
+# 71139 Scholomance membership: Justice and Retribution (#97185)
+The exact Horde quest identifies the Great Ossuary and the charger that appears after defeating Death Knight Darkreaver. The outdoor Tirisfal NPC is not the return. Sources: https://www.wowhead.com/forever/quest=97185/justice-and-retribution and https://zephras.com/forever/enUS/quest/97185/ . Only the exact Horde ID gets the Scholomance entry and text-only recipient. No floor, coordinate, automatic quest acceptance, or assumption about #7647.
