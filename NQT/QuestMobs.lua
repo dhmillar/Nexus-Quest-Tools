@@ -182,6 +182,13 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
             return "Collect Ancient Mana Crystals with the Mana Sieve, then use the Pile of Pylon Parts at the "..side.." pylon"
         end
     end
+    if english() and qid==93404 and public(item,"nil") and public(objective,"table")
+        and public(objective.itemID,"nil") and public(objective.itemId,"nil")
+        and public(objective.text,"string") and cleanObjective(objective.text)=="woodwyrd extinguished"
+        and AT.IsScriptedQuestObjective(qid,objective,objective.text) then
+        -- Witnessed #258296 casts advanced extinguishing, not the separate water pickup.
+        return "Use the Vial of Earth Song Water on Woodwyrd at the Forlorn Gardens in Desolace"
+    end
     if english() and pos(qid) and suppliedWorkflows[qid] then return scopedSuppliedStep(qid,item,objective) end
     if english() and qid==96873 and item==247884 then
         return "Disenchant Hexed Pendant",275724

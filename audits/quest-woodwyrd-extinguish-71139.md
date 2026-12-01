@@ -1,0 +1,2 @@
+# Rot and Regret (#93404): exact 71139 Woodwyrd action
+Two separately contributed native 1.60.1.71139 uses tie Vial of Earth Song Water (#258296) and spell #1265776 to the precise extinguish objective #466929 (credit #255638). The normal Rank Quest test rejects other objectives and leaves the separate Maraudon Earth Song Splash collection unchanged. No combat target, drop rate, or coordinate is inferred.

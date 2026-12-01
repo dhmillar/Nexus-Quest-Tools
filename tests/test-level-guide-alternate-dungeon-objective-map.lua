@@ -537,6 +537,42 @@ otherPublished=true
 map,inInstance=OTHER,true;event("PLAYER_ENTERING_WORLD")
 assert(f.nextQuest==ORB and f.nextStatus=="objectives")
 clickMap(f.mapNext,OTHER)
+-- Cached item info must refresh both phase evidence and the current selection.
+local priorItems,priorLocale=C_Item,GetLocale
+local localized={
+ [6914]="Bruchst" .. string.char(195,188) .. "ck von Soran'ruk",
+ [6915]="Gro" .. string.char(195,159) .. "es Bruchst" .. string.char(195,188) .. "ck von Soran'ruk",
+}
+local cache,requests={},{}
+GetLocale=function()return "deDE"end
+C_Item={
+ GetItemNameByID=function(i)return cache[i] end,
+ RequestLoadItemDataByID=function(i)requests[i]=(requests[i] or 0)+1 end,
+}
+local typed=objectives[ORB]
+objectives[ORB]={
+ {type="item",text=localized[6914]..": 3/3",finished=true,numFulfilled=3,numRequired=3},
+ {type="item",text=localized[6915]..": 0/1",finished=false,numFulfilled=0,numRequired=1},
+}
+event("QUEST_LOG_UPDATE")
+openBrowse(PRIMARY)
+assert(w.selectedQuest==ORB and not w.nextDungeonMap:IsShown(),"cold IDs must not imply a remaining dungeon")
+assert(requests[6914]==1 and requests[6915]==1,"exact phase did not request both cold localized names once")
+local oldQueries=mapQueries
+w.scripts.OnEvent(w,"GET_ITEM_INFO_RECEIVED",900000,true);flush()
+assert(mapQueries==oldQueries,"unrelated resolved item rebuilt the guide")
+w.scripts.OnEvent(w,"GET_ITEM_INFO_RECEIVED",6914,false);flush()
+assert(mapQueries==oldQueries and requests[6914]==1,"failed phase request must not busy-loop")
+cache[6914],cache[6915]=localized[6914],localized[6915]
+w.scripts.OnEvent(w,"GET_ITEM_INFO_RECEIVED",6915,true);flush()
+assert(mapQueries>oldQueries and mapQueries-oldQueries<60,"phase item completion did not re-read quest evidence")
+assert(w.selectedQuest==ORB and w.nextDungeonMap:IsShown(),"resolved item names did not restore current next phase")
+clickMap(w.nextDungeonMap,OTHER)
+assert(records[guid]==record and pin==own and writes==0)
+objectives[ORB],C_Item,GetLocale=typed,priorItems,priorLocale
+w.search:SetText("");click(w.batchTab)
+event("QUEST_LOG_UPDATE")
+print("PASS cold localized phase item data refreshes existing Browse and saved Journey without reselecting")
 -- Once all native requirements really are ready, leave the instance
 -- preview behind and present only the exact outdoor recipient.
 ready,held[1].isComplete=true,1

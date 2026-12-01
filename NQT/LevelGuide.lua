@@ -324,6 +324,23 @@ local dungeonObjectiveSplits={
         [6915]={1,"Shadowfang Keep","Large Soran'ruk Fragment"},
     },
 }
+-- Localized native rows can be ID-less. Request only known item ids in
+-- documented objective phases, never an ID guessed from displayed text.
+local requestedPhaseItems={}
+local function phaseItemName(id,englishName)
+    local name=safe(C_Item and C_Item.GetItemNameByID,id)
+    if validName(name) then return name end
+    local locale=safe(GetLocale)
+    if locale=="enUS" or locale=="enGB" then return englishName end
+    if requestedPhaseItems[id]~="pending" then
+        name=safe(GetItemInfo,id)
+        if validName(name) then return name end
+    end
+    if not requestedPhaseItems[id] and C_Item and type(C_Item.RequestLoadItemDataByID)=="function" then
+        requestedPhaseItems[id]="pending"
+        safe(C_Item.RequestLoadItemDataByID,id)
+    end
+end
 local function splitDungeonProgress(q,catalog,live)
     local split=dungeonObjectiveSplits[q]
     local template=catalog and catalog[10]
@@ -344,8 +361,7 @@ local function splitDungeonProgress(q,catalog,live)
         local m=labels[label]
         if m~=nil then return m end
         for item,part in pairs(ids) do
-            local name=safe(C_Item and C_Item.GetItemNameByID,item)
-            if not validName(name) and safe(GetLocale)=="enUS" then name=part[3] end
+            local name=phaseItemName(item,part[3])
             if name==label then
                 if m then m=false;break end
                 m=item
@@ -2340,15 +2356,14 @@ local function verifiedMixedItem(live,item,required,englishName)
     if type(live)~="table" then return end
     -- Blizzard's documented rows do not expose item IDs on all clients.
     -- A nameless row is not evidence, nor is the position in the list.
-    local itemName=safe(C_Item and C_Item.GetItemNameByID,item) or safe(GetItemInfo,item)
-    local locale=safe(GetLocale)
-    if not validName(itemName) and (locale=="enUS" or locale=="enGB") then itemName=englishName end
+    local itemName,checkedName
     local seen,pending
     for _,o in ipairs(live) do
         local id,alias=field(o,"itemID"),field(o,"itemId")
         local line=field(o,"text")
         local label,count,total
         if validName(line) then label,count,total=line:match("^(.+):%s*(%d+)%s*/%s*(%d+)%s*$") end
+        if label and not checkedName then itemName=phaseItemName(item,englishName);checkedName=true end
         local exactID=id==item or alias==item
         local exactName=validName(itemName) and label==itemName
         if exactID or exactName then
@@ -4630,7 +4645,15 @@ local function buildWindow()
         end
         if event=="PLAYER_ENTERING_WORLD" then safe(AT.InvalidateLevelGuideBagStarts) end
         if event=="GET_ITEM_INFO_RECEIVED" then
-            if requestedItems[qid] then render() end
+            if positive(qid) and requestedPhaseItems[qid]=="pending" then
+                local succeeded=plain(second) and (second==true or second==1)
+                if succeeded then
+                    requestedPhaseItems[qid]="loaded"
+                    queueRefresh()
+                elseif plain(second) and (second==false or second==0) then
+                    requestedPhaseItems[qid]="failed"
+                end
+            elseif requestedItems[qid] then render() end
             return
         end
         if event=="GOSSIP_SHOW" then

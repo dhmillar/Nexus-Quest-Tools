@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.679 - 2026-12-01
+
+- Restore 13 missing Westfall objective paths for Red Leather Bandanas, preserving existing returns.
+- Refresh the current Orb of Soran'ruk dungeon step when localized item names finish loading, without restarting Journey or touching its map pin.
+- Show the verified Woodwyrd extinguishing instruction for Rot and Regret, separate from the Maraudon collection step.
+
 ## 1.5.678 - 2026-12-01
 
 - Restore 16 missing objective routes and 16 exact returns for Never Coming Back in Ashenvale.
