@@ -4802,7 +4802,7 @@ do
     -- Paired releases predate one or both independently fixture-pinned mappings.
     -- Let them reach the named HUD regression without relaxing this exact census.
     local expectedDelta=0
-    for _,q in ipairs({84551,2952,2947,5306,5305,5307,7668,7487,7581}) do
+    for _,q in ipairs({84551,2952,2947,5306,5305,5307,7668,7487,7581,5103}) do
         local memberships=AT.ForeverDungeonsForQuest(q)
         if memberships then assert(#memberships==1);expectedDelta=expectedDelta+1 end
     end
@@ -5387,4 +5387,51 @@ do
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[99214]=old,orig,locale,prior
     AT.RefreshQuestHUD()
     print("PASS An Epic Ride three exact noncombat mount inspection portraits and completion guard")
+end
+
+for _, qid in ipairs({92640,93159}) do
+    local old, orig, locale, prior = entries[5], C_QuestLog.GetQuestObjectives, GetLocale, dest[qid]
+    local keys={"GetQuestObjectiveNPC","GetQuestMobDisplayID","GetQuestKillMobName","GetQuestCombatSources","NQTDB","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",s) end
+    for _,k in ipairs(keys) do saved[k],AT[k]=AT[k],s[k] end
+    AT.SetQuestMobTarget=function() error("Dialogue must not configure a combat macro") end
+    GetLocale=function()return "enUS" end
+    local title=qid==92640 and "Desperate Times" or "The Strange Hermit"
+    entries[5],dest[qid]={questID=qid,title=title},1
+    local actors=qid==92640 and {
+      {"Valennia Stormfist",465840,252383,137871,"Speak with Valennia Stormfist"},
+      {"Ayessa Dawnsinger",465809,251968,137633,"Recruit the Windshapers"},
+      {"Elaadrin Evengale",465810,252475,138152,"Recruit the High Order"},
+    } or {{"Strange Hermit",466251,251684,137165,"Learn more about the Strange Hermit"}}
+    local objectives={}
+    for i,m in ipairs(actors) do objectives[i]={type="monster",text=m[5]..": 0/1",finished=false} end
+    C_QuestLog.GetQuestObjectives=function(id) if id==qid then return objectives end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs) do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText(tostring(qid))
+    local row=assert(find(title))
+    for i,m in ipairs(actors)do
+        local name,oid,npc,display=unpack(m)
+        local icon,hit=row.objectiveMobIcons[i],row.objectiveMobHits[i]
+        assert(icon and icon.shown and icon.npcID==npc and icon.displayID==display, "missing exact witnessed dialogue portrait: "..name)
+        assert(hit and hit.shown and hit.npcObjective==i and hit.objectiveAction=="exact")
+        icon.scripts.OnClick(icon,"LeftButton")
+        local o=objectives[i]
+        o.objectiveID,o.npcID=oid,npc
+        assert(s.GetQuestObjectiveNPC(qid,o,o.text)==name)
+        assert(not s.GetQuestKillMobName(qid,o,o.text) and not s.GetQuestCombatSources(qid,o,o.text))
+        o.npcID=npc+900000
+        assert(not s.GetQuestObjectiveNPC(qid,o,o.text),"contradictory actor may not satisfy this dialogue")
+        o.npcID=npc
+    end
+    for _,o in ipairs(objectives)do o.finished=true end
+    AT.RefreshQuestHUD()
+    for i=1,#actors do assert(not row.objectiveMobIcons[i].shown and not row.objectiveMobHits[i].shown) end
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys) do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[qid]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS witnessed noncombat recruitment or Hermit dialogue, contradictory NPC and completion guards")
 end

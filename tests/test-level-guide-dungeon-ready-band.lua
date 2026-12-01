@@ -665,3 +665,48 @@ held={};update("QUEST_TURNED_IN",PRISON)
 assert(not findPrison() and not ui.selectedQuest and pin==routePin and writes==0)
 print("PASS exact Prison's Bindings uses Dire Maul objective then native-verified Daio in Blasted Lands without changing navigation")
 
+
+-- An object-start dungeon quest can be native-ready for an outdoor recipient.
+AT.ToggleLevelGuide();AT.char={}
+local FIERY,SPIRE,WINTER=5103,51096,1452
+guid,map,level="Player-123-6711",WINTER,60
+maps[WINTER]={name="Winterspring",mapType=3}
+maps[SPIRE]={name="Blackrock Spire",mapType=4}
+C_Map.GetMapChildrenInfo=function(i,k)
+ if (i==1415 or i==1414) and k==4 then return {{name="Blackrock Spire",mapID=SPIRE}} end
+end
+C_QuestLog.GetQuestUiMapID=function() return nil end
+C_QuestLog.IsQuestFlaggedCompleted=function() return false end
+held,offers={},{}
+local routePin={uiMapID=WINTER,position={GetXY=function() return .53,.55 end}}
+pin,native=routePin,OPENED
+AT.ToggleLevelGuide();flush()
+local ui=assert(env.NQTLevelGuide)
+local function press(b) assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush() end
+local function update(e,id) assert(ui.events[e]);ui.scripts.OnEvent(ui,e,id);flush() end
+press(ui.tabs.dungeons)
+if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);press(ui.inQuestLog) end
+ui.search:SetText("Blackrock Spire")
+local area
+for _,r in ipairs(ui.areas) do if r:IsShown() and r.place and r.place.name=="Blackrock Spire" then area=r;break end end
+press(area)
+local function findFiery(id)
+ for _,r in ipairs(ui.quests)do if r:IsShown() and r.record and r.record.id==id then return r end end
+end
+assert(not findFiery(FIERY),"dungeon membership must not imply a cold object offer")
+local endref=assert(AT.ForeverVerifiedEndpointReferences[FIERY][1])
+assert(endref[1]==WINTER and endref[5]==10637)
+held={{questID=FIERY,title="Hot Fiery Death",level=60,isComplete=1}}
+objectives[FIERY]={}
+offers={[WINTER]={{questID=FIERY,mapID=WINTER,x=endref[2],y=endref[3],isQuestStart=false,inProgress=false}}}
+update("QUEST_LOG_UPDATE")
+local row=assert(findFiery(FIERY),"exact native-ready #5103 missing from Blackrock Spire")
+press(row)
+assert(row.record.status=="Turn in" and ui.objectives.rows[1].text:GetText():find("Malyfous",1,true))
+assert(not findFiery(5124) and ui.mapButton:IsShown() and ui.mapButton.map==WINTER)
+press(ui.mapButton)
+assert(openToMap==WINTER and pin==routePin and native==OPENED and writes==0)
+held={};update("QUEST_TURNED_IN",FIERY)
+assert(not findFiery(FIERY) and not ui.selectedQuest and pin==routePin and writes==0)
+print("PASS exact Hot Fiery Death stays separate from #5124 and maps ready hand-in to Winterspring")
+

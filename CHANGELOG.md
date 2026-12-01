@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.671 - 2026-12-01
+
+- Restore two missing routes, correct three alternate paths that led to the wrong objective, and restore two turn-in paths for A Bundle of Trouble in Elwynn.
+- List Hot Fiery Death in Blackrock Spire and open the verified Winterspring turn-in map when ready, without changing your route.
+- Show four verified dialogue portraits for Desperate Times and The Strange Hermit without adding combat macros.
+
 ## 1.5.670 - 2026-12-01
 
 - Restore 18 verified previously missing Tanaris objective approaches for Quinn, for both factions. Existing return routes are unchanged.
