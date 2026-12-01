@@ -938,3 +938,52 @@ event("QUEST_REMOVED",LOCALWORK)
 assert(not f.nextQuest,"A stale exact item counter cannot revive explicitly removed work")
 assert(not plan() and pin==outdoorPin and nativeWrites==0 and waypointWrites==0)
 print("PASS #86616 typed item progress beats log latency, never stale/unknown/removed status")
+do
+ AT.ToggleLevelGuide();AT.char={}
+ local MORGAN,OTHER,RED,ELW=249,19,1433,1429
+ guid,map,level="Player-123-5822",RED,27
+ maps[RED]={name="Redridge Mountains",mapType=3}
+ maps[ELW]={name="Elwynn Forest",mapType=3}
+ local ref=assert(AT.ForeverSupplementalTurnInReferences[MORGAN][1])
+ assert(ref[1]==ELW and ref[5]==313 and ref[7]=="Theocritus")
+ local kept={uiMapID=RED,position={GetXY=function()return .37,.45 end}}
+ pin,native=kept,0
+ held={rowInfo(MORGAN,false),rowInfo(OTHER,false)}
+ offers,objectives={},{}
+ objectives[MORGAN]={{type="item",itemID=3617,numRequired=1,numFulfilled=0,finished=false}}
+ objectives[OTHER]={{type="item",itemID=1260,numRequired=1,numFulfilled=0,finished=false}}
+ rewards[MORGAN],rewards[OTHER]=2500,1500
+ C_QuestLog.IsOnQuest=function(q)for _,r in ipairs(held)do if r.questID==q then return true end end;return false end
+ C_QuestLog.ReadyForTurnIn=function(q)return q==MORGAN and held[1] and held[1].isComplete==1 or false end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=MORGAN and q~=OTHER end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ C_QuestLog.GetQuestUiMapID=function(q)if q==MORGAN or q==OTHER then return RED end end
+ C_QuestLog.GetNextWaypointForMap=function(q,m)
+  if m==RED and (q==OTHER or q==MORGAN and not C_QuestLog.ReadyForTurnIn(q)) then return .68,.67 end
+ end
+ offers[ELW]={{questID=MORGAN,isQuestStart=false,inProgress=false,mapID=ELW,x=ref[2],y=ref[3]}}
+ open();flush()
+ assert(find(w.result,MORGAN).status=="In log" and not find(w.result,MORGAN).journeyReadyElsewhere)
+ click(f.start);local savedPlan=assert(plan())
+ assert(row(MORGAN) and row(OTHER))
+ objectives[MORGAN][1].numFulfilled,objectives[MORGAN][1].finished=1,true
+ held[1].isComplete=1;event("QUEST_LOG_UPDATE",MORGAN)
+ local readyRow=assert(find(w.result,MORGAN))
+ assert(readyRow.journeyReadyElsewhere==ELW and readyRow.journeyRankedReadyMap==ELW
+     and f.nextQuest==OTHER and plan()==savedPlan,
+  "verified Morganth payout was misassigned to Redridge and displaced a real local objective")
+ click(f.bestAreas)
+ local root=areaControl("All areas");if root then click(root) end
+ local home,to=assert(bestArea("zone:1433")),assert(bestArea("zone:1429"))
+ assert(home.item.verified==1500 and home.item.counts.turn_in==0
+    and to.item.verified==2500 and to.item.counts.turn_in==1)
+ click(to.preview)
+ local current=assert(bestArea(MORGAN))
+ assert(current.chart==ELW and current.map:IsShown())
+ openToMap=nil;click(current.map)
+ assert(openToMap==ELW and plan()==savedPlan and pin==kept and nativeWrites==0 and waypointWrites==0)
+ offers[ELW]={};openToMap=nil;event("QUEST_LOG_UPDATE",MORGAN)
+ assert(not find(w.result,MORGAN).journeyReadyElsewhere and not bestArea(MORGAN)
+    and not openToMap and plan()==savedPlan and pin==kept)
+ print("PASS verified Morganth cross-chart award, exact local priority, no plan/route mutation")
+end

@@ -969,6 +969,11 @@ function AT.IsLevelGuideActiveRepeat(id)
     -- Keep older character history, but never treat it as this cycle's state.
     return id==WATER_POUCH_REPEAT or completionFlag(id)==false
 end
+-- Two observed objective charts are not the actual area of the payout.
+local remoteOutdoorPayout={
+    [1469]={1425,1453,"Brohann Caskbelly"},
+    [249]={1433,1429,"Theocritus",true},
+}
 function AT.BuildLevelGuide(playerLevel,size)
     local reported=safe(UnitLevel,"player")
     local level=positive(playerLevel) and min(60,floor(playerLevel)) or positive(reported) and min(60,floor(reported)) or 1
@@ -1128,7 +1133,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         local e=remoteReady[q]
         if e and not e.conflicting and e.map==map then return e.list end
     end
-    local handoffPOIs={capturedPOIs=capturedPOIs}
+    local handoffPOIs={capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs}
     for map,p in pairs(zones) do
         capturePOIs(map,p)
         pinStarts(safe(C_QuestLine and C_QuestLine.GetAvailableQuestLines,map),p,true,map)
@@ -1600,16 +1605,15 @@ function AT.BuildLevelGuide(playerLevel,size)
                             score.journeyTurnInMap,score.journeyTurnInActor=chart,actor
                         end
                     end
-                    -- #1469's native objective metadata can still be the
-                    -- Hinterlands after it is actually ready at Brohann in
-                    -- Stormwind. Only current exact hand-in evidence, never
-                    -- an arbitrary catalog/waypoint destination, opts out
-                    -- of Journey's authored local ordering.
-                    if h and q==1469 and status=="Turn in" and eligible and side==1 and not dialogReady
-                        and p.kind=="zone" and p.map==1425 and currentArea and currentArea.kind=="zone"
-                        and currentMap~=1453 and safe(IsInInstance)==false then
-                        local chart,actor=safe(AT.GetLevelGuideReadyHandoff,score,currentMap,handoffPOIs)
-                        if chart==1453 and actor=="Brohann Caskbelly" then
+                    -- Keep the native objective chart until this exact
+                    -- quest is ready and the known remote recipient is proven.
+                    local payout=remoteOutdoorPayout[q]
+                    if h and payout and status=="Turn in" and eligible and side==1 and not dialogReady
+                        and p.kind=="zone" and p.map==payout[1] and currentArea and currentArea.kind=="zone"
+                        and currentMap~=payout[2] and safe(IsInInstance)==false then
+                        local ok,chart,actor,x,y=pcall(AT.GetLevelGuideReadyHandoff,score,currentMap,handoffPOIs,payout[4])
+                        if ok and plain(chart) and plain(actor) and chart==payout[2] and actor==payout[3]
+                            and (not payout[4] or validPoint(x,y)) then
                             score.journeyRankedReadyMap=chart
                             if currentMap==p.map then score.journeyReadyElsewhere=chart end
                         end

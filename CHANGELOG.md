@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.712 - 2026-12-01
+
+- Open the verified Morganth hand-in in Elwynn without displacing active Redridge work.
+- Restore 15 Durotar walking paths shared by native map pins and Winds in the Desert objectives and returns.
+- Add eight exact Blackfathom satyr and naga brain-stem portraits and macro targets.
+
 ## 1.5.711 - 2026-12-01
 
 - Restore 18 Valley of Trials walking paths for native pins and Vile Familiars objectives, and correct six mismatched quest-only destinations.
