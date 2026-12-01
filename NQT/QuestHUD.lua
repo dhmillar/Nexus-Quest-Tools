@@ -1541,14 +1541,17 @@ local function objectiveDropSuffix(qid,item)
         end
     end
     local early=AT.ForeverEarlyDropSamples and AT.ForeverEarlyDropSamples[qid]
-    local function earlyRate(mode)
+    local function earlyRate(mode,comparison)
         local best
         for _,e in ipairs(early or {}) do
             if e[1]==item and e[7]==mode and (not best or e[4]>best[4]
                 or e[4]==best[4] and e[2]<best[2]) then best=e end
         end
-        if best then return " ("..fmtDrop(best[3]/best[4]*100)..", "..(mode==1 and "party" or "solo")
-            .." sample: "..best[4].." loots)" end
+        if best then
+            local percent=fmtDrop(best[3]/best[4]*100)
+            if not comparison then return " ("..percent..")" end
+            return " ("..percent..", "..(mode==1 and "party" or "solo").." sample: "..best[4].." loots)"
+        end
     end
     local currentMode=grouped and 1 or 0
     local estimate=earlyRate(currentMode)
@@ -1598,7 +1601,7 @@ local function objectiveDropSuffix(qid,item)
                 return " ("..(a==b and a or a.."\226\128\147"..b)..")"
             end
         end
-        local estimate=earlyRate(1-currentMode)
+        local estimate=earlyRate(1-currentMode,true)
         if estimate then return estimate end
         local ref=AT.ForeverReportedQuestDropReferences and AT.ForeverReportedQuestDropReferences[qid]
         local row=ref and ref[item]

@@ -499,7 +499,7 @@ do
         end
         AT.RefreshQuestHUD()
         local r=find("Acquired in Stranglethorn")
-        assert(r.objectives[1].text:find("40%, party sample: 15 loots",1,true))
+        assert(r.objectives[1].text=="Twilight Missive: 0/3 (40%)","current mode inline shows percentage only")
         assert(r.objectives[2].text:find("solo: 30%",1,true),"party must not mislabel solo rate")
         IsInGroup=function()return false end
         AT.RefreshQuestHUD()
@@ -582,7 +582,8 @@ do
         for _,grouped in ipairs({true,false}) do
             IsInGroup=function() return grouped end
             AT.RefreshQuestHUD()
-            assert(find("Acquired in Stranglethorn").objectives[1].text:find("27%, party sample: 19 loots",1,true))
+            local suffix=grouped and " (27%)" or " (27%, party sample: 19 loots)"
+            assert(find("Acquired in Stranglethorn").objectives[1].text=="Bloody Bone Necklace: 0/25"..suffix,"same-mode compact, comparison remains marked")
             assert(not find("A flight to Duskwood").objectives[1].text:find("27%",1,true))
         end
         AT.ForeverEarlyDropSamples,AT.ForeverRivergladesDropComparison,AT.ForeverQuestDropSamples,IsInGroup=prevEarly,comp,solo,group
@@ -10679,4 +10680,56 @@ for _,p in ipairs({
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
     AT.RefreshQuestHUD()
     print("PASS exact Gloomrise extraction, exact corpse portrait, original item and separate ownership guards: "..item)
+end
+
+do
+local q,item,oid,title=60,772,380129,"Kobold Candles"
+local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","ForeverQuestFacts","ForeverQuestItemNames","ForeverEarlyDropSamples","ForeverGroupedQuestDropSamples","ForeverQuestDropSamples","ForeverSoloQuestWindowSamples","ObservedQuestDrops","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences","NQTDB","ClassicQuestDropReferences"}
+local saved,s={},{}
+for _,file in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","EverlootDrops","ClassicQuestDropReferences"}) do
+    assert(loadfile("NQT/"..file..".lua"))("NQT",s)
+end
+for _,k in ipairs(keys) do saved[k],AT[k]=AT[k],s[k] end
+local group,rates,groups=IsInGroup,AT.db.rankQuestDropRates,true
+IsInGroup=function() return groups end
+AT.db.rankQuestDropRates=nil
+GetLocale=function()return "enUS" end
+entries[5],dest[q]={questID=q,title=title},1
+local o={type="item",itemID=item,objectiveID=oid,text="Large Candle: 0/8",finished=false}
+C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+AT.RefreshQuestHUD()
+local search
+for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+assert(search):SetText(title)
+local row; for _,obj in ipairs(objs) do if obj.qid==q and obj:IsShown() then row=obj;break end end; assert(row,"exact native quest visible")
+assert(row.objectives[1].text=="Large Candle: 0/8 (32%)","exact active party sample should display only its unchanged percentage")
+local documented={[40]=true,[327]=true,[475]=true,[476]=true}
+local seen={}
+for _,icon in ipairs(row.objectiveMobIcons) do
+    if icon.shown then
+        assert(documented[icon.npcID] and icon.dropItem==item)
+        seen[icon.npcID]=true
+        icon.scripts.OnEnter(icon)
+        local tip
+        for _,child in ipairs(objs)do if child.owner==icon and child.portrait then tip=child end end
+        assert(tip and tip.shown and tip.instruction.text=="Click to set Auto Macro")
+        icon.scripts.OnLeave(icon)
+    end
+end
+for npc in pairs(documented) do assert(seen[npc],"keep each documented Kobold macro target") end
+groups=false;AT.RefreshQuestHUD()
+assert(row.objectives[1].text=="Large Candle: 0/8 (53%)","own solo value stays 53%, never the party estimate")
+AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+assert(row.objectives[1].text=="Large Candle: 0/8","master rate switch still clears the percentage")
+IsInGroup,GetLocale,AT.db.rankQuestDropRates=group,locale,rates
+search.scripts.OnEscapePressed(search)
+for _,k in ipairs(keys)do AT[k]=saved[k] end
+entries[5],C_QuestLog.GetQuestObjectives,dest[q]=old,orig,prior
+AT.RefreshQuestHUD()
+print("PASS exact real Kobold Candles party rate only, solo/macro/master controls unchanged")
+
+
+
+
 end

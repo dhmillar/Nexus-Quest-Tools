@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.776 - 2026-12-01
+
+- Keep drop-rate objective labels to the percentage when the sample matches your current solo or party mode.
+- Recognize verified Small Scroll and General Drakkisath's Command dungeon starts when already carried.
+
 ## 1.5.775 - 2026-12-01
 
 - Restore eight verified Hinterlands walking paths for the Horde Message to the Wildhammer quest.

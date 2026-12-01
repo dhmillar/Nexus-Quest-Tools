@@ -4618,6 +4618,8 @@ db.ItemStarterWitnesses={
  [2198]={7666}, -- Forever 1.60.1.71139 unique quest startItemId; no new drop or map claim
  [3373]={10454}, -- Forever 1.60.1.71139 unique quest startItemId; no new drop or map claim
  [5262]={13250}, -- Forever 1.60.1.71139 unique quest startItemId; no new drop or map claim
+ [6522]={17008}, -- Forever 1.60.1.71139 unique quest startItemId; no new drop or map claim
+ [5089]={12780}, -- Forever 1.60.1.71139 unique quest startItemId; no new drop or map claim
 }
 -- END NQTDB unmappable starter witnesses
 -- BEGIN NQTDB object pickup approaches (generated)

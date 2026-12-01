@@ -1,0 +1,4 @@
+# Exact carried starts, compact rate formatting, and routing audit
+Journey recognizes the exact carried Small Scroll 6522/17008 and General Drakkisath command 5089/12780 under existing verified native bag/eligibility guards. No automatic actions, locations or estimated XP added.
+Rank Quest preserves the numerical rate and provenance; removes the sample words only for matching current-mode inline presentation. Opposite-mode fallback retains its qualifier; same portraits, tooltips and settings.
+Route audit of 64 directions across 11 chart pairs: 48 ambiguous, 10 bounded searches exhausted, six surveyed walks reached. Four already use a sound existing route; both verified missing directions between Tirisfal and Western Plaguelands require ~4352 yards and remain held. Separately 54 Wetlands quarry observations exhausted bounded proof. No new runtime route or claim of cave coverage.
