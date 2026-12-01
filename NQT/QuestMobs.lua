@@ -123,6 +123,20 @@ local function nearbyObservedVendor(qid,item)
 end
 local missingVendorComponents
 function AT.GetQuestLootPreparationHint(qid,item,objective)
+    -- Forever #2882: the key portraits are the summoned pirates, not fixed ambient sources.
+    if english() and qid==2882 and item==9275 and public(objective,"table")
+        and public(objective.type,"string") and objective.type=="item"
+        and public(objective.finished,"boolean") and not objective.finished then
+        for _,key in ipairs({"objectiveID","objectiveId"}) do
+            local id=objective[key]
+            if not public(id,"nil") and (not pos(id) or id~=382210) then return end
+        end
+        for _,key in ipairs({"itemID","itemId","objectID","objectId"}) do
+            local id=objective[key]
+            if not public(id,"nil") and (not pos(id) or id~=9275) then return end
+        end
+        return "Dig at the flagged mast to summon the pirates"
+    end
     -- Forever #91751 explicitly asks for Elwynn wolf skinning; don't imply a loot window alone completes it.
     if english() and qid==91751 and item==247877 and public(objective,"table")
         and public(objective.type,"string") and objective.type=="item"

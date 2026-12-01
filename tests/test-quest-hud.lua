@@ -10157,3 +10157,87 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Rough Wolf Pelt skinning instruction, exact animals and separate Prowler hunt: "..item)
 end
+
+for _,p in ipairs({
+    {2882,9275,382210,1,"Cuergo's Gold","Cuergo's Key",{{"Treasure Hunting Pirate",7899,6959},{"Treasure Hunting Swashbuckler",7901,6963},{"Treasure Hunting Buccaneer",7902,6957}},{}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget","GetQuestLootPreparationHint","ObservedQuestDrops","ClassicQuestDropReferences","NQTDB","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","EverlootDrops","ClassicQuestDropReferences"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local previousRates,previousClassic=AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=nil,nil
+    local priorGroup=IsInGroup;IsInGroup=function()return false end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"preserve exact Cuergo key pirate: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local previous={[2882]="Cuergo's Key: 0/1 (100%)"}
+    assert(row.objectives[1].text==(previous[q].."  |cff9bd6d4Dig at the flagged mast to summon the pirates|r"),"keep the exact original label and rate")
+    local priorIDs,count={},0
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown then
+            assert(candidate.dropItem==item,"never cross-assign different quest items")
+            priorIDs[candidate.npcID]=true;count=count+1
+        end
+    end
+    for _,npc in ipairs(priorNames)do assert(priorIDs[npc],"preserve each prior actor") end
+    for _,icon in ipairs(row.objectiveMobIcons)do
+        if icon.shown then
+            icon.scripts.OnEnter(icon)
+            local hover
+            for _,candidate in ipairs(objs)do if candidate.owner==icon and candidate.portrait then hover=candidate end end
+            assert(hover and hover.shown and hover.instruction.text=="Click to set Auto Macro","portrait remains a target helper without any tooltip odds or action automation")
+            icon.scripts.OnLeave(icon)
+        end
+    end
+
+    assert(count==#priorNames+#specs,"preserve exactly the three existing key sources")
+    IsInGroup=function()return true end; AT.RefreshQuestHUD()
+    local partyPrevious={[2882]="Cuergo's Key: 0/1 (100%)"}
+    assert(row.objectives[1].text==(partyPrevious[q].."  |cff9bd6d4Dig at the flagged mast to summon the pirates|r"),"keep original same-group label and rate")
+    IsInGroup=function()return false end
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==itemName..": 0/"..need.."  |cff9bd6d4Dig at the flagged mast to summon the pirates|r","rates-off remains a plain label")
+    assert(not s.GetQuestLootPreparationHint(2883,item,o),"no mast hint on another quest")
+    assert(not s.GetQuestLootPreparationHint(q,item,{type="monster",objectiveID=oid,itemID=item,finished=false}),"no hint on unrelated objective type")
+    o.objectiveID=382211;AT.RefreshQuestHUD()
+    assert(not row.objectives[1].text:find("Dig at the flagged mast",1,true),"no hint on conflicting objective ID")
+    o.objectiveID=oid
+    assert(not s.GetQuestLootPreparationHint(q,item,{type="item",objectiveID=oid,itemID=1,finished=false}),"no hint on conflicting item")
+    assert(not s.GetQuestLootPreparationHint(q,item,{type="item",objectiveID=oid,itemID=item,finished=true}),"no hint when already complete")
+    GetLocale=function()return "frFR" end
+    assert(not s.GetQuestLootPreparationHint(q,item,o),"no English hint in unrelated locale")
+    GetLocale=function()return "enUS" end
+    AT.db.rankQuestDropRates,AT.db.rankQuestLegacyDropRates=previousRates,previousClassic
+    o.finished,o.text=true,itemName..": 1/1";AT.RefreshQuestHUD()
+    assert(row.objectives[1].text:find("1/1",1,true),"completion preserves native key progress")
+
+    assert(not row.objectives[1].text:find("Dig at the flagged mast",1,true),"finished objective has no prep instruction")
+    assert((row.objectiveMobIcons[1] and row.objectiveMobIcons[1].shown), "completed objective has only its documented source set")
+    MenuUtil,IsInGroup=priorMenu,priorGroup
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Cuergo mast preparation, three pirate portraits, and no prep on mismatched or completed objectives: "..item)
+end

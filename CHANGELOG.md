@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.771 - 2026-12-01
+
+- Restore three Tanaris walking routes for Thistleshrub Valley and Dunemaul Compound quest objectives and matching map pins.
+- Show the flagged-mast hint for Cuergo's Gold before the key is recovered.
+
 ## 1.5.770 - 2026-12-01
 
 - Restore the verified Tanaris walking route to Marin Noggenfogger for The Thirsty Goblin.
