@@ -4456,7 +4456,9 @@ local function buildWindow()
                 local liveLevel=safe(UnitLevel,"player")
                 local leveled=positive(liveLevel) and liveLevel<=60 and liveLevel%1==0
                     and w.result and liveLevel~=w.result.level
-                if (leveled or w:HasJourneyLocationChanged() or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened())
+                if (leveled or w:HasJourneyLocationChanged()
+                    or w.HasJourneyDisplayedPickupAccepted and w:HasJourneyDisplayedPickupAccepted()
+                    or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened())
                     and not w:RefreshJourneyEvidence() then return end
                 rememberCurrentBrowseTab()
                 -- Resume an inspected Journey destination after visiting a Browse tab.

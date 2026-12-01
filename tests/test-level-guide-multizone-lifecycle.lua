@@ -449,3 +449,55 @@ end)()
  print("PASS Best Areas picks up newly held exact Tanaris objective without stale disappearance or idle census")
  assert(pin==livePin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
 end)()
+
+
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ guid,map,level="Player-123-7941",1446,50
+ held,offers,available={}, {[1446]={offered(A)}},25
+ local livePin={uiMapID=1446,position={GetXY=function()return .42,.43 end}}
+ pin,openToMap=livePin,nil
+ C_QuestLog.GetLogIndexForQuestID=function(q)if q==A and #held>0 then return 1 end end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ objectives[A]={{text="Southsea Pirates slain: 0/10",type="monster",numFulfilled=0,numRequired=10,finished=false}}
+ AT.ToggleLevelGuide();bind();flush()
+ assert(f.nextQuest==A and f.nextStatus=="pick_up")
+ local function reopen()
+  click(w.tabs.zones);click(w.batchTab)
+ end
+ local scans=mapQueries
+ reopen()
+ assert(mapQueries==scans,"stable displayed pickup cannot recensus")
+ held={row(B)};held[1].isComplete=false
+ reopen()
+ assert(mapQueries==scans,"a wrong indexed native quest cannot resolve the displayed pickup")
+ held={row(A)};held[1].isComplete=false;held[1].isHidden=true
+ reopen()
+ assert(mapQueries==scans,"a hidden row is not a visible new objective")
+ held[1].isHidden=false
+ C_QuestLog.IsQuestDisabledForSession=function(q)return q==A end
+ reopen()
+ assert(mapQueries==scans,"a native disabled row does not authorize a new objective")
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ held={};reopen()
+ assert(f.nextStatus=="pick_up" and mapQueries==scans)
+ held={row(A)};held[1].isComplete=false
+ reopen()
+ assert(f.nextQuest==A and f.nextStatus=="objectives" and f.detailBody:GetText():find("Southsea Pirates slain",1,true),
+  "Journey shows the stale pickup explanation below its newly accepted exact objective")
+ assert(mapQueries==scans+chartCount,"confirm the new detail with exactly one census")
+ reopen()
+ assert(mapQueries==scans+chartCount and f.detailBody:GetText():find("Southsea Pirates slain",1,true))
+ assert(pin==livePin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ AT.ToggleLevelGuide();AT.char={}
+ guid,level="Player-123-7942",50
+ held={};AT.ToggleLevelGuide();bind();flush()
+ assert(f.nextQuest==A and f.nextStatus=="pick_up")
+ scans=mapQueries
+ level=51;held={row(A)};held[1].isComplete=false
+ reopen()
+ assert(w.result.level==51 and f.nextStatus=="objectives" and mapQueries==scans+chartCount,
+  "overlapping native acceptance and level changes must share one fresh census")
+ assert(pin==livePin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ print("PASS same-chart Journey reconciles accepted #8366 details before the queued quest event")
+end)()

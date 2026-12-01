@@ -10701,6 +10701,11 @@ AT.QuestMobData.creatures[265796][5]=6193
 AT.QuestMobData.creatures[272692][5]=147139
 AT.QuestMobData.creatures[275273][5]=148202
 AT.ObservedQuestCorpseSources={
+ -- Forever 71139 positioned Desolace Elemental Air and alternate Feralas Wild Leather Vest Wildvine; exact quests/items, packed rates unchanged.
+ [8410]={[7069]={2762,11576}},
+ [8411]={[7069]={2762,11576}},
+ [82656]={[8153]={667,669,672,696,781,782,1061,2534,2646,2648,4466,4467,7809,2641,2642,2643,2644,2647}},
+ [82657]={[8153]={667,669,672,696,781,782,1061,2534,2646,2648,4466,4467,7809,2641,2642,2643,2644,2647}},
  -- Forever 71139 positioned Hinterlands Vilebranch Wildvine loot; exact Feralas Wild Leather quest/item only, packed rates unchanged.
  [2848]={[8153]={667,669,672,696,781,782,1061,2534,2646,2648,4466,4467,7809,2641,2642,2643,2644,2647}},
  [2849]={[8153]={667,669,672,696,781,782,1061,2534,2646,2648,4466,4467,7809,2641,2642,2643,2644,2647}},

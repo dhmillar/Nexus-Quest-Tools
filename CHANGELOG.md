@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.794 - 2026-12-01
+
+- Add nine verified outdoor walking directions in Tanaris.
+- Show the current objective in Journey as soon as the game confirms the quest was accepted.
+- Restore 12 missing source entries for Elemental Air and Wild Leather Vest quests.
+
 ## 1.5.793 - 2026-12-01
 
 - Add 11 verified coastal Stranglethorn routes for two quest objectives and manual pins.
