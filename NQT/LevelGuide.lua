@@ -2160,7 +2160,11 @@ local function range(p)
     if p.rangeKnown and p.lo then return ("%d-%d"):format(p.lo,p.hi or p.lo) end
 end
 local function contains(text,search)
-    return lower(text):find(lower(search or ""),1,true)~=nil
+    local function key(value)
+        local normalized=lower(value):gsub("'",""):gsub("’",""):gsub("%s+"," ")
+        return (normalized:match("^%s*(.-)%s*$"))
+    end
+    return key(text):find(key(search or ""),1,true)~=nil
 end
 function AT.FilterLevelGuide(result,mode,name,lo,hi)
     lo=positive(lo) and min(60,lo) or 1

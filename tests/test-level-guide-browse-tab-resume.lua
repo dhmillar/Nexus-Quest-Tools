@@ -258,6 +258,15 @@ click(query(DUNGEON))
 w.search:SetText("")
 expect(DUNGEON,"dungeons",1419)
 assert(w.selection~="zone:1425")
+for _,term in ipairs({"Zul’Farrak","zulfarrak","  ZULFARRAK  "}) do
+ w.search:SetText(term)
+ expect(DUNGEON,"dungeons",1419)
+ assert(w.selection~="zone:1425" and pin==foreign and native==224 and writes==0)
+end
+w.search:SetText("Zulfarrak-not-a-dungeon")
+assert(not query(DUNGEON),"unrelated search must not show the dungeon's quests")
+w.search:SetText("")
+expect(DUNGEON,"dungeons",1419)
 local dungeonKind=query(DUNGEON).record.kind
 applyKind(dungeonKind);assert(w.questKind==dungeonKind)
 click(w.tabs.zones);expect(HANDIN,"zones",1453);assert(w.questKind==zoneKind)

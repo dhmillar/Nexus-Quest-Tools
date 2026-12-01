@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.694 - 2026-12-01
+
+- Restore six verified Carved Centaur Totem routes and three return routes to Gurda Wildmane in Desolace.
+- Find Dungeon Browse entries with straight, curly, or omitted apostrophes, including Zul Farrak.
+- Add observed Herbalism sources for the Stranglekelp and Peacebloom war-effort quests without implying availability or a drop chance.
+
 ## 1.5.693 - 2026-12-01
 
 - Restore the exact native Ursius objective route and return to Storm Shadowhoof in Winterspring.

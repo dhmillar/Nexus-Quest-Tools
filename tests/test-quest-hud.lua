@@ -6315,3 +6315,47 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact observed dungeon item sources, prior names and no fabricated rates: "..q)
 end
+
+do
+    local old,orig,locale=entries[5],C_QuestLog.GetQuestObjectives,GetLocale
+    local previous=AT.GetQuestObjectiveAcquisitionHint
+    local data={}
+    for _,f in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",data) end
+    AT.GetQuestObjectiveAcquisitionHint=data.GetQuestObjectiveAcquisitionHint
+    GetLocale=function()return "enUS" end
+    for _,f in ipairs({
+        {8503,"The Alliance Needs Stranglekelp!",384087,3820,"Stranglekelp","Herbalism: gather Stranglekelp",2447},
+        {8549,"The Horde Needs Peacebloom!",381424,2447,"Peacebloom","Herbalism: gather Peacebloom or Wilted Peacebloom",3820},
+    }) do
+        local q,title,oid,item,caption,detail,tool=unpack(f)
+        local prior=dest[q]
+        entries[5],dest[q]={questID=q,title=title},1
+        local o={type="item",text=caption..": 0/20",finished=false}
+        C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end;return orig(id) end
+        AT.RefreshQuestHUD()
+        local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+        assert(search):SetText(tostring(q))
+        local row=assert(find(title))
+        assert(row.objectives[1].text:find(detail,1,true),"missing witnessed War Effort gathering source "..q)
+        assert(not row.objectives[1].text:find("%%") and (not row.objectiveMobHits[1] or not row.objectiveMobHits[1].shown))
+        local hint,supplied=data.GetQuestObjectiveAcquisitionHint(q,item,o)
+        assert(hint==detail and supplied==nil)
+        o.objectiveID,o.objectId=oid,item
+        assert(data.GetQuestObjectiveAcquisitionHint(q,item,o)==detail)
+        o.objectId=tool;assert(not data.GetQuestObjectiveAcquisitionHint(q,item,o))
+        o.objectId=nil;assert(not data.GetQuestObjectiveAcquisitionHint(q+1,item,o))
+        o.finished=true;AT.RefreshQuestHUD()
+        assert(not row.objectives[1].text:find(detail,1,true))
+        assert(not data.GetQuestObjectiveAcquisitionHint(q,tool,{type="item",text=caption..": 0/20"}))
+        assert(not data.GetQuestObjectiveAcquisitionHint(q,item,{type="item",text=caption..": 0/5"}))
+        assert(not data.GetQuestObjectiveAcquisitionHint(q,item,{type="item",text=caption..": 0/20",objectiveID=oid+1}))
+        assert(data.GetQuestObjectiveAcquisitionHint(92109,2447,{type="item",text="Peacebloom: 0/5"}))
+        assert(not (data.NQTDB.ContainerOnlyQuestItems[q] or {})[item],"do not restrict how these common herbs can be obtained")
+        search.scripts.OnEscapePressed(search)
+        dest[q]=prior
+    end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale=old,orig,locale
+    AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.RefreshQuestHUD()
+    print("PASS two exact war-effort gathering sources, no exclusivity and existing Alchemy unaffected")
+end

@@ -150,6 +150,8 @@ local suppliedWorkflows={
 }
 -- Unlike a quest container, these observed herb nodes are optional sources for trade goods.
 local questHerbRows={
+    [8503]={stranglekelp={384087,3820,"stranglekelp","Herbalism: gather Stranglekelp",nil,20}},
+    [8549]={peacebloom={381424,2447,"peacebloom","Herbalism: gather Peacebloom or Wilted Peacebloom",nil,20}},
     [92109]={
         peacebloom={464213,2447,"peacebloom","Herbalism: gather Peacebloom or Wilted Peacebloom",nil,5},
         silverleaf={464214,765,"silverleaf","Herbalism: gather Silverleaf or Stunted Silverleaf",nil,5},
