@@ -11354,7 +11354,8 @@ AT.ObservedQuestCorpseSources={
  [96898]={[275851]={267006,275437}},
  [97003]={[276070]={267307}},
  [97009]={[276100]={249230}},
- [97047]={[216616]={939}},
+ -- Forever 71139 key links corroborated by the separate Stockpile combat and head objectives.
+ [97047]={[216616]={939,978,813}},
  [97223]={[277128]={268530}},
  [97282]={[277665]={3130,3131}},
  -- Forever 1.60.1.71139: Primitive Key is linked by the client to these Zul'kunda Bloodscalp creatures; no drop-rate evidence.

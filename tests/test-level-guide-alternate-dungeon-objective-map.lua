@@ -579,9 +579,19 @@ w.scripts.OnEvent(w,"GET_ITEM_INFO_RECEIVED",900000,true);flush()
 assert(mapQueries==oldQueries,"unrelated resolved item rebuilt the guide")
 w.scripts.OnEvent(w,"GET_ITEM_INFO_RECEIVED",6914,false);flush()
 assert(mapQueries==oldQueries and requests[6914]==1,"failed phase request must not busy-loop")
-cache[6914],cache[6915]=localized[6914],localized[6915]
+cache[6915]=localized[6915]
 w.scripts.OnEvent(w,"GET_ITEM_INFO_RECEIVED",6915,true);flush()
-assert(mapQueries>oldQueries and mapQueries-oldQueries<60,"phase item completion did not re-read quest evidence")
+assert(not w.nextDungeonMap:IsShown() and requests[6914]==1,
+ "one published fragment cannot establish the exact held objective")
+oldQueries=mapQueries
+cache[6914]=localized[6914]
+w.scripts.OnEvent(w,"GET_ITEM_INFO_RECEIVED",6914,true);flush()
+assert(mapQueries>oldQueries and mapQueries-oldQueries<60,
+ "late success for the previously failed phase item did not re-read the exact quest evidence")
+oldQueries=mapQueries
+w.scripts.OnEvent(w,"GET_ITEM_INFO_RECEIVED",6914,true);flush()
+assert(mapQueries==oldQueries and requests[6914]==1 and requests[6915]==1,
+ "duplicate successful item event caused a second scan or repeated a native request")
 assert(w.selectedQuest==ORB and w.nextDungeonMap:IsShown(),"resolved item names did not restore current next phase")
 clickMap(w.nextDungeonMap,OTHER)
 assert(records[guid]==record and pin==own and writes==0)

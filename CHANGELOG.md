@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.747 - 2026-12-01
+
+- Recover the verified next dungeon map when a previously failed quest-item lookup succeeds.
+- Add two clickable sources for the Compound Cage Key while keeping the uniform crate separate.
+
 ## 1.5.746 - 2026-12-01
 
 - Remember Balanced, Quick, or XP per character before building a Journey.

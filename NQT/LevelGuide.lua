@@ -5050,12 +5050,15 @@ local function buildWindow()
         end
         if event=="PLAYER_ENTERING_WORLD" then safe(AT.InvalidateLevelGuideBagStarts) end
         if event=="GET_ITEM_INFO_RECEIVED" then
-            if positive(qid) and requestedPhaseItems[qid]=="pending" then
+            local phase=positive(qid) and requestedPhaseItems[qid]
+            if phase=="pending" or phase=="failed" then
+                -- A failed request remains terminal for retries, not for
+                -- a genuine later result from the client item cache.
                 local succeeded=plain(second) and (second==true or second==1)
                 if succeeded then
                     requestedPhaseItems[qid]="loaded"
                     queueRefresh()
-                elseif plain(second) and (second==false or second==0) then
+                elseif phase=="pending" and plain(second) and (second==false or second==0) then
                     requestedPhaseItems[qid]="failed"
                 end
             elseif requestedItems[qid] then render() end
