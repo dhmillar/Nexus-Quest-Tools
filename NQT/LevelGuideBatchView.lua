@@ -550,14 +550,22 @@ end
 -- Only independently corroborated exact quest transitions are eligible.
 -- These are chart/identity checks, not map pins, route endpoints or offers.
 local acceptedObjectiveTransitions={
-    [2937]={from=1411,actor="Master Gadrin",to=1425,faction="Horde",item=9324,label="Shadra's Venom"},
-    [91548]={from=1454,actor="Zevrost",to=1419,faction="Horde",class="WARLOCK",item=246780,label="Heart of Vek'zol"},
+    [2937]={from=1411,actor="Master Gadrin",entity=3188,to=1425,faction="Horde",item=9324,label="Shadra's Venom"},
+    [91548]={from=1454,actor="Zevrost",entity=3326,to=1419,faction="Horde",class="WARLOCK",item=246780,label="Heart of Vek'zol"},
 }
 local function transitionMatchesCharacter(spec)
     if read(UnitFactionGroup,"player")~=spec.faction then return false end
     if not spec.class then return true end
     local _,class=read(UnitClass,"player")
     return class==spec.class
+end
+local function transitionMatchesOffer(spec,q)
+    if not q then return false end
+    -- Prefer the exact creature from the current native offer. A known
+    -- wrong creature or non-creature cannot fall back to its display name.
+    if q.journeyLiveOfferEntity~=nil then return q.journeyLiveOfferEntity==spec.entity end
+    local locale=read(GetLocale)
+    return (locale==nil or locale=="enUS" or locale=="enGB") and q.journeyLiveOfferActor==spec.actor
 end
 function AT.CreateLevelGuideBatchView(w,canvas,theme)
     if not model() then return end
@@ -816,7 +824,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             acceptedLocal={id=qid,map=frame.localOfferPreview,batch=current.record.batch}
             local spec=acceptedObjectiveTransitions[qid]
             if spec and frame.localOfferPreview==spec.from and frame.localOfferKind=="npc"
-                and frame.nextRecord and frame.nextRecord.journeyLiveOfferActor==spec.actor
+                and transitionMatchesOffer(spec,frame.nextRecord)
                 and transitionMatchesCharacter(spec) then
                 acceptedLocal.objectiveMap=spec.to
             end
@@ -1472,7 +1480,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     -- to accept this explicit Map pickup in the game.
                     local spec=acceptedObjectiveTransitions[offered.id]
                     if spec and kind=="npc" and currentMap==spec.from
-                        and offered.journeyLiveOfferActor==spec.actor and transitionMatchesCharacter(spec) then
+                        and transitionMatchesOffer(spec,offered) and transitionMatchesCharacter(spec) then
                         openedOffer.objectiveMap=spec.to
                     end
                 end

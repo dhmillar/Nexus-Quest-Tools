@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.763 - 2026-12-01
+
+- Recognize the verified quest giver by native creature ID in localized clients.
+- Restore 15 verified Horde routes for The Disruption Ends.
+- Add both verified clickable Legashi Firewater Recipe sources.
+
 ## 1.5.762 - 2026-12-01
 
 - Count verified outdoor hand-in XP once in Top Zones when Dungeon planning is enabled.

@@ -1,0 +1,4 @@
+# Native localized actors, Thork disruption, and recipe sources
+Exact audited Gadrin and Zevrost handoffs use native typed creature identity when provided, not English display text. A mismatched ID or Player GUID is refused, no-ID localized input remains unknown, and original audited English fallback retained only absent contradictory evidence. Class, faction, current chart, item, and chosen path requirements unchanged; no pin/track writes.
+Fifteen signed Horde #872 active objective routes have exact source type for 8 Geomancer, 6 Defender, and 1 Tusk. Both maps and native pin verified. Seventeen #871 paths and Alliance behavior unchanged, no speculative floors or held paths added.
+Toil and Trouble #86925/#235645 now shows verified native Legashi Satyr and Rogue models/click names, independently corroborated same quest item. Existing no-percentage text, related kill quests and separate reagents unchanged.

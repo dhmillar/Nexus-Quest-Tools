@@ -96,7 +96,7 @@ function UnitLevel()return level end
 function UnitRace()return "Dwarf","Dwarf",3 end
 function UnitClass()return "Hunter","HUNTER",3 end
 function UnitFactionGroup()return "Alliance" end
-function UnitGUID()return guid end
+function UnitGUID(unit)if unit=="player" then return guid end end
 function IsInInstance()return false end
 function IsIndoors()return false end
 function UnitXP()return 126000 end
@@ -597,7 +597,7 @@ do
 end
 
 -- #2937's accepted chart and its actual outdoor objective chart differ.
-for _,scenario in ipairs({"open","closed","departed"}) do
+for _,scenario in ipairs({"open","closed","departed","localized","wrong-native-id","wrong-guid-type","no-localized-guid"}) do
  AT.ToggleLevelGuide();AT.char={}
  local SHADRA,PRIOR,DUROTAR,HINTERLANDS=2937,790,1411,1425
  guid,map,level="Player-123-7211",DUROTAR,53
@@ -622,9 +622,22 @@ for _,scenario in ipairs({"open","closed","departed"}) do
  open()
  if j.resume:IsShown() then button(j.resume) end
  local plan=saved()
- activeOffer,activeNPC,dialog=true,SHADRA,"Master Gadrin";event("GOSSIP_SHOW")
+ local previousLocale,previousGUID=GetLocale,UnitGUID
+ if scenario=="localized" or scenario=="wrong-native-id" or scenario=="wrong-guid-type" then
+  local npcID=scenario=="localized" and 3188 or 3142 -- Gadrin vs ordinary Orgnil entity
+  UnitGUID=function(unit)
+   if unit=="npc" then
+    return scenario=="wrong-guid-type" and "Player-123-FFFF" or "Creature-0-1-0-0-"..npcID.."-000001"
+   end
+   return previousGUID(unit)
+  end
+ end
+ local localized=scenario=="localized" or scenario=="no-localized-guid"
+ if localized then GetLocale=function()return "deDE" end end
+ local name=localized and "Lokalisierter Gadrin" or "Master Gadrin"
+ activeOffer,activeNPC,dialog=true,SHADRA,name;event("GOSSIP_SHOW")
  assert(j.nextQuest==SHADRA and j.nextStatus=="pick_up","verified Master Gadrin continuation is missing")
- if scenario~="open" then
+ if scenario=="closed" or scenario=="departed" then
   assert(j.mapNext:IsShown())
   openToMap=nil;button(j.mapNext)
   assert(openToMap==DUROTAR,"Map must really open verified Gadrin pickup before the Guide is closed")
@@ -639,7 +652,7 @@ for _,scenario in ipairs({"open","closed","departed"}) do
  held={real(SHADRA,false)}
  objectives[SHADRA]={{type="item",itemID=9324,numRequired=1,numFulfilled=0,finished=false,text="Shadra's Venom: 0/1"}}
  activeOffer=false;event("QUEST_ACCEPTED",SHADRA)
- if scenario~="open" then
+ if scenario=="closed" or scenario=="departed" then
   assert(not openToMap and not requests,"native acceptance cannot open a map")
   open()
  end
@@ -650,8 +663,8 @@ for _,scenario in ipairs({"open","closed","departed"}) do
  hasPoint=true;objectives[SHADRA][1].itemID=6287;event("QUEST_LOG_UPDATE")
  assert(not j.localHeldPreview,"only the exact venom objective can restore this action")
  objectives[SHADRA][1].itemID=9324;event("QUEST_LOG_UPDATE")
- if scenario=="departed" then
-  assert(not j.localHeldPreview and not openToMap,"leaving pickup chart must retire the closed Guide map proof")
+ if scenario=="departed" or scenario=="wrong-native-id" or scenario=="wrong-guid-type" or scenario=="no-localized-guid" then
+  assert(not j.localHeldPreview and not openToMap,"leaving the pickup chart or presenting a different native actor must not authorize cross-chart proof")
  else
  assert(j.localHeldPreview and j.nextQuest==SHADRA and j.nextStatus=="objectives","verified accepted Shadra did not resume at her live Hinterlands objective")
  assert(action():find("Shadra's Venom",1,true))
@@ -664,7 +677,8 @@ for _,scenario in ipairs({"open","closed","departed"}) do
  checkPlan(plan,originalPin)
  held={};event("QUEST_REMOVED",SHADRA);assert(not j.localHeldPreview)
  checkPlan(plan,originalPin)
- print("PASS exact Gadrin acceptance follows only the verified incomplete Shadra objective across charts, retaining the saved plan and waypoint")
+ GetLocale,UnitGUID=previousLocale,previousGUID
+ print("PASS exact Gadrin acceptance case: "..scenario.."; only proven incomplete Shadra objective, saved plan and waypoint retained")
 end
 
 -- #91548 Vek'zol requires the Heart in the Blasted Lands, not where Zevrost offers the quest.
@@ -695,8 +709,16 @@ do
  if j.resume:IsShown() then button(j.resume) end
  local plan=saved()
  held={};done=true;event("QUEST_TURNED_IN",PRIOR)
- activeOffer,activeNPC,dialog=true,VEKZOL,"Zevrost";event("GOSSIP_SHOW")
- assert(j.nextQuest==VEKZOL and j.nextStatus=="pick_up" and j.nextRecord.journeyLiveOfferActor=="Zevrost","verified Zevrost offer is missing")
+ local earlierGUID,earlierLocale=UnitGUID,GetLocale
+ UnitGUID=function(unit)
+  if unit=="npc" then return "Creature-0-1-0-0-3326-000002" end
+  return earlierGUID(unit)
+ end
+ GetLocale=function()return "deDE" end
+ local localizedActor="Lokalisierter Zevrost" -- simulated UI text; actor proof is native creature ID
+ activeOffer,activeNPC,dialog=true,VEKZOL,localizedActor;event("GOSSIP_SHOW")
+ assert(j.nextQuest==VEKZOL and j.nextStatus=="pick_up" and j.nextRecord.journeyLiveOfferActor==localizedActor,
+  "verified Zevrost offer is missing")
  held={real(VEKZOL,false)}
  objectives[VEKZOL]={{type="item",itemID=246780,numRequired=1,numFulfilled=0,finished=false,text="Heart of Vek'zol: 0/1"}}
  activeOffer=false;event("QUEST_ACCEPTED",VEKZOL)
@@ -715,6 +737,7 @@ do
  assert(not j.localHeldPreview,"a different character inherited the off-plan Vek'zol continuation")
  guid=priorGUID;event("PLAYER_ENTERING_WORLD")
  assert(not j.localHeldPreview and saved()==plan and pin==keep and writes==0)
+ UnitGUID,GetLocale=earlierGUID,earlierLocale
  print("PASS exact Zevrost acceptance follows only the verified incomplete Heart objective and never another character")
 end
 

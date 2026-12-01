@@ -1206,12 +1206,21 @@ function AT.BuildLevelGuide(playerLevel,size)
     -- Only query the NPC offer list while its gossip window is actually
     -- open. Never cache a conversation or suppose an old catalog entry is
     -- a server offer; availability can change after acceptance or phasing.
+    local function offerEntity(unit)
+        local guid=safe(UnitGUID,unit)
+        if guid==nil then return nil end
+        if type(guid)~="string" or #guid>128 then return false end
+        local creature=tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))
+        -- Distinguish no readable identity from a contradictory unit type.
+        return positive(creature) and creature or false
+    end
     local opening=newGossipOffer
     newGossipOffer=nil -- only one authoritative census per newly opened list
     local gossip = _G.GossipFrame
     if safe(gossip and gossip.IsShown,gossip)==true then
         local area=currentArea
         local npcName=safe(UnitName,"npc")
+        local entity=offerEntity("npc")
         local direct=opening and opening.owner==AT.char and opening.guid==safe(UnitGUID,"player")
             and opening.chart==rawCurrent and opening.actor==npcName
         if area and validName(npcName) then
@@ -1224,7 +1233,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 end
                 if readable and field(entry,"isIgnored")~=true and field(entry,"isTrivial")~=true then
                     pin(id,area,live,"gossip")
-                    gossipOffers[id]={level=field(entry,"questLevel"),title=field(entry,"title"),name=npcName,direct=direct==true}
+                    gossipOffers[id]={level=field(entry,"questLevel"),title=field(entry,"title"),name=npcName,entity=entity,direct=direct==true}
                 end
             end
         end
@@ -1236,6 +1245,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local area=currentArea
     if area and safe(greeting and greeting.IsVisible,greeting)==true and type(GetAvailableQuestInfo)=="function" then
         local npcName=safe(UnitName,"questnpc")
+        local entity=offerEntity("questnpc")
         local count=safe(GetNumAvailableQuests)
         if validName(npcName) and positive(count) then
             for i=1,min(128,count) do
@@ -1246,7 +1256,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     elseif trivial==false or trivial==0 then
                         pin(id,area,live,"greeting")
                         -- The client offer names the giver but does not verify a map point.
-                        gossipOffers[id]=gossipOffers[id] or {title=safe(GetAvailableTitle,i),name=npcName}
+                        gossipOffers[id]=gossipOffers[id] or {title=safe(GetAvailableTitle,i),name=npcName,entity=entity}
                         if gossipOffers[id].name==npcName then gossipOffers[id].direct=true end
                     end
                 end
@@ -1264,7 +1274,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         local id,npc=safe(GetQuestID),safe(UnitName,"questnpc")
         if positive(id) and id==floor(id) and validName(npc) and not gossipOffers[id] then
             pin(id,area,live,"detail")
-            gossipOffers[id]={title=safe(GetTitleText),name=npc,detail=true,direct=true}
+            gossipOffers[id]={title=safe(GetTitleText),name=npc,entity=offerEntity("questnpc"),detail=true,direct=true}
         end
     end
     for map,starts in pairs(AT.ObservedQuestStarts or {}) do
@@ -1657,6 +1667,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if score.journeySplitDungeonProgress~=nil then score.journeySplitDungeonID=p.id end
                     score.journeyOffers=liveOffer and offerEvidence[q] or nil
                     score.journeyLiveOfferActor=liveOffer and gossipOffer and gossipOffer.name or nil
+                    if liveOffer and gossipOffer then score.journeyLiveOfferEntity=gossipOffer.entity end
                     if score.held and p.kind=="zone" then
                         local liveMap=field(h,"destination") or safe(Q and Q.GetQuestUiMapID,q,false)
                         score.journeyNativeMap=outdoor(liveMap) or positive(liveMap) and zones[liveMap] and liveMap or nil

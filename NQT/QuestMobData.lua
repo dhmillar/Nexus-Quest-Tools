@@ -10740,6 +10740,7 @@ AT.ObservedQuestCorpseSources={
  -- Stonetalon Supply Bundle, 71139 objective 475774; keep the supplied satchel separate.
  -- https://foreverquestlog.com/quests/86574/
  [86574]={[277917]={4011,4012,4013,4014,4015}},
+ [86925]={[235645]={6200,6201}},
  -- In Demand item objectives, confirmed by literal Forever directions and exact creature tags.
  -- https://www.wowhead.com/forever/quest=96075/in-demand-blackrock-legal-records
  [96075]={[272017]={10363},[272018]={9568},[272019]={9019}},

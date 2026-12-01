@@ -178,6 +178,16 @@ for _,mode in ipairs({2,1}) do
     local goal=target and target.map==1413 and math.abs(target.x-nx)<1e-7 and math.abs(target.y-ny)<1e-7
     local k=mode..":"..s..":"..n..":"..tostring(poi)
     local E=assert(expected[k])
+    local disruptionEnds={[64]={971.26588175429,36,68},[66]={998.94578018114,32,64},[68]={993.01587016481,40,72},[70]={961.06935754613,28,60},[72]={865.46976794406,34,70},[74]={914.93497681492,40,80},[76]={938.84212289446,30,66},[78]={982.73070137732,34,78},[80]={987.24938392259,32,72},[84]={756.45532379951,40,76},[86]={912.39917174367,38,74},[88]={768.36225247934,36,80},[90]={943.14423918233,34,74},[94]={998.42346380511,40,96},[96]={1075.1359197923,36,106}}
+    if s=="Horde" and id==872 and disruptionEnds[n] and not turn then
+     local q=AT.NQTDB.HordeNativeSurveyLegs[1413]
+     for _,leg in ipairs(q and q.legs or {}) do
+      local p,g=leg[1],leg[2]
+      if leg.forwardOnly and not leg.pinOnly and not leg.questOnly and p[4]==a and p[5]==b and g[4]==d and g[5]==e then
+       local R=disruptionEnds[n];E={"routed",R[1],R[2],R[3],true};break
+      end
+     end
+    end
     assert(st==E[1] and math.abs(Y-E[2])<.01 and M==E[3] and W==E[4] and (not not goal)==E[5],"Thork exact route or existing flow changed: "..k)
     if mode==2 and poi and s=="Horde" and changed[n] then
      local q=assert((s=="Horde" and AT.NQTDB.HordeNativeSurveyLegs or AT.NQTDB.NativeSurveyLegs)[1413])

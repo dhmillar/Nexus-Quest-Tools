@@ -9637,3 +9637,59 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Shrine charms, original Gustberry sources and independent quest: "..item)
 end
+
+for _,p in ipairs({
+    {86925,235645,457571,1,"Toil and Trouble","Legashi Firewater Recipe",{{"Legashi Satyr",6200,2878},{"Legashi Rogue",6201,2019}},{}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native Legashi recipe source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local priorIDs,count={},0
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown then
+            assert(candidate.dropItem==item,"never cross-assign different quest items")
+            priorIDs[candidate.npcID]=true;count=count+1
+        end
+    end
+    for _,npc in ipairs(priorNames)do assert(priorIDs[npc],"preserve every earlier recipe portrait") end
+    assert(count==#priorNames+#specs,"exact scoped increase of recipe sources")
+    assert(row.objectives[1].text=="Legashi Firewater Recipe: 0/1","keep the stock charm label and rates intact")
+    for _,x in ipairs({{6200,457333,"Legashi Satyr"},{6201,457332,"Legashi Rogue"},{6202,457331,"Legashi Hellcaller"}}) do
+        local kill={type="monster",objectID=x[1],objectiveID=x[2],text=x[3].." slain: 0/5",finished=false}
+        assert(s.GetQuestKillMobName(86746,kill,kill.text)==x[3],"preserve the separate Legashi threats")
+    end
+    assert(not s.GetQuestDropMobNames(235470,q) and not s.GetQuestDropMobNames(235471,q),"do not attach actors to adjacent cauldron reagent items")
+    assert(not s.GetQuestDropMobNames(item,86926),"do not attach the recipe to its followup")
+    o.finished=true;AT.RefreshQuestHUD()
+    assert((row.objectiveMobIcons[1] and row.objectiveMobIcons[1].shown), "completed objective has only its documented source set")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Legashi recipe sources and distinct native kill/Reagent quests: "..item)
+end
