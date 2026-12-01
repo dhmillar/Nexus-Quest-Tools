@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.762 - 2026-12-01
+
+- Count verified outdoor hand-in XP once in Top Zones when Dungeon planning is enabled.
+- Restore 17 verified Horde walking directions for Disrupt the Attacks.
+- Add three verified Shrine of Akir sources to Avenged Tenfold.
+
 ## 1.5.761 - 2026-12-01
 
 - Refresh Best Areas from the verified current zone when opening it during a transition.

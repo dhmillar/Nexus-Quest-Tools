@@ -281,7 +281,7 @@ function AT.GetLevelGuideSharedReadyRecipient(result,chart,quest,forDisplay)
     -- merely for the same held ready quest to remain actionable outside.
     if map==chart and id(quest) then return sharedDungeonReady(result,map,quest,forDisplay==true)[quest] end
 end
-local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
+local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayout)
     local build=AT.BuildJourneyRecommendations
     if type(build)~="function" or not w.result or not id(w.result.level) then return {} end
     local capped=w.result.level>=60
@@ -315,7 +315,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
             end
         end
     end
-    local sharedReady=dungeons and localArea and localArea.kind=="zone" and localArea.map==currentMap
+    local sharedReady=(dungeons or allowOutdoorPayout) and localArea and localArea.kind=="zone" and localArea.map==currentMap
         and sharedDungeonReady(w.result,currentMap) or {}
     local sampled,originX,originY,worldWidth,worldHeight
     local function valid(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=1 end
@@ -1814,7 +1814,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
         end
         local top=frame.areaMode=="topZones"
-        local areas=bestAreas(w,not top and dungeon,heldPreview and areaChoice or nil,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil)
+        -- Top Zones excludes dungeon activities, not exact one-time
+        -- outdoor payments already ready on this player and chart.
+        local areas=bestAreas(w,not top and dungeon,heldPreview and areaChoice or nil,
+            nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil,top and dungeon)
         local topZones=top and AT.RankJourneyLevelingZones(areas,w.result and w.result.level)
         local selected
         if areaChoice then

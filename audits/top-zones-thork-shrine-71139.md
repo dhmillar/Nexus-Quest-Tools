@@ -1,0 +1,4 @@
+# Top Zones verified exterior XP, Thork approaches, and Shrine charms
+Top Zones retains its zone-only layout but now shares independently proven native exterior one-time XP for exact #1740/#1654 when Dungeon planning is on, and omits it when disabled, capped, gray or still uncertain. No duplicate dungeon payout or tracking changes.
+Seventeen #871 Horde exact signed routes from observed Thork #3429 to current active objectives. Real tracked/native both maps, previous Alliance and distinct #872 unchanged. Scope and uncertain directions secured.
+Avenged Tenfold #92834 exact #255658 gains authentic Shrine Guardian, Spiritcaller and Blademaster, exact native models only and three existing Gustberry sources unchanged. Separate #93740/#92947 preserved and the existing 0/10 without percentage remains.

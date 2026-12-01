@@ -9578,3 +9578,62 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Badwind Bennic windstones, original Highlands Bandit and independent kill objective: "..item)
 end
+
+for _,p in ipairs({
+    {92834,255658,465649,10,"Avenged Tenfold","Al'Aketh Windstone Charm",{{"Al'Aketh Guardian",252762,137755},{"Al'Aketh Spiritcaller",252763,143534},{"Al'Aketh Blademaster",252765,143555}},{253195,253511,270201}},
+}) do
+    local q,item,oid,need,title,itemName,specs,priorNames=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local priorMenu=MenuUtil; MenuUtil=nil
+    local target
+    AT.SetQuestMobTarget=function(name)target=name end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,text=itemName..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    for _,a in ipairs(specs)do
+        local name,npc,display=unpack(a)
+        local icon
+        for _,candidate in ipairs(row.objectiveMobIcons)do
+            if candidate and candidate.shown and candidate.npcID==npc then icon=candidate;break end
+        end
+        assert(icon and icon.displayID==display and icon.dropItem==item,"missing exact native Shrine charm source: "..name)
+        icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    end
+    local priorIDs,count={},0
+    for _,candidate in ipairs(row.objectiveMobIcons)do
+        if candidate.shown then
+            assert(candidate.dropItem==item,"never cross-assign different quest items")
+            priorIDs[candidate.npcID]=true;count=count+1
+        end
+    end
+    for _,npc in ipairs(priorNames)do assert(priorIDs[npc],"preserve every earlier Gustberry portrait") end
+    assert(count==#priorNames+#specs,"exact scoped increase of Shrine sources")
+    assert(row.objectives[1].text=="Al'Aketh Windstone Charm: 0/10","keep the stock charm label and rates intact")
+    local other=s.GetQuestDropMobNames(item,93740) or {}
+    assert(#other==3,"Gustberry-only quest keeps exact existing sources")
+    for _,x in ipairs(specs) do
+        assert(not table.concat(other,";"):find(x[1],1,true),"do not attach Shrine sources across to Blood for Blood")
+    end
+    for _,x in ipairs({{252762,465892,"Al'Aketh Guardian"},{252763,465893,"Al'Aketh Spiritcaller"},{252765,465894,"Al'Aketh Blademaster"}}) do
+        local kill={type="monster",objectID=x[1],objectiveID=x[2],text=x[3].." slain: 0/7",finished=false}
+        assert(s.GetQuestKillMobName(92947,kill,kill.text)==x[3],"preserve the separate Making Our Move native kills")
+    end
+    o.finished=true;AT.RefreshQuestHUD()
+    assert((row.objectiveMobIcons[1] and row.objectiveMobIcons[1].shown), "completed objective has only its documented source set")
+    MenuUtil=priorMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Shrine charms, original Gustberry sources and independent quest: "..item)
+end
