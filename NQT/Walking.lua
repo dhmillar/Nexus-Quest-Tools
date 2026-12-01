@@ -551,6 +551,12 @@ local function positivelyCompletedNativeTarget(quest,point)
     return finite(active) and active==quest and clean(source) and source~="guide" and source~="waypoint"
 end
 
+local function superseded(quest,turnIn,point)
+    if not goodPlace(point) then return false end
+    if not turnIn then return positivelyCompletedNativeTarget(quest,point) end
+    local changed=safe(AT.HasReplacedNativeQuestTurnInPoint,quest,point.map,point.x,point.y)
+    return clean(changed) and changed==true
+end
 currentTargets = function(quest, map, force)
     if quest==WAYPOINT_ID then
         -- Read on every waypoint job validation so replacement/clear never
@@ -709,10 +715,9 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     -- Native objective credit can land inside the sampling interval even
     -- with a healthy player position. Drop only a proven completed target,
     -- and never reuse it while the fresh remaining-objective query runs.
-    local published=saved and saved.quest==quest and saved.map==from.map and saved.target
-    local queued=state and state.quest==quest and state.from.map==from.map and state.best
-    if quest~=WAYPOINT_ID and not cache.turnIn
-        and (positivelyCompletedNativeTarget(quest,published) or (queued~=published and positivelyCompletedNativeTarget(quest,queued))) then
+    local published=saved and saved.quest==quest and saved.map==from.map and (saved.turnIn and saved.primary or saved.target)
+    local queued=state and state.quest==quest and state.from.map==from.map and (state.turnIn and state.primaryTargets and state.primaryTargets[1] or state.best)
+    if quest~=WAYPOINT_ID and (superseded(quest,cache.turnIn,published) or (queued~=published and superseded(quest,cache.turnIn,queued))) then
         AT.CancelQuestWalking()
         cache=currentTargets(quest,from.map,true)
         saved=nil
@@ -828,7 +833,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             AT.CancelQuestWalking()
             return nil,nil,"replan"
         end
-        lastPublished={path=state.path,target=state.best,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav}
+        lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav}
     end
     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
     return nil,nil,state and state.failure or "planning"

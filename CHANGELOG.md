@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.812 - 2026-12-01
+
+- Retire a stale hand-in route when WoW supplies a different verified point, while preserving valid backup approaches.
+- Restore six missing clickable quest targets across Hillsbrad, Stranglethorn, and Elwynn without changing drop rates.
+
 ## 1.5.811 - 2026-12-01
 
 - Clear superseded objective routes from both maps as soon as WoW confirms completion, then show the verified next objective.
