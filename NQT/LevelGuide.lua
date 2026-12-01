@@ -864,7 +864,7 @@ local function exactLocalHeldObjective(quest,map)
     local p=type(nearby)=="table" and #nearby==1 and nearby[1]
     if p then return p[1],p[2],p[3] end
 end
-local readyJourneyReference
+local readyJourneyReference,heldItemProgressIdentity
 local function nativeTurnInDialog()
     local reward,complete=_G.QuestFrameRewardPanel,_G.QuestFrameCompleteQuestButton
     local progress,continue=_G.QuestFrameProgressPanel,_G.QuestFrameCompleteButton
@@ -1202,8 +1202,9 @@ function AT.BuildLevelGuide(playerLevel,size)
             local o=objectives[i]
             local objectiveID=field(o,"objectiveID") or field(o,"criteriaID") or field(o,"id")
             local done,goal=field(o,"numFulfilled"),field(o,"numRequired")
-            if positive(objectiveID) and field(o,"finished")==false and positive(done) and positive(goal)
-                and done==floor(done) and goal==floor(goal) and done<goal then return chart end
+            if field(o,"finished")==false and positive(done) and positive(goal)
+                and done==floor(done) and goal==floor(goal) and done<goal
+                and (positive(objectiveID) or heldItemProgressIdentity(q,o)) then return chart end
         end
     end
     for q,phase in pairs(accepted) do
@@ -2696,9 +2697,9 @@ local function objectiveItemName(id)
     end
     return name
 end
--- A held item objective can arrive with an ID and progress before the client
--- supplies its formatted text. Never replace that live progress with 0/N.
-local function heldItemProgressText(qid,o)
+-- A held item objective can arrive with only a typed ID and live counters.
+-- Accept it only when the exact item and required amount match the catalog.
+heldItemProgressIdentity=function(qid,o)
     if field(o,"type")~="item" or not plain(o) then return end
     local item,alt,object=field(o,"itemID"),field(o,"itemId"),field(o,"objectID") or field(o,"objectId")
     item=item or alt
@@ -2709,10 +2710,15 @@ local function heldItemProgressText(qid,o)
     local q=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid] or nativeQuestDetail(qid,"NativeQuestDetails")
     for _,r in ipairs(q and q[10] or {}) do
         if r[1]==2 and r[2]==item and r[3]==need then
-            local name=objectiveItemName(item)
-            if validName(name) then return ("%s: %d/%d"):format(name,have,need) end
+            return item,have,need
         end
     end
+end
+
+local function heldItemProgressText(qid,o)
+    local item,have,need=heldItemProgressIdentity(qid,o)
+    local name=item and objectiveItemName(item)
+    if validName(name) then return ("%s: %d/%d"):format(name,have,need) end
 end
 
 local function objectiveIcon(r,catalog,qid)

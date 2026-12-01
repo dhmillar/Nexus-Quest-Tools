@@ -878,3 +878,44 @@ assert(not f.readyChoices and f.nextQuest==LOCALWORK and openToMap==nil and f.re
  "A cached two-choice row must not open an obsolete or reassigned destination")
 assert(pin==outdoorPin and nativeWrites==0 and waypointWrites==0 and plan()==nil)
 print("PASS ambiguous verified turn-in choices, passive chart, stale-click protection, and untouched navigation")
+
+-- Exact partial item progress can arrive between acceptance and a readable
+-- quest-log row. The item getter is narrower than relying on title or bag count.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-6402",1425,48
+held,offers,retired={}, {}, {}
+C_QuestLog.GetQuestUiMapID=function(id) if id==LOCALWORK then return 1425 end end
+local freshHold,revoked,readiness=true,false,false
+C_QuestLog.IsOnQuest=function(id)return id==LOCALWORK and freshHold or false end
+C_QuestLog.ReadyForTurnIn=function(id)if id==LOCALWORK then return readiness end end
+C_QuestLog.IsQuestDisabledForSession=function(id)return id==LOCALWORK and revoked end
+local itemProgress={type="item",itemID=279225,numFulfilled=11,numRequired=12,finished=false}
+objectives={[LOCALWORK]={itemProgress}}
+pin,native=outdoorPin,0
+open();flush()
+assert(not f.nextQuest and not find(w.result,LOCALWORK),"Native progress without an acceptance/log row promoted an unknown quest")
+event("QUEST_ACCEPTED",LOCALWORK)
+assert(f.nextQuest==LOCALWORK and f.nextStatus=="objectives"
+ and guideLine(-79):find("Vilebranch Totem: 11/12",1,true),
+ "Native item-only partial progress is missing before its exact accepted log row settles")
+assert(not plan() and pin==outdoorPin and nativeWrites==0 and waypointWrites==0)
+itemProgress.itemID=6287;event("QUEST_LOG_UPDATE")
+assert(not f.nextQuest,"An unrelated typed item ID must not create held work")
+itemProgress.itemID=279225;itemProgress.numRequired=13;event("QUEST_LOG_UPDATE")
+assert(not f.nextQuest,"A mismatched native goal must not create held work")
+itemProgress.numRequired=12;itemProgress.itemId=6287;event("QUEST_LOG_UPDATE")
+assert(not f.nextQuest,"Conflicting typed item aliases must not create held work")
+itemProgress.itemId=nil;itemProgress.numFulfilled=0;event("QUEST_LOG_UPDATE")
+assert(not f.nextQuest,"A zero counter must not prove interim local work")
+itemProgress.numFulfilled=11;freshHold=false;event("QUEST_LOG_UPDATE")
+assert(not f.nextQuest,"An old acceptance cannot replace fresh held evidence")
+freshHold=true;revoked=true;event("QUEST_LOG_UPDATE")
+assert(not f.nextQuest,"An unavailable quest must not be revived by live item progress")
+revoked=false;readiness=nil;event("QUEST_LOG_UPDATE")
+assert(not f.nextQuest,"Unreadable readiness must not infer a phase")
+readiness=false;event("QUEST_LOG_UPDATE")
+assert(f.nextQuest==LOCALWORK and f.nextStatus=="objectives")
+event("QUEST_REMOVED",LOCALWORK)
+assert(not f.nextQuest,"A stale exact item counter cannot revive explicitly removed work")
+assert(not plan() and pin==outdoorPin and nativeWrites==0 and waypointWrites==0)
+print("PASS #86616 typed item progress beats log latency, never stale/unknown/removed status")

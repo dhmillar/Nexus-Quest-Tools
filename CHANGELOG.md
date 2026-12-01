@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.640 - 2026-12-01
+
+- Journey shows verified live item progress in the brief interval after quest acceptance, even before the native quest-log row is ready.
+
 ## 1.5.639 - 2026-12-01
 
 - Level Guide: visible Scale slider and thumb, step buttons, mouse-wheel support and Reset. The guide applies and remembers changes, without a fixed row budget swallowing higher settings.
