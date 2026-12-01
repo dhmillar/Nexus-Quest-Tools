@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.792 - 2026-12-01
+
+- Add two verified Chapter III turn-in routes to Barnil Stonepot in Stranglethorn.
+- Add seven verified source entries for quests that need Un'Goro Soil or Giant Eggs; existing rates stay as shown.
+
 ## 1.5.791 - 2026-12-01
 
 - Add 13 verified active or manual walking directions in Riverglades.
