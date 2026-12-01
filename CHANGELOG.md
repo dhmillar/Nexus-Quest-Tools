@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.709 - 2026-12-01
+
+- Use the correct available Stratholme wing chart for Sweet Serenity and Corruption.
+- Restore eleven verified Horde Zhevra objective routes in the Barrens.
+- Add eight exact clickable Defias sources for Red Leather Bandanas.
+
 ## 1.5.708 - 2026-12-01
 
 - Keep Journey effort accurate when the native quest objective count disagrees with its completion flag.

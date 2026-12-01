@@ -81,6 +81,20 @@ local byAlias={["the stockade"]="stockade",["the deadmines"]="deadmines",
     ["lower blackrock spire"]="blackrock spire",["upper blackrock spire"]="blackrock spire",
     ["excavation site"]="excavation site: wetlands"}
 local function dungeonKey(s) return byAlias[lower(s)] or key(s) end
+-- Match actual named charts, never guess a wing from the numeric map ID.
+local stratholmeWingByName={
+    ["stratholme (main gate)"]="main",["stratholme - crusader's square"]="main",
+    ["stratholme - crusaders' square"]="main",
+    ["stratholme (service gate)"]="service",["stratholme - the gauntlet"]="service",
+}
+local stratholmeQuestWing={[5305]="main",[5307]="service"}
+local function stratholmeQuestMap(place,id)
+    local wing=stratholmeQuestWing[id]
+    if not wing or place.id~="dungeon:stratholme" then return end
+    local known=place.wingMaps
+    if known and (known.main~=nil or known.service~=nil) then return known[wing] or false end
+    return known and known.generic or false
+end
 function AT.GetDungeonEntranceZone(name)
     if not validName(name) then return end
     local wanted=dungeonKey(name)
@@ -663,10 +677,18 @@ local function mapSet()
         if type(list)=="table" then
             for _,entry in ipairs(list) do
                 local id,n=field(entry,"mapID"),field(entry,"name")
-                local p=validName(n) and dungeons[dungeonKey(n)]
+                local wing=validName(n) and stratholmeWingByName[lower(n)]
+                local p=validName(n) and dungeons[wing and "stratholme" or dungeonKey(n)]
                 if positive(id) and p then
                     dungeonMaps[id]=p
-                    if not p.artMap or id<p.artMap then p.artMap=id end
+                    if p.id=="dungeon:stratholme" then
+                        p.wingMaps=p.wingMaps or {}
+                        local slot=wing or "generic"
+                        local prior=p.wingMaps[slot]
+                        if prior==nil then p.wingMaps[slot]=id
+                        elseif prior~=id then p.wingMaps[slot]=false end
+                    end
+                    if not wing and (not p.artMap or id<p.artMap) then p.artMap=id end
                 end
             end
         end
@@ -1558,7 +1580,10 @@ function AT.BuildLevelGuide(playerLevel,size)
                         end
                     else
                         score.journeyMap=p.map
-                        if score.held then score.journeyBrowseMap=p.artMap end
+                        if score.held then
+                            score.journeyWingMap=stratholmeQuestMap(p,q)
+                            score.journeyBrowseMap=score.journeyWingMap==nil and p.artMap or score.journeyWingMap
+                        end
                     end
                     if dialogReady then
                         -- Being at the real outdoor recipient can advance
@@ -2603,6 +2628,7 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor)
     if not turnIn then
         local scoped,chart,caption=verifiedDungeonLeg(q)
         if scoped then return chart,nil,caption end
+        if q.journeyWingMap~=nil then return positive(q.journeyWingMap) and q.journeyWingMap or nil end
     end
     if turnIn then
         if status==nil and q.journeyDialogActor then dialogMap,dialogActor=nativeTurnInChart(q.id) end
@@ -2702,6 +2728,7 @@ function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot,placeKind)
         return readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
             snapshot and snapshot.capturedPOIs or noRankedPOIs) or namedReadyBrowseMap(q.id)
     elseif q.held and status=="objectives" then
+        if q.journeyWingMap~=nil then return positive(q.journeyWingMap) and q.journeyWingMap or nil end
         if mixedDungeonQuests[q.id] then local chart=mixedDungeonObjective(q);return chart end
         -- A catalog/quest chart can be the pickup or return area. Use
         -- the same exact unfinished outdoor point as Journey and Browse,
@@ -4326,6 +4353,10 @@ local function buildWindow()
             if scoped then
                 if not chart or chart~=self.map then return end
                 expected=chart
+            end
+            if q.status=="In log" and q.journeyWingMap~=nil then
+                if not positive(q.journeyWingMap) or q.journeyWingMap~=self.map then return end
+                expected=q.journeyWingMap
             end
             AT.ViewLevelGuideJourneyStep(q,q.status=="Turn in" and "turn_in" or "objectives",expected)
         else openMap(self.map) end

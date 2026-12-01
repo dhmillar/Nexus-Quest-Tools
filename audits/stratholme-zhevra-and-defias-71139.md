@@ -1,0 +1,4 @@
+# Stratholme wings, the Zhevra and Defias bandanas
+Exact #5305/#5307 Browse objectives select the explicitly named native Main or Service Gate chart instead of comparing numeric IDs. With a single generic map, it remains a general map; a competing known wing or ambiguous duplicate is never substituted for a missing chart. Both held rows and native tracking are preserved. Public map exports corroborate that Crimson Hammersmith and Black Guard Swordsmith belong to different wings: https://endgametools.com/en/wow-forever/dungeons/stratholme
+The #845 native audit restores eleven walking paths from the verified Horde approach. Existing correct paths and native pins are unchanged, no floor-ambiguous return to Sergra is inferred.
+Eight verified current-build creature/quest-item links for #153 preserve original targets and art. No independent drop roll statistics were added.

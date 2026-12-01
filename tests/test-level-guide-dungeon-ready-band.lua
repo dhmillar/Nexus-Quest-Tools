@@ -578,6 +578,44 @@ for _,rec in ipairs({{5305,13351,"Sweet Serenity","Crimson Hammersmith's Apron"}
  assert(not findQuest(id) and not guide.selectedQuest and pin==heldPin and writes==0)
 end
 print("PASS exact held Stratholme profession quests show distinct objectives and never imply a cold offer or change navigation")
+do
+ local LIVING,UNDEAD=51108,51109
+ local livingName,undeadName="Stratholme (Main Gate)","Stratholme (Service Gate)"
+ held={
+   {questID=5305,title="Sweet Serenity",level=60,isComplete=false},
+   {questID=5307,title="Corruption",level=60,isComplete=false},
+ }
+ objectives[5305]={{type="item",itemID=13351,numRequired=1,numFulfilled=0,finished=false}}
+ objectives[5307]={{type="item",itemID=13350,numRequired=1,numFulfilled=0,finished=false}}
+ local showUndead=true
+ C_Map.GetMapChildrenInfo=function(i,k)
+  if i~=1415 or k~=4 then return end
+  local result={{name=livingName,mapID=LIVING}}
+  if showUndead then result[#result+1]={name=undeadName,mapID=UNDEAD} end
+  return result
+ end
+ local function supplyMaps()
+  maps[LIVING]={name=livingName,mapType=4,parentMapID=1423}
+  maps[UNDEAD]={name=undeadName,mapType=4,parentMapID=1423}
+  update("QUEST_LOG_UPDATE")
+ end
+ local function expect(id,chart)
+  local selected=assert(findQuest(id))
+  press(selected)
+  assert(guide.selectedQuest==id and guide.mapButton:IsShown()==(chart~=nil),
+    "named Stratholme wing menu did not resolve the exact held quest")
+  if chart then
+   assert(guide.mapButton.map==chart,"Stratholme profession map opened the wrong wing")
+   openToMap=nil;press(guide.mapButton);assert(openToMap==chart)
+  end
+ end
+ supplyMaps();expect(5305,LIVING);expect(5307,UNDEAD)
+ LIVING,UNDEAD=UNDEAD,LIVING;supplyMaps();expect(5305,LIVING);expect(5307,UNDEAD)
+ showUndead=false;supplyMaps();expect(5307,nil)
+ held={};update("QUEST_LOG_UPDATE")
+ assert(pin==heldPin and native==OPENED and writes==0)
+ print("PASS explicit Main/Service wing maps for actual Stratholme profession objectives, independent of map ID ordering")
+end
 
 
 -- Exact held/class quest and attunement objective; do not infer a cold pickup.

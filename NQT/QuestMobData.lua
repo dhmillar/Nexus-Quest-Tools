@@ -10888,7 +10888,8 @@ AT.ObservedQuestCorpseSources={
  [133]={[884]={3,210,948}},
  [142]={[1381]={550}},
  [147]={[2239]={473}},
- [153]={[829]={95,504,590}},
+ -- Forever 1.60.1.71139: exact creature quest-item associations for Red Leather Bandanas, without measured drop odds.
+ [153]={[829]={95,504,590,121,122,449,450,481,502,589,6180}},
  [156]={[1598]={202,531}}, -- Skeletal Fiend is named in native 71139 quest and creature item metadata
  [167]={[1875]={626}},
  [168]={[1894]={623,624,625}},
