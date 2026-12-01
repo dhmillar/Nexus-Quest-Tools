@@ -11145,3 +11145,63 @@ local q,oid,title,item=96391,473135,"Underground Map",274268
 
 
 end
+
+do
+local q,oid,title,item=92070,464121,"A Lost Memento",249698
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","ForeverQuestFacts","ForeverQuestItemNames","ForeverEarlyDropSamples","ForeverGroupedQuestDropSamples","ForeverQuestDropSamples","ForeverSoloQuestWindowSamples","ObservedQuestDrops","ObservedQuestCorpseSources","ClassicQuestCollectNPCs","ClassicQuestCreatureProfiles","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences","NQTDB","ClassicQuestDropReferences","SetQuestMobTarget"}
+    local saved,s={},{}
+    for _,file in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","NQTDB","QuestMobs","EverlootDrops","ClassicQuestDropReferences"})do
+        assert(loadfile("NQT/"..file..".lua"))("NQT",s)
+    end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local group,rates,oldMenu=IsInGroup,AT.db.rankQuestDropRates,MenuUtil
+    local target;AT.SetQuestMobTarget=function(name)target=name end
+    MenuUtil=nil;IsInGroup=function()return false end;AT.db.rankQuestDropRates=nil
+    GetLocale=function()return "enUS" end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,numRequired=1,text="Feathered Charm Necklace: 0/1",finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row;for _,obj in ipairs(objs)do if obj.qid==q and obj:IsShown() then row=obj;break end end
+    assert(row,"exact quest visible")
+    local function collect()
+        local ids,count={},0
+        for _,i in ipairs(row.objectiveMobIcons)do
+            if i.shown then
+                assert(i.dropItem==item and i.npcID and not ids[i.npcID],"exact item-bound source identities remain distinct")
+                ids[i.npcID]=i;count=count+1
+            end
+        end
+        return ids,count
+    end
+    local ids,count=collect()
+        local i=assert(ids[247235],"verified new source must be clickable")
+        assert(i.displayID==2011 and count==1)
+        i.scripts.OnClick(i,"LeftButton");assert(target=="Legashi Subjugator")
+        i.scripts.OnEnter(i)
+        local tip;for _,child in ipairs(objs)do if child.portrait and child.owner==i then tip=child end end
+        assert(tip and tip.shown and tip.instruction.text=="Click to set Auto Macro")
+        i.scripts.OnLeave(i)
+    assert(row.objectives[1].text==o.text,"original no-rate line preserved")
+    IsInGroup=function()return true end;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==o.text,"original group line preserved")
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==o.text,"rate toggle remains independent")
+    assert(not s.GetQuestDropMobNames(item,92069),"sibling quest does not inherit verified source")
+    local guidance=assert(s.NQTDB.ItemStarterWitnesses[q]);assert(guidance[1]==item and not guidance[3] and guidance[4]=="enemies including Felfire Imp" and guidance[5]=="Blackmaw Hold","existing independent guide pickup stays unchanged")
+    o.itemID=item+1;AT.RefreshQuestHUD()
+    local noSource,noCount=collect()
+    assert(not noSource[247235] and noCount==0,"wrong item does not inherit source")
+    print("PASS exact Feathered Charm Necklace source and stock controls",q)
+    IsInGroup,AT.db.rankQuestDropRates,MenuUtil=group,rates,oldMenu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+
+
+
+end

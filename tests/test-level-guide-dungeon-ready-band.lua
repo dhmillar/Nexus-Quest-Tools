@@ -1389,3 +1389,52 @@ end
  assert(pin==kept and native==OPENED and writes==0 and not openToMap)
  print("PASS exact ready Uldaman Baelog Dig Two reference, never a floor/pin claim")
 end)()
+
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ local QID,DM,FER=7463,51184,1444 -- DM chart token in fixture only
+ guid,map,level="Player-123-7841",FER,60
+ maps[FER]={name="Feralas",mapType=3}
+ maps[DM]={name="Dire Maul",mapType=4,parentMapID=FER}
+ C_Map.GetMapChildrenInfo=function(i,k)if i==1414 and k==4 then return {{name="Dire Maul",mapID=DM}} end end
+ C_QuestLog.GetQuestUiMapID=function()return nil end
+ C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+ C_QuestLog.IsFailed=function()return false end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ UnitFactionGroup=function()return "Alliance" end
+ UnitClass=function()return "Mage","MAGE",8 end
+ local d=assert(AT.ForeverLevelGuideQuests[QID])
+ local ref=assert(AT.ForeverTurnInAreaReferences[QID])
+ assert(ref[1]=="Dire Maul, the Athenaeum" and ref[2]=="Lorekeeper Lydros" and d[10][1][2]==18299)
+ held={{questID=QID,title=d[9],level=d[2],isComplete=false}}
+ local hyd={itemID=18299,type="item",numRequired=1,numFulfilled=0,finished=false,text="Hydrospawn Essence: 0/1"}
+ objectives[QID]={hyd}
+ offers={}
+ local kept={uiMapID=FER,position={GetXY=function()return .52,.55 end}}
+ pin,native=kept,OPENED;openToMap=nil
+ AT.ToggleLevelGuide();flush()
+ local ui=assert(env.NQTLevelGuide)
+ local function click(b)assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush()end
+ local function update(e)assert(ui.events[e]);ui.scripts.OnEvent(ui,e,QID);flush()end
+ click(ui.tabs.dungeons)
+ if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);click(ui.inQuestLog) end
+ ui.search:SetText("Dire Maul")
+ for _,a in ipairs(ui.areas) do if a:IsShown() and a.place and a.place.name=="Dire Maul" then click(a);break end end
+ local function find()
+  for _,r in ipairs(ui.quests) do if r:IsShown() and r.record and r.record.id==QID then return r end end
+ end
+ local row=assert(find());click(row)
+ assert(row.record.status=="In log" and not ui.objectives.rows[1].text:GetText():find("Turn in at Lorekeeper",1,true))
+ held[1].isComplete=true;hyd.numFulfilled,hyd.finished,hyd.text=1,true,"Hydrospawn Essence: 1/1"
+ update("QUEST_LOG_UPDATE")
+ row=assert(find());click(row)
+ assert(row.record.status=="Turn in")
+ local action=ui.objectives.rows[1].text:GetText()
+ assert(action:find("Lorekeeper Lydros",1,true) and action:find("Dire Maul, the Athenaeum",1,true),
+  "live ready Arcane Refreshment hides exact Athenaeum recipient ("..action..")")
+ local unrelated=AT.GetDungeonGuideWalkthrough(row.record,{kind="dungeon",name="Scholomance"})
+ assert(not unrelated[1].text:find("the Athenaeum",1,true),"ready subarea is scoped to its named dungeon")
+ held={};update("QUEST_TURNED_IN")
+ assert(not find() and not ui.selectedQuest and pin==kept and native==OPENED and writes==0 and not openToMap)
+ print("PASS held Arcane Refreshment becomes ready for exact Lorekeeper Lydros at the Athenaeum, no floor or route derived")
+end)()

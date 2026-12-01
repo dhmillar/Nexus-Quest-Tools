@@ -284,7 +284,7 @@ AT.ForeverTurnInAreaReferences={
  [5722]={"Ragefire Chasm","Maur Grimtotem",true,2}, -- wiki rev 6693422
  [7044]={"Maraudon","Celebras the Redeemed",true,0}, -- wiki rev 6219314
  [7046]={"Maraudon","Celebras the Redeemed",true,0}, -- wiki rev 6850700
- [7463]={"Dire Maul, the Athenaeum","Lorekeeper Lydros",true,0}, -- https://www.wowhead.com/forever/quest=7463/arcane-refreshment
+ [7463]={"Dire Maul, the Athenaeum","Lorekeeper Lydros",true,0,"Dire Maul"}, -- https://www.wowhead.com/forever/quest=7463/arcane-refreshment
  [96395]={"The Hall of Thanes","Ghostly Attendant",true,0}, -- wiki rev 6937497; Forever quest 96395
  [96987]={"Dalaran, near the sewer entrance","Rexxie Copperclutch",true,2}, -- wiki rev 6937495; Forever quest 96987
  [2953]={"Gnomeregan","The Sparklematic 5200",false,0}, -- https://www.wowhead.com/forever/quest=2953/more-sparklematic-action

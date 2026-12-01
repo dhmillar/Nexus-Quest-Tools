@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.784 - 2026-12-01
+
+- Add 23 verified walking directions in Tanaris and Feralas.
+- Show Lorekeeper Lydros at the Athenaeum when Arcane Refreshment is ready to turn in.
+- Add a clickable Legashi Subjugator portrait for A Lost Memento.
+
 ## 1.5.783 - 2026-12-01
 
 - Restore 11 verified walking directions in Tanaris, Un'Goro and Darkshore.
