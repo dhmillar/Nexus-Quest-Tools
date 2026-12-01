@@ -390,3 +390,28 @@ offers[1413]={{questID=ORB,isQuestStart=true,startMapID=1413,x=.493,y=.572,quest
 redraw("QUEST_POI_UPDATE");copies(true,true)
 assert(writes==0)
 print("PASS both Orb of Soran'ruk dungeon cards preserve the native pickup evidence strength, never invent GPS, and update on dialog closure and fresh POI")
+
+-- Preserve an explicit Dungeon walkthrough selection while the native
+-- client confirms acceptance but hasn't populated its quest-log row.
+if wnd.inQuestLog:GetChecked() then wnd.inQuestLog:SetChecked(false);click(wnd.inQuestLog) end
+local selected
+for _,r in ipairs(wnd.quests) do if r:IsShown() and r.record and r.record.id==ORB then selected=r;break end end
+click(selected)
+assert(wnd.selectedQuest==ORB and wnd.browseQuest.id==ORB)
+local accepted=false
+local oldOnQuest=C_QuestLog.IsOnQuest
+C_QuestLog.IsOnQuest=function(q)return q==ORB and accepted or oldOnQuest(q) end
+accepted=true
+offers[1413]={}
+wnd.scripts.OnEvent(wnd,"QUEST_ACCEPTED",nil,ORB);flush()
+assert(wnd.browseQuest and wnd.browseQuest.id==ORB and wnd.selectedQuest==nil,
+ "finishing the pickup lost the player's explicit Dungeon walkthrough before the quest row arrived")
+assert(not wnd.mapButton.quest and not wnd.nextDungeonMap:IsShown() and not wnd.objectives.scroll:IsShown())
+assert(wnd.heroAction:GetText():find("Waiting for the quest log",1,true))
+held={{questID=ORB,title=AT.ForeverLevelGuideQuests[ORB][9],level=25,isComplete=false}}
+redraw("QUEST_LOG_UPDATE")
+assert(wnd.selectedQuest==ORB and wnd.browseQuest.held and wnd.objectives.scroll:IsShown())
+held={};flags[ORB]=true -- leave native IsOnQuest briefly stale after completed turn-in
+wnd.scripts.OnEvent(wnd,"QUEST_TURNED_IN",ORB);flush()
+assert(not wnd.browseQuest and not wnd.selectedQuest and not wnd.nextDungeonMap:IsShown() and writes==0)
+print("PASS Dungeon Browse retains the accepted selection through pending log data, restores it on the exact native row, and clears it after turn-in")

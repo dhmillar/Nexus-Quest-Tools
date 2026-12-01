@@ -4853,6 +4853,68 @@ do
 end
 
 do
+    local oldEntries,oldMap=entries,map
+    local oldCount,oldInfo,oldOn,oldIndex=C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.IsOnQuest,C_QuestLog.GetLogIndexForQuestID
+    local oldWP,oldObjectives,oldSpecial=C_QuestLog.GetNextWaypoint,C_QuestLog.GetQuestObjectives,GetQuestLogSpecialItemInfo
+    local oldItem,oldBags,oldReady,oldInstance=C_Item,C_Container,AT.IsQuestReadyForTurnIn,IsInInstance
+    local oldTargets,oldUses=AT.SetRankQuestItemTargets,AT.ForeverObservedQuestUses
+    local pack={}
+    assert(loadfile("NQT/ForeverQuestFacts.lua"))("NQT",pack)
+    AT.ForeverObservedQuestUses=pack.ForeverObservedQuestUses
+    for _,f in ipairs({
+        {272,"Trial of the Sea Lion",15883,19720,380044,"item",15885,"Pendant of the Sea Lion: 0/1"},
+        {94888,"No Soldier Left Behind",265821,1277271,469299,"monster",272737,"Farholde Scouts rescued: 0/5"},
+    }) do
+        local q,title,item,expected,record,kind,result,caption=unpack(f)
+        local held,ready,active,spell,requests=true,false,true,expected,0
+        entries={{isHeader=true,title=names[1]},{questID=q,title=title}}
+        map=1;IsInInstance=function()return false,"none" end
+        C_QuestLog.GetNumQuestLogEntries=function()return #entries end
+        C_QuestLog.GetInfo=function(i)return entries[i] end
+        C_QuestLog.IsOnQuest=function(id)return id==q and active end
+        C_QuestLog.GetLogIndexForQuestID=function(id)if id==q then return 2 end end
+        C_QuestLog.GetNextWaypoint=function(id)if id==q then return 1,.5,.5 end end
+        C_QuestLog.GetQuestObjectives=function(id)if id==q then
+            return {{type=kind,objectiveID=record,objectID=result,text=caption,finished=ready}}
+        end end
+        AT.IsQuestReadyForTurnIn=function(id)return id==q and ready end
+        GetQuestLogSpecialItemInfo=function()end
+        C_Container=nil
+        C_Item={GetItemIconByID=function(i)if i==item then return 132996 end end,
+          GetItemCount=function(i)return i==item and held and 1 or 0 end,
+          GetItemSpell=function(i)if i==item then return "Exact spell",spell end end,
+          RequestLoadItemDataByID=function(i)if i==item then requests=requests+1 end end}
+        local verified
+        local token="item:"..item
+        AT.SetRankQuestItemTargets=function(rows,scroll,check)
+            if rows then
+                verified=check(q,2,token)
+                assert(not check(q+1,2,token),"never inherit same-name or nearby quest item")
+            end
+        end
+        AT.BrowseQuestHUD(nil); AT.RefreshQuestHUD()
+        local row=assert(find(title))
+        assert(row.item.shown and row.item.link==token and verified==token,"missing witnessed held quest action "..q)
+        spell=1;AT.RefreshQuestHUD();assert(not row.item.shown and not verified)
+        spell=nil;AT.RefreshQuestHUD();assert(not row.item.shown and requests==1)
+        spell=expected;startupWatcher.scripts.OnEvent(startupWatcher,"ITEM_DATA_LOAD_RESULT",item,true)
+        AT.RefreshQuestHUD();assert(row.item.shown and verified==token)
+        held=false;startupWatcher.scripts.OnEvent(startupWatcher,"BAG_UPDATE_DELAYED")
+        AT.RefreshQuestHUD();assert(not row.item.shown and not verified)
+        held=true;active=false;AT.RefreshQuestHUD();assert(not row.item.shown and not verified)
+        active=true;ready=true;AT.RefreshQuestHUD();AT.BrowseQuestHUD(nil)
+        assert(find(title) and not find(title).item.shown and not verified)
+    end
+    entries,map=oldEntries,oldMap
+    C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.IsOnQuest,C_QuestLog.GetLogIndexForQuestID=oldCount,oldInfo,oldOn,oldIndex
+    C_QuestLog.GetNextWaypoint,C_QuestLog.GetQuestObjectives,GetQuestLogSpecialItemInfo=oldWP,oldObjectives,oldSpecial
+    C_Item,C_Container,AT.IsQuestReadyForTurnIn,IsInInstance=oldItem,oldBags,oldReady,oldInstance
+    AT.SetRankQuestItemTargets,AT.ForeverObservedQuestUses=oldTargets,oldUses
+    print("PASS exact held Sea Lion pendant half and Farholde cage key: owned active live-spell-only and safe invalidations")
+end
+
+
+do
     local before,prevInst=AT.GetZoneQuestProgress,IsInInstance
     IsInInstance=function()return false,"none" end
     AT.db.questHUDEnabled,AT.db.questHUDCollapsed=true,false

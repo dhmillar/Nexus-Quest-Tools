@@ -1104,7 +1104,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget)
                     end
                 end
             end
-            if charts and (exact or chain) then
+            if charts and (not leg.forwardOnly or not reverse) and (exact or chain) then
                 if i==src[1] and j==src[2] and (x-src[4])^2+(y-src[5])^2<=.2^2 then
                     rev,first,expectedZ=reverse,reverse and #leg[3] or 1,src[3]
                 elseif member then

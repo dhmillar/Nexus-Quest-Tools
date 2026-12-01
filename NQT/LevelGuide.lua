@@ -2201,7 +2201,7 @@ local function selectGuideQuest(w,q)
     if w:IsShown() and w.mode~="forYou" and w.renderedPlaceID
         and not (w.batchView and w.batchView:IsShown()) then
         w.selection=w.renderedPlaceID
-        w.browseQuest={id=q.id,place=w.selection,owner=AT.char,
+        w.browseQuest={id=q.id,place=w.selection,owner=AT.char,guid=safe(UnitGUID,"player"),
             held=q.held==true,confirmed=q.confirmed==true}
     end
 end
@@ -3167,6 +3167,7 @@ end
 local function rememberedBrowseQuest(w,result)
     local choice=w.browseQuest
     if not choice then return end
+    choice.pending=nil
     if choice.owner==AT.char then
         for _,p in ipairs(result.places) do
             if p.id==choice.place then
@@ -3180,6 +3181,17 @@ local function rememberedBrowseQuest(w,result)
                 break
             end
         end
+    end
+    local id=choice.id
+    if choice.owner==AT.char and validName(choice.guid) and choice.guid==safe(UnitGUID,"player")
+        and not choice.held and choice.confirmed and result.pendingAccepted and result.pendingAccepted[id]
+        and not (result.hiddenQuestIDs and result.hiddenQuestIDs[id])
+        and not (result.completed and result.completed[id]==true)
+        and safe(Q and Q.IsOnQuest,id)==true and safe(Q and Q.IsQuestDisabledForSession,id)~=true then
+        -- Keep the user's selected pickup while the live log catches up.
+        -- There is still no current row to render or act on.
+        choice.pending=true
+        return choice
     end
     w.browseQuest,w.selectedQuest=nil,nil
 end
@@ -3469,7 +3481,8 @@ render=function()
         local start=startDescription(selectedStart)
         w.heroAction:SetText(not selectedQuest.waitingForSpace and start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
     else
-        w.heroAction:SetText(browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
+        w.heroAction:SetText(browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
+            and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
             or waiting>0 and (result.pickupCapacity=="unknown" and "Check your quest-log space before picking up more quests."
                 or result.pickupCapacity=="full" and "Free a quest-log slot to pick up more quests."

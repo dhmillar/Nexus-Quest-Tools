@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.660 - 2026-12-01
+
+- Draw walking routes to both verified Gahz'ridian tablet sites from Marvon. Existing shorter turn-in routes are unchanged.
+- Keep the selected Dungeon walkthrough while an accepted quest is still loading, and restore its actions as soon as the quest log confirms it.
+- Restore verified quest-item buttons for Trial of the Sea Lion and No Soldier Left Behind when the correct item is in the bag and the quest is active.
+
 ## 1.5.659 - 2026-12-01
 
 - Shorten a verified Horde Hillsbrad–Arathi native pin pair from 2,443 to 1,683 yards in both directions. Alliance hazards and quest routing are unchanged.
