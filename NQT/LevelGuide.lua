@@ -3093,10 +3093,34 @@ heldItemProgressIdentity=function(qid,o)
     end
 end
 
+local function exactVisibleProgressHold(qid)
+    local i=safe(Q and Q.GetLogIndexForQuestID,qid)
+    local row=positive(i) and i==floor(i) and safe(Q and Q.GetInfo,i)
+    -- Objective APIs may retain metadata after the quest leaves the log.
+    return type(row)=="table" and field(row,"questID")==qid
+        and plain(row.isHeader) and row.isHeader~=true
+        and plain(row.isHidden) and row.isHidden~=true
+        and safe(Q and Q.IsOnQuest,qid)==true
+end
+
 local function heldItemProgressText(qid,o)
+    if field(o,"type")~="item" then return end
+    local exact
+    for _,key in ipairs({"itemID","itemId","objectID","objectId"}) do
+        local v=o[key]
+        if not plain(v) or v~=nil and (not positive(v) or v~=floor(v) or exact and exact~=v) then return end
+        if v~=nil then exact=v end
+    end
+    if not exact then return end
     local item,have,need=heldItemProgressIdentity(qid,o)
+    if not item and o.itemID==nil and o.itemId==nil and exactVisibleProgressHold(qid) then
+        -- An object-ID-only item row can recover its label for display.
+        -- Do not give this extra alias to the route or readiness checks.
+        item,have,need=heldItemProgressIdentity(qid,{type="item",itemID=exact,
+            numFulfilled=field(o,"numFulfilled"),numRequired=field(o,"numRequired"),finished=field(o,"finished")})
+    end
     local name=item and objectiveItemName(item)
-    if validName(name) then return ("%s: %d/%d"):format(name,have,need) end
+    if validName(name) then return ("%s: %d/%d"):format(name,have,need),item end
 end
 
 local function heldMonsterProgressText(qid,o,catalog)
@@ -3117,13 +3141,7 @@ local function heldMonsterProgressText(qid,o,catalog)
         if r[1]==1 and r[2]==npc and r[3]==need then exact=true;break end
     end
     if not exact or staticCuringCredit(qid,1,npc,need) then return end
-    local i=safe(Q and Q.GetLogIndexForQuestID,qid)
-    local heldRow=positive(i) and i==floor(i) and safe(Q and Q.GetInfo,i)
-    -- Objective APIs may retain metadata after the quest leaves the log.
-    if type(heldRow)~="table" or field(heldRow,"questID")~=qid
-        or not plain(heldRow.isHeader) or heldRow.isHeader==true
-        or not plain(heldRow.isHidden) or heldRow.isHidden==true
-        or safe(Q and Q.IsOnQuest,qid)~=true then return end
+    if not exactVisibleProgressHold(qid) then return end
     local locale=safe(GetLocale)
     local isEnglish=locale=="enUS" or locale=="enGB"
     local byCredit=safe(AT.IsScriptedQuestObjective,qid,{type=kind,npcID=npc})
@@ -3191,8 +3209,8 @@ function AT.GetLevelGuideObjectiveRows(qid)
     local live=safe(Q and Q.GetQuestObjectives,qid)
     if type(live)=="table" then
         for _,o in ipairs(live) do
-            local value=field(o,"text")
-            if not validName(value) then value=heldItemProgressText(qid,o) end
+            local value,exactItem=field(o,"text")
+            if not validName(value) then value,exactItem=heldItemProgressText(qid,o) end
             local exactKill,exactName,exactScript
             if not validName(value) then value,exactKill,exactName,exactScript=heldMonsterProgressText(qid,o,catalog) end
             if validName(value) then
@@ -3214,7 +3232,7 @@ function AT.GetLevelGuideObjectiveRows(qid)
                 local scripted=exactScript or safe(AT.IsScriptedQuestObjective,qid,o,value)
                 local isKill=not scripted and (exactKill or combatNames~=nil or kind=="kill" or kind=="monster" and (knownMob or
                     subject:lower():match("%s+slain$") or subject:lower():match("^kill%s") or subject:lower():match("^defeat%s")))
-                local item=kind=="item" and (safe(AT.ResolveRankQuestObjectiveItem,qid,o,value)
+                local item=kind=="item" and (exactItem or safe(AT.ResolveRankQuestObjectiveItem,qid,o,value)
                     or field(o,"itemID") or field(o,"itemId") or safe(AT.GetKnownQuestDropItem,qid,subject))
                 local done=field(o,"finished")==true
                 local talk,talkID,portrait

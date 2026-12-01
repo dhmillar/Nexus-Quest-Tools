@@ -6283,7 +6283,24 @@ do
         icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
     end
     assert(not row.objectives[1].text:find("%%"),"native quest-item association does not establish odds")
-    local names=s.GetQuestDropMobNames(item,q);assert(#names==8 and table.concat(names,","):find("The Nameless Prophet",1,true),"keep prior source")
+    local names=s.GetQuestDropMobNames(item,q)
+    local supplemental=s.ObservedQuestCorpseSupplements and s.ObservedQuestCorpseSupplements[q]
+    supplemental=supplemental and supplemental[item]
+    assert(#names==(supplemental and 26 or 8)
+        and table.concat(names,","):find("The Nameless Prophet",1,true),"retain exact old and current-era source census")
+    local expectedNew={11790,11791,11792,11794,12201,12203,12206,12207,12216,12221,12223,12224,12225,12236,12237,12258,13596,13601}
+    local actualNew={}
+    for _,name in ipairs(names)do
+        local _,id=s.GetQuestMobDisplayID(name,true,q,item)
+        assert(id,"exact creature identity remains available")
+        actualNew[id]=true
+    end
+    if supplemental then assert(#supplemental==18,"only the verified in-instance additions") end
+    for i,id in ipairs(expectedNew)do
+        assert((actualNew[id]==true)==(supplemental~=nil),"exact archived before/after presence for "..id)
+        if supplemental then assert(supplemental[i]==id,"exact signed source order") end
+    end
+    assert(not actualNew[11688],"never add the outdoor Cursed Centaur")
     o.finished=true;AT.RefreshQuestHUD()
     assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
     MenuUtil=priorMenu
@@ -13070,6 +13087,100 @@ for _,p in ipairs({
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
     AT.RefreshQuestHUD()
     print("PASS exact Ashenvale / Stonetalon / cave source and mode controls",q)
+end
+
+
+end
+
+do
+for _,p in ipairs({
+    {388,2909,381266,10,"The Color of Blood","Red Wool Bandana",6,{{1720,2142,"Bruegal Ironknuckle"}}},
+    {5212,13174,382779,20,"The Flesh Does Not Lie","Plagued Flesh Sample",7,{{10381,10974,"Ravaged Cadaver"},{10413,9758,"Crypt Beast"},{10414,1693,"Patchwork Horror"},{10416,9760,"Bile Spewer"},{10435,10433,"Magistrate Barthilas"},{10436,10698,"Baroness Anastari"},{10437,9793,"Nerub'enkan"},{10440,10729,"Baron Rivendare"},{10516,10771,"The Unforgiven"},{10558,10482,"Hearthsinger Forresten"}}},
+    {7028,17684,383740,25,"Twisted Evils","Theradric Crystal Carving",8,{{11790,11345,"Putridus Satyr"},{11791,11338,"Putridus Trickster"},{11792,2021,"Putridus Shadowstalker"},{11794,12337,"Sister of Celebrian"},{12201,12292,"Princess Theradras"},{12203,12293,"Landslide"},{12206,12309,"Primordial Behemoth"},{12207,6737,"Thessala Hydra"},{12216,2452,"Poison Sprite"},{12221,1145,"Noxious Slime"},{12223,3386,"Cavern Lurker"},{12224,9014,"Cavern Shambler"},{12225,12350,"Celebras the Cursed"},{12236,12334,"Lord Vyletongue"},{12237,9014,"Meshlok the Harvester"},{12258,12389,"Razorlash"},{13596,13589,"Rotgrip"},{13601,7125,"Tinkerer Gizlock"}}},
+})do
+    local q,item,oid,need,title,caption,priorCount,positives=unpack(p)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"SetQuestMobTarget","GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","ObservedQuestCorpseSources","ObservedQuestCorpseSupplements","ClassicQuestCollectNPCs","ClassicQuestCreatureProfiles","NQTDB","ClassicQuestDropReferences","ObservedQuestDrops","ForeverQuestFacts","ForeverQuestItemNames","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","ClassicQuestDropReferences","EverlootDrops","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local group,rates,menu=IsInGroup,AT.db.rankQuestDropRates,MenuUtil
+    IsInGroup=function()return false end;AT.db.rankQuestDropRates=nil;MenuUtil=nil
+    GetLocale=function()return "enUS" end
+    local target;AT.SetQuestMobTarget=function(name)target=name end
+    entries[5],dest[q]={questID=q,title=title},1
+    local o={type="item",itemID=item,objectiveID=oid,numRequired=need,text=caption..": 0/"..need,finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row;for _,obj in ipairs(objs)do if obj.qid==q and obj:IsShown() then row=obj;break end end
+    assert(row,"exact real quest visible")
+    local function collect()
+        local ids,count={},0
+        for _,i in ipairs(row.objectiveMobIcons)do
+            if i.shown then assert(i.npcID and i.dropItem==o.itemID and not ids[i.npcID]);ids[i.npcID]=i;count=count+1 end
+        end
+        return ids,count
+    end
+    local ids,count=collect()
+    local expected={[388]={1716,1707,1711,1708,1715,1706},[5212]={10412,10407,10406,10382,10405,10463,10417},[7028]={12219,11793,12220,12222,13282,13696,13718,12218}}
+    assert(#expected[q]==priorCount)
+    for _,id in ipairs(expected[q])do assert(ids[id],"preserve exact stock portrait "..id) end
+    for _,actor in ipairs(positives)do
+        local id,pic,name=unpack(actor)
+            local icon=assert(ids[id],"exact native portrait expected: "..name)
+            assert(icon.displayID==pic and icon.mobName==name)
+            icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+            icon.scripts.OnEnter(icon)
+            local tip;for _,child in ipairs(objs)do if child.portrait and child.owner==icon then tip=child end end
+            assert(tip and tip.shown and tip.instruction.text=="Click to set Auto Macro")
+            icon.scripts.OnLeave(icon)
+    end
+    assert(count==priorCount+#positives)
+    local dash="\226\128\147"
+    local rate={[2909]="40%"..dash.."80%",[13174]="80%",[17684]="80%"}
+    local stock=o.text.." ("..rate[item]..")"
+    assert(row.objectives[1].text==stock,"existing solo rate unchanged")
+    IsInGroup=function()return true end;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==stock,"existing party rate unchanged")
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD();assert(row.objectives[1].text==o.text)
+    local options={}
+    MenuUtil={CreateContextMenu=function(_,build)
+        build(nil,{CreateButton=function(_,name,action) options[name]=action end})
+    end}
+    AT.RefreshQuestHUD()
+    local one={}
+    for _,i in ipairs(row.objectiveMobIcons)do
+        if i.shown and i.overflow then i.scripts.OnClick(i,"LeftButton")
+        elseif i.shown and i.mobName then one[i.mobName]=i end
+    end
+    if priorCount>3 then assert(next(options)) end
+    do
+        for _,actor in ipairs(positives)do
+            local name=actor[3]
+            local click=options[name] or (one[name] and function() local i=one[name];i.scripts.OnClick(i,"LeftButton") end)
+            target=nil;assert(click)();assert(target==name)
+        end
+    end
+    MenuUtil=nil;AT.RefreshQuestHUD()
+    local inherited=s.GetQuestDropMobNames(item,338)
+    local numbers={}
+    for _,name in ipairs(inherited)do
+        local _,id=s.GetQuestMobDisplayID(name,true,338,item)
+        if id then numbers[id]=true end
+    end
+    for _,actor in ipairs(positives)do assert(not numbers[actor[1]],"new exact source must not leak into unrelated quests") end
+    if q==5212 then assert(not ids[10439] and not ids[10808] and not ids[11143],"exclude exact unsupported event-only sources")
+    elseif q==7028 then assert(not ids[11688],"outdoor Cursed Centaur is out of authored instance scope") end
+    o.itemID,o.objectiveID,o.numRequired,o.text=item+999999,0,1,"Unrelated item: 0/1";AT.RefreshQuestHUD()
+    for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown,"no unrelated item inheritance") end
+    IsInGroup,AT.db.rankQuestDropRates,MenuUtil=group,rates,menu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Stockades, Stratholme and Maraudon source and mode controls",q)
 end
 
 

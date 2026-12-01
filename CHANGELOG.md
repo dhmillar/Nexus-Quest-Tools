@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.805 - 2026-12-01
+
+- Add two verified Alliance manual map-pin walks in Menethil Harbor.
+- Show verified native collectible counts in Journey when the item is identified in the alternate native field.
+- Restore 29 verified quest-source links in the Stockades, Stratholme, and Maraudon.
+
 ## 1.5.804 - 2026-12-01
 
 - Add 36 verified Horde manual map-pin routes from two exact points near Camp Mojache.

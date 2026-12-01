@@ -757,6 +757,47 @@ do
  o.text="Localized client wording";event("QUEST_LOG_UPDATE",LOCALWORK)
  assert(f.detailBody:GetText():find(o.text,1,true) and not f.detailBody:GetText():find("9/12",1,true))
  o.text=nil
+ o.objectID,o.itemID=o.itemID,nil
+ event("QUEST_LOG_UPDATE",LOCALWORK)
+ first,live=liveRow()
+ assert(live and first.text=="Vilebranch Totem: 9/12" and first.item==279225
+  and first.kind=="collect" and f.detailBody:GetText():find("9/12",1,true),
+  "exact live collectible object identity lost the native held progress in Journey and details")
+ o.objectId=279225
+ first,live=liveRow();assert(live and first.item==279225 and first.text=="Vilebranch Totem: 9/12")
+ o.itemId=279225
+ first,live=liveRow();assert(live and first.item==279225)
+ for _,case in ipairs({{"objectID",555},{"objectId",555},{"itemId",555},{"itemID",555},{"numRequired",11},
+  {"numFulfilled",13},{"numFulfilled",1.5},{"finished",true},{"type","monster"}}) do
+  local key,val=unpack(case);local old=o[key];o[key]=val
+  assert(not select(2,liveRow()),"contradictory or incoherent native objective: "..key)
+  o[key]=old
+ end
+ o.itemId=nil
+ o.numFulfilled=12
+ assert(not select(2,liveRow()),"a full counter with false completed bit must not claim live credit")
+ o.finished=true
+ first,live=liveRow();assert(live and first.done and first.text=="Vilebranch Totem: 12/12")
+ o.numFulfilled,o.finished=9,false
+ o.text="Literal native objective"
+ first,live=liveRow()
+ assert(live and first.text==o.text,"native objective wording remains authoritative")
+ o.text=nil
+ local oldLocale,oldItem,oldItemInfo=GetLocale,C_Item,GetItemInfo
+ GetLocale=function()return "deDE" end
+ C_Item,GetItemInfo={},nil
+ assert(not select(2,liveRow()),"a known item identity cannot manufacture a name in an unknown locale")
+ GetLocale,C_Item,GetItemInfo=oldLocale,oldItem,oldItemInfo
+ local index=C_QuestLog.GetLogIndexForQuestID
+ C_QuestLog.GetLogIndexForQuestID=function(q)if q==LOCALWORK then return 1 end return index(q) end
+ assert(not select(2,liveRow()),"another indexed row cannot authorize the new display fallback")
+ C_QuestLog.GetLogIndexForQuestID=index
+ held[2].isHidden=true
+ assert(not select(2,liveRow()),"hidden held rows cannot authorize the new display fallback")
+ held[2].isHidden=false
+ o.itemID,o.objectID,o.objectId=o.objectID,nil,nil
+ assert(nativeWrites==0 and waypointWrites==0 and not plan() and pin==outdoorPin)
+ print("PASS exact native object-only collectible preserves live count and label without expanding ready or navigation authority")
  for _,case in ipairs({{"objectID",555},{"itemID",555},{"numRequired",11},{"numFulfilled",-1},{"numFulfilled",1.5},{"finished",true}}) do
   local key,val=unpack(case);local old=o[key];o[key]=val
   assert(not select(2,liveRow()),"invalid counter or mismatched ID was promoted to live progress: "..key)
