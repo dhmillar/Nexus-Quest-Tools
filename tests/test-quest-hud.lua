@@ -4802,7 +4802,7 @@ do
     -- Paired releases predate one or both independently fixture-pinned mappings.
     -- Let them reach the named HUD regression without relaxing this exact census.
     local expectedDelta=0
-    for _,q in ipairs({84551,2952,2947,5306,5305,5307,7668,7487,7581,5103,2198,7650,7651}) do
+    for _,q in ipairs({84551,2952,2947,5306,5305,5307,7668,7487,7581,5103,2198,7650,7651,97182}) do
         local memberships=AT.ForeverDungeonsForQuest(q)
         if memberships then assert(#memberships==1);expectedDelta=expectedDelta+1 end
     end
@@ -5512,4 +5512,42 @@ do
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale=old,orig,locale
     AT.RefreshQuestHUD()
     print("PASS Stratholme Holy Water exact crate for Houses of the Holy, not other Holy Water quests")
+end
+
+do
+    local old,orig,locale=entries[5],C_QuestLog.GetQuestObjectives,GetLocale
+    local keys={"GetQuestLootObjectName","GetQuestDropMobNames","NQTDB","ClassicQuestDropReferences","ObservedQuestDrops"}
+    local saved,s={},{}
+    for _,f in ipairs({"QuestMobData","ClassicQuestMobReferences","ClassicQuestDropReferences","EverlootDrops","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    GetLocale=function()return "enUS" end
+    for _,f in ipairs({
+        {4284,"Crystals of Power",11184,383625,7,"Blue Power Crystal",164778,"Blue Power Crystal"},
+    }) do
+        local q,title,item,oid,need,caption,object,name=unpack(f,1,8)
+        local prior=dest[q]
+        entries[5],dest[q]={questID=q,title=title},1
+        local o={type="item",itemID=item,objectiveID=oid,numRequired=need,text=caption..": 0/"..need,finished=false}
+        C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+        AT.RefreshQuestHUD()
+        local search
+        for _,o in ipairs(objs)do if o.kind=="EditBox" then search=o;break end end
+        assert(search):SetText(tostring(q))
+        local row=assert(find(title),"object pickup quest absent "..q)
+        local expected=caption==name and "Loot object" or "Loot: "..name
+        assert(row.objectives[1].text:find(expected,1,true),"missing pinned object pickup "..q..":"..item)
+        assert(not row.objectives[1].text:find("%%") and (not row.objectiveMobHits[1] or not row.objectiveMobHits[1].shown))
+        local text,objectID=s.GetQuestLootObjectName(q,item)
+        assert(text==name and objectID==object,"identical heirloom variants have no unique ID")
+        for _,other in ipairs({11185,11186,11188}) do assert(not s.GetQuestLootObjectName(q,other), "unwitnessed other crystal colors stay unchanged") end
+        assert(not s.GetQuestLootObjectName(q,item+100))
+        o.finished=true;AT.RefreshQuestHUD()
+        assert(not row.objectives[1].text:find(expected,1,true))
+        search.scripts.OnEscapePressed(search)
+        dest[q]=prior
+    end
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale=old,orig,locale
+    AT.RefreshQuestHUD()
+    print("PASS Blue Power Crystal exact native object and current-build loot, other colors unchanged")
 end

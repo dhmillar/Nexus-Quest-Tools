@@ -800,3 +800,47 @@ held={held[2]};update("QUEST_TURNED_IN",7650)
 assert(not findBook(7650) and findBook(7651) and not findBook(7649) and pin==routePin and writes==0)
 print("PASS exact Volumes II and III name Lorekeeper Lydros, retire independently, and leave map pins unchanged")
 
+
+-- A witnessed Horde dungeon hand-in is informative without fabricating geometry.
+AT.ToggleLevelGuide();AT.char={}
+local DM,ID=51099,97182
+guid,map,level="Player-123-6741",1419,60
+maps[1419]={name="Blasted Lands",mapType=3};maps[DM]={name="Dire Maul",mapType=4}
+C_Map.GetMapChildrenInfo=function(i,k) if (i==1415 or i==1414) and k==4 then return {{name="Dire Maul",mapID=DM}} end end
+C_QuestLog.GetQuestUiMapID=function()return nil end
+C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+UnitFactionGroup=function()return "Horde" end
+held,offers={},{}
+local routePin={uiMapID=1419,position={GetXY=function()return .53,.55 end}}
+pin,native=routePin,OPENED
+AT.ToggleLevelGuide();flush()
+local ui=assert(env.NQTLevelGuide)
+local function press(b)assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush()end
+local function update(e,id)assert(ui.events[e]);ui.scripts.OnEvent(ui,e,id);flush()end
+press(ui.tabs.dungeons)
+if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);press(ui.inQuestLog) end
+ui.search:SetText("Dire Maul")
+local area
+for _,r in ipairs(ui.areas)do if r:IsShown() and r.place and r.place.name=="Dire Maul" then area=r;break end end
+press(area)
+local function find(id)
+ for _,r in ipairs(ui.quests)do if r:IsShown() and r.record and r.record.id==id then return r end end
+end
+assert(not find(ID),"a catalog association must not imply a cold Horde Paladin offer")
+held={{questID=ID,title="An Offering of Vengeance",level=60,isComplete=false}}
+objectives[ID]={{type="item",itemID=18753,numRequired=1,numFulfilled=1,finished=true,text="Quest item: 1/1"},{type="item",itemID=18775,numRequired=1,numFulfilled=0,finished=false,text="Quest item: 0/1"}}
+update("QUEST_LOG_UPDATE")
+local row=assert(find(ID),"exact native-held #97182 missing from Dire Maul")
+press(row)
+assert(row.record.status~="Turn in" and pin==routePin and writes==0)
+held[1].isComplete=1
+objectives[ID][2].numFulfilled=1;objectives[ID][2].finished=true;objectives[ID][2].text="Quest item: 1/1"
+update("QUEST_LOG_UPDATE")
+row=assert(find(ID));press(row)
+assert(row.record.status=="Turn in" and ui.objectives.rows[1].text:GetText():find("Ancient Equine Spirit in Dire Maul",1,true))
+assert(not find(7643) and pin==routePin and native==OPENED and writes==0)
+held={};update("QUEST_TURNED_IN",ID)
+assert(not find(ID) and not ui.selectedQuest and pin==routePin and writes==0)
+UnitFactionGroup=function()return "Alliance" end
+print("PASS exact Horde #97182 names the Dire Maul Spirit only when ready and leaves navigation unchanged")
+

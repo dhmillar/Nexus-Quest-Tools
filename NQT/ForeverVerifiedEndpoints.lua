@@ -260,6 +260,7 @@ AT.ForeverVerifiedEndpointReferences={
 -- Only the actual recipient is listed, never the quest giver as a proxy.
 -- Original source attribution above; cross-checks: https://www.wowhead.com/forever/
 AT.ForeverTurnInAreaReferences={
+ [97182]={"Dire Maul","Ancient Equine Spirit",true,2},
  [7650]={"Dire Maul","Lorekeeper Lydros",true,0},
  [7651]={"Dire Maul","Lorekeeper Lydros",true,0},
  [2398]={"Dig Two, Uldaman","Baelog",true,1}, -- Forever quest 2398; QuestieDB's (-1,-1) is deliberately not a waypoint

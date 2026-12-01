@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.674 - 2026-12-01
+
+- Restore 18 missing Tiger Mastery objective routes, correct two that led to a different site, and restore four returns to Ajeck Rouack.
+- Name the Ancient Equine Spirit in Dire Maul for the exact Horde quest An Offering of Vengeance without adding a guessed waypoint.
+- Show the verified Blue Power Crystal pickup for Crystals of Power without guessing drop odds or the other colors.
+
 ## 1.5.673 - 2026-12-01
 
 - Restore six missing Enchanted Glade objective routes without changing existing turn-ins.
