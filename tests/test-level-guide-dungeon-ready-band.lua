@@ -566,3 +566,49 @@ for _,rec in ipairs({{5305,13351,"Sweet Serenity","Crimson Hammersmith's Apron"}
 end
 print("PASS exact held Stratholme profession quests show distinct objectives and never imply a cold offer or change navigation")
 
+
+-- Exact held/class quest and attunement objective; do not infer a cold pickup.
+AT.ToggleLevelGuide();AT.char={}
+local SCHOLO,BRD=51093,51094
+guid,map,level="Player-123-6691",1454,60
+maps[1454]={name="Orgrimmar",mapType=3}
+maps[SCHOLO]={name="Scholomance",mapType=4}
+maps[BRD]={name="Blackrock Depths",mapType=4}
+C_Map.GetMapChildrenInfo=function(i,k)
+ if (i==1415 or i==1414) and k==4 then return {{name="Scholomance",mapID=SCHOLO},{name="Blackrock Depths",mapID=BRD}} end
+end
+C_QuestLog.GetQuestUiMapID=function() return nil end
+C_QuestLog.IsQuestFlaggedCompleted=function() return false end
+held,offers={},{}
+local routePin={uiMapID=1454,position={GetXY=function() return .53,.55 end}}
+pin,native=routePin,OPENED
+AT.ToggleLevelGuide();flush()
+local ui=assert(env.NQTLevelGuide)
+local function press(b) assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush() end
+local function update(e,id) assert(ui.events[e]);ui.scripts.OnEvent(ui,e,id);flush() end
+press(ui.tabs.dungeons)
+if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);press(ui.inQuestLog) end
+local function find(id)
+ for _,r in ipairs(ui.quests)do if r:IsShown() and r.record and r.record.id==id then return r end end
+end
+for _,rec in ipairs({{7668,18880,"The Darkreaver Menace","Darkreaver's Head","Scholomance",SCHOLO},{7487,18412,"Attunement to the Core","Core Fragment","Blackrock Depths",BRD}}) do
+ local id,item,title,caption,dungeon,dest=unpack(rec)
+ ui.search:SetText(dungeon)
+ local area
+ for _,r in ipairs(ui.areas) do if r:IsShown() and r.place and r.place.name==dungeon then area=r;break end end
+ press(area)
+ assert(not find(id),"dungeon membership must not imply a cold offer")
+ held={{questID=id,title=title,level=60,isComplete=false}}
+ objectives[id]={{type="item",itemID=item,numRequired=1,numFulfilled=0,finished=false,text=caption..": 0/1"}}
+ update("QUEST_LOG_UPDATE")
+ local row=assert(find(id),"exact native-held "..id.." missing from "..dungeon)
+ press(row)
+ assert(ui.objectives.rows[1].text:GetText():find(caption,1,true))
+ assert(ui.mapButton:IsShown() and ui.mapButton.map==dest)
+ press(ui.mapButton)
+ assert(openToMap==dest and pin==routePin and native==OPENED and writes==0)
+ held={};update("QUEST_REMOVED",id)
+ assert(not find(id) and not ui.selectedQuest and pin==routePin and writes==0)
+end
+print("PASS the exact class and attunement quest work maps show Scholomance and Blackrock Depths without changing navigation")
+

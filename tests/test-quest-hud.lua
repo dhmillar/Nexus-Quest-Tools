@@ -4802,7 +4802,7 @@ do
     -- Paired releases predate one or both independently fixture-pinned mappings.
     -- Let them reach the named HUD regression without relaxing this exact census.
     local expectedDelta=0
-    for _,q in ipairs({84551,2952,2947,5306,5305,5307}) do
+    for _,q in ipairs({84551,2952,2947,5306,5305,5307,7668,7487}) do
         local memberships=AT.ForeverDungeonsForQuest(q)
         if memberships then assert(#memberships==1);expectedDelta=expectedDelta+1 end
     end
@@ -5306,4 +5306,43 @@ do
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[5621]=old,orig,locale,prior
     AT.RefreshQuestHUD()
     print("PASS Sentinel Shaya exact treatment portrait, no combat macro and completion guard")
+end
+
+do
+    local old, orig, locale, prior = entries[5], C_QuestLog.GetQuestObjectives, GetLocale, dest[92849]
+    local keys={ "GetQuestObjectiveNPC", "GetQuestMobDisplayID", "GetQuestKillMobName", "GetQuestCombatSources", "NQTDB", "SetQuestMobTarget" }
+    local saved, s = {}, {}
+    for _,m in ipairs({"QuestMobData","NQTDB","QuestMobs"}) do assert(loadfile("NQT/"..m..".lua"))("NQT",s) end
+    for _,k in ipairs(keys) do saved[k],AT[k]=AT[k],s[k] end
+    AT.SetQuestMobTarget=function() error("Fillion discovery must not configure a combat macro") end
+    GetLocale=function()return "enUS" end
+    entries[5],dest[92849]={questID=92849,title="The Missing Scholar"},1
+    local o={type="talkTo",text="Find Fillion Flamebreeze: 0/1",finished=false}
+    C_QuestLog.GetQuestObjectives=function(id) if id==92849 then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs) do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText("92849")
+    local row=assert(find("The Missing Scholar"))
+    local icon,hit=row.objectiveMobIcons[1],row.objectiveMobHits[1]
+    assert(icon and icon.shown and icon.npcID==253002 and icon.displayID==137707,
+        "missing pinned 71139 Fillion Flamebreeze discovery portrait")
+    assert(hit and hit.shown and hit.npcObjective==1)
+    icon.scripts.OnClick(icon,"LeftButton")
+    o.objectiveID,o.npcID=465686,253002
+    assert(s.GetQuestObjectiveNPC(92849,o,o.text)=="Fillion Flamebreeze")
+    assert(not s.GetQuestKillMobName(92849,o,o.text) and not s.GetQuestCombatSources(92849,o,o.text))
+    o.npcID=253281
+    assert(not s.GetQuestObjectiveNPC(92849,o,o.text),"contradictory NPC must not resolve")
+    local carry={type="monster",objectiveID=465687,npcID=253281,text="Carry Fillion Flamebreeze to safety while avoiding enemies: 0/1"}
+    assert(not s.GetQuestObjectiveNPC(92849,carry,carry.text) and not s.GetQuestKillMobName(92849,carry,carry.text))
+    o.npcID=nil
+    o.finished=true
+    AT.RefreshQuestHUD()
+    assert(not icon.shown and not hit.shown)
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys) do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[92849]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS Fillion Flamebreeze exact discovery portrait, no combat macro and completion guard")
 end

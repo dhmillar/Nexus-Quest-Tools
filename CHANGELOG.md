@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.669 - 2026-12-01
+
+- Repair Vrang's Game routes to the intended Barrens traps, and restore three missing returns to Vrang.
+- Show exact held Darkreaver Menace and Attunement to the Core objective walkthroughs in Scholomance and Blackrock Depths respectively.
+- Give Rank Quest the exact Fillion Flamebreeze discovery portrait without treating the separate carry step as a combat target.
+
 ## 1.5.668 - 2026-12-01
 
 - Add 13 verified Rear Guard Patrol outbound approaches and restore the missing return to Linnea from one of those sites. Keep shorter existing routes and native map pins unchanged.

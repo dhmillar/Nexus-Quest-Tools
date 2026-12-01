@@ -39,6 +39,9 @@ local count,missingFromBase,knownObjectives=0,0,{}
 for _,quest in pairs(AT.ForeverLevelGuideQuests) do
     for _,o in ipairs(quest[10]) do if o[1]==1 then knownObjectives[o[2]]=true end end
 end
+for _,objectives in pairs(AT.NQTDB.ExactInteractionObjectives) do
+    for _,o in ipairs(objectives) do knownObjectives[o[2]]=true end
+end
 assert(AT.GetQuestMobProfile("Headsplitter").name=="Headsplitter","variants-only names resolve without a target")
 assert(AT.GetQuestMobDisplayID("Headsplitter",true)==160)
 for id,r in pairs(AT.NQTDB.CreaturePortraitVariants) do
@@ -52,5 +55,5 @@ for id,r in pairs(AT.NQTDB.CreaturePortraitVariants) do
     assert(r[2]>0 and r[2]~=11686 and r[2]~=1126 and r[2]~=52318)
     count=count+1
 end
-assert(count==813 and missingFromBase==12)
+assert(count==814 and missingFromBase==13)
 print("PASS native Forever portrait representatives and singleton zero-weight profiles use the exact creature; placeholders filtered")
