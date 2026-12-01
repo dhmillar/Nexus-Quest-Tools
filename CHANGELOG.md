@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.648 - 2026-12-01
+
+- Big Game Hunter in Stranglethorn now draws a verified walking route between Hemet Nesingwary and Bangalash, including the return when ready to turn in, on the minimap and world map.
+
 ## 1.5.647 - 2026-12-01
 
 - Restored Rank Quest pickup hints for two parts in The Broken Construct and Raani's Favorite Feather in A Last Request, even before WoW loads the item names. The hints show the pickup source without displaying a combat target or drop percentage.
