@@ -8307,3 +8307,40 @@ for _,p in ipairs({
     AT.RefreshQuestHUD()
     print("PASS exact Hillsbrad skull sources and earlier targets: "..item)
 end
+
+do
+    local q,title=91772,"Shhh! We're Hunting Kobolds"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local hint,target,ready=AT.GetQuestObjectiveAcquisitionHint,AT.SetQuestMobTarget,AT.IsQuestReadyForTurnIn
+    local db={}
+    for _,f in ipairs({"NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",db) end
+    AT.GetQuestObjectiveAcquisitionHint=db.GetQuestObjectiveAcquisitionHint
+    AT.SetQuestMobTarget=function()error("Following the tracks cannot set a combat macro") end
+    AT.IsQuestReadyForTurnIn=function()return false end
+    GetLocale=function()return "enUS" end
+    local tracks={type="gameObject",objectiveID=463417,objectID=563442,text="Followed Kobold Tracks: 2/6",finished=false}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {tracks} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,f in ipairs(objs)do if f.kind=="EditBox" then search=f;break end end
+    assert(search):SetText(tostring(q))
+    local row=assert(find(title))
+    local function has(text)return row.objectives[1].text:find(text,1,true)end
+    local action="Follow the tracks, then report to Marshal Dughan in Goldshire with your Kobold Tracking Kit"
+    assert(has("Followed Kobold Tracks: 2/6"),"preserve current native treasure progress")
+    assert(has(action),"missing verified Kobold Tracks and Goldshire handoff clue")
+    assert(not db.GetQuestObjectiveAcquisitionHint(91775,nil,tracks),"follow-up must not inherit the tracks clue")
+    assert(not row.item.shown,"no invented use button for the tracking kit")
+    for _,h in ipairs(row.objectiveMobHits)do assert(not h.shown or not h.npcObjective,"no fabricated kobold target")end
+    tracks.objectID=247970;AT.RefreshQuestHUD();assert(not has(action),"wrong object must not inherit the tracks clue")
+    tracks.objectID=563442;tracks.objectiveID=463416;AT.RefreshQuestHUD();assert(not has(action))
+    tracks.objectiveID,tracks.objectID=nil,nil;AT.RefreshQuestHUD();assert(has(action),"exact native caption works on cold typed record")
+    tracks.type="item";AT.RefreshQuestHUD();assert(not has(action))
+    tracks.type="gameObject";tracks.finished=true;AT.RefreshQuestHUD();assert(not has(action))
+    search.scripts.OnEscapePressed(search)
+    AT.GetQuestObjectiveAcquisitionHint,AT.SetQuestMobTarget,AT.IsQuestReadyForTurnIn=hint,target,ready
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS Kobold Tracks: keep progress and preserve native kit behavior; exact Goldshire handoff")
+end

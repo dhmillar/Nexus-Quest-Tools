@@ -1397,10 +1397,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end)
     frame.mapNext:ClearAllPoints();frame.mapNext:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
     frame.browseCurrent=theme.button(frame,"Browse zone",95,22,0,0,function()
-        local _,area=location(w.result)
-        for _,p in ipairs(w.result and w.result.places or {}) do
-            if p.id==area and w.ShowJourneyAreaInBrowser then w.ShowJourneyAreaInBrowser(p);return end
+        if not (w:IsShown() and frame:IsShown() and frame.browseCurrent:IsShown()
+            and frame.areaPicker and not frame.areaPicker:IsShown() and w.ShowJourneyAreaInBrowser) then return end
+        -- The label requests the current zone, not the previously cached
+        -- one. A zone-boundary event may still be queued when clicked.
+        if refreshEvidence() then
+            local currentMap,area=location(w.result)
+            if id(currentMap) then
+                for _,p in ipairs(w.result and w.result.places or {}) do
+                    if p.id==area then w.ShowJourneyAreaInBrowser(p);return end
+                end
+            end
         end
+        notice="Current area cannot be verified yet."
+        frame:Update()
     end)
     frame.browseCurrent:ClearAllPoints();frame.browseCurrent:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
     local function reviewTurnIn(expect,openMap)

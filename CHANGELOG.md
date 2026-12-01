@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.738 - 2026-12-01
+
+- Make Browse zone open your current zone immediately after a zone change.
+- Restore five verified Tirisfal walking directions, including two Gordo hand-in paths.
+- Show the verified Goldshire handoff for the Kobold Tracks quest without hiding progress.
+
 ## 1.5.737 - 2026-12-01
 
 - After skipping all local objectives, show any verified remote hand-ins as optional choices without replacing your current journey.

@@ -1,0 +1,4 @@
+# Live Browse zone, Gordo routes, and Kobold Tracks
+The no-work Journey Browse zone control refreshes the current verified chart immediately before opening. The Tanaris to Eastern Plaguelands example opens EPL without waiting for a deferred census. Unknown chart keeps Journey open and removes the stale button; no pin or tracking writes.
+Gordo’s Task #5481: five signed Horde walking directions, including two canonical Junior Apothecary Holland #10665 hand-ins. Both maps, both quest APIs, and 21 previously working waypoint cases verified. Six generic coordinate-only diagnostic cases work with authentic typed native ready pins; conservative unknown-recipient handling is unchanged. Seven independently uncertified cases held.
+Shhh! We’re Hunting Kobolds #91772 gets a verified hint only for native typed tracks #463417 / prop #563442, retaining progress and identifying Marshal Dughan in Goldshire. No guessed kit cast, waypoint, art or odds.

@@ -358,3 +358,22 @@ click(ready)
 assert(w.selectedQuest==5206 and ready:IsShown() and C_Map.GetUserWaypoint()==pin and writes==0)
 assert(C_Map.GetUserWaypoint()==pin and C_SuperTrack.GetSuperTrackedQuestID()==8366 and writes==0)
 print("PASS Best Areas level band and actionable verified-only projection: native progress updates, near-cap boundary, incomplete/unmatched/restricted thresholds, estimated and waiting excluded, zero routing writes")
+
+-- No-work Journey offers a generic Browse zone button. If the player
+-- crosses a map boundary before the next scan, the button should use the
+-- live zone, not the zone its text has never named.
+AT.ToggleLevelGuide();AT.char={}
+map,level,held,offers=1446,50,{},{}
+AT.ToggleLevelGuide();click(w.batchTab)
+assert(f.browseCurrent:IsShown())
+assert(w.result.currentMap==1446)
+map=1423
+click(f.browseCurrent)
+assert(w.mode=="zones" and w.renderedPlaceID=="zone:1423" and w.heroName:GetText()=="Eastern Plaguelands",
+ "Browse zone used the departed Tanaris census instead of the live Eastern Plaguelands")
+click(w.batchTab);assert(f.browseCurrent:IsShown())
+map=nil
+click(f.browseCurrent)
+assert(f:IsShown() and not f.browseCurrent:IsShown(),"unreadable current chart opened a stale zone")
+assert(writes==0)
+print("PASS live no-work Browse zone follows a verified chart change and fails closed on a cold chart")

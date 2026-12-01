@@ -238,6 +238,10 @@ local function samophlangeValveHint(valve)
     return "Close the "..valve.." at the Venture Company research site. After all three valves are closed, use the Control Console again."
 end
 local observedObjectActions={
+    -- 71139 records six advances for the tracks; the quest text names the Goldshire handoff.
+    [91772]={
+        ["followed kobold tracks"]={463417,563442,"Follow the tracks, then report to Marshal Dughan in Goldshire with your Kobold Tracking Kit"},
+    },
     -- 71139 explicitly places this observed shipment chest outside Booty Bay.
     [95322]={
         ["bloodsail trunk examined"]={470256,639870,"Examine the Bloodsail Trunk on the hill outside Booty Bay"},
