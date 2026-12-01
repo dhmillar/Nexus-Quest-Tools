@@ -1,0 +1,4 @@
+# Browse pickup retirement, Wetlands to Arathi, and Stone Tokens
+Retire the current character's internal Browse pickup #869 when native log update confirms held state even if QUEST_ACCEPTED did not fire and the guide is closed. Unrelated accepted quests, manual/native pins and Journey routes are untouched.
+Three signed native waypoint paths from observed Dun Modr contacts in the Wetlands to an authentic Arathi point. Both factions, both chart views and minimap. Nine old directions preserved including the nearby shorter route, 60 uncertain cases held and 19 older route fixtures passed.
+Stone Tokens #556 exact Worn Stone Token #3714 / objective #380597 adds native Dalaran Summoner #2358 model #3718, independently localized by #545. Other actors and displayed rate unchanged; no new percentage or assumed source for Dalaran Worker.

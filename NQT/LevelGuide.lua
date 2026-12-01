@@ -2969,9 +2969,11 @@ function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
             if native then safe(C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint,true) end
         end
     end
+    local owner=safe(UnitGUID,"player")
     trackedGiver={id=q.id,map=g.map,x=g.x,y=g.y,name=g.name,native=native,journey=localOnly==true,
+        owner=owner,
         journeyDungeon=localOnly==true and isDungeon==true,
-        journeyOwner=localOnly==true and safe(UnitGUID,"player") or nil,
+        journeyOwner=localOnly==true and owner or nil,
         object=not g.npc and positive(g.entity) and g.entity or nil,
         prior=safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)}
     settingWaypoint=nil
@@ -5087,6 +5089,12 @@ local function buildWindow()
         if tracking and not settingWaypoint then
             if (event=="QUEST_ACCEPTED" and acceptedID==tracking.id)
                 or (event=="QUEST_TURNED_IN" and qid==tracking.id) then stopGiver(true)
+            elseif not tracking.journey and not tracking.native and not tracking.pickup
+                and event=="QUEST_LOG_UPDATE" and type(tracking.owner)=="string"
+                and tracking.owner==safe(UnitGUID,"player") and nativePickupWasAccepted(tracking.id) then
+                -- A missing accept event must not keep an owned internal
+                -- Browse pickup route pointing back to the old giver.
+                stopGiver(false)
             elseif tracking.journey and not tracking.native and type(tracking.journeyOwner)=="string"
                 and tracking.journeyOwner==safe(UnitGUID,"player")
                 and (event=="QUEST_LOG_UPDATE" or event=="QUEST_POI_UPDATE" or event=="QUEST_QUERY_COMPLETE"

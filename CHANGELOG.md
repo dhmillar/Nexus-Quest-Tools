@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.743 - 2026-12-01
+
+- Stop the old pickup route when a quest enters the log even if the game omits its accept event.
+- Restore three verified Wetlands-to-Arathi walking directions for both factions.
+- Add the missing Dalaran Summoner portrait and target to Stone Tokens.
+
 ## 1.5.742 - 2026-12-01
 
 - Keep the verified outdoor Undercroft step in Journey even when Dungeons is enabled.

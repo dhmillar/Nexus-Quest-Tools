@@ -262,7 +262,24 @@ print("PASS stale Browse Track refuses completed/disabled starters and still per
 -- A quest may be visible only on the player's current outdoor microchart,
 -- with no duplicate record in parent-zone POIs. Use familiar Barrens
 -- quest/giver data; fixture's microchart ID stands in for client map art.
-click(assert(browseQuest(R1)).waypoint) -- explicitly clear the prior owned route
+-- A native log row is exact evidence even if QUEST_ACCEPTED was not
+-- delivered to this session. Do not retire the route for another ID.
+do
+ local savedHeld=held
+ held={record(R2)};event("QUEST_LOG_UPDATE")
+ assert(AT.GetLevelGuideRoutePoint()==R1 and writes==0)
+ local getPin,hasPin=C_Map.GetUserWaypoint,C_Map.HasUserWaypoint
+ local foreign={uiMapID=1413,position={GetXY=function()return .27,.36 end}}
+ C_Map.GetUserWaypoint=function()return foreign end
+ C_Map.HasUserWaypoint=function()return true end
+ AT.ToggleLevelGuide();assert(not w:IsShown())
+ held={record(R1),record(R2)};event("QUEST_LOG_UPDATE")
+ assert(not AT.GetLevelGuideRoutePoint() and C_Map.GetUserWaypoint()==foreign and writes==0,
+  "a now-held Barrens starter still owns the old nonnative Browse pickup route")
+ C_Map.GetUserWaypoint,C_Map.HasUserWaypoint=getPin,hasPin
+ held=savedHeld;event("QUEST_LOG_UPDATE")
+ AT.ToggleLevelGuide();assert(w:IsShown())
+end
 AT.ToggleLevelGuide();AT.char={}
 function UnitGUID()return "Player-51-5221" end
 local CHILD=50077
