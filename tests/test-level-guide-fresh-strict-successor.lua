@@ -304,3 +304,46 @@ if os.getenv("NQT_STRICT_OFFER_CASE")~="riverglades" then
  case(STRANGLE,40,95748,95770,2519)
 end
 case(RIVER,38,95561,95913,263089,271432)
+
+-- #143 sends the player from Lakeshire into Westfall before #144 can start.
+-- A stale POI for the follow-up is not an offer while the one documented
+-- predecessor is still in the log and verified not repeatable.
+local prior,nextq=143,144
+side,race,level,map,guid="Alliance","Dwarf",20,1433,"Player-123-6533"
+maps[1433]={name="Redridge Mountains",mapType=3}
+maps[1436]={name="Westfall",mapType=3}
+C_Map.GetAreaInfo=function(a) return a==44 and "Redridge Mountains" or a==40 and "Westfall" end
+local function logRow(q)
+ local d=assert(AT.ForeverLevelGuideQuests[q])
+ return {questID=q,title=d[9],level=d[2],isComplete=1}
+end
+local g=assert(AT.LevelGuideQuestGivers[nextq][1])
+assert(g[1]==1436 and AT.NQTDB.GuideChainPredecessors[nextq][1]==prior)
+local nextStart={questID=nextq,isQuestStart=true,startMapID=g[1],x=g[2],y=g[3],questGiverName=g[6]}
+held={logRow(prior)};offers={[1436]={nextStart}};rewards={[nextq]=200};pin=playerPin
+C_QuestLog.IsQuestRepeatable=function(q)if q==prior then return false end end
+C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+C_QuestLog.IsQuestTrivial=function()return false end
+C_QuestLog.GetQuestUiMapID=function()return 1436 end
+AT.ToggleLevelGuide()
+local wnd=assert(env.NQTLevelGuide)
+wnd.batchTab.scripts.OnClick(wnd.batchTab,"LeftButton");flush()
+local journey=assert(wnd.batchView)
+local function event(name,id) assert(wnd.events[name]);wnd.scripts.OnEvent(wnd,name,id);flush() end
+local function pickup()
+ for _,p in ipairs(wnd.result.places) do
+  if p.map==1436 and p.kind=="zone" then
+   for _,q in ipairs(p.quests)do if q.id==nextq then return q.status=="Pick up" end end
+  end
+ end
+end
+map=1436;event("ZONE_CHANGED_NEW_AREA")
+assert(not pickup() and journey.nextQuest~=nextq,"cross-zone stale pickup appeared before its held predecessor was turned in")
+held={};C_QuestLog.IsQuestFlaggedCompleted=function()return nil end;event("QUEST_LOG_UPDATE")
+assert(not pickup() and journey.nextQuest~=nextq,"pending history was treated as a completed predecessor")
+event("QUEST_TURNED_IN",prior)
+assert(pickup() and journey.nextQuest==nextq and journey.nextStatus=="pick_up","verified exact Westfall offer did not unlock after the native turn-in while completion history was cold")
+offers[1436]={};event("QUEST_POI_UPDATE")
+assert(not pickup() and journey.nextQuest~=nextq,"completion alone must not promote a recorded lead")
+assert(writes==0)
+print("PASS Redridge to Westfall #143→#144: stale or pending prerequisite blocked, exact current offer only after real turn-in")

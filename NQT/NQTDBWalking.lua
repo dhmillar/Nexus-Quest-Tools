@@ -1074,6 +1074,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget)
     local function index(x,y)return floor((32*TILE-y)/cell),floor((32*TILE-x)/cell) end
     local i,j=index(x,y);local I,J=index(X,Y)
     for _,leg in ipairs(r.legs) do
+        if not leg.pinOnly or pinTarget then
         local a,b=leg[1],leg[2]
         local member=leg[4][i*16384+j]
         local rev,first,expectedZ,midX,midY,tail
@@ -1139,6 +1140,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget)
             end
             if not push(X,Y,to) or #p<2 then return end
             return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1}
+        end
         end
     end
 end

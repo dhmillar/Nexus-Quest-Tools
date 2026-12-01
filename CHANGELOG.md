@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.656 - 2026-12-01
+
+- Use a verified 192-yard walking route instead of the 599-yard detour for a Silverpine map-pin pair. Applies in both directions for both factions; quest routing is unchanged.
+- Keep the Westfall follow-up out of Journey until its Redridge prerequisite is turned in and the follow-up has a current offer.
+- Add four verified Rank Quest targets across Natural Materials, Chen's Empty Keg, and Improved Quality. Natural Materials also gains a verified party-only loot rate; no estimates were added for the other targets.
+
 ## 1.5.655 - 2026-12-01
 
 - Keep saved Journeys moving when a full quest log blocks a pickup. Preview verified work already in the log and restore the pickup when a slot opens.

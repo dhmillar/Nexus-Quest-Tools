@@ -1994,6 +1994,86 @@ do
   print("PASS actual Rank Quest only displays missing verified incense ingredients and keeps the native quest progress")
 end
 do
+  local q,item=3128,9589
+  local old,loc,d,api,oldGroup=entries[5],GetLocale,dest[q],C_QuestLog.GetQuestObjectives,IsInGroup
+  local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","ForeverGroupedQuestDropSamples","SetQuestMobTarget"}
+  local saved,s={},{}
+  for _,f in ipairs({"ForeverQuestFacts","QuestMobData","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+  for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+  local picked
+  AT.SetQuestMobTarget=function(n)picked=n;return true end
+  GetLocale=function()return "enUS" end
+  entries[5],dest[q]={questID=q,title="Natural Materials"},1
+  C_QuestLog.GetQuestObjectives=function(id)
+    if id==q then return {{type="item",itemID=item,objectiveID=382281,numRequired=6,finished=false,text="Encrusted Minerals: 0/6"}} end
+    return api(id)
+  end
+  IsInGroup=function()return true end
+  AT.RefreshQuestHUD()
+  local row=assert(find("Natural Materials"))
+  assert(row.objectives[1].text:find("(53%)",1,true),"missing exact 71139 party sample for Encrusted Minerals")
+  local actual,older
+  for i,icon in ipairs(row.objectiveMobIcons)do
+    if icon.shown and icon.npcID==5278 then actual=i;assert(icon.displayID==2158) end
+    if icon.shown and icon.npcID==5276 then older=i end
+  end
+  assert(actual and older,"verified Sprite Darter needed alongside Sprite Dragon")
+  local hit=row.objectiveMobHits[actual]
+  hit.scripts.OnClick(hit,"LeftButton"); assert(picked=="Sprite Darter")
+  IsInGroup=function()return false end
+  AT.RefreshQuestHUD()
+  assert(not row.objectives[1].text:find("53%",1,true),"no party percent for solo")
+  for _,k in ipairs(keys)do AT[k]=saved[k] end
+  entries[5],GetLocale,dest[q],C_QuestLog.GetQuestObjectives,IsInGroup=old,loc,d,api,oldGroup
+  AT.RefreshQuestHUD()
+  print("PASS Natural Materials exact party loot observation plus both creature portraits and Sprite Darter macro")
+end
+
+do
+  local old,loc,api=entries[5],GetLocale,C_QuestLog.GetQuestObjectives
+  local keys={"GetQuestDropMobNames","GetQuestMobDisplayID","SetQuestMobTarget"}
+  local saved,s={},{}
+  for _,f in ipairs({"QuestMobData","ClassicQuestMobReferences","QuestMobs"}) do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+  for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+  local picked
+  AT.SetQuestMobTarget=function(n)picked=n;return true end
+  GetLocale=function()return "enUS" end
+  for _,f in ipairs({
+    {821,"Chen's Empty Keg",4894,381057,"Plainstrider Kidney: 0/5",{
+      [3244]={"Greater Plainstrider",178},[3245]=true,[3246]=true}},
+    {7734,"Improved Quality",18947,384157,"Rage Scar Yeti Hide: 0/10",{
+      [5297]={"Elder Rage Scar",3209},[5299]={"Ferocious Rage Scar",3208},[5296]=true}},
+  }) do
+    local q,title,item,objective,label,expected=unpack(f)
+    local oldDest=dest[q]
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)
+      if id==q then return {{type="item",itemID=item,objectiveID=objective,finished=false,text=label}} end
+      return api(id)
+    end
+    AT.RefreshQuestHUD()
+    local row=assert(find(title))
+    local seen={}
+    for i,icon in ipairs(row.objectiveMobIcons)do
+      local unit=icon.shown and expected[icon.npcID]
+      if unit then
+        seen[icon.npcID]=true
+        if type(unit)=="table" then
+          assert(icon.displayID==unit[2]);picked=nil
+          icon.scripts.OnClick(icon,"LeftButton");assert(picked==unit[1])
+        end
+      end
+    end
+    for npc in pairs(expected)do assert(seen[npc],"missing exact observed corpse target "..q..":"..npc) end
+    dest[q]=oldDest
+  end
+  for _,k in ipairs(keys)do AT[k]=saved[k] end
+  entries[5],GetLocale,C_QuestLog.GetQuestObjectives=old,loc,api
+  AT.RefreshQuestHUD()
+  print("PASS exact observed Greater Plainstrider and both Rage Scar macros preserve existing quest sources")
+end
+
+do
   local q=81790
   local old,loc,d,api,resolve=entries[5],GetLocale,dest[q],C_QuestLog.GetQuestObjectives,AT.GetQuestObjectiveVendor
   local s={}
