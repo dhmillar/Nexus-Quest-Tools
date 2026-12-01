@@ -221,9 +221,11 @@ end
 -- Exact native #1654 needs the Deadmines lumber, Shadowfang hammer,
 -- and its remaining materials before one outdoor reward can be paid.
 local multiDungeonPayout={[1654]=true}
-local function bestAreas(w,dungeons,onlyArea,excluded)
+local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap)
     local build=AT.BuildJourneyRecommendations
-    if type(build)~="function" or not w.result or not id(w.result.level) or w.result.level>=60 then return {} end
+    if type(build)~="function" or not w.result or not id(w.result.level) then return {} end
+    local capped=w.result.level>=60
+    if capped and not heldAtCap then return {} end
     local currentMap,currentPlace=location(w.result)
     local slots=questlogSlots(C_QuestLog,w.result)
     local places=w.result.places or {}
@@ -291,7 +293,9 @@ local function bestAreas(w,dungeons,onlyArea,excluded)
             and id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
             local quests,signals,sources,lead={}, {},{},0
             local function add(q)
-                if not id(q.id) or q.lowXP or excluded and excluded[q.id] then return end
+                if not id(q.id) or not capped and q.lowXP or excluded and excluded[q.id] then return end
+                if capped and not (q.held and q.status=="In log" and not q.journeyFailed
+                    and not q.journeyUnavailable and not q.journeyActiveRepeat) then return end
                 -- The recommended band limits new dungeon work, not a
                 -- verified XP payment already ready at an outdoor recipient
                 -- in this zone. Do not use an estimate or inferred non-gray
@@ -308,7 +312,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded)
                     local memberships=read(AT.ForeverDungeonsForQuest,q.id)
                     readyAboveBand=type(memberships)=="table" and #memberships==1
                 end
-                if q.fits or readyAboveBand then
+                if q.fits or readyAboveBand or capped then
                     if q.confirmed and (q.held or q.status=="Pick up") then
                         local source=bestAreaOffer(q,place,placesByID)
                         local observed=facts(q.id,{q=q,place=place},w.result,source~=nil)
@@ -320,6 +324,10 @@ local function bestAreas(w,dungeons,onlyArea,excluded)
                             local row={}
                             for k,v in pairs(q) do row[k]=v end
                             if held then row.status=observed.ready and "Turn in" or "In log" end
+                            if capped then
+                                if not held or observed.ready then return end
+                                row.exactXP,row.estimatedXP,row.potential=nil,nil,0
+                            end
                             local split=q.journeySplitDungeonProgress
                             if place.kind=="dungeon" and row.status=="In log"
                                 and (multiDungeonPayout[q.id] or read(AT.IsLevelGuideMixedDungeonQuest,q.id)==true) then
@@ -339,7 +347,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded)
                             sources[q.id]={quest=q,offerMap=source and source.map}
                             signals[q.id]={eligible=observed.eligible,offer=source~=nil,completed=observed.turnedIn, proximity=held and observed.ready and nearbyTurnIn(q,place) or nil}
                         end
-                    elseif q.status=="Recorded start" and not q.confirmed then lead=lead+1 end
+                    elseif not capped and q.status=="Recorded start" and not q.confirmed then lead=lead+1 end
                 end
             end
             -- Attribute verified local turn-ins once, without touching the
@@ -400,7 +408,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded)
                     score=plan and plan.score or 0,confirmed=#quests,rows=rows,counts=byStatus,mix=mix,leads=lead,
                     verified=plan and plan.verifiedXP or 0,estimated=plan and plan.estimatedXP or 0,
                     unknownXP=unknownXP,deferredDungeonXP=deferredDungeonXP,
-                    here=place.id==currentPlace,blocked=result and result.blocked or {},sources=sources}
+                    here=place.id==currentPlace,blocked=result and result.blocked or {},sources=sources,heldOnly=capped}
             end
         end
     end
@@ -1404,7 +1412,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- Recheck the same ranked area, quest, phase and chart on click;
         -- an in-flight log event must not turn an old hand-in into a map
         -- for a different phase. This never creates or changes a route.
-        local fresh=refreshEvidence() and bestAreas(w,dungeon,area,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped)[1]
+        local fresh=refreshEvidence() and bestAreas(w,dungeon,area,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,nextAreaPreviewSteps~=nil)[1]
         local opened
         for _,q in ipairs(fresh and fresh.rows or {}) do
             if q.id==item.id and q.action==item.action then
@@ -1418,8 +1426,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     function frame:UpdateAreaProgress()
         if not areaPicker:IsShown() then return end
-        areaProgress:SetShown(focusedArea~=nil)
-        if focusedArea then
+        areaProgress:SetShown(focusedArea~=nil and not focusedArea.heldOnly)
+        if focusedArea and not focusedArea.heldOnly then
             areaProgress:SetWidth(math.max(200,canvas:GetWidth()-58))
             areaProgress:SetText(areaProjection(focusedArea,w.result and w.result.level))
         end
@@ -1485,7 +1493,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord,nextAreaOnlyObjectives=w.result,w.journeyStrategy,dungeon,map,record,onlyObjectives
             nextAreaCandidate=nil
             local skipped=record and record.skipped
-            for _,a in ipairs(bestAreas(w,dungeon,nil,skipped)) do
+            for _,a in ipairs(bestAreas(w,dungeon,nil,skipped,true)) do
                 if a.map~=map then
                     for _,step in ipairs(a.rows) do
                         if (not skipped or not skipped[step.id]) and step.action~="turn_in" and (not onlyObjectives or step.action=="objective") and rankedMap(a,step,w.result)==a.map then
@@ -1527,19 +1535,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     planHere:ClearAllPoints();planHere:SetPoint("LEFT",browseArea,"RIGHT",6,0);planHere:Hide()
     local function updateAreas()
         local capped=w.result and id(w.result.level) and w.result.level>=60
-        if capped then areaChoice,areaPage=nil,1 end
+        local heldPreview=capped and nextAreaPreviewSteps~=nil and frame.areaMode~="topZones" and areaChoice~=nil
+        if capped and not heldPreview then areaChoice,areaPage=nil,1 end
         if nextAreaPreviewRecord and (not current or nextAreaPreviewRecord~=current.record) then
             nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
         end
         local top=frame.areaMode=="topZones"
-        local areas=bestAreas(w,not top and dungeon,nil,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped)
+        local areas=bestAreas(w,not top and dungeon,heldPreview and areaChoice or nil,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview)
         local topZones=top and AT.RankJourneyLevelingZones(areas,w.result and w.result.level)
         local selected
         if areaChoice then
             for _,a in ipairs(areas) do if a.id==areaChoice.id and a.kind==areaChoice.kind then selected=a;break end end
             -- Retain explicit remote selection even if all server offers vanish.
             selected=selected or {id=areaChoice.id,map=areaChoice.map,name=areaChoice.name,kind=areaChoice.kind,
-                lo=areaChoice.lo,hi=areaChoice.hi,rows={},blocked={}}
+                lo=areaChoice.lo,hi=areaChoice.hi,rows={},blocked={},heldOnly=heldPreview}
         end
         local canPlan
         if (nextAreaPreviewRecord or not current) and selected and selected.kind=="zone" and selected.map==location(w.result) then
@@ -1587,7 +1596,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local reason=item.blockedReason=="log_full" and " | Waiting for quest-log space"
                         or item.blockedReason=="capacity_unknown" and " | Quest-log space unknown"
                         or not item.actionable and " | Cannot verify action" or ""
-                    local xp=item.dungeonXP=="split" and " | XP requires both dungeons"
+                    local xp=selected.heldOnly and "" or item.dungeonXP=="split" and " | XP requires both dungeons"
                         or item.dungeonXP=="mixed" and " | XP requires work outside this dungeon"
                         or item.dungeonXP=="unknown" and " | Dungeon progress unverified"
                         or item.xpConfidence=="verified" and (" | %d XP"):format(item.xp)

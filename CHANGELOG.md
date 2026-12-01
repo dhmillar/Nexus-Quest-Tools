@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.707 - 2026-12-01
+
+- Keep verified held Journey objectives available when the player reaches level 60, without showing leveling forecasts.
+- Restore 18 Chen's Empty Keg objective routes and one exact Barrens return to Brewmaster Drohn.
+- Add five native source entries across the two Everstill Bridge material objectives.
+
 ## 1.5.706 - 2026-12-01
 
 - Restore 17 Hunt for Yenniku objective routes and four returns to Nimboya; correct six wrong goals.

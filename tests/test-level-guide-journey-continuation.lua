@@ -1592,3 +1592,43 @@ assert(not j.readyChoices and j.nextQuest==BANDANAS and saved()==frozen,
  "an opened slot must restore the saved pickup without a rebuild")
 assert(pin==navMarker and writes==0 and not openToMap)
 print("PASS full or unreadable capacity shows verified hand-ins; freeing a slot restores the saved pickup")
+do
+ AT.ToggleLevelGuide();AT.char={}
+ local WPL,EPL,HELD=1422,1423,6024
+ guid,map,level="Player-123-6534",WPL,59
+ maps[WPL]={name="Western Plaguelands",mapType=3}
+ maps[EPL]={name="Eastern Plaguelands",mapType=3}
+ held,nativeLog,available={real(HELD,false)},1,25
+ offers={};rewards[HELD]=2050
+ C_QuestLog.IsOnQuest=function(q)return q==HELD and #held>0 end
+ C_QuestLog.ReadyForTurnIn=function()return false end
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=HELD end
+ C_QuestLog.IsQuestTrivial=function()return false end
+ C_QuestLog.GetQuestUiMapID=function(q)if q==HELD then return EPL end end
+ C_QuestLog.GetNextWaypointForMap=function(q,m)
+  if q==HELD and m==EPL and #held>0 then return .65,.34 end
+ end
+ open();flush()
+ assert(j.previewNextArea:IsShown() and j.nextAreaCandidate.map==EPL)
+ button(j.previewNextArea)
+ local function target()
+  for _,r in ipairs(j.areaPicker.rows) do if r:IsShown() and r.item and r.item.id==HELD then return r end end
+ end
+ local before=assert(target());assert(before.map:IsShown() and before.chart==EPL)
+ level=60;event("PLAYER_LEVEL_UP")
+ local after=assert(target(),"level cap hid Hameya's Plea while its held remote objective remained verifiable")
+ assert(after.map:IsShown() and after.chart==EPL
+    and not after.detail:GetText():find("XP",1,true)
+    and not j.areaPicker.planHere:IsShown() and not AT.char.levelGuideBatchPilotRecords)
+ button(after.map)
+ assert(openToMap==EPL and pin==navMarker and writes==0)
+ openToMap=nil
+ for _,r in ipairs(frames) do if r.parent==j.areaPicker and r.caption and r.caption:GetText()=="All areas" then button(r);break end end
+ assert(not target() and not j.areaPicker.areaProgress:IsShown())
+ j:ShowJourney()
+ assert(j.previewNextArea:IsShown() and j.nextAreaCandidate.map==EPL and not j.start:IsShown())
+ button(j.previewNextArea);assert(target())
+ held={};event("QUEST_REMOVED",HELD)
+ assert(not target() and pin==navMarker and writes==0 and not AT.char.levelGuideBatchPilotRecords)
+ print("PASS capped Journey retains only exact held remote work, rankings remain capped, no route or write")
+end
