@@ -125,9 +125,9 @@ for _,o in ipairs({{45,5,24},{-45,5,26},{5,-45,26},{-35,30,26},{-758,-590.8,42,t
   if mode==7 then objective.itemID=nil;objective.objectiveID=nil end
   update()
   local a,b=painted(); local p=AT.snapshot and AT.snapshot.path
-  if not o[4] and (mode==1 or mode==2 and not before) then
+  if (not o[4] and (mode==1 or mode==2 and not before)) or (o[4] and (mode==1 or mode==2) and not before) then
    assert(AT.worldStatus=="routed" and p and not p.nearbyApproach and p.yards>0 and a>0 and b>0,"mode:"..mode.." "..o[1]..","..o[2].." "..tostring(AT.worldStatus))
-   if mode==2 then
+   if o[4] then assert(p.yards>1420 and p.yards<1435 and #p.waypoints>50,"full physical itinerary");corridor=corridor+1 end; if mode==2 then
     local target=AT.snapshot.selected
     assert(target.map==2548 and target.x==.5119 and target.y==.5717,"incorrect crate site")
     count=count+1
@@ -144,5 +144,17 @@ for _,o in ipairs({{45,5,24},{-45,5,26},{5,-45,26},{-35,30,26},{-758,-590.8,42,t
   end
  end
 end
-assert(count==(before and 0 or 4) and corridor==2)
-print("PASS Foreman's Plight local exact crate routes="..count.." and original giver-to-crate gap preserved")
+assert(count==(before and 0 or 5) and corridor==2)
+print("PASS Foreman's Plight local exact crate routes="..count.." and original giver-to-crate corridor")
+
+-- Pickup, objective and turn-in use the selected game's quest state, not
+-- hardcoded walking-target callbacks. No native POI available in this replay.
+AT.CancelQuestWalking();t=t+40;native=false;instance=false;side="Alliance";ready=true;onQuest=true
+x,y,z=-8315.2,-4374.3,25.6828
+objective={type="item",itemID=271620,objectiveID=471697,numRequired=1,finished=true}
+local qid,g=AT.GetFocusedQuestRouteTargets(m)
+for i,v in ipairs(g or {}) do print("turnin-choice",i,v.map,v.x,v.y)end
+update()
+local a,b=painted();local pp=AT.snapshot and AT.snapshot.path
+print("standalone turnin",AT.worldStatus,pp and pp.yards,a,b)
+assert(AT.worldStatus=="routed" and pp and pp.yards>1415 and pp.yards<1430 and a>0 and b>0 and AT.snapshot.selected.x==.6333 and AT.snapshot.selected.y==.8069,"real turn-in destination not rendered")

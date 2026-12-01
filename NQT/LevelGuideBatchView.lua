@@ -156,6 +156,7 @@ local function gather(w,map,placeID,dungeons,within)
     return byID,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified
 end
 local function facts(q,candidate,result,offered)
+    if result and result.hiddenQuestIDs and result.hiddenQuestIDs[q] then return {eligible=false} end
     local Q=C_QuestLog
     local shown=candidate and candidate.q
     local place=candidate and candidate.place
@@ -1554,7 +1555,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             transfer,ambiguous=availableHandoff(by,map,current,newWork)
         end
         local readyChoices,readyPreview
-        if count==0 and not newWork and ambiguous then
+        local finishedHistory=count>0 and (quantities.turned_in or 0)>0
+            and (quantities.turned_in or 0)+(quantities.skipped or 0)==count
+        if (count==0 or finishedHistory) and not newWork and ambiguous then
             readyChoices={}
             for _,item in ipairs(ambiguous) do
                 local choice={quest=item.quest,map=item.map,from=item.from,actor=item.actor,area=item.area,

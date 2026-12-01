@@ -1137,6 +1137,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local maxEntries=safe(Q and Q.GetNumQuestLogEntries)
     if not number(maxEntries) then maxEntries=safe(_G.GetNumQuestLogEntries) end
     local accepted=characterAcceptances()
+    local hiddenQuestIDs={}
     local listedQuestIDs,listedQuestCount={},0
     if positive(maxEntries) then
         for i=1,min(512,maxEntries) do
@@ -1146,6 +1147,9 @@ function AT.BuildLevelGuide(playerLevel,size)
             if positive(q) and q==floor(q) and plain(v.isHeader)
                 and field(v,"isHeader")~=true and not listedQuestIDs[q] then
                 listedQuestIDs[q],listedQuestCount=true,listedQuestCount+1
+            end
+            if positive(q) and field(v,"isHeader")~=true and field(v,"isHidden")==true then
+                hiddenQuestIDs[q]=true
             end
             if positive(q) and field(v,"isHidden")~=true and field(v,"isHeader")~=true then
                 held[q]=held[q] or {title=field(v,"title"),level=field(v,"level")}
@@ -1305,6 +1309,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     end
     local tags=Enum and Enum.QuestTag
     local dungeonCensus={}
+    for q in pairs(hiddenQuestIDs) do candidates[q]=nil end
     for q in pairs(candidates) do
         local d,h=data[q],held[q]
         if not d and h and safe(Q and Q.IsOnQuest,q)==true then
@@ -1751,7 +1756,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
-        retiredPending=retired,woolPair=woolPair,woolTier=woolTier,capturedPOIs=capturedPOIs,
+        retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,capturedPOIs=capturedPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity}
 end
 
@@ -2304,11 +2309,17 @@ local function logIdentity(q,inspectRow)
     if held and not inspectRow then return true end
     local i=safe(Q and Q.GetLogIndexForQuestID,q)
     local row=positive(i) and safe(Q and Q.GetInfo,i)
-    if field(row,"questID")==q and field(row,"isHeader")~=true and field(row,"isHidden")~=true then return true,row end
+    if field(row,"questID")==q and field(row,"isHeader")~=true then
+        if field(row,"isHidden")==true then return not inspectRow and held or false end
+        return true,row
+    end
     local entries=safe(Q and Q.GetNumQuestLogEntries)
     for n=1,positive(entries) and min(512,entries) or 0 do
         local r=safe(Q and Q.GetInfo,n)
-        if field(r,"questID")==q and field(r,"isHeader")~=true and field(r,"isHidden")~=true then return true,r end
+        if field(r,"questID")==q and field(r,"isHeader")~=true then
+            if field(r,"isHidden")==true then return not inspectRow and held or false end
+            return true,r
+        end
     end
     return held
 end
@@ -2320,7 +2331,8 @@ local function heldTrackState(q,allowAuto)
     return journeyNavigation(q,allowAuto)
 end
 local function trackHeld(q,allowAuto)
-    if type(q)=="table" and positive(q.id) and safe(Q and Q.IsFailed,q.id)==true then return false,"unavailable" end
+    if type(q)=="table" and positive(q.id) and (safe(Q and Q.IsFailed,q.id)==true
+        or not logIdentity(q.id,true)) then return false,"unavailable" end
     local state=heldTrackState(q,allowAuto)
     if state=="active" then return true,"active" end
     if state~="available" then return false,state end

@@ -397,6 +397,24 @@ local scriptedCreditSets={
     [98067]={{476834,270418,"Cenarion Hold depths entrance"},{476835,270419,"Darnassus Bank"},{476836,270420,"Craftsman's Terrace Inn"},{476837,270421,"City Gate"}},
     [95316]={{472684,263806,"Vessel Workstation disrupted"},{472685,263808,"Disease Workstation disrupted"},{472686,263807,"Alchemy Workstation disrupted"},{472687,264352,"Slime Workstation disrupted"}},
     [95925]={{471744,263458,"Pillar of Assimilation"},{471746,263277,"The Achromatic Crystal"},{471870,263461,"The Western Gates"},{471871,263460,"The Regrowth Vestibule"},{471872,263462,"The Unearthed Stone Watcher"}},
+    -- Exact 71139 passive counters. Mixed quests keep their separate native
+    -- kill/item counters, including the boss objective in both Alcaz variants.
+    [81885]={{448972,221838,"Complete the Ritual"}},
+    [84414]={{452570,229037,"Send Orthas' Spirit On His Way"}},
+    [89053]={{459589,239831,"See what Saria has to show you"}},
+    [92015]={{463938,249845,"Skunks repelled"}},
+    [92328]={{464410,251340,"Battery cables connected"},{475063,267917,"Left and right gears adjusted"}},
+    [92528]={{464975,252078,"Learn about the cultists' plans"}},
+    [92643]={{466639,255013,"Find the secluded house in Shen'dar Highlands"}},
+    [92840]={{465667,253306,"Gather Data on Elemental Currents"}},
+    [93404]={{466929,255638,"Woodwyrd extinguished"}},
+    [95262]={{470213,264861,"Learn what became of Varian Wrynn"}},
+    [95454]={{472990,264861,"Read the note on the ground"}},
+    [96018]={{471842,263435,"Western pylon repaired"},{471843,263436,"Eastern pylon repaired"}},
+    [97222]={{475500,268571,"Gatehouse Shipment delivered"}},
+    [97292]={{475750,272513,"Hissing Serum administered"}},
+    [98059]={{476843,270424,"Sealed Company Request delivered to Hillsbrad council"}},
+    [98071]={{476846,270426,"Fallrook Varietal delivered to Dun Garok"}},
 }
 local scriptedCreditFields={"objectiveID","objectiveId","npcID","creatureID","monsterID","objectId","objectID"}
 local function matchScriptedCreditSet(choices,objective,label)
@@ -498,6 +516,7 @@ local function reportNPC(qid,objective,label)
         end
     end
 end
+local windHollowCombatCaption="wind hollow freed"
 function AT.GetQuestObjectiveNPC(qid,objective,label)
     if AT.IsScriptedQuestObjective(qid,objective,label) then return end
     local locale=GetLocale and GetLocale()
@@ -509,6 +528,8 @@ function AT.GetQuestObjectiveNPC(qid,objective,label)
     local line=cleanObjective(label)
     if not line or line=="" then return end
     line=line:gsub("[%.!]+$","")
+    -- This exact caption says "freed", but the native quest requires a kill.
+    if qid==93172 and line==windHollowCombatCaption then return end
     -- The client often gives only a role or story phrase (e.g. “the
     -- Innkeeper”) rather than the creature's exact target name.
     local facts=AT.NQTDB and AT.NQTDB.ExactInteractionObjectives
@@ -593,6 +614,8 @@ local combatSources={
 }
 -- These nonstandard combat counters keep their real objective text instead of using a slain label.
 local combatBranches={
+    -- 71139 instructions and combat observations both confirm this is a hostile kill.
+    [93172]={[windHollowCombatCaption]={466278,251676,windHollowCombatCaption,{251676}}},
     -- Katerina is the fight required to reach Folkar; the commander is not a hostile target.
     -- https://www.method.gg/wow-forever/full-quest-guide-for-alcaz-prison-in-wow-forever-how-to-get-complete-all-quests
     [95309]={["find commander folkar"]={472860,257016,"find commander folkar",{257016}}},
@@ -626,6 +649,14 @@ function AT.GetQuestCombatSources(qid,objective,label)
     line=line and line:gsub("[%.!]+$","")
     local r=combatSources[qid] or combatBranches[qid] and combatBranches[qid][line]
     if not r or line~=r[3] then return end
+    -- This exact observed counter uses its native object field as the
+    -- creature identity. Older branches retain their original checks.
+    if qid==93172 then
+        for _,k in ipairs({"objectId","objectID"}) do
+            local v=objective[k]
+            if not public(v,"nil") and (not pos(v) or v~=r[2]) then return end
+        end
+    end
     for _,k in ipairs({"objectiveID","objectiveId","npcID","creatureID","monsterID"}) do
         local v=objective[k]
         local want=(k=="objectiveID" or k=="objectiveId") and r[1] or r[2]

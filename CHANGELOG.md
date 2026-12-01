@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.643 - 2026-12-01
+
+- Foreman's Plight gains walking routes to the crate and back to the ready turn-in. The tested pickup leg is 1,427 yards rather than 5,436, and both maps draw it from the player.
+- Journey pauses hidden quests until they are visible and still lists verified ready turn-in choices after a saved journey finishes.
+- The guide correctly classifies 18 more scripted actions across 16 quests. Rank Quest removes the false Siegecraft target and its Wind Hollow portrait now sets the correct combat macro.
+
 ## 1.5.642 - 2026-12-01
 
 - Journey re-checks a cached ready quest against the current log, so a spent item does not keep a stale turn-in recommendation.

@@ -373,3 +373,12 @@ C_QuestLog.ReadyForTurnIn=function(q) if q==HELD then return 0 end end
 event("QUEST_LOG_UPDATE")
 assert(row(HELD).info.status=="objectives","numeric negative log state must retire stale cached readiness")
 noWrites()
+-- The native hidden bit is authoritative even while the HUD model lags.
+held[1]=entry(HELD,1);held[1].isHidden=true
+event("QUEST_LOG_UPDATE")
+assert(not row(HELD) or row(HELD).info.status=="unavailable" or row(HELD).info.status=="ineligible",
+ "a hidden native quest leaked back into Journey as active work via the cached HUD")
+assert(f.nextQuest~=HELD,"a hidden quest must not be the active recommendation")
+held[1].isHidden=false;event("QUEST_LOG_UPDATE")
+assert(row(HELD).info.status=="turn_in","a visible quest must return to its real phase")
+noWrites()

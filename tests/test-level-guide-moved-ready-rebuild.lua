@@ -879,6 +879,25 @@ assert(not f.readyChoices and f.nextQuest==LOCALWORK and openToMap==nil and f.re
 assert(pin==outdoorPin and nativeWrites==0 and waypointWrites==0 and plan()==nil)
 print("PASS ambiguous verified turn-in choices, passive chart, stale-click protection, and untouched navigation")
 
+-- Retain the finished Journey as history while giving real remote choices.
+AT.ToggleLevelGuide();AT.char={}
+guid,map,level="Player-123-6431",1446,48
+retired={[OLD]=true}
+held={rowInfo(REMOTE,1),rowInfo(LOCALWORK,1)}
+local finished=assert(AT.GuidedBatchModel.Create(guid,"journey-finished",1446,{OLD},false,"balanced"))
+AT.char.levelGuideBatchPilotRecords={[guid]=assert(AT.GuidedBatchModel.Save(finished))}
+open();flush();click(f.resume)
+assert(f.readyChoices and #f.readyChoices==2 and not f.nextQuest,
+ "finished saved Journey swallowed multiple verified hand-ins")
+local kept=plan()
+click(assert(row(REMOTE)).inspect)
+assert(f.readyPreview and f.readyPreview.quest.id==REMOTE and plan()==kept)
+level=49;event("PLAYER_LEVEL_UP")
+assert(f.readyChoices and #f.readyChoices==2 and f.readyPreview.quest.id==REMOTE and plan()==kept)
+map=1425;event("ZONE_CHANGED_NEW_AREA")
+assert(f.nextQuest==LOCALWORK and not f.readyPreview and plan()==kept)
+assert(pin==outdoorPin and nativeWrites==0 and waypointWrites==0)
+
 -- Exact partial item progress can arrive between acceptance and a readable
 -- quest-log row. The item getter is narrower than relying on title or bag count.
 AT.ToggleLevelGuide();AT.char={}

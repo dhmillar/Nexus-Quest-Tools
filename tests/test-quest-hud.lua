@@ -1591,6 +1591,62 @@ do
 end
 
 do
+    local q=93172
+    local old,oldDest,oldLocale,orig=entries[5],dest[q],GetLocale,C_QuestLog.GetQuestObjectives
+    local oldKill,oldCombat,oldNPC,oldDisplay,oldTarget=AT.GetQuestKillMobName,AT.GetQuestCombatSources,
+        AT.GetQuestObjectiveNPC,AT.GetQuestMobDisplayID,AT.SetQuestMobTarget
+    local data={char={}}
+    for _,f in ipairs({"LevelGuideData","QuestMobData","NQTDB","QuestMobs","LevelGuide"})do
+        assert(loadfile("NQT/"..f..".lua"))("NQT",data)
+    end
+    AT.GetQuestKillMobName,AT.GetQuestCombatSources,AT.GetQuestObjectiveNPC,AT.GetQuestMobDisplayID=
+        data.GetQuestKillMobName,data.GetQuestCombatSources,data.GetQuestObjectiveNPC,data.GetQuestMobDisplayID
+    local chosen
+    AT.SetQuestMobTarget=function(name)chosen=name;return true end
+    GetLocale=function()return "enUS" end
+    dest[q]=1;entries[5]={questID=q,title="Free the Hollows"}
+    local objective={type="monster",objectiveID=466278,objectId=251676,text="Wind Hollow freed: 3/10",finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {objective} end;return orig(id) end
+    AT.RefreshQuestHUD()
+    local row=assert(find("Free the Hollows"))
+    local icon=row.objectiveMobIcons[1]
+    assert(icon and icon.shown and icon.npcID==251676 and icon.mobName=="Wind Hollow" and icon.displayID==137164,
+        "Rank Quest failed to expose verified Wind Hollow on the native freed caption")
+    icon.scripts.OnClick(icon,"LeftButton")
+    assert(chosen=="Wind Hollow","macro selection should use actual actor, not the caption")
+    local guide,active=data.GetLevelGuideObjectiveRows(q)
+    assert(active and guide[1].text==objective.text and guide[1].kind=="kill" and guide[1].npc==251676 and guide[1].display==137164)
+
+    assert(data.GetQuestCombatSources(q,{type="monster"},"0/10 Wind Hollow freed"))
+    assert(data.GetQuestCombatSources(q,{type="monster",objectiveId=466278,objectID=251676},"Wind Hollow freed."))
+    assert(not data.GetQuestCombatSources(94898,objective,objective.text))
+    assert(not data.GetQuestCombatSources(q,{type="item",objectId=251676},objective.text))
+    assert(not data.GetQuestCombatSources(q,{type="monster",objectiveID=466279,objectId=251676},objective.text))
+    assert(not data.GetQuestCombatSources(q,{type="monster",npcID=251676,objectID=251677},objective.text))
+    -- Unrelated exact branches keep their old public contract: arbitrary
+    -- object fields do not override their separately verified creature IDs.
+    local caveNames,caveIds=data.GetQuestCombatSources(95262,{type="monster",objectiveID=470212,npcID=255702,
+        objectId=264861,objectID=264861},"Explore Alcaz Prison: 0/1")
+    assert(caveNames and caveNames[1]=="Blazeroar" and caveIds.Blazeroar==255702)
+    assert(not data.GetQuestCombatSources(q,{type="monster",npcID=251676},"Other spirits freed: 3/10"))
+    GetLocale=function()return "frFR" end
+    assert(not data.GetQuestCombatSources(q,objective,objective.text))
+    GetLocale=function()return "enUS" end
+    objective.objectId=251677
+    AT.RefreshQuestHUD()
+    assert(not icon.shown and not row.objectiveMobHits[1].shown,"wrong entity hides stale macro")
+    objective.objectId=251676;objective.finished=true;objective.text="Wind Hollow freed: 10/10"
+    AT.RefreshQuestHUD()
+    assert(not row.objectiveMobHits[1].shown,"finished counter must not create an active hitbox")
+    assert(row.objectives[1].text:find(objective.text,1,true))
+    entries[5],dest[q],GetLocale,C_QuestLog.GetQuestObjectives=old,oldDest,oldLocale,orig
+    AT.GetQuestKillMobName,AT.GetQuestCombatSources,AT.GetQuestObjectiveNPC,AT.GetQuestMobDisplayID,AT.SetQuestMobTarget=
+        oldKill,oldCombat,oldNPC,oldDisplay,oldTarget
+    AT.RefreshQuestHUD()
+    print("PASS actual Rank Quest Free the Hollows click and live Guide exact Wind Hollow, conflicting IDs/completed/localized controls")
+end
+
+do
   local old,oldLocale,oldTarget,oldCombat=entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestCombatSources
   local orig=C_QuestLog.GetQuestObjectives
   local oldDisplay=AT.GetQuestMobDisplayID
@@ -1629,6 +1685,35 @@ do
   C_QuestLog.GetQuestObjectives=orig
   AT.RefreshQuestHUD()
   print("PASS both Alcaz Prison story branches resolve Blazeroar's combat and keep note separate")
+end
+
+do
+    local q=92328
+    local old,oldDest,oldLocale,orig,oldKill,oldCombat,oldNPC,oldDisplay=entries[5],dest[q],GetLocale,
+        C_QuestLog.GetQuestObjectives,AT.GetQuestKillMobName,AT.GetQuestCombatSources,AT.GetQuestObjectiveNPC,AT.GetQuestMobDisplayID
+    local data={}
+    for _,f in ipairs({"LevelGuideData","QuestMobData","NQTDB","QuestMobs"})do
+        assert(loadfile("NQT/"..f..".lua"))("NQT",data)
+    end
+    AT.GetQuestKillMobName,AT.GetQuestCombatSources,AT.GetQuestObjectiveNPC,AT.GetQuestMobDisplayID=
+        data.GetQuestKillMobName,data.GetQuestCombatSources,data.GetQuestObjectiveNPC,data.GetQuestMobDisplayID
+    GetLocale=function()return "enUS" end
+    dest[q]=1;entries[5]={questID=q,title="Siegecraft"}
+    local charge={type="monster",objectiveID=464410,npcID=251340,text="Battery cables connected: 0/1",finished=false}
+    local gears={type="monster",objectiveID=475063,npcID=267917,text="Left and right gears adjusted: 0/1",finished=false}
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {charge,gears} end;return orig(id) end
+    for n=0,1 do
+        charge.finished=n==1;charge.text="Battery cables connected: "..n.."/1"
+        AT.RefreshQuestHUD()
+        local row=assert(find("Siegecraft"))
+        assert(row.objectives[1].text:find(charge.text,1,true) and row.objectives[2].text:find(gears.text,1,true))
+        for _,hit in ipairs(row.objectiveMobHits)do assert(not hit.shown,"Siegecraft offered a false Stalker macro button") end
+        for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown,"Siegecraft offered a false portrait") end
+    end
+    entries[5],dest[q],GetLocale,C_QuestLog.GetQuestObjectives=old,oldDest,oldLocale,orig
+    AT.GetQuestKillMobName,AT.GetQuestCombatSources,AT.GetQuestObjectiveNPC,AT.GetQuestMobDisplayID=oldKill,oldCombat,oldNPC,oldDisplay
+    AT.RefreshQuestHUD()
+    print("PASS Rank Quest Siegecraft never offers a Stalker macro; keeps native unfinished and finished captions")
 end
 
 do

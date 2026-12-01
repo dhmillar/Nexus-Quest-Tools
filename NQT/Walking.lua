@@ -283,7 +283,7 @@ local function sameFailedStart(failure,from,key)
     return dx*dx+dy*dy<=24^2
 end
 
-local function apiForWalking(from, quest, snapshot, key)
+local function apiForWalking(from, quest, snapshot, key, targets)
     local now=time()
     local lastFailure
     local function checked(api, road)
@@ -298,7 +298,7 @@ local function apiForWalking(from, quest, snapshot, key)
         local ok, nav = pcall(api.NavVersion)
         if ok and type(nav) == "string" and nav ~= "" then return api, nav, road end
     end
-    local api,nav,road=checked(AT.GetBundledWalkingAPI and AT.GetBundledWalkingAPI(from,snapshot),false)
+    local api,nav,road=checked(AT.GetBundledWalkingAPI and AT.GetBundledWalkingAPI(from,snapshot,targets and #targets==1 and targets[1] or nil),false)
     if api then return api,nav,road end
     api,nav,road=checked(AT.GetRoadWalkingAPI and AT.GetRoadWalkingAPI(from),true)
     return api,nav,road,lastFailure
@@ -338,7 +338,7 @@ end
 
 local function valid(job)
     if state ~= job or not active(job.quest) or isTurnIn(job.quest)~=job.turnIn or travelSuspension() then return false end
-    local api, nav = apiForWalking(job.from, job.quest,true,job.key)
+    local api, nav = apiForWalking(job.from, job.quest,true,job.key,job.targets)
     if api ~= job.api or nav ~= job.nav then return false end
     if C_Map and C_Map.GetBestMapForUnit then
         local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
@@ -700,7 +700,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         and #cache.points>0 and (saved.key==cache.key or includesTarget(cache,saved.target)) then
         return saved.path,saved.target,"routed"
     end
-    local api, nav, road, why = apiForWalking(from, quest,nil,cache.key)
+    local api, nav, road, why = apiForWalking(from, quest,nil,cache.key,cache.points)
     if not api then
         local carried,target,status=carryCenterline(quest,from,width,height)
         if carried then return carried,target,status end

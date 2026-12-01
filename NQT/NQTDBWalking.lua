@@ -1058,7 +1058,69 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
     end,false,goals,onWork,nil,verifiedContours,visitCap)
     return function() stopped=true;cancel() end
 end
+-- Exact, collision-sampled native leg. Endpoints must remain in their surveyed
+-- subcells; never snap a nearby 2D pin, or guess a floor from a different build.
+local function surveyedLeg(from,to,checkOnly)
+    local r=from and to and from.map==to.map and AT.NQTDB and AT.NQTDB.NativeSurveyLegs and AT.NQTDB.NativeSurveyLegs[from.map]
+    if not r or playerSide()~=r.side then return end
+    local _,build=call(GetBuildInfo)
+    if (issecretvalue and issecretvalue(build)) or build~=r.build then return end
+    local indoors,instance=call(IsIndoors),call(IsInInstance)
+    if (issecretvalue and (issecretvalue(indoors) or issecretvalue(instance))) or indoors~=false or instance~=false then return end
+    local w,x,y=project(from);local W,X,Y=project(to)
+    if w~=r.world or W~=w or not finite(x) or not finite(X) then return end
+    local cell=TILE/256
+    local function index(x,y)return floor((32*TILE-y)/cell),floor((32*TILE-x)/cell) end
+    local i,j=index(x,y);local I,J=index(X,Y)
+    for _,leg in ipairs(r.legs) do
+        local a,b=leg[1],leg[2]
+        local member=leg[4][i*16384+j]
+        local rev,first,expectedZ,midX,midY
+        for n=1,2 do
+            local reverse=n==2;local src,dst=reverse and b or a, reverse and a or b
+            if I==dst[1] and J==dst[2] and (X-dst[4])^2+(Y-dst[5])^2<=.2^2 then
+                if i==src[1] and j==src[2] and (x-src[4])^2+(y-src[5])^2<=.2^2 then
+                    rev,first,expectedZ=reverse,reverse and #leg[3] or 1,src[3]
+                elseif member then
+                    local cx,cy=32*TILE-(j+.5)*cell,32*TILE-(i+.5)*cell
+                    if (x-cx)^2+(y-cy)^2<=.8^2 then
+                        rev,first,expectedZ,midX,midY=reverse,reverse and member[1] or member[2],member[3],cx,cy
+                    end
+                end
+                if rev~=nil then break end
+            end
+        end
+        if rev~=nil then
+            local px,py,z,world=call(UnitPosition,"player")
+            if not(finite(px) and finite(py) and finite(z) and finite(world) and world==w and (px-x)^2+(py-y)^2<.02^2 and abs(z-expectedZ)<=2) then return end
+            local D=data(from);local h=factionHazards(w)
+            if not D or D.navigationBuild~=tonumber(build) or not h then return end
+            if checkOnly then return true end
+            local p,c,d={from},{0},0
+            local function push(X,Y,v)
+                if intersects(h.rows,x,y,X,Y) then return false end
+                local dl=sqrt((X-x)^2+(Y-y)^2)
+                if dl>.00001 then
+                    local projected=v or projectOut(w,X,Y,from.map)
+                    if not projected then return false end
+                    d=d+dl;p[#p+1]=projected;c[#p]=d
+                end
+                x,y=X,Y;return true
+            end
+            if midX and not push(midX,midY) then return end
+            for k=first,rev and 1 or #leg[3],rev and -1 or 1 do
+                local v=leg[3][k]
+                if not push(v[1],v[2]) then return end
+            end
+            if not push(X,Y,to) or #p<2 then return end
+            return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1}
+        end
+    end
+end
+
+
 function api.WalkPath(_,from,to,callback,onWork)
+    local leg=surveyedLeg(from,to);if leg then callback(leg);return function()end end
     local D,sx,sy,witness=startCell(from)
     local tx,ty=transform(D,to,false)
     if not(sx and tx) then return nil,"offmesh" end
@@ -1368,6 +1430,7 @@ local function nativePinContour(D,sx,sy,tx,ty,from,to,chart,row,reverse,onEndcap
 end
 
 function api.WalkPinnedPath(owner,from,to,callback,onWork)
+    local leg=surveyedLeg(from,to);if leg then callback(leg);return function()end end
     local D=data(from)
     local db=AT.NQTDB and AT.NQTDB.MapPinDryLinks
     local domain=D and db and db[D.world]
@@ -1858,11 +1921,12 @@ local function eligible(origin)
         or call(IsFlying)==true or call(UnitOnTaxi,"player")==true then return end
     return D
 end
-function AT.GetBundledWalkingAPI(origin,snapshot)
+function AT.GetBundledWalkingAPI(origin,snapshot,goal)
     local D=eligible(origin)
     -- Layered targets remain invalid. An exact measured origin may use
     -- its dedicated connector only while the current floor is proved.
     if D and transform(D,origin,not snapshot,true) then return api end
+    if D and goal and surveyedLeg(origin,goal,true) then return api end
     if D and snapshot then
         local _,_,witness=q1Origin(D,origin,true,true)
         if witness and witness[8]=="measured-floor" then return api end
