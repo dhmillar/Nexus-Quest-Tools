@@ -417,3 +417,34 @@ do
  C_Map.GetMapInfo=nativeInfo
  print("PASS Best Areas checks a native chart transition before ranking and keeps same-zone opens read-only")
 end
+-- A stationary player can hit level cap before the queued level event. An
+-- immediately opened Best Areas must not keep a leveling recommendation.
+do
+ AT.ToggleLevelGuide();AT.char={}
+ map,level,held,offers=1423,58,{row(6024)},{}
+ rewards={[6024]=2050}
+ C_QuestLog.IsQuestTrivial=function()return false end
+ C_QuestLog.ReadyForTurnIn=function()return false end
+ AT.ToggleLevelGuide();click(w.batchTab);click(f.bestAreas)
+ assert(w.result.level==58 and assert(area("zone:1423")).item.verified==2050)
+ f:ShowJourney()
+ level,rewards[6024]=59,2125 -- distinct simulated native payout at the next level
+ click(f.bestAreas)
+ assert(w.result.level==59 and assert(area("zone:1423")).item.verified==2125,
+  "Best Areas retained the previous level's verified reward");
+ local scans=rewardReads
+ f:ShowJourney();click(f.bestAreas)
+ assert(rewardReads==scans,"same-level Best Areas must not keep recensus scanning")
+ f:ShowJourney();level=nil
+ click(f.bestAreas)
+ assert(w.result.level==59 and rewardReads==scans,"unreadable UnitLevel cannot replace known guide evidence")
+ f:ShowJourney();level=60
+ click(f.bestAreas)
+ assert(w.result.level==60 and p.hint:GetText():find("Level cap",1,true)
+   and not area("zone:1423") and not p.areaProgress:IsShown(),
+  "Best Areas advertises a departed level's XP after live level cap in the same chart")
+ f:ShowJourney()
+ assert(f.nextQuest==6024 and f.nextStatus=="objectives","XP cap must preserve an already-held current objective in Journey")
+ print("PASS Best Areas follows current live level and cap, does not rescan same/unreadable levels, held Journey unaffected")
+ assert(writes==0 and C_Map.GetUserWaypoint()==pin and not AT.char.levelGuideBatchPilotRecords)
+end

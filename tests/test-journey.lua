@@ -137,7 +137,7 @@ AT.GetReadyQuestTurnInPoint=function(q,m)if q==3 then return m,.6,.7 end end
 local focus=AT.FocusQuestFromWorldMap
 AT.FocusQuestFromWorldMap=function(q)focuses=focuses+1;return focus(q)end
 local HERE,REMOTE="zone:1436","zone:1431"
-local fixture={level=20,currentMap=1436,currentPlaceID=HERE,places={{name="Westfall",id=HERE,map=1436,kind="zone",total=3,quests={}}}}
+local fixture={level=UnitLevel("player"),currentMap=1436,currentPlaceID=HERE,places={{name="Westfall",id=HERE,map=1436,kind="zone",total=3,quests={}}}}
 local pickup={id=1,name="A local pickup",status="Pick up",fits=true,confirmed=true,kind="other",journeyOffers={[HERE]="map_offer"},
    giver={map=1436,x=.45,y=.52,npc=true,entity=25,name="Verifier"}}
 local obj={id=2,name="Do task now",status="In log",held=true,fits=true,confirmed=true,kind="kill"}

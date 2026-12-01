@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.764 - 2026-12-01
+
+- Refresh Best Areas when you level up before the game delivers its level event.
+- Restore six verified Horde walking directions for Vrang's Game.
+- Add two verified clickable sources for Stolen Life.
+
 ## 1.5.763 - 2026-12-01
 
 - Recognize the verified quest giver by native creature ID in localized clients.

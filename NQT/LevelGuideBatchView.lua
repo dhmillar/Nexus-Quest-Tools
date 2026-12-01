@@ -1387,8 +1387,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- Reuse the snapshot for ordinary browsing. Refresh once when the
         -- exact live row becomes ready or invalidates a prior hand-in.
         local moved=w.HasJourneyLocationChanged and w:HasJourneyLocationChanged()
-        if (moved or readyEvidenceChanged()) and not refreshEvidence() then
-            notice="The quest log is updating. Try Best areas again."
+        local liveLevel=read(UnitLevel,"player")
+        local leveled=id(liveLevel) and liveLevel<=60 and w.result and liveLevel~=w.result.level
+        if (moved or leveled or readyEvidenceChanged()) and not refreshEvidence() then
+            notice="The quest or character information is updating. Try Best areas again."
             frame:Update()
             return
         end
