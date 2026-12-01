@@ -1060,7 +1060,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
 end
 -- Exact, collision-sampled native leg. Endpoints must remain in their surveyed
 -- subcells; never snap a nearby 2D pin, or guess a floor from a different build.
-local function surveyedLeg(from,to,checkOnly,pinTarget)
+local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
     local r=from and to and AT.NQTDB and AT.NQTDB.NativeSurveyLegs and AT.NQTDB.NativeSurveyLegs[from.map]
     if from and to and playerSide()==2 and AT.NQTDB and AT.NQTDB.HordeNativeSurveyLegs then r=AT.NQTDB.HordeNativeSurveyLegs[from.map] or r end
     if not r or playerSide()~=r.side then return end
@@ -1074,7 +1074,8 @@ local function surveyedLeg(from,to,checkOnly,pinTarget)
     local function index(x,y)return floor((32*TILE-y)/cell),floor((32*TILE-x)/cell) end
     local i,j=index(x,y);local I,J=index(X,Y)
     for _,leg in ipairs(r.legs) do
-        if (not leg.pinOnly or pinTarget) and (not leg.questOnly or not pinTarget) then
+        if (not leg.pinOnly or pinTarget) and (not leg.questOnly or not pinTarget)
+            and (not objectiveAlternative or not leg.returnQuest) then
         local a,b=leg[1],leg[2]
         local member=leg[4][i*16384+j]
         local rev,first,expectedZ,midX,midY,tail
@@ -1969,6 +1970,42 @@ function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget)
         if witness and witness[8]=="measured-floor" then return api end
     end
 end
+-- A rejected coarse origin can still have a small set of independently
+-- witnessed walks. Compare only these exact targets, never unsigned joins.
+function AT.GetBundledSignedObjectiveAlternative(origin,targets)
+    if #targets<2 or #targets>4 then return end
+    local _,build=call(GetBuildInfo)
+    if (issecretvalue and issecretvalue(build)) or build~="71139" or not eligible(origin) then return end
+    local _,_,z=call(UnitPosition,"player")
+    if not finite(z) then return end
+    local best,index
+    for i,target in ipairs(targets) do
+        if target.map==origin.map then
+            local path=surveyedLeg(origin,target,false,false,true)
+            if path and (not best or path.yards<best.yards) then best,index=path,i end
+        end
+    end
+    if best then
+        best.targetIndex=index
+        best.signedAlternative={side=playerSide(),map=origin.map,x=origin.x,y=origin.y,z=z}
+        return best,targets[index]
+    end
+end
+
+function AT.IsBundledSignedObjectiveAlternativeCurrent(path,from)
+    local witness=path.signedAlternative
+    local _,build=call(GetBuildInfo)
+    local indoors,instance=call(IsIndoors),call(IsInInstance)
+    if (issecretvalue and (issecretvalue(build) or issecretvalue(indoors) or issecretvalue(instance)))
+        or build~="71139" or indoors~=false or instance~=false or not eligible(from)
+        or playerSide()~=witness.side or from.map~=witness.map then return false end
+    if from.x==witness.x and from.y==witness.y then
+        local _,_,z=call(UnitPosition,"player")
+        return finite(z) and abs(z-witness.z)<=2
+    end
+    return true
+end
+
 -- A 2D click on a known stacked/transit-only cell cannot prove the
 -- requested floor. The native arrival watcher must not infer it from XY.
 function AT.IsBundledWaypointEndpointLayered(point)

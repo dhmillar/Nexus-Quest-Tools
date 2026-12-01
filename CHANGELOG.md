@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.797 - 2026-12-01
+
+- Restore routes for supported quests with several valid objectives when the normal router finds no path.
+- Refresh Dungeons recommendations when the character enters or leaves a dungeon level band.
+- Add three verified quest sources for Dwarven Outfitters and Thelsamar Blood Sausages.
+
 ## 1.5.796 - 2026-12-01
 
 - Show the verified Farholde follow-up in a saved Journey after confirmed turn-in.

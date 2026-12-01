@@ -691,6 +691,14 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     end
     local cache = currentTargets(quest, from.map)
     local saved=lastPublished
+    if saved and saved.path.signedAlternative then
+        local _,source=AT.GetWalkingNavigationID()
+        local onQuest=safe(C_QuestLog and C_QuestLog.IsOnQuest,quest)
+        if saved.key~=cache.key or source=="guide" or source=="waypoint" or not clean(onQuest) or onQuest~=true
+            or not AT.IsBundledSignedObjectiveAlternativeCurrent(saved.path,from) then
+            lastPublished,lastRouteProgress,saved=nil,nil,nil
+        end
+    end
     if saved and AT.IsMeasuredFloorOriginCurrent and not AT.IsMeasuredFloorOriginCurrent(saved.path,from) then
         AT.CancelQuestWalking()
         saved=nil
@@ -709,6 +717,24 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         if carried then return carried,target,status end
         clear()
         lastPublished=nil
+        -- Only a presently held objective, after both ordinary providers
+        -- decline, can use the already-signed local alternative. The cache
+        -- prevents repeated scans on the same sample; a changed set is fresh.
+        if not why and not cache.turnIn and not cache.stale and #cache.points>=2 and #cache.points<=4
+            and AT.GetBundledSignedObjectiveAlternative then
+            local _,source=AT.GetWalkingNavigationID()
+            local attempted=cache.signedAttempt
+            local onQuest=safe(C_QuestLog and C_QuestLog.IsOnQuest,quest)
+            if quest>0 and source~="guide" and source~="waypoint" and clean(onQuest) and onQuest==true
+                and (not attempted or attempted.x~=from.x or attempted.y~=from.y) then
+                cache.signedAttempt={x=from.x,y=from.y}
+                local path,point=AT.GetBundledSignedObjectiveAlternative(from,cache.points)
+                if path then
+                    lastPublished={path=path,target=point,quest=quest,map=from.map,key=cache.key,turnIn=false}
+                    return path,point,"routed"
+                end
+            end
+        end
         return nil,nil,why or "provider_missing"
     end
     if #cache.points == 0 then

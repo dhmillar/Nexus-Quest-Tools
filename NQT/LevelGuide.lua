@@ -4399,11 +4399,19 @@ local function buildWindow()
             browseFilters[w.mode]={w.search:GetText(),w.low:GetText(),w.high:GetText(),objectiveKind=w.questKind}
         end
     end
+    function w:HasGuideLevelChanged()
+        local liveLevel=safe(UnitLevel,"player")
+        return positive(liveLevel) and liveLevel<=60 and liveLevel%1==0
+            and self.result and liveLevel~=self.result.level
+    end
     local tabs={{"dungeons","Dungeons",78},{"zones","Zones",59}}
     local offset=190
     for _,d in ipairs(tabs) do
         local mode=d[1]
         w.tabs[mode]=button(canvas,d[2],d[3],21,offset,-59,function()
+            -- Dungeon recommendations depend on level bands. An explicit
+            -- tab click can precede the queued level-up redraw.
+            if mode=="dungeons" and w:HasGuideLevelChanged() and not w:RefreshJourneyEvidence() then return end
             if w.batchView then w.batchView:Hide() end
             rememberCurrentBrowseTab()
             local choice=browseTabs[mode]
@@ -4453,10 +4461,7 @@ local function buildWindow()
             w.batchTab=button(canvas,"Journey",77,21,17,-59,function()
                 -- Browse can retain a snapshot while the zone or level-up
                 -- notification is queued. Use only a valid native level.
-                local liveLevel=safe(UnitLevel,"player")
-                local leveled=positive(liveLevel) and liveLevel<=60 and liveLevel%1==0
-                    and w.result and liveLevel~=w.result.level
-                if (leveled or w:HasJourneyLocationChanged()
+                if (w:HasGuideLevelChanged() or w:HasJourneyLocationChanged()
                     or w.HasJourneyDisplayedPhaseChanged and w:HasJourneyDisplayedPhaseChanged()
                     or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened())
                     and not w:RefreshJourneyEvidence() then return end

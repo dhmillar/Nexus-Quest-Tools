@@ -563,3 +563,58 @@ end)()
   "the old Tanaris home chart cannot be treated as the player’s current hand-in location")
  print("PASS late exact native ready #8366 advances Journey without waiting for the queued event")
 end)()
+
+
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ guid,map,level="Player-123-7971",1446,43
+ held,offers,available={}, {[1446]={offered(ZF)}},25
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=ZF and q~=B end
+ C_QuestLog.ReadyForTurnIn=function()return false end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ local routePin={uiMapID=1446,position={GetXY=function()return .47,.45 end}}
+ pin,openToMap=routePin,nil
+ AT.ToggleLevelGuide();bind();flush()
+ click(f.dungeon);assert(f.dungeon.caption:GetText()=="Dungeons: on")
+ local zf="dungeon:zul'farrak"
+ local selected
+ for _,place in ipairs(w.result.places)do if place.id==zf then selected=place;break end end
+ assert(selected and selected.lo==44 and selected.hi==54)
+ w.ShowJourneyAreaInBrowser(selected)
+ assert(w.renderedPlaceID==zf and w.heroFact:GetText():find("Outside level band",1,true))
+ local function dungeons()
+  click(w.tabs.dungeons)
+  assert(w.renderedPlaceID==zf,"the manually selected dungeon must survive level and tab changes")
+  return w.heroFact:GetText()
+ end
+ click(w.tabs.zones)
+ local before=mapQueries
+ level=44
+ assert(dungeons():find("Recommended",1,true),
+  "stale level hides the recommended Zul'Farrak run before the queued level event")
+ assert(mapQueries==before+chartCount)
+ before=mapQueries;click(w.tabs.zones)
+ level=nil
+ assert(dungeons():find("Recommended",1,true) and mapQueries==before,
+  "unreadable native level must not discard real recommendation or trigger a census")
+ level=44;click(w.tabs.zones);dungeons()
+ assert(mapQueries==before,"same level must reuse the existing dungeon evidence")
+ click(w.tabs.zones)
+ level=45;available=1;held={row(B)};held[1].isComplete=false
+ event("PLAYER_LEVEL_UP",45)
+ assert(w.result.level==44,"overlap control requires an already queued older refresh")
+ assert(not dungeons():find("Recommended",1,true),"full log cannot recommend a new dungeon pickup")
+ assert(w.result.pickupCapacity=="full" and w.heroFact:GetText():find("waiting for space",1,true) and mapQueries==before+chartCount)
+ flush()
+ assert(mapQueries==before+chartCount,"Dungeons should consume the earlier queued level refresh")
+ level=54;available=25;held={}
+ event("PLAYER_LEVEL_UP",54);flush()
+ assert(not w.heroFact:GetText():find("Outside level band",1,true))
+ click(w.tabs.zones);before=mapQueries;level=55
+ assert(dungeons():find("Outside level band",1,true) and mapQueries==before+chartCount,
+  "leaving the live level band should retire recommendation but preserve the Dungeon tile")
+ click(w.batchTab)
+ assert(f.dungeon.caption:GetText()=="Dungeons: on" and pin==routePin and writes==0 and not openToMap
+  and not AT.char.levelGuideBatchPilotRecords)
+ print("PASS Dungeons uses live entry/exit levels around Zul'Farrak with no redundant refresh, plan or navigation change")
+end)()

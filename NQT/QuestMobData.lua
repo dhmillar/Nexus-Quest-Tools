@@ -335,6 +335,7 @@ AT.QuestMobData={ creatures={
     [701]={"Bloodscalp Mystic",34,35,"normal",4577},
     [702]={"Bloodscalp Scavenger",33,34,"normal",4571},
     [703]={"Lieutenant Fangore",26,26,"normal",492},
+    [705]={"Ragged Young Wolf",1,1,"",138618}, -- exact 71139 art; retain the established level
     [709]={"Mosh'Ogg Warmonger",41,42,"elite",655},
     [710]={"Mosh'Ogg Spellcrafter",43,44,"elite",6704},
     [711]={"Ardo Dirtpaw",24,24,"normal",603},
@@ -10703,6 +10704,8 @@ AT.QuestMobData.creatures[275273][5]=148202
 -- Exact native 71139 locally observed loot which supplements (does not replace)
 -- existing corpse lists. These are source associations, not confirmed rates.
 AT.ObservedQuestCorpseSupplements={
+ [179]={[750]={704,705}},
+ [418]={[3173]={2163}},
  [103]={[814]={573}},
  [117]={[1274]={573}},
  [703]={[3404]={4692}},
