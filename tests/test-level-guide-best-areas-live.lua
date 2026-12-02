@@ -1363,3 +1363,44 @@ do
  assert(C_Map.GetUserWaypoint()==kept and writes==0)
  print("PASS independent exact Ironforge Silk donors and spendable stock verified in current areas")
 end
+
+-- Tabetha's Task is actually offered by both Deino (Orgrimmar) and
+-- Anastasia Hartwell (Undercity). A live local offer should beat remote
+-- travel for the same eligible quest, whichever city is the player chart.
+do
+ if w:IsShown() then AT.ToggleLevelGuide() end;AT.char={}
+ local Q,ORG,UC=2861,1454,1458
+ local oldInfo=C_Map.GetMapInfo
+ C_Map.GetMapInfo=function(i)
+  if i==ORG then return {name="Orgrimmar",mapType=3} end
+  if i==UC then return {name="Undercity",mapType=3} end
+  return oldInfo(i)
+ end
+ C_GossipInfo.GetAvailableQuests=function()return {}end
+ area,level,side,race,class,guid=UC,46,"Horde",2,8,"Player-123-9992"
+ offers,held,finished,rewards,blocked,gray={[ORG]={live(Q,ORG)},[UC]={live(Q,UC)}},{},{},{[Q]=4000},{},{}
+ cap=25
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)return q~=Q end
+ AT.ToggleLevelGuide()
+ if not f.dungeon:GetChecked() then click(f.dungeon) end
+ click(f.bestAreas)
+ local z
+ for _,r in ipairs(picker.rows) do
+  if r:IsShown() and r.item and r.item.kind=="dungeon" and has(r.item.rows,Q) then z=r;break end
+ end
+ assert(z,"verified Tabetha's Task live offers did not produce a dungeon row")
+ local q=assert(has(z.item.rows,Q))
+ assert(q.offerPlaceName=="Undercity","live local Tabetha pickup replaced by "..tostring(q.offerPlaceName))
+ click(z.preview)
+ local exact=assert(areaRow(Q))
+ assert(exact.map:IsShown() and exact.chart==UC)
+ local original=C_Map.GetUserWaypoint()
+ local before=writes
+ openToMap=nil;click(exact.map)
+ assert(openToMap==UC and C_Map.GetUserWaypoint()==original and writes==before)
+ offers[UC]=nil;observe("QUEST_POI_UPDATE",Q)
+ local remaining=assert(areaRow(Q))
+ assert(remaining.item.offerPlaceName=="Orgrimmar" and remaining.chart==ORG and writes==before)
+ print("PASS exact Tabetha's Task prefers the current native offer; withdrawing it reveals the verified alternate without navigation writes")
+end
+

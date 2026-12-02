@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.828 - 2026-12-02
+
+- Added a verified Durotar walking route from the sampled fruit pickup to Cook Torka for This Fruit Could Bite Back.
+- Level Guide can recommend a verified, currently available alternative starter when the primary starter is unavailable.
+
 ## 1.5.827 - 2026-12-02
 
 - Added a verified Westfall walking route from the oat pickup area to Verna Furlbrow for Poor Old Blanchy.

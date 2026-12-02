@@ -214,7 +214,10 @@ local stages={
 }
 -- Exact live starter and leveling destination are independent (e.g. a
 -- Gadgetzan giver for Zul'Farrak). Catalog leads never become eligible here.
-local function bestAreaOffer(q,place,placesByID)
+local function bestAreaOffer(q,place,placesByID,localArea)
+    -- Prefer a currently verified starter where the player already is.
+    -- A dungeon's work area and its alternate pickup charts are distinct.
+    if localArea and hasOffer(q,localArea.id) then return localArea end
     if hasOffer(q,place.id) then return place end
     local from
     for who in pairs(type(q.journeyOffers)=="table" and q.journeyOffers or {}) do
@@ -364,7 +367,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                 local exactSharedPayout=place==localArea and sharedReady[q.id]==q
                 if q.fits or readyAboveBand or exactSharedPayout or heldOnly then
                     if q.confirmed and (q.held or q.status=="Pick up") then
-                        local source=bestAreaOffer(q,place,placesByID)
+                        local source=bestAreaOffer(q,place,placesByID,localArea)
                         local observed=facts(q.id,{q=q,place=place},w.result,source~=nil)
                         local pickup=q.status=="Pick up" and observed.held==false and observed.turnedIn==false
                             and observed.eligible==true
