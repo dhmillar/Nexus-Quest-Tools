@@ -1547,7 +1547,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local moved=w.HasJourneyLocationChanged and w:HasJourneyLocationChanged()
         local liveLevel=read(UnitLevel,"player")
         local leveled=id(liveLevel) and liveLevel<=60 and w.result and liveLevel~=w.result.level
-        if (moved or leveled or readyEvidenceChanged()) and not refreshEvidence() then
+        if (moved or leveled or w:HasJourneyCapacityOpened() or readyEvidenceChanged()) and not refreshEvidence() then
             notice="The quest or character information is updating. Try Best areas again."
             frame:Update()
             return

@@ -4593,6 +4593,7 @@ local function buildWindow()
             -- Dungeon recommendations depend on level bands. An explicit
             -- tab click can precede the queued level-up redraw.
             if mode=="dungeons" and (w:HasGuideLevelChanged()
+                or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
                 or w.HasSelectedDungeonPhaseChanged and w:HasSelectedDungeonPhaseChanged(rememberedBrowseArea(mode)))
                 and not w:RefreshJourneyEvidence() then return end
             if w.batchView then w.batchView:Hide() end

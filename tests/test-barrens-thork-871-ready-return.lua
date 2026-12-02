@@ -132,7 +132,7 @@ end
 local known=AT.NQTDB.HordeNativeSurveyLegs[1413]
 local leg,legIndex
 for i,candidate in ipairs(known and known.legs or {}) do
- if candidate.returnQuest==871 then leg,legIndex=candidate,i;break end
+ if candidate.returnQuest==871 and candidate[1][4]==-222.1 and candidate[1][5]==-2996.3 then leg,legIndex=candidate,i;break end
 end
 assert(leg and leg.returnQuest==871,"no signed route added for the exact observed return")
 for mode=1,2 do

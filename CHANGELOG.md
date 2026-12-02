@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.837 - 2026-12-02
+
+- Add a verified Horde return walk to Thork from the eastern Razormane Water Seeker objective in the Barrens.
+- Refresh Best Areas and Dungeons when the game confirms a quest-log slot opened, before the delayed log update.
+
 ## 1.5.836 - 2026-12-02
 
 - Add a verified Horde walk back to Thork from the Razormane Geomancer objective in the Barrens.

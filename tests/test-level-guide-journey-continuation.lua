@@ -2354,7 +2354,7 @@ assert(not j.readyPreview and j.readyChoices and #j.readyChoices==2,
  "returning to the giver area cannot restore an expired inspection")
 print("PASS exact turn-in inspection survives automatic distance updates but expires on lost native authority or a chart change")
 end
-do
+;(function()
  local function reopen()
   button(w.tabs.zones);button(w.batchTab)
  end
@@ -2383,11 +2383,29 @@ do
  GetNumQuestLogEntries=function()return #held+1 end
  C_QuestLog.GetInfo=function(i)if i==1 then return {isHeader=true} end;return getInfo(i-1) end
  C_QuestLog.GetLogIndexForQuestID=function(q)local i=index(q);return i and i+1 end
+ local beforeCapacity=w.result
  local reads=mapQueries
  reopen()
  assert(mapQueries>reads,"one recensus must substantiate capacity against new exact native rows")
+ -- Restore the same pre-event census to exercise the independent Best
+ -- Areas entry point, with the native quest log still genuinely smaller.
+ local fresh=w.result
+ w.result=beforeCapacity
+ button(j.bestAreas)
+ local appears
+ for _,r in ipairs(j.areaPicker.rows) do
+  local item=r.item
+  if r:IsShown() and item and item.id=="zone:"..map then
+   for _,step in ipairs(item.rows or {}) do
+    if step.id==BANDANAS and step.action=="pick_up" and step.actionable then appears=true end
+   end
+  end
+ end
+ assert(appears and w.result~=beforeCapacity,"Best Areas must restore a verified pickup once native evidence proves a free slot")
+ j:ShowJourney()
+ assert(saved()==frozen and pin==navMarker and writes==0 and not openToMap)
  C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.GetLogIndexForQuestID,GetNumQuestLogEntries=entries,getInfo,index,legacy
-end
+end)()
 assert(not j.readyChoices and j.nextQuest==BANDANAS and saved()==frozen,"before queued update, changing capacity must restore verified saved pickup when opening Journey")
 do local same=mapQueries;button(w.tabs.zones);button(w.batchTab);assert(mapQueries==same) end
 assert(pin==navMarker and writes==0 and not openToMap)
