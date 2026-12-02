@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.836 - 2026-12-02
+
+- Add a verified Horde walk back to Thork from the Razormane Geomancer objective in the Barrens.
+- Show the Scepter of Celebras ritual step in the Maraudon guide when live quest text is unavailable.
+
 ## 1.5.835 - 2026-12-02
 
 - Add a second verified Alliance return walk to Ember Bladewhisper from the Riverglades Hay Bale objective.

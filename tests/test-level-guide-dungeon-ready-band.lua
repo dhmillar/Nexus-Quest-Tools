@@ -1659,3 +1659,47 @@ end)()
  assert(pin==kept and native==OPENED and writes==priorWrites and not openToMap,"passive walkthrough must not create a route")
  print("PASS #5722 Ragefire objective fallback, live progress and ready handoff without navigation")
 end)()
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ local ID=7046
+ guid,map,level="Player-123-8346",1443,49
+ maps[1443]={name="Desolace",mapType=3}
+ C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ local ready,failed=false,false
+ C_QuestLog.ReadyForTurnIn=function(q)return q==ID and ready end
+ C_QuestLog.IsFailed=function(q)return q==ID and failed end
+ UnitFactionGroup=function()return "Alliance" end
+ local d=assert(AT.ForeverLevelGuideQuests[ID])
+ local goal=assert(AT.LevelGuideObjectiveSummaries[ID])
+ assert(goal:find("when the ritual is complete",1,true)
+  and AT.ForeverDungeonsForQuest(ID)[1]=="Maraudon")
+ held={{questID=ID,title=d[9],level=d[2],isComplete=false,isHeader=false}}
+ objectives[ID]={};offers={}
+ local kept={uiMapID=1443,position={GetXY=function()return .52,.55 end}}
+ local priorWrites=writes
+ pin,native=kept,OPENED;openToMap=nil
+ AT.ToggleLevelGuide();flush()
+ local ui=assert(env.NQTLevelGuide)
+ local function click(b)assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush()end
+ local function update()ui.scripts.OnEvent(ui,"QUEST_LOG_UPDATE");flush()end
+ click(ui.tabs.dungeons)
+ if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);click(ui.inQuestLog) end
+ ui.search:SetText("Maraudon")
+ for _,a in ipairs(ui.areas) do if a:IsShown() and a.place and a.place.name=="Maraudon" then click(a);break end end
+ local found
+ for _,r in ipairs(ui.quests) do if r:IsShown() and r.record and r.record.id==ID then found=r;break end end
+ assert(found and found.record.status=="In log","expected native held The Scepter of Celebras")
+ click(found)
+ local function top()return ui.objectives.rows[1].text:GetText()end
+ assert(top():find(goal,1,true),"Maraudon top step does not explain the scripted ritual when native objective rows are empty")
+ objectives[ID]={{type="object",finished=false,text="Complete the ritual"}}
+ update()
+ assert(top():find("Next objective: Complete the ritual",1,true),"live ritual progress should override the recorded goal")
+ failed=true;objectives[ID]={};update()
+ assert(top():find("Quest failed",1,true) and not top():find(goal,1,true),"recorded ritual must not cover a native failure")
+ failed=false;ready=true;held[1].isComplete=true;update()
+ assert(top():find("Turn in at Celebras the Redeemed in Maraudon",1,true),"verified ready handoff should replace ritual guidance")
+ assert(pin==kept and native==OPENED and writes==priorWrites and not openToMap,"passive walkthrough must not create a route")
+ print("PASS exact #7046 Maraudon ritual goal with native progress, failure and ready precedence")
+end)()
