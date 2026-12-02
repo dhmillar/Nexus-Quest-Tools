@@ -13706,6 +13706,22 @@ for _,p in ipairs({
         end
         return ids,count
     end
+    -- This fixture replays historical runtime data as well as the release candidate.
+    -- The dedicated fail-first Red Silk fixture requires these two native actors
+    -- on the new runtime; the broad HUD verifies their joint presence/absence,
+    -- exact icon, tooltip, macro click and menu behavior when supplied.
+    if q==214 then
+        local hasMiner,hasOverseer=false,false
+        for _,name in ipairs(s.GetQuestDropMobNames(915,214) or {}) do
+            if name=="Defias Miner" then hasMiner=true end
+            if name=="Defias Overseer" then hasOverseer=true end
+        end
+        assert(hasMiner==hasOverseer,"exact native source pair is all-or-none")
+        if hasMiner then
+            positives[#positives+1]={598,308,"Defias Miner"}
+            positives[#positives+1]={634,2316,"Defias Overseer"}
+        end
+    end
     local ids,count=collect()
     local expected={[214]={824,1725,1727},[297]={1393,1167},[822]={3234,3237}}
     assert(#expected[q]==priorCount)

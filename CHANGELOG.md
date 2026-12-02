@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.820 - 2026-12-02
+
+- Rank Quest: Red Silk Bandanas now lists Defias Miner and Defias Overseer as verified Deadmines sources, without changing existing drop-rate displays.
+- Level Guide: active Arcane Refreshment previews the verified Dire Maul hand-in at Lorekeeper Lydros without marking the quest ready or placing a pin.
+
 ## 1.5.819 - 2026-12-02
 
 - Routing: MapWise projection gaps retry within a bounded budget instead of retrying every vertex on every redraw. Verified route segments recover when projection becomes available.

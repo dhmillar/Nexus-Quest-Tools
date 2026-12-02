@@ -1459,6 +1459,12 @@ end)()
  end
  local row=assert(find());click(row)
  assert(row.record.status=="In log" and not ui.objectives.rows[1].text:GetText():find("Turn in at Lorekeeper",1,true))
+ local preview=false
+ for _,r in ipairs(ui.objectives.rows) do
+  local line=r.text:GetText() or ""
+  if r:IsShown() and line:find("Lorekeeper Lydros",1,true) and line:find("Dire Maul, the Athenaeum",1,true) then preview=true end
+ end
+ assert(preview,"active Arcane Refreshment missing exact future turn-in preview")
  held[1].isComplete=true;hyd.numFulfilled,hyd.finished,hyd.text=1,true,"Hydrospawn Essence: 1/1"
  update("QUEST_LOG_UPDATE")
  row=assert(find());click(row)
