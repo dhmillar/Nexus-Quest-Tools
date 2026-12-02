@@ -19,7 +19,8 @@ local function update()
     local view = map and map.ScrollContainer
     local stitch = OpenMapAPI
     if not (AT.db and AT.db.enabled ~= false and view and read(map.IsVisible, map)
-        and read(view.IsMouseOver, view)) or (stitch and read(stitch.IsStitched) == true) then
+        and read(view.IsMouseOver, view)) or (stitch and read(stitch.IsStitched) == true)
+        or read(AT.IsOpenMapPadSurfaceActive) == true then
         if label then label:Hide() end
         return
     end

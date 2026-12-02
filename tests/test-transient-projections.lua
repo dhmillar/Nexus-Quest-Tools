@@ -106,3 +106,55 @@ viewport="ok";tick()
 local count,_,resumed=lines(canvas)
 assert(count==1 and close(resumed,50),"valid pan after transition restores accurate clipped route")
 print("PASS real renderers: stable route across zoom, round/rect edge, API throwing/secret/transient, and panning/viewport recovery")
+
+-- Installed OpenMap 0.8.15 Map/PadView.lua keeps Blizzard's parent shown
+-- but transparent while its separate, private controller canvas owns the map.
+local usePad,stitched=false,false
+local dispatch={}
+local openModule={PadViewOn=function() return usePad end,OwnViewOn=function()return false end,
+  IsStitched=function()return stitched end,HostMap=function()return 20 end,FromWorld=function(_,a,b)return a,b end}
+OpenMap={GetModule=function(_,name,silent) assert(name=="worldmap");return openModule end}
+local apiFile=os.getenv("NQT_OPENMAP_API_FILE")
+if apiFile then
+ local openNS={MapStitch={FromYards=function(_,a,b)return a,b end},Safe={IsSecret=issecretvalue},GetModule=function(_,name)assert(name=="worldmap");return openModule end}
+ assert(loadfile(apiFile))("OpenMap",openNS)
+ print("OpenMap API loaded read-only: "..apiFile)
+else
+ OpenMapAPI={major=1,version=5,IsStitched=openModule.IsStitched,CanvasFromWorldPos=function(_,a,b)return a,b end}
+end
+assert(OpenMapAPI.IsStitched()==false,"controller mode is not the regular stitched view")
+function port:IsMouseOver()return true end
+function port:GetNormalizedCursorPosition()return .3,.35 end
+local baseCreate=CreateFrame
+local coordinateLabel
+function port:GetFrameLevel()return 3 end
+function CreateFrame(kind,name,parent,...)
+ local f=baseCreate(kind,name,parent,...)
+ function f:SetScript(event,cb) dispatch[event]=cb end
+ if parent==port then coordinateLabel=f end
+ return f
+end
+assert(loadfile((os.getenv("NQT_ADDON_ROOT") or "NQT").."/MapCoordinates.lua"))("NQT",AT)
+AT.InitMapCoordinates()
+local coord=assert(dispatch.OnUpdate)
+coord(nil,.4)
+assert(coordinateLabel and coordinateLabel.shown,"the Blizzard fallback keeps the normal cursor label")
+assert(lines(canvas)==1 and lines(Minimap)==2)
+usePad=true;tick();coord(nil,.4)
+assert(lines(canvas)==0,"OpenMap controller view must not paint on its hidden Blizzard underlay")
+assert(not coordinateLabel.shown,"OpenMap controller view must not display Blizzard cursor coordinates")
+assert(lines(Minimap)==2,"alternate world-map view does not change the minimap")
+usePad=false;tick();coord(nil,.4)
+assert(lines(canvas)==1 and coordinateLabel.shown,"switching back restores the normal map and cursor")
+stitched=true;tick();coord(nil,.4)
+assert(lines(canvas)==1 and not coordinateLabel.shown,"regular OpenMap uses stitched projection, not the controller guard")
+local surface=3
+WorldMapFrame.GetMapID=function()return surface==5 and 21 or 20 end
+C_Map.GetMapInfo=function(id)return {mapType=id==21 and 5 or 3}end
+surface=5;tick()
+assert(lines(canvas)==0 and lines(Minimap)==2,"outdoor lines must not paint on a dungeon micro-map")
+surface=3;stitched=false;pan=210;tick()
+assert(lines(canvas)==0,"return to an empty stock viewport must not flash a route")
+pan=100;tick()
+assert(lines(canvas)==1,"normal outdoor stock view recovers without new path")
+print("PASS installed OpenMap controller surface: no hidden Blizzard route/cursor, independent minimap, stock recovery")

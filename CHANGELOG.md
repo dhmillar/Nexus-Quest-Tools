@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.824 - 2026-12-02
+
+- Avoid drawing routes or showing Blizzard cursor coordinates on the hidden map under OpenMap controller view. The minimap route still works. Regular stitched maps are unchanged.
+- Level Guide shows Lorekeeper Lydros in Dire Maul for the held Enchanted Thorium Platemail Volumes II and III before they are ready. It does not add a pin or claim an exact floor.
+
 ## 1.5.823 - 2026-12-02
 
 - **Routing Engine** and **Automatically focus the closest quest** are independent. Routing off cancels plans, stops polling, releases working caches, and leaves tracking alone.

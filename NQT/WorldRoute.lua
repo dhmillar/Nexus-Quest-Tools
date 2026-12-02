@@ -43,6 +43,16 @@ local function mapWiseSurface(map)
         and not (api.Instances and api.Instances.active)) then return end
     return api,m,r,db
 end
+function AT.IsOpenMapPadSurfaceActive()
+    local api,addon=OpenMapAPI,OpenMap
+    if not clean(api) or type(api)~="table" or not finite(api.major) or api.major~=1
+        or not clean(addon) or type(addon)~="table" then return false end
+    local mod=call(addon.GetModule,addon,"worldmap",true)
+    -- v0.8.15's controller surface hides Blizzard's canvas and does not
+    -- expose its own canvas or a matching projection. It is not OwnView.
+    return clean(mod) and type(mod)=="table" and call(mod.PadViewOn)==true or false
+end
+
 -- OpenMap 0.8.14 can draw its stitched combat view on a separate
 -- canvas, leaving the stock scroll child fully transparent. Its public
 -- projection still yields the host-canvas normalized coordinates used by
@@ -455,7 +465,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     -- cannot affect the minimap route or any on-screen advice.
     local mw,m,r,db=mapWiseSurface(map)
     local nativeVisible=map and call(map.IsVisible,map)
-    if not mw and not nativeVisible then AT.HideWorldQuestRoute(); return end
+    if not mw and (not nativeVisible or AT.IsOpenMapPadSurfaceActive()) then AT.HideWorldQuestRoute(); return end
     local full=(status=="routed" or status=="road")
     local usable=clean(snapshot) and type(snapshot)=="table" and finite(snapshot.quest) and snapshot.quest==quest
     local walk=full and usable and clean(snapshot.path) and type(snapshot.path)=="table"

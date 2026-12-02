@@ -881,8 +881,24 @@ end
 assert(not findBook(7650) and not findBook(7651),"dungeon membership is not a cold offer")
 for _,q in ipairs({{7650,18770,"II"},{7651,18771,"III"}}) do
  local title="Enchanted Thorium Platemail: Volume "..q[3]
- held[#held+1]={questID=q[1],title=title,level=60,isComplete=1}
- objectives[q[1]]={{type="item",itemID=q[2],numRequired=1,numFulfilled=1,finished=true,text=title..": 1/1"}}
+ held[#held+1]={questID=q[1],title=title,level=60,isComplete=false}
+ objectives[q[1]]={{type="item",itemID=q[2],numRequired=1,numFulfilled=0,finished=false,text=title..": 0/1"}}
+end
+update("QUEST_LOG_UPDATE")
+for i,id in ipairs({7650,7651}) do
+ local row=assert(findBook(id));press(row)
+ assert(row.record.status=="In log")
+ local found=false
+ for _,r in ipairs(ui.objectives.rows) do
+  if r:IsShown() and (r.text:GetText() or ""):find("When the quest is ready, look for Lorekeeper Lydros in Dire Maul.",1,true) then found=true end
+ end
+ assert(found,"active held volume lacks its verified Lydros preview: "..id)
+ for _,r in ipairs(AT.GetDungeonGuideWalkthrough(row.record,{kind="dungeon",name="Scholomance"})) do
+  assert(not r.text:find("Lorekeeper Lydros",1,true),"preview escaped its verified dungeon")
+ end
+ assert(pin==routePin and native==OPENED and writes==0)
+ held[i].isComplete=1
+ local o=objectives[id][1];o.numFulfilled,o.finished,o.text=1,true,held[i].title..": 1/1"
 end
 update("QUEST_LOG_UPDATE")
 for _,id in ipairs({7650,7651})do
