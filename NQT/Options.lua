@@ -80,6 +80,7 @@ local function updateState()
     if AT.RefreshSmartTargetButton then AT.RefreshSmartTargetButton() end
     if AT.RefreshSmartTargetBarKeys then AT.RefreshSmartTargetBarKeys() end
     if AT.RefreshQuests then AT.RefreshQuests() end
+    if AT.RefreshQuestMenuLifecycle then AT.RefreshQuestMenuLifecycle() end
     if AT.RefreshTargetMacro then AT.RefreshTargetMacro() end
     if AT.RefreshPortrait then AT.RefreshPortrait() end
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
@@ -693,11 +694,11 @@ local function buildPanel()
     rankOption(rankLeft, 1, "questHUDEnabled", "Enable Rank Quest",
         "Show the movable, zone-organized Rank Quest panel and hide the stock quest display.")
     rankOption(rankLeft, 2, "autoFocus", "Automatically focus the closest quest",
-        "Track the closest eligible quest in your current zone. A manually selected quest or map waypoint takes priority.")
+        "Automatically select the closest eligible quest in your current zone. This changes tracking, not route calculation. Manual selections and pins take priority.")
     rankOption(rankLeft, 3, "hideCompleted", "Untrack ready-to-turn-in quests",
         "Remove finished quests from the tracked list, except your manually tracked quest or current nearby turn-in. Quests remain in your log.")
-    rankOption(rankLeft, 4, "showQuestRoute", "Show minimap walking route",
-        "Draw a route toward your tracked quest or waypoint on the minimap and world map when routing is available.")
+    rankOption(rankLeft, 4, "showQuestRoute", "Routing Engine",
+        "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.")
     rankOption(rankLeft, 5, "routeStraightFallback", "Straight-Line Fallback",
         "Show an estimated straight line when no walking path is available. Turn this off to show only solved paths on both maps.")
     rankOption(rankLeft, 6, "showQuestFlightAdvice", "Suggest flights and ferries",
@@ -883,7 +884,15 @@ function AT.InitOptions()
         if not panel:IsShown() then panel:Show() end
     end
     AT.RefreshOptions = refreshPanel
-    C_Timer.NewTicker(1.5, refreshPanel)
+    local visibleTicker
+    panel:HookScript("OnShow",function()
+        if not visibleTicker and C_Timer and C_Timer.NewTicker then
+            visibleTicker=C_Timer.NewTicker(1.5,refreshPanel)
+        end
+    end)
+    panel:HookScript("OnHide",function()
+        if visibleTicker then visibleTicker:Cancel();visibleTicker=nil end
+    end)
 end
 
 

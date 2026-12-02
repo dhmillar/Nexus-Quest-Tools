@@ -314,6 +314,12 @@ function AT.HideWorldQuestRoute()
     if legend then call(legend.SetText,legend,"") end
 end
 
+function AT.ReleaseWorldQuestRouteState()
+    AT.HideWorldQuestRoute()
+    projectedPath,projectedMap,points=nil,nil,nil
+    stitch,viewBounds,mapWise,mapWiseKey=nil,nil,nil,nil
+end
+
 local waypointControl,waypointHost,displayedWaypoint
 function AT.UpdateWorldWaypointControl()
     if not (AT.db and AT.db.enabled~=false and CreateFrame and UIParent) then
@@ -445,6 +451,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         AT.HideWorldQuestRoute()
         return
     end
+    -- Planning a flight or projecting caches with no visible world map
+    -- cannot affect the minimap route or any on-screen advice.
+    local mw,m,r,db=mapWiseSurface(map)
+    local nativeVisible=map and call(map.IsVisible,map)
+    if not mw and not nativeVisible then AT.HideWorldQuestRoute(); return end
     local full=(status=="routed" or status=="road")
     local usable=clean(snapshot) and type(snapshot)=="table" and finite(snapshot.quest) and snapshot.quest==quest
     local walk=full and usable and clean(snapshot.path) and type(snapshot.path)=="table"
@@ -468,9 +479,6 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             or status=="hostile_settlement" or not C_Map.GetPlayerMapPosition
             or call(IsIndoors)==true) then AT.HideWorldQuestRoute();return end
     end
-    local mw,m,r,db=mapWiseSurface(map)
-    local nativeVisible=map and call(map.IsVisible,map)
-    if not mw and not nativeVisible then AT.HideWorldQuestRoute(); return end
     local id=map and call(map.GetMapID,map)
     if not finite(id) and m then id=call(C_Map.GetBestMapForUnit,"player") end
     if not finite(id) then AT.HideWorldQuestRoute();return end

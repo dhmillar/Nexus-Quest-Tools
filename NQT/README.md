@@ -387,3 +387,9 @@ Shift-right-click a quest item in your bags to filter Rank Quest to matching act
 ### Overhead service icons
 
 Left-click an overhead vendor or trainer icon out of combat to target the matching NPC while its nameplate is available. Interact normally once in range. NQT does not replace WoW's overhead quest markers. Under Nameplates, Vendor Icons also keeps editable outdoor NPC names and subtitles at a fixed screen size. The NPC Name Scale slider sets the resting size; hover the text to enlarge it. Game-rendered names without an editable nameplate are unchanged.
+
+### Independent quest selection and routing
+
+**Routing Engine** in Rank Quest settings is separate from **Automatically focus the closest quest**. Turning the engine off cancels walking calculations and route polling and releases decoded route and projection caches without changing quest selection. Leave the engine on for manual pins or quests, even with automatic focus disabled. The stock waypoint control remains available when the map supports it. Optional HUDs and nameplate settings no longer keep their high-frequency callbacks active while disabled.
+
+To diagnose a visible stutter, use `/nqt perf start`, play the same route or move through the same area, then use `/nqt perf stop`. Peak module time and call counts are local to your game. Compare the same situation with the feature off and on; total frame rate also depends on WoW and any other addons.

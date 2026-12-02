@@ -1,5 +1,17 @@
 local _, AT = ...
 local panel, watcher, watchedMap
+local refreshDungeonWatch, refreshBossWatch
+local function watchEvent(frame, registered, event, want)
+    if want and not registered[event] then
+        if pcall(frame.RegisterEvent,frame,event) then registered[event]=true end
+    elseif not want and registered[event] and frame.UnregisterEvent then
+        pcall(frame.UnregisterEvent,frame,event)
+        registered[event]=nil
+    end
+end
+local function mapsEnabled()
+    return AT.db and AT.db.enabled~=false and AT.db.dungeonPositionEnabled~=false
+end
 local shownKey, selectedFloor, sourceMode, pages, nativeID, renderedMap
 local elapsed, leaving = 0, false
 local journalDots, journalArmed, journalElapsed = nil, false, 0
@@ -43,7 +55,7 @@ local function field(t, key)
 end
 local function normalized(text)
     if not usable(text, "string") then return "" end
-    return (strlower or string.lower)(text):gsub("’","'"):gsub("^the%s+","")
+    return (strlower or string.lower)(text):gsub("â€™","'"):gsub("^the%s+","")
 end
 
 -- These are the public text values used by the game UI. A label is not
@@ -1010,9 +1022,10 @@ end
 
 -- Dock the one real minimap for this map session. SexyMap owns its
 -- parent; use its public anchor API rather than fighting its hooks.
-local updateMinimapLayer
+local updateMinimapLayer, minimapDockPending
 do
     local saved,failed,lastDockStatus
+    minimapDockPending=function() return saved~=nil end
     local strata={BACKGROUND=1,LOW=2,MEDIUM=3,HIGH=4,DIALOG=5,FULLSCREEN=6,FULLSCREEN_DIALOG=7,TOOLTIP=8}
     local function points(m,api)
         local n=safe(m.GetNumPoints,m)
@@ -1576,17 +1589,22 @@ local function attach()
         if not explicitMap and not leaving and AT.db and AT.db.dungeonPositionAutoOpen~=false then
             journalOpenPending=showCurrent() and journalMapProvider() and true or nil
         end
+        if refreshDungeonWatch then refreshDungeonWatch() end
     end)
     map:HookScript("OnHide",function()
         updateMinimapLayer(false);journalOpenPending=nil;journalArmed=false;preferGame=nil;hideJournalDots();if not explicitMap then panel:Hide() end
+        if refreshDungeonWatch then refreshDungeonWatch() end
     end)
 end
 
 function AT.RefreshDungeonPosition()
     if not AT.db or AT.db.dungeonMapMinimap==false or AT.db.enabled==false or AT.db.dungeonPositionEnabled==false then updateMinimapLayer(false) end
-    attach()
+    if mapsEnabled() then attach() end
+    if refreshDungeonWatch then refreshDungeonWatch() end
+    if refreshBossWatch then refreshBossWatch() end
     if not panel then return end
-    if not AT.db or AT.db.enabled==false or AT.db.dungeonPositionEnabled==false or not instance() then
+    if not mapsEnabled() or not instance() then
+        journalOpenPending=nil
         preferGame=nil;hideJournalDots();panel:Hide();return
     end
     if panel:IsShown() then showCurrent() else updateJournalDots() end
@@ -1700,10 +1718,39 @@ function AT.InitDungeonPosition()
         local sighting=currentSighting(id)
         if AT.Say then AT.Say(sighting and bossSightingText(sighting) or "No recent boss sighting. Press your boss macro in the dungeon and check within 30 seconds.") end
     end
-    attach()
+    if mapsEnabled() then attach() end
     if watcher then return end
-    if watchedMap and watchedMap:IsShown() and AT.db and AT.db.dungeonPositionAutoOpen~=false then journalOpenPending=showCurrent() and journalMapProvider() and true or nil end
+    if mapsEnabled() and watchedMap and watchedMap:IsShown() and AT.db.dungeonPositionAutoOpen~=false then journalOpenPending=showCurrent() and journalMapProvider() and true or nil end
     watcher=CreateFrame("Frame")
+    local registered, hookedPanels={},setmetatable({},{__mode="k"})
+    local positionEvents={"ZONE_CHANGED_INDOORS","ZONE_CHANGED","PLAYER_MAP_CHANGED","GROUP_ROSTER_UPDATE",
+        "ENCOUNTER_START","PLAYER_DEAD","PLAYER_ALIVE","PLAYER_UNGHOST"}
+    local function hookJournal()
+        local frame=_G.ForeverDungeonJournalFrame
+        local ui=frame and frame.dungeonMapPanel
+        if not ordinary(ui) or not ui or type(ui.HookScript)~="function" or hookedPanels[ui] then return end
+        if safe(ui.IsForbidden,ui)==true then return end
+        hookedPanels[ui]=true
+        pcall(ui.HookScript,ui,"OnShow",function()
+            if mapsEnabled() then updateJournalDots();refreshDungeonWatch() end
+        end)
+        pcall(ui.HookScript,ui,"OnHide",function()
+            if mapsEnabled() then updateJournalDots();refreshDungeonWatch() end
+        end)
+    end
+    refreshDungeonWatch=function()
+        local enabled=mapsEnabled()
+        local inDungeon=enabled and instance()~=nil
+        local restore=minimapDockPending() and safe(InCombatLockdown)==true
+        watchEvent(watcher,registered,"ADDON_LOADED",enabled)
+        watchEvent(watcher,registered,"PLAYER_ENTERING_WORLD",enabled)
+        watchEvent(watcher,registered,"ZONE_CHANGED_NEW_AREA",enabled)
+        watchEvent(watcher,registered,"PLAYER_REGEN_ENABLED",restore)
+        for _,event in ipairs(positionEvents) do watchEvent(watcher,registered,event,inDungeon) end
+        if enabled then hookJournal() end
+        local active=inDungeon and (watchedMap and watchedMap:IsShown() or visibleJournal() or journalOpenPending)
+        if active then watcher:Show() else watcher:Hide();journalElapsed=0 end
+    end
     watcher:SetScript("OnUpdate",function(_,dt)
         journalElapsed=journalElapsed+dt
         if journalElapsed>=.2 then
@@ -1726,14 +1773,22 @@ function AT.InitDungeonPosition()
             updateMinimapLayer(holder)
         end
     end)
-    for _,event in ipairs({"ADDON_LOADED","PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","ZONE_CHANGED_INDOORS","ZONE_CHANGED","PLAYER_MAP_CHANGED","GROUP_ROSTER_UPDATE","ENCOUNTER_START","PLAYER_DEAD","PLAYER_ALIVE","PLAYER_UNGHOST"}) do
-        pcall(watcher.RegisterEvent,watcher,event)
-    end
     watcher:SetScript("OnEvent",function(_,event,addon,second)
-        stockSignal(event,addon,second)
+        if event=="PLAYER_REGEN_ENABLED" then
+            local open=mapsEnabled() and instance() and watchedMap and watchedMap:IsShown() and not explicitMap
+            if not open or AT.db.dungeonMapMinimap==false then updateMinimapLayer(false) end
+            refreshDungeonWatch()
+            return
+        end
         if event=="ADDON_LOADED" and addon~="Blizzard_WorldMap" and addon~="ForeverDungeonJournal" then return end
+        if not mapsEnabled() then return end
+        stockSignal(event,addon,second)
         attach()
         updateJournalDots()
+        refreshDungeonWatch()
+        if event=="ADDON_LOADED" and addon=="ForeverDungeonJournal" and C_Timer and C_Timer.After then
+            C_Timer.After(0,function() if mapsEnabled() then refreshDungeonWatch() end end)
+        end
         if not panel or (not explicitMap and not watchedMap:IsShown()) then return end
         local name,id=instance()
         if not name then
@@ -1743,6 +1798,7 @@ function AT.InitDungeonPosition()
         if panel:IsShown() or (event=="PLAYER_ENTERING_WORLD" and (id or name)~=shownKey and
             AT.db and AT.db.dungeonPositionAutoOpen~=false) then showCurrent() end
     end)
+    refreshDungeonWatch()
 end
 -- Read-only dungeon boss selection for the existing Smart Target hardware binding.
 do
@@ -2515,14 +2571,26 @@ do
                 end
             end
         end
+        if refreshBossWatch then refreshBossWatch();return end
         local watcher=CreateFrame("Frame")
-        for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","NAME_PLATE_UNIT_ADDED",
+        local registered={}
+        local instanceEvents={"PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","NAME_PLATE_UNIT_ADDED",
             "NAME_PLATE_UNIT_REMOVED","PLAYER_TARGET_CHANGED","UPDATE_MOUSEOVER_UNIT","UNIT_TARGET",
-            "RAID_TARGET_UPDATE","INSTANCE_ENCOUNTER_ENGAGE_UNIT","GROUP_ROSTER_UPDATE","UNIT_FLAGS","UNIT_HEALTH","ENCOUNTER_END","BOSS_KILL","PARTY_KILL","UNIT_DIED","UI_ERROR_MESSAGE"}) do
-            pcall(watcher.RegisterEvent,watcher,event)
+            "RAID_TARGET_UPDATE","INSTANCE_ENCOUNTER_ENGAGE_UNIT","GROUP_ROSTER_UPDATE","UNIT_FLAGS","UNIT_HEALTH",
+            "ENCOUNTER_END","BOSS_KILL","PARTY_KILL","UNIT_DIED","UI_ERROR_MESSAGE"}
+        local queued, elapsed= nil,0
+        local function canMark() return AT.db and AT.db.enabled~=false and AT.db.bossAutoMark==true end
+        refreshBossWatch=function()
+            local can=canMark()
+            local inside=can and context()~=nil
+            watchEvent(watcher,registered,"PLAYER_ENTERING_WORLD",can)
+            for _,event in ipairs(instanceEvents) do watchEvent(watcher,registered,event,inside) end
+            if inside and safe(InCombatLockdown)~=true then watcher:Show() else watcher:Hide();elapsed=0 end
+            if not can then visibleBossPlates={};enterDeathScope(nil) end
         end
-        local queued
         watcher:SetScript("OnEvent",function(_,event,arg1,arg2,arg3,arg4,arg5)
+            if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_REGEN_DISABLED" then refreshBossWatch() end
+            if event=="PLAYER_REGEN_DISABLED" then return end
             local errorText=arg2
             if event=="UNIT_HEALTH" or event=="UNIT_FLAGS" or event=="ENCOUNTER_END"
                 or event=="BOSS_KILL" or event=="PARTY_KILL" or event=="UNIT_DIED" then
@@ -2575,19 +2643,19 @@ do
             queued=true
             local function update()
                 queued=nil
-                if AT.RefreshBossActionBar then AT.RefreshBossActionBar() end
+                if canMark() and AT.RefreshBossActionBar then AT.RefreshBossActionBar() end
             end
             if C_Timer and C_Timer.After then C_Timer.After(.12,update) else update() end
         end)
         -- Range can change without nameplate events. Only compare the owned
         -- macro out of combat; its editor is a no-op if the body is unchanged.
-        local elapsed=0
         watcher:SetScript("OnUpdate",function(_,dt)
-            if not AT.db or not AT.db.bossAutoMark or safe(InCombatLockdown)==true then return end
+            if not canMark() or safe(InCombatLockdown)==true then return end
             elapsed=elapsed+dt
             if elapsed<.45 then return end
             elapsed=0
-            if instance() and AT.RefreshBossActionBar then AT.RefreshBossActionBar() end
+            if context() and AT.RefreshBossActionBar then AT.RefreshBossActionBar() end
         end)
+        refreshBossWatch()
     end
 end

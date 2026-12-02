@@ -97,9 +97,10 @@ AT.PerfEnd=function(label) if label=="Quest route" then refreshes=refreshes+1 en
 for i=1,20 do observer:OnUpdate(.1) end
 assert(refreshes<8 and refreshes>0,"route refresh stays below 4 Hz")
 AT.db.showQuestRoute=false
-observer:OnUpdate(.4)
+AT.RefreshQuestRoute()
+assert(not observer.OnUpdate,"disabled GPS unregisters the old fallback OnUpdate entirely")
 refreshes=0
-for i=1,20 do observer:OnUpdate(.1) end
+for i=1,20 do if observer.OnUpdate then observer:OnUpdate(.1) end end
 assert(refreshes==0,"disabled GPS does no periodic refresh work")
 print("PASS minimap quest panel removed; yard count, direction line, arrival and world-map callbacks preserved")
 

@@ -1,5 +1,5 @@
 local function object(parent)
-    local o={parent=parent,shown=false,width=660,height=480,children={},regions={},scripts={},hooks={}}
+    local o={parent=parent,shown=false,width=660,height=480,children={},regions={},scripts={},hooks={},events={}}
     if parent then parent.children[#parent.children+1]=o end
     function o:SetPoint(...) self.anchor={...} end
     function o:SetSize(w,h) self.width,self.height=w,h end
@@ -23,9 +23,11 @@ local function object(parent)
     function o:SetTexture(v) self.texture=v;return v~="broken" end
     function o:SetTexCoord(...) self.texcoord={...} end
     function o:ClearAllPoints() self.anchor=nil end
-    for _,k in ipairs({"SetAllPoints","EnableMouse","EnableMouseWheel","SetColorTexture","SetVertexColor","SetJustifyH","SetWordWrap","SetTextColor","RegisterEvent"}) do
+    for _,k in ipairs({"SetAllPoints","EnableMouse","EnableMouseWheel","SetColorTexture","SetVertexColor","SetJustifyH","SetWordWrap","SetTextColor"}) do
         o[k]=function()end
     end
+    function o:RegisterEvent(e) self.events[e]=true end
+    function o:UnregisterEvent(e) self.events[e]=nil end
     local function region(self)
         local r=object();r.parent=self
         self.regions[#self.regions+1]=r
@@ -90,7 +92,9 @@ AT.InitDungeonPosition()
 local panel=assert(WorldMapFrame.children[1])
 local watcher=all[#all]
 assert(not panel:IsShown())
+assert(not watcher:IsShown() and watcher.events.PLAYER_ENTERING_WORLD,"closed dungeon views are event driven")
 WorldMapFrame:Show()
+assert(watcher:IsShown(),"opening dungeon map wakes visible diagnostics")
 assert(panel:IsShown() and panel.floor.text=="City" and panel.tiles[1].texture:find("DrownedCityMap",1,true))
 assert(not panel.dots[1].shown and queryCount==0,"no projection on custom authors' art")
 panel.next.scripts.OnClick()
@@ -119,6 +123,7 @@ AT.RefreshDungeonPosition()
 assert(panel.tiles[1].texture==4401 and not panel.next.shown,"respect the Journal's map lock")
 inside=false;watcher.scripts.OnEvent(watcher,"PLAYER_ENTERING_WORLD")
 assert(not panel.shown and not AT.OpenDungeonPositionMap())
+assert(not watcher:IsShown() and watcher.events.PLAYER_ENTERING_WORLD and not watcher.events.GROUP_ROSTER_UPDATE,"outdoors only lifecycle events remain")
 inside=true;journalLock=false;ForeverDungeonJournal_NS=nil
 C_Map.GetPlayerMapPosition=function()return nil end
 assert(AT.OpenDungeonPositionMap())
@@ -133,6 +138,7 @@ assert(not panel.shown)
 assert(AT.OpenDungeonPositionMap())
 AT.db.dungeonPositionEnabled=false;AT.RefreshDungeonPosition()
 assert(not panel.shown and not AT.OpenDungeonPositionMap())
+assert(not watcher:IsShown() and not next(watcher.events),"disabled map runs no OnUpdate and no events")
 -- print("PASS Dungeon Position: world-map first open, World Map escape, Journal reuse/floors/RPG lock, native floor fallback, exact coordinates only, wrong-floor/secret/nil removal, settings")
 
 -- Stockades: press the World Map shortcut, with Journal attaching after our OnShow.
@@ -1036,3 +1042,24 @@ assert(SexyMap2DB.global.core.shape==130872,"saved profile unchanged")
 SlashCmdList.NQTMINIMAPCHECK()
 assert(notice:find("background uncovered=yes",1,true),notice)
 print("PASS normal terrain uncovered without hiding frame edge or changing saved profile")
+
+WorldMapFrame:Hide()
+inside=false
+watcher.scripts.OnEvent(watcher,"PLAYER_ENTERING_WORLD")
+assert(not watcher:IsShown() and watcher.events.PLAYER_ENTERING_WORLD and not watcher.events.GROUP_ROSTER_UPDATE)
+WorldMapFrame:Show()
+assert(not watcher:IsShown(),"overworld map does not activate dungeon polling")
+WorldMapFrame:Hide()
+inside=true
+watcher.scripts.OnEvent(watcher,"PLAYER_ENTERING_WORLD")
+local suspended=object()
+ForeverDungeonJournalFrame={dungeonMapPanel=suspended}
+watcher.scripts.OnEvent(watcher,"ADDON_LOADED","ForeverDungeonJournal")
+assert(not watcher:IsShown())
+suspended:Show()
+assert(watcher:IsShown(),"standalone Journal map wakes the watcher")
+suspended:Hide()
+assert(not watcher:IsShown(),"standalone Journal hide stops its polling")
+AT.db.dungeonPositionEnabled=false;AT.RefreshDungeonPosition()
+assert(not watcher:IsShown() and not next(watcher.events),"map toggle is live after Journal closes")
+print("PASS dungeon lifecycle: hidden map, disabled, overworld, standalone open/close and no irrelevant callbacks")

@@ -32,6 +32,10 @@ do
 end
 local tileCache,clock={},0
 local hotKey,hotSource,hotBytes
+function AT.ReleaseBundledWalkingCaches()
+    tileCache,clock={},0
+    hotKey,hotSource,hotBytes=nil,nil,nil
+end
 local function decoded(D,key,tile)
     if D.codec~="nq1" then return tile end
     local id=D.world*10000+key

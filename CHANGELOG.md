@@ -1,6 +1,13 @@
 # Changelog
 
 
+## 1.5.823 - 2026-12-02
+
+- **Routing Engine** and **Automatically focus the closest quest** are independent. Routing off cancels plans, stops polling, releases working caches, and leaves tracking alone.
+- Rank Quest stays uninitialized if off, and stops its recurring work if disabled. Route refreshes use cancellable timers and slow down when no destination is active.
+- Disabled nameplates, Smart Buff reminders and dungeon features stop their high-frequency work. The settings refresh timer only runs while its window is open.
+- Optional local performance timing is available via /nqt perf start and /nqt perf stop. No change to existing XP settings.
+
 ## 1.5.822 - 2026-12-02
 
 - General: add Show XP Bar Percentage to replace the default player XP text with a 0–100% label. It is off by default.

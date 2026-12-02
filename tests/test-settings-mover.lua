@@ -39,7 +39,11 @@ Minimap = CreateFrame("Frame")
 UIParent = CreateFrame("Frame")
 UISpecialFrames, SlashCmdList = {}, {}
 DEFAULT_CHAT_FRAME = {AddMessage=function(_, t) chat[#chat+1]=t end}
-C_Timer = {NewTicker=function(_,f) timerFns[#timerFns+1]=f end}
+C_Timer = {NewTicker=function(_,f)
+    local t={f=f}; function t:Cancel() self.cancelled=true end
+    timerFns[#timerFns+1]=t
+    return t
+end}
 InCombatLockdown = function() return false end
 AutoTrackDB, AutoTrackCharDB = {autoFocus=false}, {excludedQuests={[78]=true}}
 local picked, routeRefresh, routeInit, savedMob = 0,0,0,0
@@ -55,14 +59,16 @@ assert(#chat == 0, table.concat(chat, "; "))
 assert(AT.db.enabled == true and AT.db.autoFocus == false and AT.db.showQuestRoute == true and AT.char == AutoTrackCharDB)
 local mini, panel = frames.AutoTrackMinimapButton, frames.AutoTrackOptionsFrame
 assert(mini and panel and not panel:IsShown())
+assert(#timerFns==0,"hidden settings must not start a polling timer")
 mini.scripts.OnClick(mini, "LeftButton")
 assert(panel:IsShown())
+assert(#timerFns==1 and not timerFns[1].cancelled,"show activates exactly one timer")
 mini.scripts.OnClick(mini, "RightButton")
 assert(AT.db.enabled == false)
 mini.scripts.OnClick(mini, "RightButton")
 assert(AT.db.enabled == true)
 SlashCmdList.AUTOTRACK("")
-assert(not panel:IsShown())
+assert(not panel:IsShown() and timerFns[1].cancelled,"hide cancels timer")
 SlashCmdList.AUTOTRACK("")
 assert(panel:IsShown())
 assert(SLASH_NEXUSQUESTTOOLSETTINGS1 == "/nqt")
@@ -115,3 +121,11 @@ assert(buttons.Classes.nqtSelected and not buttons.General.nqtSelected)
 assert(buttons["Icon only"] and buttons["+ Size"] and buttons["- Size"] and buttons["Reset reminder"])
 assert(buttons["Hunter Deadzone"].parent~=buttons["Pet Bar"].parent and buttons["Pet Bar"].parent==buttons["Icon only"].parent)
 print("PASS: large settings shell, category rail, and all editable reminder controls in Classes")
+
+assert(timerFns[#timerFns] and not timerFns[#timerFns].cancelled)
+local count=#timerFns
+SlashCmdList.NEXUSQUESTTOOLSETTINGS("")
+assert(#timerFns==count,"reopening a shown window does not duplicate timers")
+panel:Hide()
+assert(timerFns[count].cancelled,"closing settings stops polling again")
+print("PASS settings ticker has no load-time callback, pauses when hidden, and never duplicates when shown")

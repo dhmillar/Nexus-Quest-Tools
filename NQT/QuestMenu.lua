@@ -4,6 +4,10 @@ local function readable(value)
     return not issecretvalue or not issecretvalue(value)
 end
 
+local function questMenusEnabled()
+    return not AT.db or AT.db.enabled~=false
+end
+
 local function validID(id)
     return readable(id) and type(id) == "number" and id > 0 and id % 1 == 0
 end
@@ -44,14 +48,14 @@ local function orderLabel(id)
 end
 
 local function ctrlLeft(button, id)
-    if button ~= "LeftButton" or not IsControlKeyDown or not IsControlKeyDown()
+    if not questMenusEnabled() or button ~= "LeftButton" or not IsControlKeyDown or not IsControlKeyDown()
         or (IsShiftKeyDown and IsShiftKeyDown()) or (IsAltKeyDown and IsAltKeyDown())
         or not validID(id) then return false end
     changeOrder(id)
     return true
 end
 local function addOption(root, id)
-    if not validID(id) or not AT.char then return end
+    if not questMenusEnabled() or not validID(id) or not AT.char then return end
     root:CreateButton(textFor(id), function() AT.ToggleQuestExcluded(id) end)
     root:CreateButton(orderLabel(id), function() changeOrder(id) end)
     if AT.GetTrackingOrderCount() > 0 then
@@ -148,7 +152,7 @@ local function fullMapOpen()
         and invoke(WorldMapFrame, "IsShown") ~= false
 end
 local function redraw(row, data)
-    local index = not (data.hideOnMax and fullMapOpen()) and AT.GetQuestOrderPosition(data.getID(row))
+    local index = questMenusEnabled() and not (data.hideOnMax and fullMapOpen()) and AT.GetQuestOrderPosition(data.getID(row))
     if data.inline and redrawInline(row, data, index) then return end
     if index then
         if not data.badge then
@@ -167,7 +171,7 @@ local function redraw(row, data)
 end
 
 local function plainMapClick(button,id)
-    if button=="LeftButton" and validID(id) and invoke(WorldMapFrame,"IsShown")==true
+    if questMenusEnabled() and button=="LeftButton" and validID(id) and invoke(WorldMapFrame,"IsShown")==true
         and not (IsModifiedClick and IsModifiedClick())
         and not (IsControlKeyDown and IsControlKeyDown())
         and not (IsShiftKeyDown and IsShiftKeyDown())
@@ -223,6 +227,7 @@ end
 
 local hookedLogUpdate, scanMapCircles
 local function scanLog()
+    if not questMenusEnabled() then return end
     local scrollFrame = QuestScrollFrame
     if not scrollFrame and QuestMapFrame and QuestMapFrame.QuestsFrame then
         scrollFrame = QuestMapFrame.QuestsFrame.ScrollFrame
@@ -251,7 +256,7 @@ local function scanLog()
         local events = ScrollBoxListMixin and ScrollBoxListMixin.Event
         if not attachedScrollBoxes[box] and events and events.OnDataRangeChanged and box.RegisterCallback then
             attachedScrollBoxes[box] = true
-            box:RegisterCallback(events.OnDataRangeChanged, function() box:ForEachFrame(logRow) end, AT)
+            box:RegisterCallback(events.OnDataRangeChanged, function() if questMenusEnabled() then box:ForEachFrame(logRow) end end, AT)
         end
         if not scrollFrame.IsVisible or scrollFrame:IsVisible() then box:ForEachFrame(logRow) end
     end
@@ -270,7 +275,7 @@ local function hideCircle(poi, owner)
 end
 
 local function drawCircle(poi, block, id, size)
-    local index = AT.GetQuestOrderPosition(id)
+    local index = questMenusEnabled() and AT.GetQuestOrderPosition(id)
     local poiID = invoke(poi, "GetQuestID")
     if not index or not poi or (validID(poiID) and poiID ~= id)
         or (poi.IsShown and not poi:IsShown()) then
@@ -470,7 +475,7 @@ local function scanWorldMapPins()
             waiting[template]=true
             C_Timer.After(0,function()
                 waiting[template]=nil
-                if invoke(map,"IsShown")==true then pcall(bindPins,template) end
+                if questMenusEnabled() and invoke(map,"IsShown")==true then pcall(bindPins,template) end
             end)
         end)
     end
@@ -480,7 +485,24 @@ local function scanWorldMapPins()
     end
 end
 
+local menuTicker,menuWasEnabled
 function AT.RefreshQuestOrderBadges()
+    local enabled=questMenusEnabled()
+    if not enabled then
+        if menuTicker then
+            if menuTicker.Cancel then menuTicker:Cancel() end
+            menuTicker=nil
+        end
+        if menuWasEnabled then
+            menuWasEnabled=false
+            for poi,data in pairs(poiVisuals) do pcall(hideCircle,poi,data.owner) end
+            for row,data in pairs(rows) do
+                if data.badge or data.inline then pcall(redraw,row,data) end
+            end
+        end
+        return
+    end
+    menuWasEnabled=true
     pcall(scanLog)
     pcall(scanWorldMapPins)
     pcall(scanNativeTracker, QuestObjectiveTracker)
@@ -490,6 +512,18 @@ function AT.RefreshQuestOrderBadges()
         if data.badge or data.inline then pcall(redraw, row, data) end
     end
 end
+function AT.RefreshQuestMenuLifecycle()
+    if not questMenusEnabled() then AT.RefreshQuestOrderBadges(); return end
+    AT.RefreshQuestOrderBadges()
+    if menuTicker or not (C_Timer and C_Timer.NewTicker) then return end
+    menuTicker=C_Timer.NewTicker(0.4,function()
+        if not questMenusEnabled() then AT.RefreshQuestOrderBadges();return end
+        local trackerVisible=invoke(ObjectiveTrackerFrame,"IsShown")
+        local mapVisible=invoke(WorldMapFrame,"IsShown")
+        if trackerVisible==false and mapVisible==false then return end
+        AT.RefreshQuestOrderBadges()
+    end)
+end
 local initialized
 function AT.InitQuestMenus()
     if initialized then return end
@@ -498,10 +532,7 @@ function AT.InitQuestMenus()
         Menu.ModifyMenu("MENU_QUEST_OBJECTIVE_TRACKER", trackerMenu)
         Menu.ModifyMenu("MENU_QUEST_MAP_LOG_TITLE", questLogMenu)
     end
-    AT.RefreshQuestOrderBadges()
-    if C_Timer and C_Timer.NewTicker then
-        C_Timer.NewTicker(0.4, AT.RefreshQuestOrderBadges)
-    end
+    AT.RefreshQuestMenuLifecycle()
 end
 
 

@@ -220,12 +220,13 @@ assert(serviceToggle)
 serviceToggle:SetChecked(true);serviceToggle:Fire("OnClick");assert(resets==1)
 serviceToggle:SetChecked(false);serviceToggle:Fire("OnClick");assert(resets==1)
 serviceToggle:SetChecked(true);serviceToggle:Fire("OnClick");assert(resets==2)
-local moved={"Automatically focus the closest quest","Untrack ready-to-turn-in quests","Show minimap walking route"}
+local routingLabel=optionsByName["Routing Engine"] and "Routing Engine" or "Show minimap walking route"
+local moved={"Automatically focus the closest quest","Untrack ready-to-turn-in quests",routingLabel}
 for _,name in ipairs(moved) do assert(not optionsByName[name].parent:IsShown(),"no moved setting in General") end
 rankTab:Fire("OnClick")
 for _,name in ipairs(moved) do assert(optionsByName[name].parent:IsShown(),"settings accessible in Rank Quest") end
 assert(not serviceToggle.parent:IsShown())
-local tracking={"Enable Rank Quest","Automatically focus the closest quest","Untrack ready-to-turn-in quests","Show minimap walking route","Straight-Line Fallback"}
+local tracking={"Enable Rank Quest","Automatically focus the closest quest","Untrack ready-to-turn-in quests",routingLabel,"Straight-Line Fallback"}
 local details={"Quest Party Progress","Announce quest completion in party chat","Mark leftover quest items in bags","Quest-starting item popup","Show item drop rates","Use Classic drop rates"}
 local function checkColumn(names,x)
  local previous=0

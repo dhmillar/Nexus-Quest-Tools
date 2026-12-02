@@ -21,7 +21,8 @@ local function widget(parent)
     function w:SetValue(v)self.value=v end
     function w:SetMinMaxValues(min,max)self.low,self.high=min,max end
     function w:SetScript(k,f)self[k]=f end
-    function w:RegisterEvent()end
+    function w:RegisterEvent(e) self.reg=self.reg or {}; self.reg[e]=true end
+    function w:UnregisterEvent(e) self.reg[e]=nil end
     function w:SetShown(v)self.shown=v end
     function w:Show()self.shown=true end
     function w:Hide()self.shown=false end
@@ -77,9 +78,11 @@ assert(loadfile("NQT/FriendlyDisplay.lua"))("NQT",AT)
 AT.InitFriendlyDisplay()
 assert(#frames==1 and live=="0" and not AT.db.friendlyDisplayLease)
 local event=frames[1]
+assert(not event.OnUpdate and not next(event.reg or {}),"disabled friendly display registers no events or per-frame callbacks")
 AT.db.friendlyNames=true;AT.db.friendlyNameSize=21
 AT.RefreshFriendlyDisplay()
 assert(live=="1" and writes==1 and range=="45")
+assert(event.OnUpdate and event.reg.NAME_PLATE_UNIT_ADDED and not event.reg.UNIT_HEALTH and not event.reg.UNIT_MAXHEALTH,"names-only excludes health events")
 local function find(text)for _,f in ipairs(frames) do if f.name and f.name.text==text then return f end end end
 local orange,blue=find("Orange Druid"),find("Blue Mage")
 assert(orange.name.shown and orange.name.size==21 and orange.name.outline=="OUTLINE")
@@ -90,6 +93,7 @@ assert(plates.nameplate2.UnitFrame.alpha==1 and plates.nameplate3.UnitFrame.alph
 plates.nameplate1.unitFramePlater:SetAlpha(.8);assert(plates.nameplate1.unitFramePlater.alpha==0)
 AT.db.friendlyBars=true;AT.db.friendlyBarWidth=80;AT.db.friendlyBarHeight=13;AT.RefreshFriendlyDisplay()
 assert(orange.bar.shown and orange.bar.width==80 and orange.bar.height==13 and orange.bar.value==.65 and orange.bar.color[2]==.49)
+assert(event.reg.UNIT_HEALTH and event.reg.UNIT_MAXHEALTH)
 players.nameplate1.hp=42;event:OnEvent("UNIT_HEALTH","nameplate1")
 assert(orange.bar.value==.42)
 AT.db.friendlyNameSize=0;AT.RefreshFriendlyDisplay()
@@ -309,3 +313,23 @@ indoors=true;instanceType="pvp"
 AT.RefreshFriendlyDisplay()
 assert(not orc.shown,"do not infer teams from race inside a PvP instance")
 print("PASS unflagged Horde badge uses verified race fallback outdoors and updates when native faction becomes known")
+
+AT.db.enemyPlayerNames=false; AT.db.friendlyNames=false; AT.db.friendlyBars=false
+indoors=false; instanceType="none"; combat=false
+AT.RefreshFriendlyDisplay()
+assert(not event.OnUpdate and not next(event.reg),"disabling all nameplate features unregisters all events and stops frame polling")
+AT.db.friendlyNames=true;AT.db.friendlyNameSize=21;AT.RefreshFriendlyDisplay()
+assert(event.OnUpdate and event.reg.NAME_PLATE_UNIT_REMOVED and not event.reg.UNIT_HEALTH)
+for unit in pairs(plates) do
+    event:OnEvent("NAME_PLATE_UNIT_REMOVED",unit)
+end
+assert(not event.OnUpdate,"with the feature on but no tracked nameplates there is no frame polling")
+assert(event.reg.NAME_PLATE_UNIT_ADDED,"a new plate still wakes display")
+for unit in pairs(plates) do event:OnEvent("NAME_PLATE_UNIT_ADDED",unit) end
+assert(event.OnUpdate,"visible plate reactivates polling")
+AT.db.friendlyNames=false;combat=true;AT.RefreshFriendlyDisplay()
+assert(not event.OnUpdate and event.reg.PLAYER_REGEN_ENABLED and not event.reg.NAME_PLATE_UNIT_ADDED,
+    "combat defer registers only restoration event, with no polling")
+combat=false;event:OnEvent("PLAYER_REGEN_ENABLED")
+assert(not next(event.reg) and not event.OnUpdate, "out of combat releases pending restoration listener")
+print("PASS friendly lifecycle: zero disabled callbacks, names-only no health events, last-plate idle, combat restore and re-enable")

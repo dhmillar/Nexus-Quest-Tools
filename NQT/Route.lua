@@ -1,5 +1,7 @@
 local _, AT = ...
 local frame, lines, elapsed = nil, nil, 0
+local observer, routePolling, controlEvents, eventPending, mapHooked, routeTimer
+local refresh, stopRoute
 local refreshPeriod, enterAreaYards, leaveAreaYards = 0.3, 35, 52
 local previewYards, minimapScanBudget, offPathYards = 90, 256, 50
 local currentPath, cursor, projected, arrival, currentProjectionMap
@@ -1084,7 +1086,7 @@ local function updateStockQuestArrow()
     end
 end
 
-local function refresh()
+refresh=function()
     local perf=AT.PerfBegin and AT.PerfBegin()
     distanceSource,drawFailure=nil,nil
     local ok,err = pcall(draw)
@@ -1112,49 +1114,141 @@ local function refresh()
     if perf then AT.PerfEnd("Quest route",perf) end
 end
 
-function AT.RefreshQuestRoute()
+local function enabled()
+    return AT.db and AT.db.enabled~=false
+end
+
+local function wantRoute()
+    return enabled() and AT.db.showQuestRoute~=false
+end
+
+stopRoute=function()
+    if AT.CancelQuestWalking then AT.CancelQuestWalking() end
+    if AT.ReleaseBundledWalkingCaches then AT.ReleaseBundledWalkingCaches() end
+    currentPath,cursor,projected,currentProjectionMap=nil,nil,nil,nil
+    arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost=nil,nil,nil,nil,nil,nil
+    painted,trimSegment,trimFraction,taskArrivalAt,serviceWalkedPin=nil,nil,nil,nil,nil
+    lastWalkAt,lastWalkMap,metadata,travelDetail,measure,mapRoute=nil,nil,nil,nil,nil,nil
+    statusQuest,selectionSource,distanceSource,bearingStatus,drawFailure=nil,nil,nil,nil,nil
+    routeStatus="disabled"
+    hide()
+    if meter then meter:Hide() end
+    pcall(updateStockQuestArrow)
+    if AT.ReleaseWorldQuestRouteState then pcall(AT.ReleaseWorldQuestRouteState)
+    elseif AT.HideWorldQuestRoute then pcall(AT.HideWorldQuestRoute)
+    elseif AT.RenderWorldQuestRoute then pcall(AT.RenderWorldQuestRoute,"disabled") end
+end
+
+local function tick(_,dt)
+    if not wantRoute() then AT.RefreshQuestRoute();return end
+    elapsed=elapsed+dt
+    -- An empty destination needs only inexpensive, infrequent reconciliation
+    -- for third-party pins; native selections wake immediately on events.
+    if elapsed<(statusQuest and refreshPeriod or 0.9) then return end
+    elapsed=0
     refresh()
+    if scopeWaypoint and AT.UpdateNativeWaypointArrival then pcall(AT.UpdateNativeWaypointArrival) end
+end
+
+local function queuePoll()
+    if routeTimer or not routePolling or not wantRoute() or not (C_Timer and C_Timer.NewTimer) then return end
+    routeTimer=C_Timer.NewTimer(statusQuest and refreshPeriod or .9,function()
+        routeTimer=nil
+        if not routePolling or not wantRoute() then return end
+        refresh()
+        if scopeWaypoint and AT.UpdateNativeWaypointArrival then pcall(AT.UpdateNativeWaypointArrival) end
+        queuePoll()
+    end)
+end
+
+local routeEvents={"SUPER_TRACKING_CHANGED","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
+local function updateObserver()
+    if not observer then return end
+    local active=wantRoute() and frame~=nil or false
+    if routePolling~=active then
+        routePolling=active;elapsed=0
+        if routeTimer then call(routeTimer.Cancel,routeTimer);routeTimer=nil end
+        if active and C_Timer and C_Timer.NewTimer then
+            observer:SetScript("OnUpdate",nil)
+            queuePoll()
+        else observer:SetScript("OnUpdate",active and tick or nil) end
+        for i=1,#routeEvents do
+            if active then call(observer.RegisterEvent,observer,routeEvents[i])
+            else call(observer.UnregisterEvent,observer,routeEvents[i]) end
+        end
+    end
+    local controls=enabled() and true or false
+    if controlEvents~=controls then
+        controlEvents=controls
+        if controls then call(observer.RegisterEvent,observer,"USER_WAYPOINT_UPDATED")
+        else call(observer.UnregisterEvent,observer,"USER_WAYPOINT_UPDATED") end
+    end
+    -- A pending arrow reset can require the first out-of-combat event.
+    if active or next(hiddenQuestArrows) then call(observer.RegisterEvent,observer,"PLAYER_REGEN_ENABLED")
+    else call(observer.UnregisterEvent,observer,"PLAYER_REGEN_ENABLED") end
+end
+
+local function refreshControl()
+    if AT.UpdateWorldWaypointControl then pcall(AT.UpdateWorldWaypointControl) end
+end
+
+local function hookMap()
+    local map=WorldMapFrame
+    if not map or map==mapHooked or not ordinary(map) or call(map.IsForbidden,map)==true then return end
+    if type(map.HookScript)~="function" then return end
+    local ok=pcall(map.HookScript,map,"OnShow",function()
+        if not enabled() then return end
+        if wantRoute() then AT.RefreshQuestRoute() else refreshControl() end
+    end)
+    if ok then mapHooked=map end
+end
+
+local function ensureRouteArt()
+    if wantRoute() and not frame and Minimap and CreateFrame then
+        local overlay=CreateFrame("Frame",nil,Minimap)
+        if overlay.CreateLine then
+            overlay:SetAllPoints(Minimap)
+            overlay:EnableMouse(false)
+            overlay:SetFrameLevel(Minimap:GetFrameLevel()+1)
+            frame,lines=overlay,{}
+            pcall(makeMeter);pcall(makeBearing)
+        else overlay:Hide() end
+    end
+end
+
+function AT.RefreshQuestRoute()
+    if not observer then return end
+    hookMap()
+    ensureRouteArt()
+    if wantRoute() and frame then
+        local hadTarget=statusQuest~=nil
+        refresh()
+        if routePolling and routeTimer and hadTarget~=(statusQuest~=nil) then
+            call(routeTimer.Cancel,routeTimer);routeTimer=nil;queuePoll()
+        end
+    else
+        if routeStatus~="disabled" or next(hiddenQuestArrows) then stopRoute() end
+        refreshControl()
+    end
+    updateObserver()
 end
 
 function AT.InitQuestRoute()
-    if frame or not Minimap or not CreateFrame then return end
-    local overlay = CreateFrame("Frame", nil, Minimap)
-    if not overlay.CreateLine then overlay:Hide(); return end
-    overlay:SetAllPoints(Minimap)
-    overlay:EnableMouse(false)
-    overlay:SetFrameLevel(Minimap:GetFrameLevel()+1)
-    frame, lines = overlay, {}
-    pcall(makeMeter)
-    pcall(makeBearing)
-    local observer = CreateFrame("Frame")
-    if observer.RegisterEvent then
-        pcall(observer.RegisterEvent,observer,"USER_WAYPOINT_UPDATED")
-        pcall(observer.RegisterEvent,observer,"PLAYER_REGEN_ENABLED")
-    end
-    observer:SetScript("OnEvent",function()
-        if C_Timer and C_Timer.After then C_Timer.After(0,refresh) end
-    end)
-    observer:SetScript("OnUpdate", function(_, dt)
-        elapsed = elapsed + dt
-        if elapsed < refreshPeriod then return end
-        elapsed = 0
-        if not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false then
-            if routeStatus~="disabled" then refresh() end
-            if AT.UpdateWorldWaypointControl then pcall(AT.UpdateWorldWaypointControl) end
-        else
-            refresh()
+    if observer or not CreateFrame then return end
+    ensureRouteArt()
+    observer=CreateFrame("Frame")
+    observer:SetScript("OnEvent",function(_,event)
+        if event=="PLAYER_REGEN_ENABLED" and not wantRoute() then
+            pcall(updateStockQuestArrow);updateObserver();return
         end
-        if AT.UpdateNativeWaypointArrival then pcall(AT.UpdateNativeWaypointArrival) end
+        if eventPending then return end
+        eventPending=true
+        local function update()
+            eventPending=nil
+            if wantRoute() then AT.RefreshQuestRoute()
+            elseif enabled() then refreshControl() end
+        end
+        if C_Timer and C_Timer.After then C_Timer.After(0,update) else update() end
     end)
-    refresh()
+    AT.RefreshQuestRoute()
 end
-
-
-
-
-
-
-
-
-
-

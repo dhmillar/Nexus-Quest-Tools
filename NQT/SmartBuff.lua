@@ -657,17 +657,46 @@ local function body(entry,class,enabled)
     if not entry or not entry.unit then return idleMacro end
     return "#showtooltip\n/cast [@"..entry.unit..",help,nodead,nocombat] "..entry.name
 end
+local reminderTicker,callbackGen,watching= nil,0,{}
+local function refreshBuffWatch(reminders,hunter,restore)
+    if not watcher then return end
+    local wanted={
+        PLAYER_ENTERING_WORLD=reminders or hunter, PLAYER_DEAD=hunter, SPELLS_CHANGED=reminders or hunter,
+        GROUP_ROSTER_UPDATE=reminders or hunter, UNIT_AURA=reminders or hunter,
+        UNIT_SPELLCAST_SUCCEEDED=hunter, PLAYER_REGEN_ENABLED=reminders or hunter or restore,
+        PLAYER_TARGET_CHANGED=reminders and hunter, UNIT_TARGET=reminders and hunter,
+        PLAYER_REGEN_DISABLED=reminders, UNIT_CONNECTION=reminders, UPDATE_INVENTORY_ALERTS=reminders,
+        UNIT_INVENTORY_CHANGED=reminders, BAG_UPDATE_DELAYED=reminders, PLAYER_EQUIPMENT_CHANGED=reminders,
+    }
+    for event,want in pairs(wanted) do
+        if want and not watching[event] then
+            if pcall(watcher.RegisterEvent,watcher,event) then watching[event]=true end
+        elseif not want and watching[event] and watcher.UnregisterEvent then
+            pcall(watcher.UnregisterEvent,watcher,event)
+            watching[event]=nil
+        end
+    end
+    if reminders and not reminderTicker and C_Timer and C_Timer.NewTicker then
+        reminderTicker=C_Timer.NewTicker(2,function() AT.RefreshSmartBuff() end)
+    elseif not reminders and reminderTicker then
+        reminderTicker:Cancel();reminderTicker=nil
+    end
+    if not reminders and not hunter and queued then callbackGen=callbackGen+1;queued=nil end
+end
 function AT.RefreshSmartBuff()
     if not AT.db or not AT.char then return end
     local enabled=AT.db.enabled~=false and AT.db.smartBuffEnabled==true
     local class=shortClass()
+    local hunter=AT.db.enabled~=false and class=="HUNTER"
+    local fighting=call(InCombatLockdown)==true
+    refreshBuffWatch(enabled,hunter,fighting and (syncedBody~=nil or clicker~=nil))
     local plan=enabled and makePlan(class) or nil
     local melee=enabled and class=="HUNTER" and hunterMeleeReminder()
     if melee then plan={melee} end
     nextAction=plan and plan[1]
     draw(plan)
-    if call(InCombatLockdown)==true then return end
-    if overlay and not clicker then clicker=createReminderClicker() end
+    if fighting then return end
+    if overlay and enabled and not clicker then clicker=createReminderClicker() end
     updateReminderClick(nextAction)
     local command=body(nextAction,class,AT.db.enabled~=false)
     if AT.SyncSmartBuffAction and syncedBody~=command then
@@ -818,10 +847,6 @@ function AT.InitSmartBuff()
     if watcher or not CreateFrame then return end
     overlay=createOverlay()
     watcher=CreateFrame("Frame")
-    for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_DEAD","GROUP_ROSTER_UPDATE","SPELLS_CHANGED",
-        "PLAYER_TARGET_CHANGED","UNIT_TARGET","UNIT_AURA","UNIT_SPELLCAST_SUCCEEDED","UNIT_CONNECTION","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","UPDATE_INVENTORY_ALERTS","UNIT_INVENTORY_CHANGED","BAG_UPDATE_DELAYED","PLAYER_EQUIPMENT_CHANGED"}) do
-        pcall(watcher.RegisterEvent,watcher,event)
-    end
     watcher:SetScript("OnEvent",function(_,event,unit,_,spellID)
         if event=="PLAYER_DEAD" then recentAspect=nil;return end
         if event=="UNIT_SPELLCAST_SUCCEEDED" then
@@ -845,11 +870,12 @@ function AT.InitSmartBuff()
         if event=="PLAYER_TARGET_CHANGED" or event=="UNIT_TARGET" then return end
         if (not AT.db.smartBuffEnabled and not hunter) or queued or not (C_Timer and C_Timer.After) then return end
         queued=true
-        C_Timer.After(.3,function() queued=nil;AT.RefreshSmartBuff() end)
+        local gen=callbackGen
+        C_Timer.After(.3,function()
+            if gen~=callbackGen then return end
+            queued=nil;AT.RefreshSmartBuff()
+        end)
     end)
-    if C_Timer and C_Timer.NewTicker then
-        C_Timer.NewTicker(2,function() if AT.db.smartBuffEnabled then AT.RefreshSmartBuff() end end)
-    end
     AT.RefreshSmartBuff()
 end
 

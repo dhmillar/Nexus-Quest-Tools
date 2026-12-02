@@ -137,7 +137,7 @@ do
     local frames={}
     local noop=function()end
     local function obj()
-        local o={scripts={},attrs={}}
+        local o={scripts={},attrs={},events={}}
         return setmetatable(o,{__index=function(_,k)
             if k=="isMoving" or k=="nqtScale" or k=="nqtIconOnly" or k=="bound" then return nil end
             if k=="CreateFontString" or k=="CreateTexture" then return function()return obj()end end
@@ -147,6 +147,8 @@ do
             if k=="SetScale" then return function(self,s)self.scale=s end end
             if k=="SetPoint" then return function(self,...)self.point={...}end end
             if k=="SetScript" then return function(self,e,fn)self.scripts[e]=fn end end
+            if k=="RegisterEvent" then return function(self,event) self.events[event]=true end end
+            if k=="UnregisterEvent" then return function(self,event) self.events[event]=nil end end
             if k=="GetCenter" then return function()return 500,350 end end
             if k=="GetSize" then return function(self)return self.width,self.height end end
             if k=="GetFrameLevel" then return function()return 5 end end
@@ -159,8 +161,34 @@ do
     UIParent=obj()
     function CreateFrame() local f=obj();frames[#frames+1]=f;return f end
     function RegisterStateDriver(f,key,expr)f.stateRule=expr end
-    class="MAGE";knowns={[1459]=true};auras.player={1459};AT.db.smartBuffEnabled=true
+    class="MAGE";knowns={[1459]=true};auras.player={1459};AT.db.smartBuffEnabled=false
+    local timers={}
+    local priorTimer=C_Timer
+    C_Timer={NewTicker=function(_,fn)
+        local t={fn=fn};function t:Cancel() self.cancelled=true end
+        timers[#timers+1]=t;return t
+    end}
     AT.InitSmartBuff()
+    local watcher=frames[2]
+    assert(not next(watcher.events) and #timers==0,"disabled Mage reminders start no timers or subscriptions")
+    AT.db.smartBuffEnabled=true;AT.RefreshSmartBuff()
+    assert(#timers==1 and watcher.events.UNIT_AURA and watcher.events.BAG_UPDATE_DELAYED)
+    AT.db.smartBuffEnabled=false;locked=true;AT.RefreshSmartBuff()
+    assert(timers[1].cancelled and watcher.events.PLAYER_REGEN_ENABLED and not watcher.events.UNIT_AURA)
+    locked=false;watcher.scripts.OnEvent(watcher,"PLAYER_REGEN_ENABLED")
+    assert(not next(watcher.events),"out of combat completes cleanup and unregisters all events")
+    class="HUNTER";AT.RefreshSmartBuff()
+    assert(#timers==1 and watcher.events.UNIT_AURA and watcher.events.UNIT_SPELLCAST_SUCCEEDED
+        and not watcher.events.BAG_UPDATE_DELAYED and not watcher.events.PLAYER_TARGET_CHANGED,"independent Hunter aspect macro retains only its event set")
+    AT.db.enabled=false;AT.RefreshSmartBuff()
+    assert(not next(watcher.events),"master toggle stops independent Hunter macro updates too")
+    AT.db.enabled=true;class="MAGE";AT.db.smartBuffEnabled=true;AT.RefreshSmartBuff()
+    assert(#timers==2 and not timers[2].cancelled and watcher.events.UNIT_AURA)
+    AT.db.smartBuffEnabled=false;AT.RefreshSmartBuff()
+    assert(timers[2].cancelled)
+    C_Timer=priorTimer
+    AT.db.smartBuffEnabled=true;AT.RefreshSmartBuff()
+    print("PASS Smart Buff lifecycle: zero off callbacks, combat cleanup, independent Aspect updates and active-only ticker")
     local f,click=frames[1],frames[3]
     assert(not f.visible and f.scale==1 and not click.visible,"no reminder when all buffs are covered")
     AT.SetSmartBuffPreview(true);assert(f.visible)

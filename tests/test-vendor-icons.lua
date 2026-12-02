@@ -16,7 +16,8 @@ local function texture()
         SetTexture=function(self,value)self.texture=value;return true end}
 end
 function CreateFrame(_,_,parent)
-    local f={parent=parent,SetPoint=function(self,_,owner) if owner then self.anchor=owner;overlays[owner]=self end end,ClearAllPoints=no,EnableMouse=no,SetFrameLevel=no,SetSize=no,arts={},RegisterEvent=no,
+    local f={parent=parent,SetPoint=function(self,_,owner) if owner then self.anchor=owner;overlays[owner]=self end end,ClearAllPoints=no,EnableMouse=no,SetFrameLevel=no,SetSize=no,arts={},registered={},RegisterEvent=function(self,e)self.registered[e]=true end,
+        UnregisterEvent=function(self,e)self.registered[e]=nil end,
         Show=function(self)self.shown=true end,Hide=function(self)self.shown=false end,IsShown=function(self)return self.shown end,
         CreateTexture=function(self,_,kind)local t=texture();if kind=="ARTWORK" then self.arts[#self.arts+1]=t else self.borders=self.borders or {};self.borders[#self.borders+1]=t end;return t end,
         CreateFontString=function(self)
@@ -957,3 +958,18 @@ do
     event:event("NAME_PLATE_UNIT_REMOVED",id)
     print("PASS scoped stock friendly world-caption settings, no NPC hover, readable fixed replacement, and external-change restoration")
 end
+
+AT.db.vendorIcons=false;combat=false;AT.RefreshVendorIcons()
+assert(not event.update and not next(event.registered),"vendor toggle removes all subscriptions and every-frame callback")
+AT.db.vendorIcons=true; AT.db.vendorIconsExpandNPCs=false; cvars.nameplateShowFriendlyNpcs="0"; cvars.nameplateShowFriends="0"
+AT.RefreshVendorIcons()
+assert(not event.update and event.registered.NAME_PLATE_UNIT_ADDED and event.registered.MERCHANT_SHOW,
+    "enabled vendor feature is event-driven when no service frames are present, even after allocating click hitboxes")
+event:event("NAME_PLATE_UNIT_ADDED",rem)
+assert(event.update and overlays[p].shown,"a displayed vendor reactivates tracking")
+event:event("NAME_PLATE_UNIT_REMOVED",rem)
+if event.update then event:update(.4) end
+assert(not event.update,"last vendor disappears and does not leave the frame callback running")
+AT.db.enabled=false;AT.RefreshVendorIcons()
+assert(not event.update and not next(event.registered),"global disable is equivalent to local disable")
+print("PASS vendor lifecycle: zero disabled callbacks, idle after last vendor, merchant/appearance wake and global disable")

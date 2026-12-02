@@ -4,6 +4,26 @@ local current,visual,mask={},{},setmetatable({},{__mode="k"})
 local hooks=setmetatable({},{__mode="k"})
 local pools=setmetatable({},{__mode="k"})
 local eventFrame,elapsed,writing,leasing,rangeActive,enemyNameActive
+local pollPlates, polling
+local events={}
+local function setEvent(event, enabled)
+    if enabled and not events[event] then
+        local ok = pcall(eventFrame.RegisterEvent,eventFrame,event)
+        if ok then events[event]=true end
+    elseif not enabled and events[event] and eventFrame.UnregisterEvent then
+        pcall(eventFrame.UnregisterEvent,eventFrame,event)
+        events[event]=nil
+    end
+end
+local function syncPlatePoll()
+    if not eventFrame or not pollPlates then return end
+    local want=next(current)~=nil
+    if want~=polling then
+        polling=want
+        elapsed=0
+        eventFrame:SetScript("OnUpdate",want and pollPlates or nil)
+    end
+end
 local enemyNameKey="UnitNameEnemyPlayerName"
 local friendlyPlayerKey="nameplateShowFriendlyPlayers"
 local neutralPlateActive
@@ -283,6 +303,7 @@ local function clear(u)
     local f=visual[u]
     if f then if f.owner==u then f:Hide();f.horde:Hide();f.owner=nil end;visual[u]=nil end
     for region,s in pairs(mask) do if s.u==u then unmask(region) end end
+    syncPlatePoll()
 end
 local function fontSize(v,enemy)
     if not finite(v) or (enemy and v==0) then return 16 end
@@ -441,6 +462,7 @@ local function update(u)
     syncEnemyBadge(f,style,source,u)
     f.name:SetShown(names);f.bar:SetShown(bars);f:Show()
     if style=="enemy" then maskEnemyName(plate,u) else maskPlate(plate,u) end
+    syncPlatePoll()
 end
 function AT.RefreshFriendlyDisplay()
     if not eventFrame then return end
@@ -453,6 +475,23 @@ function AT.RefreshFriendlyDisplay()
     if outdoor() then syncNeutralPlayerPlates(enemyOn() or (friendlyHere and AT.db.enemyNeutralPlateLease==true)) end
     syncEnemyNames()
     syncRange(show and outdoor())
+    local any=friendOn() or enemyOn()
+    local d=AT.db
+    local pending=d and (d.friendlyRangeLease or d.friendlyDisplayLease or d.friendlyDungeonLease
+        or d.enemyNeutralPlateLease or d.enemyNativeNameLease)
+    setEvent("PLAYER_ENTERING_WORLD",any)
+    setEvent("PLAYER_REGEN_ENABLED",any or pending)
+    setEvent("GROUP_ROSTER_UPDATE",friendlyHere)
+    setEvent("NAME_PLATE_UNIT_ADDED",show)
+    setEvent("NAME_PLATE_UNIT_REMOVED",show)
+    setEvent("UNIT_NAME_UPDATE",show)
+    setEvent("UNIT_FACTION",show)
+    setEvent("UNIT_HEALTH",friendlyHere and d.friendlyBars==true)
+    setEvent("UNIT_MAXHEALTH",friendlyHere and d.friendlyBars==true)
+    local enemyHere=enemyOn() and enemyArea()
+    setEvent("PLAYER_FLAGS_CHANGED",enemyHere)
+    setEvent("PLAYER_TARGET_CHANGED",enemyHere)
+    setEvent("UPDATE_MOUSEOVER_UNIT",enemyHere)
     if not show then
         for u in pairs(current) do clear(u) end
         for u in pairs(retries) do retries[u]=nil end
@@ -495,8 +534,6 @@ end
 function AT.InitFriendlyDisplay()
     if eventFrame or not nameplate or not CreateFrame then return end
     eventFrame=CreateFrame("Frame")
-    for _,e in ipairs({"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","UNIT_HEALTH","UNIT_MAXHEALTH",
-        "UNIT_NAME_UPDATE","UNIT_FACTION","PLAYER_FLAGS_CHANGED","GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","PLAYER_TARGET_CHANGED","UPDATE_MOUSEOVER_UNIT"}) do pcall(eventFrame.RegisterEvent,eventFrame,e) end
     eventFrame:SetScript("OnEvent",function(_,e,u)
         if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" or e=="GROUP_ROSTER_UPDATE" then AT.RefreshFriendlyDisplay();return end
         if e=="PLAYER_TARGET_CHANGED" or e=="UPDATE_MOUSEOVER_UNIT" then
@@ -517,7 +554,7 @@ function AT.InitFriendlyDisplay()
         if e=="NAME_PLATE_UNIT_ADDED" then retries[u]=nil;clear(u);update(u);retryNewEnemy(u)
         elseif current[u] or e=="UNIT_NAME_UPDATE" or e=="UNIT_FACTION" or e=="PLAYER_FLAGS_CHANGED" then update(u) end
     end)
-    eventFrame:SetScript("OnUpdate",function(_,delta)
+    pollPlates=function(_,delta)
         if not next(current) then return end
         elapsed=(elapsed or 0)+delta
         if elapsed<.5 then return end
@@ -530,7 +567,7 @@ function AT.InitFriendlyDisplay()
             elseif style=="enemy" then syncEnemyBadge(f,style,source,u);maskEnemyName(p,u)
             else maskPlate(p,u) end
         end
-    end)
+    end
     if type(SlashCmdList)=="table" then
         SLASH_NQTENEMY1="/nqtenemy"
         SlashCmdList.NQTENEMY=function()

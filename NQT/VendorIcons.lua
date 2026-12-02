@@ -177,7 +177,39 @@ local function compactActive()
 end
 local overlays,epochs={},{}
 local nameEntries,compactLabels,freeLabels,mutedStock={},{},{},{}
-local eventFrame
+local eventFrame,pollVisible,watching
+local clickPool,clickElapsed,clickInUse={},0,0
+local syncClickButtons
+local registered={}
+local vendorEvents={"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_ENTERING_WORLD",
+    "MERCHANT_SHOW","PLAYER_REGEN_DISABLED","RAID_TARGET_UPDATE","PLAYER_TARGET_CHANGED",
+    "QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_TURNED_IN","QUEST_REMOVED","ZONE_CHANGED_NEW_AREA"}
+local function setVendorEvent(event,want)
+    if want and not registered[event] then
+        local ok=pcall(eventFrame.RegisterEvent,eventFrame,event)
+        if ok then registered[event]=true end
+    elseif not want and registered[event] and eventFrame.UnregisterEvent then
+        pcall(eventFrame.UnregisterEvent,eventFrame,event)
+        registered[event]=nil
+    end
+end
+local function syncVendorPoll()
+    if not eventFrame or not pollVisible then return end
+    local want=next(overlays)~=nil or next(nameEntries)~=nil or next(compactLabels)~=nil
+        or next(mutedStock)~=nil or (clickInUse>0 and safe(InCombatLockdown)~=true)
+    if want~=watching then
+        watching=want
+        eventFrame:SetScript("OnUpdate",want and pollVisible or nil)
+    end
+end
+local function syncVendorEvents()
+    if not eventFrame then return end
+    local want=active()
+    for _,event in ipairs(vendorEvents) do setVendorEvent(event,want) end
+    local d=AT.db
+    local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease)
+    setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or clickInUse>0)
+end
 local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
 -- These are the game-world friendly/interactive captions, separate from
 -- the Lua nameplate font strings. Do not change the all-NPC, hostile,
@@ -257,6 +289,7 @@ local function clear(token)
             old.frame:Hide()
         end
     end
+    syncVendorPoll()
 end
 local function tokenOK(token)
     return plain(token) and type(token)=="string" and token:match("^nameplate%d+$")~=nil
@@ -1247,6 +1280,7 @@ local function update(token)
         local entry=nameEntries[token]
         if not entry or entry.plate~=plate or (name~="" and name~=entry.labelName) then
             nameEntries[token]={plate=plate,labelName=name}
+            syncVendorPoll()
         end
     end
     local npc,guid=isNPC(token)
@@ -1268,6 +1302,7 @@ local function update(token)
         previous.frame:Hide()
     end
     overlays[token]=entry
+    syncVendorPoll()
     return true
 end
 local function observeMerchant()
@@ -1318,7 +1353,14 @@ end
 function AT.RefreshVendorIcons()
     syncAvailability()
     for token in pairs(epochs) do clear(token) end
-    if not active() or not C_NamePlate then syncCompactNames();return end
+    syncVendorEvents()
+    if not active() or not C_NamePlate then
+        syncCompactNames()
+        if syncClickButtons and clickInUse>0 then syncClickButtons() end
+        syncVendorEvents()
+        syncVendorPoll()
+        return
+    end
     local unmatched,seen={},{}
     local list=safe(C_NamePlate.GetNamePlates)
     if type(list)~="table" then return end
@@ -1353,7 +1395,6 @@ function AT.RefreshVendorIcons()
 end
 -- An independent secure hitbox follows the drawn art, never parents to a
 -- protected nameplate. Authorize targeting only during the actual click.
-local clickPool,clickElapsed={},0
 local function clickRect(art)
     if not art or type(art.GetRect)~="function" or safe(art.IsVisible or art.IsShown,art)~=true then return end
     local ok,l,b,w,h=pcall(art.GetRect,art)
@@ -1424,7 +1465,7 @@ local function makeClickButton()
     end)
     return b
 end
-local function syncClickButtons()
+syncClickButtons=function()
     if safe(InCombatLockdown)~=false or type(RegisterStateDriver)~="function" then return end
     local n=0
     local function bind(art,entry,token)
@@ -1455,24 +1496,15 @@ local function syncClickButtons()
         b.entry,b.art,b.npcToken=nil,nil,nil
         b:Hide()
     end
+    clickInUse=n
+    syncVendorPoll()
 end
 function AT.InitVendorIcons()
     if eventFrame or not C_NamePlate or not CreateFrame then return end
     eventFrame=CreateFrame("Frame")
-    eventFrame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
-    eventFrame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
-    eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-    eventFrame:RegisterEvent("MERCHANT_SHOW")
-    eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
-    eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
-    eventFrame:RegisterEvent("RAID_TARGET_UPDATE")
-    eventFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
-    for _,e in ipairs({"QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_TURNED_IN","QUEST_REMOVED","ZONE_CHANGED_NEW_AREA"}) do
-        pcall(eventFrame.RegisterEvent,eventFrame,e)
-    end
     local elapsed,nameElapsed=0,0
-    eventFrame:SetScript("OnUpdate",function(_,dt)
-        if next(overlays) or #clickPool>0 then
+    pollVisible=function(_,dt)
+        if next(overlays) or clickInUse>0 then
             clickElapsed=clickElapsed+dt
             if clickElapsed>=.08 then clickElapsed=0;syncClickButtons() end
         end
@@ -1480,6 +1512,7 @@ function AT.InitVendorIcons()
             nameElapsed=nameElapsed+dt
             if nameElapsed>=.045 then nameElapsed=0;syncCompactNames() end
         end
+        syncVendorPoll()
         if not active() or not next(overlays) then return end
         elapsed=elapsed+dt
         if elapsed<.4 then return end
@@ -1492,14 +1525,17 @@ function AT.InitVendorIcons()
                 if beside~=entry.beside or label~=entry.nameRegion or marked~=entry.marked then paint(entry,beside,label,marked) end
             end
         end
-    end)
+    end
     eventFrame:SetScript("OnEvent",function(_,event,token)
         if event=="NAME_PLATE_UNIT_ADDED" then added(token)
         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then clear(token)
         elseif event=="PLAYER_ENTERING_WORLD" then questMarkers=nil;AT.RefreshVendorIcons()
         elseif event=="MERCHANT_SHOW" then observeMerchant()
-        elseif event=="PLAYER_REGEN_ENABLED" then syncAvailability();syncCompactNames()
-        elseif event=="PLAYER_REGEN_DISABLED" or event=="RAID_TARGET_UPDATE" or event=="PLAYER_TARGET_CHANGED" then syncCompactNames()
+        elseif event=="PLAYER_REGEN_ENABLED" then
+            syncAvailability();syncCompactNames()
+            if not active() and clickInUse>0 then syncClickButtons() end
+            syncVendorEvents();syncVendorPoll()
+        elseif event=="PLAYER_REGEN_DISABLED" or event=="RAID_TARGET_UPDATE" or event=="PLAYER_TARGET_CHANGED" then syncCompactNames();syncVendorPoll()
         else questMarkers=nil end
     end)
     if type(SlashCmdList)=="table" then

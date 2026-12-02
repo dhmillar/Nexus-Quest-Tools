@@ -3,9 +3,10 @@ local AT={db={enabled=true,bossAutoMark=false,bossMarkPing=false}}
 local ui={}
 UIParent={}
 function CreateFrame(kind,_,parent,template)
-    local f={kind=kind,parent=parent,template=template,attrs={},scripts={},shown=true}
-    for _,n in ipairs({"SetAlpha","EnableMouse","SetSize","SetPoint","SetFrameStrata","SetAllPoints","RegisterForClicks","RegisterEvent"}) do f[n]=function()end end
-    function f:UnregisterEvent() end
+    local f={kind=kind,parent=parent,template=template,attrs={},scripts={},events={},shown=true}
+    for _,n in ipairs({"SetAlpha","EnableMouse","SetSize","SetPoint","SetFrameStrata","SetAllPoints","RegisterForClicks"}) do f[n]=function()end end
+    function f:RegisterEvent(e) self.events[e]=true end
+    function f:UnregisterEvent(e) self.events[e]=nil end
     function f:SetScript(k,v) self.scripts[k]=v end
     function f:SetAttribute(k,v) self.attrs[k]=v end
     function f:SetShown(v) self.shown=v end
@@ -66,6 +67,7 @@ AT.SaveSelectedTarget=noLearn
 AT.Say=function(note) AT.note=note end
 assert(loadfile("NQT/DungeonPosition.lua"))("NQT",AT)
 AT.InitBossTargetMarking()
+assert(not ui[1].shown and not next(ui[1].events),"disabled boss module has no polling or events")
 assert(loadfile("NQT/SmartTarget.lua"))("NQT",AT)
 ui[2].scripts.OnEvent(ui[2],"PLAYER_LOGIN")
 local b=ui[3]
@@ -923,3 +925,21 @@ for _,smart in ipairs({false,true}) do
     UnitName,UnitGUID=oldName,oldGUID
 end
 print("PASS solo living Toof is reacquired after repeated misses on both macro paths, then a newly available Ashka gets X")
+
+local bossWatch=ui[1]
+local function emit(e) bossWatch.scripts.OnEvent(bossWatch,e) end
+AT.db.bossAutoMark=true
+kind="none";combat=false;AT.RefreshDungeonPosition()
+assert(not bossWatch.shown and bossWatch.events.PLAYER_ENTERING_WORLD and not bossWatch.events.UNIT_HEALTH)
+kind="party";emit("PLAYER_ENTERING_WORLD")
+assert(bossWatch.shown and bossWatch.events.UNIT_HEALTH)
+combat=true;emit("PLAYER_REGEN_DISABLED")
+assert(not bossWatch.shown and bossWatch.events.PLAYER_REGEN_ENABLED and bossWatch.events.ENCOUNTER_END,
+    "no combat polling, but encounter events still update defeated bosses")
+combat=false;emit("PLAYER_REGEN_ENABLED")
+assert(bossWatch.shown)
+AT.db.bossAutoMark=false;AT.RefreshDungeonPosition()
+assert(not bossWatch.shown and not next(bossWatch.events),"boss disable drops listeners and poll instantly")
+AT.db.enabled=false;AT.db.bossAutoMark=true;AT.RefreshDungeonPosition()
+assert(not bossWatch.shown and not next(bossWatch.events),"master disable wins")
+print("PASS boss lifecycle: only relevant instance events, no out-of-instance/combat poll, instant off")

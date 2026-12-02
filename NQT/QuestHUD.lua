@@ -2,6 +2,10 @@ local _, AT = ...
 local Q,M=C_QuestLog,C_Map
 local hud, refreshPending, currentZone, currentDungeon, viewedZone, model
 local initialPaintPending
+local lifecycle={}
+function lifecycle.wants()
+    return AT.db and AT.db.enabled~=false and AT.db.questHUDEnabled==true
+end
 local ALL_ZONES,ALL_DUNGEONS,QUEST_ITEMS={},{},{}
 local popupOpen,completedView,toolbarOpen=false,false,false
 local preferredCompleted,resolveStatusOnSelection=false,false
@@ -963,10 +967,15 @@ end
 
 
 local function pushRefresh()
-    if refreshPending then return end
-    refreshPending=true
-    local function run() refreshPending,initialPaintPending=nil,nil; AT.RefreshQuestHUD() end
-    if C_Timer and C_Timer.After then C_Timer.After(.12,run) else run() end
+    if refreshPending or not lifecycle.wants() then return end
+    local token={};refreshPending=token
+    local function run()
+        if refreshPending~=token then return end
+        refreshPending,initialPaintPending,lifecycle.timer=nil,nil,nil
+        if lifecycle.wants() then AT.RefreshQuestHUD() end
+    end
+    if C_Timer and C_Timer.NewTimer then lifecycle.timer=C_Timer.NewTimer(.12,run)
+    elseif C_Timer and C_Timer.After then C_Timer.After(.12,run) else run() end
 end
 local function noteRemoval(qid)
     removedQuests[qid]=true
@@ -2928,6 +2937,7 @@ local function deferNativeSync()
     end)
 end
 local function stockUpdate()
+    if not lifecycle.wants() then return end
     if AT.SyncBlizzardQuestHUD then AT.SyncBlizzardQuestHUD(true) end
     deferNativeSync()
 end
@@ -2948,7 +2958,7 @@ local function observeStock(frame,layout)
     end
 end
 function AT.SyncBlizzardQuestHUD(presentationOnly)
-    if syncing then return end
+    if syncing or (not lifecycle.wants() and not next(hiddenStock) and not next(stockOpacity)) then return end
     local canChangeVisibility=not presentationOnly and not (InCombatLockdown and InCombatLockdown())
     local questFrame,container=QuestObjectiveTracker,ObjectiveTrackerFrame
     if not questFrame or not container then return end
@@ -3039,14 +3049,50 @@ local function pollPartyChanges()
     return false
 end
 
-function AT.RefreshQuestHUD()
-    if initialPaintPending or call(AT.IsRankQuestItemLayoutLocked) then return end
-    if not hud then return end
-    if not AT.db or not AT.db.enabled or not AT.db.questHUDEnabled then
-        if AT.SetRankQuestItemTargets then AT.SetRankQuestItemTargets() end
-        hud.search:ClearFocus()
-        popupOpen,toolbarOpen,shareOpen=false,false,false; stopSharing(); if Share.window then Share.window:Hide() end; selectedDungeon=nil; hud:Hide(); observedObjectives,highlights,partyRetained,partyTurnedIn={},{},{},{}; stopQuestHover(); AT.SyncBlizzardQuestHUD(); return
+function lifecycle.sync()
+    if not lifecycle.watcher then return end
+    local active=not not lifecycle.wants()
+    local restore=not active and next(hiddenStock)~=nil
+    local tickerWanted=active and not AT.db.questHUDCollapsed
+    if lifecycle.active~=active or lifecycle.restore~=restore then
+        lifecycle.active,lifecycle.restore=active,restore
+        for _,event in ipairs(lifecycle.events) do
+            if active or (restore and event=="PLAYER_REGEN_ENABLED") then
+                call(lifecycle.watcher.RegisterEvent,lifecycle.watcher,event)
+            else
+                call(lifecycle.watcher.UnregisterEvent,lifecycle.watcher,event)
+            end
+        end
     end
+    if not tickerWanted and lifecycle.ticker then
+        call(lifecycle.ticker.Cancel,lifecycle.ticker);lifecycle.ticker=nil
+    elseif tickerWanted and not lifecycle.ticker and C_Timer and C_Timer.NewTicker then
+        lifecycle.ticker=C_Timer.NewTicker(1.4,lifecycle.poll)
+    end
+end
+
+function AT.RefreshQuestHUD()
+    if not lifecycle.wants() then
+        if hud and (lifecycle.active or hud:IsShown() or model or next(hiddenStock)) then
+            if lifecycle.timer then call(lifecycle.timer.Cancel,lifecycle.timer) end
+            lifecycle.timer=nil;refreshPending,initialPaintPending=nil,nil
+            if AT.SetRankQuestItemTargets then AT.SetRankQuestItemTargets() end
+            hud.search:ClearFocus()
+            popupOpen,toolbarOpen,shareOpen=false,false,false
+            stopSharing()
+            if Share.window then Share.window:Hide() end
+            selectedDungeon,model,logCache,questBagActions,bagQuestItems,pendingItemData=nil,nil,nil,nil,nil,nil
+            hud:Hide()
+            observedObjectives,highlights,partyRetained,partyTurnedIn={},{},{},{}
+            stopQuestHover()
+            AT.SyncBlizzardQuestHUD()
+        end
+        lifecycle.sync()
+        return
+    end
+    if not hud then if AT.InitQuestHUD then AT.InitQuestHUD() end;return end
+    lifecycle.sync()
+    if initialPaintPending or call(AT.IsRankQuestItemLayoutLocked) then return end
     local wasShown=hud:IsShown()
     local pos,name,rawMap=playerZone()
     local _,dungeon,insideDungeon=playerDungeon(rawMap)
@@ -3167,8 +3213,21 @@ local function releaseOnOutsideClick()
     end
 end
 
+lifecycle.poll=function()
+            if not lifecycle.wants() or AT.db.questHUDCollapsed or not model then return end
+            Share.refresh()
+            local _,dungeon,insideDungeon=playerDungeon(call(M and M.GetBestMapForUnit,"player"))
+            if playerZone()~=currentZone or (insideDungeon and (dungeon or true))~=currentDungeon
+                or pollPartyChanges() then AT.RefreshQuestHUD()
+            elseif not AT.db.questHUDCollapsed then
+                local changed=refreshHighlights(false)
+                local activeID,source=call(AT.GetQuestNavigationID)
+                if changed or renderedNavigationID~=activeID or visibleAutoTurnIn~=(source=="nearby-turn-in" and activeID or nil) then arrange() end
+            end
+    end
+
 function AT.InitQuestHUD()
-    if hud or not CreateFrame or not UIParent then return end
+    if hud or not lifecycle.wants() or not CreateFrame or not UIParent then return end
     AT.NormalizeQuestHUDTheme(AT.db)
     hud=CreateFrame("Frame",nil,UIParent)
     hud:SetSize(math.max(358,math.min(630,AT.db.questHUDWidth)),math.max(275,math.min(700,AT.db.questHUDHeight)))
@@ -3536,11 +3595,11 @@ function AT.InitQuestHUD()
     end)
     hud:SetScript("OnSizeChanged",pushRefresh)
     local watcher=CreateFrame("Frame")
-    for _,event in ipairs({"PLAYER_ENTERING_WORLD","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_LOG_UPDATE",
-        "QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}) do
-        pcall(watcher.RegisterEvent,watcher,event)
-    end
+    lifecycle.watcher=watcher
+    lifecycle.events={"PLAYER_ENTERING_WORLD","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_LOG_UPDATE",
+        "QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
     watcher:SetScript("OnEvent",function(_,event,first,second)
+        if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
         if event=="PLAYER_TARGET_CHANGED" or event=="UNIT_PORTRAIT_UPDATE" then
             if event=="PLAYER_TARGET_CHANGED" or (ordinary(first) and first=="target") then AT.RefreshRankQuestMobPortraits() end
             return
@@ -3588,20 +3647,7 @@ function AT.InitQuestHUD()
         end
         pushRefresh()
     end)
-    if C_Timer and C_Timer.NewTicker then
-        C_Timer.NewTicker(1.4,function()
-            if not AT.db or not AT.db.enabled or not AT.db.questHUDEnabled or not model then return end
-            Share.refresh()
-            local _,dungeon,insideDungeon=playerDungeon(call(M and M.GetBestMapForUnit,"player"))
-            if playerZone()~=currentZone or (insideDungeon and (dungeon or true))~=currentDungeon
-                or pollPartyChanges() then AT.RefreshQuestHUD()
-            elseif not AT.db.questHUDCollapsed then
-                local changed=refreshHighlights(false)
-                local activeID,source=call(AT.GetQuestNavigationID)
-                if changed or renderedNavigationID~=activeID or visibleAutoTurnIn~=(source=="nearby-turn-in" and activeID or nil) then arrange() end
-            end
-        end)
-    end
+    lifecycle.sync()
     -- Coalesce the initial layout with the login event burst instead of
     -- repeatedly repainting partially loaded data on unconditional timers.
     initialPaintPending=true

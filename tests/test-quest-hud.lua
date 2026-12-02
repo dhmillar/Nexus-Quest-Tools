@@ -3130,7 +3130,6 @@ do
     search:SetText("dusk")
     C_QuestLog.GetNumQuestLogEntries=nativeGetCount
     AT.RefreshQuestHUD()
-    AT.db.questHUDEnabled=originalEnabled
     GetMouseFoci=function() return {search} end
     watch.scripts.OnEvent(watch,"GLOBAL_MOUSE_DOWN","LeftButton")
     assert(search.focused,"click on the search box must retain focus")
@@ -4251,6 +4250,7 @@ CreateFrame=function(kind,name,parent,template)
 end
 local tooltipTick
 C_Timer.NewTicker=function(period,fn)
+    if period==1.4 then return {Cancel=function() end} end
     assert(period==.55);tooltipTick=fn;return {Cancel=function() tooltipTick=nil end}
 end
 local stillHeld=true
@@ -4423,7 +4423,8 @@ do
     end
     print("PASS Questie-free observed turn-in coordinates and exact clickable NPC, rejects ambiguity and objects")
 end
-local function resetPartyQuest()
+
+local function resetPartyQuest()
     current[1],current[3]=4,0;liveReport=true
     stillHeld=true;partyOn=true;memberCount=3;offline={}
     sections[1].quests={{questID=5010,title="Forest hidden quest"}}

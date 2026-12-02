@@ -6,6 +6,7 @@ local manualHUDQuest, manualWasReady, retiringManual, manualFromMap
 local restoreMapQuestOnce, reassertMapQuestOnce
 local focusTurnIn, observedTurnIn, resolveTurnInPoint, recordedTurnInPoint
 local autoFocusArea
+local runtime={}
 
 local function ordinary(v)
     return not issecretvalue or not issecretvalue(v)
@@ -689,7 +690,7 @@ function AT.ToggleQuestHUDManualFocus(id)
         manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),nil
         releasedPickup=call(AT.ReleaseLevelGuideJourneyPickup)==true
     else return false end
-    AT.RefreshQuests()
+    AT.RefreshQuests(true)
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
     if releasedPickup and AT.RefreshWorldRoute then AT.RefreshWorldRoute() end
     return true
@@ -703,7 +704,7 @@ function AT.ResumeNearestQuestTracking()
     manualHUDQuest,manualWasReady,manualFromMap,restoreMapQuestOnce,reassertMapQuestOnce=nil,nil,nil,nil,nil
     AT.db.autoFocus=true
     -- RefreshQuests defers native changes in combat or while a pin owns routing.
-    AT.RefreshQuests()
+    AT.RefreshQuests(true)
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
     if AT.RefreshOptions then AT.RefreshOptions() end
     return true
@@ -720,7 +721,7 @@ function AT.FocusQuestFromWorldMap(id)
     -- A repeat native click may have toggled this same quest off. Reapply
     -- this explicit user action once, not on every tracking refresh.
     reassertMapQuestOnce=unchanged and getSuper()==0 and id or nil
-    if releasedPickup or not unchanged or reassertMapQuestOnce then AT.RefreshQuests() end
+    if releasedPickup or not unchanged or reassertMapQuestOnce then AT.RefreshQuests(true) end
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
     if releasedPickup and AT.RefreshWorldRoute then AT.RefreshWorldRoute() end
     return true
@@ -732,6 +733,12 @@ local function run()
     reassertMapQuestOnce=nil
     if not db or not Q or (InCombatLockdown and InCombatLockdown()) then return end
     if not db.enabled then manualHUDQuest,manualWasReady,retiringManual,manualFromMap=nil,nil,nil,nil; release(); return end
+    local order=AT.char and AT.char.trackingOrder
+    if db.autoFocus~=true and focus and not manualHUDQuest and not focusFromOrder then
+        release()
+    end
+    if db.autoFocus~=true and db.hideCompleted~=true and not focus and not manualHUDQuest and not retiringManual
+        and (type(order)~="table" or #order==0) then return end
     local hasWaypoint=AT.HasPriorityWaypoint or AT.GetSelectedUserWaypoint
     if hasWaypoint and hasWaypoint() then return end
     if AT.GetLevelGuideRoutePoint and call(AT.GetLevelGuideRoutePoint) then return end
@@ -1872,26 +1879,75 @@ function AT.GetFocusedQuestID()
     return focus
 end
 
-function AT.RefreshQuests()
+local function shouldReconcile()
+    local db=AT.db
+    if not db then return false end
+    if db.enabled==false then
+        return focus~=nil or manualHUDQuest~=nil or retiringManual~=nil
+    end
+    local order=AT.char and AT.char.trackingOrder
+    return db.autoFocus==true or db.hideCompleted==true or manualHUDQuest~=nil
+        or retiringManual~=nil or focus~=nil or (type(order)=="table" and #order>0)
+end
+
+local function updateQuestRuntime()
+    if not runtime.frame then return end
+    local reconcile=not not shouldReconcile()
+    local master=AT.db and AT.db.enabled~=false
+    if runtime.reconcile~=reconcile or runtime.master~=master then
+        runtime.reconcile,runtime.master=reconcile,master
+        for _,event in ipairs(runtime.events) do
+            if reconcile and (AT.db.enabled~=false or event=="PLAYER_REGEN_ENABLED") then
+                call(runtime.frame.RegisterEvent,runtime.frame,event)
+            else
+                call(runtime.frame.UnregisterEvent,runtime.frame,event)
+            end
+        end
+        if not reconcile then
+            queued=nil
+            if runtime.timer then call(runtime.timer.Cancel,runtime.timer);runtime.timer=nil end
+        end
+    end
+    local poll=AT.db and AT.db.enabled~=false and AT.db.autoFocus==true
+    if not poll and runtime.ticker then
+        call(runtime.ticker.Cancel,runtime.ticker);runtime.ticker=nil
+    elseif poll and not runtime.ticker and C_Timer and C_Timer.NewTicker then
+        runtime.ticker=C_Timer.NewTicker(1.5,function()
+            if AT.db and AT.db.enabled~=false and AT.db.autoFocus==true then AT.RefreshQuests() end
+        end)
+    end
+end
+
+function AT.RefreshQuests(routeAlreadyHandled)
     if running then return end
-    running = true
+    updateQuestRuntime()
+    if not shouldReconcile() then return end
+    running=true
+    local oldFocus,oldRole=focus,focusTurnIn
     local perf=AT.PerfBegin and AT.PerfBegin()
-    local ok, err = pcall(run)
+    local ok, err=pcall(run)
     if perf then AT.PerfEnd("Quest focus",perf) end
-    running = nil
+    running=nil
+    updateQuestRuntime()
+    if routeAlreadyHandled~=true and (oldFocus~=focus or oldRole~=focusTurnIn) then call(AT.RefreshQuestRoute) end
     if not ok and AT.db and AT.db.debug then
-        local handler = geterrorhandler and geterrorhandler()
+        local handler=geterrorhandler and geterrorhandler()
         if handler then handler(err) end
     end
 end
 
 local function schedule(delay)
-    if queued then return end
-    queued = true
-    C_Timer.After(delay or 0, function()
-        queued = nil
+    if queued or not shouldReconcile() then return end
+    local token={}
+    queued=token
+    local function apply()
+        if queued~=token then return end
+        queued,runtime.timer=nil,nil
         AT.RefreshQuests()
-    end)
+    end
+    if C_Timer and C_Timer.NewTimer then runtime.timer=C_Timer.NewTimer(delay or 0,apply)
+    elseif C_Timer and C_Timer.After then C_Timer.After(delay or 0,apply)
+    else apply() end
 end
 
 function AT.ForgetRemovedQuest(id)
@@ -1968,8 +2024,9 @@ function AT.InitQuests()
             lastNear = origin
         end
     end
-    local frame = CreateFrame("Frame")
-    frame:SetScript("OnEvent",function(_,event,id)
+    runtime.frame=CreateFrame("Frame")
+    runtime.frame:SetScript("OnEvent",function(_,event,id)
+        if not shouldReconcile() then return end
         if event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then AT.ForgetRemovedQuest(id)
         else
             if event=="QUEST_ACCEPTED" then forgetTurnInMap(id) end
@@ -1979,13 +2036,12 @@ function AT.InitQuests()
             schedule(routine and .22 or 0)
         end
     end)
-    local events = {
+    runtime.events={
         "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_MAP_CHANGED",
         "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA",
         "QUEST_ACCEPTED", "QUEST_COMPLETE", "QUEST_FINISHED", "QUEST_LOG_UPDATE",
         "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "USER_WAYPOINT_UPDATED",
     }
-    for _, e in ipairs(events) do pcall(frame.RegisterEvent, frame, e) end
-    C_Timer.NewTicker(1.5, AT.RefreshQuests)
+    updateQuestRuntime()
     schedule()
 end
