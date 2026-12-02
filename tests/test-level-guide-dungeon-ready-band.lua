@@ -1615,3 +1615,47 @@ end)()
  assert(pin==kept and native==OPENED and writes==priorWrites and not openToMap,"passive walkthrough must not create a route")
  print("PASS exact #1098 Shadowfang active progression, correct faction/instance and no waypoint")
 end)()
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ local ID=5722
+ guid,map,level="Player-123-7837",1454,15
+ maps[1454]={name="Orgrimmar",mapType=3}
+ C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ local ready=false
+ C_QuestLog.ReadyForTurnIn=function(q)return q==ID and ready end
+ UnitFactionGroup=function()return "Horde" end
+ assert(loadfile("NQT/LevelGuideObjectiveText.lua"))("NQT",AT)
+ local d=assert(AT.ForeverLevelGuideQuests[ID])
+ local goal=assert(AT.LevelGuideObjectiveSummaries[ID])
+ assert(goal:find("Maur Grimtotem's corpse",1,true) and AT.ForeverDungeonsForQuest(ID)[1]=="Ragefire Chasm")
+ held={{questID=ID,title=d[9],level=d[2],isComplete=false,isHeader=false}}
+ objectives[ID]=nil;offers={}
+ local kept={uiMapID=1454,position={GetXY=function()return .52,.55 end}}
+ local priorWrites=writes
+ pin,native=kept,OPENED;openToMap=nil
+ AT.ToggleLevelGuide();flush()
+ local ui=assert(env.NQTLevelGuide)
+ local function click(b)assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush()end
+ local function update()ui.scripts.OnEvent(ui,"QUEST_LOG_UPDATE");flush()end
+ click(ui.tabs.dungeons)
+ if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);click(ui.inQuestLog) end
+ ui.search:SetText("Ragefire")
+ for _,a in ipairs(ui.areas) do if a:IsShown() and a.place and a.place.name=="Ragefire Chasm" then click(a);break end end
+ local found
+ for _,r in ipairs(ui.quests) do if r:IsShown() and r.record and r.record.id==ID then found=r;break end end
+ assert(found and found.record.status=="In log","expected native held Searching for the Lost Satchel")
+ click(found)
+ local function top()return ui.objectives.rows[1].text:GetText()end
+ assert(top():find(goal,1,true),"missing exact Ragefire objective in the top guided action when native objective rows are cold")
+ objectives[ID]={{type="object",finished=false,text="Search Maur Grimtotem"}}
+ update()
+ assert(top():find("Next objective: Search Maur Grimtotem",1,true),"live objective must beat the static summary")
+ objectives[ID]={{type="object",finished=true,text="Maur Grimtotem found"}}
+ update()
+ assert(not top():find(goal,1,true),"completed native objectives must not reset to the static summary")
+ ready=true;held[1].isComplete=true;update()
+ assert(top():find("Turn in at Maur Grimtotem in Ragefire Chasm",1,true),"native readiness must replace the objective with the exact recipient")
+ assert(pin==kept and native==OPENED and writes==priorWrites and not openToMap,"passive walkthrough must not create a route")
+ print("PASS #5722 Ragefire objective fallback, live progress and ready handoff without navigation")
+end)()

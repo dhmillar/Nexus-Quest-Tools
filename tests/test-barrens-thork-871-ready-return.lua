@@ -130,7 +130,10 @@ if os.getenv("NQT_ASSERT_UNPATCHED_ROUTE")=="1" then
  assert(status=="offmesh" and mini==0 and big==0,"wrong missing-route baseline")
 end
 local known=AT.NQTDB.HordeNativeSurveyLegs[1413]
-local leg=known and known.legs[#known.legs]
+local leg,legIndex
+for i,candidate in ipairs(known and known.legs or {}) do
+ if candidate.returnQuest==871 then leg,legIndex=candidate,i;break end
+end
 assert(leg and leg.returnQuest==871,"no signed route added for the exact observed return")
 for mode=1,2 do
  if mode==2 then pin={uiMapID=1413,position=onMap(1413,tx,ty)} end
@@ -139,17 +142,17 @@ for mode=1,2 do
  assert(status=="routed" and math.abs(yards-527.77054231859)<0.01,"expected certified walk for ready quest or pin")
  assert(minimap>0 and big>0 and point.map==1413 and math.abs(point.x-a)<1e-7 and math.abs(point.y-b)<1e-7)
  print("POSITIVE",mode,yards,minimap,big)
- local held=table.remove(known.legs)
+ local held=table.remove(known.legs,legIndex)
  local absent=sample()
- table.insert(known.legs,held)
+ table.insert(known.legs,legIndex,held)
  assert(absent=="offmesh","baseline route changed unexpectedly: "..tostring(absent))
 end
 pin=nil
 local function unchanged()
  local st,d,mi,wo=sample()
- local held=table.remove(known.legs)
+ local held=table.remove(known.legs,legIndex)
  local s,y,m,w=sample()
- table.insert(known.legs,held)
+ table.insert(known.legs,legIndex,held)
  assert(st==s and d==y and mi==m and wo==w,"scope leaked into unrelated quest, map or runtime evidence")
 end
 ready=false;objective[1].finished=false;unchanged();ready=true;objective[1].finished=true

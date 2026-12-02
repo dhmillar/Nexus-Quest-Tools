@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.834 - 2026-12-02
+
+- Add a verified Horde turn-in walk to Thork for The Disruption Ends from the sampled Barrens objective.
+- Show the recorded Lost Satchel objective in the Ragefire Chasm guide when live objective text is not available.
+
 ## 1.5.833 - 2026-12-02
 
 - Add a verified 626-yard Alliance walk back to Ember Bladewhisper for Stuff Em and Stick Em from the sampled Riverglades objective.

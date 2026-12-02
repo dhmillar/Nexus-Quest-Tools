@@ -3662,6 +3662,12 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        -- The exact Ragefire interaction can have no native objective rows.
+        -- Show the recorded goal, never inferred progress or a new target.
+        if q.id==5722 and (list==nil or type(list)=="table" and next(list)==nil) then
+            local recorded=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
+            if validName(recorded) then return "Quest objective: "..recorded end
+        end
         if type(list)=="table" then
             for _,objective in ipairs(list) do
                 local text=field(objective,"text")
