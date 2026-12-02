@@ -2351,6 +2351,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame.chart:ShowStep(subject,subjectStage,displayArea,w.result)
             detailTitle:SetText(subject and safeTitle(subject.name) or "Area overview")
             detailBody:SetText(readyPreview and ("Turn in to "..readyPreview.actor.." in "..readyPreview.area..".")
+                or subject and subjectStage=="ineligible" and stages.ineligible
                 or subject and safeTitle(read(AT.GetLevelGuideActionText,subject))
                 or readyChoices and "These destinations are confirmed. Choose which quest to preview without changing tracking."
                 or frame.nextAreaCandidate and "Preview this area to see the verified quests waiting there."
@@ -2395,7 +2396,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local trackState=snap and snap.active and not choice and r.actionable and q and hasWork and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
                 row.track:SetShown(trackState=="available" or trackState=="active")
                 row.track.caption:SetText(trackState=="active" and "Focused" or "Track")
-                row.map:SetShown(choice~=nil or q~=nil and hasWork and hasStepMap(q,r.status) and r.status~="failed" and not q.journeyCarriedStartItem and r.status~="turned_in" and r.status~="skipped" and
+                row.map:SetShown(choice~=nil or q~=nil and hasWork and hasStepMap(q,r.status) and r.status~="failed" and r.status~="ineligible" and not q.journeyCarriedStartItem and r.status~="turned_in" and r.status~="skipped" and
                     (id(q.journeyMap) or id(q.journeyOfferMap) or q.giver and id(q.giver.map)))
                 row.skip:SetShown(not choice and current~=nil and snap and snap.active and r.status~="turned_in")
                 row.skip.caption:SetText(r.status=="skipped" and "Undo skip" or "Skip")

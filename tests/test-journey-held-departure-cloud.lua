@@ -379,6 +379,18 @@ assert(row(offer) and row(offer).info.status=="unknown" and waypointWrites==0)
 -- Same offer through the second supported real entry source.
 activeOffer,dialog=true,"gossip";event("GOSSIP_SHOW")
 assert(row(offer).info.status=="pick_up")
+assert(row(offer).map:IsShown(),"an exact eligible pickup must offer Map")
+allowed=false
+button(w.tabs.zones);button(w.batchTab)
+assert(row(offer) and row(offer).info.status=="ineligible","live disabled quest must stay visible as unavailable")
+assert(not row(offer).map:IsShown() and not row(offer).track:IsShown(),"explicitly ineligible saved pickup still offers a dead Map button")
+button(row(offer).inspect)
+assert(f.detailBody:GetText():find("Not eligible in this session",1,true),"inspection still recommends an ineligible pickup")
+assert(not f.chart.journeyMarker and not f.chart.pin:IsShown(),"ineligible pickup must not depict an actionable marker")
+allowed=true
+button(w.tabs.zones);button(w.batchTab)
+assert(row(offer).info.status=="pick_up" and row(offer).map:IsShown(),"restoring eligibility must restore Map")
+assert(f.chart.journeyMarker and f.chart.pin:IsShown(),"restoring eligibility must restore the verified marker")
 local opaque={};issecretvalue=function(v)return v==opaque end
 C_QuestLog.GetQuestsOnMap=function(map)if map==1434 then return {{questID=offer,isQuestStart=true,isHidden=opaque}} end return {} end
 event("QUEST_POI_UPDATE")

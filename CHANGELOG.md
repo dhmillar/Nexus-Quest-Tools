@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.831 - 2026-12-02
+
+- Journey keeps an ineligible step visible for inspection, explains why it is unavailable, and restores the Map action when eligibility returns.
+- Avoid repeated minimap projection attempts for the same unavailable route point within one refresh. Retry next refresh without drawing across gaps.
+
 ## 1.5.830 - 2026-12-02
 
 - Journey now skips a quest that the game reports as failed, even if the quest is still in your log. Your saved plan and waypoint stay intact.

@@ -291,6 +291,12 @@ print("PASS native zone boundary transform retries after a temporary chart gap")
 -- A single unprojectable chart point must not blank other nearby segments.
 -- The two segments touching it stay hidden: never bridge the hole.
 x=.5;t=t+1;world=1
+local originalGapProjection=C_Map.GetWorldPosFromMapPos
+local gapProjectionReads=0
+C_Map.GetWorldPosFromMapPos=function(m,p)
+ if m==21 then gapProjectionReads=gapProjectionReads+1 end
+ return originalGapProjection(m,p)
+end
 local path={waypoints={{map=20,x=.5,y=.5},{map=20,x=.51,y=.5},
     {map=21,x=.1,y=.5},{map=20,x=.52,y=.52},{map=20,x=.54,y=.52}},yards=100}
 AT.GetFocusedQuestWalkingPath=function()return path,path.waypoints[5],"routed" end
@@ -299,6 +305,10 @@ local show={}
 for _,line in ipairs(drawn) do if line.autoTrackGlow and line.shown and line.x then show[#show+1]=line end end
 assert(#show==2,"draw both valid pieces and no bridge")
 assert(show[1].x==0 and show[1].y==0 and show[2].x>show[1].endX and show[2].y==show[2].endY)
+assert(gapProjectionReads==1,"one failed map vertex should be queried once per refresh, got "..gapProjectionReads)
+t=t+.3;AT.RefreshQuestRoute()
+assert(gapProjectionReads==2,"the failed vertex should be eligible again next refresh")
+C_Map.GetWorldPosFromMapPos=originalGapProjection
 print("PASS minimap shows later verified segments after a projection gap without bridging it")
 
 

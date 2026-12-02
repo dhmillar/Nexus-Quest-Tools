@@ -291,15 +291,27 @@ local function projectedPoint(d, i)
     local x, y = pt.x, pt.y
     local map = d.origin.map
     if pt.map ~= map then
+        -- Progress, ETA, arrival and paint share this refresh's projection
+        -- evidence. Failed vertices can recover on the next sample.
+        local failed=d.failedProjection
+        if failed and failed[i] then return end
         local m = C_Map
         if not (CreateVector2D and m.GetWorldPosFromMapPos and m.GetMapPosFromWorldPos) then return end
         local world,pos=call(m.GetWorldPosFromMapPos,pt.map,CreateVector2D(x,y))
-        if not finite(world) or not ordinary(pos) or not pos then return end
-        local dstMap,dst=call(m.GetMapPosFromWorldPos,world,pos,map)
-        if finite(dstMap) and dstMap==map and ordinary(dst) and dst then
-            x,y=call(dst.GetXY,dst)
+        if finite(world) and ordinary(pos) and pos then
+            local dstMap,dst=call(m.GetMapPosFromWorldPos,world,pos,map)
+            if finite(dstMap) and dstMap==map and ordinary(dst) and dst then
+                x,y=call(dst.GetXY,dst)
+            else
+                x,y=AT.ProjectRouteZoneBoundary(world,pos,map,projected)
+            end
         else
-            x,y=AT.ProjectRouteZoneBoundary(world,pos,map,projected)
+            x,y=nil,nil
+        end
+        if not finite(x) or not finite(y) then
+            if not failed then failed={};d.failedProjection=failed end
+            failed[i]=true
+            return
         end
     end
     if not finite(x) or not finite(y) then return end
