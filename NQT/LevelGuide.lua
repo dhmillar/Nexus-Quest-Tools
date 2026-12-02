@@ -955,10 +955,30 @@ end
 -- Proven local work can cross the quest's original catalog boundary.
 -- Keep this evidence-scoped: #633's Wetlands entry has an independently
 -- verified live object-echo target on the Arathi side of the bridge.
-local heldCrossChart={ [633]={1437,1417} }
+local heldCrossChart={ [633]={1437,1417}, [3761]={1456,1449} }
 local function exactLocalHeldObjective(quest,map)
     local pair=heldCrossChart[quest]
     if not pair or map~=pair[2] or safe(IsInInstance)~=false or safe(IsIndoors)==true then return end
+    if quest==3761 then
+        -- The quest remains assigned to Thunder Bluff for the hand-in.
+        -- Expose local collecting only for the exact unfinished soil
+        -- objective and a live native pin on the actual crater chart.
+        local objectives=safe(Q and Q.GetQuestObjectives,quest)
+        if type(objectives)~="table" then return end
+        local match
+        for _,o in ipairs(objectives) do
+            if field(o,"type")=="item" and field(o,"itemID")==11018 then
+                if match then return end
+                match=o
+            end
+        end
+        local n=field(match,"numFulfilled")
+        if field(match,"finished")~=false or field(match,"numRequired")~=20
+            or not number(n) or n<0 or n>=20 or n~=floor(n) then return end
+        local x,y=safe(Q and Q.GetNextWaypointForMap,quest,map)
+        if validPoint(x,y) and safe(AT.IsCompletedNativeQuestObjectivePoint,quest,map,x,y)~=true then return map,x,y end
+        return
+    end
     -- Asking the original chart for its off-chart matches requires exact
     -- live objective identity. A unique objective count alone isn't proof.
     local _,off=safe(AT.GetObservedQuestObjectiveSpots,quest,pair[1],true)
@@ -2625,8 +2645,13 @@ local function verifiedDungeonLeg(q)
     local live=safe(Q and Q.GetQuestObjectives,q.id)
     local progress=verifiedMixedItem(live,leg.item,1,leg.label)
     if progress=="pending" then return true,chart,"Get "..(phaseItemName(leg.item,leg.label) or leg.label).." in "..name.."." end
-    if progress=="done" then return true,nil,leg.done end
+    if progress=="done" then return true,nil,leg.done,progress end
     return true,nil,"Check this dungeon's objective in your quest log."
+end
+function AT.IsLevelGuideDungeonLegDone(q)
+    if not q or q.id~=1654 then return false end
+    local _,_,_,progress=verifiedDungeonLeg(q)
+    return progress=="done"
 end
 local function mixedDungeonObjective(q)
     if q.id==1442 then
@@ -2880,6 +2905,10 @@ function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot,placeKind)
         return readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
             snapshot and snapshot.capturedPOIs or noRankedPOIs) or namedReadyBrowseMap(q.id)
     elseif q.held and status=="objectives" then
+        if q.id==1654 then
+            local scoped,chart=verifiedDungeonLeg(q)
+            if scoped then return chart end
+        end
         if q.journeyWingMap~=nil then return positive(q.journeyWingMap) and q.journeyWingMap or nil end
         if mixedDungeonQuests[q.id] then local chart=mixedDungeonObjective(q);return chart end
         -- A catalog/quest chart can be the pickup or return area. Use

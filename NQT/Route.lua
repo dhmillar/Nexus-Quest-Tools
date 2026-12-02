@@ -399,14 +399,12 @@ local function measureSome(d,count)
             -- An unreadable coordinate does not invalidate the route, and
             -- can recover while it is still selected. Retry only the first
             -- missing suffix segment, never an entire per-frame rebuild.
-            if (measure.retries or 0)<3 then
-                measure.retries=(measure.retries or 0)+1
-                measure.retryAt=now+measure.retries*.5
-                return
-            end
-            -- Earlier segments cannot form a complete suffix around a real
-            -- hole. Local progress and arrival remain independent.
-            measure.next=0
+            local retries=math.min(4,(measure.retries or 0)+1)
+            measure.retries=retries
+            -- A chart can stay unavailable beyond the initial retries. Keep
+            -- this one unresolved edge on a slow cadence instead of giving up
+            -- on the distance for the lifetime of the selected walk.
+            measure.retryAt=now+(retries<4 and retries*.5 or 4)
             return
         end
         measure.retries,measure.retryAt=nil,nil

@@ -146,7 +146,7 @@ local function verify(qid,name,expectedXp)
    for _,row in ipairs(f.areaPicker.rows) do if row.area and row.area.map==region then match=row end end
    assert(match and match.name.text==name)
    assert(match.item.confirmed==1 and #match.item.rows==1 and match.item.verified==tonumber(expectedXp))
-   assert(match.detail.text:find("1 ready",1,true) and match.detail.text:find(expectedXp.." XP",1,true))
+   assert(match.detail.text:find("1 steps",1,true) and match.detail.text:find(expectedXp.." XP",1,true))
    f.areaPicker:Hide();f:Update()
  end
 end

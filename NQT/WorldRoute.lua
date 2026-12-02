@@ -61,19 +61,28 @@ end
 local function openMapSurface(map,usingMapWise)
     if usingMapWise then return end
     local api=OpenMapAPI
-    if not clean(api) or type(api)~="table" or api.major~=1 or not finite(api.version) or api.version<2
-        or type(api.CanvasFromWorldPos)~="function" or call(api.IsStitched)~=true then return end
+    if not clean(api) or type(api)~="table" or not finite(api.major) or api.major~=1
+        or not finite(api.version) or api.version<2 then return end
     local addon=OpenMap
-    if not clean(addon) or type(addon)~="table" then return api end
-    local mod=call(addon.GetModule,addon,"worldmap")
-    if not clean(mod) or type(mod)~="table" or call(mod.OwnViewOn)~=true then return api end
-    local host,_,pinLevel=call(mod.OwnCanvas)
-    local port=map and map.ScrollContainer
-    if clean(host) and host and type(host.GetWidth)=="function"
-        and call(host.IsVisible,host)==true and port then
-        return api,host,port,pinLevel
+    local mod=clean(addon) and type(addon)=="table" and call(addon.GetModule,addon,"worldmap")
+    local owns=clean(mod) and type(mod)=="table" and call(mod.OwnViewOn)==true
+    local stitched=type(api.CanvasFromWorldPos)=="function" and call(api.IsStitched)==true
+    if not owns then
+        if stitched then return api end
+        return
     end
-    return api
+    -- OpenMap has explicitly switched away from Blizzard. A temporarily
+    -- missing/restricted combat canvas or projection cannot authorize drawing
+    -- on the hidden stock canvas, even though its parent still looks visible.
+    if stitched then
+        local host,_,pinLevel=call(mod.OwnCanvas)
+        local port=map and map.ScrollContainer
+        if measurable(host) and type(host.GetWidth)=="function"
+            and call(host.IsVisible,host)==true and port then
+            return api,host,port,pinLevel
+        end
+    end
+    return nil,nil,nil,nil,true
 end
 
 local function fraction(x,y)
@@ -498,7 +507,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         AT.HideWorldQuestRoute()
         return
     end
-    local nextStitch,ownCanvas,ownPort,pinLevel=openMapSurface(map,r~=nil)
+    local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable=openMapSurface(map,r~=nil)
+    if ownUnavailable then AT.HideWorldQuestRoute();return end
     local parent=m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
     local sizeHost=m and m.canvas or parent
     if not measurable(parent) or not measurable(sizeHost) then AT.HideWorldQuestRoute();return end

@@ -220,7 +220,7 @@ assert(f.strategy.caption:GetText()=="Plan: XP")
 held[1].isComplete=1;event("QUEST_LOG_UPDATE")
 assert(f.nextQuest==KILL and row(KILL).info.status=="turn_in","a real turn-in still wins across effort choices")
 -- Move near the end of the starter band. Gold-colored XP and estimated XP
--- are distinct and only verified ready XP drives the level projection.
+-- are distinct and only verified quest XP drives the level projection.
 held={};done[KILL],done[LOOT]=true,true
 event("QUEST_TURNED_IN",KILL);event("QUEST_TURNED_IN",LOOT)
 level=8;event("PLAYER_LEVEL_UP")
@@ -233,7 +233,7 @@ assert(nearby.item.verified==680 and nearby.item.estimated>0
 local before=mapReads;event("SUPER_TRACKING_CHANGED");assert(mapReads==before)
 click(nearby.preview)
 local note=p.areaProgress:GetText()
-assert(note:find("Levels 10-25",1,true) and note:find("680 verified ready XP",1,true)
+assert(note:find("Levels 10-25",1,true) and note:find("680 verified quest XP",1,true)
  and not note:find("(level 10)",1,true),"nearby band isn't the same as access; estimated XP cannot complete the level")
 assert(area(R1).detail:GetText():find("680 XP",1,true) and area(R2).detail:GetText():find("estimated XP",1,true))
 click(area(R1).browse)

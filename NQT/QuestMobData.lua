@@ -10705,6 +10705,7 @@ AT.QuestMobData.creatures[275273][5]=148202
 -- Exact native 71139 locally observed loot which supplements (does not replace)
 -- existing corpse lists. These are source associations, not confirmed rates.
 AT.ObservedQuestCorpseSupplements={
+ [5582]={[13920]={10678}}, -- Healthy Dragon Scale; direct 71139 quest-bound corpse evidence.
  [96334]={[274028]={255276,271780}}, -- exact 71139 Alcaz loot; shared name/art, no single-ID attribution
  -- Legacy quest/item sources independently corroborated by native 71139 creature questItems.
  [82]={[8587]={5457,5460}},
@@ -10854,6 +10855,9 @@ AT.ObservedQuestCorpseSources={
  [98042]={[279279]={2338}},
  [97447]={[21928]={7445,7446}},
  -- Alliance Shaman summon; native 71139 source and model are exact.
+ -- Distinct 71139 Horde summons explicitly require the same actor and head.
+ [7668]={[18880]={14516}},
+ [8258]={[18880]={14516}},
  -- https://www.wowhead.com/forever/quest=97169/the-darkreaver-menace
  [97169]={[18880]={14516}},
  -- Stonetalon Supply Bundle, 71139 objective 475774; keep the supplied satchel separate.

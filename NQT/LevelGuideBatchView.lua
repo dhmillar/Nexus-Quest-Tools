@@ -92,7 +92,9 @@ local function location(r)
     return r and r.currentMap,r and r.currentPlaceID
 end
 local function hasOffer(q,placeID)
-    return q and q.confirmed and not q.held and q.status=="Pick up" and q.fits
+    -- Match Dungeon Browse: an unresolved breadcrumb can be bypassed
+    -- by a confirmed named/local or in-person offer, never a bare POI.
+    return q and q.confirmed and not q.held and q.status=="Pick up" and q.fits and not q.dungeonNeedsPrior
         and type(q.journeyOffers)=="table" and type(q.journeyOffers[placeID])=="string"
 end
 local function directLocalOffer(q,placeID)
@@ -231,6 +233,7 @@ end
 local multiDungeonPayout={[1654]=true}
 function AT.GetLevelGuideDungeonRewardGate(q,place,status)
     if not (place and place.kind=="dungeon" and q and (status or q.status)=="In log") then return end
+    if multiDungeonPayout[q.id] and read(AT.IsLevelGuideDungeonLegDone,q)==true then return "done_here" end
     if multiDungeonPayout[q.id] or read(AT.IsLevelGuideMixedDungeonQuest,q.id)==true then return "mixed" end
     local split=q.journeySplitDungeonProgress
     if split~=nil then
@@ -528,11 +531,11 @@ local function areaProjection(area,level)
     local lo,hi=area.lo,area.hi
     local band=id(lo) and id(hi) and lo<=hi and hi<=60 and ("Levels %d-%d"):format(lo,hi) or "Level band unavailable"
     local xp=area.verified
-    if not id(xp) then return band.."  |  No verified ready XP to project" end
+    if not id(xp) then return band.."  |  No verified quest XP to project" end
     if not id(level) or level>=60 then return band.."  |  Current XP unavailable" end
     local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,level,xp)
     if gain==nil then return band.."  |  Current XP unavailable" end
-    local from=("%s  |  From %d verified ready XP: "):format(band,xp)
+    local from=("%s  |  From %d verified quest XP: "):format(band,xp)
     -- This is an estimate at today's quest payouts, not a final reward
     -- promise when the character levels, conditions change, or a row expires.
     if ending==60 then return from.."est. reaches level 60 (cap)" end
@@ -1466,6 +1469,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local payable=quest.status=="Turn in" and quest.held and not quest.journeyActiveRepeat
         if not (pickup or objective or payable) then return false end
         local q=quest.id
+        if objective and owner~=nil and characterKey()==owner and type(Q.GetLogIndexForQuestID)=="function"
+            and read(Q.IsOnQuest,q)==false then
+            -- An exact departure can precede QUEST_REMOVED. Do not trust a
+            -- cached objective after both native hold checks disown it.
+            local ok,index=pcall(Q.GetLogIndexForQuestID,q)
+            if ok and ordinary(index) and (index==nil or index==0) then return true end
+        end
         if payable then
             if owner==nil or characterKey()~=owner then return false end
             if exactFreshRedemption(Q,self.result,q) then return true end
@@ -1548,6 +1558,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- Offering dungeon runs is independent of this outdoor leg.
         if map~=1423 or read(IsInInstance)~=false
             or current and current.record.skipped[quest] then return end
+        local Q=C_QuestLog
+        -- Typed item progress can linger after abandon. Exact native
+        -- absence outranks the cached held row, not an unreadable API.
+        if Q and Q.GetLogIndexForQuestID and read(Q.IsOnQuest,quest)==false then
+            local ok,index=pcall(Q.GetLogIndexForQuestID,quest)
+            if ok and ordinary(index) and (index==nil or index==0) then return end
+        end
         local state=w.result
         for _,place in ipairs(state and state.places or {}) do
             if place.kind=="dungeon" then
@@ -2050,7 +2067,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         row.map:Show()
                     end
                 else
-                    local detail={("%d ready"):format(#item.rows)}
+                    local detail={("%d steps"):format(#item.rows)}
                     if ordinal and id(item.lo) and id(item.hi) then detail[#detail+1]=("Levels %d-%d"):format(item.lo,item.hi) end
                     if item.confirmed>#item.rows then detail[#detail+1]=("%d waiting"):format(item.confirmed-#item.rows) end
                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end

@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.829 - 2026-12-02
+
+- Keep minimap routes visible when OpenMap briefly loses its combat map, and restore walking distance when a later map finishes loading.
+- Add verified Rank Quest mob portraits for Healthy Dragon Scale and both Horde Darkreaver quests.
+- Improve Journey and Best Areas for abandoned quests, local Un'Goro Soil objectives, Shoni's prerequisite, completed dungeon steps, and the Undercroft handoff. Separate quest XP estimates from ready turn-ins.
+
 ## 1.5.828 - 2026-12-02
 
 - Added a verified Durotar walking route from the sampled fruit pickup to Cook Torka for This Fruit Could Bite Back.

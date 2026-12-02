@@ -363,6 +363,35 @@ assert(current())
 blocked[SHONI]=true;redraw("QUEST_LOG_UPDATE")
 assert(not current() and not wnd.selectedQuest)
 assert(pin==pinBefore and native==OPENED and writes==0)
+do
+ local observed=C_QuestLog.IsQuestFlaggedCompleted
+ C_QuestLog.IsQuestFlaggedCompleted=function(q)if q==SHONI then return false end;return observed(q)end
+ blocked[SHONI]=nil;offers[1453]={exact};redraw("QUEST_POI_UPDATE")
+ click(wnd.batchTab)
+ local guide=wnd.batchView
+ if guide.dungeon.caption:GetText()=="Dungeons: off" then click(guide.dungeon) end
+ click(guide.bestAreas)
+ local function area()
+  for _,row in ipairs(guide.areaPicker.rows) do
+   if row:IsShown() and row.item and row.item.kind=="dungeon" and row.item.name=="Deadmines" then return row end
+  end
+ end
+ local function withPickup()
+  local row=area()
+  for _,q in ipairs(row and row.item.rows or {}) do if q.id==SHONI and q.action=="pick_up" then return q end end
+ end
+ assert(withPickup(),"confirmed Shoni local offer must reach Best Areas")
+ offers[1453]={{questID=SHONI,isQuestStart=true}};redraw("QUEST_POI_UPDATE")
+ assert(not withPickup(),"Best Areas recommends bare Shoni POI despite unresolved advisory predecessor")
+ prior=true;redraw("QUEST_QUERY_COMPLETE")
+ assert(withPickup(),"a completed advisory predecessor must allow the live bare offer")
+ prior=nil;offers[1453]={exact};redraw("QUEST_QUERY_COMPLETE")
+ assert(withPickup(),"named local offer must remain eligible when advisory history is incomplete")
+ offers[1453]={};redraw("QUEST_POI_UPDATE")
+ assert(not withPickup(),"withdrawn native offer must not become actionable")
+ assert(pin==pinBefore and native==OPENED and writes==0)
+ C_QuestLog.IsQuestFlaggedCompleted=observed
+end
 print("PASS exact Stormwind offer survives cold advisory history; bare, withdrawn and disabled offers do not")
 
 -- 71139 exposes two titles with different item IDs. Only a native-held
@@ -1048,6 +1077,20 @@ assert(ui.batchView.dungeon.caption:GetText()=="Dungeons: on" and ui.batchView.n
  and ui.batchView.nextStatus=="objectives" and ui.batchView.mapNext:IsShown() and not ui.batchView.trackNext:IsShown(),
  "enabling dungeon recommendations hid the verified outdoor Undercroft objective")
 openToMap=nil;click(ui.batchView.mapNext);assert(openToMap==EPL and pin==keptPin and writes==0)
+;(function()
+ local previous,priorHold=held,C_QuestLog.IsOnQuest
+ click(ui.tabs.zones)
+ held={}
+ C_QuestLog.IsOnQuest=function(q)if q==ID then return false end;return priorHold(q)end
+ -- Objective counters may lag behind the exact departure of the held row.
+ click(ui.batchTab)
+ assert(ui.batchView.nextQuest~=ID and not ui.batchView.outdoorDungeonProof,
+   "Journey proposed the abandoned Undercroft objective before the queued removal event")
+ assert(pin==keptPin and writes==0)
+ held,C_QuestLog.IsOnQuest=previous,priorHold
+ event("QUEST_LOG_UPDATE")
+ assert(ui.batchView.nextQuest==ID and ui.batchView.mapNext:IsShown())
+end)()
 openToMap=nil
 objectives[ID][1].numFulfilled,objectives[ID][1].finished,objectives[ID][1].text=0,false,"Necrotic Runestone: 0/1"
 click(ui.batchView.mapNext)

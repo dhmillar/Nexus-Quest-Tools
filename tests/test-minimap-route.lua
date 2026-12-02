@@ -319,7 +319,10 @@ AT.GetFocusedQuestWalkingPath=function() return longPath,long[#long],"routed" en
 AT.RefreshQuestRoute()
 local _,_,firstDetail=AT.GetQuestRouteStatus()
 assert(not firstDetail:find("distance: walking path",1,true))
-waiting=false;t=t+1
+-- A longer outdoor chart reload can outlast the initial retry budget.
+-- Keep the same route and retry on a slow cadence, not every HUD update.
+for i=1,45 do t=t+.2;AT.RefreshQuestRoute() end
+waiting=false;t=t+5
 AT.RefreshQuestRoute()
 local _,_,recoveredDetail=AT.GetQuestRouteStatus()
 assert(recoveredDetail:find("distance: walking path",1,true),

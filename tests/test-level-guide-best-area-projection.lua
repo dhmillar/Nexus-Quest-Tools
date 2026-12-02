@@ -148,7 +148,7 @@ local function summary(s)
  return label:GetText()
 end
 local function exact(s)
- assert(summary("From 4017 verified ready XP"):find(s,1,true),p.areaProgress:GetText())
+ assert(summary("From 4017 verified quest XP"):find(s,1,true),p.areaProgress:GetText())
 end
 click(f.bestAreas)
 local r=assert(area("zone:1446"));assert(r.item.verified==4017 and r.item.estimated==4017)
@@ -197,12 +197,12 @@ now=147500;event("PLAYER_XP_UPDATE","player");summary("Current XP unavailable")
 now=147400
 -- An estimated-only preview still shows its normal quest rows and its band.
 rewards[8366]=nil;event("QUEST_LOG_UPDATE")
-summary("No verified ready XP to project")
+summary("No verified quest XP to project")
 -- The other verified quest is visible but requires a quest-log slot; it
 -- cannot drive this area's level estimate, even when its displayed XP is known.
 offers[1446]={{questID=8366,isQuestStart=true,startMapID=1446}}
 held={row(8365)};capacity=1;rewards[8366]=4017;event("QUEST_LOG_UPDATE")
-summary("No verified ready XP to project")
+summary("No verified quest XP to project")
 local blocked=assert(area(8366));assert(blocked.item.blockedReason=="log_full" and blocked.item.xp==4017)
 local function browseArea()
  for _,a in ipairs(w.result.places)do if a.id=="zone:1446" then return a end end
@@ -294,9 +294,12 @@ capacity=25
 offers[1446]={{questID=2768,isQuestStart=true,startMapID=1446}}
 rewards[2768]=6400;event("QUEST_LOG_UPDATE")
 click(f.bestAreas);areas()
-r=assert(area("dungeon:zul'farrak"));click(r.preview)
+r=assert(area("dungeon:zul'farrak"));local projectedPickup=r.item;click(r.preview)
 summary("Levels 44-54")
-summary("From 6400 verified ready XP")
+summary("From 6400 verified quest XP")
+assert(projectedPickup.counts.pick_up==1 and projectedPickup.counts.turn_in==0 and projectedPickup.verified==6400)
+assert(not p.areaProgress:GetText():find("ready XP",1,true),
+ "a confirmed but unaccepted pickup must not advertise its reward as ready")
 -- Actual zone/quest records near cap. XP quantities are explicit simulated
 -- native API inputs, not claimed historical player observations.
 map,level,ceiling,now=1423,59,209800,209700
@@ -306,15 +309,15 @@ event("PLAYER_LEVEL_UP");areas()
 r=assert(area("zone:1423"));assert(r.item.verified==6175)
 click(r.preview)
 assert(summary("Levels 53-60"))
-summary("From 6175 verified ready XP: est. reaches level 60 (cap)")
+summary("From 6175 verified quest XP: est. reaches level 60 (cap)")
 assert(not p.areaProgress:GetText():find("level 61",1,true))
 -- The visible Top Zones screen starts from verified active work, not raw
 -- counts. Preview is passive. No dungeon or recorded-only zone leaks in.
 if w.rankTab then assert(not w.tabs.forYou);click(w.rankTab) else f:ShowTopZones() end;assert(f:IsTopZonesShown())
 local top=assert(area("zone:1423"))
-assert(top.name:GetText():find("#1",1,true) and top.detail:GetText():find("2 ready",1,true)
+assert(top.name:GetText():find("#1",1,true) and top.detail:GetText():find("2 steps",1,true)
  and top.detail:GetText():find("6175 XP",1,true))
-click(top.preview);summary("6175 verified ready XP")
+click(top.preview);summary("6175 verified quest XP")
 for _,entry in ipairs(p.rows) do if entry:IsShown() then assert(entry.item.id==5206 or entry.item.id==6024) end end
 f:ShowJourney();assert(not f:IsTopZonesShown() and f:IsShown())
 f:ShowTopZones()

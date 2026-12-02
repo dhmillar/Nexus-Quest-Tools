@@ -313,6 +313,24 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
   hammer.finished=false
   w.search:SetText("");click(w.batchTab)
   assert(f.areaPicker:IsShown() and pin==own and native==224 and writes==0)
+  event("QUEST_LOG_UPDATE",q)
+  click(f.bestAreas)
+  local _,remaining,_,objectivesLeft=buckets()
+  assert(remaining==bucketCount-1 and objectivesLeft==bucketCount-1,
+    "Best Areas still recommends a Deadmines trip after Whitestone Oak Lumber was collected")
+  local function shadowArea()
+   for _,a in ipairs(f.areaPicker.rows) do
+    if a:IsShown() and a.item and a.item.kind=="dungeon" and a.item.name=="Shadowfang Keep" then return a end
+   end
+  end
+  click(assert(shadowArea()).preview)
+  local pending=assert(ranked())
+  assert(pending.map:IsShown() and pending.chart==ASF and pending.item.dungeonXP=="mixed")
+  hammer.finished=nil;event("QUEST_LOG_UPDATE",q)
+  assert(ranked() and not ranked().map:IsShown(),"unreadable progress must not imply the exact Shadowfang chart")
+  hammer.finished=false;event("QUEST_LOG_UPDATE",q)
+  assert(ranked() and ranked().map:IsShown() and pin==own and writes==0)
+  click(f.bestAreas)
  end
  held[1].isComplete=1
  for _,o in ipairs(objectives[q])do o.numFulfilled=o.numRequired;o.finished=true end

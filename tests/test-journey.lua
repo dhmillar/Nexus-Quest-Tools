@@ -221,7 +221,7 @@ local remote
 for _,row in ipairs(f.areaPicker.rows) do if row.area and row.area.id==REMOTE then remote=row end end
 assert(remote and remote.name.text=="Duskwood")
 assert(remote.item.confirmed==1 and #remote.item.rows==1 and remote.item.verified==550 and remote.item.estimated==0)
-assert(remote.detail.text:find("1 ready",1,true) and remote.detail.text:find("550 XP",1,true))
+assert(remote.detail.text:find("1 steps",1,true) and remote.detail.text:find("550 XP",1,true))
 assert(remote.detail.text:find("1 recorded",1,true))
 remote.preview.scripts.OnClick()
 assert(f.areaPicker.rows[1].name.text=="Remote live quest" and f.areaPicker.rows[1].detail.text:find("550 XP",1,true))

@@ -158,3 +158,32 @@ assert(lines(canvas)==0,"return to an empty stock viewport must not flash a rout
 pan=100;tick()
 assert(lines(canvas)==1,"normal outdoor stock view recovers without new path")
 print("PASS installed OpenMap controller surface: no hidden Blizzard route/cursor, independent minimap, stock recovery")
+
+-- OpenMap's combat view is distinct from PadView. It owns route drawing
+-- while the stock world-map widget stays shown underneath.
+local own,ownReady=true,true
+local combatCanvas=obj()
+function combatCanvas:GetRect()return 0,0,100,100 end
+function combatCanvas:GetEffectiveScale()return 1 end
+openModule.OwnViewOn=function()return own end
+openModule.OwnCanvas=function()
+ if ownReady=="throw" then error("changing surfaces") end
+ if ownReady=="forbidden" then return combatCanvas,nil,20 end
+ if ownReady then return combatCanvas,nil,20 end
+end
+function combatCanvas:IsForbidden()return ownReady=="forbidden" end
+pan,cs,viewport,stitched=0,1,"ok",true
+tick()
+assert(lines(combatCanvas)==2 and lines(canvas)==0 and lines(Minimap)==2,"readable combat projection paints its own canvas only")
+for _,v in ipairs({false,"throw","forbidden"}) do
+ ownReady=v;tick()
+ assert(lines(combatCanvas)==0 and lines(canvas)==0,"known combat canvas not usable: do not draw on hidden stock canvas ("..tostring(v)..")")
+ assert(lines(Minimap)==2,"combat canvas loss must not reset minimap routing")
+end
+ownReady=true;stitched=false;tick()
+assert(lines(canvas)==0 and lines(combatCanvas)==0,"known alternate canvas without stitched projection must not use a stock projection")
+stitched=true;tick()
+assert(lines(combatCanvas)==2 and lines(canvas)==0 and lines(Minimap)==2,"return to usable combat canvas restores world route")
+own=false;stitched=false;tick()
+assert(lines(combatCanvas)==0 and lines(canvas)==2 and lines(Minimap)==2,"leaving combat canvas restores stock world route")
+print("PASS OpenMap combat canvas transient, forbidden, projection-lost, recovery and stock return; independent minimap")
