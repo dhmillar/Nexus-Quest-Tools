@@ -3438,7 +3438,8 @@ function AT.GetDungeonGuideWalkthrough(q,p)
             -- text; they never establish coordinates or an available NPC.
             local ref=AT.ForeverTurnInAreaReferences and AT.ForeverTurnInAreaReferences[q.id]
             if ref and (ref[4]==0 or ref[4]==side) and validName(ref[1]) and validName(ref[2])
-                and validName(ref[5]) and dungeonKey(ref[5])==dungeonKey(p.name) then
+                and (validName(ref[5]) and dungeonKey(ref[5])==dungeonKey(p.name)
+                    or ref[3]==false and not validName(ref[5]) and dungeonKey(ref[1])==dungeonKey(p.name)) then
                 step("When the quest is ready, look for "..ref[2].." in "..ref[1]..".")
             end
         end

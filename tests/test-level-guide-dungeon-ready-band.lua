@@ -482,7 +482,17 @@ local function found()
  for _,r in ipairs(game.quests)do if r:IsShown() and r.record and r.record.id==SPARK then return r end end
 end
 assert(not found(),"stock data must not synthesize a current machine offer")
-held={{questID=SPARK,title=d[9],level=d[2],isComplete=1}}
+held={{questID=SPARK,title=d[9],level=d[2],isComplete=false}}
+update("QUEST_LOG_UPDATE")
+local active=assert(found());press(active)
+assert(active.record.status=="In log")
+local preview=false
+for _,row in ipairs(game.objectives.rows) do
+ if row:IsShown() and (row.text:GetText() or ""):find("Sparklematic 5200",1,true) then preview=true end
+end
+assert(preview,"active exact #2952 lost verified Sparklematic handoff")
+assert(pin==keep and native==OPENED and writes==0)
+held[1].isComplete=1
 update("QUEST_LOG_UPDATE")
 local r=assert(found(),"exact held Sparklematic #2952 missing from Gnomeregan's walkthrough")
 press(r)

@@ -10705,6 +10705,7 @@ AT.QuestMobData.creatures[275273][5]=148202
 -- Exact native 71139 locally observed loot which supplements (does not replace)
 -- existing corpse lists. These are source associations, not confirmed rates.
 AT.ObservedQuestCorpseSupplements={
+ [96334]={[274028]={255276,271780}}, -- exact 71139 Alcaz loot; shared name/art, no single-ID attribution
  -- Legacy quest/item sources independently corroborated by native 71139 creature questItems.
  [82]={[8587]={5457,5460}},
  [367]={[2858]={1549}},

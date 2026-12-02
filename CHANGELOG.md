@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.821 - 2026-12-02
+
+- Rank Quest: Blood Red Bandanas now displays the verified shared Defias Mercenary portrait without attributing the shared appearance to one specific NPC.
+- Level Guide: the active Gnomeregan quest now previews the verified Sparklematic 5200 hand-in machine without marking the quest ready or placing a pin.
+
 ## 1.5.820 - 2026-12-02
 
 - Rank Quest: Red Silk Bandanas now lists Defias Miner and Defias Overseer as verified Deadmines sources, without changing existing drop-rate displays.
