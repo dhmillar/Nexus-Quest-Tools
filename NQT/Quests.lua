@@ -715,7 +715,7 @@ end
 function AT.FocusQuestFromWorldMap(id)
     if not manualEligible(id,true) then return false end
     restoreMapQuestOnce=id
-    local unchanged=manualHUDQuest==id and manualFromMap and AT.GetQuestHUDManualFocus()
+    local unchanged=manualHUDQuest==id and manualFromMap==true and AT.GetQuestHUDManualFocus()
     if not unchanged then manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),true end
     local releasedPickup=call(AT.ReleaseLevelGuideJourneyPickup)==true
     -- A repeat native click may have toggled this same quest off. Reapply
@@ -724,6 +724,19 @@ function AT.FocusQuestFromWorldMap(id)
     if releasedPickup or not unchanged or reassertMapQuestOnce then AT.RefreshQuests(true) end
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
     if releasedPickup and AT.RefreshWorldRoute then AT.RefreshWorldRoute() end
+    return true
+end
+
+-- Stitched OpenMap pins only select Blizzard's quest when already watched.
+-- Its addon avoids AddQuestWatch to prevent tainting the native tracker.
+-- Keep only explicit NQT route intent here; OpenMap owns its native click.
+function AT.FocusQuestFromOpenMap(id)
+    if (InCombatLockdown and InCombatLockdown()) or not manualEligible(id,true) then return false end
+    manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),"openmap"
+    restoreMapQuestOnce,reassertMapQuestOnce=nil,nil
+    local releasedPickup=call(AT.ReleaseLevelGuideJourneyPickup)==true
+    call(AT.RefreshQuestRoute)
+    if releasedPickup then call(AT.RefreshWorldRoute) end
     return true
 end
 
@@ -761,6 +774,7 @@ local function run()
         retiringManual=nil
     end
     if manualHUDQuest then
+        if manualFromMap=="openmap" then return end
         if focus~=manualHUDQuest then acquire(manualHUDQuest) end
         if focus==manualHUDQuest then
             focusTurnIn=nil

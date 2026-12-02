@@ -170,12 +170,15 @@ local function redraw(row, data)
     data.last = index
 end
 
-local function plainMapClick(button,id)
-    if questMenusEnabled() and button=="LeftButton" and validID(id) and invoke(WorldMapFrame,"IsShown")==true
+local function plainMapQuest(id)
+    return questMenusEnabled() and validID(id) and invoke(WorldMapFrame,"IsShown")==true
         and not (IsModifiedClick and IsModifiedClick())
         and not (IsControlKeyDown and IsControlKeyDown())
         and not (IsShiftKeyDown and IsShiftKeyDown())
         and not (IsAltKeyDown and IsAltKeyDown())
+end
+local function plainMapClick(button,id)
+    if button=="LeftButton" and plainMapQuest(id)
         and AT.FocusQuestFromWorldMap then AT.FocusQuestFromWorldMap(id) end
 end
 
@@ -438,6 +441,54 @@ local function worldMapPinID(pin)
     if invoke(pin,"GetMap")~=WorldMapFrame and readFrame(pin,"owningMap")~=WorldMapFrame then return end
     return invoke(pin,"GetQuestID") or readFrame(pin,"questID")
 end
+-- OpenMap 0.8.15 builds its own quest pin pool independently of Blizzard.
+-- Observe its accepted click only, never the pointer release (drag, pin
+-- placement and cancel share that path), and never replace its handler.
+local openMapClickHooks=setmetatable({}, {__mode="k"})
+local openMapPoolsHooked=setmetatable({}, {__mode="k"})
+local openMapScanWaiting=setmetatable({}, {__mode="k"})
+local function scanOpenMapQuestPins()
+    if not (hooksecurefunc and AT.FocusQuestFromOpenMap and C_Timer and C_Timer.After
+        and invoke(WorldMapFrame,"IsShown")==true) then return end
+    local api,addon=OpenMapAPI,OpenMap
+    if readFrame(api,"major")~=1 or readFrame(api,"version")~=5 then return end
+    if invoke(api,"IsStitched")~=true and (not AT.IsOpenMapPadSurfaceActive or AT.IsOpenMapPadSurfaceActive()~=true) then return end
+    local pool=readFrame(addon,"MapStitch")
+    local find=readFrame(pool,"GetPinSet")
+    if type(find)~="function" then return end
+    local function setNow()
+        local ok,set=pcall(find,"quests")
+        if ok and type(set)=="table" and readable(set) then return set end
+    end
+    if not openMapPoolsHooked[pool] and type(readFrame(pool,"AddPin"))=="function" then
+        openMapPoolsHooked[pool]=pcall(hooksecurefunc,pool,"AddPin",function(set)
+            if set~=setNow() or openMapScanWaiting[pool] or not questMenusEnabled()
+                or invoke(WorldMapFrame,"IsShown")~=true then return end
+            openMapScanWaiting[pool]=true
+            C_Timer.After(0,function()
+                openMapScanWaiting[pool]=nil
+                if questMenusEnabled() then scanOpenMapQuestPins() end
+            end)
+        end)
+    end
+    local set=setNow()
+    local pins=readFrame(set,"pins")
+    if type(pins)~="table" then return end
+    for _,pin in ipairs(pins) do
+        local fn=readFrame(pin,"OnClick")
+        if type(fn)=="function" and openMapClickHooks[pin]~=fn then
+            local function accepted(p)
+                local id=readFrame(readFrame(p,"data"),"id")
+                if not plainMapQuest(id) or (InCombatLockdown and InCombatLockdown()) then return end
+                C_Timer.After(0,function()
+                    if questMenusEnabled() and AT.FocusQuestFromOpenMap then AT.FocusQuestFromOpenMap(id) end
+                end)
+            end
+            local ok=pcall(hooksecurefunc,pin,"OnClick",accepted)
+            if ok then openMapClickHooks[pin]=readFrame(pin,"OnClick") end
+        end
+    end
+end
 local function scanWorldMapPins()
     local map=WorldMapFrame
     if not map or not hooksecurefunc then return end
@@ -505,6 +556,7 @@ function AT.RefreshQuestOrderBadges()
     menuWasEnabled=true
     pcall(scanLog)
     pcall(scanWorldMapPins)
+    pcall(scanOpenMapQuestPins)
     pcall(scanNativeTracker, QuestObjectiveTracker)
     pcall(scanNativeTracker, CampaignQuestObjectiveTracker)
     for block in pairs(blockCircle) do pcall(drawBlockCircle, block) end

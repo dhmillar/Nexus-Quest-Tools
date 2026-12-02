@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.825 - 2026-12-02
+
+- Clicking a held quest on the stitched OpenMap now focuses NQT navigation. OpenMap still owns its normal zoom and existing native watch behavior.
+- Level Guide distinguishes city handoff labels and verified dungeon destinations without displacing your current navigation.
+
 ## 1.5.824 - 2026-12-02
 
 - Avoid drawing routes or showing Blizzard cursor coordinates on the hidden map under OpenMap controller view. The minimap route still works. Regular stitched maps are unchanged.

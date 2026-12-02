@@ -534,7 +534,7 @@ local function findRing()
 end
 local r=assert(findRing(),"the exact native-ready Alliance ring has no Gnomeregan walkthrough")
 press(r)
-assert(r.record.status=="Turn in" and ringWindow.objectives.rows[1].text:GetText():find("Talvash del Kissel",1,true))
+assert(r.record.status=="Turn in" and ringWindow.objectives.rows[1].text:GetText():find("Talvash del Kissel in Ironforge",1,true),"ready ring walkthrough omitted the verified city")
 assert(ringWindow.mapButton:IsShown() and ringWindow.mapButton.map==1455)
 press(ringWindow.mapButton)
 assert(openToMap==1455 and pin==currentPin and native==OPENED and writes==0)
