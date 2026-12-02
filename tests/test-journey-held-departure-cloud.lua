@@ -261,6 +261,42 @@ do
  log=oldLog
  event("QUEST_LOG_UPDATE",target)
 end
+-- The area ranking must independently retire an exact abandoned quest,
+-- even if it was not the main Journey action and no log event arrived.
+do
+ local target=q
+ local function sees()
+  for _,card in ipairs(f.areaPicker.rows) do
+   local item=card.item
+   if card:IsShown() and item and item.map==1425 then
+    for _,step in ipairs(item.rows or {}) do if step.id==target then return true end end
+   end
+  end
+ end
+ local function closeAreas()
+  for _,widget in ipairs(frames) do
+   if widget.parent==f.areaPicker and widget.caption and widget.caption:GetText()=="Journey" then button(widget);break end
+  end
+  assert(not f.areaPicker:IsShown())
+ end
+ button(f.bestAreas);assert(sees(),"fixture needs the real held recommendation in Best Areas");closeAreas()
+ local cached,oldLog=w.result,log
+ local oldOn,oldIndex=C_QuestLog.IsOnQuest,C_QuestLog.GetLogIndexForQuestID
+ C_QuestLog.IsOnQuest=function(id)if id==target then return false end return oldOn(id) end
+ button(f.bestAreas);assert(sees() and w.result==cached,"contradictory exact hold must remain ranked");closeAreas()
+ log={}
+ for _,entry in ipairs(oldLog) do if entry.questID~=target then log[#log+1]=entry end end
+ C_QuestLog.GetLogIndexForQuestID=function(id)if id==target then error("client busy") end return oldIndex(id) end
+ button(f.bestAreas);assert(sees() and w.result==cached,"failed native read must not clear the recommendation");closeAreas()
+ C_QuestLog.GetLogIndexForQuestID=oldIndex
+ button(f.bestAreas)
+ assert(not sees() and w.result~=cached,"Best Areas still ranks a positively abandoned held quest before the queued event")
+ assert(AT.char.levelGuideBatchPilotRecords[guid]==original and waypointWrites==0 and native==auto)
+ closeAreas()
+ log=oldLog;C_QuestLog.IsOnQuest=oldOn
+ event("QUEST_LOG_UPDATE",target)
+ if f.chart.questID~=readID then button(row(readID).inspect) end
+end
 local refresh=w.RefreshJourneyEvidence
 w.RefreshJourneyEvidence=function()return false end
 button(f.start)

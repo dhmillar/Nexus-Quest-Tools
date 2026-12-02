@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.835 - 2026-12-02
+
+- Add a second verified Alliance return walk to Ember Bladewhisper from the Riverglades Hay Bale objective.
+- Remove explicitly abandoned quests from Best Areas when the quest log update is delayed.
+
 ## 1.5.834 - 2026-12-02
 
 - Add a verified Horde turn-in walk to Thork for The Disruption Ends from the sampled Barrens objective.

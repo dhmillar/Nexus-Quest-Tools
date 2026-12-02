@@ -1504,9 +1504,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if id(q) and (accepted or quest.held and (quest.status=="Turn in" or quest.status=="In log"))
                     and not seen[q] then
                     seen[q]=true
-                    local index=read(Q.GetLogIndexForQuestID,q)
+                    -- Distinguish a native no-index answer from a failed
+                    -- read before expiring a cached held recommendation.
+                    local ok,index=pcall(Q.GetLogIndexForQuestID,q)
+                    if not ok or not ordinary(index) then index=nil;ok=false end
                     local row=id(index) and read(Q.GetInfo,index)
                     local exact=type(row)=="table" and id(row.questID) and row.questID==q
+                    if ok and (index==nil or index==0) and quest.held and quest.status=="In log"
+                        and owner and characterKey()==owner and read(Q.IsOnQuest,q)==false then
+                        return true
+                    end
                     if not exact and quest.held and quest.status=="Turn in" and not quest.journeyActiveRepeat
                         and owner and characterKey()==owner and not (w.result.completed and w.result.completed[q]==true)
                         and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==true

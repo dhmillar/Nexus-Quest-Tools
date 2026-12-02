@@ -1,0 +1,5 @@
+# Stuff 'Em and Stick 'Em, #95156: alternate exact Hay Bale approach to Ember
+
+Forever 1.60.1.71139, reciprocal WALK terrain source row 4, not a reused straight projection. Same exact native Alliance item objective #470087 / #268536 (quantity 3); separate observed dry approach at (-8871.8,-4575.6,27.4608345031738) and same Ember Bladewhisper #260080 turn-in at (-9041.9,-5101.1,39.8116874694824), Riverglades map 2548, world 0. Route 261 reciprocal edges with diagonal-flank proof, 110 unique-floor footprint samples, minimum 5.838261 yards headroom, max 33 degrees slope and 1.292569 yd adjacent step. Only exact ready or exact native pin as expected; still not general route or arbitrary nearby quest coverage.
+
+Unmodified exact .833 archive E294B04517FACDAF961296DEF5AC2C979C91A10F5A3E6D428D62DC48DDEAD41D: second origin unreachable, zero strokes on both maps. Stage: 661.505979 yd, 30 minimap and 118 world map strokes for ready and manual pin. The first published #95156 corridor remains separately covered; both tests locate their precise signed origin rather than relying on append order. Verified Lua renderer and quest APIs in harness, no in-game test.
