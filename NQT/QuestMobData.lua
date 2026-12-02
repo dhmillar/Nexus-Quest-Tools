@@ -5525,6 +5525,7 @@ AT.QuestMobData={ creatures={
     [11055]={"Shadow Priestess Vandis",0,0,"",10550},
     [11056]={"Alchemist Arbington",0,0,"",10551},
     [11057]={"Apothecary Dithers",58,58,"normal",10552},
+    [11058]={"Ezra Grimm",0,0,"elite",10475}, -- exact Forever 71139 name overrides the legacy Fras Siabi label.
     [11063]={"Carlin Redpath",58,58,"normal"},
     [11065]={"Thonys Pillarstone",0,0,"",10588},
     [11066]={"Jhag",26,26,"normal",10589},
@@ -10705,6 +10706,7 @@ AT.QuestMobData.creatures[275273][5]=148202
 -- Exact native 71139 locally observed loot which supplements (does not replace)
 -- existing corpse lists. These are source associations, not confirmed rates.
 AT.ObservedQuestCorpseSupplements={
+ [3884]={[11116]={6510}}, -- exact 71139 quest-bound Un'Goro corpse witness.
  [5582]={[13920]={10678}}, -- Healthy Dragon Scale; direct 71139 quest-bound corpse evidence.
  [96334]={[274028]={255276,271780}}, -- exact 71139 Alcaz loot; shared name/art, no single-ID attribution
  -- Legacy quest/item sources independently corroborated by native 71139 creature questItems.

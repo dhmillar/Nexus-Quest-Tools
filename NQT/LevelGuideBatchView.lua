@@ -189,7 +189,7 @@ local function facts(q,candidate,result,offered)
     end
     if held==true and shown and shown.journeyActiveRepeat and read(AT.IsLevelGuideActiveRepeat,q)==true then done=false end
     local failed=held==true and (shown and shown.held and shown.journeyFailed==true
-        or not (shown and shown.held) and read(Q and Q.IsFailed,q)==true)
+        or read(Q and Q.IsFailed,q)==true)
     local ready
     if held==true and not failed then
         if shown and shown.journeyLiveIncomplete then ready=false

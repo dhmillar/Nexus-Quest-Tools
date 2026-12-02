@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.830 - 2026-12-02
+
+- Journey now skips a quest that the game reports as failed, even if the quest is still in your log. Your saved plan and waypoint stay intact.
+- Rank Quest now shows Ezra Grimm for The Great Ezra Grimm and adds Bloodpetal Flayer to the known sources for Williden's Journal.
+
 ## 1.5.829 - 2026-12-02
 
 - Keep minimap routes visible when OpenMap briefly loses its combat map, and restore walking distance when a later map finishes loading.

@@ -206,6 +206,32 @@ assert(readID~=f.nextQuest)
 button(row(readID).inspect)
 assert(f.chart.questID==readID)
 local original=AT.char.levelGuideBatchPilotRecords[guid]
+do
+ local target=f.nextQuest
+ assert(target and row(target) and row(target).info.status=="objectives")
+ local priorSecret,priorFailed=issecretvalue,C_QuestLog.IsFailed
+ local opaque={}
+ issecretvalue=function(v)return v==opaque or (priorSecret and priorSecret(v))end
+ local outcome=opaque
+ C_QuestLog.IsFailed=function(id) if id==target then
+  if outcome=="error" then error("temporary native quest-state failure") end
+  return outcome
+ end return priorFailed and priorFailed(id) or false end
+ local function reopen() button(w.tabs.zones);button(w.batchTab) end
+ reopen()
+ assert(f.nextQuest==target and row(target).info.status=="objectives","opaque failure result must not expire held objective")
+ outcome="error";reopen()
+ assert(f.nextQuest==target and row(target).info.status=="objectives","unavailable failure result must not expire held objective")
+ outcome=true;reopen()
+ assert(row(target) and row(target).info.status=="failed","Journey still recommends an exact failed quest: "..target)
+ assert(f.nextQuest and f.nextQuest~=target and not row(target).map:IsShown() and not row(target).track:IsShown(),
+  "failed quest must lose actions while the neighboring quest takes over")
+ assert(waypointWrites==0 and native==auto and AT.char.levelGuideBatchPilotRecords[guid]==original)
+ outcome=false;reopen()
+ assert(row(target) and row(target).info.status=="objectives","live failure withdrawal restores a still-held objective")
+ issecretvalue,C_QuestLog.IsFailed=priorSecret,priorFailed
+end
+
 -- Signed local held objectives; the native removal event is still queued.
 do
  local target=f.nextQuest
