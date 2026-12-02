@@ -1568,3 +1568,50 @@ end)()
  assert(not find() and not ui.selectedQuest and pin==kept and native==OPENED and writes==0 and not openToMap)
  print("PASS held Arcane Refreshment becomes ready for exact Lorekeeper Lydros at the Athenaeum, no floor or route derived")
 end)()
+
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ local ID=1098
+ guid,map,level="Player-123-7831",1421,23
+ maps[1421]={name="Silverpine Forest",mapType=3}
+ C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ C_QuestLog.ReadyForTurnIn=function()return false end
+ UnitFactionGroup=function()return "Horde" end
+ local d=assert(AT.ForeverLevelGuideQuests[ID])
+ local ref=assert(AT.ForeverTurnInAreaReferences[ID])
+ assert(ref[1]=="Shadowfang Keep" and ref[2]=="Deathstalker Vincent" and ref[4]==2)
+ held={{questID=ID,title=d[9],level=d[2],isComplete=false,isHeader=false}}
+ offers={}
+ local kept={uiMapID=1421,position={GetXY=function()return .52,.55 end}}
+ local priorWrites=writes
+ pin,native=kept,OPENED;openToMap=nil
+ AT.ToggleLevelGuide();flush()
+ local ui=assert(env.NQTLevelGuide)
+ local function click(b)assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush()end
+ click(ui.tabs.dungeons)
+ if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);click(ui.inQuestLog) end
+ ui.search:SetText("Shadowfang")
+ for _,a in ipairs(ui.areas) do if a:IsShown() and a.place and a.place.name=="Shadowfang Keep" then click(a);break end end
+ local found
+ for _,r in ipairs(ui.quests) do if r:IsShown() and r.record and r.record.id==ID then found=r;break end end
+ assert(found and found.record.status=="In log","expected native held Deathstalkers in Shadowfang")
+ click(found)
+ assert(ui.selectedQuest==ID and ui.objectives.scroll:IsShown())
+ local function visibleHandoff()
+  for _,r in ipairs(ui.objectives.rows) do
+   if r:IsShown() and r.text:GetText():find("When the quest is ready, look for Deathstalker Vincent in Shadowfang Keep.",1,true) then return true end
+  end
+ end
+ assert(visibleHandoff(),"Shadowfang walkthrough fails to show the verified next recipient while the quest is still active")
+ local function note(p)
+  for _,r in ipairs(AT.GetDungeonGuideWalkthrough(found.record,{kind="dungeon",name=p})) do
+   if r.text:find("Deathstalker Vincent",1,true) then return true end
+  end
+ end
+ assert(not note("Maraudon"))
+ UnitFactionGroup=function()return "Alliance" end
+ assert(not note("Shadowfang Keep"))
+ assert(pin==kept and native==OPENED and writes==priorWrites and not openToMap,"passive walkthrough must not create a route")
+ print("PASS exact #1098 Shadowfang active progression, correct faction/instance and no waypoint")
+end)()

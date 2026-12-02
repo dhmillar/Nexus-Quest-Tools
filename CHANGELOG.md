@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.833 - 2026-12-02
+
+- Add a verified 626-yard Alliance walk back to Ember Bladewhisper for Stuff Em and Stick Em from the sampled Riverglades objective.
+- In the Shadowfang Keep guide, show Deathstalker Vincent as the future handoff for the Horde quest Deathstalkers in Shadowfang.
+
 ## 1.5.832 - 2026-12-02
 
 - Add a verified 528-yard Horde walking route back to Thork for Disrupt the Attacks from the sampled Barrens hunting spot.
