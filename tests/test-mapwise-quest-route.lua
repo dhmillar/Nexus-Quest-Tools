@@ -197,3 +197,34 @@ distant=1
 AT.RenderWorldQuestRoute("routed",20,crossing())
 assert(not layer.parts[1].shown,"do not project a line from a different world")
 print("PASS world-map route clips to the zone edge without a native inverse outside that zone")
+
+-- Measurement at the actual MapWise route-render entry point. A temporary
+-- provider projection gap must never be bridged or hot-loop the whole path.
+local clock,calls,live=10,0,false
+GetTime=function() return clock end
+MapWiseAPI.UI.frame.hidden=false
+MapWiseAPI.RouteUI.Projection=function(_,p)
+    calls=calls+1
+    if live then return p.x/1000,p.y/1000 end
+end
+viewRight=1
+local routePoints={}
+for i=1,96 do routePoints[i]={map=120,x=i/100,y=.5} end
+local temporary={quest=20,path={waypoints=routePoints},segment=1,fraction=0}
+AT.RenderWorldQuestRoute("routed",20,temporary)
+assert(calls==96 and not overlay.shown,"initial projection gap must keep route straight-line fallback off")
+for _=1,8 do AT.RenderWorldQuestRoute("routed",20,temporary) end
+assert(calls==96,"unavailable MapWise projection must not be retried every paint")
+clock=clock+.36;AT.RenderWorldQuestRoute("routed",20,temporary)
+assert(calls==120 and not overlay.shown,"only 24 vertices retry; no line bridges missing geometry")
+live=true
+for _=1,5 do
+    clock=clock+.36
+    local before=calls
+    AT.RenderWorldQuestRoute("routed",20,temporary)
+    assert(calls-before<=24,"recovery work remains bounded")
+end
+assert(overlay.shown and overlay.parts[95].shown and math.abs(overlay.parts[95].endX-96)<1e-6)
+local settled=calls
+AT.RenderWorldQuestRoute("routed",20,temporary);assert(calls==settled,"a stable route stays cached")
+print("PASS MapWise world-route projection gaps bounded to 24 retries/paint, complete geometry recovers, no gap bridging")

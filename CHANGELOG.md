@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.819 - 2026-12-02
+
+- Routing: MapWise projection gaps retry within a bounded budget instead of retrying every vertex on every redraw. Verified route segments recover when projection becomes available.
+- Level Guide: consistent same-quest XP measurements in the applicable full-reward level band now take precedence over generic estimates. Live reward XP still wins.
+
 ## 1.5.818 - 2026-12-01
 
 - Restored left-click tracking from native quest markers on the world map. Right-clicks, modifiers, and user-pin precedence are unchanged.

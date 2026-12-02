@@ -569,15 +569,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             if not clean(pt) or type(pt)~="table" then return end
             local u,v=project(pt.map,pt.x,pt.y,id,true,points)
             if u then points[i]={u,v}; return points[i] end
-            if not mapWise then
-                points[i]=false
-                local q=points.retry
-                if not q then q={head=1,tail=0}; points.retry=q end
-                q.tail=q.tail+1
-                q[q.tail]={i,now+2}
-            end
+            points[i]=false
+            local q=points.retry
+            if not q then q={head=1,tail=0}; points.retry=q end
+            q.tail=q.tail+1
+            q[q.tail]={i,now+(mapWise and .35 or 2)}
         end
-        -- Native chart data sometimes arrives after the overlay is drawn.
+        -- Stock chart and MapWise projection data can both arrive late.
         -- Retry failed vertices in insertion order with a per-refresh cap.
         -- Valid vertices are never recalculated and gaps are never joined.
         local q=points.retry

@@ -633,6 +633,19 @@ local function xpEstimator(data,records)
     return function(q,relative,qLevel,playerLevel)
         local samples=records[q]
         if samples and samples[playerLevel] then return samples[playerLevel] end
+        -- Do not trade same-quest evidence for a population estimate when
+        -- both levels are in the model's full-reward band. Conflicting
+        -- observations deliberately fall back; live character XP wins above.
+        if samples and xpDecay(qLevel,playerLevel)==1 then
+            local agreed
+            for observedLevel,value in pairs(samples) do
+                if positive(observedLevel) and positive(value) and xpDecay(qLevel,observedLevel)==1 then
+                    if agreed and agreed~=value then agreed=false;break end
+                    agreed=value
+                end
+            end
+            if agreed then return agreed end
+        end
         local ratio=factors[qLevel]
         if ratio==nil then
             local near={}
