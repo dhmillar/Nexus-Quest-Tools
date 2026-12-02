@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.832 - 2026-12-02
+
+- Add a verified 528-yard Horde walking route back to Thork for Disrupt the Attacks from the sampled Barrens hunting spot.
+- Refresh Journey when the game explicitly reports that a previously ready quest can no longer be turned in.
+
 ## 1.5.831 - 2026-12-02
 
 - Journey keeps an ineligible step visible for inspection, explains why it is unavailable, and restores the Map action when eligibility returns.

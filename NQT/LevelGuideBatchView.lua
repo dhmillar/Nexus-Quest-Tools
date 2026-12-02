@@ -1481,7 +1481,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if exactFreshRedemption(Q,self.result,q) then return true end
             -- A fresh native negative and the exact visible held row can
             -- retract Ready before the queued quest event. Unknown cannot.
-            if read(Q.ReadyForTurnIn,q)~=false then return false end
+            local ready=read(Q.ReadyForTurnIn,q)
+            if ready~=false and ready~=0 then return false end
             local held,row=exactVisibleNativeHold(Q,q)
             return held and (row.isComplete==false or row.isComplete==0 or row.isComplete==nil)
         end

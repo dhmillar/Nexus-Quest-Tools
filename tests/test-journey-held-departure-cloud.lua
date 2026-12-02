@@ -404,6 +404,23 @@ assert(row(offer).info.status=="capacity_unknown" and not row(offer).track:IsSho
 cap=25;log={heldRow(offer,"Locating the Lost City",40,false)};activeOffer=false
 event("QUEST_ACCEPTED",offer);assert(row(offer).info.status=="objectives")
 log[1].isComplete=1;event("QUEST_LOG_UPDATE");assert(row(offer).info.status=="turn_in")
+do
+ local stale=w.result
+ assert(f.nextQuest==offer and f.nextStatus=="turn_in")
+ local ready,oldReady=nil,C_QuestLog.ReadyForTurnIn
+ C_QuestLog.ReadyForTurnIn=function(id)if id==offer then return ready end return oldReady and oldReady(id) end
+ log[1].isComplete=0
+ local function reopen() button(w.tabs.zones);button(w.batchTab) end
+ reopen()
+ assert(w.result==stale and row(offer).info.status=="turn_in","an unknown readiness answer must not become a new census")
+ ready=0;reopen()
+ assert(w.result~=stale and row(offer).info.status=="objectives" and f.nextStatus=="objectives",
+  "explicit numeric negative and exact held log row must retire stale Turn in before quest event")
+ assert(waypointWrites==0 and acceptCalls==0)
+ ready=1;reopen()
+ assert(row(offer).info.status=="turn_in" and f.nextStatus=="turn_in","explicit positive still restores Turn in")
+ C_QuestLog.ReadyForTurnIn=oldReady
+end
 log={};event("QUEST_TURNED_IN",offer)
 assert(row(offer).info.status=="turned_in" and not f.nextQuest,"turn-in event must win over stale native completion")
 assert(waypointWrites==0 and acceptCalls==0,"Journey must not accept quests or alter native pins")
