@@ -189,7 +189,16 @@ for _,f in ipairs(frames)do
   end
  end
 end
-assert(counts.CheckButton>=25 and counts.Slider==10 and counts.EditBox==3 and counts.Button>=20 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
+local xpModule=io.open("NQT/PlayerXPBar.lua","rb")
+local hasXP=xpModule~=nil
+if xpModule then xpModule:close() end
+local xpToggle=optionsByName["Show XP Bar Percentage"]
+local xpSlider=controlsByName["XP percentage text size"]
+assert((xpToggle~=nil)==hasXP and (xpSlider~=nil)==hasXP,"both XP controls and tooltips match the package")
+if hasXP then
+    assert(xpToggle.kind=="CheckButton" and xpSlider.kind=="Slider" and xpSlider.min==8 and xpSlider.max==28)
+end
+assert(counts.CheckButton>=25 and counts.Slider==(hasXP and 11 or 10) and counts.EditBox==3 and counts.Button>=20 and buff>=12, table.concat({counts.CheckButton, counts.Slider, counts.EditBox, counts.Button, buff},","))
 assert(captions["Show my position"] and captions["Mute target macro sounds"] and captions["Saved overrides"])
 assert(captions["Place primary macro"]:find("current enemy",1,true))
 assert(not controlsByName["Vendor name"] and controlsByName["Vendor icon"] and captions["Vendor Icons"]:find("fixed-size NPC names",1,true))

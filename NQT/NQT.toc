@@ -3,7 +3,7 @@
 ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
 ## Notes: Closest-quest tracking and a reusable named-target macro.
 ## Author: Dennis
-## Version: 1.5.821
+## Version: 1.5.822
 ## SavedVariables: AutoTrackDB
 ## SavedVariablesPerCharacter: AutoTrackCharDB
 ## OptionalDeps: ForeverDungeonJournal
@@ -62,6 +62,7 @@ PetBar.lua
 VendorIcons.lua
 FriendlyDisplay.lua
 SmartBuff.lua
+PlayerXPBar.lua
 Options.lua
 
 

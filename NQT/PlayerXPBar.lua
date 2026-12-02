@@ -1,0 +1,145 @@
+local _, AT = ...
+local math_min, math_max, math_floor = math.min, math.max, math.floor
+
+local function number(v)
+    if issecretvalue and issecretvalue(v) then return nil end
+    if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then return v end
+end
+
+local function percent(value, maximum)
+    value, maximum = number(value), number(maximum)
+    if not value or not maximum or maximum <= 0 then return nil end
+    if value <= 0 then return 0 end
+    if value >= maximum then return 100 end
+    return math_min(99, math_floor(value / maximum * 100 + 0.5))
+end
+
+local function xpTarget(manager)
+    local function find(bar, identified)
+        if not bar or (not identified and not bar.isExpBar) or not bar.IsVisible or not bar:IsVisible() then return end
+        local layer = bar.OverlayFrame or bar
+        local native = layer.Text or bar.TextString
+        if not native and bar == MainMenuExpBar then native = MainMenuExpBarText end
+        if not native and bar.StatusBar then native = bar.StatusBar.TextString end
+        if native and native.GetAlpha and native.SetAlpha and layer.CreateFontString then
+            return bar, layer, native
+        end
+    end
+
+    if manager then
+        local enum = StatusTrackingBarInfo and StatusTrackingBarInfo.BarsEnum
+        local index = enum and enum.Experience
+        for _, container in ipairs(manager.barContainers or {}) do
+            local shown = container.GetShownBar and container:GetShownBar()
+            local a,b,c = find(shown)
+            if a then return a,b,c end
+            if index and container.bars then
+                a,b,c = find(container.bars[index],true)
+                if a then return a,b,c end
+            end
+        end
+        for _, key in ipairs({"bars", "barFrames"}) do
+            local bars = manager[key]
+            if bars then
+                if index then
+                    local a,b,c = find(bars[index],true)
+                    if a then return a,b,c end
+                end
+                for _, bar in pairs(bars) do
+                    local a,b,c = find(bar)
+                    if a then return a,b,c end
+                end
+            end
+        end
+        if manager.GetChildren then
+            local children = {manager:GetChildren()}
+            for _, frame in ipairs(children) do
+                local a,b,c = find(frame)
+                if a then return a,b,c end
+                if frame.GetChildren then
+                    for _, bar in ipairs({frame:GetChildren()}) do
+                        a,b,c = find(bar)
+                        if a then return a,b,c end
+                    end
+                end
+            end
+        end
+    end
+    local a,b,c = find(MainMenuExpBar,true)
+    if a then return a,b,c end
+    return find(ExpBar,true)
+end
+
+local labels = setmetatable({}, {__mode="k"})
+local editedNative, originalAlpha, shownLabel
+local pending = false
+local function queueRefresh()
+    if pending or not AT.db or not AT.db.playerXPPercent or AT.db.enabled == false then return end
+    if not C_Timer or not C_Timer.After then return end
+    pending = true
+    C_Timer.After(0, function()
+        pending = false
+        AT.RefreshPlayerXPBar()
+    end)
+end
+local managerHook
+local function restore()
+    if shownLabel then shownLabel:Hide() end
+    if editedNative then
+        -- Do not undo a newer alpha owned by another addon.
+        if editedNative:GetAlpha() == 0 then editedNative:SetAlpha(originalAlpha) end
+    end
+    editedNative, originalAlpha, shownLabel = nil, nil, nil
+end
+
+function AT.RefreshPlayerXPBar()
+    local db = AT.db
+    if not db or db.enabled == false or not db.playerXPPercent or not UnitXP or not UnitXPMax then
+        restore()
+        return
+    end
+    local manager = StatusTrackingBarManager
+    if manager and manager~=managerHook and manager.UpdateBarsShown and hooksecurefunc then
+        hooksecurefunc(manager,"UpdateBarsShown",queueRefresh)
+        managerHook = manager
+    end
+    local shownPercent = percent(UnitXP("player"), UnitXPMax("player"))
+    if not shownPercent then restore();return end
+    local bar, layer, native = xpTarget(manager)
+    if not bar then restore();return end
+    local label = labels[layer]
+    if not label then
+        label = layer:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall",7)
+        label:SetPoint("CENTER",native,"CENTER",0,0)
+        label:Hide()
+        labels[layer] = label
+    end
+    local size = math_max(8,math_min(28,math_floor((number(db.playerXPPercentSize) or 12)+0.5)))
+    local font = native.GetFont and native:GetFont() or STANDARD_TEXT_FONT
+    if not font or font == "" or label:SetFont(font,size,"OUTLINE")==false then
+        restore();return
+    end
+    if editedNative ~= native then
+        restore()
+        editedNative, originalAlpha = native, native:GetAlpha()
+    elseif native:GetAlpha() ~= 0 then
+        originalAlpha = native:GetAlpha()
+    end
+    label:SetText(shownPercent .. "%")
+    native:SetAlpha(0)
+    label:Show()
+    shownLabel = label
+end
+
+local events=CreateFrame("Frame")
+for _, event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP",
+    "PLAYER_MAX_LEVEL_UPDATE","EDIT_MODE_LAYOUTS_UPDATED","CVAR_UPDATE","ADDON_LOADED"}) do
+    pcall(events.RegisterEvent,events,event)
+end
+events:SetScript("OnEvent", function(_,event,arg)
+    if event == "PLAYER_XP_UPDATE" and arg and arg ~= "player" then return end
+    if event == "CVAR_UPDATE" and type(arg)=="string" and arg:lower()~="xpbartext" then return end
+    if event == "ADDON_LOADED" and arg ~= "Blizzard_ActionBar" and arg ~= "Blizzard_StatusTrackingBar" then return end
+    AT.RefreshPlayerXPBar()
+    queueRefresh()
+end)

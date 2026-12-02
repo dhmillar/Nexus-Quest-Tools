@@ -14,6 +14,8 @@ end
 local defaults = {
     enabled = true,
     companionEnabled = false,
+    playerXPPercent = false,
+    playerXPPercentSize = 12,
     autoFocus = true,
     hideCompleted = true,
     quietTarget = false,

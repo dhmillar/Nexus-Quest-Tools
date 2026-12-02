@@ -91,6 +91,7 @@ local function updateState()
     if AT.HunterAmmo then AT.HunterAmmo.Refresh() end
     if AT.RefreshHunterAmmoVendor then AT.RefreshHunterAmmoVendor() end
     if AT.RefreshPetBar then AT.RefreshPetBar() end
+    if AT.RefreshPlayerXPBar then AT.RefreshPlayerXPBar() end
     if AT.RefreshVendorIcons then AT.RefreshVendorIcons() end
     if AT.RefreshBagItemLocks then AT.RefreshBagItemLocks() end
     if AT.RefreshBagItemLevels then AT.RefreshBagItemLevels() end
@@ -622,6 +623,11 @@ local function buildPanel()
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and faction badges require an editable player nameplate. Enemy mobs are unchanged.")
     option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-308,
         "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. NQT replaces the game’s tracked and interactive NPC captions while this is enabled. Leave it off to preserve WoW’s stock caption settings. Friendly nameplates must also be enabled in WoW.")
+    option(general,"playerXPPercent","Show XP Bar Percentage",-219,
+        "Replace the player's default XP numbers with the current level's percentage. Turning this off restores the original text behavior. Off by default.")
+    sizeSlider("playerXPPercentSize","XP percentage text size",-257,8,28,1,12," pt",
+        "Resize the percentage text without resizing the experience bar.",AT.RefreshPlayerXPBar,19,220,general)
+
     option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-40,
         "Show Town Services without a Rank Quest toolbar button. Use the minus button to minimize it, or turn this off to hide it.")
     sizeSlider("townServicesScale","Nearby Services scale",-85,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)

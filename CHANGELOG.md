@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.822 - 2026-12-02
+
+- General: add Show XP Bar Percentage to replace the default player XP text with a 0–100% label. It is off by default.
+- Adjust the label independently with XP percentage text size (8–28 pt). Turning the feature off restores the native label behavior.
+
 ## 1.5.821 - 2026-12-02
 
 - Rank Quest: Blood Red Bandanas now displays the verified shared Defias Mercenary portrait without attributing the shared appearance to one specific NPC.
