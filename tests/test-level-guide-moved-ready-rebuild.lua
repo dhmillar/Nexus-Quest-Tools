@@ -1317,6 +1317,19 @@ for i,case in ipairs({
   event("QUEST_LOG_UPDATE",QID)
   assert(not bestArea(QID),"recipient preview must retire after a new incomplete objective")
   assert(pin==originalPin and not plan() and nativeWrites==0 and waypointWrites==0)
+  f:ShowJourney();ready=true;held[1].isComplete=1
+  for _,o in ipairs(objectives[QID]) do o.numFulfilled,o.finished=1,true end
+  event("QUEST_LOG_UPDATE",QID)
+  assert(f.heldHandoff and f.heldHandoff.map==DEST and f.nextQuest==QID and f.nextStatus=="turn_in",
+    "no Journey first-action for verified outdoor handoff #"..QID)
+  assert(pin==originalPin and not plan() and nativeWrites==0 and waypointWrites==0)
+  click(w.tabs.zones)
+  ready=false;held[1].isComplete=false
+  for _,o in ipairs(objectives[QID]) do o.numFulfilled,o.finished=0,false end
+  click(w.batchTab)
+  assert(f.nextQuest==QID and f.nextStatus=="objectives" and not f.heldHandoff,
+    "Journey did not recover exact active objective after native ready state reverted #"..QID)
+  assert(pin==originalPin and not plan() and nativeWrites==0 and waypointWrites==0)
   print("PASS #"..QID.." moves ready XP and passive map to the actual verified outdoor payee exactly once")
  end
 end

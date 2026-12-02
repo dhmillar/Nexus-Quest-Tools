@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.827 - 2026-12-02
+
+- Added a verified Westfall walking route from the oat pickup area to Verna Furlbrow for Poor Old Blanchy.
+- Level Guide prioritizes the verified remote turn-in as the first Journey action when a completed quest hands off to another area.
+
 ## 1.5.826 - 2026-12-02
 
 - Rank Quest identifies the three verified Stormrage Barrow Den relics for The Great Windborne Cat Spirit. No cave route or drop rate is inferred.

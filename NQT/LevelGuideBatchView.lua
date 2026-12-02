@@ -1418,7 +1418,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and ordinary(row.isHeader) and row.isHeader~=true
             and ordinary(row.isHidden) and row.isHidden~=true
             and ordinary(row.isComplete) and read(Q.IsOnQuest,q)==true
-            and read(Q.IsQuestDisabledForSession,q)~=true
+            and read(Q.IsQuestDisabledForSession,q)~=true,row
     end
     local function explicitNativeReady(Q,q)
         local ready=read(Q.ReadyForTurnIn,q)
@@ -1464,7 +1464,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not (pickup or objective or payable) then return false end
         local q=quest.id
         if payable then
-            return owner~=nil and characterKey()==owner and exactFreshRedemption(Q,self.result,q)
+            if owner==nil or characterKey()~=owner then return false end
+            if exactFreshRedemption(Q,self.result,q) then return true end
+            -- A fresh native negative and the exact visible held row can
+            -- retract Ready before the queued quest event. Unknown cannot.
+            if read(Q.ReadyForTurnIn,q)~=false then return false end
+            local held,row=exactVisibleNativeHold(Q,q)
+            return held and (row.isComplete==false or row.isComplete==0 or row.isComplete==nil)
         end
         if not exactVisibleNativeHold(Q,q) then return false end
         if pickup then return true end
