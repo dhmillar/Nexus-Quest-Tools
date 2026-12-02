@@ -302,7 +302,12 @@ local function case(q,fixtureLevel,recipientMap,bucketCount,who,xp,useDialog)
   event("QUEST_LOG_UPDATE",q)
   assert(w.selectedQuest==q and not w.mapButton:IsShown()
       and w.heroAction:GetText():find("Lumber collected",1,true))
+  local census=w.heroFact:GetText()
+  assert(census:find("0 confirmed",1,true) and census:find("1 leg done",1,true) and not census:find("Recommended",1,true),
+   "Dungeons recommends a trip for the already completed Whitestone Oak Lumber leg: "..census)
   dungeonCard("Shadowfang Keep")
+  assert(w.heroFact:GetText():find("1 confirmed",1,true) and not w.heroFact:GetText():find("leg done",1,true),
+   "the distinct unfinished Shadowfang leg must remain confirmed")
   assert(w.rewardSummary.availableXP==0 and w.rewardSummary.deferredDungeonXP==1
    and w.heroXP:GetText():find("reward deferred",1,true))
   assert(w.mapButton:IsShown() and w.mapButton.map==ASF)

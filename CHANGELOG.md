@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.838 - 2026-12-02
+
+- Stop quest party-sync subscriptions and pending work when disabled.
+- Mark the required Deadmines lumber leg done in Level Guide once gathered.
+
 ## 1.5.837 - 2026-12-02
 
 - Add a verified Horde return walk to Thork from the eastern Razormane Water Seeker objective in the Barrens.

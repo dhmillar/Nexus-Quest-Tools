@@ -4074,11 +4074,19 @@ render=function()
     local fact=chosen and (browseOnly and "No confirmed pickups right now" or w.questKind and ((waiting>0 and not result.pickupCapacity and "%d first-batch matches" or "%d confirmed matches"):format(confirmed))
         or ("%d confirmed quests"):format(confirmed)) or ""
     if chosen and chosen.kind=="dungeon" then
-        local recommended=false
+        local recommended,legsDone=false,0
         for _,q in ipairs(list) do
-            if q.confirmed and q.fits and not q.lowXP and not q.waitingForSpace and not q.journeyFailed and not q.journeyUnavailable then recommended=true;break end
+            if q.confirmed and not q.waitingForSpace and not q.journeyFailed and not q.journeyUnavailable then
+                -- Keep the held quest inspectable, but don't recommend
+                -- travel for this dungeon's positively finished leg.
+                if q.held and q.status=="In log" and safe(AT.GetLevelGuideDungeonRewardGate,q,chosen)=="done_here" then
+                    legsDone=legsDone+1
+                elseif q.fits and not q.lowXP then recommended=true end
+            end
         end
+        confirmed=confirmed-legsDone
         fact=((result.level>=chosen.lo and result.level<=chosen.hi) and (recommended and "Recommended  |  " or "In level range  |  ") or "Outside level band  |  ")..("%d confirmed  |  %d in log  |  %d cataloged"):format(confirmed,chosen.heldCount,chosen.catalogCount)
+        if legsDone>0 then fact=fact..("  |  %d %s done"):format(legsDone,legsDone==1 and "leg" or "legs") end
     elseif offers>0 then fact=fact..("  |  %d ready to pick up"):format(offers) end
     if waiting>0 then
         fact=fact..(result.pickupCapacity=="unknown" and ("  |  %d need a space check"):format(waiting)

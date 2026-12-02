@@ -4310,9 +4310,9 @@ for _,theme in ipairs({"Map","Minimal"}) do
     clickButton("Completed")
     clickButton(theme)
 end
-AT.db.questPartyProgress=false;AT.RefreshQuestHUD()
+AT.db.questPartyProgress=false;if AT.RefreshQuestPartySync then AT.RefreshQuestPartySync() end;AT.RefreshQuestHUD()
 assert(find("Forest hidden quest") and find("Completed"),"when party tracking is off, the held ready quest appears in the automatic Completed view")
-AT.db.questPartyProgress=true;now=now+1;AT.RefreshQuestHUD()
+AT.db.questPartyProgress=true;if AT.RefreshQuestPartySync then AT.RefreshQuestPartySync() end;now=now+1;AT.RefreshQuestHUD()
 assert(find("Forest hidden quest"))
 sections[1].quests={}
 stillHeld=false
@@ -4557,9 +4557,9 @@ for _,name in ipairs({"Map","Minimal"}) do
     clickButton("Completed")
     liveReport=false;now=now+1;AT.RefreshQuestHUD()
     assert(inlineText(find("Forest hidden quest"),"Kara-A  6/7 (last reported)") and not inlineText(find("Forest hidden quest"),"remaining -"))
-    AT.db.questPartyProgress=false;AT.RefreshQuestHUD()
+    AT.db.questPartyProgress=false;if AT.RefreshQuestPartySync then AT.RefreshQuestPartySync() end;AT.RefreshQuestHUD()
     assert(not person.shown and find("Forest hidden quest") and find("Completed"))
-    AT.db.questPartyProgress=true;liveReport=true;current[1],current[3]=4,0;now=now+1;AT.RefreshQuestHUD()
+    AT.db.questPartyProgress=true;if AT.RefreshQuestPartySync then AT.RefreshQuestPartySync() end;liveReport=true;current[1],current[3]=4,0;now=now+1;AT.RefreshQuestHUD()
     quest=find("Forest hidden quest")
     assert(not inlineText(quest,"My wolves") and inlineText(quest,"Kara-A  4/7"))
     quest.scripts.OnEnter(quest)

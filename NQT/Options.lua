@@ -81,6 +81,7 @@ local function updateState()
     if AT.RefreshSmartTargetBarKeys then AT.RefreshSmartTargetBarKeys() end
     if AT.RefreshQuests then AT.RefreshQuests() end
     if AT.RefreshQuestMenuLifecycle then AT.RefreshQuestMenuLifecycle() end
+    if AT.RefreshQuestPartySync then AT.RefreshQuestPartySync() end
     if AT.RefreshTargetMacro then AT.RefreshTargetMacro() end
     if AT.RefreshPortrait then AT.RefreshPortrait() end
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end

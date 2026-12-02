@@ -157,8 +157,10 @@ assert(remote.GetQuestPartySnapshot(5010)==nil)
 party=true
 assert(snapshot().verifiedPending and not snapshot().hasSharedResolution)
 remote.db.questPartyProgress=false
+if remote.RefreshQuestPartySync then remote.RefreshQuestPartySync() end
 fire(reader,"CHAT_MSG_ADDON",prefix,"D:5010","PARTY","Kara-Realm")
 remote.db.questPartyProgress=true
+if remote.RefreshQuestPartySync then remote.RefreshQuestPartySync() end
 assert(not snapshot().hasSharedResolution)
 -- Explicit newer progress may reopen a completed quest. Do not reuse the pre-regression native complete row.
 local nativeBase=C_TooltipInfo.GetQuestPartyProgress
@@ -178,6 +180,7 @@ n1=7
 assert(remote.GetQuestPartySnapshot(5010,true).members[1].status=="Objectives complete","later completion still resolves")
 C_TooltipInfo.GetQuestPartyProgress=nativeBase
 remote.db.questPartyProgress=true
+if remote.RefreshQuestPartySync then remote.RefreshQuestPartySync() end
 ready=true
 assert(send("Kara-Realm","QUEST_COMPLETE")==1,"quest completion triggers a verified party notification")
 print("PASS party completion sync: private to party, same-name realms, immediate stale-count override, no false sharing, reaccept, group and off toggle")-- Native completion rows have text, not a count. Neither an old pending

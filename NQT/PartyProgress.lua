@@ -16,8 +16,11 @@ end
 local function eq(a,v)
     return ordinary(a) and a==v
 end
+local function progressEnabled()
+    return not AT.db or (AT.db.enabled~=false and AT.db.questPartyProgress~=false)
+end
 function AT.IsQuestPartyProgressActive()
-    return (not AT.db or AT.db.questPartyProgress~=false) and eq(call(IsInGroup),true) and not eq(call(IsInRaid),true)
+    return progressEnabled() and eq(call(IsInGroup),true) and not eq(call(IsInRaid),true)
 end
 
 local function partyRoster()
@@ -147,6 +150,10 @@ local PREFIX="NQTQuestState1"
 local remote,outbound,departed={},{},{}
 local nativeDone,waitingForNativeReset={},{}
 local sentFor,queuedRefresh,queuedBagScan,queuedCompleteScan
+local syncFrame,syncControls,syncRunning,nativeSetting
+local syncControlEvents={"GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD"}
+local syncWorkEvents={"CHAT_MSG_ADDON","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED",
+    "QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_REMOVED","QUEST_ACCEPTED"}
 local function questID(v) return number(v) and v>0 and v<=99999999 and v%1==0 end
 
 local function groupChannel()
@@ -167,16 +174,19 @@ end
 
 local function refreshAfterMessage()
     if queuedRefresh then return end
+    local ticket={}
+    queuedRefresh=ticket
     local function refresh()
+        if queuedRefresh~=ticket then return end
         queuedRefresh=nil
-        if AT.RefreshQuestHUD then AT.RefreshQuestHUD() end
+        if AT.IsQuestPartyProgressActive() and AT.RefreshQuestHUD then AT.RefreshQuestHUD() end
     end
-    if C_Timer and C_Timer.After then queuedRefresh=true;C_Timer.After(0,refresh)
+    if C_Timer and C_Timer.After then C_Timer.After(0,refresh)
     else refresh() end
 end
 
 local function activeSync()
-    return AT.IsQuestPartyProgressActive() and (not AT.db or AT.db.enabled~=false)
+    return AT.IsQuestPartyProgressActive()
 end
 
 -- P carries only objective slots and counts; never send names or chat text.
@@ -339,10 +349,12 @@ local function scanLocal(specificQuest)
 end
 
 local function onSyncEvent(_,event,a,b,c,d)
-    if not activeSync() then
-        AT.ClearRankQuestPartyProgress()
+    if event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" then
+        AT.RefreshQuestPartySync(true)
         return
     end
+    if not syncRunning then return end
+    if not activeSync() then AT.RefreshQuestPartySync();return end
     if event=="CHAT_MSG_ADDON" then
         if eq(a,PREFIX) then receive(b,c,d) end
     elseif event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then
@@ -354,8 +366,10 @@ local function onSyncEvent(_,event,a,b,c,d)
         -- This event can be a quest dialog; only announce after the quest log confirms ready.
         scanLocal()
         if not queuedCompleteScan and C_Timer and C_Timer.After then
-            queuedCompleteScan=true
+            local ticket={}
+            queuedCompleteScan=ticket
             C_Timer.After(.2,function()
+                if queuedCompleteScan~=ticket then return end
                 queuedCompleteScan=nil
                 if activeSync() then scanLocal() end
             end)
@@ -363,33 +377,68 @@ local function onSyncEvent(_,event,a,b,c,d)
     elseif event=="BAG_UPDATE_DELAYED" and C_Timer and C_Timer.After then
         -- Allow the quest log to catch up with the changed bag contents.
         if not queuedBagScan then
-            queuedBagScan=true
+            local ticket={}
+            queuedBagScan=ticket
             C_Timer.After(.2,function()
+                if queuedBagScan~=ticket then return end
                 queuedBagScan=nil
                 if activeSync() then scanLocal() end
             end)
         end
     else
-        if event=="PLAYER_ENTERING_WORLD" or event=="GROUP_ROSTER_UPDATE" then rosterChanged() end
         scanLocal(event=="QUEST_WATCH_UPDATE" and a or nil)
     end
 end
 
-function AT.InitQuestPartySync()
-    if not C_ChatInfo or type(C_ChatInfo.SendAddonMessage)~="function"
-        or not eq(call(C_ChatInfo.RegisterAddonMessagePrefix,PREFIX),true) then return end
-    local frame=CreateFrame("Frame")
-    for _,event in ipairs({"CHAT_MSG_ADDON","GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD",
-        "QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_REMOVED","QUEST_ACCEPTED"}) do
-        pcall(frame.RegisterEvent,frame,event)
-    end
-    frame:SetScript("OnEvent",onSyncEvent)
-    onSyncEvent(frame,"GROUP_ROSTER_UPDATE")
+-- Settings own the control events; a real non-raid party owns quest/bag/chat
+-- subscriptions. Preserve native tooltip sampling even without addon chat.
+local function syncEvents(events,enable)
+    local apply=enable and syncFrame.RegisterEvent or syncFrame.UnregisterEvent
+    if type(apply)~="function" then return end
+    for _,event in ipairs(events) do pcall(apply,syncFrame,event) end
 end
 
+function AT.RefreshQuestPartySync(rosterEvent)
+    local controls=progressEnabled()
+    if not syncFrame then
+        -- Native reports still work if addon chat is missing or denied.
+        if nativeSetting~=false and not controls then AT.ClearRankQuestPartyProgress() end
+        nativeSetting=controls
+        return
+    end
+    if controls~=syncControls then
+        syncControls=controls
+        syncEvents(syncControlEvents,controls)
+    end
+    local running=controls and activeSync() or false
+    if running~=syncRunning then
+        syncRunning=running
+        syncEvents(syncWorkEvents,running)
+        if not running then
+            queuedRefresh,queuedBagScan,queuedCompleteScan=nil,nil,nil
+            AT.ClearRankQuestPartyProgress()
+        else
+            rosterEvent=true
+        end
+    end
+    if running and rosterEvent then rosterChanged();scanLocal() end
+end
+
+function AT.InitQuestPartySync()
+    if syncFrame or not C_ChatInfo or type(C_ChatInfo.SendAddonMessage)~="function"
+        or not eq(call(C_ChatInfo.RegisterAddonMessagePrefix,PREFIX),true) then return end
+    syncFrame=CreateFrame("Frame")
+    syncControls,syncRunning=false,false
+    syncFrame:SetScript("OnEvent",onSyncEvent)
+    AT.RefreshQuestPartySync()
+end
+
+local function clear(store)
+    for key in pairs(store) do store[key]=nil end
+end
 function AT.ClearRankQuestPartyProgress()
-    cache,pending,remote,outbound,departed={},{},{},{},{}
-    nativeDone,waitingForNativeReset={},{}
+    clear(cache);clear(pending);clear(remote);clear(outbound);clear(departed)
+    clear(nativeDone);clear(waitingForNativeReset)
     sentFor=nil
 end
 
