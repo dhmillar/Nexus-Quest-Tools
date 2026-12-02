@@ -3387,12 +3387,15 @@ function AT.GetDungeonGuideWalkthrough(q,p)
         local ref=AT.ForeverTurnInAreaReferences and AT.ForeverTurnInAreaReferences[q.id]
         local faction=safe(UnitFactionGroup,"player")
         local side=faction=="Alliance" and 1 or faction=="Horde" and 2
-        local nativeArea=not q.journeyDialogActor and validName(q.journeyTurnInActor)
+        -- BuildLevelGuide pairs the verified outdoor chart with the named
+        -- recipient for either the live reward panel or a checked ready POI.
+        local nativeActor=q.journeyDialogActor or q.journeyTurnInActor
+        local nativeArea=validName(nativeActor)
             and positive(q.journeyTurnInMap) and field(mapInfo(q.journeyTurnInMap),"name")
         if q.status=="Turn in" and not q.journeyFailed and not q.journeyUnavailable and validName(nativeArea) then
             -- A validated outdoor receiver may be nowhere near the dungeon
             -- this player browsed. Keep the verified city in the next step.
-            step("Turn in to "..q.journeyTurnInActor.." in "..nativeArea..".")
+            step("Turn in to "..nativeActor.." in "..nativeArea..".")
         elseif q.status=="Turn in" and not q.journeyFailed and not q.journeyUnavailable
             and not validName(q.journeyDialogActor or q.journeyTurnInActor)
             and ref and validName(ref[2]) and (ref[4]==0 or ref[4]==side)

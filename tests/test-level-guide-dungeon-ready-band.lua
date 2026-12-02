@@ -538,6 +538,27 @@ assert(r.record.status=="Turn in" and ringWindow.objectives.rows[1].text:GetText
 assert(ringWindow.mapButton:IsShown() and ringWindow.mapButton.map==1455)
 press(ringWindow.mapButton)
 assert(openToMap==1455 and pin==currentPin and native==OPENED and writes==0)
+local oldExists,oldIsPlayer,oldName,oldID=UnitExists,UnitIsPlayer,UnitName,GetQuestID
+local oldPanel,oldButton=QuestFrameRewardPanel,QuestFrameCompleteQuestButton
+local showing=true
+QuestFrameRewardPanel={IsVisible=function()return showing end}
+QuestFrameCompleteQuestButton={IsVisible=function()return showing end}
+UnitExists=function(u)if u=="questnpc" then return true end;if oldExists then return oldExists(u)end end
+UnitIsPlayer=function(u)if u=="questnpc" then return false end;if oldIsPlayer then return oldIsPlayer(u)end end
+UnitName=function(u)if u=="questnpc" then return "Talvash del Kissel" end;if oldName then return oldName(u)end end
+GetQuestID=function()return RING end
+offers={};held[1].isComplete=false
+update("QUEST_COMPLETE",RING)
+local dialog=assert(findRing());press(dialog)
+assert(dialog.record.status=="Turn in" and dialog.record.journeyDialogActor=="Talvash del Kissel")
+assert(ringWindow.objectives.rows[1].text:GetText():find("Talvash del Kissel in Ironforge",1,true),
+ "native dungeon reward dialog lost its established handoff city")
+assert(pin==currentPin and native==OPENED and writes==0)
+showing=false;update("QUEST_FINISHED",RING)
+local closed=assert(findRing())
+assert(closed.record.status=="In log" and not closed.record.journeyDialogActor,"closed dialog kept stale readiness")
+UnitExists,UnitIsPlayer,UnitName,GetQuestID=oldExists,oldIsPlayer,oldName,oldID
+QuestFrameRewardPanel,QuestFrameCompleteQuestButton=oldPanel,oldButton
 held={};update("QUEST_TURNED_IN",RING)
 assert(not findRing() and not ringWindow.selectedQuest and pin==currentPin and writes==0)
 print("PASS exact Alliance Gnomeregan ring card points to Talvash in Ironforge, native completion retires it, no pin or tracking changes")

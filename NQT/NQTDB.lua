@@ -4479,6 +4479,7 @@ db.NamedObjectPickups={
  [9556]={[13180]={{181085,"Stratholme Supply Crate"}}},
  -- Current-build object loot windows and exact #98396 objective gains at identical locations.
  [98396]={[280502]={{672821,"Relic of the Fang"}},[280679]={{673093,"Relic of the Claw"}},[280680]={{673094,"Relic of the Silent Shadow"}}},
+ [98404]={[280502]={{672821,"Relic of the Fang"}},[280679]={{673093,"Relic of the Claw"}},[280680]={{673094,"Relic of the Silent Shadow"}}}, -- exact 71139 Windborne variant uses the same observed relic objects
  -- Direct Nov30 Forever build 71139 object loot and exact client questItems association.
  [947]={[5270]={{11713,"Death Cap"}}},
  [982]={[12191]={{175165,"Silver Dawning's Lockbox"}},[12192]={{175166,"Mist Veil's Lockbox"}}},

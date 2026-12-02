@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.826 - 2026-12-02
+
+- Rank Quest identifies the three verified Stormrage Barrow Den relics for The Great Windborne Cat Spirit. No cave route or drop rate is inferred.
+- Level Guide distinguishes verified dungeon handoffs from generic city map suggestions after quest dialogue, without moving the current route or map pin.
+
 ## 1.5.825 - 2026-12-02
 
 - Clicking a held quest on the stitched OpenMap now focuses NQT navigation. OpenMap still owns its normal zoom and existing native watch behavior.

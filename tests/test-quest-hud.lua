@@ -5475,6 +5475,9 @@ do
         {98396,"The Great Cat Spirit",280502,477548,1,"Relic of the Fang",672821,"Relic of the Fang"},
         {98396,"The Great Cat Spirit",280679,477549,1,"Relic of the Claw",673093,"Relic of the Claw"},
         {98396,"The Great Cat Spirit",280680,477550,1,"Relic of the Silent Shadow",673094,"Relic of the Silent Shadow"},
+        {98404,"The Great Windborne Cat Spirit",280502,477555,1,"Relic of the Fang",672821,"Relic of the Fang"},
+        {98404,"The Great Windborne Cat Spirit",280679,477556,1,"Relic of the Claw",673093,"Relic of the Claw"},
+        {98404,"The Great Windborne Cat Spirit",280680,477557,1,"Relic of the Silent Shadow",673094,"Relic of the Silent Shadow"},
     }) do
         local q,title,item,oid,need,caption,object,name=unpack(f,1,8)
         local prior=dest[q]
@@ -5491,7 +5494,7 @@ do
         assert(not row.objectives[1].text:find("%%") and (not row.objectiveMobHits[1] or not row.objectiveMobHits[1].shown))
         local text,objectID=s.GetQuestLootObjectName(q,item)
         assert(text==name and objectID==object,"identical heirloom variants have no unique ID")
-        assert(not s.GetQuestLootObjectName(98404,item), "unwitnessed Windborne sibling stays unchanged")
+        assert(not s.GetQuestLootObjectName(98405,item), "the other Great Cat Spirit sibling has no relic binding")
         assert(not s.GetQuestLootObjectName(q,item+100))
         o.finished=true;AT.RefreshQuestHUD()
         assert(not row.objectives[1].text:find(expected,1,true))
@@ -5501,7 +5504,7 @@ do
     for _,k in ipairs(keys)do AT[k]=saved[k] end
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale=old,orig,locale
     AT.RefreshQuestHUD()
-    print("PASS three witnessed Cat Spirit object pickups, no rates or corpse macro, Windborne sibling unchanged")
+    print("PASS six witnessed object pickups in the distinct Cat Spirit and Windborne quests; unrelated Cat Spirit sibling unchanged")
 end
 
 do
