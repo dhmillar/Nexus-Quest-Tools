@@ -1514,7 +1514,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not Q or not r or frame.nextRecord or not owner or characterKey()~=owner
             or not id(r.currentMap) or not logCount(r.listedQuestCount) or type(r.listedQuestIDs)~="table" then return false end
         local entries,count=read(Q.GetNumQuestLogEntries)
-        if not logCount(entries) or not logCount(count) or count<=r.listedQuestCount or count>entries then return false end
+        -- An acceptance can replace a different quest without increasing
+        -- the total. Check exact IDs rather than using growth as proof.
+        if not logCount(entries) or not logCount(count) or count==0 or count>entries then return false end
         -- With no displayed action, a newly listed exact local hold can
         -- appear before the acceptance event. Reuse the normal census; the
         -- visible index alone never establishes objective or eligibility.

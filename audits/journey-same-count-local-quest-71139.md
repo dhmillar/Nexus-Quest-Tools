@@ -1,0 +1,3 @@
+# Journey: recover a newly held local step when the log count does not rise
+
+Exact-base reproduction: a remote Elwynn quest leaves the log and the local Southsea Shakedown (#8366) enters in Tanaris, leaving the total unchanged. Journey’s Next Action is blank even after explicitly reopening it because the old early check assumed the quest count had to grow. With no displayed step, inspect the bounded visible log for a different known local quest and reuse the ordinary eligibility census only after the exact identity and held status agree. Delayed native events, unknown/hidden/disabled/completed rows, other character or zone, and re-entry after settlement are accounted for. No changes to pins, tracking, or quest acceptance.

@@ -510,6 +510,29 @@ end)()
   AT.ToggleLevelGuide();AT.char={}
   guid="Player-123-79AB";held={};offers=keepOffers
  end
+ do
+  -- An old remote hold leaves the log as a local quest enters. The
+  -- total count stays the same, but the exact visible quest changes.
+  local keepOffers,oldMap,oldCompleted=offers,C_QuestLog.GetQuestUiMapID,C_QuestLog.IsQuestFlaggedCompleted
+  local REMOTE=83 -- Red Linen Goods, Elwynn (not a Tanaris objective)
+  offers={};held={row(REMOTE)};held[1].isComplete=false
+  C_QuestLog.GetQuestUiMapID=function(q)if q==REMOTE then return 1429 end return oldMap(q) end
+  C_QuestLog.IsQuestFlaggedCompleted=function(q)if q==REMOTE then return false end return oldCompleted(q) end
+  AT.ToggleLevelGuide();bind();flush()
+  assert(not f.nextQuest and w.result.listedQuestCount==1 and w.result.listedQuestIDs[REMOTE])
+  click(w.tabs.zones)
+  local prior=w.result
+  held={row(A)};held[1].isComplete=false
+  click(w.batchTab)
+  assert(w.result~=prior and f.nextQuest==A and f.nextStatus=="objectives",
+   "Journey ignored exact local Southsea Shakedown when the native log count stayed unchanged")
+  local fresh=w.result
+  click(w.tabs.zones);click(w.batchTab);assert(w.result==fresh)
+  assert(pin==livePin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+  AT.ToggleLevelGuide();AT.char={}
+  guid="Player-123-79AC";held={};offers=keepOffers
+  C_QuestLog.GetQuestUiMapID,C_QuestLog.IsQuestFlaggedCompleted=oldMap,oldCompleted
+ end
  AT.ToggleLevelGuide();bind();flush()
  assert(f.nextQuest==A and f.nextStatus=="pick_up")
  local function reopen()

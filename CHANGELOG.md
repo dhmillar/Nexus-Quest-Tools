@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.891 - 2026-12-03
+
+- Restore the Journey Next Action when a local quest enters the log without increasing the quest count.
+- Record the current native quest-portrait coverage check and precise floor evidence still needed for two outdoor turn-ins.
+
 ## 1.5.890 - 2026-12-03
 
 - Keep six exact surveyed Hinterlands pin routes available when your starting point is the first verified fine center on the walk, for either faction.

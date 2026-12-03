@@ -1,0 +1,8 @@
+# WoW Forever 71139 current objective coverage sample
+
+Source: [Efficient Games 71139 snapshot pinned at f68c0787](https://github.com/JIVESCORP/eg-link-output-wowf/tree/f68c07871e68811867c38b6ba195b0f87cf7577d/data/wowf/1.60.1.71139), CC BY 4.0. The downloaded quests, creature details, loot and turn-in files were matched by their Git blob object IDs.
+
+- **Kill-target sample:** 1,085 native monster-typed rows in the observed archive. This type also covers non-combat objective credits. Count only the 450 records whose authored objective uses a combat verb and names that record's exact actor with a single observed model. Feed each native quest/objective/actor ID and a representative native English slain label through the actual bundled target-name and portrait resolver. All 450 returned the exact name and model, without a conflicting resolved actor ID. The remaining 635 are not classified by this check and should be adjudicated with direct evidence, not automatically turned into target macros.
+- **Item-source sample:** 197 distinct typed positive quest–item–actor–model joins match the authored item objective, direct typed corpse record, and creature quest-item field. Before the Frosthowl/Anaya fix, 195 matched. The changed runtime resolves all 197. The positive observations verify identity, not drop rates or exhaustive coverage.
+
+The counts are exact for the sampled artifacts, not counts of every quest or every live localization. Neither audit validates a walking route, map floor, or spawn coordinate. The next useful source improvement is a quest-aware native record for ambiguous objectives, or an exact authored source plus a typed sample for a missing item portrait.
