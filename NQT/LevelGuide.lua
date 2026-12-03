@@ -4717,6 +4717,9 @@ local function buildWindow()
         end
         return normalized~=result.currentMap
     end
+    function w:HasQueuedGuideCensus()
+        return refreshQueued and refreshQueued.full or false
+    end
     function w:RefreshJourneyEvidence()
         local result=safe(AT.BuildLevelGuide,nil,self.size)
         if type(result)~="table" then return false end
@@ -4735,7 +4738,7 @@ local function buildWindow()
                 -- notification is queued. Use only a valid native level.
                 -- An already-queued quest/gossip event may unlock the next
                 -- step even when there was no previous step to revalidate.
-                if (refreshQueued and refreshQueued.full
+                if (w:HasQueuedGuideCensus()
                     or w:HasGuideLevelChanged() or w:HasJourneyLocationChanged()
                     or w.HasJourneyDisplayedPhaseChanged and w:HasJourneyDisplayedPhaseChanged()
                     or w.HasJourneyNewHeldEvidence and w:HasJourneyNewHeldEvidence()

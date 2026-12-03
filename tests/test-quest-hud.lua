@@ -9445,14 +9445,15 @@ for _,p in ipairs({
         local host=C_QuestLog.GetQuestObjectives
         C_QuestLog.GetQuestObjectives=function(id)if id==q then return {silver} end return orig(id) end
         AT.RefreshQuestHUD()
-        local silverSource,count=false,0
+        local silverSources,count={},0
         for _,candidate in ipairs(row.objectiveMobIcons)do
             if candidate.shown then
+                assert(candidate.dropItem==15878 and not silverSources[candidate.npcID],"only independent silver sources, without duplicate portraits")
                 count=count+1
-                silverSource=silverSource or (candidate.npcID==11562 and candidate.dropItem==15878)
+                silverSources[candidate.npcID]=true
             end
         end
-        assert(count==1 and silverSource,"the Silver Key retains its independent source; don't cross-map Gold")
+        assert(count==2 and silverSources[11562] and silverSources[11563],"the Silver Key retains both verified sources; don't cross-map Gold")
         C_QuestLog.GetQuestObjectives=host
         local kill={type="monster",objectiveID=383533,objectID=4714,text="Slitherblade Myrmidon slain: 0/7",finished=false}
         assert(s.GetQuestKillMobName(6143,kill,kill.text)=="Slitherblade Myrmidon","keep the independent #6143 combat target")
@@ -14291,4 +14292,61 @@ do
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
     AT.RefreshQuestHUD()
     print("PASS exact Isaac Pearson native source portrait, macro, item/quest scope, completion, locale and rate guards")
+end
+
+do
+    local q,item,oid,title=6161,15878,383684,"Claim Rackmore's Treasure!"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"SetQuestMobTarget","GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","ObservedQuestCorpseSources","ObservedQuestCorpseSupplements","ClassicQuestCollectNPCs","ClassicQuestCreatureProfiles","NQTDB","ClassicQuestDropReferences","ObservedQuestDrops","ForeverQuestFacts","ForeverQuestItemNames","ForeverQuestDropSamples","ForeverGroupedQuestDropSamples","ForeverSoloQuestWindowSamples","ForeverEarlyDropSamples","ForeverPublicDropWindows","ForeverRivergladesDropComparison","ForeverReportedQuestDropReferences","GetQuestObjectiveNPC","GetQuestCombatSources"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","ClassicQuestDropReferences","EverlootDrops","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local group,rates,menu=IsInGroup,AT.db.rankQuestDropRates,MenuUtil
+    IsInGroup=function()return false end;AT.db.rankQuestDropRates=nil;MenuUtil=nil
+    GetLocale=function()return "enUS" end
+    local target;AT.SetQuestMobTarget=function(n)target=n end
+    local o={type="item",itemID=item,objectiveID=oid,numRequired=1,text="Rackmore's Silver Key: 0/1",finished=false}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row;for _,obj in ipairs(objs)do if obj.qid==q and obj:IsShown() then row=obj;break end end
+    assert(row,"exact Rackmore quest visible")
+    local function icons()
+        local out,n={},0
+        for _,i in ipairs(row.objectiveMobIcons)do
+            if i.shown then assert(i.npcID and not out[i.npcID] and i.dropItem==o.itemID);out[i.npcID]=i;n=n+1 end
+        end
+        return out,n
+    end
+    local shown,n=icons()
+    assert(shown[11563],"missing exact Drysnap Pincer source portrait")
+    assert(n==2 and shown[11562],"silver key must keep its exact Crawler and Pincer, and no unrelated sources")
+    local expected={{11562,11371,"Drysnap Crawler"},{11563,3214,"Drysnap Pincer"}}
+    for _,e in ipairs(expected)do
+        local i=shown[e[1]]
+        assert(i.displayID==e[2] and i.mobName==e[3])
+        i.scripts.OnClick(i,"LeftButton")
+        assert(target==e[3],"incorrect silver-key source macro")
+    end
+    assert(row.objectives[1].text==o.text.." (15%)","preserve existing solo quest-wide rate")
+    IsInGroup=function()return true end;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==o.text.." (15%)","preserve existing grouped quest-wide rate")
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==o.text and icons()[11563],"rate toggle preserves the source")
+    -- The established Gold HUD fixture above pins the exact Gold icon and
+    -- macro separately. Check the exact source lookup here as well so
+    -- enabling Silver cannot leak its sources to the other item.
+    local goldNames=table.concat(s.GetQuestDropMobNames(15881,q) or {},";")
+    assert(goldNames:find("Slitherblade Oracle",1,true) and not goldNames:find("Drysnap",1,true),
+        "preserve the separate Gold source list without Silver names")
+    local unrelated=table.concat(s.GetQuestDropMobNames(item,998777) or {},";")
+    assert(unrelated=="Drysnap Crawler","preserve generic lookup, without leaking the scoped Pincer")
+    IsInGroup,AT.db.rankQuestDropRates,MenuUtil=group,rates,menu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Rackmore silver Pincer and Crawler, independent gold key sources, and existing rate")
 end

@@ -10706,6 +10706,7 @@ AT.QuestMobData.creatures[275273][5]=148202
 -- Exact native 71139 locally observed loot which supplements (does not replace)
 -- existing corpse lists. These are source associations, not confirmed rates.
 AT.ObservedQuestCorpseSupplements={
+    [6161]={[15878]={11563}}, -- native 71139 silver-key source; preserve Crawler and gold-key sources
  [605]={[3918]={1551}},
  [613]={[3930]={723}},
  [1712]={[3901]={588,595,597,660,671,699,701}}, -- 71139 and exact Classic Cyclonian Bloodscalp sources.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.886 - 2026-12-03
+
+- Show Drysnap Pincer alongside the existing Drysnap Crawler for Rackmore's Silver Key, with existing rates and gold-key sources unchanged.
+- Show newly confirmed offers when you open Best Areas while a quest refresh is pending, without a duplicate scan or a rescan on navigation-only updates.
+
 ## 1.5.885 - 2026-12-03
 
 - Show Isaac Pearson for the confirmed heart objective in Hearts of the Lovers without inventing a drop rate.

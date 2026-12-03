@@ -447,6 +447,25 @@ end)()
  f:ShowJourney();click(f.bestAreas)
  assert(mapQueries==scans+chartCount,"settled held state must not cause a duplicate census")
  print("PASS Best Areas picks up newly held exact Tanaris objective without stale disappearance or idle census")
+ do
+  f:ShowJourney()
+  held={};offers={};event("QUEST_LOG_UPDATE");flush()
+  local prior=w.result
+  event("USER_WAYPOINT_UPDATED")
+  click(f.bestAreas)
+  assert(w.result==prior,"navigation-only event cannot recensus Best Areas")
+  flush();f:ShowJourney()
+  offers={[1446]={offered(A)}}
+  event("QUEST_POI_UPDATE")
+  assert(w.result==prior,"fixture must retain the pending POI event")
+  click(f.bestAreas)
+  local card=area("zone:1446")
+  assert(w.result~=prior and card and card.item.rows[1].id==A and card.item.rows[1].actionable,
+   "Best Areas missed a confirmed Tanaris offer until after the pending map event")
+  local resumed=w.result
+  flush();assert(w.result==resumed,"Best Areas duplicated its coalesced census")
+  assert(pin==livePin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ end
  assert(pin==livePin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
 end)()
 
