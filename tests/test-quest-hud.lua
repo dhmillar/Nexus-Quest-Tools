@@ -1886,7 +1886,7 @@ do
     icon.scripts.OnClick(icon,"LeftButton")
     assert(target==icon.mobName)
   end
-  assert(not r.objectiveMobIcons[4].displayID, "missing model stays unknown")
+  assert(r.objectiveMobIcons[4].displayID==6869, "exact Forever Servant of Sevine display")
   assert(not db.GetQuestCombatSources(q,{type="monster",objectiveID=382016,npcID=7669},lines[1].text))
   assert(not db.GetQuestCombatSources(q,{type="monster",objectiveID=382017,npcID=7668},lines[1].text))
   local names,ids=db.GetQuestCombatSources(5211,{type="monster",objectiveID=382881,npcID=11064},"0/15 Darrowshire Spirits Freed")
