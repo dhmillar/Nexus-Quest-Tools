@@ -57,6 +57,23 @@ local function zone(map)
         map=parent
     end
 end
+-- A dungeon floor can have an outdoor zone as its map parent. The
+-- parent is useful for browsing, not proof that an objective is outside.
+local function outdoorPointInZone(map,x,y,zoneID)
+    if not id(map) or not id(zoneID) or not is(x,"number") or not is(y,"number")
+        or not (x>=0 and x<=1 and y>=0 and y<=1) or (x==0 and y==0) then return false end
+    local types=Enum and Enum.UIMapType
+    for _=1,8 do
+        local info=call(M and M.GetMapInfo,map)
+        local kind=field(info,"mapType")
+        if kind==(types and types.Dungeon or 4) then return false end
+        if kind==(types and types.Zone or 3) then return map==zoneID end
+        local parent=field(info,"parentMapID")
+        if not id(parent) or parent==map then return false end
+        map=parent
+    end
+    return false
+end
 local function playerZone()
     local map=call(M and M.GetBestMapForUnit,"player")
     local area,name=zone(map)
@@ -459,35 +476,60 @@ local function build(zoneID,zoneName,playerMap)
         -- foreign log section through an acceptance history or a projected POI.
         local localRows={key=zoneID,name=zoneName or mapName(zoneID) or "Zone",rows={}}
         result.currentOutdoor=localRows
-        local function coordinates(x,y)
-            return is(x,"number") and is(y,"number") and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
-        end
-        for qid,membership in pairs(result.zones[zoneID].rows) do
-            local row=membership.row
-            local category=is(row.header,"string") and zonesByName[row.header]
-            local nativeMap=zone(call(Q.GetQuestUiMapID,qid,false))
-            local foreign=category and category~=zoneID
-                or nativeMap and nativeMap~=zoneID
-                or row.destination and row.destination~=zoneID and category~=zoneID and row.origin~=zoneID
-            local exactLocal=false
-            if foreign and not row.partyOnly then
-                if row.complete then
-                    local m,x,y=call(AT.GetReadyQuestTurnInPoint,qid,zoneID)
-                    exactLocal=zone(m)==zoneID and coordinates(x,y)
-                else
-                    local m,x,y=call(Q.GetNextWaypoint,qid)
-                    exactLocal=zone(m)==zoneID and coordinates(x,y)
-                    -- A POI returned for a requested map may be projected from
-                    -- the active world map. Only an explicit local record
-                    -- can override a known foreign category.
-                    local p=poi[qid]
-                    local pm=field(p,"uiMapID") or field(p,"mapID")
-                    if not exactLocal and id(pm) and zone(pm)==zoneID and field(p,"inProgress")==true then
-                        exactLocal=true
+        local outdoorBucket=result.zones[zoneID].rows
+        for qid,row in pairs(result.rows) do
+            local membership=outdoorBucket[qid]
+            if row.dungeon then
+                -- Pickup history, a city log header and entrance POIs say
+                -- where the dungeon quest came from, not where to do it.
+                -- Only stage-specific outdoor evidence admits the quest.
+                if not row.partyOnly then
+                    local localStage=false
+                    if row.complete then
+                        local m,x,y,_,_,referenceOnly=call(AT.GetReadyQuestTurnInPoint,qid,zoneID)
+                        localStage=referenceOnly~=true and outdoorPointInZone(m,x,y,zoneID)
+                    else
+                        -- A generic waypoint can just be the dungeon entrance.
+                        local points=call(AT.GetObservedQuestObjectiveSpots,qid,zoneID)
+                        if is(points,"table") then
+                            for _,p in ipairs(points) do
+                                if outdoorPointInZone(field(p,1),field(p,2),field(p,3),zoneID) then
+                                    localStage=true
+                                    break
+                                end
+                            end
+                        end
+                    end
+                    if localStage then
+                        localRows.rows[qid]=membership or {row=row,kind="destination"}
                     end
                 end
+            elseif membership then
+                local category=is(row.header,"string") and zonesByName[row.header]
+                local nativeMap=zone(call(Q.GetQuestUiMapID,qid,false))
+                local foreign=category and category~=zoneID
+                    or nativeMap and nativeMap~=zoneID
+                    or row.destination and row.destination~=zoneID and category~=zoneID and row.origin~=zoneID
+                local exactLocal=false
+                if foreign and not row.partyOnly then
+                    if row.complete then
+                        local m,x,y=call(AT.GetReadyQuestTurnInPoint,qid,zoneID)
+                        exactLocal=outdoorPointInZone(m,x,y,zoneID)
+                    else
+                        local m,x,y=call(Q.GetNextWaypoint,qid)
+                        exactLocal=outdoorPointInZone(m,x,y,zoneID)
+                        -- A POI returned for a requested map may be projected from
+                        -- the active world map. Only an explicit local record
+                        -- can override a known foreign category.
+                        local p=poi[qid]
+                        local pm=field(p,"uiMapID") or field(p,"mapID")
+                        if not exactLocal and id(pm) and zone(pm)==zoneID and field(p,"inProgress")==true then
+                            exactLocal=true
+                        end
+                    end
+                end
+                if not foreign or exactLocal then localRows.rows[qid]=membership end
             end
-            if not foreign or exactLocal then localRows.rows[qid]=membership end
         end
     end
     return result
@@ -2447,6 +2489,10 @@ local function arrange()
     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
     local activeID,source=call(AT.GetQuestNavigationID)
     local automaticTurnIn=source=="nearby-turn-in" and activeID or nil
+    if automaticTurnIn and model.currentOutdoor then
+        local row=model.rows[automaticTurnIn]
+        if row and row.dungeon and not model.currentOutdoor.rows[automaticTurnIn] then automaticTurnIn=nil end
+    end
     renderedNavigationID=activeID
     if automaticTurnIn~=visibleAutoTurnIn then
         if viewedZone~=QUEST_ITEMS then completedView=automaticTurnIn~=nil or showingZoneTurnIns==true end

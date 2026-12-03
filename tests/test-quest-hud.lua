@@ -1082,6 +1082,7 @@ do
         return orig(id)
     end
     AT.RefreshQuestHUD()
+    AT.BrowseQuestHUD(1)
     local row=assert(find("In Demand - Plague Records"))
     local label=row.objectives[1].text
     assert(label:find("Stratholme: loot Balnazzar after Dathrohan transforms",1,true),"Native acquisition not shown on held objective")
@@ -1098,6 +1099,7 @@ do
     assert(not resolved.GetQuestObjectiveAcquisitionHint(q,item))
     entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,d
     AT.GetQuestObjectiveAcquisitionHint=previous
+    AT.BrowseQuestHUD(nil)
     AT.RefreshQuestHUD()
     print("PASS exact Plague Records transformation is described without a same-name macro")
 end
@@ -1840,6 +1842,7 @@ do
   local o={type="monster",objectiveID=472860,text="Find Commander Folkar: 0/1",finished=false}
   C_QuestLog.GetQuestObjectives=function(quest)if quest==q then return {o} end return orig(quest) end
   AT.RefreshQuestHUD()
+  AT.BrowseQuestHUD(1)
   local row=assert(find("No Orc Left Behind"))
   local icon=assert((row.objectiveMobIcons or {})[1],"missing combat portrait on Find Commander Folkar")
   assert(icon.shown and icon.npcID==257016 and icon.displayID==2317 and icon.mobName=="Katerina the Cleaner")
@@ -1853,6 +1856,7 @@ do
   o.finished=true;AT.RefreshQuestHUD();assert(not icon.shown)
   entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestCombatSources,AT.GetQuestMobDisplayID,dest[q]=old,oldLocale,oldTarget,oldCombat,oldDisplay,d
   C_QuestLog.GetQuestObjectives=orig
+  AT.BrowseQuestHUD(nil)
   AT.RefreshQuestHUD()
   print("PASS Find Commander Folkar targets Katerina the Cleaner from the exact combat row")
 end
@@ -1977,6 +1981,7 @@ do
       return orig(id)
     end
     AT.RefreshQuestHUD()
+    AT.BrowseQuestHUD(1)
     local r=assert(find(title))
     local icon=r.objectiveMobIcons[1]
     assert(icon.npcID==255702 and icon.mobName=="Blazeroar" and icon.displayID==149885)
@@ -1991,6 +1996,7 @@ do
   end
   entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestCombatSources,AT.GetQuestMobDisplayID=old,oldLocale,oldTarget,oldCombat,oldDisplay
   C_QuestLog.GetQuestObjectives=orig
+  AT.BrowseQuestHUD(nil)
   AT.RefreshQuestHUD()
   print("PASS both Alcaz Prison story branches resolve Blazeroar's combat and keep note separate")
 end
@@ -2030,6 +2036,7 @@ do
         end
         C_QuestLog.GetQuestObjectives=function(id)if id==q then return live end;return orig(id) end
         AT.RefreshQuestHUD()
+        AT.BrowseQuestHUD(1)
         local row=assert(find(title) or find("["..data.ForeverQuestFacts[q][2].."] "..title))
         for k,fact in ipairs(hits)do
             local oid,item,need,caption,name,npc,display=unpack(fact)
@@ -2059,6 +2066,7 @@ do
     end
     for _,k in ipairs(rankKeys)do AT[k]=saved[k] end
     entries[5],GetLocale,C_QuestLog.GetQuestObjectives,C_Item,GetItemInfo=old,oldLocale,orig,oldItem,oldGetItem
+    AT.BrowseQuestHUD(nil)
     AT.RefreshQuestHUD()
     print("PASS cold native collection aliases in Rank Quest: real corpse icons/clicks, duplicate item count, conflict and locale guards")
 end
@@ -2092,6 +2100,10 @@ do
     print("PASS Rank Quest Siegecraft never offers a Stalker macro; keeps native unfinished and finished captions")
 end
 
+-- These presentation fixtures mock the same outdoor map for unrelated
+-- quest IDs, including dungeon quests. Browse that fixture zone explicitly;
+-- Current Zone scope is checked independently below.
+AT.BrowseQuestHUD(1)
 do
   local q=5282
   local old,oldLocale,oldTarget,oldChoices,d=entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestObjectiveTargetChoices,dest[q]
@@ -2384,6 +2396,7 @@ do
 end
 
 
+AT.BrowseQuestHUD(nil)
 local hud=objs[1]
 assert(hud.shown and find("Acquired in Stranglethorn") and find("A flight to Duskwood") and not find("Only in Duskwood"))
 local row=find("Acquired in Stranglethorn")
@@ -3886,7 +3899,7 @@ for _,style in ipairs({"Map","Minimal"}) do
     assert(third.questCount.text=="3" and menu.questCount.text=="2" and find("Stockade").questCount.text=="1")
     assert(second.questCount.text==tostring(model.total))
     local currentCount=0
-    for _,entry in pairs(model.zones[1].rows) do if not entry.row.partyOnly then currentCount=currentCount+1 end end
+    for _,entry in pairs(model.currentOutdoor.rows) do if not entry.row.partyOnly then currentCount=currentCount+1 end end
     assert(first.questCount.text==tostring(currentCount))
     local dusk=find("Duskwood")
     if dusk then
@@ -4681,7 +4694,7 @@ do
     end
     runBatch("Share All Quests","701,95789,95309,970004")
     AT.BrowseQuestHUD(2)
-    runBatch("Share Zone Quests","701,95789,95309")
+    runBatch("Share Zone Quests","701")
     runBatch("Share All Dungeon Quests","95789,95309")
     IsInInstance=function() return true,"party" end
     GetInstanceInfo=function() return "The Drowned City","party",1,nil,5,nil,false,2970 end
@@ -4887,6 +4900,7 @@ do
     C_Map.GetMapInfo=function(m)
         if m==feralas then return {mapType=3,name="Feralas",parentMapID=1414} end
         if m==ungoro then return {mapType=3,name="Un'Goro Crater",parentMapID=1414} end
+        if m==995 then return {mapType=4,name="The Drowned City",parentMapID=feralas} end
         if m==998 then return {mapType=5,name="Cave",parentMapID=feralas} end
         return oldMap(m)
     end
@@ -4934,6 +4948,59 @@ do
     assert(find("Un'Goro Crater") and find("Remote stale POI") and not find("Feralas log fallback"))
     map=998;AT.RefreshQuestHUD()
     assert(find("Feralas") and not find("Remote stale POI"))
+    -- A held dungeon quest can have an outdoor header, local pickup,
+    -- projected entrance POI and even an instance floor under this zone.
+    -- None proves the current stage has outdoor work.
+    local savedNav,savedSpots=AT.GetQuestNavigationID,AT.GetObservedQuestObjectiveSpots
+    local stageMap,ready,automatic,verifiedObjective=995,false,false,false
+    local testQuest=95789
+    entries={{isHeader=true,title="Feralas"},{questID=testQuest,title="Rank scope dungeon check"}}
+    AT.char.zoneQuestOrigins={[testQuest]=feralas}
+    C_QuestLog.GetQuestUiMapID=function() return feralas end
+    C_QuestLog.GetQuestsOnMap=function(m)
+        if m==feralas then return {{questID=testQuest,x=.1,y=.2,inProgress=true,uiMapID=feralas}} end
+        return {}
+    end
+    C_QuestLog.GetNextWaypoint=function() return stageMap,.4,.5 end
+    AT.IsQuestReadyForTurnIn=function() return ready end
+    AT.GetReadyQuestTurnInPoint=function() if ready then return stageMap,.4,.5 end end
+    AT.GetQuestNavigationID=function() if automatic then return testQuest,"nearby-turn-in" end end
+    AT.GetObservedQuestObjectiveSpots=function(q,m)
+        if verifiedObjective and q==testQuest and m==feralas then return {{feralas,.45,.55}} end
+    end
+    local function scope()
+        return AT.BuildQuestHUDModel(feralas,"Feralas",998)
+    end
+    local function update()
+        startupWatcher.scripts.OnEvent(startupWatcher,"QUEST_LOG_UPDATE")
+        AT.RefreshQuestHUD();AT.BrowseQuestHUD(nil)
+    end
+    local disputed=scope()
+    assert(disputed.dungeons["The Drowned City"].rows[testQuest])
+    assert(not disputed.currentOutdoor.rows[testQuest],"dungeon work must not fill an empty outdoor Current Zone")
+    update()
+    assert(find("Feralas") and not find("Rank scope dungeon check"),"empty Current must hide dungeon row")
+    stageMap=nil
+    assert(not scope().currentOutdoor.rows[testQuest],"pickup, outdoor header and entrance POI alone do not prove outdoor work")
+    stageMap=feralas
+    assert(not scope().currentOutdoor.rows[testQuest],"a generic outdoor waypoint can just be the dungeon entrance")
+    verifiedObjective=true
+    assert(scope().currentOutdoor.rows[testQuest],"verified outdoor work remains visible")
+    verifiedObjective=false
+    stageMap=995;ready=true;automatic=true
+    assert(not scope().currentOutdoor.rows[testQuest],"dungeon turn-in floor cannot inherit its parent outdoor zone")
+    update()
+    assert(not find("Rank scope dungeon check"),"nearby turn-in must not reinsert dungeon hand-in into Current")
+    stageMap=feralas
+    assert(scope().currentOutdoor.rows[testQuest],"real outdoor turn-in of a dungeon quest belongs here")
+    update()
+    assert(find("Rank scope dungeon check"),"real outdoor hand-in keeps automatic Completed")
+    stageMap=995;ready=false;automatic=false
+    update()
+    clickButton("Zones");clickButton("All Dungeons")
+    assert(find("Rank scope dungeon check"),"explicit dungeon filter retains the held dungeon quest")
+    AT.BrowseQuestHUD(nil)
+    AT.GetQuestNavigationID,AT.GetObservedQuestObjectiveSpots=savedNav,savedSpots
     entries,AT.char.zoneQuestOrigins=log,origins
     C_Map.GetMapInfo,C_Map.GetMapChildrenInfo,C_QuestLog.GetQuestUiMapID=oldMap,oldChildren,oldUIMap
     C_QuestLog.GetQuestsOnMap,C_QuestLog.GetNextWaypoint,C_QuestLog.ReadyForTurnIn=oldPOI,oldWaypoint,oldReady

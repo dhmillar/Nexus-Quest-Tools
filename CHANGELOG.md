@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.844 - 2026-12-02
+
+- Keep dungeon objectives under Dungeons when Current Zone has no outdoor quests. Verified local objectives and turn-ins remain visible.
+
 ## 1.5.843 - 2026-12-02
 
 - Warn above the hunter when entering range of a known ammunition seller before the vendor window is opened. The warning follows the readable personal nameplate when available. Pinning is still optional.
