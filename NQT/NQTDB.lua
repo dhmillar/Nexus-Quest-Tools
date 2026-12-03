@@ -4684,6 +4684,7 @@ db.CorroboratedTurnInLabels={
 -- Updated builds 71037, 71091 and 71139: https://github.com/JIVESCORP/eg-link-output-wowf/tree/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf
 -- Never override a base model, map to different creature IDs, or use hidden credit units.
 db.CreaturePortraitVariants={
+ [7671]={"Servant of Sevine",6869}, -- observed 71139 top-weight native variant
  [276731]={"Swift Mistsaber",14332},
  [276732]={"Swift Frostsaber",14331},
  [253002]={"Fillion Flamebreeze",137707}, -- exact 71139 discovery actor, not escort credit
@@ -7440,6 +7441,15 @@ for w,rows in pairs(new) do
 end
 end
 -- END NQTDB survey-proved outdoor walking contours
+
+-- Expand admission of the existing signed east Un'Goro contour (1449:6)
+-- for north/east approaches to the Torwa area; do not add any new edge.
+-- Footprints use the 71139 compact grid's world-space cell coordinates.
+db.ScopedSameGroupContour = {
+ [1]={build="71139",a={-947,-274},b={-937,-270},
+      north={-880,-291,-809,-217},south={-1001,-287,-967,-240}},
+}
+
 
 -- BEGIN NQTDB Stormwind Alliance-only foot contours (generated)
 -- Exact 71139 outdoor reciprocal ground proof. Require Alliance at runtime in addition
