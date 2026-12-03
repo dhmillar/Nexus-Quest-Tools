@@ -863,6 +863,7 @@ local scriptedCreditSets={
     [92643]={{466639,255013,"Find the secluded house in Shen'dar Highlands"}},
     [92840]={{465667,253306,"Gather Data on Elemental Currents"}},
     [93404]={{466929,255638,"Woodwyrd extinguished"}},
+    [95198]={{470485,260146,"Relieve Jaina's guard and eavesdrop"}},
     [95262]={{470213,264861,"Learn what became of Varian Wrynn"}},
     [95454]={{472990,264861,"Read the note on the ground"}},
     [96018]={{471842,263435,"Western pylon repaired"},{471843,263436,"Eastern pylon repaired"}},

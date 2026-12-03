@@ -5,7 +5,7 @@ function GetLocale()return locale end
 C_QuestLog={GetQuestObjectives=function()return rows end,AddQuestWatch=function()writes=writes+1 end}
 C_Map={SetUserWaypoint=function()writes=writes+1 end,ClearUserWaypoint=function()writes=writes+1 end}
 assert(loadfile(root.."/LevelGuide.lua"))("NQT",AT)
-for _,q in ipairs({{93604,"Get the Virulent Blood of Agamaggan at Razorfen Downs, not Razorfen Kraul."},
+for _,q in ipairs({{93604,"Collect 1 Virulent Blood of Agamaggan in the elite area outside Razorfen Downs. Return it to Kog'thug the Brave at Bristleback Retreat in Shen'dralas."},
  {93606,"Gather flowers at the Forlorn Gardens near Shen'dralas to make a Benevolent Bouquet. Bring it and the Virulent Blood of Agamaggan to Quolga."}})do
  local quest={id=q[1],held=true,status="In log"}
  local function step()return AT.GetLevelGuideActionText(quest) end

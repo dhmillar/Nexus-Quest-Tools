@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.874 - 2026-12-03
+
+- Restore three verified ready turn-in approaches to Cook Torka for Break a Few Eggs.
+- Correct the outdoor Agamaggan's Blood directions and The Return of the King? disguise and eavesdrop objective in Level Guide.
+
 ## 1.5.873 - 2026-12-03
 
 - Restore four verified Barrens turn-in approaches to Thork for Betrayal from Within. The Horde routes work when the quest is ready to hand in.

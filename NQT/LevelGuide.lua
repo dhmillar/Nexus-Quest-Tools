@@ -3315,7 +3315,9 @@ function AT.GetLevelGuideObjectiveRows(qid)
         or nativeQuestDetail(qid,"NativeQuestDetails")
     for _,o in ipairs(row and row[10] or {}) do
         local kind,id,n=unpack(o)
-        if (kind==1 or kind==2) and positive(n) then
+        -- The provided disguise kit is used by the action, not a loot objective.
+        local providedDisguise=qid==95198 and kind==2 and id==269000
+        if not providedDisguise and (kind==1 or kind==2) and positive(n) then
             local name
             local scripted,scriptedName
             if kind==1 then scripted,scriptedName=safe(AT.IsScriptedQuestObjective,qid,{type="monster",npcID=id}) end
@@ -3663,7 +3665,8 @@ local exactColdGoals={
     [1148]="Collect 1 Silithid Heart, 5 Silithid Talons, and 3 Intact Silithid Carapaces. Deliver them to Korran at the Crossroads.",
     [8924]="Use the Ectoplasmic Distiller near undead to collect 12 Stable Ectoplasms in the Eastern Plaguelands, 12 Frozen in Winterspring, and 12 Scorched in Silithus.",
     [6134]="Place a Ghost Magnet between the Dead Goliaths in the Valley of Bones, then defeat the Centaur Spectres to collect 8 Ghost-o-plasms.",
-    [93604]="Get the Virulent Blood of Agamaggan at Razorfen Downs, not Razorfen Kraul.", -- #260237
+    [93604]="Collect 1 Virulent Blood of Agamaggan in the elite area outside Razorfen Downs. Return it to Kog'thug the Brave at Bristleback Retreat in Shen'dralas.", -- #260237
+    [95198]="Use the provided SI:7 Disguise Kit, then eavesdrop on Jaina and her inner circle in the Theramore Mage Tower.", -- #470485 / #269000
     [93606]="Gather flowers at the Forlorn Gardens near Shen'dralas to make a Benevolent Bouquet. Bring it and the Virulent Blood of Agamaggan to Quolga.", -- #260244 and #260237
     [94466]="Collect Fire Tar from Tunnel Rat Geomancers and a Reagent Pouch from a Stonesplinter Seer in Loch Modan.",
     [3528]="Obtain the Filled Egg of Hakkar in Sunken Temple.", -- #10662
