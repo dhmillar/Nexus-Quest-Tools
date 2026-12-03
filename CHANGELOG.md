@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.897 - 2026-12-03
+
+- Count Sweet Serenity in Stratholme when held, without presenting an unverified profession pickup.
+- Show Falrin's Vendetta in both objective dungeons and keep the verified hand-in in Dire Maul.
+
 ## 1.5.896 - 2026-12-03
 
 - Explain the altar prerequisite and Torwa Pathfinder handoff for A Better Ingredient in the Sunken Temple guide.

@@ -3471,6 +3471,13 @@ function AT.GetDungeonGuideWalkthrough(q,p)
             -- An explicit dungeon scope may own a more specific subarea
             -- label. This remains guidance only, with no floor coordinates.
             step("Turn in at "..ref[2].." in "..(validName(ref[5]) and ref[1] or p.name)..".")
+        elseif q.id==8949 and q.status=="Turn in" and q.confirmed and not q.journeyFailed and not q.journeyUnavailable
+            and not validName(nativeActor) and (dungeonKey(p.name)==dungeonKey("Dire Maul")
+                or dungeonKey(p.name)==dungeonKey("Blackrock Spire"))
+            and (safe(GetLocale)=="enUS" or safe(GetLocale)=="enGB") then
+            -- 71139 names the recipient, not a waypoint; collecting in
+            -- Blackrock Spire cannot move the hand-in out of Dire Maul.
+            step("Return to Falrin Treeshaper in the Athenaeum in Dire Maul.")
         elseif sunkenReadyHandoffs[q.id] and q.status=="Turn in" and q.confirmed and not q.journeyFailed and not q.journeyUnavailable
             and not validName(nativeActor) and dungeonKey(p.name)==dungeonKey("Sunken Temple")
             and (safe(GetLocale)=="enUS" or safe(GetLocale)=="enGB") then

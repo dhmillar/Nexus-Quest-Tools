@@ -4857,7 +4857,11 @@ do
         local maps=assert(AT.ForeverDungeonsForQuest(q),"missing Elemental Aid dungeon membership")
         assert(#maps==1 and maps[1]=="Razorfen Kraul")
     end
-    assert(idCount==404+expectedDelta and pairCount==412+expectedDelta and groupCount==28)
+    local serenity=assert(AT.ForeverDungeonsForQuest(8869))
+    assert(#serenity==1 and serenity[1]=="Stratholme")
+    local falrin=assert(AT.ForeverDungeonsForQuest(8949))
+    assert(#falrin==2 and falrin[1]=="Dire Maul" and falrin[2]=="Blackrock Spire")
+    assert(idCount==405+expectedDelta and pairCount==414+expectedDelta and groupCount==28)
     IsInInstance=function()return false,"none"end
     C_QuestLog.GetNextWaypoint=function()return 1 end
     C_QuestLog.GetQuestTagInfo=function()return nil end

@@ -1166,6 +1166,19 @@ local function find(id)
 end
 local function obj(id,n,need,text) return {type="item",itemID=id,numRequired=need,numFulfilled=n,finished=n==need,text=text} end
 assert(not find(ID) and not find(7642),"no cold or Alliance substituting offer")
+local SERENITY=8869
+assert(not find(SERENITY),"a profession specialization must not be offered from the catalog alone")
+held={{questID=SERENITY,title="Sweet Serenity",level=60,isComplete=false}}
+objectives[SERENITY]={{type="item",itemID=13351,text="Recover the Crimson Hammersmith's Apron",finished=false}}
+event("QUEST_LOG_UPDATE")
+local serenity=assert(find(SERENITY),"held Sweet Serenity missing from Stratholme")
+click(serenity)
+assert(ui.selectedQuest==SERENITY and ui.heroFact:GetText():find("1 in log",1,true))
+assert(ui.objectives.rows[1].text:GetText():find("Crimson Hammersmith's Apron",1,true))
+assert(pin==keptPin and native==OPENED and writes==0)
+held={};event("QUEST_REMOVED",SERENITY)
+assert(not find(SERENITY) and not ui.selectedQuest,"removal must not turn a profession record into an offer")
+print("PASS exact held Sweet Serenity counted in Stratholme without a speculative profession offer")
 held={{questID=ID,title="Collection of Goods",level=60,isComplete=false}}
 local oldLocale,oldItems=GetLocale,C_Item
 local waterLabel="Eau sacrée de Stratholme"
@@ -1825,4 +1838,62 @@ for _,c in ipairs(sunkenCases) do
  print("PASS exact Sunken Temple Level Guide cold objective, live progress, existing waypoint",ID)
  end
 end
+end)()
+
+;(function()
+ AT.ToggleLevelGuide();AT.char={}
+ local id,DM,BRS=8949,51199,51200
+ guid,map,level="Player-123-8949",1444,60
+ maps[DM]={name="Dire Maul",mapType=4,parentMapID=1444}
+ maps[BRS]={name="Blackrock Spire",mapType=4,parentMapID=1428}
+ C_Map.GetMapChildrenInfo=function(i,k)
+  if k==4 and i==1414 then return {{name="Dire Maul",mapID=DM}} end
+  if k==4 and i==1415 then return {{name="Blackrock Spire",mapID=BRS}} end
+ end
+ C_QuestLog.GetQuestUiMapID=function() end
+ C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+ C_QuestLog.IsQuestDisabledForSession=function()return false end
+ C_QuestLog.IsFailed=function()return false end
+ local ready=false
+ C_QuestLog.ReadyForTurnIn=function(q)return q==id and ready end
+ local oldInstance=IsInInstance
+ IsInInstance=function()return true,"party" end
+ local log={questID=id,title="Falrin's Vendetta",level=60,isComplete=false}
+ local obj={itemID=21982,type="item",numRequired=25,numFulfilled=21,finished=false,text="Ogre Warbeads: 21/25"}
+ held,offers={log},{}
+ objectives[id]={obj}
+ local kept={uiMapID=1444,position={GetXY=function()return .52,.55 end}}
+ local before=writes
+ pin,native=kept,OPENED;openToMap=nil
+ AT.ToggleLevelGuide();flush()
+ local ui=assert(env.NQTLevelGuide)
+ local function click(b)assert(b and b:IsShown());b.scripts.OnClick(b,"LeftButton");flush()end
+ click(ui.tabs.dungeons)
+ if ui.inQuestLog:GetChecked() then ui.inQuestLog:SetChecked(false);click(ui.inQuestLog) end
+ local function visit(name,expect)
+  ui.search:SetText(name)
+  for _,a in ipairs(ui.areas) do if a:IsShown() and a.place and a.place.name==name then click(a);break end end
+  local row
+  for _,r in ipairs(ui.quests)do if r:IsShown() and r.record and r.record.id==id then row=r;break end end
+  if not expect then assert(not row,"catalog is not an offer");return end
+  click(assert(row,"held Falrin's Vendetta missing in "..name))
+  assert(ui.heroFact:GetText():find("1 in log",1,true))
+  return ui.objectives.rows[1].text:GetText(),row.record
+ end
+ visit("Dire Maul",true)
+ local action,row=visit("Blackrock Spire",true)
+ assert(row.status=="In log" and action:find("21/25",1,true))
+ assert(AT.ForeverDungeonForQuest(id)=="Dire Maul","preserve default classification")
+ ready=true;obj.numFulfilled=25;obj.finished=true;obj.text="Ogre Warbeads: 25/25"
+ ui.scripts.OnEvent(ui,"QUEST_LOG_UPDATE");flush()
+ for _,name in ipairs({"Blackrock Spire","Dire Maul"}) do
+  local text,record=visit(name,true)
+  assert(record.status=="Turn in" and text:find("Falrin Treeshaper in the Athenaeum in Dire Maul",1,true))
+  assert(not ui.mapButton:IsShown() or ui.mapButton.map~=BRS,"Blackrock objective chart cannot become the hand-in chart")
+ end
+ held={};ui.scripts.OnEvent(ui,"QUEST_REMOVED",id);flush()
+ visit("Blackrock Spire",false);visit("Dire Maul",false)
+ assert(pin==kept and native==OPENED and writes==before and not openToMap)
+ IsInInstance=oldInstance
+ print("PASS Falrin's Vendetta appears in both objective dungeons, while Dire Maul is the sole hand-in")
 end)()
