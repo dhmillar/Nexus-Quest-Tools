@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.887 - 2026-12-03
+
+- Restore two exact Horde outdoor approaches to Selendra for the ready Corruption of Earth and Seed hand-in, without changing existing pin paths.
+- Show a newly confirmed turn-in when returning to the same Zones list, before the delayed quest event.
+
 ## 1.5.886 - 2026-12-03
 
 - Show Drysnap Pincer alongside the existing Drysnap Crawler for Rackmore's Silver Key, with existing rates and gold-key sources unchanged.

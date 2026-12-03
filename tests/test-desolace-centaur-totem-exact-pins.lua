@@ -162,3 +162,57 @@ for _,mode in ipairs({2,1}) do
  end
 end
 print("Centaur Totems: nine exact Horde native routes and three new objective routes, existing quest winners unchanged, 72 native scope comparisons")
+
+do
+ m,world,tm,mapShown=1443,1,1443,1443
+ C_QuestLog.GetQuestsOnMap=function(map)
+  if ready and native and map==tm then local a,b=norm(tm,tx,ty);return {{questID=id,uiMapID=tm,inProgress=false,isQuestStart=false,x=a,y=b}} end
+  return {}
+ end
+ local pin=false
+ C_Map.HasUserWaypoint=function()return pin end
+ C_Map.GetUserWaypoint=function()if pin then return {uiMapID=tm,position=onMap(tm,tx,ty)}end end
+ local function noWrite()error("unexpected native map pin write")end
+ C_Map.SetUserWaypoint,C_Map.ClearUserWaypoint=noWrite,noWrite
+ local distances={{527.15778949909,34,56,29},{262.30194620508,68,76,39}}
+ local tested=0
+ for _,s in ipairs({"Horde","Alliance"}) do
+  for i,row in ipairs({{-2114.7,2608.5,60.95696,-1877.3,3020.7},{-1703.8,3107.6,32.9319,-1873.6,3024.6}}) do
+   local ordered
+   for _,mode in ipairs({"ready","active","pin","static","shift","floor","indoors","instance","build","other"}) do
+    side=s;x,y,z,tx,ty=unpack(row)
+    id=mode=="other" and 7065 or 7064;pin=mode=="pin";native=mode~="static";ready=mode~="active";indoors=mode=="indoors";instance=mode=="instance";clientBuild=mode=="build" and "71037" or "71139"
+    if mode=="shift" then tx=tx+1 end
+    if mode=="floor" then z=z+12 end
+    objective={{type="monster",creatureID=12201,objectiveID=383875,numRequired=1,finished=ready}}
+    AT.CancelQuestWalking();t=t+40;local runs=update()
+    local route=AT.snapshot;local p=route and route.path
+    local a,b=painted();local nav,source=AT.GetWalkingNavigationID()
+    local success=(s=="Horde" and (mode=="ready" or mode=="pin")) or (s=="Alliance" and i==1 and mode=="pin")
+    if success then
+     local v=distances[i]
+     assert(AT.worldStatus=="routed" and p and math.abs(p.yards-v[1])<.00001 and a==v[2] and b==v[3]
+      and runs==0 and nav==(pin and -1 or 7064) and source==(pin and "waypoint" or "turn-in"),
+      "signed Selendra replay "..s..i..mode..tostring(AT.worldStatus))
+     local nx,ny=norm(tm,tx,ty)
+     assert(route.selected.map==tm and math.abs(route.selected.x-nx)+math.abs(route.selected.y-ny)<1e-9)
+     if s=="Horde" then
+      assert(#p.waypoints==v[4])
+      if mode=="ready" then ordered=p.waypoints else
+       for j,w in ipairs(p.waypoints)do
+        local r=ordered[j]
+        assert(w.map==r.map and w.x==r.x and w.y==r.y,"ready hand-in must use unchanged ordered pin geometry")
+       end
+      end
+     end
+    else
+     local status=(indoors or instance) and "interior" or s=="Alliance" and i==2 and "hostile_settlement" or "provider_missing"
+     assert(AT.worldStatus==status and not p and a==0 and b==0 and runs==0,"unchanged Selendra control "..s..i..mode..tostring(AT.worldStatus))
+    end
+    tested=tested+1
+   end
+  end
+ end
+ assert(tested==40)
+ print("PASS two exact Horde Selendra hand-ins and 38 unchanged controls")
+end

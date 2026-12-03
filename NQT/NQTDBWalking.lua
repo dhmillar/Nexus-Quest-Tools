@@ -1148,6 +1148,16 @@ local function acceptsSurveyReturn(leg,quest,fromMap)
     local y=origins[from[4]]
     return y~=nil and y==from[5] and to[4]==-471.5 and to[5]==-2600.3
 end
+-- Two already surveyed Horde-only outdoor pins end at Selendra's
+-- same-build hand-in locations. Expose only the exact ready #7064 quest
+-- through those forward-only pins without changing the pin registry.
+local function selendraReadyPin(r,from,leg)
+    if from.map~=1443 or r.world~=1 or r.side~=2 or r.build~="71139"
+        or not leg.pinOnly or not leg.forwardOnly then return false end
+    local a,b=leg[1],leg[2]
+    return a[4]==-2114.7 and a[5]==2608.5 and b[4]==-1877.3 and b[5]==3020.7
+        or a[4]==-1703.8 and a[5]==3107.6 and b[4]==-1873.6 and b[5]==3024.6
+end
 local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
     local r=from and to and AT.NQTDB and AT.NQTDB.NativeSurveyLegs and AT.NQTDB.NativeSurveyLegs[from.map]
     if from and to and playerSide()==2 and AT.NQTDB and AT.NQTDB.HordeNativeSurveyLegs then r=AT.NQTDB.HordeNativeSurveyLegs[from.map] or r end
@@ -1162,8 +1172,9 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
     local function index(x,y)return floor((32*TILE-y)/cell),floor((32*TILE-x)/cell) end
     local i,j=index(x,y);local I,J=index(X,Y)
     for _,leg in ipairs(r.legs) do
-        if (not leg.pinOnly or pinTarget) and (not leg.questOnly or not pinTarget)
-            and (not objectiveAlternative or not leg.returnQuest) then
+        local selendra=not pinTarget and selendraReadyPin(r,from,leg)
+        if (not leg.pinOnly or pinTarget or selendra) and (not leg.questOnly or not pinTarget)
+            and (not objectiveAlternative or not (leg.returnQuest or selendra)) then
         local a,b=leg[1],leg[2]
         local member=leg[4][i*16384+j]
         local rev,first,expectedZ,midX,midY,tail
@@ -1205,12 +1216,12 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
                 if rev~=nil then tail=chain;break end
             end
         end
-        if rev~=nil and leg.returnQuest and not pinTarget then
+        if rev~=nil and (leg.returnQuest or selendra) and not pinTarget then
             -- A stale objective can retain the exact NPC point after transition.
             -- A signed return is separate from active or Guide point selection.
             local quest,source=call(AT.GetWalkingNavigationID)
-            if not finite(quest) or not acceptsSurveyReturn(leg,quest,from.map) or source=="guide" or source=="waypoint"
-                or call(AT.IsQuestTurnInNavigation,quest)~=true then rev=nil end
+            if not finite(quest) or not (selendra and quest==7064 or not selendra and acceptsSurveyReturn(leg,quest,from.map))
+                or source=="guide" or source=="waypoint" or call(AT.IsQuestTurnInNavigation,quest)~=true then rev=nil end
         end
         if rev~=nil then
             local px,py,z,world=call(UnitPosition,"player")

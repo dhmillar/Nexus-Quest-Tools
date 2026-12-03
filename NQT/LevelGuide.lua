@@ -4674,6 +4674,9 @@ local function buildWindow()
                 or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
                 or w.HasSelectedDungeonPhaseChanged and w:HasSelectedDungeonPhaseChanged(rememberedBrowseArea(mode)))
                 and not w:RefreshJourneyEvidence() then return end
+            if mode=="zones" and w.HasSelectedZoneReadyChanged
+                and w:HasSelectedZoneReadyChanged(rememberedBrowseArea(mode))
+                and not w:RefreshJourneyEvidence() then return end
             if w.batchView then w.batchView:Hide() end
             rememberCurrentBrowseTab()
             local choice=browseTabs[mode]

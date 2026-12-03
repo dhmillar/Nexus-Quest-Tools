@@ -655,6 +655,30 @@ end)()
  assert(pin==originalPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
  assert(not f.heldHandoff and f.detailBody:GetText()=="Turn in this quest.",
   "readiness without verified recipient evidence cannot manufacture an exact handoff")
+ do
+  signal=false
+  for _,o in ipairs(nativeWork) do o.numFulfilled,o.finished=9,false end
+  event("QUEST_LOG_UPDATE",A);flush()
+  local place
+  for _,p in ipairs(w.result.places)do if p.id=="zone:1446" then place=p;break end end
+  w.ShowJourneyAreaInBrowser(assert(place))
+  local function zonePhase()
+   for _,r in ipairs(w.quests)do if r:IsShown() and r.record and r.record.id==A then return r.record.status end end
+  end
+  local function zonesAgain()click(w.tabs.dungeons);click(w.tabs.zones)end
+  local prior=w.result
+  assert(zonePhase()=="In log")
+  signal=nil;zonesAgain();assert(w.result==prior and zonePhase()=="In log")
+  signal=1;held[1].isHidden=true;zonesAgain();assert(w.result==prior and zonePhase()=="In log")
+  held[1].isHidden=false
+  for _,o in ipairs(nativeWork) do o.numFulfilled,o.finished=10,true end
+  zonesAgain()
+  assert(w.result~=prior and zonePhase()=="Turn in",
+    "Zones missed the exact Tanaris payout until the delayed quest event")
+  local settled=w.result
+  zonesAgain();assert(settled==w.result and zonePhase()=="Turn in")
+  assert(pin==originalPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ end
  map=1434;maps[1434]={name="Stranglethorn Vale",mapType=3}
  reopen()
  assert(w.result.currentMap==1434 and not f.heldHandoff and pin==originalPin and writes==0 and not openToMap,

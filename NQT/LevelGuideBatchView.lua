@@ -1453,6 +1453,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local ok,index=pcall(Q.GetLogIndexForQuestID,q)
         return ok and ordinary(index) and (index==nil or index==0)
     end
+    function w:HasSelectedZoneReadyChanged(selected)
+        local Q=C_QuestLog
+        if not Q or type(selected)~="string" or not owner or characterKey()~=owner then return false end
+        for _,p in ipairs(self.result and self.result.places or {}) do
+            if p.kind=="zone" and p.id==selected then
+                for _,q in ipairs(p.quests or {}) do
+                    if id(q.id) and q.confirmed and q.held and q.status=="In log" and not q.journeyUnavailable
+                        and not q.journeyFailed and exactVisibleNativeHold(Q,q.id) and explicitNativeReady(Q,q.id) then
+                        return true
+                    end
+                end
+                return false
+            end
+        end
+        return false
+    end
     function w:HasSelectedDungeonPhaseChanged(selected)
         local Q=C_QuestLog
         if not Q or type(selected)~="string" then return false end
