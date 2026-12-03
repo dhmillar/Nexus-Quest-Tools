@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.860 - 2026-12-03
+
+- Restore the Ironjaw Basilisk and Mosh'Ogg Butcher target options for their exact Stranglethorn collection quests.
+- Clarify collection counts, destinations and turn-ins for those quests and Bungle in the Jungle. No route or drop-rate changes.
+
 
 ## 1.5.859 - 2026-12-03
 

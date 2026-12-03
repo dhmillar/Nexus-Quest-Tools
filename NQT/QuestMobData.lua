@@ -10706,6 +10706,8 @@ AT.QuestMobData.creatures[275273][5]=148202
 -- Exact native 71139 locally observed loot which supplements (does not replace)
 -- existing corpse lists. These are source associations, not confirmed rates.
 AT.ObservedQuestCorpseSupplements={
+ [605]={[3918]={1551}},
+ [613]={[3930]={723}},
  [1712]={[3901]={588,595,597,660,671,699,701}}, -- 71139 and exact Classic Cyclonian Bloodscalp sources.
  [1525]={[5026]={3267,3268,3271}}, -- Horde-specific native + exact Classic Fire Tar sources.
  -- 71139 creature quest items; preserve previously verified source choices.

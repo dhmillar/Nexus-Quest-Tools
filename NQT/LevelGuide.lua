@@ -3640,6 +3640,9 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [605]="Collect 10 Singing Crystal Shards from Stranglethorn basilisks. Look along the shore south of Zul'Kunda for easier targets, then bring the shards to Crank Fizzlebub.",
+    [613]="Look for Maury's Key on the ogres at the Mosh'Ogg Mound, then bring it to Sea Wolf Mackinley in Booty Bay.",
+    [4496]="Collect 1 Gorishi Scent Gland from the hive in Un'Goro Crater and 5 Un'Goro Soil samples. Return both to Alchemist Pestlezugg in Gadgetzan.",
     [7733]="Collect 10 Rage Scar Yeti Hides in Rage Scar Hold in northern Feralas. Bring them to Pratt McGrubben at Feathermoon Stronghold.",
     [7734]="Collect 10 Rage Scar Yeti Hides in Rage Scar Hold in northern Feralas. Bring them to Jangdor Swiftstrider at Camp Mojache.",
     [2973]="Collect 10 Iridescent Sprite Darter Wings west of Camp Mojache. Bring them to Krueg Skullsplitter at Camp Mojache.",

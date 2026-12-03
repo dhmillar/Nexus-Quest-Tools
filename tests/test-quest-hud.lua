@@ -8971,7 +8971,9 @@ for _,p in ipairs({
     assert(shownRate==nil,"retain stock key rate display")
     local names=table.concat(s.GetQuestDropMobNames(item,q) or {},";")
     for _,name in ipairs(priorNames)do assert(names:find(name,1,true),"preserve previously available target") end
-    assert(not names:find("Mosh'Ogg Butcher",1,true),"unverified locality stays withheld")
+    assert(names:find("Mosh'Ogg Butcher",1,true),"confirmed loot source is eligible for the target menu")
+    local butcherDisplay,butcherNPC=s.GetQuestMobDisplayID("Mosh'Ogg Butcher",true,q,item)
+    assert(butcherDisplay==11568 and butcherNPC==723,"exact native Butcher portrait; no route inferred")
     for _,adjacent in ipairs({97386,97405})do
         local outside=table.concat(s.GetQuestDropMobNames(item,adjacent) or {},";")
         for _,targetSpec in ipairs(specs)do assert(not outside:find(targetSpec[1],1,true),"keep the key separate from independent kill quests") end

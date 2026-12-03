@@ -1,0 +1,6 @@
+# Stranglethorn and Un’Goro quest directions (WoW Forever 71139)
+The checked native quest/creature snapshots and exact quest-scoped Classic references corroborate Ironjaw Basilisk (#1551, portrait #2174) as a shard source for Singing Blue Shards (#605, item #3918), and Mosh’Ogg Butcher (#723, portrait #11568) as a key source for Cracking Maury’s Foot (#613, item #3930). This supplements four existing choices on each objective. The guide supplies the native objective names/counts, areas and named recipients when live objective text is absent and respects live objective progress when present.
+
+Bungle in the Jungle (#4496) now gives its native gland and soil objectives and named hand-off to Alchemist Pestlezugg. Do not use the later-gated Gorishi Hive Guard or Queen as initial collection targets merely because shared creature loot data references the item. No new coordinate, route edge or drop rate is asserted.
+
+The Rank Quest integration fixture opens the real objective overflow menu and invokes its actions for every old and new source. The exact previous package lacks Ironjaw; the candidate test requires both additions, both live counters, and all eight previous choices. Solo/group rendered suffixes are unchanged. A separate fixture checks English locales, live Guide priority and absent gated targets.
