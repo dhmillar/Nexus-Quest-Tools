@@ -225,3 +225,34 @@ end
 newSeam(700);now=now+.3;AT.RefreshQuestRoute()
 assert(lines(canvas)==0 and lines(Minimap)==0,"unreadable native vectors cannot expand the chart safety envelope")
 print("PASS unreadable native inverse vectors preserve a verified seam in both renderers without expanding the chart boundary")
+
+-- A protected stock map root can still report as allocated while a map is
+-- being opened. Model warning-producing reads with counters (pcall cannot
+-- undo that side effect). At every state the minimap remains independent.
+local rootMode,protectedReads,flightReads="ready",0,0
+local origVisible,origMapID,origCanvas=WorldMapFrame.IsVisible,WorldMapFrame.GetMapID,WorldMapFrame.GetCanvas
+local function observe(fn)
+ return function(...)
+  if rootMode~="ready" then protectedReads=protectedReads+1;error("protected map root read") end
+  return fn(...)
+ end
+end
+WorldMapFrame.IsVisible=observe(origVisible)
+WorldMapFrame.GetMapID=observe(origMapID)
+WorldMapFrame.GetCanvas=observe(origCanvas)
+function WorldMapFrame:IsForbidden()return rootMode=="forbidden" end
+function WorldMapFrame:CanBeAccessedInContext()return rootMode~="inaccessible" end
+function WorldMapFrame:IsAnchoringRestricted()return rootMode=="restricted" end
+AT.GetFlightRouteAdvice=function()flightReads=flightReads+1 end
+x=.98;newSeam(60)
+tick();assert(lines(canvas)==1 and lines(Minimap)==1)
+for _,phase in ipairs({"forbidden","inaccessible","restricted"})do
+ rootMode=phase;protectedReads,flightReads=0,0
+ AT.RenderWorldQuestRoute("unreachable",981,nil)
+ assert(protectedReads==0 and flightReads==0,"opening a restricted map with no route queried its root: "..phase)
+ tick()
+ assert(protectedReads==0 and flightReads==0 and lines(canvas)==0 and lines(Minimap)==1,"root gate must not interrupt the legal minimap route: "..phase)
+ rootMode="ready";tick()
+ assert(lines(canvas)==1 and lines(Minimap)==1,"world route resumes on readable stock root")
+end
+print("PASS restricted stock map root is not read with or without a walking route")

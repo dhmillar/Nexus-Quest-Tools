@@ -471,7 +471,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     -- Planning a flight or projecting caches with no visible world map
     -- cannot affect the minimap route or any on-screen advice.
     local mw,m,r,db=mapWiseSurface(map)
-    local nativeVisible=map and call(map.IsVisible,map)
+    -- A map root can become protected before its canvas is replaced. Do
+    -- not inspect restricted native geometry or request travel advice just
+    -- because that object still exists. MapWise's own host is independent.
+    local nativeVisible=not mw and measurable(map) and call(map.IsVisible,map)
     if not mw and (not nativeVisible or AT.IsOpenMapPadSurfaceActive()) then AT.HideWorldQuestRoute(); return end
     local full=(status=="routed" or status=="road")
     local usable=clean(snapshot) and type(snapshot)=="table" and finite(snapshot.quest) and snapshot.quest==quest

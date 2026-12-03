@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.861 - 2026-12-03
+
+- Check map accessibility before reading a briefly restricted world-map frame. The minimap route keeps working and the world route restores once the frame is available.
+- Document confirmed remaining compact-graph pin gaps. No changes to walkable terrain, faction guards or fallback rules.
+
 ## 1.5.860 - 2026-12-03
 
 - Restore the Ironjaw Basilisk and Mosh'Ogg Butcher target options for their exact Stranglethorn collection quests.

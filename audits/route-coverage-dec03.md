@@ -49,3 +49,28 @@ faction identity, class/level/prerequisite gating and no pin side effects
 for a cold text hint. Cold guides cannot create a waypoint without their
 own endpoint evidence. For each promotion use a failing base UI fixture
 and inspect the actual clickable result, including overflow choices.
+
+### Later check: exact failed pin pairs
+
+The same 142-case sweep contributed eight exact recorded pin pairs for a
+separate connectivity diagnostic. All 32 packaged direction/faction cases
+remained blank on both surfaces: 28 unreachable and 4 correctly blocked by
+hostile-settlement guards. This overlaps the original denominator. Using the
+same build's reciprocal compact graph with narrow and stacked cells excluded,
+independent searches from both endpoints found no connected path or touched
+window boundary in all 16 executions.
+
+| Exact chart pair | Separately tested pairs | States visited forward / reverse |
+| --- | ---: | --- |
+| 1416 / 1421 | 1 | 557 / 239 |
+| 1417 / 1425 | 2 | 1246 / 4; 1246 / 9 |
+| 1412 / 1456 | 2 | 1502 / 26; 1502 / 73 |
+| 1413 / 1441 | 1 | 42 / 499 |
+| 1448 / 1452 | 1 | 31 / 1523 |
+| 1448 / 2482 | 1 | 1317 / 477 |
+
+These are exact reviewed endpoints, not whole-zone findings. The searches
+do not rule out a valid fine-layer route at a different approach. Keep the
+existing signed Arathi/Hinterlands and Felwood/Winterspring routes in place.
+The next useful evidence is independently witnessed floor height, continuous
+ground and obstacle clearance near an open cluster boundary.
