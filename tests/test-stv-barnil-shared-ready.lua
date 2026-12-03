@@ -426,4 +426,32 @@ for _,r in ipairs(rows) do
  end
 end
 assert(cursor==250 and restored==12)
-print("PASS six shared Barnil routes across both factions, both maps and 238 unchanged controls")
+-- Independently verified main manuscript hand-in; four collected chapters.
+observed[338]={{380372,2756,1},{380373,2757,1},{380374,2758,1},{380375,2759,1}}
+local manuscriptExpected={
+ [24]={typed={884.486008,16,112,338},pin={884.486008,16,112,-1},reverse={883.265645,12,96,-1},missing="provider_missing"},
+ [26]={typed={1362.159692,16,134,338},pin={1344.749756,39,282,-1},reverse={1344.749756,41,282,-1},missing="unreachable"},
+}
+local manuscriptCases=0
+for _,r in ipairs(rows) do
+ local e=manuscriptExpected[r[1]]
+ if e then
+  for _,side in ipairs({"Alliance","Horde"}) do
+   for _,mode in ipairs({"typed","pin","reverse","fallback","active"}) do
+    setup(withQuest(r,338),side,mode)
+    local state,y,mi,world,nav,hit=sample()
+    local expected=e[mode]
+    if expected then
+     assert(state=="routed" and math.abs(y-expected[1])<.005 and mi==expected[2] and world==expected[3] and nav==expected[4] and hit,
+      "manuscript route mismatch: "..r[1].."/"..side.."/"..mode.."/"..tostring(state))
+    else
+     assert(state==e.missing and y==0 and mi==0 and world==0 and nav==338 and not hit,
+      "manuscript route leaked into active or untyped selection: "..r[1].."/"..side.."/"..mode)
+    end
+    manuscriptCases=manuscriptCases+1
+   end
+  end
+ end
+end
+assert(manuscriptCases==20)
+print("PASS eight shared Barnil routes across both factions and 254 unchanged controls")

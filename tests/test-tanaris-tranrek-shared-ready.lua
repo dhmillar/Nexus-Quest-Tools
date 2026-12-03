@@ -176,9 +176,9 @@ for _,s in ipairs({"Horde","Alliance"}) do
      end
      local status,yd,a,b,nav,hit=sample()
      checked=checked+1
-     if which==4504 and mode==1 then
-      assert(status=="routed" and math.abs(yd-2557.3714326738)<.01 and a>0 and b>0 and nav==4504 and hit,
-        "verified Super Sticky return route missing: "..s.."/"..tostring(status))
+     if (which==4504 or which==2865) and mode==1 then
+      assert(status=="routed" and math.abs(yd-2557.3714326738)<.01 and a>0 and b>0 and nav==which and hit,
+        "verified Tran'rek return route missing: "..which.."/"..s.."/"..tostring(status))
       restored=restored+1
      else
       local record=table.concat({s,which,mode,tostring(status),tostring(yd),a,b,nav,tostring(hit)},"\t")
@@ -190,5 +190,5 @@ for _,s in ipairs({"Horde","Alliance"}) do
  end
 end
 
-assert(checked==24 and restored==2)
-print("PASS one exact Super Sticky return path for both factions and 22 unchanged controls")
+assert(checked==24 and restored==4)
+print("PASS exact Scarab Shells and Super Sticky in both factions, 20 unchanged controls")

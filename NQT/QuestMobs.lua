@@ -834,6 +834,8 @@ local scriptedObjectives={
 local scriptedCreditSets={
     -- Native monster-shaped action credits, not hostile units: exact 71139
     -- enUS quest-cache objective/credit IDs and explicit player instructions.
+    [92679]={{465403,252448,"Listen to Alvarion Windfield's Story"}},
+    [93737]={{467280,256083,"Listen to what Riaani Nightwind has to say"}},
     [974]={{380862,10541,"Find the hottest area of Fire Plume Ridge"}},
     [9419]={{381845,17090,"Return Silithyst"}},
     [9422]={{381953,18199,"Deliver Silithyst"}},
@@ -1000,7 +1002,9 @@ local function isStandingOurGroundPhase(objective,label,objectiveID,objectID,cap
     return true
 end
 function AT.GetQuestObjectiveNPC(qid,objective,label,objectives)
-    if AT.IsScriptedQuestObjective(qid,objective,label) then return end
+    -- Exact dialogue counters retain the verified interaction portraits;
+    -- the normal exact-data matcher below still checks their identity.
+    if qid~=92679 and qid~=93737 and AT.IsScriptedQuestObjective(qid,objective,label) then return end
     local locale=GetLocale and GetLocale()
     if (locale~="enUS" and locale~="enGB") or not pos(qid) or not public(objective,"table") then return end
     local kind=objective.type

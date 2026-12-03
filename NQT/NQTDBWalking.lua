@@ -1106,14 +1106,16 @@ local thorkReturnAlternates = {
 local function acceptsSurveyReturn(leg,quest,fromMap)
     local primary=leg.returnQuest
     if quest==primary then return true end
-    -- Chapters I, II, III and IV go to the same exact Barnil receiver.
-    -- These two signed dry routes are the only Chapter III rows shared here.
-    if primary==341 and fromMap==1434 and (quest==339 or quest==340 or quest==342) then
+    -- The collected manuscript and all chapters have the same Barnil receiver.
+    -- Only these two signed dry Chapter III approaches are shared here.
+    if primary==341 and fromMap==1434 and (quest==338 or quest==339 or quest==340 or quest==342) then
         local from,to=leg[1],leg[2]
         return to[4]==-11612.3 and to[5]==-54.8 and
             ((from[4]==-11621 and from[5]==684.1) or (from[4]==-12036.8 and from[5]==-737.1))
     end
-    if primary==3362 and fromMap==1446 and quest==4504 then
+    -- Share this surveyed outdoor approach only with exact ready turn-ins.
+    -- The active dungeon objective does not qualify.
+    if primary==3362 and fromMap==1446 and (quest==4504 or quest==2865) then
         local from,to=leg[1],leg[2]
         return from[4]==-8979.7 and from[5]==-2152.1 and to[4]==-7108.3 and to[5]==-3775.2
     end

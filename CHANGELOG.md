@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.875 - 2026-12-03
+
+- Restore two verified Barnil Stonepot manuscript turn-in approaches in Stranglethorn and one verified Scarab Shells turn-in approach to Tran'rek in Gadgetzan.
+- Correct two scripted dialogue steps shown as kills in Level Guide and prevent false kill-target suggestions.
+
 ## 1.5.874 - 2026-12-03
 
 - Restore three verified ready turn-in approaches to Cook Torka for Break a Few Eggs.
