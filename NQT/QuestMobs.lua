@@ -1001,6 +1001,13 @@ local function isStandingOurGroundPhase(objective,label,objectiveID,objectID,cap
     end
     return true
 end
+-- Exact native 71139 criterion-to-trainer bindings. The criterion object
+-- is not a creature and none of these portraits is a combat target.
+local criteriaTrainers={
+    [97074]={475024,231896,4753,"learn: apprentice riding"}, -- Jartsam, trainer gossip #98352
+    [96655]={473835,227879,3191,"learn cooking from cook torka in razor hill"},
+    [96661]={473847,227886,3067,"learn cooking from pyall silentstride in bloodhoof village"},
+}
 function AT.GetQuestObjectiveNPC(qid,objective,label,objectives)
     -- Exact dialogue counters retain the verified interaction portraits;
     -- the normal exact-data matcher below still checks their identity.
@@ -1024,24 +1031,31 @@ function AT.GetQuestObjectiveNPC(qid,objective,label,objectives)
         end
         return
     end
-    if qid==97074 and kind=="criteriaTree" then
-        -- 71139 objective #475024 credits Apprentice Riding criteria #231896;
-        -- the actual trainer is Jartsam #4753, verified by trainer gossip #98352.
-        if cleanObjective(label)~="learn: apprentice riding" or not public(objective.finished,"boolean") or objective.finished then return end
+    local binding=criteriaTrainers[qid]
+    if binding and kind=="criteriaTree" then
+        if cleanObjective(label)~=binding[4] or not public(objective.finished,"boolean") or objective.finished then return end
+        if qid~=97074 then
+            local required=objective.numRequired
+            if not public(required,"nil") and (not pos(required) or required~=1) then return end
+            local caption=label:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+            local leading=caption:match("^%s*%d+%s*/%s*(%d+)[%s:]+")
+            local trailing=caption:match("[%s:(]*%d+%s*/%s*(%d+)%)?%s*$")
+            if leading and tonumber(leading)~=1 or trailing and tonumber(trailing)~=1 then return end
+        end
         for _,k in ipairs({"objectiveID","objectiveId"}) do
             local v=objective[k]
-            if not public(v,"nil") and (not pos(v) or v~=475024) then return end
+            if not public(v,"nil") and (not pos(v) or v~=binding[1]) then return end
         end
         for _,k in ipairs({"objectID","objectId","criteriaTreeID","criteriaTreeId"}) do
             local v=objective[k]
-            if not public(v,"nil") and (not pos(v) or v~=231896) then return end
+            if not public(v,"nil") and (not pos(v) or v~=binding[2]) then return end
         end
         for _,k in ipairs({"npcID","creatureID","monsterID"}) do
             local v=objective[k]
-            if not public(v,"nil") and (not pos(v) or v~=4753) then return end
+            if not public(v,"nil") and (not pos(v) or v~=binding[3]) then return end
         end
-        local trainer=mob(4753)
-        if trainer then return trainer[1],4753,trainer[5],"exact" end
+        local trainer=mob(binding[3])
+        if trainer then return trainer[1],binding[3],trainer[5],"exact" end
         return
     end
     if not npcObjectiveKinds[kind] then return end

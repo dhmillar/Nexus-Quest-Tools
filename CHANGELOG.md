@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.883 - 2026-12-03
+
+- Show target-only portraits for Cook Torka and Pyall Silentstride on their exact Cooking training objectives.
+- Refresh an already-ready Dungeon Guide hand-in when the game explicitly disables or restores eligibility.
+
 ## 1.5.882 - 2026-12-03
 
 - Show a newly confirmed Journey follow-up immediately when returning from Zones, even if the quest or gossip refresh is still queued.

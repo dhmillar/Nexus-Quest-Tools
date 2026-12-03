@@ -821,6 +821,28 @@ end)()
  objective.text,objective.numFulfilled,objective.finished="Divino-matic Rod: 1/1",1,true
  reopen();assert(phase()=="Turn in" and mapQueries==scans+3*chartCount)
  assert(pin==heldPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ do
+  local oldDisabled=C_QuestLog.IsQuestDisabledForSession
+  local disabled
+  C_QuestLog.IsQuestDisabledForSession=function(q)if q==ZF then return disabled end return oldDisabled(q) end
+  local function record()
+   for _,area in ipairs(w.result.places)do if area.id==zf.id then
+    for _,q in ipairs(area.quests)do if q.id==ZF then return q end end
+   end end
+  end
+  local before=w.result
+  reopen();assert(w.result==before and phase()=="Turn in")
+  disabled=true;reopen()
+  assert(w.result~=before and record().journeyUnavailable and not record().fits,
+   "Dungeons advertised a payout after the native client disabled the exact ready quest")
+  local blocked=w.result
+  disabled=nil;reopen();assert(w.result==blocked and record().journeyUnavailable)
+  disabled=false;reopen()
+  assert(w.result~=blocked and not record().journeyUnavailable and phase()=="Turn in",
+   "Dungeons failed to restore the exact eligible native-ready payout")
+  C_QuestLog.IsQuestDisabledForSession=oldDisabled
+  assert(pin==heldPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+ end
  local completed,repeatable=false,false
  local oldHeld=C_QuestLog.IsOnQuest
  local heldOverride=false

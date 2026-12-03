@@ -1464,7 +1464,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local payable=q.status=="Turn in" and q.held and not q.journeyActiveRepeat
                     if id(q.id) and q.confirmed then
                         if objective and exactHeldDeparture(Q,q.id) then return true end
-                        if objective and owner~=nil and characterKey()==owner then
+                        if (objective or q.held and q.status=="Turn in" and not q.journeyFailed)
+                            and owner~=nil and characterKey()==owner then
                             local disabled=read(Q.IsQuestDisabledForSession,q.id)
                             if (disabled==true and not q.journeyUnavailable or disabled==false and q.journeyUnavailable)
                                 and exactVisibleNativeHold(Q,q.id,true) then return true end
