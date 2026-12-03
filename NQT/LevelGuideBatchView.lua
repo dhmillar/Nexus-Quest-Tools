@@ -1479,6 +1479,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local objective=q.status=="In log" and q.held and not q.journeyFailed
                     local payable=q.status=="Turn in" and q.held and not q.journeyActiveRepeat
                     if id(q.id) and q.confirmed then
+                        -- A cached native offer can become ineligible even
+                        -- without being accepted or leaving the chart.
+                        if pickup and exactHeldDeparture(Q,q.id)
+                            and read(Q.IsQuestDisabledForSession,q.id)==true then return true end
                         if objective and exactHeldDeparture(Q,q.id) then return true end
                         if (objective or q.held and q.status=="Turn in" and not q.journeyFailed)
                             and owner~=nil and characterKey()==owner then

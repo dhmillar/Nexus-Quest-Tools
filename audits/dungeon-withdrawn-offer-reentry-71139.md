@@ -1,0 +1,5 @@
+# Dungeon Level Guide: a stale pickup after native withdrawal
+
+The Dungeons page caches the current character's exact available quest offers. A selected Deadmines guide can keep offering Underground Assault (#2040) from Shoni the Shilent when the native 71139 client marks it disabled before the deferred quest event. The reproduction starts from an exact native Shoni offer, confirms that a real quest-log slot opens, then exercises explicit disable separately from an unknown response.
+
+On re-entering the selected dungeon, refresh only for an offered, previously confirmed pickup when the same character still has an explicit unheld/no-index native result and native session eligibility is explicitly disabled. Neither missing data nor a contradictory held result removes the offer, and a settled disabled offer does not trigger repeat scans. This is only a read and guide refresh: no accept, tracking, or pin writes. The exact base fails on stale pickup; the targeted re-entry and existing multi-zone lifecycle fixtures cover the new state and adjacent cases.

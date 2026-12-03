@@ -178,3 +178,62 @@ for _,s in ipairs({"Alliance","Horde"})do
  end
 end
 print("Three exact Feralas-Desolace pins, thirteen earlier routes unchanged, both views and factions, 60 scope comparisons")
+
+-- Fragments of the Pylons: the same signed traces are selected only with the
+-- exact live, unfinished Gelkis Shard objective. Pin behavior is unchanged.
+local pin=false
+C_Map.HasUserWaypoint=function()return pin end
+C_Map.GetUserWaypoint=function()if pin then return {uiMapID=tm,position=onMap(tm,tx,ty)}end end
+C_Map.SetUserWaypoint=function()error("unexpected pin write")end
+C_Map.ClearUserWaypoint=C_Map.SetUserWaypoint
+local nav=AT.GetWalkingNavigationID
+local capture=os.getenv("NQT_CAPTURE_GELKIS")
+local denied={"other","closed","contradict","wrongkind","floor","build","inside","instance","shift","unknown-source","unknown-held","secret-objective","duplicate"}
+for _,faction in ipairs({"Horde","Alliance"}) do
+    for i,row in ipairs({
+        {1444,-2762.8,2620.1,70.07494354248047,1443,-2114.7,2608.5,1369.8706440416,32,120,146,1394710059},
+        {1443,-2151.4,2144.7,66.8567123413086,1443,-2114.7,2608.5,616.59880204944,26,82,82,177637324},
+        {1443,-1914.6,2280.9,59.57482147216797,1443,-2114.7,2608.5,476.00818831076,42,94,94,2118111018},
+    }) do
+        local function observe(mode, view)
+            side=faction;m,x,y,z,tm,tx,ty=unpack(row);mapShown=view
+            id=mode=="other" and 96018 or 96010;pin=mode=="pin";native=true;ready=mode=="ready"
+            clientBuild=mode=="build" and "71037" or "71139"
+            indoors=mode=="inside";instance=mode=="instance";onQuest=mode~="unknown-held"
+            if mode=="floor" then z=z+12 end
+            if mode=="shift" then ty=ty+1 end
+            local function shard()
+                return {type=mode=="wrongkind" and "object" or "item",itemID=mode=="contradict" and 255656 or 255657,
+                    objectiveID=471807,numRequired=1,finished=mode=="closed" or ready}
+            end
+            objective={{type="item",itemID=255656,objectiveID=471806,numRequired=1,finished=true},shard()}
+            if mode=="duplicate" then objective[3]=shard() end
+            local defaultSecret=issecretvalue
+            if mode=="secret-objective" then issecretvalue=function(v)return rawequal(v,objective[2]) end end
+            AT.GetWalkingNavigationID=mode=="unknown-source" and function()return id,"unverified" end or nav
+            AT.GetFocusedQuestRouteTargets(m)
+            AT.CancelQuestWalking();t=t+40;local runs=update()
+            local p=AT.snapshot and AT.snapshot.path
+            local a,b=painted();local h=7
+            for _,w in ipairs(p and p.waypoints or {}) do
+                h=(h*31+w.map*97+math.floor(w.x*1e10)*3+math.floor(w.y*1e10)*11)%2147483647
+            end
+            issecretvalue,AT.GetWalkingNavigationID=defaultSecret,nav
+            if capture then print("GELKIS",faction,i,mode,view,AT.worldStatus,p and p.yards or 0,a,b,runs,h) end
+            if capture~="baseline" and (mode=="active" or mode=="pin") then
+                local expectedWorld=view==row[1] and row[10] or row[11]
+                assert(AT.worldStatus=="routed" and p and math.abs(p.yards-row[8])<.01
+                    and a==row[9] and b==expectedWorld and h==row[12],
+                    "exact active Gelkis objective must match its surveyed pin on both map surfaces: "..faction..":"..i..":"..mode)
+            elseif capture~="baseline" and mode~="ready" then
+                assert(not p or h~=row[12],"nonmatching quest state must not use the Gelkis shard path: "..mode)
+            end
+        end
+        observe("active",row[1])
+        observe("pin",row[1])
+        if row[1]~=row[5] then observe("active",row[5]);observe("pin",row[5]) end
+        observe("ready",row[1])
+        for _,mode in ipairs(denied) do observe(mode,row[1]) end
+    end
+end
+print("Three exact native 71139 Gelkis Shard approaches on both maps and factions; existing pins and nonmatching scopes preserved")

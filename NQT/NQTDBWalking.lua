@@ -1158,6 +1158,38 @@ local function selendraReadyPin(r,from,leg)
     return a[4]==-2114.7 and a[5]==2608.5 and b[4]==-1877.3 and b[5]==3020.7
         or a[4]==-1703.8 and a[5]==3107.6 and b[4]==-1873.6 and b[5]==3024.6
 end
+-- These forward, signed pins land on the native Gelkis shard gain point.
+-- Admit them only as walks to the current, exact quest objective.
+local function gelkisShardPin(r,from,to,leg)
+    if r.world~=1 or r.build~="71139" or to.map~=1443 or not leg.pinOnly or not leg.forwardOnly then return false end
+    local a,b=leg[1],leg[2]
+    if b[4]~=-2114.7 or b[5]~=2608.5 then return false end
+    if from.map==1444 then
+        return leg.maps and leg.maps[1]==1444 and leg.maps[2]==1443 and a[4]==-2762.8 and a[5]==2620.1
+    end
+    return from.map==1443 and not leg.maps and (a[4]==-2151.4 and a[5]==2144.7 or a[4]==-1914.6 and a[5]==2280.9)
+end
+local function gelkisShardPending()
+    local quest,source=call(AT.GetWalkingNavigationID)
+    if not finite(quest) or quest~=96010 or issecretvalue and issecretvalue(source)
+        or (source~="selected" and source~="hud" and source~="watched" and source~="order" and source~="nearby") then return false end
+    local ready=call(AT.IsQuestTurnInNavigation,quest)
+    local held=call(C_QuestLog and C_QuestLog.IsOnQuest,quest)
+    if issecretvalue and (issecretvalue(ready) or issecretvalue(held)) or ready~=false or held~=true then return false end
+    local rows=call(C_QuestLog.GetQuestObjectives,quest)
+    if issecretvalue and issecretvalue(rows) or type(rows)~="table" or #rows>32 then return false end
+    local found=false
+    for _,o in ipairs(rows) do
+        if issecretvalue and issecretvalue(o) or type(o)~="table" then return false end
+        if finite(o.objectiveID) and o.objectiveID==471807 then
+            if found or issecretvalue and (issecretvalue(o.type) or issecretvalue(o.finished))
+                or o.type~="item" or o.finished~=false or not finite(o.itemID) or o.itemID~=255657
+                or not finite(o.numRequired) or o.numRequired~=1 then return false end
+            found=true
+        end
+    end
+    return found
+end
 local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
     local r=from and to and AT.NQTDB and AT.NQTDB.NativeSurveyLegs and AT.NQTDB.NativeSurveyLegs[from.map]
     if from and to and playerSide()==2 and AT.NQTDB and AT.NQTDB.HordeNativeSurveyLegs then r=AT.NQTDB.HordeNativeSurveyLegs[from.map] or r end
@@ -1173,7 +1205,8 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
     local i,j=index(x,y);local I,J=index(X,Y)
     for _,leg in ipairs(r.legs) do
         local selendra=not pinTarget and selendraReadyPin(r,from,leg)
-        if (not leg.pinOnly or pinTarget or selendra) and (not leg.questOnly or not pinTarget)
+        local gelkis=not pinTarget and not objectiveAlternative and I==6939 and J==9207 and gelkisShardPin(r,from,to,leg)
+        if (not leg.pinOnly or pinTarget or selendra or gelkis) and (not leg.questOnly or not pinTarget)
             and (not objectiveAlternative or not (leg.returnQuest or selendra)) then
         local a,b=leg[1],leg[2]
         local member=leg[4][i*16384+j]
@@ -1216,6 +1249,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
                 if rev~=nil then tail=chain;break end
             end
         end
+        if rev~=nil and gelkis and call(gelkisShardPending)~=true then rev=nil end
         if rev~=nil and (leg.returnQuest or selendra) and not pinTarget then
             -- A stale objective can retain the exact NPC point after transition.
             -- A signed return is separate from active or Guide point selection.

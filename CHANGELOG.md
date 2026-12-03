@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.888 - 2026-12-03
+
+- Restore three verified walking approaches to the Gelkis Pylon Shard in Fragments of the Pylons, including the Feralas to Desolace crossing.
+- Withdraw a stale Dungeons pickup when the game explicitly marks it unavailable, without changing tracking or waypoints.
+
 ## 1.5.887 - 2026-12-03
 
 - Restore two exact Horde outdoor approaches to Selendra for the ready Corruption of Earth and Seed hand-in, without changing existing pin paths.
