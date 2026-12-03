@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.866 - 2026-12-03
+
+- Restore Dalaran Brewmaster and Dalaran Miner as selectable Gathering Materials targets for Dalaran Mana Gems.
+- Add native Silverpine collection and Undercity turn-in directions to the Level Guide. No route or drop-rate changes.
+
 ## 1.5.865 - 2026-12-03
 
 - Use OpenMap 0.8.16's visible controller state to avoid drawing on the hidden Blizzard map. Keep the minimap route active and restore normal overlays when the controller view closes.

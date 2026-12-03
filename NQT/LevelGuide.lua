@@ -3643,6 +3643,7 @@ local exactColdGoals={
     [515]="Bring the Mudsnout Mixture and a Strong Troll's Blood Elixir. Gather 5 Daggerspine Scales and 5 Torn Fin Eyes along the southern Hillsbrad coast, then return to Apothecary Lydon in Tarren Mill.",
     [552]="Recover Helcular's Rod from the yeti around his old ritual lair in the hills, then bring it to Novice Thaivand in Tarren Mill. The ritual steps are a separate follow-up.",
     [556]="Gather 10 Worn Stone Tokens from Dalaran citizens at the internment camp west of Hillsbrad. Return to Keeper Bel'varil in Tarren Mill.",
+    [1961]="Bring 10 Linen Cloth and gather 6 Dalaran Mana Gems from the Dalaran mages of Silverpine. Take both to Josef Gregorian at the tailor shop in Undercity's Magic Quarter.",
     [605]="Collect 10 Singing Crystal Shards from Stranglethorn basilisks. Look along the shore south of Zul'Kunda for easier targets, then bring the shards to Crank Fizzlebub.",
     [613]="Look for Maury's Key on the ogres at the Mosh'Ogg Mound, then bring it to Sea Wolf Mackinley in Booty Bay.",
     [4496]="Collect 1 Gorishi Scent Gland from the hive in Un'Goro Crater and 5 Un'Goro Soil samples. Return both to Alchemist Pestlezugg in Gadgetzan.",
