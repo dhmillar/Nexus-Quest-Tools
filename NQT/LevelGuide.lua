@@ -3640,6 +3640,8 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [93604]="Get the Virulent Blood of Agamaggan at Razorfen Downs, not Razorfen Kraul.", -- #260237
+    [93606]="Gather flowers at the Forlorn Gardens near Shen'dralas to make a Benevolent Bouquet. Bring it and the Virulent Blood of Agamaggan to Quolga.", -- #260244 and #260237
     [94466]="Collect Fire Tar from Tunnel Rat Geomancers and a Reagent Pouch from a Stonesplinter Seer in Loch Modan.",
     [3528]="Obtain the Filled Egg of Hakkar in Sunken Temple.", -- #10662
     [1446]="Obtain the Head of Jammal'an in Sunken Temple.", -- #6212

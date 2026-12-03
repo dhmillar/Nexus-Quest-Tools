@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.852 - 2026-12-03
+
+- Keep an explicitly owned Open Map pin in control while its coordinates are temporarily unavailable, without drawing a guessed route or clearing another pin.
+- Clarify the exact Virulent Blood and bouquet steps for two Desolace story quests in Level Guide.
+
 ## 1.5.851 - 2026-12-03
 
 - Correct both clickable objective portraits for the Loch Modan Call of Fire and show its exact collection steps before live data loads.

@@ -86,7 +86,15 @@ local function openMapWaypoint()
     if type(mod.WaypointPoint)~="function" then return end
     local ok,id,x,y,own=pcall(mod.WaypointPoint)
     local p={map=id,x=x,y=y}
-    if ok and clean(own) and own==true and goodPlace(p) and (x~=0 or y~=0) then return p,mod end
+    if not (ok and clean(own) and own==true) then return end
+    if goodPlace(p) and (x~=0 or y~=0) then return p,mod,true end
+    -- Like a native pin, positively known ownership survives a position gap.
+    return nil,mod,true
+end
+
+local function openMapPresent()
+    local _,_,owns=openMapWaypoint()
+    return owns==true
 end
 
 local function townWaypoint()
@@ -107,16 +115,18 @@ function AT.GetSelectedUserWaypoint()
     if nativePresent(pin) then
         return pin or projectedNativeWaypoint() or safe(AT.GetConfirmedTownServiceNativeWaypoint)
     end
-    return openMapWaypoint() or townWaypoint()
+    local own,_,owns=openMapWaypoint()
+    if owns then return own end
+    return townWaypoint()
 end
 
 function AT.HasNavigationWaypoint()
-    return nativePresent(AT.GetNativeUserWaypoint()) or openMapWaypoint()~=nil
+    return nativePresent(AT.GetNativeUserWaypoint()) or openMapPresent()
         or townWaypoint()~=nil or safe(AT.GetLevelGuideRoutePoint)~=nil
 end
 
 function AT.HasPriorityWaypoint(ignoreNative)
-    return (ignoreNative~=true and nativePresent(AT.GetNativeUserWaypoint())) or openMapWaypoint()~=nil or townWaypoint()~=nil
+    return (ignoreNative~=true and nativePresent(AT.GetNativeUserWaypoint())) or openMapPresent() or townWaypoint()~=nil
 end
 
 function AT.GetWalkingNavigationID()
@@ -130,7 +140,7 @@ function AT.GetWalkingNavigationID()
         end
         return WAYPOINT_ID,"waypoint"
     end
-    if openMapWaypoint() or townWaypoint() then return WAYPOINT_ID,"waypoint" end
+    if openMapPresent() or townWaypoint() then return WAYPOINT_ID,"waypoint" end
     if source then return source() end
 end
 
@@ -141,8 +151,9 @@ local function worldClearTarget(native,hasNative)
         if not native then return {kind="native-unreadable"} end
         return {kind="native",map=native.map,x=native.x,y=native.y}
     end
-    local p,owner=openMapWaypoint()
+    local p,owner,owns=openMapWaypoint()
     if p then return {kind="openmap",map=p.map,x=p.x,y=p.y,owner=owner} end
+    if owns then return end
     p=townWaypoint()
     if p then return {kind="town",map=p.map,x=p.x,y=p.y,owner=p} end
     local ok,id,map,x,y=pcall(AT.GetLevelGuideRoutePoint)
@@ -179,8 +190,8 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
     elseif allowOpenMap==true and not expectedNative then
         -- A native clear must not recurse into an OpenMap pin that becomes
         -- visible after Blizzard removes its own waypoint.
-        local own,owner=openMapWaypoint()
-        if displayedTarget and displayedTarget.kind=="openmap" and not own then
+        local own,owner,owns=openMapWaypoint()
+        if not own and (owns or displayedTarget and displayedTarget.kind=="openmap") then
             clearing=nil
             return false
         end
