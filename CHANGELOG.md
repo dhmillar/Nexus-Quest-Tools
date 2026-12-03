@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.840 - 2026-12-02
+
+- Restore the player XP percentage when WoW finishes switching or rebuilding its XP bar after a quest turn-in. No reload or polling required.
+
 ## 1.5.839 - 2026-12-02
 
 - Remove the straight-line fallback setting and stop showing unverified lines on the minimap and world map. Verified walking and travel paths are unchanged.

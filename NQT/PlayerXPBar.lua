@@ -14,9 +14,12 @@ local function percent(value, maximum)
     return math_min(99, math_floor(value / maximum * 100 + 0.5))
 end
 
+local watchVisibility
 local function xpTarget(manager)
     local function find(bar, identified)
-        if not bar or (not identified and not bar.isExpBar) or not bar.IsVisible or not bar:IsVisible() then return end
+        if not bar or (not identified and not bar.isExpBar) or not bar.IsVisible then return end
+        watchVisibility(bar)
+        if not bar:IsVisible() then return end
         local layer = bar.OverlayFrame or bar
         local native = layer.Text or bar.TextString
         if not native and bar == MainMenuExpBar then native = MainMenuExpBarText end
@@ -71,18 +74,40 @@ local function xpTarget(manager)
 end
 
 local labels = setmetatable({}, {__mode="k"})
+local anchors = setmetatable({}, {__mode="k"})
 local editedNative, originalAlpha, shownLabel
-local pending = false
+local pending
 local function queueRefresh()
     if pending or not AT.db or not AT.db.playerXPPercent or AT.db.enabled == false then return end
     if not C_Timer or not C_Timer.After then return end
-    pending = true
+    local ticket={}
+    pending=ticket
     C_Timer.After(0, function()
-        pending = false
+        if pending~=ticket then return end
+        pending=nil
         AT.RefreshPlayerXPBar()
     end)
 end
-local managerHook
+
+local visibilityHooks = setmetatable({}, {__mode="k"})
+watchVisibility=function(bar)
+    if visibilityHooks[bar] or not bar.HookScript then return end
+    visibilityHooks[bar]=true
+    bar:HookScript("OnShow",queueRefresh)
+    bar:HookScript("OnHide",queueRefresh)
+end
+
+local methodHooks = setmetatable({}, {__mode="k"})
+local function after(owner,method)
+    if not hooksecurefunc or not owner or type(owner[method])~="function" then return end
+    local hooked=methodHooks[owner]
+    if not hooked then hooked={}; methodHooks[owner]=hooked end
+    if not hooked[method] then
+        hooksecurefunc(owner,method,queueRefresh)
+        hooked[method]=true
+    end
+end
+
 local function restore()
     if shownLabel then shownLabel:Hide() end
     if editedNative then
@@ -95,24 +120,30 @@ end
 function AT.RefreshPlayerXPBar()
     local db = AT.db
     if not db or db.enabled == false or not db.playerXPPercent or not UnitXP or not UnitXPMax then
+        pending=nil
         restore()
         return
     end
     local manager = StatusTrackingBarManager
-    if manager and manager~=managerHook and manager.UpdateBarsShown and hooksecurefunc then
-        hooksecurefunc(manager,"UpdateBarsShown",queueRefresh)
-        managerHook = manager
+    after(manager,"UpdateBarsShown")
+    -- The manager starts a fade. The new bar can appear long after the
+    -- manager hook and the XP event, with no second notification.
+    for _, container in ipairs(manager and manager.barContainers or {}) do
+        after(container,"ApplyPendingBarToShow")
     end
-    local shownPercent = percent(UnitXP("player"), UnitXPMax("player"))
-    if not shownPercent then restore();return end
     local bar, layer, native = xpTarget(manager)
-    if not bar then restore();return end
+    local shownPercent = percent(UnitXP("player"), UnitXPMax("player"))
+    if not bar or not shownPercent then restore();return end
     local label = labels[layer]
     if not label then
         label = layer:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall",7)
-        label:SetPoint("CENTER",native,"CENTER",0,0)
         label:Hide()
         labels[layer] = label
+    end
+    if anchors[label]~=native then
+        if anchors[label] then label:ClearAllPoints() end
+        label:SetPoint("CENTER",native,"CENTER",0,0)
+        anchors[label]=native
     end
     local size = math_max(8,math_min(28,math_floor((number(db.playerXPPercentSize) or 12)+0.5)))
     local font = native.GetFont and native:GetFont() or STANDARD_TEXT_FONT
@@ -133,7 +164,7 @@ end
 
 local events=CreateFrame("Frame")
 for _, event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP",
-    "PLAYER_MAX_LEVEL_UPDATE","EDIT_MODE_LAYOUTS_UPDATED","CVAR_UPDATE","ADDON_LOADED"}) do
+    "PLAYER_MAX_LEVEL_UPDATE","QUEST_TURNED_IN","EDIT_MODE_LAYOUTS_UPDATED","CVAR_UPDATE","ADDON_LOADED"}) do
     pcall(events.RegisterEvent,events,event)
 end
 events:SetScript("OnEvent", function(_,event,arg)
