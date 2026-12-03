@@ -142,7 +142,7 @@ chart[1448]={1448,1,3,1414,3299.9997558594,-4108.3330078125,7133.3330078125,1641
 m,tm,hostMap,world,side=1448,1448,1448,1,"Horde"
 
 selectedQuest=8257
-slots={{type="item",itemID=20025,numRequired=1,objectiveID=364163,numFulfilled=1,finished=true}}
+slots={{type="item",itemID=20025,numRequired=1,objectiveID=384022,numFulfilled=1,finished=true}}
 local bounds=chart[1448]
 tx=bounds[7]-(bounds[7]-bounds[5])*.8248
 ty=bounds[8]-(bounds[8]-bounds[6])*.5121

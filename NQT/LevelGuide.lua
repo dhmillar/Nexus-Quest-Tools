@@ -3408,6 +3408,17 @@ function AT.GetLevelGuideRewardRows(qid)
     return rows
 end
 local startDescription
+local sunkenTempleOutdoorLeads={
+    [8250]="Find Sanath Lim-yo in Azshara and ask him for passage to Archmage Xylem.",
+    [8254]="Find Ogtinc in Azshara, atop the cliffs northeast of the Ruins of Eldarath.",
+}
+local function outdoorDungeonLead(id)
+    local text=sunkenTempleOutdoorLeads[id]
+    if text then
+        local locale=safe(GetLocale)
+        if locale=="enUS" or locale=="enGB" then return text end
+    end
+end
 function AT.GetDungeonGuideWalkthrough(q,p)
     if not q or not p or p.kind~="dungeon" then return {} end
     local rows={}
@@ -3445,7 +3456,8 @@ function AT.GetDungeonGuideWalkthrough(q,p)
         elseif source~="" then step((q.confirmed and "Pick up: " or "Check this recorded starter: ")..source..".")
         elseif validName(q.journeyLiveOfferActor) then step("Accept the quest from "..q.journeyLiveOfferActor..".")
         else step("The pickup location is not recorded. Check the available quest marker before traveling.") end
-        step("Complete the listed quest objectives for "..p.name..".")
+        local lead=dungeonKey(p.name)==dungeonKey("Sunken Temple") and outdoorDungeonLead(q.id)
+        step(lead or "Complete the listed quest objectives for "..p.name..".")
     end
     if not q.journeyFailed and not q.journeyUnavailable and (not q.held or q.status=="In log") then
         -- A passive preview, not a ready-to-turn-in claim or a waypoint.
@@ -3681,7 +3693,7 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
-        local coldGoal=sunkenTempleColdGoals[q.id]
+        local coldGoal=sunkenTempleColdGoals[q.id] or outdoorDungeonLead(q.id)
         if coldGoal and (list==nil or type(list)=="table" and next(list)==nil) then
             local locale=safe(GetLocale)
             if locale=="enUS" or locale=="enGB" then return "Quest objective: "..coldGoal end

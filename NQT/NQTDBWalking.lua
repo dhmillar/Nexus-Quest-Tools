@@ -277,7 +277,7 @@ local function q1Origin(D,p,check,measuredOnly)
  local q,source=call(AT.GetWalkingNavigationID); if not finite(q) or q<=0 or source=="waypoint" or source=="guide" then return end
  local closed=call(AT.IsQuestTurnInNavigation,q)==true
  local rows=src[q*2+(closed and 1 or 0)]
- local gretaReturn=not rows and closed and q==8257 and not measuredOnly
+ local gretaReturn=not rows and closed and (q==5157 or q==5159 or q==5165 or q==5242 or q==8257) and not measuredOnly
  if gretaReturn then rows=src[10311] end
  if not rows then return end
  local w,x,y=project(p);if w~=D.world then return end

@@ -4849,7 +4849,7 @@ do
     -- Paired releases predate one or both independently fixture-pinned mappings.
     -- Let them reach the named HUD regression without relaxing this exact census.
     local expectedDelta=0
-    for _,q in ipairs({84551,2952,2947,5306,5305,5307,7668,7487,7581,5103,2198,7650,7651,97182,84330,97179,97185}) do
+    for _,q in ipairs({84551,2952,2947,5306,5305,5307,7668,7487,7581,5103,2198,7650,7651,97182,84330,97179,97185,82083}) do
         local memberships=AT.ForeverDungeonsForQuest(q)
         if memberships then assert(#memberships==1);expectedDelta=expectedDelta+1 end
     end

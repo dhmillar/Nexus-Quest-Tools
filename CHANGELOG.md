@@ -1,6 +1,12 @@
 # Changelog
 
 
+## 1.5.850 - 2026-12-03
+
+- Rank Quest places A Broken Ritual in Sunken Temple without losing its ready outdoor turn-in.
+- Level Guide sends Magecraft and Cenarion Aid to their actual Azshara objectives before the dungeon.
+- Restore four additional Felwood quest returns from the verified Horde Jaedenar approach; A Final Blow uses the native ready pin.
+
 ## 1.5.849 - 2026-12-03
 
 - Add exact Sunken Temple objectives for nine class quests to Level Guide when the game's live objectives have not loaded.
