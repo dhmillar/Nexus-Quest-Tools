@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.893 - 2026-12-03
+
+- Recheck a selected Zones quest pickup before opening its map, so an unavailable offer cannot send you to the wrong chart.
+- Record the exact floor and approach evidence still needed for Frosthowl and The Sunken Temple.
+
 ## 1.5.892 - 2026-12-03
 
 - Restore six verified Tanaris walking approaches to Marvon’s observed reward stand for matching ready quest turn-ins.

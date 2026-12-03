@@ -2617,6 +2617,23 @@ do
         "a disabled cached local offer stranded verified remote held work at first open")
  disabled=false;j:Update()
  assert(j.nextQuest==BANDANAS and not j.previewNextArea:IsShown() and writes==0 and pin==navMarker)
+ button(w.tabs.zones)
+ w.search:SetText("Elwynn");flush()
+ local chosen
+ for _,area in ipairs(w.areas) do if area:IsShown() and area.place and area.place.id=="zone:1429" then chosen=area;break end end
+ assert(chosen,"missing Elwynn zone")
+ button(chosen)
+ local picked
+ for _,q in ipairs(w.quests) do if q:IsShown() and q.record and q.record.id==BANDANAS then picked=q;break end end
+ assert(picked,"missing native Bandanas pickup in Zones")
+ button(picked)
+ assert(w.mapButton:IsShown())
+ openToMap=nil;button(w.mapButton)
+ assert(openToMap==1429,"a still-verified pickup should open Elwynn normally")
+ disabled=true;openToMap=nil
+ button(w.mapButton)
+ assert(not openToMap,"Zones Map opened a session-disabled pickup")
+ assert(writes==0 and pin==navMarker)
  print("PASS local offer disabled before census: first Journey previews only still-verifiable remote held work and restores local priority")
 end
 

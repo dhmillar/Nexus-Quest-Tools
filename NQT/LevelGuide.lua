@@ -2994,6 +2994,20 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
     if not positive(map) then return false end
     return openMap(map)
 end
+function AT.ViewFreshLevelGuideBrowsePickup(result,placeID,pickup,chart)
+    for _,place in ipairs(result.places or {}) do
+        if place.id==placeID then
+            for _,offer in ipairs(place.quests or {}) do
+                if offer.id==pickup and not offer.held and not offer.journeyUnavailable and not offer.journeyFailed
+                    and offer.giver and offer.giver.map==chart and validPoint(offer.giver.x,offer.giver.y) then
+                    AT.ViewLevelGuideJourneyStep(offer,"pick_up",chart)
+                    break
+                end
+            end
+            break
+        end
+    end
+end
 function AT.TrackLevelGuideJourneyStep(q,status,isDungeon)
     local action=AT.GetLevelGuideJourneyTrackState(q,status)
     if action=="active" then return true,"active" end
@@ -4250,6 +4264,8 @@ render=function()
     w.mapButton:SetShown(positive(viewMap) and not (selectedQuest and selectedQuest.journeyFailed))
     w.mapButton.map=viewMap
     w.mapButton.quest=selectedHeld and selectedQuest or nil
+    w.mapButton.pickup=not selectedHeld and selectedQuest and selectedQuest.confirmed
+        and selectedQuest.status=="Pick up" and dest and dest.map==viewMap and selectedQuest.id or nil
     w.mapButton.recipientProof=recipientProof
     if w.nextDungeonMap then
         local target,chart
@@ -4973,6 +4989,14 @@ local function buildWindow()
             if w.browseQuest~=proof or not w:IsShown() or not self:IsShown() or not w:RefreshJourneyEvidence() then return end
             local current=rankedRecipientDetail(w.result,proof)
             if current then AT.ViewLevelGuideJourneyStep(current,"turn_in",proof.recipientChart,true) end
+            render()
+            return
+        end
+        local pickup=self.pickup
+        if pickup then
+            local chart,placeID=self.map,w.renderedPlaceID
+            if not (w:IsShown() and self:IsShown() and w:RefreshJourneyEvidence()) then return end
+            AT.ViewFreshLevelGuideBrowsePickup(w.result,placeID,pickup,chart)
             render()
             return
         end
