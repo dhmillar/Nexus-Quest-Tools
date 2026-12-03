@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.848 - 2026-12-03
+
+- Treat both Scouring the Desert objectives as Silithyst deliveries, not kill targets. Keep the game's progress counters.
+- Level Guide explains the Sunken Temple collection step and the Unloaded Zapper for Zapper Fuel while live objective details load.
+
 ## 1.5.847 - 2026-12-03
 
 - Extend the verified Tanaris coastal crossing to the active Southsea Shakedown Dock Worker objective when the standard search cannot connect. Manual pin behavior is unchanged.

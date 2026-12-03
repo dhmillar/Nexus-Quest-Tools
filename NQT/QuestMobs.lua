@@ -828,6 +828,8 @@ local scriptedCreditSets={
     -- Native monster-shaped action credits, not hostile units: exact 71139
     -- enUS quest-cache objective/credit IDs and explicit player instructions.
     [974]={{380862,10541,"Find the hottest area of Fire Plume Ridge"}},
+    [9419]={{381845,17090,"Return Silithyst"}},
+    [9422]={{381953,18199,"Deliver Silithyst"}},
     [3912]={{477491,271897,"Videre Elixir Used at Gravestone"}},
     [92753]={{465741,253370,"Explosives placed"}},
     [92819]={{474501,266995,"Detonator used"}},

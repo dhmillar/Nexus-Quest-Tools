@@ -1708,6 +1708,7 @@ local sunkenCases={
  {3528,10662,"Obtain the Filled Egg of Hakkar in Sunken Temple"},
  {1446,6212,"Obtain the Head of Jammal'an in Sunken Temple"},
  {4143,11318,"Collect 5 samples of Atal'ai Haze in Sunken Temple"},
+ {4146,11318,"Collect 5 samples of Atal'ai Haze in Sunken Temple and keep the Unloaded Zapper for Larion"},
 }
 for _,c in ipairs(sunkenCases) do
  AT.ToggleLevelGuide();AT.char={}
@@ -1721,7 +1722,8 @@ for _,c in ipairs(sunkenCases) do
  C_QuestLog.ReadyForTurnIn=function(q)return ready and q==ID end
  C_QuestLog.IsFailed=function()return false end
  local d=assert(AT.ForeverLevelGuideQuests[ID])
- assert(d[10][1][2]==item and AT.ForeverDungeonsForQuest(ID)[1]=="Sunken Temple")
+ assert(d[10][ID==4146 and 2 or 1][2]==item and AT.ForeverDungeonsForQuest(ID)[1]=="Sunken Temple")
+ if ID==4146 then assert(d[10][1][2]==11319 and d[10][2][3]==5) end
  held={{questID=ID,title=d[9],level=d[2],isComplete=false,isHeader=false}}
  objectives[ID]=nil;offers={}
  local kept={uiMapID=1446,position={GetXY=function()return .55,.55 end}}

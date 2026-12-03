@@ -7,7 +7,7 @@ function GetLocale()return locale end
 C_QuestLog={GetQuestObjectives=function()return live end,GetTitleForQuestID=function()return "Localized quest" end}
 C_CreatureInfo={GetCreatureName=function()return "Credit entity" end}
 for _,f in ipairs({"LevelGuideData","QuestMobData","QuestMobs","LevelGuide"})do load(f)end
-for _,r in ipairs({{984,385490,277995,"Find a corrupt furbolg camp",1},{97536,476060,269319,"Experimental Refuse discarded",5}}) do
+for _,r in ipairs({{984,385490,277995,"Find a corrupt furbolg camp",1},{97536,476060,269319,"Experimental Refuse discarded",5},{9419,381845,17090,"Return Silithyst",1},{9422,381953,18199,"Deliver Silithyst",1}}) do
  local q,id,credit,label,count=unpack(r)
  AT.QuestMobData.creatures[credit]={label,1,1,"normal",100}
  live=nil
@@ -38,6 +38,8 @@ for _,r in ipairs({{984,385490,277995,"Find a corrupt furbolg camp",1},{97536,47
  assert(not AT.IsScriptedQuestObjective(q,{type="monster"},label))
  locale="enUS"
 end
+assert(not AT.IsScriptedQuestObjective(9419,{type="monster",objectiveID=381953,npcID=18199},"Deliver Silithyst"))
+assert(not AT.IsScriptedQuestObjective(9422,{type="monster",objectiveID=381845,npcID=17090},"Return Silithyst"))
 assert(not AT.IsScriptedQuestObjective(985,{type="monster",npcID=277995},"Find a corrupt furbolg camp"))
 assert(not AT.IsScriptedQuestObjective(97536,{type="monster"},"Some other objective"))
-print("PASS passive Darkshore discovery and Tanaris refuse are not kill objectives; native objective count/progress unchanged")
+print("PASS four passive action credits, including both exact faction Silithyst deliveries; no kill pacing or targeting; native progress unchanged")

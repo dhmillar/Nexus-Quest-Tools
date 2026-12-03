@@ -3631,6 +3631,7 @@ local sunkenTempleColdGoals={
     [3528]="Obtain the Filled Egg of Hakkar in Sunken Temple.", -- #10662
     [1446]="Obtain the Head of Jammal'an in Sunken Temple.", -- #6212
     [4143]="Collect 5 samples of Atal'ai Haze in Sunken Temple.", -- #11318
+    [4146]="Collect 5 samples of Atal'ai Haze in Sunken Temple and keep the Unloaded Zapper for Larion.", -- #11318 and #11319
 }
 
 -- A level-up can make an already-held quest grey, not unheld. Keep progress
