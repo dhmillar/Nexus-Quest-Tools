@@ -1,0 +1,7 @@
+# Hunter ammo proximity and position
+
+Reproduced a cold-start false negative for the bundled Riverglades Fizzix Boomshot pin (NPC 260566). Town Services records that vendor under generic role with exact Ammo category. The old matcher ignored the category unless an earlier merchant visit had populated session-local stock. The new matcher accepts existing bundled Ammo and typed vendor labels at up to 100 yards, while prior verified inventory and complete contradictory observations retain precedence. Generic labels do not assert a particular stack or price. No external vendor stock database was copied.
+
+The prompt follows a visible readable personal nameplate in UIParent space. If the client does not supply this anchor, the prompt falls back above screen center and does not modify the camera or CVars. Live NPC matching for optional mark/ping now recognizes stock GetUnit()/unitToken. Showing a reminder does not open any shop or place a pin. Pinning still requires confirmation and revalidates player position, ammo, and NPC. Disabled and non-Hunter states keep the movement scan off.
+
+Fixture exercises real Town Services catalog and a synthetic client walking from outside range into range with no open merchant, no target, no learned stock; screen anchoring follows a scaled/moving personal nameplate and falls back safely. Existing cooldown/dismiss/range/merchant/combat tests preserved. No live client verification.

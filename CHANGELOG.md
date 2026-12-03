@@ -1,6 +1,10 @@
 # Changelog
 
 
+## 1.5.843 - 2026-12-02
+
+- Warn above the hunter when entering range of a known ammunition seller before the vendor window is opened. The warning follows the readable personal nameplate when available. Pinning is still optional.
+
 ## 1.5.842 - 2026-12-02
 
 - Reuse a surveyed dry crossing on the east side of Un'Goro Crater instead of routing far around the river for eligible Torwa-area approaches.

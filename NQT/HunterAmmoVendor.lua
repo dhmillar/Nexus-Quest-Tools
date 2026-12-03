@@ -1,7 +1,8 @@
 local _, AT = ...
 local frame, prompt, offer, accepted
 local elapsed, seenItem, ignored, stock = 0, nil, {}, {}
-local periodic, nextMerchantScan = 2, nil
+local periodic, nextMerchantScan = 1, nil
+local anchorElapsed, anchorX, anchorY = 0, nil, nil
 local nearbyYards = 100
 local maxMerchants, merchantOrder = 128, {}
 local function plain(v) return not issecretvalue or not issecretvalue(v) end
@@ -72,6 +73,20 @@ local function observeMerchant()
     if not complete and prior then for key in pairs(prior.items) do found[key]=true end end
     stock[id]={items=found,complete=complete}
 end
+local function vendorTitle(r)
+    local v=AT.NQTDB and AT.NQTDB.VerifiedVendorServices and AT.NQTDB.VerifiedVendorServices[r.id]
+    return (clean(r.group).." "..clean(v and v[2])):lower()
+end
+local function namedType(title)
+    local bow=title:find("bowyer",1,true) or title:find("fletching",1,true) or title:find("fletcher",1,true)
+        or title:find("%f[%a]arrows?%f[%A]") or title:find("%f[%a]bows?%f[%A]")
+    local gun=title:find("gunsmith",1,true) or title:find("%f[%a]bullets?%f[%A]")
+        or title:find("%f[%a]guns?%f[%A]")
+    return bow or nil,gun or nil
+end
+local function namedAmmo(title)
+    return title:find("%f[%a]ammo%f[%A]") or title:find("%f[%a]ammunition%f[%A]")
+end
 local function stockMatch(r,ammo)
     local observed=stock[r.id]
     local seeded=AT.HunterAmmoVendorStock and AT.HunterAmmoVendorStock[r.id]
@@ -85,13 +100,11 @@ local function stockMatch(r,ammo)
         if seeded[ammo.kind]==true then return 2 end
         if seeded.complete==true then return end
     end
-    local v=AT.NQTDB and AT.NQTDB.VerifiedVendorServices and AT.NQTDB.VerifiedVendorServices[r.id]
-    local title=(clean(r.group).." "..clean(v and v[2])):lower()
-    local bow=title:find("bowyer",1,true) or title:find("fletching goods",1,true)
-    local gun=title:find("gunsmith",1,true)
+    local title=vendorTitle(r)
+    local bow,gun=namedType(title)
     if ammo.kind=="arrow" and bow or ammo.kind=="bullet" and gun then return 1 end
     if bow or gun then return end -- only a contrary specialization is known
-    if r.role=="ammunition" or title:find("ammunition",1,true) then return 0 end
+    if r.role=="ammunition" or namedAmmo(title) then return 0 end
 end
 local function key(r)
     return table.concat({r.id or 0,r.map,math.floor(r.x*100000+.5),math.floor(r.y*100000+.5)},":")
@@ -143,7 +156,11 @@ local function exactUnit(row)
     check("target")
     local plates=call(C_NamePlate and C_NamePlate.GetNamePlates)
     if type(plates)=="table" then
-        for _,plate in ipairs(plates) do check(plate.namePlateUnitToken) end
+        for _,plate in ipairs(plates) do
+            if plain(plate) and type(plate)=="table" and call(plate.IsForbidden,plate)~=true then
+                check(call(plate.GetUnit,plate) or plate.unitToken or plate.namePlateUnitToken)
+            end
+        end
     end
     if not ambiguous then return found end
 end
@@ -161,6 +178,31 @@ end
 local function hide()
     offer=nil
     if prompt and call(InCombatLockdown)==false then prompt:Hide() end
+end
+-- Position the secure dialog in UIParent space, never on the protected
+-- nameplate itself. When the personal plate is absent, stay above screen center.
+local function position()
+    if not prompt or call(InCombatLockdown)~=false or not UIParent then return end
+    local w,h=call(UIParent.GetWidth,UIParent),call(UIParent.GetHeight,UIParent)
+    if not number(w,1,1e6) or not number(h,1,1e6) then return end
+    local x,y=w/2,h*.62
+    local reader=C_NamePlate and C_NamePlate.GetNamePlateForUnit
+    local plate=call(reader,"player") or call(reader,"nameplateplayer")
+    if plate and call(plate.IsForbidden,plate)~=true and call(plate.IsVisible,plate)==true then
+        local px,top=call(plate.GetCenter,plate),call(plate.GetTop,plate)
+        local ps,us=call(plate.GetEffectiveScale,plate),call(UIParent.GetEffectiveScale,UIParent)
+        if number(ps,.01,100) and number(us,.01,100) and number(px,0,1e6) and number(top,0,1e6) then
+            local hx,hy=px*ps/us,top*ps/us
+            if hx<=w and hy<=h then x,y=hx,hy+12 end
+        end
+    end
+    local half=math.min(167,w/2)
+    x=math.floor(math.max(half,math.min(w-half,x))+.5)
+    y=math.floor(math.max(0,math.min(h-150,y))+.5)
+    if x==anchorX and y==anchorY then return end
+    anchorX,anchorY=x,y
+    prompt:ClearAllPoints()
+    prompt:SetPoint("BOTTOM",UIParent,"BOTTOMLEFT",x,y)
 end
 local function refresh()
     local ammo=lowAmmo()
@@ -195,16 +237,24 @@ local function refresh()
         or "Ammunition vendor; exact stock not verified."
     prompt.body:SetText(("%d %s left\n%s  ·  %d yd\n%s"):format(ammo.count,ammoLabel,
         clean(chosen.row.name),math.floor(chosen.row.distance+.5),stockText))
+    position()
     prompt:Show()
 end
 
 function AT.RefreshHunterAmmoVendor()
     if not frame then return end
-    frame:SetScript("OnUpdate",enabled() and function(_,dt)
+    local active=enabled()
+    frame:SetScript("OnUpdate",active and function(_,dt)
         elapsed=elapsed+dt
         if elapsed>=periodic then elapsed=0;refresh() end
+        if offer then
+            anchorElapsed=anchorElapsed+dt
+            if anchorElapsed>=.1 then anchorElapsed=0;position() end
+        end
     end or nil)
-    elapsed=0
+    if active then call(frame.RegisterEvent,frame,"NAME_PLATE_UNIT_ADDED")
+    else call(frame.UnregisterEvent,frame,"NAME_PLATE_UNIT_ADDED") end
+    elapsed,anchorElapsed=0,0
     refresh()
 end
 function AT.InitHunterAmmoVendor()
@@ -214,7 +264,7 @@ function AT.InitHunterAmmoVendor()
     -- an insecure Show/Hide or stale protected attributes in combat.
     prompt=CreateFrame("Frame",nil,UIParent,"BackdropTemplate,SecureHandlerStateTemplate")
     prompt:SetSize(334,150)
-    prompt:SetPoint("CENTER",UIParent,"CENTER",0,-160)
+    prompt:SetPoint("BOTTOM",UIParent,"CENTER",0,80)
     prompt:SetFrameStrata("DIALOG")
     prompt:SetClampedToScreen(true)
     prompt:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=13})
@@ -283,10 +333,22 @@ function AT.InitHunterAmmoVendor()
         hide()
     end)
     for _, event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED",
-        "BAG_UPDATE_DELAYED","PLAYER_EQUIPMENT_CHANGED","MERCHANT_SHOW","MERCHANT_UPDATE","MERCHANT_CLOSED"}) do
+        "BAG_UPDATE_DELAYED","PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","MERCHANT_SHOW","MERCHANT_UPDATE","MERCHANT_CLOSED"}) do
         call(frame.RegisterEvent,frame,event)
     end
-    frame:SetScript("OnEvent",function(_,event)
+    frame:SetScript("OnEvent",function(_,event,unit)
+        if event=="UNIT_INVENTORY_CHANGED" and unit~="player" then return end
+        if event=="NAME_PLATE_UNIT_ADDED" then
+            if offer then position() end
+            local id=creature(unit)
+            local v=id and AT.NQTDB and AT.NQTDB.VerifiedVendorServices and AT.NQTDB.VerifiedVendorServices[id]
+            local title=clean(v and v[2]):lower()
+            local bow,gun=namedType(title)
+            if namedAmmo(title) or bow or gun then
+                if elapsed>=.3 and lowAmmo() then elapsed=0;refresh() end
+            end
+            return
+        end
         if event=="MERCHANT_SHOW" or event=="MERCHANT_UPDATE" then
             local now=call(GetTime)
             if event=="MERCHANT_SHOW" or not nextMerchantScan or not now or now>=nextMerchantScan then

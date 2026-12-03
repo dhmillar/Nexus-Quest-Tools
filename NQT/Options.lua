@@ -610,7 +610,7 @@ local function buildPanel()
     ammoThreshold("hunterAmmoAlertThreshold",-193,200,"Show the low-ammo icon at this count or lower. Use 0 for empty only.",refreshAmmo)
     sizeSlider("hunterAmmoAlertScale","Icon size",-193,50,200,1,100,"%","Resize the low-ammo icon and count.",refreshAmmo,300,220,hunter)
     option(hunter,"hunterAmmoVendorEnabled","Nearby Ammo Vendor Alert",-251,
-        "When low on ammo, ask before pinning a nearby ammo vendor. Never buys ammunition or opens a shop automatically.")
+        "Warn above your character when you are low on ammo and within 100 yards of a known ammo vendor, without opening the shop. Pinning still requires a click.")
     ammoThreshold("hunterAmmoVendorThreshold",-288,400,"Ask about nearby ammo vendors at this count or lower. Use 0 for empty only.",refreshAmmoVendors)
 
 
