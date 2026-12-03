@@ -9,7 +9,7 @@ local scopeQuest, scopeTurnIn, scopeGuide, scopeWaypoint, positionLost, routeSta
 local meter, metadata, travelDetail, measure, mapRoute
 local distanceSource, selectionSource, drawFailure
 local lastWalkAt,lastWalkMap
-local painted,trimSegment,trimFraction,taskArrivalAt
+local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
 
 local function ordinary(value)
     return not issecretvalue or not issecretvalue(value)
@@ -461,12 +461,13 @@ local function walk(d, scale, xLimit, yLimit)
         trimSegment,trimFraction=nil,nil
     end
     if currentProjectionMap~=d.origin.map then
-        currentProjectionMap,projected,measure=d.origin.map,{},nil
+        currentProjectionMap,projected,measure,projectionWaitAt=d.origin.map,{},nil,nil
     end
     local count = #d.path.waypoints
     if count < 2 then return 0 end
     local candidate, fraction, best, cursorFraction, cursorOffsetSquared
-    local function scan(first,last)
+    local nearbyIncomplete
+    local function scan(first,last,checkLocal)
         for i=first,last do
             local ax, ay = offset(d, i)
             local bx, by = offset(d, i+1)
@@ -480,13 +481,16 @@ local function walk(d, scale, xLimit, yLimit)
                 if not best or d2 < best - .001 or (math.abs(d2-best)<=.001 and math.abs(i-cursor)<math.abs(candidate-cursor)) then
                     candidate, fraction, best = i, t, d2
                 end
+            elseif checkLocal and d.failedProjection
+                and (d.failedProjection[i] or d.failedProjection[i+1]) then
+                nearbyIncomplete=true
             end
         end
     end
     -- Start with the local route to avoid skipping corners at an
     -- intersection. Only widen the search after losing that section.
     local begin,finish=math.max(1,cursor-6),math.min(cursor+7,count-1)
-    scan(begin,finish)
+    scan(begin,finish,true)
     local limitSquared=offPathYards^2+.000001 -- coordinate rounding at exactly 50 yd
     if not best or best>limitSquared then
         scan(math.max(1,cursor-32),begin-1)
@@ -502,10 +506,21 @@ local function walk(d, scale, xLimit, yLimit)
         candidate,fraction,best=cursor,cursorFraction,cursorOffsetSquared
     end
     if best > limitSquared then
+        -- An adjacent chart can transiently fail to project its vertices.
+        -- A distant visible segment cannot prove deviation while a local
+        -- edge is unreadable; allow one bounded recovery without painting it.
+        local now=call(GetTime)
+        if nearbyIncomplete and finite(now) then
+            projectionWaitAt=projectionWaitAt or now
+            if now>=projectionWaitAt and now-projectionWaitAt<1.25 then return nil,"projection" end
+        else
+            projectionWaitAt=nil
+        end
         if AT.ReplanQuestWalking then AT.ReplanQuestWalking(d.path)
         elseif AT.CancelQuestWalking then AT.CancelQuestWalking() end
         return
     end
+    projectionWaitAt=nil
     if AT.NoteQuestWalkingProgress then AT.NoteQuestWalkingProgress(d.path,d.origin,math.sqrt(best),candidate) end
     cursor = candidate
     local remain
@@ -929,7 +944,12 @@ local function draw()
         painted=nil
         hide(); return
     end
-    local count=walk(d,minimapScale,xLimit,yLimit)
+    local count,routeWait=walk(d,minimapScale,xLimit,yLimit)
+    if routeWait=="projection" then
+        painted=nil
+        routeStatus=steadyStatus(routeWait,d.origin.map)
+        hide();return
+    end
     if count==0 then
         painted,currentPath=nil,nil
         routeStatus=steadyStatus(d.caveStaging and "replan" or "arrival",d.origin.map)
@@ -1049,7 +1069,7 @@ stopRoute=function()
     if AT.ReleaseBundledWalkingCaches then AT.ReleaseBundledWalkingCaches() end
     currentPath,cursor,projected,currentProjectionMap=nil,nil,nil,nil
     arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost=nil,nil,nil,nil,nil,nil
-    painted,trimSegment,trimFraction,taskArrivalAt=nil,nil,nil,nil
+    painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt=nil,nil,nil,nil,nil
     lastWalkAt,lastWalkMap,metadata,travelDetail,measure,mapRoute=nil,nil,nil,nil,nil,nil
     statusQuest,selectionSource,distanceSource,drawFailure=nil,nil,nil,nil
     routeStatus="disabled"

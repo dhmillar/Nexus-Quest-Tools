@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.857 - 2026-12-03
+
+- Avoid discarding a verified walking route when nearby coordinates across a map boundary go briefly unreadable. Replan normally for real deviations or a persistent gap.
+- Document measured standalone route coverage and known open gaps. No changes to walkable terrain or pin rules.
+
 ## 1.5.856 - 2026-12-03
 
 - Restore six missing Rank Quest mob choices for the Barrens Call of Fire and Components for the Enchanted Gold Bloodrobe.

@@ -1,0 +1,51 @@
+# Standalone routing and quest coverage: December 3 checkpoint
+
+Client evidence: WoW Forever 1.60.1.71139. Testing uses the packaged NQT
+controllers and renderer harnesses, not a live playthrough. Open Map is
+the integration under test. Neither MapWise nor Shortest Path Forever is
+required.
+
+## Coverage metrics and what they mean
+
+| Replay set | Verified result | Open work |
+| --- | --- | --- |
+| Native pin sweep, 142 controlled directions | 94 routed, 36 unreachable, 10 blocked by guards, 2 hit visit limits | Reconcile real failed starts/endpoints with terrain witnesses; do not count either a refusal or a disconnected chart as coverage |
+| Four disputed pin pairs | 16 directions/faction combinations unreachable in runtime; independent coarse search could not connect any | Find portal/floor or dry connector proof, then retest both displays, both directions and both factions |
+| Felwood to Winterspring positive control | 29.635-yard signed gateway, rendered on both maps both ways | Other pin in the same zone pair is still unreachable; do not broaden the exception |
+| Tirisfal to Silverpine Alliance detour | 8,819.701 yards matches independent guarded A* for that exact pair | Check new pairs separately. Removing the hostile areas for diagnosis changed the length to 2,129.293 yards, so that apparent shortcut is not legal |
+| Hinterlands altitude investigation | 440 controlled runtime samples, 92 routed, 24 offmesh, 324 provider unavailable | Zero offmesh-to-routed transitions when varying tested Z at the same XY. Needs a positive exact-atlas reproduction before changing failure cooldown |
+| Tanaris map-open and Open Map | Existing no-route, invisible canvas and protected interior checks still pass | Reproduce Dennis's in-game LUA error or get its exact stack before claiming fixed; no fallback route is warranted |
+
+The first two replay sets overlap and must not be added together. The 142
+cases are not a zone-wide denominator. No universal routing or FPS claim.
+
+## Next route gates
+
+1. Reproduce an exact native endpoint/quest, map ID, terrain level, build,
+   mode and faction with recorded departure, target and failure. Compare
+   stock and Open Map surfaces without replacing a manual pin.
+2. If graph connectivity is the problem, pair the suspected connector
+   with independent same-build dry standing heights, reciprocal legal
+   neighboring cells and obstacle/faction guards. For the remaining
+   Feralas cases the existing 2.803-yard layer discrepancy is unresolved.
+3. If point projection or lifecycle fails with a legal, connected route,
+   add focused replays of both surfaces, including the no-route, interior
+   and coordinate-readiness cases. Guard against stale geometry and
+   overwriting a player's pin. Record whether any perf improvement is
+   measured in-game or only in harness calls.
+4. Re-run the relevant exact-pin census and a full packaged QA gate.
+   Maintain separate counts for quest objectives, turn-ins and native
+   pins. Evidence gaps stay open rather than being labelled fixed by
+   adding an NPC portrait, broad map whitelist or direct line.
+
+## Quest and Guide gates
+
+Current work targets exact missing NPC macro/portrait choices and missing
+guide directions that are recoverable from same-build quest objectives
+and exact actor item associations. Separate these from drop probability,
+which is not implied by a native item association. Verify the two English
+locales where applicable; retain authoritative live progress, quest-line
+faction identity, class/level/prerequisite gating and no pin side effects
+for a cold text hint. Cold guides cannot create a waypoint without their
+own endpoint evidence. For each promotion use a failing base UI fixture
+and inspect the actual clickable result, including overflow choices.
