@@ -4,6 +4,8 @@ local no=function()end
 local frames,timers={},{}
 local F={}
 F.__index=F
+F.SetSize=no
+function F:SetShown(v) self.shown=v end
 function F:SetScript(k,v) self.scripts[k]=v end
 function F:HookScript(k,v) self.scripts[k]=v end
 function F:RegisterEvent() end
@@ -28,6 +30,7 @@ local function drain()
 end
 Enum={UIMapType={Zone=3,Continent=2}}
 WorldMapFrame={IsShown=function()return true end,GetMapID=function()return 20 end,HookScript=no,OnMapChanged=no}
+function WorldMapFrame:EnumeratePinsByTemplate() return function() end end
 C_Map={GetMapChildrenInfo=function() return {{mapID=21}} end,GetMapInfo=function()return {mapType=3} end}
 local offered,held,ready,watched=7650,true,false,false
 local native,sets,watches,clear,glides,refresh=0,0,0,0,0,0
@@ -59,6 +62,7 @@ local S={
  GetPinSet=function(k)return pools[k] end,
  AddPin=function(set,u,v,_,data)
   local p=reuse or CreateFrame()
+  p.Icon,p.Highlight=p.Icon or p:CreateTexture(),p.Highlight or p:CreateTexture()
   p.u,p.v,p.data,p.OnClick=u,v,data,nil
   set.pins[#set.pins+1]=p
   return p
@@ -96,7 +100,7 @@ OpenMap=ns
    end)
   end
  end
-assert(OpenMapAPI.major==1 and OpenMapAPI.version==5)
+assert(OpenMapAPI.major==1 and (OpenMapAPI.version==5 or OpenMapAPI.version==6))
 local reader=frames[1]
 addon:SetupQuests(WorldMapFrame)
 local AT={db={enabled=true,questHUDEnabled=false,autoFocus=true},char={},RefreshQuestRoute=function() refresh=refresh+1 end}
@@ -132,5 +136,13 @@ assert(AT.GetQuestNavigationID()~=7652,"unknown/unheld quest must not be focused
 held=true;AT.db.enabled=false
 p:OnClick();drain()
 assert(AT.GetQuestNavigationID()~=7652 and watches==0 and clear==0)
+AT.db.enabled=true
+local knownAPI=OpenMapAPI.version
+OpenMapAPI.version=7
+offered,watched,held,reuse=7654,false,true,nil
+draw()
+assert(S.GetPinSet("quests").pins[1]):OnClick();drain()
+assert(AT.GetQuestNavigationID()~=7654 and watches==0 and clear==0,"untested API major/minor cannot attach a new click hook")
+OpenMapAPI.version=knownAPI
 print("PASS OpenMap pin drawing/click callback: held manual GPS, ownership and compatibility preserved")
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.867 - 2026-12-03
+
+- Restore NQT route focus when clicking a held quest on the OpenMap 0.8.16 world map. Keep OpenMap's click behavior and existing Blizzard watch state.
+
 ## 1.5.866 - 2026-12-03
 
 - Restore Dalaran Brewmaster and Dalaran Miner as selectable Gathering Materials targets for Dalaran Mana Gems.

@@ -441,7 +441,7 @@ local function worldMapPinID(pin)
     if invoke(pin,"GetMap")~=WorldMapFrame and readFrame(pin,"owningMap")~=WorldMapFrame then return end
     return invoke(pin,"GetQuestID") or readFrame(pin,"questID")
 end
--- OpenMap 0.8.15 builds its own quest pin pool independently of Blizzard.
+-- OpenMap 0.8.15 and 0.8.16 build its own quest pin pool independently of Blizzard.
 -- Observe its accepted click only, never the pointer release (drag, pin
 -- placement and cancel share that path), and never replace its handler.
 local openMapClickHooks=setmetatable({}, {__mode="k"})
@@ -451,7 +451,8 @@ local function scanOpenMapQuestPins()
     if not (hooksecurefunc and AT.FocusQuestFromOpenMap and C_Timer and C_Timer.After
         and invoke(WorldMapFrame,"IsShown")==true) then return end
     local api,addon=OpenMapAPI,OpenMap
-    if readFrame(api,"major")~=1 or readFrame(api,"version")~=5 then return end
+    local version=readFrame(api,"version")
+    if readFrame(api,"major")~=1 or (version~=5 and version~=6) then return end
     if invoke(api,"IsStitched")~=true and (not AT.IsOpenMapPadSurfaceActive or AT.IsOpenMapPadSurfaceActive()~=true) then return end
     local pool=readFrame(addon,"MapStitch")
     local find=readFrame(pool,"GetPinSet")
