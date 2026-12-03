@@ -1466,6 +1466,12 @@ local function onNativePinStartEndcap(x,y,anchor,vertex)
     -- Only floating-point tolerance for map-to-world conversion.
     return (sx-q*dx)^2+(sy-q*dy)^2<.001^2
 end
+-- Two already published dry Dustwallow contours have sub-cell endcaps.
+-- Identify exact surveyed anchor pairs; do not enable other rows in the zone.
+local dustwallowEndcaps={
+    [-2845.7711442786072]={-3594.0298507462689,-2821.890547263682,-3649.7512437810951},
+    [-2925.373134328358]={-3594.0298507462689,-2829.8507462686571,-3673.6318407960198},
+}
 local function nativePinWitness(D,from,to,build)
     if not D or not from or not to or from.map~=to.map then return end
     local all=AT.NQTDB and AT.NQTDB.MapPinNativeShortcuts
@@ -1486,7 +1492,9 @@ local function nativePinWitness(D,from,to,build)
         local ab=(x-a[1])^2+(y-a[2])^2<.02^2 and (X-b[1])^2+(Y-b[2])^2<.02^2
         local ba=(x-b[1])^2+(y-b[2])^2<.02^2 and (X-a[1])^2+(Y-a[2])^2<.02^2
         if ab or ba then return chart,e,ba end
-        if e.liveEndcapAdmission==true then
+        local signed=from.map==1445 and w==1 and build=="71139" and dustwallowEndcaps[a[1]]
+        local exactEndcap=signed and a[2]==signed[1] and b[1]==signed[2] and b[2]==signed[3]
+        if e.liveEndcapAdmission==true or exactEndcap then
             local p=e[3]
             if type(p)=="table" then
               if (X-b[1])^2+(Y-b[2])^2<.02^2 and onNativePinStartEndcap(x,y,a,p[1]) then

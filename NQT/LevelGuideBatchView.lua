@@ -1375,7 +1375,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function w:HasJourneyCapacityOpened()
         local r,Q=self.result,C_QuestLog
         if not r or not Q or not r.pickupCapacity or not logCount(r.listedQuestCount)
-            or r.listedQuestCount==0 or type(r.listedQuestIDs)~="table" then return false end
+            or type(r.listedQuestIDs)~="table" then return false end
+        if r.pickupCapacity=="unknown" then
+            -- The native ceiling can arrive without any quest leaving the
+            -- log. Keep cached listed/pending occupancy in the bound; only
+            -- a conservative positive slot count permits a fresh census.
+            local free=questlogSlots(Q,r)
+            if free and free>0 then return true end
+        end
+        if r.listedQuestCount==0 then return false end
         local entries,n=read(Q.GetNumQuestLogEntries)
         if not logCount(entries) and not logCount(n) then entries,n=read(_G.GetNumQuestLogEntries) end
         if not logCount(entries) or (n~=nil and not logCount(n))

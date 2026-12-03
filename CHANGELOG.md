@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.878 - 2026-12-03
+
+- Keep both verified Dustwallow shortcuts when restarting partway along their first signed segment.
+- Resume the Journey recommendation when the game confirms there is room in the quest log, without waiting for another quest to leave.
+
 ## 1.5.877 - 2026-12-03
 
 - Restore cross-zone map-pin routing when the game reports the exact destination chart but temporarily hides the coordinates. Both maps use the recovered path if it passes the existing terrain checks.

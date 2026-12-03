@@ -320,3 +320,56 @@ if not before then
  print(stockEndcap and "PASS stock: 24 witnessed in-segment starts use old loop"
     or "PASS candidate: 24 witnessed in-segment starts use same signed contour and trim, lateral/floor/pin controls unchanged")
 end
+
+-- The other two surveyed shortcuts already prove the full endcap on
+-- both sides. Reuse only positions exactly along those first spans.
+if not before then
+ local hits=0
+ for i=2,3 do
+  local record=key[1][1445].rows[i]
+  for _,faction in ipairs({"Alliance","Horde"}) do
+   for direct=1,2 do
+    local r={unpack(cases[i][direct])}
+    local _,exact=run(r,"outdoors",faction)
+    assert(exact)
+    local a=record[direct]
+    local v=record[3][direct==1 and 1 or #record[3]]
+    local dx,dy=v[1]-a[1],v[2]-a[2]
+    assert(math.abs(dx)<25/24 and math.abs(dy)<25/24,"must remain within original surveyed fine cell")
+    local length=(dx*dx+dy*dy)^.5
+    r[3],r[4]=a[1]+.5*dx,a[2]+.5*dy
+    local st,path,mi,wm,work=run(r,"outdoors",faction)
+    assert(st=="routed" and path and path.yards==exact.yards and mi>5 and wm>5 and work<=2,
+     "signed Dustwallow midcell arrival still takes the long loop: "..i.."/"..faction.."/"..direct)
+    assert(math.abs(path.yards-cases[i][4])<.001 and AT.snapshot.segment==1 and math.abs(AT.snapshot.fraction-.5)<.00001)
+    assert(#path.waypoints==#exact.waypoints)
+    for j,p in ipairs(path.waypoints)do
+     local q=exact.waypoints[j]
+     assert(p.map==q.map and p.x==q.x and p.y==q.y and path.cumulativeYards[j]==exact.cumulativeYards[j])
+    end
+    local off={unpack(r)}
+    off[3],off[4]=r[3]-.05*dy/length,r[4]+.05*dx/length
+    sameWithAndWithout(off,"outdoors",faction,key)
+    local shifted={unpack(r)};shifted[8]=shifted[8]+.1
+    sameWithAndWithout(shifted,"outdoors",faction,key)
+    local high={unpack(r)};high[5]=high[5]+12
+    sameWithAndWithout(high,"outdoors",faction,key)
+    clientBuild="71037";sameWithAndWithout(r,"outdoors",faction,key);clientBuild="71139"
+    sameWithAndWithout(r,"indoors",faction,key)
+    exposeWaypoint=false;sameWithAndWithout(r,"outdoors",faction,key);exposeWaypoint=true
+    local old=AT.NQTDB.FactionSettlementHazards
+    local all,list={},{}
+    for k,v in pairs(old)do all[k]=v end
+    for k,v in ipairs(old[1])do list[k]=v end
+    local X,Y=unpack(cases[i][5])
+    list[#list+1]={faction=="Alliance" and 2 or 1,X-.25,Y-.25,X+.25,Y+.25}
+    all[1]=list;AT.NQTDB.FactionSettlementHazards=all
+    sameWithAndWithout(r,"outdoors",faction,key)
+    AT.NQTDB.FactionSettlementHazards=old
+    hits=hits+1
+   end
+  end
+ end
+ assert(hits==8)
+ print("PASS eight midcell Dustwallow starts avoid loops with pin, floor, build and hazard controls intact")
+end

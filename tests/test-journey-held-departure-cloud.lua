@@ -437,6 +437,19 @@ cap=1;log={{isHeader=true},heldRow(auto,"Skulk Rock Clean-up",48,false)};event("
 assert(row(offer).info.status=="waiting_for_space","one real log row fills a one-slot log; headings cannot")
 cap=nil;event("QUEST_LOG_UPDATE")
 assert(row(offer).info.status=="capacity_unknown" and not row(offer).track:IsShown())
+do
+ local stale=w.result
+ local function reopen() button(w.tabs.zones);button(w.batchTab) end
+ reopen()
+ assert(w.result==stale and row(offer).info.status=="capacity_unknown")
+ cap=1;reopen()
+ assert(w.result==stale,"a full log must not become available")
+ cap=25;reopen()
+ assert(w.result~=stale and row(offer).info.status=="pick_up",
+  "Journey stayed empty after native capacity became readable, with no departure or quest update")
+ local refreshed=w.result;reopen()
+ assert(w.result==refreshed and waypointWrites==0 and acceptCalls==0)
+end
 cap=25;log={heldRow(offer,"Locating the Lost City",40,false)};activeOffer=false
 event("QUEST_ACCEPTED",offer);assert(row(offer).info.status=="objectives")
 log[1].isComplete=1;event("QUEST_LOG_UPDATE");assert(row(offer).info.status=="turn_in")
