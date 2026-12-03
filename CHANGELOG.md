@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.870 - 2026-12-03
+
+- Restore a verified Tanaris approach to Tran'rek for Super Sticky, usable by both factions when ready for turn-in.
+- Clarify the northern Un'Goro tar pits collection and Gadgetzan turn-in in the Level Guide.
+
 ## 1.5.869 - 2026-12-03
 
 - Restore six exact Green Hills of Stranglethorn return routes to Barnil Stonepot for Chapters I, II and IV. Available to both factions when ready for turn-in.
