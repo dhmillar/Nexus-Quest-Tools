@@ -460,6 +460,37 @@ end)()
  C_QuestLog.GetLogIndexForQuestID=function(q)if q==A and #held>0 then return 1 end end
  C_QuestLog.IsQuestDisabledForSession=function()return false end
  objectives[A]={{text="Southsea Pirates slain: 0/10",type="monster",numFulfilled=0,numRequired=10,finished=false}}
+ do
+  local keepOffers=offers
+  offers={}
+  AT.ToggleLevelGuide();bind();flush()
+  assert(not f.nextQuest,"fixture expects no old next action")
+  click(w.tabs.zones)
+  local prior=w.result
+  held={row(A)};held[1].isComplete=false
+  local old=C_QuestLog.IsOnQuest
+  C_QuestLog.IsOnQuest=function()return nil end
+  click(w.batchTab);assert(w.result==prior and not f.nextQuest,"unknown hold cannot unlock a quest")
+  C_QuestLog.IsOnQuest=old
+  local disabled,completed=C_QuestLog.IsQuestDisabledForSession,C_QuestLog.IsQuestFlaggedCompleted
+  C_QuestLog.IsQuestDisabledForSession=function(q)return q==A end
+  click(w.tabs.zones);click(w.batchTab);assert(w.result==prior and not f.nextQuest,"disabled hold cannot unlock a quest")
+  C_QuestLog.IsQuestDisabledForSession=disabled
+  C_QuestLog.IsQuestFlaggedCompleted=function(q)return q==A or completed(q) end
+  click(w.tabs.zones);click(w.batchTab);assert(w.result==prior and not f.nextQuest,"completed hold cannot unlock a quest")
+  C_QuestLog.IsQuestFlaggedCompleted=completed
+  held[1].isHidden=true
+  click(w.tabs.zones);click(w.batchTab);assert(w.result==prior and not f.nextQuest,"hidden hold cannot unlock a quest")
+  held[1].isHidden=false
+  click(w.tabs.zones);click(w.batchTab)
+  assert(w.result~=prior and f.nextQuest==A and f.nextStatus=="objectives",
+   "Journey missed newly held local work before QUEST_ACCEPTED when no pickup had been displayed")
+  local fresh=w.result
+  click(w.tabs.zones);click(w.batchTab);assert(w.result==fresh)
+  assert(pin==livePin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+  AT.ToggleLevelGuide();AT.char={}
+  guid="Player-123-79AB";held={};offers=keepOffers
+ end
  AT.ToggleLevelGuide();bind();flush()
  assert(f.nextQuest==A and f.nextStatus=="pick_up")
  local function reopen()

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.884 - 2026-12-03
+
+- Refresh an empty Journey when WoW already confirms a newly accepted local quest, before the deferred acceptance event.
+- Document the still-disconnected Felwood/Winterspring pin pair and the missing evidence needed to verify a connection.
+
 ## 1.5.883 - 2026-12-03
 
 - Show target-only portraits for Cook Torka and Pyall Silentstride on their exact Cooking training objectives.

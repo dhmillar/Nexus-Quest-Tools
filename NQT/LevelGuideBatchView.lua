@@ -1489,6 +1489,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         return false
     end
+    function w:HasJourneyNewHeldEvidence()
+        local Q,r=C_QuestLog,self.result
+        if not Q or not r or frame.nextRecord or not owner or characterKey()~=owner
+            or not id(r.currentMap) or not logCount(r.listedQuestCount) or type(r.listedQuestIDs)~="table" then return false end
+        local entries,count=read(Q.GetNumQuestLogEntries)
+        if not logCount(entries) or not logCount(count) or count<=r.listedQuestCount or count>entries then return false end
+        -- With no displayed action, a newly listed exact local hold can
+        -- appear before the acceptance event. Reuse the normal census; the
+        -- visible index alone never establishes objective or eligibility.
+        for i=1,entries do
+            local row=read(Q.GetInfo,i)
+            local q=type(row)=="table" and row.questID
+            if id(q) and not r.listedQuestIDs[q] and exactVisibleNativeHold(Q,q)
+                and read(Q.GetLogIndexForQuestID,q)==i and read(Q.IsQuestDisabledForSession,q)==false
+                and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.GetQuestUiMapID,q)==r.currentMap then return true end
+        end
+        return false
+    end
     function w:HasJourneyDisplayedPhaseChanged()
         local quest,Q=frame.nextRecord,C_QuestLog
         -- Reconcile can already read some new phases; the visible

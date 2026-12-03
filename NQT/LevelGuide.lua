@@ -4737,6 +4737,7 @@ local function buildWindow()
                 if (refreshQueued and refreshQueued.full
                     or w:HasGuideLevelChanged() or w:HasJourneyLocationChanged()
                     or w.HasJourneyDisplayedPhaseChanged and w:HasJourneyDisplayedPhaseChanged()
+                    or w.HasJourneyNewHeldEvidence and w:HasJourneyNewHeldEvidence()
                     or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened())
                     and not w:RefreshJourneyEvidence() then return end
                 rememberCurrentBrowseTab()
