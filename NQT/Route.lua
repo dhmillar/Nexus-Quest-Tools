@@ -299,9 +299,13 @@ local function projectedPoint(d, i)
         local world,pos=call(m.GetWorldPosFromMapPos,pt.map,CreateVector2D(x,y))
         if finite(world) and ordinary(pos) and pos then
             local dstMap,dst=call(m.GetMapPosFromWorldPos,world,pos,map)
+            x,y=nil,nil
             if finite(dstMap) and dstMap==map and ordinary(dst) and dst then
                 x,y=call(dst.GetXY,dst)
-            else
+            end
+            -- The native inverse can identify the zone before its vector
+            -- becomes readable. Recover only with the guarded chart proof.
+            if not finite(x) or not finite(y) then
                 x,y=AT.ProjectRouteZoneBoundary(world,pos,map,projected)
             end
         else

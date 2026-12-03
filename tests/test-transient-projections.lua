@@ -187,3 +187,41 @@ assert(lines(combatCanvas)==2 and lines(canvas)==0 and lines(Minimap)==2,"return
 own=false;stitched=false;tick()
 assert(lines(combatCanvas)==0 and lines(canvas)==2 and lines(Minimap)==2,"leaving combat canvas restores stock world route")
 print("PASS OpenMap combat canvas transient, forbidden, projection-lost, recovery and stock return; independent minimap")
+
+-- A verified neighboring-zone vertex can get an expected chart ID from
+-- the native inverse even while the returned vector is not readable.
+-- Keep existing vetted chart-boundary recovery available in that shape.
+OpenMapAPI,OpenMap=nil,nil
+C_Map.GetMapInfo=function(id) return {mapType=3,parentMapID=1} end
+C_Map.GetWorldPosFromMapPos=function(id,v)
+ local a,b=v:GetXY(); return 1,vec((a+(id==21 and 1 or 0))*1000,b*1000)
+end
+local inverse
+C_Map.GetMapPosFromWorldPos=function(world,v,id)
+ local a,b=v:GetXY()
+ if a<=1000 then return id,vec(a/1000,b/1000) end
+ if inverse=="throw" then return id,{GetXY=function() error("switching charts") end} end
+ if inverse=="secret" then return id,vec(secret,.5) end
+ if inverse=="nan" then return id,vec(0/0,.5) end
+ if inverse=="infinite" then return id,vec(math.huge,.5) end
+ return id,vec(nil,nil)
+end
+x=.98
+local function newSeam(yards)
+ path={waypoints={{map=20,x=.98,y=.5},{map=21,x=yards/1000,y=.5}},yards=yards+20}
+end
+for _,v in ipairs({"nil","throw","secret","nan","infinite"}) do
+ inverse=v; newSeam(60)
+ if os.getenv("NQT_SEAM_CHECK")~="minimap" then
+  AT.RenderWorldQuestRoute("routed",981,{quest=981,path=path,segment=1,fraction=0})
+  local count,edge=lines(canvas)
+  assert(count==1 and close(edge,100),"existing verified seam reaches the world map edge: "..v)
+ end
+ if os.getenv("NQT_SEAM_CHECK")~="world" then
+  now=now+.3;AT.RefreshQuestRoute()
+  assert(lines(Minimap)==1,"existing verified seam remains drawn on the minimap: "..v)
+ end
+end
+newSeam(700);now=now+.3;AT.RefreshQuestRoute()
+assert(lines(canvas)==0 and lines(Minimap)==0,"unreadable native vectors cannot expand the chart safety envelope")
+print("PASS unreadable native inverse vectors preserve a verified seam in both renderers without expanding the chart boundary")

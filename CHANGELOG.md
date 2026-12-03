@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.841 - 2026-12-02
+
+- Preserve verified cross-zone routes when the client supplies a map ID but no usable projection.
+- Clear only the Level Guide route for a confirmed pickup when the client explicitly disables that quest.
+
 ## 1.5.840 - 2026-12-02
 
 - Restore the player XP percentage when WoW finishes switching or rebuilding its XP bar after a quest turn-in. No reload or polling required.

@@ -138,12 +138,16 @@ local function project(src,x,y,dst,allowSibling,chart)
     local world, vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
     if not finite(world) or not clean(vec) or not vec then return end
     local id,dstVec=call(C_Map.GetMapPosFromWorldPos,world,vec,dst)
-    if not finite(id) or id~=dst or not clean(dstVec) or not dstVec then
+    local a,b
+    if finite(id) and id==dst and clean(dstVec) and dstVec then
+        a,b=call(dstVec.GetXY,dstVec)
+    end
+    if not (finite(a) and finite(b)) then
+        -- A readable chart ID alone is not a usable projection. Reuse the
+        -- boundary proof only for already-verified outdoor walk vertices.
         if chart and dstKind==3 and AT.ProjectRouteZoneBoundary then return AT.ProjectRouteZoneBoundary(world,vec,dst,chart) end
         return
     end
-    local a,b=call(dstVec.GetXY,dstVec)
-    if not (finite(a) and finite(b)) then return end
     if parentVertex then
         -- The native inverse can return a chart that doesn't describe the
         -- requested world at this point. Check its round trip before use.

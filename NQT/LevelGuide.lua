@@ -5410,20 +5410,15 @@ local function buildWindow()
         if tracking and not settingWaypoint then
             if (event=="QUEST_ACCEPTED" and acceptedID==tracking.id)
                 or (event=="QUEST_TURNED_IN" and qid==tracking.id) then stopGiver(true)
-            elseif not tracking.journey and not tracking.native and not tracking.pickup
-                and event=="QUEST_LOG_UPDATE" and type(tracking.owner)=="string"
-                and tracking.owner==safe(UnitGUID,"player") and nativePickupWasAccepted(tracking.id) then
-                -- A missing accept event must not keep an owned internal
-                -- Browse pickup route pointing back to the old giver.
-                stopGiver(false)
-            elseif tracking.journey and not tracking.native and type(tracking.journeyOwner)=="string"
-                and tracking.journeyOwner==safe(UnitGUID,"player")
+            elseif not tracking.native and not tracking.pickup and type(tracking.owner)=="string"
+                and tracking.owner==safe(UnitGUID,"player")
                 and (event=="QUEST_LOG_UPDATE" or event=="QUEST_POI_UPDATE" or event=="QUEST_QUERY_COMPLETE"
                     or event=="PLAYER_ENTERING_WORLD")
                 and (safe(Q and Q.IsQuestDisabledForSession,tracking.id)==true
                     or event=="QUEST_LOG_UPDATE" and nativePickupWasAccepted(tracking.id)) then
-                -- The live client acquired or invalidated this exact pickup.
-                -- Neither closing Guide nor a foreign pin should keep it alive.
+                -- Both Browse and Journey can own an internal pickup. Retire
+                -- that exact route when the client withdraws it; never clear
+                -- a native/user waypoint or infer withdrawal from absent POIs.
                 stopGiver(false)
             elseif event=="USER_WAYPOINT_UPDATED" and tracking.native and not sameWaypoint(tracking) then stopGiver(false)
             elseif event=="SUPER_TRACKING_CHANGED" and not tracking.native then
