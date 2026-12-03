@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.858 - 2026-12-03
+
+- Restore seven missing Bloodscalp target choices in Cyclonian.
+- Show Cyclonian materials and the separate Summoning step in the Level Guide when live objectives are unavailable.
+
 ## 1.5.857 - 2026-12-03
 
 - Avoid discarding a verified walking route when nearby coordinates across a map boundary go briefly unreadable. Replan normally for real deviations or a persistent gap.

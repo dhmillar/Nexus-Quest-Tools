@@ -3640,6 +3640,8 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [1712]="Bring 8 Liferoot, 30 Bloodscalp Tusks, and 1 Essence of the Exile to Bath'rah the Windwatcher in Alterac. Check Bath'rah's Parchment for the materials.",
+    [1713]="Speak to Bath'rah to begin the ritual, defeat Cyclonian when summoned, and bring Bath'rah the Whirlwind Heart.",
     [4783]="Collect 10 Vials of Hatefury Blood from Hatefury satyrs in northeastern Desolace and 1 Lesser Infernal Stone from lesser infernals in Mannoroc Coven. Bring both to Menara Voidrender in the Barrens.",
     [1525]="Collect Fire Tar from Razormane spellcasters in the eastern Barrens and a Reagent Pouch from a Burning Blade cultist in the cave northeast of Razor Hill. Bring both to Telf Joolam in Durotar.",
     [500]="Collect 9 Dirty Knucklebones from Crushridge ogres in the Alterac Mountains and bring them to Marshal Redpath in Southshore.",
