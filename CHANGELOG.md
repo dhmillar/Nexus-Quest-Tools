@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.854 - 2026-12-03
+
+- Restore eleven missing mob target choices across the five item objectives for Reagents for Reclaimers Inc. and Parts of the Swarm.
+- Show exact item quantities and hand-in directions in Level Guide when live objective text is unavailable.
+
 ## 1.5.853 - 2026-12-03
 
 - Show nine exact mob portraits for Ghost-o-plasm Round Up, Hunting for Ectoplasm and Wish You Were Here.

@@ -8800,10 +8800,26 @@ for _,p in ipairs({
     assert(shownRate==nil,"retain stock heart rate display")
     local names=table.concat(s.GetQuestDropMobNames(item,q) or {},";")
     for _,name in ipairs(priorNames)do assert(names:find(name,1,true),"preserve previously available target") end
-    assert(not names:find("Silithid Ravager",1,true),"unlocated Silithid Ravager stays withheld")
+    local model,actor=s.GetQuestMobDisplayID("Silithid Ravager",true,q,item)
+    assert(model==11099 and actor==4132 and names:find("Silithid Ravager",1,true),
+        "native item relationship proves portrait identity without supplying a location")
+    local options={}
+    MenuUtil={CreateContextMenu=function(_,build)
+        build(nil,{CreateButton=function(_,name,click)options[name]=click end})
+    end}
+    AT.RefreshQuestHUD()
+    local ravager
+    for _,icon in ipairs(row.objectiveMobIcons)do
+        if icon.shown and icon.overflow then icon.scripts.OnClick(icon,"LeftButton")
+        elseif icon.shown and icon.npcID==actor then ravager=icon end
+    end
+    target=nil
+    if ravager then ravager.scripts.OnClick(ravager,"LeftButton")
+    else assert(options["Silithid Ravager"],"Ravager must be clickable from Rank Quest")() end
+    assert(target=="Silithid Ravager","only configure the exact verified creature name")
     for _,sibling in ipairs({5853,5854}) do
         local siblingNames=table.concat(s.GetQuestDropMobNames(sibling,q) or {},";")
-        assert(siblingNames=="Silithid Hive Drone;Silithid Invader;Silithid Searcher","sibling material sources stay exactly unchanged")
+        assert(siblingNames=="Silithid Hive Drone;Silithid Invader;Silithid Ravager;Silithid Searcher","preserve and extend only the three verified Silithid item sources")
     end
     o.finished=true;AT.RefreshQuestHUD()
     assert(row.objectiveMobIcons[1].shown, "existing completed collection row stays unchanged")
