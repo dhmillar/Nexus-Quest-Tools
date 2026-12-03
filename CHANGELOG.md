@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.877 - 2026-12-03
+
+- Restore cross-zone map-pin routing when the game reports the exact destination chart but temporarily hides the coordinates. Both maps use the recovered path if it passes the existing terrain checks.
+
 ## 1.5.876 - 2026-12-03
 
 - Restore four exact Horde hand-in approaches for The Sunken Temple breadcrumb to Marvon in Tanaris, with or without an available native quest marker.

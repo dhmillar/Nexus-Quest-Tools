@@ -39,29 +39,37 @@ AT.GetWalkingTravelSuspension=travelSuspension
 
 -- On Forever a native pin can still be placed after Blizzard switches which
 -- thing is super-tracked. Placement, not super-tracking, owns navigation.
-function AT.GetNativeUserWaypoint()
+local function rawNativeWaypoint()
+    local chart
     local ok,id,x,y=pcall(function()
         local pin=C_Map and C_Map.GetUserWaypoint and C_Map.GetUserWaypoint()
         if not clean(pin) or not pin then return end
+        chart=pin.uiMapID
         local pos=pin.position
         if not clean(pos) or not pos then return end
         local x,y=pos:GetXY()
-        return pin.uiMapID,x,y
+        return chart,x,y
     end)
     local point={map=id,x=x,y=y}
     if ok and goodPlace(point) then return point end
+    if finite(chart) and chart>0 and chart%1==0 then return nil,chart end
+end
+
+function AT.GetNativeUserWaypoint()
+    local point=rawNativeWaypoint()
+    return point
 end
 
 local function nativePresent(point)
     return point~=nil or safe(C_Map and C_Map.HasUserWaypoint)==true
 end
 
--- Some client states expose only the playable chart's projection of the
--- native pin. Requery the current pin rather than keeping old coordinates.
-local function projectedNativeWaypoint()
+-- Prefer a positively reported destination chart when native coordinates
+-- are unavailable. Keep the player-chart fallback only for an untyped pin.
+local function projectedNativeWaypoint(chart)
     local map=C_Map
     if not map or not nativePresent() or safe(IsInInstance)==true then return end
-    local id=safe(map.GetBestMapForUnit,"player")
+    local id=chart or safe(map.GetBestMapForUnit,"player")
     if not finite(id) then return end
     local info=safe(map.GetMapInfo,id)
     local kinds=Enum and Enum.UIMapType
@@ -69,10 +77,18 @@ local function projectedNativeWaypoint()
         or info.mapType~=(kinds and kinds.Zone or 3) then return end
     local v=safe(map.GetUserWaypointPositionForMap,id)
     if not clean(v) or not v then return end
-    local x,y=safe(v.GetXY,v)
+    local x,y=safe(function() return v:GetXY() end)
     local p={map=id,x=x,y=y}
     -- (0,0) is used for unavailable projections on some client charts.
-    if goodPlace(p) and (x~=0 or y~=0) and nativePresent() then return p end
+    if goodPlace(p) and (x~=0 or y~=0) and nativePresent() then
+        if chart then
+            -- Revalidate identity in case the pin moved or became readable.
+            local current,currentChart=rawNativeWaypoint()
+            if (current and current.map or currentChart)~=chart then return end
+            if current then return current end
+        end
+        return p
+    end
 end
 
 -- OpenMap can draw its own manual waypoint even when Blizzard never
@@ -109,11 +125,11 @@ function AT.IsActiveTownServiceWaypoint(point)
 end
 
 function AT.GetSelectedUserWaypoint()
-    local pin=AT.GetNativeUserWaypoint()
+    local pin,chart=rawNativeWaypoint()
     -- Placement owns priority even while its coordinates cannot be read.
     -- Do not substitute an older service or OpenMap target for a new pin.
     if nativePresent(pin) then
-        return pin or projectedNativeWaypoint() or safe(AT.GetConfirmedTownServiceNativeWaypoint)
+        return pin or projectedNativeWaypoint(chart) or safe(AT.GetConfirmedTownServiceNativeWaypoint)
     end
     local own,_,owns=openMapWaypoint()
     if owns then return own end

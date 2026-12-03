@@ -136,4 +136,64 @@ assert(run(reporterLike,"instance","Alliance")=="interior")
 local state,_,mini,world=run(reporterLike,"outdoors","Alliance","not-ready")
 assert(state=="projection" and mini==0 and world==0,"no stale walking line with incomplete client projection")
 assert(run(reporterLike,"outdoors","Alliance")=="routed")
-print("PASS real Tanaris / Un'Goro dry pin on both maps, both directions and factions; caves and unavailable charts fail closed")
+-- A native pin can expose its destination chart while GetXY is missing.
+local stockedGet,modeBefore=C_Map.GetUserWaypoint, "raw"
+local attempts,query,mutated,pinExists=0,nil,false,true
+C_Map.HasUserWaypoint=function() return pinExists end
+C_Map.GetUserWaypoint=function()
+ if not pinExists then return end
+ if modeBefore=="raw" then return stockedGet() end
+ if modeBefore=="throws" then return {uiMapID=tm,position={GetXY=function()error("native coordinates unavailable")end}} end
+ if modeBefore=="untyped" then return {} end
+ if modeBefore=="move" and mutated then return {uiMapID=m} end
+ if modeBefore=="fresh" and mutated then return {uiMapID=tm,position=onMap(tm,tx+10,ty)} end
+ return {uiMapID=tm}
+end
+C_Map.GetUserWaypointPositionForMap=function(chartID)
+ attempts=attempts+1; query=chartID
+ if chartID~=tm then return end
+ mutated=true
+ if modeBefore=="clear" then pinExists=false end
+ if modeBefore=="invalid" then return {uiMapID=m,position=onMap(tm,tx,ty)} end
+ if modeBefore=="scalar" then return 7 end
+ if modeBefore=="broken-vector" then return {GetXY=function()error("unreadable vector")end} end
+ if modeBefore=="zero" then return CreateVector2D(0,0) end
+ if modeBefore=="bad-api" then error("projection temporarily unavailable") end
+ return onMap(tm,tx,ty)
+end
+local function noWrite()error("pin read must not write to the user's map")end
+C_Map.SetUserWaypoint,C_Map.ClearUserWaypoint=noWrite,noWrite
+for _,who in ipairs({"Alliance","Horde"}) do
+ for _,pin in ipairs({reporterLike,reverse}) do
+  modeBefore="raw"
+  local status,stock,mi,wm=run(pin,"outdoors",who)
+  assert(status=="routed" and stock)
+  for _,case in ipairs({"missing","throws"}) do
+   modeBefore=case
+   local got,path,a,b=run(pin,"outdoors",who)
+   assert(got=="routed" and path and math.abs(stock.yards-path.yards)<.00001 and a==mi and b==wm,
+    "native destination chart route missing: "..who.."/"..pin[1].."/"..case.."/"..tostring(got))
+  end
+ end
+end
+local function selected(case)
+ modeBefore,attempts,query,mutated,pinExists=case,0,nil,false,true
+ local p=AT.GetSelectedUserWaypoint()
+ assert(attempts==1,"each selected point can query only one projection")
+ assert(query==(case=="untyped" and m or tm),"unsafe projection chart")
+ return p
+end
+assert(selected("missing").map==tm)
+for _,negative in ipairs({"move","clear","invalid","scalar","broken-vector","zero","bad-api","untyped"}) do
+ assert(not selected(negative),"cannot accept an unverifiable or stale pin: "..negative)
+ if negative=="clear" then assert(not AT.HasPriorityWaypoint()) end
+end
+local authoritative=selected("fresh")
+local ex,ey=onMap(tm,tx+10,ty):GetXY()
+assert(authoritative.map==tm and authoritative.x==ex and authoritative.y==ey,
+ "newly available raw coordinates override same-chart projection")
+pinExists,attempts=false,0
+assert(not AT.GetSelectedUserWaypoint() and attempts==0 and not AT.HasPriorityWaypoint())
+modeBefore,pinExists="missing",true
+assert(run(reporterLike,"instance","Alliance")=="interior")
+print("PASS Tanaris and Un'Goro pin routes with an exact native destination chart; both maps and factions, no stale pins or writes")
