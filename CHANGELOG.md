@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.889 - 2026-12-03
+
+- Show Frosthowl for the Sack of Fish and restore Anaya Dawnrunner’s portrait in Rank Quest, without changing drop rates.
+- Name Yeh’kinya in Tanaris in the Sunken Temple handoff after the Filled Egg of Hakkar is ready.
+
 ## 1.5.888 - 2026-12-03
 
 - Restore three verified walking approaches to the Gelkis Pylon Shard in Fragments of the Pylons, including the Feralas to Desolace crossing.

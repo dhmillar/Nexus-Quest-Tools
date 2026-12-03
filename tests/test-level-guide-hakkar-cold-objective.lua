@@ -1762,6 +1762,22 @@ for _,c in ipairs(sunkenCases) do
  objectives[ID]={{type=item and "item" or "event",itemID=item or nil,finished=true,text="Live item objective: 1/1"}}
  update()
  assert(not top():find(caption,1,true),"finished native objective must not return to cold guidance")
+ if ID==3528 then
+  assert(not top():find("Yeh'kinya",1,true),"finished objective alone cannot unlock the verified handoff")
+  local outdoorState=IsInInstance
+  IsInInstance=function()return true,"party" end
+  ready=true;update()
+  assert(top()=="1. Turn in the Filled Egg of Hakkar to Yeh'kinya in Tanaris.",
+   "Sunken Temple Dungeons lacks the verified outdoor handoff after native readiness: "..top())
+  local scoped={id=ID,status="Turn in",held=true,confirmed=true}
+  local function step(quest,area)return AT.GetDungeonGuideWalkthrough(quest,{kind="dungeon",name=area})[1].text end
+  assert(not step(scoped,"Zul'Farrak"):find("Yeh'kinya",1,true),"another dungeon must not inherit the exact handoff")
+  scoped.journeyDialogActor="Observed receiver"
+  assert(step(scoped,"Sunken Temple")=="1. Turn in to Observed receiver.","native recipient takes precedence")
+  scoped.journeyDialogActor=nil;scoped.journeyUnavailable=true
+  assert(not step(scoped,"Sunken Temple"):find("Yeh'kinya",1,true),"unavailable quest cannot offer a handoff")
+  IsInInstance=outdoorState
+ end
  assert(pin==kept and native==OPENED and writes==priorWrites and not openToMap,"passive walkthrough must not change navigation")
  print("PASS exact Sunken Temple Level Guide cold objective, live progress, existing waypoint",ID)
  end

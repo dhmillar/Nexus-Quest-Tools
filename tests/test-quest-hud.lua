@@ -14350,3 +14350,47 @@ do
     AT.RefreshQuestHUD()
     print("PASS exact Rackmore silver Pincer and Crawler, independent gold key sources, and existing rate")
 end
+
+-- Same-build creature details, observed typed loot, and authored item quests.
+for _,proof in ipairs({
+    {98326,280426,477401,271587,6767,"Frosthowl","Frosthowl","Sack of Fish"},
+    {963,5382,380826,3667,1937,"Anaya Dawnrunner","For Love Eternal","Anaya's Pendant"},
+}) do
+    local q,item,oid,npc,art,name,title,objectiveName=unpack(proof)
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"SetQuestMobTarget","GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem",
+        "GetQuestLootObjectName","ObservedQuestCorpseSources","ObservedQuestCorpseSupplements",
+        "ClassicQuestCollectNPCs","ClassicQuestCreatureProfiles","GetQuestObjectiveNPC","GetQuestCombatSources"}
+    local saved,data={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","ClassicQuestDropReferences","EverlootDrops","NQTDB","QuestMobs"}) do
+        assert(loadfile("NQT/"..f..".lua"))("NQT",data)
+    end
+    for _,k in ipairs(keys) do saved[k],AT[k]=AT[k],data[k] end
+    local rates,menu=AT.db.rankQuestDropRates,MenuUtil
+    AT.db.rankQuestDropRates=false;MenuUtil=nil;GetLocale=function()return "enUS" end
+    local target
+    AT.SetQuestMobTarget=function(m)target=m end
+    local o={type="item",itemID=item,objectiveID=oid,numRequired=1,text=objectiveName..": 0/1",finished=false}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search
+    for _,box in ipairs(objs) do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row
+    for _,obj in ipairs(objs) do if obj.qid==q and obj:IsShown() then row=obj;break end end
+    assert(row,"exact source quest visible")
+    local icon
+    for _,i in ipairs(row.objectiveMobIcons) do
+        if i.shown and i.npcID==npc then assert(not icon,"duplicate verified portrait");icon=i end
+    end
+    assert(icon and icon.displayID==art and icon.mobName==name and icon.dropItem==item,"missing exact portrait: "..name)
+    icon.scripts.OnClick(icon,"LeftButton");assert(target==name,"incorrect corpse macro")
+    assert(row.objectives[1].text==o.text,"disabled rates must not be appended")
+    AT.db.rankQuestDropRates,MenuUtil=rates,menu
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys) do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS current typed 71139 portrait and macro: "..name)
+end

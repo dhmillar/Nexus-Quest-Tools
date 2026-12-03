@@ -2557,7 +2557,7 @@ AT.QuestMobData={ creatures={
     [3664]={"Ilkrud Magthrull",0,0,""},
     [3665]={"Crane Operator Bigglefuzz",18,18,"normal",7051},
     [3666]={"Wizbang Cranktoggle",15,15,"normal",4474},
-    [3667]={"Anaya Dawnrunner",16,16,"normal"},
+    [3667]={"Anaya Dawnrunner",16,16,"normal",1937},
     [3669]={"Lord Cobrahn",0,0,""},
     [3670]={"Lord Pythas",0,0,"",4214},
     [3671]={"Lady Anacondra",0,0,""},
@@ -10705,7 +10705,10 @@ AT.QuestMobData.creatures[272692][5]=147139
 AT.QuestMobData.creatures[275273][5]=148202
 -- Exact native 71139 locally observed loot which supplements (does not replace)
 -- existing corpse lists. These are source associations, not confirmed rates.
+-- Native 71139 creature details and the typed party loot from Frosthowl.
+AT.QuestMobData.creatures[271587]={"Frosthowl",0,0,"normal",6767}
 AT.ObservedQuestCorpseSupplements={
+ [98326]={[280426]={271587}},
     [6161]={[15878]={11563}}, -- native 71139 silver-key source; preserve Crawler and gold-key sources
  [605]={[3918]={1551}},
  [613]={[3930]={723}},
