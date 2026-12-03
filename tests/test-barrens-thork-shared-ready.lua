@@ -133,11 +133,12 @@ for k,a in ipairs(pts) do
  x,y,z=unpack(a)
  for _,faction in ipairs({"Horde","Alliance"}) do
   side=faction
-  for _,q in ipairs({871,872,5041,854}) do
+  for _,q in ipairs({871,872,5041,906,854}) do
    id=q
    if q==872 then objective={{type="monster",creatureID=3269,objectiveID=380876,numRequired=8,numFulfilled=8,finished=true},{type="monster",creatureID=3266,objectiveID=380877,numRequired=8,numFulfilled=8,finished=true},{type="item",itemID=5063,objectiveID=380878,numRequired=1,numFulfilled=1,finished=true}}
    elseif q==871 then objective={{type="monster",creatureID=3267,objectiveID=381072,numRequired=8,numFulfilled=8,finished=true},{type="monster",creatureID=3268,objectiveID=381073,numRequired=8,numFulfilled=8,finished=true},{type="monster",creatureID=3265,objectiveID=381074,numRequired=3,numFulfilled=3,finished=true}}
    elseif q==5041 then objective={{type="item",itemID=12708,objectiveID=382828,numRequired=1,numFulfilled=1,finished=true}}
+   elseif q==906 then objective={{type="item",itemID=5072,objectiveID=381103,numRequired=1,numFulfilled=1,finished=true}}
    else objective={} end
    local status,dist,mini,big=sample()
    if faction=="Horde" and q~=854 then
@@ -151,7 +152,7 @@ for k,a in ipairs(pts) do
  end
 end
 
-side="Horde";id=5041
+side="Horde";id=906
 x,y,z=unpack(pts[1])
 local function unsafe()
  local state,yards,mi,wo=sample()
@@ -168,4 +169,4 @@ pin={uiMapID=1413,position=onMap(1413,baseTargetX,baseTargetY)}
 local state,yards,mi,wo,chosen=sample()
 assert(state=="routed" and math.abs(yards-expected[1])<eps and mi>0 and wo>0
     and chosen.map==1413 and pin~=nil,"native pin priority or path regressed")
-print("PASS four independently surveyed Thork approaches for all three verified ready quests; both maps, pin, exact floor and faction controls")
+print("PASS four independently surveyed Thork approaches for all four verified ready quests; both maps, pin, exact floor and faction controls")

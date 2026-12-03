@@ -1134,7 +1134,7 @@ local function acceptsSurveyReturn(leg,quest,fromMap)
         return from[4]==-10018.4 and from[5]==85.5 and to[4]==-9494.8 and to[5]==69.6
     end
     local origins=thorkReturnAlternates[primary]
-    if not origins or fromMap~=1413 or (quest~=origins.quest and quest~=5041) then return false end
+    if not origins or fromMap~=1413 or (quest~=origins.quest and quest~=5041 and quest~=906) then return false end
     local from,to=leg[1],leg[2]
     local y=origins[from[4]]
     return y~=nil and y==from[5] and to[4]==-471.5 and to[5]==-2600.3

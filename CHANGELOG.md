@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.873 - 2026-12-03
+
+- Restore four verified Barrens turn-in approaches to Thork for Betrayal from Within. The Horde routes work when the quest is ready to hand in.
+- Add an offline coverage audit to identify additional shared-receiver leads without changing terrain data.
+
 ## 1.5.872 - 2026-12-03
 
 - Restore four verified Farholde paths for The Sharpest of Blades and WANTED: Blademaster Kaijo.

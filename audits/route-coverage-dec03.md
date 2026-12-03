@@ -98,3 +98,15 @@ Chapters I, II and IV) now reuse verified dry terrain to the exact Barnil
 Stonepot hand-in. Both faction variants and both map overlays passed
 in 12 replays, with 238 comparison results unchanged. The manual-pin
 coverage census is still unchanged. See [evidence](stv-barnil-green-hills-shared-71139.md).
+
+### Finding more exact ready routes without guessing geometry
+
+The offline `tools/audit-nqtdb-shared-ready-candidates.lua` survey lists
+known signed ready legs and candidate quest references. An audit of
+the packaged 71139 references contained 47 signed route rows and 181
+candidate rows; six signed rows had no catalog-linked candidate. These
+are not coverage or routing counts, and include faction repeats and
+starter-only leads. The exact first promoted follow-up covers #906,
+whose confirmed turn-in Thork differs from its quest giver. Four routes
+recovered; 36 route/faction replay rows unchanged
+([evidence](barrens-thork-lok-ready-71139.md)).
