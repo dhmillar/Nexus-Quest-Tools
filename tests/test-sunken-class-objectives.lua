@@ -16,7 +16,7 @@ local cases={
  {8418,"Collect 2 Amber, 2 Blue, and 2 Green Voodoo Feathers in Sunken Temple."},
  {8422,"Collect 2 Amber, 2 Blue, and 2 Green Voodoo Feathers in Sunken Temple."},
  {8425,"Collect 2 Amber, 2 Blue, and 2 Green Voodoo Feathers in Sunken Temple."},
- {9053,"Recover a Putrid Vine from the guardian at the bottom of Sunken Temple."},
+ {9053,"Unlock the secrets of the altar at the bottom of Sunken Temple, then recover a Putrid Vine from the guardian."},
 }
 local p={kind="dungeon",name="Sunken Temple"}
 for _,c in ipairs(cases) do

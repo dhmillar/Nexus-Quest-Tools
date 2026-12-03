@@ -3433,6 +3433,7 @@ local sunkenTempleOutdoorLeads={
 }
 -- Native 71139 objectivesText names these recipients, but supplies no waypoint.
 local sunkenReadyHandoffs={
+    [9053]="Bring the Putrid Vine to Torwa Pathfinder.",
     [1446]="Bring the Head of Jammal'an to the Atal'ai Exile in The Hinterlands.",
     [3528]="Turn in the Filled Egg of Hakkar to Yeh'kinya in Tanaris.",
     [4143]="Bring 5 samples of Atal'ai Haze to Muigin in Un'Goro Crater.",
@@ -3711,7 +3712,7 @@ local exactColdGoals={
     [8418]="Collect 2 Amber, 2 Blue, and 2 Green Voodoo Feathers in Sunken Temple.", -- #20606, #20607, #20608
     [8422]="Collect 2 Amber, 2 Blue, and 2 Green Voodoo Feathers in Sunken Temple.", -- #20606, #20607, #20608
     [8425]="Collect 2 Amber, 2 Blue, and 2 Green Voodoo Feathers in Sunken Temple.", -- #20606, #20607, #20608
-    [9053]="Recover a Putrid Vine from the guardian at the bottom of Sunken Temple.", -- #22444
+    [9053]="Unlock the secrets of the altar at the bottom of Sunken Temple, then recover a Putrid Vine from the guardian.", -- #22444
 }
 
 -- A level-up can make an already-held quest grey, not unheld. Keep progress

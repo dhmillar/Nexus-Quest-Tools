@@ -1,0 +1,3 @@
+# A Better Ingredient: show the native altar prerequisite and Torwa handoff
+
+Native 71139 quest #9053 describes unlocking the altar's secrets in Sunken Temple before recovering the Putrid Vine (#22444) from the guardian, then taking the item to Torwa Pathfinder. The cold Dungeons plan now states the missing altar step. Once the native quest is confirmed ready, the in-instance guide can show the verified recipient even when the outdoor NPC cannot be resolved live. Live objective text takes precedence when available. Finishing a visible item objective alone still does not authorize the ready step. Existing tracking, pins and locale guards are unchanged.

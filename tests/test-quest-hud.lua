@@ -4853,7 +4853,11 @@ do
         local memberships=AT.ForeverDungeonsForQuest(q)
         if memberships then assert(#memberships==1);expectedDelta=expectedDelta+1 end
     end
-    assert(idCount==402+expectedDelta and pairCount==410+expectedDelta and groupCount==28)
+    for _,q in ipairs({79360,96264}) do
+        local maps=assert(AT.ForeverDungeonsForQuest(q),"missing Elemental Aid dungeon membership")
+        assert(#maps==1 and maps[1]=="Razorfen Kraul")
+    end
+    assert(idCount==404+expectedDelta and pairCount==412+expectedDelta and groupCount==28)
     IsInInstance=function()return false,"none"end
     C_QuestLog.GetNextWaypoint=function()return 1 end
     C_QuestLog.GetQuestTagInfo=function()return nil end

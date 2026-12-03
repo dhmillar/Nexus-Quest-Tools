@@ -1395,6 +1395,23 @@ do
  assert(not row().record.journeyFailed and ui.selectedQuest==WILLIX and ui.mapButton:IsShown())
  assert(pin==kept and native==OPENED and writes==0)
  print("PASS failed held Willix stays readable with no actionable XP/Map, and fresh reaccept recovers")
+ local sideBefore=UnitFactionGroup
+ for _,case in ipairs({{96264,"Alliance"},{79360,"Horde"}}) do
+  local id,side=unpack(case)
+  UnitFactionGroup=function()return side end
+  held={{questID=id,title="Elemental Aid",level=33,isComplete=false}}
+  objectives[id]={{type="item",itemID=274463,text="Recover the quilboar's plans",finished=false}}
+  event("QUEST_LOG_UPDATE")
+  local function elemental()
+   for _,r in ipairs(ui.quests)do if r:IsShown() and r.record and r.record.id==id then return r end end
+  end
+  click(assert(elemental(),"held Elemental Aid missing from Razorfen Kraul #"..id))
+  assert(ui.selectedQuest==id and ui.heroFact:GetText():find("1 in log",1,true),"dungeon count must include exact held quest")
+  assert(pin==kept and native==OPENED and writes==0)
+ end
+ UnitFactionGroup=sideBefore
+ print("PASS both faction Elemental Aid IDs appear/count in Razorfen Kraul from native objectives")
+
 end
 do
  AT.ToggleLevelGuide();AT.char={}
@@ -1705,6 +1722,7 @@ end)()
 end)()
 ;(function()
 local sunkenCases={
+ {9053,22444,"Unlock the secrets of the altar at the bottom of Sunken Temple, then recover a Putrid Vine from the guardian."},
  {3446,10466,"Bring Marvon's token to the Altar of Hakkar"},
 
  {3528,10662,"Obtain the Filled Egg of Hakkar in Sunken Temple"},
@@ -1762,6 +1780,14 @@ for _,c in ipairs(sunkenCases) do
  objectives[ID]={{type=item and "item" or "event",itemID=item or nil,finished=true,text="Live item objective: 1/1"}}
  update()
  assert(not top():find(caption,1,true),"finished native objective must not return to cold guidance")
+ if ID==9053 then
+  assert(not top():find("Torwa Pathfinder",1,true),"finished objective alone does not authorize handoff")
+  local before=IsInInstance
+  IsInInstance=function()return true,"party" end
+  ready=true;update()
+  assert(top()=="1. Bring the Putrid Vine to Torwa Pathfinder.","missing native Putrid Vine handoff: "..top())
+  IsInInstance=before
+ end
  if ID==4143 or ID==4146 then
   local expected=ID==4143 and "Bring 5 samples of Atal'ai Haze to Muigin in Un'Goro Crater." or "Bring the Unloaded Zapper and 5 samples of Atal'ai Haze to Larion in Marshal's Refuge."
   assert(top()~="1. "..expected,"finished item alone is not quest readiness")

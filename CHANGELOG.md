@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.896 - 2026-12-03
+
+- Explain the altar prerequisite and Torwa Pathfinder handoff for A Better Ingredient in the Sunken Temple guide.
+- Count the two faction versions of Elemental Aid in Razorfen Kraul when held.
+
 ## 1.5.895 - 2026-12-03
 
 - Recognize the verified Lonebrow quest-start item only when the game confirms it in the bag, without treating the separate objective item as a starter.
