@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.851 - 2026-12-03
+
+- Correct both clickable objective portraits for the Loch Modan Call of Fire and show its exact collection steps before live data loads.
+- Add two Wrathtail and two Highperch source portraits without changing drop rates or established choices.
+
 ## 1.5.850 - 2026-12-03
 
 - Rank Quest places A Broken Ritual in Sunken Temple without losing its ready outdoor turn-in.

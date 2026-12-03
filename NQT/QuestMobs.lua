@@ -1380,6 +1380,9 @@ function AT.GetQuestCaptureCombatSources(qid,item)
     end
     if #names>0 then return names,ids end
 end
+-- Native 71139 quest text names these actors, and each NPC lists the
+-- exact quest item. This resolves portraits/macros, not observed routes.
+local exactQuestCaptionSources={[94466]={[5026]={1174},[6652]={1166}}}
 function AT.GetQuestDropMobNames(item,qid)
     if not english() or not pos(item) then return end
     local pack=AT.ObservedQuestDrops
@@ -1388,7 +1391,8 @@ function AT.GetQuestDropMobNames(item,qid)
         itemNamesPack,itemNamesData,itemNames,itemSources,itemSharedDisplays=pack,data,{},{},{}
     end
     local byQuest=pos(qid) and AT.ObservedQuestCorpseSources and AT.ObservedQuestCorpseSources[qid]
-    local direct=byQuest and byQuest[item]
+    local caption=pos(qid) and exactQuestCaptionSources[qid]
+    local direct=(byQuest and byQuest[item]) or (caption and caption[item])
     local inferred=pos(qid) and AT.ClassicQuestCollectNPCs and AT.ClassicQuestCollectNPCs[qid]
     local classic=inferred and inferred[item]
     local bySupplement=pos(qid) and AT.ObservedQuestCorpseSupplements and AT.ObservedQuestCorpseSupplements[qid]

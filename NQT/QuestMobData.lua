@@ -10706,6 +10706,9 @@ AT.QuestMobData.creatures[275273][5]=148202
 -- Exact native 71139 locally observed loot which supplements (does not replace)
 -- existing corpse lists. These are source associations, not confirmed rates.
 AT.ObservedQuestCorpseSupplements={
+ -- 71139 creature quest items; preserve previously verified source choices.
+ [1008]={[5490]={3711,3944}},
+ [1135]={[5809]={4110,5934}},
  [3884]={[11116]={6510}}, -- exact 71139 quest-bound Un'Goro corpse witness.
  [5582]={[13920]={10678}}, -- Healthy Dragon Scale; direct 71139 quest-bound corpse evidence.
  [96334]={[274028]={255276,271780}}, -- exact 71139 Alcaz loot; shared name/art, no single-ID attribution

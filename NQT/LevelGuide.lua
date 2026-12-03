@@ -3639,7 +3639,8 @@ end
 -- Verified item objectives, not the later outdoor hand-ins described by
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
-local sunkenTempleColdGoals={
+local exactColdGoals={
+    [94466]="Collect Fire Tar from Tunnel Rat Geomancers and a Reagent Pouch from a Stonesplinter Seer in Loch Modan.",
     [3528]="Obtain the Filled Egg of Hakkar in Sunken Temple.", -- #10662
     [1446]="Obtain the Head of Jammal'an in Sunken Temple.", -- #6212
     [4143]="Collect 5 samples of Atal'ai Haze in Sunken Temple.", -- #11318
@@ -3693,7 +3694,7 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
-        local coldGoal=sunkenTempleColdGoals[q.id] or outdoorDungeonLead(q.id)
+        local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
         if coldGoal and (list==nil or type(list)=="table" and next(list)==nil) then
             local locale=safe(GetLocale)
             if locale=="enUS" or locale=="enGB" then return "Quest objective: "..coldGoal end
