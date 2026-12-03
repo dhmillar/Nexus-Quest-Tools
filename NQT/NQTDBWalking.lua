@@ -276,11 +276,16 @@ local function q1Origin(D,p,check,measuredOnly)
  local _,build=call(GetBuildInfo);if build~="71139" then return end
  local q,source=call(AT.GetWalkingNavigationID); if not finite(q) or q<=0 or source=="waypoint" or source=="guide" then return end
  local closed=call(AT.IsQuestTurnInNavigation,q)==true
- local rows=src[q*2+(closed and 1 or 0)];if not rows then return end
+ local rows=src[q*2+(closed and 1 or 0)]
+ local gretaReturn=not rows and closed and q==8257 and not measuredOnly
+ if gretaReturn then rows=src[10311] end
+ if not rows then return end
  local w,x,y=project(p);if w~=D.world then return end
  local fine=TILE/256
  for _,r in ipairs(rows) do
-  if (not measuredOnly or r[8]=="measured-floor") and p.map==r[1] and (x-r[2])^2+(y-r[3])^2<=.8^2
+  -- Same Greta Mosshoof stand; reuse only the exact signed Horde origin, not all of #5155.
+  local exactGreta=not gretaReturn or r[1]==1448 and r[2]==4824 and r[3]==-387.5 and r[4]==351.08758544921875 and r[9]=="Horde"
+  if exactGreta and (not measuredOnly or r[8]=="measured-floor") and p.map==r[1] and (x-r[2])^2+(y-r[3])^2<=.8^2
     and floor((32*TILE-x)/fine)==floor((32*TILE-r[2])/fine) and floor((32*TILE-y)/fine)==floor((32*TILE-r[3])/fine) then
    if r[9] then
     local side=call(UnitFactionGroup,"player")

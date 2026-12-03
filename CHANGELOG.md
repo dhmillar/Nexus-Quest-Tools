@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.849 - 2026-12-03
+
+- Add exact Sunken Temple objectives for nine class quests to Level Guide when the game's live objectives have not loaded.
+- Restore the Blood of Morphaz turn-in route from the verified Horde Jaedenar origin to Greta Mosshoof in Felwood.
+
 ## 1.5.848 - 2026-12-03
 
 - Treat both Scouring the Desert objectives as Silithyst deliveries, not kill targets. Keep the game's progress counters.

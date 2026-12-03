@@ -3632,6 +3632,15 @@ local sunkenTempleColdGoals={
     [1446]="Obtain the Head of Jammal'an in Sunken Temple.", -- #6212
     [4143]="Collect 5 samples of Atal'ai Haze in Sunken Temple.", -- #11318
     [4146]="Collect 5 samples of Atal'ai Haze in Sunken Temple and keep the Unloaded Zapper for Larion.", -- #11318 and #11319
+    [8232]="Obtain the Tooth of Morphaz from Morphaz in Sunken Temple.", -- #20019
+    [8236]="Obtain the Azure Key from Morphaz in Sunken Temple.", -- #20022
+    [8253]="Recover the Arcane Shard from Morphaz in Sunken Temple.", -- #20085
+    [8257]="Obtain the Blood of Morphaz from Morphaz in Sunken Temple.", -- #20025
+    [8413]="Collect 2 Amber, 2 Blue, and 2 Green Voodoo Feathers in Sunken Temple.", -- #20606, #20607, #20608
+    [8418]="Collect 2 Amber, 2 Blue, and 2 Green Voodoo Feathers in Sunken Temple.", -- #20606, #20607, #20608
+    [8422]="Collect 2 Amber, 2 Blue, and 2 Green Voodoo Feathers in Sunken Temple.", -- #20606, #20607, #20608
+    [8425]="Collect 2 Amber, 2 Blue, and 2 Green Voodoo Feathers in Sunken Temple.", -- #20606, #20607, #20608
+    [9053]="Recover a Putrid Vine from the guardian at the bottom of Sunken Temple.", -- #22444
 }
 
 -- A level-up can make an already-held quest grey, not unheld. Keep progress
