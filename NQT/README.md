@@ -75,7 +75,7 @@ Ctrl+left-click quests in the Blizzard quest log, on-screen tracker, or the Rank
 ## Minimap walking GPS
 Auto Track draws a thin contour of the actual walkable route to the active quest. It stops drawing inside the objective area and resumes after you move out. It uses the game's task-area flag when available and otherwise uses remaining walking distance: hide at 35 yards, resume beyond 52. Walking guidance pauses during swimming, flying, or taxi rides without clearing the destination. It replans when you are back on foot. The contour updates as you move, follows the route's bends, and is a locally scaled preview rather than the minimap's exact zoom.
 
-When the optional Polestar 0.4.2.2+ (0.4.x) navigation engine is already loaded and has a covered map, Auto Track requests its Balanced road preference, which favors nearby roads over slightly shorter off-road routes. Auto Track does not install, enable, or take over Polestar or its journeys. If an enabled compatible navigation module is already installed and its parent addon is loaded, Auto Track can ask WoW to load that module once out of combat. Shortest Path Forever v1.45.4 (API 2.7+) can supply walking paths on covered maps, without road preference. Without a real route, a reliable outdoor objective can show a thin glowing amber direction line from the player. It is not a terrain path or road route. Inside caves, dungeon floors, and other ambiguous interior maps, Auto Track does not draw direction. The first eligible quest in your tracking order supplies the GPS destination even when the native watch is full. Without an order, the minimap HUD follows the manually selected Blizzard quest, nearby focus, or a single unambiguous watched quest. The bottom center of the minimap, immediately above the clock when present, shows remaining walking yards that update as you move, or a straight-line yard estimate identified by the amber line and /at gps when the positions are reliable but the route is not available. Arriving hides the route and yard count. There is no quest panel below the minimap. The route switches at order advance and stays available while recalculating on the same path. Type /at gps to see why a route is not currently shown. Change this under AT > Show minimap walking route.
+When an eligible quest, turn-in or map pin has a verified route, NQT draws the remaining walking path on the minimap. The active pin takes priority over the quest queue and automatic focus. No straight-line substitute is drawn when routing cannot verify a path. A known destination may still show a yard estimate; that estimate is not walking distance. In Rank Quest settings, turn off Routing Engine to release the walking survey and route caches without disabling quest selection. Type /nqt gps for route diagnostics.
 
 
 
@@ -91,7 +91,7 @@ In WoW Options > Keybindings > Nexus Quest Tools, bind Smart Target (out of comb
 
 
 ### Full map route
-The large map shows the remaining verified walking path in teal whenever that path is available on the displayed chart. With a known objective but no walking path to draw, the large map shows an amber objective marker and, only on the same outdoor zone map, a thin glowing amber line from the player clearly marked as an estimated direction, not a walking route. Both maps render genuine walking paths in teal, distinct from the labeled amber estimate. The estimate does not imply terrain is walkable. Its small bottom-center readout shows only yards; the large map legend and /at gps identify estimated guidance. On arrival, both overlays stop drawing directions. Neither map input nor quest selection is changed.
+The world map shows the remaining verified walking path when the displayed chart supports it. A known objective may still be marked when no walking path is available, but neither map draws a straight-line substitute. On arrival, both overlays stop drawing directions. Neither map input nor quest selection is changed.
 ### Rank Quest
 
 Rank Quest displays the XP reward to the right of the quest name when the game reports it (for example, 850 XP or 1.2k XP).
@@ -123,7 +123,7 @@ In Rank Quest, click a ready quest's left tracking circle in Completed to pin it
 
 ### 1.5.23
 - Added All Zones to the Map and Minimal Zones panels.
-- Focused ready-to-turn-in quests use exact native or verified bundled finisher locations. Guidance stays visible closer to the NPC, and the full map can show estimated direction between zones on a shared continent map. Lines remain hidden if there is no reliable destination or map position.
+- Focused ready-to-turn-in quests use exact native or verified bundled finisher locations. Guidance stays visible closer to the NPC; lines require a verified path and a reliable map position.
 
 ### 1.5.24
 - Added the Rank Quest right-click menu in both themes. Show on Map, Show in Quest Log, and other standard actions use NQT and Blizzard's UI.
