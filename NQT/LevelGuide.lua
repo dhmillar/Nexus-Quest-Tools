@@ -3640,6 +3640,8 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [4783]="Collect 10 Vials of Hatefury Blood from Hatefury satyrs in northeastern Desolace and 1 Lesser Infernal Stone from lesser infernals in Mannoroc Coven. Bring both to Menara Voidrender in the Barrens.",
+    [1525]="Collect Fire Tar from Razormane spellcasters in the eastern Barrens and a Reagent Pouch from a Burning Blade cultist in the cave northeast of Razor Hill. Bring both to Telf Joolam in Durotar.",
     [500]="Collect 9 Dirty Knucklebones from Crushridge ogres in the Alterac Mountains and bring them to Marshal Redpath in Southshore.",
     [540]="Collect 5 Recovered Tomes from Crushridge ogres in the Ruins of Alterac and look for the Worn Leather Book containing The Arm of Gri'lek there. Return both to Loremaster Dibbs in Southshore.",
     [1458]="Collect 10 Hatefury Claws and 10 Hatefury Horns from Hatefury satyrs in Desolace for Kreldig Ungor.",

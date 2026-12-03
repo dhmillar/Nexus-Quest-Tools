@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.856 - 2026-12-03
+
+- Restore six missing Rank Quest mob choices for the Barrens Call of Fire and Components for the Enchanted Gold Bloodrobe.
+- Add exact collection areas and turn-in directions when live objectives are unavailable. Existing drop rates and the Loch Modan Call of Fire stay unchanged.
+
 ## 1.5.855 - 2026-12-03
 
 - Restore ten missing clickable Crushridge ogre choices across Crushridge Bounty and Preserving Knowledge.

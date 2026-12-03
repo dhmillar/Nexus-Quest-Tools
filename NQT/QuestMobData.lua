@@ -10706,6 +10706,7 @@ AT.QuestMobData.creatures[275273][5]=148202
 -- Exact native 71139 locally observed loot which supplements (does not replace)
 -- existing corpse lists. These are source associations, not confirmed rates.
 AT.ObservedQuestCorpseSupplements={
+ [1525]={[5026]={3267,3268,3271}}, -- Horde-specific native + exact Classic Fire Tar sources.
  -- 71139 creature quest items; preserve previously verified source choices.
  [1008]={[5490]={3711,3944}},
  [1135]={[5809]={4110,5934}},
