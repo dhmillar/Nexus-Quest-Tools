@@ -44,51 +44,48 @@ function AT.GetFocusedQuestRoutePoint()return 981,20,.75,.5 end
 function AT.RenderWorldQuestRoute(state,quest,snapshot) AT.worldStatus,AT.snapshot=state,snapshot end
 assert(loadfile("NQT/Route.lua"))("NQT",AT)
 AT.InitQuestRoute()
-local meter,bearing
+local meter
 for _,f in ipairs(frames) do
     assert(not (f.parent==Minimap and f.anchor and f.anchor[1]=="TOP" and f.anchor[3]=="BOTTOM"),"never create the below-minimap panel")
     if f.label and f.label.text=="250 yd" then meter=f end
-    if f.core then bearing=f end
+    assert(not f.core,"no fallback artwork is allocated")
 end
-assert(meter and meter.shown and bearing and bearing.shown,"keep yards and directional guidance")
-assert(not bearing.dashes and bearing.core.x==0 and bearing.core.y==0 and bearing.core.endX>0, "render one uninterrupted bearing from center")
-assert(not bearing.label and AT.snapshot.bearing,"no bearing caption; world snapshot remains")
-assert(AT.snapshot.from.x==.5 and AT.snapshot.target.x==.75)
-assert(questArrow.alpha==0 and fileQuestArrow.alpha==0 and playerArrow.alpha==.8)
+assert(meter and meter.shown and not AT.snapshot and not frames[1].shown,"keep estimate yards but show no line")
+assert(questArrow.alpha==.8 and fileQuestArrow.alpha==.8 and playerArrow.alpha==.8)
 local point=AT.GetFocusedQuestRoutePoint
 C_Minimap={GetViewRadius=function()return 150 end}
 AT.GetFocusedQuestRoutePoint=function()return 981,20,.75,.75 end
-t=t+1;AT.RefreshQuestRoute()
-assert(math.abs(math.sqrt(bearing.core.endX^2+bearing.core.endY^2)-84)<.001,"round guidance reaches the rim")
-function GetMinimapShape()return "SQUARE" end
-t=t+1;AT.RefreshQuestRoute()
-assert(math.abs(bearing.core.endX-84)<.001 and math.abs(bearing.core.endY+84)<.001,"square guidance reaches its corner")
 AT.GetFocusedQuestWalkingPath=function()
  return {waypoints={{map=20,x=.5,y=.5},{map=20,x=.75,y=.75}},yards=353.6},{map=20,x=.75,y=.75},"routed"
 end
 t=t+1;AT.RefreshQuestRoute()
 local endX,endY=drawn[#drawn].endX,drawn[#drawn].endY
+assert(AT.worldStatus=="routed" and math.abs(math.sqrt(endX^2+endY^2)-84)<.001,"verified straight walk reaches the round rim")
+assert(questArrow.alpha==0 and fileQuestArrow.alpha==0 and playerArrow.alpha==.8)
+function GetMinimapShape()return "SQUARE" end
+t=t+1;AT.RefreshQuestRoute()
+endX,endY=drawn[#drawn].endX,drawn[#drawn].endY
 assert(AT.worldStatus=="routed" and math.abs(endX-84)<.001 and math.abs(endY+84)<.001,"the real route uses square clipping too")
 AT.GetFocusedQuestWalkingPath=nil
 AT.GetFocusedQuestRoutePoint=point
 GetMinimapShape=nil;C_Minimap=nil;t=t+3;AT.RefreshQuestRoute()
 AT.db.routeStraightFallback=false
 AT.RefreshQuestRoute()
-assert(not bearing.shown and not AT.snapshot and meter.shown,"fallback Off hides only the estimated line")
+assert(not frames[1].shown and not AT.snapshot and meter.shown,"no route hides geometry but keeps distance")
 assert(questArrow.alpha==.8 and fileQuestArrow.alpha==.8 and playerArrow.alpha==.8)
 AT.db.routeStraightFallback=true
 AT.RefreshQuestRoute()
-assert(bearing.shown and AT.snapshot.bearing,"fallback On immediately restores the estimate")
+assert(not frames[1].shown and not AT.snapshot,"stale saved setting cannot restore a fallback")
 function GetCVarBool() return true end
 AT.RefreshQuestRoute()
-assert(not bearing.shown and AT.snapshot.bearing, "missing heading does not suppress world-map bearing")
+assert(not frames[1].shown and not AT.snapshot,"missing heading creates no navigation geometry")
 GetCVarBool=nil
 x=.55;t=t+1;AT.RefreshQuestRoute()
-assert(meter.label.text=="200 yd" and bearing.shown)
+assert(meter.label.text=="200 yd" and not frames[1].shown)
 inside=true;t=t+1;AT.RefreshQuestRoute()
-assert(not meter.shown and not bearing.shown and AT.worldStatus=="arrival","arrival still hides guidance")
+assert(not meter.shown and not frames[1].shown and AT.worldStatus=="arrival","arrival still hides guidance")
 inside=false;active=false;t=t+1;AT.RefreshQuestRoute()
-assert(not meter.shown and not bearing.shown and AT.worldStatus=="no_quest")
+assert(not meter.shown and not frames[1].shown and AT.worldStatus=="no_quest")
 local observer=frames[#frames]
 assert(observer.OnUpdate)
 local refreshes=0
@@ -131,15 +128,15 @@ AT.GetFocusedQuestRoutePoint=function() return 981 end
 t=t+1;AT.RefreshQuestRoute()
 assert(AT.worldStatus=="routed" and AT.snapshot and AT.snapshot.selected.x==.556,
     "independent fallback metadata cannot suppress a verified route")
-assert(not bearing.shown,"a real turn-in path is never replaced by a bearing")
+assert(frames[1].shown,"a real turn-in path stays visible")
 AT.GetFocusedQuestWalkingPath=function()return nil,nil,"objective_missing" end
 t=t+1;AT.RefreshQuestRoute()
-assert(AT.worldStatus=="turnin_missing" and not AT.snapshot and not bearing.shown,
+assert(AT.worldStatus=="turnin_missing" and not AT.snapshot ,
     "no verified target or geometry is still reported as missing")
 AT.GetFocusedQuestRoutePoint=goodTurnInPoint
 AT.GetFocusedQuestWalkingPath=function()return nil,nil,"planning" end
 t=t+1;AT.RefreshQuestRoute()
-assert(AT.worldStatus=="planning" and not bearing.shown and not AT.snapshot,
+assert(AT.worldStatus=="planning"  and not AT.snapshot,
  "planning neither draws a direct shortcut nor treats proximity as arrival")
 AT.GetFocusedQuestWalkingPath=goodTurnInPlanner
 t=t+1;AT.RefreshQuestRoute()
@@ -150,7 +147,7 @@ local function unavailable()return nil,nil,"offmesh"end
 AT.GetFocusedQuestWalkingPath=unavailable
 for i=1,4 do
     t=t+.3;AT.RefreshQuestRoute()
-    assert(AT.worldStatus=="replan" and not bearing.shown and not AT.snapshot,
+    assert(AT.worldStatus=="replan"  and not AT.snapshot,
         "a transient drop in walking geometry never flashes the direct line")
 end
 AT.GetFocusedQuestWalkingPath=goodTurnInPlanner
@@ -158,8 +155,8 @@ t=t+.3;AT.RefreshQuestRoute()
 assert(AT.worldStatus=="routed" and AT.snapshot.path)
 AT.GetFocusedQuestWalkingPath=unavailable
 t=t+2;AT.RefreshQuestRoute()
-assert(bearing.shown and AT.snapshot.bearing and bearing.core.rgb[2]==1 and bearing.core.rgb[1]<.5,
-    "a sustained gap still gives green turn-in guidance")
+assert(not frames[1].shown and not AT.snapshot and AT.worldStatus=="offmesh",
+    "even a sustained gap never fabricates turn-in geometry")
 AT.GetFocusedQuestWalkingPath=function()
     local path,p,s=goodTurnInPlanner()
     path.nearbyApproach=true
@@ -180,12 +177,12 @@ do
     x=.507 -- 43 yd west of the vertical segment
     for i=1,20 do
         t=t+.3;AT.RefreshQuestRoute()
-        assert(AT.snapshot and AT.snapshot.path==retained and not bearing.shown,"keep route across repeated updates")
+        assert(AT.snapshot and AT.snapshot.path==retained ,"keep route across repeated updates")
     end
     x=.500;t=t+.3;AT.RefreshQuestRoute()
     assert(replans==0 and AT.snapshot and AT.snapshot.path==retained,"50 yd is inclusive")
     x=.499;t=t+.3;AT.RefreshQuestRoute()
-    assert(replans==1 and not bearing.shown and not AT.snapshot,"replan past 50 yd")
+    assert(replans==1  and not AT.snapshot,"replan past 50 yd")
     AT.ReplanQuestWalking=nil
     x=.55
     AT.GetFocusedQuestWalkingPath=goodTurnInPlanner
@@ -201,7 +198,7 @@ AT.RefreshQuestRoute()
 assert(AT.worldStatus=="routed" and AT.snapshot.quest==-1)
 local blueWalk=false
 for _,segment in ipairs(drawn) do
-    if segment~=bearing.core and segment.shown and segment.rgb
+    if segment.shown and segment.rgb
         and segment.rgb[1]==.25 and segment.rgb[3]==1 then blueWalk=true end
 end
 assert(blueWalk and not frames[1].label and meter.shown and meter.label.text:match("^%d+ yd$"),
@@ -210,23 +207,22 @@ local status,id,details,source=AT.GetQuestRouteStatus()
 assert(status=="routed" and id==nil and source=="waypoint" and details:find("native waypoint",1,true))
 AT.GetFocusedQuestWalkingPath=function()return nil,nil,"offmesh"end
 AT.RefreshQuestRoute()
-assert(AT.worldStatus=="offmesh" and not bearing.shown and not AT.snapshot)
+assert(AT.worldStatus=="offmesh"  and not AT.snapshot)
 AT.IsActiveTownServiceWaypoint=function(p)return p and p.map==20 end
 AT.GetFocusedQuestWalkingPath=function()return nil,nil,"planning" end
 AT.RefreshQuestRoute()
-assert(AT.worldStatus=="planning" and bearing.shown and AT.snapshot.service and AT.snapshot.bearing)
-assert(bearing.core.rgb[1]==.25 and bearing.core.rgb[3]==1 and not frames[1].shown and not bearing.label
-    and meter.shown and meter.label.text:match("^%d+ yd$"), "service bearing keeps blue geometry and yardage only")
+assert(AT.worldStatus=="planning" and not AT.snapshot and not frames[1].shown)
+assert(meter.shown and meter.label.text:match("^%d+ yd$"),"service can still show estimated yardage")
 AT.GetFocusedQuestWalkingPath=function()return nil,nil,"offmesh" end
 AT.RefreshQuestRoute()
-assert(AT.worldStatus=="offmesh" and bearing.shown and AT.snapshot.service)
+assert(AT.worldStatus=="offmesh" and not AT.snapshot and not frames[1].shown)
 IsIndoors=function()return true end
 AT.RefreshQuestRoute()
-assert(AT.worldStatus=="interior" and bearing.shown and AT.snapshot.service,
-    "a shop in a city building can still give direction from readable city coordinates")
+assert(AT.worldStatus=="interior" and not AT.snapshot and not frames[1].shown,
+    "no city bearing is fabricated indoors")
 IsInInstance=function()return true end
 AT.RefreshQuestRoute()
-assert(not bearing.shown and not AT.snapshot,"no city bearing is fabricated inside an instance")
+assert(not AT.snapshot and not frames[1].shown,"no city bearing is fabricated inside an instance")
 IsIndoors=nil;IsInInstance=nil
 AT.IsActiveTownServiceWaypoint=nil
 scope=false
@@ -257,7 +253,7 @@ local function assignPath()
 end
 assignPath()
 AT.RefreshQuestRoute()
-assert(AT.snapshot and AT.snapshot.path and AT.worldStatus=="routed" and not bearing.shown,
+assert(AT.snapshot and AT.snapshot.path and AT.worldStatus=="routed" ,
  "verified cross-boundary path must be drawn without resorting to a bearing")
 world=1;assignPath()
 AT.RefreshQuestRoute()
@@ -430,7 +426,7 @@ do
     local last=-1
     local function refresh()
         t=t+.3;AT.RefreshQuestRoute()
-        assert(AT.snapshot and AT.snapshot.path==path and frames[1].shown and not bearing.shown)
+        assert(AT.snapshot and AT.snapshot.path==path and frames[1].shown )
         local progress=AT.snapshot.segment+AT.snapshot.fraction
         assert(progress>=last,"once walked, a section stays erased")
         last=progress
@@ -491,7 +487,7 @@ do
         GetMinimapShape=function()return shape end
         t=t+.3
         AT.RefreshQuestRoute()
-        assert(AT.worldStatus=="routed" and AT.snapshot.path==path and not bearing.shown)
+        assert(AT.worldStatus=="routed" and AT.snapshot.path==path )
         local final
         for _,l in ipairs(drawn) do if l.autoTrackGlow and l.shown then final=l end end
         assert(final and math.abs(final.endX-expectedX)<.01 and math.abs(final.endY-expectedY)<.01,

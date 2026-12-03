@@ -161,7 +161,7 @@ if bas then want(780.4,1589.8,909.26) else
     for _,w in ipairs(widgetList) do
         if w.isLine and w.shown and w.parent.shown and w.parent.parent==worldCanvas and w.endX and math.abs(w.endX-.4409*1200)<.01 and math.abs(w.endY+.3173*800)<.01 then legend=true end
     end
-    assert(legend,"same-map direct fallback should display the live objective")
+    assert(not legend,"a live objective cannot manufacture a walking line")
     AT.db.routeStraightFallback=false
     C_QuestLog.GetNextWaypointForMap=nil
 end

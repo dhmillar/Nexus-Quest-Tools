@@ -79,17 +79,14 @@ assert(not overlay.visible)
 
 visible=true
 AT.RenderWorldQuestRoute("nodata",quest,{quest=quest,bearing=true,from=player,target=goal})
-assert(overlay.visible and segments[1].visible and not segments[2].visible)
-assert(math.abs(segments[1].finish[1]-810)<.00001,"shared bearing projects across zones")
+assert(not overlay.visible and not segments[1].visible,"shared world map rejects stale fallback snapshots")
 AT.db.routeStraightFallback=false
-AT.RenderWorldQuestRoute("nodata",quest,{quest=quest,bearing=true,from=player,target=goal})
-assert(not segments[1].visible,"fallback Off hides the shared world-map bearing")
 AT.RenderWorldQuestRoute("routed",quest,{path=result,selected=goal,quest=quest,segment=1,fraction=0})
-assert(segments[1].visible and segments[700].visible,"fallback Off does not disable the world walking route")
+assert(segments[1].visible and segments[700].visible,"the verified world walking route remains available")
 AT.db.routeStraightFallback=true
 function AT.IsQuestTurnInNavigation()return true end
-AT.RenderWorldQuestRoute("nodata",quest,{quest=quest,bearing=true,from=player,target=goal})
-assert(segments[1].rgb[2]==1 and segments[1].rgb[1]<.5,"straight turn-in line is green")
+AT.RenderWorldQuestRoute("routed",quest,{path=result,selected=goal,quest=quest,segment=1,fraction=0})
+assert(segments[1].rgb[2]==1 and segments[1].rgb[1]<.5,"verified turn-in line is green")
 result.nearbyApproach=true
 AT.RenderWorldQuestRoute("routed",quest,{path=result,selected=goal,quest=quest,segment=1,fraction=0})
 assert(overlay.lastText=="WALKING ROUTE","the world map does not show the nearby approach label")
@@ -128,10 +125,10 @@ AT.RenderWorldQuestRoute("routed",quest,{quest=quest,path=offscreen,segment=1,fr
 assert(not segments[1].visible,"offscreen verified route must not be replaced by a direct line")
 AT.db.routeStraightFallback=false
 AT.RenderWorldQuestRoute("nodata",quest,nil)
-assert(not segments[1].visible,"fallback Off also applies to the world-only estimate")
+assert(not segments[1].visible,"world-only estimate must never become a line")
 AT.db.routeStraightFallback=true
 AT.RenderWorldQuestRoute("nodata",quest,nil)
-assert(segments[1].visible,"the same world-only estimate appears when enabled")
+assert(not segments[1].visible,"a legacy preference cannot restore the world-only estimate")
 continent=true
 
 -- OpenMap v0.8.14 projects to host-map normalized coordinates but draws

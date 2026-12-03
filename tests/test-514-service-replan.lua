@@ -98,7 +98,6 @@ function AT.IsActiveTownServiceWaypoint()return owner~=nil end
 function AT.GetTownServiceWaypoint()return owner end
 AT.InitQuestRoute()
 
-local before=(...)=="before"
 local function state()
  local mini,wmap=0,0
  for _,a in ipairs(widgetList)do if a.isLine and a.shown and a.parent.shown then
@@ -106,36 +105,32 @@ local function state()
  end end
  return AT.worldStatus,AT.snapshot and AT.snapshot.bearing==true,AT.snapshot and AT.snapshot.path,mini,wmap
 end
-local function expectBearing()
+local function expectBlank()
  local status,b,p,mini,wmap=state()
- assert((status=="planning" or status=="replan") and b and not p and mini>0 and wmap>0)
+ assert((status=="planning" or status=="replan") and not b and not p and mini==0 and wmap==0)
 end
 local function expectWalk(length)
  local status,b,p,mini,wmap=state()
  assert(status=="routed" and not b and p and math.abs(p.yards-length)<.01 and mini>2 and wmap>2)
 end
-expectBearing()
+expectBlank()
 update();expectWalk(73.57327)
 x,y,z=-378.1,-2534.1,98
 for i=1,3 do
  t=t+.25;AT.RefreshQuestRoute()
- if before then expectBearing() else
-  local status,b,p,mini,wmap=state()
-  assert((status=="planning" or status=="replan") and not b and not p and mini==0 and wmap==0,
-    "same service replaced a waiting route with visible straight bearing")
- end
+ expectBlank()
 end
--- Replacement with a distinct service owner at identical XY may show its own initial bearing.
-owner={id=1}; t=t+.25; AT.RefreshQuestRoute(); expectBearing()
+-- A distinct service owner at identical XY must still wait for verified geometry.
+owner={id=1}; t=t+.25; AT.RefreshQuestRoute(); expectBlank()
 update();expectWalk(99.385345)
 -- Changing the native destination to a separately witnessed flight master
 -- (Bragok #16227, the Barrens) must not inherit Devrak's live pin lease.
-tx,ty=-900.3,-3772.4;owner={id=16227};t=t+1;AT.RefreshQuestRoute();expectBearing()
+tx,ty=-900.3,-3772.4;owner={id=16227};t=t+1;AT.RefreshQuestRoute();expectBlank()
 hasNative=false; owner=nil; t=t+1;AT.RefreshQuestRoute();assert(not (AT.snapshot and AT.snapshot.bearing))
-hasNative=true; owner={id=3615};tx,ty=-438.1,-2599.1;t=t+1;AT.RefreshQuestRoute();expectBearing()
+hasNative=true; owner={id=3615};tx,ty=-438.1,-2599.1;t=t+1;AT.RefreshQuestRoute();expectBlank()
 AT.db.routeStraightFallback=false
 tx,ty=-900.3,-3772.4;owner={id=16227};t=t+1;AT.RefreshQuestRoute()
 local status,b,p,mini,wmap=state()
-assert(not b,"fallback setting must still disable the straight bearing")
-print("PASS real Devrak walks, same-pin replanning, new Bragok bearing and disabled fallback")
+assert(not b,"old preference is ignored")
+print("PASS real Devrak walks, same-pin replanning, new Bragok planning without fallback")
 

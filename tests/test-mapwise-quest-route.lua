@@ -76,19 +76,18 @@ assert(overlays[terrain]==overlay and not overlays[stock].shown and overlay.show
 WorldMapFrame.IsVisible=function()return false end
 AT.RenderWorldQuestRoute("routed",20,route)
 assert(overlay.shown and overlay.parts[1].shown,"visible MapWise must not depend on native frame visibility")
--- Bearings aimed outside the viewport continue as one solid segment to its edge.
+-- Only status text while planning; a failed solve produces no geometry.
 AT.GetQuestTurnInPoint=function()return 121,.2,.35 end
 C_Map.GetPlayerMapPosition=function()return CreateVector2D(.2,.2) end
 AT.RenderWorldQuestRoute("planning",20,nil)
 assert(overlay.shown and not overlay.parts[1].shown and not overlay.parts[2].shown)
 assert(overlay.legendText=="TURN-IN LOCATION  |  PLANNING WALKING ROUTE")
 AT.RenderWorldQuestRoute("offmesh",20,nil)
-assert(overlay.shown and overlay.parts[1].shown and not overlay.parts[2].shown)
-assert(math.abs(overlay.parts[1].endX-50)<.00001 and overlay.parts[1].color[2]==1 and overlay.parts[1].color[1]==.32)
-assert(overlay.legendText=="","an unobstructed fallback line no longer carries a caption")
+assert(not overlay.shown and not overlay.parts[1].shown and not overlay.parts[2].shown)
+assert(overlay.legendText=="","no route is silent")
 local bearing={quest=20,bearing=true,from={map=120,x=.2,y=.2},target={map=120,x=.8,y=.8}}
 AT.RenderWorldQuestRoute("offmesh",20,bearing)
-assert(overlay.shown and overlay.parts[1].shown and overlay.legendText=="","snapshot fallback is also caption-free")
+assert(not overlay.shown and not overlay.parts[1].shown,"stale bearing snapshots never create geometry")
 AT.RenderWorldQuestRoute("no_quest",nil,nil)
 assert(not overlay.shown)
 print("PASS MapWise shares full NQT route, clips on the visible terrain, reprojects when switching map mode, and matches yellow/green stock colors")
@@ -154,12 +153,11 @@ assert(AT.GetSelectedUserWaypoint()==waypoint,"silencing the no-route overlay do
 MapWiseAPI.UI.frame.hidden=false
 local direct={quest=-1,bearing=true,service=true,from={map=120,x=.2,y=.4},target=waypoint}
 AT.RenderWorldQuestRoute("planning",-1,direct)
-assert(overlay.shown and overlay.parts[1].shown and overlay.legendText=="DIRECT TO SERVICE")
+assert(not overlay.parts[1].shown and overlay.legendText~="DIRECT TO SERVICE")
 MapWiseAPI.UI.frame.hidden=true
 WorldMapFrame.ScrollContainer=nil
 AT.RenderWorldQuestRoute("offmesh",-1,direct)
-assert(native.shown and native.parts[1].shown and native.legendText=="DIRECT TO SERVICE")
-assert(native.parts[1].color[1]==.25 and native.parts[1].color[3]==1,"direct service bearing is blue")
+assert(not native.shown and not native.parts[1].shown and native.legendText=="")
 AT.RenderWorldQuestRoute("not_walking",-1,direct)
 assert(not native.shown and not overlay.shown,"paused travel cannot reuse a service bearing on either world map")
 assert(AT.GetSelectedUserWaypoint()==waypoint,"travel never clears a selected waypoint")

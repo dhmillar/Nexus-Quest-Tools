@@ -2,7 +2,7 @@ local AT={db={enabled=true,showQuestRoute=true,routeStraightFallback=true}}
 local function nop() end
 local function vec(x,y) return {GetXY=function() return x,y end} end
 CreateVector2D=vec
-local now,x,y=.1,.36,.30
+local now,x,y=.1,.46,.30
 local position=true
 local secret=setmetatable({}, {__mul=function() error("secret arithmetic") end})
 function issecretvalue(o) return rawequal(o,secret) end
@@ -76,7 +76,12 @@ function AT.GetQuestNavigationID()
  if pickup then return active() end -- use real Guide selector for pickup
  return 423,"hud" -- same quest accepted and explicitly tracked
 end
-function AT.GetFocusedQuestWalkingPath()return nil,nil,"offmesh" end
+local solved=false
+function AT.GetFocusedQuestWalkingPath(_,origin)
+ if not solved then return nil,nil,"offmesh" end
+ local target={map=1421,x=pickup and .34 or .58,y=.32}
+ return {waypoints={origin,target},yards=122},target,"routed"
+end
 function AT.IsFactionWalkSegmentSafe()return true end
 local world=AT.RenderWorldQuestRoute
 local current,status
@@ -87,16 +92,18 @@ end
 local function repaint()
  now=now+.1
  AT.RefreshQuestRoute()
- assert(status=="offmesh",tostring(status))
- assert(current and current.bearing and current.target and current.target.map==1421)
+ if solved then assert(status=="routed" and current and current.path,tostring(status))
+ else assert((status=="offmesh" or status=="replan") and not current,"missing route must publish no snapshot: "..tostring(status)) end
 end
 local function direction(parent)
  for _,f in ipairs(frames) do if f.line and f.shown and f.parent.shown and f.parent.parent==parent and f.sx then return f.ex-f.sx end end
 end
 AT.InitQuestRoute();repaint()
-assert(current.target.x==.34,"guide pickup estimate must point back to known giver")
-assert(direction(Minimap)<0 and direction(canvas)<0)
+assert(not direction(Minimap) and not direction(canvas),"guide cannot fabricate a route to a known giver")
+solved=true;repaint()
+assert(direction(Minimap)<0 and direction(canvas)<0,"verified guide walk leads to the giver")
 pickup=false;repaint()
-assert(current.target.x==.58,"accepted same-qid handoff must not retain former guide pickup bearing")
-assert(direction(Minimap)>0 and direction(canvas)>0)
-print("PASS actual same-quest Guide-to-objective bearing handoff")
+assert(direction(Minimap)>0 and direction(canvas)>0,"verified same-ID handoff leads to the new objective")
+solved=false;repaint()
+assert(not direction(Minimap) and not direction(canvas),"handoff cannot fabricate a route to the held objective")
+print("PASS actual same-quest Guide-to-objective handoff without an unverified line")
