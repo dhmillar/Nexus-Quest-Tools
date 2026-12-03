@@ -1711,11 +1711,12 @@ local sunkenCases={
  {1446,6212,"Obtain the Head of Jammal'an in Sunken Temple"},
  {4143,11318,"Collect 5 samples of Atal'ai Haze in Sunken Temple"},
  {4146,11318,"Collect 5 samples of Atal'ai Haze in Sunken Temple and keep the Unloaded Zapper for Larion"},
+ {3447,false,"Start at the main altar and use its lights as clues to the six serpent statues"},
 }
 for _,c in ipairs(sunkenCases) do
- AT.ToggleLevelGuide();AT.char={}
  local ID,item,caption=unpack(c)
  if ID==3528 or not os.getenv("NQT_SUNKEN_CASE") or tonumber(os.getenv("NQT_SUNKEN_CASE"))==ID then
+ AT.ToggleLevelGuide();AT.char={}
  guid,map,level="Player-123-"..ID,1446,53
  UnitFactionGroup=function()return "Alliance"end
  C_QuestLog.IsQuestFlaggedCompleted=function()return false end
@@ -1724,7 +1725,8 @@ for _,c in ipairs(sunkenCases) do
  C_QuestLog.ReadyForTurnIn=function(q)return ready and q==ID end
  C_QuestLog.IsFailed=function()return false end
  local d=assert(AT.ForeverLevelGuideQuests[ID])
- assert(d[10][ID==4146 and 2 or 1][2]==item and AT.ForeverDungeonsForQuest(ID)[1]=="Sunken Temple")
+ assert(AT.ForeverDungeonsForQuest(ID)[1]=="Sunken Temple")
+ if item then assert(d[10][ID==4146 and 2 or 1][2]==item) end
  if ID==4146 then assert(d[10][1][2]==11319 and d[10][2][3]==5) end
  held={{questID=ID,title=d[9],level=d[2],isComplete=false,isHeader=false}}
  objectives[ID]=nil;offers={}
@@ -1754,10 +1756,10 @@ for _,c in ipairs(sunkenCases) do
   assert(trigger and flames and avatar and trigger<flames and flames<avatar,
    "The God Hakkar walkthrough left out the native ritual needed to obtain the Filled Egg")
  end
- objectives[ID]={{type="item",itemID=item,finished=false,text="Live item objective: 0/1"}}
+ objectives[ID]={{type=item and "item" or "event",itemID=item or nil,finished=false,text="Live item objective: 0/1"}}
  update()
  assert(top():find("Next objective: Live item objective: 0/1",1,true),"live objective overrides the cold guidance")
- objectives[ID]={{type="item",itemID=item,finished=true,text="Live item objective: 1/1"}}
+ objectives[ID]={{type=item and "item" or "event",itemID=item or nil,finished=true,text="Live item objective: 1/1"}}
  update()
  assert(not top():find(caption,1,true),"finished native objective must not return to cold guidance")
  assert(pin==kept and native==OPENED and writes==priorWrites and not openToMap,"passive walkthrough must not change navigation")

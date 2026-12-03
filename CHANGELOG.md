@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.885 - 2026-12-03
+
+- Show Isaac Pearson for the confirmed heart objective in Hearts of the Lovers without inventing a drop rate.
+- Explain the main altar lights as the clue to Secret of the Circle in Sunken Temple, separately from Marvon's token handoff.
+- Document the exact ready-route leads still waiting for native or terrain evidence.
+
 ## 1.5.884 - 2026-12-03
 
 - Refresh an empty Journey when WoW already confirms a newly accepted local quest, before the deferred acceptance event.

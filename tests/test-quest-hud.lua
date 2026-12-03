@@ -14245,3 +14245,50 @@ end
 
 
 end
+
+do
+    local q,item,oid,npc,pic,name,title=65593,190180,423132,185334,105310,"Isaac Pearson","Hearts of the Lovers"
+    local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
+    local keys={"SetQuestMobTarget","GetQuestDropMobNames","GetQuestMobDisplayID","GetKnownQuestDropItem","GetQuestLootObjectName","ObservedQuestCorpseSources","ObservedQuestCorpseSupplements","ClassicQuestCollectNPCs","ClassicQuestCreatureProfiles","GetQuestObjectiveNPC","GetQuestCombatSources"}
+    local saved,s={},{}
+    for _,f in ipairs({"ForeverQuestFacts","QuestMobData","ClassicQuestMobReferences","ClassicQuestDropReferences","EverlootDrops","NQTDB","QuestMobs"})do assert(loadfile("NQT/"..f..".lua"))("NQT",s) end
+    for _,k in ipairs(keys)do saved[k],AT[k]=AT[k],s[k] end
+    local group,rates=IsInGroup,AT.db.rankQuestDropRates
+    IsInGroup=function()return false end;AT.db.rankQuestDropRates=nil;GetLocale=function()return "enUS" end
+    local target;AT.SetQuestMobTarget=function(m)target=m end
+    local o={type="item",itemID=item,objectiveID=oid,numRequired=1,text="Isaac's Heart: 0/1",finished=false}
+    entries[5],dest[q]={questID=q,title=title},1
+    C_QuestLog.GetQuestObjectives=function(id)if id==q then return {o} end return orig(id) end
+    AT.RefreshQuestHUD()
+    local search;for _,box in ipairs(objs)do if box.kind=="EditBox" then search=box;break end end
+    assert(search):SetText(tostring(q))
+    local row;for _,obj in ipairs(objs)do if obj.qid==q and obj:IsShown() then row=obj;break end end
+    assert(row,"exact real quest visible")
+    local function visible()
+        local icon
+        for _,i in ipairs(row.objectiveMobIcons)do
+            if i.shown then assert(not icon,"only one verified source");icon=i end
+        end
+        return icon
+    end
+    local icon=assert(visible(),"missing exact Isaac Pearson portrait")
+    assert(icon.npcID==npc and icon.displayID==pic and icon.mobName==name and icon.dropItem==item)
+    icon.scripts.OnClick(icon,"LeftButton");assert(target==name)
+    assert(row.objectives[1].text==o.text,"no unverified solo rate")
+    IsInGroup=function()return true end;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==o.text and visible(),"no unverified party rate")
+    AT.db.rankQuestDropRates=false;AT.RefreshQuestHUD()
+    assert(row.objectives[1].text==o.text and visible(),"rate toggle must keep portrait")
+    assert(not s.GetQuestDropMobNames(item,998777) and not s.GetQuestDropMobNames(190179,q),"no unsupported Isaac or Avelina attribution")
+    o.itemID,o.objectiveID,o.text=190179,423131,"Avelina's Heart: 0/1";AT.RefreshQuestHUD();assert(not visible())
+    o.itemID,o.objectiveID,o.text=item,oid,"Isaac's Heart: 0/1";AT.RefreshQuestHUD();assert(visible())
+    GetLocale=function()return "deDE" end;AT.RefreshQuestHUD();assert(not visible(),"no English labels injected for other locales")
+    GetLocale=function()return "enUS" end;AT.RefreshQuestHUD();assert(visible())
+    o.finished=true;AT.RefreshQuestHUD();assert(visible() and visible().npcID==npc,"preserve existing collection portrait behavior for completed rows")
+    IsInGroup,AT.db.rankQuestDropRates=group,rates
+    search.scripts.OnEscapePressed(search)
+    for _,k in ipairs(keys)do AT[k]=saved[k] end
+    entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]=old,orig,locale,prior
+    AT.RefreshQuestHUD()
+    print("PASS exact Isaac Pearson native source portrait, macro, item/quest scope, completion, locale and rate guards")
+end
