@@ -8702,7 +8702,9 @@ for _,p in ipairs({
     assert(shownRate=="36","retain stock token rate display")
     local names=table.concat(s.GetQuestDropMobNames(item,q) or {},";")
     for _,name in ipairs(priorNames)do assert(names:find(name,1,true),"preserve previously available target") end
-    assert(not names:find("Dalaran Worker",1,true),"unlocated Dalaran Worker stays withheld")
+    assert(names:find("Dalaran Worker",1,true),"native and exact quest data corroborate this target")
+    local workerDisplay,workerNPC=s.GetQuestMobDisplayID("Dalaran Worker",true,q,item)
+    assert(workerDisplay==3720 and workerNPC==2628,"exact source, no location inferred")
     local outside=table.concat(s.GetQuestDropMobNames(item,545) or {},";")
     assert(not outside:find("Dalaran Summoner",1,true),"do not leak this item-specific source into the nearby kill quest")
     o.finished=true;AT.RefreshQuestHUD()

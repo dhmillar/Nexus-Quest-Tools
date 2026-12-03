@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.862 - 2026-12-03
+
+- Restore three exact Hillsbrad quest targets for Helcular's Revenge and Stone Tokens.
+- Add native collection and hand-in directions to the Level Guide without changing drop rates or map routing.
+
 ## 1.5.861 - 2026-12-03
 
 - Check map accessibility before reading a briefly restricted world-map frame. The minimap route keeps working and the world route restores once the frame is available.

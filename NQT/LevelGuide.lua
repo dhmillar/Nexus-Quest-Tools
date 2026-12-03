@@ -3640,6 +3640,8 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [552]="Recover Helcular's Rod from the yeti around his old ritual lair in the hills, then bring it to Novice Thaivand in Tarren Mill. The ritual steps are a separate follow-up.",
+    [556]="Gather 10 Worn Stone Tokens from Dalaran citizens at the internment camp west of Hillsbrad. Return to Keeper Bel'varil in Tarren Mill.",
     [605]="Collect 10 Singing Crystal Shards from Stranglethorn basilisks. Look along the shore south of Zul'Kunda for easier targets, then bring the shards to Crank Fizzlebub.",
     [613]="Look for Maury's Key on the ogres at the Mosh'Ogg Mound, then bring it to Sea Wolf Mackinley in Booty Bay.",
     [4496]="Collect 1 Gorishi Scent Gland from the hive in Un'Goro Crater and 5 Un'Goro Soil samples. Return both to Alchemist Pestlezugg in Gadgetzan.",
