@@ -348,13 +348,24 @@ end
 local function browseZoneBucket(snapshot,key)
     if snapshot.currentOutdoor and key==snapshot.currentOutdoor.key then return snapshot.currentOutdoor end
     local raw=snapshot.zones[key]
-    if not raw or not id(key) then return raw end
+    if not id(key) then return raw end
+    local ready=snapshot.remoteReadyZones[key]
+    if not raw and not ready then return end
     snapshot.browseZones=snapshot.browseZones or {}
     local scoped=snapshot.browseZones[key]
     if not scoped then
-        scoped={key=key,name=raw.name,rows={}}
-        for qid,entry in pairs(raw.rows) do
-            if not entry.row.dungeon or dungeonStageInZone(entry.row,key) then scoped.rows[qid]=entry end
+        scoped={key=key,name=(raw or ready).name,rows={}}
+        if raw then
+            for qid,entry in pairs(raw.rows) do
+                if not entry.row.dungeon or ready and ready.rows[qid] or dungeonStageInZone(entry.row,key) then
+                    scoped.rows[qid]=entry
+                end
+            end
+        end
+        if ready then
+            for qid,entry in pairs(ready.rows) do
+                if not scoped.rows[qid] then scoped.rows[qid]=entry end
+            end
         end
         snapshot.browseZones[key]=scoped
     end
@@ -362,7 +373,7 @@ local function browseZoneBucket(snapshot,key)
 end
 
 local function build(zoneID,zoneName,playerMap)
-    local result={zones={},rows={},dungeons={},current=zoneID,total=0}
+    local result={zones={},rows={},dungeons={},remoteReadyZones={},current=zoneID,total=0}
     if not Q then return result end
     local zonesByName,associated={},{}
     local party=call(AT.IsQuestPartyProgressActive)==true
@@ -502,6 +513,25 @@ local function build(zoneID,zoneName,playerMap)
         partyRetained=nextRetention
         for qid in pairs(partyTurnedIn) do if not keep[qid] then partyTurnedIn[qid]=nil end end
         if AT.TrimRankQuestPartyProgress then AT.TrimRankQuestPartyProgress(keep) end
+    end
+    -- A ready dungeon quest can still report its old header/waypoint.
+    -- Discover its actual outdoor hand-in once per refresh, independently
+    -- of raw category membership. Keep All Zones grouping unchanged.
+    for qid in pairs(ownLog) do
+        local quest=result.rows[qid]
+        if quest and quest.dungeon and quest.complete and not quest.partyOnly then
+            local m,x,y,_,_,referenceOnly=call(AT.GetReadyQuestTurnInPoint,qid)
+            local z,name=zone(m)
+            if z and z~=zoneID and ordinary(referenceOnly) and referenceOnly~=true
+                and outdoorPointInZone(m,x,y,z) then
+                local bucket=result.remoteReadyZones[z]
+                if not bucket then
+                    bucket={name=name or mapName(z) or "Zone",rows={}}
+                    result.remoteReadyZones[z]=bucket
+                end
+                bucket.rows[qid]={row=quest,kind="destination"}
+            end
+        end
     end
     if insideDungeon then
         result.currentDungeon=(instanceName and result.dungeons[instanceName]) or {name=instanceName or "Dungeon",rows={}}
@@ -2328,11 +2358,15 @@ local function arrangeZonesMenu(theme,offset,allZones,itemCount)
         style(option,choices[i],counts[i])
     end
     local zones,dungeons={},{}
-    for key in pairs(model.zones) do
+    local function appendZone(key)
         if key~=model.current then
             local bucket=browseZoneBucket(model,key)
             if next(bucket.rows) then zones[#zones+1]={key=key,name=bucket.name,count=ownedCount(bucket)} end
         end
+    end
+    for key in pairs(model.zones) do appendZone(key) end
+    for key in pairs(model.remoteReadyZones) do
+        if not model.zones[key] then appendZone(key) end
     end
     for key,bucket in pairs(model.dungeons) do
         if next(bucket.rows) then dungeons[#dungeons+1]={key=key,name=bucket.name,count=ownedCount(bucket)} end

@@ -3662,6 +3662,14 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==3528 and (list==nil or type(list)=="table" and next(list)==nil) then
+            -- The bundled quest summary describes the Tanaris hand-in, not
+            -- this held quest's dungeon objective. Do not promote the payout.
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                return "Quest objective: Obtain the Filled Egg of Hakkar in Sunken Temple."
+            end
+        end
         -- These verified interactions may have no native objective rows.
         -- Show the recorded goal, never inferred progress or a new target.
         if (q.id==5722 or q.id==7046) and (list==nil or type(list)=="table" and next(list)==nil) then

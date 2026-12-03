@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.846 - 2026-12-02
+
+- Rank Quest adds verified outdoor dungeon hand-ins to the destination zone dropdown and Completed view, even if the game still points at the dungeon.
+- Level Guide names the Sunken Temple objective for The God Hakkar when live objective details are unavailable.
+
 ## 1.5.845 - 2026-12-02
 
 - Apply dungeon-stage filtering to named outdoor zone views as well as Current Zone. In-progress The God Hakkar stays under Sunken Temple, then appears in Tanaris when ready to turn in.
