@@ -110,3 +110,12 @@ starter-only leads. The exact first promoted follow-up covers #906,
 whose confirmed turn-in Thork differs from its quest giver. Four routes
 recovered; 36 route/faction replay rows unchanged
 ([evidence](barrens-thork-lok-ready-71139.md)).
+
+### Follow-through: signed path continuation and exact turn-ins
+
+- Razor Hill: three ready #815 and three Horde ready #96655 approaches to Cook Torka use the same signed geometry. The cooking lesson, alternate receiver/pickup and other faction do not activate those approaches. Keep quest/origin combinations distinct from unique terrain.
+- Tanaris: verified outdoor #2865 and #3380 approaches reuse signed terrain; they do not create dungeon exit or cave coverage. Typed cross-zone manual pins can recover only through the exact destination chart with existing graph connectivity.
+- Dustwallow and Wetlands: two and three existing pin contours respectively no longer detour when the start is on an exact signed first segment. This is not new area coverage. Tests include both surfaces, faction and height protections, and exact pins.
+- Dungeons: selected quest state follows explicit game evidence of departure, eligibility or recovery. Text-only Sunken Temple guidance for #3528 and #3446 never implies navigation or a quest phase change.
+
+Open work: no diagnostic justifies enabling the held Feralas layer or unknown cave floors. Verify another quest recipient against exact native ready data, or acquire reciprocal cross-chart/vertical-transition witnesses for the existing held cases. Published coverage depends on the release checklist; these audit counts are harness evidence, not live gameplay or a full denominator.

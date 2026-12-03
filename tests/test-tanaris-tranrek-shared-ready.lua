@@ -192,3 +192,35 @@ end
 
 assert(checked==24 and restored==4)
 print("PASS exact Scarab Shells and Super Sticky in both factions, 20 unchanged controls")
+
+-- Independent exact Horde breadcrumb. Match the native ready endpoint;
+-- neither the earlier catalog POI nor an unfinished quest earns this edge.
+local row
+for _,candidate in ipairs(examples) do if candidate[1]==40 then row=candidate; break end end
+assert(row)
+local function breadcrumb(s,mode)
+ side,id=s,2864
+ x,y,z,tx,ty=unpack(row,3,7)
+ native=mode~="catalog"
+ pinned=mode=="pin"
+ ready=mode~="active"
+ objective={}
+ if mode=="old" then tx,ty=-7108.6,-3777.6 end
+ if mode=="shifted" then tx=tx+1 end
+ if mode=="wrong-floor" then z=z+12 end
+ return sample()
+end
+local phase,yd,a,b,nav,hit=breadcrumb("Horde","ready")
+assert(phase=="routed" and math.abs(yd-2557.3714326738)<.01 and a==18 and b==192 and nav==2864 and hit,
+ "verified Horde Tran'rek breadcrumb missing: "..tostring(phase).."/"..tostring(yd))
+for _,s in ipairs({"Horde","Alliance"}) do
+ for _,mode in ipairs({"catalog","active","pin","old","shifted","wrong-floor"}) do
+  local status,y,a,b,n,exact=breadcrumb(s,mode)
+  local matchedExactQuest=status=="routed" and math.abs(y-2557.3714326738)<.01 and n==2864 and exact
+  assert(not matchedExactQuest,"breadcrumb leaked outside the exact ready quest: "..s.."/"..mode)
+  if mode=="pin" then assert(n==-1 and status=="routed" and a>0 and b>0 and exact,"existing pin path lost") end
+ end
+end
+local state,_,mini,world=breadcrumb("Alliance","ready")
+assert(state=="provider_missing" and mini==0 and world==0,"Alliance must not gain this Horde-only turn-in")
+print("PASS exact Horde #2864 ready approach and thirteen independent controls")

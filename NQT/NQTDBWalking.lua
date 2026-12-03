@@ -1115,7 +1115,7 @@ local function acceptsSurveyReturn(leg,quest,fromMap)
     end
     -- Share this surveyed outdoor approach only with exact ready turn-ins.
     -- The active dungeon objective does not qualify.
-    if primary==3362 and fromMap==1446 and (quest==4504 or quest==2865) then
+    if primary==3362 and fromMap==1446 and (quest==4504 or quest==2865 or (quest==2864 and playerSide()==2)) then
         local from,to=leg[1],leg[2]
         return from[4]==-8979.7 and from[5]==-2152.1 and to[4]==-7108.3 and to[5]==-3775.2
     end

@@ -1705,6 +1705,8 @@ end)()
 end)()
 ;(function()
 local sunkenCases={
+ {3446,10466,"Bring Marvon's token to the Altar of Hakkar"},
+
  {3528,10662,"Obtain the Filled Egg of Hakkar in Sunken Temple"},
  {1446,6212,"Obtain the Head of Jammal'an in Sunken Temple"},
  {4143,11318,"Collect 5 samples of Atal'ai Haze in Sunken Temple"},

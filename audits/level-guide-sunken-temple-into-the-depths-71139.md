@@ -1,0 +1,2 @@
+# Into the Depths #3446
+The native WoW Forever 1.60.1.71139 English quest cache (Efficient Games, CC BY 4.0) describes six balconies with serpent statues around a circular room, and an altar at the base of that room. The player must bring Marvon Rivetseeker's token to the altar. Native item objective record: #382578, item #10466. This is a text-only clue for the existing Sunken Temple quest, not the later statue puzzle (#3447), and does not imply a route or grant any phase change.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.881 - 2026-12-03
+
+- Restore a verified Horde route to Tran'rek when the exact Gadgetzan breadcrumb is ready to turn in.
+- Explain where to bring Marvon's token for Into the Depths in Sunken Temple.
+
 ## 1.5.880 - 2026-12-03
 
 - Restore three verified Horde paths to Cook Torka for the Camping 101: Cooking hand-in in Razor Hill.

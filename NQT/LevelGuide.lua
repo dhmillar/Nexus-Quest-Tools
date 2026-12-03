@@ -3645,6 +3645,7 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [3446]="Bring Marvon's token to the Altar of Hakkar at the bottom of the circular room beneath the six serpent-statue balconies in Sunken Temple.", -- #10466; native 71139 quest instructions
     [278]="In Loch Modan, collect Lurker Venom from the local spiders and a Crocolisk Tear from crocolisks in the Loch. Look for a Mo'grosh Crystal from the ogres to the northeast, then return to Chief Engineer Hinderweir.",
     [515]="Bring the Mudsnout Mixture and a Strong Troll's Blood Elixir. Gather 5 Daggerspine Scales and 5 Torn Fin Eyes along the southern Hillsbrad coast, then return to Apothecary Lydon in Tarren Mill.",
     [552]="Recover Helcular's Rod from the yeti around his old ritual lair in the hills, then bring it to Novice Thaivand in Tarren Mill. The ritual steps are a separate follow-up.",
