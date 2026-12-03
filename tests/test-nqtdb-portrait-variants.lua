@@ -55,5 +55,5 @@ for id,r in pairs(AT.NQTDB.CreaturePortraitVariants) do
     assert(r[2]>0 and r[2]~=11686 and r[2]~=1126 and r[2]~=52318)
     count=count+1
 end
-assert(count==816 and missingFromBase==15)
+assert(count==817 and missingFromBase==15)
 print("PASS native Forever portrait representatives and singleton zero-weight profiles use the exact creature; placeholders filtered")
