@@ -3640,6 +3640,9 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [7733]="Collect 10 Rage Scar Yeti Hides in Rage Scar Hold in northern Feralas. Bring them to Pratt McGrubben at Feathermoon Stronghold.",
+    [7734]="Collect 10 Rage Scar Yeti Hides in Rage Scar Hold in northern Feralas. Bring them to Jangdor Swiftstrider at Camp Mojache.",
+    [2973]="Collect 10 Iridescent Sprite Darter Wings west of Camp Mojache. Bring them to Krueg Skullsplitter at Camp Mojache.",
     [1712]="Bring 8 Liferoot, 30 Bloodscalp Tusks, and 1 Essence of the Exile to Bath'rah the Windwatcher in Alterac. Check Bath'rah's Parchment for the materials.",
     [1713]="Speak to Bath'rah to begin the ritual, defeat Cyclonian when summoned, and bring Bath'rah the Whirlwind Heart.",
     [4783]="Collect 10 Vials of Hatefury Blood from Hatefury satyrs in northeastern Desolace and 1 Lesser Infernal Stone from lesser infernals in Mannoroc Coven. Bring both to Menara Voidrender in the Barrens.",

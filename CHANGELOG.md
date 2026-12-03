@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.859 - 2026-12-03
+
+- Restore Lurking Feral Scar as a clickable target for both Improved Quality quests in Feralas.
+- Clarify the two faction-specific turn-ins and the Sprite Darter Wings collection area in Level Guide. No route or drop-rate changes.
+
 ## 1.5.858 - 2026-12-03
 
 - Restore seven missing Bloodscalp target choices in Cyclonian.

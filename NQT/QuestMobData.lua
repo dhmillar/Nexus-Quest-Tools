@@ -10758,7 +10758,8 @@ AT.ObservedQuestCorpseSupplements={
  [4101]={[11503]={7104}},
  [4102]={[11503]={7104}},
  [1153]={[5842]={4116}},
- [7733]={[18947]={5297,5299}},
+ [7733]={[18947]={5297,5299,7848}}, -- exact 71139 plus Classic quest-specific Rage Scar drop.
+ [7734]={[18947]={7848}}, -- Horde Improved Quality, not the Perfect Yeti Hide variant.
  [8365]={[20519]={8203}},
  [1419]={[6166]={2730}},
  [214]={[915]={636,4417}},

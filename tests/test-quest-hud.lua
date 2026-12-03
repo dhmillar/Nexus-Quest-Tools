@@ -2261,7 +2261,7 @@ do
     {821,"Chen's Empty Keg",4894,381057,"Plainstrider Kidney: 0/5",{
       [3244]={"Greater Plainstrider",178},[3245]=true,[3246]=true}},
     {7734,"Improved Quality",18947,384157,"Rage Scar Yeti Hide: 0/10",{
-      [5297]={"Elder Rage Scar",3209},[5299]={"Ferocious Rage Scar",3208},[5296]=true}},
+      [5297]={"Elder Rage Scar",3209},[5299]={"Ferocious Rage Scar",3208},[5296]=true,[7848]={"Lurking Feral Scar",3207}}},
   }) do
     local q,title,item,objective,label,expected=unpack(f)
     local oldDest=dest[q]
@@ -11391,7 +11391,7 @@ for _,p in ipairs({
     end
     if q==7738 then
         local same=s.GetQuestDropMobNames(18947,7734)
-        assert(#same==3 and table.concat(same,","):find("Elder Rage Scar",1,true),"separate Improved Quality sources remain unchanged")
+        assert(#same==4 and table.concat(same,","):find("Elder Rage Scar",1,true) and table.concat(same,","):find("Lurking Feral Scar",1,true),"specific Improved Quality hides preserve Elder and add only the verified Lurking source")
         local other=s.GetQuestDropMobNames(item,7733)
         assert(#other==1 and other[1]=="Ferocious Rage Scar","no new generic scope in unrelated hides quest")
     else
@@ -13582,7 +13582,7 @@ end
 do
 for _,p in ipairs({
     {1153,5842,381089,1,"A New Ore Sample","Unrefined Ore Sample",1,{{4116,774,"Gravelsnout Surveyor"}}},
-    {7733,18947,384072,10,"Improved Quality","Rage Scar Yeti Hide",1,{{5297,3209,"Elder Rage Scar"},{5299,3208,"Ferocious Rage Scar"}}},
+    {7733,18947,384072,10,"Improved Quality","Rage Scar Yeti Hide",1,{{5297,3209,"Elder Rage Scar"},{5299,3208,"Ferocious Rage Scar"},{7848,3207,"Lurking Feral Scar"}}},
 })do
     local q,item,oid,need,title,caption,priorCount,positives=unpack(p)
     local old,orig,locale,prior=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
@@ -13650,12 +13650,12 @@ for _,p in ipairs({
     MenuUtil=nil;AT.RefreshQuestHUD()
     if q==1153 then assert(not ids[14427],"authored sample only names Digger and Surveyor") end
     if q==7733 then
-        assert(not ids[7848],"unverified Feralas locality must stay unpromoted")
+        assert(ids[7848],"exact item source proves a macro target, not a waypoint")
         local horde=s.GetQuestDropMobNames(item,7734)
-        assert(#horde==3)
+        assert(#horde==4)
         local hh={}
         for _,name in ipairs(horde)do local _,id=s.GetQuestMobDisplayID(name,true,7734,item);hh[id]=true end
-        assert(hh[5296] and hh[5297] and hh[5299])
+        assert(hh[5296] and hh[5297] and hh[5299] and hh[7848])
     end
     o.itemID,o.objectiveID,o.numRequired,o.text=item+999999,0,1,"Unrelated item: 0/1";AT.RefreshQuestHUD()
     for _,icon in ipairs(row.objectiveMobIcons)do assert(not icon.shown,"no unrelated item inheritance") end
