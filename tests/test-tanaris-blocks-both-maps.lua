@@ -129,7 +129,12 @@ for _,case in ipairs({
  local gx,gy=norm(m,tx,ty)
  for _,n in ipairs({true,false})do
   local status,route,a,b=go(n,obj)
-  assert(status=="unreachable" and not route and a==0 and b==0,"must not draw an unsupported walking line")
+  if id==2882 then
+   assert(status=="unreachable" and not route and a==0 and b==0,"must not draw a fabricated Cuergo walking line")
+  else
+   assert(status=="routed" and route and math.abs(route.yards-2744.9728929346)<.01 and a>0 and b>0,
+    "signed Tanaris shore connector must work for active Southsea Shakedown, not only for its manual pin")
+  end
   local _,pts=AT.GetFocusedQuestRouteTargets(m);assert(#pts>0,"failure is graph reachability rather than missing target")
  end
  local pu,pv=norm(m,-7109.6,-3774.3)
@@ -146,4 +151,46 @@ for _,case in ipairs({
  end
  turn=false
 end
-print("PASS both exact Tanaris disconnection controls, explicit pin override, and no outbound routing after ready")
+print("PASS signed Southsea objective recovery, unsupported Cuergo held, explicit pin override, no stale after ready")
+
+id,tx,ty=8366,-7970.8,-5189.6
+x,y,z=-7569.6,-4723.5,10.029889106750488
+local function obj(id,record,done) return {type="monster",npcID=id,numRequired=10,finished=done,objectiveID=record} end
+local function none(o,msg)
+ local status,p,a,b=go(true,o)
+ assert(status~="routed" and not p and a==0 and b==0,msg)
+end
+for _,f in ipairs({"Alliance","Horde"}) do
+ side=f
+ for _,n in ipairs({false,true}) do
+  local status,p,a,b=go(n,obj(7855,383490,false))
+  assert(status=="routed" and p and math.abs(p.yards-2229.0628272629)<.01 and a>0 and b>0 and AT.GetWalkingNavigationID()==8366,
+   "both maps and faction must route verified active Dock Worker credit")
+  local target=AT.snapshot.selected
+  local u,v=norm(1446,tx,ty)
+  assert(target.map==1446 and math.abs(u-target.x)<.00003 and math.abs(v-target.y)<.00003,
+   "same quest credit, not a nearby approach or altered map pin")
+ end
+ none(obj(7856,383490,false),"contradictory creature cannot use the scoped crossing")
+ none(obj(7855,383491,false),"contradictory objective record cannot use the scoped crossing")
+ none(obj(7855,383490,true),"completed Dock Worker objective must not select the old spot")
+ indoors=true;none(obj(7855,383490,false),"not an indoor path");indoors=false
+ clientBuild="71140";none(obj(7855,383490,false),"no cross-build approximation");clientBuild="71139"
+ local u,v=norm(1446,tx,ty)
+ pinned={uiMapID=1446,position=vec(u,v)}
+ local status,p,a,b=go(true,obj(7855,383490,false))
+ assert(status=="routed" and p and math.abs(p.yards-2229.0628272629)<.01 and a>0 and b>0 and AT.GetWalkingNavigationID()==-1,
+  "native pin behavior stays unchanged")
+ pinned=nil
+end
+local rows=assert(AT.NQTDB.MapPinDryLinks[1].rows)
+local removed=0
+for j=#rows,1,-1 do
+ local r=rows[j]
+ if r[1]==-1031 and r[2]==-647 and r[3]==-1039 and r[4]==-644 then
+  table.remove(rows,j);removed=removed+1
+ end
+end
+assert(removed==1)
+none(obj(7855,383490,false),"must not draw if the exact signed crossing is missing")
+print("PASS both factions, both renderers, objective/floor/build guards and unchanged pin priority")

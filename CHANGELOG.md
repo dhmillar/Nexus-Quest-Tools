@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.847 - 2026-12-03
+
+- Extend the verified Tanaris coastal crossing to the active Southsea Shakedown Dock Worker objective when the standard search cannot connect. Manual pin behavior is unchanged.
+- Level Guide identifies the Sunken Temple collection objectives for Jammal'an the Prophet and Haze of Evil while live objective details load.
+
 ## 1.5.846 - 2026-12-02
 
 - Rank Quest adds verified outdoor dungeon hand-ins to the destination zone dropdown and Completed view, even if the game still points at the dungeon.

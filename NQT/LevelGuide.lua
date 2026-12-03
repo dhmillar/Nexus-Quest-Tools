@@ -3624,6 +3624,15 @@ function AT.GetShareQuestStart(q,origin,dungeon)
     return (g.startReference and "Likely starts at: " or "Starts at: ")..(name or coords or area)..(name and (coords or area) and ("  |  "..(coords or area)) or "")
 end
 
+-- Verified item objectives, not the later outdoor hand-ins described by
+-- the catalog summaries. These lines describe the goal, not live progress
+-- or an exact dungeon floor, and are never shown over a live objective row.
+local sunkenTempleColdGoals={
+    [3528]="Obtain the Filled Egg of Hakkar in Sunken Temple.", -- #10662
+    [1446]="Obtain the Head of Jammal'an in Sunken Temple.", -- #6212
+    [4143]="Collect 5 samples of Atal'ai Haze in Sunken Temple.", -- #11318
+}
+
 -- A level-up can make an already-held quest grey, not unheld. Keep progress
 -- visible without recommending it for XP or including it in ranking totals.
 function AT.GetLevelGuideActionText(q)
@@ -3662,13 +3671,10 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
-        if q.id==3528 and (list==nil or type(list)=="table" and next(list)==nil) then
-            -- The bundled quest summary describes the Tanaris hand-in, not
-            -- this held quest's dungeon objective. Do not promote the payout.
+        local coldGoal=sunkenTempleColdGoals[q.id]
+        if coldGoal and (list==nil or type(list)=="table" and next(list)==nil) then
             local locale=safe(GetLocale)
-            if locale=="enUS" or locale=="enGB" then
-                return "Quest objective: Obtain the Filled Egg of Hakkar in Sunken Temple."
-            end
+            if locale=="enUS" or locale=="enGB" then return "Quest objective: "..coldGoal end
         end
         -- These verified interactions may have no native objective rows.
         -- Show the recorded goal, never inferred progress or a new target.

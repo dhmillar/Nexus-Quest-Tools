@@ -145,7 +145,7 @@ AT.GetWalkingNavigationID=function()return native,"hud" end
 AT.FocusQuestFromWorldMap=function()writes=writes+1 end
 for _,s in ipairs({"DungeonCatalog","LevelGuideData","LevelGuideZoneRanges","LevelGuideGivers","ForeverQuestFacts","EverlootDrops","NQTDB",
  "GuidedBatch","JourneyRecommendations","GuidedSequence","LevelGuideBatchView","LevelGuide"})do
- assert(loadfile("NQT/"..s..".lua"))("NQT",AT)
+ assert(loadfile(s=="LevelGuide" and os.getenv("NQT_GUIDE_UNDER_TEST") or "NQT/"..s..".lua"))("NQT",AT)
 end
 
 -- Real dungeon quests and named outdoor hand-ins. The native XP amounts
@@ -182,7 +182,7 @@ end
 C_QuestLog.IsComplete=C_QuestLog.ReadyForTurnIn
 C_QuestLog.GetAllCompletedQuestIDs=function()return {} end
 for _,s in ipairs({"ForeverTownPins","ForeverVerifiedEndpoints","Quests"})do
- assert(loadfile("NQT/"..s..".lua"))("NQT",AT)
+ assert(loadfile(s=="LevelGuide" and os.getenv("NQT_GUIDE_UNDER_TEST") or "NQT/"..s..".lua"))("NQT",AT)
 end
 AT.GetQuestHUDManualFocus=function()return OPENED end
 AT.GetWalkingNavigationID=function()return OPENED,"hud" end
@@ -311,7 +311,7 @@ local function case(data)
  assert(not ranked(q) and not area(),"completed work cannot reappear after the real turn-in")
  assertNoWrites()
  AT.ToggleLevelGuide();AT.char={}
- assert(loadfile((arg and arg[1]) or "NQT/LevelGuide.lua"))("NQT",AT)
+ assert(loadfile(os.getenv("NQT_GUIDE_UNDER_TEST") or "NQT/LevelGuide.lua"))("NQT",AT)
  print("PASS "..dungeon.." "..from.."→"..to..": current native-ready hand-in remains counted once, with negative guards and unchanged pin")
 end
 if os.getenv("NQT_DUNGEON_READY_BAND")~="deadmines" then
@@ -1704,9 +1704,16 @@ end)()
  print("PASS exact #7046 Maraudon ritual goal with native progress, failure and ready precedence")
 end)()
 ;(function()
+local sunkenCases={
+ {3528,10662,"Obtain the Filled Egg of Hakkar in Sunken Temple"},
+ {1446,6212,"Obtain the Head of Jammal'an in Sunken Temple"},
+ {4143,11318,"Collect 5 samples of Atal'ai Haze in Sunken Temple"},
+}
+for _,c in ipairs(sunkenCases) do
  AT.ToggleLevelGuide();AT.char={}
- local ID=3528
- guid,map,level="Player-123-3528",1446,53
+ local ID,item,caption=unpack(c)
+ if ID==3528 or not os.getenv("NQT_SUNKEN_CASE") or tonumber(os.getenv("NQT_SUNKEN_CASE"))==ID then
+ guid,map,level="Player-123-"..ID,1446,53
  UnitFactionGroup=function()return "Alliance"end
  C_QuestLog.IsQuestFlaggedCompleted=function()return false end
  C_QuestLog.IsQuestDisabledForSession=function()return false end
@@ -1714,7 +1721,7 @@ end)()
  C_QuestLog.ReadyForTurnIn=function(q)return ready and q==ID end
  C_QuestLog.IsFailed=function()return false end
  local d=assert(AT.ForeverLevelGuideQuests[ID])
- assert(d[10][1][2]==10662 and AT.ForeverDungeonsForQuest(ID)[1]=="Sunken Temple")
+ assert(d[10][1][2]==item and AT.ForeverDungeonsForQuest(ID)[1]=="Sunken Temple")
  held={{questID=ID,title=d[9],level=d[2],isComplete=false,isHeader=false}}
  objectives[ID]=nil;offers={}
  local kept={uiMapID=1446,position={GetXY=function()return .55,.55 end}}
@@ -1734,13 +1741,15 @@ end)()
  for _,r in ipairs(ui.quests) do if r:IsShown() and r.record and r.record.id==ID then found=r;break end end
  click(found)
  local function top()return ui.objectives.rows[1].text:GetText()end
- assert(top():find("Obtain the Filled Egg of Hakkar in Sunken Temple",1,true),"cold data must show the objective, not the outdoor hand-in")
- objectives[ID]={{type="item",itemID=10662,finished=false,text="Filled Egg of Hakkar: 0/1"}}
+ assert(top():find(caption,1,true),"cold data must show the objective, not the outdoor hand-in")
+ objectives[ID]={{type="item",itemID=item,finished=false,text="Live item objective: 0/1"}}
  update()
- assert(top():find("Next objective: Filled Egg of Hakkar: 0/1",1,true),"live objective overrides the cold guidance")
- objectives[ID]={{type="item",itemID=10662,finished=true,text="Filled Egg of Hakkar: 1/1"}}
+ assert(top():find("Next objective: Live item objective: 0/1",1,true),"live objective overrides the cold guidance")
+ objectives[ID]={{type="item",itemID=item,finished=true,text="Live item objective: 1/1"}}
  update()
- assert(not top():find("Obtain the Filled Egg",1,true),"finished native objective must not return to cold guidance")
+ assert(not top():find(caption,1,true),"finished native objective must not return to cold guidance")
  assert(pin==kept and native==OPENED and writes==priorWrites and not openToMap,"passive walkthrough must not change navigation")
- print("PASS exact The God Hakkar #3528 Level Guide cold objective, live progress, existing waypoint")
+ print("PASS exact Sunken Temple Level Guide cold objective, live progress, existing waypoint",ID)
+ end
+end
 end)()

@@ -476,8 +476,25 @@ local function tryVerifiedBackup(job,why)
     return true
 end
 
+local function tryTanarisCoastObjective(job,why)
+    if why~="unreachable" or job.coastTried or job.quest~=8366 or job.turnIn or job.road
+        or type(job.api.WalkTanarisCoastObjective)~="function" then return false end
+    local _,source=safe(AT.GetWalkingNavigationID)
+    if not clean(source) or source=="guide" or source=="waypoint" then return false end
+    local goal
+    for _,point in ipairs(job.targets) do
+        if safe(job.api.IsTanarisCoastObjective,job.from,point)==true then goal=point;break end
+    end
+    if not goal then return false end
+    job.coastTried,job.best=true,goal
+    request(job,job.api.WalkTanarisCoastObjective,goal,function(path,reason)
+        if not tryNearbyApproach(job,reason) then acceptPath(job,path,reason) end
+    end,function(reason) if not tryNearbyApproach(job,reason) then fail(job,reason) end;return true end)
+    return true
+end
+
 local function failDestination(job,why)
-    if not tryVerifiedBackup(job,why) and not tryNearbyApproach(job,why) then fail(job,why) end
+    if not tryVerifiedBackup(job,why) and not tryTanarisCoastObjective(job,why) and not tryNearbyApproach(job,why) then fail(job,why) end
     return true -- request() must not apply its default failure a second time.
 end
 
@@ -485,7 +502,7 @@ local function requestPath(job)
     if not job.best then failDestination(job,"unreachable"); return end
     local method=job.quest==WAYPOINT_ID and not job.road and job.api.WalkPinnedPath or job.api.WalkPath
     request(job,method,job.best,function(path,why)
-        if not tryVerifiedBackup(job,why) and not tryNearbyApproach(job,why) then acceptPath(job,path,why) end
+        if not tryVerifiedBackup(job,why) and not tryTanarisCoastObjective(job,why) and not tryNearbyApproach(job,why) then acceptPath(job,path,why) end
     end,function(why) return failDestination(job,why) end)
 end
 
@@ -536,11 +553,11 @@ chooseWalkingPath = function(job)
         return true
     end
     request(job,job.api.WalkBestPath,job.targets,function(path,why)
-        if budget(why) or tryVerifiedBackup(job,why) or tryNearbyApproach(job,why) then return end
+        if budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) then return end
         if type(path)=="table" and finite(path.targetIndex) then job.best=job.targets[path.targetIndex] end
         if not job.best then fail(job,why);return end
         acceptPath(job,path,why)
-    end,function(why) return budget(why) or tryVerifiedBackup(job,why) or tryNearbyApproach(job,why) end)
+    end,function(why) return budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) end)
 end
 
 local function positivelyCompletedNativeTarget(quest,point)

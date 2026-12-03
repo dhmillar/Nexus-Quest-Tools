@@ -1497,8 +1497,10 @@ local function nativePinContour(D,sx,sy,tx,ty,from,to,chart,row,reverse,onEndcap
     return contours
 end
 
-function api.WalkPinnedPath(owner,from,to,callback,onWork)
-    local leg=surveyedLeg(from,to,false,true);if leg then callback(leg);return function()end end
+local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
+    if not coastObjective then
+        local leg=surveyedLeg(from,to,false,true);if leg then callback(leg);return function()end end
+    end
     local D=data(from)
     local db=AT.NQTDB and AT.NQTDB.MapPinDryLinks
     local domain=D and db and db[D.world]
@@ -1507,6 +1509,15 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         and D.navigationBuild==tonumber(build) and D.cells==67 and D.endpointFlags2
     local domainOK=worldProof and domain.charts[from.map] and domain.charts[to.map]
     local scopedDomainRow
+    if coastObjective then
+        if not domainOK or D.world~=1 or from.map~=1446 or to.map~=1446 then return nil,"unreachable" end
+        for _,r in ipairs(domain.rows or {}) do
+            local g=r[7]
+            if g and g[1]==2234 and g[2]==979 and r[1]==-1031 and r[2]==-647
+                and r[3]==-1039 and r[4]==-644 then scopedDomainRow=r;break end
+        end
+        if not scopedDomainRow then return nil,"unreachable" end
+    end
     -- Unlisted charts may enter only with an exact eligible witness. For
     -- same-chart pins require an affirmative opt-in on that specific row.
     -- Neither admission exposes any other map-pin overlay rows.
@@ -1540,7 +1551,12 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
     local same=from and to and sameByMap and sameByMap[from.map]
     if same and (same.build~=build or D.navigationBuild~=tonumber(build) or D.cells~=67
         or not D.endpointFlags2 or same.faction~=playerSide()) then same=nil end
-    local shortcut,shortcutRow,shortcutBack,shortcutEndcap=nativePinWitness(D,from,to,build)
+    local shortcut,shortcutRow,shortcutBack,shortcutEndcap
+    if coastObjective then
+        allowReverse,allowRelay,same=nil,nil,nil
+    else
+        shortcut,shortcutRow,shortcutBack,shortcutEndcap=nativePinWitness(D,from,to,build)
+    end
     if not (domainOK or allowReverse or allowRelay or same or shortcut) then return api.WalkPath(owner,from,to,callback,onWork,true) end
     local saved=verified[from]
     local _,sx,sy=startCell(from)
@@ -1549,9 +1565,10 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
     -- exact connected pin groups. Do not synthesize a new live snapshot.
     local function existing()
         verified[from]=saved
+        if coastObjective then return nil,"unreachable" end
         return api.WalkPath(owner,from,to,callback,onWork,true)
     end
-    if sx and not tx then
+    if not coastObjective and sx and not tx then
         local approach,why=knownPinApproach(D,from,to,build)
         if why then return nil,why end
         if approach then
@@ -1581,6 +1598,7 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
     if not domainOK and not same then return existing() end
     local startGroup,goalGroup=component(D,sx,sy),component(D,tx,ty)
     if not startGroup or not goalGroup then return existing() end
+    if coastObjective and (startGroup~=979 or goalGroup~=2234) then return existing() end
     local minX,minY=D.tx*D.cells,D.ty*D.cells
     local h,side=factionHazards(D.world),playerSide()
     local reverseExact
@@ -1794,6 +1812,49 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
     return function() cancelled=true;if sub then sub() end end
 end
 
+
+function api.WalkPinnedPath(owner,from,to,callback,onWork)
+    return walkGatewayPath(owner,from,to,callback,onWork)
+end
+
+-- Narrow reuse of the signed Tanaris shore crossing for the confirmed
+-- Dock Worker credit endpoint. Never enable arbitrary pin overlays for quests.
+function api.IsTanarisCoastObjective(from,to)
+    local function plain(v) return not issecretvalue or not issecretvalue(v) end
+    local indoors,instance=call(IsIndoors),call(IsInInstance)
+    if not (from and to and from.map==1446 and to.map==1446
+        and plain(indoors) and plain(instance) and indoors==false and instance==false) then return false end
+    local side=playerSide()
+    if side~=1 and side~=2 then return false end
+    local world,x,y=project(to)
+    if not (world==1 and finite(x) and finite(y) and (x+7970.8)^2+(y+5189.6)^2<=.25^2) then return false end
+    local q=C_QuestLog
+    if not q then return false end
+    local held,ready=call(q.IsOnQuest,8366),call(q.ReadyForTurnIn,8366)
+    if not (plain(held) and plain(ready) and held==true and ready==false) then return false end
+    local live=call(q.GetQuestObjectives,8366)
+    if not plain(live) or type(live)~="table" then return false end
+    local count=0
+    for _,o in ipairs(live) do
+        if not plain(o) or type(o)~="table" then return false end
+        local kind,mob,record,alt,required,done=o.type,o.npcID,o.objectiveID,o.objectiveId,o.numRequired,o.finished
+        if not (plain(kind) and plain(mob) and plain(record) and plain(alt) and plain(required) and plain(done)) then return false end
+        if kind=="monster" and (mob==7855 or record==383490 or alt==383490) then
+            if required~=10 or done~=false or (mob~=nil and mob~=7855)
+                or (record~=nil and record~=383490) or (alt~=nil and alt~=383490) then return false end
+            count=count+1
+        end
+    end
+    return count==1
+end
+
+function api.WalkTanarisCoastObjective(owner,from,to,callback,onWork)
+    if not api.IsTanarisCoastObjective(from,to) then return nil,"unreachable" end
+    return walkGatewayPath(owner,from,to,function(path,why)
+        if not api.IsTanarisCoastObjective(from,to) then callback(nil,"unreachable");return end
+        callback(path,why)
+    end,onWork,true)
+end
 
 function api.WalkBestPath(_,from,targets,callback,onWork)
     local D,sx,sy,witness=startCell(from)
