@@ -9368,7 +9368,7 @@ for _,p in ipairs({
     local names=table.concat(s.GetQuestDropMobNames(item,q) or {},";")
     for _,name in ipairs(priorNames)do assert(names:find(name,1,true),"preserve the existing three Torn Fin sources") end
     local scale=table.concat(s.GetQuestDropMobNames(3509,q) or {},";")
-    assert(scale=="Daggerspine Shorehunter;Daggerspine Shorestalker;Daggerspine Siren","preserve exact distinct Daggerspine scale sources")
+    assert(scale=="Daggerspine Screamer;Daggerspine Shorehunter;Daggerspine Shorestalker;Daggerspine Siren","preserve exact distinct Daggerspine scale sources")
     for _,other in ipairs({3508,3388})do
         assert(not s.GetQuestDropMobNames(other,q),"prepare/obtain the mix and elixir separately; no Tidehunter bleed")
     end
@@ -13976,6 +13976,7 @@ end
 
 do
 for _,p in ipairs({
+    {515,3509,380394,5,"Elixir of Agony","Daggerspine Scale",3,{{2370,4976,"Daggerspine Screamer"}}},
     {515,3510,380395,5,"Elixir of Agony","Torn Fin Eye",4,{{14276,540,"Scargil"}}},
     {576,3897,380540,1,"Keep An Eye Out","Dizzy's Eye",9,{{2545,4641,'"Pretty Boy" Duncan'}}},
 })do
@@ -14005,9 +14006,9 @@ for _,p in ipairs({
         return ids,count
     end
     local ids,count=collect()
-    local expected={[515]={2374,2375,2376,2377},[576]={1561,1562,1563,1564,1565,1653,2546,2548,2550}}
-    assert(#expected[q]==priorCount)
-    for _,id in ipairs(expected[q])do assert(ids[id],"preserve exact stock portrait "..id) end
+    local expected={[3509]={2368,2369,2371},[3510]={2374,2375,2376,2377},[3897]={1561,1562,1563,1564,1565,1653,2546,2548,2550}}
+    assert(#expected[item]==priorCount)
+    for _,id in ipairs(expected[item])do assert(ids[id],"preserve exact stock portrait "..id) end
     for _,actor in ipairs(positives)do
         local id,pic,name=unpack(actor)
             local icon=assert(ids[id],"exact native portrait expected: "..name)
@@ -14019,7 +14020,7 @@ for _,p in ipairs({
             icon.scripts.OnLeave(icon)
     end
     assert(count==priorCount+#positives)
-    local rates={[3510]={"80%","80%"},[3897]={"10%","10%"}}
+    local rates={[3509]={"22%","22%"},[3510]={"80%","80%"},[3897]={"10%","10%"}}
     assert(row.objectives[1].text==o.text.." ("..rates[item][1]..")","existing solo rate unchanged")
     IsInGroup=function()return true end;AT.RefreshQuestHUD()
     assert(row.objectives[1].text==o.text.." ("..rates[item][2]..")","existing party rate unchanged")
@@ -14045,7 +14046,7 @@ for _,p in ipairs({
     MenuUtil=nil;AT.RefreshQuestHUD()
     if q==515 then
         local scales=s.GetQuestDropMobNames(3509,q) or {}
-        assert(table.concat(scales,";")=="Daggerspine Shorehunter;Daggerspine Shorestalker;Daggerspine Siren","scales keep their separate exact sources")
+        assert(table.concat(scales,";")=="Daggerspine Screamer;Daggerspine Shorehunter;Daggerspine Shorestalker;Daggerspine Siren","scales keep their separate exact sources")
         assert(not s.GetQuestDropMobNames(3388,q),"do not attach an elixir to the eye sources")
     else
         local names=s.GetQuestDropMobNames(4027,610) or {}

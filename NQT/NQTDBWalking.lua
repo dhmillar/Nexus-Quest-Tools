@@ -1097,7 +1097,7 @@ end
 -- subcells; never snap a nearby 2D pin, or guess a floor from a different build.
 -- Four audited Barrens return legs share precisely the same stationary
 -- recipient (Thork #3429), factions, exact coordinates and native build
--- for #871 and #872. Match both the signed origin and destination rather
+-- for #871, #872 and #5041. Match both the signed origin and destination rather
 -- than making every route to the same named NPC available by proximity.
 local thorkReturnAlternates = {
     [871] = {quest=872, [-49.6]=-2879.1, [-222.1]=-2996.3},
@@ -1107,7 +1107,7 @@ local function acceptsSurveyReturn(leg,quest,fromMap)
     local primary=leg.returnQuest
     if quest==primary then return true end
     local origins=thorkReturnAlternates[primary]
-    if not origins or fromMap~=1413 or quest~=origins.quest then return false end
+    if not origins or fromMap~=1413 or (quest~=origins.quest and quest~=5041) then return false end
     local from,to=leg[1],leg[2]
     local y=origins[from[4]]
     return y~=nil and y==from[5] and to[4]==-471.5 and to[5]==-2600.3

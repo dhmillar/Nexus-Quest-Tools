@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.864 - 2026-12-03
+
+- Restore four verified turn-in routes to Thork for Supplies for the Crossroads.
+- Add Daggerspine Screamer as a clickable Elixir of Agony target and clarify collection and turn-in in Level Guide. Existing drop rates are unchanged.
+
 ## 1.5.863 - 2026-12-03
 
 - Restore four verified quest routes to Thork in the Barrens. Disrupt the Attacks and The Disruption Ends can each use the same surveyed paths once ready for turn-in. Manual pins, terrain and faction guards are unchanged.

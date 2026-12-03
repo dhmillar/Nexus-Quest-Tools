@@ -74,3 +74,19 @@ do not rule out a valid fine-layer route at a different approach. Keep the
 existing signed Arathi/Hinterlands and Felwood/Winterspring routes in place.
 The next useful evidence is independently witnessed floor height, continuous
 ground and obstacle clearance near an open cluster boundary.
+
+### Recovered exact quest turn-in routes in the Barrens
+
+Thork (#3429) is the confirmed Horde recipient for Disrupt the Attacks
+(#871), The Disruption Ends (#872), and Supplies for the Crossroads (#5041).
+The corresponding native quest POI replays exposed eight missing ready
+quest/origin combinations across four already surveyed dry paths. All eight
+now render on both maps. No new terrain was added. The #5041 expansion
+changed four of 32 cases; the other 28 samples were unchanged
+([evidence](barrens-thork-supplies-71139.md)). The earlier #871/#872
+expansion changed four of 24 cases ([evidence](barrens-thork-shared-ready-71139.md));
+the cohorts overlap and should not be added as unique endpoints.
+
+The 142-case manual-pin census and its unresolved gaps are unchanged.
+No routes were enabled based on a near match, uncertain floor, or quest
+name alone. Pairs requiring additional evidence are still open.
