@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.872 - 2026-12-03
+
+- Restore four verified Farholde paths for The Sharpest of Blades and WANTED: Blademaster Kaijo.
+- Restore an exact Gold Dust Exchange return to Remy in Elwynn. Existing manual pins and terrain checks are unchanged.
+
 ## 1.5.871 - 2026-12-03
 
 - Restore four exact Tanaris routes to Marvon Rivetseeker for The Stone Circle, including a verified canonical hand-in when the live marker is unavailable.
