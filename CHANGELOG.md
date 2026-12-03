@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.863 - 2026-12-03
+
+- Restore four verified quest routes to Thork in the Barrens. Disrupt the Attacks and The Disruption Ends can each use the same surveyed paths once ready for turn-in. Manual pins, terrain and faction guards are unchanged.
+
 ## 1.5.862 - 2026-12-03
 
 - Restore three exact Hillsbrad quest targets for Helcular's Revenge and Stone Tokens.

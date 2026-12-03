@@ -1095,6 +1095,23 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
 end
 -- Exact, collision-sampled native leg. Endpoints must remain in their surveyed
 -- subcells; never snap a nearby 2D pin, or guess a floor from a different build.
+-- Four audited Barrens return legs share precisely the same stationary
+-- recipient (Thork #3429), factions, exact coordinates and native build
+-- for #871 and #872. Match both the signed origin and destination rather
+-- than making every route to the same named NPC available by proximity.
+local thorkReturnAlternates = {
+    [871] = {quest=872, [-49.6]=-2879.1, [-222.1]=-2996.3},
+    [872] = {quest=871, [-44.5]=-3397.8, [-22.9]=-3145.1},
+}
+local function acceptsSurveyReturn(leg,quest,fromMap)
+    local primary=leg.returnQuest
+    if quest==primary then return true end
+    local origins=thorkReturnAlternates[primary]
+    if not origins or fromMap~=1413 or quest~=origins.quest then return false end
+    local from,to=leg[1],leg[2]
+    local y=origins[from[4]]
+    return y~=nil and y==from[5] and to[4]==-471.5 and to[5]==-2600.3
+end
 local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
     local r=from and to and AT.NQTDB and AT.NQTDB.NativeSurveyLegs and AT.NQTDB.NativeSurveyLegs[from.map]
     if from and to and playerSide()==2 and AT.NQTDB and AT.NQTDB.HordeNativeSurveyLegs then r=AT.NQTDB.HordeNativeSurveyLegs[from.map] or r end
@@ -1156,7 +1173,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
             -- A stale objective can retain the exact NPC point after transition.
             -- A signed return is separate from active or Guide point selection.
             local quest,source=call(AT.GetWalkingNavigationID)
-            if not finite(quest) or quest~=leg.returnQuest or source=="guide" or source=="waypoint"
+            if not finite(quest) or not acceptsSurveyReturn(leg,quest,from.map) or source=="guide" or source=="waypoint"
                 or call(AT.IsQuestTurnInNavigation,quest)~=true then rev=nil end
         end
         if rev~=nil then

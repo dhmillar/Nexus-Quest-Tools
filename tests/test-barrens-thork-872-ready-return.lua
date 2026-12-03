@@ -156,7 +156,7 @@ local function unchanged()
  assert(st==s and d==y and mi==m and wo==w,"scope leaked into unrelated quest, map or runtime evidence")
 end
 ready=false;objective[1].finished=false;unchanged();ready=true;objective[1].finished=true
-id=871;unchanged();id=872
+id=854;unchanged();id=872
 side="Alliance";unchanged();side="Horde"
 z=z+9;unchanged();z=z-9
 clientBuild="71140";unchanged();clientBuild="71139"
