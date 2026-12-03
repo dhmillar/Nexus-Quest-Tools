@@ -1,0 +1,10 @@
+# Ghost Magnet, Ectoplasmic Distiller, and Withered Scarf objectives
+Exact same-client 71139 native creature quest-item data and quest objectives (Efficient Games, CC BY 4.0). After .851, controlled data join flags 252 differing/absent lookup rows. Most already have some source, and several are scripted/object/tool/noncombat. Only 19 rows across 13 quest/item pairs produced no mob list. This batch independently resolves 5 of those pairs with 9 exact portraits by positively matching typed item, quest text and creature item relation.
+ 
+#6134 Ghost-o-plasm Round Up: Centaur Spectre #11560/model 11370 for 8 Ghost-o-plasms #15849, not the supplied Crate of Ghost Magnets. Active Rank Quest adds prepared encounter hint only with item #15848 and native use #19588, matching live unfinished record #382287. Cold Level Guide tells where to place the magnet. 
+ 
+#8924 Hunting for Ectoplasm: Stable #21935 -> Torn Screamer #8540/model984 and Death Singer #8542/8783 in Eastern Plaguelands; Frozen #21936 -> Suffering Highborne #7523/10701 in Winterspring; Scorched #21937 -> Tortured Druid #12178/12269 and Tortured Sentinel #12179/12270 in Silithus. Matches exact current typed 383822–383824, with held Ectoplasmic Distiller #21946/native #27433 required to show each preparation hint. Cold Level Guide describes all three zones and exact counts. The distiller is not added as normal loot.
+ 
+#65610 Wish You Were Here: Withered Scarf #190232 from three exact Ashenvale bog beasts, Shadethicket Stone Mover #3782/model9011, Bark Ripper #3784/2024 and Oracle #3931/1549. Does not add other Shadethicket item sources or unrelated quest variants. 
+ 
+No invented rates, positions, route changes, auto-uses, or generic import. Focused red/green scripts for all 3; preserve .852's other changes. Three files are tests, two changed runtime files QuestMobs.lua and LevelGuide.lua. Do not bundle until .852 is published/verified. Unproved or intentionally not combat: NYI #4323, Gettin' Buzzed, Blood #93604, Resaan #94897, Dathrohan transformation, Avelina/Isaac pending direct evidence. Retain any earlier handling.

@@ -125,14 +125,15 @@ local missingVendorComponents
 -- Exact typed item objectives with a verified held manual encounter item.
 -- item, objective, held tool, spell, hint[, second held item, type, native creature credit, exact caption].
 local witnessedEncounterUses={
+    [6134]={15849,382287,15848,19588,"Place a Ghost Magnet between the Dead Goliaths in the Valley of Bones"},
     [3062]={9528,381981,9530,11840,"Blow the Hatetalon Horn by the Hatetalon stones to summon Edana"},
     [3528]={10662,382655,10465,12346,"Use the Egg of Hakkar in the Sanctum of the Fallen God"},
     [272]={15885,380044,15883,19720,"Combine both pendant halves at the Shrine of Remulos",15882},
     [94888]={nil,469299,265821,1277271,"Use the Twilight Cage Key on a Twilight Cage in Twilight's Shroud",nil,"monster",272737,"farholde scouts rescued"},
     [94748]={nil,469111,265821,1277271,"Use the Twilight Cage Key to free Rog'mar scouts in Twilight's Shroud",nil,"monster",272737,"rog'mar scout rescued"},
 }
-local function witnessedEncounterHint(qid,item,objective)
-    local r=pos(qid) and witnessedEncounterUses[qid]
+local function witnessedEncounterHint(qid,item,objective,proof)
+    local r=proof or (pos(qid) and witnessedEncounterUses[qid])
     if not r or not english() or item~=r[1] or not public(objective,"table")
         or not public(objective.type,"string") or objective.type~=(r[7] or "item")
         or not public(objective.finished,"boolean") or objective.finished
@@ -157,8 +158,14 @@ local function witnessedEncounterHint(qid,item,objective)
         if ok and public(spell,"number") and spell==r[4] then return r[5] end
     end
 end
+local ectoplasmToolProof={
+    [21935]={21935,383824,21946,27433,"Place the Ectoplasmic Distiller near the undead in the Eastern Plaguelands"},
+    [21936]={21936,383823,21946,27433,"Place the Ectoplasmic Distiller near highborne spirits in Winterspring"},
+    [21937]={21937,383822,21946,27433,"Place the Ectoplasmic Distiller near undead night elves in Silithus"},
+}
 function AT.GetQuestLootPreparationHint(qid,item,objective)
-    if qid==3062 then return witnessedEncounterHint(qid,item,objective) end
+    if qid==3062 or qid==6134 then return witnessedEncounterHint(qid,item,objective) end
+    if qid==8924 then return witnessedEncounterHint(qid,item,objective,pos(item) and ectoplasmToolProof[item]) end
     -- Exact Gloomrise sample objective; the sibling extractor ownership row remains separate.
     if english() and qid==96241 and item==273001 and value(UnitFactionGroup,"player")=="Horde"
         and public(objective,"table") and public(objective.type,"string") and objective.type=="item"
@@ -1382,7 +1389,11 @@ function AT.GetQuestCaptureCombatSources(qid,item)
 end
 -- Native 71139 quest text names these actors, and each NPC lists the
 -- exact quest item. This resolves portraits/macros, not observed routes.
-local exactQuestCaptionSources={[94466]={[5026]={1174},[6652]={1166}}}
+local exactQuestCaptionSources={
+    [94466]={[5026]={1174},[6652]={1166}},[6134]={[15849]={11560}},
+    [8924]={[21935]={8540,8542},[21936]={7523},[21937]={12178,12179}},
+    [65610]={[190232]={3782,3784,3931}},
+}
 function AT.GetQuestDropMobNames(item,qid)
     if not english() or not pos(item) then return end
     local pack=AT.ObservedQuestDrops

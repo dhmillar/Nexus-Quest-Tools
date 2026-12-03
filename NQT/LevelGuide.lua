@@ -3640,6 +3640,8 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [8924]="Use the Ectoplasmic Distiller near undead to collect 12 Stable Ectoplasms in the Eastern Plaguelands, 12 Frozen in Winterspring, and 12 Scorched in Silithus.",
+    [6134]="Place a Ghost Magnet between the Dead Goliaths in the Valley of Bones, then defeat the Centaur Spectres to collect 8 Ghost-o-plasms.",
     [93604]="Get the Virulent Blood of Agamaggan at Razorfen Downs, not Razorfen Kraul.", -- #260237
     [93606]="Gather flowers at the Forlorn Gardens near Shen'dralas to make a Benevolent Bouquet. Bring it and the Virulent Blood of Agamaggan to Quolga.", -- #260244 and #260237
     [94466]="Collect Fire Tar from Tunnel Rat Geomancers and a Reagent Pouch from a Stonesplinter Seer in Loch Modan.",

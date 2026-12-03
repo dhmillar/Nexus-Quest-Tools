@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.853 - 2026-12-03
+
+- Show nine exact mob portraits for Ghost-o-plasm Round Up, Hunting for Ectoplasm and Wish You Were Here.
+- Explain the Ghost Magnet and Ectoplasmic Distiller setup in Rank Quest and Level Guide; retain live progress and do not invent drop rates.
+
 ## 1.5.852 - 2026-12-03
 
 - Keep an explicitly owned Open Map pin in control while its coordinates are temporarily unavailable, without drawing a guessed route or clearing another pin.
