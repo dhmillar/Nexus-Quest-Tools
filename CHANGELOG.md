@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.868 - 2026-12-03
+
+- Restore Daggerfang as a selectable Crocolisk Tear target for A Dark Threat Looms.
+- Add confirmed Loch Modan material and turn-in directions to the Level Guide. Existing rates and routing are unchanged.
+
 ## 1.5.867 - 2026-12-03
 
 - Restore NQT route focus when clicking a held quest on the OpenMap 0.8.16 world map. Keep OpenMap's click behavior and existing Blizzard watch state.

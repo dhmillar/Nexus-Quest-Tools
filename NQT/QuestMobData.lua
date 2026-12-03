@@ -10789,6 +10789,7 @@ AT.ObservedQuestCorpseSupplements={
  [96081]={[4338]={260995,263071}},
 }
 AT.ObservedQuestCorpseSources={
+ [278]={[2939]={1693,2476,270693}},
  -- Forever 71139 positioned Desolace Elemental Air and alternate Feralas Wild Leather Vest Wildvine; exact quests/items, packed rates unchanged.
  [8410]={[7069]={2762,11576}},
  [8411]={[7069]={2762,11576}},
