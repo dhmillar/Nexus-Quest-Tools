@@ -1762,6 +1762,15 @@ for _,c in ipairs(sunkenCases) do
  objectives[ID]={{type=item and "item" or "event",itemID=item or nil,finished=true,text="Live item objective: 1/1"}}
  update()
  assert(not top():find(caption,1,true),"finished native objective must not return to cold guidance")
+ if ID==4143 or ID==4146 then
+  local expected=ID==4143 and "Bring 5 samples of Atal'ai Haze to Muigin in Un'Goro Crater." or "Bring the Unloaded Zapper and 5 samples of Atal'ai Haze to Larion in Marshal's Refuge."
+  assert(top()~="1. "..expected,"finished item alone is not quest readiness")
+  local before=IsInInstance
+  IsInInstance=function()return true,"party" end
+  ready=true;update()
+  assert(top()=="1. "..expected,"missing exact native handoff #"..ID..": "..top())
+  IsInInstance=before
+ end
  if ID==1446 then
   assert(not top():find("Atal'ai Exile",1,true),"objective completion alone cannot authorize handoff")
   local before=IsInInstance

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.894 - 2026-12-03
+
+- Restore two verified Horde walking directions from the first surveyed fine centers in eastern Stonetalon.
+- Distinguish the Muigin and Larion turn-ins for the two Atal’ai Haze quests in the Sunken Temple guide.
+
 ## 1.5.893 - 2026-12-03
 
 - Recheck a selected Zones quest pickup before opening its map, so an unavailable offer cannot send you to the wrong chart.

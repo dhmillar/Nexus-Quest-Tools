@@ -1,0 +1,5 @@
+# Stonetalon: resume the surveyed Horde contour from its first fine centers
+
+The two reciprocal directions in the existing Eastern Stonetalon dry-pin audit (`east-stonetalon-dry-pins-567.json`, `ash13160-1-out` and `ash13160-1-back`) independently cover the sampled dry route between cells 13160 and 5422. An origin at the first fine center of either proven direction was rejected even when the destination remained exactly pinned. The two existing measured contours are now available from those specific centers on the verified Horde, outdoor 71139 chart. The existing build, phase, height, wall and hazard guards still apply. Other centers, factions and maps are not expanded.
+
+In the paired same-build replay, all four affected displays (two route directions, each on the zone and continent map view) were unreachable before and routed after. Both minimap and world renderers drew 32 stroke fragments on each view. Measured distances are 38.353 and 38.385 yards. The other 76 scoped controls did not change, including shift, height, build, faction, interiors and hostile-area guard cases. This is controlled runtime evidence, not live gameplay.

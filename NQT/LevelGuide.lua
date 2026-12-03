@@ -3431,6 +3431,13 @@ local sunkenTempleOutdoorLeads={
     [8250]="Find Sanath Lim-yo in Azshara and ask him for passage to Archmage Xylem.",
     [8254]="Find Ogtinc in Azshara, atop the cliffs northeast of the Ruins of Eldarath.",
 }
+-- Native 71139 objectivesText names these recipients, but supplies no waypoint.
+local sunkenReadyHandoffs={
+    [1446]="Bring the Head of Jammal'an to the Atal'ai Exile in The Hinterlands.",
+    [3528]="Turn in the Filled Egg of Hakkar to Yeh'kinya in Tanaris.",
+    [4143]="Bring 5 samples of Atal'ai Haze to Muigin in Un'Goro Crater.",
+    [4146]="Bring the Unloaded Zapper and 5 samples of Atal'ai Haze to Larion in Marshal's Refuge.",
+}
 local function outdoorDungeonLead(id)
     local text=sunkenTempleOutdoorLeads[id]
     if text then
@@ -3463,17 +3470,10 @@ function AT.GetDungeonGuideWalkthrough(q,p)
             -- An explicit dungeon scope may own a more specific subarea
             -- label. This remains guidance only, with no floor coordinates.
             step("Turn in at "..ref[2].." in "..(validName(ref[5]) and ref[1] or p.name)..".")
-        elseif q.id==1446 and q.status=="Turn in" and q.confirmed and not q.journeyFailed and not q.journeyUnavailable
+        elseif sunkenReadyHandoffs[q.id] and q.status=="Turn in" and q.confirmed and not q.journeyFailed and not q.journeyUnavailable
             and not validName(nativeActor) and dungeonKey(p.name)==dungeonKey("Sunken Temple")
             and (safe(GetLocale)=="enUS" or safe(GetLocale)=="enGB") then
-            -- Native 71139 #1446 objectivesText identifies the receiver and zone, not a waypoint.
-            step("Bring the Head of Jammal'an to the Atal'ai Exile in The Hinterlands.")
-        elseif q.id==3528 and q.status=="Turn in" and q.confirmed and not q.journeyFailed and not q.journeyUnavailable
-            and not validName(nativeActor) and dungeonKey(p.name)==dungeonKey("Sunken Temple")
-            and (safe(GetLocale)=="enUS" or safe(GetLocale)=="enGB") then
-            -- Native 71139 quest text certifies the outdoor recipient; the
-            -- description alone does not certify a pin or in-instance floor.
-            step("Turn in the Filled Egg of Hakkar to Yeh'kinya in Tanaris.")
+            step(sunkenReadyHandoffs[q.id])
         else
             step(AT.GetLevelGuideActionText(q) or "Check the objectives in your quest log.")
         end

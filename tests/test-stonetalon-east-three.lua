@@ -213,3 +213,60 @@ for _,r in ipairs(fixtures) do
 end
 assert(active==(os.getenv("NQT_567_BEFORE")=="1" and 0 or 12))
 print("PASS exact Eastern Stonetalon reciprocal 13160/13349/13592 pin matrix, successes="..active)
+
+local fineRestarts={
+    {'ash13160-1-out-0',1442,457.29166666666788,-1111.4583333333321,122.02166748046875,1442,489.55223880597015,-1126.3681592039802,0},
+    {'ash13160-1-out-1',1442,459.375,-1111.4583333333321,120.31569671630859,1442,489.55223880597015,-1126.3681592039802,1},
+    {'ash13160-1-out-2',1442,461.45833333333212,-1113.5416666666679,117.94573974609375,1442,489.55223880597015,-1126.3681592039802,2},
+    {'ash13160-1-back-0',1442,488.54166666666788,-1126.0416666666679,103.55817413330078,1442,457.71144278606965,-1110.4477611940299,0},
+    {'ash13160-1-back-1',1442,486.45833333333212,-1123.9583333333321,104.96577453613281,1442,457.71144278606965,-1110.4477611940299,1},
+    {'ash13160-1-back-2',1442,484.375,-1123.9583333333321,105.70588684082031,1442,457.71144278606965,-1110.4477611940299,2},
+}
+local coldHashes={1761679853,2100738889}
+local coldDistances={38.352618889,38.384903279}
+local baseline=os.getenv("NQT_CAPTURE_STONETALON_RESTART")
+local view
+WorldMapFrame.GetMapID=function()return view or hostMap end
+for _,faction in ipairs({"Horde","Alliance"}) do
+    for _,v in ipairs({1442,1414}) do
+        view=v
+        for i,r in ipairs(fineRestarts) do
+            local function observe(which,flag,modified)
+                local p=modified or r
+                clientBuild=which=="build" and "71037" or "71139"
+                local old=AT.NQTDB.FactionSettlementHazards
+                if which=="hostile" then
+                    local layer,copy={},{}
+                    for k,v in pairs(old) do copy[k]=v end
+                    for k,v in ipairs(old[1])do layer[k]=v end
+                    layer[#layer+1]={faction=="Horde" and 1 or 2,p[3]-.3,p[4]-.3,p[3]+.3,p[4]+.3}
+                    copy[1]=layer;AT.NQTDB.FactionSettlementHazards=copy
+                end
+                local status,route,a,b,c=run(p,flag or "outdoors",faction)
+                AT.NQTDB.FactionSettlementHazards=old
+                local h=7
+                for _,w in ipairs(route and route.waypoints or {}) do
+                    h=(h*31+w.map*97+math.floor(w.x*1e10)*3+math.floor(w.y*1e10)*11)%2147483647
+                end
+                if baseline then print("STONETALON-COLD",faction,v,r[1],which,status,route and route.yards or 0,a,b,c,h) end
+                if baseline~="base" then
+                    local slot=math.floor((i-1)/3)+1
+                    if faction=="Horde" and r[9]==0 and which=="exact" then
+                        assert(status=="routed" and route and math.abs(route.yards-coldDistances[slot])<.001
+                            and a>0 and b>0 and c==0 and h==coldHashes[slot],"exact first fine center must restart: "..r[1])
+                    else
+                        assert(h~=coldHashes[slot],"unverified restart must not borrow the new signed path: "..r[1]..":"..which)
+                    end
+                end
+            end
+            observe("exact")
+            if r[9]==0 then
+                local function perturbed(col,delta)local p={unpack(r)};p[col]=p[col]+delta;return p end
+                observe("origin",nil,perturbed(3,-1));observe("pin",nil,perturbed(8,1))
+                observe("height",nil,perturbed(5,12));observe("build")
+                observe("inside","indoors");observe("instance","instance");observe("hostile")
+            end
+        end
+    end
+end
+print("Verified Stonetalon first fine-center restarts, both views and factions, unchanged surrounding controls")
