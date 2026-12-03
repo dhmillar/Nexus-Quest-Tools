@@ -147,6 +147,35 @@ AT.InitQuestRoute();update()
 assert(AT.GetWalkingNavigationID()==-1 and AT.snapshot and AT.snapshot.selected.map==tm and AT.snapshot.selected.x==u)
 assert(AT.worldStatus=="routed" and math.abs(AT.snapshot.path.yards-1441.262)<.003)
 display()
+-- OpenMap 0.8.16 can create a game pin from Ctrl-click even while its own
+-- menu can still create an OpenMap pin. Compare one identical surveyed point.
+do
+ local originalVersion=OpenMapAPI.version
+ local function geometry()
+  local points={}
+  for _,p in ipairs(AT.snapshot.path.waypoints) do
+   points[#points+1]=string.format("%d/%.12f/%.12f",p.map,p.x,p.y)
+  end
+  return table.concat(points,";")
+ end
+ OpenMapAPI.version=6
+ local localYards,localPath=AT.snapshot.path.yards,geometry()
+ local localMinimap,localWorld=counts()
+ owned=false
+ pin={uiMapID=tm,position=vec(u,v)}
+ update()
+ assert(AT.GetWalkingNavigationID()==-1 and AT.worldStatus=="routed")
+ assert(math.abs(AT.snapshot.path.yards-localYards)<.0001 and geometry()==localPath,
+  "same native and OpenMap pin must route over identical verified points")
+ local mi,wo=counts()
+ assert(mi==localMinimap and wo==localWorld and mi>3 and wo>3)
+ assert(nativeClears==0 and localClears==0 and pin~=nil)
+ owned,pin=true,nil
+ update()
+ assert(geometry()==localPath and nativeClears==0 and localClears==0)
+ OpenMapAPI.version=originalVersion
+ print("PASS same-point OpenMap 0.8.16 pin ownership parity: exact length, path, both overlays, no writes")
+end
 autoPoint=AT.snapshot.path.waypoints[8]
 assert(autoPoint.map==m,"independent auto objective fixture must be a regular local start-chart cell")
 assert(control and control.shown and control.text=="Clear Waypoint","an active OpenMap-only route has no usable NQT Clear Waypoint button")

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.865 - 2026-12-03
+
+- Use OpenMap 0.8.16's visible controller state to avoid drawing on the hidden Blizzard map. Keep the minimap route active and restore normal overlays when the controller view closes.
+
 ## 1.5.864 - 2026-12-03
 
 - Restore four verified turn-in routes to Thork for Supplies for the Crossroads.

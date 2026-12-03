@@ -45,8 +45,15 @@ local function mapWiseSurface(map)
 end
 function AT.IsOpenMapPadSurfaceActive()
     local api,addon=OpenMapAPI,OpenMap
-    if not clean(api) or type(api)~="table" or not finite(api.major) or api.major~=1
-        or not clean(addon) or type(addon)~="table" then return false end
+    if not clean(api) or type(api)~="table" or not finite(api.major) or api.major~=1 then return false end
+    -- API 6 reports the visible surface. The legacy option can already be off
+    -- while the controller canvas is still visible until the map closes.
+    if finite(api.version) and api.version>=6 then
+        local showing=call(api.Showing)
+        if showing=="pad" then return true end
+        if showing==false or showing=="stitched" then return false end
+    end
+    if not clean(addon) or type(addon)~="table" then return false end
     local mod=call(addon.GetModule,addon,"worldmap",true)
     -- v0.8.15's controller surface hides Blizzard's canvas and does not
     -- expose its own canvas or a matching projection. It is not OwnView.

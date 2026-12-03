@@ -109,9 +109,12 @@ print("PASS real renderers: stable route across zoom, round/rect edge, API throw
 
 -- Installed OpenMap 0.8.15 Map/PadView.lua keeps Blizzard's parent shown
 -- but transparent while its separate, private controller canvas owns the map.
-local usePad,stitched=false,false
+local usePad,padShown,stitched,mapOpen=false,false,false,true
+function WorldMapFrame:IsShown() return mapOpen end
+function WorldMapFrame:IsVisible() return mapOpen end
 local dispatch={}
-local openModule={PadViewOn=function() return usePad end,OwnViewOn=function()return false end,
+local openModule={PadViewOn=function() return usePad end,
+  PadViewShown=function() return padShown and mapOpen end,OwnViewOn=function()return false end,
   IsStitched=function()return stitched end,HostMap=function()return 20 end,FromWorld=function(_,a,b)return a,b end}
 OpenMap={GetModule=function(_,name,silent) assert(name=="worldmap");return openModule end}
 local apiFile=os.getenv("NQT_OPENMAP_API_FILE")
@@ -140,12 +143,47 @@ local coord=assert(dispatch.OnUpdate)
 coord(nil,.4)
 assert(coordinateLabel and coordinateLabel.shown,"the Blizzard fallback keeps the normal cursor label")
 assert(lines(canvas)==1 and lines(Minimap)==2)
-usePad=true;tick();coord(nil,.4)
+usePad,padShown=true,true;tick();coord(nil,.4)
 assert(lines(canvas)==0,"OpenMap controller view must not paint on its hidden Blizzard underlay")
 assert(not coordinateLabel.shown,"OpenMap controller view must not display Blizzard cursor coordinates")
 assert(lines(Minimap)==2,"alternate world-map view does not change the minimap")
-usePad=false;tick();coord(nil,.4)
+usePad,padShown=false,false;tick();coord(nil,.4)
 assert(lines(canvas)==1 and coordinateLabel.shown,"switching back restores the normal map and cursor")
+
+local originalApi=OpenMapAPI
+if originalApi.version<6 then
+ -- Replay API 6's public contract without a runtime dependency on OpenMap.
+ OpenMapAPI={major=1,version=6,IsStitched=originalApi.IsStitched,CanvasFromWorldPos=originalApi.CanvasFromWorldPos,
+  Showing=function()
+   if openModule.PadViewShown() then return "pad" end
+   return openModule.IsStitched() and WorldMapFrame:IsShown() and "stitched" or false
+  end}
+end
+local public=OpenMapAPI.Showing
+usePad,padShown=false,true
+assert(public()=="pad" and not openModule.PadViewOn(),"option-off: real public API still reports the visible controller map")
+tick();coord(nil,.4)
+assert(lines(canvas)==0 and not coordinateLabel.shown,"visible API 6 pad must suppress both stock drawing and cursor after option-off")
+assert(lines(Minimap)==2,"pad transition cannot invalidate the independent minimap")
+-- A temporarily unreadable newer API still permits conservative legacy detection.
+usePad=true
+for _,value in ipairs({"throw","secret","absent"}) do
+ OpenMapAPI.Showing=value~="absent" and function() if value=="throw" then error("transition") end return secret end or nil
+ tick();coord(nil,.4)
+ assert(lines(canvas)==0 and not coordinateLabel.shown and lines(Minimap)==2)
+end
+OpenMapAPI.Showing=public
+usePad,mapOpen=false,false
+tick();coord(nil,.4)
+assert(lines(canvas)==0 and not coordinateLabel.shown and lines(Minimap)==2)
+padShown,mapOpen=false,true
+tick();coord(nil,.4)
+assert(lines(canvas)==1 and coordinateLabel.shown and lines(Minimap)==2,"stock map recovers after the controller view closes")
+usePad=true;tick();coord(nil,.4)
+assert(lines(canvas)==1 and coordinateLabel.shown,"known non-pad API 6 surface overrides stale private preference")
+usePad=false
+OpenMapAPI=originalApi
+print("PASS OpenMap API 6 uses visible pad ownership after option-off without affecting minimap or legacy transitions")
 stitched=true;tick();coord(nil,.4)
 assert(lines(canvas)==1 and not coordinateLabel.shown,"regular OpenMap uses stitched projection, not the controller guard")
 local surface=3
