@@ -1,6 +1,6 @@
 local _, AT = ...
 local panel, minimapButton, checks, status, targetStatus, primaryChoice, markerStatus
-local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton
+local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
 local homeTabButton,homeCategoryButton,companionStatus,ammoPreviewButton
 local finderTabs={{"browser","Group Browser"},{"listing","Create Listing"},{"who","Who List"}}
 local finderCategories={{"dungeons","Dungeons"},{"quests","Quests & Zones"},{"battlegrounds","Battlegrounds"},{"custom","Custom"}}
@@ -50,6 +50,10 @@ local function refreshPanel()
     end
     if buffPreviewButton then
         buffPreviewButton:SetText(AT.IsSmartBuffPreview and AT.IsSmartBuffPreview() and "Done Moving" or "Preview / Move")
+    end
+    if hunterAspectButton then
+        local key=AT.GetSmartBuffHunterAspect and AT.GetSmartBuffHunterAspect() or "hawk"
+        hunterAspectButton:SetText("Smart Buff aspect: "..(key=="beast" and "Beast" or "Hawk"))
     end
     if warlockStoneButton then
         local key=AT.GetSmartBuffWarlockStone and AT.GetSmartBuffWarlockStone() or "off"
@@ -509,6 +513,27 @@ local function buildPanel()
     makeText(hunter,"GameFontHighlightSmall",-58,"In combat, hold Shift with the Smart Buff macro for Aspect of the Monkey.")
     option(hunter, "hunterPetXP", "Pet XP Bar", -88,
         "Shows a thin blue experience bar under your own Hunter pet's health bar. Requires Pet Bar under Smart Buff. Hides when no pet XP is available.")
+    hunterAspectButton=setupButton(hunter,"Smart Buff aspect: Hawk",250,305,-89,function(self)
+        if not AT.SetSmartBuffHunterAspect then return end
+        local function choose(key) AT.SetSmartBuffHunterAspect(key);refreshPanel() end
+        if MenuUtil and MenuUtil.CreateContextMenu then
+            MenuUtil.CreateContextMenu(self,function(_,root)
+                root:CreateTitle("Hunter Smart Buff aspect")
+                local function item(key,label)
+                    if root.CreateRadio then
+                        root:CreateRadio(label,function()return AT.GetSmartBuffHunterAspect()==key end,
+                            function()choose(key)end)
+                    else
+                        root:CreateButton(label,function()choose(key)end)
+                    end
+                end
+                item("hawk","Aspect of the Hawk")
+                item("beast","Aspect of the Beast")
+            end)
+        else
+            choose(AT.GetSmartBuffHunterAspect()=="beast" and "hawk" or "beast")
+        end
+    end,false,"Choose Hawk or Beast for combat and for switching back from travel. Beast uses Hawk until learned. Shift in combat still uses Monkey. This setting is shared by your Hunters.")
     hunter:HookScript("OnHide",function()
         if AT.SetHunterDeadzonePreview then AT.SetHunterDeadzonePreview(false) end
         if AT.HunterAmmo then AT.HunterAmmo.SetPreview(false) end

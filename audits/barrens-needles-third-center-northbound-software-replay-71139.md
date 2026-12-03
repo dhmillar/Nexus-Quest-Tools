@@ -1,0 +1,3 @@
+# Thousand Needles to Barrens: signed rim restart (Forever 71139)
+
+Evidence: the dry northbound suffix in `audits/barrens-needles-rim-539.json`, starting at its third measured center. The exact crossing is 55.153319865 yards. Before the patch all six cases at this origin gave provider_missing; after the patch both the world-map and minimap render 52 lines in each of the three chart views for both factions. Thirty neighboring outcomes are unchanged. Wrong floor, shifted pin, wrong client build, indoor scope and faction hazard controls remain rejected. No new ready-quest recipient, fallback, or interpolated terrain. The existing ready-quest export is unchanged.

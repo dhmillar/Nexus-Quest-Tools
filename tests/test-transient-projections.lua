@@ -226,6 +226,31 @@ own=false;stitched=false;tick()
 assert(lines(combatCanvas)==0 and lines(canvas)==2 and lines(Minimap)==2,"leaving combat canvas restores stock world route")
 print("PASS OpenMap combat canvas transient, forbidden, projection-lost, recovery and stock return; independent minimap")
 
+-- Open Map can resume projection without replacing its API table or canvas.
+-- An exact walking pin must not remain blank for the stock two-second retry.
+do
+ local nav=AT.GetWalkingNavigationID
+ AT.GetWalkingNavigationID=function() return -1,"waypoint" end
+ local project=OpenMapAPI.CanvasFromWorldPos
+ local available,attempts=false,0
+ OpenMapAPI.CanvasFromWorldPos=function(...)
+  attempts=attempts+1
+  if available then return project(...) end
+ end
+ stitched=true
+ local snapshot={quest=-1,path={waypoints={{map=20,x=.3,y=.5},{map=20,x=.46,y=.5}}},segment=1,fraction=0}
+ AT.RenderWorldQuestRoute("routed",-1,snapshot)
+ assert(lines(canvas)==0 and attempts==2,"do not draw an unprojectable stitched path")
+ available=true;now=now+.1
+ AT.RenderWorldQuestRoute("routed",-1,snapshot)
+ assert(lines(canvas)==0 and attempts==2,"do not hammer the transient Open Map projector")
+ now=now+.3
+ AT.RenderWorldQuestRoute("routed",-1,snapshot)
+ assert(lines(canvas)==1 and attempts==4,"stitched waypoint must recover on the first eligible refresh")
+ assert(lines(Minimap)==2,"world-only recovery does not disturb minimap")
+ AT.GetWalkingNavigationID=nav;OpenMapAPI.CanvasFromWorldPos=project;stitched=false
+end
+
 -- A verified neighboring-zone vertex can get an expected chart ID from
 -- the native inverse even while the returned vector is not readable.
 -- Keep existing vetted chart-boundary recovery available in that shape.

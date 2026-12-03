@@ -1500,6 +1500,34 @@ local function dustwallowFineRestart(i,j,I,J)
     } end
     return dustwallowColdLegs[i..":"..j..":"..I..":"..J]
 end
+-- Signed dry pin suffix; deliberately excluded from the ready-quest ledger.
+local marshRimNorthbound={{9321,10499,113.19869995117188,-4807.291666666668,-2353.125},{9321,10474,87.5963134765625,-4756.218905472637,-2352.2388059701493},{
+  {-4805.208333333332,-2353.125},
+  {-4803.125,-2353.125},
+  {-4801.041666666668,-2353.125},
+  {-4798.958333333332,-2353.125},
+  {-4796.875,-2353.125},
+  {-4794.791666666668,-2353.125},
+  {-4792.708333333332,-2353.125},
+  {-4790.625,-2355.208333333332},
+  {-4788.541666666668,-2355.208333333332},
+  {-4786.458333333332,-2355.208333333332},
+  {-4784.375,-2355.208333333332},
+  {-4782.291666666668,-2355.208333333332},
+  {-4780.208333333332,-2355.208333333332},
+  {-4778.125,-2355.208333333332},
+  {-4776.041666666668,-2355.208333333332},
+  {-4773.958333333332,-2355.208333333332},
+  {-4771.875,-2355.208333333332},
+  {-4769.791666666668,-2355.208333333332},
+  {-4767.708333333332,-2355.208333333332},
+  {-4765.625,-2355.208333333332},
+  {-4763.541666666668,-2355.208333333332},
+  {-4761.458333333332,-2355.208333333332},
+  {-4759.375,-2355.208333333332},
+  {-4757.291666666668,-2355.208333333332},
+  {-4755.208333333332,-2353.125}
+ },{},maps={1441,1413},pinOnly=true,forwardOnly=true}
 local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
     local r=from and to and AT.NQTDB and AT.NQTDB.NativeSurveyLegs and AT.NQTDB.NativeSurveyLegs[from.map]
     if from and to and playerSide()==2 and AT.NQTDB and AT.NQTDB.HordeNativeSurveyLegs then r=AT.NQTDB.HordeNativeSurveyLegs[from.map] or r end
@@ -1517,6 +1545,8 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
         and hinterlandsFineRestart(i,j,I,J)
     if pinTarget and r.build=="71139" and r.world==1 and from.map==1445 and to.map==1445 then restart=dustwallowFineRestart(i,j,I,J) end
     if pinTarget and r.side==2 and r.build=="71139" and r.world==1 and from.map==1442 and to.map==1442 then restart=stonetalonFineRestart(i,j,I,J) end
+    if pinTarget and r.world==1 and r.build=="71139" and from.map==1441 and to.map==1413
+        and i==9321 and j==10499 and I==9321 and J==10474 then restart=marshRimNorthbound end
     for n=1,#r.legs+(restart and 1 or 0) do
         local leg=r.legs[n] or restart
         local selendra=not pinTarget and selendraReadyPin(r,from,leg)

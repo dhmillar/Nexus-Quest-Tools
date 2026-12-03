@@ -188,3 +188,37 @@ if stage then
  AT.NQTDB.FactionSettlementHazards=old
 end
 print("PASS dry signed Barrens / Needles rim both maps ("..(stage and "candidate" or "baseline")..")")
+local vw; WorldMapFrame.GetMapID=function()return vw or hostMap end
+local trials={
+{'marsh-rim-out-0',1413,-4755.208333333332,-2353.125,87.5963134765625,1441,-4811.940298507463,-2352.2388059701493},
+{'marsh-rim-out-1',1413,-4757.291666666668,-2353.125,87.01478576660156,1441,-4811.940298507463,-2352.2388059701493},
+{'marsh-rim-out-2',1413,-4759.375,-2353.125,86.43338775634766,1441,-4811.940298507463,-2352.2388059701493},
+{'marsh-rim-back-0',1441,-4811.458333333332,-2353.125,112.66717529296875,1413,-4756.218905472637,-2352.2388059701493},
+{'marsh-rim-back-1',1441,-4809.375,-2353.125,112.99860382080078,1413,-4756.218905472637,-2352.2388059701493},
+{'marsh-rim-back-2',1441,-4807.291666666668,-2353.125,113.19869995117188,1413,-4756.218905472637,-2352.2388059701493},
+}
+for _,f in ipairs({"Alliance","Horde"}) do
+ for _,r in ipairs(trials) do
+  for _,v in ipairs({r[2],r[6],1414}) do
+   vw=v
+   local st,p,a,b=run(r,"outdoors",f)
+   local suffix=r[1]=="marsh-rim-back-2"
+   assert(st=="routed" and p and a>0 and b>0 and not p.nearbyApproach)
+   assert(math.abs(p.yards-(suffix and 55.153319865 or 60.328763161))<.001)
+   if suffix then
+    local wrong={unpack(r)};wrong[5]=wrong[5]+12;closed(wrong,f)
+    wrong={unpack(r)};wrong[8]=wrong[8]+1;closed(wrong,f)
+    assert(closed(r,f,"indoors")=="interior")
+    clientBuild="71037";closed(r,f);clientBuild="71139"
+    local old=AT.NQTDB.FactionSettlementHazards
+    local tmp,h={},{}
+    for k,v in pairs(old)do tmp[k]=v end
+    for k,v in ipairs(old[1])do h[k]=v end
+    h[#h+1]={f=="Alliance" and 2 or 1,-4800.5,-2353.5,-4799.5,-2352.5}
+    tmp[1]=h;AT.NQTDB.FactionSettlementHazards=tmp
+    closed(r,f); AT.NQTDB.FactionSettlementHazards=old
+   end
+  end
+ end
+end
+print("PASS exact signed northbound rim suffix, three views, both factions")

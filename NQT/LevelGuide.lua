@@ -1623,12 +1623,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                 -- Static cache rows can include explicitly marked internal
                 -- quests. Only a real held quest or live starting POI wins.
                 local plausible=plausibleQuest(q,d and d[9])
+                local repeatHeld=isDone==true and h~=nil and AT.IsLevelGuideActiveRepeat(q)
                 if p.kind=="dungeon" and (h or liveStart or plausible) then
                     local function record(dungeonPlace)
                         local census=dungeonCensus[dungeonPlace]
                         if not census then census={total=0,held=0};dungeonCensus[dungeonPlace]=census end
                         census.total=census.total+1
-                        if h and isDone~=true then census.held=census.held+1 end
+                        if h and (isDone~=true or repeatHeld) then census.held=census.held+1 end
                     end
                     record(p)
                     for _,name in ipairs(safe(AT.ForeverDungeonsForQuest,q) or {}) do
@@ -1666,7 +1667,6 @@ function AT.BuildLevelGuide(playerLevel,size)
                 local locked=not (h or liveOffer or recordedGiver or blockedStarts[q]) and isDone==false
                     and d and plausible and pendingChain and canConsider and side>0
                     and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true
-                local repeatHeld=isDone==true and h~=nil and AT.IsLevelGuideActiveRepeat(q)
                 if (isDone~=true or repeatHeld) and (h or liveOffer or recordedGiver or locked) then
                     local failed=h~=nil and safe(Q and Q.IsFailed,q)==true
                     local dialogReady=h and not failed and q==dialogQuest and (p.kind=="zone"

@@ -1198,7 +1198,15 @@ do
  assert(w.rewardQuestCount==1 and w.heroFact:GetText():find("1 confirmed",1,true),
   "Browse counted the unavailable escort as a confirmed quest")
  click(w.batchTab);navigate("Journey")
- failed,staleReady=false,false;observe("QUEST_LOG_UPDATE",SHAY)
+ -- Ranking is an explicit refresh boundary. The game can already
+ -- report an exact recovered escort before dispatching QUEST_LOG_UPDATE.
+ failed,staleReady=false,false
+ click(f.bestAreas)
+ local recovered=assert(areaRow(ZONE)).item
+ assert(has(recovered.rows,SHAY) and has(recovered.rows,STAVE) and recovered.verified==6600,
+  "Best Areas kept a recovered eligible escort hidden before the queued quest event")
+ navigate("Journey")
+ observe("QUEST_LOG_UPDATE",SHAY)
  assert(f.nextQuest==SHAY and f.nextStatus=="objectives")
  failed=nil;observe("QUEST_LOG_UPDATE",SHAY)
  assert(f.nextQuest==SHAY)

@@ -14,6 +14,7 @@ local catalog={
     earth={mode="group",r={8075,8160,8161,10442,25361},totem=2},
     shield={mode="self",r={324,325,905,945,8134,10431,10432},alias={24398,33736,974}},
     hawk={mode="self",r={13165,14318,14319,14320,14321,14322,25296},alias={13163,5118,13159,13161,20043,20190,13164}},
+    beast={mode="self",r={13161},alias={13165,14318,14319,14320,14321,14322,25296,13163,5118,13159,20043,20190,13164}},
     monkey={mode="self",r={13163}},
     cheetah={mode="self",r={5118}},
     pack={mode="self",r={13159}},
@@ -95,6 +96,23 @@ local function spellFor(key)
             return {id=id,name=name,icon=icon,mode=def.mode,totem=def.totem,ids=ids,names=names}
         end
     end
+end
+function AT.GetSmartBuffHunterAspect()
+    return AT.db and safe(AT.db.smartBuffHunterAspect)=="beast" and "beast" or "hawk"
+end
+function AT.SetSmartBuffHunterAspect(key)
+    if not AT.db or not ordinary(key) or key~="hawk" and key~="beast" then return false end
+    if AT.db.smartBuffHunterAspect~=key then
+        AT.db.smartBuffHunterAspect=key
+        if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
+    end
+    return true
+end
+local function primaryHunterAspect()
+    local key=AT.GetSmartBuffHunterAspect()
+    local spell=spellFor(key)
+    if key=="beast" and not spell then return spellFor("hawk"),"hawk" end
+    return spell,key
 end
 local function ownRealm()
     return call(GetNormalizedRealmName) or call(GetRealmName)
@@ -378,7 +396,13 @@ local function makePlan(class)
             end
         end
     else
-        for _,key in ipairs(plans[class]) do
+        for _,planned in ipairs(plans[class]) do
+            local key=planned
+            if class=="HUNTER" and planned=="hawk" then
+                local primary
+                primary,key=primaryHunterAspect()
+                spells[key]=primary or false
+            end
             local spell=get(key)
             if spell then
                 for _,r in ipairs(units) do
@@ -540,7 +564,7 @@ local recentAspect
 local function aspectNow() return call(GetTime) or 0 end
 local function aspectFromID(id)
     if type(id)~="number" then return end
-    for _,key in ipairs({"hawk","monkey","cheetah","pack"}) do
+    for _,key in ipairs({"hawk","beast","monkey","cheetah","pack"}) do
         for _,rank in ipairs(catalog[key].r) do
             if id==rank then return key end
         end
@@ -548,7 +572,7 @@ local function aspectFromID(id)
 end
 local function travelAspect(key) return key=="cheetah" or key=="pack" end
 
-local function hunterTravelActive(hawk,cheetah,pack)
+local function hunterTravelActive(primary,primaryKey,cheetah,pack)
     local age=recentAspect and aspectNow()-recentAspect.at or math.huge
     -- Spell success can precede the corresponding aura update by a frame.
     if recentAspect and age>=0 and age<.8 then return travelAspect(recentAspect.key) end
@@ -570,7 +594,7 @@ local function hunterTravelActive(hawk,cheetah,pack)
     end
     local auras=C_UnitAuras
     if auras and auras.GetPlayerAuraBySpellID then
-        for _,id in ipairs({5118,13159,hawk and hawk.id or 13165,13163}) do
+        for _,id in ipairs({5118,13159,primary and primary.id or 13165,13163,13161}) do
             seen(call(auras.GetPlayerAuraBySpellID,id),aspectFromID(id))
         end
     end
@@ -584,7 +608,7 @@ local function hunterTravelActive(hawk,cheetah,pack)
                 if not key and type(name)=="string" then
                     if pack and name==pack.name then key="pack"
                     elseif cheetah and name==cheetah.name then key="cheetah"
-                    elseif hawk and name==hawk.name then key="hawk" end
+                    elseif primary and name==primary.name then key=primaryKey end
                 end
                 seen(a,key)
             end
@@ -594,42 +618,43 @@ local function hunterTravelActive(hawk,cheetah,pack)
     if recentAspect and age>=0 and age<20 then return travelAspect(recentAspect.key) end
 end
 local function hunterMacro()
-    local hawk,monkey,cheetah,pack=spellFor("hawk"),spellFor("monkey"),spellFor("cheetah"),spellFor("pack")
+    local primary,key=primaryHunterAspect()
+    local monkey,cheetah,pack=spellFor("monkey"),spellFor("cheetah"),spellFor("pack")
     local clauses={}
     local function add(condition,spell)
         if spell then clauses[#clauses+1]="["..condition..",@player] !"..spell.name end
     end
     add("combat,mod:shift",monkey)
-    add("combat",hawk)
-    local travel=hunterTravelActive(hawk,cheetah,pack)
+    add("combat",primary)
+    local travel=hunterTravelActive(primary,key,cheetah,pack)
     if travel then
-        add("nocombat",hawk)
+        add("nocombat",primary)
     elseif travel==false then
         add("nocombat,group",pack)
-        add("nocombat",cheetah or hawk)
-    elseif hawk and (cheetah or pack) then
+        add("nocombat",cheetah or primary)
+    elseif primary and (cheetah or pack) then
         -- If aura data is unavailable, let WoW advance a fixed sequence on
         -- successful manual casts. Combat remains on the native clauses above.
         local choices={}
-        if pack then choices[#choices+1]="[group] !"..pack.name..",!"..hawk.name end
-        if cheetah then choices[#choices+1]="!"..cheetah.name..",!"..hawk.name
-        else choices[#choices+1]="!"..hawk.name end
+        if pack then choices[#choices+1]="[group] !"..pack.name..",!"..primary.name end
+        if cheetah then choices[#choices+1]="!"..cheetah.name..",!"..primary.name
+        else choices[#choices+1]="!"..primary.name end
         if #clauses>0 then
             local fallback="#showtooltip\n/cast "..table.concat(clauses,";")..
                 "\n/stopmacro [combat]\n/castsequence "..table.concat(choices,";")
             if #fallback<=236 then return fallback end
         end
         add("nocombat,group",pack)
-        add("nocombat",cheetah or hawk)
+        add("nocombat",cheetah or primary)
     else
-        add("nocombat",cheetah or hawk)
+        add("nocombat",cheetah or primary)
     end
     local command="#showtooltip\n/cast "..table.concat(clauses,"; ")
     if #clauses==0 then return idleMacro end
     if #command>236 then
         -- Keep one action per press even with long localized spell names.
         -- The 19-byte owned macro header and newline count toward WoW's limit.
-        return hawk and ("#showtooltip\n/cast [@player] !"..hawk.name) or idleMacro
+        return primary and ("#showtooltip\n/cast [@player] !"..primary.name) or idleMacro
     end
     return command
 end

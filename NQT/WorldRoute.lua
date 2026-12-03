@@ -604,9 +604,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             local q=points.retry
             if not q then q={head=1,tail=0}; points.retry=q end
             q.tail=q.tail+1
-            q[q.tail]={i,now+(mapWise and .35 or 2)}
+            q[q.tail]={i,now+((mapWise or stitch) and .35 or 2)}
         end
-        -- Stock chart and MapWise projection data can both arrive late.
+        -- Stock and third-party map projection data can arrive late.
         -- Retry failed vertices in insertion order with a per-refresh cap.
         -- Valid vertices are never recalculated and gaps are never joined.
         local q=points.retry

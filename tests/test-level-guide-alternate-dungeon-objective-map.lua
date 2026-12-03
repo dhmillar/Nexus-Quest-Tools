@@ -686,9 +686,13 @@ do
  event("QUEST_ACCEPTED",QID)
  assert(current() and current().record.status=="In log" and AT.char.levelGuideTurnIns[QID]==true,
   "exact newly accepted weekly still disappeared behind previous turn-in history")
- browse("Blackrock Depths")
+ for _,name in ipairs({"Blackrock Spire","Blackrock Depths"}) do
+  browse(name)
+  assert(w.heroFact:GetText():find("1 in log",1,true),"active weekly absent from "..name.." in-log count: "..w.heroFact:GetText())
+ end
  assert(w.nextDungeonMap:IsShown());clickMap(w.nextDungeonMap,SPIRE)
  event("QUEST_REMOVED",QID)
+ assert(w.heroFact:GetText():find("0 in log",1,true),"stale removed weekly cannot remain in the dungeon count")
  assert(not current() and AT.char.levelGuideTurnIns[QID]==true,
   "weekly reset must beat the still-held stale native row")
  assert(pin==own and native==224 and writes==0)

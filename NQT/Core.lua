@@ -58,6 +58,7 @@ local defaults = {
     questHUDEnabled = false,
     smartBuffEnabled = false,
     smartBuffIconOnly = false,
+    smartBuffHunterAspect = "hawk",
     dungeonFinderTools = false,
     dungeonFinderHomeEnabled = false,
     dungeonFinderHomeTab = "browser",

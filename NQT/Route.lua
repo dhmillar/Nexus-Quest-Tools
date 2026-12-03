@@ -3,6 +3,7 @@ local frame, lines, elapsed = nil, nil, 0
 local observer, routePolling, controlEvents, eventPending, mapHooked, routeTimer
 local refresh, stopRoute
 local refreshPeriod, enterAreaYards, leaveAreaYards = 0.3, 35, 52
+local minimapPeriod, lastRefreshAt = .075, nil
 local previewYards, minimapScanBudget, offPathYards = 90, 256, 50
 local currentPath, cursor, projected, arrival, currentProjectionMap
 local scopeQuest, scopeTurnIn, scopeGuide, scopeWaypoint, positionLost, routeStatus, statusQuest
@@ -455,6 +456,52 @@ local function detailedProgress(d,candidate,fraction,best,count,remain)
     elseif not remain and count-candidate<=32 then remain=total end
     return {remain=remain,turn=turn,toTurn=toTurn}
 end
+local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction)
+    local count,limitSquared=#d.path.waypoints,offPathYards^2+.000001
+    local used = 0
+    local ax,ay=offset(d,candidate)
+    -- Dense paths can have many short, verified edges before the rim.
+    -- Walk the actual polyline until it exits rather than ending after 30 edges.
+    for i=candidate,math.min(count-1,candidate+minimapScanBudget-1) do
+        local bx,by=offset(d,i+1)
+        if ax and bx then
+            if i==candidate then
+                ax,ay=ax+(bx-ax)*fraction,ay+(by-ay)*fraction
+                -- This short return-to-route lead is visual guidance only:
+                -- it does not replace verified terrain or change the ETA.
+                if ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
+                    local a,b,c,e=clip(0,0,ax,ay,xLimit,yLimit)
+                    local x0,y0=projectedPoint(d,i)
+                    local tx,ty=projectedPoint(d,i+1)
+                    local join=x0 and tx and {map=d.origin.map,x=x0+(tx-x0)*fraction,y=y0+(ty-y0)*fraction}
+                    if a and join and (not AT.IsFactionWalkSegmentSafe or AT.IsFactionWalkSegmentSafe(d.origin,join)) then
+                        used=used+1
+                        local lead=lineFor(used)
+                        place(lead,a*scale,b*scale,c*scale,e*scale)
+                        local leadAlpha=ax*ax+ay*ay<=12^2 and .88 or .58
+                        if scopeWaypoint then lead:SetColorTexture(.25,.65,1,leadAlpha)
+                        elseif scopeTurnIn then lead:SetColorTexture(.27,1,.32,leadAlpha)
+                        else lead:SetColorTexture(1,.88,.19,leadAlpha) end
+                        lead.autoTrackGlow:Hide()
+                    end
+                end
+            end
+            local x1,y1,x2,y2=clip(ax,ay,bx,by,xLimit,yLimit)
+            if x1 then
+                used=used+1
+                place(lineFor(used),x1*scale,y1*scale,x2*scale,y2*scale)
+                -- No need to project the distant part of the route. Keep the
+                -- final verified segment clipped to the mask, without a shortcut.
+                if math.abs(x2-bx)>1e-6 or math.abs(y2-by)>1e-6 then break end
+            end
+        end
+        -- A bad projection breaks only its adjoining segments. Never join
+        -- across it, but render later valid edges inside the minimap.
+        ax,ay=bx,by
+    end
+    return used > 0 and used or nil
+end
+
 local function walk(d, scale, xLimit, yLimit)
     if d.path ~= currentPath then
         currentPath,cursor,currentProjectionMap=d.path,1,nil
@@ -549,50 +596,27 @@ local function walk(d, scale, xLimit, yLimit)
     if not trimSegment or candidate>trimSegment or candidate==trimSegment and fraction>trimFraction then
         trimSegment,trimFraction=candidate,fraction
     end
+    local liveSegment,liveFraction=candidate,fraction
     candidate,fraction=trimSegment,trimFraction
     mapRoute={path=d.path, selected=d.selected, segment=candidate, fraction=fraction, quest=d.quest,caveStaging=d.caveStaging}
     if not scale then return end -- World-map snapshot does not need a drawable minimap.
-    local used = 0
-    local ax,ay=offset(d,candidate)
-    -- Dense paths can have many short, verified edges before the rim.
-    -- Walk the actual polyline until it exits rather than ending after 30 edges.
-    for i=candidate,math.min(count-1,candidate+minimapScanBudget-1) do
-        local bx,by=offset(d,i+1)
-        if ax and bx then
-            if i==candidate then
-                ax,ay=ax+(bx-ax)*fraction,ay+(by-ay)*fraction
-                -- This short return-to-route lead is visual guidance only:
-                -- it does not replace verified terrain or change the ETA.
-                if ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
-                    local a,b,c,e=clip(0,0,ax,ay,xLimit,yLimit)
-                    local x0,y0=projectedPoint(d,i)
-                    local tx,ty=projectedPoint(d,i+1)
-                    local join=x0 and tx and {map=d.origin.map,x=x0+(tx-x0)*fraction,y=y0+(ty-y0)*fraction}
-                    if a and join and (not AT.IsFactionWalkSegmentSafe or AT.IsFactionWalkSegmentSafe(d.origin,join)) then
-                        used=used+1
-                        local lead=lineFor(used)
-                        place(lead,a*scale,b*scale,c*scale,e*scale)
-                        if scopeWaypoint then lead:SetColorTexture(.25,.65,1,.58)
-                        elseif scopeTurnIn then lead:SetColorTexture(.27,1,.32,.58)
-                        else lead:SetColorTexture(1,.88,.19,.58) end
-                        lead.autoTrackGlow:Hide()
-                    end
-                end
-            end
-            local x1,y1,x2,y2=clip(ax,ay,bx,by,xLimit,yLimit)
-            if x1 then
-                used=used+1
-                place(lineFor(used),x1*scale,y1*scale,x2*scale,y2*scale)
-                -- No need to project the distant part of the route. Keep the
-                -- final verified segment clipped to the mask, without a shortcut.
-                if math.abs(x2-bx)>1e-6 or math.abs(y2-by)>1e-6 then break end
+    -- A real reversal can put the high-water trim beyond the safe join cap.
+    -- Repaint the verified retread only on the minimap; keep world progress,
+    -- arrival, ETA and the selected route based on their original evidence.
+    if best<=12^2 and (liveSegment<candidate or liveSegment==candidate and liveFraction<fraction) then
+        local a,b=offset(d,candidate)
+        local c,e=offset(d,candidate+1)
+        if a and c then
+            local jx,jy=a+(c-a)*fraction,b+(e-b)*fraction
+            local limit=painted and painted.snapshot.path==d.path and painted.minimapRecovering and 12 or offPathYards
+            if jx*jx+jy*jy>limit^2+.000001 then
+                candidate,fraction=liveSegment,liveFraction
+                d.minimapRecovering=true
             end
         end
-        -- A bad projection breaks only its adjoining segments. Never join
-        -- across it, but render later valid edges inside the minimap.
-        ax,ay=bx,by
     end
-    return used > 0 and used or nil
+    d.minimapSegment,d.minimapFraction=candidate,fraction
+    return paintMinimap(d,scale,xLimit,yLimit,candidate,fraction)
 end
 
 local function pointOK(map,x,y)
@@ -970,7 +994,8 @@ local function draw()
         minimapScale,xLimit,yLimit=painted.minimapScale,painted.xLimit,painted.yLimit
     end
     painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt,
-        minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit}
+        minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapData=count and d or nil,
+        minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
     if not count then
         -- World-map progress continues; retain the last minimap geometry
         -- only briefly when rotation data, not the whole path, drops out.
@@ -1035,6 +1060,7 @@ local function updateStockQuestArrow()
 end
 
 refresh=function()
+    lastRefreshAt=call(GetTime)
     local perf=AT.PerfBegin and AT.PerfBegin()
     distanceSource,drawFailure=nil,nil
     local ok,err = pcall(draw)
@@ -1073,6 +1099,7 @@ stopRoute=function()
     lastWalkAt,lastWalkMap,metadata,travelDetail,measure,mapRoute=nil,nil,nil,nil,nil,nil
     statusQuest,selectionSource,distanceSource,drawFailure=nil,nil,nil,nil
     routeStatus="disabled"
+    lastRefreshAt=nil
     hide()
     if meter then meter:Hide() end
     pcall(updateStockQuestArrow)
@@ -1081,24 +1108,98 @@ stopRoute=function()
     elseif AT.RenderWorldQuestRoute then pcall(AT.RenderWorldQuestRoute,"disabled") end
 end
 
+local function routeDelay()
+    if painted and painted.minimapAt and trimSegment then return minimapPeriod end
+    return statusQuest and refreshPeriod or .9
+end
+
+local function fastMinimap()
+    local p,now=painted,call(GetTime)
+    if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
+        and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
+    local cached=p.minimapData
+    if cached.path~=currentPath or cached.origin.map~=currentProjectionMap or not projected then return false end
+    local nav,source=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID)
+    if not finite(nav) or nav~=statusQuest or not ordinary(source) or source~=selectionSource
+        or call(AT.GetWalkingTravelSuspension) or call(IsIndoors)==true then return false end
+    local turnIn=not scopeWaypoint and AT.IsQuestTurnInNavigation and call(AT.IsQuestTurnInNavigation,nav) or false
+    if not ordinary(turnIn) or turnIn~=scopeTurnIn then return false end
+    if scopeWaypoint then
+        local target,old=call(AT.GetSelectedUserWaypoint),p.snapshot.selected
+        if not target or not old or target.map~=old.map or target.x~=old.x or target.y~=old.y then return false end
+    end
+    local maps=C_Map
+    local map=call(maps and maps.GetBestMapForUnit,"player")
+    if not finite(map) or map~=cached.origin.map then return false end
+    local pos=call(maps.GetPlayerMapPosition,map,"player")
+    if not ordinary(pos) or not pos then return true end
+    local x,y=call(pos.GetXY,pos)
+    if not frac(x,y) or (x==0 and y==0) then return true end
+    local rotating=rotateEnabled()
+    if not ordinary(rotating) or type(rotating)~="boolean" then return true end
+    local heading=rotating and call(GetPlayerFacing) or (not rotating and 0)
+    if not finite(heading) then return true end
+    local cosine,sine=math.cos(heading),math.sin(heading)
+    local prev=p.minimapOrigin or cached.origin
+    local px,py=(x-prev.x)*cached.w,(y-prev.y)*cached.h
+    if px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
+        and math.abs(sine-(p.minimapSine or cached.sine))<.008 and minimapProjectionMatches(p) then return true end
+    local scale,xLimit,yLimit=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
+    if not scale then return false end
+    local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine}
+    local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
+    local segment,pct,best=visualSegment,visualFraction
+    -- Only advance through the immediate, continuous part of the existing
+    -- path. This tick neither calls the planner nor touches the world map.
+    for i=visualSegment,math.min(visualSegment+3,#d.path.waypoints-1) do
+        local ax,ay=offset(d,i)
+        local bx,by=offset(d,i+1)
+        if not ax or not bx then break end
+        local dx,dy=bx-ax,by-ay
+        local len=dx*dx+dy*dy
+        if len>.001 then
+            local floor=i==visualSegment and visualFraction or 0
+            local u=math.max(floor,math.min(1,-(ax*dx+ay*dy)/len))
+            local ex,ey=ax+u*dx,ay+u*dy
+            local dist=ex*ex+ey*ey
+            if not best or dist<best-.001 then segment,pct,best=i,u,dist end
+        end
+    end
+    if not best or best>offPathYards^2+.000001 then return false end
+    local count=paintMinimap(d,scale,xLimit,yLimit,segment,pct)
+    if not count then return false end
+    if not p.minimapRecovering then trimSegment,trimFraction=segment,pct end
+    p.minimapSegment,p.minimapFraction=segment,pct
+    clearLines(count+1)
+    p.minimapAt,p.minimapScale,p.xLimit,p.yLimit=now,scale,xLimit,yLimit
+    p.minimapOrigin,p.minimapCosine,p.minimapSine=d.origin,cosine,sine
+    return true
+end
+
+local function pulseRoute()
+    local ok,cached=pcall(fastMinimap)
+    if ok and cached then return end
+    refresh()
+    if scopeWaypoint and AT.UpdateNativeWaypointArrival then pcall(AT.UpdateNativeWaypointArrival) end
+end
+
+
 local function tick(_,dt)
     if not wantRoute() then AT.RefreshQuestRoute();return end
     elapsed=elapsed+dt
     -- An empty destination needs only inexpensive, infrequent reconciliation
     -- for third-party pins; native selections wake immediately on events.
-    if elapsed<(statusQuest and refreshPeriod or 0.9) then return end
+    if elapsed<routeDelay() then return end
     elapsed=0
-    refresh()
-    if scopeWaypoint and AT.UpdateNativeWaypointArrival then pcall(AT.UpdateNativeWaypointArrival) end
+    pulseRoute()
 end
 
 local function queuePoll()
     if routeTimer or not routePolling or not wantRoute() or not (C_Timer and C_Timer.NewTimer) then return end
-    routeTimer=C_Timer.NewTimer(statusQuest and refreshPeriod or .9,function()
+    routeTimer=C_Timer.NewTimer(routeDelay(),function()
         routeTimer=nil
         if not routePolling or not wantRoute() then return end
-        refresh()
-        if scopeWaypoint and AT.UpdateNativeWaypointArrival then pcall(AT.UpdateNativeWaypointArrival) end
+        pulseRoute()
         queuePoll()
     end)
 end

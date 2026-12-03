@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.5.905 - 2026-12-03
+
+- Choose Aspect of the Hawk or Aspect of the Beast in Classes > Hunter. Existing travel aspects and Shift-Monkey are unchanged.
+
+## 1.5.904 - 2026-12-03
+
+- Refresh a recovered active dungeon quest when Dungeons reopens, without waiting for the quest-log event or reviving a disabled quest.
+
+## 1.5.903 - 2026-12-03
+
+- Keep the minimap route joined to the player when they double back along a verified path, without disturbing world-map progress.
+
+## 1.5.902 - 2026-12-03
+
+- Follow movement and rotation on the selected minimap route more quickly without replanning; make the short, safe connection to your player arrow easier to see.
+
+## 1.5.901 - 2026-12-03
+
+- Restore Open Map world routes promptly after its stitched map projection recovers, without bridging missing chart data.
+
+## 1.5.900 - 2026-12-03
+
+- Restore the surveyed northbound map-pin walk from the third dry center of the Thousand Needles rim into the Barrens.
+
+## 1.5.899 - 2026-12-03
+
+- Restore recovered quests to Best Areas ranking immediately when the game confirms they are active again.
+
+## 1.5.898 - 2026-12-03
+
+- Count reaccepted weekly quests in both relevant dungeon views, even if the prior week's turn-in is still recorded.
+
 ## 1.5.897 - 2026-12-03
 
 - Count Sweet Serenity in Stratholme when held, without presenting an unverified profession pickup.

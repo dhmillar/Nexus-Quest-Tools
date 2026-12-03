@@ -1483,6 +1483,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         -- without being accepted or leaving the chart.
                         if pickup and exactHeldDeparture(Q,q.id)
                             and read(Q.IsQuestDisabledForSession,q.id)==true then return true end
+                        if q.held and q.journeyFailed and owner~=nil and characterKey()==owner
+                            and read(Q.IsFailed,q.id)==false and read(Q.IsQuestDisabledForSession,q.id)~=true
+                            and exactVisibleNativeHold(Q,q.id) then return true end
                         if objective and exactHeldDeparture(Q,q.id) then return true end
                         if (objective or q.held and q.status=="Turn in" and not q.journeyFailed)
                             and owner~=nil and characterKey()==owner then
@@ -1585,6 +1588,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         and read(Q.IsRepeatableQuest,q)~=true then
                         -- A completed predecessor may unlock an offer
                         -- before the queued turn-in event updates the UI.
+                        return true
+                    end
+                    if exact and quest.held and quest.journeyFailed and ordinary(row.isHeader)
+                        and row.isHeader~=true and read(Q.IsFailed,q)==false
+                        and read(Q.IsQuestDisabledForSession,q)~=true then
+                        -- The exact log row can recover before its event.
+                        -- An unknown failure state is not recovery evidence.
                         return true
                     end
                     if exact and ordinary(row.isComplete) then

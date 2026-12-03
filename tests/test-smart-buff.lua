@@ -318,6 +318,35 @@ do
     C_UnitAuras.GetAuraDataByIndex=oldRead
     watchFrame.scripts.OnEvent(watchFrame,"PLAYER_DEAD")
     print("PASS Hunter recovery: unknown aura, successful casts, and a party member's Pack")
+
+    spells[13161]="Aspect of the Beast"
+    assert(AT.GetSmartBuffHunterAspect()=="hawk","new option defaults to Hawk")
+    assert(not AT.SetSmartBuffHunterAspect("invalid") and AT.GetSmartBuffHunterAspect()=="hawk")
+    knowns[13159]=true
+    auras.player={5118}
+    assert(AT.SetSmartBuffHunterAspect("beast") and AT.db.smartBuffHunterAspect=="beast")
+    assert(edits[#edits][1]:find("[nocombat,@player] !Aspect of the Hawk",1,true),"unlearned Beast uses Hawk")
+    knowns[13161]=true
+    watchFrame.scripts.OnEvent(watchFrame,"SPELLS_CHANGED")
+    AT.RefreshSmartBuff()
+    local beast=edits[#edits][1]
+    assert(beast:find("[combat,@player] !Aspect of the Beast",1,true))
+    assert(beast:find("[nocombat,@player] !Aspect of the Beast",1,true))
+    assert(beast:find("[combat,mod:shift,@player] !Aspect of the Monkey",1,true))
+    assert(not beast:find("Hawk",1,true) and #("# NQT:smart-buff:v1\n"..beast)<=255)
+    auras.player={}
+    local plan=AT.GetSmartBuffPlan("HUNTER")
+    assert(plan[1] and plan[1].id==13161,"reminder uses the learned selected aspect")
+    auras.player={13161}
+    watchFrame.scripts.OnEvent(watchFrame,"UNIT_SPELLCAST_SUCCEEDED","player","spell",13161)
+    assert(edits[#edits][1]:find("[nocombat,group,@player] !Aspect of the Pack",1,true))
+    assert(edits[#edits][1]:find("[nocombat,@player] !Aspect of the Cheetah",1,true))
+    local since=#edits
+    locked=true;assert(AT.SetSmartBuffHunterAspect("hawk"));assert(#edits==since)
+    locked=false;watchFrame.scripts.OnEvent(watchFrame,"PLAYER_REGEN_ENABLED")
+    assert(edits[#edits][1]:find("[combat,@player] !Aspect of the Hawk",1,true))
+    print("PASS Hunter aspect preference: Hawk default, Beast selected, unlearned guard, unchanged travel/Monkey, and combat unlock")
+
     print("PASS movable reminder scale, icon-only edit mode, reset and hide when covered")
 end
 

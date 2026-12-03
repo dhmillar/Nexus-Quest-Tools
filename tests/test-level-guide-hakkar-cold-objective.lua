@@ -1401,6 +1401,23 @@ do
      and not ui.mapButton:IsShown() and not ui.nextDungeonMap:IsShown())
  local s=AT.SummarizeLevelGuideArea(area.place,{failedRow.record},"dungeons")
  assert(s.confirmed==0 and s.availableXP==0 and pin==kept and writes==0)
+ ;(function()
+ local oldDisabled=C_QuestLog.IsQuestDisabledForSession
+ local disabled
+ C_QuestLog.IsQuestDisabledForSession=function(q)if q==WILLIX then return disabled end end
+ local function reopen()click(ui.tabs.zones);click(ui.tabs.dungeons)end
+ local stale=ui.result
+ failed=nil;reopen()
+ assert(ui.result==stale and row().record.journeyFailed,"unknown native state cannot recover the escort")
+ failed=false;disabled=true;reopen()
+ assert(not row() or row().record.journeyFailed or row().record.journeyUnavailable,"an explicitly disabled escort cannot recover")
+ local beforeRecovery=ui.result
+ disabled=false;reopen()
+ assert(ui.result~=beforeRecovery and row() and not row().record.journeyFailed,"Dungeons must reflect exact escort recovery before its quest event")
+ click(assert(row()));assert(ui.mapButton:IsShown() and pin==kept and writes==0)
+ C_QuestLog.IsQuestDisabledForSession=oldDisabled
+ failed=true;event("QUEST_LOG_UPDATE")
+ end)()
  held={};event("QUEST_REMOVED",WILLIX)
  assert(not row() and not ui.selectedQuest)
  failed=false;held={alive()};event("QUEST_ACCEPTED",WILLIX)
