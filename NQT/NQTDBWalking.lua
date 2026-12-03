@@ -1106,6 +1106,13 @@ local thorkReturnAlternates = {
 local function acceptsSurveyReturn(leg,quest,fromMap)
     local primary=leg.returnQuest
     if quest==primary then return true end
+    -- Chapters I, II, III and IV go to the same exact Barnil receiver.
+    -- These two signed dry routes are the only Chapter III rows shared here.
+    if primary==341 and fromMap==1434 and (quest==339 or quest==340 or quest==342) then
+        local from,to=leg[1],leg[2]
+        return to[4]==-11612.3 and to[5]==-54.8 and
+            ((from[4]==-11621 and from[5]==684.1) or (from[4]==-12036.8 and from[5]==-737.1))
+    end
     local origins=thorkReturnAlternates[primary]
     if not origins or fromMap~=1413 or (quest~=origins.quest and quest~=5041) then return false end
     local from,to=leg[1],leg[2]

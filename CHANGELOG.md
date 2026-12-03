@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.869 - 2026-12-03
+
+- Restore six exact Green Hills of Stranglethorn return routes to Barnil Stonepot for Chapters I, II and IV. Available to both factions when ready for turn-in.
+- Keep the existing Chapter III and map-pin routes, and retain the terrain and floor checks.
+
 ## 1.5.868 - 2026-12-03
 
 - Restore Daggerfang as a selectable Crocolisk Tear target for A Dark Threat Looms.

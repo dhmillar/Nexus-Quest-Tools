@@ -90,3 +90,11 @@ the cohorts overlap and should not be added as unique endpoints.
 The 142-case manual-pin census and its unresolved gaps are unchanged.
 No routes were enabled based on a near match, uncertain floor, or quest
 name alone. Pairs requiring additional evidence are still open.
+
+### Green Hills of Stranglethorn ready-route gaps
+
+Six previously missing route combinations (two origins for each of
+Chapters I, II and IV) now reuse verified dry terrain to the exact Barnil
+Stonepot hand-in. Both faction variants and both map overlays passed
+in 12 replays, with 238 comparison results unchanged. The manual-pin
+coverage census is still unchanged. See [evidence](stv-barnil-green-hills-shared-71139.md).
