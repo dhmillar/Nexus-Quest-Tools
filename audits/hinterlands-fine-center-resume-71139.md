@@ -1,0 +1,5 @@
+# Hinterlands: resume a selected map pin from the first surveyed fine centers
+
+The six directions in the signed `hinterlands-three-dry-pairs-563.json` audit (SHA-256 cd8f86e0205a561340d28753060423d5d46cf525d6ff849b3bbe2a57081f11ed) independently prove collision edges and sampled heights. The first fine center along each measured contour formerly could not start the recorded walk when the pin remained selected. Admit only those six exact starts and their unchanged signed pin destinations, both factions on outdoor 71139 chart 1425/world 0. Each contour retains its own ordered samples; no approximate approach, extra floor or new destination.
+
+The exact overlays passed 24 newly routed view/faction cases across the Hinterlands and continent world-map views, yielding 17.7–30.6 yard walks. Minimap and world map both rendered. The other 216 paired controls were identical, including later unadmitted fine centers, shifted starts and targets, wrong height/build, interiors, and opposing faction hazards. The older coarse-start pin fixture was also unchanged. This is controlled replay evidence, not live gameplay.

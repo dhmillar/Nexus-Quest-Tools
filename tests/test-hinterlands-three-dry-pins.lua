@@ -212,3 +212,75 @@ for _,r in ipairs(fixtures) do
 end
 assert(active==(os.getenv("NQT_563_BEFORE")=="1" and 0 or 12))
 print("PASS exact Hinterlands reciprocal 14556/15086/15501 pin matrix, successes="..active)
+
+local fineRestarts={
+    {'ash14556-1-out-0',1425,44.791666666667879,-4094.791666666667879,138.99894714355469,1425,43.781094527363187,-4111.442786069651447,0},
+    {'ash14556-1-out-1',1425,44.791666666667879,-4096.875000000000000,138.99893188476562,1425,43.781094527363187,-4111.442786069651447,1},
+    {'ash14556-1-out-2',1425,44.791666666667879,-4098.958333333332121,138.70108032226562,1425,43.781094527363187,-4111.442786069651447,2},
+    {'ash14556-1-back-0',1425,44.791666666667879,-4111.458333333332121,132.84501647949219,1425,43.781094527363187,-4095.522388059701370,0},
+    {'ash14556-1-back-1',1425,44.791666666667879,-4109.375000000000000,134.24536132812500,1425,43.781094527363187,-4095.522388059701370,1},
+    {'ash14556-1-back-2',1425,44.791666666667879,-4107.291666666667879,135.43682861328125,1425,43.781094527363187,-4095.522388059701370,2},
+    {'ash15086-0-out-0',1425,417.708333333332121,-3744.791666666667879,151.60578918457031,1425,417.910447761194064,-3721.393034825870927,0},
+    {'ash15086-0-out-1',1425,415.625000000000000,-3742.708333333332121,149.20375061035156,1425,417.910447761194064,-3721.393034825870927,1},
+    {'ash15086-0-out-2',1425,413.541666666667879,-3742.708333333332121,148.23338317871094,1425,417.910447761194064,-3721.393034825870927,2},
+    {'ash15086-0-back-0',1425,417.708333333332121,-3721.875000000000000,133.20166015625000,1425,417.910447761194064,-3745.273631840796043,0},
+    {'ash15086-0-back-1',1425,417.708333333332121,-3723.958333333332121,134.36012268066406,1425,417.910447761194064,-3745.273631840796043,1},
+    {'ash15086-0-back-2',1425,417.708333333332121,-3726.041666666667879,135.71601867675781,1425,417.910447761194064,-3745.273631840796043,2},
+    {'ash15501-3-out-0',1425,617.708333333332121,-3657.291666666667879,130.77319335937500,1425,593.034825870646728,-3649.751243781094672,0},
+    {'ash15501-3-out-1',1425,615.625000000000000,-3657.291666666667879,130.01724243164062,1425,593.034825870646728,-3649.751243781094672,1},
+    {'ash15501-3-out-2',1425,613.541666666667879,-3657.291666666667879,129.21244812011719,1425,593.034825870646728,-3649.751243781094672,2},
+    {'ash15501-3-back-0',1425,592.708333333332121,-3648.958333333332121,115.13195800781250,1425,616.915422885572184,-3657.711442786069711,0},
+    {'ash15501-3-back-1',1425,594.791666666667879,-3648.958333333332121,115.78447723388672,1425,616.915422885572184,-3657.711442786069711,1},
+    {'ash15501-3-back-2',1425,596.875000000000000,-3648.958333333332121,116.16236114501953,1425,616.915422885572184,-3657.711442786069711,2},
+}
+
+-- Six first fine centers were surveyed independently. Other centers and
+-- arbitrary nearby pin coordinates must not enter these exact paths.
+local coldHashes={316651257,920277716,1628837388,2003084632,557381354,429359728}
+local coldDistances={17.677358,17.913747,29.837353,29.837353,30.529667,30.569341}
+local baseline=os.getenv("NQT_CAPTURE_HINTERLANDS_RESTART")
+local view
+WorldMapFrame.GetMapID=function()return view or hostMap end
+for _,faction in ipairs({"Horde","Alliance"}) do
+    for _,v in ipairs({1425,1415}) do
+        view=v
+        for i,r in ipairs(fineRestarts) do
+            local function observe(which,flag,modified)
+                local p=modified or r
+                clientBuild=which=="build" and "71037" or "71139"
+                local old=AT.NQTDB.FactionSettlementHazards
+                if which=="hostile" then
+                    local layer,copy={},{}
+                    for k,v in pairs(old) do copy[k]=v end
+                    for k,v in ipairs(old[0])do layer[k]=v end
+                    layer[#layer+1]={faction=="Horde" and 1 or 2,p[3]-.3,p[4]-.3,p[3]+.3,p[4]+.3}
+                    copy[0]=layer;AT.NQTDB.FactionSettlementHazards=copy
+                end
+                local status,route,a,b,c=run(p,flag or "outdoors",faction)
+                AT.NQTDB.FactionSettlementHazards=old
+                local h=7
+                for _,w in ipairs(route and route.waypoints or {}) do
+                    h=(h*31+w.map*97+math.floor(w.x*1e10)*3+math.floor(w.y*1e10)*11)%2147483647
+                end
+                if baseline then print("HINTERLANDS-COLD",faction,v,r[1],which,status,route and route.yards or 0,a,b,c,h) end
+                if baseline~="base" then
+                    local slot=math.floor((i-1)/3)+1
+                    if r[9]==0 and which=="exact" then
+                        assert(status=="routed" and route and math.abs(route.yards-coldDistances[slot])<.001
+                            and a>0 and b>0 and c==0 and h==coldHashes[slot],"exact first fine center must restart: "..r[1])
+                    else
+                        assert(h~=coldHashes[slot],"unverified restart must not borrow the new signed path: "..r[1]..":"..which)
+                    end
+                end
+            end
+            observe("exact")
+            if r[9]==0 then
+                local function perturbed(col,delta)local p={unpack(r)};p[col]=p[col]+delta;return p end
+                observe("origin",nil,perturbed(3,-1));observe("pin",nil,perturbed(8,1))
+                observe("height",nil,perturbed(5,12));observe("build")
+                observe("inside","indoors");observe("instance","instance");observe("hostile")
+            end
+        end
+    end
+end
+print("Verified Hinterlands first fine-center restarts, both views and factions, unchanged surrounding controls")

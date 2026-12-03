@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.890 - 2026-12-03
+
+- Keep six exact surveyed Hinterlands pin routes available when your starting point is the first verified fine center on the walk, for either faction.
+
 ## 1.5.889 - 2026-12-03
 
 - Show Frosthowl for the Sack of Fish and restore Anaya Dawnrunner’s portrait in Rank Quest, without changing drop rates.
