@@ -7,9 +7,9 @@ local previewYards, minimapScanBudget, offPathYards = 90, 256, 50
 local currentPath, cursor, projected, arrival, currentProjectionMap
 local scopeQuest, scopeTurnIn, scopeGuide, scopeWaypoint, positionLost, routeStatus, statusQuest
 local meter, metadata, travelDetail, measure, mapRoute
-local bearing, bearingStatus, distanceSource, selectionSource, drawFailure
+local distanceSource, selectionSource, drawFailure
 local lastWalkAt,lastWalkMap
-local painted,trimSegment,trimFraction,taskArrivalAt,serviceWalkedPin
+local painted,trimSegment,trimFraction,taskArrivalAt
 
 local function ordinary(value)
     return not issecretvalue or not issecretvalue(value)
@@ -112,7 +112,6 @@ end
 
 local function hide()
     if frame then frame:Hide() end
-    if bearing then bearing:Hide() end
 end
 
 local function rotateEnabled()
@@ -785,82 +784,6 @@ local function viewYards()
     return previewYards
 end
 
-local function makeBearing()
-    local dotFrame=CreateFrame("Frame",nil,Minimap)
-    dotFrame:SetAllPoints(Minimap)
-    if dotFrame.SetFrameStrata then dotFrame:SetFrameStrata("HIGH") end
-    dotFrame:SetFrameLevel(Minimap:GetFrameLevel()+13)
-    dotFrame:EnableMouse(false)
-    dotFrame.glow=dotFrame:CreateLine(nil,"ARTWORK")
-    dotFrame.glow:SetThickness(3)
-    dotFrame.core=dotFrame:CreateLine(nil,"OVERLAY")
-    dotFrame.core:SetThickness(1.4)
-    dotFrame:Hide()
-    bearing=dotFrame
-end
-
-local function drawBearing()
-    if bearing then bearing:Hide() end
-    bearingStatus="hidden (" .. (routeStatus or "no status") .. ")"
-    if AT.db and AT.db.routeStraightFallback==false then return end
-    if routeStatus=="arrival" or routeStatus=="disabled" or routeStatus=="not_walking" or routeStatus=="hostile_settlement"
-        or routeStatus=="routed" or routeStatus=="road" or routeStatus=="cave_staging"
-        or (statusQuest==10 and call(AT.GetScrimshankStagingTarget,10,1446)~=nil) or not finite(statusQuest) then return end
-    local m=metaFor(statusQuest)
-    if routeStatus=="interior" and not m.service then return end
-    if scopeWaypoint and not m.service then return end
-    if routeStatus=="planning" or routeStatus=="replan" or routeStatus=="loading" then
-        -- An initial service leg may show a bearing, but a replacement of a
-        -- verified walk to the same pin must not flash an apparent shortcut.
-        local last=serviceWalkedPin
-        local owner=call(AT.GetTownServiceWaypoint)
-        if not m.service or last and owner~=nil and rawequal(last.owner,owner)
-            and last.map==m.map and last.x==m.x and last.y==m.y then return end
-    end
-    if not m.map then bearingStatus="no objective coordinates"; return end
-    local distance,dx,dy,origin=yardEstimate(m)
-    if not finite(distance) or distance<=0 then bearingStatus="no shared outdoor map position"; return end
-    local target={map=m.map,x=m.x,y=m.y}
-    if AT.IsFactionWalkSegmentSafe and not AT.IsFactionWalkSegmentSafe(origin,target) then
-        bearingStatus="hostile settlement";return
-    end
-    mapRoute={quest=statusQuest,bearing=true,service=m.service,from=origin,target=target}
-    if not bearing then bearingStatus="overlay unavailable"; return end
-    local rotating=rotateEnabled()
-    if not ordinary(rotating) or type(rotating)~="boolean" then bearingStatus="rotation setting unavailable"; return end
-    local heading=0
-    if rotating then
-        heading=call(GetPlayerFacing)
-        if not finite(heading) then
-            bearingStatus="facing unavailable"
-            return
-        end
-    end
-    local w,h=Minimap:GetWidth(),Minimap:GetHeight()
-    if not finite(w) or not finite(h) or math.min(w,h)<42 then return end
-    local scale,xLimit,yLimit=minimapBounds(w,h,viewYards())
-    if not scale then return end
-    local display=math.max(6/scale,distance)
-    local east,north=dx,-dy
-    local vx=(east*math.cos(heading)+north*math.sin(heading))/distance
-    local vy=(-east*math.sin(heading)+north*math.cos(heading))/distance
-    -- Keep estimates distinct by color/diagnostics, not by breaking the line.
-    local _,_,ex,ey=clip(0,0,display*vx,display*vy,xLimit,yLimit)
-    if not ex then return end
-    local px,py=ex*scale,ey*scale
-    for i,region in ipairs({bearing.glow,bearing.core}) do
-        local alpha=i==1 and .22 or .84
-        if scopeWaypoint then region:SetColorTexture(.25,.65,1,alpha)
-        elseif scopeTurnIn then region:SetColorTexture(.27,1,.32,alpha)
-        else region:SetColorTexture(1,.66,.29,alpha) end
-        region:SetStartPoint("CENTER",bearing,0,0)
-        region:SetEndPoint("CENTER",bearing,px,py)
-        region:Show()
-    end
-    bearingStatus="direct bearing only"
-    bearing:Show()
-end
-
 local function steadyStatus(status,map)
     local now=GetTime and GetTime() or 0
     if status=="routed" or status=="road" then
@@ -922,7 +845,7 @@ local function draw()
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,nil,nil,nil,nil,nil
         lastWalkAt,lastWalkMap=nil,nil
-        painted,taskArrivalAt,currentPath,serviceWalkedPin=nil,nil,nil,nil
+        painted,taskArrivalAt,currentPath=nil,nil,nil
         routeStatus,statusQuest = "disabled",nil
         hide(); return
     end
@@ -935,12 +858,12 @@ local function draw()
     local guide=origin=="guide"
     if quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
         -- One quest ID can transition from its Guide pickup to a different
-        -- held objective. Never reuse the previous role's bearing or yards.
+        -- held objective. Never reuse the previous role's route or yards.
         metadata=nil
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,quest,turnIn,guide,waypoint,nil
         lastWalkAt,lastWalkMap=nil,nil
-        painted,taskArrivalAt,currentPath,serviceWalkedPin=nil,nil,nil,nil
+        painted,taskArrivalAt,currentPath=nil,nil,nil
     end
     statusQuest=quest
     if not waypoint and (not finite(quest) or quest<=0) then routeStatus="no_quest"; hide(); return end
@@ -989,11 +912,11 @@ local function draw()
     local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
     local minimapScale,xLimit,yLimit
     if d.minimapProjection then minimapScale,xLimit,yLimit=minimapBounds(width,height,viewYards()) end
-    -- No route, no geometry. Do not draw a compass bearing through a wall.
+    -- No verified route means no geometry.
     if not d.path then
         -- A single display POI can be absent even when the walking planner
         -- found an exact or verified alternate hand-in. Only label it
-        -- missing when the planner also has no objective. A short bearing
+        -- missing when the planner also has no objective. An estimate
         -- across a wall is not enough to prove arrival while planning.
         routeStatus=d.reason or (AT.GetFocusedQuestWalkingPath and "planning" or "provider_missing")
         if turnIn and (d.reason=="objective_missing" or not AT.GetFocusedQuestWalkingPath)
@@ -1014,15 +937,6 @@ local function draw()
         hide(); return
     end
     routeStatus=steadyStatus(d.path.roadAware and "road" or "routed",d.origin.map)
-    if scopeWaypoint then
-        local p=call(AT.GetSelectedUserWaypoint)
-        local owner=call(AT.GetTownServiceWaypoint)
-        local last=serviceWalkedPin
-        if p and owner~=nil and finite(p.map) and frac(p.x,p.y) and call(AT.IsActiveTownServiceWaypoint,p)==true
-            and (not last or not rawequal(last.owner,owner) or last.map~=p.map or last.x~=p.x or last.y~=p.y) then
-            serviceWalkedPin={owner=owner,map=p.map,x=p.x,y=p.y}
-        end
-    end
     local now=call(GetTime) or 0
     local minimapAt=count and now
     if not count and not d.minimapProjection and painted and painted.snapshot.path==d.path
@@ -1057,7 +971,7 @@ function AT.GetQuestRouteStatus()
     local m=scopeWaypoint and metaFor(statusQuest) or metadata and metadata.quest==statusQuest and metadata or nil
     local details=string.format("quest source: %s; location: %s; distance: %s; minimap: %s%s",
         selectionSource or "none",m and m.source or "unavailable",distanceSource or "unavailable",
-        bearingStatus or "unavailable",drawFailure and ("; rendering error: " .. drawFailure) or "")
+        call(frame and frame.IsShown,frame)==true and "walking path" or "hidden",drawFailure and ("; rendering error: " .. drawFailure) or "")
     return routeStatus,not scopeWaypoint and statusQuest or nil,details,selectionSource
 end
 -- Only the exposed quest-arrow artwork on the minimap is eligible. Do not
@@ -1077,7 +991,7 @@ end
 local function updateStockQuestArrow()
     if not Minimap or call(InCombatLockdown)==true then return end
     local active=not scopeWaypoint and not scopeGuide and finite(statusQuest) and
-        (call(frame and frame.IsShown,frame)==true or call(bearing and bearing.IsShown,bearing)==true)
+        (call(frame and frame.IsShown,frame)==true)
     for art,prior in pairs(hiddenQuestArrows) do
         if not active or not stockQuestArrow(art) then
             if call(art.IsForbidden,art)~=true and call(art.IsProtected,art)~=true and call(art.GetAlpha,art)==0 then
@@ -1107,12 +1021,6 @@ refresh=function()
     local distanceOK,yards=pcall(distanceStatus)
     if not distanceOK then yards=nil end
     pcall(drawMeter,yards)
-    local directionOK,why=pcall(drawBearing)
-    if not directionOK then
-        if bearing then bearing:Hide() end
-        bearingStatus="bearing render error"
-        if ordinary(why) and type(why)=="string" then drawFailure=why:sub(1,140) end
-    end
     pcall(updateStockQuestArrow)
     if AT.RenderWorldQuestRoute then
         local mapOK,mapError=pcall(AT.RenderWorldQuestRoute, routeStatus, statusQuest, mapRoute)
@@ -1137,9 +1045,9 @@ stopRoute=function()
     if AT.ReleaseBundledWalkingCaches then AT.ReleaseBundledWalkingCaches() end
     currentPath,cursor,projected,currentProjectionMap=nil,nil,nil,nil
     arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost=nil,nil,nil,nil,nil,nil
-    painted,trimSegment,trimFraction,taskArrivalAt,serviceWalkedPin=nil,nil,nil,nil,nil
+    painted,trimSegment,trimFraction,taskArrivalAt=nil,nil,nil,nil
     lastWalkAt,lastWalkMap,metadata,travelDetail,measure,mapRoute=nil,nil,nil,nil,nil,nil
-    statusQuest,selectionSource,distanceSource,bearingStatus,drawFailure=nil,nil,nil,nil,nil
+    statusQuest,selectionSource,distanceSource,drawFailure=nil,nil,nil,nil
     routeStatus="disabled"
     hide()
     if meter then meter:Hide() end
@@ -1221,7 +1129,7 @@ local function ensureRouteArt()
             overlay:EnableMouse(false)
             overlay:SetFrameLevel(Minimap:GetFrameLevel()+1)
             frame,lines=overlay,{}
-            pcall(makeMeter);pcall(makeBearing)
+            pcall(makeMeter)
         else overlay:Hide() end
     end
 end

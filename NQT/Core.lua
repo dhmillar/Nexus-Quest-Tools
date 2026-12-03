@@ -25,7 +25,6 @@ local defaults = {
     reacquireEachPress = false,
     showQuestRoute = true,
     showQuestFlightAdvice = true,
-    routeStraightFallback = true,
     vendorIcons = true,
     vendorIconsExpandNPCs = false,
     townServicesAlwaysShow = false,
@@ -175,6 +174,7 @@ loader:SetScript("OnEvent", function(self, event, arg)
         if type(AutoTrackCharDB) ~= "table" then AutoTrackCharDB = {} end
         AT.db, AT.char = AutoTrackDB, AutoTrackCharDB
         safeInit("Shared Smart Buff settings", AT.MigrateSharedSmartBuffSettings)
+        AT.db.routeStraightFallback = nil -- Retire the old saved fallback preference.
         AT.db.questHUDCompact = nil
         local oldBarScale = AT.db.friendlyBarScale
         if type(oldBarScale)=="number" and oldBarScale>=60 and oldBarScale<=160 then

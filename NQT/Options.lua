@@ -700,9 +700,7 @@ local function buildPanel()
         "Remove finished quests from the tracked list, except your manually tracked quest or current nearby turn-in. Quests remain in your log.")
     rankOption(rankLeft, 4, "showQuestRoute", "Routing Engine",
         "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.")
-    rankOption(rankLeft, 5, "routeStraightFallback", "Straight-Line Fallback",
-        "Show an estimated straight line when no walking path is available. Turn this off to show only solved paths on both maps.")
-    rankOption(rankLeft, 6, "showQuestFlightAdvice", "Suggest flights and ferries",
+    rankOption(rankLeft, 5, "showQuestFlightAdvice", "Suggest flights and ferries",
         "On the world map, suggest learned flights and supported ferry crossings for the current destination. Open the native flight map to learn connections. Never books or boards transport.")
     rankOption(rankRight, 1, "questPartyProgress", "Quest Party Progress",
         "Show the party progress Blizzard reports on hover, and keep shared quests visible while a party member still needs objectives.")

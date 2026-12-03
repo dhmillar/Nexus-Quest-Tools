@@ -123,7 +123,7 @@ local function project(src,x,y,dst,allowSibling,chart)
     local dstKind,dstParent=mapKind(dst)
     -- A solved native path can carry vertices on the parent continent
     -- while the local inverse loads. Only project a verified walk into
-    -- its indicated child zone. Never use these vertices as a bearing.
+    -- its indicated child zone. Only request this for verified route vertices.
     local parentVertex=chart and allowSibling and srcKind==2 and dstKind==3 and dstParent==src
     if not parentVertex and (srcKind~=3 or not (dstKind==1 or dstKind==2 or allowSibling and dstKind==3)) then return end
     if dstKind~=3 then
@@ -179,7 +179,7 @@ local function clip(ax,ay,bx,by)
     end
     if lo<hi then return ax+dx*lo,ay+dy*lo,ax+dx*hi,ay+dy*hi end
 end
-local function line(i,w,h,ax,ay,bx,by,isRoute,turnIn,artScale,waypoint)
+local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint)
     local x,y,u,v=clip(ax,ay,bx,by)
     if not x or (math.abs(x-u)+math.abs(y-v))<.00001 then return false end
     local region=lines[i]
@@ -195,7 +195,7 @@ local function line(i,w,h,ax,ay,bx,by,isRoute,turnIn,artScale,waypoint)
         glow:SetThickness(4/artScale)
         region.nqtScale=artScale
     end
-    local style=waypoint and 3 or turnIn and 2 or isRoute and 1 or 0
+    local style=waypoint and 3 or turnIn and 2 or 1
     if region.nqtStyle~=style then
         if style==3 then
             region:SetColorTexture(.25,.65,1,1)
@@ -203,12 +203,9 @@ local function line(i,w,h,ax,ay,bx,by,isRoute,turnIn,artScale,waypoint)
         elseif style==2 then
             region:SetColorTexture(.32,1,.22,1)
             glow:SetColorTexture(.22,.85,.14,.29)
-        elseif style==1 then
+        else
             region:SetColorTexture(1,.85,.13,1)
             glow:SetColorTexture(1,.64,.08,.34)
-        else
-            region:SetColorTexture(1,.66,.29,1)
-            glow:SetColorTexture(1,.47,.12,.28)
         end
         region.nqtStyle=style
     end
@@ -457,11 +454,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local map=WorldMapFrame
     -- Cave/instance routes have no outdoor geometry. Do not query map
     -- providers, inspect the canvas, or create an overlay just to hide it.
-    -- Preserve the explicit Nearby Services exception if it has a bearing.
-    local serviceBearing=waypoint and clean(snapshot) and type(snapshot)=="table"
-        and clean(snapshot.service) and snapshot.service and clean(snapshot.bearing) and snapshot.bearing==true
     call(AT.UpdateWorldWaypointControl)
-    if status=="interior" and not serviceBearing then
+    if status=="interior" then
         AT.HideWorldQuestRoute()
         return
     end
@@ -484,19 +478,14 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         and snapshot.fraction>=0 and snapshot.fraction<=1
     if full and not walk then AT.HideWorldQuestRoute();return end
     local staging=usable and snapshot.caveStaging or quest==10 and call(AT.GetScrimshankStagingTarget,10,1446)
-    local flight,ferry
-    if not staging then flight,ferry=call(flightInstruction,status,quest,kind,snapshot) end
-    local allowBearing=not staging and not ferry and (not AT.db or AT.db.routeStraightFallback~=false)
+    local flight
+    if not staging then flight=call(flightInstruction,status,quest,kind,snapshot) end
     local calculating=status=="planning" or status=="replan" or status=="loading"
-    local bearingReady=usable and clean(snapshot.bearing) and snapshot.bearing==true
-        and clean(snapshot.from) and type(snapshot.from)=="table" and clean(snapshot.target)
-        and type(snapshot.target)=="table" and fraction(snapshot.from.x,snapshot.from.y) and fraction(snapshot.target.x,snapshot.target.y)
     local guide=finite(nav) and nav==quest and kind=="guide"
     local turnIn=not waypoint and call(AT.IsQuestTurnInNavigation,quest)
-    if not walk and not flight and status~="cave_staging" and not (allowBearing and bearingReady) then
-        if not calculating and (not allowBearing or waypoint or status=="position" or status=="turnin_missing"
-            or status=="hostile_settlement" or not C_Map.GetPlayerMapPosition
-            or call(IsIndoors)==true) then AT.HideWorldQuestRoute();return end
+    if not walk and not flight and status~="cave_staging" and not calculating then
+        AT.HideWorldQuestRoute()
+        return
     end
     local id=map and call(map.GetMapID,map)
     if not finite(id) and m then id=call(C_Map.GetBestMapForUnit,"player") end
@@ -632,7 +621,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                     startX=a+(u-a)*snapshot.fraction
                     startY=b+(v-b)*snapshot.fraction
                 end
-                if line(used+1,w,h,startX,startY,u,v,true,turnIn,artScale,waypoint) then used=used+1 end
+                if line(used+1,w,h,startX,startY,u,v,turnIn,artScale,waypoint) then used=used+1 end
             end
             a,b=u,v
         end
@@ -646,60 +635,16 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     else
         projectedPath,projectedMap,points=nil,nil,nil
     end
-    if allowBearing and used==0 and bearingReady then
-        local from,dst=snapshot.from,snapshot.target
-        local ax,ay,bx,by
-        if clean(from) and type(from)=="table" and clean(dst) and type(dst)=="table" then
-            ax,ay=project(from.map,from.x,from.y,id,true)
-            bx,by=project(dst.map,dst.x,dst.y,id,true)
-        end
-        if ax and bx and (not AT.IsFactionWalkSegmentSafe or AT.IsFactionWalkSegmentSafe(from,dst))
-            and line(1,w,h,ax,ay,bx,by,false,turnIn,artScale,waypoint) then
-            used=1
-            if snapshot.service then text="DIRECT TO SERVICE" end
-        end
-    end
-    if used==0 and (calculating or allowBearing and not full and not waypoint) then
-        local source,provenance,destination
+    if used==0 and calculating then
+        local _,provenance
         if waypoint then
             local p=call(AT.GetSelectedUserWaypoint)
             if p then x,y=project(p.map,p.x,p.y,id,false) end
         else
-            x,y,source,provenance,destination=objective(quest,id,guide)
+            x,y,_,provenance=objective(quest,id,guide)
         end
         if x then
-            -- No-route overlays are silent; keep native pins and routing unchanged.
-            if calculating then
-                text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE").."  |  PLANNING WALKING ROUTE"
-            end
-            local player=call(C_Map.GetBestMapForUnit,"player")
-            local comparable=player==source
-            -- A cross-zone turn-in may be visible on a shared parent map.
-            -- Require both zones to actually project on that map.
-            if not comparable and turnIn and finite(player) and outdoor(player) and outdoor(source) then
-                local root=call(C_Map.GetMapInfo,id)
-                local kinds=Enum and Enum.UIMapType
-                comparable=mapWise~=nil or root and (root.mapType==(kinds and kinds.Continent or 2))
-            end
-            -- A verified route can be completely offscreen or briefly
-            -- fail projection. Never substitute a straight line for it.
-            if allowBearing and status~="routed" and status~="road" and not calculating and not waypoint and status~="interior" and status~="hostile_settlement"
-                and finite(player) and comparable and outdoor(player)
-                and call(IsIndoors)~=true and C_Map.GetPlayerMapPosition then
-                local p=call(C_Map.GetPlayerMapPosition,player,"player")
-                if clean(p) and p and type(p.GetXY)=="function" then
-                    local px,py=call(p.GetXY,p)
-                    if fraction(px,py) and (not AT.IsFactionWalkSegmentSafe or destination and call(AT.IsFactionWalkSegmentSafe,{map=player,x=px,y=py},destination)==true) then
-                        px,py=project(player,px,py,id,false)
-                    else px,py=nil,nil end
-                    if finite(px) and finite(py) then
-                        if line(1,w,h,px,py,x,y,false,turnIn,artScale) then
-                            used=1
-                            text=nil
-                        end
-                    end
-                end
-            end
+            text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE").."  |  PLANNING WALKING ROUTE"
         end
     end
     for i=used+1,#lines do

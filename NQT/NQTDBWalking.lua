@@ -32,9 +32,12 @@ do
 end
 local tileCache,clock={},0
 local hotKey,hotSource,hotBytes
+local hazardData,hazardIndices
 function AT.ReleaseBundledWalkingCaches()
     tileCache,clock={},0
     hotKey,hotSource,hotBytes=nil,nil,nil
+    hazardData,hazardIndices=nil,nil
+    if AT.ReleaseBundledSurveyData then AT.ReleaseBundledSurveyData() end
 end
 local function decoded(D,key,tile)
     if D.codec~="nq1" then return tile end
@@ -100,7 +103,6 @@ local function project(point)
 end
 -- Indexed once per table/world/faction, never scan all settlements in an A* relaxation.
 -- Unknown faction is conservative: it must not be treated as friendly to both.
-local hazardData,hazardIndices
 local function playerSide()
     local side=call(UnitFactionGroup,"player")
     if issecretvalue and issecretvalue(side) then return 0 end
