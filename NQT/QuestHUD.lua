@@ -327,6 +327,40 @@ local function nativeZoneNames()
     return names
 end
 
+local function dungeonStageInZone(row,zoneID)
+    if row.partyOnly then return false end
+    if row.complete then
+        local m,x,y,_,_,referenceOnly=call(AT.GetReadyQuestTurnInPoint,row.id,zoneID)
+        return ordinary(referenceOnly) and referenceOnly~=true and outdoorPointInZone(m,x,y,zoneID)
+    end
+    -- The next waypoint may just point to the dungeon's entrance.
+    local points=call(AT.GetObservedQuestObjectiveSpots,row.id,zoneID)
+    if is(points,"table") then
+        for _,p in ipairs(points) do
+            if outdoorPointInZone(field(p,1),field(p,2),field(p,3),zoneID) then return true end
+        end
+    end
+    return false
+end
+
+-- Keep raw memberships for All Zones grouping and quest discovery, but never
+-- use them directly to display a single named outdoor zone.
+local function browseZoneBucket(snapshot,key)
+    if snapshot.currentOutdoor and key==snapshot.currentOutdoor.key then return snapshot.currentOutdoor end
+    local raw=snapshot.zones[key]
+    if not raw or not id(key) then return raw end
+    snapshot.browseZones=snapshot.browseZones or {}
+    local scoped=snapshot.browseZones[key]
+    if not scoped then
+        scoped={key=key,name=raw.name,rows={}}
+        for qid,entry in pairs(raw.rows) do
+            if not entry.row.dungeon or dungeonStageInZone(entry.row,key) then scoped.rows[qid]=entry end
+        end
+        snapshot.browseZones[key]=scoped
+    end
+    return scoped
+end
+
 local function build(zoneID,zoneName,playerMap)
     local result={zones={},rows={},dungeons={},current=zoneID,total=0}
     if not Q then return result end
@@ -480,29 +514,8 @@ local function build(zoneID,zoneName,playerMap)
         for qid,row in pairs(result.rows) do
             local membership=outdoorBucket[qid]
             if row.dungeon then
-                -- Pickup history, a city log header and entrance POIs say
-                -- where the dungeon quest came from, not where to do it.
-                -- Only stage-specific outdoor evidence admits the quest.
-                if not row.partyOnly then
-                    local localStage=false
-                    if row.complete then
-                        local m,x,y,_,_,referenceOnly=call(AT.GetReadyQuestTurnInPoint,qid,zoneID)
-                        localStage=referenceOnly~=true and outdoorPointInZone(m,x,y,zoneID)
-                    else
-                        -- A generic waypoint can just be the dungeon entrance.
-                        local points=call(AT.GetObservedQuestObjectiveSpots,qid,zoneID)
-                        if is(points,"table") then
-                            for _,p in ipairs(points) do
-                                if outdoorPointInZone(field(p,1),field(p,2),field(p,3),zoneID) then
-                                    localStage=true
-                                    break
-                                end
-                            end
-                        end
-                    end
-                    if localStage then
-                        localRows.rows[qid]=membership or {row=row,kind="destination"}
-                    end
+                if dungeonStageInZone(row,zoneID) then
+                    localRows.rows[qid]=membership or {row=row,kind="destination"}
                 end
             elseif membership then
                 local category=is(row.header,"string") and zonesByName[row.header]
@@ -2315,8 +2328,11 @@ local function arrangeZonesMenu(theme,offset,allZones,itemCount)
         style(option,choices[i],counts[i])
     end
     local zones,dungeons={},{}
-    for key,bucket in pairs(model.zones) do
-        if key~=model.current and next(bucket.rows) then zones[#zones+1]={key=key,name=bucket.name,count=ownedCount(bucket)} end
+    for key in pairs(model.zones) do
+        if key~=model.current then
+            local bucket=browseZoneBucket(model,key)
+            if next(bucket.rows) then zones[#zones+1]={key=key,name=bucket.name,count=ownedCount(bucket)} end
+        end
     end
     for key,bucket in pairs(model.dungeons) do
         if next(bucket.rows) then dungeons[#dungeons+1]={key=key,name=bucket.name,count=ownedCount(bucket)} end
@@ -2535,7 +2551,7 @@ local function arrange()
     local allZones=not selectedDungeon and viewedZone==ALL_ZONES
     local currentDungeonView=not selectedDungeon and not viewedZone and model.currentDungeon
     local selected=selectedDungeon and model.dungeons[selectedDungeon] or currentDungeonView
-        or model.zones[viewedZone] or model.currentOutdoor
+        or browseZoneBucket(model,viewedZone) or model.currentOutdoor
     if selectedDungeon==ALL_DUNGEONS then
         selected={key=ALL_DUNGEONS,name="All Dungeons",rows={}}
         for _,dungeon in pairs(model.dungeons) do
@@ -2610,7 +2626,11 @@ local function arrange()
     -- The label owns the header row. The expanded input gets its own row below.
     local searchSpace=searchOpen and (hud.search:GetHeight()+6) or 0
     local headerSpace=toolbarOpen and 0 or 22
-    local contentShift=headerSpace-searchSpace
+    -- When search is closed, the shortcuts start 25 units above the
+    -- counters' nominal anchor. Reserve the actual button height plus a
+    -- small gap so text never touches the buttons, even at large font sizes.
+    local actionGap=not searchOpen and math.max(0,hud.searchToggle:GetHeight()+6-25) or 0
+    local contentShift=headerSpace-searchSpace-actionGap
     local titleGutter=searchOpen and 0 or hud.searchToggle:GetWidth()+hud.resumeAuto:GetWidth()+10
     hud.zoneName:SetWidth(math.max(1,hud:GetWidth()-26-titleGutter))
     hud.zoneName:ClearAllPoints()

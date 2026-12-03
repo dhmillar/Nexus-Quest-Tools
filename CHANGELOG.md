@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.845 - 2026-12-02
+
+- Apply dungeon-stage filtering to named outdoor zone views as well as Current Zone. In-progress The God Hakkar stays under Sunken Temple, then appears in Tanaris when ready to turn in.
+- Add space beneath the Rank Quest refresh/search controls so the quest count and list do not overlap them.
+
 ## 1.5.844 - 2026-12-02
 
 - Keep dungeon objectives under Dungeons when Current Zone has no outdoor quests. Verified local objectives and turn-ins remain visible.

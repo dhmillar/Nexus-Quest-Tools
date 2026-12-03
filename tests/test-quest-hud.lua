@@ -1067,6 +1067,13 @@ do
     print("PASS Conqueror Crown uses the witnessed crypt object label, no corpse, ID guess or rate")
 end
 
+-- Presentation fixtures use the exact dungeon list for known dungeon rows;
+-- the synthetic outdoor chart is not evidence that an unrelated quest is local.
+local function selectPresentationScope(q)
+    local dungeon=AT.ForeverDungeonForQuest(q)
+    if dungeon then objs[1].selectDungeon(dungeon) else AT.BrowseQuestHUD(1) end
+end
+
 do
     local q,item=96087,272025
     local old,orig,locale,d=entries[5],C_QuestLog.GetQuestObjectives,GetLocale,dest[q]
@@ -1082,7 +1089,7 @@ do
         return orig(id)
     end
     AT.RefreshQuestHUD()
-    AT.BrowseQuestHUD(1)
+    selectPresentationScope(q)
     local row=assert(find("In Demand - Plague Records"))
     local label=row.objectives[1].text
     assert(label:find("Stratholme: loot Balnazzar after Dathrohan transforms",1,true),"Native acquisition not shown on held objective")
@@ -1842,7 +1849,7 @@ do
   local o={type="monster",objectiveID=472860,text="Find Commander Folkar: 0/1",finished=false}
   C_QuestLog.GetQuestObjectives=function(quest)if quest==q then return {o} end return orig(quest) end
   AT.RefreshQuestHUD()
-  AT.BrowseQuestHUD(1)
+  selectPresentationScope(q)
   local row=assert(find("No Orc Left Behind"))
   local icon=assert((row.objectiveMobIcons or {})[1],"missing combat portrait on Find Commander Folkar")
   assert(icon.shown and icon.npcID==257016 and icon.displayID==2317 and icon.mobName=="Katerina the Cleaner")
@@ -1981,7 +1988,7 @@ do
       return orig(id)
     end
     AT.RefreshQuestHUD()
-    AT.BrowseQuestHUD(1)
+    selectPresentationScope(q)
     local r=assert(find(title))
     local icon=r.objectiveMobIcons[1]
     assert(icon.npcID==255702 and icon.mobName=="Blazeroar" and icon.displayID==149885)
@@ -2036,7 +2043,7 @@ do
         end
         C_QuestLog.GetQuestObjectives=function(id)if id==q then return live end;return orig(id) end
         AT.RefreshQuestHUD()
-        AT.BrowseQuestHUD(1)
+        selectPresentationScope(q)
         local row=assert(find(title) or find("["..data.ForeverQuestFacts[q][2].."] "..title))
         for k,fact in ipairs(hits)do
             local oid,item,need,caption,name,npc,display=unpack(fact)
@@ -2100,10 +2107,6 @@ do
     print("PASS Rank Quest Siegecraft never offers a Stalker macro; keeps native unfinished and finished captions")
 end
 
--- These presentation fixtures mock the same outdoor map for unrelated
--- quest IDs, including dungeon quests. Browse that fixture zone explicitly;
--- Current Zone scope is checked independently below.
-AT.BrowseQuestHUD(1)
 do
   local q=5282
   local old,oldLocale,oldTarget,oldChoices,d=entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestObjectiveTargetChoices,dest[q]
@@ -2117,6 +2120,7 @@ do
   local o={type="monster",objectiveID=382541,npcID=11122,text="0/15 Souls Freed",finished=false}
   C_QuestLog.GetQuestObjectives=function(quest)if quest==q then return {o} end return orig(quest) end
   AT.RefreshQuestHUD()
+  selectPresentationScope(q)
   local r=assert(find("The Restless Souls"))
   assert(r.objectives[1].text==o.text,"native progress stays intact")
   local expected={"Ghostly Citizen","Spectral Citizen","Restless Soul"}
@@ -2130,6 +2134,7 @@ do
   for _,h in ipairs(r.objectiveMobHits)do assert(not h.shown and not h.objectiveAction)end
   entries[5],GetLocale,AT.SetQuestMobTarget,AT.GetQuestObjectiveTargetChoices,dest[q]=old,oldLocale,oldTarget,oldChoices,d
   C_QuestLog.GetQuestObjectives=orig;AT.RefreshQuestHUD()
+  AT.BrowseQuestHUD(nil)
   print("PASS real Rank Quest Restless Souls shows native progress and all three exact, non-attacking stage buttons")
 end
 
@@ -2152,6 +2157,7 @@ do
   UnitName=function()return "Alcaz Jailer"end
   SetPortraitTexture=function()error("must not borrow live art from any same-name NPC")end
   AT.RefreshQuestHUD()
+  selectPresentationScope(q)
   local row=assert(find("Blood Red Bandanas"))
   local jailer
   for _,i in ipairs(row.objectiveMobIcons)do if i.shown and i.mobName=="Alcaz Jailer" then jailer=i end end
@@ -2163,6 +2169,7 @@ do
   UnitName,SetPortraitTexture=usualName,usualPortrait
   AT.RefreshQuestHUD()
   assert(not jailer.sharedDropPortrait,"row recycling clears shared portrait flag")
+  AT.BrowseQuestHUD(nil)
   print("PASS actual Rank Quest shows shared Alcaz Jailer art but does not claim a creature ID")
 end
 
@@ -2349,6 +2356,7 @@ do
   local o={type="item",finished=false,text="An elixir of fire...: 0/1"}
   C_QuestLog.GetQuestObjectives=function(id) if id==q then return {adjacent,o} end return api(id) end
   AT.RefreshQuestHUD()
+  selectPresentationScope(q)
   local row=assert(find("Materials of Significance"))
   local icon,hit=row.objectiveMobIcons[1],row.objectiveMobHits[1]
   assert(icon and icon.shown and icon.npcID==9499 and icon.displayID==8652,"missing Plugger portrait for cold fire-elixir caption")
@@ -2367,6 +2375,7 @@ do
   assert(not AT.ResolveRankQuestObjectiveItem(q,{type="item"},o.text))
   entries[5],GetLocale,dest[q],C_QuestLog.GetQuestObjectives,AT.GetQuestObjectiveVendor=old,loc,d,api,resolve
   AT.RefreshQuestHUD()
+  AT.BrowseQuestHUD(nil)
   print("PASS Materials of Significance cold fire-elixir caption shows exact Plugger vendor portrait and hitbox without changing sibling objective")
 end
 
@@ -3085,17 +3094,11 @@ do
     local body=search.parent
     local panel=body.parent
     local count,scroll
-    for _,o in ipairs(objs) do
-        if o.parent==body then
-            for _,f in ipairs(o.child) do
-                if f.points and f.points.TOPRIGHT and f.points.TOPRIGHT[5]==-82 then count=f end
-            end
-            if o.kind=="ScrollFrame" and o.points and o.points.TOPLEFT and o.points.TOPLEFT[5]==-102 then scroll=o end
-        end
-    end
-    -- The count itself is a font string created on the body.
     for _,f in ipairs(body.child) do
-        if f.points and f.points.TOPRIGHT and f.points.TOPRIGHT[5]==-82 then count=f end
+        if f.points and f.points.TOPRIGHT and type(f:GetText())=="string" and f:GetText():match("^%d+/%d+ Quests$") then count=f end
+    end
+    for _,o in ipairs(objs) do
+        if o.parent==body and o.kind=="ScrollFrame" and o.points and o.points.BOTTOMRIGHT then scroll=o end
     end
     assert(count and scroll)
     local originalWidth,originalTheme,originalFont=panel:GetWidth(),AT.db.questHUDTheme,AT.db.questHUDFontOffset
@@ -3115,7 +3118,10 @@ do
             assert(82+search:GetHeight()+6 == -count.points.TOPRIGHT[5])
             assert(-scroll.points.TOPLEFT[5] == 102+search:GetHeight()+6)
             search.scripts.OnEscapePressed(search)
-            assert(not search.shown and toggle.shown and count.points.TOPRIGHT[5]==-82 and scroll.points.TOPLEFT[5]==-102)
+            assert(not search.shown and toggle.shown)
+            local closedGap=toggle.points.TOPRIGHT[5]-toggle:GetHeight()-count.points.TOPRIGHT[5]
+            assert(closedGap>=6 and count.points.TOPRIGHT[5]-scroll.points.TOPLEFT[5]==20,
+                "the collapsed refresh/search buttons must clear the quest count and list")
         end
     end
     panel:SetWidth(originalWidth)
