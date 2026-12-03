@@ -280,11 +280,14 @@ for _,r in ipairs(rows)do
     variant[2]=q
     variant[11]=q==815 and {{381247,4890,3,0}} or q==96825 and r[11] or {}
     setup(variant,s,mode)
+    if q==96655 then
+     objective={{type="criteriaTree",objectiveID=473835,objectID=227879,numRequired=1,numFulfilled=ready and 1 or 0,finished=ready}}
+    end
     local status,y,mi,world,nav,hit=sample()
     checked=checked+1
-    if q==815 and s=="Horde" and mode=="typed" and meters[r[1]] then
+    if (q==815 or q==96655) and s=="Horde" and mode=="typed" and meters[r[1]] then
      assert(status=="routed" and math.abs(y-meters[r[1]])<.01 and mi>0 and world>0 and nav==q and hit,
-       "missing Razor Hill ready route: "..r[1].."/"..tostring(status))
+       "missing Razor Hill ready route: "..q.."/"..r[1].."/"..tostring(status))
      recovered=recovered+1
     else
      local line=table.concat({r[1],q,s,mode,tostring(status),tostring(y),mi,world,nav,tostring(hit)},"\t")
@@ -295,5 +298,5 @@ for _,r in ipairs(rows)do
  end
 end
 
-assert(checked==120 and recovered==3)
-print("PASS three exact ready Break a Few Eggs approaches, both maps, 117 unchanged controls")
+assert(checked==120 and recovered==6)
+print("PASS six exact Horde ready approaches for Break a Few Eggs and Camping 101: Cooking, both maps, 114 unchanged controls")

@@ -1744,6 +1744,14 @@ for _,c in ipairs(sunkenCases) do
  click(found)
  local function top()return ui.objectives.rows[1].text:GetText()end
  assert(top():find(caption,1,true),"cold data must show the objective, not the outdoor hand-in")
+ if ID==3528 then
+  local action=top()
+  local trigger=action:find("Use the Egg of Hakkar in the Sanctum of the Fallen God",1,true)
+  local flames=action:find("extinguish the eternal flames with Hakkari blood",1,true)
+  local avatar=action:find("defeat the Avatar of Hakkar",1,true)
+  assert(trigger and flames and avatar and trigger<flames and flames<avatar,
+   "The God Hakkar walkthrough left out the native ritual needed to obtain the Filled Egg")
+ end
  objectives[ID]={{type="item",itemID=item,finished=false,text="Live item objective: 0/1"}}
  update()
  assert(top():find("Next objective: Live item objective: 0/1",1,true),"live objective overrides the cold guidance")

@@ -1,0 +1,2 @@
+# The God Hakkar #3528
+WoW Forever native enUS 1.60.1.71139 quest cache (Efficient Games, CC BY 4.0) names the Sanctum of the Fallen God, Egg of Hakkar invocation, bloodrinkers and Hakkari blood, eternal flames, Avatar, and essence capture. Native output objective is Filled Egg of Hakkar #10662 (record #382655). This adds the steps to the exact active fallback in the existing Sunken Temple walkthrough, not any drop rate, destination point, readiness, eligibility, or automatic tracking. The already-verified live objective continues to take precedence.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.880 - 2026-12-03
+
+- Restore three verified Horde paths to Cook Torka for the Camping 101: Cooking hand-in in Razor Hill.
+- Explain the Egg of Hakkar ritual, the eternal flames, and the Avatar encounter in the Sunken Temple walkthrough.
+
 ## 1.5.879 - 2026-12-03
 
 - Keep three verified Wetlands map-pin shortcuts when restarting within their exact surveyed first segments.
