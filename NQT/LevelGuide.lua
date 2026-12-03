@@ -3645,6 +3645,7 @@ local exactColdGoals={
     [552]="Recover Helcular's Rod from the yeti around his old ritual lair in the hills, then bring it to Novice Thaivand in Tarren Mill. The ritual steps are a separate follow-up.",
     [556]="Gather 10 Worn Stone Tokens from Dalaran citizens at the internment camp west of Hillsbrad. Return to Keeper Bel'varil in Tarren Mill.",
     [1961]="Bring 10 Linen Cloth and gather 6 Dalaran Mana Gems from the Dalaran mages of Silverpine. Take both to Josef Gregorian at the tailor shop in Undercity's Magic Quarter.",
+    [3444]="Retrieve the Stone Circle from Marvon's Chest in his Ratchet workshop, then bring it back to Marvon Rivetseeker in Tanaris.",
     [4504]="Gather 12 samples of Super Sticky Tar from the beasts around the tar pits in northern Un'Goro Crater. Return to Tran'rek in Gadgetzan.",
     [605]="Collect 10 Singing Crystal Shards from Stranglethorn basilisks. Look along the shore south of Zul'Kunda for easier targets, then bring the shards to Crank Fizzlebub.",
     [613]="Look for Maury's Key on the ogres at the Mosh'Ogg Mound, then bring it to Sea Wolf Mackinley in Booty Bay.",

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.871 - 2026-12-03
+
+- Restore four exact Tanaris routes to Marvon Rivetseeker for The Stone Circle, including a verified canonical hand-in when the live marker is unavailable.
+- Add Ratchet pickup and Tanaris turn-in directions in Level Guide.
+
 ## 1.5.870 - 2026-12-03
 
 - Restore a verified Tanaris approach to Tran'rek for Super Sticky, usable by both factions when ready for turn-in.
