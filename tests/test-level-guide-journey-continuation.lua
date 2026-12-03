@@ -2677,3 +2677,40 @@ do
  assert(calls==2,"distinct dimensions must still refit")
  print("PASS Journey viewport events refit once per distinct UI size")
 end
+;(function()
+ local q,item,provided=1100,5791,5790
+ local previousItem=C_Item.GetItemNameByID
+ AT.ToggleLevelGuide();AT.char={}
+ guid,map,level="Player-123-7990",1441,34
+ maps[1441]={name="Thousand Needles",mapType=3}
+ playerSide,playerRace="Alliance",1
+ local disabled,complete=false,false
+ held,offers,localSlots,info,nativeLog={},{},{},{},0
+ C_QuestLog.IsOnQuest=function()return false end
+ C_QuestLog.IsQuestFlaggedCompleted=function(id)return id~=q or complete end
+ C_QuestLog.IsQuestDisabledForSession=function(id)return id==q and disabled end
+ C_Item.GetItemNameByID=function(id)if id==item then return "Henrig Lonebrow's Journal" end return previousItem(id) end
+ open();flush()
+ assert(j.nextQuest~=q)
+ localSlots[1]=provided
+ info[1]={isQuestItem=true,questID=q,isActive=false}
+ event("BAG_UPDATE_DELAYED")
+ assert(j.nextQuest~=q,"provided #5790 cannot start Lonebrow")
+ localSlots[1]=item
+ info[1]={isQuestItem=true,questID=q,isActive=true}
+ event("BAG_UPDATE_DELAYED")
+ assert(j.nextQuest~=q,"active item is not a fresh offer")
+ info[1]={isQuestItem=true,questID=q,isActive=false}
+ event("BAG_UPDATE_DELAYED")
+ assert(j.nextQuest==q and j.nextStatus=="pick_up" and guideAction():find("Use Henrig Lonebrow's Journal from your bags",1,true),"verified #5791 must surface in Journey")
+ assert(not j.mapNext:IsShown() and not j.trackNext:IsShown(),"carried starter must not make a waypoint")
+ disabled=true;event("UNIT_FACTION")
+ assert(j.nextQuest~=q)
+ disabled,complete=false,true;event("QUEST_LOG_UPDATE")
+ assert(j.nextQuest~=q)
+ assert(AT.ForeverLevelGuideQuests[q][10][1][2]==provided)
+ assert(loadfile("NQT/ForeverVerifiedEndpoints.lua"))("NQT",AT)
+ assert(AT.ForeverSupplementalTurnInReferences[q][1][7]=="Falfindel Waywarder")
+ assert(pin==navMarker and writes==0 and not openToMap)
+ print("PASS Lonebrow #1100 starter #5791 does not conflate #5790, no action writes or altered hand-in")
+end)()

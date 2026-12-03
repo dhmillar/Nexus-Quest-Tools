@@ -2249,7 +2249,7 @@ AT.LevelGuideItemStarts={
  [1091]={5717,{}},
  [1092]={5733,{}},
  [1094]={5735,{}},
- [1100]={5790,{}},
+ [1100]={5791,{}}, -- item-start witness; quest-supplied objective retains 5790
  [1106]={5827,{}},
  [1111]={5799,{}},
  [1112]={5800,{}},
@@ -5444,3 +5444,9 @@ AT.LevelGuideHistoricalStartLeads={
  [86615]={{1425,.119,.468,1,270054,"Tove Redstone"}},
  [86620]={{1425,.098,.445,1,5636,"Gryphon Master Talonaxe"}},
 }
+
+-- Item-level Forever starter differs from the quest packet's provided item.
+-- Both Guide and alerts require exact, inactive live bag quest metadata.
+-- https://theforeverera.com/en/quests/1100/
+-- https://db.icy-veins.com/wow-forever/quests/1100
+AT.LiveOnlyItemStarterWitnesses={[5791]=1100}

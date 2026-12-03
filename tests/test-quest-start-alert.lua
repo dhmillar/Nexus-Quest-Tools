@@ -29,7 +29,7 @@ AcceptQuest=function()accepts=accepts+1 end
 C_Container={
     GetContainerNumSlots=function(bag)return bag==0 and 10 or 0 end,
     GetContainerItemInfo=function(_,slot)bagReads=bagReads+1;return contents[slot] end,
-    GetContainerItemQuestInfo=function(_,slot)questReads=questReads+1;local info=contents[slot];return info and {questID=info.quest,isActive=info.active}end,
+    GetContainerItemQuestInfo=function(_,slot)questReads=questReads+1;local info=contents[slot];return info and {questID=info.quest,isActive=info.active,isQuestItem=info.isQuestItem}end,
 }
 local function item(id,quest,icon,qty)
     return {itemID=id,quest=quest,iconFileID=icon,stackCount=qty or 1}
@@ -121,3 +121,19 @@ assert(b.shown and b.attrs.item1=="item:13920")
 click("LeftButton");assert(use==2 and accepts==0,"use held verified item, never auto-accept")
 event("QUEST_ACCEPTED",5582);assert(not b.shown and not b.attrs.item1)
 print("PASS exact NQTDB fallback reaches the real secure starter button only for an unheld, unfinished, unrestricted exact item")
+
+assert(loadfile("NQT/LevelGuideGivers.lua"))("NQT",AT)
+owned[1100],finished[1100]=false,false
+C_QuestLog.IsQuestDisabledForSession=function()return false end
+contents[10]=item(5790,1100,790);contents[10].isQuestItem=true;contents[10].active=false
+bag();assert(not b.shown,"Lonebrow supplied item is not an alertable starter")
+contents[10]=nil;bag()
+contents[10]=item(5791,nil,791);contents[10].isQuestItem=true;contents[10].active=false
+bag();assert(not b.shown,"Lonebrow starter requires live binding")
+contents[10].quest=1101;bag();assert(not b.shown,"contradictory Lonebrow starter metadata")
+contents[10].quest=1100;contents[10].isQuestItem=nil;bag();assert(not b.shown,"cold isQuestItem cannot alert")
+contents[10].isQuestItem=true;contents[10].active=true;bag();assert(not b.shown,"active Lonebrow item is not a new offer")
+contents[10].active=false;bag();assert(b.shown and b.attrs.item1=="item:5791","native exact starter renders")
+contents[10].quest=nil;click("LeftButton")
+assert(not b.shown and use==2,"missing native binding invalidates Lonebrow click")
+print("PASS Lonebrow secure alert requires exact fresh inactive bag metadata")

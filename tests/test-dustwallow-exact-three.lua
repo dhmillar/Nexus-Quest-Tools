@@ -213,3 +213,60 @@ for _,r in ipairs(fixtures) do
 end
 assert(active==(os.getenv("NQT_579_BEFORE")=="1" and 0 or 12))
 print("PASS exact Dustwallow reciprocal 7945/9158 pin matrix, successes="..active)
+
+local fineRestarts={
+    {'ash9158-0-out-0',1445,-3236.4583333333321,-2328.125,135.184326171875,1445,-3203.9800995024875,-2304.4776119402986,0},
+    {'ash9158-0-out-1',1445,-3236.4583333333321,-2326.0416666666679,135.12017822265625,1445,-3203.9800995024875,-2304.4776119402986,1},
+    {'ash9158-0-out-2',1445,-3236.4583333333321,-2323.9583333333321,135.05598449707031,1445,-3203.9800995024875,-2304.4776119402986,2},
+    {'ash9158-0-back-0',1445,-3203.125,-2305.2083333333321,108.91390991210938,1445,-3235.8208955223881,-2328.3582089552237,0},
+    {'ash9158-0-back-1',1445,-3205.2083333333321,-2303.125,107.44034576416016,1445,-3235.8208955223881,-2328.3582089552237,1},
+    {'ash9158-0-back-2',1445,-3205.2083333333321,-2301.0416666666679,106.520263671875,1445,-3235.8208955223881,-2328.3582089552237,2},
+}
+local coldHashes={37561906,739534632}
+local coldDistances={314.957309859,314.511280177}
+local baseline=os.getenv("NQT_CAPTURE_DUSTWALLOW_RESTART")
+local view
+WorldMapFrame.GetMapID=function()return view or hostMap end
+for _,faction in ipairs({"Horde","Alliance"}) do
+    for _,v in ipairs({1445,1414}) do
+        view=v
+        for i,r in ipairs(fineRestarts) do
+            local function observe(which,flag,modified)
+                local p=modified or r
+                clientBuild=which=="build" and "71037" or "71139"
+                local old=AT.NQTDB.FactionSettlementHazards
+                if which=="hostile" then
+                    local layer,copy={},{}
+                    for k,v in pairs(old) do copy[k]=v end
+                    for k,v in ipairs(old[1])do layer[k]=v end
+                    layer[#layer+1]={faction=="Horde" and 1 or 2,p[3]-.3,p[4]-.3,p[3]+.3,p[4]+.3}
+                    copy[1]=layer;AT.NQTDB.FactionSettlementHazards=copy
+                end
+                local status,route,a,b,c=run(p,flag or "outdoors",faction)
+                AT.NQTDB.FactionSettlementHazards=old
+                local h=7
+                for _,w in ipairs(route and route.waypoints or {}) do
+                    h=(h*31+w.map*97+math.floor(w.x*1e10)*3+math.floor(w.y*1e10)*11)%2147483647
+                end
+                if baseline then print("DUSTWALLOW-COLD",faction,v,r[1],which,status,route and route.yards or 0,a,b,c,h) end
+                if baseline~="base" then
+                    local slot=math.floor((i-1)/3)+1
+                    if r[9]==0 and which=="exact" then
+                        assert(status=="routed" and route and math.abs(route.yards-coldDistances[slot])<.001
+                            and a>0 and b>0 and c==0 and h==coldHashes[slot],"exact first fine center must restart: "..r[1])
+                    else
+                        assert(h~=coldHashes[slot],"unverified restart must not borrow the new signed path: "..r[1]..":"..which)
+                    end
+                end
+            end
+            observe("exact")
+            if r[9]==0 then
+                local function perturbed(col,delta)local p={unpack(r)};p[col]=p[col]+delta;return p end
+                observe("origin",nil,perturbed(3,-1));observe("pin",nil,perturbed(8,1))
+                observe("height",nil,perturbed(5,12));observe("build")
+                observe("inside","indoors");observe("instance","instance");observe("hostile")
+            end
+        end
+    end
+end
+print("Verified Dustwallow first fine-center restarts, both views and factions, unchanged surrounding controls")

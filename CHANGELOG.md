@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.895 - 2026-12-03
+
+- Recognize the verified Lonebrow quest-start item only when the game confirms it in the bag, without treating the separate objective item as a starter.
+- Restore both directions of an exact surveyed Dustwallow map-pin walk from the first measured dry centers.
+
 ## 1.5.894 - 2026-12-03
 
 - Restore two verified Horde walking directions from the first surveyed fine centers in eastern Stonetalon.

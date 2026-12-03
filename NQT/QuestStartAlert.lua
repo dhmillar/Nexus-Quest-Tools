@@ -23,11 +23,12 @@ local function field(t,k)
 end
 local function locked() return InCombatLockdown and InCombatLockdown() end
 local function enabled() return AT.db and AT.db.enabled and AT.db.questStartItemAlert ~= false end
-local starterIndex, indexedWitnesses
+local starterIndex, indexedWitnesses, indexedLiveOnly
 local function witnessIndex()
     local witnesses=AT.NQTDB and AT.NQTDB.ItemStarterWitnesses
-    if witnesses~=indexedWitnesses or not starterIndex then
-        starterIndex,indexedWitnesses={},witnesses
+    local liveOnly=AT.LiveOnlyItemStarterWitnesses
+    if witnesses~=indexedWitnesses or liveOnly~=indexedLiveOnly or not starterIndex then
+        starterIndex,indexedWitnesses,indexedLiveOnly={},witnesses,liveOnly
         for q,row in pairs(witnesses or {}) do
             local id=field(row,1)
             if positive(q) and positive(id) then
@@ -35,6 +36,7 @@ local function witnessIndex()
                 starterIndex[id]=(prior==nil or prior==q) and q or false
             end
         end
+        for item,q in pairs(liveOnly or {}) do starterIndex[item]=q end
     end
     return starterIndex
 end
@@ -105,6 +107,16 @@ local function questFor(bag,slot,item)
             (issecretvalue(info.questID) or issecretvalue(info.isActive)) then return end
     end
     local quest=field(info,"questID")
+    local required=AT.LiveOnlyItemStarterWitnesses and AT.LiveOnlyItemStarterWitnesses[item]
+    if required then
+        if quest==required and field(info,"isQuestItem")==true and field(info,"isActive")==false
+            and not accepted[quest] and call(quests.IsOnQuest,quest)==false
+            and call(quests.IsQuestFlaggedCompleted,quest)==false
+            and call(quests.IsQuestDisabledForSession,quest)==false then return quest end
+        return
+    end
+    -- The supplied journal is an objective item, not a second starter.
+    if item==5790 and quest==1100 then return end
     if field(info,"isActive")==true then return end
     if positive(quest) then
         if not accepted[quest] and call(quests.IsOnQuest,quest)~=true
