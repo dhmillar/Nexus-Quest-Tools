@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.892 - 2026-12-03
+
+- Restore six verified Tanaris walking approaches to Marvon’s observed reward stand for matching ready quest turn-ins.
+- Name the Atal'ai Exile in The Hinterlands when the Sunken Temple guide confirms Jammal'an is ready to turn in.
+
 ## 1.5.891 - 2026-12-03
 
 - Restore the Journey Next Action when a local quest enters the log without increasing the quest count.

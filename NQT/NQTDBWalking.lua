@@ -1122,6 +1122,13 @@ local function acceptsSurveyReturn(leg,quest,fromMap)
     -- #3380 is a verified Horde-only breadcrumb to the same ready POI.
     if primary==3161 and fromMap==1446 and (quest==3444 or (quest==3380 and playerSide()==2)) then
         local from,to=leg[1],leg[2]
+        -- Six signed walks end at Marvon's separate observed reward stand.
+        if to[4]==-7989.2 and to[5]==-3858.9 then
+            local x,y=from[4],from[5]
+            return x==-8910.4 and y==-3472.3 or x==-8875.8 and y==-3310.3
+                or x==-8843 and y==-3467.5 or x==-8840.6 and y==-3360.5
+                or x==-8827.2 and y==-3424.6 or x==-8730 and y==-3194.2
+        end
         if to[4]~=-7988.700000000001 or to[5]~=-3858.4997352218884 then return false end
         local x,y=from[4],from[5]
         return x==-8910.4 and y==-3472.3 or x==-8875.8 and y==-3310.3

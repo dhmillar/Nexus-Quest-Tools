@@ -3449,6 +3449,11 @@ function AT.GetDungeonGuideWalkthrough(q,p)
             -- An explicit dungeon scope may own a more specific subarea
             -- label. This remains guidance only, with no floor coordinates.
             step("Turn in at "..ref[2].." in "..(validName(ref[5]) and ref[1] or p.name)..".")
+        elseif q.id==1446 and q.status=="Turn in" and q.confirmed and not q.journeyFailed and not q.journeyUnavailable
+            and not validName(nativeActor) and dungeonKey(p.name)==dungeonKey("Sunken Temple")
+            and (safe(GetLocale)=="enUS" or safe(GetLocale)=="enGB") then
+            -- Native 71139 #1446 objectivesText identifies the receiver and zone, not a waypoint.
+            step("Bring the Head of Jammal'an to the Atal'ai Exile in The Hinterlands.")
         elseif q.id==3528 and q.status=="Turn in" and q.confirmed and not q.journeyFailed and not q.journeyUnavailable
             and not validName(nativeActor) and dungeonKey(p.name)==dungeonKey("Sunken Temple")
             and (safe(GetLocale)=="enUS" or safe(GetLocale)=="enGB") then

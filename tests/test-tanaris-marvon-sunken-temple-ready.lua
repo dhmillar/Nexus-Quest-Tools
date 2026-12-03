@@ -120,13 +120,13 @@ local pinned=false
 C_Map.HasUserWaypoint=function()return pinned end
 C_Map.GetUserWaypoint=function()if pinned then return {uiMapID=tm,position=onMap(tm,tx,ty)} end end
 local function sample()
- AT.CancelQuestWalking(); t=t+40; update()
+ AT.CancelQuestWalking(); t=t+40; local cb=update()
  local a,b=painted()
  local p=AT.snapshot and AT.snapshot.path
  local dst=AT.snapshot and AT.snapshot.selected
  local nx,ny=norm(tm,tx,ty)
  local hit=dst and dst.map==tm and nx and math.abs(dst.x-nx)<1e-7 and math.abs(dst.y-ny)<1e-7
- return AT.worldStatus,p and p.yards or 0,a,b,AT.GetWalkingNavigationID(),not not hit
+ return AT.worldStatus,p and p.yards or 0,a,b,AT.GetWalkingNavigationID(),not not hit,cb
 end
 
 local baseline=[=[
@@ -237,3 +237,41 @@ end
 assert(index==64)
 assert(accepted==8)
 print("PASS four Horde #3380 ready approaches and 56 unchanged controls")
+
+-- Marvon's observed 71139 reward stand, distinct from his canonical chart point.
+local observed={
+ [1]={1157.0929355686,30,142}, [2]={1187.2545613657,20,120},
+ [4]={1138.1226325264,18,122}, [5]={1130.2668973989,8,140},
+ [7]={1092.0456581716,14,78}, [8]={1133.7087985073,8,72},
+}
+local hashes={[1]=127253175,[2]=1970991283,[4]=452298737,[5]=515807134,[7]=905338656,[8]=699619635}
+local changed,checked=0,0
+for _,f in ipairs({"Horde","Alliance"}) do
+ for _,qi in ipairs({3380,3444,3161,3445}) do
+  for _,j in ipairs({1,2,4,5,7,8}) do
+   for _,mode in ipairs({"ready","active","pin","catalog","shift","floor","indoors","wrongbuild"}) do
+    local r,e=examples[j],observed[j]
+    x,y,z,tx,ty=r[3],r[4],r[5],-7989.2,-3858.9
+    side,id,objective=f,qi,{}
+    native,ready,pinned,indoors=mode~="catalog",mode~="active",mode=="pin",mode=="indoors"
+    clientBuild=mode=="wrongbuild" and "71037" or "71139"
+    if mode=="shift" then tx=tx-.5 end
+    if mode=="floor" then z=z+12 end
+    local state,yd,mi,wo,nav,hit,cb=sample()
+    local hash=7
+    for _,w in ipairs(AT.snapshot and AT.snapshot.path and AT.snapshot.path.waypoints or {}) do
+     hash=(hash*31+w.map*97+math.floor(w.x*1e10)*3+math.floor(w.y*1e10)*11)%2147483647
+    end
+    local key=table.concat({f,qi,j,mode},":")
+    local target=mode=="ready" and (qi==3444 or qi==3380 and f=="Horde")
+    if os.getenv("NQT_MARVON_DUMP") then
+     print(table.concat({key,target and "new" or "control",tostring(state),("%.9f"):format(yd),mi,wo,nav,tostring(hit),hash,cb},"\t"))
+    elseif target then
+     assert(state=="routed" and math.abs(yd-e[1])<.005 and mi==e[2] and wo==e[3] and nav==qi and hit and hash==hashes[j] and cb==0,key)
+    end
+    changed=changed+(target and 1 or 0);checked=checked+1
+   end
+  end
+ end
+end
+assert(checked==384 and changed==18)

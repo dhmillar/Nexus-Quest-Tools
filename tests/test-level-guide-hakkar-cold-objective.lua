@@ -1762,6 +1762,14 @@ for _,c in ipairs(sunkenCases) do
  objectives[ID]={{type=item and "item" or "event",itemID=item or nil,finished=true,text="Live item objective: 1/1"}}
  update()
  assert(not top():find(caption,1,true),"finished native objective must not return to cold guidance")
+ if ID==1446 then
+  assert(not top():find("Atal'ai Exile",1,true),"objective completion alone cannot authorize handoff")
+  local before=IsInInstance
+  IsInInstance=function()return true,"party" end
+  ready=true;update()
+  assert(top()=="1. Bring the Head of Jammal'an to the Atal'ai Exile in The Hinterlands.","missing Jammal'an native handoff: "..top())
+  IsInInstance=before
+ end
  if ID==3528 then
   assert(not top():find("Yeh'kinya",1,true),"finished objective alone cannot unlock the verified handoff")
   local outdoorState=IsInInstance
