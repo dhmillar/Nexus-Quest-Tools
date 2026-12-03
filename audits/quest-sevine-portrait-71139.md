@@ -1,0 +1,3 @@
+# The Stones That Bind Us: Servant of Sevine portrait (staged only)
+
+Build 1.60.1.71139, [pinned cache](https://github.com/JIVESCORP/eg-link-output-wowf/tree/7ade9ee34008a898c5ae9eba388e0b2017b6fcf8/data/wowf/1.60.1.71139), Efficient Games CC BY 4.0. Quest 2681 objective 382019 already resolves the explicitly named exact NPC 7671. Native data lists four equal top-weight (25%) displays 6869–6872; select 6869 as the lowest genuine top-weight variant under the existing import rule. The other macro identities and quest route are unchanged. Exact stock .840 fails only on missing portrait; candidate passes exact portrait, exact NPC, wrong NPC and wrong name negatives. Not shipped, no claimed drop rate, map position, or full quest coverage.

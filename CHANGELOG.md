@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.842 - 2026-12-02
+
+- Reuse a surveyed dry crossing on the east side of Un'Goro Crater instead of routing far around the river for eligible Torwa-area approaches.
+- Add the native Servant of Sevine portrait to The Stones That Bind Us without changing macro targets.
+
 ## 1.5.841 - 2026-12-02
 
 - Preserve verified cross-zone routes when the client supplies a map ID but no usable projection.

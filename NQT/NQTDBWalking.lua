@@ -365,6 +365,27 @@ local function localContours(D,sx,sy,tx,ty,goals,bridgesOnly)
         local X,Y=x+minX,y+minY
         return X>=box[1] and Y>=box[2] and X<=box[3] and Y<=box[4]
     end
+    local scopes=AT.NQTDB.ScopedSameGroupContour
+    local scope=scopes and scopes[D.world]
+    local function sameGroupWindow(e,a,b,A,B)
+        if not h or (side~=1 and side~=2) or not scope or scope.build~=build
+            or e[1]~=scope.a[1] or e[2]~=scope.a[2]
+            or e[3]~=scope.b[1] or e[4]~=scope.b[2] then return end
+        local targetBox
+        if inRegion(scope.north,sx,sy) then targetBox=scope.south
+        elseif inRegion(scope.south,sx,sy) then targetBox=scope.north
+        else return end
+        local group=component(D,a,b)
+        if not group or group~=component(D,A,B) or group~=component(D,sx,sy) then return end
+        local function eligible(x,y)
+            return inRegion(targetBox,x,y) and component(D,x,y)==group
+        end
+        if goals then
+            for _,g in ipairs(goals) do
+                if eligible(g[1],g[2]) then return true end
+            end
+        else return eligible(tx,ty) end
+    end
     local function bridgeNear(box,x,y,a,b)
         if box then return inRegion(box,x,y) end
         return nearby(x,y,a,b,bridgeRadius)
@@ -472,13 +493,16 @@ local function localContours(D,sx,sy,tx,ty,goals,bridgesOnly)
                         end
                     end
                 end
-            elseif nearby(sx,sy,a,b,radius) or nearby(sx,sy,A,B,radius) then
-                local localGoals=true
-                if goals then
-                    for _,g in ipairs(goals) do
-                        if not nearby(g[1],g[2],a,b,radius) and not nearby(g[1],g[2],A,B,radius) then localGoals=false;break end
-                    end
-                else localGoals=nearby(tx,ty,a,b,radius) or nearby(tx,ty,A,B,radius) end
+            else
+                local localGoals=sameGroupWindow(e,a,b,A,B)
+                if not localGoals and (nearby(sx,sy,a,b,radius) or nearby(sx,sy,A,B,radius)) then
+                    localGoals=true
+                    if goals then
+                        for _,g in ipairs(goals) do
+                            if not nearby(g[1],g[2],a,b,radius) and not nearby(g[1],g[2],A,B,radius) then localGoals=false;break end
+                        end
+                    else localGoals=nearby(tx,ty,a,b,radius) or nearby(tx,ty,A,B,radius) end
+                end
                 local ag=localGoals and component(D,a,b)
                 if ag and ag==component(D,A,B) and bits(D,a,b) and bits(D,A,B) and not cutSeparated(D,a,b,A,B) then
                     local f,r=pack(e,a,b,A,B,false),pack(e,A,B,a,b,true)
