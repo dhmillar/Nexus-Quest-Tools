@@ -234,7 +234,18 @@ C_GossipInfo={GetAvailableQuests=function()
  return atTordrin and {{questID=B,title="Shhh! We're Hunting Kobolds",questLevel=4,isIgnored=false,isTrivial=false}} or {}
 end}
 local currentPlan=saved()
-event("GOSSIP_SHOW")
+do
+button(w.tabs.zones)
+local priorCensus=w.result
+w.scripts.OnEvent(w,"GOSSIP_SHOW")
+assert(w.result==priorCensus,"fixture must still have the queued update")
+button(w.batchTab)
+assert(j.nextQuest==B and w.result~=priorCensus,
+ "Journey re-entry did not surface a confirmed Tordrin successor while the gossip update was queued")
+local refreshed=w.result
+flush()
+assert(w.result==refreshed,"queued callback must not repeat the re-entry census")
+end
 assert(j.nextQuest==B and j.nextStatus=="pick_up" and getLine():find("Here now:",1,true)
  and getLine():find("Shhh! We're Hunting Kobolds",1,true),
  "a verified same-hub follow-up is unavailable in the current Journey until the player rebuilds")

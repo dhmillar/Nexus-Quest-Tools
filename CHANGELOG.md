@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.882 - 2026-12-03
+
+- Show a newly confirmed Journey follow-up immediately when returning from Zones, even if the quest or gossip refresh is still queued.
+
 ## 1.5.881 - 2026-12-03
 
 - Restore a verified Horde route to Tran'rek when the exact Gadgetzan breadcrumb is ready to turn in.

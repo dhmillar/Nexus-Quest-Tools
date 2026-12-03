@@ -4732,7 +4732,10 @@ local function buildWindow()
             w.batchTab=button(canvas,"Journey",77,21,17,-59,function()
                 -- Browse can retain a snapshot while the zone or level-up
                 -- notification is queued. Use only a valid native level.
-                if (w:HasGuideLevelChanged() or w:HasJourneyLocationChanged()
+                -- An already-queued quest/gossip event may unlock the next
+                -- step even when there was no previous step to revalidate.
+                if (refreshQueued and refreshQueued.full
+                    or w:HasGuideLevelChanged() or w:HasJourneyLocationChanged()
                     or w.HasJourneyDisplayedPhaseChanged and w:HasJourneyDisplayedPhaseChanged()
                     or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened())
                     and not w:RefreshJourneyEvidence() then return end
