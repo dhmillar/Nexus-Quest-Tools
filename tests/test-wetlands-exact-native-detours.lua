@@ -209,3 +209,45 @@ if not before then
 end
 assert(passed==12)
 print("PASS exact Wetlands terrain shortcuts, both directions/factions and map surfaces, old route fallback, eligibility, and cancellation")
+
+if not before then
+ local signed=key[0][1437]
+ local tested=0
+ for k,pair in ipairs(cases) do
+  local row=signed.rows[k]
+  for dir=1,2 do
+   local r={unpack(pair[dir])}
+   local a,v=row[dir],row[3][dir==1 and 1 or #row[3]]
+   r[3],r[4]=(a[1]+v[1])*.5,(a[2]+v[2])*.5
+   for _,who in ipairs({"Alliance","Horde"}) do
+    for _,host in ipairs({1415,1437}) do
+     local previous=WorldMapFrame.GetMapID
+     WorldMapFrame.GetMapID=function()return host end
+     local state,p,a,b,n=run(r,"outdoors",who)
+     assert(state=="routed" and p and a>5 and b>5 and n<=3 and math.abs(p.yards-pair[4])<.003,
+       r[1].." signed partial first leg detoured: "..tostring(p and p.yards))
+     local goal,last=AT.snapshot.selected,p.waypoints[#p.waypoints]
+     local u,v=norm(r[6],r[7],r[8])
+     assert(goal.map==r[6] and goal.x==u and goal.y==v and last.map==r[6]
+       and math.abs(last.x-u)+math.abs(last.y-v)<1e-9,"pin and route require exact native destination")
+     AT.NQTDB.MapPinNativeShortcuts=nil
+     eqOld(r,"outdoors",who,pair[3])
+     AT.NQTDB.MapPinNativeShortcuts=key
+     local shifted={unpack(r)};shifted[4]=shifted[4]+.1
+     sameWithAndWithout(shifted,"outdoors",who,key)
+     shifted={unpack(r)};shifted[8]=shifted[8]+.1
+     sameWithAndWithout(shifted,"outdoors",who,key)
+     local wrongFloor={unpack(r)};wrongFloor[5]=wrongFloor[5]+12
+     sameWithAndWithout(wrongFloor,"outdoors",who,key)
+     clientBuild="71037";sameWithAndWithout(r,"outdoors",who,key);clientBuild="71139"
+     sameWithAndWithout(r,"indoors",who,key)
+     exposeWaypoint=false;sameWithAndWithout(r,"outdoors",who,key);exposeWaypoint=true
+     WorldMapFrame.GetMapID=previous
+     tested=tested+1
+    end
+   end
+  end
+ end
+ assert(tested==24)
+ print("PASS 24 partial Wetlands approaches and neighboring guards")
+end

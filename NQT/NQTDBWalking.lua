@@ -1466,11 +1466,20 @@ local function onNativePinStartEndcap(x,y,anchor,vertex)
     -- Only floating-point tolerance for map-to-world conversion.
     return (sx-q*dx)^2+(sy-q*dy)^2<.001^2
 end
--- Two already published dry Dustwallow contours have sub-cell endcaps.
--- Identify exact surveyed anchor pairs; do not enable other rows in the zone.
-local dustwallowEndcaps={
-    [-2845.7711442786072]={-3594.0298507462689,-2821.890547263682,-3649.7512437810951},
-    [-2925.373134328358]={-3594.0298507462689,-2829.8507462686571,-3673.6318407960198},
+-- Certified sub-cell starts of already published reciprocal dry contours.
+-- Match chart, world and both exact anchors, never extra rows or new geometry.
+local surveyedPinEndcaps={
+    [1445]={world=1,anchors={
+        [-2845.7711442786072]={[-3594.0298507462689]={-2821.890547263682,-3649.7512437810951}},
+        [-2925.373134328358]={[-3594.0298507462689]={-2829.8507462686571,-3673.6318407960198}},
+    }},
+    [1437]={world=0,anchors={
+        [-2901.492537313433]={
+            [-1954.228855721393]={-2869.651741293532,-1826.865671641791},
+            [-1842.786069651741]={-2869.651741293532,-1826.865671641791},
+        },
+        [-2981.094527363184]={[-1842.786069651741]={-2869.651741293532,-1826.865671641791}},
+    }},
 }
 local function nativePinWitness(D,from,to,build)
     if not D or not from or not to or from.map~=to.map then return end
@@ -1487,13 +1496,16 @@ local function nativePinWitness(D,from,to,build)
     local w,x,y=project(from)
     local W,X,Y=project(to)
     if w~=D.world or W~=D.world then return end
+    local signedChart=build=="71139" and surveyedPinEndcaps[from.map]
+    local signedAnchors=signedChart and signedChart.world==w and signedChart.anchors
     for _,e in ipairs(chart.rows) do
         local a,b=e[1],e[2]
         local ab=(x-a[1])^2+(y-a[2])^2<.02^2 and (X-b[1])^2+(Y-b[2])^2<.02^2
         local ba=(x-b[1])^2+(y-b[2])^2<.02^2 and (X-a[1])^2+(Y-a[2])^2<.02^2
         if ab or ba then return chart,e,ba end
-        local signed=from.map==1445 and w==1 and build=="71139" and dustwallowEndcaps[a[1]]
-        local exactEndcap=signed and a[2]==signed[1] and b[1]==signed[2] and b[2]==signed[3]
+        local anchor=signedAnchors and signedAnchors[a[1]]
+        local signed=anchor and anchor[a[2]]
+        local exactEndcap=signed and b[1]==signed[1] and b[2]==signed[2]
         if e.liveEndcapAdmission==true or exactEndcap then
             local p=e[3]
             if type(p)=="table" then

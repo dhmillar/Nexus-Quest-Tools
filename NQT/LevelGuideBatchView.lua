@@ -1425,14 +1425,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.areaMode="topZones";frame:Show();frame.areaPicker:Show()
         refreshEvidence();frame:Update()
     end
-    local function exactVisibleNativeHold(Q,q)
+    local function exactVisibleNativeHold(Q,q,allowDisabled)
         local index=read(Q.GetLogIndexForQuestID,q)
         local row=id(index) and read(Q.GetInfo,index)
         return type(row)=="table" and id(row.questID) and row.questID==q
             and ordinary(row.isHeader) and row.isHeader~=true
             and ordinary(row.isHidden) and row.isHidden~=true
             and ordinary(row.isComplete) and read(Q.IsOnQuest,q)==true
-            and read(Q.IsQuestDisabledForSession,q)~=true,row
+            and (allowDisabled or read(Q.IsQuestDisabledForSession,q)~=true),row
     end
     local function explicitNativeReady(Q,q)
         local ready=read(Q.ReadyForTurnIn,q)
@@ -1447,6 +1447,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==true
             and read(Q.IsRepeatableQuest,q)~=true
     end
+    local function exactHeldDeparture(Q,q)
+        if owner==nil or characterKey()~=owner or type(Q.GetLogIndexForQuestID)~="function"
+            or read(Q.IsOnQuest,q)~=false then return false end
+        local ok,index=pcall(Q.GetLogIndexForQuestID,q)
+        return ok and ordinary(index) and (index==nil or index==0)
+    end
     function w:HasSelectedDungeonPhaseChanged(selected)
         local Q=C_QuestLog
         if not Q or type(selected)~="string" then return false end
@@ -1457,6 +1463,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local objective=q.status=="In log" and q.held and not q.journeyFailed
                     local payable=q.status=="Turn in" and q.held and not q.journeyActiveRepeat
                     if id(q.id) and q.confirmed then
+                        if objective and exactHeldDeparture(Q,q.id) then return true end
+                        if objective and owner~=nil and characterKey()==owner then
+                            local disabled=read(Q.IsQuestDisabledForSession,q.id)
+                            if (disabled==true and not q.journeyUnavailable or disabled==false and q.journeyUnavailable)
+                                and exactVisibleNativeHold(Q,q.id,true) then return true end
+                        end
                         if payable and exactFreshRedemption(Q,self.result,q.id) then return true end
                         if payable and owner~=nil and characterKey()==owner then
                             local ready=read(Q.ReadyForTurnIn,q.id)
@@ -1486,13 +1498,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local payable=quest.status=="Turn in" and quest.held and not quest.journeyActiveRepeat
         if not (pickup or objective or payable) then return false end
         local q=quest.id
-        if objective and owner~=nil and characterKey()==owner and type(Q.GetLogIndexForQuestID)=="function"
-            and read(Q.IsOnQuest,q)==false then
-            -- An exact departure can precede QUEST_REMOVED. Do not trust a
-            -- cached objective after both native hold checks disown it.
-            local ok,index=pcall(Q.GetLogIndexForQuestID,q)
-            if ok and ordinary(index) and (index==nil or index==0) then return true end
-        end
+        -- Exact native departure may precede QUEST_REMOVED.
+        if objective and exactHeldDeparture(Q,q) then return true end
         if payable then
             if owner==nil or characterKey()~=owner then return false end
             if exactFreshRedemption(Q,self.result,q) then return true end

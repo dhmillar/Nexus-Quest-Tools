@@ -791,7 +791,9 @@ end)()
  C_QuestLog.GetLogIndexForQuestID=index
  held[1].isHidden=true;hold("hidden native identity cannot advance a visible dungeon row");held[1].isHidden=false
  C_QuestLog.IsQuestDisabledForSession=function(q)return q==ZF end
- hold("disabled native quest cannot advance to a hand-in")
+ C_QuestLog.GetLogIndexForQuestID=function(q)if q==ZF then return 2 end end
+ hold("disabled native quest with mismatched identity cannot advance to a hand-in")
+ C_QuestLog.GetLogIndexForQuestID=index
  C_QuestLog.IsQuestDisabledForSession=function()return false end
  w.ShowJourneyAreaInBrowser(other);reopen()
  assert(w.renderedPlaceID==other.id and mapQueries==scans and not phase(),
@@ -859,6 +861,46 @@ end)()
  assert(mapQueries==before+chartCount and w.renderedPlaceID==zf.id and phase()~="Turn in")
  assert(pin==heldPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
  print("PASS selected Zul'Farrak retires exact verified native payment and stale inspected detail")
+ -- On the same character, re-open while doing the next exact dungeon
+ -- objective. Native departure can precede the queued QUEST_REMOVED.
+ completed,ready=false,false
+ held={row(ZF)};held[1].isComplete=false
+ objective.text,objective.numFulfilled,objective.finished="Divino-matic Rod: 0/1",0,false
+ event("QUEST_LOG_UPDATE",ZF);flush()
+ assert(phase()=="In log","fixture must restore exact active dungeon objective")
+ local oldDisabled=C_QuestLog.IsQuestDisabledForSession
+ local disabled
+ C_QuestLog.IsQuestDisabledForSession=function(q)if q==ZF then return disabled end return oldDisabled(q) end
+ local function zfRecord()
+  for _,area in ipairs(w.result.places)do if area.id==zf.id then
+   for _,q in ipairs(area.quests)do if q.id==ZF then return q end end
+  end end
+ end
+ local available=w.result
+ reopen();assert(w.result==available)
+ disabled=true;reopen()
+ assert(w.result~=available and zfRecord().journeyUnavailable,
+  "Dungeons still advertises a quest expressly disabled by the game")
+ local unavailable=w.result
+ disabled=nil;reopen();assert(w.result==unavailable and zfRecord().journeyUnavailable)
+ disabled=false;reopen()
+ assert(w.result~=unavailable and not zfRecord().journeyUnavailable and phase()=="In log",
+  "Dungeons did not restore a positively eligible held quest")
+ C_QuestLog.IsQuestDisabledForSession=oldDisabled
+ local oldIndex=C_QuestLog.GetLogIndexForQuestID
+ local oldIsOn=C_QuestLog.IsOnQuest
+ local beforeDeparture=w.result
+ held={}
+ C_QuestLog.IsOnQuest=function(q)if q==ZF then return nil end return oldIsOn(q) end
+ reopen();assert(w.result==beforeDeparture and phase()=="In log")
+ C_QuestLog.IsOnQuest=oldIsOn
+ C_QuestLog.GetLogIndexForQuestID=function()error("unavailable")end
+ reopen();assert(w.result==beforeDeparture and phase()=="In log")
+ C_QuestLog.GetLogIndexForQuestID=oldIndex
+ reopen();assert(w.result~=beforeDeparture and phase()~="In log" and not w.result.completed[ZF],
+  "Dungeons kept departed objective despite exact native no-index and not-held answers")
+ assert(pin==heldPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
+
 end)()
 
 

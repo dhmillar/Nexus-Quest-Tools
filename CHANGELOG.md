@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.879 - 2026-12-03
+
+- Keep three verified Wetlands map-pin shortcuts when restarting within their exact surveyed first segments.
+- Refresh Level Guide dungeon objectives when a quest leaves the log or becomes unavailable, and restore them when availability returns.
+
 ## 1.5.878 - 2026-12-03
 
 - Keep both verified Dustwallow shortcuts when restarting partway along their first signed segment.
