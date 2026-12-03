@@ -806,6 +806,19 @@ end)()
  assert(mapQueries==scans+chartCount and phase()=="Turn in" and not w.browseQuest)
  assert(pin==heldPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
  print("PASS selected Zul'Farrak refreshes verified Divino-matic Rod ready phase before queued repaint")
+ -- Delayed native event: the rod was lost, and the client already
+ -- says the held quest is incomplete. A missing signal is not a reversal.
+ ready=nil;reopen();assert(phase()=="Turn in" and mapQueries==scans+chartCount)
+ ready=false
+ objective.text,objective.numFulfilled,objective.finished="Divino-matic Rod: 0/1",0,false
+ reopen()
+ assert(phase()=="In log" and mapQueries==scans+2*chartCount,
+  "reopened Zul'Farrak still shows Turn in after exact native readiness was withdrawn")
+ reopen();assert(phase()=="In log" and mapQueries==scans+2*chartCount)
+ ready=1
+ objective.text,objective.numFulfilled,objective.finished="Divino-matic Rod: 1/1",1,true
+ reopen();assert(phase()=="Turn in" and mapQueries==scans+3*chartCount)
+ assert(pin==heldPin and writes==0 and not openToMap and not AT.char.levelGuideBatchPilotRecords)
  local completed,repeatable=false,false
  local oldHeld=C_QuestLog.IsOnQuest
  local heldOverride=false

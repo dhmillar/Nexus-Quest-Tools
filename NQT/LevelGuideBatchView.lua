@@ -1450,6 +1450,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local payable=q.status=="Turn in" and q.held and not q.journeyActiveRepeat
                     if id(q.id) and q.confirmed then
                         if payable and exactFreshRedemption(Q,self.result,q.id) then return true end
+                        if payable and owner~=nil and characterKey()==owner then
+                            local ready=read(Q.ReadyForTurnIn,q.id)
+                            if ready==false or ready==0 then
+                                local held,row=exactVisibleNativeHold(Q,q.id)
+                                if held and (row.isComplete==false or row.isComplete==0 or row.isComplete==nil) then
+                                    return true
+                                end
+                            end
+                        end
                         if (pickup or objective) and exactVisibleNativeHold(Q,q.id)
                             and (pickup or explicitNativeReady(Q,q.id)) then return true end
                     end

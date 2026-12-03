@@ -3411,6 +3411,9 @@ function AT.GetLevelGuideRewardRows(qid)
 end
 local startDescription
 local sunkenTempleOutdoorLeads={
+    -- Distinct faction variants, same exact outdoor instruction in native 71139.
+    [3380]="Find Marvon Rivetseeker in Tanaris outside the Sunken Temple.",
+    [3445]="Find Marvon Rivetseeker in Tanaris outside the Sunken Temple.",
     [8250]="Find Sanath Lim-yo in Azshara and ask him for passage to Archmage Xylem.",
     [8254]="Find Ogtinc in Azshara, atop the cliffs northeast of the Ruins of Eldarath.",
 }

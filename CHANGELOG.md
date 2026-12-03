@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.876 - 2026-12-03
+
+- Restore four exact Horde hand-in approaches for The Sunken Temple breadcrumb to Marvon in Tanaris, with or without an available native quest marker.
+- In Level Guide, direct both Marvon breadcrumbs to Tanaris outside the Sunken Temple instead of generic dungeon instructions.
+- Refresh stale Dungeon Guide turn-in status when the game confirms the quest is incomplete.
+
 ## 1.5.875 - 2026-12-03
 
 - Restore two verified Barnil Stonepot manuscript turn-in approaches in Stranglethorn and one verified Scarab Shells turn-in approach to Tran'rek in Gadgetzan.
