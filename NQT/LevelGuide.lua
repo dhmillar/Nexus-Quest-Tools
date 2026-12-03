@@ -3640,6 +3640,8 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [500]="Collect 9 Dirty Knucklebones from Crushridge ogres in the Alterac Mountains and bring them to Marshal Redpath in Southshore.",
+    [540]="Collect 5 Recovered Tomes from Crushridge ogres in the Ruins of Alterac and look for the Worn Leather Book containing The Arm of Gri'lek there. Return both to Loremaster Dibbs in Southshore.",
     [1458]="Collect 10 Hatefury Claws and 10 Hatefury Horns from Hatefury satyrs in Desolace for Kreldig Ungor.",
     [1148]="Collect 1 Silithid Heart, 5 Silithid Talons, and 3 Intact Silithid Carapaces. Deliver them to Korran at the Crossroads.",
     [8924]="Use the Ectoplasmic Distiller near undead to collect 12 Stable Ectoplasms in the Eastern Plaguelands, 12 Frozen in Winterspring, and 12 Scorched in Silithus.",

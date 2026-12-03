@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.855 - 2026-12-03
+
+- Restore ten missing clickable Crushridge ogre choices across Crushridge Bounty and Preserving Knowledge.
+- Show collection counts, where to search for the Worn Leather Book, and the correct turn-ins in Level Guide when live text is unavailable.
+
 ## 1.5.854 - 2026-12-03
 
 - Restore eleven missing mob target choices across the five item objectives for Reagents for Reclaimers Inc. and Parts of the Swarm.

@@ -1390,6 +1390,8 @@ end
 -- Native 71139 quest text names these actors, and each NPC lists the
 -- exact quest item. This resolves portraits/macros, not observed routes.
 local exactQuestCaptionSources={
+    [500]={[2843]={2252,2253,2254,2255,2256,2287}},
+    [540]={[3658]={2252,2253,2254,2255,2256,2287}},
     [94466]={[5026]={1174},[6652]={1166}},[6134]={[15849]={11560}},
     [8924]={[21935]={8540,8542},[21936]={7523},[21937]={12178,12179}},
     [65610]={[190232]={3782,3784,3931}},
