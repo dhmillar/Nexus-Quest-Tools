@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 1.5.839 - 2026-12-02
+
+- Remove the straight-line fallback setting and stop showing unverified lines on the minimap and world map. Verified walking and travel paths are unchanged.
+- Defer the walking survey database until it is needed, and release its populated tables when Routing Engine or NQT is switched off.
+
 ## 1.5.838 - 2026-12-02
 
 - Stop quest party-sync subscriptions and pending work when disabled.

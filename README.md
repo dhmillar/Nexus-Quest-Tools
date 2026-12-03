@@ -14,7 +14,7 @@ Nexus Quest Tools is a World of Warcraft: Forever addon that organizes your ques
 
 - **Nearby quest focus.** Automatically watches eligible nearby quests. It sticks with the current quest while you’re in range, looks for the next one after completion or when you move on, and can unwatch finished objectives without removing the quest from your log. Right-click a quest to exclude it from automatic tracking.
 - **Your order comes first.** Ctrl-click to build a numbered queue of up to 10 quests. The queue takes priority over nearby tracking and advances as quests are completed. You can also pin one quest directly or reset the queue from the quest menu.
-- **Navigation on both maps.** Follow the focused quest, a turn-in, or a tracked Blizzard map waypoint on the minimap and world map. NQT includes its own outdoor walking terrain; no other addon is required. Where a valid walking path is unavailable, quest guidance can show a clearly labeled estimated direction. A map waypoint shows no walking line until it has a valid route.
+- **Navigation on both maps.** Follow the focused quest, a turn-in, or a tracked Blizzard map waypoint on the minimap and world map. NQT includes its own outdoor walking terrain; no other addon is required. If a verified walking route is unavailable, neither map draws a straight-line substitute.
 
 ### Dungeon Finder Tools
 
