@@ -971,30 +971,38 @@ end
 -- Proven local work can cross the quest's original catalog boundary.
 -- Keep this evidence-scoped: #633's Wetlands entry has an independently
 -- verified live object-echo target on the Arathi side of the bridge.
-local heldCrossChart={ [633]={1437,1417}, [3761]={1456,1449}, [3764]={1457,1449} }
+local heldCrossChart={
+    [633]={1437,1417}, [3761]={1456,1449}, [3764]={1457,1449},
+    [580]={1434,1425}, [4504]={1446,1449}, [3444]={1446,1413},
+}
+-- Exact 71139 item objectives. These must be served by a current native point
+-- and remain assigned to their original reward/turn-in chart.
+local heldCrossChartItems={
+    [580]={3900,380447,12}, [4504]={11834,383126,12}, [3444]={10556,382202,1},
+    [3761]={11018,380578,20,"Horde"}, [3764]={11018,380640,20,"Alliance"},
+}
 local function exactLocalHeldObjective(quest,map)
     local pair=heldCrossChart[quest]
     if not pair or map~=pair[2] or safe(IsInInstance)~=false or safe(IsIndoors)==true then return end
-    if quest==3761 or quest==3764 then
-        -- Preserve the faction's capital for turn-in, but recognize the
-        -- held collection in the crater only with a usable live point.
-        local side=safe(UnitFactionGroup,"player")
-        if (quest==3761 and side~="Horde") or (quest==3764 and side~="Alliance") then return end
-        local objectiveID=quest==3761 and 380578 or 380640
+    local item=heldCrossChartItems[quest]
+    if item then
+        if item[4] and item[4]~=safe(UnitFactionGroup,"player") then return end
         local objectives=safe(Q and Q.GetQuestObjectives,quest)
         if type(objectives)~="table" then return end
         local match
         for _,o in ipairs(objectives) do
-            if field(o,"type")=="item" and field(o,"itemID")==11018 then
+            if field(o,"type")=="item" and field(o,"itemID")==item[1] then
                 if match then return end
                 local id=field(o,"objectiveID")
-                if id~=nil and id~=objectiveID then return end
+                -- The soil variants already work on clients missing this field.
+                -- New cross-chart item cases require the exact objective ID.
+                if id~=item[2] and (not item[4] or id~=nil) then return end
                 match=o
             end
         end
         local n=field(match,"numFulfilled")
-        if field(match,"finished")~=false or field(match,"numRequired")~=20
-            or not number(n) or n<0 or n>=20 or n~=floor(n) then return end
+        if field(match,"finished")~=false or field(match,"numRequired")~=item[3]
+            or not number(n) or n<0 or n>=item[3] or n~=floor(n) then return end
         local x,y=safe(Q and Q.GetNextWaypointForMap,quest,map)
         if validPoint(x,y) and safe(AT.IsCompletedNativeQuestObjectivePoint,quest,map,x,y)~=true then return map,x,y end
         return
@@ -3757,6 +3765,7 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [580]="Recover 12 bottles of Pupellyverbos Port along the Hinterlands shore beneath the Overlook Cliffs. Return them to Whiskey Slim in Booty Bay.", -- native 71139 #380447
     [3761]="Collect 20 Un'Goro Soil samples from soil piles or wildlife in the crater. Bring them to Ghede on Thunder Bluff's Elder Rise.", -- native 71139 quest 3761
     [3764]="Collect 20 Un'Goro Soil samples in the crater. Bring them to Jenal at the Cenarion Enclave in Darnassus.", -- native 71139 quest 3764
     [4141]="Collect 15 Bloodpetal Sprouts in Un'Goro Crater and bring them to Muigin at Marshal's Refuge.", -- native 71139 quest 4141

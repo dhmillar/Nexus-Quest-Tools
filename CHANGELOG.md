@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.932
+
+- Routing: fill eight missing Hinterlands Lost Grog cases without adding unverified water shortcuts.
+- Level Guide: resume local collection for Lost Grog, Super Sticky and The Stone Circle while keeping their original turn-ins.
+
 # Nexus Quest Tools 1.5.931
 
 - Routing: fix 19 Un'Goro Soil routing cases from a verified pickup location.
