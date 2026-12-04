@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.935
+
+- Routing: fill 20 verified Darkshore pin cases around Buzzbox 323.
+- Level Guide: seven walkthroughs for the Buzzboxes, Washed Ashore, and Plagued Lands.
+
 # Nexus Quest Tools 1.5.934
 
 - World map: guard unreadable map frames and resume drawing when ready.

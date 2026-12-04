@@ -1,0 +1,3 @@
+# Darkshore Buzzbox approaches and shoreline guide
+
+Nine of ten sampled directions near the native Buzzbox 323 objective coordinate pass an independent dry terrain verification across six signed tiles. The ambiguous endcap is still withheld; Buzzbox 525 lacks a nearby verified origin in this sample. Exact client 71139 replay adds 20 previously blank manual-pin outcomes across both factions; 52 unchanged. Six party/floor/build/location safety controls reject off-scope use. No automated item use, no inferred swimming and no quest target changes. Seven exact native written steps cover four Buzzboxes, both distinct Washed Ashore quests and the living bear capture. The Journey UI uses native objective progress first and does not set a waypoint for the written fallback.

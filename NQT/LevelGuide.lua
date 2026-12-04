@@ -3775,6 +3775,13 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [983]="Collect 6 Crawler Legs and put them in Buzzbox 827, just south of Auberdine.", -- native Forever 71139 quest and objective 381048
+    [1001]="Collect 3 Thresher Eyes from Darkshore Threshers offshore. Take them to Buzzbox 411 on the beach north of Auberdine.", -- native Forever 71139 quest and objective 381212
+    [1002]="Collect 6 Moonstalker Fangs and take them to Buzzbox 323 near the road bridge north of Auberdine.", -- native Forever 71139 quest and objective 381218
+    [1003]="Collect 4 Grizzled Scalps from Grizzled Thistle Bears south of Auberdine. Look for Buzzbox 525 in bushes by the fence far down the road.", -- native Forever 71139 quest and objective 380986
+    [3524]="Recover Sea Creature Bones from the creature beached just south of Auberdine. Bring them to Gwennyth Bly'Leggonde in Auberdine.", -- native Forever 71139 quest and objective 382392
+    [4681]="Recover the Sea Turtle Remains from the Skeletal Sea Turtle near a sunken ship in the water west of Auberdine. Return to Gwennyth Bly'Leggonde.", -- native Forever 71139 quest and objective 382968
+    [2118]="Set Tharnariun's trap in the forest and lure a living Rabid Thistle Bear through it. When it follows you, lead it back to Tharnariun in Auberdine.", -- native Forever 71139 quest and objective 381874
     [6123]="Gather 5 Earthroot and 12 Lunar Funguses. Look for fungal blooms in the moonkin caves east of Auberdine, then bring the reagents to Alanndarian Nightsong.", -- native Forever 71139, exact quest 6123
     [6124]="Use the Curative Animal Salve on 10 Sickly Deer in Darkshore, from south of Cliffspring River toward the Ashenvale border. Afterward, speak with Dendrite Starblaze in Moonglade.", -- native Forever 71139, exact quest 6124
     [6125]="Return to Mathrengyl Bearwalker in Darnassus's Cenarion Enclave for the next lesson.", -- native Forever 71139, exact quest 6125
