@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.929
+
+- Routing engine: look up and decode verified outdoor routes as needed instead of building every route table at first use. Existing faction, floor, and terrain checks are unchanged.
+
 # Nexus Quest Tools 1.5.928
 
 - Level Guide: add 15 native walkthroughs for Blackfathom Deeps and Razorfen Downs. See where to look, what to bring, and where to turn in each quest. Live objective progress continues to take priority.
