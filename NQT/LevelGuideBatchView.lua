@@ -487,28 +487,28 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
     end)
     return areas
 end
--- Compare only actionable outdoor batches. Relative scales keep a large XP
--- number from drowning out the number of things the player can actually do.
+-- Compare actionable outdoor batches on the same level-based scales.
+-- A newly discovered zone cannot change the score of unchanged zones.
 -- Estimated rewards are useful, but never shown as verified or as XP/hour.
 function AT.RankJourneyLevelingZones(areas,level,preferNearby)
     if not id(level) or level>=60 then return {} end
-    local candidates,mostXP,mostWork,mostSteps={},1,1,1
+    local candidates={}
+    local levelXP=AT.NQTDB and AT.NQTDB.GuideLevelXP and AT.NQTDB.GuideLevelXP[level]
+    -- Ranking-only anchors. No fabricated reward or XP threshold is displayed.
+    local xpAnchor=type(levelXP)=="number" and levelXP>0 and math.max(1,levelXP*.075)
+        or (100+2.8*level*level)
+    local workAnchor=18+level*.44
     for _,a in ipairs(areas or {}) do
         local n=a.kind=="zone" and #(a.rows or {}) or 0
         if n>0 then
             local xp=(a.verified or 0)+.75*(a.estimated or 0)
             local work=math.max(0,a.score or 0)
             local gap=id(a.lo) and id(a.hi) and math.max(0,a.lo-level,level-a.hi) or nil
-            candidates[#candidates+1]={area=a,xp=xp,n=n,work=work,
-                fit=gap and 1/(1+.22*gap) or .5}
-            mostXP,mostWork,mostSteps=math.max(mostXP,xp),math.max(mostWork,work),math.max(mostSteps,n)
+            local fit=gap and 1/(1+.22*gap) or .5
+            local score=.50*xp/(xp+xpAnchor)+.28*n/(n+3)+.17*work/(work+workAnchor)+.04*fit
+            if preferNearby and a.here then score=score+.035 end
+            candidates[#candidates+1]={area=a,rank=score}
         end
-    end
-    for _,v in ipairs(candidates) do
-        v.rank=.50*v.xp/mostXP+.23*v.n/mostSteps+.17*v.work/mostWork+.10*v.fit
-        -- Prefer nearby work when the rewards are close, without treating
-        -- coarse location evidence as actual travel time.
-        if preferNearby and v.area.here then v.rank=v.rank+.12 end
     end
     table.sort(candidates,function(a,b)
         if a.rank~=b.rank then return a.rank>b.rank end

@@ -1,0 +1,327 @@
+{
+  "4971": {
+    "title": "A Matter of Time",
+    "minLevel": 53,
+    "factionFixture": "A",
+    "nativeText": "Use the Temporal Displacer near one of Andorhal's silos and uncover Temporal Parasites.$B$BSlay 15 Temporal Parasites, and then return the Temporal Displacer to Chromie in the Andorhal Inn, Western Plaguelands.",
+    "objectiveIDs": [
+      382090,
+      382091
+    ],
+    "guide": "Use the Temporal Displacer at a silo in Andorhal, defeat 15 Temporal Parasites, then return the Displacer to Chromie at the Andorhal Inn."
+  },
+  "4972": {
+    "title": "Counting Out Time",
+    "minLevel": 53,
+    "factionFixture": "A",
+    "nativeText": "Locate 5 Andorhal Watches, found in lockboxes amongst the rubble of the city.  Return with them to Chromie in the Andorhal Inn, Western Plaguelands.",
+    "objectiveIDs": [
+      382585
+    ],
+    "guide": "Search the lockboxes among Andorhal's rubble for 5 Andorhal Watches. Deliver them to Chromie at the Andorhal Inn."
+  },
+  "4985": {
+    "title": "The Wildlife Suffers Too",
+    "minLevel": 51,
+    "factionFixture": "H",
+    "nativeText": "Destroy 8 Diseased Grizzlies, and then return to Mulgris Deepriver at the Writhing Haunt, Western Plaguelands.",
+    "objectiveIDs": [
+      382413
+    ],
+    "guide": "Defeat 8 Diseased Grizzlies, then return to Mulgris Deepriver at the Writhing Haunt."
+  },
+  "5051": {
+    "title": "Two Halves Become One",
+    "minLevel": 50,
+    "factionFixture": "A",
+    "nativeText": "Locate the other half of the Good Luck Charm somewhere on the Felstone Farm in Western Plaguelands and reassemble it.$B$BGive the Good Luck Charm to Janice Felstone on the Felstone Farm, Western Plaguelands.",
+    "objectiveIDs": [
+      382540
+    ],
+    "guide": "Find the missing half of the Good Luck Charm at Felstone Farm, combine the two halves, then give the repaired charm to Janice Felstone."
+  },
+  "5092": {
+    "title": "Clear the Way",
+    "minLevel": 50,
+    "factionFixture": "A",
+    "nativeText": "Kill 10 Skeletal Flayers and 10 Slavering Ghouls in Sorrow Hill.$B$BReturn to Commander Ashlam Valorfist at Chillwind Camp, Western Plaguelands.",
+    "objectiveIDs": [
+      382759,
+      382760
+    ],
+    "guide": "Defeat 10 Skeletal Flayers and 10 Slavering Ghouls in Sorrow Hill. Report to Commander Ashlam Valorfist at Chillwind Camp."
+  },
+  "5096": {
+    "title": "Scarlet Diversions",
+    "minLevel": 50,
+    "factionFixture": "H",
+    "nativeText": "Proceed to the Scarlet Crusade's base camp between Felstone Field and Dalson's Tears and destroy their command tent.$B$BPlace the Scourge banner at the camp, and then return to High Executor Derrington at the Bulwark, Western Plaguelands.",
+    "objectiveIDs": [],
+    "guide": "Destroy the command tent at the Scarlet camp between Felstone Field and Dalson's Tears. Plant the Scourge banner and report to High Executor Derrington."
+  },
+  "5097": {
+    "title": "All Along the Watchtowers",
+    "minLevel": 50,
+    "factionFixture": "A",
+    "nativeText": "Using the Beacon Torch, mark each tower in Andorhal; you will need to stand in the doorway of the tower to successfully mark it.$B$BOnce all four towers are marked, return the Beacon Torch to Commander Ashlam Valorfist in Chillwind Camp, Western Plaguelands.",
+    "objectiveIDs": [
+      382627,
+      382628,
+      382629,
+      382630
+    ],
+    "guide": "Use the Beacon Torch from the doorway of each of Andorhal's four towers. Take the torch back to Commander Ashlam Valorfist at Chillwind Camp."
+  },
+  "5098": {
+    "title": "All Along the Watchtowers",
+    "minLevel": 50,
+    "factionFixture": "H",
+    "nativeText": "Using the Beacon Torch, mark each tower in Andorhal; you will need to stand in the doorway of the tower to successfully mark it.$B$BOnce all four towers are marked, return the Beacon Torch to High Executor Derrington at the Bulwark, Western Plaguelands.",
+    "objectiveIDs": [
+      382816,
+      382817,
+      382818,
+      382819
+    ],
+    "guide": "Use the Beacon Torch from the doorway of each of Andorhal's four towers. Take the torch back to High Executor Derrington at the Bulwark."
+  },
+  "5861": {
+    "title": "Find Myranda",
+    "minLevel": 52,
+    "factionFixture": "A",
+    "nativeText": "Travel to Uther's Tomb, located in the southern Plaguelands. Show Myranda the Hag Tirion's Gift.",
+    "objectiveIDs": [
+      383524
+    ],
+    "guide": "Take Tirion's Gift to Myranda the Hag at Uther's Tomb in the southern Plaguelands."
+  },
+  "5862": {
+    "title": "Scarlet Subterfuge",
+    "minLevel": 52,
+    "factionFixture": "A",
+    "nativeText": "Speak to Myranda to gain the Scarlet Illusion. Travel to Hearthglen while under the Scarlet Illusion and deliver Tirion's Gift to Highlord Taelan Fordring.$B$BHearthglen is to the north, Taelan should be inside of Mardenholde Keep.",
+    "objectiveIDs": [
+      383617
+    ],
+    "guide": "Ask Myranda for the Scarlet Illusion. While disguised, take Tirion's Gift to Highlord Taelan Fordring inside Mardenholde Keep in Hearthglen."
+  },
+  "5944": {
+    "title": "In Dreams",
+    "minLevel": 52,
+    "factionFixture": "A",
+    "nativeText": "Escort Taelan Fordring out of Hearthglen.",
+    "objectiveIDs": [],
+    "guide": "Escort Taelan Fordring out of Hearthglen."
+  },
+  "6004": {
+    "title": "Unfinished Business",
+    "minLevel": 50,
+    "factionFixture": "H",
+    "nativeText": "Kill 2 Scarlet Medics, 2 Scarlet Hunters, 2 Scarlet Magi and 2 Scarlet Knights before returning to Kirsta Deepshadow in Western Plaguelands.",
+    "objectiveIDs": [
+      383901,
+      383902,
+      383903,
+      383904
+    ],
+    "guide": "Defeat 2 Scarlet Medics, 2 Scarlet Hunters, 2 Scarlet Magi and 2 Scarlet Knights. Return to Kirsta Deepshadow."
+  },
+  "6023": {
+    "title": "Unfinished Business",
+    "minLevel": 50,
+    "factionFixture": "H",
+    "nativeText": "Kill Huntsman Radley and Cavalier Durgen before returning to Kirsta Deepshadow in Western Plaguelands.",
+    "objectiveIDs": [
+      381738,
+      381739
+    ],
+    "guide": "Defeat Huntsman Radley and Cavalier Durgen, then report to Kirsta Deepshadow."
+  },
+  "6025": {
+    "title": "Unfinished Business",
+    "minLevel": 50,
+    "factionFixture": "H",
+    "nativeText": "Enter Hearthglen and find a high vantage point from which you can see the town and gauge the Scarlet Crusade's forces, then return to Kirsta Deepshadow in Western Plaguelands.",
+    "objectiveIDs": [
+      385496
+    ],
+    "guide": "Find a high vantage point within Hearthglen to survey the Scarlet forces. Report back to Kirsta Deepshadow."
+  },
+  "6389": {
+    "title": "A Plague Upon Thee",
+    "minLevel": 48,
+    "factionFixture": "A",
+    "nativeText": "Release the Plagueland Termites in the Northridge Lumber Mill, then return with the Barrel of Plagueland Termites to Nathaniel Dumah at Chillwind Camp in Western Plaguelands.",
+    "objectiveIDs": [
+      383866
+    ],
+    "guide": "Release the captured Plagueland Termites at Northridge Lumber Mill. Return with the barrel to Nathaniel Dumah at Chillwind Camp."
+  },
+  "6390": {
+    "title": "A Plague Upon Thee",
+    "minLevel": 48,
+    "factionFixture": "H",
+    "nativeText": "Release the Plagueland Termites in the Northridge Lumber Mill, then return with the Barrel of Plagueland Termites to Mickey Levine at the Bulwark in Tirisfal Glades.",
+    "objectiveIDs": [
+      383889
+    ],
+    "guide": "Release the captured Plagueland Termites at Northridge Lumber Mill. Return with the barrel to Mickey Levine at the Bulwark."
+  },
+  "5216": {
+    "title": "Target: Felstone Field",
+    "minLevel": 50,
+    "factionFixture": "A",
+    "nativeText": "Go to Felstone Field in Western Plaguelands to locate and defeat the Cauldron Lord present there.  It may have a key that will allow access to the cauldron.  You must have the Empty Felstone Field Bottle with you to secure a sample of the poisons used inside the cauldron.",
+    "objectiveIDs": [
+      382376,
+      382377
+    ],
+    "guide": "Bring the Empty Felstone Field Bottle, defeat the Cauldron Lord at Felstone Field, and use its key to take a sample from the cauldron."
+  },
+  "5217": {
+    "title": "Return to Chillwind Camp",
+    "minLevel": 50,
+    "factionFixture": "A",
+    "nativeText": "Bring the Filled Felstone Field Bottle to High Priestess MacDonnell at Chillwind Camp, Western Plaguelands.",
+    "objectiveIDs": [
+      382654
+    ],
+    "guide": "Bring the Filled Felstone Field Bottle to High Priestess MacDonnell at Chillwind Camp."
+  },
+  "5230": {
+    "title": "Return to the Bulwark",
+    "minLevel": 50,
+    "factionFixture": "H",
+    "nativeText": "Bring the Filled Felstone Field Bottle to Shadow Priestess Vandis at the Bulwark, Western Plaguelands.",
+    "objectiveIDs": [
+      382674
+    ],
+    "guide": "Bring the Filled Felstone Field Bottle to Shadow Priestess Vandis at the Bulwark."
+  },
+  "5219": {
+    "title": "Target: Dalson's Tears",
+    "minLevel": 50,
+    "factionFixture": "A",
+    "nativeText": "Go to Dalson's Tears in Western Plaguelands to locate and defeat the Cauldron Lord present there, and use its key to gain access to the cauldron.  You must have the Empty Dalson's Tears Bottle with you to secure a sample of the poisons used inside the cauldron.",
+    "objectiveIDs": [
+      382610,
+      382611
+    ],
+    "guide": "Bring the Empty Dalson's Tears Bottle, defeat the Cauldron Lord at Dalson's Tears, and use its key to take a sample from the cauldron."
+  },
+  "5220": {
+    "title": "Return to Chillwind Camp",
+    "minLevel": 50,
+    "factionFixture": "A",
+    "nativeText": "Bring the Filled Dalson's Tears Bottle to High Priestess MacDonnell at Chillwind Camp, Western Plaguelands.",
+    "objectiveIDs": [
+      382667
+    ],
+    "guide": "Bring the Filled Dalson's Tears Bottle to High Priestess MacDonnell at Chillwind Camp."
+  },
+  "5231": {
+    "title": "Target: Dalson's Tears",
+    "minLevel": 50,
+    "factionFixture": "H",
+    "nativeText": "Go to Dalson's Tears in Western Plaguelands to locate and defeat the Cauldron Lord present there, and use its key to gain access to the cauldron.  You must have the Empty Dalson's Tears Bottle with you to secure a sample of the poisons used inside the cauldron.",
+    "objectiveIDs": [
+      382686,
+      382687
+    ],
+    "guide": "Bring the Empty Dalson's Tears Bottle, defeat the Cauldron Lord at Dalson's Tears, and use its key to take a sample from the cauldron."
+  },
+  "5232": {
+    "title": "Return to the Bulwark",
+    "minLevel": 50,
+    "factionFixture": "H",
+    "nativeText": "Bring the Filled Dalson's Tears Bottle to Shadow Priestess Vandis at the Bulwark, Western Plaguelands.",
+    "objectiveIDs": [
+      382535
+    ],
+    "guide": "Bring the Filled Dalson's Tears Bottle to Shadow Priestess Vandis at the Bulwark."
+  },
+  "5222": {
+    "title": "Target: Writhing Haunt",
+    "minLevel": 50,
+    "factionFixture": "A",
+    "nativeText": "Go to the Writhing Haunt in Western Plaguelands to locate and defeat the Cauldron Lord present there, and use its key to gain access to the cauldron.  You must have the Empty Writhing Haunt Bottle with you to secure a sample of the poisons used inside the cauldron.",
+    "objectiveIDs": [
+      382767,
+      382768
+    ],
+    "guide": "Bring the Empty Writhing Haunt Bottle, defeat the Cauldron Lord at Writhing Haunt, and use its key to take a sample from the cauldron."
+  },
+  "5223": {
+    "title": "Return to Chillwind Camp",
+    "minLevel": 50,
+    "factionFixture": "A",
+    "nativeText": "Bring the Filled Writhing Haunt Bottle to High Priestess MacDonnell at Chillwind Camp, Western Plaguelands.",
+    "objectiveIDs": [
+      382653
+    ],
+    "guide": "Bring the Filled Writhing Haunt Bottle to High Priestess MacDonnell at Chillwind Camp."
+  },
+  "5233": {
+    "title": "Target: Writhing Haunt",
+    "minLevel": 50,
+    "factionFixture": "H",
+    "nativeText": "Go to the Writhing Haunt in Western Plaguelands to locate and defeat the Cauldron Lord present there, and use its key to gain access to the cauldron.  You must have the Empty Writhing Haunt Bottle with you to secure a sample of the poisons used inside the cauldron.",
+    "objectiveIDs": [
+      382579,
+      382580
+    ],
+    "guide": "Bring the Empty Writhing Haunt Bottle, defeat the Cauldron Lord at Writhing Haunt, and use its key to take a sample from the cauldron."
+  },
+  "5234": {
+    "title": "Return to the Bulwark",
+    "minLevel": 50,
+    "factionFixture": "H",
+    "nativeText": "Bring the Filled Writhing Haunt Bottle to Shadow Priestess Vandis at The Bulwark, Western Plaguelands.",
+    "objectiveIDs": [
+      382649
+    ],
+    "guide": "Bring the Filled Writhing Haunt Bottle to Shadow Priestess Vandis at the Bulwark."
+  },
+  "5225": {
+    "title": "Target: Gahrron's Withering",
+    "minLevel": 50,
+    "factionFixture": "A",
+    "nativeText": "Go to Gahrron's Withering in Western Plaguelands to locate and defeat the Cauldron Lord present there, and use its key to gain access to the cauldron.  You must have the Empty Gahrron's Withering Bottle with you to secure a sample of the poisons used inside the cauldron.",
+    "objectiveIDs": [
+      382633,
+      382634
+    ],
+    "guide": "Bring the Empty Gahrron's Withering Bottle, defeat the Cauldron Lord at Gahrron's Withering, and use its key to take a sample from the cauldron."
+  },
+  "5226": {
+    "title": "Return to Chillwind Camp",
+    "minLevel": 50,
+    "factionFixture": "A",
+    "nativeText": "Bring the Filled Gahrron's Withering Bottle to High Priestess MacDonnell at Chillwind Camp, Western Plaguelands.",
+    "objectiveIDs": [
+      382830
+    ],
+    "guide": "Bring the Filled Gahrron's Withering Bottle to High Priestess MacDonnell at Chillwind Camp."
+  },
+  "5235": {
+    "title": "Target: Gahrron's Withering",
+    "minLevel": 50,
+    "factionFixture": "H",
+    "nativeText": "Go to Gahrron's Withering in Western Plaguelands to locate and defeat the Cauldron Lord present there, and use its key to gain access to the cauldron.  You must have the Empty Gahrron's Withering Bottle with you to secure a sample of the poisons used inside the cauldron.",
+    "objectiveIDs": [
+      382490,
+      382491
+    ],
+    "guide": "Bring the Empty Gahrron's Withering Bottle, defeat the Cauldron Lord at Gahrron's Withering, and use its key to take a sample from the cauldron."
+  },
+  "5236": {
+    "title": "Return to the Bulwark",
+    "minLevel": 50,
+    "factionFixture": "H",
+    "nativeText": "Bring the Filled Gahrron's Withering Bottle to Shadow Priestess Vandis at the Bulwark, Western Plaguelands.",
+    "objectiveIDs": [
+      382609
+    ],
+    "guide": "Bring the Filled Gahrron's Withering Bottle to Shadow Priestess Vandis at the Bulwark."
+  }
+}

@@ -1,3 +1,9 @@
+# Nexus Quest Tools 1.5.959
+
+- Best Zones: unrelated offers no longer reorder unchanged areas; current quest progress remains dynamic.
+- Level Guide: 31 Western Plaguelands walkthroughs, including watchtowers, cauldrons and exact faction hand-ins.
+- Routes: recover 16 missing manual pin cases and eight active Alliance cases in Westfall.
+
 # Nexus Quest Tools 1.5.952
 
 - Level Guide: add 21 Hinterlands walkthroughs covering Sharpbeak, Revantusk, Skulk Rock and cross-zone handoffs.
