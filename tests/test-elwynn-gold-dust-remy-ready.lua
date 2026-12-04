@@ -166,7 +166,7 @@ local evidence=[=[
 17	99130	Horde	pin	provider_missing	0	0	0	-1	false
 17	99130	Horde	active	provider_missing	0	0	0	99130	false
 17	99130	Horde	reverse	hostile_settlement	0	0	0	-1	false
-17	99129	Alliance	typed	provider_missing	0	0	0	99129	false
+17	99129	Alliance	typed	routed	604.72823599226	16	72	99129	true
 17	99129	Alliance	fallback	provider_missing	0	0	0	99129	false
 17	99129	Alliance	pin	routed	604.72823599226	16	72	-1	true
 17	99129	Alliance	active	provider_missing	0	0	0	99129	false
@@ -236,4 +236,19 @@ for _,r in ipairs(rows)do
 end
 
 assert(checks==60 and recovered==1)
-print("PASS exact Gold Dust Exchange approach, both renderers and 59 unchanged scoped controls")
+print("PASS exact Gold Dust Exchange approach, both renderers and 58 unchanged scoped controls and exact Murloc follow-up")
+
+local remy={unpack(rows[1])};remy[2],remy[11]=99129,{}
+local function notNewPath(change)
+ setup(remy,"Alliance","typed")
+ change()
+ local _,dist=sample()
+ assert(math.abs(dist-604.72823599226)>.01,"wrong proof inherited exact Remy path")
+end
+notNewPath(function()x=x+8 end)
+notNewPath(function()tx=tx+1 end)
+notNewPath(function()z=z+12 end)
+notNewPath(function()indoors=true end);indoors=false
+notNewPath(function()instance=true end);instance=false
+notNewPath(function()clientBuild="70938" end);clientBuild="71139"
+print("PASS exact 99129 rejects shifted start, different Remy stand, wrong height, interior, instance and old build")

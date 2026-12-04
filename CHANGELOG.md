@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.914 - 2026-12-04
+
+- Restore the verified ready-to-turn-in walks to Remy Two Times, James Halloran in the Wetlands, and Gilveradin Sunchaser at Aerie Peak.
+- Add seven verified Northshire walks from Deputy Willem to Red Burlap Bandana objective locations. Both maps remove a cached walk once the objective completes, even if the native map marker lingers.
+- Preserve manual map pins and faction, outdoor, and floor guards. All 905 release checks passed.
+
 ## 1.5.909
 
 - Restore 14 more measured dry walking starts between the Barrens and Thousand Needles, seven in each direction. Exact pins and terrain safeguards are unchanged.

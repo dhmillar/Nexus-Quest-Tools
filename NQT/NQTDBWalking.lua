@@ -1139,7 +1139,7 @@ local function acceptsSurveyReturn(leg,quest,fromMap)
         return to[4]==-9041.9 and to[5]==-5101.1 and
             ((from[4]==-8942.2 and from[5]==-4600) or (from[4]==-8871.8 and from[5]==-4575.6))
     end
-    if primary==99130 and fromMap==1429 and quest==47 then
+    if primary==99130 and fromMap==1429 and (quest==47 or quest==99129) then
         local from,to=leg[1],leg[2]
         return from[4]==-10018.4 and from[5]==85.5 and to[4]==-9494.8 and to[5]==69.6
     end
@@ -1165,6 +1165,24 @@ local function selendraReadyPin(r,from,leg)
     return a[4]==-2114.7 and a[5]==2608.5 and b[4]==-1877.3 and b[5]==3020.7
         or a[4]==-1703.8 and a[5]==3107.6 and b[4]==-1873.6 and b[5]==3024.6
 end
+-- Reuse exactly the two signed Menethil walks that end at Halloran's observed stand.
+local function halloranReadyPin(r,from,leg)
+    if from.map~=1437 or r.world~=0 or r.side~=1 or r.build~="71139"
+        or not leg.pinOnly or not leg.forwardOnly or leg.maps then return false end
+    local a,b=leg[1],leg[2]
+    return b[4]==-3686.1 and b[5]==-741.7 and
+        (a[4]==-3791 and a[5]==-839.2 or a[4]==-3762.3 and a[5]==-852.6)
+end
+-- The exact Aerie Peak approach legs end at Gilveradin's observed #77 hand-in.
+local function sunchaserReadyPin(r,from,leg)
+    if from.map~=1425 or r.world~=0 or r.side~=1 or r.build~="71139"
+        or not leg.pinOnly or not leg.forwardOnly or leg.maps then return false end
+    local a,b=leg[1],leg[2]
+    if b[4]~=221.5 or b[5]~=-2602.8 then return false end
+    return a[4]==352.2 and a[5]==-2715.3 or a[4]==360.6 and a[5]==-2731.9
+        or a[4]==349.4 and a[5]==-2791.2 or a[4]==377.9 and a[5]==-2849.6
+        or a[4]==199.4 and a[5]==-2923.7
+end
 -- These forward, signed pins land on the native Gelkis shard gain point.
 -- Admit them only as walks to the current, exact quest objective.
 local function gelkisShardPin(r,from,to,leg)
@@ -1176,9 +1194,22 @@ local function gelkisShardPin(r,from,to,leg)
     end
     return from.map==1443 and not leg.maps and (a[4]==-2151.4 and a[5]==2144.7 or a[4]==-1914.6 and a[5]==2280.9)
 end
-local function gelkisShardPending()
+-- Verified outbound Alliance legs from Willem's exact Northshire stand to the
+-- seven observed Red Burlap Bandana objective gain points (Forever 71139).
+local function willemBandanaPin(r,from,to,leg)
+    if from.map~=1429 or to.map~=1429 or r.world~=0 or r.side~=1 or r.build~="71139"
+        or not leg.pinOnly or not leg.forwardOnly or leg.maps then return false end
+    local a,b=leg[1],leg[2]
+    if a[4]~=-8931.1 or a[5]~=-136.1 then return false end
+    local x,y=b[4],b[5]
+    return (x==-9063.2 and y==-417.8) or (x==-9038.8 and y==-437.1)
+        or (x==-9022.7 and y==-307.6) or (x==-9012.3 and y==-295.1)
+        or (x==-9000.7 and y==-362.6) or (x==-8999.9 and y==-393.7)
+        or (x==-8986.9 and y==-418.6)
+end
+local function exactItemPending(expectedQuest,goal,item,required,requireRemaining)
     local quest,source=call(AT.GetWalkingNavigationID)
-    if not finite(quest) or quest~=96010 or issecretvalue and issecretvalue(source)
+    if not finite(quest) or quest~=expectedQuest or issecretvalue and issecretvalue(source)
         or (source~="selected" and source~="hud" and source~="watched" and source~="order" and source~="nearby") then return false end
     local ready=call(AT.IsQuestTurnInNavigation,quest)
     local held=call(C_QuestLog and C_QuestLog.IsOnQuest,quest)
@@ -1188,15 +1219,25 @@ local function gelkisShardPending()
     local found=false
     for _,o in ipairs(rows) do
         if issecretvalue and issecretvalue(o) or type(o)~="table" then return false end
-        if finite(o.objectiveID) and o.objectiveID==471807 then
+        if finite(o.objectiveID) and o.objectiveID==goal then
             if found or issecretvalue and (issecretvalue(o.type) or issecretvalue(o.finished))
-                or o.type~="item" or o.finished~=false or not finite(o.itemID) or o.itemID~=255657
-                or not finite(o.numRequired) or o.numRequired~=1 then return false end
+                or o.type~="item" or o.finished~=false or not finite(o.itemID) or o.itemID~=item
+                or not finite(o.numRequired) or o.numRequired~=required
+                or requireRemaining and (not finite(o.numFulfilled) or o.numFulfilled<0 or o.numFulfilled>=required) then return false end
             found=true
         end
     end
     return found
 end
+function AT.IsQuestSurveyPhaseCurrent(path)
+    if path.questSurveyPhase~="northshire-bandana" then return false end
+    local _,build=call(GetBuildInfo)
+    local indoors,instance=call(IsIndoors),call(IsInInstance)
+    if (issecretvalue and (issecretvalue(build) or issecretvalue(indoors) or issecretvalue(instance)))
+        or build~="71139" or playerSide()~=1 or indoors~=false or instance~=false then return false end
+    return exactItemPending(18,381191,752,12,true)
+end
+
 -- Signed 71139 first fine centers from the Hinterlands collision audit.
 -- Resume native pins without growing the accepted origin tolerance.
 local coldFineRestarts
@@ -1618,9 +1659,13 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
     for n=1,#r.legs+(restart and 1 or 0) do
         local leg=r.legs[n] or restart
         local selendra=not pinTarget and selendraReadyPin(r,from,leg)
+        local halloran=not pinTarget and halloranReadyPin(r,from,leg)
+        local sunchaser=not pinTarget and sunchaserReadyPin(r,from,leg)
+        local readyPin=selendra or halloran or sunchaser
         local gelkis=not pinTarget and not objectiveAlternative and I==6939 and J==9207 and gelkisShardPin(r,from,to,leg)
-        if (not leg.pinOnly or pinTarget or selendra or gelkis) and (not leg.questOnly or not pinTarget)
-            and (not objectiveAlternative or not (leg.returnQuest or selendra)) then
+        local bandana=not pinTarget and not objectiveAlternative and from.map==1429 and willemBandanaPin(r,from,to,leg)
+        if (not leg.pinOnly or pinTarget or readyPin or gelkis or bandana) and (not leg.questOnly or not pinTarget)
+            and (not objectiveAlternative or not (leg.returnQuest or readyPin)) then
         local a,b=leg[1],leg[2]
         local member=leg[4][i*16384+j]
         local rev,first,expectedZ,midX,midY,tail
@@ -1662,12 +1707,15 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
                 if rev~=nil then tail=chain;break end
             end
         end
-        if rev~=nil and gelkis and call(gelkisShardPending)~=true then rev=nil end
-        if rev~=nil and (leg.returnQuest or selendra) and not pinTarget then
+        if rev~=nil and (gelkis and call(exactItemPending,96010,471807,255657,1)~=true
+            or bandana and call(exactItemPending,18,381191,752,12,true)~=true) then rev=nil end
+        if rev~=nil and (leg.returnQuest or readyPin) and not pinTarget then
             -- A stale objective can retain the exact NPC point after transition.
             -- A signed return is separate from active or Guide point selection.
             local quest,source=call(AT.GetWalkingNavigationID)
-            if not finite(quest) or not (selendra and quest==7064 or not selendra and acceptsSurveyReturn(leg,quest,from.map))
+            local matches=finite(quest) and (selendra and quest==7064 or halloran and (quest==471 or quest==484)
+                or sunchaser and quest==77 or not readyPin and acceptsSurveyReturn(leg,quest,from.map))
+            if not matches
                 or source=="guide" or source=="waypoint" or call(AT.IsQuestTurnInNavigation,quest)~=true then rev=nil end
         end
         if rev~=nil then
@@ -1696,7 +1744,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
                 for k=#tail,1,-1 do if not push(tail[k][1],tail[k][2]) then return end end
             end
             if not push(X,Y,to) or #p<2 then return end
-            return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1}
+            return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,questSurveyPhase=bandana and "northshire-bandana" or nil}
         end
         end
     end

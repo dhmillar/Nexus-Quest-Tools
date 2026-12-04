@@ -739,6 +739,10 @@ local function includesTarget(cache,target)
     return inList(cache.points) or inList(cache.backups)
 end
 
+local function surveyPhaseExpired(path)
+    return path and path.questSurveyPhase and safe(AT.IsQuestSurveyPhaseCurrent,path)~=true
+end
+
 function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
@@ -754,8 +758,14 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         AT.CancelQuestWalking()
         return nil,nil,"hostile_settlement"
     end
-    local cache = currentTargets(quest, from.map)
     local saved=lastPublished
+    -- A still-published native POI is not proof that its exact surveyed
+    -- objective is still pending. Revoke only the path gated on that phase.
+    if surveyPhaseExpired(saved and saved.path) or surveyPhaseExpired(state and (state.path or state.waitingPath)) then
+        AT.CancelQuestWalking()
+        saved=nil
+    end
+    local cache = currentTargets(quest, from.map)
     -- Native objective credit can land inside the sampling interval even
     -- with a healthy player position. Drop only a proven completed target,
     -- and never reuse it while the fresh remaining-objective query runs.
