@@ -268,3 +268,14 @@ A formerly blank route from the surveyed point near Marvon Rivetseeker to a nati
 ### Restoring the complete route atlas after disabling navigation
 
 An earlier update added four signed Raptor Mastery legs after the lazy library initializer. This eagerly built the route atlas at module startup and caused 16 of the 40 signed pursuit cases to be lost when the library was rebuilt after toggling the engine, or enabled after starting with routing off. The loop now runs inside the library rebuild. Fixture verification exercises two real off/on cycles and a separate disabled startup; all 40 Alliance/Horde cases render on both maps each time, while an empty startup or disabled routing has no allocated atlas. No geometry, scope, waypoints or native data changed.
+
+
+### Six additional Tanaris native ornament destinations
+
+From the same surveyed approach near Marvon Rivetseeker, six distinct 71139 Gahz'ridian Ornament credit destinations now have both tracked and manual-pin routes. Before the addition all 24 exact faction/mode cases were blank. Afterward each rendered on the minimap and world map, at about 196 to 655 yards, within the previously validated safety rules. The new paths use five terrain tiles, single floors at the endpoints, reciprocal dry links, and at least 2.4 yards of clearance. Existing routes and turn-ins are unchanged.
+
+Separate replay: 94 old manual-pin coordinates that missed both faction providers were checked twice, once per faction. Current 1.5.924 routes 10 coordinates for both factions and 13 for one faction; 71 still lack routes for both. This is a prioritized historical test sample, not the percentage of world or quest coverage. Coarse survey results and quest labels do not establish an exact objective location.
+
+### Hillsbrad Guide: distinguish the Battle and Helcular phases
+
+The seven matching-title Battle of Hillsbrad quests get distinct native fallback instructions, from the northern farms to Varimathras. Helcular's Revenge displays the three verified flames and the Southshore grave with no assumed cave floor. Live objective text takes precedence, ready and completed states withdraw the fallback, and the Guide adds no routes or pins.

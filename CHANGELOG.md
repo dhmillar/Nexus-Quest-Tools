@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.925
+
+- Tanaris: adds routes to six more verified Gahz'ridian Ornament locations from the surveyed approach near Marvon. Quest tracking and player-placed pins work for both factions.
+- Level Guide: distinguishes all seven Battle of Hillsbrad stages and explains Helcular's three flames and Southshore handoff when live objective text is unavailable.
+
 ## 1.5.924
 
 - Keeps all verified Raptor Mastery routes after toggling Routing Engine off and back on. Surveyed routes load only when needed.

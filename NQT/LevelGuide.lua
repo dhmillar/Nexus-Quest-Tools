@@ -3753,6 +3753,15 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [527]="Go west to the northern farms of Hillsbrad Fields. Defeat 6 Hillsbrad Farmhands, 6 Hillsbrad Farmers, Farmer Ray and Farmer Getz. Report to Darthalia in Tarren Mill.", -- native 71139 #381335-381338
+    [528]="Search the southern orchards of Hillsbrad Fields for 15 Hillsbrad Peasants, then report to Darthalia in Tarren Mill.", -- native 71139 #380543
+    [529]="Defeat Blacksmith Verringtan and 4 Hillsbrad Apprentice Blacksmiths. Recover the Shipment of Iron from the stockpile and bring it to Darthalia.", -- native 71139 #380626-380628
+    [532]="Defeat Magistrate Burnside and 5 Hillsbrad Councilmen. Destroy the Hillsbrad Proclamation, take the Hillsbrad Town Registry, then return to Darthalia.", -- native 71139 #380561-380564
+    [539]="Go to Azureload Mine, due south of Hillsbrad. Defeat Foreman Bonds and 10 Hillsbrad Miners, then report to Darthalia.", -- native 71139 #380310-380311
+    [541]="Go to Dun Garok in southeastern Hillsbrad along Thoradin's Wall. Defeat 10 Mountaineers, 8 Riflemen, 4 Priests and Captain Ironhill, then report to Darthalia.", -- native 71139 #380465-380468
+    [550]="Deliver Darthalia's Sealed Commendation to Varimathras in the Undercity.", -- native 71139 #381190
+    [553]="Charge the rod at the Flame of Azel and Flame of Veraz inside Foothill Caverns, then at the Flame of Uzel in a cave farther north above the caverns. Use the charged rod at Helcular's grave in Southshore.", -- native 71139 #380545-380548
+
     [821]="Collect 5 Savannah Lion Tusks from savannah lions, 5 Plainstrider Kidneys from plainstriders and 1 Thunder Lizard Horn from thunder lizards in the Barrens. Return to Brewmaster Drohn in Ratchet.", -- native 71139 #381056-381058
     [834]="Follow the main canyon south to Razorwind Canyon. Recover 5 Sacks of Supplies from the Dustwind harpies' stolen shipment, and return to Rezlak near Orgrimmar.", -- native 71139 #380769
     [95494]="Collect 6 Savannah Lion Hides from Savannah Matriarchs and Savannah Patriarchs in the Barrens.", -- native 71139 #470742
