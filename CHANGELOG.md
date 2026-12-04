@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.924
+
+- Keeps all verified Raptor Mastery routes after toggling Routing Engine off and back on. Surveyed routes load only when needed.
+- Tanaris: fixes an exact Gahz'ridian route that was blank in both quest tracking and manual-pin navigation for both factions.
+- Riverglades: adds a verified Alliance manual-pin route from Benjy Wheeler to the Foal Play clue; existing tracked paths and the reverse pin are unchanged.
+- Level Guide: adds objective instructions for five Barrens, Durotar and Riverglades quests when the game's current objective text is unavailable. Live progress still takes priority.
+
 ## 1.5.923
 
 - Darkmoon Faire voucher turn-ins follow the current in-game quest marker, whether the Faire is in Mulgore or Elwynn. Without a current marker they no longer send you to an old site. Removed outdated permanent Elwynn markers for three travelling vendors.

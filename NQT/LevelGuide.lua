@@ -3753,6 +3753,12 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [821]="Collect 5 Savannah Lion Tusks from savannah lions, 5 Plainstrider Kidneys from plainstriders and 1 Thunder Lizard Horn from thunder lizards in the Barrens. Return to Brewmaster Drohn in Ratchet.", -- native 71139 #381056-381058
+    [834]="Follow the main canyon south to Razorwind Canyon. Recover 5 Sacks of Supplies from the Dustwind harpies' stolen shipment, and return to Rezlak near Orgrimmar.", -- native 71139 #380769
+    [95494]="Collect 6 Savannah Lion Hides from Savannah Matriarchs and Savannah Patriarchs in the Barrens.", -- native 71139 #470742
+    [95507]="Check Sprung Traps around the valley in the Barrens for 8 Trapped Game.", -- native 71139 #470747
+    [94615]="Search by the stables at Wheeler's Grange for the Track left by the missing horses, then return to Benjy Wheeler.", -- native 71139 #469543 / object #625779
+
     [356]="Patrol east of the Bulwark toward Balnir Farmstead. Defeat 8 Bleeding Horrors and 8 Wandering Spirits, then report back to Deathguard Linnea.", -- native 71139, not the same-title elite quest
     [99156]="Look for the abomination Riptear near Venomweb Vale in eastern Tirisfal. Bring allies and return Riptear's Heart to Deathguard Linnea.", -- native 71139, distinct from the Balnir patrol
     [5481]="Look near Gordo and along the road for 3 Gloom Weed. Bring them to Junior Apothecary Holland in the Brill graveyard.", -- native 71139
