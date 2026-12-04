@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.922
+
+- Adds verified directions for five Tirisfal quests when the game's current objective text is unavailable. Distinguishes the two Rear Guard Patrol quests and displays exact requirements for Gordo's Task, Hides for the Forsaken and The Cult of the Damned.
+- Live quest progress always takes precedence. These directions do not add or change map pins or walking routes.
+
 ## 1.5.921
 
 - Adds four more verified Jungle Stalker approaches for Raptor Mastery from Hemet's surveyed camp position in Stranglethorn Vale.

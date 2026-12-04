@@ -3753,6 +3753,12 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [356]="Patrol east of the Bulwark toward Balnir Farmstead. Defeat 8 Bleeding Horrors and 8 Wandering Spirits, then report back to Deathguard Linnea.", -- native 71139, not the same-title elite quest
+    [99156]="Look for the abomination Riptear near Venomweb Vale in eastern Tirisfal. Bring allies and return Riptear's Heart to Deathguard Linnea.", -- native 71139, distinct from the Balnir patrol
+    [5481]="Look near Gordo and along the road for 3 Gloom Weed. Bring them to Junior Apothecary Holland in the Brill graveyard.", -- native 71139
+    [97558]="Collect 8 Duskbat Wing Membranes, 6 Darkhound Hides, and 3 Vile Fin Murloc Skins. Bring all three to Shelene Rhobart.", -- native 71139
+    [96897]="Defeat 8 Dark Neophytes and 8 Dark Enforcers in Tirisfal Glades.", -- native 71139
+
     [12]="Kill 15 Defias Trappers and 15 Defias Smugglers in Westfall. Scouts report Trappers near Jangolode Mine, Molsen Farm, and Furlbrow's Pumpkin Farm. Return to Gryan Stoutmantle at Sentinel Hill.", -- native 71139, exact quest objective and description
     [380]="Head for the gold mine northwest of Executor Arren. Defeat 10 Young Night Web Spiders and 8 Night Web Spiders.", -- native 71139, exact quest objective and description; no mine floor or point
 
