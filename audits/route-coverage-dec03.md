@@ -318,3 +318,7 @@ Moonbrook Espionage #92747: all six recorded objective coordinates intersect mul
 ### Riverglades Hunting the Hunters follow-up
 
 Verified 8 dry pairs out of 28 across two field quest cohorts. Three distinct verified pairs for Hunting the Hunters shorten the engine from 41.73 to 39.12, 47.76 to 43.85, and 59.02 to 53.15 yards. Only consecutive collinear proof steps were compacted. Both directions and maps, 12 manual pin and 6 Alliance active quest cases, with 46 prior outcomes and hostile/floor/build/typed phase preserved. Separate 24 Watcher Cornelius boundary cases and all tested Twilight Charm layered endcaps remain held, rather than inventing access.
+
+### Hinterlands exact Cannibalistic Cousins movement
+
+Sampled 28 native pairs, excluding exact pairs already in the earlier Cannibalistic Cousins suite. Fifteen independently dry paths; thirteen pairs held for ambiguous endpoints. The comparison exercised 120 runtime directions, preserving 87 and repairing 33: 18 previously blank, 12 shorter and 3 corrected to the actual target. Both factions’ manual pins and Horde active objectives are separate. Completion of the chosen objective immediately invalidates its signed path even if the sibling is unfinished. Replayed both maps plus build, floor, hostile area and wrong-actor guards. One chart was repacked and the other 28 remained byte-identical. Counts are replay outcomes, not unique locations.

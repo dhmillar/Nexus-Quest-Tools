@@ -1,0 +1,358 @@
+{
+  "5149": {
+    "map": 1423,
+    "native_title": "Pamela's Doll",
+    "objective_ids": [
+      382299
+    ],
+    "native_area": 139,
+    "guide": "Search Darrowshire for Pamela's lost doll, then bring it back to Pamela."
+  },
+  "5153": {
+    "map": 1423,
+    "native_title": "A Strange Historian",
+    "objective_ids": [
+      382467
+    ],
+    "native_area": 139,
+    "guide": "Recover Joseph's Wedding Ring from beneath his monument. Bring it to Chromie in the ruined inn in northwest Andorhal."
+  },
+  "5168": {
+    "map": 1423,
+    "native_title": "Heroes of Darrowshire",
+    "objective_ids": [
+      382657,
+      382658
+    ],
+    "native_area": 139,
+    "guide": "Recover Davil's Libram from Hearthglen's town hall and Redpath's Shield near the barn at Gahrron's Withering. Return to Carlin Redpath."
+  },
+  "5181": {
+    "map": 1423,
+    "native_title": "Villains of Darrowshire",
+    "objective_ids": [
+      382822,
+      382823
+    ],
+    "native_area": 139,
+    "guide": "Recover the Skull of Horgus in the lake northwest of Corin's Crossing and the Shattered Sword of Marduk at the bottom of the gorge west of town. Bring both to Carlin Redpath at Light's Hope Chapel."
+  },
+  "5206": {
+    "map": 1423,
+    "native_title": "Marauders of Darrowshire",
+    "objective_ids": [
+      382825,
+      382826
+    ],
+    "native_area": 139,
+    "guide": "Gather 5 Resonating Skulls from Scourge champions in Noxious Glade or Fungal Vale. Bring the skulls and Mystic Crystal to Carlin Redpath."
+  },
+  "5210": {
+    "map": 1423,
+    "native_title": "Brother Carlin",
+    "objective_ids": [
+      382885
+    ],
+    "native_area": 139,
+    "guide": "Bring the Extended Annals of Darrowshire to Carlin Redpath at Light's Hope Chapel."
+  },
+  "5211": {
+    "map": 1423,
+    "native_title": "Defenders of Darrowshire",
+    "objective_ids": [
+      382881
+    ],
+    "native_area": 139,
+    "guide": "Hunt Cannibal Ghouls, Gibbering Ghouls and Diseased Flayers around Plaguewood or Corin's Crossing to free 15 Darrowshire Spirits. Return to Carlin Redpath."
+  },
+  "5246": {
+    "map": 1423,
+    "native_title": "Fragments of the Past",
+    "objective_ids": [
+      383038
+    ],
+    "native_area": 139,
+    "guide": "Find the Sacred Highborne Writings in the Temple of Zin-Malor in Azshara. Deliver them to Aurora Skycaller near Northpass Tower in Eastern Plaguelands."
+  },
+  "5248": {
+    "map": 1423,
+    "native_title": "Tormented By the Past",
+    "objective_ids": [
+      383287
+    ],
+    "native_area": 139,
+    "guide": "Take the Crystal of Zin-Malor to Lake Kel'Theril in Winterspring and find a Highborne spirit willing to speak."
+  },
+  "5542": {
+    "map": 1423,
+    "native_title": "Demon Dogs",
+    "objective_ids": [
+      383333,
+      383334,
+      383335
+    ],
+    "native_area": 139,
+    "guide": "Defeat 20 Plaguehound Runts, 5 Plaguehounds, and 5 Frenzied Plaguehounds. Return to Tirion Fordring."
+  },
+  "5543": {
+    "map": 1423,
+    "native_title": "Blood Tinged Skies",
+    "objective_ids": [
+      383347
+    ],
+    "native_area": 139,
+    "guide": "Defeat 30 Plaguebats in Eastern Plaguelands, then return to Tirion Fordring."
+  },
+  "5544": {
+    "map": 1423,
+    "native_title": "Carrion Grubbage",
+    "objective_ids": [
+      383219
+    ],
+    "native_area": 139,
+    "guide": "Collect 15 Slabs of Carrion Worm Meat from Carrion Grubs and Devourers. Return to Tirion Fordring."
+  },
+  "5781": {
+    "map": 1423,
+    "native_title": "Of Forgotten Memories",
+    "objective_ids": [
+      383705
+    ],
+    "native_area": 139,
+    "guide": "Recover Taelan's Hammer from the Undercroft in southern Eastern Plaguelands. Take it back to Tirion Fordring."
+  },
+  "5845": {
+    "map": 1423,
+    "native_title": "Of Lost Honor",
+    "objective_ids": [
+      383615
+    ],
+    "native_area": 139,
+    "guide": "Recover the Symbol of Lost Honor in Northdale, in northeastern Eastern Plaguelands. Return to Tirion Fordring."
+  },
+  "5941": {
+    "map": 1423,
+    "native_title": "Return to Chromie",
+    "objective_ids": [
+      383933
+    ],
+    "native_area": 139,
+    "guide": "Take the Bundle of Relics to Chromie in Andorhal."
+  },
+  "969": {
+    "map": 1452,
+    "native_title": "Luck Be With You",
+    "objective_ids": [
+      380928
+    ],
+    "native_area": 618,
+    "guide": "Collect 10 Frostmaul Shards and bring them to Witch Doctor Mau'ari in Everlook."
+  },
+  "977": {
+    "map": 1452,
+    "native_title": "Are We There, Yeti?",
+    "objective_ids": [
+      381049
+    ],
+    "native_area": 618,
+    "guide": "Collect 2 Pristine Yeti Horns and return to Umi Rumplesnicker in Everlook."
+  },
+  "3783": {
+    "map": 1452,
+    "native_title": "Are We There, Yeti?",
+    "objective_ids": [
+      380368
+    ],
+    "native_area": 618,
+    "guide": "Collect 10 Thick Yeti Furs and return to Umi Rumplesnicker in Everlook."
+  },
+  "4809": {
+    "map": 1452,
+    "native_title": "Chillwind Horns",
+    "objective_ids": [
+      382761
+    ],
+    "native_area": 618,
+    "guide": "Collect 8 Uncracked Chillwind Horns for Felnok Steelspring."
+  },
+  "4810": {
+    "map": 1452,
+    "native_title": "Return to Tinkee",
+    "objective_ids": [
+      383680
+    ],
+    "native_area": 618,
+    "guide": "Deliver Felnok's Package to Tinkee Steamboil in the Burning Steppes."
+  },
+  "4842": {
+    "map": 1452,
+    "native_title": "Strange Sources",
+    "objective_ids": [
+      385518
+    ],
+    "native_area": 618,
+    "guide": "Explore the far south of Winterspring for the hot springs' source, then report back to Donova Snowden."
+  },
+  "4864": {
+    "map": 1452,
+    "native_title": "Enraged Wildkin",
+    "objective_ids": [
+      382892,
+      382893
+    ],
+    "native_area": 618,
+    "guide": "Recover Jaron's Supplies from the snow and reclaim the Blue-feathered Amulet from the wildkin. Return to Jaron Stoneshaper at the lodge."
+  },
+  "4882": {
+    "map": 1452,
+    "native_title": "Guarding Secrets",
+    "objective_ids": [
+      383286
+    ],
+    "native_area": 618,
+    "guide": "Take the Blue-feathered Necklace to Trull Failbane at Bloodvenom Post in Felwood."
+  },
+  "4883": {
+    "map": 1452,
+    "native_title": "Guarding Secrets",
+    "objective_ids": [
+      383230
+    ],
+    "native_area": 618,
+    "guide": "Take the Blue-feathered Necklace to Nara Wildmane."
+  },
+  "5054": {
+    "map": 1452,
+    "native_title": "Ursius of the Shardtooth",
+    "objective_ids": [
+      382857
+    ],
+    "native_area": 618,
+    "guide": "Defeat Ursius in Winterspring and return to Storm Shadowhoof in Everlook."
+  },
+  "5055": {
+    "map": 1452,
+    "native_title": "Brumeran of the Chillwind",
+    "objective_ids": [
+      382342
+    ],
+    "native_area": 618,
+    "guide": "Defeat Brumeran in Winterspring and report to Storm Shadowhoof in Everlook."
+  },
+  "5056": {
+    "map": 1452,
+    "native_title": "Shy-Rotam",
+    "objective_ids": [
+      383393
+    ],
+    "native_area": 618,
+    "guide": "Defeat Shy-Rotam and return to Storm Shadowhoof in Everlook."
+  },
+  "5082": {
+    "map": 1452,
+    "native_title": "Threat of the Winterfall",
+    "objective_ids": [
+      382645,
+      382646,
+      382647
+    ],
+    "native_area": 618,
+    "guide": "Defeat 8 Winterfall Pathfinders, 8 Winterfall Den Watchers, and 8 Winterfall Totemics. Return to Donova Snowden."
+  },
+  "5083": {
+    "map": 1452,
+    "native_title": "Winterfall Firewater",
+    "objective_ids": [
+      382764
+    ],
+    "native_area": 618,
+    "guide": "Take the Empty Firewater Flask to Donova Snowden in Winterspring."
+  },
+  "5085": {
+    "map": 1452,
+    "native_title": "Mystery Goo",
+    "objective_ids": [
+      382728
+    ],
+    "native_area": 618,
+    "guide": "Take a sample from the Winterfall cauldron and bring it and your findings back to Donova Snowden."
+  },
+  "5086": {
+    "map": 1452,
+    "native_title": "Toxic Horrors",
+    "objective_ids": [
+      382929
+    ],
+    "native_area": 618,
+    "guide": "Collect 3 Toxic Horror Droplets from the elementals in Irontree Woods in Felwood. Return to Donova Snowden in Winterspring."
+  },
+  "5087": {
+    "map": 1452,
+    "native_title": "Winterfall Runners",
+    "objective_ids": [
+      382962
+    ],
+    "native_area": 618,
+    "guide": "Intercept the Winterfall Runners between Winterfall Village and Felwood, defeat them, and recover their shipment."
+  },
+  "5121": {
+    "map": 1452,
+    "native_title": "High Chief Winterfall",
+    "objective_ids": [
+      382777
+    ],
+    "native_area": 618,
+    "guide": "Defeat High Chief Winterfall and return to Donova Snowden."
+  },
+  "5123": {
+    "map": 1452,
+    "native_title": "The Final Piece",
+    "objective_ids": [
+      383086
+    ],
+    "native_area": 618,
+    "guide": "Deliver the Crudely-written Log from High Chief Winterfall to Donova Snowden."
+  },
+  "5128": {
+    "map": 1452,
+    "native_title": "Words of the High Chief",
+    "objective_ids": [
+      382182
+    ],
+    "native_area": 618,
+    "guide": "Deliver the Crudely-written Log to Kelek Skykeeper in southern Felwood."
+  },
+  "5163": {
+    "map": 1452,
+    "native_title": "Are We There, Yeti?",
+    "objective_ids": [
+      382711,
+      382712,
+      382713,
+      382714
+    ],
+    "native_area": 618,
+    "guide": "Use Umi's Mechanical Yeti on Legacki in Everlook, Sprinkle in Gadgetzan, and Quixxil at Marshal's Refuge. Return the yeti to Umi."
+  },
+  "5245": {
+    "map": 1452,
+    "native_title": "Troubled Spirits of Kel'Theril",
+    "objective_ids": [
+      383388,
+      383389,
+      383390,
+      383391
+    ],
+    "native_area": 618,
+    "guide": "Use Jaron's Pick to recover four Highborne Relic Fragments at Lake Kel'Theril. Deliver them to Aurora Skycaller in Eastern Plaguelands."
+  },
+  "92747": {
+    "map": 1436,
+    "native_title": "Moonbrook Espionage",
+    "objective_ids": [
+      465713
+    ],
+    "native_area": 40,
+    "guide": "Open Suspicious Crates in Moonbrook to collect 8 Suspicious Industrial Supplies. Use the quest's current objective markers to locate the crates."
+  }
+}

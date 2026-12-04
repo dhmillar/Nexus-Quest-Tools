@@ -1,0 +1,316 @@
+{
+  "5212": {
+    "dungeon": "Stratholme",
+    "native_title": "The Flesh Does Not Lie",
+    "objective_ids": [
+      382779
+    ],
+    "min_level": 55,
+    "guide": "Collect 20 Plagued Flesh Samples from creatures in Stratholme. Bring them to Betina Bigglezink."
+  },
+  "5213": {
+    "dungeon": "Stratholme",
+    "native_title": "The Active Agent",
+    "objective_ids": [
+      382804
+    ],
+    "min_level": 55,
+    "guide": "Search the Stratholme ziggurats for new Scourge Data and take it to Betina Bigglezink."
+  },
+  "5214": {
+    "dungeon": "Stratholme",
+    "native_title": "The Great Ezra Grimm",
+    "objective_ids": [
+      382378
+    ],
+    "min_level": 55,
+    "guide": "Find Ezra Grimm's smoke shop and recover Grimm's Premium Tobacco. Take it to Smokey LaRue."
+  },
+  "5243": {
+    "dungeon": "Stratholme",
+    "native_title": "Houses of the Holy",
+    "objective_ids": [
+      383381
+    ],
+    "min_level": 55,
+    "guide": "Search the Stratholme supply crates for 5 Stratholme Holy Water. Deliver the water to Leonid Barthalomew the Revered."
+  },
+  "5251": {
+    "dungeon": "Stratholme",
+    "native_title": "The Archivist",
+    "objective_ids": [
+      380141,
+      380142
+    ],
+    "min_level": 55,
+    "guide": "Defeat Archivist Galford of the Scarlet Crusade and burn the Scarlet Archive in Stratholme."
+  },
+  "5262": {
+    "dungeon": "Stratholme",
+    "native_title": "The Truth Comes Crashing Down",
+    "objective_ids": [
+      383121
+    ],
+    "min_level": 55,
+    "guide": "Deliver the Head of Balnazzar to Duke Nicholas Zverenhoff in Eastern Plaguelands."
+  },
+  "5263": {
+    "dungeon": "Stratholme",
+    "native_title": "Above and Beyond",
+    "objective_ids": [
+      383277
+    ],
+    "min_level": 55,
+    "guide": "Defeat Baron Rivendare in Stratholme and return his head to Duke Nicholas Zverenhoff."
+  },
+  "5282": {
+    "dungeon": "Stratholme",
+    "native_title": "The Restless Souls",
+    "objective_ids": [
+      382541
+    ],
+    "min_level": 55,
+    "guide": "Use Egan's Blaster on ghostly or spectral citizens, then use it again on each released soul. Free 15 Restless Souls and return to Egan."
+  },
+  "5463": {
+    "dungeon": "Stratholme",
+    "native_title": "Menethil's Gift",
+    "objective_ids": [
+      381419
+    ],
+    "min_level": 57,
+    "guide": "Find Menethil's Gift in Stratholme and place the Keepsake of Remembrance on the unholy ground."
+  },
+  "5848": {
+    "dungeon": "Stratholme",
+    "native_title": "Of Love and Family",
+    "objective_ids": [
+      383488
+    ],
+    "min_level": 52,
+    "guide": "In the Scarlet Bastion, look behind the painting of the twin moons for Of Love and Family. Return it to Tirion Fordring."
+  },
+  "6163": {
+    "dungeon": "Stratholme",
+    "native_title": "Ramstein",
+    "objective_ids": [
+      383861
+    ],
+    "min_level": 56,
+    "guide": "Defeat Ramstein the Gorger in Stratholme and take his head back to Nathanos."
+  },
+  "8945": {
+    "dungeon": "Stratholme",
+    "native_title": "Dead Man's Plea",
+    "objective_ids": [
+      381321
+    ],
+    "min_level": 58,
+    "guide": "Enter Stratholme and rescue Ysida Harmon from Baron Rivendare."
+  },
+  "5247": {
+    "dungeon": "Dire Maul",
+    "native_title": "Fragments of the Past",
+    "objective_ids": [
+      383396,
+      383397,
+      383398
+    ],
+    "min_level": 53,
+    "guide": "Bring an Enchanted Thorium Bar, 5 Crystal Restore, and a Vial of Dire Water to Aurora Skycaller near Northpass Tower."
+  },
+  "1318": {
+    "dungeon": "Dire Maul",
+    "native_title": "Unfinished Gordok Business",
+    "objective_ids": [
+      381702
+    ],
+    "min_level": 56,
+    "guide": "Recover the Gauntlet of Gordok Might and return it to Captain Kromcrush in Dire Maul. The Gordok story points to Prince Tortheldrin."
+  },
+  "5518": {
+    "dungeon": "Dire Maul",
+    "native_title": "The Gordok Ogre Suit",
+    "objective_ids": [
+      381690,
+      381691,
+      381692,
+      381693
+    ],
+    "min_level": 56,
+    "guide": "Bring 4 Bolts of Runecloth, 8 Rugged Leather, 2 Rune Threads, and Ogre Tannin to Knot Thimblejack in the Gordok wing."
+  },
+  "7441": {
+    "dungeon": "Dire Maul",
+    "native_title": "Pusillin and the Elder Azj'Tordin",
+    "objective_ids": [
+      383750
+    ],
+    "min_level": 54,
+    "guide": "Find Pusillin in Dire Maul and recover Azj'Tordin's Book of Incantations. Take it to Azj'Tordin at Lariss Pavilion in Feralas."
+  },
+  "7462": {
+    "dungeon": "Dire Maul",
+    "native_title": "The Treasure of the Shen'dralar",
+    "objective_ids": [],
+    "min_level": 56,
+    "guide": "Return to the Athenaeum and claim the Treasure of the Shen'dralar."
+  },
+  "7481": {
+    "dungeon": "Dire Maul",
+    "native_title": "Elven Legends",
+    "objective_ids": [],
+    "min_level": 54,
+    "guide": "Find Telmius Dreamseeker in Dire Maul. Report what you find to Sage Korolusk at Camp Mojache."
+  },
+  "7482": {
+    "dungeon": "Dire Maul",
+    "native_title": "Elven Legends",
+    "objective_ids": [],
+    "min_level": 54,
+    "guide": "Find Telmius Dreamseeker in Dire Maul. Report what you find to Scholar Runethorn at Feathermoon."
+  },
+  "7483": {
+    "dungeon": "Dire Maul",
+    "native_title": "Libram of Rapidity",
+    "objective_ids": [
+      382193,
+      382194,
+      382195,
+      382196
+    ],
+    "min_level": 54,
+    "guide": "Take the Libram of Rapidity, 1 Pristine Black Diamond, 2 Large Brilliant Shards, and 2 Blood of Heroes to Lorekeeper Lydros."
+  },
+  "7484": {
+    "dungeon": "Dire Maul",
+    "native_title": "Libram of Focus",
+    "objective_ids": [
+      383039,
+      383040,
+      383041,
+      383042
+    ],
+    "min_level": 54,
+    "guide": "Take the Libram of Focus, 1 Pristine Black Diamond, 4 Large Brilliant Shards, and 2 Skin of Shadow to Lorekeeper Lydros."
+  },
+  "7485": {
+    "dungeon": "Dire Maul",
+    "native_title": "Libram of Protection",
+    "objective_ids": [
+      383691,
+      383692,
+      383693,
+      383694
+    ],
+    "min_level": 54,
+    "guide": "Take the Libram of Protection, 1 Pristine Black Diamond, 2 Large Brilliant Shards, and 1 Frayed Abomination Stitching to Lorekeeper Lydros."
+  },
+  "7488": {
+    "dungeon": "Dire Maul",
+    "native_title": "Lethtendris's Web",
+    "objective_ids": [
+      383521
+    ],
+    "min_level": 54,
+    "guide": "Bring Lethtendris's Web to Latronicus Moonspear at Feathermoon Stronghold."
+  },
+  "7489": {
+    "dungeon": "Dire Maul",
+    "native_title": "Lethtendris's Web",
+    "objective_ids": [
+      383539
+    ],
+    "min_level": 54,
+    "guide": "Bring Lethtendris's Web to Talo Thornhoof at Camp Mojache."
+  },
+  "4771": {
+    "dungeon": "Scholomance",
+    "native_title": "Dawn's Gambit",
+    "objective_ids": [
+      383626
+    ],
+    "min_level": 57,
+    "guide": "Place Dawn's Gambit in the Viewing Room of Scholomance, defeat Vectus, and return to Betina Bigglezink."
+  },
+  "5341": {
+    "dungeon": "Scholomance",
+    "native_title": "Barov Family Fortune",
+    "objective_ids": [
+      381668,
+      381669,
+      381670,
+      381671
+    ],
+    "min_level": 52,
+    "guide": "Recover the four deeds to Caer Darrow, Brill, Tarren Mill, and Southshore. Return all four to Alexi Barov."
+  },
+  "5343": {
+    "dungeon": "Scholomance",
+    "native_title": "Barov Family Fortune",
+    "objective_ids": [
+      383340,
+      383341,
+      383342,
+      383343
+    ],
+    "min_level": 52,
+    "guide": "Recover the four deeds to Caer Darrow, Brill, Tarren Mill, and Southshore. Return all four to Weldon Barov."
+  },
+  "5382": {
+    "dungeon": "Scholomance",
+    "native_title": "Doctor Theolen Krastinov, the Butcher",
+    "objective_ids": [
+      383384,
+      383385,
+      383386
+    ],
+    "min_level": 55,
+    "guide": "Defeat Doctor Theolen Krastinov, then burn the Remains of Eva and Lucien Sarkhoff. Return to Eva afterward."
+  },
+  "5384": {
+    "dungeon": "Scholomance",
+    "native_title": "Kirtonos the Herald",
+    "objective_ids": [
+      383006
+    ],
+    "min_level": 55,
+    "guide": "Place the Blood of Innocents in the brazier on the Scholomance porch, defeat Kirtonos, and return to Eva Sarkhoff."
+  },
+  "5466": {
+    "dungeon": "Scholomance",
+    "native_title": "The Lich, Ras Frostwhisper",
+    "objective_ids": [
+      381440
+    ],
+    "min_level": 57,
+    "guide": "Use the Soulbound Keepsake on Ras Frostwhisper. After he reverts to mortal form, defeat him and bring his human head to Magistrate Marduke."
+  },
+  "5515": {
+    "dungeon": "Scholomance",
+    "native_title": "Krastinov's Bag of Horrors",
+    "objective_ids": [
+      381594
+    ],
+    "min_level": 55,
+    "guide": "Defeat Jandice Barov and recover Krastinov's Bag of Horrors. Return it to Eva Sarkhoff."
+  },
+  "5529": {
+    "dungeon": "Scholomance",
+    "native_title": "Plagued Hatchlings",
+    "objective_ids": [
+      381751
+    ],
+    "min_level": 55,
+    "guide": "Defeat 20 Plagued Hatchlings and return to Betina Bigglezink at Light's Hope Chapel."
+  },
+  "5582": {
+    "dungeon": "Scholomance",
+    "native_title": "Healthy Dragon Scale",
+    "objective_ids": [
+      382972
+    ],
+    "min_level": 55,
+    "guide": "Take the Healthy Dragon Scale to Betina Bigglezink at Light's Hope Chapel in Eastern Plaguelands."
+  }
+}

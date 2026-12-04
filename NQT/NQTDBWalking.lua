@@ -1220,6 +1220,15 @@ local exactItemSurveySpecs={
     [99127]={479441,286205,7,1429,1}, -- A Net Disaster
     [99143]={479442,286209,6,1429,1}, -- Bottles and Baubles
 }
+-- Shared quest IDs can have distinct counter-specific terrain proofs.
+local exactSurveyVariants={
+    [7844]={[383891]={383891,4466,30,1425,2,true},[383892]={383892,4467,15,1425,2,true}},
+}
+local function exactSurveySpec(q,goal)
+    local variants=exactSurveyVariants[q]
+    if variants then return variants[goal] end
+    return exactItemSurveySpecs[q]
+end
 local function exactItemPending(expectedQuest,goal,item,required,requireRemaining,monster)
     local quest,source=call(AT.GetWalkingNavigationID)
     if not finite(quest) or quest~=expectedQuest or issecretvalue and issecretvalue(source)
@@ -1254,7 +1263,7 @@ function AT.IsQuestSurveyPhaseCurrent(path)
     local side=playerSide()
     if phase=="exact-item-survey" or phase=="exact-objective-survey" then
         local quest=path.questSurveyItemQuest
-        local spec=exactItemSurveySpecs[quest]
+        local spec=exactSurveySpec(quest,path.questSurveyItemGoal)
         return spec~=nil and side~=0 and side==path.questSurveySide and (not spec[5] or spec[5]==side)
             and exactItemPending(quest,spec[1],spec[2],spec[3],true,spec[6])
     end
@@ -1737,9 +1746,12 @@ local surveyBucketBlob=[[
 113l13l2lb2sl0q
 113l13l2lexqt0r
 113l13l2llm000s0t
+113l13l2nl9551s1t
+113l13l2nqver1s1t
 113l13l2o70ph09
 113l13l2ooxi409
-113l13l2ossh41d
+113l13l2ossh41d1m
+113l13l2oztaz1m
 113l13l2p0ipt1d
 113l13l2p0vct1i
 113l13l2p2mk71e
@@ -1751,10 +1763,21 @@ local surveyBucketBlob=[[
 113l13l2qp9ro1f
 113l13l2qujen1j
 113l13l2quw1m1f
+113l13l2r1wti1o1p
 113l13l2r40o005
+113l13l2r6h5z1l
+113l13l2r6ttb1r
 113l13l2r6u3o1c1k
+113l13l2r76g71u
+113l13l2rbe551q
+113l13l2rd5d41o1p
+113l13l2rdi031l
 113l13l2ru07h05
+113l13l2s1dp81n
+113l13l2s34wl1q
+113l13l2s3hjo1u
 113l13l2s58rk0607
+113l13l2s6ao51n1r
 113l13l2sth3n0607
 113l13l2t2ym51h
 113l13l2t9zcz1314
@@ -3149,8 +3172,8 @@ local surveyBucketBlob=[[
 213l13l2muk4y14
 213l13l2nbrsa0u
 213l13l2ne8ap0q
-213l13l2nl9550r0t
-213l13l2nqver0s
+213l13l2nl9550r0t393a3b3c
+213l13l2nqver0s393a3b3c
 213l13l2o70ph090e
 213l13l2oiymu0n0o
 213l13l2ojbbh1z
@@ -3160,9 +3183,10 @@ local surveyBucketBlob=[[
 213l13l2ookwt20
 213l13l2ooxi4090e1a1g
 213l13l2opa4n1i
-213l13l2ossh40t15161718191b1c1d1e1h2e2f
+213l13l2ossh40t15161718191b1c1d1e1h2e2f2v2w2x
 213l13l2ouwbh0r0s0u
 213l13l2ovy8u0q
+213l13l2oztaz2v2w2x
 213l13l2p0ipt2e2f
 213l13l2p0vct2n2o
 213l13l2p2mk72g2h
@@ -3183,20 +3207,28 @@ local surveyBucketBlob=[[
 213l13l2quw1m2i2j
 213l13l2qwajv1g
 213l13l2qxp88151a
+213l13l2r1wti31323334
 213l13l2r1wxv21
 213l13l2r40o0050a
-213l13l2r6ttb1112
+213l13l2r6h5z2t2u
+213l13l2r6ttb11123738
 213l13l2r6u3o2c2d2r2s
+213l13l2r76g73d3e3f
 213l13l2rb1i40y0z
-213l13l2rd5d410
+213l13l2rbe553536
+213l13l2rd5d41031323334
+213l13l2rdi032t2u
 213l13l2rjtug1j1k
 213l13l2ru07h050a
 213l13l2rwgpl0y0z1112
 213l13l2rwgtq0x
-213l13l2s1dp810
+213l13l2s1dp8102y2z30
+213l13l2s34wl3536
+213l13l2s3hjo3d3e3f
 213l13l2s3hmd0w
 213l13l2s58rk06070b0c
 213l13l2s58tg0x
+213l13l2s6ao52y2z303738
 213l13l2s93v90n0o0p
 213l13l2sth3n06070b0c0w
 213l13l2syqwy1l
@@ -4025,7 +4057,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
         end
         local itemSurvey,itemSurveySpec
         if leg.activeItem and not pinTarget and not objectiveAlternative then
-            local spec=exactItemSurveySpecs[leg.activeItem]
+            local spec=exactSurveySpec(leg.activeItem,leg.activeGoal)
             itemSurveySpec=spec
             if spec and (not spec[5] or spec[5]==r.side) and from.map==spec[4] and to.map==spec[4]
                 and call(exactItemPending,leg.activeItem,spec[1],spec[2],spec[3],true,spec[6])==true then
@@ -4134,7 +4166,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
             end
             if not push(X,Y,to) or #p<2 then return end
             return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,questSurveyPhase=bandana and "northshire-bandana" or gelkis and "gelkis-shard" or soil and "ungoro-soil" or grog and "lost-grog" or fungal and "barrens-fungal-spores" or itemSurvey and (itemSurveySpec[5] and "exact-objective-survey" or "exact-item-survey") or nil,
-                questSurveySide=(gelkis or soil or grog or fungal or itemSurvey) and r.side or nil, questSurveyItemQuest=itemSurvey and leg.activeItem or nil}
+                questSurveySide=(gelkis or soil or grog or fungal or itemSurvey) and r.side or nil, questSurveyItemQuest=itemSurvey and leg.activeItem or nil,questSurveyItemGoal=itemSurvey and leg.activeGoal or nil}
         end
         end
     end
