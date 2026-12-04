@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.936
+
+- Routing: fill six verified southern Darkshore pin cases near Buzzbox 525.
+- Level Guide: add eight Darkshore walkthroughs, including the Prospector and Therylune escorts.
+
 # Nexus Quest Tools 1.5.935
 
 - Routing: fill 20 verified Darkshore pin cases around Buzzbox 323.

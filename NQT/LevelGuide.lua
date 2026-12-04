@@ -3775,6 +3775,15 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [729]="Follow the road south from Auberdine to check on Prospector Remtravel at the excavation site.", -- native Forever 71139 quest 729
+    [731]="Protect Prospector Remtravel while he searches for the fossil. When the escort is over, report to Archaeologist Hollee in Auberdine.", -- native Forever 71139 quest 731
+    [741]="Take Remtravel's mysterious fossil to Chief Archaeologist Greywhisker in Darnassus.", -- native Forever 71139 quest 741
+    [942]="Take the mysterious fossil to Archaeologist Flagongut at Deepwater Tavern in Menethil Harbor. The ship leaves from Auberdine.", -- native Forever 71139 quest 942
+    [944]="Search the Master's Glaive in southern Darkshore. Use the Phial of Scrying to create a Scrying Bowl, then use the bowl to speak with Onu.", -- native Forever 71139 quest 944
+    [945]="Escort Therylune out of the Master's Glaive, then tell Therysil at the Shrine of Aessina in Ashenvale that her sister is safe.", -- native Forever 71139 quest 945
+    [951]="Search the grass and broken stones in the ruins of Mathystra for 6 Mathystra Relics. Bring them to Onu at the Grove of the Ancients.", -- native Forever 71139 quest 951
+    [2138]="Defeat 20 Rabid Thistle Bears in the Darkshore forest and return to Tharnariun Treetender. This follow-up does not use the capture trap.", -- native Forever 71139 quest 2138
+
     [983]="Collect 6 Crawler Legs and put them in Buzzbox 827, just south of Auberdine.", -- native Forever 71139 quest and objective 381048
     [1001]="Collect 3 Thresher Eyes from Darkshore Threshers offshore. Take them to Buzzbox 411 on the beach north of Auberdine.", -- native Forever 71139 quest and objective 381212
     [1002]="Collect 6 Moonstalker Fangs and take them to Buzzbox 323 near the road bridge north of Auberdine.", -- native Forever 71139 quest and objective 381218
