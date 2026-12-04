@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.934
+
+- World map: guard unreadable map frames and resume drawing when ready.
+
 # Nexus Quest Tools 1.5.933
 
 - Routing: fill twelve missing Darkshore map-pin cases at verified locations.

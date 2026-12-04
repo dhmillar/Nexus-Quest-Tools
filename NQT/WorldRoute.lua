@@ -22,11 +22,22 @@ local function call(fn,...)
 end
 -- A pcall cannot prevent a protected measurement from emitting a client
 -- warning. Check the live surface before attempting any frame geometry.
+local function frameMember(frame,key)
+    return frame[key]
+end
+local function permitsMeasurement(frame,key,expected)
+    local ok,fn=pcall(frameMember,frame,key)
+    if not ok or not clean(fn) then return false end
+    if fn==nil then return true end -- Older clients may not expose this predicate.
+    return call(fn,frame)==expected
+end
 local function measurable(frame)
-    return clean(frame) and frame
-        and call(frame.IsForbidden,frame)~=true
-        and (not frame.CanBeAccessedInContext or call(frame.CanBeAccessedInContext,frame)==true)
-        and (not frame.IsAnchoringRestricted or call(frame.IsAnchoringRestricted,frame)==false)
+    if not clean(frame) then return false end
+    local kind=type(frame)
+    return (kind=="table" or kind=="userdata")
+        and permitsMeasurement(frame,"IsForbidden",false)
+        and permitsMeasurement(frame,"CanBeAccessedInContext",true)
+        and permitsMeasurement(frame,"IsAnchoringRestricted",false)
 end
 -- MapWise replaces the world-map projection with its own terrain/paper
 -- canvas. Reuse its exposed projection; do not change its current journey.
