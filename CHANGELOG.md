@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.940
+
+- Routing: fill six dry Feralas map-pin cases near Natural Materials objectives.
+- Level Guide: retain verified directions while live unfinished objective text is unavailable.
+
 # Nexus Quest Tools 1.5.939
 
 - World Map: keep cursor coordinates from querying an unreadable map and re-anchor the label after canvas replacement.

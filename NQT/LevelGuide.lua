@@ -4014,17 +4014,27 @@ function AT.GetLevelGuideActionText(q)
             local recorded=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
             if validName(recorded) then return "Quest objective: "..recorded end
         end
+        local knownUnfinished=false
         if type(list)=="table" then
             for _,objective in ipairs(list) do
+                local unfinished=field(objective,"finished")==false
+                knownUnfinished=knownUnfinished or unfinished
                 local text=field(objective,"text")
                 if not validName(text) then text=heldItemProgressText(q.id,objective) end
                 if not validName(text) then
                     text=heldMonsterProgressText(q.id,objective,AT.QuestMobData and AT.QuestMobData.creatures)
                 end
-                if field(objective,"finished")==false and validName(text) then
+                if unfinished and validName(text) then
                     return "Next objective: "..text
                 end
             end
+        end
+        -- An explicit unfinished row may lack readable text and counters during
+        -- client refresh. Keep the authored directions usable; never substitute
+        -- directions for an all-complete or unreadable completion state.
+        if knownUnfinished and coldGoal then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then return "Quest objective: "..coldGoal end
         end
         return "Open the quest log to check remaining objectives."
     end
