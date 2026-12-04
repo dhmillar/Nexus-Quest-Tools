@@ -1,0 +1,400 @@
+{
+  "pass": [
+    {
+      "i": 3,
+      "quest": 3,
+      "edges": 21,
+      "minHeadroom": "open",
+      "maxGrade": 15,
+      "maxStep": 0.3203859329223633,
+      "endCaps": [
+        {
+          "anchor": [
+            -3791,
+            -839.2
+          ],
+          "ctr": [
+            -3790.625,
+            -838.5416666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8594,10011"
+          ]
+        },
+        {
+          "anchor": [
+            -3746.2,
+            -875.6
+          ],
+          "ctr": [
+            -3746.875,
+            -876.0416666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8612,9990"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 39,
+      "quest": 39,
+      "edges": 70,
+      "minHeadroom": "open",
+      "maxGrade": 36,
+      "maxStep": 1.0321502685546875,
+      "endCaps": [
+        {
+          "anchor": [
+            -3762.3,
+            -852.6
+          ],
+          "ctr": [
+            -3761.458333333332,
+            -853.125
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8601,9997",
+            "8601,9998"
+          ]
+        },
+        {
+          "anchor": [
+            -3686.1,
+            -741.7
+          ],
+          "ctr": [
+            -3686.458333333332,
+            -742.7083333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8548,9961",
+            "8547,9961"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 43,
+      "quest": 43,
+      "edges": 63,
+      "minHeadroom": "open",
+      "maxGrade": 21,
+      "maxStep": 0.7576751708984375,
+      "endCaps": [
+        {
+          "anchor": [
+            -3791,
+            -839.2
+          ],
+          "ctr": [
+            -3790.625,
+            -838.5416666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8594,10011"
+          ]
+        },
+        {
+          "anchor": [
+            -3686.1,
+            -741.7
+          ],
+          "ctr": [
+            -3686.458333333332,
+            -742.7083333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8548,9961",
+            "8547,9961"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 45,
+      "quest": 45,
+      "edges": 75,
+      "minHeadroom": "open",
+      "maxGrade": 14,
+      "maxStep": 0.6517581939697266,
+      "endCaps": [
+        {
+          "anchor": [
+            -3686.1,
+            -741.7
+          ],
+          "ctr": [
+            -3686.458333333332,
+            -742.7083333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8548,9961",
+            "8547,9961"
+          ]
+        },
+        {
+          "anchor": [
+            -3746.2,
+            -875.6
+          ],
+          "ctr": [
+            -3746.875,
+            -876.0416666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8612,9990"
+          ]
+        }
+      ],
+      "count": 110
+    }
+  ],
+  "held": [
+    {
+      "i": 1,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 2,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 4,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 5,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 6,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 7,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 8,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 9,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 10,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 11,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 12,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 13,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 14,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 15,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 16,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 17,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 18,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 19,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 20,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 21,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 22,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 23,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 24,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 25,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 26,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 27,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 28,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 29,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 30,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 31,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 32,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 33,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 34,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 35,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 36,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 37,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 38,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 40,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 41,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 42,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 44,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 46,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 47,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 48,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 49,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 50,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 51,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 52,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 53,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 54,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 55,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 56,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 57,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 58,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 59,
+      "reason": "ambiguous-or-missing-endcap"
+    }
+  ],
+  "nativeEndpoints": 12,
+  "candidatePairs": 59,
+  "digests": {
+    "0/33_39": "c377010b465a2552a1e047cf28756247b24a0e797738491c6e3562a3ab92ed2c",
+    "0/33_38": "01ee1a46ad3427f06c8b3a647f139e7e832e3c874bbffa39c4b43947768a89cb"
+  }
+}

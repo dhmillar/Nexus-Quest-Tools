@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.938
+
+- Routing: repair a verified Alliance outdoor pin route in Menethil Harbor.
+- Level Guide: add seventeen Wetlands walkthroughs, including the Third Fleet, Ormer and the Greenwarden.
+
 # Nexus Quest Tools 1.5.937
 
 - Routing: repair a verified northern Un'Goro pin approach for both factions.

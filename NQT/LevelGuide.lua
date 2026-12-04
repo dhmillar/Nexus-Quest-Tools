@@ -3775,6 +3775,23 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [275]="Defeat 12 Fen Creepers along the Wetlands waterways, then report to Rethiel the Greenwarden.", -- native Forever 71139 quest 275
+    [276]="In the southern Wetlands near the dwarven gate of Algaz, defeat 15 Mosshide Gnolls and 10 Mosshide Mongrels. Return to Rethiel the Greenwarden.", -- native Forever 71139 quest 276
+    [277]="Gather 9 Crude Flints from the larger Mosshides, not the smaller gnolls or mongrels. Bring them to Rethiel the Greenwarden.", -- native Forever 71139 quest 277
+    [281]="Search crates and barrels in the coastal murloc hovels for cargo from the Blind Princess and clues to the Menethil Statuette.", -- native Forever 71139 quest 281
+    [284]="The first group of hovels held no statuette. Continue to the nearby murloc hovels to the north and northeast to look for clues.", -- native Forever 71139 quest 284
+    [285]="Keep searching the murloc hovels farther north for the Menethil Statuette.", -- native Forever 71139 quest 285
+    [288]="Buy a Flagon of Mead and bring it to First Mate Fitzsimmons in Menethil Harbor.", -- native Forever 71139 quest 288
+    [289]="At the wrecks north of Menethil, defeat 13 Cursed Sailors and 5 Cursed Marines, and take First Mate Snellig's snuffbox. Return to Fitzsimmons.", -- native Forever 71139 quest 289
+    [290]="Recover the key from Captain Halyndor aboard the Intrepid and use it on the locked strongbox to recover its cursed contents.", -- native Forever 71139 quest 290
+    [292]="Take the Cursed Eye of Paleth to Glorin Steelbrow in Menethil Harbor so he can examine the curse.", -- native Forever 71139 quest 292
+    [293]="Bring the Cursed Eye of Paleth to Archbishop Benedictus in Stormwind's Cathedral of Light.", -- native Forever 71139 quest 293
+    [294]="Defeat 10 Mottled Screechers and 10 Mottled Raptors west of Whelgar's bluff, then return to Ormer Ironbraid.", -- native Forever 71139 quest 294
+    [295]="At the dig site below the bluff, defeat 10 Mottled Scytheclaws and 10 Mottled Razormaws. Return to Ormer Ironbraid.", -- native Forever 71139 quest 295
+    [296]="Defeat Sarltooth near Whelgar's Excavation Site and bring one of his talons back to Ormer Ironbraid.", -- native Forever 71139 quest 296
+    [299]="Search artifacts and loose soil at Whelgar's Excavation Site for the Ados, Modr, Golm and Neru fragments. Bring all four to Prospector Whelgar.", -- native Forever 71139 quest 299
+    [98208]="Recover Nord'el from the Flying Osprey wreck south of Menethil Harbor. Bring the bloom back to Sylessa Duskwhisper.", -- native Forever 71139 quest 98208
+    [98209]="Take Nord'el to Thundris Windweaver in Auberdine. The boat from Menethil Harbor is the route Sylessa recommends.", -- native Forever 71139 quest 98209
     [3881]="Recover the Crate of Foodstuffs and Research Equipment from the abandoned southwestern and northeastern expedition camps. Take both to Williden Marshal.", -- native Forever 71139 quest 3881
     [3882]="Collect 8 Dinosaur Bones from stegodons or diemetradons around Terror Run. Bring them to Spark Nilminer in Un'Goro Crater.", -- native Forever 71139 quest 3882
     [3883]="Use the Scraping Vial on a hive wall near the hanging larvae in a Gorishi hatchery in southern Un'Goro. Bring the sample to Hol'anyee Marshal.", -- native Forever 71139 quest 3883
