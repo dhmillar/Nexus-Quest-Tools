@@ -1208,6 +1208,7 @@ local function willemBandanaPin(r,from,to,leg)
         or (x==-8986.9 and y==-418.6)
 end
 local exactItemSurveySpecs={
+    [94924]={469336,259052,12,2548,1,true}, -- Hunting the Hunters
     [484]={380162,3397,6,1437,1}, -- Young Crocolisk Skins
     [587]={381086,3910,15,1434}, -- Up to Snuff
     [97328]={475815,277953,8,1434}, -- Anything of Value
@@ -2695,6 +2696,10 @@ local surveyBucketBlob=[[
 11ys1ys2tc6g21q
 11ys1ys2tcj690q0r0s
 11ys1ys2tge6c1p
+11ys1ys2txlfq1z202122
+11ys1ys2tz0051v1w1x1y
+11ys1ys2u25si1r1s1t1u
+11ys1ys2u60uc1r1s1t1u1v1w1x1y1z202122
 11ys1ys2uaxti0p
 11ys1ys2uk28d1o
 11ys1ys2v55ac0506
@@ -3881,6 +3886,10 @@ local surveyBucketBlob=[[
 21ys1ys2rpj4p01
 21ys1ys2sfvbg0203
 21ys1ys2t8b2i0405
+21ys1ys2txlfq0t0u
+21ys1ys2tz0050r0s
+21ys1ys2u25si0p0q
+21ys1ys2u60uc0p0q0r0s0t0u
 21ys1ys2u8h5x03
 21ys1ys2u96g50607
 21ys1ys2u9j390102

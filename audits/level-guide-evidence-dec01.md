@@ -18,3 +18,7 @@ Scope: WoW: Forever 1.60.1.71139, Efficient Games enUS client-cache export (CC B
 
 This audit adds no speculative XP, quest eligibility, or route. Refer to the [route triage](route-replay-triage-dec01.md) separately for physical path evidence.
 
+
+### December 4 observed-level XP
+
+Added 302 observed turn-in samples from the same native 71139 dataset. They refine only estimates at the observed character level. Leave the earlier 81 calibration rewards and curve unchanged; no cross-level reuse of these new samples, no estimates at cap or for a known XP-less quest, and live XP always wins. Nine unavailable/zero-tagged and one unindexed row excluded. Mid-level Riverglades actual UI replay: Twilight Charms estimates 2935 instead of a generic 2800 at 37, still 2800 at 38, live 4200 shown separately as verified; grey/completed work is not ranked. One observation is not a guarantee for a different character. Attribution: Efficient Games, CC BY 4.0.

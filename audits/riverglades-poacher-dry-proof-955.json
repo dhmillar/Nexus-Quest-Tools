@@ -1,0 +1,427 @@
+{
+  "pass": [
+    {
+      "i": 1,
+      "quest": 1,
+      "edges": 11,
+      "minHeadroom": "open",
+      "maxGrade": 10,
+      "maxStep": 0.3839569091796875,
+      "endCaps": [
+        {
+          "anchor": [
+            -8441.4,
+            -4721.8
+          ],
+          "ctr": [
+            -8440.625,
+            -4721.875
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10458,12243",
+            "10458,12244"
+          ]
+        },
+        {
+          "anchor": [
+            -8417.2,
+            -4728.6
+          ],
+          "ctr": [
+            -8417.708333333332,
+            -4728.125
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10461,12232"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 2,
+      "quest": 2,
+      "edges": 10,
+      "minHeadroom": "open",
+      "maxGrade": 30,
+      "maxStep": 1.1710071563720703,
+      "endCaps": [
+        {
+          "anchor": [
+            -8409.4,
+            -4698.3
+          ],
+          "ctr": [
+            -8409.375,
+            -4698.958333333332
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10447,12228"
+          ]
+        },
+        {
+          "anchor": [
+            -8391.4,
+            -4719.6
+          ],
+          "ctr": [
+            -8390.625,
+            -4719.791666666668
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10457,12219",
+            "10457,12220"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 4,
+      "quest": 4,
+      "edges": 13,
+      "minHeadroom": "open",
+      "maxGrade": 22,
+      "maxStep": 0.698516845703125,
+      "endCaps": [
+        {
+          "anchor": [
+            -8441.4,
+            -4721.8
+          ],
+          "ctr": [
+            -8440.625,
+            -4721.875
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10458,12243",
+            "10458,12244"
+          ]
+        },
+        {
+          "anchor": [
+            -8414,
+            -4704.1
+          ],
+          "ctr": [
+            -8413.541666666668,
+            -4703.125
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10449,12230",
+            "10450,12230"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 5,
+      "quest": 5,
+      "edges": 14,
+      "minHeadroom": "open",
+      "maxGrade": 14,
+      "maxStep": 0.4089679718017578,
+      "endCaps": [
+        {
+          "anchor": [
+            -8438.6,
+            -4730.3
+          ],
+          "ctr": [
+            -8438.541666666668,
+            -4730.208333333332
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10462,12242"
+          ]
+        },
+        {
+          "anchor": [
+            -8409.7,
+            -4753
+          ],
+          "ctr": [
+            -8409.375,
+            -4753.125
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10473,12228"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 6,
+      "quest": 6,
+      "edges": 19,
+      "minHeadroom": "open",
+      "maxGrade": 16,
+      "maxStep": 0.5793209075927734,
+      "endCaps": [
+        {
+          "anchor": [
+            -8413.5,
+            -4718.6
+          ],
+          "ctr": [
+            -8413.541666666668,
+            -4717.708333333332
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10456,12230",
+            "10457,12230"
+          ]
+        },
+        {
+          "anchor": [
+            -8404.9,
+            -4757.7
+          ],
+          "ctr": [
+            -8405.208333333332,
+            -4757.291666666668
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10475,12226"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 7,
+      "quest": 7,
+      "edges": 20,
+      "minHeadroom": "open",
+      "maxGrade": 14,
+      "maxStep": 0.5045585632324219,
+      "endCaps": [
+        {
+          "anchor": [
+            -8411.3,
+            -4710.5
+          ],
+          "ctr": [
+            -8411.458333333332,
+            -4711.458333333332
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10453,12229",
+            "10452,12229"
+          ]
+        },
+        {
+          "anchor": [
+            -8409.7,
+            -4753
+          ],
+          "ctr": [
+            -8409.375,
+            -4753.125
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10473,12228"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 9,
+      "quest": 9,
+      "edges": 24,
+      "minHeadroom": "open",
+      "maxGrade": 21,
+      "maxStep": 0.5045585632324219,
+      "endCaps": [
+        {
+          "anchor": [
+            -8414,
+            -4704.1
+          ],
+          "ctr": [
+            -8413.541666666668,
+            -4703.125
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10449,12230",
+            "10450,12230"
+          ]
+        },
+        {
+          "anchor": [
+            -8409.7,
+            -4753
+          ],
+          "ctr": [
+            -8409.375,
+            -4753.125
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10473,12228"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 12,
+      "quest": 12,
+      "edges": 29,
+      "minHeadroom": "open",
+      "maxGrade": 28,
+      "maxStep": 0.7594928741455078,
+      "endCaps": [
+        {
+          "anchor": [
+            -8412.5,
+            -4738.7
+          ],
+          "ctr": [
+            -8413.541666666668,
+            -4738.541666666668
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10466,12230",
+            "10466,12229"
+          ]
+        },
+        {
+          "anchor": [
+            -8385.6,
+            -4677.8
+          ],
+          "ctr": [
+            -8386.458333333332,
+            -4678.125
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "10437,12217",
+            "10437,12216"
+          ]
+        }
+      ],
+      "count": 110
+    }
+  ],
+  "held": [
+    {
+      "i": 3,
+      "reason": "exhausted"
+    },
+    {
+      "i": 8,
+      "reason": "exhausted"
+    },
+    {
+      "i": 10,
+      "reason": "exhausted"
+    },
+    {
+      "i": 11,
+      "reason": "exhausted"
+    },
+    {
+      "i": 13,
+      "reason": "exhausted"
+    },
+    {
+      "i": 14,
+      "reason": "exhausted"
+    },
+    {
+      "i": 15,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 16,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 17,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 18,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 19,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 20,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 21,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 22,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 23,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 24,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 25,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 26,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 27,
+      "reason": "ambiguous-or-missing-endcap"
+    },
+    {
+      "i": 28,
+      "reason": "ambiguous-or-missing-endcap"
+    }
+  ],
+  "candidatePairs": 28,
+  "digests": {
+    "0/40_47": "4fcb2d0149cf16939b899a4fe1679ca74e57285b082f22eae91b26623817e7df"
+  }
+}

@@ -1,0 +1,352 @@
+{
+  "3381": {
+    "native_title": "A Meeting with the Master",
+    "objective_ids": [
+      380522
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 45,
+    "guide": "Bring 2 Undamaged Hippogryph Feathers to Sanath Lim-yo in Azshara to speak to his master."
+  },
+  "3517": {
+    "native_title": "Stealing Knowledge",
+    "objective_ids": [
+      382150,
+      382151,
+      382152,
+      382153
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 45,
+    "guide": "Recover the four tablets of Beth'Amara, Jin'yael, Markri, and Sael'hai. Bring them to Jediga in Valormok."
+  },
+  "3518": {
+    "native_title": "Delivery to Magatha Grimtotem",
+    "objective_ids": [
+      382464
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 45,
+    "guide": "Deliver the Tablet of Beth'Amara to Magatha Grimtotem in Thunder Bluff."
+  },
+  "3541": {
+    "native_title": "Delivery to Jes'rimon",
+    "objective_ids": [
+      382719
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 45,
+    "guide": "Deliver the Tablet of Jin'yael to Jes'rimon in Orgrimmar."
+  },
+  "3542": {
+    "native_title": "Delivery to Andron Gant",
+    "objective_ids": [
+      382382
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 45,
+    "guide": "Deliver the Tablet of Markri to Andron Gant in Undercity."
+  },
+  "3561": {
+    "native_title": "Delivery to Archmage Xylem",
+    "objective_ids": [
+      382429
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 45,
+    "guide": "Deliver the Tablet of Sael'hai to Archmage Xylem in Azshara."
+  },
+  "3562": {
+    "native_title": "Magatha's Payment to Jediga",
+    "objective_ids": [
+      382472
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 45,
+    "guide": "Bring Magatha's Note back to Jediga in Azshara."
+  },
+  "3563": {
+    "native_title": "Jes'rimon's Payment to Jediga",
+    "objective_ids": [
+      382375
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 45,
+    "guide": "Bring Jes'rimon's Note back to Jediga in Azshara."
+  },
+  "3564": {
+    "native_title": "Andron's Payment to Jediga",
+    "objective_ids": [
+      382536
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 45,
+    "guide": "Bring Andron's Note back to Jediga in Azshara."
+  },
+  "3565": {
+    "native_title": "Xylem's Payment to Jediga",
+    "objective_ids": [
+      382352
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 45,
+    "guide": "Bring Xylem's Note back to Jediga in Azshara."
+  },
+  "3601": {
+    "native_title": "Kim'jael Indeed!",
+    "objective_ids": [
+      382703,
+      382704,
+      382705,
+      382706
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 47,
+    "guide": "Search the Thalassian Base Camp for Kim'jael's Compass, Scope, Stuffed Chicken, and Wizzlegoober. Return all four to Kim'jael."
+  },
+  "5534": {
+    "native_title": "Kim'jael's \"Missing\" Equipment",
+    "objective_ids": [
+      382908
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 47,
+    "guide": "Recover Some Rune from the naga at the Ruins of Eldarath and take it back to Kim'jael."
+  },
+  "5535": {
+    "native_title": "Spiritual Unrest",
+    "objective_ids": [
+      382694,
+      382695
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 45,
+    "guide": "Defeat 6 Highborne Apparitions and 6 Highborne Lichlings, then return to Loh'atu in Azshara."
+  },
+  "5536": {
+    "native_title": "A Land Filled with Hatred",
+    "objective_ids": [
+      383189,
+      383190,
+      383191
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 45,
+    "guide": "Defeat 6 Haldarr Satyrs, 2 Haldarr Tricksters, and 2 Haldarr Felsworn. Return to Loh'atu near the Ashenvale border."
+  },
+  "86746": {
+    "native_title": "The Legashi Threat",
+    "objective_ids": [
+      457333,
+      457332,
+      457331
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 47,
+    "guide": "Defeat 5 Legashi Satyrs, 5 Legashi Rogues, and 5 Legashi Hellcallers. Report to Ekkal at the Ruins of Eldarth."
+  },
+  "86777": {
+    "native_title": "Master Feardred",
+    "objective_ids": [
+      457386
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 47,
+    "guide": "Defeat Master Feardred at the camp south of Korsa and bring his amulet back to her."
+  },
+  "86792": {
+    "native_title": "Thinning Their Forces",
+    "objective_ids": [
+      457426,
+      457428,
+      457427
+    ],
+    "native_area": 16,
+    "map": 1447,
+    "min_level": 47,
+    "guide": "Defeat 6 Legashi Hellraisers, 4 Legashi Soulstealers, and 2 Legashi Blackguards. Return to Korsa outside Legashi Stronghold."
+  },
+  "939": {
+    "native_title": "Flute of Xavaric",
+    "objective_ids": [
+      380932,
+      380933
+    ],
+    "native_area": 361,
+    "map": 1448,
+    "min_level": 49,
+    "guide": "Bring the Flute of Xavaric and 5 Jadefire Felbind samples to Eridan Bluewind in southern Felwood."
+  },
+  "4421": {
+    "native_title": "The Corruption of the Jadefire",
+    "objective_ids": [
+      382080,
+      382081,
+      382082,
+      382083
+    ],
+    "native_area": 361,
+    "map": 1448,
+    "min_level": 49,
+    "guide": "Defeat 11 Jadefire Felsworns, 9 Jadefire Shadowstalkers, 9 Jadefire Rogues, and Xavathras. Return to Eridan Bluewind."
+  },
+  "4906": {
+    "native_title": "Further Corruption",
+    "objective_ids": [
+      383351,
+      383352,
+      383353,
+      383354
+    ],
+    "native_area": 361,
+    "map": 1448,
+    "min_level": 49,
+    "guide": "Defeat 8 Jadefire Hellcallers, 8 Jadefire Betrayers, 8 Jadefire Tricksters, and Xavaric. Return to Eridan Bluewind."
+  },
+  "5155": {
+    "native_title": "Forces of Jaedenar",
+    "objective_ids": [
+      382595,
+      382596,
+      382597,
+      382598
+    ],
+    "native_area": 361,
+    "map": 1448,
+    "min_level": 48,
+    "guide": "Enter Jaedenar and defeat 4 Jaedenar Hounds, 4 Guardsmen, 6 Adepts, and 6 Cultists. Return to Greta Mosshoof."
+  },
+  "5156": {
+    "native_title": "Verifying the Corruption",
+    "objective_ids": [
+      382612,
+      382613,
+      385517
+    ],
+    "native_area": 361,
+    "map": 1448,
+    "min_level": 48,
+    "guide": "Explore Shatter Scar Vale and check the craters for corrupt fel water. Defeat 2 Entropic Beasts and 2 Entropic Horrors, then report to Taronn Redfeather."
+  },
+  "5157": {
+    "native_title": "Collection of the Corrupt Water",
+    "objective_ids": [
+      382725
+    ],
+    "native_area": 361,
+    "map": 1448,
+    "min_level": 48,
+    "guide": "Fill the Empty Canteen at the moonwell in the center of Jaedenar, then return to Greta Mosshoof."
+  },
+  "5158": {
+    "native_title": "Seeking Spiritual Aid",
+    "objective_ids": [
+      382769
+    ],
+    "native_area": 361,
+    "map": 1448,
+    "min_level": 48,
+    "guide": "Take the Corrupt Moon Well Water to Islen Waterseer in the Barrens."
+  },
+  "5159": {
+    "native_title": "Cleansed Water Returns to Felwood",
+    "objective_ids": [
+      382864
+    ],
+    "native_area": 361,
+    "map": 1448,
+    "min_level": 48,
+    "guide": "Bring the Purified Moon Well Water back to Greta Mosshoof in Felwood."
+  },
+  "5165": {
+    "native_title": "Dousing the Flames of Protection",
+    "objective_ids": [
+      383128,
+      383129,
+      383130,
+      383131
+    ],
+    "native_area": 361,
+    "map": 1448,
+    "min_level": 48,
+    "guide": "Use the Purified Moon Well Water on all four Braziers of Protection inside Shadow Hold. Then return to Greta Mosshoof at Emerald Sanctuary."
+  },
+  "5202": {
+    "native_title": "A Strange Red Key",
+    "objective_ids": [
+      383155
+    ],
+    "native_area": 361,
+    "map": 1448,
+    "min_level": 49,
+    "guide": "Carry the Blood Red Key through Jaedenar and find what it opens."
+  },
+  "5204": {
+    "native_title": "Retribution of the Light",
+    "objective_ids": [
+      382902
+    ],
+    "native_area": 361,
+    "map": 1448,
+    "min_level": 49,
+    "guide": "Defeat the succubus Rakaiah in Jaedenar, then find the Remains of Trey Lightforge."
+  },
+  "5242": {
+    "native_title": "A Final Blow",
+    "objective_ids": [
+      383207,
+      383208,
+      383209
+    ],
+    "native_area": 361,
+    "map": 1448,
+    "min_level": 48,
+    "guide": "Defeat Moora and Salia and recover Shadow Lord Fel'dan's Head. Bring it to Greta Mosshoof in Felwood."
+  },
+  "5385": {
+    "native_title": "The Remains of Trey Lightforge",
+    "objective_ids": [
+      383211
+    ],
+    "native_area": 361,
+    "map": 1448,
+    "min_level": 49,
+    "guide": "Take the Remains of Trey Lightforge to Jessir Moonbow in Felwood."
+  },
+  "94924": {
+    "native_title": "Hunting the Hunters",
+    "objective_ids": [
+      469336
+    ],
+    "native_area": 16591,
+    "map": 2548,
+    "min_level": 36,
+    "guide": "Defeat 12 Rog'mar Poachers on the Riverglades plains, then report to Watcher Cornelius."
+  },
+  "94881": {
+    "native_title": "Curious Trinkets",
+    "objective_ids": [
+      469295
+    ],
+    "native_area": 16591,
+    "map": 2548,
+    "min_level": 36,
+    "guide": "Collect 25 Twilight Charms from Twilight Shadowmancers and Twilight Neophytes in Sunnyglade. Bring them to Ashe Amberhall in Farholde Keep."
+  }
+}

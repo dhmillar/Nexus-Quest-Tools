@@ -314,3 +314,7 @@ Next: replay a longer real route with exact moving position and heading, reconci
 Young Crocolisk Skins #484: two native dry paths reduce exact replay distances from 243.23 to 203.99 yards and 310.21 to 246.26 yards. Both directions, both displays, eight manual-pin cases and four active Alliance cases verified. Wrong item, higher floor, build and hostile-settlement guards retained. One existing shorter route was left alone; twelve other tested pairs still lack approved physical evidence.
 
 Moonbrook Espionage #92747: all six recorded objective coordinates intersect multiple terrain layers; all 15 pairs held until the actual objective floor is confirmed.
+
+### Riverglades Hunting the Hunters follow-up
+
+Verified 8 dry pairs out of 28 across two field quest cohorts. Three distinct verified pairs for Hunting the Hunters shorten the engine from 41.73 to 39.12, 47.76 to 43.85, and 59.02 to 53.15 yards. Only consecutive collinear proof steps were compacted. Both directions and maps, 12 manual pin and 6 Alliance active quest cases, with 46 prior outcomes and hostile/floor/build/typed phase preserved. Separate 24 Watcher Cornelius boundary cases and all tested Twilight Charm layered endcaps remain held, rather than inventing access.

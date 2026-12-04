@@ -1,0 +1,1521 @@
+{
+  "dataset": "Efficient Games turn_ins, CC BY 4.0, client 71139",
+  "source_sha256": "f0e0affed55bfec0ae02c7a1d67afdb580569bfb5fc60a16630744de3b87a52b",
+  "observations": [
+    {
+      "quest": 6,
+      "character_level": 6,
+      "observed_xp": 340
+    },
+    {
+      "quest": 7,
+      "character_level": 2,
+      "observed_xp": 170
+    },
+    {
+      "quest": 13,
+      "character_level": 17,
+      "observed_xp": 975
+    },
+    {
+      "quest": 14,
+      "character_level": 17,
+      "observed_xp": 1600
+    },
+    {
+      "quest": 15,
+      "character_level": 3,
+      "observed_xp": 250
+    },
+    {
+      "quest": 18,
+      "character_level": 5,
+      "observed_xp": 360
+    },
+    {
+      "quest": 21,
+      "character_level": 4,
+      "observed_xp": 450
+    },
+    {
+      "quest": 26,
+      "character_level": 18,
+      "observed_xp": 120
+    },
+    {
+      "quest": 29,
+      "character_level": 18,
+      "observed_xp": 875
+    },
+    {
+      "quest": 32,
+      "character_level": 51,
+      "observed_xp": 5613
+    },
+    {
+      "quest": 33,
+      "character_level": 2,
+      "observed_xp": 170
+    },
+    {
+      "quest": 36,
+      "character_level": 14,
+      "observed_xp": 420
+    },
+    {
+      "quest": 40,
+      "character_level": 7,
+      "observed_xp": 85
+    },
+    {
+      "quest": 54,
+      "character_level": 6,
+      "observed_xp": 230
+    },
+    {
+      "quest": 60,
+      "character_level": 8,
+      "observed_xp": 480
+    },
+    {
+      "quest": 62,
+      "character_level": 8,
+      "observed_xp": 480
+    },
+    {
+      "quest": 85,
+      "character_level": 8,
+      "observed_xp": 140
+    },
+    {
+      "quest": 106,
+      "character_level": 8,
+      "observed_xp": 140
+    },
+    {
+      "quest": 107,
+      "character_level": 8,
+      "observed_xp": 140
+    },
+    {
+      "quest": 109,
+      "character_level": 14,
+      "observed_xp": 625
+    },
+    {
+      "quest": 111,
+      "character_level": 8,
+      "observed_xp": 140
+    },
+    {
+      "quest": 155,
+      "character_level": 17,
+      "observed_xp": 1700
+    },
+    {
+      "quest": 166,
+      "character_level": 19,
+      "observed_xp": 6200
+    },
+    {
+      "quest": 167,
+      "character_level": 20,
+      "observed_xp": 1550
+    },
+    {
+      "quest": 168,
+      "character_level": 20,
+      "observed_xp": 1350
+    },
+    {
+      "quest": 192,
+      "character_level": 40,
+      "observed_xp": 2214
+    },
+    {
+      "quest": 196,
+      "character_level": 39,
+      "observed_xp": 2523
+    },
+    {
+      "quest": 197,
+      "character_level": 40,
+      "observed_xp": 3708
+    },
+    {
+      "quest": 202,
+      "character_level": 40,
+      "observed_xp": 3244
+    },
+    {
+      "quest": 213,
+      "character_level": 40,
+      "observed_xp": 2884
+    },
+    {
+      "quest": 214,
+      "character_level": 19,
+      "observed_xp": 2950
+    },
+    {
+      "quest": 261,
+      "character_level": 39,
+      "observed_xp": 3000
+    },
+    {
+      "quest": 272,
+      "character_level": 20,
+      "observed_xp": 875
+    },
+    {
+      "quest": 288,
+      "character_level": 24,
+      "observed_xp": 220
+    },
+    {
+      "quest": 291,
+      "character_level": 10,
+      "observed_xp": 420
+    },
+    {
+      "quest": 348,
+      "character_level": 42,
+      "observed_xp": 6025
+    },
+    {
+      "quest": 373,
+      "character_level": 20,
+      "observed_xp": 2050
+    },
+    {
+      "quest": 484,
+      "character_level": 25,
+      "observed_xp": 1750
+    },
+    {
+      "quest": 485,
+      "character_level": 52,
+      "observed_xp": 4532
+    },
+    {
+      "quest": 595,
+      "character_level": 42,
+      "observed_xp": 2523
+    },
+    {
+      "quest": 597,
+      "character_level": 42,
+      "observed_xp": 2523
+    },
+    {
+      "quest": 599,
+      "character_level": 42,
+      "observed_xp": 849
+    },
+    {
+      "quest": 604,
+      "character_level": 42,
+      "observed_xp": 3600
+    },
+    {
+      "quest": 605,
+      "character_level": 39,
+      "observed_xp": 2832
+    },
+    {
+      "quest": 606,
+      "character_level": 42,
+      "observed_xp": 3399
+    },
+    {
+      "quest": 607,
+      "character_level": 43,
+      "observed_xp": 2523
+    },
+    {
+      "quest": 617,
+      "character_level": 42,
+      "observed_xp": 3708
+    },
+    {
+      "quest": 783,
+      "character_level": 1,
+      "observed_xp": 40
+    },
+    {
+      "quest": 806,
+      "character_level": 12,
+      "observed_xp": 900
+    },
+    {
+      "quest": 809,
+      "character_level": 13,
+      "observed_xp": 460
+    },
+    {
+      "quest": 812,
+      "character_level": 13,
+      "observed_xp": 975
+    },
+    {
+      "quest": 816,
+      "character_level": 13,
+      "observed_xp": 875
+    },
+    {
+      "quest": 819,
+      "character_level": 14,
+      "observed_xp": 1050
+    },
+    {
+      "quest": 827,
+      "character_level": 13,
+      "observed_xp": 900
+    },
+    {
+      "quest": 828,
+      "character_level": 13,
+      "observed_xp": 90
+    },
+    {
+      "quest": 829,
+      "character_level": 13,
+      "observed_xp": 460
+    },
+    {
+      "quest": 832,
+      "character_level": 13,
+      "observed_xp": 675
+    },
+    {
+      "quest": 834,
+      "character_level": 11,
+      "observed_xp": 775
+    },
+    {
+      "quest": 835,
+      "character_level": 12,
+      "observed_xp": 875
+    },
+    {
+      "quest": 836,
+      "character_level": 53,
+      "observed_xp": 5613
+    },
+    {
+      "quest": 837,
+      "character_level": 11,
+      "observed_xp": 625
+    },
+    {
+      "quest": 840,
+      "character_level": 13,
+      "observed_xp": 460
+    },
+    {
+      "quest": 842,
+      "character_level": 13,
+      "observed_xp": 900
+    },
+    {
+      "quest": 844,
+      "character_level": 14,
+      "observed_xp": 900
+    },
+    {
+      "quest": 845,
+      "character_level": 15,
+      "observed_xp": 900
+    },
+    {
+      "quest": 850,
+      "character_level": 15,
+      "observed_xp": 875
+    },
+    {
+      "quest": 858,
+      "character_level": 16,
+      "observed_xp": 1350
+    },
+    {
+      "quest": 871,
+      "character_level": 14,
+      "observed_xp": 900
+    },
+    {
+      "quest": 872,
+      "character_level": 15,
+      "observed_xp": 1050
+    },
+    {
+      "quest": 887,
+      "character_level": 15,
+      "observed_xp": 750
+    },
+    {
+      "quest": 890,
+      "character_level": 15,
+      "observed_xp": 100
+    },
+    {
+      "quest": 892,
+      "character_level": 15,
+      "observed_xp": 100
+    },
+    {
+      "quest": 894,
+      "character_level": 16,
+      "observed_xp": 750
+    },
+    {
+      "quest": 895,
+      "character_level": 15,
+      "observed_xp": 1150
+    },
+    {
+      "quest": 900,
+      "character_level": 16,
+      "observed_xp": 490
+    },
+    {
+      "quest": 901,
+      "character_level": 16,
+      "observed_xp": 750
+    },
+    {
+      "quest": 924,
+      "character_level": 14,
+      "observed_xp": 1250
+    },
+    {
+      "quest": 936,
+      "character_level": 53,
+      "observed_xp": 484
+    },
+    {
+      "quest": 952,
+      "character_level": 16,
+      "observed_xp": 1250
+    },
+    {
+      "quest": 982,
+      "character_level": 17,
+      "observed_xp": 1250
+    },
+    {
+      "quest": 1052,
+      "character_level": 39,
+      "observed_xp": 1550
+    },
+    {
+      "quest": 1492,
+      "character_level": 15,
+      "observed_xp": 440
+    },
+    {
+      "quest": 1598,
+      "character_level": 5,
+      "observed_xp": 360
+    },
+    {
+      "quest": 2040,
+      "character_level": 20,
+      "observed_xp": 3700
+    },
+    {
+      "quest": 2158,
+      "character_level": 6,
+      "observed_xp": 110
+    },
+    {
+      "quest": 2178,
+      "character_level": 17,
+      "observed_xp": 900
+    },
+    {
+      "quest": 2641,
+      "character_level": 53,
+      "observed_xp": 4686
+    },
+    {
+      "quest": 2661,
+      "character_level": 53,
+      "observed_xp": 473
+    },
+    {
+      "quest": 3105,
+      "character_level": 3,
+      "observed_xp": 40
+    },
+    {
+      "quest": 3122,
+      "character_level": 53,
+      "observed_xp": 504
+    },
+    {
+      "quest": 3373,
+      "character_level": 54,
+      "observed_xp": 5613
+    },
+    {
+      "quest": 3444,
+      "character_level": 53,
+      "observed_xp": 5047
+    },
+    {
+      "quest": 3446,
+      "character_level": 54,
+      "observed_xp": 9836
+    },
+    {
+      "quest": 3447,
+      "character_level": 54,
+      "observed_xp": 12257
+    },
+    {
+      "quest": 3721,
+      "character_level": 53,
+      "observed_xp": 7313
+    },
+    {
+      "quest": 3884,
+      "character_level": 54,
+      "observed_xp": 3656
+    },
+    {
+      "quest": 3903,
+      "character_level": 5,
+      "observed_xp": 35
+    },
+    {
+      "quest": 3904,
+      "character_level": 6,
+      "observed_xp": 180
+    },
+    {
+      "quest": 3905,
+      "character_level": 6,
+      "observed_xp": 360
+    },
+    {
+      "quest": 4145,
+      "character_level": 53,
+      "observed_xp": 5253
+    },
+    {
+      "quest": 4147,
+      "character_level": 54,
+      "observed_xp": 2626
+    },
+    {
+      "quest": 4725,
+      "character_level": 17,
+      "observed_xp": 550
+    },
+    {
+      "quest": 4763,
+      "character_level": 17,
+      "observed_xp": 1700
+    },
+    {
+      "quest": 4787,
+      "character_level": 53,
+      "observed_xp": 6077
+    },
+    {
+      "quest": 5041,
+      "character_level": 15,
+      "observed_xp": 975
+    },
+    {
+      "quest": 5061,
+      "character_level": 20,
+      "observed_xp": 1150
+    },
+    {
+      "quest": 5261,
+      "character_level": 1,
+      "observed_xp": 85
+    },
+    {
+      "quest": 5726,
+      "character_level": 13,
+      "observed_xp": 900
+    },
+    {
+      "quest": 6062,
+      "character_level": 10,
+      "observed_xp": 850
+    },
+    {
+      "quest": 6081,
+      "character_level": 11,
+      "observed_xp": 420
+    },
+    {
+      "quest": 6082,
+      "character_level": 11,
+      "observed_xp": 850
+    },
+    {
+      "quest": 6083,
+      "character_level": 10,
+      "observed_xp": 850
+    },
+    {
+      "quest": 6121,
+      "character_level": 18,
+      "observed_xp": 100
+    },
+    {
+      "quest": 6122,
+      "character_level": 20,
+      "observed_xp": 600
+    },
+    {
+      "quest": 6123,
+      "character_level": 20,
+      "observed_xp": 600
+    },
+    {
+      "quest": 6124,
+      "character_level": 20,
+      "observed_xp": 600
+    },
+    {
+      "quest": 6125,
+      "character_level": 20,
+      "observed_xp": 775
+    },
+    {
+      "quest": 6365,
+      "character_level": 14,
+      "observed_xp": 210
+    },
+    {
+      "quest": 6384,
+      "character_level": 17,
+      "observed_xp": 250
+    },
+    {
+      "quest": 6387,
+      "character_level": 10,
+      "observed_xp": 210
+    },
+    {
+      "quest": 6388,
+      "character_level": 10,
+      "observed_xp": 210
+    },
+    {
+      "quest": 6391,
+      "character_level": 10,
+      "observed_xp": 420
+    },
+    {
+      "quest": 6610,
+      "character_level": 42,
+      "observed_xp": 4017
+    },
+    {
+      "quest": 7067,
+      "character_level": 51,
+      "observed_xp": 10969
+    },
+    {
+      "quest": 7734,
+      "character_level": 53,
+      "observed_xp": 4532
+    },
+    {
+      "quest": 7738,
+      "character_level": 53,
+      "observed_xp": 453
+    },
+    {
+      "quest": 7828,
+      "character_level": 52,
+      "observed_xp": 4532
+    },
+    {
+      "quest": 7829,
+      "character_level": 52,
+      "observed_xp": 4532
+    },
+    {
+      "quest": 7830,
+      "character_level": 52,
+      "observed_xp": 4532
+    },
+    {
+      "quest": 7844,
+      "character_level": 52,
+      "observed_xp": 4532
+    },
+    {
+      "quest": 7845,
+      "character_level": 52,
+      "observed_xp": 5047
+    },
+    {
+      "quest": 7846,
+      "character_level": 52,
+      "observed_xp": 6283
+    },
+    {
+      "quest": 7847,
+      "character_level": 52,
+      "observed_xp": 4949
+    },
+    {
+      "quest": 7849,
+      "character_level": 52,
+      "observed_xp": 5959
+    },
+    {
+      "quest": 7850,
+      "character_level": 52,
+      "observed_xp": 5959
+    },
+    {
+      "quest": 7861,
+      "character_level": 52,
+      "observed_xp": 6161
+    },
+    {
+      "quest": 7862,
+      "character_level": 52,
+      "observed_xp": 6161
+    },
+    {
+      "quest": 8417,
+      "character_level": 54,
+      "observed_xp": 515
+    },
+    {
+      "quest": 8423,
+      "character_level": 54,
+      "observed_xp": 5253
+    },
+    {
+      "quest": 78142,
+      "character_level": 16,
+      "observed_xp": 160
+    },
+    {
+      "quest": 79092,
+      "character_level": 16,
+      "observed_xp": 160
+    },
+    {
+      "quest": 91741,
+      "character_level": 3,
+      "observed_xp": 85
+    },
+    {
+      "quest": 91743,
+      "character_level": 3,
+      "observed_xp": 170
+    },
+    {
+      "quest": 91745,
+      "character_level": 4,
+      "observed_xp": 25
+    },
+    {
+      "quest": 91751,
+      "character_level": 7,
+      "observed_xp": 700
+    },
+    {
+      "quest": 91752,
+      "character_level": 5,
+      "observed_xp": 320
+    },
+    {
+      "quest": 91758,
+      "character_level": 5,
+      "observed_xp": 35
+    },
+    {
+      "quest": 91772,
+      "character_level": 6,
+      "observed_xp": 360
+    },
+    {
+      "quest": 92124,
+      "character_level": 3,
+      "observed_xp": 15
+    },
+    {
+      "quest": 92460,
+      "character_level": 1,
+      "observed_xp": 40
+    },
+    {
+      "quest": 92461,
+      "character_level": 2,
+      "observed_xp": 80
+    },
+    {
+      "quest": 92462,
+      "character_level": 2,
+      "observed_xp": 170
+    },
+    {
+      "quest": 92463,
+      "character_level": 3,
+      "observed_xp": 320
+    },
+    {
+      "quest": 92464,
+      "character_level": 3,
+      "observed_xp": 25
+    },
+    {
+      "quest": 92465,
+      "character_level": 4,
+      "observed_xp": 250
+    },
+    {
+      "quest": 92469,
+      "character_level": 4,
+      "observed_xp": 35
+    },
+    {
+      "quest": 92471,
+      "character_level": 4,
+      "observed_xp": 35
+    },
+    {
+      "quest": 92474,
+      "character_level": 2,
+      "observed_xp": 85
+    },
+    {
+      "quest": 92482,
+      "character_level": 2,
+      "observed_xp": 85
+    },
+    {
+      "quest": 92598,
+      "character_level": 4,
+      "observed_xp": 180
+    },
+    {
+      "quest": 92640,
+      "character_level": 12,
+      "observed_xp": 650
+    },
+    {
+      "quest": 92642,
+      "character_level": 11,
+      "observed_xp": 440
+    },
+    {
+      "quest": 92643,
+      "character_level": 12,
+      "observed_xp": 650
+    },
+    {
+      "quest": 92644,
+      "character_level": 12,
+      "observed_xp": 440
+    },
+    {
+      "quest": 92645,
+      "character_level": 11,
+      "observed_xp": 650
+    },
+    {
+      "quest": 92685,
+      "character_level": 11,
+      "observed_xp": 775
+    },
+    {
+      "quest": 92693,
+      "character_level": 11,
+      "observed_xp": 200
+    },
+    {
+      "quest": 92703,
+      "character_level": 11,
+      "observed_xp": 600
+    },
+    {
+      "quest": 92741,
+      "character_level": 14,
+      "observed_xp": 900
+    },
+    {
+      "quest": 92745,
+      "character_level": 18,
+      "observed_xp": 490
+    },
+    {
+      "quest": 92747,
+      "character_level": 18,
+      "observed_xp": 800
+    },
+    {
+      "quest": 92748,
+      "character_level": 18,
+      "observed_xp": 575
+    },
+    {
+      "quest": 92749,
+      "character_level": 18,
+      "observed_xp": 575
+    },
+    {
+      "quest": 92750,
+      "character_level": 18,
+      "observed_xp": 120
+    },
+    {
+      "quest": 92751,
+      "character_level": 18,
+      "observed_xp": 120
+    },
+    {
+      "quest": 92752,
+      "character_level": 18,
+      "observed_xp": 575
+    },
+    {
+      "quest": 92753,
+      "character_level": 19,
+      "observed_xp": 2700
+    },
+    {
+      "quest": 92819,
+      "character_level": 19,
+      "observed_xp": 140
+    },
+    {
+      "quest": 92834,
+      "character_level": 12,
+      "observed_xp": 875
+    },
+    {
+      "quest": 92840,
+      "character_level": 10,
+      "observed_xp": 875
+    },
+    {
+      "quest": 92860,
+      "character_level": 11,
+      "observed_xp": 230
+    },
+    {
+      "quest": 92880,
+      "character_level": 11,
+      "observed_xp": 440
+    },
+    {
+      "quest": 92881,
+      "character_level": 12,
+      "observed_xp": 90
+    },
+    {
+      "quest": 92947,
+      "character_level": 12,
+      "observed_xp": 900
+    },
+    {
+      "quest": 93065,
+      "character_level": 12,
+      "observed_xp": 460
+    },
+    {
+      "quest": 93089,
+      "character_level": 14,
+      "observed_xp": 90
+    },
+    {
+      "quest": 93159,
+      "character_level": 13,
+      "observed_xp": 230
+    },
+    {
+      "quest": 93160,
+      "character_level": 13,
+      "observed_xp": 675
+    },
+    {
+      "quest": 93165,
+      "character_level": 13,
+      "observed_xp": 900
+    },
+    {
+      "quest": 93172,
+      "character_level": 13,
+      "observed_xp": 675
+    },
+    {
+      "quest": 93317,
+      "character_level": 11,
+      "observed_xp": 600
+    },
+    {
+      "quest": 93320,
+      "character_level": 11,
+      "observed_xp": 440
+    },
+    {
+      "quest": 93552,
+      "character_level": 4,
+      "observed_xp": 360
+    },
+    {
+      "quest": 93797,
+      "character_level": 10,
+      "observed_xp": 850
+    },
+    {
+      "quest": 93835,
+      "character_level": 12,
+      "observed_xp": 460
+    },
+    {
+      "quest": 93958,
+      "character_level": 12,
+      "observed_xp": 900
+    },
+    {
+      "quest": 94369,
+      "character_level": 12,
+      "observed_xp": 90
+    },
+    {
+      "quest": 94414,
+      "character_level": 2,
+      "observed_xp": 85
+    },
+    {
+      "quest": 94484,
+      "character_level": 12,
+      "observed_xp": 220
+    },
+    {
+      "quest": 94485,
+      "character_level": 13,
+      "observed_xp": 230
+    },
+    {
+      "quest": 94486,
+      "character_level": 13,
+      "observed_xp": 875
+    },
+    {
+      "quest": 94487,
+      "character_level": 13,
+      "observed_xp": 875
+    },
+    {
+      "quest": 94488,
+      "character_level": 13,
+      "observed_xp": 875
+    },
+    {
+      "quest": 94489,
+      "character_level": 13,
+      "observed_xp": 900
+    },
+    {
+      "quest": 94490,
+      "character_level": 13,
+      "observed_xp": 900
+    },
+    {
+      "quest": 94491,
+      "character_level": 13,
+      "observed_xp": 460
+    },
+    {
+      "quest": 94568,
+      "character_level": 12,
+      "observed_xp": 440
+    },
+    {
+      "quest": 94614,
+      "character_level": 36,
+      "observed_xp": 2935
+    },
+    {
+      "quest": 94617,
+      "character_level": 36,
+      "observed_xp": 2935
+    },
+    {
+      "quest": 94679,
+      "character_level": 41,
+      "observed_xp": 3244
+    },
+    {
+      "quest": 94857,
+      "character_level": 36,
+      "observed_xp": 309
+    },
+    {
+      "quest": 94881,
+      "character_level": 37,
+      "observed_xp": 2935
+    },
+    {
+      "quest": 94885,
+      "character_level": 37,
+      "observed_xp": 3244
+    },
+    {
+      "quest": 94887,
+      "character_level": 41,
+      "observed_xp": 2163
+    },
+    {
+      "quest": 94888,
+      "character_level": 41,
+      "observed_xp": 3862
+    },
+    {
+      "quest": 94889,
+      "character_level": 41,
+      "observed_xp": 3862
+    },
+    {
+      "quest": 94892,
+      "character_level": 41,
+      "observed_xp": 4326
+    },
+    {
+      "quest": 94893,
+      "character_level": 41,
+      "observed_xp": 4326
+    },
+    {
+      "quest": 94896,
+      "character_level": 13,
+      "observed_xp": 875
+    },
+    {
+      "quest": 94897,
+      "character_level": 13,
+      "observed_xp": 875
+    },
+    {
+      "quest": 94907,
+      "character_level": 41,
+      "observed_xp": 3862
+    },
+    {
+      "quest": 94925,
+      "character_level": 37,
+      "observed_xp": 3090
+    },
+    {
+      "quest": 94946,
+      "character_level": 14,
+      "observed_xp": 90
+    },
+    {
+      "quest": 95119,
+      "character_level": 42,
+      "observed_xp": 3708
+    },
+    {
+      "quest": 95120,
+      "character_level": 41,
+      "observed_xp": 4429
+    },
+    {
+      "quest": 95122,
+      "character_level": 42,
+      "observed_xp": 3862
+    },
+    {
+      "quest": 95123,
+      "character_level": 42,
+      "observed_xp": 3862
+    },
+    {
+      "quest": 95147,
+      "character_level": 37,
+      "observed_xp": 298
+    },
+    {
+      "quest": 95148,
+      "character_level": 37,
+      "observed_xp": 298
+    },
+    {
+      "quest": 95254,
+      "character_level": 42,
+      "observed_xp": 3553
+    },
+    {
+      "quest": 95283,
+      "character_level": 53,
+      "observed_xp": 1339
+    },
+    {
+      "quest": 95284,
+      "character_level": 53,
+      "observed_xp": 1339
+    },
+    {
+      "quest": 95285,
+      "character_level": 53,
+      "observed_xp": 1339
+    },
+    {
+      "quest": 95288,
+      "character_level": 42,
+      "observed_xp": 3708
+    },
+    {
+      "quest": 95293,
+      "character_level": 42,
+      "observed_xp": 1751
+    },
+    {
+      "quest": 95294,
+      "character_level": 42,
+      "observed_xp": 360
+    },
+    {
+      "quest": 95295,
+      "character_level": 42,
+      "observed_xp": 329
+    },
+    {
+      "quest": 95296,
+      "character_level": 42,
+      "observed_xp": 329
+    },
+    {
+      "quest": 95309,
+      "character_level": 53,
+      "observed_xp": 12463
+    },
+    {
+      "quest": 95322,
+      "character_level": 42,
+      "observed_xp": 2420
+    },
+    {
+      "quest": 95383,
+      "character_level": 42,
+      "observed_xp": 329
+    },
+    {
+      "quest": 95385,
+      "character_level": 42,
+      "observed_xp": 3600
+    },
+    {
+      "quest": 95454,
+      "character_level": 53,
+      "observed_xp": 12463
+    },
+    {
+      "quest": 95494,
+      "character_level": 16,
+      "observed_xp": 1350
+    },
+    {
+      "quest": 95495,
+      "character_level": 16,
+      "observed_xp": 140
+    },
+    {
+      "quest": 95507,
+      "character_level": 16,
+      "observed_xp": 1000
+    },
+    {
+      "quest": 95508,
+      "character_level": 16,
+      "observed_xp": 1350
+    },
+    {
+      "quest": 95511,
+      "character_level": 41,
+      "observed_xp": 1596
+    },
+    {
+      "quest": 95621,
+      "character_level": 16,
+      "observed_xp": 1000
+    },
+    {
+      "quest": 95792,
+      "character_level": 41,
+      "observed_xp": 3553
+    },
+    {
+      "quest": 95912,
+      "character_level": 42,
+      "observed_xp": 4429
+    },
+    {
+      "quest": 95934,
+      "character_level": 41,
+      "observed_xp": 3553
+    },
+    {
+      "quest": 95975,
+      "character_level": 39,
+      "observed_xp": 3399
+    },
+    {
+      "quest": 95991,
+      "character_level": 42,
+      "observed_xp": 4429
+    },
+    {
+      "quest": 95998,
+      "character_level": 6,
+      "observed_xp": 410
+    },
+    {
+      "quest": 96009,
+      "character_level": 39,
+      "observed_xp": 2214
+    },
+    {
+      "quest": 96015,
+      "character_level": 41,
+      "observed_xp": 3708
+    },
+    {
+      "quest": 96031,
+      "character_level": 10,
+      "observed_xp": 270
+    },
+    {
+      "quest": 96081,
+      "character_level": 39,
+      "observed_xp": 1596
+    },
+    {
+      "quest": 96082,
+      "character_level": 39,
+      "observed_xp": 1596
+    },
+    {
+      "quest": 96083,
+      "character_level": 39,
+      "observed_xp": 329
+    },
+    {
+      "quest": 96084,
+      "character_level": 39,
+      "observed_xp": 3244
+    },
+    {
+      "quest": 96085,
+      "character_level": 42,
+      "observed_xp": 4429
+    },
+    {
+      "quest": 96332,
+      "character_level": 53,
+      "observed_xp": 9991
+    },
+    {
+      "quest": 96335,
+      "character_level": 53,
+      "observed_xp": 2935
+    },
+    {
+      "quest": 96337,
+      "character_level": 53,
+      "observed_xp": 11896
+    },
+    {
+      "quest": 96369,
+      "character_level": 53,
+      "observed_xp": 2472
+    },
+    {
+      "quest": 96391,
+      "character_level": 17,
+      "observed_xp": 1050
+    },
+    {
+      "quest": 96393,
+      "character_level": 18,
+      "observed_xp": 3200
+    },
+    {
+      "quest": 96394,
+      "character_level": 16,
+      "observed_xp": 2300
+    },
+    {
+      "quest": 96395,
+      "character_level": 16,
+      "observed_xp": 2300
+    },
+    {
+      "quest": 96403,
+      "character_level": 16,
+      "observed_xp": 2950
+    },
+    {
+      "quest": 96627,
+      "character_level": 6,
+      "observed_xp": 410
+    },
+    {
+      "quest": 96825,
+      "character_level": 11,
+      "observed_xp": 550
+    },
+    {
+      "quest": 96877,
+      "character_level": 13,
+      "observed_xp": 1150
+    },
+    {
+      "quest": 97242,
+      "character_level": 11,
+      "observed_xp": 110
+    },
+    {
+      "quest": 97246,
+      "character_level": 11,
+      "observed_xp": 110
+    },
+    {
+      "quest": 97249,
+      "character_level": 11,
+      "observed_xp": 110
+    },
+    {
+      "quest": 97253,
+      "character_level": 15,
+      "observed_xp": 1050
+    },
+    {
+      "quest": 97275,
+      "character_level": 11,
+      "observed_xp": 800
+    },
+    {
+      "quest": 97281,
+      "character_level": 12,
+      "observed_xp": 875
+    },
+    {
+      "quest": 97282,
+      "character_level": 12,
+      "observed_xp": 850
+    },
+    {
+      "quest": 97326,
+      "character_level": 11,
+      "observed_xp": 550
+    },
+    {
+      "quest": 97328,
+      "character_level": 39,
+      "observed_xp": 2832
+    },
+    {
+      "quest": 97924,
+      "character_level": 8,
+      "observed_xp": 270
+    },
+    {
+      "quest": 98071,
+      "character_level": 24,
+      "observed_xp": 2200
+    },
+    {
+      "quest": 98197,
+      "character_level": 24,
+      "observed_xp": 1750
+    },
+    {
+      "quest": 98203,
+      "character_level": 52,
+      "observed_xp": 5871
+    },
+    {
+      "quest": 98208,
+      "character_level": 24,
+      "observed_xp": 1750
+    },
+    {
+      "quest": 98393,
+      "character_level": 20,
+      "observed_xp": 390
+    },
+    {
+      "quest": 98394,
+      "character_level": 20,
+      "observed_xp": 775
+    },
+    {
+      "quest": 98396,
+      "character_level": 20,
+      "observed_xp": 775
+    },
+    {
+      "quest": 98397,
+      "character_level": 20,
+      "observed_xp": 160
+    },
+    {
+      "quest": 98423,
+      "character_level": 17,
+      "observed_xp": 2550
+    },
+    {
+      "quest": 98459,
+      "character_level": 24,
+      "observed_xp": 170
+    },
+    {
+      "quest": 98731,
+      "character_level": 20,
+      "observed_xp": 775
+    },
+    {
+      "quest": 99127,
+      "character_level": 6,
+      "observed_xp": 480
+    },
+    {
+      "quest": 99128,
+      "character_level": 7,
+      "observed_xp": 625
+    },
+    {
+      "quest": 99129,
+      "character_level": 7,
+      "observed_xp": 65
+    },
+    {
+      "quest": 99130,
+      "character_level": 8,
+      "observed_xp": 625
+    },
+    {
+      "quest": 99131,
+      "character_level": 8,
+      "observed_xp": 65
+    },
+    {
+      "quest": 99143,
+      "character_level": 7,
+      "observed_xp": 480
+    }
+  ],
+  "excluded": {
+    "unavailable_or_zero": 9,
+    "unindexed": 1,
+    "existing": 81
+  }
+}

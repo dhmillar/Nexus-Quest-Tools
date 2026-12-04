@@ -624,7 +624,7 @@ end
 local function xpDecay(qLevel,playerLevel)
     return max(.16,1-max(0,playerLevel-qLevel-3)*.15)
 end
-local function xpEstimator(data,records)
+local function xpEstimator(data,records,sameLevel)
     local byLevel={}
     for q,observations in pairs(records) do
         local d=data[q]
@@ -642,6 +642,8 @@ local function xpEstimator(data,records)
     return function(q,relative,qLevel,playerLevel)
         local samples=records[q]
         if samples and samples[playerLevel] then return samples[playerLevel] end
+        local observed=sameLevel[q]
+        if observed and positive(observed[playerLevel]) then return observed[playerLevel] end
         -- Do not trade same-quest evidence for a population estimate when
         -- both levels are in the model's full-reward band. Conflicting
         -- observations deliberately fall back; live character XP wins above.
@@ -1143,7 +1145,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local db=AT.NQTDB or {}
     local strictChains=db.RecordedStartPrerequisites or {}
     local documentedChains=db.GuideChainPredecessors or {}
-    local estimate=xpEstimator(data,db.GuideMeasuredQuestXP or {})
+    local estimate=xpEstimator(data,db.GuideMeasuredQuestXP or {},db.GuideSameLevelObservedXP or {})
     local completed,historyLoaded=completedQuestIDs()
     local observedStarts,gossipOffers,blockedStarts={},{},{}
     local priorComplete=observedGuideCompletions()
@@ -3775,6 +3777,38 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [94924]="Defeat 12 Rog'mar Poachers on the Riverglades plains, then report to Watcher Cornelius.", -- native Forever 71139 quest 94924
+    [94881]="Collect 25 Twilight Charms from Twilight Shadowmancers and Twilight Neophytes in Sunnyglade. Bring them to Ashe Amberhall in Farholde Keep.", -- native Forever 71139 quest 94881
+    [3381]="Bring 2 Undamaged Hippogryph Feathers to Sanath Lim-yo in Azshara to speak to his master.", -- native Forever 71139 quest 3381
+    [3517]="Recover the four tablets of Beth'Amara, Jin'yael, Markri, and Sael'hai. Bring them to Jediga in Valormok.", -- native Forever 71139 quest 3517
+    [3518]="Deliver the Tablet of Beth'Amara to Magatha Grimtotem in Thunder Bluff.", -- native Forever 71139 quest 3518
+    [3541]="Deliver the Tablet of Jin'yael to Jes'rimon in Orgrimmar.", -- native Forever 71139 quest 3541
+    [3542]="Deliver the Tablet of Markri to Andron Gant in Undercity.", -- native Forever 71139 quest 3542
+    [3561]="Deliver the Tablet of Sael'hai to Archmage Xylem in Azshara.", -- native Forever 71139 quest 3561
+    [3562]="Bring Magatha's Note back to Jediga in Azshara.", -- native Forever 71139 quest 3562
+    [3563]="Bring Jes'rimon's Note back to Jediga in Azshara.", -- native Forever 71139 quest 3563
+    [3564]="Bring Andron's Note back to Jediga in Azshara.", -- native Forever 71139 quest 3564
+    [3565]="Bring Xylem's Note back to Jediga in Azshara.", -- native Forever 71139 quest 3565
+    [3601]="Search the Thalassian Base Camp for Kim'jael's Compass, Scope, Stuffed Chicken, and Wizzlegoober. Return all four to Kim'jael.", -- native Forever 71139 quest 3601
+    [5534]="Recover Some Rune from the naga at the Ruins of Eldarath and take it back to Kim'jael.", -- native Forever 71139 quest 5534
+    [5535]="Defeat 6 Highborne Apparitions and 6 Highborne Lichlings, then return to Loh'atu in Azshara.", -- native Forever 71139 quest 5535
+    [5536]="Defeat 6 Haldarr Satyrs, 2 Haldarr Tricksters, and 2 Haldarr Felsworn. Return to Loh'atu near the Ashenvale border.", -- native Forever 71139 quest 5536
+    [86746]="Defeat 5 Legashi Satyrs, 5 Legashi Rogues, and 5 Legashi Hellcallers. Report to Ekkal at the Ruins of Eldarth.", -- native Forever 71139 quest 86746
+    [86777]="Defeat Master Feardred at the camp south of Korsa and bring his amulet back to her.", -- native Forever 71139 quest 86777
+    [86792]="Defeat 6 Legashi Hellraisers, 4 Legashi Soulstealers, and 2 Legashi Blackguards. Return to Korsa outside Legashi Stronghold.", -- native Forever 71139 quest 86792
+    [939]="Bring the Flute of Xavaric and 5 Jadefire Felbind samples to Eridan Bluewind in southern Felwood.", -- native Forever 71139 quest 939
+    [4421]="Defeat 11 Jadefire Felsworns, 9 Jadefire Shadowstalkers, 9 Jadefire Rogues, and Xavathras. Return to Eridan Bluewind.", -- native Forever 71139 quest 4421
+    [4906]="Defeat 8 Jadefire Hellcallers, 8 Jadefire Betrayers, 8 Jadefire Tricksters, and Xavaric. Return to Eridan Bluewind.", -- native Forever 71139 quest 4906
+    [5155]="Enter Jaedenar and defeat 4 Jaedenar Hounds, 4 Guardsmen, 6 Adepts, and 6 Cultists. Return to Greta Mosshoof.", -- native Forever 71139 quest 5155
+    [5156]="Explore Shatter Scar Vale and check the craters for corrupt fel water. Defeat 2 Entropic Beasts and 2 Entropic Horrors, then report to Taronn Redfeather.", -- native Forever 71139 quest 5156
+    [5157]="Fill the Empty Canteen at the moonwell in the center of Jaedenar, then return to Greta Mosshoof.", -- native Forever 71139 quest 5157
+    [5158]="Take the Corrupt Moon Well Water to Islen Waterseer in the Barrens.", -- native Forever 71139 quest 5158
+    [5159]="Bring the Purified Moon Well Water back to Greta Mosshoof in Felwood.", -- native Forever 71139 quest 5159
+    [5165]="Use the Purified Moon Well Water on all four Braziers of Protection inside Shadow Hold. Then return to Greta Mosshoof at Emerald Sanctuary.", -- native Forever 71139 quest 5165
+    [5202]="Carry the Blood Red Key through Jaedenar and find what it opens.", -- native Forever 71139 quest 5202
+    [5204]="Defeat the succubus Rakaiah in Jaedenar, then find the Remains of Trey Lightforge.", -- native Forever 71139 quest 5204
+    [5242]="Defeat Moora and Salia and recover Shadow Lord Fel'dan's Head. Bring it to Greta Mosshoof in Felwood.", -- native Forever 71139 quest 5242
+    [5385]="Take the Remains of Trey Lightforge to Jessir Moonbow in Felwood.", -- native Forever 71139 quest 5385
     [3062]="Blow the horn near the Hatetalon stones in the northern ruins to summon Edana Hatetalon. Bring her Dark Heart to Talo Thornhoof in Camp Mojache.", -- native Forever 71139 quest 3062
     [3063]="West of Camp Mojache, defeat four each of the Northspring Harpies, Roguefeathers, Windcallers, and Slayers. Return to Talo Thornhoof.", -- native Forever 71139 quest 3063
     [1166]="Head south from Brackenwall Village. Search the Den of Flame and Stonemaul Ruins for Mok'Morokk's grog, snuff, and strongbox; bring all three back to the Overlord.", -- native Forever 71139 quest 1166
