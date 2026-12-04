@@ -1527,7 +1527,42 @@ local marshRimNorthbound={{9321,10499,113.19869995117188,-4807.291666666668,-235
   {-4759.375,-2355.208333333332},
   {-4757.291666666668,-2355.208333333332},
   {-4755.208333333332,-2353.125}
- },{},maps={1441,1413},pinOnly=true,forwardOnly=true}
+ },{
+    [152725762]={2,2, 113.21663665771484},
+    [152725761]={3,3, 113.21663665771484},
+    [152725760]={4,4, 112.94241333007812}
+ },maps={1441,1413},pinOnly=true,forwardOnly=true}
+-- Separate native dry witness in the other direction. Do not reverse the
+-- northbound fine geometry: the two validated traces differ.
+local marshRimSouthbound={{9321,10477,86.28697204589844,-4761.458333333332,-2353.125},{9321,10501,112.66717529296875,-4811.940298507463,-2352.2388059701493},{
+  {-4763.541666666668,-2353.125},
+  {-4765.625,-2353.125},
+  {-4767.708333333332,-2353.125},
+  {-4769.791666666668,-2353.125},
+  {-4771.875,-2353.125},
+  {-4773.958333333332,-2353.125},
+  {-4776.041666666668,-2353.125},
+  {-4778.125,-2353.125},
+  {-4780.208333333332,-2353.125},
+  {-4782.291666666668,-2353.125},
+  {-4784.375,-2353.125},
+  {-4786.458333333332,-2355.208333333332},
+  {-4788.541666666668,-2355.208333333332},
+  {-4790.625,-2355.208333333332},
+  {-4792.708333333332,-2355.208333333332},
+  {-4794.791666666668,-2355.208333333332},
+  {-4796.875,-2355.208333333332},
+  {-4798.958333333332,-2355.208333333332},
+  {-4801.041666666668,-2355.208333333332},
+  {-4803.125,-2355.208333333332},
+  {-4805.208333333332,-2355.208333333332},
+  {-4807.291666666668,-2355.208333333332},
+  {-4809.375,-2355.208333333332},
+  {-4811.458333333332,-2353.125}
+ },{
+    [152725742]={2,2,86.21267700195312},
+    [152725743]={3,3,86.3807373046875}
+ },maps={1413,1441},pinOnly=true,forwardOnly=true}
 local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
     local r=from and to and AT.NQTDB and AT.NQTDB.NativeSurveyLegs and AT.NQTDB.NativeSurveyLegs[from.map]
     if from and to and playerSide()==2 and AT.NQTDB and AT.NQTDB.HordeNativeSurveyLegs then r=AT.NQTDB.HordeNativeSurveyLegs[from.map] or r end
@@ -1546,7 +1581,24 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
     if pinTarget and r.build=="71139" and r.world==1 and from.map==1445 and to.map==1445 then restart=dustwallowFineRestart(i,j,I,J) end
     if pinTarget and r.side==2 and r.build=="71139" and r.world==1 and from.map==1442 and to.map==1442 then restart=stonetalonFineRestart(i,j,I,J) end
     if pinTarget and r.world==1 and r.build=="71139" and from.map==1441 and to.map==1413
-        and i==9321 and j==10499 and I==9321 and J==10474 then restart=marshRimNorthbound end
+        and I==9321 and J==10474 then
+        -- The original exact center and only the next three surveyed dry centers.
+        -- A neighboring projected pin/floor must not inherit the suffix.
+        local cx,cy=32*TILE-(j+.5)*cell,32*TILE-(i+.5)*cell
+        if i==9321 and j==10499
+            or (marshRimNorthbound[4][i*16384+j] and (x-cx)^2+(y-cy)^2<=.2^2) then
+            restart=marshRimNorthbound
+        end
+    end
+    if pinTarget and r.world==1 and r.build=="71139" and from.map==1413 and to.map==1441
+        and I==9321 and J==10501 then
+        local cx,cy=32*TILE-(j+.5)*cell,32*TILE-(i+.5)*cell
+        local start=marshRimSouthbound[1]
+        if (i==start[1] and j==start[2] or marshRimSouthbound[4][i*16384+j])
+            and (x-cx)^2+(y-cy)^2<=.2^2 then
+            restart=marshRimSouthbound
+        end
+    end
     for n=1,#r.legs+(restart and 1 or 0) do
         local leg=r.legs[n] or restart
         local selendra=not pinTarget and selendraReadyPin(r,from,leg)

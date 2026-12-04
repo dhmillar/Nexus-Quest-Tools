@@ -222,3 +222,81 @@ for _,f in ipairs({"Alliance","Horde"}) do
  end
 end
 print("PASS exact signed northbound rim suffix, three views, both factions")
+
+-- Same signed dry native mesh, additional exact origin centers only.
+local nextMeasured={
+{"measured northbound center 4",1441,-4805.208333333332,-2353.125,113.21663665771484,1413,-4756.218905472637,-2352.2388059701493},
+{"measured northbound center 5",1441,-4803.125,-2353.125,113.21663665771484,1413,-4756.218905472637,-2352.2388059701493},
+{"measured northbound center 6",1441,-4801.041666666668,-2353.125,112.94241333007812,1413,-4756.218905472637,-2352.2388059701493}
+}
+local expectedYards={53.06998653143839,50.98665319810627,48.90331986477415}
+local red=os.getenv("NQT_RIM_PREPATCH")=="1"
+for k,r in ipairs(nextMeasured) do
+ for _,f in ipairs({"Alliance","Horde"}) do
+  for _,v in ipairs({r[2],r[6],1414}) do
+   vw=v
+   local st,p,a,b=run(r,"outdoors",f)
+   if red then
+    assert((st=="provider_missing" or st=="unreachable") and not p and a==0 and b==0)
+   else
+    assert(st=="routed" and p and a==52-k*2 and b==52-k*2 and not p.nearbyApproach, "unexpected draw counts "..a.."/"..b)
+    assert(math.abs(p.yards-expectedYards[k])<.001,"expected signed suffix yards "..p.yards.."/"..expectedYards[k])
+    local selected=AT.snapshot.selected
+    local u,w=norm(r[6],r[7],r[8])
+    assert(selected and selected.x==u and selected.y==w and selected.map==r[6])
+    local wrong={unpack(r)};wrong[5]=wrong[5]+12;closed(wrong,f)
+    wrong={unpack(r)};wrong[8]=wrong[8]+1;closed(wrong,f)
+    wrong={unpack(r)};wrong[4]=wrong[4]+.5;closed(wrong,f)
+    assert(closed(r,f,"indoors")=="interior" and closed(r,f,"instance")=="interior")
+    clientBuild="71037";closed(r,f);clientBuild="71139"
+    local old=AT.NQTDB.FactionSettlementHazards
+    local tmp,h={},{}
+    for a,b in pairs(old)do tmp[a]=b end
+    for a,b in ipairs(old[1])do h[a]=b end
+    h[#h+1]={f=="Alliance" and 2 or 1,-4790.9,-2355.5,-4789.9,-2354.9}
+    tmp[1]=h;AT.NQTDB.FactionSettlementHazards=tmp
+    closed(r,f); AT.NQTDB.FactionSettlementHazards=old
+   end
+  end
+ end
+end
+print("PASS three additional exact northbound rim starts on both renderers, six chart/faction combinations each")
+
+local measuredSouth={
+{"measured southbound center 4",1413,-4761.458333333332,-2353.125,86.28697204589844,1441,-4811.940298507463,-2352.2388059701493},
+{"measured southbound center 5",1413,-4763.541666666668,-2353.125,86.21267700195312,1441,-4811.940298507463,-2352.2388059701493},
+{"measured southbound center 6",1413,-4765.625,-2353.125,86.3807373046875,1441,-4811.940298507463,-2352.2388059701493}
+}
+local southYards={52.734666472419185,50.65133313908343,48.567999805751306}
+local redSouth=os.getenv("NQT_RIM_SOUTH_PREPATCH")=="1"
+for k,r in ipairs(measuredSouth) do
+ for _,f in ipairs({"Alliance","Horde"}) do
+  for _,v in ipairs({r[2],r[6],1414}) do
+   vw=v
+   local st,p,a,b=run(r,"outdoors",f)
+   if redSouth then
+    assert((st=="provider_missing" or st=="unreachable") and not p and a==0 and b==0)
+   else
+    assert(st=="routed" and p and a==52-k*2 and b==52-k*2 and not p.nearbyApproach,"unexpected southbound "..st.." draw counts "..a.."/"..b)
+    assert(math.abs(p.yards-southYards[k])<.001,"expected independent signed southbound yards "..p.yards.."/"..southYards[k])
+    local selected=AT.snapshot.selected
+    local u,w=norm(r[6],r[7],r[8])
+    assert(selected and selected.x==u and selected.y==w and selected.map==r[6])
+    local wrong={unpack(r)};wrong[5]=wrong[5]+12;closed(wrong,f)
+    wrong={unpack(r)};wrong[8]=wrong[8]+1;closed(wrong,f)
+    wrong={unpack(r)};wrong[4]=wrong[4]+.5;closed(wrong,f)
+    assert(closed(r,f,"indoors")=="interior" and closed(r,f,"instance")=="interior")
+    clientBuild="71037";closed(r,f);clientBuild="71139"
+    local old=AT.NQTDB.FactionSettlementHazards
+    local tmp,h={},{}
+    for a,b in pairs(old)do tmp[a]=b end
+    for a,b in ipairs(old[1])do h[a]=b end
+    local k1,k2=-4778.125,-2353.125
+    h[#h+1]={f=="Alliance" and 2 or 1,k1-.5,k2-.5,k1+.5,k2+.5}
+    tmp[1]=h;AT.NQTDB.FactionSettlementHazards=tmp
+    closed(r,f); AT.NQTDB.FactionSettlementHazards=old
+   end
+  end
+ end
+end
+print("PASS three additional exact southbound rim starts on both renderers, six chart/faction combinations each")

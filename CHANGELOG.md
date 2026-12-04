@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.907
+
+- Restore six measured walking starts between the Barrens and Thousand Needles without drawing across uncertain terrain.
+
 ## 1.5.906 - 2026-12-03
 
 - Keep world-map route progress from skipping ahead when cross-zone projection is briefly unavailable.
