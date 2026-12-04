@@ -1,0 +1,3 @@
+# Cursor coordinate transition safety
+
+The independent cursor ticker previously queried unreadable map frames even if no route was active. It now stops before probing a forbidden or unavailable map or viewport, yields to Open Map, and reuses one label when Blizzard replaces the scroll container. The exact prior package reproduces the invalid probe, and the exact candidate passes protection/readiness transitions, scalar and throwing placeholders, disabled UI, Open Map controller ownership and stable recovery. This is a separate defect from the world-route root guard and does not claim reproduction of a particular user's live error stack. No routing geometry or waypoint changes.

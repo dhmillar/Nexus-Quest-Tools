@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.939
+
+- World Map: keep cursor coordinates from querying an unreadable map and re-anchor the label after canvas replacement.
+
 # Nexus Quest Tools 1.5.938
 
 - Routing: repair a verified Alliance outdoor pin route in Menethil Harbor.
