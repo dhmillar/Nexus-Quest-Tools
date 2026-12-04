@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.916 - 2026-12-04
+
+- Clear the exact Gelkis Pylon Shard objective route from both maps when the shard is collected, even if the native objective marker lingers. Existing map pins and survey paths remain unchanged.
+
 ## 1.5.914 - 2026-12-04
 
 - Restore the verified ready-to-turn-in walks to Remy Two Times, James Halloran in the Wetlands, and Gilveradin Sunchaser at Aerie Peak.

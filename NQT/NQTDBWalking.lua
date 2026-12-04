@@ -1230,12 +1230,17 @@ local function exactItemPending(expectedQuest,goal,item,required,requireRemainin
     return found
 end
 function AT.IsQuestSurveyPhaseCurrent(path)
-    if path.questSurveyPhase~="northshire-bandana" then return false end
+    local phase=path.questSurveyPhase
+    if phase~="northshire-bandana" and phase~="gelkis-shard" then return false end
     local _,build=call(GetBuildInfo)
     local indoors,instance=call(IsIndoors),call(IsInInstance)
     if (issecretvalue and (issecretvalue(build) or issecretvalue(indoors) or issecretvalue(instance)))
-        or build~="71139" or playerSide()~=1 or indoors~=false or instance~=false then return false end
-    return exactItemPending(18,381191,752,12,true)
+        or build~="71139" or indoors~=false or instance~=false then return false end
+    local side=playerSide()
+    if phase=="gelkis-shard" then
+        return side~=0 and side==path.questSurveySide and exactItemPending(96010,471807,255657,1)
+    end
+    return side==1 and exactItemPending(18,381191,752,12,true)
 end
 
 -- Signed 71139 first fine centers from the Hinterlands collision audit.
@@ -1744,7 +1749,8 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
                 for k=#tail,1,-1 do if not push(tail[k][1],tail[k][2]) then return end end
             end
             if not push(X,Y,to) or #p<2 then return end
-            return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,questSurveyPhase=bandana and "northshire-bandana" or nil}
+            return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,questSurveyPhase=bandana and "northshire-bandana" or gelkis and "gelkis-shard" or nil,
+                questSurveySide=gelkis and r.side or nil}
         end
         end
     end
