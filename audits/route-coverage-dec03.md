@@ -279,3 +279,12 @@ Separate replay: 94 old manual-pin coordinates that missed both faction provider
 ### Hillsbrad Guide: distinguish the Battle and Helcular phases
 
 The seven matching-title Battle of Hillsbrad quests get distinct native fallback instructions, from the northern farms to Varimathras. Helcular's Revenge displays the three verified flames and the Southshore grave with no assumed cave floor. Live objective text takes precedence, ready and completed states withdraw the fallback, and the Guide adds no routes or pins.
+
+
+### Gahz'ridian: all 27 recorded 71139 credit locations from one surveyed approach
+
+Added paths to the remaining 20 recorded ornament credit locations from the surveyed approach near Marvon. All 80 new faction and route-mode combinations previously returned no provider and now draw on both maps; the seven existing destinations continue to pass. Ten terrain-tile digests, single-layer anchors and dry reciprocal links were checked independently. This closes that exact recorded sample, not all starting positions, routes or potential in-game spawn points.
+
+### Sunken Temple and Zul'Farrak Guide and filter
+
+Four fallback walkthroughs distinguish Brohann's temple discovery, Fel'Zerul's fetish collection, the Essence Font and the two separate Mosh'aru tablet holders. The Dungeons checkbox now describes its actual hide behavior. Verified through Journey and Dungeons with fresh live progress, ready/completion withdrawal and no navigation changes.

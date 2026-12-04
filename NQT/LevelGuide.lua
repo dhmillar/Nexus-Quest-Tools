@@ -3753,6 +3753,11 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [1448]="Look for the Temple of Atal'Hakkar in the Swamp of Sorrows. Return to Brohann Caskbelly in Stormwind after discovering it.", -- native 71139 #385492, discovery before dungeon work
+    [1445]="Collect 20 Fetishes of Hakkar inside the Temple of Atal'Hakkar and bring them back to Fel'Zerul in Stonard.", -- native 71139 #381339, not the Alliance discovery
+    [3527]="In Zul'Farrak, take the First Mosh'aru Tablet from Theka the Martyr and the Second from Hydromancer Velratha near Gahz'rilla's pool. Return both to Yeh'kinya in Tanaris.", -- native 71139 #382458-382459
+    [3373]="Place the Essence of Eranikus into the Essence Font in Eranikus's lair in the Sunken Temple.", -- native 71139 #382381 and #10454, no floor or route
+
     [527]="Go west to the northern farms of Hillsbrad Fields. Defeat 6 Hillsbrad Farmhands, 6 Hillsbrad Farmers, Farmer Ray and Farmer Getz. Report to Darthalia in Tarren Mill.", -- native 71139 #381335-381338
     [528]="Search the southern orchards of Hillsbrad Fields for 15 Hillsbrad Peasants, then report to Darthalia in Tarren Mill.", -- native 71139 #380543
     [529]="Defeat Blacksmith Verringtan and 4 Hillsbrad Apprentice Blacksmiths. Recover the Shipment of Iron from the stockpile and bring it to Darthalia.", -- native 71139 #380626-380628
@@ -4776,9 +4781,9 @@ local function buildWindow()
     check:SetSize(24,24);check:SetPoint("TOPRIGHT",-329,-10)
     check:SetFrameLevel(close:GetFrameLevel())
     check:EnableMouse(true);check:SetChecked(w.hideHeld)
-    local checkText=label(check,"GameFontHighlightSmall","In Quest Log",palette.ink)
+    local checkText=label(check,"GameFontHighlightSmall","Hide In-Log Quests",palette.ink)
     checkText:SetPoint("LEFT",check,"RIGHT",2,0)
-    if check.SetHitRectInsets then check:SetHitRectInsets(0,-83,0,0) end
+    if check.SetHitRectInsets then check:SetHitRectInsets(0,-110,0,0) end
     check:SetScript("OnClick",function(self)
         w.hideHeld=self:GetChecked() and true or false
         pref.levelGuideHideHeld=w.hideHeld
@@ -4787,7 +4792,7 @@ local function buildWindow()
     check:SetScript("OnEnter",function(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
-        GameTooltip:SetText("In Quest Log")
+        GameTooltip:SetText("Hide In-Log Quests")
         GameTooltip:AddLine("Checked: hide quests already in your quest log.",.88,.88,.88,true)
         GameTooltip:Show()
     end)

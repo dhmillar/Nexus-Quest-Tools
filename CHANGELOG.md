@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.926
+
+- Tanaris: adds verified routes to 20 more Gahz'ridian Ornament credit locations from the surveyed approach near Marvon. Quest tracking and exact manual pins work for both factions.
+- Level Guide: adds four verified Sunken Temple and Zul'Farrak walkthroughs and clarifies the Dungeons filter that hides quests already in your log.
+
 ## 1.5.925
 
 - Tanaris: adds routes to six more verified Gahz'ridian Ornament locations from the surveyed approach near Marvon. Quest tracking and player-placed pins work for both factions.
