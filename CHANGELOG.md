@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.928
+
+- Level Guide: add 15 native walkthroughs for Blackfathom Deeps and Razorfen Downs. See where to look, what to bring, and where to turn in each quest. Live objective progress continues to take priority.
+
 # Changelog
 
 ## 1.5.927

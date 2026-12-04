@@ -3753,6 +3753,22 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [3341]="Defeat Amnennar the Coldbringer in Razorfen Downs, loot his skull, and bring it to Andrew Brownell.", -- native 71139 quest/objective 382762
+    [3523]="Speak to Belnistrasz again and give him back his Oathstone. This opens the follow-up escort, Extinguishing the Idol.", -- native 71139 quest/objective 382583
+    [3525]="Escort Belnistrasz to the Quilboar idol near the entrance. Defend him until he finishes the ritual to shut it down.", -- native 71139 quest/objective None
+    [3636]="Defeat Amnennar the Coldbringer in Razorfen Downs, then report to Archbishop Benedictus. This is a defeat objective, not the skull collection.", -- native 71139 quest/objective 382445
+    [6626]="Defeat 8 Razorfen Battleguard, 8 Razorfen Thornweavers and 8 Death's Head Cultists. Return to Myriam Moonsinger near the entrance.", -- native 71139 quest/objective (382347, 382348, 382349)
+    [96773]="Find the Coldbringer's Eye in Razorfen Downs. Retrieve the scrying orb Amnennar uses for the Kirin Tor, not his skull.", -- native 71139 quest/objective 475419
+    [97196]="Go to Amnennar the Coldbringer's lair in Razorfen Downs to retrieve the Coldbringer's Eye scrying orb, not his skull.", -- native 71139 quest/objective 475472
+    [971]="Search Blackfathom Deeps for the Lorgalis Manuscript. When you find it, take it to Gerrig Bonegrip in the Forlorn Cavern in Ironforge.", -- native 71139 quest/objective 380712
+    [1199]="Collect 10 Twilight Pendants from Twilight's Hammer cultists in Blackfathom Deeps. Take them to Argent Guard Manados in Darnassus.", -- native 71139 quest/objective 381279
+    [1200]="Defeat Twilight Lord Kelris in Blackfathom Deeps and loot his head. Take it to Dawnwatcher Selgorm in Darnassus.", -- native 71139 quest/objective 380963
+    [6561]="Defeat Twilight Lord Kelris in Blackfathom Deeps and loot his head. Take it to Bashana Runetotem in Thunder Bluff.", -- native 71139 quest/objective 383222
+    [6563]="Gather 20 Sapphires of Aku'Mai from sapphire clusters along the entrance tunnels. Return to Je'neu Sancrea at Zoram'gar Outpost.", -- native 71139 quest/objective 382201
+    [6564]="The Damp Note starts this quest. Deliver the note to Je'neu Sancrea in Ashenvale before going back for Lorgus Jett in the follow-up.", -- native 71139 quest/objective 382489
+    [6565]="Enter Blackfathom Deeps, defeat Lorgus Jett, then report to Je'neu Sancrea at Zoram'gar Outpost.", -- native 71139 quest/objective 382180
+    [6921]="Search the water by the Moonshrine Ruins for the Fathom Stone. Take the Fathom Core inside it to Je'neu Sancrea at Zoram'gar Outpost.", -- native 71139 quest/objective 383873
+
     [819]="Take Chen's Empty Keg to Brewmaster Drohn in Ratchet. This is the discovered keg, not either brewing-ingredient quest.", -- native 71139 item #4926 and dialog
     [822]="Gather 5 Lightning Glands from stormhides, 1 saliva gland from a greater thunderhawk, and 1 Kodo Liver. Deliver them to Brewmaster Drohn in Ratchet.", -- native 71139 item #4898/#4897/#4896
     [867]="Gather 8 Witchwing Talons from Witchwing Harpies and Witchwing Roguefeathers in the northwestern Barrens. Return to Darsok Swiftdagger at the Crossroads.", -- native 71139 item #5064

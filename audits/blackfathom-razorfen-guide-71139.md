@@ -1,0 +1,5 @@
+# Blackfathom Deeps and Razorfen Downs Level Guide walkthroughs
+
+Scope: exact Forever 1.60.1.71139, excerpted from the pinned Efficient Games quest/objective corpus under its attribution already shipped in the repository. Blackfathom: #971, #1199, #1200, #6561, #6563, #6564, #6565, #6921. Razorfen Downs: #3341, #3523, #3525, #3636, #6626, #96773, #97196. Native faction, level, quest-chain, and objective boundaries are unchanged. The Damp Note handoff and Lorgus Jett follow-up remain separate; Belnistrasz's Oathstone and escort remain separate; the same-title Coldbringer eye entries remain distinct from each other and from the skull/defeat quests.
+
+The exact Dungeons UI replay fails on 1.5.927 fallback text and passes on the new copy. For each entry, live progress replaces static instructions, turn-in suppresses the old instructions, completion removes the row, and the original pin is left unchanged. No inferred locations, routes, XP, availability or live gameplay claims. The outside-instance Malcin and Small Scroll stages stay unchanged pending typed scope evidence.
