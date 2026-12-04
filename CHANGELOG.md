@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.931
+
+- Routing: fix 19 Un'Goro Soil routing cases from a verified pickup location.
+- Level Guide: keep Alliance Soil collection local, preserve the Darnassus hand-in, and add seven walkthroughs.
+
 # Nexus Quest Tools 1.5.930
 
 - Routing: add 19 verified walking directions between native Stolen Shipments locations in Stranglethorn.

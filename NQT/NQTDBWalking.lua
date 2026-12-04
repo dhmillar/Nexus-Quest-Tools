@@ -1231,12 +1231,16 @@ local function exactItemPending(expectedQuest,goal,item,required,requireRemainin
 end
 function AT.IsQuestSurveyPhaseCurrent(path)
     local phase=path.questSurveyPhase
-    if phase~="northshire-bandana" and phase~="gelkis-shard" then return false end
+    if phase~="northshire-bandana" and phase~="gelkis-shard" and phase~="ungoro-soil" then return false end
     local _,build=call(GetBuildInfo)
     local indoors,instance=call(IsIndoors),call(IsInInstance)
     if (issecretvalue and (issecretvalue(build) or issecretvalue(indoors) or issecretvalue(instance)))
         or build~="71139" or indoors~=false or instance~=false then return false end
     local side=playerSide()
+    if phase=="ungoro-soil" then
+        if side~=path.questSurveySide or side~=1 and side~=2 then return false end
+        return exactItemPending(side==1 and 3764 or 3761,side==1 and 380640 or 380578,11018,20,true)
+    end
     if phase=="gelkis-shard" then
         return side~=0 and side==path.questSurveySide and exactItemPending(96010,471807,255657,1)
     end
@@ -2537,10 +2541,14 @@ local surveyBucketBlob=[[
 11481482dbsbf0a
 11481482dc4z40d
 11481482dxwot0102030405060708090a0b0c0d0e0f
-11491492c8wx501
-11491492ctmpj03
-11491492d226q02
-11491492di7lo010203
+11491492c8wx50108
+11491492ctmpj030a
+11491492d0nix060c
+11491492d105i050d
+11491492d226q0209
+11491492d7ock040e
+11491492dhicy070b
+11491492di7lo0102030405060708090a0b0c0d0e
 114c14c2jdh6j05
 114c14c2jej3k02
 114c14c2jjsqb0c
@@ -3696,8 +3704,12 @@ local surveyBucketBlob=[[
 21481482dxwot0102030405060708090a0b0c0d0e0f
 21491492c8wx501
 21491492ctmpj03
+21491492d0nix0609
+21491492d105i050a
 21491492d226q02
-21491492di7lo010203
+21491492d7ock040b
+21491492dhicy0708
+21491492di7lo0102030405060708090a0b
 214c14c2jdh6j05
 214c14c2jej3k02
 214c14c2jjsqb0c
@@ -3857,9 +3869,15 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
         local halloran=not pinTarget and halloranReadyPin(r,from,leg)
         local sunchaser=not pinTarget and sunchaserReadyPin(r,from,leg)
         local readyPin=selendra or halloran or sunchaser
+        local soil
+        if leg.soil and not pinTarget and not objectiveAlternative and from.map==1449 and to.map==1449
+            and call(exactItemPending,leg.soil,leg.soil==3764 and 380640 or 380578,11018,20,true)==true then
+            local ox,oy=call(C_QuestLog.GetNextWaypointForMap,leg.soil,to.map)
+            soil=finite(ox) and finite(oy) and abs(ox-to.x)<1e-7 and abs(oy-to.y)<1e-7
+        end
         local gelkis=not pinTarget and not objectiveAlternative and I==6939 and J==9207 and gelkisShardPin(r,from,to,leg)
         local bandana=not pinTarget and not objectiveAlternative and from.map==1429 and willemBandanaPin(r,from,to,leg)
-        if (not leg.pinOnly or pinTarget or readyPin or gelkis or bandana) and (not leg.questOnly or not pinTarget)
+        if (not leg.soil or soil) and (not leg.pinOnly or pinTarget or readyPin or gelkis or bandana) and (not leg.questOnly or not pinTarget)
             and (not objectiveAlternative or not (leg.returnQuest or readyPin)) then
         local a,b=leg[1],leg[2]
         if not(a and b and leg[4]) then return end
@@ -3959,8 +3977,8 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
                 for k=#tail,1,-1 do if not push(tail[k][1],tail[k][2]) then return end end
             end
             if not push(X,Y,to) or #p<2 then return end
-            return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,questSurveyPhase=bandana and "northshire-bandana" or gelkis and "gelkis-shard" or nil,
-                questSurveySide=gelkis and r.side or nil}
+            return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,questSurveyPhase=bandana and "northshire-bandana" or gelkis and "gelkis-shard" or soil and "ungoro-soil" or nil,
+                questSurveySide=(gelkis or soil) and r.side or nil}
         end
         end
     end

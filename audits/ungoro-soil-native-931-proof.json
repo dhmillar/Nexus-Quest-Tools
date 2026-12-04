@@ -1,0 +1,1209 @@
+{
+  "pass": [
+    {
+      "i": 1,
+      "quest": 1,
+      "edges": 371,
+      "minHeadroom": "open",
+      "maxGrade": 33,
+      "maxStep": 1.22247314453125,
+      "endCaps": [
+        {
+          "anchor": [
+            -6752.9,
+            -926.5
+          ],
+          "ctr": [
+            -6753.125,
+            -926.0416666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8636,11433"
+          ]
+        },
+        {
+          "anchor": [
+            -6705.3,
+            -1098
+          ],
+          "ctr": [
+            -6705.208333333332,
+            -1098.9583333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8719,11410",
+            "8718,11410"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 2,
+      "quest": 2,
+      "edges": 347,
+      "minHeadroom": "open",
+      "maxGrade": 33,
+      "maxStep": 1.22247314453125,
+      "endCaps": [
+        {
+          "anchor": [
+            -6752.9,
+            -926.5
+          ],
+          "ctr": [
+            -6753.125,
+            -926.0416666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8636,11433"
+          ]
+        },
+        {
+          "anchor": [
+            -6516.5,
+            -1048.9
+          ],
+          "ctr": [
+            -6515.625,
+            -1048.9583333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8695,11319",
+            "8695,11320"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 3,
+      "quest": 3,
+      "edges": 415,
+      "minHeadroom": "open",
+      "maxGrade": 33,
+      "maxStep": 1.222869873046875,
+      "endCaps": [
+        {
+          "anchor": [
+            -6752.9,
+            -926.5
+          ],
+          "ctr": [
+            -6753.125,
+            -926.0416666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8636,11433"
+          ]
+        },
+        {
+          "anchor": [
+            -6504.9,
+            -1190.8
+          ],
+          "ctr": [
+            -6505.208333333332,
+            -1190.625
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8763,11314"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 4,
+      "quest": 4,
+      "edges": 367,
+      "minHeadroom": "open",
+      "maxGrade": 35,
+      "maxStep": 1.22247314453125,
+      "endCaps": [
+        {
+          "anchor": [
+            -6752.9,
+            -926.5
+          ],
+          "ctr": [
+            -6753.125,
+            -926.0416666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8636,11433"
+          ]
+        },
+        {
+          "anchor": [
+            -6454.1,
+            -1089.9
+          ],
+          "ctr": [
+            -6453.125,
+            -1090.625
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8715,11289",
+            "8715,11290",
+            "8714,11289"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 5,
+      "quest": 5,
+      "edges": 368,
+      "minHeadroom": "open",
+      "maxGrade": 35,
+      "maxStep": 1.22247314453125,
+      "endCaps": [
+        {
+          "anchor": [
+            -6752.9,
+            -926.5
+          ],
+          "ctr": [
+            -6753.125,
+            -926.0416666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8636,11433"
+          ]
+        },
+        {
+          "anchor": [
+            -6414.3,
+            -1092.2
+          ],
+          "ctr": [
+            -6413.541666666668,
+            -1092.7083333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8716,11270",
+            "8716,11271"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 6,
+      "quest": 6,
+      "edges": 387,
+      "minHeadroom": "open",
+      "maxGrade": 35,
+      "maxStep": 1.22247314453125,
+      "endCaps": [
+        {
+          "anchor": [
+            -6752.9,
+            -926.5
+          ],
+          "ctr": [
+            -6753.125,
+            -926.0416666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8636,11433"
+          ]
+        },
+        {
+          "anchor": [
+            -6408.4,
+            -1133.1
+          ],
+          "ctr": [
+            -6409.375,
+            -1132.2916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8735,11268",
+            "8735,11267",
+            "8736,11268"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 7,
+      "quest": 7,
+      "edges": 417,
+      "minHeadroom": "open",
+      "maxGrade": 35,
+      "maxStep": 1.269317626953125,
+      "endCaps": [
+        {
+          "anchor": [
+            -6752.9,
+            -926.5
+          ],
+          "ctr": [
+            -6753.125,
+            -926.0416666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8636,11433"
+          ]
+        },
+        {
+          "anchor": [
+            -6392.1,
+            -1195.1
+          ],
+          "ctr": [
+            -6392.708333333332,
+            -1194.7916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8765,11260"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 8,
+      "quest": 8,
+      "edges": 91,
+      "minHeadroom": "open",
+      "maxGrade": 14,
+      "maxStep": 0.1866455078125,
+      "endCaps": [
+        {
+          "anchor": [
+            -6705.3,
+            -1098
+          ],
+          "ctr": [
+            -6705.208333333332,
+            -1098.9583333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8719,11410",
+            "8718,11410"
+          ]
+        },
+        {
+          "anchor": [
+            -6516.5,
+            -1048.9
+          ],
+          "ctr": [
+            -6515.625,
+            -1048.9583333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8695,11319",
+            "8695,11320"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 9,
+      "quest": 9,
+      "edges": 96,
+      "minHeadroom": "open",
+      "maxGrade": 22,
+      "maxStep": 0.77032470703125,
+      "endCaps": [
+        {
+          "anchor": [
+            -6705.3,
+            -1098
+          ],
+          "ctr": [
+            -6705.208333333332,
+            -1098.9583333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8719,11410",
+            "8718,11410"
+          ]
+        },
+        {
+          "anchor": [
+            -6504.9,
+            -1190.8
+          ],
+          "ctr": [
+            -6505.208333333332,
+            -1190.625
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8763,11314"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 10,
+      "quest": 10,
+      "edges": 121,
+      "minHeadroom": "open",
+      "maxGrade": 22,
+      "maxStep": 0.8447265625,
+      "endCaps": [
+        {
+          "anchor": [
+            -6705.3,
+            -1098
+          ],
+          "ctr": [
+            -6705.208333333332,
+            -1098.9583333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8719,11410",
+            "8718,11410"
+          ]
+        },
+        {
+          "anchor": [
+            -6454.1,
+            -1089.9
+          ],
+          "ctr": [
+            -6453.125,
+            -1090.625
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8715,11289",
+            "8715,11290",
+            "8714,11289"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 11,
+      "quest": 11,
+      "edges": 140,
+      "minHeadroom": "open",
+      "maxGrade": 28,
+      "maxStep": 0.78338623046875,
+      "endCaps": [
+        {
+          "anchor": [
+            -6705.3,
+            -1098
+          ],
+          "ctr": [
+            -6705.208333333332,
+            -1098.9583333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8719,11410",
+            "8718,11410"
+          ]
+        },
+        {
+          "anchor": [
+            -6414.3,
+            -1092.2
+          ],
+          "ctr": [
+            -6413.541666666668,
+            -1092.7083333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8716,11270",
+            "8716,11271"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 12,
+      "quest": 12,
+      "edges": 142,
+      "minHeadroom": "open",
+      "maxGrade": 31,
+      "maxStep": 0.81842041015625,
+      "endCaps": [
+        {
+          "anchor": [
+            -6705.3,
+            -1098
+          ],
+          "ctr": [
+            -6705.208333333332,
+            -1098.9583333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8719,11410",
+            "8718,11410"
+          ]
+        },
+        {
+          "anchor": [
+            -6408.4,
+            -1133.1
+          ],
+          "ctr": [
+            -6409.375,
+            -1132.2916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8735,11268",
+            "8735,11267",
+            "8736,11268"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 13,
+      "quest": 13,
+      "edges": 150,
+      "minHeadroom": "open",
+      "maxGrade": 33,
+      "maxStep": 0.95281982421875,
+      "endCaps": [
+        {
+          "anchor": [
+            -6705.3,
+            -1098
+          ],
+          "ctr": [
+            -6705.208333333332,
+            -1098.9583333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8719,11410",
+            "8718,11410"
+          ]
+        },
+        {
+          "anchor": [
+            -6392.1,
+            -1195.1
+          ],
+          "ctr": [
+            -6392.708333333332,
+            -1194.7916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8765,11260"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 14,
+      "quest": 14,
+      "edges": 68,
+      "minHeadroom": "open",
+      "maxGrade": 30,
+      "maxStep": 0.63909912109375,
+      "endCaps": [
+        {
+          "anchor": [
+            -6516.5,
+            -1048.9
+          ],
+          "ctr": [
+            -6515.625,
+            -1048.9583333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8695,11319",
+            "8695,11320"
+          ]
+        },
+        {
+          "anchor": [
+            -6504.9,
+            -1190.8
+          ],
+          "ctr": [
+            -6505.208333333332,
+            -1190.625
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8763,11314"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 15,
+      "quest": 15,
+      "edges": 41,
+      "minHeadroom": "open",
+      "maxGrade": 33,
+      "maxStep": 0.836334228515625,
+      "endCaps": [
+        {
+          "anchor": [
+            -6516.5,
+            -1048.9
+          ],
+          "ctr": [
+            -6515.625,
+            -1048.9583333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8695,11319",
+            "8695,11320"
+          ]
+        },
+        {
+          "anchor": [
+            -6454.1,
+            -1089.9
+          ],
+          "ctr": [
+            -6453.125,
+            -1090.625
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8715,11289",
+            "8715,11290",
+            "8714,11289"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 16,
+      "quest": 16,
+      "edges": 60,
+      "minHeadroom": "open",
+      "maxGrade": 33,
+      "maxStep": 1.003814697265625,
+      "endCaps": [
+        {
+          "anchor": [
+            -6516.5,
+            -1048.9
+          ],
+          "ctr": [
+            -6515.625,
+            -1048.9583333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8695,11319",
+            "8695,11320"
+          ]
+        },
+        {
+          "anchor": [
+            -6414.3,
+            -1092.2
+          ],
+          "ctr": [
+            -6413.541666666668,
+            -1092.7083333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8716,11270",
+            "8716,11271"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 17,
+      "quest": 17,
+      "edges": 62,
+      "minHeadroom": "open",
+      "maxGrade": 33,
+      "maxStep": 0.722930908203125,
+      "endCaps": [
+        {
+          "anchor": [
+            -6516.5,
+            -1048.9
+          ],
+          "ctr": [
+            -6515.625,
+            -1048.9583333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8695,11319",
+            "8695,11320"
+          ]
+        },
+        {
+          "anchor": [
+            -6408.4,
+            -1133.1
+          ],
+          "ctr": [
+            -6409.375,
+            -1132.2916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8735,11268",
+            "8735,11267",
+            "8736,11268"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 18,
+      "quest": 18,
+      "edges": 79,
+      "minHeadroom": "open",
+      "maxGrade": 35,
+      "maxStep": 0.8966064453125,
+      "endCaps": [
+        {
+          "anchor": [
+            -6516.5,
+            -1048.9
+          ],
+          "ctr": [
+            -6515.625,
+            -1048.9583333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8695,11319",
+            "8695,11320"
+          ]
+        },
+        {
+          "anchor": [
+            -6392.1,
+            -1195.1
+          ],
+          "ctr": [
+            -6392.708333333332,
+            -1194.7916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8765,11260"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 19,
+      "quest": 19,
+      "edges": 48,
+      "minHeadroom": "open",
+      "maxGrade": 18,
+      "maxStep": 0.675628662109375,
+      "endCaps": [
+        {
+          "anchor": [
+            -6504.9,
+            -1190.8
+          ],
+          "ctr": [
+            -6505.208333333332,
+            -1190.625
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8763,11314"
+          ]
+        },
+        {
+          "anchor": [
+            -6454.1,
+            -1089.9
+          ],
+          "ctr": [
+            -6453.125,
+            -1090.625
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8715,11289",
+            "8715,11290",
+            "8714,11289"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 20,
+      "quest": 20,
+      "edges": 48,
+      "minHeadroom": "open",
+      "maxGrade": 25,
+      "maxStep": 0.962371826171875,
+      "endCaps": [
+        {
+          "anchor": [
+            -6504.9,
+            -1190.8
+          ],
+          "ctr": [
+            -6505.208333333332,
+            -1190.625
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8763,11314"
+          ]
+        },
+        {
+          "anchor": [
+            -6414.3,
+            -1092.2
+          ],
+          "ctr": [
+            -6413.541666666668,
+            -1092.7083333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8716,11270",
+            "8716,11271"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 21,
+      "quest": 21,
+      "edges": 50,
+      "minHeadroom": "open",
+      "maxGrade": 31,
+      "maxStep": 0.994781494140625,
+      "endCaps": [
+        {
+          "anchor": [
+            -6504.9,
+            -1190.8
+          ],
+          "ctr": [
+            -6505.208333333332,
+            -1190.625
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8763,11314"
+          ]
+        },
+        {
+          "anchor": [
+            -6408.4,
+            -1133.1
+          ],
+          "ctr": [
+            -6409.375,
+            -1132.2916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8735,11268",
+            "8735,11267",
+            "8736,11268"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 22,
+      "quest": 22,
+      "edges": 54,
+      "minHeadroom": "open",
+      "maxGrade": 33,
+      "maxStep": 0.916900634765625,
+      "endCaps": [
+        {
+          "anchor": [
+            -6504.9,
+            -1190.8
+          ],
+          "ctr": [
+            -6505.208333333332,
+            -1190.625
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8763,11314"
+          ]
+        },
+        {
+          "anchor": [
+            -6392.1,
+            -1195.1
+          ],
+          "ctr": [
+            -6392.708333333332,
+            -1194.7916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8765,11260"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 23,
+      "quest": 23,
+      "edges": 19,
+      "minHeadroom": "open",
+      "maxGrade": 28,
+      "maxStep": 0.78338623046875,
+      "endCaps": [
+        {
+          "anchor": [
+            -6454.1,
+            -1089.9
+          ],
+          "ctr": [
+            -6453.125,
+            -1090.625
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8715,11289",
+            "8715,11290",
+            "8714,11289"
+          ]
+        },
+        {
+          "anchor": [
+            -6414.3,
+            -1092.2
+          ],
+          "ctr": [
+            -6413.541666666668,
+            -1092.7083333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8716,11270",
+            "8716,11271"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 24,
+      "quest": 24,
+      "edges": 21,
+      "minHeadroom": "open",
+      "maxGrade": 21,
+      "maxStep": 1.10223388671875,
+      "endCaps": [
+        {
+          "anchor": [
+            -6454.1,
+            -1089.9
+          ],
+          "ctr": [
+            -6453.125,
+            -1090.625
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8715,11289",
+            "8715,11290",
+            "8714,11289"
+          ]
+        },
+        {
+          "anchor": [
+            -6408.4,
+            -1133.1
+          ],
+          "ctr": [
+            -6409.375,
+            -1132.2916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8735,11268",
+            "8735,11267",
+            "8736,11268"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 25,
+      "quest": 25,
+      "edges": 50,
+      "minHeadroom": "open",
+      "maxGrade": 35,
+      "maxStep": 1.05499267578125,
+      "endCaps": [
+        {
+          "anchor": [
+            -6454.1,
+            -1089.9
+          ],
+          "ctr": [
+            -6453.125,
+            -1090.625
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8715,11289",
+            "8715,11290",
+            "8714,11289"
+          ]
+        },
+        {
+          "anchor": [
+            -6392.1,
+            -1195.1
+          ],
+          "ctr": [
+            -6392.708333333332,
+            -1194.7916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8765,11260"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 26,
+      "quest": 26,
+      "edges": 19,
+      "minHeadroom": "open",
+      "maxGrade": 7,
+      "maxStep": 0.15411376953125,
+      "endCaps": [
+        {
+          "anchor": [
+            -6414.3,
+            -1092.2
+          ],
+          "ctr": [
+            -6413.541666666668,
+            -1092.7083333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8716,11270",
+            "8716,11271"
+          ]
+        },
+        {
+          "anchor": [
+            -6408.4,
+            -1133.1
+          ],
+          "ctr": [
+            -6409.375,
+            -1132.2916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8735,11268",
+            "8735,11267",
+            "8736,11268"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 27,
+      "quest": 27,
+      "edges": 49,
+      "minHeadroom": "open",
+      "maxGrade": 20,
+      "maxStep": 0.677825927734375,
+      "endCaps": [
+        {
+          "anchor": [
+            -6414.3,
+            -1092.2
+          ],
+          "ctr": [
+            -6413.541666666668,
+            -1092.7083333333321
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8716,11270",
+            "8716,11271"
+          ]
+        },
+        {
+          "anchor": [
+            -6392.1,
+            -1195.1
+          ],
+          "ctr": [
+            -6392.708333333332,
+            -1194.7916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8765,11260"
+          ]
+        }
+      ],
+      "count": 110
+    },
+    {
+      "i": 28,
+      "quest": 28,
+      "edges": 30,
+      "minHeadroom": "open",
+      "maxGrade": 27,
+      "maxStep": 0.75372314453125,
+      "endCaps": [
+        {
+          "anchor": [
+            -6408.4,
+            -1133.1
+          ],
+          "ctr": [
+            -6409.375,
+            -1132.2916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8735,11268",
+            "8735,11267",
+            "8736,11268"
+          ]
+        },
+        {
+          "anchor": [
+            -6392.1,
+            -1195.1
+          ],
+          "ctr": [
+            -6392.708333333332,
+            -1194.7916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8765,11260"
+          ]
+        }
+      ],
+      "count": 110
+    }
+  ],
+  "held": [],
+  "nativeEndpoints": 8,
+  "candidatePairs": 28,
+  "digests": {
+    "1/33_44": "4086bc1f4dca35fe7669c220a8c7328096abea7e142058992ddc30d1534f31d9",
+    "1/34_44": "991976591ed98b96bdc004eb7deda2e5e7233e0a78ec86cd879048583d648038",
+    "1/34_43": "f50717d4034fbaf51bb50d8fe5f12c7d2414e4d3f24d524f719dcbebb3d4acb0"
+  }
+}

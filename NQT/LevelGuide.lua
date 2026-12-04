@@ -971,20 +971,24 @@ end
 -- Proven local work can cross the quest's original catalog boundary.
 -- Keep this evidence-scoped: #633's Wetlands entry has an independently
 -- verified live object-echo target on the Arathi side of the bridge.
-local heldCrossChart={ [633]={1437,1417}, [3761]={1456,1449} }
+local heldCrossChart={ [633]={1437,1417}, [3761]={1456,1449}, [3764]={1457,1449} }
 local function exactLocalHeldObjective(quest,map)
     local pair=heldCrossChart[quest]
     if not pair or map~=pair[2] or safe(IsInInstance)~=false or safe(IsIndoors)==true then return end
-    if quest==3761 then
-        -- The quest remains assigned to Thunder Bluff for the hand-in.
-        -- Expose local collecting only for the exact unfinished soil
-        -- objective and a live native pin on the actual crater chart.
+    if quest==3761 or quest==3764 then
+        -- Preserve the faction's capital for turn-in, but recognize the
+        -- held collection in the crater only with a usable live point.
+        local side=safe(UnitFactionGroup,"player")
+        if (quest==3761 and side~="Horde") or (quest==3764 and side~="Alliance") then return end
+        local objectiveID=quest==3761 and 380578 or 380640
         local objectives=safe(Q and Q.GetQuestObjectives,quest)
         if type(objectives)~="table" then return end
         local match
         for _,o in ipairs(objectives) do
             if field(o,"type")=="item" and field(o,"itemID")==11018 then
                 if match then return end
+                local id=field(o,"objectiveID")
+                if id~=nil and id~=objectiveID then return end
                 match=o
             end
         end
@@ -3753,6 +3757,13 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [3761]="Collect 20 Un'Goro Soil samples from soil piles or wildlife in the crater. Bring them to Ghede on Thunder Bluff's Elder Rise.", -- native 71139 quest 3761
+    [3764]="Collect 20 Un'Goro Soil samples in the crater. Bring them to Jenal at the Cenarion Enclave in Darnassus.", -- native 71139 quest 3764
+    [4141]="Collect 15 Bloodpetal Sprouts in Un'Goro Crater and bring them to Muigin at Marshal's Refuge.", -- native 71139 quest 4141
+    [4145]="Defeat 5 Bloodpetal Lashers, 5 Bloodpetal Threshers, 5 Bloodpetal Flayers and 5 Bloodpetal Trappers. Return to Larion at Marshal's Refuge.", -- native 71139 quest 4145
+    [4147]="Visit Marvon Rivetseeker's workshop in Ratchet to ask for help with Larion's Bloodpetal problem.", -- native 71139 quest 4147
+    [617]="Gather 10 Bundles of Akiris Reed from naga along the beach north of Booty Bay. Return to Privateer Bloads in Booty Bay.", -- native 71139 quest 617
+    [623]="Deliver the shipment of Akiris Reed to Privateer Groy in Theramore, Dustwallow Marsh.", -- native 71139 quest 623
     [97328]="Search the Ruins of Zul'Kunda for 8 Stolen Shipments. Return the recovered cargo to Booty Bay.", -- native Forever 71139 quest 97328
     [97329]="Recover a Primitive Key from the trolls in the Ruins of Zul'Kunda, then bring it to Zimmix Sputterspark.", -- native Forever 71139 quest 97329
     [97331]="Escort Zimmix Sputterspark out of the Ruins of Zul'Kunda. Report the rescue to Wharfmaster Lozgil in Booty Bay.", -- native Forever 71139 quest 97331
