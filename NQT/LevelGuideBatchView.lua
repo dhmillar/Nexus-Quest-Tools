@@ -339,7 +339,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
             and type(worldWidth)=="number" and worldWidth>0 and worldWidth<1000000
             and type(worldHeight)=="number" and worldHeight>0 and worldHeight<1000000 then
             local yards=math.sqrt(((x-originX)*worldWidth)^2+((y-originY)*worldHeight)^2)
-            return {questID=q.id,map=chart,verified=true,yards=yards}
+            return {questID=q.id,map=chart,verified=true,yards=yards,x=x,y=y}
         end
     end
     for _,place in ipairs(places) do
@@ -441,6 +441,10 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                 local unknownXP,deferredDungeonXP,deferredOutdoorXP=0,0,0
                 for _,q in ipairs(rows) do
                     byStatus[q.action]=byStatus[q.action]+1
+                    local nearby=signals[q.id] and signals[q.id].proximity
+                    if nearby and nearby.verified and q.action=="turn_in" then
+                        q.verifiedNearby=nearby
+                    end
                     if q.action~="turn_in" then
                         local kind=mix[q.kindOfWork]~=nil and q.kindOfWork or "other"
                         mix[kind]=mix[kind]+1
@@ -473,7 +477,7 @@ end
 -- Compare only actionable outdoor batches. Relative scales keep a large XP
 -- number from drowning out the number of things the player can actually do.
 -- Estimated rewards are useful, but never shown as verified or as XP/hour.
-function AT.RankJourneyLevelingZones(areas,level)
+function AT.RankJourneyLevelingZones(areas,level,preferNearby)
     if not id(level) or level>=60 then return {} end
     local candidates,mostXP,mostWork,mostSteps={},1,1,1
     for _,a in ipairs(areas or {}) do
@@ -489,6 +493,9 @@ function AT.RankJourneyLevelingZones(areas,level)
     end
     for _,v in ipairs(candidates) do
         v.rank=.50*v.xp/mostXP+.23*v.n/mostSteps+.17*v.work/mostWork+.10*v.fit
+        -- Prefer nearby work when the rewards are close, without treating
+        -- coarse location evidence as actual travel time.
+        if preferNearby and v.area.here then v.rank=v.rank+.12 end
     end
     table.sort(candidates,function(a,b)
         if a.rank~=b.rank then return a.rank>b.rank end
@@ -511,7 +518,7 @@ local function rankedMap(area,item,snapshot)
     if id(map) then return map,source.quest,phase end
 end
 local function availabilityHint(areas,selected,capped)
-    if capped then return "Level cap reached. Use Journey for held quests or browse Zones and Dungeons." end
+    if capped then return "Level cap reached. Return to the guide for held quests, or open Dungeons." end
     local full,unknown
     for _,a in ipairs(selected and {selected} or areas) do
         if #a.rows>0 then
@@ -559,6 +566,9 @@ local acceptedObjectiveTransitions={
     [2937]={from=1411,actor="Master Gadrin",entity=3188,to=1425,faction="Horde",item=9324,label="Shadra's Venom"},
     [91548]={from=1454,actor="Zevrost",entity=3326,to=1419,faction="Horde",class="WARLOCK",item=246780,label="Heart of Vek'zol"},
 }
+local dynamicAcceptedHandoffs={
+    [1469]={from=1425,actor="Rhapsody Shindigger",entity=5634,to=1453,recipient="Brohann Caskbelly",faction="Alliance"},
+}
 local function transitionMatchesCharacter(spec)
     if read(UnitFactionGroup,"player")~=spec.faction then return false end
     if not spec.class then return true end
@@ -575,6 +585,7 @@ local function transitionMatchesOffer(spec,q)
 end
 function AT.CreateLevelGuideBatchView(w,canvas,theme)
     if not model() then return end
+    local dynamic=w.dynamicLevelGuide==true
     local frame=CreateFrame("Frame",nil,canvas)
     frame:SetPoint("TOPLEFT",canvas,"TOPLEFT",OUTER_LEFT,-JOURNEY_TOP)
     frame:SetPoint("BOTTOMRIGHT",canvas,"BOTTOMRIGHT",-OUTER_RIGHT,JOURNEY_BOTTOM)
@@ -586,7 +597,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     hero:SetPoint("TOPLEFT",8,-5)
     local accent=theme.fill(frame,"ARTWORK",{.82,.60,.29,1})
     accent:SetPoint("TOPLEFT",8,-5);accent:SetSize(2,130)
-    local title=theme.label(frame,"GameFontNormalHuge","Leveling journey",{1,.79,.48,1})
+    local title=theme.label(frame,"GameFontNormalHuge",dynamic and "Level Guide" or "Leveling journey",{1,.79,.48,1})
     title:SetPoint("TOPLEFT",65,-10)
     local overview=theme.label(frame,"GameFontHighlightSmall","",{.90,.80,.65,1})
     overview:SetPoint("TOPLEFT",66,-41)
@@ -598,7 +609,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     progressBack:SetPoint("TOPLEFT",66,-128);progressBack:SetHeight(3)
     local progressFill=theme.fill(frame,"ARTWORK",{.47,.77,.48,1})
     progressFill:SetPoint("TOPLEFT",progressBack,"TOPLEFT");progressFill:SetHeight(3)
-    local planTitle=theme.label(frame,"GameFontNormal","Journey steps",{1,.79,.48,1})
+    local planTitle=theme.label(frame,"GameFontNormal",dynamic and "Quest steps here" or "Journey steps",{1,.79,.48,1})
     planTitle:SetPoint("TOPLEFT",14,-173)
     local chartTitle=theme.label(frame,"GameFontNormal","Step map",{1,.79,.48,1})
     frame.chart=theme.journeyChart and theme.journeyChart(frame)
@@ -671,7 +682,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             owner,current,offset,notice,acceptedLocal,inspected,openedOffer,closedBagOffer=key,nil,1,nil,nil,nil,nil,nil
             local c,all=records()
             local saved=all and all[key]
-            if c and saved then current=read(m.Restore,key,saved); if not current then notice="Saved plan could not be verified." end end
+            if not dynamic and c and saved then current=read(m.Restore,key,saved); if not current then notice="Saved plan could not be verified." end end
             local preference,strategy=dungeonPreference(key),strategyPreference(key)
             if current then
                 dungeon=current.record.dungeons==true
@@ -826,6 +837,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end -- exact one-time continuation, never persisted
         if not accepted then
             if acceptedLocal and acceptedLocal.id==qid then acceptedLocal=nil end
+        elseif dynamic and (dynamicAcceptedHandoffs[qid] or acceptedObjectiveTransitions[qid]) and w:IsShown() and frame:IsShown()
+            and (not frame.areaPicker or not frame.areaPicker:IsShown()) and frame.nextQuest==qid
+            and frame.nextStatus=="pick_up" and characterKey()==owner then
+            local objectiveSpec=acceptedObjectiveTransitions[qid]
+            local spec=objectiveSpec or dynamicAcceptedHandoffs[qid]
+            local map,place=location(w.result)
+            if map==spec.from and read(liveMap)==map and directLocalOffer(frame.nextRecord,place)=="npc"
+                and transitionMatchesCharacter(spec) and transitionMatchesOffer(spec,frame.nextRecord) then
+                acceptedLocal={id=qid,map=map,owner=owner,character=AT.char,
+                    objectiveMap=objectiveSpec and objectiveSpec.to or nil}
+            end
         elseif w:IsShown() and frame:IsShown() and frame.localOfferPreview
             and (not frame.areaPicker or not frame.areaPicker:IsShown()) and frame.nextQuest==qid and current and current.active and characterKey()==owner then
             acceptedLocal={id=qid,map=frame.localOfferPreview,batch=current.record.batch}
@@ -834,6 +856,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and transitionMatchesOffer(spec,frame.nextRecord)
                 and transitionMatchesCharacter(spec) then
                 acceptedLocal.objectiveMap=spec.to
+            end
+        elseif dynamic and pending and pending.objectiveMap and read(liveMap)==pending.map
+            and characterKey()==pending.owner and AT.char==pending.character then
+            local spec=acceptedObjectiveTransitions[qid]
+            if spec and spec.from==pending.map and spec.to==pending.objectiveMap and transitionMatchesCharacter(spec) then
+                acceptedLocal={id=qid,map=pending.map,owner=pending.owner,character=AT.char,objectiveMap=spec.to}
             end
         elseif pending and current and current.active and read(liveMap)==pending.map
             and characterKey()==pending.owner and AT.char==pending.character and current.record==pending.record
@@ -901,7 +929,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function scopedAcceptance(map,by,snap)
         local a=acceptedLocal
-        if not a or not current then return end
+        if not a then return end
+        if dynamic then
+            local spec=dynamicAcceptedHandoffs[a.id] or acceptedObjectiveTransitions[a.id]
+            if not spec or a.owner~=characterKey() or a.character~=AT.char or not transitionMatchesCharacter(spec) then
+                acceptedLocal=nil;return
+            end
+            if map==a.map or map==a.turnInMap or map==a.objectiveMap then return a,by[a.id] end
+            return
+        end
+        if not current then return end
         -- A verified ready departure can survive an intermediate chart
         -- without making that chart a new objective or accepting new proof.
         if current.record.batch~=a.batch or id(map) and map~=a.map and not a.turnInMap and not a.objectiveMap then
@@ -968,7 +1005,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local row=id(index) and read(Q and Q.GetInfo,index)
             if type(row)~="table" or not id(row.questID) or row.questID~=qid then return end
         end
-        local target,actor,x,y=read(AT.GetLevelGuideReadyHandoff,q,map,w.result,outdoorDungeon and dungeon)
+        local target,actor,x,y=read(AT.GetLevelGuideReadyHandoff,q,map,w.result,outdoorDungeon and dungeon,dynamic and not outdoorDungeon)
         local info=id(target) and read(C_Map and C_Map.GetMapInfo,target)
         local area=type(info)=="table" and safeTitle(info.name)
         actor=safeTitle(actor)
@@ -984,6 +1021,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local a,source=scopedAcceptance(map,by,snap)
         if not a or map~=a.map and map~=a.turnInMap and map~=a.objectiveMap then return end
         local transfer=verifiedHandoff(a.id,source,map)
+        local spec=dynamic and dynamicAcceptedHandoffs[a.id]
+        if spec and not (transfer and transfer.map==spec.to and transfer.actor==spec.recipient) then return end
         if transfer and (map==a.map or map==a.objectiveMap or transfer.map==a.turnInMap) then
             -- The user already accepted this exact branch; this is not an
             -- automatic choice between unrelated ready quests. Map is passive.
@@ -1159,6 +1198,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local opened,why=read(AT.ViewLevelGuideJourneyStep,q,status,expectedMap,true)
         if opened==true then
+            if dynamic and status=="pick_up" then
+                openedOffer=nil
+                local spec=acceptedObjectiveTransitions[q.id]
+                local here,place=location(w.result)
+                local key=characterKey()
+                if spec and key and key==owner and spec.from==here and directLocalOffer(q,place)=="npc"
+                    and transitionMatchesOffer(spec,q) and transitionMatchesCharacter(spec) then
+                    openedOffer={id=q.id,map=here,owner=key,character=AT.char,objectiveMap=spec.to}
+                end
+            end
             notice=nil
             if wasNotice then frame:Update() end
             return true
@@ -1325,6 +1374,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         else notice="The plan could not be changed." end
         frame:Update()
     end
+    if not dynamic then
     frame.start=theme.button(controls,"Build journey",107,21,0,0,function()
         if frame.start:IsShown() and frame.start.shownBuild then change("build",nil,frame.start.shownBuild) end
     end)
@@ -1334,7 +1384,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame.finish=theme.button(controls,"End journey",82,21,187,0,function()
         if frame.finish:IsShown() then change("end",nil,nil,frame.finish.shownEnd) end
     end)
-    frame.dungeon=theme.button(controls,"Dungeons: off",106,21,274,0,function()
+    end
+    frame.dungeon=theme.button(controls,"Dungeons: off",106,21,dynamic and 207 or 274,0,function()
         local m,key,canSave=resolve()
         if not m then return end
         local nextDungeons=not dungeon
@@ -1355,7 +1406,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local journeyPageSize=PAGE
     frame.prev=theme.button(controls,"Prev",42,21,595,0,function()offset=math.max(1,offset-journeyPageSize);frame:Update()end)
     frame.nextPage=theme.button(controls,"Next",42,21,642,0,function()offset=offset+journeyPageSize;frame:Update()end)
-    frame.strategy=theme.button(controls,"Plan: Balanced",105,21,385,0,function()
+    frame.strategy=theme.button(controls,dynamic and "Pace: Balanced" or "Plan: Balanced",105,21,dynamic and 96 or 385,0,function()
         local m,key,canSave=resolve()
         if not m then return end
         local nextStrategy=w.journeyStrategy=="quick" and "experience" or w.journeyStrategy=="experience" and "balanced" or "quick"
@@ -1616,7 +1667,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         return false
     end
-    frame.bestAreas=theme.button(controls,"Best areas",94,21,495,0,function()
+    frame.bestAreas=theme.button(controls,dynamic and "Best zones" or "Best areas",91,21,dynamic and 0 or 495,0,function()
         -- Reuse the snapshot for ordinary browsing. Refresh once when the
         -- exact live row changes from pickup, objectives or hand-in.
         local moved=w.HasJourneyLocationChanged and w:HasJourneyLocationChanged()
@@ -1629,7 +1680,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return
         end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
-        frame.areaMode=nil;frame.areaPicker:Show();frame:Update()
+        frame.areaMode=dynamic and not dungeon and "topZones" or nil;frame.areaPicker:Show();frame:Update()
     end)
     frame.trackNext=theme.button(frame,"Track next",95,22,0,0,function()
         if not frame.localOfferPreview and not frame.heldHandoff and frame.nextQuest then track(frame.nextQuest,frame.nextStatus,frame.nextRecord) end
@@ -1661,10 +1712,37 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
     end
+    function frame:DynamicDungeonContinuation(map,area)
+        if not (dynamic and dungeon and id(map) and area and read(IsInInstance)==true) then return end
+        local snapshot=w.result
+        for _,p in ipairs(snapshot and snapshot.places or {}) do
+            if p.kind=="dungeon" and p.id==area and p.artMap==map then
+                local best,chart
+                for _,q in ipairs(p.quests or {}) do
+                    local nextQuest,nextChart=read(AT.GetLevelGuideNextDungeonStep,q,snapshot)
+                    if nextQuest and nextQuest.confirmed and nextChart~=map
+                        and read(AT.IsLevelGuideSplitDungeonStepCurrent,nextQuest)==true
+                        and (not best or nextQuest.id<best.id) then best,chart=nextQuest,nextChart end
+                end
+                return best,chart
+            end
+        end
+    end
     frame.mapNext=theme.button(frame,"View map",88,22,0,0,function()
         local q=frame.nextRecord
         local expected=frame.heldHandoff
-        if q and expected then
+        local pending=frame.dynamicDungeonPending
+        if q and pending then
+            local ok=refreshEvidence()
+            local map,area
+            if ok then map,area=location(w.result) end
+            local fresh,chart=frame:DynamicDungeonContinuation(map,area)
+            if pending.owner==characterKey() and map==pending.from and fresh and fresh.id==q.id and chart==pending.chart
+                and read(AT.ViewLevelGuideJourneyStep,fresh,"objectives",chart,true)==true then
+                notice=nil
+            else notice="That dungeon objective is no longer the next step." end
+            frame:Update()
+        elseif q and expected then
             local fresh
             if refreshEvidence() then
                 local map,by,ids,_,outsideHeld,outsidePickup=inputs(current)
@@ -1883,11 +1961,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     areaProgress:SetWordWrap(false)
     areaProgress:Hide()
     local areaNotice
-    local areaBack=theme.button(areaPicker,"Journey",90,21,0,0,function()
+    local areaBack=theme.button(areaPicker,dynamic and "Level Guide" or "Journey",90,21,0,0,function()
         areaNotice=nil;frame:ShowJourney()
         if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
     end)
     areaBack:ClearAllPoints();areaBack:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-12)
+    if dynamic then
+        frame.areaScope=theme.button(areaPicker,"Zones only",92,21,0,0,function()
+            if not dungeon then return end
+            nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
+            frame.areaMode=frame.areaMode=="topZones" and "allAreas" or "topZones"
+            frame:Update()
+        end)
+        frame.areaScope:ClearAllPoints()
+        frame.areaScope:SetPoint("RIGHT",areaBack,"LEFT",-8,0)
+    end
     local mapCensus,mapCache
     local function shownRankedMap(area,item)
         if mapCensus~=w.result then mapCensus,mapCache=w.result,{} end
@@ -2001,6 +2089,60 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     browseArea:ClearAllPoints();browseArea:SetPoint("LEFT",chooseAreas,"RIGHT",6,0)
     -- Retain the finished batch until the player explicitly opens a
     -- verified next area. Do not turn travel, preview or route into a write.
+    local rankedCensus,rankedStrategy,rankedZones,localPayouts,rankedDungeons
+    local function dynamicZones()
+        if rankedCensus~=w.result or rankedStrategy~=w.journeyStrategy or rankedDungeons~=dungeon or not rankedZones then
+            rankedCensus,rankedStrategy,rankedDungeons=w.result,w.journeyStrategy,dungeon
+            local areas=bestAreas(w,false,nil,nil,nil,dungeon)
+            rankedZones=AT.RankJourneyLevelingZones(areas,w.result and w.result.level,true)
+            localPayouts={}
+            for _,area in ipairs(areas) do
+                if area.here then
+                    for _,step in ipairs(area.rows) do
+                        if step.actionable and step.action=="turn_in" and step.xpConfidence=="verified"
+                            and id(step.xp) and step.verifiedNearby then
+                            localPayouts[#localPayouts+1]={step=step,source=area.sources[step.id],place=area}
+                        end
+                    end
+                end
+            end
+        end
+        return rankedZones
+    end
+    function frame:UpdateLiveLevelAdvice()
+        if not dynamic or areaPicker:IsShown() then return end
+        local snapshot=w.result
+        local top=rankedCensus==snapshot and rankedZones and rankedZones[1]
+        local xp,cap=read(UnitXP,"player"),read(UnitXPMax,"player")
+        local map=location(snapshot)
+        local winner,winnerYards
+        if snapshot and id(snapshot.level) and snapshot.level<60 and read(UnitLevel,"player")==snapshot.level
+            and id(cap) and type(xp)=="number" and xp>=0 and xp<cap and xp%1==0 and id(map)
+            and read(IsInInstance)==false and rankedCensus==snapshot then
+            local function xy(v)return type(v)=="number" and v>=0 and v<=1 end
+            local p=#(localPayouts or {})>0 and read(C_Map and C_Map.GetPlayerMapPosition,map,"player")
+            local x,y=read(function() if p then return p:GetXY() end end)
+            local width,height
+            if xy(x) and xy(y) then width,height=read(C_Map and C_Map.GetMapWorldSize,map) end
+            if type(width)=="number" and width>0 and width<1000000 and type(height)=="number" and height>0 and height<1000000 then
+                for _,item in ipairs(localPayouts or {}) do
+                    local step=item.step
+                    local proof=step.verifiedNearby
+                    local yards=math.sqrt(((proof.x-x)*width)^2+((proof.y-y)*height)^2)
+                    if yards<=250 and step.xp>=cap-xp and step.map==map and item.source then
+                        local state=facts(step.id,{q=item.source.quest,place=item.place},snapshot,false)
+                        if state.held==true and state.ready==true and state.turnedIn~=true and state.eligible~=false
+                            and (not winner or yards<winnerYards or yards==winnerYards and step.id<winner.id) then
+                            winner,winnerYards=step,yards
+                        end
+                    end
+                end
+            end
+        end
+        self.levelUpTurnIn=winner
+        buildFeedback:SetText(winner and ("Level up nearby: Turn in %s (%d XP)"):format(winner.name,winner.xp)
+            or top and ("Best zone now: %s  |  %d actionable quests%s"):format(top.name,#top.rows,top.here and "  |  You're here" or "") or "")
+    end
     local nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord,nextAreaOnlyObjectives,nextAreaCandidate
     local function nextArea(map,record,onlyObjectives)
         if nextAreaResult~=w.result or nextAreaStrategy~=w.journeyStrategy
@@ -2009,7 +2151,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             nextAreaCandidate=nil
             local skipped=record and record.skipped
             local function findArea(mode)
-            for _,a in ipairs(bestAreas(w,dungeon,nil,skipped,mode)) do
+            local candidates=bestAreas(w,dungeon,nil,skipped,mode)
+            if dynamic and mode==true then
+                local order={}
+                for i,a in ipairs(dynamicZones()) do order[a.id]=i end
+                local existing={}
+                for i,a in ipairs(candidates) do existing[a.id]=i end
+                table.sort(candidates,function(a,b)
+                    local aRank,bRank=order[a.id] or 6,order[b.id] or 6
+                    return aRank==bRank and existing[a.id]<existing[b.id] or aRank<bRank
+                end)
+            end
+            for _,a in ipairs(candidates) do
                 if a.map~=map then
                     for _,step in ipairs(a.rows) do
                         if (not skipped or not skipped[step.id]) and step.action~="turn_in" and (not onlyObjectives or step.action=="objective") and rankedMap(a,step,w.result)==a.map then
@@ -2073,11 +2226,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
         end
         local top=frame.areaMode=="topZones"
+        if frame.areaScope then
+            frame.areaScope:SetShown(dungeon==true)
+            frame.areaScope.caption:SetText(top and "All areas" or "Zones only")
+        end
         -- Top Zones excludes dungeon activities, not exact one-time
         -- outdoor payments already ready on this player and chart.
         local areas=bestAreas(w,not top and dungeon,heldPreview and areaChoice or nil,
             nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil,top and dungeon)
-        local topZones=top and AT.RankJourneyLevelingZones(areas,w.result and w.result.level)
+        -- Use the just-revalidated rows for the explicit ranking view. The
+        -- passive dashboard cache is intentionally keyed to census identity,
+        -- but a positive native restriction can arrive before the next event.
+        local topZones=top and AT.RankJourneyLevelingZones(areas,w.result and w.result.level,dynamic)
         local selected
         if areaChoice then
             for _,a in ipairs(areas) do if a.id==areaChoice.id and a.kind==areaChoice.kind then selected=a;break end end
@@ -2086,7 +2246,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 lo=areaChoice.lo,hi=areaChoice.hi,rows={},blocked={},heldOnly=heldPreview}
         end
         local canPlan
-        if (nextAreaPreviewRecord or not current) and selected and selected.map==location(w.result) then
+        if not dynamic and (nextAreaPreviewRecord or not current) and selected and selected.map==location(w.result) then
             local map,_,ids=inputs(nil)
             canPlan=arrivalMatch(selected,nextAreaPreviewRecord,map,ids,nextAreaPreviewSteps,areaChoice.pickupQuest)
         end
@@ -2214,7 +2374,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local quantities=snap and snap.counts or {}
         overview:SetText(snap and ("%s: %s | %d turned in | %d skipped | Rows %d-%d of %d"):format(current and "Journey" or "Preview",name or "Current location",quantities.turned_in or 0,quantities.skipped or 0,summaryOffset,math.min(count,summaryOffset+journeyPageSize-1),count)
             or not id(map) and "Current area cannot be verified yet. Browse available areas."
-            or ("%d confirmed local quests. Choose Best areas to compare other zones."):format(#ids))
+            or ("%d confirmed local quests. Compare other zones below."):format(#ids))
         local nextQuest=snap and snap.nextQuest
         frame.nextQuest=nextQuest
         local nextStatus,nextState,nextDetail
@@ -2335,6 +2495,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,localOutdoor,"objectives"
             nextDetail=safeTitle(read(AT.GetLevelGuideActionText,localOutdoor))
         end
+        frame.dynamicDungeonPending=nil
+        if not nextQuest and not readyChoices then
+            local pending,chart=frame:DynamicDungeonContinuation(map,w.result and w.result.currentPlaceID)
+            if pending then
+                frame.dynamicDungeonPending={owner=key,from=map,chart=chart}
+                nextQuest,nextTitle,nextStatus,nextState=pending.id,safeTitle(pending.name),stages.objectives,nil
+                frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,pending,"objectives"
+                nextDetail=safeTitle(read(AT.GetLevelGuideActionText,pending))
+            end
+        end
         frame.nextAreaCandidate=nil
         if not readyChoices and current and snap and snap.active and waitingForCapacity
             and not nextQuest and not newWork and id(map) then
@@ -2382,7 +2552,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or outsidePickup and "New offers found. Check your quest-log space."
             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."
             or snap and (quantities.capacity_unknown or 0)>0 and "Verified offers found. Check your quest-log space before picking them up."
-            or "No local quest action confirmed. Browse recorded starts or compare areas.")
+            or (dynamic and "No verified quest action yet. Open Best zones to compare." or "No local quest action confirmed. Browse recorded starts or compare areas."))
         nextLine:SetWidth(math.max(1,canvas:GetWidth()-250))
         local tone = tones[frame.nextStatus] or neutralTone
         sigil:SetTexture(tone[4])
@@ -2394,6 +2564,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.trackNext:SetShown(showTrack)
         local stepMapAvailable={}
         local function hasStepMap(q,status)
+            if (status=="turn_in" or status=="waiting_for_materials") and q then
+                if stepMapAvailable[q]==nil then
+                    stepMapAvailable[q]=id(read(AT.GetLevelGuideJourneyReadyPreviewMap,q,w.result)) or false
+                end
+                return stepMapAvailable[q]
+            end
             if status~="objectives" or not q or read(AT.IsLevelGuideMixedDungeonQuest,q.id)~=true then return true end
             if stepMapAvailable[q]==nil then
                 stepMapAvailable[q]=id(read(AT.GetLevelGuideRankedStepMap,q,status,nil,w.result))
@@ -2403,7 +2579,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local nextFromBag=frame.nextStatus=="pick_up" and frame.nextRecord and frame.nextRecord.journeyCarriedStartItem
         frame.mapNext:SetShown(not showTrack and frame.nextRecord~=nil and not nextFromBag
             and journeyHasDungeonWork(frame.nextRecord,frame.nextStatus) and hasStepMap(frame.nextRecord,frame.nextStatus))
-        frame.browseCurrent:SetShown(nextQuest==nil and not readyChoices and not frame.nextAreaCandidate and id(map))
+        local atCap=dynamic and w.result and id(w.result.level) and w.result.level>=60
+            and type(w.result.currentPlaceID)=="string" and w.result.currentPlaceID:sub(1,5)=="zone:"
+        frame.browseCurrent:ClearAllPoints()
+        frame.browseCurrent:SetPoint("TOPRIGHT",frame,"TOPRIGHT",atCap and nextQuest and -116 or -14,-48)
+        frame.browseCurrent:SetShown(id(map) and not readyChoices and not frame.nextAreaCandidate and (nextQuest==nil or atCap))
         frame.trackNext.caption:SetText(nextState=="active" and "Focused" or "Track next")
         hint:SetText(not m and "Journey is unavailable." or notice
             or frame.heldHandoff and "Map previews the hand-in without changing your tracking."
@@ -2414,10 +2594,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or nextTitle and nextState=="waypoint" and "Your map pin has priority; the guide will not replace it."
             or nextTitle and nextState=="other" and "Another quest is already tracked; the guide will not replace it."
             or nextTitle and nextState~="available" and nextState~="active" and "No verified available route for the next step."
-            or frame.localHeldPreview and "Rebuild journey to add this quest to your saved plan."
+            or frame.localHeldPreview and not dynamic and "Rebuild journey to add this quest to your saved plan."
             or not canSave and "Preview works now. Saving resumes when character information is available."
             or current and "Tracking is optional. This guide never accepts or turns in quests."
-            or "Preview works without a saved plan. Build journey to keep your steps.")
+            or (dynamic and "Steps update as you play. Tracking is always optional." or "Preview works without a saved plan. Build journey to keep your steps."))
         local listW=layoutJourney(displayCount,quantities.turned_in or 0)
         if frame.chart then
             local displayArea=frame.nextAreaCandidate and frame.nextAreaCandidate.map or map
@@ -2445,6 +2625,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         hint:SetWidth(hintWidth)
         buildFeedback:SetWidth(hintWidth)
         if built and (built.owner~=key or built.map~=map or not current) then built=nil end
+        if dynamic then
+            local top=dynamicZones()[1]
+            frame.recommendedZone=top
+            frame:UpdateLiveLevelAdvice()
+        else
         buildFeedback:SetText(built and ("Journey built: %d %s."):format(built.count,built.count==1 and "step" or "steps") or "")
         frame.start.caption:SetText(current and "Rebuild journey" or "Build journey")
         frame.start.shownBuild=canSave and hasLocal and id(map) and {owner=key,map=map,record=current and current.record} or nil
@@ -2456,9 +2641,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.resume:SetShown(frame.resume.shownResume~=nil)
         frame.finish.shownEnd=canSave and current and {owner=key,record=current.record} or nil
         frame.finish:SetShown(frame.finish.shownEnd~=nil)
+        end
         frame.dungeon:SetShown(m~=nil and key~=nil)
         frame.dungeon.caption:SetText(dungeon and "Dungeons: on" or "Dungeons: off")
-        frame.strategy.caption:SetText(w.journeyStrategy=="quick" and "Plan: Quick" or w.journeyStrategy=="experience" and "Plan: XP" or "Plan: Balanced")
+        if dynamic then frame.bestAreas.caption:SetText(dungeon and "Best areas" or "Best zones") end
+        frame.strategy.caption:SetText((dynamic and "Pace: " or "Plan: ")..(w.journeyStrategy=="quick" and "Quick" or w.journeyStrategy=="experience" and "XP" or "Balanced"))
         frame.prev:SetShown(offset>1 and displayCount>journeyPageSize);frame.nextPage:SetShown(offset+journeyPageSize-1<displayCount)
         for i,row in ipairs(frame.rows) do
             local index=offset+i-1

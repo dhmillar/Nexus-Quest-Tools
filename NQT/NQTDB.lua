@@ -14038,7 +14038,7 @@ do
   -- Existing chart descriptors may share a legacy legs array. Keep each append local.
   local prior=h.legs; h.legs={}
   for i,leg in ipairs(prior) do h.legs[i]=leg end
-  for _,leg in ipairs(rows) do leg.forwardOnly=true; leg.questOnly=true; table.insert(h.legs,leg) end
+  for _,leg in ipairs(rows) do leg.forwardOnly=true; leg.questOnly=true; leg.reverseObjectiveQuest=196; table.insert(h.legs,leg) end
  end
  end
  register()

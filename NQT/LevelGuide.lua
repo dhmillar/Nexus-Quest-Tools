@@ -516,7 +516,7 @@ end
 -- These class-only offers omit a class mask in the raw quest export.
 -- Forever Dungeon Journal's Zul'Farrak records identify the Rogue and Mage routes.
 local recordedClassMask={[80411]=8,[82084]=128}
-local bundledFaction={[2769]="Alliance",[2936]="Horde",[2991]="Alliance",
+local bundledFaction={[2769]="Alliance",[2936]="Horde",[2991]="Alliance",[4264]="Alliance",
     [4081]="Horde",[4082]="Horde",[96770]="Alliance",[96775]="Horde",
     [7802]="Alliance",[7807]="Alliance",[7803]="Alliance",[7808]="Alliance",[7826]="Horde",[7833]="Horde"}
 -- Recorded stock is a local, faction-compatible option, not proof of current
@@ -886,6 +886,13 @@ local function chooseItemStart(q,p,side)
         local witnesses=AT.NQTDB and AT.NQTDB.ItemStarterWitnesses
         local evidence=witnesses and witnesses[q]
         local locale=safe(GetLocale)
+        if q==4264 and side==1 and evidence and evidence[1]==11446 and r[1]==11446
+            and (locale=="enUS" or locale=="enGB") then
+            -- Blizzard's Forever Onyxia attunement guide names the enemy family and
+            -- dungeon, not a particular NPC, floor, route point or drop rate.
+            return {pickup=true,item=11446,sourceKind=1,sourceName="Anvilrage dwarves",
+                sourceArea="Blackrock Depths",areas={}}
+        end
         if evidence and evidence[1]==r[1] and (locale=="enUS" or locale=="enGB") then
             -- The drop and area are known; the precise pickup position is
             -- not. Do not use a dungeon entrance or an outdoor placeholder.
@@ -1178,6 +1185,26 @@ function AT.BuildLevelGuide(playerLevel,size)
     end
     local function pinStarts(list,p,questLines,nativeMap,admissionOnly)
         if type(list)~="table" then return end
+        local strictProof={}
+        if not questLines then
+            for _,v in ipairs(list) do
+                local q=field(v,"questID")
+                if positive(q) and strictChains[q] and field(v,"isQuestStart")==true then
+                    local proof=strictProof[q] or {}
+                    strictProof[q]=proof
+                    local g=chooseGiver(q,p,side)
+                    local x,y=field(v,"x"),field(v,"y")
+                    local actual=field(v,"startMapID")
+                    local actor=field(v,"questGiverName")
+                    if g and g.map==nativeMap and positive(g.entity) and not (g.displayOnly or g.startReference or g.pickup)
+                        and validName(g.name) and validPoint(x,y) and abs(g.x-x)+abs(g.y-y)<=.006
+                        and plain(v.startMapID) and (v.startMapID==nil or actual==nativeMap)
+                        and plain(v.questGiverName) and (v.questGiverName==nil or validName(actor) and key(actor)==key(g.name)) then
+                        proof.verified=true
+                    else proof.conflict=true end
+                end
+            end
+        end
         for _,v in ipairs(list) do
             local q=field(v,"questID")
             local actual=field(v,"startMapID")
@@ -1189,7 +1216,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                 end
                 if not valid and positive(q) then blockedStarts[q]=true end
             end
-            if valid and (not questLines or positive(actual)) and not opposedMapGiver(q,nativeMap,v) then
+            local proof=positive(q) and strictProof[q]
+            -- A strict successor can be mapped only by a matching live POI;
+            -- QuestLine suggestions stay advisory unless an NPC actually offers it.
+            local strictOK=not positive(q) or not strictChains[q] or proof and proof.verified and not proof.conflict
+            if valid and strictOK and (not questLines or positive(actual)) and not opposedMapGiver(q,nativeMap,v) then
                 pin(q,p,live,questLines and "quest_line" or "map_offer")
                 local x,y=field(v,"x"),field(v,"y")
                 local previous=positive(q) and nativeStarts[q]
@@ -1673,10 +1704,28 @@ function AT.BuildLevelGuide(playerLevel,size)
                 -- progress and hand-ins separate from new pickups.
                 -- A documented follow-up can be counted before it unlocks,
                 -- but never displayed as ready or included in today's XP/rank.
-                local locked=not (h or liveOffer or recordedGiver or blockedStarts[q]) and isDone==false
+                -- The native chain describes an outdoor giver and a dungeon
+                -- objective but does not witness a current offer or its point.
+                if q==80411 and p.kind=="dungeon" and key(p.name)=="zul'farrak"
+                    and not (h or liveOffer or recordedGiver or blockedStarts[q]) and isDone==false
+                    and plausible and canOffer and side>0 and done(80526)==true
+                    and safe(Q and Q.IsOnQuest,q)==false then
+                    local locale=safe(GetLocale)
+                    if locale=="enUS" or locale=="enGB" then
+                        recordedGiver={name="Fahrad",sourceArea="Ravenholdt Manor",displayOnly=true,locationLead=true}
+                    end
+                end
+                local carriedLead
+                if q==4264 and p.kind=="dungeon" and key(p.name)=="blackrock depths" and side==1
+                    and isDone==false and not (h or liveOffer or recordedGiver or blockedStarts[q])
+                    and plausible and canOffer and done(4242)==true and safe(Q and Q.IsOnQuest,q)==false then
+                    carriedLead=chooseItemStart(q,p,side)
+                    if not (carriedLead and carriedLead.sourceArea=="Blackrock Depths") then carriedLead=nil end
+                end
+                local locked=not (h or liveOffer or recordedGiver or carriedLead or blockedStarts[q]) and isDone==false
                     and d and plausible and pendingChain and canConsider and side>0
                     and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true
-                if (isDone~=true or repeatHeld) and (h or liveOffer or recordedGiver or locked) then
+                if (isDone~=true or repeatHeld) and (h or liveOffer or recordedGiver or carriedLead or locked) then
                     local failed=h~=nil and safe(Q and Q.IsFailed,q)==true
                     local dialogReady=h and not failed and q==dialogQuest and (p.kind=="zone"
                         or p.kind=="dungeon" and eligible and factionOkay and safe(IsInInstance)~=true)
@@ -1704,7 +1753,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
                         queryReward=level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
-                    if not h then score.giver=recordedGiver or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
+                    if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
                     score.held=h~=nil
                     score.journeyLiveIncomplete=liveIncomplete or nil
                     score.journeyFailed=failed or nil
@@ -1844,7 +1893,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         score.dungeonPrior=documentedPrior
                     end
                     score.locked=locked and true or false
-                    score.confirmed=not (recordedGiver or locked)
+                    score.confirmed=not (recordedGiver or carriedLead or locked)
                     score.eligible=true
                     score.verifiedLevel=positive(qLevel)
                     score.lowXP=xpTooLow and true or false
@@ -2864,7 +2913,7 @@ end
 -- supply the chart of their independently verified offer; it may differ
 -- from both the ranked area and the catalog's original giver location.
 local function noRankedPOIs() end
-function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart)
+function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowDisplayObject)
     if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in"
         or not positive(origin) or safe(IsInInstance)==true then return end
     if q.journeyDialogActor then
@@ -2881,8 +2930,15 @@ function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart)
         lookup=function(map) return snapshot.capturedReadyPOIs(map,q.id) end
     end
     local m,x,y,exact,recipient=readyJourneyReference(q.id,origin,lookup)
+    if positive(m) and outdoor(m)==m and validName(recipient) and exact and validPoint(x,y) then return m,recipient,x,y end
+    -- A verified shared chest area is enough for a passive chart preview.
+    -- It never supplies XP proximity, coordinates, or a walking target.
+    if allowDisplayObject and q.id==2882 then
+        local area,name,clickable=safe(AT.GetReadyQuestTurnInArea,q.id)
+        local chart=namedReadyBrowseMap(q.id)
+        if validName(area) and validName(name) and clickable==false and positive(chart) and outdoor(chart)==chart then return chart,name end
+    end
     if not (positive(m) and outdoor(m)==m and validName(recipient)) then return end
-    if exact and validPoint(x,y) then return m,recipient,x,y end
     -- An independently verified stationary recipient can give a chart
     -- even when no native pin is loaded. Never return its reference XY.
     local faction=safe(UnitFactionGroup,"player")
@@ -2901,6 +2957,14 @@ function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart)
     end
     if corroborate(AT.ForeverVerifiedEndpointReferences) and corroborate(AT.ForeverSupplementalTurnInReferences)
         and npc then return m,recipient end
+end
+-- A ready row gets a map button only for a verified chart, never for
+-- its earlier objective/giver chart. Redraw uses the captured census.
+function AT.GetLevelGuideJourneyReadyPreviewMap(q,snapshot)
+    if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in" then return end
+    if validName(q.journeyDialogActor) and positive(q.journeyTurnInMap) then return q.journeyTurnInMap end
+    return readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
+        snapshot and snapshot.capturedPOIs or noRankedPOIs) or namedReadyBrowseMap(q.id)
 end
 function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot,placeKind)
     if type(q)~="table" or not positive(q.id) or not q.confirmed then return end
@@ -3561,6 +3625,7 @@ local function nextDungeonStep(q,snapshot)
         end
     end
 end
+AT.GetLevelGuideNextDungeonStep=nextDungeonStep
 local function drawGuideObjectives(w,q,location,place)
     local panel,content=w.objectives,w.objectivesContent
     local rows=AT.GetLevelGuideObjectiveRows(q.id)
@@ -3638,6 +3703,7 @@ startDescription=function(g)
         return g.source and ("Drop: "..what)..(mapName and ("  |  "..mapName) or "") or ("Starts with "..what)
     end
     local who=validName(g.name) and g.name or "Quest start"
+    if g.locationLead and validName(g.sourceArea) then return who.." at "..g.sourceArea.." | Confirm in game" end
     if g.startReference then who="Likely: "..who end
     if not validPoint(g.x,g.y) then return who.."  |  Location not recorded" end
     return ("%s  |  %s %.1f, %.1f"):format(who,mapName or "Map",g.x*100,g.y*100)
@@ -3687,6 +3753,23 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [12]="Kill 15 Defias Trappers and 15 Defias Smugglers in Westfall. Scouts report Trappers near Jangolode Mine, Molsen Farm, and Furlbrow's Pumpkin Farm. Return to Gryan Stoutmantle at Sentinel Hill.", -- native 71139, exact quest objective and description
+    [380]="Head for the gold mine northwest of Executor Arren. Defeat 10 Young Night Web Spiders and 8 Night Web Spiders.", -- native 71139, exact quest objective and description; no mine floor or point
+
+    [203]="Go to Kurzen's camp east of the Rebel Camp and defeat 15 Kurzen Jungle Fighters. Return to Sergeant Yohwa.", -- 71139 objective and description
+    [204]="At the Kurzen Compound, collect 7 Jungle Remedies from the Medicine Men and look in camp supply boxes for 1 Venom Fern Extract. Bring both to Sergeant Yohwa.", -- 71139 objective and description
+
+    [95378]="Look for Tyaeha Darkoath by the tree in the House of Diseases, Dazka Shadowsleep among the potions in the Alchemist ward, and Frezzlie Popwhiz by the slime pits on the northern ridge. Collect their bones.", -- 71139, exact quest text and item-to-creature bindings
+    [93341]="Find the enchanted pedestal inside the small shrine at the Forlorn Gardens near Shen'dralas, then return to Mithera at the nearby temple.", -- native 71139 #466465 / #40275
+    [82084]="Gather 1 Pristine Owlbeast Quill from Hinterlands owlbeasts, 5 Zukk'ash Resin for ink, and 8 Farraki Papyrus.", -- native 71139 #449288-449290
+    [98815]="Collect 4 Thicket Raptor Hides in the Highlands, then bring them to James Halloran in Menethil Harbor.", -- native 71139 #478750
+    [80411]="Enter Zul'Farrak alone and recover the Talisman of Kazdor. Bring it to Fahrad at Ravenholdt Manor.", -- 71139 objective #447907
+    [77]="Recover 10 bottles of Hinterlands Honey Ripple from crates around Skulk Rock's abandoned Horde base, then return to Gilveradin Sunchaser.", -- native 71139 #380096
+    [471]="Collect 6 Giant Crocolisk Skins along the Wetlands coast north of the murloc hovels, then bring them to James Halloran in Menethil Harbor.", -- native 71139 #380205
+    [484]="Collect 6 Young Crocolisk Skins in the waters just outside Menethil Harbor, then return to James Halloran.", -- native 71139 #380162
+    [99129]=[[Speak with Remy "Two Times" about Jason's murloc problems.]],
+    [4903]="In Blackrock Spire, defeat Highlord Omokk, War Master Voone, and Overlord Wyrmthalak, and recover the Important Blackrock Documents.", -- native 71139 objectives #383256-383259
+    [4974]="Pass through the Halls of Ascension in Blackrock Spire, defeat Warchief Rend Blackhand, and collect his head.", -- native 71139 #382162
     [3447]="Start at the main altar and use its lights as clues to the six serpent statues in Sunken Temple. This is the follow-up puzzle, not another delivery of Marvon's token.", -- native 71139 quest instructions
     [3446]="Bring Marvon's token to the Altar of Hakkar at the bottom of the circular room beneath the six serpent-statue balconies in Sunken Temple.", -- #10466; native 71139 quest instructions
     [278]="In Loch Modan, collect Lurker Venom from the local spiders and a Crocolisk Tear from crocolisks in the Loch. Look for a Mo'grosh Crystal from the ogres to the northeast, then return to Chief Engineer Hinderweir.",
@@ -3731,6 +3814,16 @@ local exactColdGoals={
     [9053]="Unlock the secrets of the altar at the bottom of Sunken Temple, then recover a Putrid Vine from the guardian.", -- #22444
 }
 
+-- Authored native recipient labels only; these cannot create Map or Track targets.
+local exactColdHandoffs={
+    [98815]={false,"James Halloran in Menethil Harbor"}, -- native quest text; no routable endpoint
+    [80411]={false,"Fahrad at Ravenholdt Manor"}, -- native quest text, no map point or floor
+    [77]={1425,"Gilveradin Sunchaser in the Hinterlands"},
+    [471]={1437,"James Halloran in Menethil Harbor"},
+    [484]={1437,"James Halloran in Menethil Harbor"},
+    [4504]={1446,"Tran'rek in Gadgetzan"},
+}
+
 -- A level-up can make an already-held quest grey, not unheld. Keep progress
 -- visible without recommending it for XP or including it in ranking totals.
 function AT.GetLevelGuideActionText(q)
@@ -3752,6 +3845,12 @@ function AT.GetLevelGuideActionText(q)
         if positive(destination) and validName(recipient) then
             local area=destination~=origin and field(mapInfo(destination),"name")
             return "Turn in to "..recipient..(validName(area) and (" in "..area) or "").."."
+        end
+        local handoff=exactColdHandoffs[q.id]
+        if handoff and (not positive(destination) or destination==handoff[1])
+            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==handoff[1]) then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then return "Turn in to "..handoff[2].."." end
         end
         return "Turn in this quest."
     end
@@ -4707,8 +4806,9 @@ local function buildWindow()
         return positive(liveLevel) and liveLevel<=60 and liveLevel%1==0
             and self.result and liveLevel~=self.result.level
     end
-    local tabs={{"dungeons","Dungeons",78},{"zones","Zones",59}}
-    local offset=190
+    w.dynamicLevelGuide=true
+    local tabs={{"dungeons","Dungeons",78}}
+    local offset=131
     for _,d in ipairs(tabs) do
         local mode=d[1]
         w.tabs[mode]=button(canvas,d[2],d[3],21,offset,-59,function()
@@ -4780,7 +4880,7 @@ local function buildWindow()
     if AT.CreateLevelGuideBatchView then
         w.batchView=AT.CreateLevelGuideBatchView(w,canvas,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
         if w.batchView then
-            w.batchTab=button(canvas,"Journey",77,21,17,-59,function()
+            w.batchTab=button(canvas,"Level Guide",107,21,17,-59,function()
                 -- Browse can retain a snapshot while the zone or level-up
                 -- notification is queued. Use only a valid native level.
                 -- An already-queued quest/gossip event may unlock the next
@@ -4800,7 +4900,7 @@ local function buildWindow()
                 else w.batchView.areaPicker:Hide();w.batchView:Show() end
                 render()
             end)
-            if w.batchView.ShowTopZones then
+            if not w.dynamicLevelGuide and w.batchView.ShowTopZones then
                 w.rankTab=button(canvas,"Top Zones",86,21,99,-59,function()
                     rememberCurrentBrowseTab()
                     if w.partyMenu then w.partyMenu:Hide() end
@@ -5459,6 +5559,7 @@ local function buildWindow()
                 local journey=w.batchView
                 if journey and journey:IsShown() and journey.UpdateAreaProgress then
                     journey:UpdateAreaProgress()
+                    if journey.UpdateLiveLevelAdvice then journey:UpdateLiveLevelAdvice() end
                 else renderAreaReward(w,w.result.level) end
             end
             return

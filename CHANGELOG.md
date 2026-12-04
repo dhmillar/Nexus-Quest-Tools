@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.920
+
+- Rebuilt the Level Guide around the character you are playing. Journey opens with current next steps and updates when quests, eligibility, level, or location change. No Build Journey button or separate Zones tab.
+- Best Areas ranks outdoor zones by eligible quest work and XP. Dungeons get their own tab, with quest counts that distinguish cataloged quests from what this character can pick up or already has.
+- The Guide keeps your current map pin and only changes quest tracking when you click Track. Verified field directions are available for select quests when the live objective text is missing.
+- Added six verified walking approaches from Hemet's surveyed camp position for the active Raptor Mastery Jungle Stalker objective in Stranglethorn Vale. Existing hand-in routes and manual pins are unchanged.
+
 ## 1.5.919
 
 - Keep the Alliance Onyxia quest alert and Level Guide pickup from appearing for Horde characters who still have A Crumpled-Up Note.
