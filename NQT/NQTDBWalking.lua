@@ -1207,7 +1207,14 @@ local function willemBandanaPin(r,from,to,leg)
         or (x==-9000.7 and y==-362.6) or (x==-8999.9 and y==-393.7)
         or (x==-8986.9 and y==-418.6)
 end
-local function exactItemPending(expectedQuest,goal,item,required,requireRemaining)
+local exactItemSurveySpecs={
+    [587]={381086,3910,15,1434}, -- Up to Snuff
+    [97328]={475815,277953,8,1434}, -- Anything of Value
+    [7815]={383840,2505,15,1425,2,true}, -- Snapjaws, Mon!
+    [7829]={384309,2929,20,1425,2,true}, -- Hunt the Savages
+    [7850]={383874,19071,10,1425,2}, -- Dark Vessels
+}
+local function exactItemPending(expectedQuest,goal,item,required,requireRemaining,monster)
     local quest,source=call(AT.GetWalkingNavigationID)
     if not finite(quest) or quest~=expectedQuest or issecretvalue and issecretvalue(source)
         or (source~="selected" and source~="hud" and source~="watched" and source~="order" and source~="nearby") then return false end
@@ -1220,8 +1227,10 @@ local function exactItemPending(expectedQuest,goal,item,required,requireRemainin
     for _,o in ipairs(rows) do
         if issecretvalue and issecretvalue(o) or type(o)~="table" then return false end
         if finite(o.objectiveID) and o.objectiveID==goal then
+            local objectiveID=o.itemID
+            if monster then objectiveID=o.npcID end
             if found or issecretvalue and (issecretvalue(o.type) or issecretvalue(o.finished))
-                or o.type~="item" or o.finished~=false or not finite(o.itemID) or o.itemID~=item
+                or o.type~=(monster and "monster" or "item") or o.finished~=false or not finite(objectiveID) or objectiveID~=item
                 or not finite(o.numRequired) or o.numRequired~=required
                 or requireRemaining and (not finite(o.numFulfilled) or o.numFulfilled<0 or o.numFulfilled>=required) then return false end
             found=true
@@ -1231,12 +1240,21 @@ local function exactItemPending(expectedQuest,goal,item,required,requireRemainin
 end
 function AT.IsQuestSurveyPhaseCurrent(path)
     local phase=path.questSurveyPhase
-    if phase~="northshire-bandana" and phase~="gelkis-shard" and phase~="ungoro-soil" and phase~="lost-grog" then return false end
+    if phase~="northshire-bandana" and phase~="gelkis-shard" and phase~="ungoro-soil" and phase~="lost-grog" and phase~="barrens-fungal-spores" and phase~="exact-item-survey" and phase~="exact-objective-survey" then return false end
     local _,build=call(GetBuildInfo)
     local indoors,instance=call(IsIndoors),call(IsInInstance)
     if (issecretvalue and (issecretvalue(build) or issecretvalue(indoors) or issecretvalue(instance)))
         or build~="71139" or indoors~=false or instance~=false then return false end
     local side=playerSide()
+    if phase=="exact-item-survey" or phase=="exact-objective-survey" then
+        local quest=path.questSurveyItemQuest
+        local spec=exactItemSurveySpecs[quest]
+        return spec~=nil and side~=0 and side==path.questSurveySide and (not spec[5] or spec[5]==side)
+            and exactItemPending(quest,spec[1],spec[2],spec[3],true,spec[6])
+    end
+    if phase=="barrens-fungal-spores" then
+        return side==2 and side==path.questSurveySide and exactItemPending(848,380742,5012,4,true)
+    end
     if phase=="lost-grog" then
         return side~=0 and side==path.questSurveySide and exactItemPending(580,380447,3900,12,true)
     end
@@ -1660,6 +1678,9 @@ local surveyBucketBlob=[[
 113813825yp2d0102
 1138138262k4c0809
 1138138263m1n0a0b
+11391392grfn705
+11391392gtw4k04
+11391392h9cch0405
 11391392olslj0102
 11391392or1xx03
 11391392p6i250102
@@ -1712,15 +1733,29 @@ local surveyBucketBlob=[[
 113l13l2llm000s0t
 113l13l2o70ph09
 113l13l2ooxi409
-113l13l2pct4l08
+113l13l2ossh41d
+113l13l2p0ipt1d
+113l13l2p0vct1i
+113l13l2p2mk71e
+113l13l2pbr9n1i
+113l13l2pct4l081e
+113l13l2pkjay1j
 113l13l2q70ci08
+113l13l2qghv21c1k
+113l13l2qp9ro1f
+113l13l2qujen1j
+113l13l2quw1m1f
 113l13l2r40o005
+113l13l2r6u3o1c1k
 113l13l2ru07h05
 113l13l2s58rk0607
 113l13l2sth3n0607
+113l13l2t2ym51h
 113l13l2t9zcz1314
 113l13l2tbqlj0z17
-113l13l2tf91t0u0v0w0x0y10121317
+113l13l2tdhup1g
+113l13l2tdugb1h
+113l13l2tf91t0u0v0w0x0y101213171g
 113l13l2tkv8p10181a
 113l13l2tp2wy0x0y0z1114151618191a1b
 113l13l2tpflh1216
@@ -1825,19 +1860,19 @@ local surveyBucketBlob=[[
 113u13u24aeu42r2s30
 113u13u24aeux2p2q2z
 113u13u24dkom1p1q23
-113u13u24gqg0g3g4g7g8gtgugwgxgygzh0h1
+113u13u24gqg0g3g4g7g8gtgugwgxgygzh0h1h3h4h7
 113u13u24gqga1v
 113u13u24h33h1t
 113u13u24ky5p2d2e2v
 113u13u24p5u32n2o2y
 113u13u24pih6fufx
-113u13u24q7s7gngrgvgygz
-113u13u24sbn9g5gjgkgpgqgrgsgtgu
+113u13u24q7s7gngrgvgygzh4
+113u13u24sbn9g5gjgkgpgqgrgsgtguh2h3h7h8
 113u13u2501rpg6g7g8gjgkglgmgngo
 113u13u251sz31s
 113u13u252uvg1x1y24
 113u13u2560ot212226
-113u13u257f90g9glgmgpgqgvgwgx
+113u13u257f90g9glgmgpgqgvgwgxh2h8
 113u13u2584hpg3g5g6g9h1
 113u13u25a8djg4gogsh0
 113u13u25habxg0
@@ -1874,8 +1909,9 @@ local surveyBucketBlob=[[
 113u13u26bge0999a9b9c
 113u13u26bge34p4q4r4s
 113u13u26c6t5fw
+113u13u26cjg8h5h6
 113u13u26cv3t1h
-113u13u26d8pzfzg0g1g2
+113u13u26d8pzfzg0g1g2h5h6
 113u13u26dwvl5d5e5f5g
 113u13u26dww945464748
 113u13u26fo3e4t4u4v4w
@@ -2421,7 +2457,7 @@ local surveyBucketBlob=[[
 114414427zs4504
 11441442bi7ah04
 11451452koa470a
-11451452kziod01
+11451452kziod010i
 11451452kzvav0b
 11451452l0klc06
 11451452l0x8q03
@@ -2430,11 +2466,12 @@ local surveyBucketBlob=[[
 11451452l2og105
 11451452l2og804
 11451452l43050c
-11451452l54x70f0h
+11451452l54x70f0h0i0k
 11451452l54xq07
 11451452l5u7t09
-11451452l78s10e0g
+11451452l78s10e0g0j
 11451452la1wx0d
+11451452n7xoa0j0k
 11451452q3j4b0102030405060708090a0b0c0d0e0f
 11451452q3vrf0g0h
 11461412osv3d23
@@ -2801,8 +2838,10 @@ local surveyBucketBlob=[[
 21391392gm5s03x
 21391392gnkf45f
 21391392gpbky12
+21391392grfn75l5m
 21391392grsxd2p
 21391392grt6i1g1h1i1j1k1l1m1n1o1p1q1r1s1t1u1v1w1x1y1z202122232425
+21391392gtw4k5j5k
 21391392guxtd0t
 21391392guxvi3u
 21391392gwde31h
@@ -2819,6 +2858,7 @@ local surveyBucketBlob=[[
 21391392h55fi1l
 21391392h5upy1j
 21391392h6j1l4x
+21391392h9cch5j5k5l5m
 21391392hchxd3w
 21391392hdxhs1g
 21391392hh3wi3l3n3r
@@ -3094,26 +3134,33 @@ local surveyBucketBlob=[[
 213l13l2ookwt20
 213l13l2ooxi4090e1a1g
 213l13l2opa4n1i
-213l13l2ossh40t15161718191b1c1d1e1h
+213l13l2ossh40t15161718191b1c1d1e1h2e2f
 213l13l2ouwbh0r0s0u
 213l13l2ovy8u0q
-213l13l2pct4l080d
+213l13l2p0ipt2e2f
+213l13l2p0vct2n2o
+213l13l2p2mk72g2h
+213l13l2pbr9n2n2o
+213l13l2pct4l080d2g2h
+213l13l2pkjay2p2q
 213l13l2pza9c1z20212223
 213l13l2q70ci080d
 213l13l2qdbzl22
 213l13l2qffr823
-213l13l2qghv21j1k
+213l13l2qghv21j1k2c2d2r2s
 213l13l2qhwai1h
-213l13l2qp9ro1c1d1f
+213l13l2qp9ro1c1d1f2i2j
 213l13l2qt4v016
 213l13l2qtu3j1e
 213l13l2qu6s117
-213l13l2qujen18191i
+213l13l2qujen18191i2p2q
+213l13l2quw1m2i2j
 213l13l2qwajv1g
 213l13l2qxp88151a
 213l13l2r1wxv21
 213l13l2r40o0050a
 213l13l2r6ttb1112
+213l13l2r6u3o2c2d2r2s
 213l13l2rb1i40y0z
 213l13l2rd5d410
 213l13l2rjtug1j1k
@@ -3127,10 +3174,12 @@ local surveyBucketBlob=[[
 213l13l2s93v90n0o0p
 213l13l2sth3n06070b0c0w
 213l13l2syqwy1l
-213l13l2t2ym51m1n1o
+213l13l2t2ym51m1n1o2l2m
 213l13l2t9zcz1y24
 213l13l2tbqlj1u27
-213l13l2tf91t1p1q1r1s1t1v1x1y27
+213l13l2tdhup2k
+213l13l2tdugb2l2m
+213l13l2tf91t1p1q1r1s1t1v1x1y272k
 213l13l2tkv8p1v282a
 213l13l2tp2wy1s1t1u1w24252628292a2b
 213l13l2tpflh1x26
@@ -3153,19 +3202,19 @@ local surveyBucketBlob=[[
 213u13u24aeu42r2s30
 213u13u24aeux2p2q2z
 213u13u24dkom1p1q23
-213u13u24gqg0g3g4g7g8gtgugwgxgygzh0h1
+213u13u24gqg0g3g4g7g8gtgugwgxgygzh0h1h3h4h7
 213u13u24gqga1v
 213u13u24h33h1t
 213u13u24ky5p2d2e2v
 213u13u24p5u32n2o2y
 213u13u24pih6fufx
-213u13u24q7s7gngrgvgygz
-213u13u24sbn9g5gjgkgpgqgrgsgtgu
+213u13u24q7s7gngrgvgygzh4
+213u13u24sbn9g5gjgkgpgqgrgsgtguh2h3h7h8
 213u13u2501rpg6g7g8gjgkglgmgngo
 213u13u251sz31s
 213u13u252uvg1x1y24
 213u13u2560ot212226
-213u13u257f90g9glgmgpgqgvgwgx
+213u13u257f90g9glgmgpgqgvgwgxh2h8
 213u13u2584hpg3g5g6g9h1
 213u13u25a8djg4gogsh0
 213u13u25habxg0
@@ -3202,8 +3251,9 @@ local surveyBucketBlob=[[
 213u13u26bge0999a9b9c
 213u13u26bge34p4q4r4s
 213u13u26c6t5fw
+213u13u26cjg8h5h6
 213u13u26cv3t1h
-213u13u26d8pzfzg0g1g2
+213u13u26d8pzfzg0g1g2h5h6
 213u13u26dwvl5d5e5f5g
 213u13u26dww945464748
 213u13u26fo3e4t4u4v4w
@@ -3592,24 +3642,24 @@ local surveyBucketBlob=[[
 214414426sxsz01030506
 214414426tn350204
 21451452koa470e
-21451452kziod05
+21451452kziod050r0u
 21451452kzvav0f
 21451452l0klc0a
-21451452l0x8q07
-21451452l0x8t06
+21451452l0x8q070p0q
+21451452l0x8t060s0t
 21451452l1z5n0c
-21451452l2og109
-21451452l2og808
+21451452l2og1090m
+21451452l2og8080n0o
 21451452l43050g
-21451452l54x70j0l
+21451452l54x70j0l0u0w
 21451452l54xq0b
 21451452l5u7t0d
-21451452l78s10i0k
+21451452l78s10i0k0v
 21451452la1wx0h
-21451452lg0yf010203
-21451452lgdlj04
+21451452lg0yf0102030m0n0p0s
+21451452lgdlj040o0q0r0t
 21451452luru502
-21451452n7xoa03
+21451452n7xoa030v0w
 21451452pdwbb0104
 21451452q3j4b05060708090a0b0c0d0e0f0g0h0i0j
 21451452q3vrf0k0l
@@ -3916,7 +3966,23 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
             local ox,oy=call(C_QuestLog.GetNextWaypointForMap,580,to.map)
             grog=finite(ox) and finite(oy) and abs(ox-to.x)<1e-7 and abs(oy-to.y)<1e-7
         end
-        if (not leg.grog or grog) and (not leg.soil or soil) and (not leg.pinOnly or pinTarget or readyPin or gelkis or bandana) and (not leg.questOnly or not pinTarget)
+        local fungal
+        if leg.fungal==848 and r.side==2 and not pinTarget and not objectiveAlternative and from.map==1413 and to.map==1413
+            and call(exactItemPending,848,380742,5012,4,true)==true then
+            local ox,oy=call(C_QuestLog.GetNextWaypointForMap,848,to.map)
+            fungal=finite(ox) and finite(oy) and abs(ox-to.x)<1e-7 and abs(oy-to.y)<1e-7
+        end
+        local itemSurvey,itemSurveySpec
+        if leg.activeItem and not pinTarget and not objectiveAlternative then
+            local spec=exactItemSurveySpecs[leg.activeItem]
+            itemSurveySpec=spec
+            if spec and (not spec[5] or spec[5]==r.side) and from.map==spec[4] and to.map==spec[4]
+                and call(exactItemPending,leg.activeItem,spec[1],spec[2],spec[3],true,spec[6])==true then
+                local ox,oy=call(C_QuestLog.GetNextWaypointForMap,leg.activeItem,to.map)
+                itemSurvey=finite(ox) and finite(oy) and abs(ox-to.x)<1e-7 and abs(oy-to.y)<1e-7
+            end
+        end
+        if (not leg.activeItem or itemSurvey) and (not leg.fungal or fungal) and (not leg.grog or grog) and (not leg.soil or soil) and (not leg.pinOnly or pinTarget or readyPin or gelkis or bandana) and (not leg.questOnly or not pinTarget)
             and (not objectiveAlternative or not (leg.returnQuest or readyPin)) then
         local a,b=leg[1],leg[2]
         if not(a and b and leg[4]) then return end
@@ -4016,8 +4082,8 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
                 for k=#tail,1,-1 do if not push(tail[k][1],tail[k][2]) then return end end
             end
             if not push(X,Y,to) or #p<2 then return end
-            return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,questSurveyPhase=bandana and "northshire-bandana" or gelkis and "gelkis-shard" or soil and "ungoro-soil" or grog and "lost-grog" or nil,
-                questSurveySide=(gelkis or soil or grog) and r.side or nil}
+            return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,questSurveyPhase=bandana and "northshire-bandana" or gelkis and "gelkis-shard" or soil and "ungoro-soil" or grog and "lost-grog" or fungal and "barrens-fungal-spores" or itemSurvey and (itemSurveySpec[5] and "exact-objective-survey" or "exact-item-survey") or nil,
+                questSurveySide=(gelkis or soil or grog or fungal or itemSurvey) and r.side or nil, questSurveyItemQuest=itemSurvey and leg.activeItem or nil}
         end
         end
     end

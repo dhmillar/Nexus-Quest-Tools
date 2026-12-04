@@ -1,3 +1,9 @@
+# Nexus Quest Tools 1.5.950
+
+- Level Guide: 115 quest walkthroughs: 16 in Dustwallow Marsh, 27 in the Barrens, 44 in Stranglethorn Vale, and 28 in Hillsbrad Foothills. Live quest progress overrides written fallback, and abandoned or completed steps do not keep stale instructions.
+- Routing: fixed 38 missing map-pin cases across Dustwallow, the Barrens, Stranglethorn, and the Hinterlands.
+- Routing: fixed 22 active quest route cases for Fungal Spores, Up to Snuff, Anything of Value, Snapjaws, Mon!, Hunt the Savages, and Dark Vessels. No guessed floor or straight-line routes were added.
+
 # Nexus Quest Tools 1.5.941
 
 - Level Guide: add fifteen native Feralas steps covering the Muiseks, Northspring, the Gordunni, and the Woodpaw.

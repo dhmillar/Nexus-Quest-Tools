@@ -1,0 +1,7 @@
+# Stranglethorn Up to Snuff and Anything of Value routes
+
+Surveyed 63 pairs from seven native quest cohorts. Independent signed 71139 checks verified 46 dry pairs across ten tiles; 17 stayed held because of missing or ambiguous endcaps, or exhaustion of the reciprocal dry search. The exact packaged replay on both factions and manual/quest modes reproduced 14 misses. Two are manual-pin faction cases for the same direction near the Up to Snuff location. The other 12 are active quest cases, six distinct directions under both factions, including Anything of Value near Zul'Kunda.
+
+Promote only those exact misses. The other 354 outcomes are unchanged, including existing nearby-approach results. Quest-only links require a fresh native matching waypoint and the exact unchanged item and objective IDs for the held, unfinished quest. The cached path's special authority expires when progress reaches the required count, the quest isn't held, or the context becomes unsafe. Both maps verified, neither pin nor hold changed. All other 28 chart and offset pairs are byte-identical. These bounded measurements are not a claim of zone-wide route coverage.
+
+Exact .930 regression replay (168 cases): all 38 prior map-pin fixes and 120 unrelated outcomes retained. The only 10 changed cases are verified active Anything of Value paths, five directions under both factions within the new 12-active-case cohort. The old fixture still checks every case and all 11 negative controls.

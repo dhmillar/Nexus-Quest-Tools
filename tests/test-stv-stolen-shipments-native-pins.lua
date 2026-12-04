@@ -284,6 +284,8 @@ local old={["-26:Alliance:false"]={"routed",55.721393034826,15,14,false},
 ["26:Horde:false"]={"routed",196.77727310392,30,36,true},
 ["26:Horde:true"]={"routed",196.77727310392,30,36,true}}
 local fixed={[1]=93.88086694541991,[-1]=93.88086694541991,[2]=45.63725182817391,[-2]=45.63725182817391,[3]=104.0599460748667,[4]=81.66289682414606,[8]=121.19955024621284,[-8]=121.19955024621284,[9]=132.98729384530026,[10]=157.22519524218498,[11]=179.51797899519408,[-11]=179.51797899519408,[14]=137.5673017683217,[16]=184.09798691821553,[-16]=184.09798691821553,[20]=64.19155669314372,[-20]=64.19155669314372,[23]=220.1236319141866,[-26]=196.77726948456797}
+local changed={["-11:Alliance:false"]={179.51797899519,160,160},["-11:Horde:false"]={179.51797899519,160,160},["-20:Alliance:false"]={64.191556693144,58,58},["-20:Horde:false"]={64.191556693144,58,58},["-8:Alliance:false"]={121.19955024621,96,96},["-8:Horde:false"]={121.19955024621,96,96},["11:Alliance:false"]={179.51797899519,160,160},["11:Horde:false"]={179.51797899519,160,160},["8:Alliance:false"]={121.19955024621,96,96},["8:Horde:false"]={121.19955024621,96,96}}
+local activeFixes=0
 local fixes=0
 local mode=false
 C_Map.HasUserWaypoint=function() return mode end
@@ -309,6 +311,11 @@ for _,r in ipairs(rows) do
     assert(AT.GetWalkingNavigationID()==-1 and #path.waypoints>=2)
     for i=2,#path.waypoints do assert(AT.IsFactionWalkSegmentSafe(path.waypoints[i-1],path.waypoints[i]),"crossed hostile area") end
     fixes=fixes+1
+   elseif changed[k] then
+    local change=changed[k]
+    assert(not mode and AT.worldStatus=="routed" and path and exact and M==change[2] and W==change[3] and math.abs(path.yards-change[1])<.02)
+    assert(path.questSurveyPhase=="exact-item-survey" and path.questSurveyItemQuest==97328 and AT.IsQuestSurveyPhaseCurrent(path))
+    activeFixes=activeFixes+1
    else
     assert(AT.worldStatus==baseline[1] and (not not exact)==baseline[5] and M==baseline[3] and W==baseline[4] and math.abs((path and path.yards or -1)-baseline[2])<.001,"unselected route changed "..k..": "..tostring(AT.worldStatus))
    end
@@ -316,8 +323,8 @@ for _,r in ipairs(rows) do
  end
 end
 
-assert(fixes==38)
-print("PASS 38 formerly blank Stranglethorn Stolen Shipments map pins, 130 existing outcomes unchanged")
+assert(fixes==38 and activeFixes==10)
+print("PASS 38 formerly blank Stranglethorn Stolen Shipments map pins, 10 intended active quest improvements, 120 other outcomes unchanged")
 
 local r=rows[1]
 x,y,z,tx,ty=r[4],r[5],r[6],r[7],r[8]
