@@ -21,6 +21,11 @@ local function field(t,k)
         if not issecretvalue or not issecretvalue(v) then return v end
     end
 end
+-- Forever: A Crumpled-Up Note starts the Alliance Onyxia chain.
+-- An older Horde copy is not evidence that this quest can be offered.
+local function canOfferItemStarter(item)
+    return item~=11446 or call(UnitFactionGroup,"player")=="Alliance"
+end
 local function locked() return InCombatLockdown and InCombatLockdown() end
 local function enabled() return AT.db and AT.db.enabled and AT.db.questStartItemAlert ~= false end
 local starterIndex, indexedWitnesses, indexedLiveOnly
@@ -86,7 +91,7 @@ function AT.GetLevelGuideCarriedStarts()
     local found={}
     for _,r in ipairs(guideSlots) do
         local q=index[r.item]
-        if not found[q] and itemAt(r.bag,r.slot)==r.item then
+        if not found[q] and canOfferItemStarter(r.item) and itemAt(r.bag,r.slot)==r.item then
             local info=call(bags.GetContainerItemQuestInfo,r.bag,r.slot)
             if field(info,"questID")==q and field(info,"isQuestItem")==true and field(info,"isActive")==false
                 and call(quests.IsOnQuest,q)==false and call(quests.IsQuestFlaggedCompleted,q)==false
@@ -98,6 +103,7 @@ function AT.GetLevelGuideCarriedStarts()
     return found
 end
 local function questFor(bag,slot,item)
+    if not canOfferItemStarter(item) then return end
     local info
     if type(bags.GetContainerItemQuestInfo)=="function" then
         local ok,raw=pcall(bags.GetContainerItemQuestInfo,bag,slot)

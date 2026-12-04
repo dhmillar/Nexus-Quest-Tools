@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.919
+
+- Keep the Alliance Onyxia quest alert and Level Guide pickup from appearing for Horde characters who still have A Crumpled-Up Note.
+
 ## 1.5.918
 
 - Retry a quest route as soon as the game reports your faction again after a temporary unreadable result, instead of waiting on the prior off-mesh delay.

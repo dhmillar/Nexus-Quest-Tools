@@ -137,3 +137,39 @@ contents[10].active=false;bag();assert(b.shown and b.attrs.item1=="item:5791","n
 contents[10].quest=nil;click("LeftButton")
 assert(not b.shown and use==2,"missing native binding invalidates Lonebrow click")
 print("PASS Lonebrow secure alert requires exact fresh inactive bag metadata")
+
+-- Blizzard's December 3 Forever hotfix stops Horde drops. A historical copy
+-- must not become an offer, even if legacy slot metadata still says it can.
+local side="Horde"
+UnitFactionGroup=function()return side end
+EJ_GetInstanceInfo=nil;EncounterJournal=nil
+owned[4264],finished[4264],finished[4242]=false,false,true
+C_QuestLog.IsQuestDisabledForSession=function()return false end
+local function acquire(metadataID)
+ AT.db.questStartItemAlert=false;AT.RefreshQuestStartItemAlert()
+ contents[10]=nil
+ AT.db.questStartItemAlert=true;AT.RefreshQuestStartItemAlert()
+ contents[10]=item(11446,metadataID,114460)
+ contents[10].isQuestItem=true;contents[10].active=false
+ bag()
+end
+for _,who in ipairs({"Horde","Unknown","Alliance"}) do
+ side=who
+ for _,warm in ipairs({true,false}) do
+  acquire(warm and 4264 or nil)
+  if side=="Alliance" then
+   assert(b.shown and b.attrs.item1=="item:11446","eligible Alliance note lost its alert")
+   assert((AT.GetLevelGuideCarriedStarts()[4264]==11446)==warm,"Guide must still require exact native bag evidence")
+  else
+   assert(not b.shown and not b.attrs.item1,"wrong or unknown faction received secure Onyxia note alert")
+   assert(not AT.GetLevelGuideCarriedStarts()[4264],"wrong or unknown faction provided Guide pickup proof")
+  end
+ end
+end
+side="Horde";local uses=use
+click("LeftButton")
+assert(use==uses and not b.shown,"stale cross-faction click cannot invoke the note")
+side="Alliance";acquire(4264)
+event("QUEST_ACCEPTED",4264)
+assert(not b.shown and not b.attrs.item1 and accepts==0,"acceptance closes the note without auto-accepting")
+print("PASS exact Onyxia note faction, cold metadata, missing Journal, stale click and acceptance")
