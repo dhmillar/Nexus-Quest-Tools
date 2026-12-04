@@ -899,7 +899,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
     return function()cancelled=true;if baseSearch then baseSearch() end end
 end
 local verified=setmetatable({},{__mode="k"})
-local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,NavVersion=function()return "NQTDB-dry-multiworld-faction-1" end}
+local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,GetFactionContext=playerSide,NavVersion=function()return "NQTDB-dry-multiworld-faction-1" end}
 function api.EstimateWalks(_,from,targets,callback,onWork)
     local D=data(from)
     local sx,sy,usingWitness,connectorYards=transform(D,from,true,true)

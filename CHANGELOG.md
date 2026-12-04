@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.918
+
+- Retry a quest route as soon as the game reports your faction again after a temporary unreadable result, instead of waiting on the prior off-mesh delay.
+- Verified both Desolace origins and the Feralas approach on both maps, with manual pins and terrain unchanged.
+
 ## 1.5.916 - 2026-12-04
 
 - Clear the exact Gelkis Pylon Shard objective route from both maps when the shard is collected, even if the native objective marker lingers. Existing map pins and survey paths remain unchanged.

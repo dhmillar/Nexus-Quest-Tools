@@ -313,6 +313,12 @@ local function sameFailedStart(failure,from,key)
     return dx*dx+dy*dy<=24^2
 end
 
+local function sameRetryFaction(failure,api)
+    if not failure.waitForFaction then return true end
+    local current=safe(api.GetFactionContext)
+    return current~=1 and current~=2
+end
+
 local function apiForWalking(from, quest, snapshot, key, targets)
     local now=time()
     local lastFailure
@@ -321,7 +327,7 @@ local function apiForWalking(from, quest, snapshot, key, targets)
             or type(api.EstimateWalks) ~= "function" or type(api.WalkPath) ~= "function"
             or type(api.NavVersion) ~= "function" then return end
         local failure=providerBackoff[api]
-        if failure and failure.quest==quest and failure.map==from.map and failure.turnIn==isTurnIn(quest) and now<failure.untilTime and sameFailedStart(failure,from,key) then
+        if failure and failure.quest==quest and failure.map==from.map and failure.turnIn==isTurnIn(quest) and now<failure.untilTime and sameRetryFaction(failure,api) and sameFailedStart(failure,from,key) then
             lastFailure=lastFailure or failure.reason
             return
         end
@@ -382,7 +388,10 @@ local function fail(job, reason)
     job.failure = type(reason) == "string" and reason or "unavailable"
     job.retry = time() + ((reason == "loading" or reason == "combat") and 3 or 18)
     job.backoff={quest=job.quest,map=job.from.map,turnIn=job.turnIn,untilTime=job.retry,reason=job.failure,
-        from=job.from,width=job.width,height=job.height,key=job.key}
+        from=job.from,width=job.width,height=job.height,key=job.key,
+        -- The bundled provider may be off-mesh while faction is unreadable.
+        -- Retest once known, without shortening genuine failures or pin retries.
+        waitForFaction=reason=="offmesh" and job.quest>0 and safe(job.api.GetFactionContext)==0}
     providerBackoff[job.api] = job.backoff
 end
 
@@ -862,7 +871,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             or state.key ~= cache.key or moved
             -- Stop a silent job, not a long search still consuming bounded frames.
             or (state.cancel and now - (state.lastWork or state.started) > 35)
-            or (state.retry and (now >= state.retry or not sameFailedStart(state.backoff,from,cache.key))) then clear() end
+            or (state.retry and (now >= state.retry or not sameRetryFaction(state.backoff,state.api) or not sameFailedStart(state.backoff,from,cache.key))) then clear() end
     end
     if not state and not cache.stale then
         local turnIn=cache.turnIn
