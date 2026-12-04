@@ -3753,6 +3753,10 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [97328]="Search the Ruins of Zul'Kunda for 8 Stolen Shipments. Return the recovered cargo to Booty Bay.", -- native Forever 71139 quest 97328
+    [97329]="Recover a Primitive Key from the trolls in the Ruins of Zul'Kunda, then bring it to Zimmix Sputterspark.", -- native Forever 71139 quest 97329
+    [97331]="Escort Zimmix Sputterspark out of the Ruins of Zul'Kunda. Report the rescue to Wharfmaster Lozgil in Booty Bay.", -- native Forever 71139 quest 97331
+    [97332]="Bring the Twice Reordered Package to Wharfmaster Whizzbuzz at Powderfuse Port in the Riverglades.", -- native Forever 71139 quest 97332
     [3341]="Defeat Amnennar the Coldbringer in Razorfen Downs, loot his skull, and bring it to Andrew Brownell.", -- native 71139 quest/objective 382762
     [3523]="Speak to Belnistrasz again and give him back his Oathstone. This opens the follow-up escort, Extinguishing the Idol.", -- native 71139 quest/objective 382583
     [3525]="Escort Belnistrasz to the Quilboar idol near the entrance. Defend him until he finishes the ritual to shut it down.", -- native 71139 quest/objective None

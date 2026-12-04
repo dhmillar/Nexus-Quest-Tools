@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.930
+
+- Routing: add 19 verified walking directions between native Stolen Shipments locations in Stranglethorn.
+- Level Guide: add four cargo, rescue, and delivery steps in Stranglethorn and the Riverglades.
+
 # Nexus Quest Tools 1.5.929
 
 - Routing engine: look up and decode verified outdoor routes as needed instead of building every route table at first use. Existing faction, floor, and terrain checks are unchanged.
