@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.908
+
+- Restore two more measured walking starts in both directions between the Barrens and Thousand Needles, keeping exact map pins and terrain safeguards.
+
 ## 1.5.907
 
 - Restore six measured walking starts between the Barrens and Thousand Needles without drawing across uncertain terrain.

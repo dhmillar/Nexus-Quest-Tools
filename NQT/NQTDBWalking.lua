@@ -1530,7 +1530,8 @@ local marshRimNorthbound={{9321,10499,113.19869995117188,-4807.291666666668,-235
  },{
     [152725762]={2,2, 113.21663665771484},
     [152725761]={3,3, 113.21663665771484},
-    [152725760]={4,4, 112.94241333007812}
+    [152725760]={4,4, 112.94241333007812},
+    [152725759]={5,5, 111.87553405761719}
  },maps={1441,1413},pinOnly=true,forwardOnly=true}
 -- Separate native dry witness in the other direction. Do not reverse the
 -- northbound fine geometry: the two validated traces differ.
@@ -1561,7 +1562,8 @@ local marshRimSouthbound={{9321,10477,86.28697204589844,-4761.458333333332,-2353
   {-4811.458333333332,-2353.125}
  },{
     [152725742]={2,2,86.21267700195312},
-    [152725743]={3,3,86.3807373046875}
+    [152725743]={3,3,86.3807373046875},
+    [152725744]={4,4,86.89198303222656}
  },maps={1413,1441},pinOnly=true,forwardOnly=true}
 local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
     local r=from and to and AT.NQTDB and AT.NQTDB.NativeSurveyLegs and AT.NQTDB.NativeSurveyLegs[from.map]
@@ -1582,7 +1584,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
     if pinTarget and r.side==2 and r.build=="71139" and r.world==1 and from.map==1442 and to.map==1442 then restart=stonetalonFineRestart(i,j,I,J) end
     if pinTarget and r.world==1 and r.build=="71139" and from.map==1441 and to.map==1413
         and I==9321 and J==10474 then
-        -- The original exact center and only the next three surveyed dry centers.
+        -- The original exact center and only the explicitly indexed surveyed dry centers.
         -- A neighboring projected pin/floor must not inherit the suffix.
         local cx,cy=32*TILE-(j+.5)*cell,32*TILE-(i+.5)*cell
         if i==9321 and j==10499
