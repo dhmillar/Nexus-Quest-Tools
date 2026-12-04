@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.937
+
+- Routing: repair a verified northern Un'Goro pin approach for both factions.
+- Level Guide: eleven expedition, Ringo, and Lar'korwi walkthroughs.
+
 # Nexus Quest Tools 1.5.936
 
 - Routing: fill six verified southern Darkshore pin cases near Buzzbox 525.

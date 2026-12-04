@@ -1,0 +1,77 @@
+{
+  "pass": [
+    {
+      "i": 1,
+      "quest": 1,
+      "edges": 45,
+      "minHeadroom": "open",
+      "maxGrade": 34,
+      "maxStep": 0.768585205078125,
+      "endCaps": [
+        {
+          "anchor": [
+            -6392.1,
+            -1195.1
+          ],
+          "ctr": [
+            -6392.708333333332,
+            -1194.7916666666679
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8765,11260"
+          ]
+        },
+        {
+          "anchor": [
+            -6298.8,
+            -1185.1
+          ],
+          "ctr": [
+            -6298.958333333332,
+            -1184.375
+          ],
+          "exactCellLayers": 1,
+          "footprintSamples": 55,
+          "cells": [
+            "8760,11215",
+            "8761,11215"
+          ]
+        }
+      ],
+      "count": 110
+    }
+  ],
+  "held": [
+    {
+      "i": 2,
+      "reason": "exhausted"
+    },
+    {
+      "i": 3,
+      "reason": "exhausted"
+    },
+    {
+      "i": 4,
+      "reason": "exhausted"
+    },
+    {
+      "i": 5,
+      "reason": "exhausted"
+    },
+    {
+      "i": 6,
+      "reason": "exhausted"
+    },
+    {
+      "i": 7,
+      "reason": "ambiguous-or-missing-endcap"
+    }
+  ],
+  "nativeEndpoints": 8,
+  "candidatePairs": 7,
+  "digests": {
+    "1/34_43": "f50717d4034fbaf51bb50d8fe5f12c7d2414e4d3f24d524f719dcbebb3d4acb0"
+  }
+}

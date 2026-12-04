@@ -3775,6 +3775,17 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [3881]="Recover the Crate of Foodstuffs and Research Equipment from the abandoned southwestern and northeastern expedition camps. Take both to Williden Marshal.", -- native Forever 71139 quest 3881
+    [3882]="Collect 8 Dinosaur Bones from stegodons or diemetradons around Terror Run. Bring them to Spark Nilminer in Un'Goro Crater.", -- native Forever 71139 quest 3882
+    [3883]="Use the Scraping Vial on a hive wall near the hanging larvae in a Gorishi hatchery in southern Un'Goro. Bring the sample to Hol'anyee Marshal.", -- native Forever 71139 quest 3883
+    [3884]="Bring Williden's Journal to Williden Marshal at Marshal's Refuge in northern Un'Goro Crater.", -- native Forever 71139 quest 3884
+    [4491]="Escort Ringo back to Spraggle at Marshal's Refuge. If he faints along the way, revive him with Spraggle's Canteen.", -- native Forever 71139 quest 4491
+    [4492]="Find Ringo at Fire Plume Ridge. Bring the canteen Spraggle gave you.", -- native Forever 71139 quest 4492
+    [4501]="Defeat 10 Pterrordax and 15 Frenzied Pterrordax, then report to Spraggle Frock at Marshal's Refuge.", -- native Forever 71139 quest 4501
+    [4503]="Collect 8 Webbed Diemetradon Scales and 8 Webbed Pterrordax Scales for Shizzle at Marshal's Refuge.", -- native Forever 71139 quest 4503
+    [4290]="Take a Piece of Threshadon Carcass from Lar'korwi's recent kill, then return it to Torwa Pathfinder.", -- native Forever 71139 quest 4290
+    [4291]="Approach ravasaur eggs west of Torwa to draw out Lar'korwi's mates. Collect 2 Ravasaur Pheromone Glands and bring them back to Torwa.", -- native Forever 71139 quest 4291
+    [4292]="At the bone-covered trail north of Torwa, use the meat and scent mixture from his pouch to lure Lar'korwi. Defeat him and bring his head back to Torwa.", -- native Forever 71139 quest 4292
     [729]="Follow the road south from Auberdine to check on Prospector Remtravel at the excavation site.", -- native Forever 71139 quest 729
     [731]="Protect Prospector Remtravel while he searches for the fossil. When the escort is over, report to Archaeologist Hollee in Auberdine.", -- native Forever 71139 quest 731
     [741]="Take Remtravel's mysterious fossil to Chief Archaeologist Greywhisker in Darnassus.", -- native Forever 71139 quest 741
