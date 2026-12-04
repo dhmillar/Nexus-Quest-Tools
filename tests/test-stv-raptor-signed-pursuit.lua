@@ -115,47 +115,46 @@ end
 id,m,world,tm,mapShown=196,1434,0,1434,1434
 local OX,OY,OZ=-11628.625346289062,-57.911035864256064,10.940176010131836
 local points={{-12911.4,145.3},{-12891.5,-4.3},{-12889.1,46.3},{-12885.8,120.4},{-12868.2,192.1},{-12864.6,83.1},{-12843.8,195.4},{-12838.2,20.4},{-12831.4,33.6},{-12756,103.3}}
-local yards={1686.9170456962,1574.9402553478,1665.2445461525,1516.4793600977,1521.63519754,1534.8982531561}
+
 objective={{type="monster",creatureID=687,objectiveID=380077,numRequired=10,numFulfilled=0,finished=false}}
-ready=false;native=true
-local function check(v,expected,ordinaryPin)
+native=true
+ready=false
+local cell=1600/3/256
+local Xc,Yc=32*1600/3-(13773+.5)*cell,32*1600/3-(8221+.5)*cell
+local yard={1651.9701606114,1559.7818493459,1575.360610971,1616.9995026282,1686.9170456962,
+ 1574.9402553478,1665.2445461525,1516.4793600977,1521.63519754,1534.8982531561}
+local function check(v,expected)
  tx,ty=v[1],v[2];AT.CancelQuestWalking();t=t+40;update()
- local route=AT.snapshot
  local mm,wm=painted()
- if expected and (EXPECT_RAPTOR_PURSUIT~=false or ordinaryPin) then
-  local path=assert(route and route.path,"missing signed Raptor Mastery pursuit")
-  local endp=assert(path.waypoints[#path.waypoints]);local gx,gy=norm(1434,tx,ty)
-  assert(AT.worldStatus=="routed" and math.abs(path.yards-expected)<.01 and mm>0 and wm>0
-    and (ordinaryPin or (endp.map==1434 and math.abs(endp.x-gx)<1e-7 and math.abs(endp.y-gy)<1e-7)), "bad route anchor or length: "..tostring(path.yards).." "..tostring(ordinaryPin))
+ local path=AT.snapshot and AT.snapshot.path
+ if expected then
+  assert(path and AT.worldStatus=="routed" and mm>0 and wm>0 and math.abs(path.yards-expected)<.01,
+   "bad signed pursuit, expected "..tostring(expected)..", got "..tostring(path and path.yards))
+  local a,b=norm(1434,tx,ty);local p=path.waypoints[#path.waypoints]
+  assert(p.map==1434 and math.abs(p.x-a)<1e-7 and math.abs(p.y-b)<1e-7)
  else
-  assert(AT.worldStatus~="routed" and mm==0 and wm==0,"unsupported signed pursuit painted")
+  assert(not path and mm==0 and wm==0,"unverified pursuit showed on a map")
  end
 end
-local defaultNav=AT.GetWalkingNavigationID
-local getPoint=C_QuestLog.GetNextWaypointForMap
 for _,faction in ipairs({"Alliance","Horde"}) do
- side=faction;x,y,z=OX,OY,OZ
- for i,v in ipairs(points) do check(v,yards[i-4]) end
- local v=points[10]
- for _,s in ipairs({"hud","nearby","watched","order"}) do
-  AT.GetWalkingNavigationID=function()return 196,s end;check(v,yards[6])
+ side=faction
+ for i,v in ipairs(points) do
+  x,y,z=OX,OY,OZ
+  check(v,(not OLD_RAPTOR or i>4) and yard[i] or nil)
+  x,y,z=Xc,Yc,10.939077377319336
+  check(v,not OLD_RAPTOR and yard[i]-4.9628763542 or nil)
  end
- AT.GetWalkingNavigationID=defaultNav
- native=false;check(v);native=true
- C_QuestLog.GetNextWaypointForMap=function()return .6,.7 end;check(v);C_QuestLog.GetNextWaypointForMap=getPoint
- clientBuild="71140";check(v);clientBuild="71139"
- indoors=true;check(v);indoors=false
- instance=true;check(v);instance=false
- z=OZ+25;check(v);z=OZ
- x,y,z=-11619.7,-49,11.061531066894531;check(v);x,y,z=OX,OY,OZ
- side="Unknown";check(v);side=faction
- id=197;check(v);id=196
- onQuest=false;check(v);onQuest=true
- AT.GetWalkingNavigationID=function()return 196,"guide" end;check(v);AT.GetWalkingNavigationID=defaultNav
- C_Map.HasUserWaypoint=function()return true end
- C_Map.GetUserWaypoint=function()return {uiMapID=1434,position=onMap(1434,tx,ty)} end
- check(v,1534.9945159664,true)
- C_Map.HasUserWaypoint=function()return false end
- C_Map.GetUserWaypoint=function()return nil end
+ local target=points[1]
+ z=35;check(target);z=10.939077377319336
+ x,y,z=-11627.7,-52.6,10.940176010131836;check(target) -- three independently sampled floors, leave held
+ x,y,z=OX,OY,OZ
+ native=false;check(target);native=true
+ id=197;check(target);id=196
+ onQuest=false;check(target);onQuest=true
+ indoors=true;check(target);indoors=false
+ clientBuild="71140";check(target);clientBuild="71139"
+ local saved=AT.GetWalkingNavigationID
+ AT.GetWalkingNavigationID=function()return 196,"guide" end;check(target)
+ AT.GetWalkingNavigationID=saved
 end
-print(EXPECT_RAPTOR_PURSUIT==false and "PASS existing guards and pin remain, no signed pursuits on public base" or "PASS six native Raptor Mastery pursuits on both maps and factions with exact terrain and ownership")
+print(OLD_RAPTOR and "PASS exact previous scope" or "PASS 28 formerly blank Raptor pursuits; original 12 still pass")

@@ -1702,7 +1702,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
             end
             local authorizedReturnReverse=false
             if reverse and charts and exact and leg.reverseObjectiveQuest and not pinTarget
-                and i==src[1] and j==src[2] and (x-src[4])^2+(y-src[5])^2<=.2^2 then
+                and (i==src[1] and j==src[2] and (x-src[4])^2+(y-src[5])^2<=.2^2 or member and j==13773 and (i==8220 or i==8221)) then
                 -- A reciprocal survey can leave this exact floor for an independently live objective.
                 -- Never authorize a pin, the ready/Guide phases, or a guessed objective center.
                 local quest,source=call(AT.GetWalkingNavigationID)
@@ -1718,7 +1718,8 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
                     end
                 end
             end
-            if charts and (not leg.forwardOnly or not reverse or authorizedReturnReverse) and (exact or chain) then
+            if charts and (not leg.reverseObjectiveOnly or authorizedReturnReverse)
+                and (not leg.forwardOnly or not reverse or authorizedReturnReverse) and (exact or chain) then
                 if i==src[1] and j==src[2] and (x-src[4])^2+(y-src[5])^2<=.2^2 then
                     rev,first,expectedZ=reverse,reverse and #leg[3] or 1,src[3]
                 elseif member then

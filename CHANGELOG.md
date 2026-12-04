@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.921
+
+- Adds four more verified Jungle Stalker approaches for Raptor Mastery from Hemet's surveyed camp position in Stranglethorn Vale.
+- Walking routes to all ten verified Jungle Stalker objectives can now also start from a confirmed ground position just outside camp. Existing map pins and turn-in routes are unchanged.
+
 ## 1.5.920
 
 - Rebuilt the Level Guide around the character you are playing. Journey opens with current next steps and updates when quests, eligibility, level, or location change. No Build Journey button or separate Zones tab.
