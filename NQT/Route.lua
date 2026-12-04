@@ -543,6 +543,16 @@ local function walk(d, scale, xLimit, yLimit)
         scan(math.max(1,cursor-32),begin-1)
         scan(finish+1,math.min(count-1,cursor+48))
     end
+    if nearbyIncomplete and (not candidate or candidate<begin or candidate>finish) then
+        local now=call(GetTime)
+        if finite(now) then
+            projectionWaitAt=projectionWaitAt or now
+            if now>=projectionWaitAt and now-projectionWaitAt<1.25 then return nil,"projection" end
+        end
+        if AT.ReplanQuestWalking then AT.ReplanQuestWalking(d.path)
+        elseif AT.CancelQuestWalking then AT.CancelQuestWalking() end
+        return
+    end
     if not candidate then return end
     -- A near-tie with a later, nonadjacent edge can be cross-track
     -- sampling drift on a tight switchback; advancing the trim there

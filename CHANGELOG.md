@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.906 - 2026-12-03
+
+- Keep world-map route progress from skipping ahead when cross-zone projection is briefly unavailable.
+- Rank six shared-drop quests more accurately for parties without changing solo recommendations or drop rates.
+
 ## 1.5.905 - 2026-12-03
 
 - Choose Aspect of the Hawk or Aspect of the Beast in Classes > Hunter. Existing travel aspects and Shift-Monkey are unchanged.

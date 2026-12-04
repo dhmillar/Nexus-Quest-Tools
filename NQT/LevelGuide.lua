@@ -450,9 +450,18 @@ local function splitDungeonProgress(q,catalog,live)
     return byDungeon
 end
 local tierWeight={[0]=.15,.30,.48,.65,.82,1,1.12,1.25,1.40,1.55,1.7}
--- Blizzard Nov. 13/17 shared the specific quest-item drops with party members.
+-- Blizzard Nov. 13/17/20 shared these specific quest-item drops with party members.
 -- Do not infer a drop rate, or mark every item from those quests as shared.
-local partyDrops={[94617]={[265738]=true},[99257]={[286647]=true}}
+local partyDrops={
+    [90702]={[273642]=true}, -- Disturbed Grave
+    [91698]={[272936]=true}, -- Barkskin Breakout
+    [92317]={[272973]=true}, -- Stolen Life
+    [93422]={[273772]=true}, -- Blackthorne Blackout
+    [93444]={[274162]=true}, -- Bait the Beast; not the #96301 item starter
+    [94617]={[265738]=true},
+    [98203]={[279913]=true}, -- Witch Doctor Ti'ik
+    [99257]={[286647]=true},
+}
 -- Different witnessed Darkshore carcasses, not alternate level variants.
 -- Only the actual held/available rows opt out of the heuristic dedup.
 local separateQuestTasks={
