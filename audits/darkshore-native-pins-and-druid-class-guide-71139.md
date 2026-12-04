@@ -1,0 +1,5 @@
+# Darkshore native pins and held Druid cure quests
+
+Scope: exact Forever 71139. Ten recorded treatment locations from #6124 / objective #383497 support 45 sampled pairs. An independent dry-edge and endcap test validates 36 pairs across four signed terrain tiles; nine remain held. Replayed 288 cases on the prior sealed addon. Twelve previously blank manual-pin cases now route in their verified faction (four Alliance, eight Horde), with all 276 prior outcomes and nine guards preserved. No targeting changes, live animal automation, or new tracked quest directions.
+
+The native guide data leaves the region unset for six Druid cure/Power over Poison stages. Journey now places those quests only when already held by a Druid of the exact faction and known chart. It does not invent pickup offers or set a pin. Written fallback explains the living salve target rather than the credit NPC; also covers Cave Mushrooms and Menethil's Spoils of War. Thirty-iron and six-timber requirements retain native item IDs. All 65 tested Menethil position pairs failed the independent walking graph and remain unpromoted; written guidance does not imply a walking path or unknown floor.

@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.933
+
+- Routing: fill twelve missing Darkshore map-pin cases at verified locations.
+- Level Guide: restore six held Druid quest steps and add eight walkthroughs, with faction and class guards.
+
 # Nexus Quest Tools 1.5.932
 
 - Routing: fill eight missing Hinterlands Lost Grog cases without adding unverified water shortcuts.

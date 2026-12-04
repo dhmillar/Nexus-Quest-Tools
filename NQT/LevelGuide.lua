@@ -977,6 +977,12 @@ local heldCrossChart={
 }
 -- Exact 71139 item objectives. These must be served by a current native point
 -- and remain assigned to their original reward/turn-in chart.
+-- The client leaves these six class quest area fields unset. Restrict the
+-- walkthrough placement to a verified held quest and the right class/faction.
+local heldDruidPoisonZones={
+    [6123]={1439,1}, [6124]={1439,1}, [6125]={1457,1},
+    [6128]={1413,2}, [6129]={1413,2}, [6130]={1456,2},
+}
 local heldCrossChartItems={
     [580]={3900,380447,12}, [4504]={11834,383126,12}, [3444]={10556,382202,1},
     [3761]={11018,380578,20,"Horde"}, [3764]={11018,380640,20,"Alliance"},
@@ -1612,6 +1618,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- handoff. The native record has no stable area; surface a walkthrough,
         -- not a new pickup, mandatory instance claim, or guessed phase map.
         if h and q==1442 and side==1 and class==2 then p=dungeons[dungeonKey("Blackfathom Deeps")] end
+        local druidZone=heldDruidPoisonZones[q]
+        if not p and h and area==0 and class==11 and druidZone and side==druidZone[2] then
+            p,outdoors=zones[druidZone[1]],true
+        end
         if not p and positive(area) then
             p=not outdoors and dungeonAreas[area]
             if not p and categories[area]==nil then
@@ -3765,6 +3775,14 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [6123]="Gather 5 Earthroot and 12 Lunar Funguses. Look for fungal blooms in the moonkin caves east of Auberdine, then bring the reagents to Alanndarian Nightsong.", -- native Forever 71139, exact quest 6123
+    [6124]="Use the Curative Animal Salve on 10 Sickly Deer in Darkshore, from south of Cliffspring River toward the Ashenvale border. Afterward, speak with Dendrite Starblaze in Moonglade.", -- native Forever 71139, exact quest 6124
+    [6125]="Return to Mathrengyl Bearwalker in Darnassus's Cenarion Enclave for the next lesson.", -- native Forever 71139, exact quest 6125
+    [6128]="Gather 5 Earthroot and 5 Kodo Horns from kodos in the northern Barrens. Bring them to Tonga Runetotem at the Crossroads.", -- native Forever 71139, exact quest 6128
+    [6129]="Use the Curative Animal Salve on 10 Sickly Gazelles north of the road through the Crossroads. Afterward, speak with Dendrite Starblaze in Moonglade.", -- native Forever 71139, exact quest 6129
+    [6130]="Return to Turak Runetotem on the Elder Rise of Thunder Bluff for the next lesson.", -- native Forever 71139, exact quest 6130
+    [98197]="Recover 6 Khaz Modan Timber and 30 Khaz Modan Iron from Menethil Harbor. Bring the supplies to Valstag Ironjaw.", -- native Forever 71139, exact quest 98197
+    [947]="Look for 5 Scaber Stalks and 1 Death Cap in the cave behind Cliffspring Falls. Bring both to Barithras Moonshade in Auberdine.", -- native Forever 71139, exact quest 947
     [580]="Recover 12 bottles of Pupellyverbos Port along the Hinterlands shore beneath the Overlook Cliffs. Return them to Whiskey Slim in Booty Bay.", -- native 71139 #380447
     [3761]="Collect 20 Un'Goro Soil samples from soil piles or wildlife in the crater. Bring them to Ghede on Thunder Bluff's Elder Rise.", -- native 71139 quest 3761
     [3764]="Collect 20 Un'Goro Soil samples in the crater. Bring them to Jenal at the Cenarion Enclave in Darnassus.", -- native 71139 quest 3764
