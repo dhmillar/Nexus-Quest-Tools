@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.927
+
+- Barrens: adds nine exact Horde map-pin routes from Brewmaster Drohn in Ratchet to verified Chen's Empty Keg objective locations. Existing tracked routes and Alliance behavior are unchanged.
+- Level Guide: adds six walkthroughs for the Barrens brewing, harpy, and Razormane quests when live objective text is unavailable.
+
 ## 1.5.926
 
 - Tanaris: adds verified routes to 20 more Gahz'ridian Ornament credit locations from the surveyed approach near Marvon. Quest tracking and exact manual pins work for both factions.

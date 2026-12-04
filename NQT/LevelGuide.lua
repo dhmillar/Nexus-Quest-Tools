@@ -3753,6 +3753,13 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [819]="Take Chen's Empty Keg to Brewmaster Drohn in Ratchet. This is the discovered keg, not either brewing-ingredient quest.", -- native 71139 item #4926 and dialog
+    [822]="Gather 5 Lightning Glands from stormhides, 1 saliva gland from a greater thunderhawk, and 1 Kodo Liver. Deliver them to Brewmaster Drohn in Ratchet.", -- native 71139 item #4898/#4897/#4896
+    [867]="Gather 8 Witchwing Talons from Witchwing Harpies and Witchwing Roguefeathers in the northwestern Barrens. Return to Darsok Swiftdagger at the Crossroads.", -- native 71139 item #5064
+    [875]="Gather 6 Harpy Lieutenant Rings from Witchwing Slayers in the Dry Hills. Return to Darsok Swiftdagger at the Crossroads.", -- native 71139 item #5065
+    [871]="Look for thorn-covered Razormane dens northeast of the Crossroads, toward Durotar. Defeat 8 Water Seekers, 8 Thornweavers, and 3 Hunters, then report to Thork.", -- native 71139 mobs #3267/#3268/#3265
+    [872]="Find Kreenig Snarlsnout northeast of the Crossroads, just south of the road from Durotar. Take his tusk and defeat 8 Razormane Geomancers and 8 Razormane Defenders. Return to Thork.", -- native 71139 item #5063 and mobs #3269/#3266
+
     [1448]="Look for the Temple of Atal'Hakkar in the Swamp of Sorrows. Return to Brohann Caskbelly in Stormwind after discovering it.", -- native 71139 #385492, discovery before dungeon work
     [1445]="Collect 20 Fetishes of Hakkar inside the Temple of Atal'Hakkar and bring them back to Fel'Zerul in Stonard.", -- native 71139 #381339, not the Alliance discovery
     [3527]="In Zul'Farrak, take the First Mosh'aru Tablet from Theka the Martyr and the Second from Hydromancer Velratha near Gahz'rilla's pool. Return both to Yeh'kinya in Tanaris.", -- native 71139 #382458-382459

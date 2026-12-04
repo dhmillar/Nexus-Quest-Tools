@@ -288,3 +288,10 @@ Added paths to the remaining 20 recorded ornament credit locations from the surv
 ### Sunken Temple and Zul'Farrak Guide and filter
 
 Four fallback walkthroughs distinguish Brohann's temple discovery, Fel'Zerul's fetish collection, the Essence Font and the two separate Mosh'aru tablet holders. The Dungeons checkbox now describes its actual hide behavior. Verified through Journey and Dungeons with fresh live progress, ready/completion withdrawal and no navigation changes.
+
+
+### Barrens sampled pins and field directions
+
+Nine native credit points for Drohn's middle Chen's Empty Keg quest are now reachable from the witnessed Ratchet starting point as exact Horde manual pins. All nine lacked a provider before. Both renderers confirmed the exact destinations along validated dry corridors. Eleven local build-71139 geometry tiles substantiate the sampled terrain; Alliance attempts remained blank and all 18 existing tracked variants retained the same geometry and distance. No blanket terrain proxy or scope widening.
+
+The Level Guide adds six exact cold steps for both other Chen stages, Harpy Raiders and Harpy Lieutenants, and the two Razormane stages. Quest identity is independent of reused titles. Actual UI replay verifies the native-progress override and removal when ready or complete. No route or pin change from walkthrough text.
