@@ -1159,20 +1159,31 @@ local function fastMinimap()
     local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine}
     local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
     local segment,pct,best=visualSegment,visualFraction
-    -- Only advance through the immediate, continuous part of the existing
-    -- path. This tick neither calls the planner nor touches the world map.
-    for i=visualSegment,math.min(visualSegment+3,#d.path.waypoints-1) do
+    -- Only follow consecutive, readable edges. Fast motion can pass more
+    -- than four very short edges in a tick. Expand the local window only
+    -- while the old window ends behind the player and the next verified
+    -- edge actually gets closer within the observed movement budget.
+    local last=math.min(visualSegment+3,#d.path.waypoints-1)
+    local arc,lastDX,lastDY,lastScanned=0
+    local movement=math.sqrt(px*px+py*py)
+    for i=visualSegment,math.min(visualSegment+23,#d.path.waypoints-1) do
         local ax,ay=offset(d,i)
         local bx,by=offset(d,i+1)
         if not ax or not bx then break end
         local dx,dy=bx-ax,by-ay
         local len=dx*dx+dy*dy
+        if i>last and (segment~=i-1 or pct<.999 or lastScanned~=i-1
+            or len<=.001 or arc>movement+.75 or dx*lastDX+dy*lastDY<0) then break end
         if len>.001 then
             local floor=i==visualSegment and visualFraction or 0
             local u=math.max(floor,math.min(1,-(ax*dx+ay*dy)/len))
             local ex,ey=ax+u*dx,ay+u*dy
             local dist=ex*ex+ey*ey
-            if not best or dist<best-.001 then segment,pct,best=i,u,dist end
+            local distance=math.sqrt(len)
+            if i>last and (arc+u*distance>movement+.75 or dist>=best-.000001) then break end
+            if not best or dist<best-(i>last and .000001 or .001) then segment,pct,best=i,u,dist end
+            arc=arc+(1-floor)*distance
+            lastDX,lastDY,lastScanned=dx,dy,i
         end
     end
     if not best or best>offPathYards^2+.000001 then return false end

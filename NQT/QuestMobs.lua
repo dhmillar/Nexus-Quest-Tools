@@ -1234,6 +1234,48 @@ function AT.GetQuestCombatSources(qid,objective,label)
     if #names>0 then return names,ids end
 end
 
+-- Native 71139 Nightmare Incursion: exact quest/objective/NPC identity and
+-- official objective names. Model IDs are intentionally absent; use the
+-- ordinary generic targeting icon unless a verified live portrait is present.
+local incursionTargets={
+    [81732]={{"Wyrmkin Terrorwalker",221200,448717,3},{"Nightterror Whelp",221176,448718,10}},
+    [81742]={{"Ylanthrius",221204,448730,1}},
+    [81743]={{"Vvarc'zul",221206,448731,1}},
+    [81744]={{"Amokarok",221207,448736,1}},
+    [81769]={{"Vengeful Ancient",221263,448803,7}},
+    [81780]={{"Larsera",221265,448815,1}},
+    [81781]={{"Zalius",221266,448816,1}},
+    [81782]={{"Shredder 9000",221267,448817,1}},
+    [81786]={{"Fallen Moonkin",221330,448821,20}},
+    [81787]={{"Dreamwater Visejaw",221328,448822,20}},
+    [81788]={{"Wrath Whelp",221326,448823,10},{"Wyrmkin Starhunter",221325,448824,3}},
+    [81837]={{"Florius",221331,448877,1}},
+    [81839]={{"Ghamoo-Raja",221334,448882,1}},
+    [81868]={{"Tyrannikus",221393,448927,1}},
+    [81870]={{"Alondrius",221389,448930,1}},
+}
+local function incursionKill(targets,objective,line)
+    local subject=killSubject(line) or line
+    local function agrees(key,wanted)
+        local supplied=objective[key]
+        return public(supplied,"nil") or pos(supplied) and supplied==wanted
+    end
+    for _,r in ipairs(targets) do
+        local name,npc,oid,amount=r[1],r[2],r[3],r[4]
+        local named=matches(name,subject)
+        local identified=pos(objective.objectiveID) or pos(objective.npcID)
+            or pos(objective.creatureID) or pos(objective.monsterID)
+        if (named or identified and (line=="monsters slain" or line=="enemies slain"))
+            and agrees("npcID",npc) and agrees("creatureID",npc)
+            and agrees("monsterID",npc) and agrees("objectiveID",oid)
+            and agrees("numRequired",amount)
+            and (named or objective.npcID==npc or objective.creatureID==npc
+                or objective.monsterID==npc or objective.objectiveID==oid) then
+            return name,npc
+        end
+    end
+end
+
 function AT.GetQuestKillMobName(qid,objective,label)
     if AT.IsScriptedQuestObjective(qid,objective,label) then return end
     if not english() or not pos(qid) or not public(objective,"table") then return end
@@ -1242,6 +1284,8 @@ function AT.GetQuestKillMobName(qid,objective,label)
     local line=cleanObjective(label)
     if not line or line=="" then return end
     if qid==92693 and line==aameliaFollowCaption then return end
+    local incursion=incursionTargets[qid]
+    if incursion then return incursionKill(incursion,objective,line) end
     -- A monster-shaped dialogue/capture counter is not a combat target.
     -- Reject its exact quest-scoped caption even when supplied identity
     -- disagrees with the interaction record instead of falling back to kill.
@@ -1479,6 +1523,11 @@ function AT.GetQuestMobDisplayID(name,exactName,qid,sourceItem,explicitNPC)
     if pos(explicitNPC) then
         local e=mob(explicitNPC)
         if e and normalize(e[1])==key then return e[5],explicitNPC end
+        if public(sourceItem,"nil") and pos(qid) then
+            for _,r in ipairs(incursionTargets[qid] or {}) do
+                if r[2]==explicitNPC and normalize(r[1])==key then return nil,explicitNPC end
+            end
+        end
         return
     end
     if pos(sourceItem) then

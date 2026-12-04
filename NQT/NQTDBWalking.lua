@@ -1208,11 +1208,16 @@ local function willemBandanaPin(r,from,to,leg)
         or (x==-8986.9 and y==-418.6)
 end
 local exactItemSurveySpecs={
+    [484]={380162,3397,6,1437,1}, -- Young Crocolisk Skins
     [587]={381086,3910,15,1434}, -- Up to Snuff
     [97328]={475815,277953,8,1434}, -- Anything of Value
     [7815]={383840,2505,15,1425,2,true}, -- Snapjaws, Mon!
     [7829]={384309,2929,20,1425,2,true}, -- Hunt the Savages
     [7850]={383874,19071,10,1425,2}, -- Dark Vessels
+    [3904]={382933,11119,8,1429,1}, -- Milly's Harvest
+    [91743]={463359,247839,8,1429,1}, -- Rascally Rodents
+    [99127]={479441,286205,7,1429,1}, -- A Net Disaster
+    [99143]={479442,286209,6,1429,1}, -- Bottles and Baubles
 }
 local function exactItemPending(expectedQuest,goal,item,required,requireRemaining,monster)
     local quest,source=call(AT.GetWalkingNavigationID)
@@ -1786,17 +1791,28 @@ local surveyBucketBlob=[[
 113p13p2865gq0x
 113p13p28a0jk0w
 113p13p28apwx1718191d1e
-113p13p28c4hr1a1b1c
+113p13p28c4hr1a1b1c1s1t1w1x24252k2l2q2r2u2v
+113p13p28excx2i2j
+113p13p28gouf1u1v222324252k2l2m2n2s2t
+113p13p28hdv12g2h
 113p13p28hqlc0z
+113p13p28jhpl2e2f
 113p13p28juf20v1j1k1l1m1n1o1p
 113p13p28juf50102
-113p13p28llua1d1e
-113p13p28r847171a
-113p13p28rxdm18191b1c
+113p13p28llua1d1e1w1x202122232m2n2o2p2q2r
+113p13p28qv7526272e2f2g2h2i2j
+113p13p28r847171a1y1z
+113p13p28rxdm18191b1c1u1v1y1z2s2t
+113p13p28szba1s1t20212o2p2u2v
 113p13p28y8yt131f
+113p13p2911ua2627
 113p13p2911x30102
 113p13p29aj8l1m
 113p13p29cn3e1l
+113p13p29czr228292a2b2c2d
+113p13p29gi5n2c2d
+113p13p29hwqv2a2b
+113p13p29kpvx2829
 113p13p29l2p51f
 113p13p29m4f41n
 113p13p29pzof13
@@ -1805,6 +1821,8 @@ local surveyBucketBlob=[[
 113p13p29v94u1j
 113p13p29yewi1k
 113p13p29zguc0v
+113p13p2a1kuq1q1r2w2x
+113p13p2a539d1q1r2w2x
 113p13p2azaiy0r0s0t0u
 113p13p2azn630n0o0p0q
 113p13p2bfsf60u
@@ -2170,6 +2188,9 @@ local surveyBucketBlob=[[
 113x13x2c03rg01
 113x13x2c0gee0z
 113x13x2c0gei01
+113x13x2cm83q14151617
+113x13x2ddm7k10111213
+113x13x2dkmzb1011121314151617
 113x13x2iden601
 113x13x2idra801
 113x13x2idra901
@@ -3188,6 +3209,24 @@ local surveyBucketBlob=[[
 213l13l2u0o171m
 213l13l2u1pzu1q25
 213l13l2u4j3j1l1n1o
+213p13p28apwx0304060p0r
+213p13p28c4hr05080c0k0n0q
+213p13p28excx0j
+213p13p28gouf070b0c0k0l0o
+213p13p28hdv10i
+213p13p28jhpl0h
+213p13p28llua06080a0b0l0m0n0p
+213p13p28qv750d0h0i0j
+213p13p28r8470309
+213p13p28rxdm0407090o0r
+213p13p28szba050a0m0q
+213p13p2911ua0d
+213p13p29czr20e0f0g
+213p13p29gi5n0g
+213p13p29hwqv0f
+213p13p29kpvx0e
+213p13p2a1kuq020s
+213p13p2a539d020s
 213p13w23mik901
 213u13u23ay212g2h2w
 213u13u23bapi2c
@@ -3406,6 +3445,9 @@ local surveyBucketBlob=[[
 213v13v2rkmv702
 213v13v2rp78t03
 213x13d2k60ja010203
+213x13x2cm83q0607
+213x13x2ddm7k0405
+213x13x2dkmzb04050607
 213z13z251n0f0k
 213z13z26n8000j
 213z13z26oa300j0k0l

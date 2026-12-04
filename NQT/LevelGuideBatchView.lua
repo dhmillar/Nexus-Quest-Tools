@@ -345,7 +345,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
     for _,place in ipairs(places) do
         if (not onlyArea or onlyArea.id==place.id and onlyArea.kind==place.kind)
             and id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
-            local quests,signals,sources,lead={}, {},{},0
+            local quests,signals,sources,lead,recorded={}, {},{},0,{}
             local function add(q,originalPlace)
                 if not id(q.id) or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
                 if grayOnly and (place.kind~="zone" or not q.lowXP) then return end
@@ -401,7 +401,19 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                             sources[q.id]={quest=q,offerMap=source and source.map,browsePlace=originalPlace}
                             signals[q.id]={eligible=observed.eligible,offer=source~=nil,completed=observed.turnedIn, proximity=held and observed.ready and nearbyTurnIn(q,place) or nil}
                         end
-                    elseif not heldOnly and q.status=="Recorded start" and not q.confirmed then lead=lead+1 end
+                    elseif not heldOnly and q.status=="Recorded start" and not q.confirmed then
+                        local observed=facts(q.id,{q=q,place=place},w.result,false)
+                        if observed.held~=true and observed.turnedIn==false and observed.eligible~=false
+                            and read(C_QuestLog and C_QuestLog.IsQuestTrivial,q.id)~=true then
+                            lead=lead+1
+                            local giver=q.giver
+                            if place.kind=="zone" and type(giver)=="table" and id(giver.entity)
+                                and giver.map==place.map and safeTitle(giver.name) and not giver.displayOnly then
+                                recorded[#recorded+1]={id=q.id,name=safeTitle(q.name),action="investigate",
+                                    giver=safeTitle(giver.name),actionable=false}
+                            end
+                        end
+                    end
                 end
             end
             -- Attribute verified local turn-ins once, without touching the
@@ -460,7 +472,8 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                     score=plan and plan.score or 0,confirmed=#quests,rows=rows,counts=byStatus,mix=mix,leads=lead,
                     verified=plan and plan.verifiedXP or 0,estimated=plan and plan.estimatedXP or 0,
                     unknownXP=unknownXP,deferredDungeonXP=deferredDungeonXP,deferredOutdoorXP=deferredOutdoorXP,
-                    here=place.id==currentPlace,blocked=result and result.blocked or {},sources=sources,heldOnly=heldOnly}
+                    here=place.id==currentPlace,blocked=result and result.blocked or {},sources=sources,heldOnly=heldOnly,
+                    recorded=recorded}
             end
         end
     end
@@ -507,6 +520,32 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
     local out={}
     for i=1,math.min(5,#candidates) do out[i]=candidates[i].area end
     return out
+end
+
+local function recordedAreaFallback(areas,level)
+    if not id(level) or level>=60 then return end
+    local list={}
+    for _,area in ipairs(areas) do
+        -- A space/readiness problem is not a reason to leave current work.
+        if #area.rows>0 then return end
+        for _,row in ipairs(area.blocked) do
+            if row.blockedReason=="log_full" or row.blockedReason=="capacity_unknown" then return end
+        end
+        if area.kind=="zone" and #area.recorded>0 then list[#list+1]=area end
+    end
+    if #list==0 then return end
+    local function gap(a)
+        return id(a.lo) and id(a.hi) and math.max(0,a.lo-level,level-a.hi) or 10
+    end
+    table.sort(list,function(a,b)
+        if gap(a)~=gap(b) then return gap(a)<gap(b) end
+        if a.here~=b.here then return a.here end
+        if #a.recorded~=#b.recorded then return #a.recorded>#b.recorded end
+        if a.name~=b.name then return a.name<b.name end
+        return tostring(a.id)<tostring(b.id)
+    end)
+    for i=#list,6,-1 do list[i]=nil end
+    return list
 end
 
 local planPhases={turn_in="turn_in",objective="objectives",pick_up="pick_up"}
@@ -2238,6 +2277,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- passive dashboard cache is intentionally keyed to census identity,
         -- but a positive native restriction can arrive before the next event.
         local topZones=top and AT.RankJourneyLevelingZones(areas,w.result and w.result.level,dynamic)
+        local recordedOnly=dynamic and topZones and #topZones==0 and recordedAreaFallback(areas,w.result and w.result.level)
         local selected
         if areaChoice then
             for _,a in ipairs(areas) do if a.id==areaChoice.id and a.kind==areaChoice.kind then selected=a;break end end
@@ -2255,12 +2295,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         focusedArea=selected
         frame:UpdateAreaProgress()
         local output={}
+        local recordedPreview=selected and recordedOnly and #selected.rows==0 and #selected.blocked==0
         if selected then
             for _,q in ipairs(selected.rows) do output[#output+1]=q end
             for _,q in ipairs(selected.blocked) do output[#output+1]=q end
-        else output=topZones or areas end
-        areaTitle:SetText(selected and ("Preview: "..selected.name) or (top and "Top leveling zones" or "Best areas to level"))
-        areaHint:SetText(areaNotice or top and not selected and not capped and #output>0 and
+            if recordedPreview then
+                for _,q in ipairs(selected.recorded or {}) do output[#output+1]=q end
+            end
+        else output=recordedOnly or topZones or areas end
+        areaTitle:SetText(selected and ("Preview: "..selected.name) or recordedOnly and "Recorded starts to check"
+            or (top and "Top leveling zones" or "Best areas to level"))
+        areaHint:SetText(areaNotice or recordedOnly and "No verified leveling steps. Check these NPCs to confirm their offers."
+            or top and not selected and not capped and #output>0 and
             ("Level %d  |  Ranked by quest XP, available quests, effort, and level fit."):format(w.result.level)
             or availabilityHint(areas,selected,capped))
         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
@@ -2282,7 +2328,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             row.map:Hide()
             row:SetShown(item~=nil)
             if item then
-                local ordinal=top and not selected and ((areaPage-1)*areaPageSize+i)
+                local ordinal=top and not selected and not recordedOnly and ((areaPage-1)*areaPageSize+i)
                 row.name:SetText((ordinal and ("#%d   "):format(ordinal) or "")..(safeTitle(item.name) or "Unknown quest"))
                 row.name:SetWidth(math.max(200,canvas:GetWidth()-230))
                 row.detail:SetWidth(math.max(200,canvas:GetWidth()-230))
@@ -2302,7 +2348,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local record=selected.sources and selected.sources[item.id]
                     local carried=record and record.quest.journeyCarriedStartItem
                     local source=carried and " | Starts from your bags" or item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""
-                    row.detail:SetText(stage..source..reason..xp)
+                    row.detail:SetText(item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
+                        or stage..source..reason..xp)
                     row.preview:Hide();row.browse:SetShown(record~=nil)
                     if record then row.browseOwner,row.browseCharacter=AT.char,characterKey() end
                     if item.actionable then row.chart=shownRankedMap(selected,item) end
@@ -2311,7 +2358,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         row.map:Show()
                     end
                 else
-                    local detail={("%d steps"):format(#item.rows)}
+                    local detail={recordedOnly and ("%d recorded starts | Unconfirmed"):format(#item.recorded)
+                        or ("%d steps"):format(#item.rows)}
                     if ordinal and id(item.lo) and id(item.hi) then detail[#detail+1]=("Levels %d-%d"):format(item.lo,item.hi) end
                     if item.confirmed>#item.rows then detail[#detail+1]=("%d waiting"):format(item.confirmed-#item.rows) end
                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end
@@ -2325,7 +2373,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     end
                     if item.counts.turn_in>0 then kinds[#kinds+1]=item.counts.turn_in.." turn-in" end
                     if #kinds>0 then detail[#detail+1]=table.concat(kinds," / ") end
-                    if item.leads>0 then detail[#detail+1]=item.leads.." recorded" end
+                    if not recordedOnly and item.leads>0 then detail[#detail+1]=item.leads.." recorded" end
                     row.detail:SetText(table.concat(detail," | "))
                     row.preview:Show();row.browse:Show()
                 end

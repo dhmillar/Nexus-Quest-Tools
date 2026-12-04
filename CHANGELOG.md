@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.952
+
+- Level Guide: add 21 Hinterlands walkthroughs covering Sharpbeak, Revantusk, Skulk Rock and cross-zone handoffs.
+- Routing: restore 49 manual-pin cases and 22 active Alliance quest route cases in Elwynn Forest.
+
 # Nexus Quest Tools 1.5.950
 
 - Level Guide: 115 quest walkthroughs: 16 in Dustwallow Marsh, 27 in the Barrens, 44 in Stranglethorn Vale, and 28 in Hillsbrad Foothills. Live quest progress overrides written fallback, and abandoned or completed steps do not keep stale instructions.

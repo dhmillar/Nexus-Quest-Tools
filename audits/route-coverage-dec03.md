@@ -299,3 +299,18 @@ The Level Guide adds six exact cold steps for both other Chen stages, Harpy Raid
 ### Stranglethorn, Un'Goro, Hinterlands and Darkshore follow-through
 
 1.5.930 added 38 exact Stolen Shipments pin outcomes (19 directions) and four Riverglades walkthroughs. The old Stranglethorn fixture covered two of these directions: only those four expectations change, backed by the paired tests and dry proofs. 1.5.931 added 19 Un'Goro Soil cases plus seven walkthroughs and restored the Alliance collection chart independently of the Darnassus hand-in. Hinterlands tests cover eight Lost Grog scoped outcomes and correct three Journey collection charts; Darkshore tests cover the distinct Druid and Buzzbox samples. No game-wide completion claim. The next blocked terrain work is to find an exact safer origin for Buzzbox 525, close the one ambiguous Buzzbox 323 endcap without snapping floors, and verify approaches at Menethil and for the Tanaris south connection.
+
+## December 4: December 3 follow-through
+
+- 1.5.940 published: six same-chart Feralas manual pin cases across both factions around the Natural Materials area. Independently dry surveyed edges only; opposite-floor and hostile controls still reject invalid paths.
+- Candidate 1.5.950: 38 manual pin cases and 22 active objective cases across the Barrens, Stranglethorn, Dustwallow and Hinterlands sweep. Distinct faction/direction cases, not unique paths or area-wide coverage.
+- Candidate 1.5.952: 49 Elwynn manual pin cases and 22 exact active Alliance cases. The expanded Elwynn/Westfall compatibility replay reports only five expected prior blank-to-routed Horde pins (included in the new cohort); other earlier outcomes are unchanged. Proof set: [Elwynn dry geometry](elwynn-native-outdoor-proof-952.json).
+- Candidate 1.5.953: reproduced the minimap painting backward after the player's position advanced past four very short path edges in one tick. The reference shows a 0.8755-pixel backwards segment after a 1.83-yard step. The fix follows consecutive edges of the same verified path within the observed motion budget, without a solver call or world-map rewrite. Heading, hairpin and path safety guards remain. This is a renderer replay, not an in-game fix confirmation.
+
+Next: replay a longer real route with exact moving position and heading, reconcile inter-zone and cave-floor gaps separately, and keep the unresolved destinations visible in the coverage ledger. Never treat a refusal, guessed shortcut, generic target art or projected route line as terrain coverage.
+
+### Wetlands and layered Moonbrook follow-up
+
+Young Crocolisk Skins #484: two native dry paths reduce exact replay distances from 243.23 to 203.99 yards and 310.21 to 246.26 yards. Both directions, both displays, eight manual-pin cases and four active Alliance cases verified. Wrong item, higher floor, build and hostile-settlement guards retained. One existing shorter route was left alone; twelve other tested pairs still lack approved physical evidence.
+
+Moonbrook Espionage #92747: all six recorded objective coordinates intersect multiple terrain layers; all 15 pairs held until the actual objective floor is confirmed.
