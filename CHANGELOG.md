@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.923
+
+- Darkmoon Faire voucher turn-ins follow the current in-game quest marker, whether the Faire is in Mulgore or Elwynn. Without a current marker they no longer send you to an old site. Removed outdated permanent Elwynn markers for three travelling vendors.
+- Adds three verified Horde walking routes for exact player-placed map pins near Shelene Rhobart and Deathguard Linnea in Tirisfal. Existing tracked quest routes and unrelated pins are unchanged.
+
 ## 1.5.922
 
 - Adds verified directions for five Tirisfal quests when the game's current objective text is unavailable. Distinguishes the two Rear Guard Patrol quests and displays exact requirements for Gordo's Task, Hides for the Forsaken and The Cult of the Damned.

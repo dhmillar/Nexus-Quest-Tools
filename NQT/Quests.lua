@@ -5,7 +5,7 @@ local focus, ownedWatch, ownedSuper, lastNear, focusFromOrder, running, queued, 
 local manualHUDQuest, manualWasReady, retiringManual, manualFromMap
 local restoreMapQuestOnce, reassertMapQuestOnce
 local focusTurnIn, observedTurnIn, resolveTurnInPoint, recordedTurnInPoint
-local autoFocusArea
+local autoFocusArea, darkmoonTurnIn
 local runtime={}
 
 local function ordinary(v)
@@ -423,7 +423,12 @@ local function turnInPin(p)
     return field(p,"isQuestStart")~=true and field(p,"inProgress")==false
 end
 
+local darkmoonVouchers={[7905]="Alliance",[7926]="Horde"}
+local function darkmoonVoucherSide(id)
+    return darkmoonVouchers[id] and call(UnitFactionGroup,"player")==darkmoonVouchers[id]
+end
 local function matchesTurnInReference(id,map,x,y)
+    if darkmoonVouchers[id] then return darkmoonVoucherSide(id) and (map==1412 or map==1429) end
     local refs=(AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id])
         or (AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id])
     if not refs then return true end
@@ -472,6 +477,11 @@ local function turnInDistance(id,ctx,poi,parent,blocked,lookup,onlyZone)
                 return dx*dx+dy*dy,{map,x,y}
             end
         end
+    end
+    if darkmoonVouchers[id] then
+        local map,x,y=darkmoonTurnIn(id,lookup)
+        if map then return pointDistance(map,x,y,ctx and map==ctx.id and ctx or parent and map==parent.id and parent or nil) end
+        return
     end
     local function nativePoint(c,p)
         if c and pointOnQuestMap(p,c.id) and turnInPin(p) then
@@ -935,6 +945,36 @@ function AT.IsQuestTurnInNavigation(id)
     return active==id and (source=="hud" or source=="turn-in" or source=="nearby-turn-in")
 end
 
+
+darkmoonTurnIn=function(id,lookup)
+    if not darkmoonVoucherSide(id) or call(Q.IsOnQuest,id)~=true or not completed(id) then return end
+    local found,x,y
+    -- The event moves. Query live quest pins in both valid host zones, not
+    -- a recorded vendor location, an old objective, or a calendar guess.
+    for _,map in ipairs({1412,1429}) do
+        local points
+        if lookup then points=call(lookup,map) else points=call(Q.GetQuestsOnMap,map) end
+        if isType(points,"table") then
+            for _,p in ipairs(points) do
+                if field(p,"questID")==id and pointOnQuestMap(p,map) and turnInPin(p) then
+                    local ok,hidden,start,transition=pcall(function()return p.isHidden,p.isQuestStart,p.isMapTransition end)
+                    local px,py=field(p,"x"),field(p,"y")
+                    if ok and ordinary(hidden) and ordinary(start) and ordinary(transition)
+                        and not hidden and not start and not transition and xyValid(px,py) then
+                        if found and (found~=map or math.abs(x-px)>1e-6 or math.abs(y-py)>1e-6) then return end
+                        found,x,y=map,px,py
+                    end
+                end
+            end
+        end
+    end
+    if found then
+        local locale=call(GetLocale)
+        if locale=="enUS" or locale=="enGB" then return found,x,y,"Gelvas Grimegate",true end
+        return found,x,y
+    end
+end
+
 local function nativeTurnIn(id,map,lookup)
     if not validID(map) then return end
     local points
@@ -953,6 +993,11 @@ end
 -- displace a published ready route. An empty/uncertain read or a reordered
 -- list that still contains the same hand-in does not invalidate it.
 function AT.HasReplacedNativeQuestTurnInPoint(id,map,x,y)
+    if darkmoonVouchers[id] then
+        if not validID(map) or not xyValid(x,y) or not AT.IsQuestTurnInNavigation(id) then return false end
+        local m,px,py=darkmoonTurnIn(id)
+        return m~=map or math.abs(px-x)>1e-6 or math.abs(py-y)>1e-6
+    end
     if not validID(map) or not xyValid(x,y) or not AT.IsQuestTurnInNavigation(id) then return false end
     local w,ox,oy=worldPosition(map,x,y)
     if w==nil or not finite(ox) or not finite(oy) then return false end
@@ -1014,6 +1059,7 @@ local referenceTurnIns={
     [623]={{1445,.688,.532,1,2616,1,"Privateer Groy"}},
 }
 observedTurnIn=function(id,map,x,y,reference,skipName)
+    if darkmoonVouchers[id] then return end
     local source
     local verifiedCompletion=AT.NQTDB and AT.NQTDB.VerifiedCompletionTurnIns
     local fresh=verifiedCompletion and verifiedCompletion[id]
@@ -1106,6 +1152,7 @@ local function roamingLabel(id,row)
 end
 
 resolveTurnInPoint=function(id,viewMap,wantName,lookup)
+    if darkmoonVouchers[id] then return darkmoonTurnIn(id,lookup) end
     local visited={}
     local function chain(map)
         for _=1,4 do
@@ -1179,7 +1226,7 @@ end
 recordedTurnInPoint=function(id)
     -- Never paper over a conflicting observation, or route to a
     -- floor placeholder, a quest giver, or a previous objective.
-    if roamingTurnIn(id) or call(Q.IsOnQuest,id)~=true then return end
+    if darkmoonVouchers[id] or roamingTurnIn(id) or call(Q.IsOnQuest,id)~=true then return end
     local inside,kind=call(IsInInstance)
     if inside==true and kind~="none" then return end
     local raw=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
@@ -1221,6 +1268,7 @@ end
 
 function AT.GetQuestTurnInPoint(id,viewMap)
     if not AT.IsQuestTurnInNavigation(id) then return end
+    if darkmoonVouchers[id] then return darkmoonTurnIn(id) end
     if focus==id and focusTurnIn and focusTurnIn[1] and not AT.GetQuestHUDManualFocus() then return unpack(focusTurnIn) end
     local m,x,y=resolveTurnInPoint(id,viewMap,false)
     if m then return m,x,y end
