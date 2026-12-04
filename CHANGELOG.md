@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.941
+
+- Level Guide: add fifteen native Feralas steps covering the Muiseks, Northspring, the Gordunni, and the Woodpaw.
+
 # Nexus Quest Tools 1.5.940
 
 - Routing: fill six dry Feralas map-pin cases near Natural Materials objectives.

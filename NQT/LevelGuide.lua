@@ -3775,6 +3775,21 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [3062]="Blow the horn near the Hatetalon stones in the northern ruins to summon Edana Hatetalon. Bring her Dark Heart to Talo Thornhoof in Camp Mojache.", -- native Forever 71139 quest 3062
+    [3063]="West of Camp Mojache, defeat four each of the Northspring Harpies, Roguefeathers, Windcallers, and Slayers. Return to Talo Thornhoof.", -- native Forever 71139 quest 3063
+    [3123]="In the Hinterlands, defeat 10 Wildkin and use the Muisek Vessel on them. Return the 10 Wildkin Muiseks and the vessel to Witch Doctor Uzer'i.", -- native Forever 71139 quest 3123
+    [3124]="Defeat 10 Frayfeather Hippogryphs in the High Wilderness south of Camp Mojache. Use the Muisek Vessel on the fallen hippogryphs.", -- native Forever 71139 quest 3124
+    [3125]="West of Camp Mojache, defeat 8 Sprite Darters or Sprite Dragons and use the Muisek Vessel on their remains.", -- native Forever 71139 quest 3125
+    [3126]="Defeat 3 Wandering Forest Walkers in Feralas and use the Muisek Vessel on them.", -- native Forever 71139 quest 3126
+    [3127]="Look for Land Walkers or Cliff Giants in northwestern Feralas. Defeat 7 and use the Muisek Vessel on the fallen giants.", -- native Forever 71139 quest 3127
+    [3128]="Gather 2 Splintered Logs, 6 Encrusted Minerals, 20 Resilient Sinew and 40 Metallic Fragments. Bring the materials to Witch Doctor Uzer'i in Camp Mojache.", -- native Forever 71139 quest 3128
+    [2970]="At the Grimtotem camps, defeat 12 Naturalists, 10 Raiders and 6 Shamans. Return to Jer'kai Moonweaver.", -- native Forever 71139 quest 2970
+    [2975]="Follow the river north to the Gordunni outpost and defeat 10 Gordunni Ogres, 10 Ogre-Magi and 5 Brutes. Return to Rok Orhan.", -- native Forever 71139 quest 2975
+    [2980]="Go to the High Wilderness ruins southwest of Camp Mojache. Defeat 10 Gordunni Shaman, 10 Warlocks and 5 Maulers, then return to Rok Orhan.", -- native Forever 71139 quest 2980
+    [2982]="Clear the High Wilderness ruins of 8 Gordunni Warlocks, 8 Shaman and 8 Brutes. Return to Angelas Moonbreeze.", -- native Forever 71139 quest 2982
+    [2987]="Use Orwin's shovel on the blue glows at the Gordunni Outpost north of Camp Mojache. Bring 12 Gordunni Cobalt to Orwin Gizzmick.", -- native Forever 71139 quest 2987
+    [2862]="Collect 10 Woodpaw Gnoll Manes from Woodpaw gnolls and bring them to Hadoken Swiftstrider in Camp Mojache.", -- native Forever 71139 quest 2862
+    [2863]="Defeat 5 Woodpaw Alphas and return to Hadoken Swiftstrider within one hour.", -- native Forever 71139 quest 2863
     [275]="Defeat 12 Fen Creepers along the Wetlands waterways, then report to Rethiel the Greenwarden.", -- native Forever 71139 quest 275
     [276]="In the southern Wetlands near the dwarven gate of Algaz, defeat 15 Mosshide Gnolls and 10 Mosshide Mongrels. Return to Rethiel the Greenwarden.", -- native Forever 71139 quest 276
     [277]="Gather 9 Crude Flints from the larger Mosshides, not the smaller gnolls or mongrels. Bring them to Rethiel the Greenwarden.", -- native Forever 71139 quest 277

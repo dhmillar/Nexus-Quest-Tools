@@ -1,0 +1,62 @@
+{
+  "scope": "Offline authored fallback evidence only; absence is not missing live guidance or proof of eligibility. No availability, route, drop rate, or live gameplay measurement.",
+  "native_catalog_sha256": "e503292321d6ed11d33633c496ef786dc09d890d9f8d93ff51a44126ac780c8e",
+  "source_sha256": "cbb81fcc2702402ef0d149fd888625e8e7b2eb8fce3e68ad4666443165e43b22",
+  "zones": {
+    "Darkshore": {
+      "catalog_candidates": 75,
+      "explicit_authored_fallbacks": 16,
+      "not_authored_multi_or_successor": 24
+    },
+    "Wetlands": {
+      "catalog_candidates": 63,
+      "explicit_authored_fallbacks": 20,
+      "not_authored_multi_or_successor": 24
+    },
+    "Feralas": {
+      "catalog_candidates": 96,
+      "explicit_authored_fallbacks": 3,
+      "not_authored_multi_or_successor": 46
+    },
+    "Tanaris": {
+      "catalog_candidates": 58,
+      "explicit_authored_fallbacks": 4,
+      "not_authored_multi_or_successor": 26
+    },
+    "Un'Goro": {
+      "catalog_candidates": 45,
+      "explicit_authored_fallbacks": 16,
+      "not_authored_multi_or_successor": 15
+    },
+    "Hillsbrad": {
+      "catalog_candidates": 58,
+      "explicit_authored_fallbacks": 12,
+      "not_authored_multi_or_successor": 32
+    },
+    "Hinterlands": {
+      "catalog_candidates": 62,
+      "explicit_authored_fallbacks": 1,
+      "not_authored_multi_or_successor": 28
+    },
+    "Dustwallow": {
+      "catalog_candidates": 66,
+      "explicit_authored_fallbacks": 1,
+      "not_authored_multi_or_successor": 30
+    },
+    "Stranglethorn": {
+      "catalog_candidates": 126,
+      "explicit_authored_fallbacks": 11,
+      "not_authored_multi_or_successor": 64
+    },
+    "Durotar": {
+      "catalog_candidates": 48,
+      "explicit_authored_fallbacks": 1,
+      "not_authored_multi_or_successor": 20
+    },
+    "Barrens": {
+      "catalog_candidates": 107,
+      "explicit_authored_fallbacks": 9,
+      "not_authored_multi_or_successor": 48
+    }
+  }
+}
