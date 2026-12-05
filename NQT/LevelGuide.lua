@@ -3069,6 +3069,12 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
         if not status then return false end
         if expectedPhase and expectedPhase~=status then return false,"phase_changed" end
         if expectedChart then
+            -- The chart on a rendered area card is not itself proof that a
+            -- cross-chart objective is still available at the time of click.
+            if status=="objectives" and q.journeyLocalObjectiveMap then
+                local map=journeyDestination(q,status)
+                if map~=expectedChart or map~=q.journeyLocalObjectiveMap then return false end
+            end
             if status=="objectives" and mixedDungeonQuests[q.id] then
                 local chart=mixedDungeonObjective(q);if chart~=expectedChart then return false end
             end

@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.973
+
+- Best Areas now rechecks local quest markers when you open the map, so it won't open an outdated zone after the local objective disappears.
+
 # Nexus Quest Tools 1.5.972
 
 - The Level Guide now shows The Tower of Althalaxx's Glowing Soul Gem and Ilkrud's Tome steps in Ashenvale when WoW confirms the current objective marker, even though their quest log header says Darkshore.
