@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.971
+
+- Restored 51 more map-pin approaches and 51 active-quest approaches around the Undead Ravager objective in Desolace.
+- The routes apply only to the verified terrain and exact current objective or pin, without changing nearby routes.
+
 # Nexus Quest Tools 1.5.970
 
 - Added distinct instructions for all eight verified Tower of Althalaxx stages across Darkshore and Ashenvale.
