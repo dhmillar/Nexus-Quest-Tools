@@ -1210,6 +1210,7 @@ end
 local exactItemSurveySpecs={
     [94924]={469336,259052,12,2548,1,true}, -- Hunting the Hunters
     [484]={380162,3397,6,1437,1}, -- Young Crocolisk Skins
+    [196]={380077,687,10,1434,nil,true}, -- Raptor Mastery Jungle Stalkers
     [587]={381086,3910,15,1434}, -- Up to Snuff
     [97328]={475815,277953,8,1434}, -- Anything of Value
     [7815]={383840,2505,15,1425,2,true}, -- Snapjaws, Mon!
@@ -2004,7 +2005,7 @@ local surveyBucketBlob=[[
 113u13u2701dd1r
 113u13u2701slfq
 113u13u270e0d1u
-113u13u270eg0fo
+113u13u270eg0foh9hahbhc
 113u13u2749ba1g1h1i1j1k1l1m1n1o1q1r1s1t1u1v1w1y202228292b2c2e2f2h2i2j2k2m2o2q2s
 113u13u2749bc1p1x272a2d2g
 113u13u274lyg1z21232425262l2n2p2r2t2u2v2w2x2y2z30
@@ -2025,7 +2026,7 @@ local surveyBucketBlob=[[
 113u13u27oze2flgh
 113u13u27pbkq1011
 113u13u27r37zfs
-113u13u27tjpufr
+113u13u27tjpufrh9hahbhc
 113u13u27u8mx1i
 113u13u27vn5r16171e1f
 113u13u27wcga0c0d
@@ -3394,7 +3395,7 @@ local surveyBucketBlob=[[
 213u13u2701dd1r
 213u13u2701slfq
 213u13u270e0d1u
-213u13u270eg0fo
+213u13u270eg0foh9hahbhc
 213u13u2749ba1g1h1i1j1k1l1m1n1o1q1r1s1t1u1v1w1y202228292b2c2e2f2h2i2j2k2m2o2q2s
 213u13u2749bc1p1x272a2d2g
 213u13u274lyg1z21232425262l2n2p2r2t2u2v2w2x2y2z30
@@ -3415,7 +3416,7 @@ local surveyBucketBlob=[[
 213u13u27oze2flgh
 213u13u27pbkq1011
 213u13u27r37zfs
-213u13u27tjpufr
+213u13u27tjpufrh9hahbhc
 213u13u27u8mx1i
 213u13u27vn5r16171e1f
 213u13u27wcga0c0d

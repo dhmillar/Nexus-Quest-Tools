@@ -1576,7 +1576,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         if q.held and q.journeyFailed and owner~=nil and characterKey()==owner
                             and read(Q.IsFailed,q.id)==false and read(Q.IsQuestDisabledForSession,q.id)~=true
                             and exactVisibleNativeHold(Q,q.id) then return true end
-                        if objective and exactHeldDeparture(Q,q.id) then return true end
+                        -- The Browse tab can be clicked before QUEST_LOG_UPDATE.
+                        -- An exact held row can fail while the old snapshot still
+                        -- shows actionable work; an exact departure invalidates
+                        -- objectives, failures and ready rows alike.
+                        if q.held and exactHeldDeparture(Q,q.id) then return true end
+                        if q.held and not q.journeyFailed and owner~=nil and characterKey()==owner
+                            and read(Q.IsFailed,q.id)==true and exactVisibleNativeHold(Q,q.id,true) then
+                            return true
+                        end
                         if (objective or q.held and q.status=="Turn in" and not q.journeyFailed)
                             and owner~=nil and characterKey()==owner then
                             local disabled=read(Q.IsQuestDisabledForSession,q.id)

@@ -1,0 +1,113 @@
+{
+  "build": "71139",
+  "chart": 1434,
+  "verified": 26,
+  "held": [
+    [
+      17,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      25,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      26,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      27,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      28,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      29,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      30,
+      "exhausted"
+    ],
+    [
+      31,
+      "exhausted"
+    ],
+    [
+      32,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      33,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      34,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      35,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      36,
+      "exhausted"
+    ]
+  ],
+  "tileSHA256": {
+    "0/32_55": "b7ca1a4c4af062d48c87d8092e44a27956138d8d62ae0919e4033ea222603bb5",
+    "0/32_56": "969d775a7865f95ad68fd2b7d436dc82f7686967627fde7c4069c671d4bbf32b",
+    "0/31_56": "2e8dcda05725852b832dd802d78c4680abfe6d1001a912172c16f0b8e88d90ae",
+    "0/31_55": "f6b29d5f4584a9188ab3798bf6bf69bda76814b4adde8c5f39558051942d0d79",
+    "0/33_54": "299b37f736a04d7c2e7729e672a873fc98b61876901dd9a371421cce907aa4ef",
+    "0/32_54": "420a55b42c06d2b0348cb200a9fae3df001f26dbee364057aefd31bbbc3dab25",
+    "0/31_59": "8df3d131fbe6788a63526ab6b2ec0c94af1a1a543ca17181d05da41899fee712",
+    "0/30_53": "091e00ff43c0561e9ad38c8d3ed1af22bc26b24c5637d960fcf18457d6f00ae2"
+  },
+  "directions": {
+    "10": {
+      "q": 196,
+      "oid": 380077,
+      "obj": 687,
+      "total": 10,
+      "slot": 1,
+      "type": "monster",
+      "a": [
+        -12868.2,
+        192.1
+      ],
+      "b": [
+        -12838.2,
+        20.4
+      ],
+      "i": 5,
+      "j": 8,
+      "yards": 174.30114744315367
+    },
+    "11": {
+      "q": 196,
+      "oid": 380077,
+      "obj": 687,
+      "total": 10,
+      "slot": 1,
+      "type": "monster",
+      "a": [
+        -12838.2,
+        20.4
+      ],
+      "b": [
+        -12868.2,
+        192.1
+      ],
+      "i": 8,
+      "j": 5,
+      "yards": 174.30114744315367
+    }
+  },
+  "previousYards": 201.50218507463,
+  "candidateYards": 195.1072393103,
+  "changed": 8,
+  "unchanged": 96
+}

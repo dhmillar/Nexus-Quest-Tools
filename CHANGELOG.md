@@ -1,3 +1,10 @@
+# Nexus Quest Tools 1.5.962
+
+### Routing and Level Guide
+
+- Shortened two verified Raptor Mastery walking paths in Stranglethorn Vale. Both map displays use the shorter path when the exact objective or pin matches.
+- Dungeons now reflects a failed or removed quest immediately when you open the tab, even before the game finishes updating the quest log display.
+
 # Nexus Quest Tools 1.5.961
 
 ### Routing and Level Guide
