@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1020
+
+Rank Quest marks verified Blasted Lands item sources with an orange exclamation mark beside visible enemy nameplates. Hovering the mob lists the required item and quest progress. The indicator clears as objectives finish.
+
 # Nexus Quest Tools 1.5.1019
 
 Rank Quest now shows In Progress above Completed in one view, with independent collapsible trees and counts. Completed shows quests still in your log that are ready to turn in. Zone, dungeon, search and quest-item filters still apply.

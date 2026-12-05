@@ -1,0 +1,1 @@
+Only native Blasted Lands collection quests 2581, 2583, 2585, 2601 and 2603 are included. Matches require known corpse NPC IDs and unfinished owned quest objectives. Tests cover all five items, all five quest IDs, completed objectives, plate recycling and no surface changes outside the zone or when disabled. No drop rates or map targets changed.

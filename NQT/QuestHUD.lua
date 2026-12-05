@@ -3150,6 +3150,7 @@ function lifecycle.sync()
 end
 
 function AT.RefreshQuestHUD()
+    if AT.RefreshWorldQuestMobs then AT.RefreshWorldQuestMobs() end
     if not lifecycle.wants() then
         if hud and (lifecycle.active or hud:IsShown() or model or next(hiddenStock)) then
             if lifecycle.timer then call(lifecycle.timer.Cancel,lifecycle.timer) end
