@@ -1,0 +1,3 @@
+# Barrens: Vrang's Game exact objective
+
+Forever 71139, chart 1413, Horde quest 95507, active goal 470747, item 269719, count 8, target world coordinates 680.7/-1827.4. Of 58 directed native pairs, 48 had independently verified dry terrain. Ten stayed unchanged with insufficient proof. Two cases previously reported arrival without being at the objective; the new routes measure 249.175706 and 195.098413 yd. Two others previously ended at a different goal; the exact routes measure 162.86277 and 61.81359 yd. These are endpoint corrections, not claims of reduced distance. The other 188 results remained unchanged; 56 fixture assertions verify exact phase, faction, objective, map, build, missing marker and indoor guards. No generic pin or Chen changes.

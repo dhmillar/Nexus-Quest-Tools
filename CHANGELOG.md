@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.974
+
+- Corrected four Horde Vrang's Game routes in the Barrens that reported arrival early or led to the wrong objective. Routes now follow verified terrain to the active objective.
+- No changes to generic map pins or other quest phases.
+
 # Nexus Quest Tools 1.5.973
 
 - Best Areas now rechecks local quest markers when you open the map, so it won't open an outdated zone after the local objective disappears.
