@@ -1,0 +1,3 @@
+# Shen'dralas native pin coverage
+
+The 84 sampled origins and destinations came from the 71139 objective capture. On these samples, dry-grid walking verification approved 48 and withheld 36. Current 71309 terrain was rebuilt and matched the archived nav grid. Four new directed dry walks restore eight player-placed map pin cases in combination with faction, draw on both map surfaces and select the exact requested points. All 184 other outcomes per build, including all 96 active-quest outcomes, stayed unchanged. The origin and target were not promoted to quest advice or eligibility. No dead-reckoning, reverse path, or unexplored floor claim.

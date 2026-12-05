@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1007
+
+Restores eight missing map-pin route cases in Shen'dralas on both factions and both map surfaces. Tested on WoW Forever builds 71139 and 71309. Existing active quest routes are unchanged.
+
 # Nexus Quest Tools 1.5.1006
 
 Restores the Level Guide's multi-level XP projections on WoW Forever build 71309. All 59 thresholds match the current client data. The guide still checks your live XP bar before predicting future levels and does not guess on later unverified builds.
