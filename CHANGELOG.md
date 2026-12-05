@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1018
+
+Restored missing map-pin return routes across 21 Hinterlands and Riverglades approaches. Added Level Guide directions for Avenging the Fallen and Gnoll Infestation.
+
 # Nexus Quest Tools 1.5.1017
 
 Restored ten previously missing return approaches to Tanaris map pins for both factions. Forward map-pin routes and quest behavior are unchanged.

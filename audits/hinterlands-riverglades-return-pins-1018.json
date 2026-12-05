@@ -1,0 +1,1301 @@
+{
+  "cases": [
+    {
+      "zone": "Hinterlands",
+      "case": 7,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -152.1,
+        -3196.4
+      ],
+      "sampleWorldEnd": [
+        -1.5,
+        -3358.2
+      ],
+      "verifiedYards": 225.85242276768673
+    },
+    {
+      "zone": "Hinterlands",
+      "case": 7,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        -152.1,
+        -3196.4
+      ],
+      "sampleWorldEnd": [
+        -1.5,
+        -3358.2
+      ],
+      "verifiedYards": 225.85242276768673
+    },
+    {
+      "zone": "Hinterlands",
+      "case": 14,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        164.5,
+        -3677.8
+      ],
+      "sampleWorldEnd": [
+        378.1,
+        -3697.1
+      ],
+      "verifiedYards": 222.34983762782883
+    },
+    {
+      "zone": "Hinterlands",
+      "case": 14,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        164.5,
+        -3677.8
+      ],
+      "sampleWorldEnd": [
+        378.1,
+        -3697.1
+      ],
+      "verifiedYards": 222.34983762782883
+    },
+    {
+      "zone": "Hinterlands",
+      "case": 40,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -152.1,
+        -3196.4
+      ],
+      "sampleWorldEnd": [
+        -274.1,
+        -3383.1
+      ],
+      "verifiedYards": 235.46747212008205
+    },
+    {
+      "zone": "Hinterlands",
+      "case": 40,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        -152.1,
+        -3196.4
+      ],
+      "sampleWorldEnd": [
+        -274.1,
+        -3383.1
+      ],
+      "verifiedYards": 235.46747212008205
+    },
+    {
+      "zone": "Hinterlands",
+      "case": 48,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        104,
+        -4366.7
+      ],
+      "sampleWorldEnd": [
+        -97.4,
+        -4270
+      ],
+      "verifiedYards": 242.99918813914408
+    },
+    {
+      "zone": "Hinterlands",
+      "case": 48,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        104,
+        -4366.7
+      ],
+      "sampleWorldEnd": [
+        -97.4,
+        -4270
+      ],
+      "verifiedYards": 242.99918813914408
+    },
+    {
+      "zone": "Hinterlands",
+      "case": 68,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -302.9,
+        -4594.6
+      ],
+      "sampleWorldEnd": [
+        -58.6,
+        -4621.2
+      ],
+      "verifiedYards": 254.96828398093797
+    },
+    {
+      "zone": "Hinterlands",
+      "case": 68,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        -302.9,
+        -4594.6
+      ],
+      "sampleWorldEnd": [
+        -58.6,
+        -4621.2
+      ],
+      "verifiedYards": 254.96828398093797
+    },
+    {
+      "zone": "Hinterlands",
+      "case": 80,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        164.5,
+        -3677.8
+      ],
+      "sampleWorldEnd": [
+        18.2,
+        -3510.7
+      ],
+      "verifiedYards": 227.07281117940943
+    },
+    {
+      "zone": "Hinterlands",
+      "case": 80,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        164.5,
+        -3677.8
+      ],
+      "sampleWorldEnd": [
+        18.2,
+        -3510.7
+      ],
+      "verifiedYards": 227.07281117940943
+    },
+    {
+      "zone": "Hinterlands",
+      "case": 101,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -302.9,
+        -4594.6
+      ],
+      "sampleWorldEnd": [
+        -47.6,
+        -4638.3
+      ],
+      "verifiedYards": 274.37184335382284
+    },
+    {
+      "zone": "Hinterlands",
+      "case": 101,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        -302.9,
+        -4594.6
+      ],
+      "sampleWorldEnd": [
+        -47.6,
+        -4638.3
+      ],
+      "verifiedYards": 274.37184335382284
+    },
+    {
+      "zone": "Riverglades",
+      "case": 8,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -9102.6,
+        -4577.9
+      ],
+      "sampleWorldEnd": [
+        -9030.9,
+        -4379.5
+      ],
+      "verifiedYards": 236.74918813914422
+    },
+    {
+      "zone": "Riverglades",
+      "case": 8,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        -9102.6,
+        -4577.9
+      ],
+      "sampleWorldEnd": [
+        -9030.9,
+        -4379.5
+      ],
+      "verifiedYards": 236.74918813914422
+    },
+    {
+      "zone": "Riverglades",
+      "case": 9,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -9112.4,
+        -4158.3
+      ],
+      "sampleWorldEnd": [
+        -9027.1,
+        -4341.3
+      ],
+      "verifiedYards": 246.00679400142747
+    },
+    {
+      "zone": "Riverglades",
+      "case": 42,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -9034.2,
+        -4371.6
+      ],
+      "sampleWorldEnd": [
+        -9112.4,
+        -4158.3
+      ],
+      "verifiedYards": 255.141744649032
+    },
+    {
+      "zone": "Riverglades",
+      "case": 49,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -9112.4,
+        -4158.3
+      ],
+      "sampleWorldEnd": [
+        -9025.8,
+        -4349.3
+      ],
+      "verifiedYards": 251.54190702120326
+    },
+    {
+      "zone": "Riverglades",
+      "case": 53,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -7973.9,
+        -3236.2
+      ],
+      "sampleWorldEnd": [
+        -7870.9,
+        -3425.6
+      ],
+      "verifiedYards": 253.41585480581085
+    },
+    {
+      "zone": "Riverglades",
+      "case": 53,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        -7973.9,
+        -3236.2
+      ],
+      "sampleWorldEnd": [
+        -7870.9,
+        -3425.6
+      ],
+      "verifiedYards": 253.41585480581085
+    },
+    {
+      "zone": "Riverglades",
+      "case": 54,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -8035.6,
+        -3295.9
+      ],
+      "sampleWorldEnd": [
+        -7830.1,
+        -3233.9
+      ],
+      "verifiedYards": 272.16585480581085
+    },
+    {
+      "zone": "Riverglades",
+      "case": 54,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        -8035.6,
+        -3295.9
+      ],
+      "sampleWorldEnd": [
+        -7830.1,
+        -3233.9
+      ],
+      "verifiedYards": 272.16585480581085
+    },
+    {
+      "zone": "Riverglades",
+      "case": 80,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -9031,
+        -4356.4
+      ],
+      "sampleWorldEnd": [
+        -9102.6,
+        -4577.9
+      ],
+      "verifiedYards": 259.66585480581074
+    },
+    {
+      "zone": "Riverglades",
+      "case": 80,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        -9031,
+        -4356.4
+      ],
+      "sampleWorldEnd": [
+        -9102.6,
+        -4577.9
+      ],
+      "verifiedYards": 259.66585480581074
+    },
+    {
+      "zone": "Riverglades",
+      "case": 85,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        -8539.4,
+        -3418.5
+      ],
+      "sampleWorldEnd": [
+        -8369.6,
+        -3303.8
+      ],
+      "verifiedYards": 216.21197068858362
+    },
+    {
+      "zone": "Riverglades",
+      "case": 87,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -9102.6,
+        -4577.9
+      ],
+      "sampleWorldEnd": [
+        -9022,
+        -4371.6
+      ],
+      "verifiedYards": 248.53430115892
+    },
+    {
+      "zone": "Riverglades",
+      "case": 87,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        -9102.6,
+        -4577.9
+      ],
+      "sampleWorldEnd": [
+        -9022,
+        -4371.6
+      ],
+      "verifiedYards": 248.53430115892
+    },
+    {
+      "zone": "Riverglades",
+      "case": 88,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -9112.4,
+        -4158.3
+      ],
+      "sampleWorldEnd": [
+        -9026.1,
+        -4354.2
+      ],
+      "verifiedYards": 254.1307417860351
+    },
+    {
+      "zone": "Riverglades",
+      "case": 92,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -7973.9,
+        -3236.2
+      ],
+      "sampleWorldEnd": [
+        -7758.6,
+        -3267.9
+      ],
+      "verifiedYards": 227.5275071574925
+    },
+    {
+      "zone": "Riverglades",
+      "case": 92,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        -7973.9,
+        -3236.2
+      ],
+      "sampleWorldEnd": [
+        -7758.6,
+        -3267.9
+      ],
+      "verifiedYards": 227.5275071574925
+    },
+    {
+      "zone": "Riverglades",
+      "case": 118,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -9034.2,
+        -4371.6
+      ],
+      "sampleWorldEnd": [
+        -9048.5,
+        -4127.7
+      ],
+      "verifiedYards": 327.2821967281357
+    },
+    {
+      "zone": "Riverglades",
+      "case": 118,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        -9034.2,
+        -4371.6
+      ],
+      "sampleWorldEnd": [
+        -9048.5,
+        -4127.7
+      ],
+      "verifiedYards": 327.2821967281357
+    },
+    {
+      "zone": "Riverglades",
+      "case": 124,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -9102.6,
+        -4577.9
+      ],
+      "sampleWorldEnd": [
+        -8875.6,
+        -4552.5
+      ],
+      "verifiedYards": 292.8765329244655
+    },
+    {
+      "zone": "Riverglades",
+      "case": 124,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        -9102.6,
+        -4577.9
+      ],
+      "sampleWorldEnd": [
+        -8875.6,
+        -4552.5
+      ],
+      "verifiedYards": 292.8765329244655
+    },
+    {
+      "zone": "Riverglades",
+      "case": 129,
+      "faction": "AlliancePin",
+      "sampleWorldStart": [
+        -7973.9,
+        -3236.2
+      ],
+      "sampleWorldEnd": [
+        -7774.9,
+        -3135.5
+      ],
+      "verifiedYards": 298.32491561019435
+    },
+    {
+      "zone": "Riverglades",
+      "case": 129,
+      "faction": "HordePin",
+      "sampleWorldStart": [
+        -7973.9,
+        -3236.2
+      ],
+      "sampleWorldEnd": [
+        -7774.9,
+        -3135.5
+      ],
+      "verifiedYards": 298.32491561019435
+    }
+  ],
+  "routeReplays": [
+    {
+      "zone": "Hinterlands",
+      "direction": "reverse",
+      "case": 7,
+      "faction": "AlliancePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "227.9995528758",
+        "148",
+        "162",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Hinterlands",
+      "direction": "reverse",
+      "case": 7,
+      "faction": "HordePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "227.9995528758",
+        "148",
+        "162",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Hinterlands",
+      "direction": "reverse",
+      "case": 14,
+      "faction": "AlliancePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "223.5881648326",
+        "146",
+        "210",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Hinterlands",
+      "direction": "reverse",
+      "case": 14,
+      "faction": "HordePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "223.5881648326",
+        "146",
+        "210",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Hinterlands",
+      "direction": "reverse",
+      "case": 40,
+      "faction": "AlliancePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "237.41783800646",
+        "144",
+        "182",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Hinterlands",
+      "direction": "reverse",
+      "case": 40,
+      "faction": "HordePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "237.41783800646",
+        "144",
+        "182",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Hinterlands",
+      "direction": "reverse",
+      "case": 48,
+      "faction": "AlliancePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "244.89906455621",
+        "148",
+        "200",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Hinterlands",
+      "direction": "reverse",
+      "case": 48,
+      "faction": "HordePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "244.89906455621",
+        "148",
+        "200",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Hinterlands",
+      "direction": "reverse",
+      "case": 68,
+      "faction": "AlliancePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "256.29159335134",
+        "146",
+        "238",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Hinterlands",
+      "direction": "reverse",
+      "case": 68,
+      "faction": "HordePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "256.29159335134",
+        "146",
+        "238",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Hinterlands",
+      "direction": "reverse",
+      "case": 80,
+      "faction": "AlliancePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "228.98852671149",
+        "146",
+        "164",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Hinterlands",
+      "direction": "reverse",
+      "case": 80,
+      "faction": "HordePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "228.98852671149",
+        "146",
+        "164",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Hinterlands",
+      "direction": "reverse",
+      "case": 101,
+      "faction": "AlliancePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "275.43162958588",
+        "146",
+        "250",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Hinterlands",
+      "direction": "reverse",
+      "case": 101,
+      "faction": "HordePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "275.43162958588",
+        "146",
+        "250",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 8,
+      "faction": "AlliancePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "238.31039076274",
+        "146",
+        "194",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 8,
+      "faction": "HordePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "238.31039076274",
+        "146",
+        "194",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 9,
+      "faction": "AlliancePin",
+      "prior": [
+        "unreachable",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "248.61375157998",
+        "152",
+        "212",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 42,
+      "faction": "AlliancePin",
+      "prior": [
+        "unreachable",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "256.84736857698",
+        "146",
+        "210",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 49,
+      "faction": "AlliancePin",
+      "prior": [
+        "unreachable",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "253.34006681321",
+        "152",
+        "214",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 53,
+      "faction": "AlliancePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "254.75106345352",
+        "170",
+        "210",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 53,
+      "faction": "HordePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "254.75106345352",
+        "170",
+        "210",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 54,
+      "faction": "AlliancePin",
+      "prior": [
+        "offmesh",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "273.95203665144",
+        "152",
+        "228",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 54,
+      "faction": "HordePin",
+      "prior": [
+        "offmesh",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "273.95203665144",
+        "152",
+        "228",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 80,
+      "faction": "AlliancePin",
+      "prior": [
+        "offmesh",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "261.42943267114",
+        "144",
+        "216",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 80,
+      "faction": "HordePin",
+      "prior": [
+        "offmesh",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "261.42943267114",
+        "144",
+        "216",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 85,
+      "faction": "HordePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "218.08133330272",
+        "144",
+        "166",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 87,
+      "faction": "AlliancePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "249.4075602912",
+        "146",
+        "202",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 87,
+      "faction": "HordePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "249.4075602912",
+        "146",
+        "202",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 88,
+      "faction": "AlliancePin",
+      "prior": [
+        "unreachable",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "256.52042484546",
+        "152",
+        "214",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 92,
+      "faction": "AlliancePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "228.59069362466",
+        "146",
+        "210",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 92,
+      "faction": "HordePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "228.59069362466",
+        "146",
+        "210",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 118,
+      "faction": "AlliancePin",
+      "prior": [
+        "offmesh",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "328.23321240148",
+        "146",
+        "266",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 118,
+      "faction": "HordePin",
+      "prior": [
+        "offmesh",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "328.23321240148",
+        "146",
+        "266",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 124,
+      "faction": "AlliancePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "294.21302267233",
+        "152",
+        "228",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 124,
+      "faction": "HordePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "294.21302267233",
+        "152",
+        "228",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 129,
+      "faction": "AlliancePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "299.93330765891",
+        "176",
+        "244",
+        "true"
+      ],
+      "inScope": true
+    },
+    {
+      "zone": "Riverglades",
+      "direction": "reverse",
+      "case": 129,
+      "faction": "HordePin",
+      "prior": [
+        "provider_missing",
+        "0",
+        "0",
+        "0",
+        "false"
+      ],
+      "candidate": [
+        "routed",
+        "299.93330765891",
+        "176",
+        "244",
+        "true"
+      ],
+      "inScope": true
+    }
+  ]
+}

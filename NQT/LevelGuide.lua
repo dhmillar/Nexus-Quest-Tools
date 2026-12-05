@@ -4468,6 +4468,8 @@ local exactColdGoals={
 
     [821]="Collect 5 Savannah Lion Tusks from savannah lions, 5 Plainstrider Kidneys from plainstriders and 1 Thunder Lizard Horn from thunder lizards in the Barrens. Return to Brewmaster Drohn in Ratchet.", -- native 71139 #381056-381058
     [834]="Follow the main canyon south to Razorwind Canyon. Recover 5 Sacks of Supplies from the Dustwind harpies' stolen shipment, and return to Rezlak near Orgrimmar.", -- native 71139 #380769
+    [7830]="Hunt Razorbeak Skylords in the Hinterlands for one Skylord Plume. Return it to Huntsman Markhor in Revantusk Village.", -- native Forever 71139 quest 7830
+    [94678]="Head into the hills north of Southern Watch. Defeat 8 Redridge Mystics, 8 Redridge Trappers, and 6 Redridge Brutes, then return to Cedric Dalton at Southern Watch.", -- native Forever 71139 quest 94678
     [7841]="Head to Quel'Danil Lodge in the northwestern Hinterlands. Defeat 15 each of the Highvale Outrunners, Scouts, Marksmen, and Rangers. Return to Otho Moji'ko in Revantusk Village.", -- native Forever 71139 quest 7841
     [7839]="Search for Slagtree's Lost Tools around Agol'watha and Shaol'watha in the northeastern Hinterlands. Check Skulk Rock as well. Return the tools to Smith Slagtree in Revantusk Village.", -- native Forever 71139 quest 7839
     [806]="Find and defeat Fizzle Darkstorm in Thunder Ridge northwest of Razor Hill. Take his claw to Orgnil Soulscar in Razor Hill.", -- native Forever 71139 quest 806
