@@ -1,0 +1,3 @@
+# Westfall map pins and exact People’s Militia paths
+
+The survey sampled 72 directed pairs from five native quests in Westfall. Twenty-eight independently passed; 32 had ambiguous or missing endcaps, nine exhausted the terrain search, and three did not meet geometry bounds. Restored three exact map-pin approaches for both factions and two exact active Alliance approaches for The People's Militia (#14, goals 379979/379980). Eight of 112 replay outcomes improved and 104 stayed unchanged. Faction, objective identity, progress, abandonment, readiness, interiors and build guards remain in place. One nearby Alliance sample changed to arrival rather than drawing a path in an exploratory pass; it was excluded from the active-quest change. No world-wide completeness claim.

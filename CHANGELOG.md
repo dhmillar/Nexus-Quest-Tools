@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.986
+
+- Added three exact Westfall map-pin approaches for both factions and two Alliance walking approaches for active People’s Militia objectives.
+- Added 12 Westfall and Stormwind Level Guide walkthroughs for held quests when live progress is unavailable. Live objectives stay authoritative.
+
 # Nexus Quest Tools 1.5.985
 
 - Restored 46 previously blank Durotar map-pin cases across both factions and both maps. Existing quest routes remain unchanged.
