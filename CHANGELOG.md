@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.976
+
+- Restored 12 previously blank map-pin approaches and fixed 18 active Gahz'ridian approaches in Tanaris. Both factions and both maps were verified against native terrain. The other 156 replay outcomes remained unchanged.
+
 # Nexus Quest Tools 1.5.975
 
 - The Level Guide no longer recommends a nearby level-up turn-in after the quest leaves your log or the game confirms it isn't ready anymore, even before the full quest list refreshes.
