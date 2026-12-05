@@ -1,0 +1,1 @@
+53 restored map-pin outcomes across six zones with exact walkable proofs; 2,353 other map-pin and quest outcomes unchanged per client (71309 and 71139). Both renderers end at the exact target. Replay guards reject wrong floors and opposing-faction settlement crossings. No unverified straight fallback.

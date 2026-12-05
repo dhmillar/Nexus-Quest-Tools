@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1021
+
+- Restore 53 previously missing map-pin return cases in Durotar, Elwynn Forest, Stranglethorn Vale, Feralas, the Barrens and Westfall. Verified exact endpoints on both maps and for applicable factions; quest route outcomes in the replay are unchanged.
+
 # Nexus Quest Tools 1.5.1020
 
 Rank Quest marks verified Blasted Lands item sources with an orange exclamation mark beside visible enemy nameplates. Hovering the mob lists the required item and quest progress. The indicator clears as objectives finish.
