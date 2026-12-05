@@ -987,7 +987,17 @@ local heldDruidPoisonZones={
     [6128]={1413,2}, [6129]={1413,2}, [6130]={1456,2},
 }
 -- Native text places these held Shaman quests with no catalog area.
+-- Native objective and reward zones for held Warrior armor quests.
+local heldWarriorArmorMaps={
+    [1681]={1426,1455},
+    [1686]={1439,1457},
+    [1708]={1437,1455},
+    [1710]={1441,1457},
+    [1842]={1440,1411},
+    [1846]={1437,1458},
+}
 local heldShamanElementalMaps={
+    [94499]={1433,1437},
     [63]={1421,1421},
     [1534]={1440,1413},
     [94465]={1432,1432},
@@ -1642,6 +1652,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- These two Warrior quests have no catalog area, but the native
         -- objective text places both outdoors in Blasted Lands. Only place
         -- a held entry; this does not promote it to a pickup or add a pin.
+        local armorMaps=heldWarriorArmorMaps[q]
+        if h and area==0 and class==1 and armorMaps then
+            p,outdoors=zones[armorMaps[ready[q] and 2 or 1]],true
+        end
         local shamanMaps=heldShamanElementalMaps[q]
         if h and area==0 and class==7 and shamanMaps then
             p,outdoors=zones[shamanMaps[ready[q] and 2 or 1]],true
@@ -4136,6 +4150,13 @@ local exactColdGoals={
     [94501]="Take the Vial of Purest Water to Norric Lochthane in Loch Modan.", -- native Forever 71139 quest 94501
     [94502]="Drink Water Sapta and cleanse the corruption at Stendel's Pond in Westfall, then return to Norric in Loch Modan.", -- native Forever 71139 quest 94502
     [94505]="Bring the Shard of Water to Norric Lochthane in Loch Modan.", -- native Forever 71139 quest 94505
+    [1681]="Recover a load of Umbral Ore from Ironband's Compound south of Helm's Bed Lake in Dun Morogh. Take it to Tormus Deepforge in Ironforge.", -- native Forever 71139 quest 1681
+    [1686]="At the wreck near the Auberdine lighthouse, defeat the Shade of Elura for her medallion and collect 8 loads of Elunite Ore from the crates. Return to Elanaria in Darnassus.", -- native Forever 71139 quest 1686
+    [1708]="Gather 20 loads of Searing Coral along the Wetlands coast south of Menethil Harbor. Return to Klockmort Spannerspan in Ironforge.", -- native Forever 71139 quest 1708
+    [1710]="Search below the Highperch wyvern nests in Thousand Needles for 20 Sunscorched Shells. Return to Mathiel in Darnassus.", -- native Forever 71139 quest 1710
+    [1842]="Collect 7 Uncloven Satyr Hooves from satyrs in northeastern Ashenvale. Return to Ula'elek at Sen'jin Village in Durotar.", -- native Forever 71139 quest 1842
+    [1846]="Collect 8 Sturdy Dragonmaw Shinbones from Dragonmaw orcs in the Wetlands. Return to Velora Nitely in the Undercity.", -- native Forever 71139 quest 1846
+    [94499]="Fill the Empty Red Waterskin at the base of Stonewatch Falls in Redridge, near the Nightcrawler murlocs. Return to Hervdana Saegrund in the Wetlands.", -- native Forever 71139 quest 94499
     [8423]="Defeat 7 Helboar in the Blasted Lands, then return to the Fallen Hero of the Horde.", -- native Forever 71139 quest 8423
     [8424]="Defeat 20 Shadowsworn Adepts, 10 Shadowsworn Cultists, and 20 Shadowsworn Thugs in the Blasted Lands. Return to the Fallen Hero of the Horde.", -- native Forever 71139 quest 8424
     [94614]="Kill 8 Mudfin Oracles and 8 Mudfin Warriors along the river west of Wheeler's Grange.", -- native Forever 71139 quest 94614

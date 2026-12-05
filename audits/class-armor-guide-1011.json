@@ -1,0 +1,161 @@
+{
+  "sourceBuild": "1.60.1.71139",
+  "sourceSHA256": "e503292321d6ed11d33633c496ef786dc09d890d9f8d93ff51a44126ac780c8e",
+  "quests": {
+    "1681": {
+      "activeMap": [
+        1426,
+        "Dun Morogh"
+      ],
+      "turnInMap": [
+        1455,
+        "Ironforge"
+      ],
+      "objectives": [
+        {
+          "amount": 1,
+          "id": 381652,
+          "objectId": 6800,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": null
+    },
+    "1686": {
+      "activeMap": [
+        1439,
+        "Darkshore"
+      ],
+      "turnInMap": [
+        1457,
+        "Darnassus"
+      ],
+      "objectives": [
+        {
+          "amount": 8,
+          "id": 381603,
+          "objectId": 6808,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        },
+        {
+          "amount": 1,
+          "id": 381604,
+          "objectId": 6809,
+          "storageIndex": 1,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": 1692
+    },
+    "1708": {
+      "activeMap": [
+        1437,
+        "Wetlands"
+      ],
+      "turnInMap": [
+        1455,
+        "Ironforge"
+      ],
+      "objectives": [
+        {
+          "amount": 20,
+          "id": 381617,
+          "objectId": 6848,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": null
+    },
+    "1710": {
+      "activeMap": [
+        1441,
+        "Thousand Needles"
+      ],
+      "turnInMap": [
+        1457,
+        "Darnassus"
+      ],
+      "objectives": [
+        {
+          "amount": 20,
+          "id": 381780,
+          "objectId": 6849,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": null
+    },
+    "1842": {
+      "activeMap": [
+        1440,
+        "Ashenvale"
+      ],
+      "turnInMap": [
+        1411,
+        "Durotar"
+      ],
+      "objectives": [
+        {
+          "amount": 7,
+          "id": 382046,
+          "objectId": 7128,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": null
+    },
+    "1846": {
+      "activeMap": [
+        1437,
+        "Wetlands"
+      ],
+      "turnInMap": [
+        1458,
+        "Undercity"
+      ],
+      "objectives": [
+        {
+          "amount": 8,
+          "id": 381958,
+          "objectId": 7134,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": null
+    },
+    "94499": {
+      "activeMap": [
+        1433,
+        "Redridge Mountains"
+      ],
+      "turnInMap": [
+        1437,
+        "Wetlands"
+      ],
+      "objectives": [
+        {
+          "amount": 1,
+          "id": 468829,
+          "objectId": 265748,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": 94500
+    }
+  }
+}

@@ -1,3 +1,9 @@
+# Nexus Quest Tools 1.5.1011
+
+## Level Guide
+
+- Restored six held Warrior gear quests and the Shaman Stonewatch Falls step. The guide switches from the objective area to the correct turn-in area when ready.
+
 # Nexus Quest Tools 1.5.1010
 
 ## Level Guide
