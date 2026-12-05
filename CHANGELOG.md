@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1016
+
+Level Guide adds Hinterlands walkthroughs for Message to the Wildhammer and Vilebranch Hooligans, with named landmarks and turn-in directions.
+
 # Nexus Quest Tools 1.5.1015
 
 Cut a reproduced Alliance map-pin detour around Razor Hill from 2,826 to 1,318 yards in both directions, without crossing the hostile settlement. Horde and quest routes are unchanged.

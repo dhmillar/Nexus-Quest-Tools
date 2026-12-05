@@ -1681,7 +1681,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         if tags and positive(liveTag) then
             raidOrPvP=raidOrPvP or liveTag==tags.Raid or liveTag==tags.Raid10 or liveTag==tags.Raid25 or liveTag==tags.PvP
         end
-        if not raidOrPvP then
+        -- This tagged quest has four native NPC-kill objectives in the Hinterlands.
+        -- A readable held Horde entry may receive help; do not propose it as a pickup.
+        if not raidOrPvP or q==7841 and h and side==2 and area==47 then
             if not p and not outdoors and h then
                 local map=field(h,"targetMap") or safe(Q and Q.GetQuestUiMapID,q,false)
                 p=positive(map) and dungeonMaps[map] or nil
@@ -4466,6 +4468,8 @@ local exactColdGoals={
 
     [821]="Collect 5 Savannah Lion Tusks from savannah lions, 5 Plainstrider Kidneys from plainstriders and 1 Thunder Lizard Horn from thunder lizards in the Barrens. Return to Brewmaster Drohn in Ratchet.", -- native 71139 #381056-381058
     [834]="Follow the main canyon south to Razorwind Canyon. Recover 5 Sacks of Supplies from the Dustwind harpies' stolen shipment, and return to Rezlak near Orgrimmar.", -- native 71139 #380769
+    [7841]="Head to Quel'Danil Lodge in the northwestern Hinterlands. Defeat 15 each of the Highvale Outrunners, Scouts, Marksmen, and Rangers. Return to Otho Moji'ko in Revantusk Village.", -- native Forever 71139 quest 7841
+    [7839]="Search for Slagtree's Lost Tools around Agol'watha and Shaol'watha in the northeastern Hinterlands. Check Skulk Rock as well. Return the tools to Smith Slagtree in Revantusk Village.", -- native Forever 71139 quest 7839
     [806]="Find and defeat Fizzle Darkstorm in Thunder Ridge northwest of Razor Hill. Take his claw to Orgnil Soulscar in Razor Hill.", -- native Forever 71139 quest 806
     [835]="Go through the eastern side of Razorwind Canyon into Drygulch Ravine. Defeat 12 Dustwind Savages and 8 Dustwind Storm Witches, then return to Rezlak nearby.", -- native Forever 71139 quest 835
     [837]="Look for brambles around the Razormane camps west of Razor Hill. Defeat 4 each of the Quilboars, Scouts, Dustrunners, and Battleguards, then return to Gar'Thok in Razor Hill.", -- native Forever 71139 quest 837
