@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.972
+
+- The Level Guide now shows The Tower of Althalaxx's Glowing Soul Gem and Ilkrud's Tome steps in Ashenvale when WoW confirms the current objective marker, even though their quest log header says Darkshore.
+
 # Nexus Quest Tools 1.5.971
 
 - Restored 51 more map-pin approaches and 51 active-quest approaches around the Undead Ravager objective in Desolace.

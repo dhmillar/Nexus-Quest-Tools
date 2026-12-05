@@ -975,6 +975,7 @@ end
 -- verified live object-echo target on the Arathi side of the bridge.
 local heldCrossChart={
     [633]={1437,1417}, [3761]={1456,1449}, [3764]={1457,1449},
+    [970]={1439,1440}, [973]={1439,1440},
     [580]={1434,1425}, [4504]={1446,1449}, [3444]={1446,1413}, [3123]={1444,1425},
 }
 -- Exact 71139 item objectives. These must be served by a current native point
@@ -986,6 +987,8 @@ local heldDruidPoisonZones={
     [6128]={1413,2}, [6129]={1413,2}, [6130]={1456,2},
 }
 local heldCrossChartItems={
+    -- Do not move Althalaxx objectives without an exact live Ashenvale marker.
+    [970]={5366,381151,1,"Alliance",true}, [973]={5533,381095,1,"Alliance",true},
     [580]={3900,380447,12}, [4504]={11834,383126,12}, [3444]={10556,382202,1}, [3123]={9594,381982,10,"Horde",true},
     [3761]={11018,380578,20,"Horde"}, [3764]={11018,380640,20,"Alliance"},
 }
