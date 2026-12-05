@@ -1,0 +1,161 @@
+[
+  {
+    "quest": 94614,
+    "title": "Freshwater Fiends",
+    "objectives": [
+      {
+        "id": 468989,
+        "type": "monster",
+        "objectId": 258574,
+        "count": 8
+      },
+      {
+        "id": 468990,
+        "type": "monster",
+        "objectId": 258573,
+        "count": 8
+      }
+    ],
+    "guide": "Kill 8 Mudfin Oracles and 8 Mudfin Warriors along the river west of Wheeler's Grange."
+  },
+  {
+    "quest": 94842,
+    "title": "Unsavory Plant Food",
+    "objectives": [
+      {
+        "id": 469226,
+        "type": "item",
+        "objectId": 266157,
+        "count": 4
+      },
+      {
+        "id": 469225,
+        "type": "item",
+        "objectId": 266156,
+        "count": 4
+      },
+      {
+        "id": 469578,
+        "type": "item",
+        "objectId": 267266,
+        "count": 8
+      }
+    ],
+    "guide": "Collect 4 Jumbo Crawfish Shells and 8 Mudfin Murloc Heads at the river, and 4 Fresh Manure at the ranch south of Halligan. Bring everything to Halligan Turner."
+  },
+  {
+    "quest": 94923,
+    "title": "Hats Off",
+    "objectives": [
+      {
+        "id": 469335,
+        "type": "item",
+        "objectId": 266884,
+        "count": 1
+      }
+    ],
+    "guide": "Look along the river by the Mudfin murlocs for Robbie's Hat."
+  },
+  {
+    "quest": 94925,
+    "title": "A Fur Trade",
+    "objectives": [
+      {
+        "id": 469337,
+        "type": "item",
+        "objectId": 266888,
+        "count": 8
+      }
+    ],
+    "guide": "Collect 8 Prized Lion Hides from the pride on the large hill in the middle of the plains."
+  },
+  {
+    "quest": 95561,
+    "title": "Apple of My Eye",
+    "objectives": [
+      {
+        "id": 471659,
+        "type": "item",
+        "objectId": 271431,
+        "count": 6
+      }
+    ],
+    "guide": "Look around Farholde Keep for 6 Fresh Apples for Tessa Dawnbright."
+  },
+  {
+    "quest": 95986,
+    "title": "King of the Wild Plains",
+    "objectives": [
+      {
+        "id": 471755,
+        "type": "item",
+        "objectId": 281052,
+        "count": 1
+      },
+      {
+        "id": 471756,
+        "type": "item",
+        "objectId": 271779,
+        "count": 1
+      }
+    ],
+    "guide": "Use the Tallstrider Call atop the lion hill north of Terral's Watch. Kill the pride leader, retrieve its hide, and return to Watcher Cornelius."
+  },
+  {
+    "quest": 95988,
+    "title": "Goes Down Smooth",
+    "objectives": [
+      {
+        "id": 471769,
+        "type": "item",
+        "objectId": 271650,
+        "count": 3
+      },
+      {
+        "id": 471770,
+        "type": "item",
+        "objectId": 271657,
+        "count": 1
+      },
+      {
+        "id": 471771,
+        "type": "item",
+        "objectId": 271653,
+        "count": 1
+      },
+      {
+        "id": 471772,
+        "type": "item",
+        "objectId": 271654,
+        "count": 1
+      }
+    ],
+    "guide": "Gather 3 Crawler Spittle, 1 Fresh Chum, 1 Goblin Degreaser, and 1 Expired Poison for Innkeeper Zizplink in Powderfuse Port."
+  },
+  {
+    "quest": 95975,
+    "title": "Her World",
+    "objectives": [
+      {
+        "id": 471782,
+        "type": "item",
+        "objectId": 271823,
+        "count": 20
+      }
+    ],
+    "guide": "Gather 20 Wildflowers and deliver them to Tessa Dawnbright at Farholde Keep."
+  },
+  {
+    "quest": 96081,
+    "title": "Wound Dressings",
+    "objectives": [
+      {
+        "id": 472118,
+        "type": "item",
+        "objectId": 4338,
+        "count": 20
+      }
+    ],
+    "guide": "Bring 20 Mageweave Cloth to Brother Lowley in Farholde Keep."
+  }
+]

@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1003
+
+Adds nine Riverglades walkthroughs to the Level Guide. Native progress and hand-in status stay in control, and existing map pins are left alone.
+
 # Nexus Quest Tools 1.5.1002
 
 Restores four verified Riverglades route cases for two active quests on both maps. Other quest and manual pin routing is unchanged.
