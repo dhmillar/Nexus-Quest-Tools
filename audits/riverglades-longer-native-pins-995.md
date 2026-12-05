@@ -1,0 +1,3 @@
+# Riverglades native walking survey (Forever 71139)
+
+Chart 2548, world 0. 130 recorded-pair samples; 54 independently reproduced dry corridors, with 76 withheld (60 ambiguous or with insufficient endpoint evidence, 14 exhausted, 2 out of bounds). Runtime replay compares both factions and both renderers. Added exact directed pin-only approaches only where the predecessor reported provider missing or offmesh and the corridor was at most 340 yd and 140% of direct distance. Existing routed pins, faction restrictions and all quest outcomes remain unchanged. Survey results do not establish complete zone coverage or live gameplay behavior.

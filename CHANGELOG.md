@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.995
+
+- Restored 25 previously missing Riverglades pin cases across 13 directed walking approaches. The independently checked terrain paths replay on both the world map and minimap.
+- Verified 191 unchanged results, including all 108 tracked-quest cases. This does not add quest routes or straight-line fallback.
+
 # Nexus Quest Tools 1.5.994
 
 Restores seven walking routes in the Hinterlands for four Horde quests: Stalking the Stalkers, Testing the Vessel, Hunt the Savages, and Cannibalistic Cousins. Both maps use the exact active objective; manual pin and Alliance routes are unchanged.
