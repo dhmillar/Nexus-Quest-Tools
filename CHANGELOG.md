@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.982
+
+- Restored 60 previously blank Horde map-pin approaches near the Ravagers in Desolace. The routes draw on both maps without changing quest eligibility or existing Alliance routes.
+- Added a coverage ledger that separates routes verified in both renderers from missing evidence and unsampled regions.
+
 # Nexus Quest Tools 1.5.981
 
 - Restored 12 Riverglades pin approaches for both factions and linked the matching Carving a Path approaches to its active Alliance objectives.
