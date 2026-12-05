@@ -1,0 +1,5 @@
+# Riverglades route and Guide coverage
+
+Sampled 72 directed outdoor pairs for native 71139 quests Carving a Path (#94889), Unfriendly Competition (#95119), and It Takes Guts (#95261), chart 2548. Signed terrain independently passed 55; 15 ambiguous/missing endcaps and two exhausted pairs remain excluded. Exact A/B of 220 outcomes restores 36: 12 pins for each faction and 12 active Alliance quest approaches. 184 other results were identical, including Horde quest mode and the other quests' route results. Both maps draw every corrected route. Active traces require the exact native monster counter, remaining count, target, valid location, and Alliance. Every chosen segment is checked against faction settlement boundaries.
+
+Seven held-quest walkthroughs cover Sunnyglade, the Twilight's Shroud and Powderfuse Port. Live objective progress supersedes fallback instructions, ready and completed states clear them, and neither the Guide nor the tests create a new waypoint. Two delivery-phase drafts were excluded because the broader Journey UI did not independently surface their held phase. No guess about missing terrain or new quest availability.

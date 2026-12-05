@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.981
+
+- Restored 12 Riverglades pin approaches for both factions and linked the matching Carving a Path approaches to its active Alliance objectives.
+- Added seven Level Guide walkthroughs covering Sunnyglade, the Twilight's Shroud, and Powderfuse Port. Live progress still takes priority.
+
 # Nexus Quest Tools 1.5.980
 
 - Added 20 Azshara Level Guide walkthroughs for quests already in your log. They cover Eldarath, the Highborne tablets, the Sin'dorei Tome, and tool-based objectives such as the Pellet Gun, Treasure Trowel, and Mana-Siphoning Wand. Live quest progress takes priority whenever it is available.

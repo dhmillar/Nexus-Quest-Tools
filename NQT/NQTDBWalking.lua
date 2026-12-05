@@ -1223,6 +1223,7 @@ local exactItemSurveySpecs={
 }
 -- Shared quest IDs can have distinct counter-specific terrain proofs.
 local exactSurveyVariants={
+    [94889]={[469303]={469303,256795,8,2548,1,true},[469302]={469302,256797,8,2548,1,true},[469573]={469573,256799,8,2548,1,true}},
     [7862]={[384013]={384013,2645,20,1425,2,true},[384015]={384015,2647,20,1425,2,true}},
     [3161]={[382197]={382197,8443,30,1446}},
     [95507]={[470747]={470747,269719,8,1413,2}},
@@ -2735,17 +2736,25 @@ local surveyBucketBlob=[[
 11ys1ys2lo5qf2v2w
 11ys1ys2lvj7l09
 11ys1ys2lwxs01b
-11ys1ys2mlifn0t0u0v0w0x0y0z10
+11ys1ys2mlifn0t0u0v0w0x0y0z10363i
+11ys1ys2mvcfi373j
+11ys1ys2n20mm3335363f3h3i
+11ys1ys2n2dbn383k
 11ys1ys2n56eh1e
 11ys1ys2n91j8101c
+11ys1ys2n9e503132333435373d3e3f3g3h3j
+11ys1ys2nag223c3o
 11ys1ys2nasqs0z1d
+11ys1ys2nbi0y32343e3g
+11ys1ys2ncjyp313d
 11ys1ys2ndm0h2x2y
-11ys1ys2nugoc0u0v1e
+11ys1ys2ndyhw383a3k3m
+11ys1ys2nugoc0u0v1e393a3l3m
 11ys1ys2nugvk1a
-11ys1ys2nwkix0t
+11ys1ys2nwkix0t3b3n
 11ys1ys2nwxdu0818192x2y
-11ys1ys2nybpe0y
-11ys1ys2o0fjg0w0x1c1d
+11ys1ys2nybpe0y393l
+11ys1ys2o0fjg0w0x1c1d3b3c3n3o
 11ys1ys2pm13p06
 11ys1ys2pqy7b070809
 11ys1ys2q5p1p05
@@ -4030,6 +4039,19 @@ local surveyBucketBlob=[[
 21wy1wy2k8r6001020304050607
 21wy1wy2k9gfc01
 21wy1wy2k9t1i02
+21ys1ys2mlifn1s
+21ys1ys2mvcfi1t
+21ys1ys2n20mm1p1r1s
+21ys1ys2n2dbn1u
+21ys1ys2n9e501n1o1p1q1r1t
+21ys1ys2nag221y
+21ys1ys2nbi0y1o1q
+21ys1ys2ncjyp1n
+21ys1ys2ndyhw1u1w
+21ys1ys2nugoc1v1w
+21ys1ys2nwkix1x
+21ys1ys2nybpe1v
+21ys1ys2o0fjg1x1y
 21ys1ys2r9dt207
 21ys1ys2rc6w706
 21ys1ys2rpj4p01
