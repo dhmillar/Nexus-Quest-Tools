@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.997
+
+- Restored 26 previously missing Tanaris pin cases across 13 verified directed walking approaches. Each new route was checked on both the world map and minimap, for both factions.
+- All 366 other replay results were unchanged, including all 196 tracked-quest cases.
+
 # Nexus Quest Tools 1.5.996
 
 - The Level Guide now clears a highlighted item-start area when the game confirms that the quest is already in your log or is disabled. A stale highlight no longer blocks tracking the next available quest.

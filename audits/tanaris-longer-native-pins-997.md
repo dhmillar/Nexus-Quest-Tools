@@ -1,0 +1,2 @@
+# Tanaris verified walking coverage (Forever 71139)
+Chart 1446, world 1. Independent terrain checks found 98 dry approaches from 150 recorded position pairs. The other 52 did not meet evidence requirements (49 ambiguous or insufficient endpoint evidence, 3 bounded searches exhausted). Runtime replays compare separate faction and pin/quest modes on both renderers. The added paths are pin-only, directed, and exact. Existing valid alternatives and tracked-quest outcomes are unchanged; no claim of zone-wide or live character coverage.
