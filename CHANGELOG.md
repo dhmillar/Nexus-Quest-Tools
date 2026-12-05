@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1008
+
+Restores ten walking routes to existing player map pins in Riverglades. Active quest routes stay unchanged, and opposing settlements still block unsafe approaches.
+
 # Nexus Quest Tools 1.5.1007
 
 Restores eight missing map-pin route cases in Shen'dralas on both factions and both map surfaces. Tested on WoW Forever builds 71139 and 71309. Existing active quest routes are unchanged.

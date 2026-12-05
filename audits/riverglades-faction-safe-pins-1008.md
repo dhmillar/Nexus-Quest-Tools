@@ -1,0 +1,3 @@
+# Ten short Riverglades map-pin routes
+
+The prior route calculator found no path in ten faction/pin cases despite reciprocal single-floor dry navigation evidence. Adds eight directed Alliance routes and two Horde routes for the non-hostile reciprocal approaches. The 71309 client metadata and geometry match the verified prior build for these paths. Tests compare all 216 replays on both builds: 206 identical including all 108 quest rows; twenty opposing settlement results remain blocked. Added route distances range from 248 to 262 yards against recorded origin/target evidence. No change to quest eligibility or fallback and no new source or spawn rate claims.
