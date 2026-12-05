@@ -1,3 +1,10 @@
+# Nexus Quest Tools 1.5.1009
+
+## Level Guide
+
+- Added active walkthroughs for Warrior Kinship and War on the Shadowsworn, including exact kill counts, mob names, and the return NPC. Live quest progress still takes precedence.
+- Fixed both quests missing from the Blasted Lands guide when already accepted.
+
 # Nexus Quest Tools 1.5.1008
 
 Restores ten walking routes to existing player map pins in Riverglades. Active quest routes stay unchanged, and opposing settlements still block unsafe approaches.

@@ -1,0 +1,50 @@
+{
+  "sourceBuild": "1.60.1.71139",
+  "sourceSHA256": {
+    "quests.enUS.json": "e503292321d6ed11d33633c496ef786dc09d890d9f8d93ff51a44126ac780c8e",
+    "creature_details.enUS.json": "1fb14d1ced1351c972456c351c1f7e51fef7c02f2ceb2c3305ad4c73dae56e35"
+  },
+  "routeReplayBuild": "1.60.1.71309",
+  "questIDs": [
+    8423,
+    8424
+  ],
+  "objectives": {
+    "8423": [
+      [
+        5993,
+        7,
+        "Helboar"
+      ]
+    ],
+    "8424": [
+      [
+        6006,
+        20,
+        "Shadowsworn Adept"
+      ],
+      [
+        6004,
+        10,
+        "Shadowsworn Cultist"
+      ],
+      [
+        6005,
+        20,
+        "Shadowsworn Thug"
+      ]
+    ]
+  },
+  "nativeNext": {
+    "8423": 8424,
+    "8424": 8425
+  },
+  "nativeReturnNPC": "Fallen Hero of the Horde",
+  "routeSample": {
+    "questID": 8423,
+    "sampled": 14,
+    "dryProven": 9,
+    "bothMapExactCases": 36,
+    "changes": 0
+  }
+}

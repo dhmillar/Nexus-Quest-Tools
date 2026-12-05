@@ -1627,6 +1627,12 @@ function AT.BuildLevelGuide(playerLevel,size)
         if not p and h and area==0 and class==11 and druidZone and side==druidZone[2] then
             p,outdoors=zones[druidZone[1]],true
         end
+        -- These two Warrior quests have no catalog area, but the native
+        -- objective text places both outdoors in Blasted Lands. Only place
+        -- a held entry; this does not promote it to a pickup or add a pin.
+        if h and area==0 and class==1 and (q==8423 or q==8424) then
+            p,outdoors=zones[1419],true
+        end
         if not p and positive(area) then
             p=not outdoors and dungeonAreas[area]
             if not p and categories[area]==nil then
@@ -4105,6 +4111,8 @@ local exactColdGoals={
     [94877]="Clear Sunnyglade: defeat 8 Twilight Raiders, 8 Twilight Shadowmancers, and 8 Twilight Neophytes. Report to Demar Brant.", -- native Forever 71139 quest 94877
     [94879]="Collect 5 Twilight Pages in Sunnyglade and deliver them to Ashe Amberhall in Farholde Keep.", -- native Forever 71139 quest 94879
     [94888]="Rescue 5 Farholde Scouts in the Twilight's Shroud, then report to Sergeant Riftan.", -- native Forever 71139 quest 94888
+    [8423]="Defeat 7 Helboar in the Blasted Lands, then return to the Fallen Hero of the Horde.", -- native Forever 71139 quest 8423
+    [8424]="Defeat 20 Shadowsworn Adepts, 10 Shadowsworn Cultists, and 20 Shadowsworn Thugs in the Blasted Lands. Return to the Fallen Hero of the Horde.", -- native Forever 71139 quest 8424
     [94614]="Kill 8 Mudfin Oracles and 8 Mudfin Warriors along the river west of Wheeler's Grange.", -- native Forever 71139 quest 94614
     [94842]="Collect 4 Jumbo Crawfish Shells and 8 Mudfin Murloc Heads at the river, and 4 Fresh Manure at the ranch south of Halligan. Bring everything to Halligan Turner.", -- native Forever 71139 quest 94842
     [94923]="Look along the river by the Mudfin murlocs for Robbie's Hat.", -- native Forever 71139 quest 94923
