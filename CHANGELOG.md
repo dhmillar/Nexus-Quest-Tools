@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.989
+
+- Restored a short verified walking route for Alliance and Horde map pins near the Super Sticky area in Un'Goro. Both maps draw to the selected pin. Tracked quest routing is unchanged.
+
 # Nexus Quest Tools 1.5.988
 
 - The dynamic Level Guide explains how to pick up a verified quest instead of warning about a missing route or telling you to use the old Rebuild button. Existing map pins and tracking stay untouched.
