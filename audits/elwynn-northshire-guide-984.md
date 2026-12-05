@@ -1,0 +1,3 @@
+# Elwynn and Northshire held-quest walkthroughs
+
+Sixteen exact 71139 quests gain practical fallback instructions when native objective progress is unreadable. Covers Jasperlode Mine, the Tower of Azora enchanting lesson, Eastvale tools, Northshire's kobold and book quests, and the Crystal Lake/murloc bait chain. Amounts are included only where confirmed. Live objectives override the authored text; ready or completed quest states no longer show the previous instructions. Existing quests, offer predicates, coordinates, XP and navigation are unchanged. The real Level Guide UI regression starts with each quest already in the log and confirms readable live progress, hand-in/completion withdrawal, and the player's map pin remaining untouched.

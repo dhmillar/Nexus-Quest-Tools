@@ -1,0 +1,3 @@
+# Elwynn Forest objective-neighborhood map pins
+
+Audit: 72 samples across 15 native quests; 51 independently checked dry, reciprocal paths. Of the other 21, 18 have ambiguous or missing endcaps and three exhausted the verified surface search. Seven exact low-distance map-pin routes recovered for both factions, on the minimap and world map. 14 replay outcomes fixed; 190 unchanged, including three Horde pins that correctly remain blocked by hostile settlements and every active-quest replay. The NQT walk ranges 25.81–47.28 yards. Scope: exact pinned endpoints, chart 1429 only and the goal index. No new start offers, quest targets, inferred indoor floors or fallback bearings.

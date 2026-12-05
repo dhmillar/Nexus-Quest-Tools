@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.984
+
+- Restored seven exact Elwynn Forest map-pin routes for both factions on the minimap and world map. Existing hostile-settlement blocks stay in effect.
+- Added 16 Elwynn and Northshire walkthroughs for held quests when the game is not returning readable objective details. Live progress stays authoritative.
+
 # Nexus Quest Tools 1.5.983
 
 - Restored six exact Stranglethorn map-pin routes for Alliance and Horde on the minimap and world map. Routes use verified walkable terrain and existing faction checks, not straight-line estimates.
