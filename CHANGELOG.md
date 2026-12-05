@@ -1,3 +1,10 @@
+# Nexus Quest Tools 1.5.965
+
+### Routing and Level Guide
+
+- Restored two verified walking paths for Super Sticky in Un'Goro Crater on the minimap and world map.
+- The Level Guide no longer shows a stale Best Zone recommendation after you change levels or travel, while the quest census is updating. Held quest steps are preserved.
+
 # Nexus Quest Tools 1.5.964
 
 ### Routing and Level Guide

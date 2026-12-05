@@ -2159,13 +2159,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function frame:UpdateLiveLevelAdvice()
         if not dynamic or areaPicker:IsShown() then return end
         local snapshot=w.result
-        local top=rankedCensus==snapshot and rankedZones and rankedZones[1]
-        local xp,cap=read(UnitXP,"player"),read(UnitXPMax,"player")
-        local map=location(snapshot)
+        local level=read(UnitLevel,"player")
+        -- A cheap repaint can precede the queued quest census. Don't
+        -- advertise a prior level or departed chart as current.
+        local current=snapshot and id(level) and level<60 and level==snapshot.level
+            and rankedCensus==snapshot and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
+        local top=current and rankedZones and rankedZones[1]
         local winner,winnerYards
-        if snapshot and id(snapshot.level) and snapshot.level<60 and read(UnitLevel,"player")==snapshot.level
-            and id(cap) and type(xp)=="number" and xp>=0 and xp<cap and xp%1==0 and id(map)
-            and read(IsInInstance)==false and rankedCensus==snapshot then
+        local map=location(snapshot)
+        local xp,cap
+        if current and #(localPayouts or {})>0 then xp,cap=read(UnitXP,"player"),read(UnitXPMax,"player") end
+        if current and id(cap) and type(xp)=="number" and xp>=0 and xp<cap and xp%1==0 and id(map)
+            and read(IsInInstance)==false then
             local function xy(v)return type(v)=="number" and v>=0 and v<=1 end
             local p=#(localPayouts or {})>0 and read(C_Map and C_Map.GetPlayerMapPosition,map,"player")
             local x,y=read(function() if p then return p:GetXY() end end)

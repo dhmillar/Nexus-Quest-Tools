@@ -1,0 +1,5 @@
+# Classic Forever 71139: Super Sticky paths and live Level Guide advice
+
+48 native-coordinate cases passed independent dry validation on chart 1449. The existing addon had two genuinely missing paths for Super Sticky q4504 (credit 383126, item 11834, threshold 12). The two exact directions project and route on the minimap and world map in both factions, for manual pins or the matching unfinished quest objective (8 repaired outcomes). All other replay outcomes (184) are unchanged, including the Horde-only soil quest when artificially held as Alliance in the harness. Another 52 replays test inactive and wrong scope, exact native target, floor and build constraints. No broader Un'Goro coverage claim.
+
+The live Best Zone label could briefly hold a departed character level or chart while the quest census was queued. It now suppresses the old recommendation and near-level hand-in hint until they match the current native chart and level, without rebuilding the quest census. A threshold/cap replay checks that existing held work and pins remain untouched. Nine existing focused ranking/capacity/XP tests passed. This is offline verification.
