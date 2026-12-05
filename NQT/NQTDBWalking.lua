@@ -1223,6 +1223,7 @@ local exactItemSurveySpecs={
 }
 -- Shared quest IDs can have distinct counter-specific terrain proofs.
 local exactSurveyVariants={
+    [261]={[381330]={381330,11561,30,2652,1,true}},
     [3123]={[381982]={381982,9594,10,1425,2}},
     [94678]={[469074]={469074,255770,8,2548,1,true},[469075]={469075,255772,8,2548,1,true}},
     [94877]={[469290]={469290,256952,8,2548,1,true}},
@@ -2795,8 +2796,16 @@ local surveyBucketBlob=[[
 11ys1ys2zh1xm131k
 11ys1ys30kqe111
 121o21o20irkp0304
-121o21o21nuqc04
-121o21o21rppr03
+121o21o20r706090a
+121o21o213u4m090a
+121o21o21a5ou0f0g
+121o21o21gh8c05060f0g0h0i0j0k
+121o21o21gh8q05060d0e
+121o21o21le8k0j0k
+121o21o21nhzc0b0c
+121o21o21nuqc0407080d0e
+121o21o21p99w07080h0i
+121o21o21rppr030b0c
 121o21o2510f102
 121o21o2522cg01
 121o21o253gx20102

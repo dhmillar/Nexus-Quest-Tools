@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.969
+
+- Restored eight map-pin and seven active-quest walks for the Ravager area of Desolace, plus one short approach that now correctly recognizes arrival.
+- The Level Guide now distinguishes the two Down the Scarlet Path quests and walks you through the Scarlet Monastery follow-up.
+
 # Nexus Quest Tools 1.5.968
 
 - Restore 16 previously blank Hinterlands quest and pin cases for Dark Vessels and Testing the Vessel. Three more Testing the Vessel cases now follow the exact nearby objective instead of a distant alternate.
