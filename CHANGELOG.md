@@ -1,3 +1,10 @@
+# Nexus Quest Tools 1.5.961
+
+### Routing and Level Guide
+
+- Restored seven verified walking paths in the Hinterlands for Stalking the Stalkers and Hunt the Savages. Manual pins and supported active quest routes draw on both maps.
+- Added 28 walkthroughs in Duskwood, Alterac Mountains, and Arathi Highlands. Live progress still takes priority over walkthrough text.
+
 # Nexus Quest Tools 1.5.960
 
 - Add 70 quest walkthroughs across Blackrock Depths, Blackrock Spire, and Maraudon.

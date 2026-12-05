@@ -1,0 +1,322 @@
+{
+  "55": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "Morbent Fel",
+    "nativeText": "Use Morbent's Bane on Morbent Fel, kill Morbent Fel, then return Morbent's Bane to Sven at his camp.",
+    "nativeDescription": "Morbent Fel hides in his lair, the house perched atop the hill to the east overlooking the Raven Hill cemetery.  His time in this land is drawing to an end...$B$BUse Morbent's Bane against him.  It will render his protective magics powerless.$B$BSlay him.  Slay him, and save us from his wickedness.  Be the instrument of my revenge, and a hero of Duskwood!",
+    "objectiveIDs": [
+      381322,
+      381323
+    ],
+    "walkthrough": "Use Morbent's Bane on Morbent Fel before defeating him. Return the Bane to Sven at his camp."
+  },
+  "56": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "The Night Watch",
+    "nativeText": "Commander Althea Ebonlocke of Darkshire wants you to kill 8 Skeletal Warriors and 6 Skeletal Mages.",
+    "nativeDescription": "As Commander of The Night Watch it is my sworn duty to protect the citizens of Darkshire.  Stormwind has retracted their commissioned guards from their posts here, leaving us to our own devices.$b$bIf you feel worthy of the task, we need your help! Assist The Night Watch by venturing forth into Tranquil Gardens, just south of Darkshire, and slaying 8 Skeletal Warriors and 6 Skeletal Mages.  The undead threat must be thwarted!",
+    "objectiveIDs": [
+      380132,
+      380133
+    ],
+    "walkthrough": "Defeat 8 Skeletal Warriors and 6 Skeletal Mages for Commander Althea Ebonlocke in Darkshire."
+  },
+  "57": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "The Night Watch",
+    "nativeText": "Commander Althea Ebonlocke of Darkshire wants you to kill 15 Skeletal Fiends and 15 Skeletal Horrors.",
+    "nativeDescription": "$n, I'm getting reports of an undead infestation in the forest!  If you're up to the job, journey to the Raven Hill graveyard and slay 15 of those vile Skeletal Fiends and 15 Skeletal Horrors.  There are also reports of skeletons just south of Darkshire, in and around Tranquil Gardens Cemetery.  The undead must be driven from Duskwood!",
+    "objectiveIDs": [
+      380109,
+      380110
+    ],
+    "walkthrough": "Defeat 15 Skeletal Fiends and 15 Skeletal Horrors for Commander Althea Ebonlocke in Darkshire."
+  },
+  "58": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "The Night Watch",
+    "nativeText": "Commander Althea Ebonlocke of Darkshire wants you to kill 20 Plague Spreaders in the eastern Raven Hill mausoleum.",
+    "nativeDescription": "The situation in Raven Hill is still grim.  The safety of Darkshire is in your hands, $n.  I don't have enough Watchers to keep the town safe.  We need you to dispatch for Raven Hill yet again and rid the eastern mausoleum of 20 Plague Spreaders!",
+    "objectiveIDs": [
+      379961
+    ],
+    "walkthrough": "Go to the eastern Raven Hill mausoleum and defeat 20 Plague Spreaders for Commander Althea Ebonlocke."
+  },
+  "134": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "Ogre Thieves",
+    "nativeText": "Return Abercrombie's Crate to Abercrombie.",
+    "nativeDescription": "A few weeks ago I was picking herbs far from my house, and a band of ogres attacked me!  I ran, and I was forced to leave behind a crate of precious tools and herbs.$B$BAfter they chased me off, the ogres swaggered back to the ogre mound in southern Duskwood.  I'm sure my crate is somewhere near the mound.$B$BPlease, $n, retrieve this crate for me for I miss it sorely.",
+    "objectiveIDs": [
+      380144
+    ],
+    "walkthrough": "Recover Abercrombie's Crate from the ogres and bring it back to Abercrombie."
+  },
+  "173": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "Worgen in the Woods",
+    "nativeText": "Kill 6 Nightbane Shadow Weaver worgen for Calor in Darkshire.",
+    "nativeDescription": "Darkness seems drawn inexorably to Duskwood. Master Carevin's quest is the expulsion of evil and heresy. Through our efforts are the people of Darkshire kept safe.$b$bYou believe yourself worthy to join us?$b$bI once thought as you. Disillusioned by the complacency of the Watch, I joined Master Carevin. If you wish to prove yourself, it will not be through words.$b$bTest your skills against the Nightbane Shadow Weaver worgen in Brightwood Grove--bright, hah!--and the Rotting Orchard.",
+    "objectiveIDs": [
+      379950
+    ],
+    "walkthrough": "Defeat 6 Nightbane Shadow Weavers, then report to Calor in Darkshire."
+  },
+  "174": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "Look to the Stars",
+    "nativeText": "Viktori Prism'Antras of Darkshire wants you to bring him a bronze tube.",
+    "nativeDescription": "My Gnomish friend, Cog, has promised to help me build a device which will let me peer towards the stars.  A truth exists, beyond magic, that can explain the strange transformation in the forest.$b$bBring to me a bronze tube made by a skilled engineer.  That is the first step, according to Cog's blueprint.",
+    "objectiveIDs": [
+      381296
+    ],
+    "walkthrough": "Bring a Bronze Tube to Viktori Prism'Antras in Darkshire."
+  },
+  "175": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "Look to the Stars",
+    "nativeText": "Locate Mary and persuade her to give up a reflective surface for Viktori's project.",
+    "nativeDescription": "According to Cog's blueprint, what I need now is a way to reflect light.  I remember a woman by the name of Mary who became well known around these parts for always carrying a looking glass.  Perhaps you can track Mary down and see if she might lend us a reflective surface for this project?  I believe she once resided in southern Duskwood. . .",
+    "objectiveIDs": [],
+    "walkthrough": "Find Mary and ask her about a looking glass for Viktori's project."
+  },
+  "177": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "Look to the Stars",
+    "nativeText": "Retrieve Blind Mary's Looking Glass from the Insane Ghoul and give it to Viktori in Darkshire.",
+    "nativeDescription": "The looking glass was one of my finest treasures until. . .the incident.  After that happened, I discarded it behind the barn.  There was an Insane Ghoul who used to roam back there.  Perhaps he picked it up.  Rumor has it the devilish beast resides in the Tranquil Gardens Cemetery.",
+    "objectiveIDs": [
+      380105
+    ],
+    "walkthrough": "Recover Blind Mary's Looking Glass from the Insane Ghoul and bring it to Viktori in Darkshire."
+  },
+  "181": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "Look to the Stars",
+    "nativeText": "Locate Zzarc'Vul in the southern ogre mound in Duskwood and return his monocle to Viktori in Darkshire.",
+    "nativeDescription": "Now there is just one more item needed to complete this device.  Cog's blueprint calls for a lens of some sort.  The only lens I know of that would be large enough will be very difficult to acquire.$b$bThere is an ogre by the name of Zzarc'Vul who resides in the mound in southern Duskwood.  If you can, bring to me his monocle and I will use that as our lens!",
+    "objectiveIDs": [
+      381141
+    ],
+    "walkthrough": "Find Zzarc'Vul in the southern ogre mound in Duskwood and bring his monocle to Viktori in Darkshire."
+  },
+  "221": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "Worgen in the Woods",
+    "nativeText": "Kill 12 Nightbane Dark Runner worgen for Calor in Darkshire.",
+    "nativeDescription": "You might have noticed some larger worgen wandering around with the Shadow Weavers in the woods? From what we can tell, these Dark Runners make up the bulk of the worgen numbers.$b$bOn my rangings, I've also noticed that they have overrun the Rotting Orchard southwest of town. These worgen are a bit tougher than the last you faced.$b$bBe on your guard.",
+    "objectiveIDs": [
+      380136
+    ],
+    "walkthrough": "Defeat 12 Nightbane Dark Runners, then report to Calor in Darkshire."
+  },
+  "222": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "Worgen in the Woods",
+    "nativeText": "Kill 8 Nightbane Vile Fang and 8 Nightbane Tainted One worgen for Calor in Darkshire.",
+    "nativeDescription": "Your previous accomplishments have convinced me that you are ready to take on the toughest worgen infesting the woods.$b$bOf the worgen that have made their new home here, the Vile Fangs and the Tainted Ones have proven the most dangerous. They've settled down near some of the caves and in the mine to the south.$b$bFrom far away you can even see the light from their bonfires...",
+    "objectiveIDs": [
+      380032,
+      380033
+    ],
+    "walkthrough": "Defeat 8 Nightbane Vile Fangs and 8 Nightbane Tainted Ones for Calor in Darkshire."
+  },
+  "223": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "Worgen in the Woods",
+    "nativeText": "Bring Calor's note to Jonathan Carevin.",
+    "nativeDescription": "Here you go, $n. Bring this message to Master Carevin.$b$b<He quickly removes a piece of faded parchment and offers it to you.>$b$bA few more like you, and we will outnumber the Night Watch! Perhaps then we could complete the work that we few carry on today.",
+    "objectiveIDs": [
+      381098
+    ],
+    "walkthrough": "Deliver Calor's note to Jonathan Carevin."
+  },
+  "226": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "Wolves at Our Heels",
+    "nativeText": "Kill 12 Starving Dire Wolves and 8 Rabid Dire Wolves, then return to Lars at Sven's Camp on the western border of Duskwood.",
+    "nativeDescription": "Sven and I have dangerous days ahead of us, what with the Necromancer to the east and all.  And out here alone as we are, we have to hunt for our own food.  It seems every time I'm heading back to camp with some meat on me, starving or rabid dire wolves come out of the forest wanting a bite.  It goes without saying, living out here is dangerous work!$B$BBut if you can rid us of some of those wolves, we'd have an easier time of it.  They mostly prowl north and east of here, near the river.",
+    "objectiveIDs": [
+      380158,
+      380159
+    ],
+    "walkthrough": "Defeat 12 Starving Dire Wolves and 8 Rabid Dire Wolves. Report to Lars at Sven's Camp on Duskwood's western border."
+  },
+  "245": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "Eight-Legged Menaces",
+    "nativeText": "Kill 15 Pygmy Venom Web Spiders, and then report back to Watcher Dodds in Duskwood.",
+    "nativeDescription": "Hail, $c. Perhaps you've seen those spiders that have taken over the western border? The eight-legged menaces are too much for us to handle, and the Commander hasn't enough manpower to spare so far from Darkshire.$b$bI hate to ask this of you, but you seem like you might be able to handle them. I can't promise you anything of great value, but I can reward you if you can help root out the filthy bugs.$b$bOh, and a word of advice, you'll want to avoid their venom if you can.",
+    "objectiveIDs": [
+      380231
+    ],
+    "walkthrough": "Defeat 15 Pygmy Venom Web Spiders and report to Watcher Dodds in Duskwood."
+  },
+  "253": {
+    "map": 1431,
+    "factionFixture": "A",
+    "title": "Bride of the Embalmer",
+    "nativeText": "Find Eliza's grave.  Retrieve the Embalmer's Heart from her, then return to Ello Ebonlocke.",
+    "nativeDescription": "The Embalmer is a name told in one of our children's stories.  He was a kindly alchemist, driven mad by the death of his wife, Eliza.  To restore her, he used dark magic to place his own heart within the bosom of his dead spouse.$B$BThis revived Eliza...but it cursed her with a hunger for human flesh, forcing the Embalmer to keep her buried.$B$BHis heart is his power.  Find his wife's grave, retrieve his heart, and bring it to me while it still beats.  Do this and his power will be broken.",
+    "objectiveIDs": [
+      381043
+    ],
+    "walkthrough": "Find Eliza's grave, recover the Embalmer's Heart from her, then take it to Ello Ebonlocke."
+  },
+  "504": {
+    "map": 1416,
+    "factionFixture": "A",
+    "title": "Crushridge Warmongers",
+    "nativeText": "Slay 15 Crushridge Warmongers, then return to Marshal Redpath in Southshore.",
+    "nativeDescription": "Now that you've had a taste of the Crushridge ogres, I want you to really bloody their noses...$B$BGo into the Ruins of Alterac and seek out the Crushridge Warmongers.  I want you to cut down a good number of them - that's the only way those brutes will learn to keep their distance from Alliance territory.",
+    "objectiveIDs": [
+      380499
+    ],
+    "walkthrough": "Defeat 15 Crushridge Warmongers, then report to Marshal Redpath in Southshore."
+  },
+  "537": {
+    "map": 1416,
+    "factionFixture": "A",
+    "title": "Dark Council",
+    "nativeText": "Kill 4 Argus Shadow Mages.$B$BBring the Head of Nagaz to Magistrate Maleb in Southshore.",
+    "nativeDescription": "The letter you brought me was written by a being who calls himself Nagaz, a member of the Argus Wake.  I don't know what this Argus Wake is, but if they're in alliance with the Syndicate then they must be a threat.$B$BI want you to find Nagaz and the Argus Shadow Mages mentioned in that letter.  I want you to find them, and kill them.$B$BSearch in the Uplands, where the Syndicate is strongest.  It is north of Strahnbrad.$B$BWith luck, you'll find these envoys of the Argus Wake there.",
+    "objectiveIDs": [
+      380761,
+      380762
+    ],
+    "walkthrough": "Defeat 4 Argus Shadow Mages and bring Nagaz's head to Magistrate Maleb in Southshore."
+  },
+  "545": {
+    "map": 1416,
+    "factionFixture": "H",
+    "title": "Dalaran Patrols",
+    "nativeText": "Kill $1oa Dalaran Summoners and $2oa Elemental Slaves, then return to Magus Voidglare in Tarren Mill.",
+    "nativeDescription": "Before it mysteriously vanished, there was an enormous magical barrier around the newly-reconstructed city of Dalaran. I care not what caused such a magical marvel to fail, but I do care that the newly exposed outskirts of their city may hide valuable magical treasures. Vestiges of the ruins on which the new city is built. $B$BBut the area is patrolled by the wizards and their elemental slaves.$B$BSo hunt them, and return when their numbers are sufficiently reduced.",
+    "objectiveIDs": [
+      381285,
+      381286
+    ],
+    "walkthrough": "Defeat 6 Dalaran Summoners and 8 Elemental Slaves, then report to Magus Voidglare in Tarren Mill."
+  },
+  "551": {
+    "map": 1416,
+    "factionFixture": "A",
+    "title": "The Ensorcelled Parchment",
+    "nativeText": "Take the Ensorcelled Parchment to Loremaster Dibbs in Southshore.",
+    "nativeDescription": "This parchment is enchanted with a spell, rendering it indecipherable.  But one word at the top of the paper can be read:$B$B$B      Nagaz$B$B",
+    "objectiveIDs": [
+      380377
+    ],
+    "walkthrough": "Take the Ensorcelled Parchment to Loremaster Dibbs in Southshore."
+  },
+  "677": {
+    "map": 1417,
+    "factionFixture": "H",
+    "title": "Call to Arms",
+    "nativeText": "Slay 10 Witherbark Axe Throwers, 10 Headhunters and 8 Witch Doctors, and return to Drum Fel in the Hammerfall outpost.",
+    "nativeDescription": "The Witherbark trolls and Boulderfist ogres of Arathi are working together to rid us from this land, but we shall not meet our fates at their, or anyone else's, hand. We will slay them and show them that we, too, have a home here. $B$BThe trolls turned their backs to us; the ogres would use us for food and bedding if we allowed them to--these things shall not be.$B$BWe start our attack on the Witherbark trolls to the south of here. Slay them in droves, and only return when their camps run thick with blood.",
+    "objectiveIDs": [
+      380519,
+      380520,
+      380521
+    ],
+    "walkthrough": "Defeat 10 Witherbark Axe Throwers, 10 Headhunters, and 8 Witch Doctors. Report to Drum Fel in Hammerfall."
+  },
+  "678": {
+    "map": 1417,
+    "factionFixture": "H",
+    "title": "Call to Arms",
+    "nativeText": "Kill 10 Boulderfist Brutes and 4 Boulderfist Magi, and return to Drum Fel in the Hammerfall outpost.",
+    "nativeDescription": "Your strength is evident, $n. Now to see how you fare against a real enemy.$B$BThe Boulderfists have a lair to the southwest of here towards the dwarven bridge, and, if I'm not mistaken, the maulers and magi there shall present to you a greater challenge--they have done so to us thus far.$B$BSlay as many as you can and come to me in body when you are successful, or come to me in spirit when you fail. I shall give praise to your tenacity in battle either way.",
+    "objectiveIDs": [
+      380586,
+      380587
+    ],
+    "walkthrough": "Defeat 10 Boulderfist Brutes and 4 Boulderfist Magi. Report to Drum Fel in Hammerfall."
+  },
+  "679": {
+    "map": 1417,
+    "factionFixture": "H",
+    "title": "Call to Arms",
+    "nativeText": "Kill 15 Boulderfist Shaman and 10 Boulderfist Lords and return to Drum Fel in the Hammerfall outpost.",
+    "nativeDescription": "The head of the beast is ready to be taken off... with great force, $n. You have shown every sign that you are able to help us with this final mighty blow. The leaders of these attacks have made their lair within the ruins of Stromgarde, a glaring symbol of human frailty.$B$BFind and slay those Boulderfist lords and their lackey shaman who would try and drive us from these lands.",
+    "objectiveIDs": [
+      380193,
+      380194
+    ],
+    "walkthrough": "Defeat 15 Boulderfist Shaman and 10 Boulderfist Lords. Report to Drum Fel in Hammerfall."
+  },
+  "680": {
+    "map": 1417,
+    "factionFixture": "H",
+    "title": "The Real Threat",
+    "nativeText": "Slay Or'Kalar and bring his Head to Korin Fel in the Hammerfall outpost.",
+    "nativeDescription": "You serve my husband well, $c, but he does not know why Hammerfall is under attack.$B$BOr'Kalar, Mug'thol's pawn in Stromgarde, has an intense hatred for my husband, and wishes nothing more than my husband's death for defeating him years ago.$B$BMy auguries tell me that Or'Kalar has laid a trap for my husband, so I have hidden signs of the ogre's presence from him.$B$BMy husband will rush off foolishly if he learns of the ogre's whereabouts and I would ask for your help in slaying the creature.",
+    "objectiveIDs": [
+      380493
+    ],
+    "walkthrough": "Defeat Or'Kalar and bring his head to Korin Fel in Hammerfall."
+  },
+  "681": {
+    "map": 1417,
+    "factionFixture": "A",
+    "title": "Northfold Manor",
+    "nativeText": "Kill 10 Syndicate Highwaymen and 6 Syndicate Mercenaries.$B$BReturn to Captain Nials at Refuge Pointe.",
+    "nativeDescription": "We are fighting a war for Stromgarde, and we are losing.  The ogres, the Syndicate and we have divided our once great city, and each faction battles the other into a bloody stalemate.$B$BBut our forces dwindle while our enemy grows.$B$BWe need help from the town of Southshore, but supplies are difficult to receive while the Syndicate holds territory between us.$B$BGo to the Syndicate base in Northfold Manor and slay them.  Then, perhaps, pressure on our supply trains will lessen and more will get through.",
+    "objectiveIDs": [
+      380534,
+      380535
+    ],
+    "walkthrough": "Defeat 10 Syndicate Highwaymen and 6 Syndicate Mercenaries. Report to Captain Nials at Refuge Pointe."
+  },
+  "693": {
+    "map": 1417,
+    "factionFixture": "A",
+    "title": "Wand over Fist",
+    "nativeText": "Find Trelane's Wand of Invocation and return it to Skuerto at Refuge Pointe.",
+    "nativeDescription": "Hey, $n. Sorry to be so short with ye earlier... and no, that ain't a pun.$B$BI figured out where Trelane's first item ended up: Kor'gresh has it in Boulderfist Hall. An' by the way he was throwing down blasts of ice at his kin to keep them in line, he must be close to figurin' out how to use all of its powers.$B$BBoulderfist Hall's south of here an' then east of Thandol Span. Find the ogre an' get back that wand.$B$BWhile you're gone, I'll figure out what we're gonna do about Stromgarde.",
+    "objectiveIDs": [
+      380470
+    ],
+    "walkthrough": "Recover Trelane's Wand of Invocation from Kor'gresh in Boulderfist Hall and return it to Skuerto at Refuge Pointe."
+  },
+  "694": {
+    "map": 1417,
+    "factionFixture": "A",
+    "title": "Trelane's Defenses",
+    "nativeText": "Find an Azure Agate and bring it to Apprentice Kryten at Refuge Pointe.",
+    "nativeDescription": "All rested?$B$BHere's our next step: there're ogres all around the Tower of Arathor in Stromgarde. We're gonna need to activate the tower's defenses if you're gonna stand a chance against 'em an' still make it to the items alive. To do that, we're gonna need some gems the Boulderfist shaman have taken a liking to. They took 'em from the tower, but they're not gonna stay in their possession for long.$B$BGet one of them gems an' bring 'em to Kryten--he knows the spell to enchant 'em so they'll work as a key.",
+    "objectiveIDs": [
+      380488
+    ],
+    "walkthrough": "Find an Azure Agate and bring it to Apprentice Kryten at Refuge Pointe."
+  },
+  "696": {
+    "map": 1417,
+    "factionFixture": "A",
+    "title": "Attack on the Tower",
+    "nativeText": "Find Trelane's Phylactery, Trelane's Orb, and Trelane's Ember Agate, and return them to Skuerto at Refuge Pointe.",
+    "nativeDescription": "Here's what your lookin' for: Trelane's phylactery, Trelane's orb, an' Trelane's ember agate.$B$BAll three should be in chests within the tower an' you shouldn't have a problem opening the chests on your own; you just have to be careful of the ogres.$B$BThe tower's defenses won't take care of 'em on their own; you'll need to have your weapons at the ready. Those ogres find out you're there and stealing from 'em, an' they'll be sure to put the hurt on you.$B$BBe careful, an' good luck.",
+    "objectiveIDs": [
+      380991,
+      380992,
+      380993
+    ],
+    "walkthrough": "Search the chests inside the Tower of Arathor for Trelane's Phylactery, Orb, and Ember Agate. Bring all three to Skuerto at Refuge Pointe."
+  }
+}
