@@ -1,0 +1,4 @@
+# Forever 71139 Level Guide: Althalaxx and Barrens
+The graphical Journey view offered a generic check-the-log prompt when the native objective feed was cold. Thirteen version-pinned, ID-specific English fallback directions now identify the correct Althalaxx, Samophlange, Stolen Silver and Lost in Battle steps, including the destination/recipient where the native quest states it. The two Ashenvale collection stages historically cataloged under Darkshore describe the actual quest-text location without changing route endpoints or overall quest grouping. No inferred chain links, drop rates, locations from other client builds, or synthetic objective progress.
+
+Regression: each held stage replaced the generic prompt with the exact instruction; when native progress became available it superseded the fallback, readiness withdrew old instructions, completion removed the row, and the existing map pin stayed unchanged.

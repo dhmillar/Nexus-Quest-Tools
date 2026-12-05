@@ -1,3 +1,9 @@
+# Nexus Quest Tools 1.5.970
+
+- Added distinct instructions for all eight verified Tower of Althalaxx stages across Darkshore and Ashenvale.
+- Added five Barrens walkthroughs, including the first and last Samophlange steps, the manual, Stolen Silver and Lost in Battle.
+- Live quest progress takes precedence over fallback directions.
+
 # Nexus Quest Tools 1.5.969
 
 - Restored eight map-pin and seven active-quest walks for the Ravager area of Desolace, plus one short approach that now correctly recognizes arrival.
