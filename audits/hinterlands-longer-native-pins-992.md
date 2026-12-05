@@ -1,0 +1,3 @@
+# Hinterlands longer map-pin coverage
+
+Surveyed 120 signed-build objective-neighborhood samples across 22 captured quests in map 1425, world 0. Independently verified 51 single-floor dry routes; held 33 ambiguous endcaps and 36 exhausted candidates. Exact replay for both factions found 11 previously missing directed dry segments with independent cost below 1.4 times endpoint distance. The atlas overlay restored 22 pin cases. The other 182 runtime cases, including all 102 active quest cases, retained status, route distance, endpoint, and render counts. Exact chart 1425 plus native goal index changed; no invented objectives, faction crossover, or straight-line fallback.

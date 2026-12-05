@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.992
+
+Restores 22 previously unrouted Hinterlands map-pin cases for Alliance and Horde. Both maps now show verified walking routes. Existing quest routing is unchanged in the 204-case replay.
+
 # Nexus Quest Tools 1.5.991
 
 The minimap route no longer jumps to the return leg of a tight switchback when a small position shift makes that leg look closer. The line keeps the actual turn ahead of you.
