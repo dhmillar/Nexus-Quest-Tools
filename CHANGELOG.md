@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1015
+
+Cut a reproduced Alliance map-pin detour around Razor Hill from 2,826 to 1,318 yards in both directions, without crossing the hostile settlement. Horde and quest routes are unchanged.
+
 # Nexus Quest Tools 1.5.1014
 
 Restored six verified Horde walking routes in Durotar for Encroachment, Securing the Lines, and Stormy Potential on both maps. Added Level Guide walkthroughs for those three quests and Dark Storms.

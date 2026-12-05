@@ -1,0 +1,99 @@
+{
+  "verifiedTerrain": {
+    "results": [
+      {
+        "quest": 56,
+        "edges": 606,
+        "minHeadroom": 4.280620574951172,
+        "maxGrade": 36,
+        "maxStep": 1.27191162109375,
+        "endCaps": [
+          {
+            "anchor": [
+              134.3,
+              -4488.8
+            ],
+            "ctr": [
+              134.375,
+              -4488.541666666668
+            ],
+            "exactCellLayers": 1,
+            "footprintSamples": 55,
+            "cells": [
+              "10346,8127"
+            ]
+          },
+          {
+            "anchor": [
+              105.3,
+              -4663.8
+            ],
+            "ctr": [
+              105.20833333333212,
+              -4663.541666666668
+            ],
+            "exactCellLayers": 1,
+            "footprintSamples": 55,
+            "cells": [
+              "10430,8141"
+            ]
+          }
+        ],
+        "count": 110
+      },
+      {
+        "quest": 5601,
+        "edges": 606,
+        "minHeadroom": 4.280620574951172,
+        "maxGrade": 36,
+        "maxStep": 1.27191162109375,
+        "endCaps": [
+          {
+            "anchor": [
+              105.3,
+              -4663.8
+            ],
+            "ctr": [
+              105.20833333333212,
+              -4663.541666666668
+            ],
+            "exactCellLayers": 1,
+            "footprintSamples": 55,
+            "cells": [
+              "10430,8141"
+            ]
+          },
+          {
+            "anchor": [
+              134.3,
+              -4488.8
+            ],
+            "ctr": [
+              134.375,
+              -4488.541666666668
+            ],
+            "exactCellLayers": 1,
+            "footprintSamples": 55,
+            "cells": [
+              "10346,8127"
+            ]
+          }
+        ],
+        "count": 110
+      }
+    ],
+    "hashes": {
+      "1/40_31": "a7940fd6318fcc51f07e7760f0560fb70221b2f9e12d11386ebc1f8e1fa0e9d5",
+      "1/41_31": "87eb96e5c8417056197c5c2c18ad1dcd0be310183e19b793469a147d80da8cf4"
+    }
+  },
+  "factionSafety": "Existing Alliance hostile bounds plus 6 yard search margin; every final painted route edge passed existing runtime faction safety.",
+  "oldYards": 2825.59640199,
+  "newYards": 1318.2715899263,
+  "unchangedPerBuild": 170,
+  "runtimeBuilds": [
+    71139,
+    71309
+  ],
+  "fixtureScope": "Pins at exact endpoints, both directions. No change to Horde routes, active quest routing, or statically hostile bounds."
+}
