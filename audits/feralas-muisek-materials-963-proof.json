@@ -1,0 +1,225 @@
+{
+  "build": "71139",
+  "chart": 1444,
+  "verified": 46,
+  "held": [
+    [
+      1,
+      "exhausted"
+    ],
+    [
+      2,
+      "exhausted"
+    ],
+    [
+      7,
+      "exhausted"
+    ],
+    [
+      8,
+      "exhausted"
+    ],
+    [
+      9,
+      "exhausted"
+    ],
+    [
+      42,
+      "exhausted"
+    ],
+    [
+      43,
+      "exhausted"
+    ],
+    [
+      44,
+      "exhausted"
+    ],
+    [
+      45,
+      "exhausted"
+    ],
+    [
+      51,
+      "exhausted"
+    ],
+    [
+      52,
+      "exhausted"
+    ],
+    [
+      53,
+      "exhausted"
+    ],
+    [
+      54,
+      "exhausted"
+    ],
+    [
+      55,
+      "exhausted"
+    ],
+    [
+      56,
+      "exhausted"
+    ],
+    [
+      57,
+      "exhausted"
+    ],
+    [
+      58,
+      "exhausted"
+    ],
+    [
+      61,
+      "exhausted"
+    ],
+    [
+      62,
+      "exhausted"
+    ],
+    [
+      66,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      67,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      68,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      69,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      70,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      71,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      72,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      73,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      74,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      75,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      76,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      77,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      78,
+      "ambiguous-or-missing-endcap"
+    ]
+  ],
+  "tileSHA256": {
+    "1/29_42": "dbd39169b036575459d49cfbed88a66eae60985230b3f52f7401e967ef1dfad0",
+    "1/28_42": "39aa48b22f3b57574438e9247ea528ebbd51851a4d5914c3a36ba3f70d4da10b",
+    "1/29_41": "d94b441fdd512028819fb764ba6dc313cd9a014a657031226328bac8b56f633a",
+    "1/30_40": "89023b67d328d51e9b07d9fc1e314beb727f2587a0c76450358e62da9b7aaed6",
+    "1/31_40": "083a92330ff2ca5037a8cc3d0642edcb338bb9718cc13aa8367aa0c7b0c2cfbf",
+    "1/28_41": "ecebe4993278e818e4a311b25ab583e3d3448ca9dab4f9c2d6e6ad21d1b96467"
+  },
+  "directions": {
+    "13": {
+      "q": 3124,
+      "oid": 381834,
+      "obj": 9595,
+      "total": 10,
+      "slot": 1,
+      "type": "item",
+      "a": [
+        -5339.7,
+        1570.8
+      ],
+      "b": [
+        -5428.5,
+        1605.7
+      ],
+      "i": 3,
+      "j": 2,
+      "yards": 95.41200134155052
+    },
+    "21": {
+      "q": 3125,
+      "oid": 382211,
+      "obj": 9596,
+      "total": 8,
+      "slot": 1,
+      "type": "item",
+      "a": [
+        -4603.8,
+        643.2
+      ],
+      "b": [
+        -4546.5,
+        616.2
+      ],
+      "i": 3,
+      "j": 6,
+      "yards": 63.34263966713118
+    },
+    "23": {
+      "q": 3125,
+      "oid": 382211,
+      "obj": 9596,
+      "total": 8,
+      "slot": 1,
+      "type": "item",
+      "a": [
+        -4603.8,
+        643.2
+      ],
+      "b": [
+        -4598.3,
+        721.6
+      ],
+      "i": 3,
+      "j": 4,
+      "yards": 78.59268413790177
+    },
+    "28": {
+      "q": 3128,
+      "oid": 382281,
+      "obj": 9589,
+      "total": 6,
+      "slot": 2,
+      "type": "item",
+      "a": [
+        -4575.5,
+        817.8
+      ],
+      "b": [
+        -4577.4,
+        774.8
+      ],
+      "i": 6,
+      "j": 5,
+      "yards": 43.04195627524379
+    }
+  },
+  "restored": 12,
+  "unchanged": 172,
+  "scopeChecks": 56,
+  "packedReplaySHA256": "4340ebf2bbc83de38f585a30bc07e9167fff60aad6b052c6b25ebffd6a5f9577"
+}

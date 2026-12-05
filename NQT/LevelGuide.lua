@@ -5344,7 +5344,7 @@ local function buildWindow()
         w.tabs[mode]=button(canvas,d[2],d[3],21,offset,-59,function()
             -- Dungeon recommendations depend on level bands. An explicit
             -- tab click can precede the queued level-up redraw.
-            if mode=="dungeons" and (w:HasGuideLevelChanged()
+            if mode=="dungeons" and (w:HasQueuedGuideCensus() or w:HasGuideLevelChanged()
                 or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
                 or w.HasSelectedDungeonPhaseChanged and w:HasSelectedDungeonPhaseChanged(rememberedBrowseArea(mode)))
                 and not w:RefreshJourneyEvidence() then return end

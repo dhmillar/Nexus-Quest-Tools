@@ -1,3 +1,10 @@
+# Nexus Quest Tools 1.5.963
+
+### Routing and Level Guide
+
+- Restored four walking paths in Feralas for Hippogryph Muisek, Faerie Dragon Muisek, and Natural Materials. The minimap and world map now draw the missing paths for manual pins and supported active quest objectives.
+- The first visit to the Dungeons tab now shows quest changes immediately if a quest-log refresh was already queued. Map-only changes do not trigger another quest-log scan.
+
 # Nexus Quest Tools 1.5.962
 
 ### Routing and Level Guide
