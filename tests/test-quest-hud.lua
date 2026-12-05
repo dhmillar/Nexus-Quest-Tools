@@ -92,7 +92,7 @@ local function clickHeader()
     header.scripts.OnMouseDown(header,"LeftButton")
     header.scripts.OnMouseUp(header,"LeftButton")
 end
-local toolbarLabels={Map=true,Minimal=true,["In Progress"]=true,Completed=true,Zones=true,["+"]=true,["-"]=true}
+local toolbarLabels={Map=true,Minimal=true,Zones=true,["+"]=true,["-"]=true}
 local function find(value)
  if header and toolbarLabels[value] then
     for _,o in ipairs(objs) do
@@ -225,7 +225,7 @@ do
         if o.parent==body and o.icon and o.points and o.points.TOPRIGHT and o.points.TOPRIGHT[5]==-35 then glass=o end
         if o.parent==body and o.label and (toolbarLabels[o.label.text] ) then widgets[#widgets+1]=o end
     end
-    assert(watcher and search and glass and party and #widgets>=5)
+    assert(watcher and search and glass and party and #widgets>=4)
     local oldTheme,oldFont=AT.db.questHUDTheme,AT.db.questHUDFontOffset
     local title=header.child[1]
     local minimize=assert(find("−"))
@@ -2992,7 +2992,7 @@ assert(AT.db.questHUDTheme==1)
 function HaveQuestData() return false end
 AT.RefreshQuestHUD()
 assert(find("[26] Acquired in Stranglethorn").child[1].textColor[2]==.82,"fallback is only used without native cached quest difficulty")
-local status=find("In Progress");assert(status and not find("Roomy") and not find("Compact"))
+assert(find("-  In Progress") and not find("In Progress") and not find("Roomy") and not find("Compact"))
 local compactHeight=row.h
 AT.db.questHUDCompact=false;AT.RefreshQuestHUD()
 assert(row.h==compactHeight,"legacy Roomy setting cannot change density")
@@ -3016,13 +3016,13 @@ for _,style in ipairs({"Map","Minimal"}) do
     assert(here and all and here.parent==all.parent and here.anchor[5]-all.anchor[5]==26+math.max(0,AT.db.questHUDFontOffset or 0))
     assert(all.parent.shown)
     all.scripts.OnClick(all)
-    assert(find("All Zones") and find("Uncertain") and not find("Only in Duskwood") and not find("Hidden"),style.." title:"..tostring((find("All Zones"))).." uncertain:"..tostring((find("Uncertain"))).." dusk:"..tostring((find("Only in Duskwood"))).." hidden:"..tostring((find("Hidden"))))
+    assert(find("All Zones") and find("Uncertain") and find("Only in Duskwood") and not find("Hidden"),style.." shows both statuses without hidden quests")
     local duplicates=0
     for _,o in ipairs(objs) do if o.shown and o.qid==11 then duplicates=duplicates+1 end end
     assert(duplicates==1,"one quest across multiple zones must render once")
-    local status=find("In Progress");status.scripts.OnClick(status)
-    assert(find("Only in Duskwood") and not find("Uncertain"),"All Zones honors Completed")
-    status.scripts.OnClick(status)
+    local completed=assert(find("-  Completed"));completed.scripts.OnClick(completed)
+    assert(not find("Only in Duskwood") and find("Uncertain"),"Completed tree collapses independently")
+    completed.scripts.OnClick(completed)
     map=2;AT.RefreshQuestHUD();assert(find("All Zones") and find("Uncertain"))
     openZones()
     here.scripts.OnClick(here)
@@ -3143,7 +3143,7 @@ do
     assert(count:GetText()=="1/20 Quests",count:GetText())
     local branch=assert(find("-  Duskwood"))
     branch.scripts.OnClick(branch)
-    assert(count:GetText()=="0/20 Quests",count:GetText())
+    assert(count:GetText()=="1/20 Quests" and not find("Only in Duskwood"),count:GetText())
     branch.scripts.OnClick(branch)
     assert(count:GetText()=="1/20 Quests",count:GetText())
     search:SetText("dusk")
@@ -3343,21 +3343,19 @@ AT.RefreshQuests()
 AT.BrowseQuestHUD(nil)
 AT.RefreshQuestHUD()
 assert(not nativeWatch[16] and removeCount[16]==1,"stock watch filtered by native ReadyForTurnIn")
-assert(not find("Only local POI"),"ready-to-turn-in HUD row hidden even though it remains in quest log")
+assert(find("Only local POI") and find("-  Completed"),"ready quest remains in the active log and appears under Completed")
 assert(find("No NPC metadata") and not nativeWatch[15],"unfinished and unwatched quests still appear")
 ready[12]=true; AT.char.excludedQuests[12]=true
 gameComplete[11]=1
 AT.RefreshQuests()
 watch.scripts.OnEvent(watch,"QUEST_COMPLETE")
-assert(nativeWatch[12] and not find("[26] Acquired in Stranglethorn"),"completion exclusion keeps watch; status still separates rows")
-assert(not nativeWatch[11] and not find("A flight to Duskwood"),"legacy completion signal also hides outgoing quest")
+assert(nativeWatch[12] and find("[26] Acquired in Stranglethorn"),"completion exclusion keeps the watch and the quest remains in Completed")
+assert(not nativeWatch[11] and find("A flight to Duskwood"),"legacy completion removes stock watch but leaves the quest in Completed")
 AT.db.hideCompleted=false;AT.RefreshQuestHUD()
-assert(not find("Only local POI") and not find("A flight to Duskwood"),"status view is independent of native watch suppression")
-status.scripts.OnClick(status)
-assert(find("Completed")==status and find("Only local POI") and find("A flight to Duskwood"))
+assert(find("Only local POI") and find("A flight to Duskwood"),"tree visibility is independent of native watch suppression")
+assert(find("-  Completed") and find("Only local POI") and find("A flight to Duskwood"))
 assert(find("Only local POI").xp.text=="1k XP","turn-ins display XP too")
-assert(find("[26] Acquired in Stranglethorn") and not find("No NPC metadata"))
-status.scripts.OnClick(status)
+assert(find("[26] Acquired in Stranglethorn") and find("No NPC metadata"))
 print("PASS actual tracking/HUD completion: watch removed, HUD visibility, opt-out/exclusions and legacy completion; queue left")
 -- Mock the Forever stock per-module topology and its post-layout show.
 AT.db.enabled=true
@@ -3520,10 +3518,8 @@ assert(not AT.GetRankQuestHighlight(15) and not select(2,AT.GetRankQuestHighligh
 distances[15]=99;areaTick()
 assert(AT.GetRankQuestHighlight(15)=="near" and not select(2,AT.GetRankQuestHighlight(15)),"re-entry restores area but not old progress")
 ready[15]=true;AT.RefreshQuestHUD()
-assert(AT.GetRankQuestHighlight(15)=="near" and not find("No NPC metadata"),"a ready quest leaves In Progress but keeps native proximity for Completed")
-status.scripts.OnClick(status)
+assert(AT.GetRankQuestHighlight(15)=="near" and find("No NPC metadata"),"completion keeps native proximity and visibility")
 assert(find("No NPC metadata").detail.text:find("Ready to turn in",1,true),find("No NPC metadata").detail.text)
-status.scripts.OnClick(status)
 assert(AT.GetQuestOrderPosition(15)==ordering,"visual state never changes order")
 distances[11]=nil;task[11]=false;areaTick()
 assert(AT.GetRankQuestHighlight(11)=="inside","one lost native area flag is not confirmed departure")
@@ -3552,9 +3548,9 @@ local selection=selected
 local watch16=removeCount[16]
 for _,theme in ipairs({"Map","Minimal"}) do
     assert(find(theme))
-    local filter=find("In Progress")
-    assert(filter.w>=filter.label:GetUnboundedStringWidth()+14 and filter.label.appliedFont[2]==15)
-    assert(find("In Progress") and find("No NPC metadata") and not find("Only local POI"))
+    local filter=assert(find("-  In Progress"))
+    assert(filter.label:GetUnboundedStringWidth()+14<filter.w and filter.label.appliedFont[2]==15)
+    assert(find("-  In Progress") and find("No NPC metadata") and find("Only local POI"))
     local areaQuest=find("No NPC metadata")
     assert(areaQuest.groupIcon.shown and areaQuest.groupIcon.texture:match("_8$") and areaQuest.groupSize==3)
     AT.ToggleQuestTrackingOrder(15);AT.RefreshQuestHUD()
@@ -3564,25 +3560,21 @@ for _,theme in ipairs({"Map","Minimal"}) do
     AT.ToggleQuestTrackingOrder(15);AT.RefreshQuestHUD()
     AT.BrowseQuestHUD(2)
     assert(find("Only in Duskwood") and not find("Only local POI"))
-    clickButton("In Progress")
-    assert(filter.w>=filter.label:GetUnboundedStringWidth()+14)
-    assert(find("Completed") and find("A flight to Duskwood") and not find("Only local POI"))
+    assert(find("-  Completed") and find("A flight to Duskwood") and not find("Only local POI"))
     assert(find("A flight to Duskwood").groupIcon.shown,"explicit group tag survives transition to Completed")
     assert(not find("[26] Acquired in Stranglethorn").groupIcon.shown,"difficulty is not a group flag")
-    assert(find("2/6 Quests"),"count is scoped to completed rows in the browsed zone")
+    assert(find("3/6 Quests"),"count includes both statuses in the browsed zone")
     AT.BrowseQuestHUD(nil)
-    assert(find("Only local POI") and find("3/6 Quests"),"native-untracked completed row appears by origin zone")
-    clickButton("Completed")
+    assert(find("Only local POI") and find("4/6 Quests"),"native-untracked completed row appears by origin zone")
     assert(find("No NPC metadata"))
     clickButton(theme)
 end
 assert(selected==selection and removeCount[16]==watch16)
 -- A turned-in quest is absent from both views.
 for i,entry in ipairs(entries) do if entry.questID==16 then table.remove(entries,i);break end end
-AT.RefreshQuestHUD(); clickButton("In Progress")
-assert(not find("Only local POI") and find("2/5 Quests"))
-print("PASS actual status toggle in Map/Minimal, selected zones/count, preserves spacing/watch selection, completed untracked and turned-in excluded")
-clickButton("Completed")
+AT.RefreshQuestHUD()
+assert(not find("Only local POI") and find("3/5 Quests"))
+print("PASS both Rank Quest trees in Map/Minimal; zone/count, watch selection and removal of turned-in entries")
 gameComplete[11]=nil
 distances[15]=10000
 AT.LevelGuideQuestGivers={[11]={{1,.50,.50,0,77,"Starter",0}},[15]={{1,.50,.50,0,77,"Starter",0}}}
@@ -3677,10 +3669,8 @@ C_QuestLog.GetNextWaypoint=function(q) if q==15 then return 1,.32,.30 end return
 local qrow=find("No NPC metadata");qrow.circle.scripts.OnClick(qrow.circle);drain()
 ready[15]=true;AT.RefreshQuests();AT.RefreshQuestHUD()
 assert(not AT.GetQuestHUDManualFocus() and AT.GetQuestNavigationID()==11,"manual in-progress focus ends when objectives complete")
-clickButton("In Progress")
 qrow=find("No NPC metadata");qrow.circle.scripts.OnClick(qrow.circle);drain()
 assert(AT.GetQuestHUDManualFocus()==15 and AT.GetQuestNavigationID()==15,"explicit selection of a ready quest still navigates to turn-in")
-clickButton("Completed")
 local q,m,x,y=AT.GetFocusedQuestRoutePoint()
 assert(q==15 and m==1 and x==.8 and y==.6,"finished native POI beats stale objective waypoint and starter")
 local _,pins=AT.GetFocusedQuestRouteTargets(1);assert(#pins==1 and pins[1].x==.8)
@@ -3691,7 +3681,6 @@ do
         if q==15 then return {{text="Old finished checklist",finished=true}} end
         return savedObjectives(q)
     end
-    clickButton("In Progress")
     qrow=find("No NPC metadata");qrow.circle.scripts.OnClick(qrow.circle);drain()
     local previousNavigation=AT.GetQuestNavigationID()
     for _,theme in ipairs({"Map","Minimal"}) do
@@ -3709,7 +3698,6 @@ do
     assert(row.detail.text=="Ready to turn in" and (not row.objectives[1] or not row.objectives[1].shown),"missing data must not retain old coordinates or reuse objective coordinates")
     showFinisher=true;AT.RefreshQuestHUD()
     qrow=find("No NPC metadata");qrow.circle.scripts.OnClick(qrow.circle);drain()
-    clickButton("Completed")
     C_QuestLog.GetQuestObjectives=savedObjectives
     print("PASS completed view in both themes: no old checklist, uses exact native coordinates without altering tracking, and clears stale data")
 end
@@ -3721,7 +3709,6 @@ AT.ObservedQuestTurnIns={[15]={{1,.76,.58,1,12345,0,"Finishing NPC"}}}
 local finisherMap,tx,ty=AT.GetQuestTurnInPoint(15)
 assert(finisherMap==1 and tx==.76 and ty==.58,"confirmed bundled finisher fallback")
 do
-    clickButton("In Progress")
     local savedMacroBuilder=AT.GetRankQuestNPCMacro
     AT.GetRankQuestNPCMacro=function(n) return n=="Finishing NPC" and "native macro" end
     AT.RefreshQuestHUD()
@@ -3743,7 +3730,6 @@ do
     named=find("No NPC metadata")
     assert(not named.objectives[2].shown,"never attach a name to a different destination")
     showFinisher=false
-    clickButton("Completed")
     AT.GetRankQuestNPCMacro=savedMacroBuilder
     print("PASS named finisher uses dedicated click hitbox and quest title still opens map")
 end
@@ -3767,7 +3753,7 @@ do
     AT.GetReadyQuestTurnInArea=function(q)
         if q==qid then return "An Instance Floor",object and "A Quest Chest" or "A Verified Finisher",not object end
     end
-    clickButton("In Progress")
+    AT.RefreshQuestHUD()
     local row=assert(find("No NPC metadata"),"completed entry visible")
     assert(hasTurnInLine(row,"An Instance Floor") and hasTurnInLine(row,"A Verified Finisher") and row.npcHit.shown)
     object=true;AT.RefreshQuestHUD()
@@ -3775,7 +3761,6 @@ do
     assert(hasTurnInLine(row,"A Quest Chest") and not row.npcHit.shown,"objects don't get NPC targeting")
     AT.GetReadyQuestTurnInArea=prev
     C_QuestLog.IsOnQuest,C_QuestLog.ReadyForTurnIn,C_QuestLog.GetQuestsOnMap=own,readyFor,native
-    clickButton("Completed")
     print("PASS completed Rank Quest row shows instance area and named NPC/object without fake coordinates")
 end
 showFinisher=true
@@ -3783,13 +3768,12 @@ do
     local oldNav=AT.GetQuestNavigationID
     AT.GetQuestNavigationID=function()return 15,"nearby-turn-in" end
     AT.RefreshQuestHUD()
-    assert(find("Completed") and find("No NPC metadata"),"automatic turn-in switches to and renders Completed")
+    assert(find("-  Completed") and find("No NPC metadata"),"automatic turn-in stays visible in Completed")
     AT.GetQuestNavigationID=function()return 11,"nearby" end
     AT.RefreshQuestHUD()
-    assert(find("In Progress") and not find("No NPC metadata"),"exiting automatic turn-in returns to In Progress")
-    AT.GetQuestNavigationID=oldNav
+    assert(find("-  In Progress") and find("No NPC metadata"),"automatic focus changes leave both groups available")
+    AT.GetQuestNavigationID=oldNav;AT.RefreshQuestHUD()
 end
-clickButton("In Progress")
 for _,theme in ipairs({"Map","Minimal"}) do
     qrow=find("No NPC metadata");assert(qrow.circle.available and qrow.circle.dot.shown)
     qrow.circle.scripts.OnClick(qrow.circle);drain()
@@ -3832,7 +3816,6 @@ C_QuestLog.GetMapForQuestPOIs=savedPOIMap
 print("PASS stock-focused ready quest resolves exact turn-in on the loaded POI map")
 C_QuestLog.GetQuestsOnMap=native;C_QuestLog.GetNextWaypoint=prevDest
 print("PASS sticky manual completed tracking both themes, finished native POI, bundled finisher, no guessed location, queue preserved, turn-in clears")
-clickButton("Completed")
 ready[15]=nil
 local baseMap=C_Map.GetMapInfo
 C_Map.GetMapInfo=function(i)
@@ -3919,29 +3902,31 @@ for _,style in ipairs({"Map","Minimal"}) do
     assert(find("ZONES") and find("DUNGEONS") and menu.parent.parent.parent==first.parent)
     assert(not find("Empty Dungeon") and not find("Raid Keep") and not find("West Wing"))
     menu.scripts.OnClick(menu)
-    assert(find("Quest categorized under dungeon") and not find("Quest inside dungeon subfloor") and not find("Outdoor elite group"))
-    clickButton("In Progress")
-    assert(find("Quest inside dungeon subfloor") and not find("Quest categorized under dungeon"))
+    assert(find("Quest categorized under dungeon") and find("Quest inside dungeon subfloor") and not find("Outdoor elite group"))
+    assert(find("-  In Progress") and find("-  Completed"))
     clickButton("Zones")
     assert(not find("All zones"))
     clickButton("All Dungeons")
     assert(find("All Dungeons") and not menu.parent.parent.parent.shown and find("Quest inside dungeon subfloor"))
-    local branch=assert(find("-  Deadmines"));assert(branch.total.text=="1")
+    local branch
+    for _,o in ipairs(objs) do
+        if o.shown and o.branchKey=="all-dungeons:dungeon:Deadmines:completed" then branch=o;break end
+    end
+    assert(branch and branch.total.text=="1")
     branch.scripts.OnClick(branch)
-    assert(find("+  Deadmines") and not find("Quest inside dungeon subfloor"))
+    assert(find("+  Deadmines") and not find("Quest inside dungeon subfloor") and find("Quest categorized under dungeon"))
     branch.scripts.OnClick(branch)
     assert(find("-  Deadmines") and find("Quest inside dungeon subfloor"))
-    assert(not find("Quest categorized under dungeon") and not find("Outdoor elite group"))
-    clickButton("Completed")
+    assert(find("Quest categorized under dungeon") and not find("Outdoor elite group"))
     assert(find("Quest categorized under dungeon") and find("Quest in the Stockade") and not find("Outdoor elite group"))
     local stockReady=ready[303]
     ready[303]=true;AT.RefreshQuestHUD()
     clickButton("Zones");clickButton("Stockade")
-    assert(find("Completed") and find("Quest in the Stockade") and not find("Quest inside dungeon subfloor"))
-    clickButton("Completed");AT.RefreshQuestHUD()
-    assert(find("In Progress") and not find("Quest in the Stockade"),"manual status remains even on refresh")
+    assert(find("-  Completed") and find("Quest in the Stockade") and not find("Quest inside dungeon subfloor"))
+    clickButton("-  Completed");AT.RefreshQuestHUD()
+    assert(find("+  Completed") and not find("Quest in the Stockade"),"the collapsed tree stays closed on refresh");clickButton("+  Completed")
     clickButton("Zones");clickButton("Deadmines")
-    assert(find("In Progress") and find("Quest categorized under dungeon"),"mixed dungeon stays in progress")
+    assert(find("-  In Progress") and find("Quest categorized under dungeon"),"mixed dungeon shows active quests")
     ready[303]=stockReady;AT.RefreshQuestHUD()
     AT.BrowseQuestHUD(nil)
     assert(find("Outdoor elite group"))
@@ -3972,12 +3957,9 @@ do
     local itemRow=assert(find("Quest Items"))
     assert(itemRow.questCount.text=="3" and itemRow.anchor[5]<find("Stockade").anchor[5],"quest item scope below dungeons with unique count")
     clickButton("Quest Items")
-    if not find("Quest categorized under dungeon") then clickButton("Completed") end
     assert(find("Quest Items") and find("Quest categorized under dungeon") and find("Quest in the Stockade"))
-    assert(not find("Outdoor elite group") and not find("Quest inside dungeon subfloor"),"inactive starter and status are excluded")
-    clickButton("In Progress")
-    assert(find("Quest inside dungeon subfloor") and not find("Quest in the Stockade"))
-    clickButton("Completed")
+    assert(not find("Outdoor elite group") and find("Quest inside dungeon subfloor"),"inactive starter is excluded; both held statuses are displayed")
+    assert(find("Quest inside dungeon subfloor") and find("Quest in the Stockade"))
     bagItems[2]=nil
     startupWatcher.scripts.OnEvent(startupWatcher,"BAG_UPDATE_DELAYED")
     AT.RefreshQuestHUD()
@@ -4014,9 +3996,7 @@ do
         map=500
         AT.BrowseQuestHUD(nil);AT.RefreshQuestHUD()
         checkDungeon()
-        clickButton("In Progress")
-        assert(find("Quest inside dungeon subfloor") and not find("Quest categorized under dungeon"))
-        clickButton("Completed")
+        assert(find("Quest inside dungeon subfloor") and find("Quest categorized under dungeon"))
         map=501;AT.RefreshQuestHUD();checkDungeon()
         openZones()
         clickButton("All Zones")
@@ -4038,9 +4018,7 @@ do
         deadmines.scripts.OnClick(deadmines)
         assert(find("Quest categorized under dungeon"))
         AT.GetQuestNavigationID=savedNavigation
-        clickButton("In Progress")
-        assert(find("Quest inside dungeon subfloor") and find("-  Deadmines"),"completed dungeon quest keeps its branch")
-        clickButton("Completed")
+        assert(find("Quest inside dungeon subfloor") and find("-  Completed"),"completed dungeon quest keeps its branch")
         IsInInstance=function() return false,"none" end
         map=1;AT.RefreshQuestHUD()
         assert(find("All Zones"))
@@ -4056,7 +4034,7 @@ do
     assert(find("Quest categorized under dungeon") and not find("Outdoor elite group"),"exact instance name works before floor API")
     GetInstanceInfo=function() return "No matching dungeon" end
     AT.RefreshQuestHUD()
-    assert(find("No quests in progress for this dungeon.") and not find("Outdoor elite group"),"never fall through to outdoor quests")
+    assert(find("No quests for this dungeon.") and not find("Outdoor elite group"),"never fall through to outdoor quests")
     map,IsInInstance,GetInstanceInfo=baselineMap,baselineInstance,baselineInfo
     AT.RefreshQuestHUD()
     print("PASS Current Zone tracks exact instanced dungeon and nested floors in both themes, keeps status and All Zones independent, and never leaks outdoor quests")
@@ -4134,9 +4112,9 @@ for _,theme in ipairs({"Map","Minimal"}) do
     assert(find("Unknown held quest"))
     clickButton("Zones")
     local h=find("Hillsbrad Foothills");assert(h and h.kind=="Button");h.scripts.OnClick(h)
-    assert(find("Completed") and find("Hillsbrad hidden quest"),"completed-only named zone auto switches")
-    clickButton("Completed");AT.RefreshQuestHUD()
-    assert(find("In Progress") and not find("Hillsbrad hidden quest"),"manual status stays through refresh")
+    assert(find("-  Completed") and find("Hillsbrad hidden quest"),"a completed-only zone shows the Completed tree")
+    clickButton("-  Completed");AT.RefreshQuestHUD()
+    assert(find("+  Completed") and not find("Hillsbrad hidden quest"),"the collapsed tree stays closed");clickButton("+  Completed")
     clickButton(theme)
 end
 assert(expands==2 and collapses==2 and sections[1].collapsed and sections[2].collapsed)
@@ -4200,7 +4178,12 @@ do
     for _,o in ipairs(objs) do if o.kind=="EditBox" then search=o;break end end
     search:SetText("DROWNED city")
     assert(find("Audit quest 95775") and find("Audit quest 95776") and not find("Audit quest 96393"))
-    local branch=assert(find("-  The Drowned City"));assert(branch.total.text=="11")
+    local progress=assert(find("-  The Drowned City"));assert(progress.total.text=="10")
+    local branch
+    for _,o in ipairs(objs) do
+        if o.shown and o.branchKey and o.branchKey:match("The Drowned City:completed$") then branch=o;break end
+    end
+    assert(branch and branch.total.text=="1")
     assert(find("Shady Saltseers") and not find("-  Other quests"))
     branch.scripts.OnClick(branch)
     assert(find("+  The Drowned City") and not find("Audit quest 95775"))
@@ -4317,6 +4300,9 @@ end
 for _,theme in ipairs({"Map","Minimal"}) do
     local row=find("Forest hidden quest")
     assert(row and row.detail.text=="Ready to turn in")
+    local count=0
+    for _,entry in ipairs(objs) do if entry.shown and entry.qid==5010 then count=count+1 end end
+    assert(count==1 and find("-  Completed").anchor[5]>row.anchor[5],"ready quest with pending party member only appears once in Completed")
     row.scripts.OnEnter(row)
     assert(tooltip.shown and hasLine("4/7") and hasLine("0/7") and hasLine("Mira-B: Not on this quest") and not hasLine("99"))
     current[1]=6;now=now+1;tooltipTick()
@@ -4324,13 +4310,11 @@ for _,theme in ipairs({"Map","Minimal"}) do
     row.scripts.OnLeave(row)
     assert(not tooltip.shown and not tooltipTick)
     current[1]=4;now=now+1
-    clickButton("In Progress")
     assert(find("Forest hidden quest"),"personally held objective-complete remains accessible from Completed")
-    clickButton("Completed")
     clickButton(theme)
 end
 AT.db.questPartyProgress=false;if AT.RefreshQuestPartySync then AT.RefreshQuestPartySync() end;AT.RefreshQuestHUD()
-assert(find("Forest hidden quest") and find("Completed"),"when party tracking is off, the held ready quest appears in the automatic Completed view")
+assert(find("Forest hidden quest") and find("-  Completed"),"switching off party tracking keeps the personally ready quest visible")
 AT.db.questPartyProgress=true;if AT.RefreshQuestPartySync then AT.RefreshQuestPartySync() end;now=now+1;AT.RefreshQuestHUD()
 assert(find("Forest hidden quest"))
 sections[1].quests={}
@@ -4537,7 +4521,7 @@ end
 local person
 for _,thing in ipairs(objs) do if thing.icon and thing.icon.texture and tostring(thing.icon.texture):find("PartyPerson.tga",1,true) then person=thing end end
 assert(person:GetFrameLevel()>2,"icon must receive clicks above transparent title drag region")
-assert(person and person.shown and person.anchor[1]=="RIGHT" and person.anchor[2].child[1].text=="In Progress" and person.anchor[3]=="LEFT")
+assert(person and person.shown and person.anchor[1]=="RIGHT" and (person.anchor[2].child[1].text=="Map" or person.anchor[2].child[1].text=="Minimal") and person.anchor[3]=="LEFT")
 partyOn=true;memberCount=3;offline={};liveReport=true
 current[1],current[3]=4,0;now=now+1
 sections[1].quests={{questID=5010,title="Forest hidden quest"}}
@@ -4553,7 +4537,7 @@ for _,name in ipairs({"Map","Minimal"}) do
     for _,obj in ipairs(objs) do
         if obj.parent==owner then for _,label in ipairs(obj.child) do if label.text=="Rank Quest" then title=label end end end
     end
-    assert(title and title.w>=title:GetUnboundedStringWidth() and title.w+13+6+23+4+person.anchor[2].w+person.anchor[2].anchor[2].w+24+8+10<=358)
+    assert(title and title.w>=title:GetUnboundedStringWidth() and title.w+13+6+23+4+person.anchor[2].w+24+8+10<=358)
     local scrollFrame
     for _,obj in ipairs(objs) do if obj.kind=="ScrollFrame" and obj.parent==owner and not scrollFrame then scrollFrame=obj end end
     scrollFrame:SetVerticalScroll(11)
@@ -4571,13 +4555,11 @@ for _,name in ipairs({"Map","Minimal"}) do
     assert(not inlineText(quest,"Mira-B") and not inlineText(quest,"99"))
     current[1]=6;current[3]=7;now=now+1;AT.RefreshQuestHUD()
     assert(inlineText(quest,"Kara-A  6/7") and not inlineText(quest,"Kara-C") and not inlineText(quest,"remaining -"))
-    clickButton("In Progress")
     assert(inlineText(find("Forest hidden quest"),"Kara-A  6/7"),"active toggle follows status views")
-    clickButton("Completed")
     liveReport=false;now=now+1;AT.RefreshQuestHUD()
     assert(inlineText(find("Forest hidden quest"),"Kara-A  6/7 (last reported)") and not inlineText(find("Forest hidden quest"),"remaining -"))
     AT.db.questPartyProgress=false;if AT.RefreshQuestPartySync then AT.RefreshQuestPartySync() end;AT.RefreshQuestHUD()
-    assert(not person.shown and find("Forest hidden quest") and find("Completed"))
+    assert(not person.shown and find("Forest hidden quest") and find("-  Completed"))
     AT.db.questPartyProgress=true;if AT.RefreshQuestPartySync then AT.RefreshQuestPartySync() end;liveReport=true;current[1],current[3]=4,0;now=now+1;AT.RefreshQuestHUD()
     quest=find("Forest hidden quest")
     assert(not inlineText(quest,"My wolves") and inlineText(quest,"Kara-A  4/7"))
@@ -5184,16 +5166,15 @@ do
     C_QuestLog.IsOnQuest=function(q)for _,r in ipairs(entries) do if r.questID==q then return true end end return false end
     C_QuestLog.GetNextWaypoint=function(q)if flags[q]~=nil then return 1,.5,.5 end end
     AT.RefreshQuestHUD();AT.BrowseQuestHUD(nil)
-    if find("Completed") then clickButton("Completed") end
-    assert(find("In Progress") and find("Last local task") and not find("Local hand-in"))
+    assert(find("-  In Progress") and find("Last local task") and find("Local hand-in"))
     flags[701001]=true;AT.RefreshQuestHUD()
-    assert(find("Completed") and find("Last local task") and find("Local hand-in"),"last progress objective becomes ready without changing scope")
+    assert(not find("-  In Progress") and find("-  Completed") and find("Last local task") and find("Local hand-in"),"last active row moves into Completed")
     table.remove(entries,2);AT.RefreshQuestHUD()
-    assert(find("Completed") and find("Local hand-in"))
+    assert(find("-  Completed") and find("Local hand-in"))
     flags[701001]=false;entries[#entries+1]=a;AT.RefreshQuestHUD()
-    assert(find("In Progress") and find("Last local task") and not find("Local hand-in"),"a new in-progress quest restores normal view")
-    table.remove(entries,3);AT.RefreshQuestHUD();assert(find("Completed") and find("Local hand-in"))
-    table.remove(entries,2);AT.RefreshQuestHUD();assert(find("In Progress"),"no quests remain")
+    assert(find("-  In Progress") and find("Last local task") and find("Local hand-in"),"new active quests do not hide turn-ins")
+    table.remove(entries,3);AT.RefreshQuestHUD();assert(find("-  Completed") and find("Local hand-in"))
+    table.remove(entries,2);AT.RefreshQuestHUD();assert(not find("-  In Progress") and not find("-  Completed"),"no quests remain")
     entries,map,IsInInstance=oldEntries,oldMap,oldInstance
     C_QuestLog.GetNumQuestLogEntries,C_QuestLog.GetInfo,C_QuestLog.IsOnQuest=oldN,oldI,oldO
     AT.IsQuestReadyForTurnIn,C_QuestLog.GetNextWaypoint,AT.GetQuestNavigationID=oldReady,oldWP,oldNav

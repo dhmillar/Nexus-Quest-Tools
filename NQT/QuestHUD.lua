@@ -7,9 +7,7 @@ function lifecycle.wants()
     return AT.db and AT.db.enabled~=false and AT.db.questHUDEnabled==true
 end
 local ALL_ZONES,ALL_DUNGEONS,QUEST_ITEMS={},{},{}
-local popupOpen,completedView,toolbarOpen=false,false,false
-local preferredCompleted,resolveStatusOnSelection=false,false
-local emptyProgressZone,showingZoneTurnIns
+local popupOpen,toolbarOpen=false,false
 local visibleAutoTurnIn,renderedNavigationID
 local selectedDungeon
 local shareOpen,shareJob
@@ -2544,11 +2542,7 @@ local function arrange()
         if row and row.dungeon and not model.currentOutdoor.rows[automaticTurnIn] then automaticTurnIn=nil end
     end
     renderedNavigationID=activeID
-    if automaticTurnIn~=visibleAutoTurnIn then
-        if viewedZone~=QUEST_ITEMS then completedView=automaticTurnIn~=nil or showingZoneTurnIns==true end
-        resolveStatusOnSelection=false
-        visibleAutoTurnIn=automaticTurnIn
-    end
+    visibleAutoTurnIn=automaticTurnIn
     if AT.InvalidateRankQuestItems then AT.InvalidateRankQuestItems() end
     local a=themes[AT.db.questHUDTheme] or themes[2]
 
@@ -2592,7 +2586,6 @@ local function arrange()
             for questID,entry in pairs(dungeon.rows) do selected.rows[questID]=entry end
         end
     end
-    local function inProgress(row) return not row.complete or row.partyPending end
     local function readyToTurnIn(row) return row.complete and not row.partyOnly end
     local itemView=not selectedDungeon and viewedZone==QUEST_ITEMS
     local itemRows,itemCount={},0
@@ -2602,47 +2595,8 @@ local function arrange()
         end
     end
     if itemView then selected={key=QUEST_ITEMS,name="Quest Items",rows=itemRows} end
-    -- Recheck outdoor scope whenever the quest model changes, not just
-    -- after choosing a filter. Search, bags and dungeon lists remain separate.
-    local scope=not searching and not selectedDungeon and not model.currentDungeon
-        and selected and not allZones and not itemView and id(selected.key) and selected.key or nil
-    local hasProgress,hasReady=false,false
-    if scope then
-        for _,entry in pairs(selected.rows) do
-            hasProgress=hasProgress or inProgress(entry.row)
-            hasReady=hasReady or readyToTurnIn(entry.row)
-            if hasProgress and hasReady then break end
-        end
-    end
-    local noProgress=scope~=nil and not hasProgress and hasReady
-    if scope~=emptyProgressZone or showingZoneTurnIns~=noProgress then
-        if showingZoneTurnIns and not noProgress and not automaticTurnIn then
-            completedView=preferredCompleted
-            hud.scroll:SetVerticalScroll(0)
-        end
-        showingZoneTurnIns=noProgress
-        emptyProgressZone=scope
-        if noProgress then
-            completedView=true;hud.scroll:SetVerticalScroll(0)
-        end
-    end
-    if resolveStatusOnSelection then
-        resolveStatusOnSelection=false
-        local anyProgress,anyReady=false,false
-        for _,value in pairs(allZones and model.rows or (selected and selected.rows) or {}) do
-            local row=allZones and value or value.row
-            anyProgress=anyProgress or inProgress(row)
-            anyReady=anyReady or readyToTurnIn(row)
-            if anyProgress and anyReady then break end
-        end
-        completedView=preferredCompleted or (not anyProgress and anyReady)
-    end
-    local function includes(row)
-        return (completedView and readyToTurnIn(row)) or (not completedView and inProgress(row))
-    end
     hud.eyebrow:SetWordWrap(false)
     hud.palette.label:SetText(a.name)
-    hud.statusFilter.label:SetText(completedView and "Completed" or "In Progress")
     local hasText=(hud.search:GetText() or "")~=""
     hud.search:SetShown(searchOpen)
     hud.searchToggle:SetShown(not searchOpen)
@@ -2682,16 +2636,13 @@ local function arrange()
     local done,total=call(AT.GetZoneQuestProgress,progressZone)
     hud.zoneProgress:SetText(is(done,"number") and is(total,"number") and ("%d/%d Zone Quests"):format(done,total) or "")
     color(hud.searchBack,a.map and .10 or .045,a.map and .065 or .055,a.map and .035 or .065,.94)
-    for _,control in ipairs({hud.palette,hud.statusFilter,hud.collapse,hud.smaller,hud.larger,hud.zoneButton,hud.guideButton,hud.tab}) do
+    for _,control in ipairs({hud.palette,hud.collapse,hud.smaller,hud.larger,hud.zoneButton,hud.guideButton,hud.tab}) do
         applyTypography(control.label,a,10,"GameFontHighlightSmall")
     end
     local paletteWidth=call(hud.palette.label.GetUnboundedStringWidth,hud.palette.label)
     hud.palette:SetWidth(is(paletteWidth,"number") and math.max(52,math.ceil(paletteWidth+14)) or (54+offset*4))
-    local statusWidth=call(hud.statusFilter.label.GetUnboundedStringWidth,hud.statusFilter.label)
-    local minimum=82+offset*4
-    hud.statusFilter:SetWidth(is(statusWidth,"number") and math.max(minimum,math.ceil(statusWidth+14)) or minimum)
     local partyEnabled=not AT.db or AT.db.questPartyProgress~=false
-    for _,control in ipairs({hud.palette,hud.statusFilter,hud.smaller,hud.larger,hud.zoneButton,hud.guideButton,hud.shareButton,hud.abandonButton}) do
+    for _,control in ipairs({hud.palette,hud.smaller,hud.larger,hud.zoneButton,hud.guideButton,hud.shareButton,hud.abandonButton}) do
         control:SetShown(toolbarOpen)
     end
     hud.shareMenu:SetShown(toolbarOpen and shareOpen==true)
@@ -2701,7 +2652,7 @@ local function arrange()
     end
     hud.collapse:Show()
     hud.partyToggle:SetShown(toolbarOpen and partyEnabled)
-    local titleWidth=hud:GetWidth()-13-10-24-8-hud.palette:GetWidth()-hud.statusFilter:GetWidth()
+    local titleWidth=hud:GetWidth()-13-10-24-8-hud.palette:GetWidth()
         -(partyEnabled and (hud.partyToggle:GetWidth()+4) or 0)-6
     local labelWidth=math.max(1,toolbarOpen and titleWidth or hud:GetWidth()-50)
     hud.eyebrow:SetWidth(labelWidth)
@@ -2730,14 +2681,14 @@ local function arrange()
     elseif allZones then
         -- Quest IDs can belong to several zones. Use the unique log rows.
         for _,row in pairs(model.rows) do
-            if includes(row) then entries[#entries+1]={row=row,kind="unassigned"} end
+            entries[#entries+1]={row=row,kind="unassigned"}
         end
     elseif selected then
         for _,e in pairs(selected.rows) do
-            if includes(e.row) then entries[#entries+1]=e end
+            entries[#entries+1]=e
         end
     end
-    if automaticTurnIn and completedView and not searching and not viewedZone and not selectedDungeon then
+    if automaticTurnIn and not searching and not viewedZone and not selectedDungeon then
         local row=model.rows[automaticTurnIn]
         if row and readyToTurnIn(row) and not (selected and selected.rows[automaticTurnIn]) then
             local m=call(AT.GetReadyQuestTurnInPoint,automaticTurnIn,model.current)
@@ -2757,22 +2708,50 @@ local function arrange()
     hud.shownZone=not allZones and selected and selected.key
     hud.zoneName:SetText(searching and "Search Results" or allZones and "All Zones" or (selected and selected.name or "Finding your zone"))
     local groupWord=(selectedDungeon or currentDungeonView) and "dungeon" or "zone"
-    local emptyLabel=completedView and "No quests ready to turn in" or "No quests in progress"
-    hud.empty:SetText(searching and "No matching quests." or (emptyLabel .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
-    hud.empty:SetShown(#entries==0)
+    local progress,completed={},{}
+    local owned=0
+    for _,e in ipairs(entries) do
+        -- Completed means this character can turn it in, even if a party
+        -- member is still working on it. Never show a party row twice.
+        local row=e.row
+        local target=readyToTurnIn(row) and completed
+            or (not row.complete or row.partyPending) and progress
+        if target then
+            target[#target+1]=e
+            if not row.partyOnly then owned=owned+1 end
+        end
+    end
+    hud.empty:SetText(searching and "No matching quests." or ("No quests" .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
+    hud.empty:SetShown(#progress+#completed==0)
     hud.empty:ClearAllPoints()
     hud.empty:SetPoint("TOPLEFT",hud.scroll,"TOPLEFT",11,-16)
     local pinnedID=call(AT.GetQuestHUDManualFocus)
     local width=math.max(180,hud.scroll:GetWidth()-8)
     hud.content:SetWidth(width)
-    local yOffset,shownRows,shownGroups,shownOwned=0,0,0,0
+    local yOffset,shownRows,shownGroups=0,0,0
     local outerWidth=width
     local groupScope=searching and "search" or (allZones and "all-zones")
         or (selectedDungeon==ALL_DUNGEONS and "all-dungeons")
     local visual={}
-    if groupScope then
+    local viewKey=groupScope or (selected and tostring(selected.key)) or "current"
+    local function drawTree(key,name,rows)
         local closed=AT.char and AT.char.rankQuestClosedBranches
-        local groups=groupQuestEntries(model,entries,groupScope)
+        local function addBranch(g,stateKey,depth)
+            local isClosed=(itemSearchQuestID and itemSearchCollapsed and itemSearchCollapsed[stateKey]==true)
+                or (not itemSearchQuestID and is(closed,"table") and closed[stateKey]==true)
+            visual[#visual+1]={group=g,stateKey=stateKey,closed=isClosed,indent=depth}
+            return not isClosed
+        end
+        -- Empty sections are omitted so an all-ready log needs no extra
+        -- disclosure or blank header before the turn-ins.
+        if #rows==0 or not addBranch({name=name,entries=rows},"status:"..viewKey..":"..key,0) then return end
+        if not groupScope then
+            for _,e in ipairs(rows) do
+                visual[#visual+1]={row=e.row,kind=e.kind,indent=6}
+            end
+            return
+        end
+        local groups=groupQuestEntries(model,rows,groupScope)
         local priorityGroups={}
         -- Lift only matching rows into the top of the current view. The rest
         -- stay in their collapsible branches. Don't duplicate promoted rows.
@@ -2788,9 +2767,9 @@ local function arrange()
             end
             g.entries=remaining
         end
-        for _,e in ipairs(entries) do
+        for _,e in ipairs(rows) do
             if priorityGroups[e] then
-                visual[#visual+1]={row=e.row,kind=e.kind,priorityGroup=priorityGroups[e]}
+                visual[#visual+1]={row=e.row,kind=e.kind,priorityGroup=priorityGroups[e],indent=6}
             end
         end
         table.sort(groups,function(a,b)
@@ -2807,18 +2786,17 @@ local function arrange()
         end)
         for _,g in ipairs(groups) do
             if #g.entries>0 then
-                local key=groupScope..":"..g.key
-                local isClosed=(itemSearchQuestID and itemSearchCollapsed and itemSearchCollapsed[key]==true)
-                    or (not itemSearchQuestID and is(closed,"table") and closed[key]==true)
-                visual[#visual+1]={group=g,stateKey=key,closed=isClosed}
-                if not isClosed then
-                    for _,e in ipairs(g.entries) do visual[#visual+1]=e end
+                -- Keep the old geographic collapse setting on active rows;
+                -- completing a quest does not inherit that hidden state.
+                local stateKey=groupScope..":"..g.key..(key=="completed" and ":completed" or "")
+                if addBranch(g,stateKey,6) then
+                    for _,e in ipairs(g.entries) do visual[#visual+1]={row=e.row,kind=e.kind,indent=12} end
                 end
             end
         end
-    else
-        visual=entries
     end
+    drawTree("progress","In Progress",progress)
+    drawTree("completed","Completed",completed)
     for _,e in ipairs(visual) do
         if e.group then
             shownGroups=shownGroups+1
@@ -2845,9 +2823,11 @@ local function arrange()
                 hud.branches[shownGroups]=branch
             end
             branch.branchKey=e.stateKey
-            branch:ClearAllPoints();branch:SetPoint("TOPLEFT",hud.content,"TOPLEFT",0,-yOffset)
-            branch:SetSize(outerWidth,23+offset)
-            branch.label:SetWidth(math.max(60,outerWidth-52))
+            local indent=e.indent or 0
+            local branchWidth=outerWidth-indent
+            branch:ClearAllPoints();branch:SetPoint("TOPLEFT",hud.content,"TOPLEFT",indent,-yOffset)
+            branch:SetSize(branchWidth,23+offset)
+            branch.label:SetWidth(math.max(60,branchWidth-52))
             branch.label:SetText((e.closed and "+  " or "-  ")..e.group.name)
             branch.label:SetTextColor(unpack(a.accent))
             branch.total:SetText(tostring(#e.group.entries))
@@ -2858,10 +2838,9 @@ local function arrange()
             yOffset=yOffset+26+offset
         else
             shownRows=shownRows+1
-            local indent=groupScope and not e.priorityGroup and 12 or 0
-            width=outerWidth-indent
+            local indent=e.indent or 0
+            width=outerWidth-(indent>=12 and 12 or 0)
             local q=e.row
-            if not q.partyOnly then shownOwned=shownOwned+1 end
             local b=hud.rows[shownRows] or addRow(shownRows)
             b.qid,b.partyOnly=q.id,q.partyOnly
             b.turnInLabel,b.turnInName=nil,nil
@@ -2966,7 +2945,7 @@ local function arrange()
             b:Show()
         end
     end
-    hud.count:SetText(("%d/%d Quests"):format(shownOwned,model.total))
+    hud.count:SetText(("%d/%d Quests"):format(owned,model.total))
     for n=shownRows+1,#hud.rows do hud.rows[n].qid=nil;hud.rows[n].item.link=nil;hud.rows[n]:Hide() end
     for n=shownGroups+1,#hud.branches do hud.branches[n].branchKey=nil;hud.branches[n]:Hide() end
     setExtent(hud.scroll,hud.content,yOffset)
@@ -2974,7 +2953,6 @@ local function arrange()
     if AT.SetRankQuestItemTargets then AT.SetRankQuestItemTargets(hud.rows,hud.scroll,verifiedQuestItem) end
 end
 local function browse(z)
-    resolveStatusOnSelection=true
     viewedZone=z
     selectedDungeon=nil
     popupOpen=false
@@ -3494,21 +3472,12 @@ function AT.InitQuestHUD()
     end)
     palette:ClearAllPoints();palette:SetPoint("RIGHT",collapse,"LEFT",-4,0)
     hud.palette=palette
-    local statusFilter=button(body,"In Progress",0,0,82,20,function()
-        completedView=not completedView
-        preferredCompleted=completedView
-        resolveStatusOnSelection=false
-        if not call(AT.IsRankQuestItemLayoutLocked) then hud.scroll:SetVerticalScroll(0) end
-        arrange()
-    end)
-    statusFilter:ClearAllPoints();statusFilter:SetPoint("RIGHT",palette,"LEFT",-4,0)
-    hud.statusFilter=statusFilter
     local partyToggle=button(body,"",0,0,23,20,function()
         if AT.db.questPartyProgress==false then return end
         inlineParty=not inlineParty
         arrange()
     end)
-    partyToggle:ClearAllPoints();partyToggle:SetPoint("RIGHT",statusFilter,"LEFT",-4,0)
+    partyToggle:ClearAllPoints();partyToggle:SetPoint("RIGHT",palette,"LEFT",-4,0)
     partyToggle:RegisterForClicks("LeftButtonUp")
     -- The transparent title drag frame overlaps the toggle at narrow widths.
     if partyToggle.SetFrameLevel and header.GetFrameLevel then partyToggle:SetFrameLevel(header:GetFrameLevel()+2) end
@@ -3634,7 +3603,7 @@ function AT.InitQuestHUD()
     shareMenu:Hide()
     more:ClearAllPoints();more:SetPoint("RIGHT",abandonButton,"LEFT",-4,0)
     less:ClearAllPoints();less:SetPoint("RIGHT",more,"LEFT",-4,0)
-    for _,control in ipairs({collapse,palette,statusFilter,partyToggle,less,more,abandonButton,shareButton,guideButton,zoneButton}) do
+    for _,control in ipairs({collapse,palette,partyToggle,less,more,abandonButton,shareButton,guideButton,zoneButton}) do
         control:RegisterForClicks("LeftButtonUp")
         if control.SetFrameLevel and header.GetFrameLevel then control:SetFrameLevel(header:GetFrameLevel()+2) end
     end
@@ -3651,7 +3620,6 @@ function AT.InitQuestHUD()
     hud.zoneMenu,hud.zoneMenuScroll,hud.zoneMenuContent,hud.zoneRows=menu,menuScroll,menuContent,{}
     hud.selectDungeon=function(key)
         viewedZone,selectedDungeon,popupOpen=nil,key,false
-        resolveStatusOnSelection=true
         if not call(AT.IsRankQuestItemLayoutLocked) then hud.scroll:SetVerticalScroll(0) end
         arrange()
     end

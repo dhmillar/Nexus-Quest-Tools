@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1019
+
+Rank Quest now shows In Progress above Completed in one view, with independent collapsible trees and counts. Completed shows quests still in your log that are ready to turn in. Zone, dungeon, search and quest-item filters still apply.
+
 # Nexus Quest Tools 1.5.1018
 
 Restored missing map-pin return routes across 21 Hinterlands and Riverglades approaches. Added Level Guide directions for Avenging the Fallen and Gnoll Infestation.
