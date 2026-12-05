@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.987
+
+- Restored a verified Darkshore walking corridor in both directions for Alliance and Horde map pins. Both maps draw to the selected pin.
+- No change to quest tracking or availability.
+
 # Nexus Quest Tools 1.5.986
 
 - Added three exact Westfall map-pin approaches for both factions and two Alliance walking approaches for active People’s Militia objectives.
