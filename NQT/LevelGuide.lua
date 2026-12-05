@@ -3160,7 +3160,7 @@ function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
     if not g.pickup and giverWaypointBlock() then return false end
     if trackedGiver and trackedGiver.native and sameWaypoint(trackedGiver) then safe(M and M.ClearUserWaypoint) end
     if g.pickup then
-        trackedGiver={id=q.id,pickup=true}
+        trackedGiver={id=q.id,pickup=true,owner=safe(UnitGUID,"player")}
         if guide then
             selectGuideQuest(guide,q)
             guide.art.pinKey=nil
@@ -6289,13 +6289,13 @@ local function buildWindow()
         if tracking and not settingWaypoint then
             if (event=="QUEST_ACCEPTED" and acceptedID==tracking.id)
                 or (event=="QUEST_TURNED_IN" and qid==tracking.id) then stopGiver(true)
-            elseif not tracking.native and not tracking.pickup and type(tracking.owner)=="string"
+            elseif not tracking.native and type(tracking.owner)=="string"
                 and tracking.owner==safe(UnitGUID,"player")
                 and (event=="QUEST_LOG_UPDATE" or event=="QUEST_POI_UPDATE" or event=="QUEST_QUERY_COMPLETE"
                     or event=="PLAYER_ENTERING_WORLD")
                 and (safe(Q and Q.IsQuestDisabledForSession,tracking.id)==true
                     or event=="QUEST_LOG_UPDATE" and nativePickupWasAccepted(tracking.id)) then
-                -- Both Browse and Journey can own an internal pickup. Retire
+                -- Browse can also highlight a recorded item pickup area. Retire
                 -- that exact route when the client withdraws it; never clear
                 -- a native/user waypoint or infer withdrawal from absent POIs.
                 stopGiver(false)

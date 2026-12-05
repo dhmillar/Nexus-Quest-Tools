@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.996
+
+- The Level Guide now clears a highlighted item-start area when the game confirms that the quest is already in your log or is disabled. A stale highlight no longer blocks tracking the next available quest.
+- The change does not touch your map pin, active quest tracking, or another quest's pickup route.
+
 # Nexus Quest Tools 1.5.995
 
 - Restored 25 previously missing Riverglades pin cases across 13 directed walking approaches. The independently checked terrain paths replay on both the world map and minimap.
