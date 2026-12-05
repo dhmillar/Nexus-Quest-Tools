@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.978
+
+- Fixed a minimap line that could point sideways after the map rotated during a brief position or heading gap. The world-map route stays visible, and the minimap redraws when fresh position and heading are available.
+
 # Nexus Quest Tools 1.5.977
 
 - Restored two previously blank Hinterlands routes to Vilebranch Shadow Hunters and Soul Eaters. Both factions can route to exact manual pins, and the active Horde Revantusk quest can route to its verified objectives.

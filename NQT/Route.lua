@@ -238,7 +238,7 @@ local function data(quest)
     end
     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
-        caveStaging=staging~=nil}
+        caveStaging=staging~=nil, rotating=minimapProjection and rotating}
 end
 
 local function place(line, x1, y1, x2, y2)
@@ -859,6 +859,19 @@ local function minimapProjectionMatches(p)
     return scale~=nil and scale==p.minimapScale and xLimit==p.xLimit and yLimit==p.yLimit
 end
 
+local function heldMinimapProjectionMatches(p)
+    if not minimapProjectionMatches(p) then return false end
+    local rotating=rotateEnabled()
+    if not ordinary(rotating) or type(rotating)~="boolean" then return true end
+    if rotating~=p.minimapRotating then return false end
+    if not rotating then return true end
+    local heading=call(GetPlayerFacing)
+    if not finite(heading) then return true end -- tolerate a brief unknown, not known stale pixels
+    return finite(p.minimapCosine) and finite(p.minimapSine)
+        and math.abs(math.cos(heading)-p.minimapCosine)<.008
+        and math.abs(math.sin(heading)-p.minimapSine)<.008
+end
+
 local function holdPainted(quest)
     if not painted or painted.snapshot.quest~=quest then return false end
     local now=call(GetTime) or 0
@@ -885,7 +898,7 @@ local function holdPainted(quest)
     mapRoute,travelDetail,routeStatus=painted.snapshot,painted.detail,painted.status
     -- The world route may outlive one position sample, but old minimap
     -- pixels no longer describe it after a zoom or mask/size change.
-    if not painted.minimapAt or now-painted.minimapAt>1.25 or not minimapProjectionMatches(painted) then
+    if not painted.minimapAt or now-painted.minimapAt>1.25 or not heldMinimapProjectionMatches(painted) then
         painted.minimapAt=nil
         frame:Hide()
     end
@@ -997,14 +1010,18 @@ local function draw()
     routeStatus=steadyStatus(d.path.roadAware and "road" or "routed",d.origin.map)
     local now=call(GetTime) or 0
     local minimapAt=count and now
+    local pixelRotation,pixelCosine,pixelSine
+    if count then pixelRotation,pixelCosine,pixelSine=d.rotating,d.cosine,d.sine end
     if not count and not d.minimapProjection and painted and painted.snapshot.path==d.path
         and painted.map==d.origin.map and painted.minimapAt and now-painted.minimapAt<=1.25
-        and minimapProjectionMatches(painted) then
+        and heldMinimapProjectionMatches(painted) then
+        pixelRotation,pixelCosine,pixelSine=painted.minimapRotating,painted.minimapCosine,painted.minimapSine
         minimapAt=painted.minimapAt
         minimapScale,xLimit,yLimit=painted.minimapScale,painted.xLimit,painted.yLimit
     end
     painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt,
         minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapData=count and d or nil,
+        minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
     if not count then
         -- World-map progress continues; retain the last minimap geometry
@@ -1142,18 +1159,18 @@ local function fastMinimap()
     local map=call(maps and maps.GetBestMapForUnit,"player")
     if not finite(map) or map~=cached.origin.map then return false end
     local pos=call(maps.GetPlayerMapPosition,map,"player")
-    if not ordinary(pos) or not pos then return true end
+    if not ordinary(pos) or not pos then return heldMinimapProjectionMatches(p) end
     local x,y=call(pos.GetXY,pos)
-    if not frac(x,y) or (x==0 and y==0) then return true end
+    if not frac(x,y) or (x==0 and y==0) then return heldMinimapProjectionMatches(p) end
     local rotating=rotateEnabled()
-    if not ordinary(rotating) or type(rotating)~="boolean" then return true end
+    if not ordinary(rotating) or type(rotating)~="boolean" then return heldMinimapProjectionMatches(p) end
     local heading=rotating and call(GetPlayerFacing) or (not rotating and 0)
-    if not finite(heading) then return true end
+    if not finite(heading) then return heldMinimapProjectionMatches(p) end
     local cosine,sine=math.cos(heading),math.sin(heading)
     local prev=p.minimapOrigin or cached.origin
     local px,py=(x-prev.x)*cached.w,(y-prev.y)*cached.h
     if px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
-        and math.abs(sine-(p.minimapSine or cached.sine))<.008 and minimapProjectionMatches(p) then return true end
+        and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
     local scale,xLimit,yLimit=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
     if not scale then return false end
     local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine}
@@ -1193,7 +1210,7 @@ local function fastMinimap()
     p.minimapSegment,p.minimapFraction=segment,pct
     clearLines(count+1)
     p.minimapAt,p.minimapScale,p.xLimit,p.yLimit=now,scale,xLimit,yLimit
-    p.minimapOrigin,p.minimapCosine,p.minimapSine=d.origin,cosine,sine
+    p.minimapOrigin,p.minimapCosine,p.minimapSine,p.minimapRotating=d.origin,cosine,sine,rotating
     return true
 end
 
