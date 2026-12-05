@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1013
+
+Level Guide adds four missing active quest steps for Warriors and Shamans, including the Westfall Call of Water conversation and the Case of Elunite delivery in Darnassus.
+
 # Nexus Quest Tools 1.5.1012
 
 The minimap no longer jumps to a parallel return leg on a tight switchback before the player has reached the turn. Verified paths and world-map routing are unchanged.

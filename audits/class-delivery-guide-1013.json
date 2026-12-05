@@ -1,0 +1,38 @@
+{
+  "questBodySHA256": "e503292321d6ed11d33633c496ef786dc09d890d9f8d93ff51a44126ac780c8e",
+  "locations": {
+    "1678": {
+      "activeMap": 1426,
+      "turnInMap": 1455,
+      "sourceQuestIDs": [
+        1678,
+        287
+      ]
+    },
+    "1683": {
+      "activeMap": 1438,
+      "turnInMap": 1457,
+      "sourceQuestIDs": [
+        1683,
+        2541,
+        99053
+      ]
+    },
+    "1692": {
+      "activeMap": 1457,
+      "turnInMap": 1457,
+      "sourceQuestIDs": [
+        1692,
+        1686,
+        1710
+      ]
+    },
+    "94503": {
+      "activeMap": 1436,
+      "turnInMap": 1436,
+      "sourceQuestIDs": [
+        94503
+      ]
+    }
+  }
+}

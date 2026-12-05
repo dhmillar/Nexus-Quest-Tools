@@ -989,6 +989,9 @@ local heldDruidPoisonZones={
 -- Native text places these held Shaman quests with no catalog area.
 -- Native objective and reward zones for held Warrior armor quests.
 local heldWarriorArmorMaps={
+    [1678]={1426,1455},
+    [1683]={1438,1457},
+    [1692]={1457,1457},
     [1681]={1426,1455},
     [1686]={1439,1457},
     [1708]={1437,1455},
@@ -997,6 +1000,7 @@ local heldWarriorArmorMaps={
     [1846]={1437,1458},
 }
 local heldShamanElementalMaps={
+    [94503]={1436,1436},
     [94499]={1433,1437},
     [63]={1421,1421},
     [1534]={1440,1413},
@@ -4150,6 +4154,10 @@ local exactColdGoals={
     [94501]="Take the Vial of Purest Water to Norric Lochthane in Loch Modan.", -- native Forever 71139 quest 94501
     [94502]="Drink Water Sapta and cleanse the corruption at Stendel's Pond in Westfall, then return to Norric in Loch Modan.", -- native Forever 71139 quest 94502
     [94505]="Bring the Shard of Water to Norric Lochthane in Loch Modan.", -- native Forever 71139 quest 94505
+    [1678]="Defeat Vejrek at his hut in the foothills south of Frostmane Hold in Dun Morogh. Bring his head to Muren Stormpike in Ironforge.", -- native Forever 71139 quest 1678
+    [1683]="Defeat Vorlus Vilehoof at the moonwell southeast of Ban'ethil Barrow Den in Teldrassil. Bring his horn to Elanaria in Darnassus.", -- native Forever 71139 quest 1683
+    [1692]="Bring the Case of Elunite to Smith Mathiel in Darnassus. From Elanaria, head south around the building.", -- native Forever 71139 quest 1692
+    [94503]="Speak to the Minor Manifestation of Water in Westfall.", -- native Forever 71139 quest 94503
     [1681]="Recover a load of Umbral Ore from Ironband's Compound south of Helm's Bed Lake in Dun Morogh. Take it to Tormus Deepforge in Ironforge.", -- native Forever 71139 quest 1681
     [1686]="At the wreck near the Auberdine lighthouse, defeat the Shade of Elura for her medallion and collect 8 loads of Elunite Ore from the crates. Return to Elanaria in Darnassus.", -- native Forever 71139 quest 1686
     [1708]="Gather 20 loads of Searing Coral along the Wetlands coast south of Menethil Harbor. Return to Klockmort Spannerspan in Ironforge.", -- native Forever 71139 quest 1708
