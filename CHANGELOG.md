@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.966
+
+- Restore 15 map-pin and 10 quest-navigation cases in Durotar, including Finding the Antidote, Securing the Lines, Encroachment, and Stormy Potential.
+- Dungeons now shows when the quest log is full even when the quest giver is known, keeps that giver in the guide, and updates the list when room opens.
+
 # Nexus Quest Tools 1.5.965
 
 ### Routing and Level Guide

@@ -3585,11 +3585,12 @@ function AT.GetDungeonGuideWalkthrough(q,p)
     else
         if q.waitingForSpace then step(AT.GetLevelGuideActionText(q)) end
         local source=startDescription(q.giver)
-        if q.giver and q.giver.carried then step("Use the quest-starting item in your bags: "..source:gsub("^In bags: ","")..".")
-        elseif q.giver and q.giver.pickup then step(source..". Use the item to begin the quest.")
+        local when=q.waitingForSpace and "Once there is room: " or ""
+        if q.giver and q.giver.carried then step(when.."Use the quest-starting item in your bags: "..source:gsub("^In bags: ","")..".")
+        elseif q.giver and q.giver.pickup then step(when..source..". Use the item to begin the quest.")
         elseif q.giver and q.giver.startReference then step("Possible pickup: "..source..". Confirm the offer before traveling.")
-        elseif source~="" then step((q.confirmed and "Pick up: " or "Check this recorded starter: ")..source..".")
-        elseif validName(q.journeyLiveOfferActor) then step("Accept the quest from "..q.journeyLiveOfferActor..".")
+        elseif source~="" then step(when..(q.confirmed and "Pick up: " or "Check this recorded starter: ")..source..".")
+        elseif validName(q.journeyLiveOfferActor) then step(when.."Accept the quest from "..q.journeyLiveOfferActor..".")
         else step("The pickup location is not recorded. Check the available quest marker before traveling.") end
         local lead=dungeonKey(p.name)==dungeonKey("Sunken Temple") and outdoorDungeonLead(q.id)
         step(lead or "Complete the listed quest objectives for "..p.name..".")
@@ -5044,7 +5045,8 @@ render=function()
             row.heldTrack=heldTrack
             local canTrack=heldTrack~=nil or g and not q.dungeonBrowseLowXP and not g.displayOnly and positive(g.map) and validPoint(g.x,g.y)
             row.waypoint:SetShown(canTrack and true or false)
-            if g then row.detail:SetText(startDescription(g))
+            if q.waitingForSpace then -- Keep the capacity warning visible; the detail panel shows the giver.
+            elseif g then row.detail:SetText(startDescription(g))
             elseif chosen and chosen.kind=="dungeon" and q.held then
                 row.detail:SetText(AT.GetLevelGuideActionText(q) or row.detail:GetText())
             elseif chosen and chosen.kind=="dungeon" then
