@@ -1,3 +1,9 @@
+# Nexus Quest Tools 1.5.1005
+
+Restores walking routes for WoW Forever 1.60.1.71309 on the minimap and world map. The current client geometry and map tables were verified before reusing the routing data. The release also includes verified quest and map-pin routes and Level Guide work from the intervening versions. It does not guess unverified crossings or route automatically on later client builds.
+
+Scrimshank outdoor staging requires both a matching native objective identity and the live native waypoint on 71309. The route does not select an underground floor.
+
 # Nexus Quest Tools 1.5.1004
 
 Restores five verified Riverglades routes for Freshwater Fiends, A Fur Trade and King of the Wild Plains on both maps. Other quest and manual pin routing is unchanged.

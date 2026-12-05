@@ -25,6 +25,16 @@ local function call(f,...)
     local ok,a,b,c,d=pcall(f,...)
     if ok then return a,b,c,d end
 end
+-- Forever 71309 reuses 71139 evidence only after byte-for-byte parity of
+-- the complete signed nav and wall payloads (0: 736, 1: 988, 2991: 72) and six native
+-- map/liquid tables. See the release's client compatibility audit.
+-- This is not an open-ended minimum-version check.
+local function geometryEvidenceBuild()
+    local _,build=call(GetBuildInfo)
+    if issecretvalue and issecretvalue(build) then return end
+    if build=="71309" then return "71139" end
+    return build
+end
 local digits={}
 do
     local chars="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -273,7 +283,7 @@ end
 local function q1Origin(D,p,check,measuredOnly)
  local src=AT.NQTDB and AT.NQTDB.Q1WitnessOrigins
  if not src or not D or D.cells~=67 or D.navigationBuild~=71139 or not D.endpointFlags2 then return end
- local _,build=call(GetBuildInfo);if build~="71139" then return end
+ local build=geometryEvidenceBuild();if build~="71139" then return end
  local q,source=call(AT.GetWalkingNavigationID); if not finite(q) or q<=0 or source=="waypoint" or source=="guide" then return end
  local closed=call(AT.IsQuestTurnInNavigation,q)==true
  local rows=src[q*2+(closed and 1 or 0)]
@@ -348,7 +358,7 @@ local function localContours(D,sx,sy,tx,ty,goals,bridgesOnly)
     local source=AT.NQTDB and AT.NQTDB.LocalDryContours
     source=source and source[D.world]
     if not source then return end
-    local _,build=call(GetBuildInfo)
+    local build=geometryEvidenceBuild()
     if source.build~=build or D.navigationBuild~=tonumber(build) or D.cells~=67 or not D.endpointFlags2 then return end
     local step=TILE/D.cells
     local radius=550/step
@@ -1282,7 +1292,7 @@ end
 function AT.IsQuestSurveyPhaseCurrent(path)
     local phase=path.questSurveyPhase
     if phase~="northshire-bandana" and phase~="gelkis-shard" and phase~="ungoro-soil" and phase~="lost-grog" and phase~="barrens-fungal-spores" and phase~="exact-item-survey" and phase~="exact-objective-survey" then return false end
-    local _,build=call(GetBuildInfo)
+    local build=geometryEvidenceBuild()
     local indoors,instance=call(IsIndoors),call(IsInInstance)
     if (issecretvalue and (issecretvalue(build) or issecretvalue(indoors) or issecretvalue(instance)))
         or build~="71139" or indoors~=false or instance~=false then return false end
@@ -4268,7 +4278,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
     if from and to and playerSide()==2 and AT.NQTDB and AT.NQTDB.HordeNativeSurveyLegs then r=AT.NQTDB.HordeNativeSurveyLegs[from.map] or r end
     end
     if not r or playerSide()~=r.side then return end
-    local _,build=call(GetBuildInfo)
+    local build=geometryEvidenceBuild()
     if (issecretvalue and issecretvalue(build)) or build~=r.build then return end
     local indoors,instance=call(IsIndoors),call(IsInInstance)
     if (issecretvalue and (issecretvalue(indoors) or issecretvalue(instance))) or indoors~=false or instance~=false then return end
@@ -4787,7 +4797,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
     local D=data(from)
     local db=AT.NQTDB and AT.NQTDB.MapPinDryLinks
     local domain=D and db and db[D.world]
-    local _,build=call(GetBuildInfo)
+    local build=geometryEvidenceBuild()
     local worldProof=domain and type(domain.charts)=="table" and from and to and domain.build==build
         and D.navigationBuild==tonumber(build) and D.cells==67 and D.endpointFlags2
     local domainOK=worldProof and domain.charts[from.map] and domain.charts[to.map]
@@ -5227,7 +5237,7 @@ end
 local function certifiedTurnInAnchor(D,target,x,y)
     local all=AT.NQTDB and AT.NQTDB.Q1CertifiedTurnInAnchors
     if not all or D.cells~=67 or D.navigationBuild~=71139 or not D.endpointFlags2 then return end
-    local _,build=call(GetBuildInfo)
+    local build=geometryEvidenceBuild()
     if build~="71139" then return end
     local id,source=call(AT.GetWalkingNavigationID)
     if not finite(id) or source=="waypoint" or source=="guide" or call(AT.IsQuestTurnInNavigation,id)~=true then return end
@@ -5327,7 +5337,7 @@ end
 local function eligible(origin)
     local D=data(origin)
     if not D or not C_Timer or type(C_Timer.After)~="function" or not C_Map or not C_Map.GetMapPosFromWorldPos then return end
-    local _,build=call(GetBuildInfo)
+    local build=geometryEvidenceBuild()
     if not (build=="71037" or build=="71139") then return end
     if call(IsInInstance)==true or call(IsSwimming)==true
         or call(IsFlying)==true or call(UnitOnTaxi,"player")==true then return end
@@ -5348,7 +5358,7 @@ end
 -- witnessed walks. Compare only these exact targets, never unsigned joins.
 function AT.GetBundledSignedObjectiveAlternative(origin,targets)
     if #targets<2 or #targets>4 then return end
-    local _,build=call(GetBuildInfo)
+    local build=geometryEvidenceBuild()
     if (issecretvalue and issecretvalue(build)) or build~="71139" or not eligible(origin) then return end
     local _,_,z=call(UnitPosition,"player")
     if not finite(z) then return end
@@ -5368,7 +5378,7 @@ end
 
 function AT.IsBundledSignedObjectiveAlternativeCurrent(path,from)
     local witness=path.signedAlternative
-    local _,build=call(GetBuildInfo)
+    local build=geometryEvidenceBuild()
     local indoors,instance=call(IsIndoors),call(IsInInstance)
     if (issecretvalue and (issecretvalue(build) or issecretvalue(indoors) or issecretvalue(instance)))
         or build~="71139" or indoors~=false or instance~=false or not eligible(from)
@@ -5383,7 +5393,7 @@ end
 -- A 2D click on a known stacked/transit-only cell cannot prove the
 -- requested floor. The native arrival watcher must not infer it from XY.
 function AT.IsBundledWaypointEndpointLayered(point)
-    local _,build=call(GetBuildInfo)
+    local build=geometryEvidenceBuild()
     if (issecretvalue and issecretvalue(build)) or build~="71139" then return false end
     local info=C_Map and call(C_Map.GetMapInfo,point.map)
     if (issecretvalue and issecretvalue(info)) or type(info)~="table" or not finite(info.mapType)
@@ -5417,7 +5427,7 @@ function AT.IsMeasuredFloorOriginCurrent(path, point)
     local r=path and path.measuredFloorOrigin
     if not r then return true end
     local side=call(UnitFactionGroup,"player")
-    local _,build=call(GetBuildInfo)
+    local build=geometryEvidenceBuild()
     if (issecretvalue and (issecretvalue(side) or issecretvalue(build))) or side~="Alliance" or build~="71139" then return false end
     local q,kind=call(AT.GetWalkingNavigationID)
     if not finite(q) or q<=0 or kind=="guide" or kind=="waypoint"

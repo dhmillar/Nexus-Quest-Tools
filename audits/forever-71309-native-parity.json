@@ -1,0 +1,116 @@
+{
+  "sourceLedgerSHA256": "36647a388274efb7886957d3235916d29eca55855eaf33e31963050bc7b95b95",
+  "basedOnNativeBuild": "1.60.1.71139",
+  "verifiedCurrentBuild": "1.60.1.71309",
+  "tables": {
+    "Map": {
+      "old": "f741c3df8430baa38a9e07681953ce999dda6f8422b35519b58dd85b9bf63561",
+      "current": "f741c3df8430baa38a9e07681953ce999dda6f8422b35519b58dd85b9bf63561"
+    },
+    "UiMap": {
+      "old": "b707204157cb9f1eb3b4166d88ba82543fb951588a124053d01d62f2b33609d5",
+      "current": "b707204157cb9f1eb3b4166d88ba82543fb951588a124053d01d62f2b33609d5"
+    },
+    "UiMapAssignment": {
+      "old": "f5ab90c5a807c180be60d029e0ec62e0e32b8604140519b7ca20bb6ce9012ae9",
+      "current": "f5ab90c5a807c180be60d029e0ec62e0e32b8604140519b7ca20bb6ce9012ae9"
+    },
+    "LiquidType": {
+      "old": "edd1b7e35a3c430a0f709601a2edd6a15a521bf85ddeecd24b8b9e2c2eb22c86",
+      "current": "edd1b7e35a3c430a0f709601a2edd6a15a521bf85ddeecd24b8b9e2c2eb22c86"
+    },
+    "LiquidMaterial": {
+      "old": "9d10a25fe5cbaaea4a0dacd68aedd340c1ef61a824ec7ddce6665a58a1c89ddd",
+      "current": "9d10a25fe5cbaaea4a0dacd68aedd340c1ef61a824ec7ddce6665a58a1c89ddd"
+    },
+    "LiquidObject": {
+      "old": "14c095c083e0b7b770cd2638b269f6e4b4e5a6fafb06d4c63990f2028c420ec1",
+      "current": "14c095c083e0b7b770cd2638b269f6e4b4e5a6fafb06d4c63990f2028c420ec1"
+    }
+  },
+  "worlds": {
+    "0": {
+      "counts": {
+        "nav_match": 736,
+        "walls_match": 736
+      },
+      "tileCount": 736
+    },
+    "1": {
+      "counts": {
+        "nav_match": 988,
+        "walls_match": 988
+      },
+      "tileCount": 988
+    },
+    "2991": {
+      "counts": {
+        "nav_match": 72,
+        "walls_match": 72
+      },
+      "tileCount": 72
+    }
+  },
+  "offlineReplays": {
+    "Durotar": {
+      "rows": 168,
+      "routes": 114,
+      "changed": []
+    },
+    "Elwynn": {
+      "rows": 204,
+      "routes": 127,
+      "changed": []
+    },
+    "Stranglethorn": {
+      "rows": 204,
+      "routes": 158,
+      "changed": []
+    },
+    "Darkshore": {
+      "rows": 80,
+      "routes": 62,
+      "changed": []
+    },
+    "Un'Goro": {
+      "rows": 220,
+      "routes": 218,
+      "changed": []
+    },
+    "Feralas": {
+      "rows": 312,
+      "routes": 281,
+      "changed": []
+    },
+    "Hinterlands": {
+      "rows": 204,
+      "routes": 185,
+      "changed": []
+    },
+    "Riverglades": {
+      "rows": 216,
+      "routes": 142,
+      "changed": []
+    },
+    "Tanaris": {
+      "rows": 392,
+      "routes": 374,
+      "changed": []
+    },
+    "Barrens": {
+      "rows": 468,
+      "routes": 458,
+      "changed": []
+    },
+    "Westfall": {
+      "rows": 248,
+      "routes": 218,
+      "changed": []
+    },
+    "Wetlands": {
+      "rows": 8,
+      "routes": 8,
+      "changed": []
+    }
+  }
+}

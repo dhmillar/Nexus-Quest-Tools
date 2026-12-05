@@ -144,7 +144,7 @@ function AT.GetScrimshankStagingTarget(quest,playerMap)
     local Q=C_QuestLog
     local held=Q and call(Q.IsOnQuest,10)
     local instance,indoor=call(IsInInstance),call(IsIndoors)
-    if not ordinary(build) or build~="71139" or not ordinary(held) or held~=true
+    if not ordinary(build) or (build~="71139" and build~="71309") or not ordinary(held) or held~=true
         or not ordinary(instance) or instance~=false or not ordinary(indoor) or indoor~=false
         or call(AT.IsQuestTurnInNavigation,10)==true then return end
     local id,source=call(AT.GetWalkingNavigationID)
@@ -155,7 +155,14 @@ function AT.GetScrimshankStagingTarget(quest,playerMap)
     if not ordinary(row) or type(row)~="table" or not ordinary(row.finished) or row.finished~=false
         or not ordinary(row.type) or row.type~="item"
         or not ordinary(row.itemID) or row.itemID~=nil and row.itemID~=8593
+        or build=="71309" and
+            (not ordinary(row.objectiveID) or row.objectiveID~=nil and row.objectiveID~=380049
+              or row.itemID~=8593 and row.objectiveID~=380049)
         or not finite(row.numFulfilled) or row.numFulfilled~=0 or not finite(row.numRequired) or row.numRequired~=1 then return end
+    if build=="71309" then
+        local x,y=call(Q.GetNextWaypointForMap,10,1446)
+        if not nearScrimshankTarget({map=1446,x=x,y=y},.003) then return end
+    end
     local db=AT.NQTDB
     local item=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[10] and db.ObjectPickupApproaches[10][1]
     local objects=db and db.NamedObjectPickups and db.NamedObjectPickups[10] and db.NamedObjectPickups[10][8593]
