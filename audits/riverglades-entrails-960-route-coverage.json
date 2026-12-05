@@ -1,0 +1,272 @@
+{
+  "5": {
+    "anchors": [
+      [
+        -8483.7,
+        -4929.5
+      ],
+      [
+        -8456,
+        -4901.6
+      ]
+    ],
+    "points": 15,
+    "compact": 2,
+    "yards": 41.24789556921529,
+    "clearance": "open",
+    "pin": true,
+    "quest": true
+  },
+  "21": {
+    "anchors": [
+      [
+        -8394.7,
+        -5063.3
+      ],
+      [
+        -8387.6,
+        -4991
+      ]
+    ],
+    "points": 36,
+    "compact": 6,
+    "yards": 75.50550143149852,
+    "clearance": "open",
+    "pin": true,
+    "quest": true
+  },
+  "-21": {
+    "anchors": [
+      [
+        -8387.6,
+        -4991
+      ],
+      [
+        -8394.7,
+        -5063.3
+      ]
+    ],
+    "points": 36,
+    "compact": 6,
+    "yards": 75.50550143149852,
+    "clearance": "open",
+    "pin": true,
+    "quest": true
+  },
+  "22": {
+    "anchors": [
+      [
+        -8470.1,
+        -5003.2
+      ],
+      [
+        -8427.3,
+        -5063.6
+      ]
+    ],
+    "points": 30,
+    "compact": 10,
+    "yards": 77.67556509887896,
+    "clearance": "open",
+    "pin": true,
+    "quest": true
+  },
+  "-22": {
+    "anchors": [
+      [
+        -8427.3,
+        -5063.6
+      ],
+      [
+        -8470.1,
+        -5003.2
+      ]
+    ],
+    "points": 30,
+    "compact": 10,
+    "yards": 77.67556509887896,
+    "clearance": "open",
+    "pin": true,
+    "quest": true
+  },
+  "24": {
+    "anchors": [
+      [
+        -8483.7,
+        -4929.5
+      ],
+      [
+        -8470.1,
+        -5003.2
+      ]
+    ],
+    "points": 36,
+    "compact": 4,
+    "yards": 78.95728111794095,
+    "clearance": "open",
+    "pin": true,
+    "quest": true
+  },
+  "-24": {
+    "anchors": [
+      [
+        -8470.1,
+        -5003.2
+      ],
+      [
+        -8483.7,
+        -4929.5
+      ]
+    ],
+    "points": 36,
+    "compact": 4,
+    "yards": 78.95728111794095,
+    "clearance": "open",
+    "pin": false,
+    "quest": true
+  },
+  "26": {
+    "anchors": [
+      [
+        -8502.8,
+        -5048
+      ],
+      [
+        -8427.3,
+        -5063.6
+      ]
+    ],
+    "points": 37,
+    "compact": 6,
+    "yards": 81.04061445127428,
+    "clearance": "open",
+    "pin": true,
+    "quest": true
+  },
+  "-26": {
+    "anchors": [
+      [
+        -8427.3,
+        -5063.6
+      ],
+      [
+        -8502.8,
+        -5048
+      ]
+    ],
+    "points": 37,
+    "compact": 6,
+    "yards": 81.04061445127428,
+    "clearance": "open",
+    "pin": true,
+    "quest": true
+  },
+  "29": {
+    "anchors": [
+      [
+        -8427.3,
+        -5063.6
+      ],
+      [
+        -8387.6,
+        -4991
+      ]
+    ],
+    "points": 36,
+    "compact": 10,
+    "yards": 89.31262017726831,
+    "clearance": "open",
+    "pin": true,
+    "quest": true
+  },
+  "-29": {
+    "anchors": [
+      [
+        -8387.6,
+        -4991
+      ],
+      [
+        -8427.3,
+        -5063.6
+      ]
+    ],
+    "points": 36,
+    "compact": 10,
+    "yards": 89.31262017726831,
+    "clearance": "open",
+    "pin": true,
+    "quest": true
+  },
+  "30": {
+    "anchors": [
+      [
+        -8387.6,
+        -4991
+      ],
+      [
+        -8344.6,
+        -4919.7
+      ]
+    ],
+    "points": 35,
+    "compact": 5,
+    "yards": 88.95517668715621,
+    "clearance": "open",
+    "pin": false,
+    "quest": true
+  },
+  "-30": {
+    "anchors": [
+      [
+        -8344.6,
+        -4919.7
+      ],
+      [
+        -8387.6,
+        -4991
+      ]
+    ],
+    "points": 35,
+    "compact": 5,
+    "yards": 88.95517668715621,
+    "clearance": "open",
+    "pin": true,
+    "quest": true
+  },
+  "31": {
+    "anchors": [
+      [
+        -8470.1,
+        -5003.2
+      ],
+      [
+        -8387.6,
+        -4991
+      ]
+    ],
+    "points": 40,
+    "compact": 5,
+    "yards": 86.42766952966366,
+    "clearance": "open",
+    "pin": true,
+    "quest": true
+  },
+  "-31": {
+    "anchors": [
+      [
+        -8387.6,
+        -4991
+      ],
+      [
+        -8470.1,
+        -5003.2
+      ]
+    ],
+    "points": 40,
+    "compact": 5,
+    "yards": 86.42766952966366,
+    "clearance": "open",
+    "pin": true,
+    "quest": true
+  }
+}

@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.960
+
+- Add 70 quest walkthroughs across Blackrock Depths, Blackrock Spire, and Maraudon.
+- Riverglades: restore 12 missing paths, shorten 40 scoped route cases and correct four wrong destinations for It Takes Guts.
+
 # Nexus Quest Tools 1.5.959
 
 - Best Zones: unrelated offers no longer reorder unchanged areas; current quest progress remains dynamic.

@@ -1,0 +1,700 @@
+{
+  "3801": {
+    "native_zone": 1584,
+    "native_title": "Dark Iron Legacy",
+    "objective_ids": [],
+    "min_level": 48,
+    "faction_fixture": "A",
+    "guide": "Speak with Franclorn Forgewright to learn how to obtain the key to the city major."
+  },
+  "3802": {
+    "native_zone": 1584,
+    "native_title": "Dark Iron Legacy",
+    "objective_ids": [
+      382146
+    ],
+    "min_level": 48,
+    "faction_fixture": "A",
+    "guide": "Defeat Fineous Darkvire for Ironfel. Place the hammer at Franclorn Forgewright's statue in the Shrine of Thaurissan."
+  },
+  "3907": {
+    "native_zone": 1584,
+    "native_title": "Disharmony of Fire",
+    "objective_ids": [
+      383196,
+      383197
+    ],
+    "min_level": 48,
+    "faction_fixture": "H",
+    "guide": "Defeat Lord Incendius in Blackrock Depths. Take the information you recover back to Thunderheart."
+  },
+  "3981": {
+    "native_zone": 1584,
+    "native_title": "Commander Gor'shak",
+    "objective_ids": [],
+    "min_level": 48,
+    "faction_fixture": "H",
+    "guide": "Look for Commander Gor'shak in the Blackrock Depths prison."
+  },
+  "3982": {
+    "native_zone": 1584,
+    "native_title": "What Is Going On?",
+    "objective_ids": [],
+    "min_level": 48,
+    "faction_fixture": "H",
+    "guide": "Stay with Commander Gor'shak and defend him when the prison fight begins."
+  },
+  "4001": {
+    "native_zone": 1584,
+    "native_title": "What Is Going On?",
+    "objective_ids": [],
+    "min_level": 48,
+    "faction_fixture": "H",
+    "guide": "Speak with the prisoner Kharan Mighthammer about Princess Moira, then report what you learn to Thrall in Orgrimmar."
+  },
+  "4003": {
+    "native_zone": 1584,
+    "native_title": "The Royal Rescue",
+    "objective_ids": [
+      383104
+    ],
+    "min_level": 48,
+    "faction_fixture": "H",
+    "guide": "Defeat Emperor Dagran Thaurissan and free Princess Moira Bronzebeard."
+  },
+  "4004": {
+    "native_zone": 1584,
+    "native_title": "The Princess Saved?",
+    "objective_ids": [],
+    "min_level": 48,
+    "faction_fixture": "H",
+    "guide": "Return to Thrall after the rescue."
+  },
+  "4024": {
+    "native_zone": 1584,
+    "native_title": "A Taste of Flame",
+    "objective_ids": [
+      382475
+    ],
+    "min_level": 52,
+    "faction_fixture": "A",
+    "guide": "Defeat Bael'Gar and use the Altered Black Dragonflight Molt on his remains. Take the captured essence to Cyrus Therepentous."
+  },
+  "4063": {
+    "native_zone": 1584,
+    "native_title": "The Rise of the Machines",
+    "objective_ids": [
+      383356,
+      383357
+    ],
+    "min_level": 52,
+    "faction_fixture": "A",
+    "guide": "Recover Golem Lord Argelmach's head and gather 10 Intact Elemental Cores from Ragereaver Golems and Warbringer Constructs. Return them to Lotwil."
+  },
+  "4123": {
+    "native_zone": 1584,
+    "native_title": "The Heart of the Mountain",
+    "objective_ids": [
+      383232
+    ],
+    "min_level": 50,
+    "faction_fixture": "A",
+    "guide": "Retrieve the Heart of the Mountain in Blackrock Depths and bring it to Maxwort Uberglint in the Burning Steppes."
+  },
+  "4126": {
+    "native_zone": 1584,
+    "native_title": "Hurley Blackbreath",
+    "objective_ids": [
+      382774
+    ],
+    "min_level": 50,
+    "faction_fixture": "A",
+    "guide": "Recover the Lost Thunderbrew Recipe and take it to Ragnar Thunderbrew in Kharanos."
+  },
+  "4132": {
+    "native_zone": 1584,
+    "native_title": "Operation: Death to Angerforge",
+    "objective_ids": [
+      383598
+    ],
+    "min_level": 52,
+    "faction_fixture": "H",
+    "guide": "Defeat General Angerforge in Blackrock Depths and report to Warlord Goretooth."
+  },
+  "4134": {
+    "native_zone": 1584,
+    "native_title": "Lost Thunderbrew Recipe",
+    "objective_ids": [
+      383315
+    ],
+    "min_level": 50,
+    "faction_fixture": "H",
+    "guide": "Take the recovered Lost Thunderbrew Recipe to Vivian Lagrave in Kargath."
+  },
+  "4136": {
+    "native_zone": 1584,
+    "native_title": "Ribbly Screwspigot",
+    "objective_ids": [
+      383507
+    ],
+    "min_level": 48,
+    "faction_fixture": "A",
+    "guide": "Recover Ribbly's Head and deliver it to Yuka Screwspigot in the Burning Steppes."
+  },
+  "4201": {
+    "native_zone": 1584,
+    "native_title": "The Love Potion",
+    "objective_ids": [
+      383264,
+      383265,
+      383266
+    ],
+    "min_level": 50,
+    "faction_fixture": "A",
+    "guide": "Bring Mistress Nagmara 4 Gromsblood, 10 Giant Silver Veins and Nagmara's Filled Vial in Blackrock Depths."
+  },
+  "4241": {
+    "native_zone": 1584,
+    "native_title": "Marshal Windsor",
+    "objective_ids": [],
+    "min_level": 48,
+    "faction_fixture": "A",
+    "guide": "Enter Blackrock Depths and find Marshal Windsor. Ragged John's lead points to the prison."
+  },
+  "4242": {
+    "native_zone": 1584,
+    "native_title": "Abandoned Hope",
+    "objective_ids": [],
+    "min_level": 48,
+    "faction_fixture": "A",
+    "guide": "Deliver the bad news to Marshal Maxwell."
+  },
+  "4263": {
+    "native_zone": 1584,
+    "native_title": "Incendius!",
+    "objective_ids": [
+      383234
+    ],
+    "min_level": 48,
+    "faction_fixture": "A",
+    "guide": "Find and defeat Lord Incendius in Blackrock Depths."
+  },
+  "4282": {
+    "native_zone": 1584,
+    "native_title": "A Shred of Hope",
+    "objective_ids": [
+      383461,
+      383462
+    ],
+    "min_level": 50,
+    "faction_fixture": "A",
+    "guide": "Recover Marshal Windsor's lost information from Golem Lord Argelmach and General Angerforge, then return to Windsor."
+  },
+  "4286": {
+    "native_zone": 1584,
+    "native_title": "The Good Stuff",
+    "objective_ids": [
+      383610
+    ],
+    "min_level": 50,
+    "faction_fixture": "A",
+    "guide": "Collect 20 Dark Iron Fanny Packs from Dark Iron dwarves in Blackrock Depths and return to Oralius."
+  },
+  "4322": {
+    "native_zone": 1584,
+    "native_title": "Jail Break!",
+    "objective_ids": [],
+    "min_level": 50,
+    "faction_fixture": "A",
+    "guide": "Escort Marshal Windsor as he gets his gear back and frees his friends. Report success to Marshal Maxwell."
+  },
+  "4341": {
+    "native_zone": 1584,
+    "native_title": "Kharan Mighthammer",
+    "objective_ids": [],
+    "min_level": 50,
+    "faction_fixture": "A",
+    "guide": "Find the imprisoned Kharan Mighthammer in Blackrock Depths."
+  },
+  "4361": {
+    "native_zone": 1584,
+    "native_title": "The Bearer of Bad News",
+    "objective_ids": [],
+    "min_level": 50,
+    "faction_fixture": "A",
+    "guide": "Take the bad news to King Magni Bronzebeard in Ironforge."
+  },
+  "4362": {
+    "native_zone": 1584,
+    "native_title": "The Fate of the Kingdom",
+    "objective_ids": [
+      383285
+    ],
+    "min_level": 50,
+    "faction_fixture": "A",
+    "guide": "Return to Blackrock Depths and rescue Princess Moira from Emperor Dagran Thaurissan."
+  },
+  "4363": {
+    "native_zone": 1584,
+    "native_title": "The Princess's Surprise",
+    "objective_ids": [],
+    "min_level": 50,
+    "faction_fixture": "A",
+    "guide": "Return to Ironforge and speak with King Magni Bronzebeard."
+  },
+  "7201": {
+    "native_zone": 1584,
+    "native_title": "The Last Element",
+    "objective_ids": [
+      383799
+    ],
+    "min_level": 48,
+    "faction_fixture": "H",
+    "guide": "Collect 10 Essence of the Elements in Blackrock Depths. Check the golems and their makers, then return to Vivian."
+  },
+  "7604": {
+    "native_zone": 1584,
+    "native_title": "A Binding Contract",
+    "objective_ids": [
+      380497,
+      380498
+    ],
+    "min_level": 60,
+    "faction_fixture": "A",
+    "guide": "Deliver the Thorium Brotherhood Contract to Lokhtos Darkbargainer for the Sulfuron plans."
+  },
+  "9015": {
+    "native_zone": 1584,
+    "native_title": "The Challenge",
+    "objective_ids": [
+      381116,
+      381117
+    ],
+    "min_level": 58,
+    "faction_fixture": "A",
+    "guide": "When High Justice Grimstone sentences you in the Ring of the Law, plant the Banner of Provocation. Defeat Theldren and his gladiators, then report to Anthion Harmon."
+  },
+  "97197": {
+    "native_zone": 1584,
+    "native_title": "Fragment of the Firelands",
+    "objective_ids": [
+      475467
+    ],
+    "min_level": 46,
+    "faction_fixture": "H",
+    "guide": "Recover the Fragment of the Firelands in Blackrock Depths and return to Alaana Stormwalker in Mulgore."
+  },
+  "4701": {
+    "native_zone": 1583,
+    "native_title": "Put Her Down",
+    "objective_ids": [
+      383204
+    ],
+    "min_level": 55,
+    "faction_fixture": "A",
+    "guide": "Find and defeat Halycon, the pack mistress behind Helendis's worg troubles, in Blackrock Spire."
+  },
+  "4724": {
+    "native_zone": 1583,
+    "native_title": "The Pack Mistress",
+    "objective_ids": [
+      383346
+    ],
+    "min_level": 55,
+    "faction_fixture": "H",
+    "guide": "Defeat Halycon, pack mistress of the Bloodaxe worgs, in Blackrock Spire."
+  },
+  "4729": {
+    "native_zone": 1583,
+    "native_title": "Kibler's Exotic Pets",
+    "objective_ids": [
+      383133
+    ],
+    "min_level": 55,
+    "faction_fixture": "A",
+    "guide": "Use the cage on a Bloodaxe Worg Pup in Blackrock Spire. Deliver the Caged Worg Pup to Kibler."
+  },
+  "4734": {
+    "native_zone": 1583,
+    "native_title": "Egg Freezing",
+    "objective_ids": [
+      383216
+    ],
+    "min_level": 57,
+    "faction_fixture": "A",
+    "guide": "Use the Eggscilloscope Prototype on an egg in the Rookery."
+  },
+  "4735": {
+    "native_zone": 1583,
+    "native_title": "Egg Collection",
+    "objective_ids": [
+      383403,
+      383404
+    ],
+    "min_level": 57,
+    "faction_fixture": "A",
+    "guide": "Bring 8 Collected Dragon Eggs and the Collectronic Module back to Tinkee Steamboil at Flame Crest."
+  },
+  "4742": {
+    "native_zone": 1583,
+    "native_title": "Seal of Ascension",
+    "objective_ids": [
+      383549,
+      383550,
+      383551,
+      383552
+    ],
+    "min_level": 57,
+    "faction_fixture": "A",
+    "guide": "Take the Smolderthorn, Spirestone and Bloodaxe gemstones from Voone, Omokk and Wyrmthalak. Bring them and the Unadorned Seal to Vaelan."
+  },
+  "4764": {
+    "native_zone": 1583,
+    "native_title": "Doomrigger's Clasp",
+    "objective_ids": [
+      380376
+    ],
+    "min_level": 57,
+    "faction_fixture": "A",
+    "guide": "Bring Doomrigger's Clasp to Mayara Brightwing in the Burning Steppes."
+  },
+  "4768": {
+    "native_zone": 1583,
+    "native_title": "The Darkstone Tablet",
+    "objective_ids": [
+      383437
+    ],
+    "min_level": 57,
+    "faction_fixture": "H",
+    "guide": "Recover the Darkstone Tablet and return it to Shadow Mage Vivian Lagrave in Kargath."
+  },
+  "4788": {
+    "native_zone": 1583,
+    "native_title": "The Final Tablets",
+    "objective_ids": [
+      383297,
+      383298
+    ],
+    "min_level": 40,
+    "faction_fixture": "A",
+    "guide": "Recover the Fifth and Sixth Mosh'aru Tablets and take them to Prospector Ironboot in Tanaris."
+  },
+  "4862": {
+    "native_zone": 1583,
+    "native_title": "En-Ay-Es-Tee-Why",
+    "objective_ids": [
+      383218
+    ],
+    "min_level": 55,
+    "faction_fixture": "A",
+    "guide": "Search near the spiders in Blackrock Spire for 15 Spire Spider Eggs and bring them to Kibler."
+  },
+  "4866": {
+    "native_zone": 1583,
+    "native_title": "Mother's Milk",
+    "objective_ids": [],
+    "min_level": 55,
+    "faction_fixture": "A",
+    "guide": "Let Mother Smolderweb poison you and get back to Ragged John with the poison still active."
+  },
+  "4867": {
+    "native_zone": 1583,
+    "native_title": "Urok Doomhowl",
+    "objective_ids": [
+      383366
+    ],
+    "min_level": 55,
+    "faction_fixture": "A",
+    "guide": "Read Warosh's Scroll and bring Warosh's Mojo back to Warosh."
+  },
+  "4981": {
+    "native_zone": 1583,
+    "native_title": "Operative Bijou",
+    "objective_ids": [],
+    "min_level": 55,
+    "faction_fixture": "H",
+    "guide": "Find Operative Bijou inside Blackrock Spire to learn what happened to her."
+  },
+  "4982": {
+    "native_zone": 1583,
+    "native_title": "Bijou's Belongings",
+    "objective_ids": [
+      382588
+    ],
+    "min_level": 55,
+    "faction_fixture": "H",
+    "guide": "Find Bijou's Belongings on the bottom floor of the city and return them to Bijou."
+  },
+  "4983": {
+    "native_zone": 1583,
+    "native_title": "Bijou's Reconnaissance Report",
+    "objective_ids": [
+      382420
+    ],
+    "min_level": 55,
+    "faction_fixture": "H",
+    "guide": "Bring Bijou's Reconnaissance Report to Grandmaster Lexlort in Kargath."
+  },
+  "5001": {
+    "native_zone": 1583,
+    "native_title": "Bijou's Belongings",
+    "objective_ids": [
+      382556
+    ],
+    "min_level": 55,
+    "faction_fixture": "A",
+    "guide": "Find Bijou's Belongings and return them to Bijou in Blackrock Spire."
+  },
+  "5002": {
+    "native_zone": 1583,
+    "native_title": "Message to Maxwell",
+    "objective_ids": [
+      382735
+    ],
+    "min_level": 55,
+    "faction_fixture": "A",
+    "guide": "Take Bijou's Information to Marshal Maxwell in the Burning Steppes."
+  },
+  "5081": {
+    "native_zone": 1583,
+    "native_title": "Maxwell's Mission",
+    "objective_ids": [
+      382810,
+      382811,
+      382812
+    ],
+    "min_level": 55,
+    "faction_fixture": "A",
+    "guide": "Defeat War Master Voone, Highlord Omokk and Overlord Wyrmthalak. Report to Marshal Maxwell."
+  },
+  "5089": {
+    "native_zone": 1583,
+    "native_title": "General Drakkisath's Command",
+    "objective_ids": [
+      382414
+    ],
+    "min_level": 55,
+    "faction_fixture": "A",
+    "guide": "Take General Drakkisath's Command to Marshal Maxwell in the Burning Steppes."
+  },
+  "5102": {
+    "native_zone": 1583,
+    "native_title": "General Drakkisath's Demise",
+    "objective_ids": [
+      382991
+    ],
+    "min_level": 55,
+    "faction_fixture": "A",
+    "guide": "Defeat General Drakkisath inside Blackrock Spire, then return to Marshal Maxwell."
+  },
+  "5127": {
+    "native_zone": 1583,
+    "native_title": "The Demon Forge",
+    "objective_ids": [
+      382240,
+      382241
+    ],
+    "min_level": 55,
+    "faction_fixture": "A",
+    "guide": "Defeat Goraluk Anvilcrack and use the Blood Stained Pike on his corpse to capture his soul."
+  },
+  "5160": {
+    "native_zone": 1583,
+    "native_title": "The Matron Protectorate",
+    "objective_ids": [
+      382829
+    ],
+    "min_level": 57,
+    "faction_fixture": "A",
+    "guide": "Take Awbee's scale to Haleh in Winterspring."
+  },
+  "6502": {
+    "native_zone": 1583,
+    "native_title": "Drakefire Amulet",
+    "objective_ids": [
+      383849
+    ],
+    "min_level": 50,
+    "faction_fixture": "A",
+    "guide": "Recover the Blood of the Black Dragon Champion from General Drakkisath, in his throne room beyond the Halls of Ascension."
+  },
+  "6569": {
+    "native_zone": 1583,
+    "native_title": "Oculus Illusions",
+    "objective_ids": [
+      382488
+    ],
+    "min_level": 55,
+    "faction_fixture": "H",
+    "guide": "Collect 20 Black Dragonspawn Eyes in Blackrock Spire and return to Myranda the Hag."
+  },
+  "6602": {
+    "native_zone": 1583,
+    "native_title": "Blood of the Black Dragon Champion",
+    "objective_ids": [
+      382571
+    ],
+    "min_level": 55,
+    "faction_fixture": "H",
+    "guide": "Defeat General Drakkisath, collect his blood and take it to Rexxar."
+  },
+  "8966": {
+    "native_zone": 1583,
+    "native_title": "The Left Piece of Lord Valthalak's Amulet",
+    "objective_ids": [
+      384919,
+      384920,
+      384921
+    ],
+    "min_level": 58,
+    "faction_fixture": "A",
+    "guide": "Use the Brazier of Beckoning to summon and defeat Mor Grayhoof. Take the left amulet piece to Bodley in Blackrock Mountain."
+  },
+  "8989": {
+    "native_zone": 1583,
+    "native_title": "The Right Piece of Lord Valthalak's Amulet",
+    "objective_ids": [
+      384565,
+      384566,
+      384567
+    ],
+    "min_level": 58,
+    "faction_fixture": "A",
+    "guide": "Use the Brazier of Beckoning to summon and defeat Mor Grayhoof. Take the recombined amulet to Bodley in Blackrock Mountain."
+  },
+  "8995": {
+    "native_zone": 1583,
+    "native_title": "Mea Culpa, Lord Valthalak",
+    "objective_ids": [
+      384797,
+      384798
+    ],
+    "min_level": 58,
+    "faction_fixture": "A",
+    "guide": "Summon Lord Valthalak with the Brazier of Beckoning in The Beast's chamber. Defeat him, use his amulet on his body and return it to his spirit."
+  },
+  "7028": {
+    "native_zone": 2100,
+    "native_title": "Twisted Evils",
+    "objective_ids": [
+      383740
+    ],
+    "min_level": 41,
+    "faction_fixture": "A",
+    "guide": "Collect 25 Theradric Crystal Carvings in Maraudon and bring them to Willow in Desolace."
+  },
+  "7029": {
+    "native_zone": 2100,
+    "native_title": "Vyletongue Corruption",
+    "objective_ids": [
+      383835,
+      383836
+    ],
+    "min_level": 41,
+    "faction_fixture": "H",
+    "guide": "Fill the vial at the orange crystal pool. Use it on the Vylestem Vines and defeat the Noxxious Scions to heal 8 plants, then report to Vark Battlescar."
+  },
+  "7041": {
+    "native_zone": 2100,
+    "native_title": "Vyletongue Corruption",
+    "objective_ids": [
+      383899,
+      383900
+    ],
+    "min_level": 41,
+    "faction_fixture": "A",
+    "guide": "Fill the vial at the orange crystal pool. Use it on the Vylestem Vines and defeat the Noxxious Scions to heal 8 plants, then report to Talendria."
+  },
+  "7044": {
+    "native_zone": 2100,
+    "native_title": "Legends of Maraudon",
+    "objective_ids": [
+      383743,
+      383744
+    ],
+    "min_level": 41,
+    "faction_fixture": "A",
+    "guide": "Recover the Celebrian Rod and Celebrian Diamond and find a way to speak with Celebras."
+  },
+  "7064": {
+    "native_zone": 2100,
+    "native_title": "Corruption of Earth and Seed",
+    "objective_ids": [
+      383875
+    ],
+    "min_level": 45,
+    "faction_fixture": "H",
+    "guide": "Defeat Princess Theradras and report to Selendra near Shadowprey Village."
+  },
+  "7065": {
+    "native_zone": 2100,
+    "native_title": "Corruption of Earth and Seed",
+    "objective_ids": [
+      383876
+    ],
+    "min_level": 45,
+    "faction_fixture": "A",
+    "guide": "Defeat Princess Theradras and report to Keeper Marandis at Nijel's Point."
+  },
+  "7066": {
+    "native_zone": 2100,
+    "native_title": "Seed of Life",
+    "objective_ids": [
+      383932
+    ],
+    "min_level": 39,
+    "faction_fixture": "A",
+    "guide": "Take the Seed of Life to Remulos in Moonglade."
+  },
+  "7067": {
+    "native_zone": 2100,
+    "native_title": "The Pariah's Instructions",
+    "objective_ids": [
+      383776
+    ],
+    "min_level": 39,
+    "faction_fixture": "A",
+    "guide": "Read the Pariah's Instructions, recover the Amulet of Union in Maraudon and return to the Centaur Pariah in southern Desolace."
+  },
+  "7068": {
+    "native_zone": 2100,
+    "native_title": "Shadowshard Fragments",
+    "objective_ids": [
+      384055
+    ],
+    "min_level": 39,
+    "faction_fixture": "H",
+    "guide": "Gather 10 Shadowshard Fragments in Maraudon and return them to Uthel'nay in Orgrimmar."
+  },
+  "7070": {
+    "native_zone": 2100,
+    "native_title": "Shadowshard Fragments",
+    "objective_ids": [
+      384275
+    ],
+    "min_level": 39,
+    "faction_fixture": "A",
+    "guide": "Gather 10 Shadowshard Fragments in Maraudon and bring them to Archmage Tervosh in Theramore."
+  },
+  "93404": {
+    "native_zone": 2100,
+    "native_title": "Rot and Regret",
+    "objective_ids": [
+      466492,
+      466929
+    ],
+    "min_level": 35,
+    "faction_fixture": "A",
+    "guide": "Bring a Vial of Earth Song Water from Maraudon to Woodwyrd at the Forlorn Gardens."
+  },
+  "96776": {
+    "native_zone": 2100,
+    "native_title": "An'she's Radiance",
+    "objective_ids": [
+      475473
+    ],
+    "min_level": 43,
+    "faction_fixture": "H",
+    "guide": "Past Earth Song Falls in Maraudon, look for An'she's Radiance high in the white-crystal chamber guarded by giants."
+  }
+}
