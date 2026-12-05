@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1004
+
+Restores five verified Riverglades routes for Freshwater Fiends, A Fur Trade and King of the Wild Plains on both maps. Other quest and manual pin routing is unchanged.
+
 # Nexus Quest Tools 1.5.1003
 
 Adds nine Riverglades walkthroughs to the Level Guide. Native progress and hand-in status stay in control, and existing map pins are left alone.
