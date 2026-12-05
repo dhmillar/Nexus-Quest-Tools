@@ -1228,6 +1228,7 @@ local function fastMinimap()
     local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine}
     local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
     local segment,pct,best=visualSegment,visualFraction
+    local initialFraction,initialDistance
     -- Only follow consecutive, readable edges. Fast motion can pass more
     -- than four very short edges in a tick. Expand the local window only
     -- while the old window ends behind the player and the next verified
@@ -1248,12 +1249,19 @@ local function fastMinimap()
             local u=math.max(floor,math.min(1,-(ax*dx+ay*dy)/len))
             local ex,ey=ax+u*dx,ay+u*dy
             local dist=ex*ex+ey*ey
+            if i==visualSegment then initialFraction,initialDistance=u,dist end
             local distance=math.sqrt(len)
             if i>last and (arc+u*distance>movement+.75 or dist>=best-.000001) then break end
             if not best or dist<best-(i>last and .000001 or .001) then segment,pct,best=i,u,dist end
             arc=arc+(1-floor)*distance
             lastDX,lastDY,lastScanned=dx,dy,i
         end
+    end
+    -- Match the full refresh near-tie rule: a slightly closer parallel
+    -- edge does not prove the player already rounded a tight switchback.
+    if best and segment>visualSegment+1 and initialDistance and initialDistance<=9
+        and math.sqrt(initialDistance)-math.sqrt(best)<=1 then
+        segment,pct,best=visualSegment,initialFraction,initialDistance
     end
     if not best or best>offPathYards^2+.000001 then return false end
     local count=paintMinimap(d,scale,xLimit,yLimit,segment,pct,mask)

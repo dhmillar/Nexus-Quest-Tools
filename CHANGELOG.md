@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.991
+
+The minimap route no longer jumps to the return leg of a tight switchback when a small position shift makes that leg look closer. The line keeps the actual turn ahead of you.
+
 # Nexus Quest Tools 1.5.990
 
 Restores 28 previously unrouted Feralas map-pin cases for Alliance and Horde. Both maps use the new verified dry walking segments. No other outcomes changed in the 312-case replay.
