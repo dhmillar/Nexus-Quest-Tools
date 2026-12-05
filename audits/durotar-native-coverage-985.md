@@ -1,0 +1,3 @@
+# Verified Durotar map-pin approaches
+
+The native 71139 audit sampled 72 approaches drawn from 10 quests; 42 paths passed reciprocal dry terrain checks. 27 had ambiguous or missing endcaps and three exhausted their verified search. It recovered 46 previously blank map-pin outcomes across 25 directed test pairs, restoring 24 Alliance and 22 Horde paths on both renderers. The other 122 outcomes (including all quest modes) are unchanged. One Alliance route still produced offmesh and was left untouched; no fallback was added. Only Durotar chart 1411 and its goal-index entries changed. Some cases share endpoints, and measured coverage is not complete-zone coverage.

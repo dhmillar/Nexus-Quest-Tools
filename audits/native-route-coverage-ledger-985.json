@@ -1,0 +1,553 @@
+{
+  "build": "1.60.1.71139",
+  "sourceQuestCount": 223,
+  "sources": [
+    {
+      "cohort": "durotar-native-coverage-985-scout",
+      "map": 1411,
+      "replayVersion": "1.5.985",
+      "file": "final-packed.tsv",
+      "sha256": "50cc662cbf9b6c908ba8aa071225746d73b28e6bfeff061a3d8e8a249c2556cb",
+      "sampled": 72,
+      "verified": 42,
+      "held": 30
+    },
+    {
+      "cohort": "elwynn-native-coverage-984-scout",
+      "map": 1429,
+      "replayVersion": "1.5.984",
+      "file": "candidate-packed.tsv",
+      "sha256": "56c458f6ba79a17cff826dc5045dd6dcd636e7967b391a6646fdfaf39485fb38",
+      "sampled": 72,
+      "verified": 51,
+      "held": 21
+    },
+    {
+      "cohort": "stranglethorn-native-coverage-984-scout",
+      "map": 1434,
+      "replayVersion": "1.5.983",
+      "file": "final-combined.tsv",
+      "sha256": "3dc0b540e8fc7d911f713fbcf0608ad124eed7f9f3c0ece031ac1bde5b368519",
+      "sampled": 72,
+      "verified": 51,
+      "held": 21
+    },
+    {
+      "cohort": "desolace-horde-pins-982-scout",
+      "map": 2652,
+      "replayVersion": "1.5.982",
+      "file": "candidate-packed.tsv",
+      "sha256": "6d192c5266d9dee8558e7baa26eb0e78cdf3a586df403905d7743c1ff1a1a751",
+      "sampled": 518,
+      "verified": 288,
+      "held": 230
+    },
+    {
+      "cohort": "barrens-chen-empty-keg-and-vrang-974-scout",
+      "map": 1413,
+      "replayVersion": "1.5.974",
+      "file": "candidate-packed.tsv",
+      "sha256": "2a0eb5639c5d3d04d117c61989b9cf79971a92822ba16abdbef21715a0bd4ffd",
+      "sampled": 58,
+      "verified": 48,
+      "held": 10
+    },
+    {
+      "cohort": "barrens-raptor-and-prowler-974-scout",
+      "map": 1413,
+      "replayVersion": "1.5.973",
+      "file": "baseline.tsv",
+      "sha256": "7ca31c04102957cea446ca5a90cd68d6431bed101ed4692a627432359d994c55",
+      "sampled": 44,
+      "verified": 40,
+      "held": 4
+    },
+    {
+      "cohort": "tanaris-gahzridian-976-scout",
+      "map": 1446,
+      "replayVersion": "1.5.976",
+      "file": "candidate-exact-objective.tsv",
+      "sha256": "4da84a025e5dc3448b37ebe3586729730fc68cd886751d9c773d0a677e2310b2",
+      "sampled": 54,
+      "verified": 54,
+      "held": 0
+    },
+    {
+      "cohort": "hinterlands-revantusk-977-scout",
+      "map": 1425,
+      "replayVersion": "1.5.977",
+      "file": "candidate-packed.tsv",
+      "sha256": "4ec6f5b4fb4b53c0b055b26236a84877b9535ddbb957f4da7b5e502908e4918a",
+      "sampled": 72,
+      "verified": 31,
+      "held": 41
+    },
+    {
+      "cohort": "feralas-northspring-yeti-979-scout",
+      "map": 1444,
+      "replayVersion": "1.5.979",
+      "file": "candidate-packed.tsv",
+      "sha256": "630f1164c2dfd81023cbd5a4ec50689d89b1ce80a0e1cc67f028077cd179b55b",
+      "sampled": 51,
+      "verified": 16,
+      "held": 35
+    },
+    {
+      "cohort": "riverglades-carving-competition-guts-981-scout",
+      "map": 2548,
+      "replayVersion": "1.5.981",
+      "file": "candidate-packed.tsv",
+      "sha256": "80bbf844b6daf406e69824504bc3bfe2729ee1a00888fe9559a65c9905fef63e",
+      "sampled": 72,
+      "verified": 55,
+      "held": 17
+    }
+  ],
+  "maps": [
+    {
+      "map": 1411,
+      "observedObjectiveQuests": 10,
+      "distinctRecordedXY": 61,
+      "objectivePositionRecords": 62,
+      "sampledDirectedObjectivePairs": 72,
+      "independentlyVerifiedPairs": 42,
+      "rejectedByReason": {
+        "exhausted": 3,
+        "ambiguous-or-missing-endcap": 27
+      },
+      "pinReplays": {
+        "cases": 84,
+        "drawingAndExact": 83,
+        "other": 1
+      },
+      "questReplays": {
+        "cases": 84,
+        "drawingAndExact": 23,
+        "other": 61
+      }
+    },
+    {
+      "map": 1413,
+      "observedObjectiveQuests": 26,
+      "distinctRecordedXY": 135,
+      "objectivePositionRecords": 136,
+      "sampledDirectedObjectivePairs": 102,
+      "independentlyVerifiedPairs": 88,
+      "rejectedByReason": {
+        "exhausted": 10,
+        "ambiguous-or-missing-endcap": 4
+      },
+      "pinReplays": {
+        "cases": 176,
+        "drawingAndExact": 176,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 176,
+        "drawingAndExact": 170,
+        "other": 6
+      }
+    },
+    {
+      "map": 1414,
+      "observedObjectiveQuests": 3,
+      "distinctRecordedXY": 4,
+      "objectivePositionRecords": 4,
+      "sampledDirectedObjectivePairs": 0,
+      "independentlyVerifiedPairs": 0,
+      "rejectedByReason": {},
+      "pinReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      }
+    },
+    {
+      "map": 1415,
+      "observedObjectiveQuests": 3,
+      "distinctRecordedXY": 7,
+      "objectivePositionRecords": 7,
+      "sampledDirectedObjectivePairs": 0,
+      "independentlyVerifiedPairs": 0,
+      "rejectedByReason": {},
+      "pinReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      }
+    },
+    {
+      "map": 1419,
+      "observedObjectiveQuests": 1,
+      "distinctRecordedXY": 7,
+      "objectivePositionRecords": 7,
+      "sampledDirectedObjectivePairs": 0,
+      "independentlyVerifiedPairs": 0,
+      "rejectedByReason": {},
+      "pinReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      }
+    },
+    {
+      "map": 1425,
+      "observedObjectiveQuests": 24,
+      "distinctRecordedXY": 510,
+      "objectivePositionRecords": 534,
+      "sampledDirectedObjectivePairs": 72,
+      "independentlyVerifiedPairs": 31,
+      "rejectedByReason": {
+        "exhausted": 16,
+        "ambiguous-or-missing-endcap": 25
+      },
+      "pinReplays": {
+        "cases": 62,
+        "drawingAndExact": 62,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 62,
+        "drawingAndExact": 60,
+        "other": 2
+      }
+    },
+    {
+      "map": 1429,
+      "observedObjectiveQuests": 22,
+      "distinctRecordedXY": 115,
+      "objectivePositionRecords": 126,
+      "sampledDirectedObjectivePairs": 72,
+      "independentlyVerifiedPairs": 51,
+      "rejectedByReason": {
+        "ambiguous-or-missing-endcap": 18,
+        "exhausted": 3
+      },
+      "pinReplays": {
+        "cases": 100,
+        "drawingAndExact": 97,
+        "other": 3
+      },
+      "questReplays": {
+        "cases": 102,
+        "drawingAndExact": 22,
+        "other": 80
+      }
+    },
+    {
+      "map": 1434,
+      "observedObjectiveQuests": 22,
+      "distinctRecordedXY": 105,
+      "objectivePositionRecords": 110,
+      "sampledDirectedObjectivePairs": 72,
+      "independentlyVerifiedPairs": 51,
+      "rejectedByReason": {
+        "ambiguous-or-missing-endcap": 17,
+        "Error: endcap floor not unique": 2,
+        "exhausted": 2
+      },
+      "pinReplays": {
+        "cases": 100,
+        "drawingAndExact": 100,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 102,
+        "drawingAndExact": 48,
+        "other": 54
+      }
+    },
+    {
+      "map": 1436,
+      "observedObjectiveQuests": 8,
+      "distinctRecordedXY": 41,
+      "objectivePositionRecords": 42,
+      "sampledDirectedObjectivePairs": 0,
+      "independentlyVerifiedPairs": 0,
+      "rejectedByReason": {},
+      "pinReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      }
+    },
+    {
+      "map": 1437,
+      "observedObjectiveQuests": 4,
+      "distinctRecordedXY": 20,
+      "objectivePositionRecords": 20,
+      "sampledDirectedObjectivePairs": 0,
+      "independentlyVerifiedPairs": 0,
+      "rejectedByReason": {},
+      "pinReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      }
+    },
+    {
+      "map": 1439,
+      "observedObjectiveQuests": 9,
+      "distinctRecordedXY": 36,
+      "objectivePositionRecords": 36,
+      "sampledDirectedObjectivePairs": 0,
+      "independentlyVerifiedPairs": 0,
+      "rejectedByReason": {},
+      "pinReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      }
+    },
+    {
+      "map": 1443,
+      "observedObjectiveQuests": 3,
+      "distinctRecordedXY": 4,
+      "objectivePositionRecords": 4,
+      "sampledDirectedObjectivePairs": 0,
+      "independentlyVerifiedPairs": 0,
+      "rejectedByReason": {},
+      "pinReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      }
+    },
+    {
+      "map": 1444,
+      "observedObjectiveQuests": 7,
+      "distinctRecordedXY": 73,
+      "objectivePositionRecords": 82,
+      "sampledDirectedObjectivePairs": 51,
+      "independentlyVerifiedPairs": 16,
+      "rejectedByReason": {
+        "exhausted": 6,
+        "ambiguous-or-missing-endcap": 29
+      },
+      "pinReplays": {
+        "cases": 32,
+        "drawingAndExact": 32,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 32,
+        "drawingAndExact": 26,
+        "other": 6
+      }
+    },
+    {
+      "map": 1445,
+      "observedObjectiveQuests": 1,
+      "distinctRecordedXY": 1,
+      "objectivePositionRecords": 1,
+      "sampledDirectedObjectivePairs": 0,
+      "independentlyVerifiedPairs": 0,
+      "rejectedByReason": {},
+      "pinReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      }
+    },
+    {
+      "map": 1446,
+      "observedObjectiveQuests": 13,
+      "distinctRecordedXY": 107,
+      "objectivePositionRecords": 112,
+      "sampledDirectedObjectivePairs": 54,
+      "independentlyVerifiedPairs": 54,
+      "rejectedByReason": {},
+      "pinReplays": {
+        "cases": 108,
+        "drawingAndExact": 108,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 108,
+        "drawingAndExact": 108,
+        "other": 0
+      }
+    },
+    {
+      "map": 1449,
+      "observedObjectiveQuests": 6,
+      "distinctRecordedXY": 27,
+      "objectivePositionRecords": 29,
+      "sampledDirectedObjectivePairs": 0,
+      "independentlyVerifiedPairs": 0,
+      "rejectedByReason": {},
+      "pinReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      }
+    },
+    {
+      "map": 1450,
+      "observedObjectiveQuests": 2,
+      "distinctRecordedXY": 4,
+      "objectivePositionRecords": 4,
+      "sampledDirectedObjectivePairs": 0,
+      "independentlyVerifiedPairs": 0,
+      "rejectedByReason": {},
+      "pinReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      }
+    },
+    {
+      "map": 1453,
+      "observedObjectiveQuests": 11,
+      "distinctRecordedXY": 8,
+      "objectivePositionRecords": 11,
+      "sampledDirectedObjectivePairs": 0,
+      "independentlyVerifiedPairs": 0,
+      "rejectedByReason": {},
+      "pinReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      }
+    },
+    {
+      "map": 1454,
+      "observedObjectiveQuests": 2,
+      "distinctRecordedXY": 11,
+      "objectivePositionRecords": 11,
+      "sampledDirectedObjectivePairs": 0,
+      "independentlyVerifiedPairs": 0,
+      "rejectedByReason": {},
+      "pinReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      }
+    },
+    {
+      "map": 1457,
+      "observedObjectiveQuests": 1,
+      "distinctRecordedXY": 4,
+      "objectivePositionRecords": 4,
+      "sampledDirectedObjectivePairs": 0,
+      "independentlyVerifiedPairs": 0,
+      "rejectedByReason": {},
+      "pinReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 0,
+        "drawingAndExact": 0,
+        "other": 0
+      }
+    },
+    {
+      "map": 2548,
+      "observedObjectiveQuests": 49,
+      "distinctRecordedXY": 339,
+      "objectivePositionRecords": 345,
+      "sampledDirectedObjectivePairs": 72,
+      "independentlyVerifiedPairs": 55,
+      "rejectedByReason": {
+        "ambiguous-or-missing-endcap": 15,
+        "exhausted": 2
+      },
+      "pinReplays": {
+        "cases": 110,
+        "drawingAndExact": 110,
+        "other": 0
+      },
+      "questReplays": {
+        "cases": 110,
+        "drawingAndExact": 98,
+        "other": 12
+      }
+    },
+    {
+      "map": 2652,
+      "observedObjectiveQuests": 7,
+      "distinctRecordedXY": 35,
+      "objectivePositionRecords": 35,
+      "sampledDirectedObjectivePairs": 518,
+      "independentlyVerifiedPairs": 288,
+      "rejectedByReason": {
+        "exhausted": 154,
+        "ambiguous-or-missing-endcap": 40,
+        "Error: endcap floor not unique": 18,
+        "Error: bounds": 18
+      },
+      "pinReplays": {
+        "cases": 576,
+        "drawingAndExact": 519,
+        "other": 57
+      },
+      "questReplays": {
+        "cases": 576,
+        "drawingAndExact": 356,
+        "other": 220
+      }
+    }
+  ]
+}

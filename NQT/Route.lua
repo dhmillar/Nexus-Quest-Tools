@@ -328,12 +328,25 @@ local function offset(d, i)
     if x then return relative(d, x, y) end
 end
 
+-- GetMinimapShape describes square and rounded quadrants for these
+-- standard addon masks. Unknown art keeps the conservative round clip.
+local masks={
+    ["CORNER-TOPLEFT"]="BR",["CORNER-TOPRIGHT"]="BL",
+    ["CORNER-BOTTOMLEFT"]="TR",["CORNER-BOTTOMRIGHT"]="TL",
+    ["TRICORNER-TOPLEFT"]="!BR",["TRICORNER-TOPRIGHT"]="!BL",
+    ["TRICORNER-BOTTOMLEFT"]="!TR",["TRICORNER-BOTTOMRIGHT"]="!TL",
+    ["SIDE-LEFT"]="R",["SIDE-RIGHT"]="L",["SIDE-TOP"]="B",["SIDE-BOTTOM"]="T",
+}
+
 local function minimapBounds(w,h,yards)
     if not finite(w) or not finite(h) or math.min(w,h)<42 or not finite(yards) or yards<=0 then return end
     local radius=math.min(w,h)*.5
     local scale=radius/yards
     local shape=call(GetMinimapShape)
-    if ordinary(shape) and shape=="SQUARE" then return scale,(w*.5-1)/scale,(h*.5-1)/scale end
+    local mask=ordinary(shape) and type(shape)=="string" and masks[shape]
+    if mask or ordinary(shape) and shape=="SQUARE" then
+        return scale,(w*.5-1)/scale,(h*.5-1)/scale,mask or nil
+    end
     return scale,(radius-1)/scale
 end
 
@@ -361,6 +374,45 @@ local function clip(ax, ay, bx, by, yardRadius, yLimit)
     local low, high = math.max(0, (-bb-root)/(2*aa)), math.min(1, (-bb+root)/(2*aa))
     if low >= high then return end
     return ax+dx*low, ay+dy*low, ax+dx*high, ay+dy*high
+end
+
+-- A single straight edge can cross two quadrant boundaries. Clip each
+-- portion with its own mask, joining only continuous visible intervals.
+local function clipMini(ax,ay,bx,by,xLimit,yLimit,mask)
+    if not mask then return clip(ax,ay,bx,by,xLimit,yLimit) end
+    local dx,dy=bx-ax,by-ay
+    local xCut=dx~=0 and -ax/dx or 1
+    local yCut=dy~=0 and -ay/dy or 1
+    if xCut<=0 or xCut>=1 then xCut=1 end
+    if yCut<=0 or yCut>=1 then yCut=1 end
+    if xCut>yCut then xCut,yCut=yCut,xCut end
+    local low=0
+    local firstX,firstY,lastX,lastY
+    local inverted=mask:sub(1,1)=="!"
+    for i=1,3 do
+        local high=i==1 and xCut or i==2 and yCut or 1
+        if high>low then
+            local middle=(low+high)*.5
+            local vertical=ay+dy*middle>=0 and "T" or "B"
+            local horizontal=ax+dx*middle>=0 and "R" or "L"
+            local match=mask:find(vertical..horizontal,1,true)
+                or #mask==1 and (mask==vertical or mask==horizontal)
+            local rounded=(not not match)~=inverted
+            local lx,ly,hx,hy=ax+dx*low,ay+dy*low,ax+dx*high,ay+dy*high
+            local x1,y1,x2,y2
+            if rounded then x1,y1,x2,y2=clip(lx,ly,hx,hy,math.min(xLimit,yLimit))
+            else x1,y1,x2,y2=clip(lx,ly,hx,hy,xLimit,yLimit) end
+            if x1 then
+                if lastX and (math.abs(x1-lastX)>1e-6 or math.abs(y1-lastY)>1e-6) then break end
+                if not firstX then firstX,firstY=x1,y1 end
+                lastX,lastY=x2,y2
+                if math.abs(x2-hx)>1e-6 or math.abs(y2-hy)>1e-6 then break end
+            elseif firstX then break end
+            low=high
+        end
+        if high==1 then break end
+    end
+    return firstX,firstY,lastX,lastY
 end
 
 local function insideObjectiveArea(d, x, y, distance)
@@ -456,7 +508,7 @@ local function detailedProgress(d,candidate,fraction,best,count,remain)
     elseif not remain and count-candidate<=32 then remain=total end
     return {remain=remain,turn=turn,toTurn=toTurn}
 end
-local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction)
+local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
     local count,limitSquared=#d.path.waypoints,offPathYards^2+.000001
     local used = 0
     local ax,ay=offset(d,candidate)
@@ -470,7 +522,7 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction)
                 -- This short return-to-route lead is visual guidance only:
                 -- it does not replace verified terrain or change the ETA.
                 if ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
-                    local a,b,c,e=clip(0,0,ax,ay,xLimit,yLimit)
+                    local a,b,c,e=clipMini(0,0,ax,ay,xLimit,yLimit,mask)
                     local x0,y0=projectedPoint(d,i)
                     local tx,ty=projectedPoint(d,i+1)
                     local join=x0 and tx and {map=d.origin.map,x=x0+(tx-x0)*fraction,y=y0+(ty-y0)*fraction}
@@ -486,7 +538,7 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction)
                     end
                 end
             end
-            local x1,y1,x2,y2=clip(ax,ay,bx,by,xLimit,yLimit)
+            local x1,y1,x2,y2=clipMini(ax,ay,bx,by,xLimit,yLimit,mask)
             if x1 then
                 used=used+1
                 place(lineFor(used),x1*scale,y1*scale,x2*scale,y2*scale)
@@ -502,7 +554,7 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction)
     return used > 0 and used or nil
 end
 
-local function walk(d, scale, xLimit, yLimit)
+local function walk(d, scale, xLimit, yLimit, mask)
     if d.path ~= currentPath then
         currentPath,cursor,currentProjectionMap=d.path,1,nil
         trimSegment,trimFraction=nil,nil
@@ -626,7 +678,7 @@ local function walk(d, scale, xLimit, yLimit)
         end
     end
     d.minimapSegment,d.minimapFraction=candidate,fraction
-    return paintMinimap(d,scale,xLimit,yLimit,candidate,fraction)
+    return paintMinimap(d,scale,xLimit,yLimit,candidate,fraction,mask)
 end
 
 local function pointOK(map,x,y)
@@ -855,8 +907,8 @@ end
 local function minimapProjectionMatches(p)
     if not (p and p.minimapAt and Minimap) then return false end
     local w,h=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
-    local scale,xLimit,yLimit=minimapBounds(w,h,viewYards())
-    return scale~=nil and scale==p.minimapScale and xLimit==p.xLimit and yLimit==p.yLimit
+    local scale,xLimit,yLimit,mask=minimapBounds(w,h,viewYards())
+    return scale~=nil and scale==p.minimapScale and xLimit==p.xLimit and yLimit==p.yLimit and mask==p.minimapMask
 end
 
 local function heldMinimapProjectionMatches(p)
@@ -976,8 +1028,8 @@ local function draw()
     taskArrivalAt=nil
     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
     local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
-    local minimapScale,xLimit,yLimit
-    if d.minimapProjection then minimapScale,xLimit,yLimit=minimapBounds(width,height,viewYards()) end
+    local minimapScale,xLimit,yLimit,minimapMask
+    if d.minimapProjection then minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards()) end
     -- No verified route means no geometry.
     if not d.path then
         -- A single display POI can be absent even when the walking planner
@@ -991,7 +1043,7 @@ local function draw()
         painted=nil
         hide(); return
     end
-    local count,routeWait=walk(d,minimapScale,xLimit,yLimit)
+    local count,routeWait=walk(d,minimapScale,xLimit,yLimit,minimapMask)
     if routeWait=="projection" then
         painted=nil
         routeStatus=steadyStatus(routeWait,d.origin.map)
@@ -1017,10 +1069,10 @@ local function draw()
         and heldMinimapProjectionMatches(painted) then
         pixelRotation,pixelCosine,pixelSine=painted.minimapRotating,painted.minimapCosine,painted.minimapSine
         minimapAt=painted.minimapAt
-        minimapScale,xLimit,yLimit=painted.minimapScale,painted.xLimit,painted.yLimit
+        minimapScale,xLimit,yLimit,minimapMask=painted.minimapScale,painted.xLimit,painted.yLimit,painted.minimapMask
     end
     painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt,
-        minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapData=count and d or nil,
+        minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapMask=minimapMask,minimapData=count and d or nil,
         minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
     if not count then
@@ -1171,7 +1223,7 @@ local function fastMinimap()
     local px,py=(x-prev.x)*cached.w,(y-prev.y)*cached.h
     if px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
-    local scale,xLimit,yLimit=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
+    local scale,xLimit,yLimit,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
     if not scale then return false end
     local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine}
     local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
@@ -1204,12 +1256,12 @@ local function fastMinimap()
         end
     end
     if not best or best>offPathYards^2+.000001 then return false end
-    local count=paintMinimap(d,scale,xLimit,yLimit,segment,pct)
+    local count=paintMinimap(d,scale,xLimit,yLimit,segment,pct,mask)
     if not count then return false end
     if not p.minimapRecovering then trimSegment,trimFraction=segment,pct end
     p.minimapSegment,p.minimapFraction=segment,pct
     clearLines(count+1)
-    p.minimapAt,p.minimapScale,p.xLimit,p.yLimit=now,scale,xLimit,yLimit
+    p.minimapAt,p.minimapScale,p.xLimit,p.yLimit,p.minimapMask=now,scale,xLimit,yLimit,mask
     p.minimapOrigin,p.minimapCosine,p.minimapSine,p.minimapRotating=d.origin,cosine,sine,rotating
     return true
 end

@@ -1,0 +1,3 @@
+# Minimap mask-aware route clipping
+
+Default round and square clipping remains unchanged. For known side, corner and three-corner masks reported through GetMinimapShape, clipped verified edges use the actual round or square boundary of each quadrant. A continuous edge crossing quadrants stays joined; rendering never joins separate visible intervals with a fabricated path. Zoom, turning or a new known mask can redraw without changing the route planner. A short position gap can retain the world map independently, but stale pixels from a different known mask are hidden. Unknown artwork retains conservative round clipping. The stock regression suites and direct A/B versions confirm these cases in the harness, not in live gameplay.

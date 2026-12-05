@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.985
+
+- Restored 46 previously blank Durotar map-pin cases across both factions and both maps. Existing quest routes remain unchanged.
+- Verified routes now reach the correct rim on supported partially rounded minimaps. A mask change during a brief position gap no longer leaves old minimap pixels on screen; the world route remains independent.
+
 # Nexus Quest Tools 1.5.984
 
 - Restored seven exact Elwynn Forest map-pin routes for both factions on the minimap and world map. Existing hostile-settlement blocks stay in effect.
