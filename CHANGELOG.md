@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.1000
+
+- Restored 10 previously missing Barrens pin cases across five independently checked walking approaches for both factions.
+- All 458 other replay results stayed unchanged, including 234 active-quest results. No changes to ordinary quest tracking.
+
 # Nexus Quest Tools 1.5.999
 
 - Added 13 Level Guide walkthroughs for held quests in the Barrens and Tanaris, including the Dreadmist Peak approach, Wizzlecrank's ignition key, Ratchet's pirate camp, Dunemaul Dues, and Clamlette Surprise.
