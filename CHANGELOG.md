@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.998
+
+- Restored 20 active-quest route cases on both maps for Gahz'ridian, The Dunemaul Compound, and Southsea Shakedown.
+- The route applies only to the matching unfinished objective. Pin routes and 372 other replay outcomes were unchanged.
+
 # Nexus Quest Tools 1.5.997
 
 - Restored 26 previously missing Tanaris pin cases across 13 verified directed walking approaches. Each new route was checked on both the world map and minimap, for both factions.

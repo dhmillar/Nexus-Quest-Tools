@@ -1,0 +1,3 @@
+# Tanaris active-objective routes (WoW Forever 71139)
+
+The ten directed approaches tested for both factions require exact quest and objective IDs: Gahz'ridian (3161/382197), The Dunemaul Compound (5863/383580), and Southsea Shakedown (8366/383490). A separate three-quest comparison confirms that the new segments do not activate for a wrong objective, completed objective, absent quest, or unsupported build. All 196 pin outcomes and 176 other quest outcomes are unchanged. Three dry pin approaches were intentionally not added to quest routing because the current native goal did not match. Reproduced in the deterministic client API harness; live gameplay not claimed.
