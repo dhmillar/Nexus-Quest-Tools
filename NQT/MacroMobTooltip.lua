@@ -123,7 +123,7 @@ end
 do
     local active, frame, hooked
     local byNPC, plates, units = {}, setmetatable({}, {__mode="k"}), {}
-    local watched = { [2581]=true, [2583]=true, [2585]=true, [2601]=true, [2603]=true }
+    local watched = { [2581]=2581, [2582]=2581, [2583]=2583, [2584]=2583, [2585]=2585, [2586]=2585, [2601]=2601, [2602]=2601, [2603]=2603, [2604]=2603 }
     local function npc(unit)
         if not unit or read(UnitIsPlayer,unit)==true or read(UnitCanAttack,"player",unit)~=true then return end
         local guid=plain(read(UnitGUID,unit))
@@ -148,7 +148,7 @@ do
             if type(q)=="table" and readable(q.questID) and watched[q.questID] and readable(q.isHeader) and q.isHeader~=true
                 and readable(q.isComplete) and q.isComplete~=true and q.isComplete~=1
                 and read(C_QuestLog.IsComplete,q.questID)~=true and read(C_QuestLog.ReadyForTurnIn,q.questID)~=true then
-                local sources=exact and exact[q.questID]
+                local sources=exact and exact[watched[q.questID]]
                 local list=sources and read(C_QuestLog.GetQuestObjectives,q.questID)
                 if type(list)=="table" then
                     for j,o in ipairs(list) do
@@ -235,6 +235,7 @@ do
             end
             return
         end
+        if active then return end
         if not frame then
             if type(CreateFrame)~="function" then return end
             frame=CreateFrame("Frame")
@@ -258,4 +259,5 @@ do
         index();refreshPlates()
     end
 end
+
 

@@ -1,3 +1,9 @@
+# Nexus Quest Tools 1.5.1022
+
+- Restore 53 exact standard map-pin approaches across Durotar, Elwynn Forest, Westfall, the Barrens, Feralas and Stranglethorn Vale, with independently checked floor and faction guards on both map views.
+- Apply the orange Blasted Lands mob marker and item-progress tooltip to all five repeat turn-in quests as well as the original assays.
+- Refresh the mob index when quest or zone data changes rather than on every quest-panel redraw.
+
 # Nexus Quest Tools 1.5.1021
 
 - Restore 53 previously missing map-pin return cases in Durotar, Elwynn Forest, Stranglethorn Vale, Feralas, the Barrens and Westfall. Verified exact endpoints on both maps and for applicable factions; quest route outcomes in the replay are unchanged.
