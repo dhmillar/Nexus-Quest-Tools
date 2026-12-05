@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.967
+
+- Repair three Riverglades Alliance approaches for Gnoll Infestation and Saving Sunnyglade. Verified on the minimap and world map for both quest navigation and manual pins.
+- Make 262 Level Guide descriptions readable: show exact counts where verified, drop unresolved placeholders, and preserve live progress as the source of truth.
+
 # Nexus Quest Tools 1.5.966
 
 - Restore 15 map-pin and 10 quest-navigation cases in Durotar, including Finding the Antidote, Securing the Lines, Encroachment, and Stormy Potential.
