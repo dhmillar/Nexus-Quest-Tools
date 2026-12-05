@@ -1675,6 +1675,9 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
             p=p or choose(liveStart) or area and categories[area] or choose(known[q]) or h and zones[h.destination]
                 or recordedStartZone(q,h~=nil)
+            -- Held Cuergo treasure can be localized by its exact native objective.
+            -- With no confirmed waypoint, this is a zone label only, never a route or offer.
+            if not p and h and q==2882 and area==0 then p,outdoors=zones[1446],true end
             if p and (outdoors or p.kind=="dungeon" or tag~=81 and liveTag~=81) and (positive(qLevel) or h or liveStart) then
                 if not p.rangeKnown and positive(qLevel) then
                     p.lo=min(p.lo or qLevel,qLevel);p.hi=max(p.hi or qLevel,qLevel)
@@ -4033,6 +4036,7 @@ local exactColdGoals={
     [97253]="Recover 5 Handfuls of Complicated Parts from the upper pirate camp south of Ratchet. Take them to Wrenix the Wretched in Ratchet.", -- native Forever 71139 quest 97253
     [6610]="Bring 12 Giant Eggs from large birds such as Tanaris rocs, 10 Zesty Clam Meat from clams, and 20 Alterac Swiss from a cheese vendor to Dirge Quikcleave.", -- native Forever 71139 quest 6610
     [97530]="Recover the shiny bangle near the Dunemaul ogre compound, then bring it to Security Chief Bilgewhizzle at Steamwheedle Port.", -- native Forever 71139 quest 97530
+    [2882]="Search the southern coast for the mast, flag and bones on the treasure map. Dig there and be ready to fight for the key.", -- native Forever 71139 quest 2882
     [92109]="Bring 5 Empty Vials, 5 Silverleaf, and 5 Peacebloom to the young alchemist in the Moonbrook barn.", -- native Forever 71139 quest 92109
     [92110]="Gather 3 Murloc Eyes for the young alchemist in the Moonbrook barn.", -- native Forever 71139 quest 92110
     [92742]="Use the Well Water Sample Kit at both the Jansen Stead and Molsen Farm wells. Bring back both samples.", -- native Forever 71139 quest 92742

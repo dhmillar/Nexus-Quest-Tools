@@ -1,0 +1,213 @@
+[
+  {
+    "case": 12,
+    "factions": [
+      "AlliancePin",
+      "HordePin"
+    ],
+    "q": 22,
+    "oid": 380107,
+    "obj": 723,
+    "total": 8,
+    "slot": 1,
+    "type": "item",
+    "a": [
+      -11096.3,
+      1170
+    ],
+    "b": [
+      -10778.9,
+      1045.1
+    ],
+    "j": 1,
+    "yards": 341.09055982246093
+  },
+  {
+    "case": 40,
+    "factions": [
+      "AlliancePin",
+      "HordePin",
+      "AllianceQuest"
+    ],
+    "q": 14,
+    "oid": 379980,
+    "obj": 449,
+    "total": 5,
+    "slot": 3,
+    "type": "monster",
+    "a": [
+      -11096.3,
+      1170
+    ],
+    "b": [
+      -11225.6,
+      1213.6
+    ],
+    "j": 3,
+    "yards": 136.45310549782397
+  },
+  {
+    "case": 48,
+    "factions": [
+      "AlliancePin",
+      "HordePin",
+      "AllianceQuest"
+    ],
+    "q": 14,
+    "oid": 379978,
+    "obj": 122,
+    "total": 15,
+    "slot": 1,
+    "type": "monster",
+    "a": [
+      -11096.3,
+      1170
+    ],
+    "b": [
+      -11243.2,
+      1151.2
+    ],
+    "j": 3,
+    "yards": 148.098109373484
+  },
+  {
+    "case": 60,
+    "factions": [
+      "AlliancePin",
+      "HordePin",
+      "AllianceQuest"
+    ],
+    "q": 14,
+    "oid": 379980,
+    "obj": 449,
+    "total": 5,
+    "slot": 3,
+    "type": "monster",
+    "a": [
+      -11223.7,
+      1387.3
+    ],
+    "b": [
+      -11202.2,
+      1202.4
+    ],
+    "j": 4,
+    "yards": 186.14580306845477
+  },
+  {
+    "case": 73,
+    "factions": [
+      "AlliancePin",
+      "HordePin",
+      "AllianceQuest"
+    ],
+    "q": 14,
+    "oid": 379980,
+    "obj": 449,
+    "total": 5,
+    "slot": 3,
+    "type": "monster",
+    "a": [
+      -11223.7,
+      1387.3
+    ],
+    "b": [
+      -11156.1,
+      1235.7
+    ],
+    "j": 5,
+    "yards": 165.9889152925581
+  },
+  {
+    "case": 79,
+    "factions": [
+      "AlliancePin",
+      "HordePin",
+      "AllianceQuest"
+    ],
+    "q": 14,
+    "oid": 379978,
+    "obj": 122,
+    "total": 15,
+    "slot": 1,
+    "type": "monster",
+    "a": [
+      -11096.3,
+      1170
+    ],
+    "b": [
+      -11233.6,
+      1163
+    ],
+    "j": 6,
+    "yards": 137.47832556443325
+  },
+  {
+    "case": 88,
+    "factions": [
+      "AlliancePin",
+      "HordePin",
+      "AllianceQuest"
+    ],
+    "q": 14,
+    "oid": 379978,
+    "obj": 122,
+    "total": 15,
+    "slot": 1,
+    "type": "monster",
+    "a": [
+      -11096.3,
+      1170
+    ],
+    "b": [
+      -11225.6,
+      1213.6
+    ],
+    "j": 8,
+    "yards": 136.45310549782397
+  },
+  {
+    "case": 96,
+    "factions": [
+      "HordePin"
+    ],
+    "q": 14,
+    "oid": 379978,
+    "obj": 122,
+    "total": 15,
+    "slot": 1,
+    "type": "monster",
+    "a": [
+      -11223.7,
+      1387.3
+    ],
+    "b": [
+      -11221,
+      1200.2
+    ],
+    "j": 10,
+    "yards": 187.11948054652132
+  },
+  {
+    "case": 98,
+    "factions": [
+      "HordePin"
+    ],
+    "q": 14,
+    "oid": 379978,
+    "obj": 122,
+    "total": 15,
+    "slot": 1,
+    "type": "monster",
+    "a": [
+      -11223.7,
+      1387.3
+    ],
+    "b": [
+      -11145,
+      1190.7
+    ],
+    "j": 11,
+    "yards": 211.7669709846181
+  }
+]

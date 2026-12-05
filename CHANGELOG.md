@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.1001
+
+- Restored 16 Westfall pin cases and six Alliance walking routes for The People's Militia objectives. Both maps passed the route checks.
+- Cuergo's Gold now appears under Tanaris when it is already in your quest log, with directions from the treasure map. The Guide does not add a guessed pin or show a new pickup.
+
 # Nexus Quest Tools 1.5.1000
 
 - Restored 10 previously missing Barrens pin cases across five independently checked walking approaches for both factions.
