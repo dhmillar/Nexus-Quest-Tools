@@ -1,0 +1,3 @@
+# Feralas Northspring manual-pin coverage
+
+Forever 71139, chart 1444. Sampled 51 directed pairs from native Northspring (#3063) and Rage Scar (#7734) observations. Independently verified 16 routes, left 29 ambiguous/missing ends and six exhausted searches unclaimed. Of 64 complete package replay outcomes, exactly six previously blank Alliance pins now route to the original exact targets on both map renderers. All 58 other outcomes were identical including Horde and active quest modes. Segment checks verify these routes avoid opposing settlements. No Horde-only quest was made available to Alliance and no ambiguous interior route was added. This is local coverage, not a claim of whole-zone or cave coverage.

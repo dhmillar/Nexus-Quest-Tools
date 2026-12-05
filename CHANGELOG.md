@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.979
+
+- Added six previously missing Alliance map-pin routes around Northspring in Feralas. Existing Horde routes and quest availability are unchanged.
+
 # Nexus Quest Tools 1.5.978
 
 - Fixed a minimap line that could point sideways after the map rotated during a brief position or heading gap. The world-map route stays visible, and the minimap redraws when fresh position and heading are available.
