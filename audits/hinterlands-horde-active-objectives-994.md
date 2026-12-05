@@ -1,0 +1,3 @@
+# Hinterlands exact Horde objectives
+
+Seven 71139 dry paths which previously supported only manual pins now support exact Horde quest objectives for Stalking the Stalkers, Testing the Vessel, Hunt the Savages and Cannibalistic Cousins. Positive cases use confirmed Horde giver scope and the exact native active objective credit. Four other signed dry candidates did not produce the asserted live objective route; they remain pin-only. Existing map pins and all other outcomes remained unchanged (197 of 204). The test exercises actual world and minimap renderers. The representative added edge retires when the objective ID is wrong, objective is finished, quest is absent, or client build differs. This is scoped evidence, not global coverage.

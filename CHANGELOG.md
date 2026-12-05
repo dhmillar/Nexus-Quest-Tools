@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.994
+
+Restores seven walking routes in the Hinterlands for four Horde quests: Stalking the Stalkers, Testing the Vessel, Hunt the Savages, and Cannibalistic Cousins. Both maps use the exact active objective; manual pin and Alliance routes are unchanged.
+
 # Nexus Quest Tools 1.5.993
 
 In a zone with verified quests and other recorded NPC leads, the Level Guide keeps them separate. Open Recorded starts to check unconfirmed offers without changing your quest steps, XP totals, or route.
