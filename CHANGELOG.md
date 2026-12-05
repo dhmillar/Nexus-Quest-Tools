@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.993
+
+In a zone with verified quests and other recorded NPC leads, the Level Guide keeps them separate. Open Recorded starts to check unconfirmed offers without changing your quest steps, XP totals, or route.
+
 # Nexus Quest Tools 1.5.992
 
 Restores 22 previously unrouted Hinterlands map-pin cases for Alliance and Horde. Both maps now show verified walking routes. Existing quest routing is unchanged in the 204-case replay.

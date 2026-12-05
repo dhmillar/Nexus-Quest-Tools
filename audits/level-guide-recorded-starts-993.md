@@ -1,0 +1,5 @@
+# Optional recorded starts in mixed zone previews
+
+The default zone preview continues to show only verified actions and separately blocked native offers. Existing cold-only behavior is unchanged. When a mixed preview has verified work, exact recorded NPC leads, and known free quest-log space, Recorded starts opens a separate, labeled investigation-only view. Its rows do not show XP, route controls, or navigation. Quest steps restores the same current XP projection. Capacity loss, unverified capacity, or another selected area leaves this view instead of allowing a stale disclosure. Nothing changes the ranking or writes saved navigation.
+
+The mixed Hinterlands test reproduces the missing control before the patch. It passes after, including explicit entry/exit, cold fallback, live accept viability, held work, full and unknown capacity, and preservation of user navigation. The original Top Zones XP and cold Tanaris tests pass unchanged; the earlier mixed-list implementation which failed both was excluded from release. The Poor Old Blanchy live pickup replay also passes.

@@ -2009,7 +2009,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     areaProgress:Hide()
     local areaNotice
     local areaBack=theme.button(areaPicker,dynamic and "Level Guide" or "Journey",90,21,0,0,function()
-        areaNotice=nil;frame:ShowJourney()
+        areaNotice=nil;areaPicker.leadMode=nil;frame:ShowJourney()
         if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
     end)
     areaBack:ClearAllPoints();areaBack:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-12)
@@ -2058,7 +2058,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     function frame:UpdateAreaProgress()
         if not areaPicker:IsShown() then return end
-        areaProgress:SetShown(focusedArea~=nil and not focusedArea.heldOnly)
+        areaProgress:SetShown(focusedArea~=nil and not focusedArea.heldOnly and not areaPicker.leadMode)
         if focusedArea and not focusedArea.heldOnly then
             areaProgress:SetWidth(math.max(200,canvas:GetWidth()-58))
             areaProgress:SetText(areaProjection(focusedArea,w.result and w.result.level))
@@ -2134,6 +2134,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if areaChoice and w.ShowJourneyAreaInBrowser then w.ShowJourneyAreaInBrowser(areaChoice) end
     end)
     browseArea:ClearAllPoints();browseArea:SetPoint("LEFT",chooseAreas,"RIGHT",6,0)
+    if dynamic then
+        areaPicker.leadToggle=theme.button(areaPicker,"Recorded starts",128,21,0,0,function()
+            if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and areaChoice
+                and areaPicker.leadToggle:IsShown()) then return end
+            if areaPicker.leadMode then areaPicker.leadMode=nil
+            else areaPicker.leadMode={choice=areaChoice,owner=characterKey()} end
+            areaPage,areaNotice=1,nil
+            frame:Update()
+        end)
+        areaPicker.leadToggle:ClearAllPoints()
+        areaPicker.leadToggle:SetPoint("LEFT",browseArea,"RIGHT",6,0)
+        areaPicker.leadToggle:Hide()
+    end
     -- Retain the finished batch until the player explicitly opens a
     -- verified next area. Do not turn travel, preview or route into a write.
     local rankedCensus,rankedStrategy,rankedZones,localPayouts,rankedDungeons
@@ -2319,19 +2332,34 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaPicker.planHereOwner=canPlan and characterKey() or nil
         planHere:SetShown(areaPicker.planHereOwner~=nil)
         focusedArea=selected
-        frame:UpdateAreaProgress()
         local output={}
         local recordedPreview=selected and recordedOnly and #selected.rows==0 and #selected.blocked==0
+        local leadButton=areaPicker.leadToggle
+        local canBrowseLeads=leadButton and selected and not capped and not selected.heldOnly
+            and selected.kind=="zone" and #selected.rows>0 and #(selected.recorded or {})>0
+            and id(questlogSlots(C_QuestLog,w.result))
+        local leadMode=areaPicker.leadMode
+        local showLeads=canBrowseLeads and leadMode and leadMode.choice==areaChoice and leadMode.owner==characterKey()
+        if not showLeads and leadMode then areaPicker.leadMode=nil;areaPage=1 end
+        frame:UpdateAreaProgress()
+        if leadButton then
+            leadButton:SetShown(not not canBrowseLeads)
+            leadButton.caption:SetText(showLeads and "Quest steps" or "Recorded starts")
+        end
         if selected then
-            for _,q in ipairs(selected.rows) do output[#output+1]=q end
-            for _,q in ipairs(selected.blocked) do output[#output+1]=q end
-            if recordedPreview then
+            if not showLeads then
+                for _,q in ipairs(selected.rows) do output[#output+1]=q end
+                for _,q in ipairs(selected.blocked) do output[#output+1]=q end
+            end
+            if recordedPreview or showLeads then
                 for _,q in ipairs(selected.recorded or {}) do output[#output+1]=q end
             end
         else output=recordedOnly or topZones or areas end
-        areaTitle:SetText(selected and ("Preview: "..selected.name) or recordedOnly and "Recorded starts to check"
+        areaTitle:SetText(showLeads and ("Recorded starts: "..selected.name)
+            or selected and ("Preview: "..selected.name) or recordedOnly and "Recorded starts to check"
             or (top and "Top leveling zones" or "Best areas to level"))
-        areaHint:SetText(areaNotice or recordedOnly and "No verified leveling steps. Check these NPCs to confirm their offers."
+        areaHint:SetText(areaNotice or showLeads and "Unconfirmed NPC offers. These do not count toward quest XP."
+            or recordedOnly and "No verified leveling steps. Check these NPCs to confirm their offers."
             or top and not selected and not capped and #output>0 and
             ("Level %d  |  Ranked by quest XP, available quests, effort, and level fit."):format(w.result.level)
             or availabilityHint(areas,selected,capped))
