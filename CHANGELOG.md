@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.977
+
+- Restored two previously blank Hinterlands routes to Vilebranch Shadow Hunters and Soul Eaters. Both factions can route to exact manual pins, and the active Horde Revantusk quest can route to its verified objectives.
+
 # Nexus Quest Tools 1.5.976
 
 - Restored 12 previously blank map-pin approaches and fixed 18 active Gahz'ridian approaches in Tanaris. Both factions and both maps were verified against native terrain. The other 156 replay outcomes remained unchanged.
