@@ -1,3 +1,9 @@
+# Nexus Quest Tools 1.5.1010
+
+## Level Guide
+
+- Restored nine active Call of Fire and Call of Water steps to their correct areas. Cross-zone steps list the objective zone until ready and the hand-in zone afterward.
+
 # Nexus Quest Tools 1.5.1009
 
 ## Level Guide

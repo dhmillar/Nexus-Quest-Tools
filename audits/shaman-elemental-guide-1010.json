@@ -1,0 +1,211 @@
+{
+  "sourceBuild": "1.60.1.71139",
+  "sourceSHA256": "e503292321d6ed11d33633c496ef786dc09d890d9f8d93ff51a44126ac780c8e",
+  "quests": {
+    "63": {
+      "activeMap": [
+        1421,
+        "Silverpine Forest"
+      ],
+      "turnInMap": [
+        1421,
+        "Silverpine Forest"
+      ],
+      "objectives": [
+        {
+          "amount": 1,
+          "id": 381514,
+          "objectId": 7812,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        },
+        {
+          "amount": 1,
+          "id": 381515,
+          "objectId": 7811,
+          "storageIndex": 1,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": 100
+    },
+    "1534": {
+      "activeMap": [
+        1440,
+        "Ashenvale"
+      ],
+      "turnInMap": [
+        1413,
+        "The Barrens"
+      ],
+      "objectives": [
+        {
+          "amount": 1,
+          "id": 383238,
+          "objectId": 7770,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": 220
+    },
+    "94465": {
+      "activeMap": [
+        1432,
+        "Loch Modan"
+      ],
+      "turnInMap": [
+        1432,
+        "Loch Modan"
+      ],
+      "objectives": [
+        {
+          "amount": 1,
+          "id": 468728,
+          "objectId": 6653,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": 94466
+    },
+    "94468": {
+      "activeMap": [
+        1426,
+        "Dun Morogh"
+      ],
+      "turnInMap": [
+        1426,
+        "Dun Morogh"
+      ],
+      "objectives": [
+        {
+          "amount": 1,
+          "id": 468744,
+          "objectId": 6654,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": null
+    },
+    "94497": {
+      "activeMap": [
+        1437,
+        "Wetlands"
+      ],
+      "turnInMap": [
+        1437,
+        "Wetlands"
+      ],
+      "objectives": [
+        {
+          "amount": 1,
+          "id": 468826,
+          "objectId": 265734,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": 94499
+    },
+    "94500": {
+      "activeMap": [
+        1440,
+        "Ashenvale"
+      ],
+      "turnInMap": [
+        1437,
+        "Wetlands"
+      ],
+      "objectives": [
+        {
+          "amount": 1,
+          "id": 468831,
+          "objectId": 265773,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": 94501
+    },
+    "94501": {
+      "activeMap": [
+        1432,
+        "Loch Modan"
+      ],
+      "turnInMap": [
+        1432,
+        "Loch Modan"
+      ],
+      "objectives": [
+        {
+          "amount": 1,
+          "id": 468833,
+          "objectId": 7810,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": 94502
+    },
+    "94502": {
+      "activeMap": [
+        1436,
+        "Westfall"
+      ],
+      "turnInMap": [
+        1432,
+        "Loch Modan"
+      ],
+      "objectives": [
+        {
+          "amount": 1,
+          "id": 468836,
+          "objectId": 7812,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        },
+        {
+          "amount": 1,
+          "id": 468837,
+          "objectId": 7811,
+          "storageIndex": 1,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": 94503
+    },
+    "94505": {
+      "activeMap": [
+        1432,
+        "Loch Modan"
+      ],
+      "turnInMap": [
+        1432,
+        "Loch Modan"
+      ],
+      "objectives": [
+        {
+          "amount": 1,
+          "id": 468841,
+          "objectId": 7813,
+          "storageIndex": 0,
+          "type": "item",
+          "typeId": 1
+        }
+      ],
+      "nativeNext": null
+    }
+  }
+}

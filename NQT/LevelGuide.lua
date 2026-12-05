@@ -986,6 +986,18 @@ local heldDruidPoisonZones={
     [6123]={1439,1}, [6124]={1439,1}, [6125]={1457,1},
     [6128]={1413,2}, [6129]={1413,2}, [6130]={1456,2},
 }
+-- Native text places these held Shaman quests with no catalog area.
+local heldShamanElementalMaps={
+    [63]={1421,1421},
+    [1534]={1440,1413},
+    [94465]={1432,1432},
+    [94468]={1426,1426},
+    [94497]={1437,1437},
+    [94500]={1440,1437},
+    [94501]={1432,1432},
+    [94502]={1436,1432},
+    [94505]={1432,1432},
+}
 local heldCrossChartItems={
     -- Do not move Althalaxx objectives without an exact live Ashenvale marker.
     [970]={5366,381151,1,"Alliance",true}, [973]={5533,381095,1,"Alliance",true},
@@ -1630,6 +1642,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- These two Warrior quests have no catalog area, but the native
         -- objective text places both outdoors in Blasted Lands. Only place
         -- a held entry; this does not promote it to a pickup or add a pin.
+        local shamanMaps=heldShamanElementalMaps[q]
+        if h and area==0 and class==7 and shamanMaps then
+            p,outdoors=zones[shamanMaps[ready[q] and 2 or 1]],true
+        end
         if h and area==0 and class==1 and (q==8423 or q==8424) then
             p,outdoors=zones[1419],true
         end
@@ -4111,6 +4127,15 @@ local exactColdGoals={
     [94877]="Clear Sunnyglade: defeat 8 Twilight Raiders, 8 Twilight Shadowmancers, and 8 Twilight Neophytes. Report to Demar Brant.", -- native Forever 71139 quest 94877
     [94879]="Collect 5 Twilight Pages in Sunnyglade and deliver them to Ashe Amberhall in Farholde Keep.", -- native Forever 71139 quest 94879
     [94888]="Rescue 5 Farholde Scouts in the Twilight's Shroud, then report to Sergeant Riftan.", -- native Forever 71139 quest 94888
+    [63]="Defeat the Corrupt Manifestation of Water. Place its bracers and the Remaining Drops of Purest Water on the Brazier of Everfount in Silverpine Forest.", -- native Forever 71139 quest 63
+    [1534]="Fill the Empty Blue Waterskin at the Ruins of Stardust in Ashenvale, then return to Brine in the Barrens.", -- native Forever 71139 quest 1534
+    [94465]="Bring the Torch of the Dormant Flame to Braldir Ashmantle in Loch Modan.", -- native Forever 71139 quest 94465
+    [94468]="Bring the Torch of Eternal Flame to Bruegs Kindleborn in Dun Morogh.", -- native Forever 71139 quest 94468
+    [94497]="Fill the Empty Brown Waterskin below the waterfalls by Hervdana's cave, then return it to her in the Wetlands.", -- native Forever 71139 quest 94497
+    [94500]="Fill the Unfilled Blue Waterskin in Astranaar, Ashenvale. Return it to Hervdana Saegrund in the Wetlands.", -- native Forever 71139 quest 94500
+    [94501]="Take the Vial of Purest Water to Norric Lochthane in Loch Modan.", -- native Forever 71139 quest 94501
+    [94502]="Drink Water Sapta and cleanse the corruption at Stendel's Pond in Westfall, then return to Norric in Loch Modan.", -- native Forever 71139 quest 94502
+    [94505]="Bring the Shard of Water to Norric Lochthane in Loch Modan.", -- native Forever 71139 quest 94505
     [8423]="Defeat 7 Helboar in the Blasted Lands, then return to the Fallen Hero of the Horde.", -- native Forever 71139 quest 8423
     [8424]="Defeat 20 Shadowsworn Adepts, 10 Shadowsworn Cultists, and 20 Shadowsworn Thugs in the Blasted Lands. Return to the Fallen Hero of the Horde.", -- native Forever 71139 quest 8424
     [94614]="Kill 8 Mudfin Oracles and 8 Mudfin Warriors along the river west of Wheeler's Grange.", -- native Forever 71139 quest 94614
