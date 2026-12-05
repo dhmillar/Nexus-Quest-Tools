@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1002
+
+Restores four verified Riverglades route cases for two active quests on both maps. Other quest and manual pin routing is unchanged.
+
 # Nexus Quest Tools 1.5.1001
 
 - Restored 16 Westfall pin cases and six Alliance walking routes for The People's Militia objectives. Both maps passed the route checks.
