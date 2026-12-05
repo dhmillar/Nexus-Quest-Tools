@@ -2516,7 +2516,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 frame.nextQuest,frame.nextRecord,frame.nextStatus=nextQuest,localQuest,"pick_up"
                 local action=(kind=="npc" or kind=="chain_map") and ("Accept from "..actor..".")
                     or safeTitle(read(AT.GetLevelGuideActionText,localQuest))
-                nextDetail=(action and action.." " or "").."Rebuild journey to add it."
+                if dynamic then
+                    nextDetail=action or "Accept the quest in game."
+                else
+                    nextDetail=(action and action.." " or "").."Rebuild journey to add it."
+                end
             end
         end
         local newWork=outsideHeld or outsidePickup and env.logFull==false
@@ -2629,12 +2633,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or snap and not snap.active and "Resume to check current objectives and turn-ins."
             or readyChoices and (capacityHandoff and "Free quest-log space: choose a verified turn-in"
                 or "Ready to turn in: choose a quest")
-            or newWork and "New local quests found. Choose Rebuild journey."
+            or newWork and (dynamic and (dungeon and "New local quests found. Open Best areas to review them."
+                or "New local quests found. Open Best zones to review them.")
+                or "New local quests found. Choose Rebuild journey.")
             or frame.nextAreaCandidate and (((outsidePickup or waitingForCapacity) and (env.logFull==true
                 and "Free a quest-log slot for local pickups. " or "Check your quest-log space for local pickups. ")
                 or (allSkipped and "No unskipped local work. " or failedHistory and "A saved quest failed. "
                     or current and "Journey complete. " or "No verified local work. ")).."Next area: "..(frame.nextAreaCandidate.pickupName or frame.nextAreaCandidate.name))
-            or outsidePickup and env.logFull==true and "Free a quest-log slot, then choose Rebuild journey."
+            or outsidePickup and env.logFull==true and (dynamic and "Free a quest-log slot to pick up another quest."
+                or "Free a quest-log slot, then choose Rebuild journey.")
             or outsidePickup and "New offers found. Check your quest-log space."
             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."
             or snap and (quantities.capacity_unknown or 0)>0 and "Verified offers found. Check your quest-log space before picking them up."
@@ -2674,11 +2681,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         hint:SetText(not m and "Journey is unavailable." or notice
             or frame.heldHandoff and "Map previews the hand-in without changing your tracking."
             or frame.outdoorDungeonProof and "Map previews this outdoor objective without changing your tracking."
-            or anchored and map~=anchored and
-            "Location changed. Rebuild explicitly to plan here; the current plan stays saved."
+            or anchored and map~=anchored and (dynamic and (dungeon and "Location changed. Review the current area in Best areas."
+                or "Location changed. Review the current area in Best zones.")
+                or "Location changed. Rebuild explicitly to plan here; the current plan stays saved.")
             or nextFromBag and "No route needed for an item in your bags."
             or nextTitle and nextState=="waypoint" and "Your map pin has priority; the guide will not replace it."
             or nextTitle and nextState=="other" and "Another quest is already tracked; the guide will not replace it."
+            or dynamic and frame.nextStatus=="pick_up" and nextTitle and
+                (frame.mapNext:IsShown() and "Map previews the pickup without changing your tracking."
+                or "Accept the quest in game to continue.")
             or nextTitle and nextState~="available" and nextState~="active" and "No verified available route for the next step."
             or frame.localHeldPreview and not dynamic and "Rebuild journey to add this quest to your saved plan."
             or not canSave and "Preview works now. Saving resumes when character information is available."

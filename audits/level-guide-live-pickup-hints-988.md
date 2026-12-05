@@ -1,0 +1,5 @@
+# Show the actual next action in the dynamic Level Guide
+
+An eligible quest pickup no longer gets a missing-route hint. Show the manual in-game pickup action, or explain that Map only previews the pickup when that control is visible. Legacy Build/Rebuild hints do not appear in dynamic mode; when it can help, name the actual visible Best zones or Best areas control. Do not alter quest selection, saved plans, ability to accept quests, or routing.
+
+The live UI replay distinguishes the prior hidden-control/misleading-hint behavior from the candidate using Poor Old Blanchy. It also verifies live acceptance continuation, exact route targets only after the player's click, protection of user pins, no incremental writes to saved plans, and objective completion. The Redridge–Westfall chain, ranked-zone continuation, and Northshire acceptance replays are unchanged. The exploratory old Aerie cold-capacity fixture failed the same assertion both before and after; it is not counted as a new passing replay.

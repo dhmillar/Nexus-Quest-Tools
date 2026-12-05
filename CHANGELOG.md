@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.988
+
+- The dynamic Level Guide explains how to pick up a verified quest instead of warning about a missing route or telling you to use the old Rebuild button. Existing map pins and tracking stay untouched.
+
 # Nexus Quest Tools 1.5.987
 
 - Restored a verified Darkshore walking corridor in both directions for Alliance and Horde map pins. Both maps draw to the selected pin.
