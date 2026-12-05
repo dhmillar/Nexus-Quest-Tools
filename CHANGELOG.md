@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1006
+
+Restores the Level Guide's multi-level XP projections on WoW Forever build 71309. All 59 thresholds match the current client data. The guide still checks your live XP bar before predicting future levels and does not guess on later unverified builds.
+
 # Nexus Quest Tools 1.5.1005
 
 Restores walking routes for WoW Forever 1.60.1.71309 on the minimap and world map. The current client geometry and map tables were verified before reusing the routing data. The release also includes verified quest and map-pin routes and Level Guide work from the intervening versions. It does not guess unverified crossings or route automatically on later client builds.
