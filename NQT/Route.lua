@@ -1259,7 +1259,15 @@ local function fastMinimap()
             if i==visualSegment then initialFraction,initialDistance=u,dist end
             local distance=math.sqrt(len)
             if i>last and (arc+u*distance>movement+.75 or dist>=best-.000001) then break end
-            if not best or dist<best-(i>last and .000001 or .001) then segment,pct,best=i,u,dist end
+            -- A nearby parallel return leg can be closer in screen space
+            -- without being reachable since the last minimap sample.
+            -- Keep the local leg unless we actually traveled far enough
+            -- around the bend, or are clearly no longer near that leg.
+            local impossibleSkip=i>visualSegment+1 and initialDistance and initialDistance<=12^2
+                and arc+u*distance>movement+6
+            if not impossibleSkip and (not best or dist<best-(i>last and .000001 or .001)) then
+                segment,pct,best=i,u,dist
+            end
             arc=arc+(1-floor)*distance
             lastDX,lastDY,lastScanned=dx,dy,i
         end

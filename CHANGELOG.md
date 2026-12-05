@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1012
+
+The minimap no longer jumps to a parallel return leg on a tight switchback before the player has reached the turn. Verified paths and world-map routing are unchanged.
+
 # Nexus Quest Tools 1.5.1011
 
 ## Level Guide
