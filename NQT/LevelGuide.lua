@@ -975,7 +975,7 @@ end
 -- verified live object-echo target on the Arathi side of the bridge.
 local heldCrossChart={
     [633]={1437,1417}, [3761]={1456,1449}, [3764]={1457,1449},
-    [580]={1434,1425}, [4504]={1446,1449}, [3444]={1446,1413},
+    [580]={1434,1425}, [4504]={1446,1449}, [3444]={1446,1413}, [3123]={1444,1425},
 }
 -- Exact 71139 item objectives. These must be served by a current native point
 -- and remain assigned to their original reward/turn-in chart.
@@ -986,7 +986,7 @@ local heldDruidPoisonZones={
     [6128]={1413,2}, [6129]={1413,2}, [6130]={1456,2},
 }
 local heldCrossChartItems={
-    [580]={3900,380447,12}, [4504]={11834,383126,12}, [3444]={10556,382202,1},
+    [580]={3900,380447,12}, [4504]={11834,383126,12}, [3444]={10556,382202,1}, [3123]={9594,381982,10,"Horde",true},
     [3761]={11018,380578,20,"Horde"}, [3764]={11018,380640,20,"Alliance"},
 }
 local function exactLocalHeldObjective(quest,map)
@@ -1004,7 +1004,7 @@ local function exactLocalHeldObjective(quest,map)
                 local id=field(o,"objectiveID")
                 -- The soil variants already work on clients missing this field.
                 -- New cross-chart item cases require the exact objective ID.
-                if id~=item[2] and (not item[4] or id~=nil) then return end
+                if id~=item[2] and (not item[4] or item[5] or id~=nil) then return end
                 match=o
             end
         end

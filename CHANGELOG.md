@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.968
+
+- Restore 16 previously blank Hinterlands quest and pin cases for Dark Vessels and Testing the Vessel. Three more Testing the Vessel cases now follow the exact nearby objective instead of a distant alternate.
+- Level Guide now sees the verified Hinterlands Wildkin step while keeping the hand-in and XP in Feralas.
+
 # Nexus Quest Tools 1.5.967
 
 - Repair three Riverglades Alliance approaches for Gnoll Infestation and Saving Sunnyglade. Verified on the minimap and world map for both quest navigation and manual pins.
