@@ -1,0 +1,332 @@
+{
+  "build": "71139",
+  "chart": 1446,
+  "verified": 77,
+  "held": [
+    [
+      3,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      4,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      5,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      6,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      7,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      8,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      9,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      11,
+      "exhausted"
+    ],
+    [
+      12,
+      "exhausted"
+    ],
+    [
+      59,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      60,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      61,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      62,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      63,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      64,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      65,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      66,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      67,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      68,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      69,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      70,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      85,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      86,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      97,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      98,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      103,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      104,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      105,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      106,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      107,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      108,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      109,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      110,
+      "ambiguous-or-missing-endcap"
+    ],
+    [
+      111,
+      "ambiguous-or-missing-endcap"
+    ]
+  ],
+  "tileSHA256": {
+    "1/36_46": "e34b17fc86a918a7579bfca8075449cf22916ea66cc7982fcdd4b2edecda7b53",
+    "1/37_46": "aa944a4c8224f476d3b4045f0239cab4c629690166189cb349443de47740f219",
+    "1/36_48": "1f6b0dbb3330eaf31692eeb76b55803f1aaae2a6b7abaeab6b57e6363889d364",
+    "1/35_48": "21b34e4d8e60d1e1a74dc403a98b4eb5c8197816982f45d4340bf5d47252ce5f",
+    "1/37_47": "33fe081ac12d1c738492a5b4b80c2a4f10f733d0ab2cf7a1268641bc01eb406b",
+    "1/37_48": "9a2ac270151ad456b499904569a55fa682bf5eccf4a6b0e437241033f4760879",
+    "1/41_46": "7e254db6874badf7b1f647cb1032d1f419b9da9a522c073106bbc42ad5a3025a",
+    "1/41_47": "d1f5bd5bea23eb6eb9482ef0cea3cc3996604b345cfb5e7beadf0ce14f121389",
+    "1/42_47": "de4df795d8d68df049fd255e26b2907e09323d4235c104d2c27a004de784b9f8"
+  },
+  "directions": {
+    "13": {
+      "q": 3362,
+      "oid": 382383,
+      "obj": 5490,
+      "total": 8,
+      "slot": 1,
+      "type": "monster",
+      "a": [
+        -8979.7,
+        -2152.1
+      ],
+      "b": [
+        -8968.8,
+        -2205
+      ],
+      "i": 1,
+      "j": 2,
+      "yards": 54.011295115003875
+    },
+    "19": {
+      "q": 3362,
+      "oid": 382383,
+      "obj": 5490,
+      "total": 8,
+      "slot": 1,
+      "type": "monster",
+      "a": [
+        -8979.7,
+        -2152.1
+      ],
+      "b": [
+        -8915.2,
+        -2114.4
+      ],
+      "i": 1,
+      "j": 4,
+      "yards": 74.70970485820423
+    },
+    "35": {
+      "q": 5863,
+      "oid": 383579,
+      "obj": 5474,
+      "total": 10,
+      "slot": 1,
+      "type": "monster",
+      "a": [
+        -8376.5,
+        -2877.1
+      ],
+      "b": [
+        -8289.4,
+        -2898.1
+      ],
+      "i": 5,
+      "j": 6,
+      "yards": 89.5958146343905
+    },
+    "49": {
+      "q": 5863,
+      "oid": 383580,
+      "obj": 5472,
+      "total": 10,
+      "slot": 2,
+      "type": "monster",
+      "a": [
+        -8282.3,
+        -2896.8
+      ],
+      "b": [
+        -8270.3,
+        -2956.4
+      ],
+      "i": 5,
+      "j": 6,
+      "yards": 60.79605250343141
+    },
+    "50": {
+      "q": 5863,
+      "oid": 383580,
+      "obj": 5472,
+      "total": 10,
+      "slot": 2,
+      "type": "monster",
+      "a": [
+        -8270.3,
+        -2956.4
+      ],
+      "b": [
+        -8282.3,
+        -2896.8
+      ],
+      "i": 6,
+      "j": 5,
+      "yards": 60.79605250343141
+    },
+    "51": {
+      "q": 5863,
+      "oid": 383580,
+      "obj": 5472,
+      "total": 10,
+      "slot": 2,
+      "type": "monster",
+      "a": [
+        -8282.3,
+        -2896.8
+      ],
+      "b": [
+        -8215,
+        -2951.3
+      ],
+      "i": 5,
+      "j": 7,
+      "yards": 86.59988452648133
+    },
+    "52": {
+      "q": 5863,
+      "oid": 383580,
+      "obj": 5472,
+      "total": 10,
+      "slot": 2,
+      "type": "monster",
+      "a": [
+        -8215,
+        -2951.3
+      ],
+      "b": [
+        -8282.3,
+        -2896.8
+      ],
+      "i": 7,
+      "j": 5,
+      "yards": 86.59988452648133
+    },
+    "72": {
+      "q": 8366,
+      "oid": 383490,
+      "obj": 7855,
+      "total": 10,
+      "slot": 1,
+      "type": "monster",
+      "a": [
+        -7913.8,
+        -5208.2
+      ],
+      "b": [
+        -7964.4,
+        -5188.3
+      ],
+      "i": 5,
+      "j": 3,
+      "yards": 54.37251143730562
+    },
+    "74": {
+      "q": 8366,
+      "oid": 383490,
+      "obj": 7855,
+      "total": 10,
+      "slot": 1,
+      "type": "monster",
+      "a": [
+        -7913.8,
+        -5208.2
+      ],
+      "b": [
+        -7967.6,
+        -5195
+      ],
+      "i": 5,
+      "j": 2,
+      "yards": 55.39566770064257
+    }
+  },
+  "providerMissingRecovered": 28,
+  "manualOffmeshRecovered": 4,
+  "unchanged": 276,
+  "scopeChecks": 182,
+  "packedReplaySHA256": "74440d44e8d15cea9fc502856c7f43260e975cea01309a98e0c6b628f2222b8a"
+}

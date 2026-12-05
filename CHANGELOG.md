@@ -1,3 +1,10 @@
+# Nexus Quest Tools 1.5.964
+
+### Routing and Level Guide
+
+- Restored nine verified Tanaris walking paths for Thistleshrub Valley, The Dunemaul Compound, and Southsea Shakedown. Two of the nine fix manual map pins without altering quest guidance.
+- Added 34 quest walkthroughs for Tanaris, Feralas, and Un'Goro Crater. The Guide still shows live progress when the quest log supplies it.
+
 # Nexus Quest Tools 1.5.963
 
 ### Routing and Level Guide

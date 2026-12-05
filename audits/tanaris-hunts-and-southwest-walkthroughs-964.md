@@ -1,0 +1,5 @@
+# Classic Forever 71139: Tanaris hunts and southwest walkthroughs
+
+Measured 111 ordered native hunt-site directions; 77 passed independent reciprocal dry terrain checks and 34 remain unpromoted (32 ambiguous endcaps, 2 not reached under the search restrictions). Seven independently witnessed paths restore 28 formerly blank cases across faction, exact native active quest, manual pin, minimap and world map views. Two additional paths restore four pin-only offmesh cases without changing already working quest routes. Covered objectives: Thistleshrub Valley q3362, The Dunemaul Compound q5863, and Southsea Shakedown q8366. All 276 other runtime replays are unchanged; 182 further negative/positive scope scenarios passed. Only native atlas chart 1446 and the relevant goal lookup change.
+
+Added 34 native-backed Level Guide walkthroughs (18 Tanaris, 12 Feralas, 4 Un'Goro), tested on the actual held quest detail UI with cold, live, ready and completed objective states. Recorded directions never set a pin or change tracking. Test results are offline, not live gameplay.

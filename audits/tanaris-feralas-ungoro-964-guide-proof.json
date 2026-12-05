@@ -1,0 +1,395 @@
+{
+  "10": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "The Scrimshank Redemption",
+    "nativeDescription": "Oh, this is just terrible!  I sent out my top assistant, Junior Surveyor Scrimshank, into the desert southeast of here.  That's an area we call the Gaping Chasm.  Well, he's gone missing, and his last report had more of those weird bugs where he was.  Could it be that they've infested two major regions of the desert now?$B$BI need you to head into the Gaping Chasm and look for Scrimshank, please!  That... or at least find his surveying equipment.  I fear that may be all that is left of the poor sod.",
+    "nativeText": "Discover the fate of Junior Surveyor Scrimshank, and bring either him or his surveying equipment to Senior Surveyor Fizzledowser in Gadgetzan.",
+    "objectiveIDs": [
+      380049
+    ],
+    "walkthrough": "Find Junior Surveyor Scrimshank or his surveying equipment in the Gaping Chasm. Report to Senior Surveyor Fizzledowser in Gadgetzan."
+  },
+  "82": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "Noxious Lair Investigation",
+    "nativeDescription": "All right now, these reports about the bugs... what we know is that they are draining the water pools that used to be where the Noxious Lair is. What we DON'T know is, well, everything else.$B$BLet's figure out who our enemy is first! I want you to head into the Noxious Lair and get some parts off of those critters. Get five from the Centipaar there and bring them to Alchemist Pestlezugg for him to dink with. With him on the case, we'll figure out what they are!",
+    "nativeText": "Bring five Centipaar insect parts from the Noxious Lair to Alchemist Pestlezugg in Gadgetzan.",
+    "objectiveIDs": [
+      379952
+    ],
+    "walkthrough": "Collect five Centipaar insect parts in the Noxious Lair for Alchemist Pestlezugg in Gadgetzan."
+  },
+  "113": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "Insect Part Analysis",
+    "nativeDescription": "Senior Surveyor Fizzledowser needs to see this report immediately.  Actually... everyone who can read needs to see this report.  We are facing a grave and serious threat to not only Tanaris and Gadgetzan, but if left unchecked, the entirety of southern Kalimdor.  Heck, even quite possible the whole of Azeroth; this thing has given no indication it will subside.$B$BHave Fizzledowser make a duplicate of the report for you to distribute freely to your allegiance. Everyone must know about this threat!",
+    "nativeText": "Deliver the report to Senior Surveyor Fizzledowser in Gadgetzan.  Be sure he gives you a copy of the report, as Alchemist Pestlezugg has requested.",
+    "objectiveIDs": [
+      380332
+    ],
+    "walkthrough": "Take the report to Senior Surveyor Fizzledowser in Gadgetzan and get a copy for Alchemist Pestlezugg."
+  },
+  "379": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "Slake That Thirst",
+    "nativeDescription": "You want a power source.  I can help you with that.  Know what I want?  I want something to drink!  Bring me five Wastewander Water Pouches, and I'll give you the 4711-FTZ.$B$BNow... guess where you can find Wastewander Water Pouches!  Why don't you walk up to one of the Wastewander nomads to the east of here and ask them for one.  Let me know how that works out for you.",
+    "nativeText": "Bring 5 Wastewander Water Pouches to Chief Engineer Bilgewhizzle in Gadgetzan.",
+    "objectiveIDs": [
+      380197
+    ],
+    "walkthrough": "Take five Wastewander Water Pouches to Chief Engineer Bilgewhizzle in Gadgetzan."
+  },
+  "654": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "Tanaris Field Sampling",
+    "nativeDescription": "Activating the power source makes the field testing kit start to glow and vibrate. It would seem to be working as planned.$B$BAccording to Chief Engineer Bilgewhizzle, you now have two hours to collect the data you need in the Tanaris desert. If you do not collect it within two hours, all the data will be lost and you will need to buy another power source from him.$B$BReturn to him when you have completed the task.",
+    "nativeText": "Acquire acceptable samples for 8 basilisks, 8 hyenas, and 8 scorpions. Bring the testing kit back to Chief Engineer Bilgewhizzle in Gadgetzan before the power source runs out.",
+    "objectiveIDs": [
+      380421,
+      380422,
+      380423,
+      380424
+    ],
+    "walkthrough": "Use the testing kit to obtain acceptable samples from eight basilisks, eight hyenas, and eight scorpions. Return it to Bilgewhizzle in Gadgetzan before its power runs out."
+  },
+  "841": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "Another Power Source?",
+    "nativeDescription": "Let me guess - you didn't get whatever world-ending, nefarious deed you were doing done in time.  No wait, better still... you dropped it in the sand!  Well, whatever the reason, I do have additional power sources I will sell to you.  This time, however, it will cost you ten, YES TEN Wastewander Water Pouches!$B$BTimes are tough all around, $n, and power sources don't grow on trees!  Hrm, but what if they did.  Maybe we could MAKE a power source tree...",
+    "nativeText": "Bring 10 Wastewander Water Pouches to Chief Engineer Bilgewhizzle in Gadgetzan in exchange for another power source.",
+    "objectiveIDs": [
+      380883
+    ],
+    "walkthrough": "Trade ten Wastewander Water Pouches to Chief Engineer Bilgewhizzle in Gadgetzan for a replacement power source."
+  },
+  "992": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "Gadgetzan Water Survey",
+    "nativeDescription": "We've got a position open for a temporary junior-grade surveyor in the Gadgetzan Water Company, if you're interested!$B$BWith the nomads seizing all our wells, we need to exploit more free sources of water!  There is water to be had in the desert, but only to those smart enough to survey them first.$B$BTake this dowsing widget and tap a sample of the water by the pool near Sandsorrow Watch.  It's right in sight of the trolls around there.  Bring the tapped widget back to me when you're done!",
+    "nativeText": "Use the untapped dowsing widget near the pool of water by Sandsorrow Watch.  Once you have collected the sample, return the tapped dowsing widget to Senior Surveyor Fizzledowser in Gadgetzan.",
+    "objectiveIDs": [
+      381299
+    ],
+    "walkthrough": "Use the untapped dowsing widget by the pool at Sandsorrow Watch. Take the tapped widget to Senior Surveyor Fizzledowser in Gadgetzan."
+  },
+  "1690": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "Wastewander Justice",
+    "nativeDescription": "You there!  It's time for you to be a big helper to the Gadgetzan Water Company.$B$BThe Wastewander nomads out in the Tanaris desert have seized almost all the water wells!  Without access to them, our water supply will dry up in no time.  If you want to get in our good graces, then you'll help us bring justice to those nomads!$B$BHead east of here and bring down ten Wastewander Bandits and Thieves, then report back to me on the double.  Justice waits for no man... goblin... bah, just get on it!",
+    "nativeText": "Take down 10 Wastewander Bandits and Thieves east of Gadgetzan, then report back to Chief Engineer Bilgewhizzle.",
+    "objectiveIDs": [
+      381803,
+      381804
+    ],
+    "walkthrough": "Defeat ten Wastewander Bandits and ten Wastewander Thieves east of Gadgetzan, then report to Chief Engineer Bilgewhizzle."
+  },
+  "1691": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "More Wastewander Justice",
+    "nativeDescription": "We need you to take on the stronger ranks of the Wastewander nomads now.  You've done a good job thus far, but if we are to take back those water wells, then it only makes sense to do it against as few nomads as possible!$B$BThis time around we need you to take down their rogues, assassins, and shadow mages.  You'll find them east and southeast of here.$B$BI'm not going to lie to you - they're a nasty lot.  Do this for us though, and we'll be on our way to taking back what is rightfully ours!",
+    "nativeText": "Take down 10 Wastewander Shadow Mages, 8 Wastewander Rogues, and 6 Wastewander Assassins for Chief Engineer Bilgewhizzle in Gadgetzan.\r\n",
+    "objectiveIDs": [
+      381764,
+      381765,
+      381766
+    ],
+    "walkthrough": "Defeat 10 Wastewander Shadow Mages, 8 Wastewander Rogues, and 6 Wastewander Assassins. Report to Chief Engineer Bilgewhizzle in Gadgetzan."
+  },
+  "2605": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "The Thirsty Goblin",
+    "nativeDescription": "I've got an idea, see. I've heard of some strange creatures called dew collectors that live to the southwest... and that they are able to store water in special glands.$B$BI think that if I could get one of these glands, I could create a drink that would quench my terrible thirst! Do you think you could help me, $n?$B$BLook for the cactus garden, $n; that's where you'll find the dew collectors.",
+    "nativeText": "Collect a Laden Dew Gland and bring it to Marin Noggenfogger in Gadgetzan.",
+    "objectiveIDs": [
+      380348
+    ],
+    "walkthrough": "Recover a Laden Dew Gland and take it to Marin Noggenfogger in Gadgetzan."
+  },
+  "2781": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "WANTED: Caliph Scorpidsting",
+    "nativeDescription": "WANTED: Caliph Scorpidsting!$B$BThe Gadgetzan Water Company of Gadgetzan, Tanaris will pay a high bounty for the head of Caliph Scorpidsting, leader of the Wastewander outlaws.  His crimes include:$B$B1.  Murdering Gadgetzan Water Co. employees!$B2.Stealing Gadgetzan Water Co. resources!$B3.Seizing Gadgetzan Water Co. property!$B$BBring proof of Caliph Scorpidsting's demise to Chief Engineer Bilgewhizzle for an immediate reward!",
+    "nativeText": "Bring the head of Caliph Scorpidsting to Chief Engineer Bilgewhizzle in Gadgetzan.",
+    "objectiveIDs": [
+      381930
+    ],
+    "walkthrough": "Defeat Caliph Scorpidsting and take his head to Chief Engineer Bilgewhizzle in Gadgetzan."
+  },
+  "2873": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "Stoley's Shipment",
+    "nativeDescription": "I owe \"Sea Wolf\" MacKinley in Booty Bay some rum, to settle a bet, but I'm all out of rum!  Captain Cuergo stole my last shipment, and he has it stowed in that walled pirate town to the south.$B$BIf you can find my shipment of rum and return it to me, then I can prove to MacKinley that Kalimdor's booze beats the dirt out of Booty Bay!",
+    "nativeText": "Bring Stoley's Shipment to Stoley in Steamwheedle Port.",
+    "objectiveIDs": [
+      382285
+    ],
+    "walkthrough": "Recover Stoley's Shipment and return it to Stoley in Steamwheedle Port."
+  },
+  "2875": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "WANTED: Andre Firebeard",
+    "nativeDescription": "The vile pirate Andre Firebeard is wanted for crimes against Steamwheedle and Gadgetzan.$B$BBy decree of governing counsel, any who read this are hereby authorized to use lethal force during the apprehension of Andre and his abettors.$B$BBy further decree, should Andre be deceased, or otherwise indisposed, during the time of his hearing, his head may act as proxy, and deliverance of such head to Security Chief Bilgewhizzle constitutes a binding, and tenderable, contract.",
+    "nativeText": "Bring Andre's Head to Security Chief Bilgewhizzle in Steamwheedle Port.",
+    "objectiveIDs": [
+      382295
+    ],
+    "walkthrough": "Defeat Andre Firebeard and bring his head to Security Chief Bilgewhizzle in Steamwheedle Port."
+  },
+  "3161": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "Gahz'ridian",
+    "nativeDescription": "$n, I'm a scientist, but also a treasure hunter at heart!$B$BLong ago, when trolls used to occupy this land, they created large amounts of ornaments modeled after Gahz'rilla, a hydra they worshipped as a deity. These ornaments are carved out of an element that I call \"Gahz'ridian,\" after the hydra god.$B$BI did find some myself, but I'd like to have some more to study -- maybe you can find some?$B$BI even invented a detector that makes finding the Gahz'ridian a snap! Just put it on, and the search begins! ",
+    "nativeText": "Marvon Rivetseeker in Tanaris wants you to collect 30 Gahz'ridian Ornaments.",
+    "objectiveIDs": [
+      382197,
+      382198
+    ],
+    "walkthrough": "Collect 30 Gahz'ridian Ornaments and return to Marvon Rivetseeker in Tanaris."
+  },
+  "3362": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "Thistleshrub Valley",
+    "nativeDescription": "Have you ever seen Thistleshrub Valley? It's a mighty dangerous place, $n.$B$BThose strange beasts there, I don't trust them for a minute! Gnarled thistleshrubs and thistleshrub rootshapers, that's what I think they were called...$B$BAnyhow, I want to get into the valley, but with so many of those thistleshrubs around, there's no way I'm going back there. But here's where you come in -- if you clear some of them out, I just might think about going back. What do you think, $n? Help me out?",
+    "nativeText": "Tran'rek in Gadgetzan wants you to kill 8 Gnarled Thistleshrubs and 8 Thistleshrub Rootshapers.",
+    "objectiveIDs": [
+      382383,
+      382384
+    ],
+    "walkthrough": "Defeat 8 Gnarled Thistleshrubs and 8 Thistleshrub Rootshapers, then report to Tran'rek in Gadgetzan."
+  },
+  "5863": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "The Dunemaul Compound",
+    "nativeDescription": "Just recently, a large bank of nomadic ogres arrived in Tanaris. South of here, they have taken over a large area of the desert and formed a compound. Several smaller bands are currently wandering the desert, some of which have invaded the old troll ruins.$B$BThe Dunemaul Compound must be destroyed! We cannot allow these ogres to build up a force.$B$BThe leader of this band is named Gor'marok the Ravager; I believe that putting an end to his leadership will be the beginning of the end for the ogres.",
+    "nativeText": "Andi Lynn in Gadgetzan wants you to destroy the Dunemaul Compound by killing 10 Dunemaul Brutes, 10 Dunemaul Enforcers, and Gor'marok the Ravager.",
+    "objectiveIDs": [
+      383579,
+      383580,
+      383581
+    ],
+    "walkthrough": "Defeat 10 Dunemaul Brutes, 10 Dunemaul Enforcers, and Gor'marok the Ravager for Andi Lynn in Gadgetzan."
+  },
+  "8365": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "Pirate Hats Ahoy!",
+    "nativeDescription": "You're the help the Cartel sent? I suppose you'll do. Listen carefully $c. As you know, I am a procurer of fashionable apparel for the elite of Azerothian society.  Kings and Queens, Warchiefs and, well whatever the Horde calls their queens, all wear what I choose is in style.  And they pay through the nose for it, which is the best part.$B$BSo here's what's going to happen. You head down to Lost Rigger Cove and acquire a lot of pirate hats by whatever means. Do you think you can handle that?",
+    "nativeText": "Haughty Modiste wants you to collect 20 Southsea Pirate Hats and return them to her at Steamwheedle Port in Tanaris.",
+    "objectiveIDs": [
+      383948
+    ],
+    "walkthrough": "Collect 20 Southsea Pirate Hats and bring them to Haughty Modiste in Steamwheedle Port."
+  },
+  "8366": {
+    "map": 1446,
+    "factionFixture": "A",
+    "title": "Southsea Shakedown",
+    "nativeDescription": "Argh! They want the impossible from me!$B$BThe Steamwheedle Cartel wants me to teach the Southsea pirates a lesson.  The problem is that I can't be in two places at once; I need to stay here to keep the peace.$B$BOf late, the pirates have been disregarding the protection money that the cartel regularly forks over. So I'd like to temporarily deputize you to go down there and show them what for.$B$BYou'll find them at Lost Rigger Cove, which is not too far to the south.  Thanks $n, I'll owe you one!",
+    "nativeText": "Security Chief Bilgewhizzle of Steamwheedle Port in Tanaris wants you to kill 10 Southsea Pirates, 10 Southsea Freebooters, 10 Southsea Dock Workers and 10 Southsea Swashbucklers.",
+    "objectiveIDs": [
+      383490,
+      383491,
+      383492,
+      383493
+    ],
+    "walkthrough": "Defeat 10 each of the Southsea Pirates, Freebooters, Dock Workers, and Swashbucklers. Report to Security Chief Bilgewhizzle at Steamwheedle Port."
+  },
+  "2821": {
+    "map": 1444,
+    "factionFixture": "A",
+    "title": "The Mark of Quality",
+    "nativeDescription": "My philosophy on leatherworking is that the work must be the best quality possible - no compromises.  Anyone who says that quality doesn't matter is trying to sell you ocean-front property in Dun Morogh!$B$BIn my latest pursuit of high-quality materials, I have run across thick yeti hides.  The Yeti are native to Feralas, with many found in Feral Scar Vale.  I want some, and I'll give you a choice of one of my leather goods for a stack of ten.  If that sounds fair to you, then we're in business.",
+    "nativeText": "Bring 10 Thick Yeti Hides to Pratt McGrubben in Feathermoon Stronghold.",
+    "objectiveIDs": [
+      382163
+    ],
+    "walkthrough": "Collect 10 Thick Yeti Hides for Pratt McGrubben in Feathermoon Stronghold."
+  },
+  "2822": {
+    "map": 1444,
+    "factionFixture": "H",
+    "title": "The Mark of Quality",
+    "nativeDescription": "I take pride in my leather work, and I feel it shows; quality should never be compromised.  Anyone who says that quality doesn't matter would also have you believe that the earth does not keep secrets!$B$BIn my latest pursuit of high-quality materials, I have discovered thick yeti hides.  Yetis are native to Feralas, often found west of here in Feral Scar Vale.  I'll give you a choice of one of my leather goods for a stack of ten.  If that is agreeable to you, then we are set!",
+    "nativeText": "Bring 10 Thick Yeti Hides to Jangdor Swiftstrider in Camp Mojache.",
+    "objectiveIDs": [
+      382119
+    ],
+    "walkthrough": "Collect 10 Thick Yeti Hides for Jangdor Swiftstrider in Camp Mojache."
+  },
+  "2845": {
+    "map": 1444,
+    "factionFixture": "A",
+    "title": "Wandering Shay",
+    "nativeDescription": "Do you think you could help me find my way back to my friend, Rockbiter? He was supposed to be watching me... But I do have a tendency to wander off now and then. There are just so many things to see, and I get so distracted.$B$BThere is one thing that will always work to get my attention, though.$B$BInside this chest, you'll find a bell that is very precious to me. I just love the sound of it. You have my word, if I wander off, all you have to do is ring it and I'll come running back.",
+    "nativeText": "Pick up Shay's Bell from the chest.$B$BEscort Shay Leafrunner to Rockbiter's camp.",
+    "objectiveIDs": [
+      381979
+    ],
+    "walkthrough": "Take Shay's Bell from the chest and escort Shay Leafrunner to Rockbiter's camp."
+  },
+  "2869": {
+    "map": 1444,
+    "factionFixture": "A",
+    "title": "Against the Hatecrest",
+    "nativeDescription": "The best course of action at this point is to assume that, regardless of what the naga are up to, they will eventually move to secure the island for their own.  We need to take aggressive steps to counter that threat before it is too late.$B$BBring me ten Hatecrest Scales that are in good condition; it should be obvious to you how to acquire them.  You'll cut your teeth on the naga for the first time, and we'll have a weakened naga presence on Sardor Isle - both are prospects that play to our advantage.",
+    "nativeText": "Bring 10 Hatecrest Naga Scales to Latronicus Moonspear in Feathermoon Stronghold.",
+    "objectiveIDs": [
+      382058
+    ],
+    "walkthrough": "Recover 10 Hatecrest Naga Scales and bring them to Latronicus Moonspear in Feathermoon Stronghold."
+  },
+  "2870": {
+    "map": 1444,
+    "factionFixture": "A",
+    "title": "Against Lord Shalzaru",
+    "nativeDescription": "$n, new scouting reports have given us a good idea on the naga chain of command.  Royalty is present amongst their rank and file, and they're the ones calling all the shots.$B$BSpecifically, we've identified one of the crueler royals as Lord Shalzaru.  Scouts report that he himself has uncovered an odd relic during a recent naga excavation in a cave south of the main ruins, across the water on the Isle of Dread.$B$BPut a stop to it by putting a stop to him, and bring me his relic so we can study it.",
+    "nativeText": "Eliminate Lord Shalzaru, and then bring the Mysterious Relic he uncovered to Latronicus Moonspear in Feathermoon Stronghold.",
+    "objectiveIDs": [
+      382206
+    ],
+    "walkthrough": "Defeat Lord Shalzaru and take the Mysterious Relic to Latronicus Moonspear in Feathermoon Stronghold."
+  },
+  "2871": {
+    "map": 1444,
+    "factionFixture": "A",
+    "title": "Delivering the Relic",
+    "nativeDescription": "If you would be so kind as to deliver the relic to my wife Vestia, I would appreciate it.  She's not only a fine priestess for our community, but she is one of the most well-versed scholars you'll find anywhere.  I couldn't make heads or tails of this device even if there was a wager involved.  My wife though, if anyone can figure out what this thing is, she could... and we need to know!$B$BShe's just around the bend, no doubt studying.  Thanks, $n.",
+    "nativeText": "Deliver the Mysterious Relic to Vestia Moonspear in Feathermoon Stronghold.",
+    "objectiveIDs": [
+      382284
+    ],
+    "walkthrough": "Deliver the Mysterious Relic to Vestia Moonspear in Feathermoon Stronghold."
+  },
+  "2974": {
+    "map": 1444,
+    "factionFixture": "H",
+    "title": "A Grim Discovery",
+    "nativeDescription": "What!? You came across tauren in the area? You're joking! What did they look like!?$B$BThe Grimtotem clan! You found some of them? Belgrom, one of our masters, has an interest in their kind... he's even put a bounty on them.$B$BYou have to go back, $c. Go back and bring me their horns... piles of them if you can. The Grimtotem are not to be trifled with or underestimated. Go back and slay them; let the rivers in Feralas run red with their dark blood.",
+    "nativeText": "Bring 20 Grimtotem Horns to Krueg Skullsplitter in Camp Mojache.",
+    "objectiveIDs": [
+      382225
+    ],
+    "walkthrough": "Bring 20 Grimtotem Horns to Krueg Skullsplitter in Camp Mojache."
+  },
+  "2979": {
+    "map": 1444,
+    "factionFixture": "H",
+    "title": "Dark Ceremony",
+    "nativeDescription": "These seem to be plans for some sort of dark ceremony, $n. From what I can make out, this ritual is conducted by the Gordunni mage-lords.$B$BFind one of these mage-lords, and from him, gather an orb.$B$BThe orb of a mage contains great power, and will help us discover more about this ceremony and the magic that the Gordunni wield.",
+    "nativeText": "Rok Orhan in Camp Mojache wants you to find a Gordunni Orb.",
+    "objectiveIDs": [
+      382226
+    ],
+    "walkthrough": "Find a Gordunni Orb from the Gordunni mage-lords for Rok Orhan in Camp Mojache."
+  },
+  "7003": {
+    "map": 1444,
+    "factionFixture": "A",
+    "title": "Zapped Giants",
+    "nativeDescription": "I'm going to have to do something about the giants if I stay out here! They're certainly not good for business, now are they?$B$BI've been working on a variant of a gnomish shrinking ray, but I'm using superior GOBLIN technological advances in its construction! In an effort to avoid inconveniences for myself such as death, I'd like for you to try it out on any of the giants in Feralas. You should find miniaturization residue on them after you shrink them - bring me back some!",
+    "nativeText": "Use Zorbin's Ultra-Shrinker to zap any kind of giant found in Feralas into a more manageable form. Bring 15 Miniaturization Residues found on the zapped versions of these giants to Zorbin Fandazzle at the docks of the Forgotten Coast, Feralas.",
+    "objectiveIDs": [
+      383268
+    ],
+    "walkthrough": "Use Zorbin's Ultra-Shrinker on Feralas giants. Collect 15 Miniaturization Residues from the shrunken giants and return to Zorbin at the Forgotten Coast docks."
+  },
+  "7721": {
+    "map": 1444,
+    "factionFixture": "A",
+    "title": "Fuel for the Zapping",
+    "nativeDescription": "If I bet against my own better judgment and stay to run an engineering shop along the Forgotten Coast, I will need to deal with these pesky elementals.  Curse the powers of elementalism unchecked, I say!$B$BFortunately for me, and now for you my hopeful agent provocateur, the elementals represent an ideal source of raw power for my Ultra-Shrinker refinement - give them the what-for I say!  When doing this though, be sure to save me the water elemental cores!",
+    "nativeText": "Collect 10 Water Elemental Cores from the Sea Elementals and Sea Sprays along the Forgotten Coast of Feralas, and bring them back to Zorbin Fandazzle who is near the dock there.",
+    "objectiveIDs": [
+      384151
+    ],
+    "walkthrough": "Collect 10 Water Elemental Cores from Sea Elementals and Sea Sprays. Bring them to Zorbin Fandazzle at the Forgotten Coast docks."
+  },
+  "7730": {
+    "map": 1444,
+    "factionFixture": "H",
+    "title": "Zukk'ash Infestation",
+    "nativeDescription": "From what scouting we have managed to muster, we believe that the foe south of the gnolls is an insect-like race.  Frankly, it is irrelevant whether or not if they're sentient.  If they are driving the gnolls to frenzy against us, then they are as big of a threat - if not more - than the gnolls.$B$BDrive deep into where these Zukk'ash insects dwell; it is known as the Writhing Deep.  Thin their numbers and report back to me what you find, bringing back their carapaces as evidence of your handiwork.",
+    "nativeText": "Bring 20 Zukk'ash Carapaces to Hadoken Swiftstrider at Camp Mojache, Feralas.",
+    "objectiveIDs": [
+      383939
+    ],
+    "walkthrough": "Bring 20 Zukk'ash Carapaces to Hadoken Swiftstrider at Camp Mojache."
+  },
+  "7731": {
+    "map": 1444,
+    "factionFixture": "H",
+    "title": "Stinglasher",
+    "nativeDescription": "In surveying the Writhing Deep, one of our scouts reported seeing a giant insect - much larger than the other insects spotted - wandering about the twisted terrain.  Not only is it larger, it also seems to secrete some sort of aura that the other insects don't.  We've given it a name - Stinglasher.$B$BThe innards of this beast would be invaluable to study as we figure out the best way to deal with this new threat.  Cut out its secretion glands and bring it back to me immediately!",
+    "nativeText": "Defeat Stinglasher in the Writhing Deep, bringing its glands back to Hadoken Swiftstrider at Camp Mojache, Feralas.",
+    "objectiveIDs": [
+      383975
+    ],
+    "walkthrough": "Find Stinglasher in the Writhing Deep, defeat it, and bring its glands to Hadoken Swiftstrider at Camp Mojache."
+  },
+  "974": {
+    "map": 1449,
+    "factionFixture": "A",
+    "title": "Finding the Source",
+    "nativeDescription": "The hot springs here are a source of mystery to me. Where does the heat come from?$B$BLooking at how close the pools are to Fire Plume Ridge, I really wonder if the volcano might have something to do with it. I created a thermometer to take readings of the temperatures at the volcano, and I'd like to find the hottest part. It gives the measurements in degrees Kraklenheit!$B$BHere, take it, and take readings of the temperatures at the ridge whenever you see a hot spot!",
+    "nativeText": "Krakle in Un'Goro Crater wants you to find the hottest area of Fire Plume Ridge.$B$BWhenever you find a hot spot, right click the thermometer to check the temperature. Keep looking until you find the hottest one.",
+    "objectiveIDs": [
+      380862,
+      380863
+    ],
+    "walkthrough": "Check hot spots on Fire Plume Ridge with Krakle's thermometer until you find the hottest point."
+  },
+  "4244": {
+    "map": 1449,
+    "factionFixture": "A",
+    "title": "Chasing A-Me 01",
+    "nativeDescription": "A little further investigation shows a panel that slides open. Clearly written above some wiring is the statement, \"Replace Mithril Casing And Turn Power Off Then On.\"$B$BTaking a moment to replace the panel, you wonder if it'll be that simple to fix A-Me 01 and get her back to Karna Remtravel near Marshall's Refuge.$B$BOnly trying it will tell.",
+    "nativeText": "Find a Mithril Casing and return to A-Me 01 in Un'Goro Crater.",
+    "objectiveIDs": [
+      383640
+    ],
+    "walkthrough": "Find a Mithril Casing and take it to A-Me 01 in Un'Goro Crater."
+  },
+  "4284": {
+    "map": 1449,
+    "factionFixture": "A",
+    "title": "Crystals of Power",
+    "nativeDescription": "I'm sure you've noticed 'em, $n. They're everywhere!$B$BWhat am I talking about? Why, the crystals, of course!$B$BThe crystals... They're all over the crater. Most people ignore them, but I have a strange feeling that they hold power within them. I've been doing experiments here with them for a while, but I can't seem to find anything. Well, I haven't yet, anyway.$B$BSay, I'm running a little low on the crystals I have here -- think you might be able to collect some more for me?",
+    "nativeText": "Collect 7 Power Crystals of each color: red, blue, yellow, and green. Bring them to J.D. Collie at Marshal's Refuge.",
+    "objectiveIDs": [
+      383622,
+      383623,
+      383624,
+      383625
+    ],
+    "walkthrough": "Collect seven each of the red, blue, yellow, and green Power Crystals. Bring them to J.D. Collie at Marshal's Refuge."
+  },
+  "4289": {
+    "map": 1449,
+    "factionFixture": "A",
+    "title": "The Apes of Un'Goro",
+    "nativeDescription": "This crater has many strange creatures--they seem to be nobler versions of the creatures found throughout my homeland and beyond. I cannot explain it, but this place cries of the Earth Mother. I pay homage to her every time I track one of her beautiful creatures across its basin.$B$BIf you too wish to feel the enlightenment that accompanies such a great feat, then head to the north. There you'll find great apes who are a test for any mortal's strength. Bring me their pelts... prove your strength.",
+    "nativeText": "Bring 2 Un'Goro Gorilla Pelts, 2 Un'Goro Stomper Pelts, and 2 Un'Goro Thunderer Pelts to Torwa Pathfinder at the entrance of Un'Goro Crater.",
+    "objectiveIDs": [
+      383253,
+      383254,
+      383255
+    ],
+    "walkthrough": "Bring two each of the Un'Goro Gorilla, Stomper, and Thunderer pelts to Torwa Pathfinder at the crater entrance."
+  }
+}
