@@ -1,3 +1,10 @@
+# Nexus Quest Tools 1.5.983
+
+- Restored six exact Stranglethorn map-pin routes for Alliance and Horde on the minimap and world map. Routes use verified walkable terrain and existing faction checks, not straight-line estimates.
+- Added two exact walking approaches for Anything of Value (#97328) while the item collection objective remains active. The route retires once the item objective completes or the quest is removed.
+- Level Guide Journey now updates nearby level-up hand-in advice as you walk into or out of range. It does not rescan quests, change tracking or poll for this advice while hidden.
+- Expanded the route coverage ledger with exact Stranglethorn tests (51 proven paths; 21 held where terrain evidence did not establish a route).
+
 # Nexus Quest Tools 1.5.982
 
 - Restored 60 previously blank Horde map-pin approaches near the Ravagers in Desolace. The routes draw on both maps without changing quest eligibility or existing Alliance routes.

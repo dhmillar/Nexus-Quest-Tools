@@ -1,0 +1,3 @@
+# Position-driven nearby hand-in advice
+
+The exact 1.5.982 baseline leaves the Journey header recommending an out-of-range turn-in when the player walks, because only a quest/XP/zone repaint can currently refresh that text. Simulated Tanaris movement without events reproduces the stale header on .982. This change reuses Journey’s existing motion callback, once per second only when visible and with exact local verified payout candidates. It rechecks distance and existing freshness gates; it never recenses or changes quest tracking. No work while hidden or in the Best Areas view, and unchanged text is not rewritten. This is automated, not an in-game performance result.

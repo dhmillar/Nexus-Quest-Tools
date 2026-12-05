@@ -2204,8 +2204,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
         self.levelUpTurnIn=winner
-        buildFeedback:SetText(winner and ("Level up nearby: Turn in %s (%d XP)"):format(winner.name,winner.xp)
-            or top and ("Best zone now: %s  |  %d actionable quests%s"):format(top.name,#top.rows,top.here and "  |  You're here" or "") or "")
+        local text=winner and ("Level up nearby: Turn in %s (%d XP)"):format(winner.name,winner.xp)
+            or top and ("Best zone now: %s  |  %d actionable quests%s"):format(top.name,#top.rows,top.here and "  |  You're here" or "") or ""
+        if buildFeedback:GetText()~=text then buildFeedback:SetText(text) end
     end
     local nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord,nextAreaOnlyObjectives,nextAreaCandidate
     local function nextArea(map,record,onlyObjectives)
@@ -2405,7 +2406,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
     end
+    local adviceElapsed=0
     frame:SetScript("OnUpdate",function(_,delta)
+        -- Distance to an already known payout changes without a quest, XP
+        -- or zone event. Only repaint while that lightweight check can help.
+        if dynamic and w:IsShown() and frame:IsShown() and not areaPicker:IsShown()
+            and rankedCensus==w.result and w.result and id(w.result.level) and w.result.level<60
+            and #(localPayouts or {})>0 then
+            adviceElapsed=adviceElapsed+delta
+            if adviceElapsed>=1 then
+                adviceElapsed=0
+                frame:UpdateLiveLevelAdvice()
+            end
+        else adviceElapsed=0 end
         local proof=handoffMotion
         if not proof or not w:IsShown() or not frame:IsShown() or areaPicker:IsShown() or frame.readyPreview
             or (current and current.record)~=proof.record
