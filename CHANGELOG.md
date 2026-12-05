@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.990
+
+Restores 28 previously unrouted Feralas map-pin cases for Alliance and Horde. Both maps use the new verified dry walking segments. No other outcomes changed in the 312-case replay.
+
 # Nexus Quest Tools 1.5.989
 
 - Restored a short verified walking route for Alliance and Horde map pins near the Super Sticky area in Un'Goro. Both maps draw to the selected pin. Tracked quest routing is unchanged.

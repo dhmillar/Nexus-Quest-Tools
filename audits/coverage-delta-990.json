@@ -1,0 +1,240 @@
+{
+  "method": "exact UI/runtime replays for signed native 71139 terrain candidates; both renderers and exact target required",
+  "cohorts": [
+    {
+      "chart": 1439,
+      "candidate_version": "1.5.987",
+      "sample_count": 60,
+      "selected_quests": 8,
+      "independently_dry": 20,
+      "repeated_case_note": "Do not sum with prior ledger as global coverage; this expansion can overlap historical samples.",
+      "held_reasons": {
+        "ambiguous-or-missing-endcap": 38,
+        "exhausted": 2
+      },
+      "runtime_cases": 80,
+      "restored": [
+        {
+          "case": 16,
+          "mode": "AlliancePin",
+          "yards": 135.45012
+        },
+        {
+          "case": 16,
+          "mode": "HordePin",
+          "yards": 135.45012
+        },
+        {
+          "case": 34,
+          "mode": "AlliancePin",
+          "yards": 135.45012
+        },
+        {
+          "case": 34,
+          "mode": "HordePin",
+          "yards": 135.45012
+        }
+      ],
+      "unchanged": 76,
+      "evidence_sha256": {
+        "survey-manifest.json": "a46a211667ef5c08e6f972fc34004e6e9e0bec030e42a9346c23fe9939833881",
+        "verified-and-held.json": "72e15f0c5d98410fc87ee7b87ff1ae0b3ef073b69a4c671e175f387db27a77cc",
+        "baseline.tsv": "39fe7346632dafd6068bb10548dec2f80e84a0e6d074e156c694b8f0a3ac2efe",
+        "candidate-packed.tsv": "2cc042b837d44a1e0e947ad8d6262a221cdf3bcc80d3716a4b339e449e5431cf"
+      }
+    },
+    {
+      "chart": 1449,
+      "candidate_version": "1.5.989",
+      "sample_count": 57,
+      "selected_quests": 6,
+      "independently_dry": 55,
+      "repeated_case_note": "Do not sum with prior ledger as global coverage; this expansion can overlap historical samples.",
+      "held_reasons": {
+        "ambiguous-or-missing-endcap": 2
+      },
+      "runtime_cases": 220,
+      "restored": [
+        {
+          "case": 46,
+          "mode": "AlliancePin",
+          "yards": 26.66215
+        },
+        {
+          "case": 46,
+          "mode": "HordePin",
+          "yards": 26.66215
+        }
+      ],
+      "unchanged": 218,
+      "evidence_sha256": {
+        "survey-manifest.json": "3861162a2489372089212a6ee7476a13642ead1fc647217f1242d15ff3ba8704",
+        "verified-and-held.json": "0a67af0787cb8c6035cb8f60f426a8f44e811fd8278ddb05a870049998fe9dc7",
+        "baseline.tsv": "a684aa1fac561ce6b79be73a737d89e98440494703a842f96c8a5b6d4fea3681",
+        "candidate-packed.tsv": "808cfd0a4ac84c846a543f5c0a9369953d52b1b4bf0073fc8b90521c1808a100"
+      }
+    },
+    {
+      "chart": 1444,
+      "candidate_version": "1.5.990",
+      "sample_count": 110,
+      "selected_quests": 6,
+      "independently_dry": 78,
+      "repeated_case_note": "Do not sum with prior ledger as global coverage; this expansion can overlap historical samples.",
+      "held_reasons": {
+        "exhausted": 10,
+        "ambiguous-or-missing-endcap": 22
+      },
+      "runtime_cases": 312,
+      "restored": [
+        {
+          "case": 1,
+          "mode": "AlliancePin",
+          "yards": 243.70293
+        },
+        {
+          "case": 1,
+          "mode": "HordePin",
+          "yards": 243.70293
+        },
+        {
+          "case": 16,
+          "mode": "AlliancePin",
+          "yards": 173.69113
+        },
+        {
+          "case": 16,
+          "mode": "HordePin",
+          "yards": 173.69113
+        },
+        {
+          "case": 37,
+          "mode": "AlliancePin",
+          "yards": 297.30663
+        },
+        {
+          "case": 37,
+          "mode": "HordePin",
+          "yards": 297.30663
+        },
+        {
+          "case": 40,
+          "mode": "AlliancePin",
+          "yards": 114.87566
+        },
+        {
+          "case": 40,
+          "mode": "HordePin",
+          "yards": 114.87566
+        },
+        {
+          "case": 51,
+          "mode": "AlliancePin",
+          "yards": 122.61277
+        },
+        {
+          "case": 51,
+          "mode": "HordePin",
+          "yards": 122.61277
+        },
+        {
+          "case": 52,
+          "mode": "AlliancePin",
+          "yards": 173.04647
+        },
+        {
+          "case": 52,
+          "mode": "HordePin",
+          "yards": 173.04647
+        },
+        {
+          "case": 55,
+          "mode": "AlliancePin",
+          "yards": 90.51573
+        },
+        {
+          "case": 55,
+          "mode": "HordePin",
+          "yards": 90.51573
+        },
+        {
+          "case": 62,
+          "mode": "AlliancePin",
+          "yards": 113.61962
+        },
+        {
+          "case": 62,
+          "mode": "HordePin",
+          "yards": 113.61962
+        },
+        {
+          "case": 65,
+          "mode": "AlliancePin",
+          "yards": 97.99652
+        },
+        {
+          "case": 65,
+          "mode": "HordePin",
+          "yards": 97.99652
+        },
+        {
+          "case": 69,
+          "mode": "AlliancePin",
+          "yards": 164.22262
+        },
+        {
+          "case": 69,
+          "mode": "HordePin",
+          "yards": 164.22262
+        },
+        {
+          "case": 72,
+          "mode": "AlliancePin",
+          "yards": 117.17728
+        },
+        {
+          "case": 72,
+          "mode": "HordePin",
+          "yards": 117.17728
+        },
+        {
+          "case": 81,
+          "mode": "AlliancePin",
+          "yards": 201.48923
+        },
+        {
+          "case": 81,
+          "mode": "HordePin",
+          "yards": 201.48923
+        },
+        {
+          "case": 82,
+          "mode": "AlliancePin",
+          "yards": 176.87519
+        },
+        {
+          "case": 82,
+          "mode": "HordePin",
+          "yards": 176.87519
+        },
+        {
+          "case": 92,
+          "mode": "AlliancePin",
+          "yards": 143.12239
+        },
+        {
+          "case": 92,
+          "mode": "HordePin",
+          "yards": 143.12239
+        }
+      ],
+      "unchanged": 284,
+      "evidence_sha256": {
+        "survey-manifest.json": "ce3ead2c11153c54c50acdaba8fbbf5a46331556f179b2246176b7891c0d5cfb",
+        "verified-and-held.json": "ceae41205d5c294f26d1fffc84b45e085275789bbe12e6855913ec66cc6a6ba6",
+        "baseline.tsv": "842757c01a27f1088d58d240119bf3f8eefc0b6c7f9a01bf0dbf5c69b30489ba",
+        "candidate-packed.tsv": "1f3e311f74d735db857abbcac14daea81ce6b028633e61524644a493d060d92c"
+      }
+    }
+  ]
+}
