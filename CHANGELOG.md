@@ -1,3 +1,8 @@
+# Nexus Quest Tools 1.5.999
+
+- Added 13 Level Guide walkthroughs for held quests in the Barrens and Tanaris, including the Dreadmist Peak approach, Wizzlecrank's ignition key, Ratchet's pirate camp, Dunemaul Dues, and Clamlette Surprise.
+- These directions appear when the game has no readable objective progress. Live progress and turn-in instructions still take priority. No new pins or guessed waypoints.
+
 # Nexus Quest Tools 1.5.998
 
 - Restored 20 active-quest route cases on both maps for Gahz'ridian, The Dunemaul Compound, and Southsea Shakedown.
