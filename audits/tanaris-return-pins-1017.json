@@ -1,0 +1,134 @@
+[
+  {
+    "case": 2,
+    "sampleWorldStart": [
+      -8979.7,
+      -2152.1
+    ],
+    "sampleWorldEnd": [
+      -8902.2,
+      -2294.5
+    ],
+    "verifiedYards": 173.59562876625924
+  },
+  {
+    "case": 6,
+    "sampleWorldStart": [
+      -8979.7,
+      -2152.1
+    ],
+    "sampleWorldEnd": [
+      -8902.2,
+      -2294.5
+    ],
+    "verifiedYards": 173.59562876625924
+  },
+  {
+    "case": 23,
+    "sampleWorldStart": [
+      -8910.4,
+      -3472.3
+    ],
+    "sampleWorldEnd": [
+      -8840.6,
+      -3313.3
+    ],
+    "verifiedYards": 186.81051574648347
+  },
+  {
+    "case": 41,
+    "sampleWorldStart": [
+      -8910.4,
+      -3472.3
+    ],
+    "sampleWorldEnd": [
+      -8730,
+      -3194.2
+    ],
+    "verifiedYards": 351.296596591846
+  },
+  {
+    "case": 75,
+    "sampleWorldStart": [
+      -8875.8,
+      -3310.3
+    ],
+    "sampleWorldEnd": [
+      -8730,
+      -3194.2
+    ],
+    "verifiedYards": 200.19886339480186
+  },
+  {
+    "case": 101,
+    "sampleWorldStart": [
+      -8376.5,
+      -2877.1
+    ],
+    "sampleWorldEnd": [
+      -8282.6,
+      -2729.5
+    ],
+    "verifiedYards": 195.29190702120326
+  },
+  {
+    "case": 104,
+    "sampleWorldStart": [
+      -7994.7,
+      -5330.7
+    ],
+    "sampleWorldEnd": [
+      -7962.9,
+      -5187.7
+    ],
+    "verifiedYards": 163.2402897069319
+  },
+  {
+    "case": 111,
+    "sampleWorldStart": [
+      -8376.5,
+      -2877.1
+    ],
+    "sampleWorldEnd": [
+      -8277.6,
+      -2729.9
+    ],
+    "verifiedYards": 199.45857368786992
+  },
+  {
+    "case": 117,
+    "sampleWorldStart": [
+      -8843,
+      -3467.5
+    ],
+    "sampleWorldEnd": [
+      -8730,
+      -3194.2
+    ],
+    "verifiedYards": 319.5156924336398
+  },
+  {
+    "case": 127,
+    "sampleWorldStart": [
+      -8840.6,
+      -3360.5
+    ],
+    "sampleWorldEnd": [
+      -8730,
+      -3194.2
+    ],
+    "verifiedYards": 214.12863735525025
+  },
+  {
+    "case": 142,
+    "sampleWorldStart": [
+      -8063.2,
+      -5282
+    ],
+    "sampleWorldEnd": [
+      -7913.8,
+      -5208.2
+    ],
+    "verifiedYards": 185.94757082487294
+  }
+]
