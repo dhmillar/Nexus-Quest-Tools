@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.980
+
+- Added 20 Azshara Level Guide walkthroughs for quests already in your log. They cover Eldarath, the Highborne tablets, the Sin'dorei Tome, and tool-based objectives such as the Pellet Gun, Treasure Trowel, and Mana-Siphoning Wand. Live quest progress takes priority whenever it is available.
+
 # Nexus Quest Tools 1.5.979
 
 - Added six previously missing Alliance map-pin routes around Northspring in Feralas. Existing Horde routes and quest availability are unchanged.
