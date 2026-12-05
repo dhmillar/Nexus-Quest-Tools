@@ -4466,6 +4466,10 @@ local exactColdGoals={
 
     [821]="Collect 5 Savannah Lion Tusks from savannah lions, 5 Plainstrider Kidneys from plainstriders and 1 Thunder Lizard Horn from thunder lizards in the Barrens. Return to Brewmaster Drohn in Ratchet.", -- native 71139 #381056-381058
     [834]="Follow the main canyon south to Razorwind Canyon. Recover 5 Sacks of Supplies from the Dustwind harpies' stolen shipment, and return to Rezlak near Orgrimmar.", -- native 71139 #380769
+    [806]="Find and defeat Fizzle Darkstorm in Thunder Ridge northwest of Razor Hill. Take his claw to Orgnil Soulscar in Razor Hill.", -- native Forever 71139 quest 806
+    [835]="Go through the eastern side of Razorwind Canyon into Drygulch Ravine. Defeat 12 Dustwind Savages and 8 Dustwind Storm Witches, then return to Rezlak nearby.", -- native Forever 71139 quest 835
+    [837]="Look for brambles around the Razormane camps west of Razor Hill. Defeat 4 each of the Quilboars, Scouts, Dustrunners, and Battleguards, then return to Gar'Thok in Razor Hill.", -- native Forever 71139 quest 837
+    [97282]="Go to the gorge west of Rezlak and collect 5 Charged Thunder Lizard Organs from the thunder lizards. Return to Rezlak near Drygulch Ravine.", -- native Forever 71139 quest 97282
     [95494]="Collect 6 Savannah Lion Hides from Savannah Matriarchs and Savannah Patriarchs in the Barrens.", -- native 71139 #470742
     [95507]="Check Sprung Traps around the valley in the Barrens for 8 Trapped Game.", -- native 71139 #470747
     [94615]="Search by the stables at Wheeler's Grange for the Track left by the missing horses, then return to Benjy Wheeler.", -- native 71139 #469543 / object #625779

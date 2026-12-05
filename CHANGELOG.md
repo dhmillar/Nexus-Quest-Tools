@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.1014
+
+Restored six verified Horde walking routes in Durotar for Encroachment, Securing the Lines, and Stormy Potential on both maps. Added Level Guide walkthroughs for those three quests and Dark Storms.
+
 # Nexus Quest Tools 1.5.1013
 
 Level Guide adds four missing active quest steps for Warriors and Shamans, including the Westfall Call of Water conversation and the Case of Elunite delivery in Darnassus.
