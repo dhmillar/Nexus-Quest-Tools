@@ -1,3 +1,7 @@
+# Nexus Quest Tools 1.5.975
+
+- The Level Guide no longer recommends a nearby level-up turn-in after the quest leaves your log or the game confirms it isn't ready anymore, even before the full quest list refreshes.
+
 # Nexus Quest Tools 1.5.974
 
 - Corrected four Horde Vrang's Game routes in the Barrens that reported arrival early or led to the wrong objective. Routes now follow verified terrain to the active objective.

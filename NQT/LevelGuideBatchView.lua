@@ -2183,8 +2183,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local yards=math.sqrt(((proof.x-x)*width)^2+((proof.y-y)*height)^2)
                     if yards<=250 and step.xp>=cap-xp and step.map==map and item.source then
                         local state=facts(step.id,{q=item.source.quest,place=item.place},snapshot,false)
+                        -- A pure repaint can precede the coalesced census. A
+                        -- cached Turn in is not stronger than exact native
+                        -- departure or a corroborated readiness reversal.
+                        local Q=C_QuestLog
+                        local invalid=Q and exactHeldDeparture(Q,step.id)
+                        if not invalid and Q and owner~=nil and characterKey()==owner then
+                            local ready=read(Q.ReadyForTurnIn,step.id)
+                            if ready==false or ready==0 then
+                                local held,row=exactVisibleNativeHold(Q,step.id)
+                                invalid=held and (row.isComplete==nil or row.isComplete==false or row.isComplete==0)
+                            end
+                        end
                         if state.held==true and state.ready==true and state.turnedIn~=true and state.eligible~=false
-                            and (not winner or yards<winnerYards or yards==winnerYards and step.id<winner.id) then
+                            and not invalid and (not winner or yards<winnerYards or yards==winnerYards and step.id<winner.id) then
                             winner,winnerYards=step,yards
                         end
                     end
