@@ -1,1 +1,1 @@
-- Journey shows how to use the Phantasmal Blade to finish wildlife, summon the War Veteran with the Embroidered Scabbard, and reveal Terrordale Spirits with the Exorcism Censer.
+- Restored verified manual-pin ferry, zeppelin and skycutter instructions on Forever build 71309, using the matched native transport data and existing map checks.
