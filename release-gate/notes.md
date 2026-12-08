@@ -1,1 +1,1 @@
-- Journey now updates Traditions of the Bluff as ingredients arrive, names the next vendor, and walks through crafting the incense and using it at Hunter’s Rise.
+- Map-pin routes now refresh during gradual floor changes such as moving on a lift, even if each individual height update is small. Normal movement along a slope still keeps the route.
