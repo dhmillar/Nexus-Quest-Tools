@@ -4729,6 +4729,8 @@ local exactColdHandoffs={
     [98190]={1453,"Highlord Bolvar Fordragon at Stormwind Keep","Alliance"}, -- item 279595, NPC 1748
     [98191]={1453,"Lord Grayson Shadowbreaker at the Cathedral of Light","Alliance"}, -- item 279598, NPC 928
     [6501]={1452,"Haleh in Winterspring"}, -- verified #10929; caption only
+    [6502]={1452,"Haleh in Winterspring","Alliance"}, -- NPC #10929, Onyxia reward
+    [6602]={1443,"Rexxar in Desolace","Horde"}, -- NPC #10182, Onyxia reward
     [96131]={2482,"Ketharas in Mount Hyjal"}, -- display only; no new path or floor claim
     [2039]={1432,"Bingles Blastenheimer in Loch Modan"}, -- native quest text; display only
     -- Display only: exact Forever assay recipient, no waypoint or eligibility change.
@@ -5249,15 +5251,24 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
     if q.status=="Turn in" and q.held then
+        local function withRaidEntry(instruction)
+            if q.id~=6502 and q.id~=6602 then return instruction end
+            local locale=safe(GetLocale)
+            local faction=safe(UnitFactionGroup,"player")
+            if (locale=="enUS" or locale=="enGB") and faction==(q.id==6502 and "Alliance" or "Horde") then
+                return instruction.." Keep the Drakefire Amulet reward in your bags to enter Onyxia's Lair; you don't need to equip it."
+            end
+            return instruction
+        end
         local actor=q.journeyDialogActor or q.journeyTurnInActor
-        if validName(actor) then return "Turn in to "..actor.."." end
+        if validName(actor) then return withRaidEntry("Turn in to "..actor..".") end
         -- This is a passive handoff label. A verified recipient/area is
         -- useful even when there is no legal waypoint for the step.
         local origin=outdoorForPlayer()
         local destination,recipient=safe(AT.GetLevelGuideReadyHandoff,q,origin)
         if positive(destination) and validName(recipient) then
             local area=destination~=origin and field(mapInfo(destination),"name")
-            return "Turn in to "..recipient..(validName(area) and (" in "..area) or "").."."
+            return withRaidEntry("Turn in to "..recipient..(validName(area) and (" in "..area) or "")..".")
         end
         local garments=heldPriestGarments[q.id]
         local locale=safe(GetLocale)
@@ -5274,13 +5285,13 @@ function AT.GetLevelGuideActionText(q)
             and (not positive(destination) or destination==handoff[1])
             and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==handoff[1]) then
             local locale=safe(GetLocale)
-            if locale=="enUS" or locale=="enGB" then return "Turn in to "..handoff[2].."." end
+            if locale=="enUS" or locale=="enGB" then return withRaidEntry("Turn in to "..handoff[2]..".") end
         end
         if not handoff then
             local caption=referenceHandoffCaption(q,origin,destination)
-            if caption then return caption end
+            if caption then return withRaidEntry(caption) end
         end
-        return "Turn in this quest."
+        return withRaidEntry("Turn in this quest.")
     end
     if q.status=="In log" and q.held then
         local scoped,_,legCaption=verifiedDungeonLeg(q)
@@ -5362,6 +5373,14 @@ function AT.GetLevelGuideActionText(q)
                     local goal=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
                     if validName(goal) then return "Quest objective: "..goal.." "..party end
                 end
+            end
+        end
+        if q.id==7761 and (list==nil or type(list)=="table" and next(list)==nil) then
+            -- Native Forever quest text specifies the final boss and the
+            -- separate Orb prerequisite, but no target coordinate.
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                return "Find General Drakkisath in Upper Blackrock Spire. Seek the Mark of Drakkisath to use the Orb of Command."
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
