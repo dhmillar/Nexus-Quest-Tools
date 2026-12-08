@@ -1,1 +1,1 @@
-- For Are We There, Yeti?, Journey shows the unfinished friend in your current zone first, updates your progress across all three visits, and names the Everlook turn-in.
+- Journey explains how to collect Screecher Spirits, find the hottest area of Fire Plume Ridge, and free the bound servants in the Blasted Lands. It checks the supplied quest items and shows the turn-in NPCs.

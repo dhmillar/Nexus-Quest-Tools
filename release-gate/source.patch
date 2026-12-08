@@ -4,77 +4,79 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1222
-+## Version: 1.5.1223
+-## Version: 1.5.1223
++## Version: 1.5.1224
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4694,6 +4694,7 @@
+@@ -4694,6 +4694,9 @@
  
  -- Authored native recipient labels only; these cannot create Map or Track targets.
  local exactColdHandoffs={
-+    [5163]={1452,"Umi Rumplesnicker in Everlook"}, -- NPC #10305
++    [974]={1449,"Krakle in Un'Goro Crater"}, -- NPC #10302
++    [2681]={1435,"the Fallen Hero of the Horde in the Blasted Lands"}, -- NPC #7572
++    [3520]={1446,"Yeh'kinya at Steamwheedle Port"}, -- NPC #8579
+     [5163]={1452,"Umi Rumplesnicker in Everlook"}, -- NPC #10305
      [5097]={1422,"Commander Ashlam Valorfist at Chillwind Camp","Alliance"}, -- NPC #10838
      [5098]={1420,"High Executor Derrington at the Bulwark","Horde"}, -- NPC #10837
-     [96392]={1426,"Earthseer Farsen in Dun Morogh","Alliance"}, -- NPC #264936
-@@ -5057,6 +5058,47 @@
-     if caption~=step[1] and caption~=step[1]..": "..count.."/1" then return end
-     return done
+@@ -4845,6 +4848,12 @@
+ -- but the quest describes a non-kill action. This is display-only:
+ -- no guessed entity, target macro, floor, or waypoint.
+ local exactNonKillCounterActions={
++    [2681]={
++        [382016]={7668,9,"servants of razelikh freed","Shatter the stones binding the Servants of Razelikh and stay close until they are freed: %d/%d."},
++        [382017]={7669,3,"servants of grol freed","Shatter the stones binding the Servants of Grol and stay close until they are freed: %d/%d."},
++        [382018]={7670,3,"servants of allistarj freed","Shatter the stones binding the Servants of Allistarj and stay close until they are freed: %d/%d."},
++        [382019]={7671,3,"servants of sevine freed","Shatter the stones binding the Servants of Sevine and stay close until they are freed: %d/%d."},
++    },
+     [94907]={
+         [470203]={271293,1,"twilight thrall captured","Summon a Twilight Thrall at a conduit in the Twilight Shroud, then capture it with Amberhall's Soulstone.","Alliance",258652},
+     },
+@@ -4916,6 +4925,34 @@
+     return action[4]:format(count,action[2])
  end
-+-- Native 71139 #5163: three separate friends and the retained item.
-+-- Prefer an unfinished friend in the player's zone, not the first row
-+-- or a completed visit. This is text guidance, never a new waypoint.
-+function AT.GetYetiTourJourneyAction(list)
-+    local locale=safe(GetLocale)
-+    if (locale~="enUS" and locale~="enGB") or type(list)~="table" or #list~=4 then return end
-+    local visits={
-+        {"Scare Legacki",10978,10978,1452,"Legacki in Everlook"},
-+        {"Scare Sprinkle",7583,7583,1446,"Sprinkle in Gadgetzan"},
-+        {"Scare Quixxil",10977,10977,1449,"Quixxil at Marshal's Refuge"},
-+    }
-+    local state={}
+ 
++-- Native 71139 tools must be checked before choosing the next action:
++-- the item row can come before the event counter on the native list.
++function AT.GetFieldToolJourneyAction(quest,list)
++    if type(list)~="table" or #list~=2 then return end
++    local actionID,itemObjective,item,name,sub
++    if quest==3520 then
++        actionID,itemObjective,item,name=382468,382469,10699,"Yeh'kinya's Bramble"
++        sub={8612,3,"screecher spirits collected","Use Yeh'kinya's Bramble on fallen vale screechers in Feralas, then touch the revealed spirits. Spirits collected: %d/%d."}
++    elseif quest==974 then
++        actionID,itemObjective,item,name=380862,380863,12472,"Krakle's Thermometer"
++        sub={10541,1,"find the hottest area of fire plume ridge","Use Krakle's Thermometer at hot spots on Fire Plume Ridge until you find the hottest one. Find the hottest area of Fire Plume Ridge: %d/%d."}
++    else return end
++    local action,toolRow
 +    for _,o in ipairs(list) do
-+        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
-+        local id=a or b
-+        if positive(id) and visits[id-382710] then
-+            local i=id-382710
-+            if state[i]~=nil then return end
-+            local done=exactDialogueCredit(o,id,visits[i])
-+            if done==nil then return end
-+            state[i]=done
++        if field(o,"type")=="item" then
++            local a,b=field(o,"objectiveID"),field(o,"objectiveId")
++            if toolRow or a~=nil and a~=itemObjective or b~=nil and b~=itemObjective then return end
++            toolRow=true
++        elseif field(o,"finished")==false then
++            action=exactNonKillCounterAction({[actionID]=sub},o,field(o,"text"))
 +        end
 +    end
-+    if state[1]==nil or state[2]==nil or state[3]==nil then return end
-+    local item=verifiedMixedItem(list,12928,1,"Umi's Mechanical Yeti")
-+    if item=="pending" then return "Get Umi's Mechanical Yeti before visiting her friends." end
-+    if item~="done" then return end
-+    local here=outdoorForPlayer()
-+    local sameZone,nextVisit,done
-+    done=0
-+    for i,v in ipairs(visits) do
-+        if state[i] then done=done+1
-+        else
-+            nextVisit=nextVisit or v
-+            if v[4]==here then sameZone=v end
-+        end
-+    end
-+    local v=sameZone or nextVisit
-+    if v then return ("Use Umi's Mechanical Yeti on %s. Friends surprised: %d/3."):format(v[5],done) end
++    if not action or not toolRow then return end
++    local state=verifiedMixedItem(list,item,1,name)
++    if state=="pending" then return "Make sure you have "..name.." before continuing." end
++    if state=="done" then return action end
 +end
 +
- local farsenStep={"Use Farsen's Far Sight",264936}
- local function exactDialogueAction(id,list)
-     local locale=safe(GetLocale)
-@@ -5141,6 +5183,10 @@
+ -- Native Forever 71139 quests 5097/5098 share the Beacon Torch but
+ -- have separate objective IDs. The ordered list is by tower number,
+ -- not the order the client returns. No walking point is inferred.
+@@ -5183,6 +5220,10 @@
              return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
          end
          local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        if q.id==5163 then
-+            local step=AT.GetYetiTourJourneyAction(list)
++        if q.id==3520 or q.id==974 then
++            local step=AT.GetFieldToolJourneyAction(q.id,list)
 +            if step then return step end
 +        end
-         if q.id==5097 or q.id==5098 then
-             local step=AT.GetWatchtowerJourneyAction(q.id,list)
+         if q.id==5163 then
+             local step=AT.GetYetiTourJourneyAction(list)
              if step then return step end
