@@ -435,10 +435,13 @@ local function sameFailedStart(failure,from,key)
     return dx*dx+dy*dy<=24^2
 end
 
+local function walkingFaction(api)
+    local side=safe(api and api.GetFactionContext)
+    if finite(side) and (side==0 or side==1 or side==2) then return side end
+end
+
 local function sameRetryFaction(failure,api)
-    if not failure.waitForFaction then return true end
-    local current=safe(api.GetFactionContext)
-    return current~=1 and current~=2
+    return failure.faction==walkingFaction(api)
 end
 
 local function apiForWalking(from, quest, snapshot, key, targets)
@@ -498,7 +501,7 @@ end
 local function valid(job)
     if state ~= job or not active(job.quest) or isTurnIn(job.quest)~=job.turnIn or travelSuspension() then return false end
     local api, nav = apiForWalking(job.from, job.quest,true,job.key,job.targets)
-    if api ~= job.api or nav ~= job.nav then return false end
+    if api ~= job.api or nav ~= job.nav or job.faction~=walkingFaction(api) then return false end
     if C_Map and C_Map.GetBestMapForUnit then
         local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
         if not ok or (finite(map) and map~=job.from.map and AT.GetOutdoorMicroRouteParent(map)~=job.from.map) then return false end
@@ -512,9 +515,9 @@ local function fail(job, reason)
     job.retry = time() + ((reason == "loading" or reason == "combat") and 3 or 18)
     job.backoff={quest=job.quest,map=job.from.map,turnIn=job.turnIn,untilTime=job.retry,reason=job.failure,
         from=job.from,width=job.width,height=job.height,key=job.key,
-        -- The provider may reject an origin while faction is unreadable.
-        -- Retest the same goal once it becomes known, including manual pins.
-        waitForFaction=reason=="offmesh" and safe(job.api.GetFactionContext)==0}
+        -- A provider refusal is evidence only for the settlement rules
+        -- that were known when that solve began.
+        faction=job.faction}
     providerBackoff[job.api] = job.backoff
 end
 
@@ -891,6 +894,12 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         return nil,nil,"hostile_settlement"
     end
     local saved=lastPublished
+    -- Do not hold or publish a route based on a different settlement
+    -- policy, even if the coordinates and provider version are identical.
+    if saved and saved.faction~=walkingFaction(saved.api) then
+        lastPublished,lastRouteProgress,saved=nil,nil,nil
+    end
+    if state and state.faction~=walkingFaction(state.api) then clear() end
     -- A still-published native POI is not proof that its exact surveyed
     -- objective is still pending. Revoke only the path gated on that phase.
     if surveyPhaseExpired(saved and saved.path) or surveyPhaseExpired(state and (state.path or state.waitingPath)) then
@@ -1009,7 +1018,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     if not state and not cache.stale then
         local turnIn=cache.turnIn
         state = {quest=quest, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
-            started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points}
+            started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api)}
         if #cache.points==1 and (turnIn or quest==WAYPOINT_ID) and (#cache.backups==0 or type(api.WalkBestPath)~="function") then
             state.best=cache.points[1]
             requestPath(state)
@@ -1029,7 +1038,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             AT.CancelQuestWalking()
             return nil,nil,"replan"
         end
-        lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav}
+        lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction}
     end
     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
     return nil,nil,state and state.failure or "planning"
