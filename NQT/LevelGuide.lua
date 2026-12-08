@@ -1010,6 +1010,15 @@ local heldDruidPoisonZones={
 }
 -- Native text places these held Shaman quests with no catalog area.
 -- Native objective and reward zones for held Warrior armor quests.
+-- Forever 71139 priest class quests with no catalog area. Native quest
+-- descriptions identify the wounded NPC and where to return. Text only.
+local heldPriestGarments={
+    [5621]={1438,1,382626,12429,"Sentinel Shaya","Laurna Morninglight in Dolanaar"},
+    [5624]={1429,1,382847,12423,"Guard Roberts","Priestess Josetta in Goldshire"},
+    [5625]={1426,1,382849,12427,"Mountaineer Dolf","Maxan Anvol in Kharanos"},
+    [5648]={1411,2,382607,12430,"Grunt Kor'ja","Tai'jin at Razor Hill"},
+    [5650]={1420,2,383114,12428,"Deathguard Kel","Dark Cleric Beryl in Brill"},
+}
 local heldWarriorArmorMaps={
     [1678]={1426,1455},
     [1683]={1438,1457},
@@ -1706,6 +1715,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         local druidZone=heldDruidPoisonZones[q]
         if not p and h and area==0 and class==11 and druidZone and side==druidZone[2] then
             p,outdoors=zones[druidZone[1]],true
+        end
+        local garments=heldPriestGarments[q]
+        if not p and h and area==0 and class==5 and garments and side==garments[2] then
+            p,outdoors=zones[garments[1]],true
         end
         -- These two Warrior quests have no catalog area, but the native
         -- objective text places both outdoors in Blasted Lands. Only place
@@ -4916,6 +4929,16 @@ function AT.GetLevelGuideActionText(q)
             local area=destination~=origin and field(mapInfo(destination),"name")
             return "Turn in to "..recipient..(validName(area) and (" in "..area) or "").."."
         end
+        local garments=heldPriestGarments[q.id]
+        local locale=safe(GetLocale)
+        local faction=safe(UnitFactionGroup,"player")
+        local _,_,class=safe(UnitClass,"player")
+        if garments and class==5 and faction==(garments[2]==1 and "Alliance" or "Horde")
+            and (locale=="enUS" or locale=="enGB") and safe(IsInInstance)==false
+            and (not destination or destination==garments[1])
+            and (not q.journeyTurnInMap or q.journeyTurnInMap==garments[1]) then
+            return "Turn in to "..garments[6].."."
+        end
         local handoff=exactColdHandoffs[q.id]
         if handoff and (not handoff[3] or safe(UnitFactionGroup,"player")==handoff[3])
             and (not positive(destination) or destination==handoff[1])
@@ -5025,6 +5048,22 @@ function AT.GetLevelGuideActionText(q)
                 local unfinished=field(objective,"finished")==false
                 knownUnfinished=knownUnfinished or unfinished
                 local text=field(objective,"text")
+                local garments=heldPriestGarments[q.id]
+                if garments and unfinished then
+                    local locale=safe(GetLocale)
+                    local faction=safe(UnitFactionGroup,"player")
+                    local _,_,class=safe(UnitClass,"player")
+                    local a,b=field(objective,"objectiveID"),field(objective,"objectiveId")
+                    local npc=field(objective,"npcID")
+                    local label=validName(text) and text:gsub("%s*:?%s*%d+%s*/%s*%d+%s*$","")
+                    if class==5 and faction==(garments[2]==1 and "Alliance" or "Horde")
+                        and (locale=="enUS" or locale=="enGB") and field(objective,"type")=="monster"
+                        and (a or b)==garments[3] and (a==nil or b==nil or a==b)
+                        and (npc==nil or npc==garments[4]) and label=="Heal and fortify "..garments[5]
+                        and field(objective,"numRequired")==1 and field(objective,"numFulfilled")==0 then
+                        return "Cast Lesser Heal (Rank 2) on "..garments[5]..", then cast Power Word: Fortitude on them."
+                    end
+                end
                 local actions=exactWorldObjectActions[q.id]
                 if actions and unfinished then
                     local action=exactWorldObjectAction(actions,objective,text)
