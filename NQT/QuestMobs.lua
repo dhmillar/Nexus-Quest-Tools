@@ -834,6 +834,9 @@ local scriptedObjectives={
 -- Exact monster-shaped interaction/discovery credits from WoW: Forever
 -- client build 71139, Efficient Games (CC BY 4.0). Preserve native counters.
 local scriptedCreditSets={
+    [92595]={{465192,251902,"Listen to Illaya"}},
+    [92708]={{478339,273972,"Listen to Ayessa"}},
+    [92709]={{478338,273972,"Listen to Elaadrin"}},
     -- Native monster-shaped action credits, not hostile units: exact 71139
     -- enUS quest-cache objective/credit IDs and explicit player instructions.
     [92679]={{465403,252448,"Listen to Alvarion Windfield's Story"}},

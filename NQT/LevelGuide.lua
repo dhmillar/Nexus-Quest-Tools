@@ -4862,6 +4862,15 @@ local scriptedJourneyActions={
 -- or collection caption to explain the action. This is display-only:
 -- no guessed entity, target macro, floor, or waypoint.
 local exactNonKillCounterActions={
+    [92595]={
+        [465192]={251902,1,"listen to illaya","Speak with Illaya Amberwind and listen to her explanation of the Windshapers.","Horde"},
+    },
+    [92708]={
+        [478339]={273972,1,"listen to ayessa","Speak with Ayessa Dawnsinger and listen to her plan for Zephras Isle.","Horde"},
+    },
+    [92709]={
+        [478338]={273972,1,"listen to elaadrin","Speak with Elaadrin Evengale in Valanaar and listen to his plan for Zephras Isle.","Alliance"},
+    },
     [96060]={
         [471880]={263491,8,"shen'dralas wildlife slain with the blade","Finish weakened wildlife in Shen'dralas with the Phantasmal Blade. Progress: %d/%d."},
     },
