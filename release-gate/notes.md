@@ -1,2 +1,2 @@
-- The Level Guide keeps the actionable Ragefire Chasm satchel search and Maraudon Celebras ritual directions visible when the game reports an unfinished objective but has not loaded its text.
-- Readable live progress and completion take precedence. English fallback text is not shown to other locales, and no waypoint is created from the fallback.
+- Native map pins no longer disappear when map data is still loading and horizontal position alone looks close enough.
+- Automatic arrival resumes after fresh valid samples. Manual clearing, Nearby Services, and OpenMap ownership remain unchanged.

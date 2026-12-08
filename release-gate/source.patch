@@ -4,34 +4,24 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1172
-+## Version: 1.5.1173
+-## Version: 1.5.1173
++## Version: 1.5.1174
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -4775,16 +4775,17 @@
-             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
-             if validName(authored) then coldGoal=authored end
-         end
-+        -- These verified dungeon interactions can briefly provide an empty
-+        -- list or an unfinished row without usable text while objectives load.
-+        -- Use the same authored, English-only fallback in both cases.
-+        if not coldGoal and (q.id==5722 or q.id==7046) then
-+            local recorded=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
-+            if validName(recorded) then coldGoal=recorded end
-+        end
-         if coldGoal and (list==nil or type(list)=="table" and next(list)==nil) then
-             local locale=safe(GetLocale)
-             if locale=="enUS" or locale=="enGB" then return "Quest objective: "..coldGoal end
-         end
--        -- These verified interactions may have no native objective rows.
--        -- Show the recorded goal, never inferred progress or a new target.
--        if (q.id==5722 or q.id==7046) and (list==nil or type(list)=="table" and next(list)==nil) then
--            local recorded=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
--            if validName(recorded) then return "Quest objective: "..recorded end
--        end
-         local knownUnfinished=false
-         if type(list)=="table" then
-             for _,objective in ipairs(list) do
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -438,8 +438,11 @@
+         local info=goodPlace(point) and safe(C_Map and C_Map.GetMapInfo,point.map)
+         local mapType=clean(info) and type(info)=="table" and info.mapType
+         local types=Enum and Enum.UIMapType
+-        if finite(mapType) and (mapType==(types and types.Micro or 5)
+-            or mapType==(types and types.Dungeon or 4)) then return false end
++        -- Chart metadata can also be temporarily unavailable. Do not count
++        -- that sample as outdoors (or carry an earlier sample across it).
++        if not finite(mapType) or mapType%1~=0 or mapType<=0
++            or mapType==(types and types.Micro or 5)
++            or mapType==(types and types.Dungeon or 4) then return false end
+     end
+     local remaining=safe(AT.GetWaypointWalkingDistance,point)
+     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
