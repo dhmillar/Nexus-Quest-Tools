@@ -3970,6 +3970,7 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [96931]="Touch the Crow Effigy on the bridge overlooking the Cradle of Tranquility to summon Jereman.", -- exact native Hyjal objective; text only
     -- The final Stranglethorn hunts use exact quest/item/NPC bindings,
     -- not the other stages with the same Tiger/Panther/Raptor Mastery title.
     [188]="Defeat Sin'Dall in Stranglethorn Vale. Loot the Paw of Sin'Dall and return to Ajeck Rouack at Nesingwary's Expedition.",
@@ -4703,6 +4704,7 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [96931]={2482,"Jereman in Mount Hyjal"}, -- native neutral recipient #267158; display only
     [98216]={1437,"Prospector Whelgar in the Wetlands","Alliance"}, -- NPC #1077
     [98310]={1437,"Prospector Whelgar in the Wetlands","Alliance"}, -- NPC #1077
     [2078]={1439,"Gelkak Gyromast in Darkshore","Alliance"}, -- NPC #6667
