@@ -3142,11 +3142,15 @@ local function heldGuideLivePhase(quest,status)
     local dialogMap,dialogActor=nativeTurnInChart(quest)
     local ready=safe(Q and Q.ReadyForTurnIn,quest)
     local marker=field(row,"isComplete")
-    local notReady=not dialogMap and (ready==false or ready==0) and status=="turn_in"
+    local cachedReady=marker==true or marker==1 or safe(AT.IsQuestReadyForTurnIn,quest)==true
+    -- Reconcile a stale ready bit for both Map click phases. A coherent
+    -- incomplete objective plus an explicit native negative is stronger
+    -- than the cached marker, but never overrides a fresh turn-in dialog.
+    local notReady=not dialogMap and (ready==false or ready==0) and (status=="turn_in" or cachedReady)
         and coherentIncompleteObjective(quest)
     if notReady then
         status="objectives"
-    elseif dialogMap or ready==true or ready==1 or marker==true or marker==1 or safe(AT.IsQuestReadyForTurnIn,quest)==true then
+    elseif dialogMap or ready==true or ready==1 or cachedReady then
         status="turn_in"
     elseif row and plain(row.isComplete) or ready==false or ready==0 then
         status="objectives"
