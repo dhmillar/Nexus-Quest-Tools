@@ -1,42 +1,64 @@
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -838,17 +838,25 @@
-     -- Bulk history may not be ready on the first few draws. Keep exact
-     -- per-quest positives separate from the question of bulk readiness.
-     zoneCompleted=zoneCompleted or {}
--    if not zoneBulkLoaded then
-+    local now=safe(GetTime)
-+    local retrying=type(zoneBulkLoaded)=="number"
-+    if not zoneBulkLoaded or retrying and number(now) and now>=zoneBulkLoaded then
-         local lookup,loaded=completedQuestIDs()
-         for id in pairs(lookup) do zoneCompleted[id]=true end
--        zoneBulkLoaded=loaded
-+        -- The bulk APIs can report an empty table while login history is
-+        -- still loading. Recheck once after it settles, only on a redraw.
-+        -- A genuinely empty character must not rescan on every update.
-+        if number(now) and not next(lookup) and (loaded and not retrying or not loaded and retrying) then
-+            zoneBulkLoaded=now+2
-+        else
-+            zoneBulkLoaded=loaded
-+        end
-     end
-     local _,_,race=safe(UnitRace,"player")
-     local _,_,class=safe(UnitClass,"player")
-     local faction=safe(UnitFactionGroup,"player")
-     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
-     local done,total=0,0
--    local now=safe(GetTime)
-     local bucket=type(now)=="number" and floor(now/5) or nil
-     if bucket~=zoneCompletionBucket then zoneCompletionMisses={};zoneCompletionBucket=bucket end
-     local ledger=AT.char and AT.char.levelGuideTurnIns
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1147
-+## Version: 1.5.1148
+-## Version: 1.5.1148
++## Version: 1.5.1149
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -73,22 +73,22 @@
+     if not finite(id) then return end
+     local info=safe(map.GetMapInfo,id)
+     local kinds=Enum and Enum.UIMapType
+-    if not clean(info) or type(info)~="table" or not finite(info.mapType)
+-        or info.mapType~=(kinds and kinds.Zone or 3) then return end
++    if not clean(info) or type(info)~="table" or not finite(info.mapType) then return end
++    local zone=info.mapType==(kinds and kinds.Zone or 3)
++    local overview=chart and (info.mapType==(kinds and kinds.World or 1)
++        or info.mapType==(kinds and kinds.Continent or 2))
++    if not zone and not overview then return end
+     local v=safe(map.GetUserWaypointPositionForMap,id)
+     if not clean(v) or not v then return end
+     local x,y=safe(function() return v:GetXY() end)
+     local p={map=id,x=x,y=y}
+     -- (0,0) is used for unavailable projections on some client charts.
+-    if goodPlace(p) and (x~=0 or y~=0) and nativePresent(rawNativeWaypoint()) then
+-        if chart then
+-            -- Revalidate identity in case the pin moved or became readable.
+-            local current,currentChart=rawNativeWaypoint()
+-            if (current and current.map or currentChart)~=chart then return end
+-            if current then return current end
+-        end
+-        return p
+-    end
++    -- Recheck after the projection. A newly readable pin wins even if
++    -- the original sample was untyped or the replacement is on another chart.
++    local current,currentChart=rawNativeWaypoint()
++    if current then return current end
++    if chart~=currentChart or not nativePresent(current,currentChart) then return end
++    if goodPlace(p) and (x~=0 or y~=0) then return p,overview end
+ end
+ 
+ -- OpenMap can draw its own manual waypoint even when Blizzard never
+@@ -193,8 +193,15 @@
+     -- Placement owns priority even while its coordinates cannot be read.
+     -- Do not substitute an older service or OpenMap target for a new pin.
+     if nativePresent(pin,chart) then
+-        pin=pin or projectedNativeWaypoint(chart)
+         if pin then return routingPin(pin) end
++        local projection,overview=projectedNativeWaypoint(chart)
++        if projection then
++            local pathPoint=routingPin(projection)
++            -- An overview fallback is eligible only after exact native
++            -- conversion verifies the same outdoor point on a child chart.
++            if not overview or pathPoint.map~=projection.map then return pathPoint end
++            return
++        end
+         local town=safe(AT.GetConfirmedTownServiceNativeWaypoint)
+         if goodPlace(town) and (town.x~=0 or town.y~=0) and (not chart or town.map==chart) then return town end
+         return

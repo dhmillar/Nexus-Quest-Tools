@@ -1,3 +1,2 @@
-## Rank Quest
-
-- Zone quest totals now recheck an initially empty completion history after login. Previously completed quests can appear once WoW finishes loading their records, without repeatedly scanning a fresh character.
+- Native map pins placed while zoomed out can recover routing when their raw coordinates are still loading, if the game's projection proves the same outdoor location on a child zone. A newly readable or replacement pin takes priority. Unverified floors or terrain still do not get a made-up route.
+- Validated against 49 offline suites and parsed 57 Lua files.
