@@ -4909,6 +4909,21 @@ function AT.GetLevelGuideActionText(q)
             if phase=="talk" then return "Speak with Aamelia Windfield when you're ready to confront the bandit leader." end
             if phase=="follow" then return "Follow Aamelia Windfield to confront the bandit leader." end
         end
+        -- The two native Onyxia quests share blood item #16663 but not
+        -- objective IDs or faction hand-ins. Keep the exact pending count.
+        if (q.id==6502 or q.id==6602) and type(list)=="table" and #list==1 then
+            local locale=safe(GetLocale)
+            local faction=safe(UnitFactionGroup,"player")
+            local row=list[1]
+            local id=q.id==6502 and 383849 or 382571
+            local a,b=field(row,"objectiveID"),field(row,"objectiveId")
+            if (locale=="enUS" or locale=="enGB")
+                and faction==(q.id==6502 and "Alliance" or "Horde")
+                and (a==nil or a==id) and (b==nil or b==id)
+                and verifiedMixedItem(list,16663,1,"Blood of the Black Dragon Champion")=="pending" then
+                return "Defeat General Drakkisath in Upper Blackrock Spire and loot the Blood of the Black Dragon Champion: 0/1."
+            end
+        end
         -- Blizzard Dec 7 Forever hotfix (news #24315281). Keep Velarok's
         -- original handoff in #4022 and never borrow this text for #4024.
         if q.id==4022 or q.id==4023 then
