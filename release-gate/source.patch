@@ -4,43 +4,27 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1162
-+## Version: 1.5.1163
+-## Version: 1.5.1163
++## Version: 1.5.1164
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -938,6 +938,14 @@
-     if ordinary(side) and (side=="Alliance" or side=="Horde") then return side end
- end
- 
-+local function sameGuideTarget(quest,selected)
-+    if not ordinary(selected) or type(selected)~="table" or type(AT.GetLevelGuideRoutePoint)~="function" then return false end
-+    local ok,id,map,x,y=pcall(AT.GetLevelGuideRoutePoint)
-+    return ok and finite(id) and id==quest and pointOK(map,x,y)
-+        and finite(selected.map) and frac(selected.x,selected.y)
-+        and map==selected.map and x==selected.x and y==selected.y
-+end
-+
- local function holdPainted(quest)
-     if not painted or painted.snapshot.quest~=quest or painted.faction~=routeFaction() then return false end
-     local now=call(GetTime) or 0
-@@ -950,6 +958,8 @@
-         local goal=call(AT.GetSelectedUserWaypoint)
-         local prior=painted.snapshot.selected
-         if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y then return false end
-+    elseif scopeGuide then
-+        if not sameGuideTarget(quest,painted.snapshot.selected) then return false end
-     elseif scopeTurnIn then
-         local p=painted.snapshot.selected
-         if ordinary(p) and type(p)=="table" and finite(p.map) and frac(p.x,p.y)
-@@ -1231,6 +1241,8 @@
-     if scopeWaypoint then
-         local target,old=call(AT.GetSelectedUserWaypoint),p.snapshot.selected
-         if not target or not old or target.map~=old.map or target.x~=old.x or target.y~=old.y then return false end
-+    elseif scopeGuide and not sameGuideTarget(nav,p.snapshot.selected) then
-+        return false
-     end
-     local maps=C_Map
-     local map=call(maps and maps.GetBestMapForUnit,"player")
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -605,8 +605,14 @@
+         local art=stitch and call(stitch.ArtTopLevel)
+         if finite(art) then level=math.max(level,art+2) end
+         if ownCanvas and finite(pinLevel) then level=math.max(level,pinLevel+1) end
+-        local hasRectAPI=clean(port) and port and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
+-        if hasRectAPI and not measurable(port) then AT.HideWorldQuestRoute();return end
++        -- ScrollContainer can exist before its geometry API is readable.
++        -- Gate the frame before looking up its geometry methods; an unsafe
++        -- viewport is not permission to draw across the full map.
++        if (not clean(port)) or (port~=nil and not measurable(port)) then
++            AT.HideWorldQuestRoute("world-map viewport unavailable")
++            return
++        end
++        local hasRectAPI=port and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
+         if hasRectAPI then
+             local l,b,pw,ph=call(port.GetRect,port)
+             local cl,cb,_,ch=call(canvas.GetRect,canvas)
