@@ -418,7 +418,23 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     if not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
     local playerMap=call(C_Map.GetBestMapForUnit,"player")
-    if not finite(playerMap) or not outdoor(playerMap) then return end
+    if not finite(playerMap) then return end
+    if not outdoor(playerMap) then
+        -- Outdoor town micro-maps can briefly report themselves as the
+        -- current chart. Read the actual player position on their native
+        -- outdoor parent, never reinterpret micro-map fractions.
+        if call(IsIndoors)~=false or call(IsInInstance)~=false then return end
+        local micro=Enum and Enum.UIMapType and Enum.UIMapType.Micro or 5
+        local seen={}
+        for _=1,6 do
+            local kind,parent=mapKind(playerMap)
+            if kind~=micro or not finite(parent) or parent<=0 or parent%1~=0 or seen[parent] then return end
+            seen[playerMap]=true
+            playerMap=parent
+            if outdoor(playerMap) then break end
+        end
+        if not outdoor(playerMap) then return end
+    end
     local p=call(C_Map.GetPlayerMapPosition,playerMap,"player")
     local px,py
     if clean(p) and p then px,py=call(p.GetXY,p) end
@@ -427,6 +443,7 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     local target
     if kind=="waypoint" then
         target=call(AT.GetSelectedUserWaypoint)
+        if not target then return end
     elseif clean(snapshot) and type(snapshot)=="table" and snapshot.quest==quest then
         target=snapshot.selected or snapshot.target
     end
