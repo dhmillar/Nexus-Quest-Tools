@@ -1,1 +1,1 @@
-- Journey now explains Yeh’kinya’s Bramble and Krakle’s Thermometer objectives when WoW returns only objective names and counts.
+- Journey now names Thera Duskwhisper in Winterspring when Secret of the Barrow Deeps is ready to turn in, without guessing an entrance or waypoint.
