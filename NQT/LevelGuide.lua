@@ -4703,6 +4703,8 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [98216]={1437,"Prospector Whelgar in the Wetlands","Alliance"}, -- NPC #1077
+    [98310]={1437,"Prospector Whelgar in the Wetlands","Alliance"}, -- NPC #1077
     [2078]={1439,"Gelkak Gyromast in Darkshore","Alliance"}, -- NPC #6667
     [3912]={1446,"Gaeriyan in the rocky crevices north of Gadgetzan"}, -- NPC #9299
     [5211]={1423,"Carlin Redpath in Eastern Plaguelands"}, -- NPC #11063
@@ -5223,6 +5225,51 @@ function AT.GetEscortedQuestJourneyAction(q,list)
     return step
 end
 
+-- Wetlands: the two held quests use different same-name stones.
+-- Match each native item credit rather than choosing by objective row order.
+do
+    local goaz={
+        [98216]={279996,1307423,477035,279993,{"the Goaz Warder in Whelgar's Excavation"}},
+        [98310]={280394,1308528,477338,280395,{"Ados at the Dragonmaw Gates", "Modr outside Dun Modr",
+            "Golm beneath Grim Batol, east of Dun Algaz", "Neru behind Direforge Hill"}},
+    }
+    function AT.GetGoazJourneyAction(q,list)
+        local spec=goaz[q.id]
+        local locale=safe(GetLocale)
+        if not spec or (locale~="enUS" and locale~="enGB") or safe(UnitFactionGroup,"player")~="Alliance"
+            or type(list)~="table" or #list~=#spec[5] or safe(Q and Q.IsOnQuest,q.id)~=true then return end
+        local seen,remaining={},{}
+        for _,o in ipairs(list) do
+            local a,b=field(o,"objectiveID"),field(o,"objectiveId")
+            local x,y=field(o,"itemID"),field(o,"itemId")
+            local oid,item=a or b,x or y
+            local i=number(oid) and oid-spec[3]+1 or number(item) and item-spec[4]+1
+            local n,done=field(o,"numFulfilled"),field(o,"finished")
+            if not i or not spec[5][i] or seen[i] or (a~=nil and b~=nil and a~=b)
+                or (x~=nil and y~=nil and x~=y) or (oid~=nil and oid~=spec[3]+i-1)
+                or (item~=nil and item~=spec[4]+i-1) or field(o,"type")~="item"
+                or field(o,"numRequired")~=1 or type(done)~="boolean" or n~=(done and 1 or 0) then return end
+            seen[i]=true
+            if not done then remaining[i]=spec[5][i] end
+        end
+        local names={}
+        for i=1,#spec[5] do if remaining[i] then names[#names+1]=remaining[i] end end
+        if #names==0 then return end
+        local count=safe((C_Item and C_Item.GetItemCount) or GetItemCount,spec[1],false,false)
+        if count==0 then
+            local name=q.id==98216 and "Understanding Our Present" or "Gleaning Our Future"
+            return "Check your bags for the Goaz Stone for "..name..". The other stone has the same name."
+        end
+        local _,spell=safe((C_Item and C_Item.GetItemSpell) or GetItemSpell,spec[1])
+        if not positive(count) or spell~=spec[2] then return end
+        if q.id==98216 then
+            return "Use the Goaz Stone in Whelgar's Excavation. Activate the Goaz Warder to collect its Titanic Keystone."
+        end
+        return ("Use the Goaz Stone near %s. Defeat the remaining constructs and collect their hearts. %d/4 hearts collected.")
+            :format(table.concat(names,"; "),4-#names)
+    end
+end
+
 local farsenStep={"Use Farsen's Far Sight",264936}
 local function exactDialogueAction(id,list)
     local locale=safe(GetLocale)
@@ -5316,6 +5363,10 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==98216 or q.id==98310 then
+            local step=AT.GetGoazJourneyAction(q,list)
+            if step then return step end
+        end
         if q.id==2078 or q.id==3912 then
             local step=AT.GetEscortedQuestJourneyAction(q.id,list)
             if step then return step end
@@ -7260,6 +7311,10 @@ local function buildWindow()
                     or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh()
                 elseif w.batchView and w.batchView:IsShown()
                     and (safe(Q and Q.IsOnQuest,97485)==true
+                        or (w.batchView.nextQuest==98216 or w.batchView.nextQuest==98310
+                            or w.selectedQuest==98216 or w.selectedQuest==98310)
+                            and safe(Q and Q.IsOnQuest,(w.selectedQuest==98216 or w.selectedQuest==98310)
+                                and w.selectedQuest or w.batchView.nextQuest)==true
                         or (w.batchView.nextQuest==3912 or w.batchView.nextQuest==2078)
                         and safe(Q and Q.IsOnQuest,w.batchView.nextQuest)==true) then
                     -- Visible quest tools can change before quest-log objectives.
