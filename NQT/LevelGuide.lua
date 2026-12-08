@@ -4741,6 +4741,16 @@ end
 -- Only exact scripted counter matches can produce these phase-specific
 -- English instructions. Mixed quests keep their native item progress.
 local scriptedJourneyActions={
+    [92872]={
+        faction="Alliance",
+        ["Pouch of Tomb Dust thrown into the sea behind Stromgarde"]="Cast the Pouch of Tomb Dust into the sea from the cliffs behind Stromgarde Keep.",
+    },
+    [93045]={
+        ["Dispel the Accursed Skull"]="Dispel the curse on the Accursed Skull at the ritual site by the pond east of Gelkis Village.",
+    },
+    [93196]={
+        ["Khan Jehn resurrected"]="Perform the ritual to resurrect Khan Jehn in the tent beside the central lake in Magram Village.",
+    },
     [92840]={
         repeatedID=465667,amount=6,
         ["Gather Data on Elemental Currents"]="Use the Index Esoteria on Windstone Formations at the Overlook Standing Stones. Readings: %d/%d.",
