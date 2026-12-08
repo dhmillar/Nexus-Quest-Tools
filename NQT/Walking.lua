@@ -389,6 +389,14 @@ function AT.WaypointArrivalReached(point,yards,native)
         local indoors,instance=safe(IsIndoors),safe(IsInInstance)
         if type(IsIndoors)=="function" and (not clean(indoors) or indoors~=false)
             or type(IsInInstance)=="function" and (not clean(instance) or instance~=false) then return false end
+        -- Some cave entrances briefly report outdoor flags even when the
+        -- selected pin belongs to an interior micro/dungeon chart. A close
+        -- position, or a prior surface distance, cannot prove that floor.
+        local info=goodPlace(point) and safe(C_Map and C_Map.GetMapInfo,point.map)
+        local mapType=clean(info) and type(info)=="table" and info.mapType
+        local types=Enum and Enum.UIMapType
+        if finite(mapType) and (mapType==(types and types.Micro or 5)
+            or mapType==(types and types.Dungeon or 4)) then return false end
     end
     local remaining=safe(AT.GetWaypointWalkingDistance,point)
     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
