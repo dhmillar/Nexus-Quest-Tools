@@ -1,1 +1,1 @@
-- The Restless Souls walkthrough in Stratholme now explains both uses of Egan's Blaster while showing the exact in-game souls-freed count. The turn-in remains separate.
+- A manually placed map pin now keeps priority while Blizzard's waypoint readings briefly disagree. It no longer inherits a leveling-guide route simply because a second read still sees the old guide pin.

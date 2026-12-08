@@ -4,27 +4,23 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1199
-+## Version: 1.5.1200
+-## Version: 1.5.1200
++## Version: 1.5.1201
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4921,6 +4921,16 @@
-                 local unfinished=field(objective,"finished")==false
-                 knownUnfinished=knownUnfinished or unfinished
-                 local text=field(objective,"text")
-+                -- This native monster-shaped counter tracks freeing souls, not kills.
-+                -- Reuse Rank Quest's exact actor/caption guard and retain the native count.
-+                if q.id==5282 and unfinished and field(objective,"numRequired")==15
-+                    and (field(objective,"objectiveID")==382541 or field(objective,"objectiveId")==382541) then
-+                    local count=field(objective,"numFulfilled")
-+                    if number(count) and count>=0 and count<15 and count==floor(count)
-+                        and safe(AT.GetQuestObjectiveTargetChoices,q.id,objective,text) then
-+                        return "Use Egan's Blaster on ghostly or spectral citizens, then use it again on each released soul. Souls freed: "..count.."/15."
-+                    end
-+                end
-                 if owlPlacement and unfinished and field(objective,"numRequired")==1
-                     and field(objective,"numFulfilled")==0 then
-                     -- The four native counters are owl placements, not kills.
+@@ -2691,7 +2691,11 @@
+ end
+ function AT.IsLevelGuideNativeWaypoint(point)
+     local g=trackedGiver
+-    return point and g and g.native and sameWaypoint(g) or false
++    -- Ownership must match the caller's exact sample, not just a second
++    -- native read that may belong to a different pin during replacement.
++    local map,x,y=field(point,"map"),field(point,"x"),field(point,"y")
++    return g and g.native and positive(map) and map==g.map and validPoint(x,y)
++        and abs(x-g.x)<.0001 and abs(y-g.y)<.0001 and sameWaypoint(g) or false
+ end
+ function AT.UntrackLevelGuideWaypoint()
+     if trackedGiver then stopGiver(false) end
