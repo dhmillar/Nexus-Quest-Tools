@@ -1,1 +1,1 @@
-- A manually placed map pin now keeps priority while Blizzard's waypoint readings briefly disagree. It no longer inherits a leveling-guide route simply because a second read still sees the old guide pin.
+- The Level Guide gives step-by-step instructions for Mystic Mix, Sickening Lights, and Alther's Mill. It separates the cauldrons, ritual circles, and eggs from any actual creature kills and shows live progress.
