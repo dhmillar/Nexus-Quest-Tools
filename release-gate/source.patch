@@ -4,71 +4,39 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1183
-+## Version: 1.5.1184
+-## Version: 1.5.1184
++## Version: 1.5.1185
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -183,20 +183,10 @@
-     end
- end
- 
--local function data(quest)
--    local suspended=call(AT.GetWalkingTravelSuspension)
--    if suspended then return nil,suspended end
--    local maps = C_Map
--    if not (maps and maps.GetBestMapForUnit and maps.GetPlayerMapPosition) then return nil,"position" end
--    if quest==10 and not scopeTurnIn and not scopeGuide and not scopeWaypoint then
--        local outside=call(IsIndoors)
--        if not ordinary(outside) or outside~=false then return nil,"interior" end
--    end
--    local playerMap = call(maps.GetBestMapForUnit,"player")
--    if not finite(playerMap) or playerMap <= 0 then return nil,"position" end
--    -- A wide outdoor quest area can overlap a cave below it. Native area
--    -- membership does not prove arrival on an interior or floor chart.
--    if call(IsIndoors)==true then return nil,"interior" end
-+-- The fast redraw and full solver share the same floor classification.
-+-- A temporarily unreadable chart can only reuse bounded, verified geometry
-+-- through the full refresh hold; a positively interior chart cannot.
-+local function walkingPlayerChart(maps,playerMap)
-     local info = call(maps.GetMapInfo,playerMap)
-     local mapType=ordinary(info) and type(info)=="table" and info.mapType
-     -- During a zone change native coordinates can appear before the map
-@@ -211,6 +201,26 @@
-             if not finite(playerMap) then return nil,"interior" end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4788,6 +4788,12 @@
          end
-     end
-+    return playerMap
-+end
-+
-+local function data(quest)
-+    local suspended=call(AT.GetWalkingTravelSuspension)
-+    if suspended then return nil,suspended end
-+    local maps = C_Map
-+    if not (maps and maps.GetBestMapForUnit and maps.GetPlayerMapPosition) then return nil,"position" end
-+    if quest==10 and not scopeTurnIn and not scopeGuide and not scopeWaypoint then
-+        local outside=call(IsIndoors)
-+        if not ordinary(outside) or outside~=false then return nil,"interior" end
-+    end
-+    local playerMap = call(maps.GetBestMapForUnit,"player")
-+    if not finite(playerMap) or playerMap <= 0 then return nil,"position" end
-+    -- A wide outdoor quest area can overlap a cave below it. Native area
-+    -- membership does not prove arrival on an interior or floor chart.
-+    if call(IsIndoors)==true then return nil,"interior" end
-+    local chart,whyChart=walkingPlayerChart(maps,playerMap)
-+    if not chart then return nil,whyChart end
-+    playerMap=chart
-     local staging,original=AT.GetScrimshankStagingTarget(quest,1446)
-     if not staging and not scopeTurnIn and not scopeGuide and not scopeWaypoint and type(GetTaskInfo) == "function" then
-         local ok, inside = pcall(GetTaskInfo, quest)
-@@ -1262,7 +1272,7 @@
-     local maps=C_Map
-     local map=call(maps and maps.GetBestMapForUnit,"player")
-     if not finite(map) then return false end
--    if map~=cached.origin.map then map=call(AT.GetOutdoorMicroRouteParent,map) end
-+    map=walkingPlayerChart(maps,map)
-     if map~=cached.origin.map then return false end
-     local pos=call(maps.GetPlayerMapPosition,map,"player")
-     if not ordinary(pos) or not pos then return routeFloorCurrent(cached.path) and heldMinimapProjectionMatches(p) end
+         local list=safe(Q and Q.GetQuestObjectives,q.id)
+         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
++        local owlPlacement=q.id==98067 and safe(UnitFactionGroup,"player")=="Alliance"
++        if owlPlacement and (list==nil or type(list)=="table" and next(list)==nil) then
++            -- No location is selected until the exact live counter appears.
++            local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
++            if validName(authored) then coldGoal=authored end
++        end
+         if q.id==7738 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
+         -- These exact Blasted Lands collection pairs have corroborated
+         -- item counts and recipients. Show the authored goal when live
+@@ -4819,6 +4825,15 @@
+                 local unfinished=field(objective,"finished")==false
+                 knownUnfinished=knownUnfinished or unfinished
+                 local text=field(objective,"text")
++                if owlPlacement and unfinished and field(objective,"numRequired")==1
++                    and field(objective,"numFulfilled")==0 then
++                    -- The four native counters are owl placements, not kills.
++                    -- Use the exact scripted ID/caption match, never list order.
++                    local scripted,location=safe(AT.IsScriptedQuestObjective,q.id,objective,text)
++                    if scripted==true and validName(location) then
++                        return "Place a Sentinel Owl at the "..location.."."
++                    end
++                end
+                 -- A cold native row can contain whitespace instead of its
+                 -- title. It must not mask a later readable objective or
+                 -- prevent the exact progress and authored-goal fallbacks.

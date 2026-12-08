@@ -1,2 +1,2 @@
-- The minimap now drops the outdoor route as soon as WoW identifies a dungeon or an unverified cave, even if the map ID has not changed yet.
-- Routes stay visible when a town map still resolves to the same verified outdoor area.
+- Journey now tells you where to place the next Sentinel Owl in Eyes of the Sentinels. It moves through the four Darnassus locations as you complete them.
+- Placement counters stay separate from kill targets. No new map pin or travel route is inferred from a placement counter.
