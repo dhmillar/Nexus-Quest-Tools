@@ -4960,7 +4960,7 @@ local captureQuestTools={
     [94907]={268646,"Amberhall's Soulstone"},
     [95163]={268521,"Swineherd's Staff"},
 }
-local function exactNonKillCounterAction(actions,objective,text)
+local function exactNonKillCounterAction(actions,objective,text,allowExactCaption)
     local locale=safe(GetLocale)
     if locale~="enUS" and locale~="enGB" then return end
     local kind=field(objective,"type")
@@ -4969,6 +4969,18 @@ local function exactNonKillCounterAction(actions,objective,text)
     if a~=nil and b~=nil and a~=b then return end
     local id=a or b
     local action=positive(id) and actions[id]
+    if id==nil and allowExactCaption and validName(text) and field(objective,"finished")==false then
+        local label,amount,total=text:lower():match("^(.+):%s*(%d+)%s*/%s*(%d+)%s*$")
+        if label and tonumber(amount)==field(objective,"numFulfilled")
+            and tonumber(total)==field(objective,"numRequired") then
+            for _,candidate in pairs(actions) do
+                if label==candidate[3] and tonumber(total)==candidate[2] then
+                    if action then return end
+                    action=candidate
+                end
+            end
+        end
+    end
     if not action or field(objective,"numRequired")~=action[2]
         or action[5] and safe(UnitFactionGroup,"player")~=action[5] then return end
     local count=field(objective,"numFulfilled")
@@ -5007,7 +5019,7 @@ function AT.GetFieldToolJourneyAction(quest,list)
             if toolRow or a~=nil and a~=itemObjective or b~=nil and b~=itemObjective then return end
             toolRow=true
         elseif field(o,"finished")==false then
-            action=exactNonKillCounterAction({[actionID]=sub},o,field(o,"text"))
+            action=exactNonKillCounterAction({[actionID]=sub},o,field(o,"text"),true)
         end
     end
     if not action or not toolRow then return end
