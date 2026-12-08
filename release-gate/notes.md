@@ -1,2 +1,2 @@
-- Continent-map pins can route even when WoW's coordinate lookup only returns the continent, provided that the native map identifies the destination zone and the point maps back exactly.
-- Tested on verified Un'Goro terrain for both factions. Pins where the zone or point is ambiguous are preserved without guessing a route.
+- Level Guide adds exact fallback directions and Zorbin's turn-in for Zapped Giants, Again With the Zapped Giants, Fuel for the Zapping, and Refuel for the Zapping in Feralas.
+- The repeat quests use their own counts, not the counts from the original quests. Native progress takes priority. No waypoint, drop-rate, eligibility, or XP change.
