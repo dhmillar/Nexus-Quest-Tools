@@ -4741,6 +4741,9 @@ end
 -- Only exact scripted counter matches can produce these phase-specific
 -- English instructions. Mixed quests keep their native item progress.
 local scriptedJourneyActions={
+    [93404]={
+        ["Woodwyrd extinguished"]="Use the Vial of Earth Song Water to extinguish Woodwyrd at the Forlorn Gardens.",
+    },
     [97292]={
         faction="Horde",
         ["Hissing Serum administered"]="Inject the Hissing Serum into the mechanism above Othmar's body.",
