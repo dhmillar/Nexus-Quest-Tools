@@ -4,30 +4,47 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1213
-+## Version: 1.5.1214
+-## Version: 1.5.1214
++## Version: 1.5.1215
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4834,6 +4834,19 @@
+@@ -4834,6 +4834,12 @@
  -- but the quest describes a non-kill action. This is display-only:
  -- no guessed entity, target macro, floor, or waypoint.
  local exactNonKillCounterActions={
-+    [93058]={
-+        [466020]={254825,5,"gelkis captive rescued","Free the Gelkis Captives in the Valley of Bones. Rescued: %d/%d."},
++    [94907]={
++        [470203]={271293,1,"twilight thrall captured","Summon a Twilight Thrall at a conduit in the Twilight Shroud, then capture it with Amberhall's Soulstone.","Alliance",258652},
 +    },
-+    [94489]={
-+        [468886]={257964,7,"injured druids healed","Use the poultices to heal Injured Druids in Nightfang Den. Healed: %d/%d."},
-+        [468803]={258130,1,"find jorel windsinger","Find Jorel Windsinger in Shadowgale Forest."},
++    [95163]={
++        [470096]={266883,10,"young paletusk returned","Use the Swineherd's Staff on Young Paletusks across the river to send them back to Na'zok's farm near Bolder'ok. Returned: %d/%d.","Horde",258331},
 +    },
-+    [95432]={
-+        [470581]={260417,5,"ogre miners recruited","Free and recruit the Ogre Miners. Recruited: %d/%d.","Horde",260995},
-+    },
-+    [90902]={
-+        [461780]={259377,5,"injured deathguard healed","Cast Holy Light on Injured Deathguards. Healed: %d/%d.","Horde"},
-+    },
-     [96674]={
-         [473857]={265988,6,"escaped sheep","Capture and return the Escaped Sheep: %d/%d.","Alliance",265962},
+     [93058]={
+         [466020]={254825,5,"gelkis captive rescued","Free the Gelkis Captives in the Valley of Bones. Rescued: %d/%d."},
      },
+@@ -4867,6 +4873,10 @@
+         [477504]={271912,6,"tarantula egg destroyed","Destroy the Tarantula Eggs at Alther's Mill. Eggs destroyed: %d/%d."},
+     },
+ }
++local captureQuestTools={
++    [94907]={268646,"Amberhall's Soulstone"},
++    [95163]={268521,"Swineherd's Staff"},
++}
+ local function exactNonKillCounterAction(actions,objective,text)
+     local locale=safe(GetLocale)
+     if locale~="enUS" and locale~="enGB" then return end
+@@ -5148,6 +5158,12 @@
+                 local actions=exactNonKillCounterActions[q.id]
+                 if actions and unfinished then
+                     local action=exactNonKillCounterAction(actions,objective,text)
++                    local tool=captureQuestTools[q.id]
++                    if action and tool then
++                        local state=verifiedMixedItem(list,tool[1],1,tool[2])
++                        if state=="pending" then return "Make sure you have "..tool[2].." before continuing." end
++                        if state~="done" then action=nil end
++                    end
+                     if action and q.id==96082 then
+                         -- The quest has a native bandage-acquisition row.
+                         -- If it is still open, prepare before treating.

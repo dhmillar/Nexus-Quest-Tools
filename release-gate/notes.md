@@ -1,1 +1,1 @@
-- Journey now shows the next action and native progress for Saving Our Own, The Wounds of Betrayal, Rise Up!, and Rediscovering the Light. Healing, rescuing and recruiting are not presented as kills.
+- Riverglades Journey steps for A Small Favor and Drive Them Back now tell you when and how to use the correct quest item, and preserve live progress.
