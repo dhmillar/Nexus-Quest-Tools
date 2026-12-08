@@ -5169,19 +5169,25 @@ function AT.GetYetiTourJourneyAction(list)
         {"Scare Sprinkle",7583,7583,1446,"Sprinkle in Gadgetzan"},
         {"Scare Quixxil",10977,10977,1449,"Quixxil at Marshal's Refuge"},
     }
-    local state={}
+    local state,itemRows={},0
     for _,o in ipairs(list) do
-        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
-        local id=a or b
-        if positive(id) and visits[id-382710] then
-            local i=id-382710
-            if state[i]~=nil then return end
-            local done=exactDialogueCredit(o,id,visits[i])
-            if done==nil then return end
+        if field(o,"type")=="item" then
+            local a,b=field(o,"objectiveID"),field(o,"objectiveId")
+            if (a~=nil and a~=382714) or (b~=nil and b~=382714) then return end
+            itemRows=itemRows+1
+        else
+            -- Match the exact native caption and require agreement with
+            -- progress and any IDs exposed by this client.
+            local i,done
+            for j,step in ipairs(visits) do
+                done=exactDialogueCredit(o,382710+j,step)
+                if done~=nil then i=j;break end
+            end
+            if not i or state[i]~=nil then return end
             state[i]=done
         end
     end
-    if state[1]==nil or state[2]==nil or state[3]==nil then return end
+    if itemRows~=1 or state[1]==nil or state[2]==nil or state[3]==nil then return end
     local item=verifiedMixedItem(list,12928,1,"Umi's Mechanical Yeti")
     if item=="pending" then return "Get Umi's Mechanical Yeti before visiting her friends." end
     if item~="done" then return end
