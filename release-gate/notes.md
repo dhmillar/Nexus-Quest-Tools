@@ -1,2 +1,2 @@
-- The Level Guide now names the exact quarry, loot objective, and return NPC for the four Stranglethorn hunt finales: Sin’Dall, Bhag’thera, Tethis, and King Bangalash.
-- Applies to those quest IDs only when the live quest is held and objective text is missing. Native progress takes precedence. No spawn pins, drop rates, or routes were added.
+- Route lines no longer start on an unclassified map while changing zones or entering a dungeon.
+- A verified route can stay briefly during a loading gap on the same map. The route returns when the outdoor map is readable again.
