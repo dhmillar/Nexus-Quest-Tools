@@ -1,1 +1,1 @@
-- Journey shows only the missing ingredients for A Quick Grocery Run, notes that party members can read Skonk's list, and names Skonk for the Arathi Highlands turn-in.
+- Reopening OpenMap immediately now redraws the route for the current view, even if the map was closed for less than one update. The route plan, pin and minimap are unchanged.
