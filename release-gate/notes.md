@@ -1,1 +1,1 @@
-- Journey now points both factions to the next unfinished Andorhal watchtower and keeps the live tower count when WoW omits objective IDs.
+- OpenMap reprojects the current walking route when returning from a closed, dungeon, controller, or temporarily unavailable map view. The minimap and the selected pin stay independent.
