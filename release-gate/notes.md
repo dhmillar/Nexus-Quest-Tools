@@ -1,2 +1,2 @@
-- For Rot and Regret, the Level Guide separates collecting the vial in Maraudon from using the water on Woodwyrd at the Forlorn Gardens.
-- The guide leaves item counts and your active map pin unchanged.
+- The Level Guide now tells you to repel rather than attack the skunks at Johun's equipment and shows your progress out of six.
+- It also explains the Saria observation step and where to find the Turncoat's secluded house, keeping the subsequent talk objective separate.
