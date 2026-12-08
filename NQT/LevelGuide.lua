@@ -4831,9 +4831,18 @@ local scriptedJourneyActions={
 -- A level-up can make an already-held quest grey, not unheld. Keep progress
 -- visible without recommending it for XP or including it in ranking totals.
 -- These exact native Forever 71139 credits share the monster counter shape
--- but the quest itself describes destroying scenery. This is display-only:
+-- but the quest describes a non-kill action. This is display-only:
 -- no guessed entity, target macro, floor, or waypoint.
-local exactWorldObjectActions={
+local exactNonKillCounterActions={
+    [96674]={
+        [473857]={265988,6,"escaped sheep","Capture and return the Escaped Sheep: %d/%d.","Alliance",265962},
+    },
+    [98389]={
+        [477518]={271961,6,"webbed forsaken freed","Free the Webbed Victims in Night's Web Hollow: %d/%d.","Horde"},
+    },
+    [96082]={
+        [472119]={263614,3,"wounded soldier treated","Use the Makeshift Bandages on Wounded Soldiers: %d/%d.","Alliance"},
+    },
     [95108]={
         [470230]={260373,1,"first cauldron destroyed","Destroy the first Deadwood Cauldron in Deadwood Den. Cauldron: %d/%d."},
         [470229]={260374,1,"second cauldron destroyed","Destroy the second Deadwood Cauldron in Deadwood Den. Cauldron: %d/%d."},
@@ -4845,7 +4854,7 @@ local exactWorldObjectActions={
         [477504]={271912,6,"tarantula egg destroyed","Destroy the Tarantula Eggs at Alther's Mill. Eggs destroyed: %d/%d."},
     },
 }
-local function exactWorldObjectAction(actions,objective,text)
+local function exactNonKillCounterAction(actions,objective,text)
     local locale=safe(GetLocale)
     if locale~="enUS" and locale~="enGB" then return end
     local kind=field(objective,"type")
@@ -4854,14 +4863,15 @@ local function exactWorldObjectAction(actions,objective,text)
     if a~=nil and b~=nil and a~=b then return end
     local id=a or b
     local action=positive(id) and actions[id]
-    if not action or field(objective,"numRequired")~=action[2] then return end
+    if not action or field(objective,"numRequired")~=action[2]
+        or action[5] and safe(UnitFactionGroup,"player")~=action[5] then return end
     local count=field(objective,"numFulfilled")
     if not number(count) or count>=action[2] or count~=floor(count) then return end
     local credit
     for _,name in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
         local value=field(objective,name)
         if value~=nil then
-            if value~=action[1] then return end
+            if value~=action[1] and value~=action[6] then return end
             credit=true
         end
     end
@@ -5122,9 +5132,16 @@ function AT.GetLevelGuideActionText(q)
                         return "Cast Lesser Heal (Rank 2) on "..garments[5]..", then cast Power Word: Fortitude on them."
                     end
                 end
-                local actions=exactWorldObjectActions[q.id]
+                local actions=exactNonKillCounterActions[q.id]
                 if actions and unfinished then
-                    local action=exactWorldObjectAction(actions,objective,text)
+                    local action=exactNonKillCounterAction(actions,objective,text)
+                    if action and q.id==96082 then
+                        -- The quest has a native bandage-acquisition row.
+                        -- If it is still open, prepare before treating.
+                        local bandages=verifiedMixedItem(list,272126,1,"Makeshift Bandages")
+                        if bandages=="pending" then return "Get the Makeshift Bandages from Brother Lowley." end
+                        if bandages~="done" then action=nil end
+                    end
                     if action then return action end
                 end
                 -- This native monster-shaped counter tracks freeing souls, not kills.
