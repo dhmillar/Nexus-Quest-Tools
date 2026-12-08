@@ -1,1 +1,1 @@
-- Reopening OpenMap immediately now redraws the route for the current view, even if the map was closed for less than one update. The route plan, pin and minimap are unchanged.
+- Journey names the Wild Gryphon and Sealed Barrel as ingredient sources for A Quick Grocery Run, and guides the separate Taste Testing follow-up with Skonk.
