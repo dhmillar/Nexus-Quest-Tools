@@ -183,20 +183,10 @@ function AT.GetScrimshankStagingTarget(quest,playerMap)
     end
 end
 
-local function data(quest)
-    local suspended=call(AT.GetWalkingTravelSuspension)
-    if suspended then return nil,suspended end
-    local maps = C_Map
-    if not (maps and maps.GetBestMapForUnit and maps.GetPlayerMapPosition) then return nil,"position" end
-    if quest==10 and not scopeTurnIn and not scopeGuide and not scopeWaypoint then
-        local outside=call(IsIndoors)
-        if not ordinary(outside) or outside~=false then return nil,"interior" end
-    end
-    local playerMap = call(maps.GetBestMapForUnit,"player")
-    if not finite(playerMap) or playerMap <= 0 then return nil,"position" end
-    -- A wide outdoor quest area can overlap a cave below it. Native area
-    -- membership does not prove arrival on an interior or floor chart.
-    if call(IsIndoors)==true then return nil,"interior" end
+-- The fast redraw and full solver share the same floor classification.
+-- A temporarily unreadable chart can only reuse bounded, verified geometry
+-- through the full refresh hold; a positively interior chart cannot.
+local function walkingPlayerChart(maps,playerMap)
     local info = call(maps.GetMapInfo,playerMap)
     local mapType=ordinary(info) and type(info)=="table" and info.mapType
     -- During a zone change native coordinates can appear before the map
@@ -211,6 +201,26 @@ local function data(quest)
             if not finite(playerMap) then return nil,"interior" end
         end
     end
+    return playerMap
+end
+
+local function data(quest)
+    local suspended=call(AT.GetWalkingTravelSuspension)
+    if suspended then return nil,suspended end
+    local maps = C_Map
+    if not (maps and maps.GetBestMapForUnit and maps.GetPlayerMapPosition) then return nil,"position" end
+    if quest==10 and not scopeTurnIn and not scopeGuide and not scopeWaypoint then
+        local outside=call(IsIndoors)
+        if not ordinary(outside) or outside~=false then return nil,"interior" end
+    end
+    local playerMap = call(maps.GetBestMapForUnit,"player")
+    if not finite(playerMap) or playerMap <= 0 then return nil,"position" end
+    -- A wide outdoor quest area can overlap a cave below it. Native area
+    -- membership does not prove arrival on an interior or floor chart.
+    if call(IsIndoors)==true then return nil,"interior" end
+    local chart,whyChart=walkingPlayerChart(maps,playerMap)
+    if not chart then return nil,whyChart end
+    playerMap=chart
     local staging,original=AT.GetScrimshankStagingTarget(quest,1446)
     if not staging and not scopeTurnIn and not scopeGuide and not scopeWaypoint and type(GetTaskInfo) == "function" then
         local ok, inside = pcall(GetTaskInfo, quest)
@@ -1262,7 +1272,7 @@ local function fastMinimap()
     local maps=C_Map
     local map=call(maps and maps.GetBestMapForUnit,"player")
     if not finite(map) then return false end
-    if map~=cached.origin.map then map=call(AT.GetOutdoorMicroRouteParent,map) end
+    map=walkingPlayerChart(maps,map)
     if map~=cached.origin.map then return false end
     local pos=call(maps.GetPlayerMapPosition,map,"player")
     if not ordinary(pos) or not pos then return routeFloorCurrent(cached.path) and heldMinimapProjectionMatches(p) end
