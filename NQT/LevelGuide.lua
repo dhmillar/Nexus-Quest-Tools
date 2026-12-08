@@ -4834,6 +4834,19 @@ local scriptedJourneyActions={
 -- but the quest describes a non-kill action. This is display-only:
 -- no guessed entity, target macro, floor, or waypoint.
 local exactNonKillCounterActions={
+    [93058]={
+        [466020]={254825,5,"gelkis captive rescued","Free the Gelkis Captives in the Valley of Bones. Rescued: %d/%d."},
+    },
+    [94489]={
+        [468886]={257964,7,"injured druids healed","Use the poultices to heal Injured Druids in Nightfang Den. Healed: %d/%d."},
+        [468803]={258130,1,"find jorel windsinger","Find Jorel Windsinger in Shadowgale Forest."},
+    },
+    [95432]={
+        [470581]={260417,5,"ogre miners recruited","Free and recruit the Ogre Miners. Recruited: %d/%d.","Horde",260995},
+    },
+    [90902]={
+        [461780]={259377,5,"injured deathguard healed","Cast Holy Light on Injured Deathguards. Healed: %d/%d.","Horde"},
+    },
     [96674]={
         [473857]={265988,6,"escaped sheep","Capture and return the Escaped Sheep: %d/%d.","Alliance",265962},
     },
