@@ -4741,6 +4741,21 @@ end
 -- Only exact scripted counter matches can produce these phase-specific
 -- English instructions. Mixed quests keep their native item progress.
 local scriptedJourneyActions={
+    [92840]={
+        repeatedID=465667,amount=6,
+        ["Gather Data on Elemental Currents"]="Use the Index Esoteria on Windstone Formations at the Overlook Standing Stones. Readings: %d/%d.",
+    },
+    [92015]={
+        faction="Alliance",repeatedID=463938,amount=6,
+        ["Skunks repelled"]="Gently drive the skunks away from Johun's equipment. Do not attack them. Repelled: %d/%d.",
+    },
+    [89053]={
+        faction="Alliance",
+        ["See what Saria has to show you"]="Stay with Saria and watch what she shows you.",
+    },
+    [92643]={
+        ["Find the secluded house in Shen'dar Highlands"]="Find the secluded house just northwest of Valanaar, inside the Shen'dar Highlands.",
+    },
     [93404]={
         ["Woodwyrd extinguished"]="Use the Vial of Earth Song Water to extinguish Woodwyrd at the Forlorn Gardens.",
     },
@@ -4840,8 +4855,7 @@ function AT.GetLevelGuideActionText(q)
         if phaseActions and phaseActions.faction and safe(UnitFactionGroup,"player")~=phaseActions.faction then
             phaseActions=nil
         end
-        local windReadings=q.id==92840
-        if (owlPlacement or scriptedAction or phaseActions or windReadings) and (list==nil or type(list)=="table" and next(list)==nil) then
+        if (owlPlacement or scriptedAction or phaseActions) and (list==nil or type(list)=="table" and next(list)==nil) then
             -- No location is selected until the exact live counter appears.
             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
             if validName(authored) then coldGoal=authored end
@@ -4886,14 +4900,16 @@ function AT.GetLevelGuideActionText(q)
                         return "Place a Sentinel Owl at the "..location.."."
                     end
                 end
-                if windReadings and unfinished and field(objective,"numRequired")==6
-                    and (field(objective,"objectiveID")==465667 or field(objective,"objectiveId")==465667) then
-                    -- The native credit is a reading, not a creature to kill.
+                if phaseActions and phaseActions.repeatedID and unfinished
+                    and field(objective,"numRequired")==phaseActions.amount
+                    and (field(objective,"objectiveID")==phaseActions.repeatedID
+                        or field(objective,"objectiveId")==phaseActions.repeatedID) then
+                    -- Known repeated interactions keep the exact native count.
                     local count=field(objective,"numFulfilled")
                     local scripted,name=safe(AT.IsScriptedQuestObjective,q.id,objective,text)
-                    if scripted==true and name=="Gather Data on Elemental Currents"
-                        and number(count) and count>=0 and count<6 and count==floor(count) then
-                        return ("Use the Index Esoteria on Windstone Formations at the Overlook Standing Stones. Readings: %d/6."):format(count)
+                    local format=scripted==true and phaseActions[name]
+                    if validName(format) and number(count) and count>=0 and count<phaseActions.amount and count==floor(count) then
+                        return format:format(count,phaseActions.amount)
                     end
                 end
                 if (scriptedAction or phaseActions) and unfinished and field(objective,"numRequired")==1
@@ -4907,7 +4923,7 @@ function AT.GetLevelGuideActionText(q)
                             return "Use the pinecones to disrupt the "..name:gsub(" disrupted$","").."."
                         end
                         if scriptedAction=="landmark" then return "Fill out the explorer's map at "..name.."." end
-                        if phaseActions and phaseActions[name] then return phaseActions[name] end
+                        if phaseActions and not phaseActions.repeatedID and phaseActions[name] then return phaseActions[name] end
                     end
                 end
                 -- A cold native row can contain whitespace instead of its
