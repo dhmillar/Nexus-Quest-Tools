@@ -1,1 +1,1 @@
-- Turning off the Routing Engine or travel suggestions stops flight-map observation immediately. Existing learned routes are retained for re-enable; quest tracking is unchanged.
+- The Level Guide starts both capital-city introductions with the correct contact, then lists only the leaders you still need to visit. Local contacts come first; the introductory dialogue no longer appears as a hostile target.
