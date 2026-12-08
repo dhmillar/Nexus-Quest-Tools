@@ -393,6 +393,14 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
     return true
 end
 
+local function verifiedArrivalChart(maps,id)
+    local info=safe(maps and maps.GetMapInfo,id)
+    local kind=clean(info) and type(info)=="table" and info.mapType
+    local types=Enum and Enum.UIMapType
+    return finite(kind) and kind%1==0 and kind>0
+        and kind~=(types and types.Micro or 5) and kind~=(types and types.Dungeon or 4)
+end
+
 local function waypointDistance(pin)
     local map=C_Map
     local id=safe(map and map.GetBestMapForUnit,"player")
@@ -409,6 +417,10 @@ local function waypointDistance(pin)
             return math.sqrt(((x-pin.x)*w)^2+((y-pin.y)*h)^2)
         end
     end
+    -- The player's raw map may still be a cave or dungeon while the
+    -- transition flags already say outdoors. Cross-chart XY cannot prove
+    -- arrival without readable map metadata on both ends.
+    if id~=pin.map and not verifiedArrivalChart(map,id) then return end
     if not CreateVector2D then return end
     local w1,p1=safe(map.GetWorldPosFromMapPos,id,me)
     local w2,p2=safe(map.GetWorldPosFromMapPos,pin.map,CreateVector2D(pin.x,pin.y))
@@ -435,14 +447,7 @@ function AT.WaypointArrivalReached(point,yards,native)
         -- Some cave entrances briefly report outdoor flags even when the
         -- selected pin belongs to an interior micro/dungeon chart. A close
         -- position, or a prior surface distance, cannot prove that floor.
-        local info=goodPlace(point) and safe(C_Map and C_Map.GetMapInfo,point.map)
-        local mapType=clean(info) and type(info)=="table" and info.mapType
-        local types=Enum and Enum.UIMapType
-        -- Chart metadata can also be temporarily unavailable. Do not count
-        -- that sample as outdoors (or carry an earlier sample across it).
-        if not finite(mapType) or mapType%1~=0 or mapType<=0
-            or mapType==(types and types.Micro or 5)
-            or mapType==(types and types.Dungeon or 4) then return false end
+        if not goodPlace(point) or not verifiedArrivalChart(C_Map,point.map) then return false end
     end
     local remaining=safe(AT.GetWaypointWalkingDistance,point)
     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
