@@ -4,52 +4,78 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1229
-+## Version: 1.5.1230
+-## Version: 1.5.1230
++## Version: 1.5.1231
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -4847,10 +4847,22 @@
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -622,14 +622,14 @@
+     return math.abs(z-job.originZ)>=RETRY_FLOOR_YARDS
+         and (px-job.originWorldX)^2+(py-job.originWorldY)^2<=10^2
+ end
+--- Track only the active map pin. A fresh height sample every quarter
+--- second is enough; minimap fast paints never need to re-read it.
+-local function publishedPinChangedFloor(saved,quest,from)
++-- Track only the active map pin. Both renderers share the quarter-second
++-- floor sample; position-gap refreshes do not restart the clock.
++local function publishedPinChangedFloor(saved,quest,map)
+     if quest~=WAYPOINT_ID or saved.quest~=quest then return false end
+     local now=time()
+     -- A chart transition can change floor at the same world XY. Check
+     -- before the boundary carry path can reuse the previous floor.
+-    if not finite(now) or saved.map==from.map and saved.floorAt and now>=saved.floorAt
++    if not finite(now) or saved.map==map and saved.floorAt and now>=saved.floorAt
+         and now-saved.floorAt<.25 then return false end
+     saved.floorAt=now
+     local z,world,px,py=currentFloorSample()
+@@ -726,6 +726,18 @@
+     if state and state.path==path then clear() end
+ end
  
- -- A level-up can make an already-held quest grey, not unheld. Keep progress
- -- visible without recommending it for XP or including it in ranking totals.
---- These exact native Forever 71139 credits share the monster counter shape
---- but the quest describes a non-kill action. This is display-only:
-+-- These exact native Forever 71139 credits need more than a plain kill
-+-- or collection caption to explain the action. This is display-only:
- -- no guessed entity, target macro, floor, or waypoint.
- local exactNonKillCounterActions={
-+    [93547]={
-+        [466733]={613773,1,"thorn seed planted near inn","Plant a thorn seed by the inn at the loyalist druid camp."},
-+        [475072]={659199,1,"thorn seed planted near storage tower","Plant a thorn seed by the storage tower at the loyalist druid camp."},
-+        [475073]={659200,1,"thorn seed planted near group of trees","Plant a thorn seed by the trees near the road at the loyalist druid camp."},
-+    },
-+    [96003]={
-+        [471800]={263427,1,"bethra'zel slain","Siphon Bethra'zel's power with the Eye of Endless Influence before delivering the killing blow."},
-+        [471805]={263426,1,"mazzogore slain","Siphon Mazzogore's power with the Eye of Endless Influence before delivering the killing blow."},
-+    },
-+    [96303]={
-+        [472842]={264715,5,"wisp released","Use the Enchanted Branch on wisps under Nordrassil's root canopy. Wisps released: %d/%d."},
-+    },
-     [5211]={
-         [382881]={11064,15,"darrowshire spirits freed","Hunt Cannibal Ghouls, Gibbering Ghouls and Diseased Flayers around Plaguewood and Corin's Crossing. Darrowshire Spirits freed: %d/%d."},
-     },
-@@ -4900,6 +4912,7 @@
-     },
- }
- local captureQuestTools={
-+    [96303]={273857,"Enchanted Branch","the "},
-     [94907]={268646,"Amberhall's Soulstone"},
-     [95163]={268521,"Swineherd's Staff"},
- }
-@@ -5385,7 +5398,7 @@
-                     local tool=captureQuestTools[q.id]
-                     if action and tool then
-                         local state=verifiedMixedItem(list,tool[1],1,tool[2])
--                        if state=="pending" then return "Make sure you have "..tool[2].." before continuing." end
-+                        if state=="pending" then return "Make sure you have "..(tool[3] or "")..tool[2].." before continuing." end
-                         if state~="done" then action=nil end
-                     end
-                     if action and q.id==96082 then
++-- A held paint can outlive map coordinates briefly, but not positive
++-- evidence that its current pin path belongs to a different floor.
++function AT.IsPublishedWaypointFloorCurrent(path,map)
++    local saved=lastPublished
++    if saved and saved.path==path and saved.quest==WAYPOINT_ID
++        and publishedPinChangedFloor(saved,WAYPOINT_ID,finite(map) and map or saved.map) then
++        AT.ReplanQuestWalking(path)
++        return false
++    end
++    return true
++end
++
+ local function valid(job)
+     if state ~= job or not active(job.quest) or isTurnIn(job.quest)~=job.turnIn or travelSuspension() then return false end
+     local api, nav = apiForWalking(job.from, job.quest,true,job.key,job.targets)
+@@ -1171,7 +1183,7 @@
+             lastPublished,lastRouteProgress,saved=nil,nil,nil
+         end
+     end
+-    if saved and publishedPinChangedFloor(saved,quest,from) then
++    if saved and publishedPinChangedFloor(saved,quest,from.map) then
+         AT.ReplanQuestWalking(saved.path)
+         saved=nil
+     end
+@@ -1310,7 +1322,7 @@
+             return nil,nil,"replan"
+         end
+         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction}
+-        publishedPinChangedFloor(lastPublished,quest,from) -- initialize the current floor, not the dispatch floor
++        publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
+     end
+     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
+     return nil,nil,state and state.failure or "planning"
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -982,7 +982,8 @@
+     if scopeWaypoint then
+         local goal=call(AT.GetSelectedUserWaypoint)
+         local prior=painted.snapshot.selected
+-        if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y then return false end
++        if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y
++            or call(AT.IsPublishedWaypointFloorCurrent,painted.snapshot.path,map)==false then return false end
+     elseif scopeGuide then
+         if not sameGuideTarget(quest,painted.snapshot.selected) then return false end
+     elseif scopeTurnIn then

@@ -1,1 +1,1 @@
-- Journey shows which Hyjal thorn barricade remains, explains siphoning the remaining demon before killing it, and tracks wisps released with the Enchanted Branch.
+- Map-pin routes no longer linger on the wrong floor when map position briefly goes missing during a lift or floor transition.
