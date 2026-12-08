@@ -1,2 +1,2 @@
-- Map-pin flight and ferry guidance can now recover in outdoor town subzones when WoW returns the player's exact position on the parent zone. Indoor, instance, and loading positions still do not produce travel advice.
-- 51 offline suites and 57 Lua syntax checks passed.
+- Level Guide's Map button no longer rejects an objective because an old turn-in marker lingers when WoW still reports incomplete progress. Fresh turn-in evidence still takes priority.
+- 52 offline suites and 57 Lua syntax checks passed.

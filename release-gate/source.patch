@@ -4,43 +4,28 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1150
-+## Version: 1.5.1151
+-## Version: 1.5.1151
++## Version: 1.5.1152
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -418,7 +418,23 @@
-     if not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
-         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
-     local playerMap=call(C_Map.GetBestMapForUnit,"player")
--    if not finite(playerMap) or not outdoor(playerMap) then return end
-+    if not finite(playerMap) then return end
-+    if not outdoor(playerMap) then
-+        -- Outdoor town micro-maps can briefly report themselves as the
-+        -- current chart. Read the actual player position on their native
-+        -- outdoor parent, never reinterpret micro-map fractions.
-+        if call(IsIndoors)~=false or call(IsInInstance)~=false then return end
-+        local micro=Enum and Enum.UIMapType and Enum.UIMapType.Micro or 5
-+        local seen={}
-+        for _=1,6 do
-+            local kind,parent=mapKind(playerMap)
-+            if kind~=micro or not finite(parent) or parent<=0 or parent%1~=0 or seen[parent] then return end
-+            seen[playerMap]=true
-+            playerMap=parent
-+            if outdoor(playerMap) then break end
-+        end
-+        if not outdoor(playerMap) then return end
-+    end
-     local p=call(C_Map.GetPlayerMapPosition,playerMap,"player")
-     local px,py
-     if clean(p) and p then px,py=call(p.GetXY,p) end
-@@ -427,6 +443,7 @@
-     local target
-     if kind=="waypoint" then
-         target=call(AT.GetSelectedUserWaypoint)
-+        if not target then return end
-     elseif clean(snapshot) and type(snapshot)=="table" and snapshot.quest==quest then
-         target=snapshot.selected or snapshot.target
-     end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -3142,11 +3142,15 @@
+     local dialogMap,dialogActor=nativeTurnInChart(quest)
+     local ready=safe(Q and Q.ReadyForTurnIn,quest)
+     local marker=field(row,"isComplete")
+-    local notReady=not dialogMap and (ready==false or ready==0) and status=="turn_in"
++    local cachedReady=marker==true or marker==1 or safe(AT.IsQuestReadyForTurnIn,quest)==true
++    -- Reconcile a stale ready bit for both Map click phases. A coherent
++    -- incomplete objective plus an explicit native negative is stronger
++    -- than the cached marker, but never overrides a fresh turn-in dialog.
++    local notReady=not dialogMap and (ready==false or ready==0) and (status=="turn_in" or cachedReady)
+         and coherentIncompleteObjective(quest)
+     if notReady then
+         status="objectives"
+-    elseif dialogMap or ready==true or ready==1 or marker==true or marker==1 or safe(AT.IsQuestReadyForTurnIn,quest)==true then
++    elseif dialogMap or ready==true or ready==1 or cachedReady then
+         status="turn_in"
+     elseif row and plain(row.isComplete) or ready==false or ready==0 then
+         status="objectives"
