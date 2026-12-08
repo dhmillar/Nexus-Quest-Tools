@@ -1,1 +1,1 @@
-- Map-pin navigation no longer shows a route calculated from the previous floor when a route finishes as you change floors. The pin stays in place and the planner retries from the new floor.
+- The Level Guide now explains how to capture the escaped sheep, free the webbed victims, and treat wounded soldiers, with live counts and a bandage pickup step when needed.
