@@ -3921,6 +3921,12 @@ end
 -- Verified item objectives, not the later outdoor hand-ins described by
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
+-- Thirteen same-title 71139 phases; match only the native quest ID.
+-- Use the existing authored summaries as text, never as route points.
+local stalvanColdPhases={
+    [66]=true,[67]=true,[68]=true,[69]=true,[70]=true,[72]=true,[74]=true,
+    [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
+}
 local exactColdGoals={
     -- The final Stranglethorn hunts use exact quest/item/NPC bindings,
     -- not the other stages with the same Tiger/Panther/Raptor Mastery title.
@@ -4779,6 +4785,12 @@ function AT.GetLevelGuideActionText(q)
         -- item counts and recipients. Show the authored goal when live
         -- progress text is unavailable, without routing to its recipient.
         if not coldGoal and (q.id>=2581 and q.id<=2586 or q.id>=2601 and q.id<=2604) then
+            local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
+            if validName(authored) then coldGoal=authored end
+        end
+        -- Stalvan's same-title phases cross several towns. Only the
+        -- exact held Alliance phase can borrow its native text while cold.
+        if not coldGoal and stalvanColdPhases[q.id] and safe(UnitFactionGroup,"player")=="Alliance" then
             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
             if validName(authored) then coldGoal=authored end
         end
