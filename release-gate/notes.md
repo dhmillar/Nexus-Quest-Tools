@@ -1,1 +1,1 @@
-- Defenders of Darrowshire now shows which ghouls to hunt and tracks spirits freed even when WoW supplies only the objective name and count.
+- Journey now points both factions to the next unfinished Andorhal watchtower and keeps the live tower count when WoW omits objective IDs.
