@@ -1,1 +1,1 @@
-- Journey shows when to recover supplies or take the next Badlands rubbing, how to use the Moonsilver Blade in Silverpine, and which Desolace objective uses the Enhanced Necromancy Staff.
+- Map-pin travel instructions switch from approach to boarding at verified zeppelin and skycutter stops, and switch back when you leave the dock.

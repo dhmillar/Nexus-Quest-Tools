@@ -4,67 +4,38 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1232
-+## Version: 1.5.1233
+-## Version: 1.5.1233
++## Version: 1.5.1234
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -4857,6 +4857,16 @@
- -- or collection caption to explain the action. This is display-only:
- -- no guessed entity, target macro, floor, or waypoint.
- local exactNonKillCounterActions={
-+    [97663]={
-+        [476288]={668003,1,"small rock rubbing","Use the recovered supplies to take a rubbing of the small rock etching in the Dustbowl.","Horde"},
-+        [476289]={668004,1,"large rock rubbing","Use the recovered supplies to take a rubbing of the large rock etching in the Dustbowl.","Horde"},
-+    },
-+    [95140]={
-+        [469966]={259897,1,nil,"Use the Moonsilver Blade to defeat Old Fire-Eye near the gates of Gilneas.","Horde"},
-+    },
-+    [92894]={
-+        [465787]={253446,10,"summon or slay haggard bones","Use the Enhanced Necromancy Staff on Haggard Bones in the Valley of Bones. Defeat any that fight back. Progress: %d/%d."},
-+    },
-     [93547]={
-         [466733]={613773,1,"thorn seed planted near inn","Plant a thorn seed by the inn at the loyalist druid camp."},
-         [475072]={659199,1,"thorn seed planted near storage tower","Plant a thorn seed by the storage tower at the loyalist druid camp."},
-@@ -4918,6 +4928,8 @@
-     },
- }
- local captureQuestTools={
-+    [97663]={278515,"Mus'hale's Stolen Supplies",nil,"Recover Mus'hale's Stolen Supplies from the Dustbowl ogres first.",476287},
-+    [95140]={268484,"Moonsilver Blade","the ","Make sure you have the Moonsilver Blade before continuing.",470085},
-     [96303]={273857,"Enchanted Branch","the "},
-     [94907]={268646,"Amberhall's Soulstone"},
-     [95163]={268521,"Swineherd's Staff"},
-@@ -4943,7 +4955,7 @@
-             credit=true
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -309,7 +309,7 @@
+ 
+ local function describeFerry(origin,board,land,mode)
+     mode=mode or "ferry"
+-    local atDock=mode=="ferry" and AT.IsAtFerryAdviceDock(origin,board)
++    local atDock=AT.IsAtFerryAdviceDock(origin,board)
+     local suffix="take the "..mode.." to "..land.name
+     local coords=string.format(" (%.1f, %.1f)",board.x*100,board.y*100)
+     return {mode=mode,instruction=atDock and ("Take the "..mode.." to "..land.name)
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -508,13 +508,13 @@
+     if clean(advice) and type(advice)=="table" and clean(advice.instruction)
+         and type(advice.instruction)=="string" and advice.instruction~="" then
+         lastFlight.text=advice.instruction
+-        lastFlight.ferry=advice.mode=="ferry"
+-        if lastFlight.ferry and clean(advice.board) and type(advice.board)=="table"
++        lastFlight.mode=clean(advice.mode) and advice.mode or nil
++        lastFlight.ferry=lastFlight.mode=="ferry"
++        if (lastFlight.ferry or lastFlight.mode=="zeppelin" or lastFlight.mode=="skycutter") and clean(advice.board) and type(advice.board)=="table"
+             and advice.board.map==origin.map and fraction(advice.board.x,advice.board.y) then
+             lastFlight.dock=advice.board
+             lastFlight.atDock=call(AT.IsAtFerryAdviceDock,origin,advice.board)
          end
+-        lastFlight.mode=clean(advice.mode) and advice.mode or nil
+         return lastFlight.text,lastFlight.ferry,lastFlight.mode
      end
--    if validName(text) and text:find("%S") then
-+    if action[3] and validName(text) and text:find("%S") then
-         local label=text:lower():gsub("%s*:?%s*%d+%s*/%s*%d+%s*$",""):gsub("^%s+",""):gsub("[%s.!]+$","")
-         if label~=action[3] then return end
-     elseif not credit then return end
-@@ -5399,12 +5411,19 @@
-                     end
-                 end
-                 local actions=exactNonKillCounterActions[q.id]
-+                local tool=captureQuestTools[q.id]
-+                if tool and tool[5] and unfinished and field(objective,"type")=="item"
-+                    and safe(UnitFactionGroup,"player")=="Horde" then
-+                    local locale=safe(GetLocale)
-+                    local a,b=field(objective,"objectiveID"),field(objective,"objectiveId")
-+                    if (locale=="enUS" or locale=="enGB") and (a or b)==tool[5] and (a==nil or b==nil or a==b)
-+                        and verifiedMixedItem(list,tool[1],1,tool[2])=="pending" then return tool[4] end
-+                end
-                 if actions and unfinished then
-                     local action=exactNonKillCounterAction(actions,objective,text)
--                    local tool=captureQuestTools[q.id]
-                     if action and tool then
-                         local state=verifiedMixedItem(list,tool[1],1,tool[2])
--                        if state=="pending" then return "Make sure you have "..(tool[3] or "")..tool[2].." before continuing." end
-+                        if state=="pending" then return tool[4] or ("Make sure you have "..(tool[3] or "")..tool[2].." before continuing.") end
-                         if state~="done" then action=nil end
-                     end
-                     if action and q.id==96082 then
+ end
