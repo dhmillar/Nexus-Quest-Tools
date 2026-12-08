@@ -4610,6 +4610,7 @@ local exactColdGoals={
     [4496]="Collect 1 Gorishi Scent Gland from the hive in Un'Goro Crater and 5 Un'Goro Soil samples. Return both to Alchemist Pestlezugg in Gadgetzan.",
     [7733]="Collect 10 Rage Scar Yeti Hides in Rage Scar Hold in northern Feralas. Bring them to Pratt McGrubben at Feathermoon Stronghold.",
     [7734]="Collect 10 Rage Scar Yeti Hides in Rage Scar Hold in northern Feralas. Bring them to Jangdor Swiftstrider at Camp Mojache.",
+    [7738]="Bring the Perfect Yeti Hide to Jangdor Swiftstrider at Camp Mojache. If you lost it, Elder Rage Scars and Ferocious Rage Scars in Feralas can drop it.", -- item #18972; source NPCs #5297/#5299
     [2973]="Collect 10 Iridescent Sprite Darter Wings west of Camp Mojache. Bring them to Krueg Skullsplitter at Camp Mojache.",
     [1712]="Bring 8 Liferoot, 30 Bloodscalp Tusks, and 1 Essence of the Exile to Bath'rah the Windwatcher in Alterac. Check Bath'rah's Parchment for the materials.",
     [1713]="Speak to Bath'rah to begin the ritual, defeat Cyclonian when summoned, and bring Bath'rah the Whirlwind Heart.",
@@ -4672,6 +4673,7 @@ local exactColdHandoffs={
     [471]={1437,"James Halloran in Menethil Harbor"},
     [484]={1437,"James Halloran in Menethil Harbor"},
     [4504]={1446,"Tran'rek in Gadgetzan"},
+    [7738]={1444,"Jangdor Swiftstrider at Camp Mojache","Horde"}, -- #7854, text-only
 }
 
 -- Cross-checked Forever finisher references can fill a text-only gap.
@@ -4756,6 +4758,7 @@ function AT.GetLevelGuideActionText(q)
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+        if q.id==7738 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         -- These exact Blasted Lands collection pairs have corroborated
         -- item counts and recipients. Show the authored goal when live
         -- progress text is unavailable, without routing to its recipient.
