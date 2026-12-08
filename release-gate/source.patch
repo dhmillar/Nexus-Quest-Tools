@@ -4,47 +4,48 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1252
-+## Version: 1.5.1253
+-## Version: 1.5.1253
++## Version: 1.5.1254
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -369,6 +369,14 @@
-     if legend then call(legend.SetText,legend,"") end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -5413,6 +5413,26 @@
+     end
  end
  
-+-- A closed or replaced view can rebuild its chart without replacing the
-+-- world-map canvas. Drop only projected pixels; the walking route and pin
-+-- are still valid and the minimap can keep painting them independently.
-+local function suspendWorldProjection(reason)
-+    projectedPath,projectedMap,points=nil,nil,nil
-+    AT.HideWorldQuestRoute(reason)
++-- Forever hotfix #24315281 confirms healer assist for this exact
++-- non-scripted kill objective. Read live quest credit; never emulate it.
++function AT.GetYashiroHealerCreditAction(list)
++    local locale=safe(GetLocale)
++    if (locale~="enUS" and locale~="enGB") or type(list)~="table" or #list~=1 then return end
++    local row=list[1]
++    local kind=field(row,"type")
++    if (kind~="monster" and kind~="kill") or field(row,"numRequired")~=1
++        or field(row,"numFulfilled")~=0 or field(row,"finished")~=false then return end
++    local a,b=field(row,"objectiveID"),field(row,"objectiveId")
++    if (a~=nil and a~=474651) or (b~=nil and b~=474651) then return end
++    for _,key in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
++        local actor=field(row,key)
++        if actor~=nil and actor~=267439 then return end
++    end
++    local caption=field(row,"text")
++    if caption~="Doomguard Xarkul slain" and caption~="Doomguard Xarkul slain: 0/1" then return end
++    return "Help Yashiro defeat Doomguard Xarkul in Dae'gun: 0/1. Healers who assist Yashiro during the fight can earn kill credit."
 +end
 +
- function AT.ReleaseWorldQuestRouteState()
-     AT.HideWorldQuestRoute()
-     projectedPath,projectedMap,points=nil,nil,nil
-@@ -562,9 +570,9 @@
-     -- not inspect restricted native geometry or request travel advice just
-     -- because that object still exists. MapWise's own host is independent.
-     local nativeVisible=not mw and measurable(map) and call(map.IsVisible,map)
--    if not mw and not nativeVisible then AT.HideWorldQuestRoute("closed or unavailable");return end
--    if not mw and AT.IsOpenMapPadSurfaceActive() then AT.HideWorldQuestRoute("OpenMap controller view");return end
--    if not mw and AT.IsOpenMapDungeonSurfaceActive() then AT.HideWorldQuestRoute("OpenMap dungeon view");return end
-+    if not mw and not nativeVisible then suspendWorldProjection("closed or unavailable");return end
-+    if not mw and AT.IsOpenMapPadSurfaceActive() then suspendWorldProjection("OpenMap controller view");return end
-+    if not mw and AT.IsOpenMapDungeonSurfaceActive() then suspendWorldProjection("OpenMap dungeon view");return end
-     local full=(status=="routed" or status=="road")
-     local usable=clean(snapshot) and type(snapshot)=="table" and finite(snapshot.quest) and snapshot.quest==quest
-     local walk=full and usable and clean(snapshot.path) and type(snapshot.path)=="table"
-@@ -609,7 +617,7 @@
-         return
-     end
-     local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable=openMapSurface(map,r~=nil)
--    if ownUnavailable then AT.HideWorldQuestRoute("OpenMap canvas unavailable");return end
-+    if ownUnavailable then suspendWorldProjection("OpenMap canvas unavailable");return end
-     local parent=m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
-     local sizeHost=m and m.canvas or parent
-     if not measurable(parent) or not measurable(sizeHost) then AT.HideWorldQuestRoute();return end
+ function AT.GetLevelGuideActionText(q)
+     if type(q)~="table" or not positive(q.id) then return end
+     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
+@@ -5479,6 +5499,10 @@
+             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
+         end
+         local list=safe(Q and Q.GetQuestObjectives,q.id)
++        if q.id==96983 then
++            local step=AT.GetYashiroHealerCreditAction(list)
++            if step then return step end
++        end
+         if q.id==93739 or q.id==93963 then
+             local step=AT.GetCapitalTourJourneyAction(q.id,list)
+             if step then return step end
