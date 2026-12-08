@@ -1422,14 +1422,19 @@ function AT.BuildLevelGuide(playerLevel,size)
     -- the exact unaccepted detail stays open. This is live NPC evidence,
     -- not an offer remembered after closing, a party share, or a position.
     local detail,accept=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton
-    if area and area.kind=="zone" and safe(detail and detail.IsVisible,detail)==true
+    if area and (area.kind=="zone" or area.kind=="dungeon" and safe(IsInInstance)==true)
+        and safe(detail and detail.IsVisible,detail)==true
         and safe(accept and accept.IsVisible,accept)==true
         and safe(UnitExists,"questnpc")==true and safe(UnitIsPlayer,"questnpc")==false then
         -- The stock Accept button may still be disabled during text fade.
         local id,npc=safe(GetQuestID),safe(UnitName,"questnpc")
-        if positive(id) and id==floor(id) and validName(npc) and not gossipOffers[id] then
+        local entity=offerEntity("questnpc")
+        -- A dungeon detail needs a confirmed creature. Item or shared details
+        -- must not borrow instance membership from the open map.
+        if positive(id) and id==floor(id) and validName(npc) and not gossipOffers[id]
+            and (area.kind=="zone" or positive(entity)) then
             pin(id,area,live,"detail")
-            gossipOffers[id]={title=safe(GetTitleText),name=npc,entity=offerEntity("questnpc"),detail=true,direct=true}
+            gossipOffers[id]={title=safe(GetTitleText),name=npc,entity=entity,detail=true,direct=true}
         end
     end
     for map,starts in pairs(AT.ObservedQuestStarts or {}) do
