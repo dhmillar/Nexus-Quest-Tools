@@ -1,1 +1,1 @@
-- Map-pin routes now check your floor before carrying an existing route across a map-chart boundary. Ordinary borders still retain the same route.
+- Dynamic Journey now suggests verified remote pickups when a stale local quest is no longer available and the quest log has space.

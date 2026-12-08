@@ -4,25 +4,24 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1226
-+## Version: 1.5.1227
+-## Version: 1.5.1227
++## Version: 1.5.1228
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -618,9 +618,12 @@
- -- Track only the active map pin. A fresh height sample every quarter
- -- second is enough; minimap fast paints never need to re-read it.
- local function publishedPinChangedFloor(saved,quest,from)
--    if quest~=WAYPOINT_ID or saved.quest~=quest or saved.map~=from.map then return false end
-+    if quest~=WAYPOINT_ID or saved.quest~=quest then return false end
-     local now=time()
--    if not finite(now) or saved.floorAt and now>=saved.floorAt and now-saved.floorAt<.25 then return false end
-+    -- A chart transition can change floor at the same world XY. Check
-+    -- before the boundary carry path can reuse the previous floor.
-+    if not finite(now) or saved.map==from.map and saved.floorAt and now>=saved.floorAt
-+        and now-saved.floorAt<.25 then return false end
-     saved.floorAt=now
-     local z,world,px,py=currentFloorSample()
-     if z==nil then return false end
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2761,9 +2761,10 @@
+             -- area. Preview its verified objective; do not create a route or
+             -- a plan from the player's old zone or from catalog guesses.
+             -- The reconciled next action, not cached local membership, decides
+-            -- whether the preview is blocked. Only held objectives may
+-            -- outrank a blocked local candidate.
+-            frame.nextAreaCandidate=nextArea(map,nil,hasLocal or env.logFull~=false)
++            -- whether the preview is blocked. Dynamic Journey can show
++            -- a verified remote pickup if the log has room, even when
++            -- a cached local quest failed reconciliation.
++            frame.nextAreaCandidate=nextArea(map,nil,env.logFull~=false or not dynamic and hasLocal)
+         end
+         frame.nextAreaContext=frame.nextAreaCandidate and {owner=key,record=current and current.record,origin=map} or nil
+         frame.previewNextArea:SetShown(frame.nextAreaCandidate~=nil)
