@@ -65,10 +65,11 @@ end
 -- On Forever a native pin can still be placed after Blizzard switches which
 -- thing is super-tracked. Placement, not super-tracking, owns navigation.
 local function rawNativeWaypoint()
-    local chart
+    local chart,hidden
     local ok,id,x,y=pcall(function()
         local pin=C_Map and C_Map.GetUserWaypoint and C_Map.GetUserWaypoint()
-        if not clean(pin) or not pin then return end
+        if not clean(pin) then hidden=true;return end
+        if not pin then return end
         chart=pin.uiMapID
         local pos=pin.position
         if not clean(pos) or not pos then return end
@@ -78,6 +79,7 @@ local function rawNativeWaypoint()
     local point={map=id,x=x,y=y}
     if ok and goodPlace(point) and (x~=0 or y~=0) then return point end
     if finite(chart) and chart>0 and chart%1==0 then return nil,chart end
+    return nil,nil,not ok or hidden
 end
 
 function AT.GetNativeUserWaypoint()
@@ -87,6 +89,43 @@ end
 
 local function nativePresent(point,chart)
     return point~=nil or chart~=nil or safe(C_Map and C_Map.HasUserWaypoint)==true
+end
+
+-- A transient interruption of both native waypoint reads must not hand
+-- navigation to a quest or service. This cache keeps priority only.
+local nativeRoutingOwner
+local function nativeForRouting()
+    local pin,chart,unreadable=rawNativeWaypoint()
+    local maps=C_Map
+    local has=maps and maps.HasUserWaypoint
+    local get=maps and maps.GetUserWaypoint
+    local now=safe(GetTime)
+    local present,unknown
+    if pin or chart then present=true
+    elseif clean(has) and type(has)=="function" then
+        local ok,value=pcall(has)
+        if ok and clean(value) then present=value==true
+        else unknown=true end
+    end
+    local previous=nativeRoutingOwner
+    local usable=finite(now) and clean(maps) and clean(has) and clean(get)
+    local same=usable and previous and rawequal(previous.maps,maps)
+        and rawequal(previous.owner,AT.char) and rawequal(previous.has,has)
+        and rawequal(previous.get,get)
+    if present then
+        if same then previous.stamp=now
+        elseif usable then nativeRoutingOwner={maps=maps,has=has,get=get,owner=AT.char,stamp=now}
+        else nativeRoutingOwner=nil end
+        return pin,chart,true
+    end
+    if unreadable and unknown and same and now>=previous.stamp
+        and now-previous.stamp<=1.25 then return nil,nil,true,true end
+    nativeRoutingOwner=nil
+    return nil,nil,false
+end
+local function nativePriority()
+    local _,_,has=nativeForRouting()
+    return has
 end
 
 -- Prefer a positively reported destination chart when native coordinates
@@ -291,10 +330,11 @@ local function routingPin(point)
 end
 
 function AT.GetSelectedUserWaypoint()
-    local pin,chart=rawNativeWaypoint()
+    local pin,chart,present,held=nativeForRouting()
+    if held then return end
     -- Placement owns priority even while its coordinates cannot be read.
     -- Do not substitute an older service or OpenMap target for a new pin.
-    if nativePresent(pin,chart) then
+    if present then
         if pin then return routingPin(pin) end
         local projection,overview=projectedNativeWaypoint(chart)
         if projection then
@@ -314,19 +354,19 @@ function AT.GetSelectedUserWaypoint()
 end
 
 function AT.HasNavigationWaypoint()
-    return nativePresent(rawNativeWaypoint()) or openMapPresent()
+    return nativePriority() or openMapPresent()
         or townWaypoint()~=nil or safe(AT.GetLevelGuideRoutePoint)~=nil
 end
 
 function AT.HasPriorityWaypoint(ignoreNative)
-    return (ignoreNative~=true and nativePresent(rawNativeWaypoint())) or openMapPresent() or townWaypoint()~=nil
+    return (ignoreNative~=true and nativePriority()) or openMapPresent() or townWaypoint()~=nil
 end
 
 -- On-demand only: distinguish active pins from saved markers, without
 -- printing coordinates or taking ownership of any pin.
 function AT.GetWaypointInputStatus()
-    local pin,chart=rawNativeWaypoint()
-    if nativePresent(pin,chart) then
+    local pin,chart,present=nativeForRouting()
+    if present then
         return pin and "Blizzard" or "Blizzard (position loading)",pin and pin.map or chart
     end
     local own,_,owns=openMapWaypoint()
@@ -337,9 +377,10 @@ function AT.GetWaypointInputStatus()
 end
 
 function AT.GetWalkingNavigationID()
-    local pin,chart=rawNativeWaypoint()
+    local pin,_,present,held=nativeForRouting()
     local source=AT.GetQuestNavigationID or AT.GetFocusedQuestID
-    if nativePresent(pin,chart) then
+    if present then
+        if held then return WAYPOINT_ID,"waypoint" end
         local guide=safe(AT.IsLevelGuideNativeWaypoint,pin)
         if guide then
             local id=safe(AT.GetLevelGuideRoutePoint)
@@ -370,8 +411,8 @@ local function worldClearTarget(native,hasNative)
 end
 
 function AT.GetWorldWaypointClearTarget()
-    local native,chart=rawNativeWaypoint()
-    return worldClearTarget(native,nativePresent(native,chart))
+    local native,_,present,held=nativeForRouting()
+    if not held then return worldClearTarget(native,present) end
 end
 
 local function sameClearTarget(a,b)
@@ -382,15 +423,15 @@ end
 local clearing,arrivalPin,arrivalSamples
 function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
     if clearing then return false end
-    local native,chart=rawNativeWaypoint()
+    local native,_,hasNative,held=nativeForRouting()
+    if held then return false end
     if expectedNative and (not native or native.map~=expectedNative.map
         or native.x~=expectedNative.x or native.y~=expectedNative.y) then return false end
-    local hasNative=nativePresent(native,chart)
     if displayedTarget and not sameClearTarget(displayedTarget,worldClearTarget(native,hasNative)) then return false end
     clearing=true
     if hasNative then
         safe(C_Map and C_Map.ClearUserWaypoint)
-        if nativePresent(rawNativeWaypoint()) then
+        if nativePriority() then
             clearing=nil
             return false
         end
@@ -408,7 +449,7 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
                 or displayedTarget and not sameClearTarget(displayedTarget,
                     {kind="openmap",map=current.map,x=current.x,y=current.y,owner=mod})
                 or current.map~=own.map or current.x~=own.x or current.y~=own.y
-                or nativePresent(rawNativeWaypoint()) or type(owner.ClearPin)~="function" then
+                or nativePriority() or type(owner.ClearPin)~="function" then
                 clearing=nil
                 return false
             end
@@ -417,7 +458,7 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
             if not ok or not clean(result) or result==false or not readable
                 or not clean(mapID) or not clean(x) or not clean(y) or not clean(localPin)
                 or mapID~=nil or x~=nil or y~=nil or localPin~=nil
-                or nativePresent(rawNativeWaypoint()) or openMapWaypoint() then
+                or nativePriority() or openMapWaypoint() then
                 clearing=nil
                 return false
             end
