@@ -4,36 +4,50 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1179
-+## Version: 1.5.1180
+-## Version: 1.5.1180
++## Version: 1.5.1181
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -3921,6 +3921,12 @@
- -- Verified item objectives, not the later outdoor hand-ins described by
- -- the catalog summaries. These lines describe the goal, not live progress
- -- or an exact dungeon floor, and are never shown over a live objective row.
-+-- Thirteen same-title 71139 phases; match only the native quest ID.
-+-- Use the existing authored summaries as text, never as route points.
-+local stalvanColdPhases={
-+    [66]=true,[67]=true,[68]=true,[69]=true,[70]=true,[72]=true,[74]=true,
-+    [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
-+}
- local exactColdGoals={
-     -- The final Stranglethorn hunts use exact quest/item/NPC bindings,
-     -- not the other stages with the same Tiger/Panther/Raptor Mastery title.
-@@ -4782,6 +4788,12 @@
-             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
-             if validName(authored) then coldGoal=authored end
-         end
-+        -- Stalvan's same-title phases cross several towns. Only the
-+        -- exact held Alliance phase can borrow its native text while cold.
-+        if not coldGoal and stalvanColdPhases[q.id] and safe(UnitFactionGroup,"player")=="Alliance" then
-+            local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
-+            if validName(authored) then coldGoal=authored end
-+        end
-         -- These verified dungeon interactions can briefly provide an empty
-         -- list or an unfinished row without usable text while objectives load.
-         -- Use the same authored, English-only fallback in both cases.
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -118,16 +118,34 @@
+ 
+ -- OpenMap can draw its own manual waypoint even when Blizzard never
+ -- receives one. Read only that exact active destination, not its POI pins.
++local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
++local function forgetOpenMapOwner()
++    openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=nil,nil,nil,nil
++end
+ local function openMapWaypoint()
+     local api,addon=OpenMapAPI,OpenMap
+     if not clean(api) or type(api)~="table" or not clean(api.major) or api.major~=1
+-        or not finite(api.version) or api.version<5 or not clean(addon) or type(addon)~="table" then return end
++        or not finite(api.version) or api.version<5 or not clean(addon) or type(addon)~="table" then
++        forgetOpenMapOwner();return
++    end
+     local mod=safe(addon.GetModule,addon,"worldmap",true)
+-    if not clean(mod) or type(mod)~="table" then return end
+-    if type(mod.WaypointPoint)~="function" then return end
+-    local ok,id,x,y,own=pcall(mod.WaypointPoint)
++    if not clean(mod) or type(mod)~="table" or type(mod.WaypointPoint)~="function" then
++        forgetOpenMapOwner();return
++    end
++    local reader=mod.WaypointPoint
++    local ok,id,x,y,own=pcall(reader)
++    local now=safe(GetTime)
++    if not ok or not clean(own) then
++        -- A brief getter failure is not an explicit clear. Retain priority
++        -- only, never old coordinates, a route, or permission to clear it.
++        if rawequal(mod,openMapOwner) and rawequal(reader,openMapReader)
++            and rawequal(AT.char,openMapCharacter) and finite(now) and openMapSeenAt
++            and now>=openMapSeenAt and now-openMapSeenAt<=1.25 then return nil,mod,true end
++        forgetOpenMapOwner();return
++    end
++    if own~=true then forgetOpenMapOwner();return end
++    openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=mod,reader,AT.char,finite(now) and now or nil
+     local p={map=id,x=x,y=y}
+-    if not (ok and clean(own) and own==true) then return end
+     if goodPlace(p) and (x~=0 or y~=0) then return p,mod,true end
+     -- Like a native pin, positively known ownership survives a position gap.
+     return nil,mod,true

@@ -1,2 +1,2 @@
-- Journey shows instructions for the exact step of The Legend of Stalvan, even while the quest objective text is loading.
-- All 13 chapters share a name. The guide distinguishes them by quest ID, uses live progress as soon as it loads, and leaves your map pin alone.
+- A brief OpenMap waypoint read failure no longer switches navigation to an automatic quest or a Nearby Services destination.
+- The route resumes when the same pin is readable again. No line is guessed while the destination is unknown, and clearing or replacing a pin still takes effect normally.
