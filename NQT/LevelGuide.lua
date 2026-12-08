@@ -3921,6 +3921,11 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    -- Keep Zorbin's original/return quests distinct even with cold text.
+    [7003]="Use Zorbin's Ultra-Shrinker on Feralas giants. Collect 15 Miniaturization Residues and return to the Forgotten Coast docks.", -- #18904 / #18956
+    [7725]="Use Zorbin's Ultra-Shrinker on Feralas giants. Collect 10 Miniaturization Residues and return to the Forgotten Coast docks.",
+    [7721]="Collect 10 Water Elemental Cores from Sea Elementals and Sea Sprays along the Forgotten Coast, then return to the docks.", -- #18958
+    [7726]="Collect 6 Water Elemental Cores from Sea Elementals and Sea Sprays along the Forgotten Coast, then return to the docks.",
     [6501]="Take the Fragment of the Dragon's Eye to Haleh in Winterspring.", -- native item and verified recipient; not a path
     [6403]="Follow and protect Reginald Windsor through Stormwind. If you lose him, speak to Squire Rowe.", -- exact native objective, not an escort waypoint
     [99435]="Follow and protect Reginald Windsor through Stormwind. If you lose him, speak to Squire Rowe.", -- exact native objective, not an escort waypoint
@@ -4643,6 +4648,10 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [7003]={1444,"Zorbin Fandazzle at the Forgotten Coast docks"}, -- NPC #14637; no new route points
+    [7725]={1444,"Zorbin Fandazzle at the Forgotten Coast docks"},
+    [7721]={1444,"Zorbin Fandazzle at the Forgotten Coast docks"},
+    [7726]={1444,"Zorbin Fandazzle at the Forgotten Coast docks"},
     -- Native quest text; recipient name follows the NPC records, not the
     -- Dalaran quest's spelling. Captions do not target the Skycutter dock.
     [94946]={1416,"Denaaris Stargale in Dalaran City","Alliance"}, -- NPC 259084
