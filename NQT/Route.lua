@@ -938,6 +938,14 @@ local function routeFaction()
     if ordinary(side) and (side=="Alliance" or side=="Horde") then return side end
 end
 
+local function sameGuideTarget(quest,selected)
+    if not ordinary(selected) or type(selected)~="table" or type(AT.GetLevelGuideRoutePoint)~="function" then return false end
+    local ok,id,map,x,y=pcall(AT.GetLevelGuideRoutePoint)
+    return ok and finite(id) and id==quest and pointOK(map,x,y)
+        and finite(selected.map) and frac(selected.x,selected.y)
+        and map==selected.map and x==selected.x and y==selected.y
+end
+
 local function holdPainted(quest)
     if not painted or painted.snapshot.quest~=quest or painted.faction~=routeFaction() then return false end
     local now=call(GetTime) or 0
@@ -950,6 +958,8 @@ local function holdPainted(quest)
         local goal=call(AT.GetSelectedUserWaypoint)
         local prior=painted.snapshot.selected
         if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y then return false end
+    elseif scopeGuide then
+        if not sameGuideTarget(quest,painted.snapshot.selected) then return false end
     elseif scopeTurnIn then
         local p=painted.snapshot.selected
         if ordinary(p) and type(p)=="table" and finite(p.map) and frac(p.x,p.y)
@@ -1231,6 +1241,8 @@ local function fastMinimap()
     if scopeWaypoint then
         local target,old=call(AT.GetSelectedUserWaypoint),p.snapshot.selected
         if not target or not old or target.map~=old.map or target.x~=old.x or target.y~=old.y then return false end
+    elseif scopeGuide and not sameGuideTarget(nav,p.snapshot.selected) then
+        return false
     end
     local maps=C_Map
     local map=call(maps and maps.GetBestMapForUnit,"player")
