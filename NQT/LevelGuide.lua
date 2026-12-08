@@ -838,17 +838,25 @@ function AT.GetZoneQuestProgress(map)
     -- Bulk history may not be ready on the first few draws. Keep exact
     -- per-quest positives separate from the question of bulk readiness.
     zoneCompleted=zoneCompleted or {}
-    if not zoneBulkLoaded then
+    local now=safe(GetTime)
+    local retrying=type(zoneBulkLoaded)=="number"
+    if not zoneBulkLoaded or retrying and number(now) and now>=zoneBulkLoaded then
         local lookup,loaded=completedQuestIDs()
         for id in pairs(lookup) do zoneCompleted[id]=true end
-        zoneBulkLoaded=loaded
+        -- The bulk APIs can report an empty table while login history is
+        -- still loading. Recheck once after it settles, only on a redraw.
+        -- A genuinely empty character must not rescan on every update.
+        if number(now) and not next(lookup) and (loaded and not retrying or not loaded and retrying) then
+            zoneBulkLoaded=now+2
+        else
+            zoneBulkLoaded=loaded
+        end
     end
     local _,_,race=safe(UnitRace,"player")
     local _,_,class=safe(UnitClass,"player")
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
     local done,total=0,0
-    local now=safe(GetTime)
     local bucket=type(now)=="number" and floor(now/5) or nil
     if bucket~=zoneCompletionBucket then zoneCompletionMisses={};zoneCompletionBucket=bucket end
     local ledger=AT.char and AT.char.levelGuideTurnIns
