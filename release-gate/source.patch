@@ -4,52 +4,23 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1175
-+## Version: 1.5.1176
+-## Version: 1.5.1176
++## Version: 1.5.1177
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -393,6 +393,14 @@
-     return true
- end
- 
-+local function verifiedArrivalChart(maps,id)
-+    local info=safe(maps and maps.GetMapInfo,id)
-+    local kind=clean(info) and type(info)=="table" and info.mapType
-+    local types=Enum and Enum.UIMapType
-+    return finite(kind) and kind%1==0 and kind>0
-+        and kind~=(types and types.Micro or 5) and kind~=(types and types.Dungeon or 4)
-+end
-+
- local function waypointDistance(pin)
-     local map=C_Map
-     local id=safe(map and map.GetBestMapForUnit,"player")
-@@ -409,6 +417,10 @@
-             return math.sqrt(((x-pin.x)*w)^2+((y-pin.y)*h)^2)
-         end
-     end
-+    -- The player's raw map may still be a cave or dungeon while the
-+    -- transition flags already say outdoors. Cross-chart XY cannot prove
-+    -- arrival without readable map metadata on both ends.
-+    if id~=pin.map and not verifiedArrivalChart(map,id) then return end
-     if not CreateVector2D then return end
-     local w1,p1=safe(map.GetWorldPosFromMapPos,id,me)
-     local w2,p2=safe(map.GetWorldPosFromMapPos,pin.map,CreateVector2D(pin.x,pin.y))
-@@ -435,14 +447,7 @@
-         -- Some cave entrances briefly report outdoor flags even when the
-         -- selected pin belongs to an interior micro/dungeon chart. A close
-         -- position, or a prior surface distance, cannot prove that floor.
--        local info=goodPlace(point) and safe(C_Map and C_Map.GetMapInfo,point.map)
--        local mapType=clean(info) and type(info)=="table" and info.mapType
--        local types=Enum and Enum.UIMapType
--        -- Chart metadata can also be temporarily unavailable. Do not count
--        -- that sample as outdoors (or carry an earlier sample across it).
--        if not finite(mapType) or mapType%1~=0 or mapType<=0
--            or mapType==(types and types.Micro or 5)
--            or mapType==(types and types.Dungeon or 4) then return false end
-+        if not goodPlace(point) or not verifiedArrivalChart(C_Map,point.map) then return false end
-     end
-     local remaining=safe(AT.GetWaypointWalkingDistance,point)
-     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -3922,6 +3922,12 @@
+ -- the catalog summaries. These lines describe the goal, not live progress
+ -- or an exact dungeon floor, and are never shown over a live objective row.
+ local exactColdGoals={
++    -- The final Stranglethorn hunts use exact quest/item/NPC bindings,
++    -- not the other stages with the same Tiger/Panther/Raptor Mastery title.
++    [188]="Defeat Sin'Dall in Stranglethorn Vale. Loot the Paw of Sin'Dall and return to Ajeck Rouack at Nesingwary's Expedition.",
++    [193]="Defeat Bhag'thera in Stranglethorn Vale. Loot the Fang of Bhag'thera and return to Sir S. J. Erlgadin at Nesingwary's Expedition.",
++    [197]="Defeat Tethis in Stranglethorn Vale. Loot the Talon of Tethis and return to Hemet Nesingwary at Nesingwary's Expedition.",
++    [208]="Defeat King Bangalash in Stranglethorn Vale. Loot the Head of Bangalash and return to Hemet Nesingwary at Nesingwary's Expedition.",
+     -- Keep Zorbin's original/return quests distinct even with cold text.
+     [7003]="Use Zorbin's Ultra-Shrinker on Feralas giants. Collect 15 Miniaturization Residues and return to the Forgotten Coast docks.", -- #18904 / #18956
+     [7725]="Use Zorbin's Ultra-Shrinker on Feralas giants. Collect 10 Miniaturization Residues and return to the Forgotten Coast docks.",

@@ -1,2 +1,2 @@
-- A surface pin no longer clears when you walk underneath it in a cave or dungeon, even if WoW briefly reports you as outdoors.
-- Manual clearing and Nearby Services are unchanged. Ordinary outdoor zone crossings still count for arrival.
+- The Level Guide now names the exact quarry, loot objective, and return NPC for the four Stranglethorn hunt finales: Sin’Dall, Bhag’thera, Tethis, and King Bangalash.
+- Applies to those quest IDs only when the live quest is held and objective text is missing. Native progress takes precedence. No spawn pins, drop rates, or routes were added.
