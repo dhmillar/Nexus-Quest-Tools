@@ -4,77 +4,52 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1211
-+## Version: 1.5.1212
+-## Version: 1.5.1212
++## Version: 1.5.1213
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -4831,9 +4831,18 @@
- -- A level-up can make an already-held quest grey, not unheld. Keep progress
- -- visible without recommending it for XP or including it in ranking totals.
- -- These exact native Forever 71139 credits share the monster counter shape
---- but the quest itself describes destroying scenery. This is display-only:
-+-- but the quest describes a non-kill action. This is display-only:
- -- no guessed entity, target macro, floor, or waypoint.
--local exactWorldObjectActions={
-+local exactNonKillCounterActions={
-+    [96674]={
-+        [473857]={265988,6,"escaped sheep","Capture and return the Escaped Sheep: %d/%d.","Alliance",265962},
-+    },
-+    [98389]={
-+        [477518]={271961,6,"webbed forsaken freed","Free the Webbed Victims in Night's Web Hollow: %d/%d.","Horde"},
-+    },
-+    [96082]={
-+        [472119]={263614,3,"wounded soldier treated","Use the Makeshift Bandages on Wounded Soldiers: %d/%d.","Alliance"},
-+    },
-     [95108]={
-         [470230]={260373,1,"first cauldron destroyed","Destroy the first Deadwood Cauldron in Deadwood Den. Cauldron: %d/%d."},
-         [470229]={260374,1,"second cauldron destroyed","Destroy the second Deadwood Cauldron in Deadwood Den. Cauldron: %d/%d."},
-@@ -4845,7 +4854,7 @@
-         [477504]={271912,6,"tarantula egg destroyed","Destroy the Tarantula Eggs at Alther's Mill. Eggs destroyed: %d/%d."},
-     },
- }
--local function exactWorldObjectAction(actions,objective,text)
-+local function exactNonKillCounterAction(actions,objective,text)
-     local locale=safe(GetLocale)
-     if locale~="enUS" and locale~="enGB" then return end
-     local kind=field(objective,"type")
-@@ -4854,14 +4863,15 @@
-     if a~=nil and b~=nil and a~=b then return end
-     local id=a or b
-     local action=positive(id) and actions[id]
--    if not action or field(objective,"numRequired")~=action[2] then return end
-+    if not action or field(objective,"numRequired")~=action[2]
-+        or action[5] and safe(UnitFactionGroup,"player")~=action[5] then return end
-     local count=field(objective,"numFulfilled")
-     if not number(count) or count>=action[2] or count~=floor(count) then return end
-     local credit
-     for _,name in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
-         local value=field(objective,name)
-         if value~=nil then
--            if value~=action[1] then return end
-+            if value~=action[1] and value~=action[6] then return end
-             credit=true
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -584,6 +584,22 @@
+     return math.abs(z-job.originZ)>=RETRY_FLOOR_YARDS
+         and (px-job.originWorldX)^2+(py-job.originWorldY)^2<=10^2
+ end
++-- Track only the active map pin. A fresh height sample every quarter
++-- second is enough; minimap fast paints never need to re-read it.
++local function publishedPinChangedFloor(saved,quest,from)
++    if quest~=WAYPOINT_ID or saved.quest~=quest or saved.map~=from.map then return false end
++    local now=time()
++    if not finite(now) or saved.floorAt and now>=saved.floorAt and now-saved.floorAt<.25 then return false end
++    saved.floorAt=now
++    local z,world,px,py=currentFloorSample()
++    if z==nil then return false end
++    if saved.floorZ~=nil and (world~=saved.floorWorld
++        or math.abs(z-saved.floorZ)>=RETRY_FLOOR_YARDS and (px-saved.floorX)^2+(py-saved.floorY)^2<=3^2) then
++        return true
++    end
++    saved.floorZ,saved.floorWorld,saved.floorX,saved.floorY=z,world,px,py
++    return false
++end
+ local function sameFailedStart(failure,from,key)
+     if key~=failure.key then return false end
+     if not spatialFailure[failure.reason] then return true end
+@@ -1107,6 +1123,10 @@
+             lastPublished,lastRouteProgress,saved=nil,nil,nil
          end
      end
-@@ -5122,9 +5132,16 @@
-                         return "Cast Lesser Heal (Rank 2) on "..garments[5]..", then cast Power Word: Fortitude on them."
-                     end
-                 end
--                local actions=exactWorldObjectActions[q.id]
-+                local actions=exactNonKillCounterActions[q.id]
-                 if actions and unfinished then
--                    local action=exactWorldObjectAction(actions,objective,text)
-+                    local action=exactNonKillCounterAction(actions,objective,text)
-+                    if action and q.id==96082 then
-+                        -- The quest has a native bandage-acquisition row.
-+                        -- If it is still open, prepare before treating.
-+                        local bandages=verifiedMixedItem(list,272126,1,"Makeshift Bandages")
-+                        if bandages=="pending" then return "Get the Makeshift Bandages from Brother Lowley." end
-+                        if bandages~="done" then action=nil end
-+                    end
-                     if action then return action end
-                 end
-                 -- This native monster-shaped counter tracks freeing souls, not kills.
++    if saved and publishedPinChangedFloor(saved,quest,from) then
++        AT.ReplanQuestWalking(saved.path)
++        saved=nil
++    end
+     if saved and AT.IsMeasuredFloorOriginCurrent and not AT.IsMeasuredFloorOriginCurrent(saved.path,from) then
+         AT.CancelQuestWalking()
+         saved=nil
+@@ -1229,6 +1249,7 @@
+             return nil,nil,"replan"
+         end
+         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction}
++        publishedPinChangedFloor(lastPublished,quest,from) -- initialize the current floor, not the dispatch floor
+     end
+     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
+     return nil,nil,state and state.failure or "planning"

@@ -1,1 +1,1 @@
-- The Level Guide now explains how to capture the escaped sheep, free the webbed victims, and treat wounded soldiers, with live counts and a bandage pickup step when needed.
+- Routes that are already drawn now recalculate when the character changes floors in place, rather than following the old floor. Ordinary slopes and small height changes keep the same route.
