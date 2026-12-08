@@ -1,2 +1,2 @@
-- A brief OpenMap waypoint read failure no longer switches navigation to an automatic quest or a Nearby Services destination.
-- The route resumes when the same pin is readable again. No line is guessed while the destination is unknown, and clearing or replacing a pin still takes effect normally.
+- Pins dropped from World or Continent maps can route even when WoW returns no default map for the point. NQT uses the exact zone only if WoW can verify that the location matches.
+- The original pin stays where it was placed. NQT still does not guess a route when the zone or coordinates cannot be verified.
