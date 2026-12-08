@@ -605,8 +605,14 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         local art=stitch and call(stitch.ArtTopLevel)
         if finite(art) then level=math.max(level,art+2) end
         if ownCanvas and finite(pinLevel) then level=math.max(level,pinLevel+1) end
-        local hasRectAPI=clean(port) and port and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
-        if hasRectAPI and not measurable(port) then AT.HideWorldQuestRoute();return end
+        -- ScrollContainer can exist before its geometry API is readable.
+        -- Gate the frame before looking up its geometry methods; an unsafe
+        -- viewport is not permission to draw across the full map.
+        if (not clean(port)) or (port~=nil and not measurable(port)) then
+            AT.HideWorldQuestRoute("world-map viewport unavailable")
+            return
+        end
+        local hasRectAPI=port and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
         if hasRectAPI then
             local l,b,pw,ph=call(port.GetRect,port)
             local cl,cb,_,ch=call(canvas.GetRect,canvas)
