@@ -1,1 +1,1 @@
-- The Level Guide starts both capital-city introductions with the correct contact, then lists only the leaders you still need to visit. Local contacts come first; the introductory dialogue no longer appears as a hostile target.
+- The outdoor walking line and world cursor coordinates now stay off OpenMap’s separate dungeon floors. The minimap route stays active outdoors, and the same world route comes straight back when you return to the world view.
