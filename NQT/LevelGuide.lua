@@ -4733,6 +4733,7 @@ local exactColdHandoffs={
     [6501]={1452,"Haleh in Winterspring"}, -- verified #10929; caption only
     [6502]={1452,"Haleh in Winterspring","Alliance"}, -- NPC #10929, Onyxia reward
     [6602]={1443,"Rexxar in Desolace","Horde"}, -- NPC #10182, Onyxia reward
+    [96265]={1452,"Thera Duskwhisper in Winterspring"}, -- native item #277154 handoff; no entrance claim
     [96131]={2482,"Ketharas in Mount Hyjal"}, -- display only; no new path or floor claim
     [2039]={1432,"Bingles Blastenheimer in Loch Modan"}, -- native quest text; display only
     -- Display only: exact Forever assay recipient, no waypoint or eligibility change.
