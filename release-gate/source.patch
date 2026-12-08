@@ -4,33 +4,24 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1155
-+## Version: 1.5.1156
+-## Version: 1.5.1156
++## Version: 1.5.1157
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1422,14 +1422,19 @@
-     -- the exact unaccepted detail stays open. This is live NPC evidence,
-     -- not an offer remembered after closing, a party share, or a position.
-     local detail,accept=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton
--    if area and area.kind=="zone" and safe(detail and detail.IsVisible,detail)==true
-+    if area and (area.kind=="zone" or area.kind=="dungeon" and safe(IsInInstance)==true)
-+        and safe(detail and detail.IsVisible,detail)==true
-         and safe(accept and accept.IsVisible,accept)==true
-         and safe(UnitExists,"questnpc")==true and safe(UnitIsPlayer,"questnpc")==false then
-         -- The stock Accept button may still be disabled during text fade.
-         local id,npc=safe(GetQuestID),safe(UnitName,"questnpc")
--        if positive(id) and id==floor(id) and validName(npc) and not gossipOffers[id] then
-+        local entity=offerEntity("questnpc")
-+        -- A dungeon detail needs a confirmed creature. Item or shared details
-+        -- must not borrow instance membership from the open map.
-+        if positive(id) and id==floor(id) and validName(npc) and not gossipOffers[id]
-+            and (area.kind=="zone" or positive(entity)) then
-             pin(id,area,live,"detail")
--            gossipOffers[id]={title=safe(GetTitleText),name=npc,entity=offerEntity("questnpc"),detail=true,direct=true}
-+            gossipOffers[id]={title=safe(GetTitleText),name=npc,entity=entity,detail=true,direct=true}
-         end
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -384,8 +384,11 @@
+     -- Indoors the map can show the same horizontal point on a different
+     -- floor. Preserve native manual pins; keep service arrival separate.
+     if native==true then
+-        local indoors=safe(IsIndoors)
+-        if clean(indoors) and indoors==true then return false end
++        -- World transitions can temporarily hide indoor/instance state. A
++        -- missing answer from an available API is not evidence of arrival.
++        local indoors,instance=safe(IsIndoors),safe(IsInInstance)
++        if type(IsIndoors)=="function" and (not clean(indoors) or indoors~=false)
++            or type(IsInInstance)=="function" and (not clean(instance) or instance~=false) then return false end
      end
-     for map,starts in pairs(AT.ObservedQuestStarts or {}) do
+     local remaining=safe(AT.GetWaypointWalkingDistance,point)
+     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
