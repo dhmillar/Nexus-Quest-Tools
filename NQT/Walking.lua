@@ -119,8 +119,10 @@ end
 -- OpenMap can draw its own manual waypoint even when Blizzard never
 -- receives one. Read only that exact active destination, not its POI pins.
 local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
+local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
 local function forgetOpenMapOwner()
     openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=nil,nil,nil,nil
+    openMapAPISeen,openMapAddonSeen,openMapResolverSeen=nil,nil,nil
 end
 local function openMapWaypoint()
     local api,addon=OpenMapAPI,OpenMap
@@ -128,23 +130,32 @@ local function openMapWaypoint()
         or not finite(api.version) or api.version<5 or not clean(addon) or type(addon)~="table" then
         forgetOpenMapOwner();return
     end
-    local mod=safe(addon.GetModule,addon,"worldmap",true)
-    if not clean(mod) or type(mod)~="table" or type(mod.WaypointPoint)~="function" then
+    local resolver,now=addon.GetModule,safe(GetTime)
+    if not clean(resolver) or type(resolver)~="function" then forgetOpenMapOwner();return end
+    local sameSource=rawequal(api,openMapAPISeen) and rawequal(addon,openMapAddonSeen)
+        and rawequal(resolver,openMapResolverSeen) and rawequal(AT.char,openMapCharacter)
+        and finite(now) and finite(openMapSeenAt) and now>=openMapSeenAt and now-openMapSeenAt<=1.25
+    local resolved,mod=pcall(resolver,addon,"worldmap",true)
+    if not resolved or not clean(mod) then
+        -- Resolver interruption is not a registered-module removal. Hold
+        -- priority only, with no module reference or coordinates to clear.
+        if sameSource then return nil,nil,true end
+        forgetOpenMapOwner();return
+    end
+    if type(mod)~="table" or not clean(mod.WaypointPoint) or type(mod.WaypointPoint)~="function" then
         forgetOpenMapOwner();return
     end
     local reader=mod.WaypointPoint
     local ok,id,x,y,own=pcall(reader)
-    local now=safe(GetTime)
     if not ok or not clean(own) then
         -- A brief getter failure is not an explicit clear. Retain priority
         -- only, never old coordinates, a route, or permission to clear it.
-        if rawequal(mod,openMapOwner) and rawequal(reader,openMapReader)
-            and rawequal(AT.char,openMapCharacter) and finite(now) and openMapSeenAt
-            and now>=openMapSeenAt and now-openMapSeenAt<=1.25 then return nil,mod,true end
+        if sameSource and rawequal(mod,openMapOwner) and rawequal(reader,openMapReader) then return nil,mod,true end
         forgetOpenMapOwner();return
     end
     if own~=true then forgetOpenMapOwner();return end
     openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=mod,reader,AT.char,finite(now) and now or nil
+    openMapAPISeen,openMapAddonSeen,openMapResolverSeen=api,addon,resolver
     local p={map=id,x=x,y=y}
     if goodPlace(p) and (x~=0 or y~=0) then return p,mod,true end
     -- Like a native pin, positively known ownership survives a position gap.
