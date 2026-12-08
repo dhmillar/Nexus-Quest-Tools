@@ -661,12 +661,22 @@ local function fail(job, reason)
 end
 
 local function request(job, method, target, callback, refused)
-    if not valid(job) then return end
+    if not valid(job) then
+        if state==job then clear() end
+        return
+    end
     job.phase = job.phase + 1
     local phase = job.phase
     job.cancel = NO_CANCEL
     local function completed(result, why)
-        if not valid(job) or job.phase ~= phase then return end
+        if state~=job or job.phase~=phase then return end
+        if not valid(job) then
+            -- This solve actually completed but cannot be published. Do
+            -- not leave a dead job marked pending until its 35s timeout.
+            job.cancel=nil
+            state=nil
+            return
+        end
         job.phase = job.phase + 1
         job.cancel = nil
         callback(result, why)
@@ -681,6 +691,10 @@ local function request(job, method, target, callback, refused)
         ok,cancel,reason=pcall(method,OWNER,job.from,target,completed)
     end
     if not valid(job) or job.phase ~= phase then
+        if state==job and job.phase==phase then
+            job.cancel=nil
+            state=nil
+        end
         if ok and type(cancel) == "function" then pcall(cancel) end
         return
     end
