@@ -1310,7 +1310,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                     and (not previous or nativeMap==currentMap and previous.map~=currentMap) then
                     -- Another city may also expose this quest. A verified
                     -- current-chart starter wins, not hash iteration order.
-                    nativeStarts[q]={map=nativeMap,x=x,y=y,name=field(v,"questGiverName"),nativeStart=true}
+                    local actor=field(v,"questGiverName")
+                    nativeStarts[q]={map=nativeMap,x=x,y=y,name=actor,nativeActor=actor,nativeStart=true}
                 end
             end
         end
@@ -4820,6 +4821,18 @@ function AT.GetLevelGuideActionText(q)
         if positive(item) then
             local name=objectiveItemName(item) or ("item #"..item)
             return "Use "..name.." from your bags to open the quest."
+        end
+        -- Keep the explanatory action in sync with the verified pickup.
+        -- A catalogue name alone is not evidence of an active quest giver.
+        local actor=q.journeyLiveOfferActor
+        if validName(actor) and actor:find("%S") then return "Accept from "..actor.."." end
+        local giver,offers=q.giver,q.journeyOffers
+        local chart=field(giver,"map")
+        actor=field(giver,"nativeActor")
+        if field(giver,"nativeStart")==true and field(giver,"displayOnly")~=true
+            and positive(chart) and field(offers,"zone:"..chart)=="map_offer"
+            and validName(actor) and actor:find("%S") then
+            return "Accept from "..actor.."."
         end
         return "Accept this quest from its quest giver."
     end
