@@ -4788,6 +4788,12 @@ function AT.GetLevelGuideActionText(q)
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+        local owlPlacement=q.id==98067 and safe(UnitFactionGroup,"player")=="Alliance"
+        if owlPlacement and (list==nil or type(list)=="table" and next(list)==nil) then
+            -- No location is selected until the exact live counter appears.
+            local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
+            if validName(authored) then coldGoal=authored end
+        end
         if q.id==7738 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         -- These exact Blasted Lands collection pairs have corroborated
         -- item counts and recipients. Show the authored goal when live
@@ -4819,6 +4825,15 @@ function AT.GetLevelGuideActionText(q)
                 local unfinished=field(objective,"finished")==false
                 knownUnfinished=knownUnfinished or unfinished
                 local text=field(objective,"text")
+                if owlPlacement and unfinished and field(objective,"numRequired")==1
+                    and field(objective,"numFulfilled")==0 then
+                    -- The four native counters are owl placements, not kills.
+                    -- Use the exact scripted ID/caption match, never list order.
+                    local scripted,location=safe(AT.IsScriptedQuestObjective,q.id,objective,text)
+                    if scripted==true and validName(location) then
+                        return "Place a Sentinel Owl at the "..location.."."
+                    end
+                end
                 -- A cold native row can contain whitespace instead of its
                 -- title. It must not mask a later readable objective or
                 -- prevent the exact progress and authored-goal fallbacks.
