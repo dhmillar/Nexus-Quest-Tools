@@ -1433,6 +1433,7 @@ local function ensureRouteArt()
 end
 
 function AT.RefreshQuestRoute()
+    if AT.InitFlightRoutes then AT.InitFlightRoutes() end
     if not observer then return end
     hookMap()
     ensureRouteArt()

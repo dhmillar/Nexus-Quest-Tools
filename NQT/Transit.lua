@@ -1,9 +1,13 @@
 local _, AT = ...
-local watcher, volatile
+local watcher, watching, volatile
 local open, openGeneration = false, 0
 local liveBoard, taxiCue, taxiText, taxiMark
 local refreshTaxiCue
 local MAX_BOARDS, MAX_LANDS = 64, 320
+local flightEvents={"TAXIMAP_OPENED","TAXIMAP_CLOSED","TAXI_NODE_STATUS_CHANGED"}
+local function transitEnabled()
+    return AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false and AT.db.showQuestFlightAdvice~=false
+end
 
 local function ordinary(v)
     return not issecretvalue or not issecretvalue(v)
@@ -101,7 +105,7 @@ local function discovered(map)
 end
 local function capture()
     liveBoard=nil
-    if not AT.db or AT.db.enabled==false or AT.db.showQuestFlightAdvice==false then return false end
+    if not transitEnabled() then return false end
     local state=Enum and Enum.FlightPathState
     local m=C_Map
     if not state or not m then return false end
@@ -162,44 +166,60 @@ local function capture()
 end
 
 function AT.InitFlightRoutes()
-    if watcher or not CreateFrame then return end
-    watcher=CreateFrame("Frame")
-    watcher:RegisterEvent("TAXIMAP_OPENED")
-    watcher:RegisterEvent("TAXIMAP_CLOSED")
-    watcher:RegisterEvent("TAXI_NODE_STATUS_CHANGED")
-    watcher:SetScript("OnEvent",function(_,event)
-        -- Advice changes with native reachability and taxi-map visibility.
-        if event~="TAXI_NODE_STATUS_CHANGED" or open then safe(AT.InvalidateTravelAdvice) end
-        if event=="TAXIMAP_CLOSED" then
+    if not transitEnabled() then
+        if watching then
+            watching=false
             open=false
-            liveBoard=nil
-            if taxiCue then taxiCue:Hide() end
-            return
-        end
-        if event=="TAXIMAP_OPENED" then
-            open=true
-            liveBoard=nil
             openGeneration=openGeneration+1
-            local generation=openGeneration
-            safe(capture)
-            safe(refreshTaxiCue)
-            -- Classic data can follow the UI event. Only retry during the same
-            -- manually opened taxi screen; no UI or movement action is taken.
-            if C_Timer and C_Timer.After then
-                C_Timer.After(.35,function()
-                    if open and generation==openGeneration then safe(capture); safe(refreshTaxiCue) end
-                end)
-            end
-        elseif event=="TAXI_NODE_STATUS_CHANGED" and open then
             liveBoard=nil
-            safe(capture)
-            safe(refreshTaxiCue)
+            volatile=nil
+            for _,event in ipairs(flightEvents) do watcher:UnregisterEvent(event) end
+            if taxiCue then taxiCue:Hide() end
+            safe(AT.HidePinnedFerryCard,true)
+            safe(AT.InvalidateTravelAdvice)
         end
-    end)
+        return
+    end
+    if watching or not CreateFrame then return end
+    if not watcher then
+        watcher=CreateFrame("Frame")
+        watcher:SetScript("OnEvent",function(_,event)
+            if not watching or not transitEnabled() then return end
+            -- Advice changes with native reachability and taxi-map visibility.
+            if event~="TAXI_NODE_STATUS_CHANGED" or open then safe(AT.InvalidateTravelAdvice) end
+            if event=="TAXIMAP_CLOSED" then
+                open=false
+                liveBoard=nil
+                if taxiCue then taxiCue:Hide() end
+                return
+            end
+            if event=="TAXIMAP_OPENED" then
+                open=true
+                liveBoard=nil
+                openGeneration=openGeneration+1
+                local generation=openGeneration
+                safe(capture)
+                safe(refreshTaxiCue)
+                -- Classic data can follow the UI event. Only retry during the same
+                -- manually opened taxi screen; no UI or movement action is taken.
+                if C_Timer and C_Timer.After then
+                    C_Timer.After(.35,function()
+                        if watching and transitEnabled() and open and generation==openGeneration then safe(capture); safe(refreshTaxiCue) end
+                    end)
+                end
+            elseif event=="TAXI_NODE_STATUS_CHANGED" and open then
+                liveBoard=nil
+                safe(capture)
+                safe(refreshTaxiCue)
+            end
+        end)
+    end
+    watching=true
+    for _,event in ipairs(flightEvents) do watcher:RegisterEvent(event) end
 end
 
 function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
-    if not AT.db or AT.db.enabled==false or AT.db.showQuestFlightAdvice==false then return end
+    if not transitEnabled() then return end
     if not checkedPoint(origin) or not checkedPoint(goal) then return end
     currentOnly=currentOnly==true
     if currentOnly and (not open or not liveBoard or liveBoard.generation~=openGeneration) then return end
@@ -282,7 +302,7 @@ local function verifiedTransportBuild()
     return build=="71139" or build=="71309"
 end
 local function activeTrip(origin,quest)
-    if not AT.db or AT.db.enabled==false or AT.db.showQuestFlightAdvice==false then return end
+    if not transitEnabled() then return end
     if not positiveID(quest) or not checkedPoint(origin)
         or safe(UnitOnTaxi,"player")==true or safe(InCombatLockdown)==true then return end
     local trip=ferryTrips[quest] or skycutterTrips and skycutterTrips[quest]
@@ -417,7 +437,7 @@ end
 -- dock. This does not infer any route onward from the dock or draw over water.
 -- Blizzard: https://news.blizzard.com/en-gb/article/24304071/world-of-warcraft-forever-found-photos-panel-recap
 function AT.GetPinnedFerryRouteAdvice(origin,goal)
-    if not AT.db or AT.db.enabled==false or AT.db.showQuestFlightAdvice==false
+    if not transitEnabled()
         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true
         or not checkedPoint(origin) or not checkedPoint(goal) then return end
     local side=safe(UnitFactionGroup,"player")
@@ -528,7 +548,7 @@ local function createPinCard()
 end
 function AT.UpdatePinnedFerryCard(status,quest)
     local nav,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
-    if not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false or AT.db.showQuestFlightAdvice==false
+    if not transitEnabled()
         or kind~="waypoint" or not num(nav) or nav~=quest then
         AT.HidePinnedFerryCard(true)
         return
@@ -607,7 +627,7 @@ end
 -- This is the game's selected directed chain, not an estimate assembled
 -- from separately observed destinations. Only valid on this open taxi map.
 function AT.GetLiveFlightRouteChain(boardID,landID)
-    if not AT.db or AT.db.enabled==false or AT.db.showQuestFlightAdvice==false
+    if not transitEnabled()
         or not positiveID(boardID) or not positiveID(landID) then return end
     return liveFlightChain(boardID,landID)
 end
