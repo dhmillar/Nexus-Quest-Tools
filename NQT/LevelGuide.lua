@@ -5149,7 +5149,7 @@ local function exactDialogueCredit(row,id,step)
     local done,count=field(row,"finished"),field(row,"numFulfilled")
     if type(done)~="boolean" or count~=(done and 1 or 0) then return end
     local a,b=field(row,"objectiveID"),field(row,"objectiveId")
-    if (a or b)~=id or a~=nil and b~=nil and a~=b then return end
+    if (a~=nil and a~=id) or (b~=nil and b~=id) then return end
     for _,key in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
         local npc=field(row,key)
         if npc~=nil and npc~=step[2] and npc~=step[3] then return end
@@ -5356,6 +5356,18 @@ local function exactDialogueAction(id,list)
     local states={}
     for _,row in ipairs(list) do
         local oid=field(row,"objectiveID") or field(row,"objectiveId")
+        -- Stock QuestObjectiveInfo can omit the IDs; match only the exact
+        -- English delivery text, then verify counts and any available IDs.
+        if oid==nil then
+            local caption,count=field(row,"text"),field(row,"numFulfilled")
+            if count~=0 and count~=1 then return end
+            for id,spec in pairs(poulticeSteps) do
+                if caption==spec[1] or caption==spec[1]..": "..count.."/1" then
+                    oid=id
+                    break
+                end
+            end
+        end
         local step=positive(oid) and poulticeSteps[oid]
         if not step or states[oid]~=nil then return end
         local done=exactDialogueCredit(row,oid,step)
