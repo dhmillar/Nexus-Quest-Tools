@@ -4,66 +4,34 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1171
-+## Version: 1.5.1172
+-## Version: 1.5.1172
++## Version: 1.5.1173
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -2533,14 +2533,24 @@
-     return groups
- end
- 
-+-- An automatic nearby hint must not import an unrelated quest while the
-+-- player chart is unavailable or while its hand-in is only a reference.
-+function lifecycle.localAutomaticTurnIn(activeID,source)
-+    local outdoor=model and model.currentOutdoor
-+    if source~="nearby-turn-in" or not outdoor or viewedZone or selectedDungeon
-+        or itemSearchQuestID or #searchWords>0 then return end
-+    local row=model.rows[activeID]
-+    if not row or not row.complete or row.partyOnly or outdoor.rows[activeID] or row.dungeon then return end
-+    local m,x,y,_,_,referenceOnly=call(AT.GetReadyQuestTurnInPoint,activeID,outdoor.key)
-+    if ordinary(referenceOnly) and referenceOnly~=true and outdoorPointInZone(m,x,y,outdoor.key) then
-+        return activeID
-+    end
-+end
-+
- local function arrange()
-     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
-     local activeID,source=call(AT.GetQuestNavigationID)
--    local automaticTurnIn=source=="nearby-turn-in" and activeID or nil
--    if automaticTurnIn and model.currentOutdoor then
--        local row=model.rows[automaticTurnIn]
--        if row and row.dungeon and not model.currentOutdoor.rows[automaticTurnIn] then automaticTurnIn=nil end
--    end
-+    local automaticTurnIn=lifecycle.localAutomaticTurnIn(activeID,source)
-     renderedNavigationID=activeID
-     visibleAutoTurnIn=automaticTurnIn
-     if AT.InvalidateRankQuestItems then AT.InvalidateRankQuestItems() end
-@@ -2688,14 +2698,8 @@
-             entries[#entries+1]=e
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4775,16 +4775,17 @@
+             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
+             if validName(authored) then coldGoal=authored end
          end
-     end
--    if automaticTurnIn and not searching and not viewedZone and not selectedDungeon then
--        local row=model.rows[automaticTurnIn]
--        if row and readyToTurnIn(row) and not (selected and selected.rows[automaticTurnIn]) then
--            local m=call(AT.GetReadyQuestTurnInPoint,automaticTurnIn,model.current)
--            if not model.currentOutdoor or zone(m)==model.current then
--                entries[#entries+1]={row=row,kind="unassigned"}
--            end
++        -- These verified dungeon interactions can briefly provide an empty
++        -- list or an unfinished row without usable text while objectives load.
++        -- Use the same authored, English-only fallback in both cases.
++        if not coldGoal and (q.id==5722 or q.id==7046) then
++            local recorded=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
++            if validName(recorded) then coldGoal=recorded end
++        end
+         if coldGoal and (list==nil or type(list)=="table" and next(list)==nil) then
+             local locale=safe(GetLocale)
+             if locale=="enUS" or locale=="enGB" then return "Quest objective: "..coldGoal end
+         end
+-        -- These verified interactions may have no native objective rows.
+-        -- Show the recorded goal, never inferred progress or a new target.
+-        if (q.id==5722 or q.id==7046) and (list==nil or type(list)=="table" and next(list)==nil) then
+-            local recorded=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
+-            if validName(recorded) then return "Quest objective: "..recorded end
 -        end
-+    if automaticTurnIn then
-+        entries[#entries+1]={row=model.rows[automaticTurnIn],kind="unassigned"}
-     end
-     table.sort(entries,function(a,b)
-         local qa,qb=a.row,b.row
-@@ -3301,7 +3305,7 @@
-             elseif not AT.db.questHUDCollapsed then
-                 local changed=refreshHighlights(false)
-                 local activeID,source=call(AT.GetQuestNavigationID)
--                if changed or renderedNavigationID~=activeID or visibleAutoTurnIn~=(source=="nearby-turn-in" and activeID or nil) then arrange() end
-+                if changed or renderedNavigationID~=activeID or visibleAutoTurnIn~=lifecycle.localAutomaticTurnIn(activeID,source) then arrange() end
-             end
-     end
- 
+         local knownUnfinished=false
+         if type(list)=="table" then
+             for _,objective in ipairs(list) do

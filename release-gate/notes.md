@@ -1,3 +1,2 @@
-- Rank Quest no longer pulls a foreign hand-in into Current when the player map is unknown or the local destination cannot be verified.
-- A verified local turn-in returns automatically as map data resolves, without moving the player's current tracking or pin. Browse other zones as before.
-- Rejected automatic hints no longer repeatedly redraw the list. The separate In Progress and Completed trees and Blasted Lands objective markers passed cloud UI checks.
+- The Level Guide keeps the actionable Ragefire Chasm satchel search and Maraudon Celebras ritual directions visible when the game reports an unfinished objective but has not loaded its text.
+- Readable live progress and completion take precedence. English fallback text is not shown to other locales, and no waypoint is created from the fallback.
