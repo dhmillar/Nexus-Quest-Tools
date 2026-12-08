@@ -1,5 +1,5 @@
-## Level Guide
+## Routing
 
-- Keeps available gray dungeon quests visible in the dungeon browser without adding their XP estimates to leveling totals. In-range quests still count normally.
+- Keeps an existing map-pin route visible through brief position gaps in verified outdoor subzones. The display still drops the old path when faction changes or the route position is too stale.
 
-Verified in 60 offline regression suites.
+Verified in 61 offline regression suites.

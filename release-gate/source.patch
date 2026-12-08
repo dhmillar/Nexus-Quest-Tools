@@ -4,30 +4,50 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1159
-+## Version: 1.5.1160
+-## Version: 1.5.1160
++## Version: 1.5.1161
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -2028,7 +2028,9 @@
-                     score.eligible=true
-                     score.verifiedLevel=positive(qLevel)
-                     score.lowXP=xpTooLow and true or false
--                    if score.held and (score.lowXP or failed) then score.potential,score.exactXP=0,nil end
-+                    -- Keep verified gray dungeon offers browsable but do
-+                    -- not generate a leveling estimate before accepting them.
-+                    if score.lowXP or failed then score.potential,score.exactXP=0,nil end
-                     -- Quest level describes difficulty and XP, not whether you
-                     -- can pick it up. Actual minimum level and prerequisite
-                     -- checks above apply equally to higher and lower quests.
-@@ -4896,6 +4898,8 @@
-     local function reward(q,later)
-         if q.id then ids[q.id]=true end
-         if q.variantKey then variants[q.variantKey]=true end
-+        -- A known excluded XP reward is not missing reward data.
-+        if q.lowXP then return end
-         local xp=q.exactXP or q.estimatedXP
-         if later then
-             if xp then r.laterXP=r.laterXP+xp;r.laterEstimated=r.laterEstimated or not q.exactXP
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -933,12 +933,18 @@
+         and math.abs(math.sin(heading)-p.minimapSine)<.008
+ end
+ 
++local function routeFaction()
++    local side=call(UnitFactionGroup,"player")
++    if ordinary(side) and (side=="Alliance" or side=="Horde") then return side end
++end
++
+ local function holdPainted(quest)
+-    if not painted or painted.snapshot.quest~=quest then return false end
++    if not painted or painted.snapshot.quest~=quest or painted.faction~=routeFaction() then return false end
+     local now=call(GetTime) or 0
+     if now<painted.at or now-painted.at>1.25 then return false end
+     local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
+-    if finite(map) and map~=painted.map then return false end
++    if finite(map) and map~=painted.map
++        and call(AT.GetOutdoorMicroRouteParent,map)~=painted.map then return false end
+     if call(IsIndoors)==true or call(IsInInstance)==true then return false end
+     if scopeWaypoint then
+         local goal=call(AT.GetSelectedUserWaypoint)
+@@ -1080,7 +1086,7 @@
+         minimapAt=painted.minimapAt
+         minimapScale,xLimit,yLimit,minimapMask=painted.minimapScale,painted.xLimit,painted.yLimit,painted.minimapMask
+     end
+-    painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt,
++    painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt,faction=routeFaction(),
+         minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapMask=minimapMask,minimapData=count and d or nil,
+         minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
+         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
+@@ -1215,7 +1221,8 @@
+     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
+         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
+     local cached=p.minimapData
+-    if cached.path~=currentPath or cached.origin.map~=currentProjectionMap or not projected then return false end
++    if cached.path~=currentPath or cached.origin.map~=currentProjectionMap or not projected
++        or p.faction~=routeFaction() then return false end
+     local nav,source=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID)
+     if not finite(nav) or nav~=statusQuest or not ordinary(source) or source~=selectionSource
+         or call(AT.GetWalkingTravelSuspension) or call(IsIndoors)==true then return false end
