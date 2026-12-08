@@ -1,1 +1,1 @@
-- Whelgar’s Wetlands guide still identifies the correct Goaz Stone and remaining constructs when WoW supplies objective names and counts instead of IDs.
+- Journey now recognizes Farsen’s far-sight request and the remaining Hyjal poultice recipients when WoW shows objective names and counts without IDs.
