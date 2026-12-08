@@ -71,6 +71,17 @@ function AT.IsOpenMapPadSurfaceActive()
     return clean(mod) and type(mod)=="table" and call(mod.PadViewOn)==true or false
 end
 
+-- OpenMap v0.8.17 uses a separate dungeon floor while Blizzard's
+-- map ID can still be the outdoor host. Only a positive ownership
+-- report suppresses outdoor art; an absent optional API is not ownership.
+function AT.IsOpenMapDungeonSurfaceActive()
+    local api,addon=OpenMapAPI,OpenMap
+    if not clean(api) or type(api)~="table" or not finite(api.major) or api.major~=1
+        or not clean(addon) or type(addon)~="table" then return false end
+    local mod=call(addon.GetModule,addon,"worldmap",true)
+    return clean(mod) and type(mod)=="table" and call(mod.DungeonViewShown)==true or false
+end
+
 -- OpenMap 0.8.14 can draw its stitched combat view on a separate
 -- canvas, leaving the stock scroll child fully transparent. Its public
 -- projection still yields the host-canvas normalized coordinates used by
@@ -553,6 +564,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local nativeVisible=not mw and measurable(map) and call(map.IsVisible,map)
     if not mw and not nativeVisible then AT.HideWorldQuestRoute("closed or unavailable");return end
     if not mw and AT.IsOpenMapPadSurfaceActive() then AT.HideWorldQuestRoute("OpenMap controller view");return end
+    if not mw and AT.IsOpenMapDungeonSurfaceActive() then AT.HideWorldQuestRoute("OpenMap dungeon view");return end
     local full=(status=="routed" or status=="road")
     local usable=clean(snapshot) and type(snapshot)=="table" and finite(snapshot.quest) and snapshot.quest==quest
     local walk=full and usable and clean(snapshot.path) and type(snapshot.path)=="table"

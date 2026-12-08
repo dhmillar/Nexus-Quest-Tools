@@ -49,7 +49,8 @@ local function hide()
 end
 
 local function update()
-    if not AT.db or AT.db.enabled == false or read(AT.IsOpenMapPadSurfaceActive) == true then
+    if not AT.db or AT.db.enabled == false or read(AT.IsOpenMapPadSurfaceActive) == true
+        or read(AT.IsOpenMapDungeonSurfaceActive) == true then
         hide()
         return
     end
