@@ -1,3 +1,3 @@
-- World-map pins can now resolve through a verified continent to a verified zone when WoW initially returns only an overview map.
-- Each step must identify the same point on the same world and agree with the native map hierarchy. Conflicting or unreadable map results leave the original pin alone.
-- Cloud-tested with known Un'Goro terrain on both factions. No guessed route or travel leg was added.
+- Rank Quest no longer pulls a foreign hand-in into Current when the player map is unknown or the local destination cannot be verified.
+- A verified local turn-in returns automatically as map data resolves, without moving the player's current tracking or pin. Browse other zones as before.
+- Rejected automatic hints no longer repeatedly redraw the list. The separate In Progress and Completed trees and Blasted Lands objective markers passed cloud UI checks.

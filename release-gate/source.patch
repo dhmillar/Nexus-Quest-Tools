@@ -4,120 +4,66 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1170
-+## Version: 1.5.1171
+-## Version: 1.5.1171
++## Version: 1.5.1172
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -184,48 +184,72 @@
-     end
-     local w,x,y,pos=world(point)
-     if not pos then return point end
-+    local function below(id,ancestor)
-+        local cursor=id
-+        for _=1,5 do
-+            local node=info(cursor)
-+            local parent=node and node.parentMapID
-+            if not finite(parent) or parent<=0 or parent==cursor or parent==id then return false end
-+            if parent==ancestor then return true end
-+            cursor=parent
-+        end
-+        return false
-+    end
-+    local function exactPoint(id,projected)
-+        if not clean(projected) or not projected then return end
-+        local u,v=safe(function() return projected:GetXY() end)
-+        local p={map=id,x=u,y=v}
-+        if not goodPlace(p) or (u==0 and v==0) then return end
-+        local other,X,Y=world(p)
-+        if other==w and (X-x)^2+(Y-y)^2<=.10^2 then return p end
-+    end
-+    local function chartAt(p)
-+        local picked=safe(maps.GetMapInfoAtPosition,p.map,p.x,p.y)
-+        if clean(picked) and type(picked)=="table" and finite(picked.mapType) and finite(picked.mapID)
-+            and picked.mapID>0 and picked.mapID%1==0 and picked.mapID~=p.map then
-+            local own=info(picked.mapID)
-+            if own and finite(own.mapType) and own.mapType==picked.mapType then return picked end
-+        end
-+    end
-     local id,projected=safe(maps.GetMapPosFromWorldPos,w,pos)
--    local positionZone
--    if finite(id) and id==point.map and verifiedOutdoors() then
--        -- An inverse can return only the overview. The game must
--        -- independently identify a zone *at the pin*, not at the player:
--        -- two overlapping chart rectangles can both round-trip exactly.
--        local selected=safe(maps.GetMapInfoAtPosition,point.map,point.x,point.y)
--        if clean(selected) and type(selected)=="table" and finite(selected.mapType)
--            and selected.mapType==zone and finite(selected.mapID) and selected.mapID>0 and selected.mapID%1==0 then
--            local childID=selected.mapID
--            id,projected=safe(maps.GetMapPosFromWorldPos,w,pos,childID)
--            if not finite(id) or id~=childID then return point end
--            positionZone=true
-+    if not finite(id) or id<=0 or id%1~=0 then return point end
-+    local pickedAtPosition,branch
-+    local defaultInfo=info(id)
-+    local continentOnly=raw.mapType==worldOverview and defaultInfo
-+        and finite(defaultInfo.mapType) and defaultInfo.mapType==continent
-+    if (id==point.map or continentOnly) and verifiedOutdoors() then
-+        -- Rectangles can overlap; derive the destination zone from the
-+        -- native position lookup, not the player's chart or nearby bounds.
-+        local picked=chartAt(point)
-+        if raw.mapType==worldOverview and picked and picked.mapType==continent then
-+            branch=picked.mapID
-+            if (continentOnly and id~=branch) or not below(branch,point.map) then return point end
-+            local map,v=safe(maps.GetMapPosFromWorldPos,w,pos,branch)
-+            local intermediate=finite(map) and map==branch and exactPoint(map,v)
-+            if not intermediate then return point end
-+            picked=chartAt(intermediate)
-+        elseif continentOnly then
-+            branch=id -- direct zone answer must agree with the default branch
-         end
-+        if not picked or picked.mapType~=zone then return point end
-+        local childID=picked.mapID
-+        id,projected=safe(maps.GetMapPosFromWorldPos,w,pos,childID)
-+        if not finite(id) or id~=childID then return point end
-+        pickedAtPosition=true
-     end
--    if not finite(id) or id<=0 or id%1~=0 or id==point.map or not clean(projected) or not projected then return point end
-+    -- Require exact ancestry, both through the validated intermediate
-+    -- continent when present and back to the original overview.
-     local leaf=info(id)
--    if not leaf or not finite(leaf.mapType) or leaf.mapType~=zone then return point end
--    -- Require an official descendant of the original chart and a precise
--    -- round trip on the same world. Never pick a sibling or instance chart.
--    local parent=leaf.parentMapID
--    for _=1,5 do
--        if not finite(parent) or parent<=0 or parent==id then break end
--        if parent==point.map then
--            local u,v=safe(function() return projected:GetXY() end)
--            local child={map=id,x=u,y=v}
--            if not goodPlace(child) or (u==0 and v==0) then return point end
--            local other,X,Y=world(child)
--            if other==w and (X-x)^2+(Y-y)^2<=.10^2 then
--                if finite(now) then
--                    lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
--                        child={map=id,x=u,y=v},positionZone=positionZone}
--                end
--                return child
--            end
--            return point
--        end
--        local nextMap=info(parent)
--        if not nextMap then break end
--        parent=nextMap.parentMapID
-+    if not leaf or not finite(leaf.mapType) or leaf.mapType~=zone or not below(id,point.map)
-+        or branch and (not below(branch,point.map) or not below(id,branch)) then return point end
-+    local child=exactPoint(id,projected)
-+    if not child then return point end
-+    if finite(now) then
-+        lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
-+            child=child,positionZone=pickedAtPosition}
-+        return {map=child.map,x=child.x,y=child.y}
-     end
--    return point
-+    return child
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -2533,14 +2533,24 @@
+     return groups
  end
  
- function AT.GetSelectedUserWaypoint()
++-- An automatic nearby hint must not import an unrelated quest while the
++-- player chart is unavailable or while its hand-in is only a reference.
++function lifecycle.localAutomaticTurnIn(activeID,source)
++    local outdoor=model and model.currentOutdoor
++    if source~="nearby-turn-in" or not outdoor or viewedZone or selectedDungeon
++        or itemSearchQuestID or #searchWords>0 then return end
++    local row=model.rows[activeID]
++    if not row or not row.complete or row.partyOnly or outdoor.rows[activeID] or row.dungeon then return end
++    local m,x,y,_,_,referenceOnly=call(AT.GetReadyQuestTurnInPoint,activeID,outdoor.key)
++    if ordinary(referenceOnly) and referenceOnly~=true and outdoorPointInZone(m,x,y,outdoor.key) then
++        return activeID
++    end
++end
++
+ local function arrange()
+     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
+     local activeID,source=call(AT.GetQuestNavigationID)
+-    local automaticTurnIn=source=="nearby-turn-in" and activeID or nil
+-    if automaticTurnIn and model.currentOutdoor then
+-        local row=model.rows[automaticTurnIn]
+-        if row and row.dungeon and not model.currentOutdoor.rows[automaticTurnIn] then automaticTurnIn=nil end
+-    end
++    local automaticTurnIn=lifecycle.localAutomaticTurnIn(activeID,source)
+     renderedNavigationID=activeID
+     visibleAutoTurnIn=automaticTurnIn
+     if AT.InvalidateRankQuestItems then AT.InvalidateRankQuestItems() end
+@@ -2688,14 +2698,8 @@
+             entries[#entries+1]=e
+         end
+     end
+-    if automaticTurnIn and not searching and not viewedZone and not selectedDungeon then
+-        local row=model.rows[automaticTurnIn]
+-        if row and readyToTurnIn(row) and not (selected and selected.rows[automaticTurnIn]) then
+-            local m=call(AT.GetReadyQuestTurnInPoint,automaticTurnIn,model.current)
+-            if not model.currentOutdoor or zone(m)==model.current then
+-                entries[#entries+1]={row=row,kind="unassigned"}
+-            end
+-        end
++    if automaticTurnIn then
++        entries[#entries+1]={row=model.rows[automaticTurnIn],kind="unassigned"}
+     end
+     table.sort(entries,function(a,b)
+         local qa,qb=a.row,b.row
+@@ -3301,7 +3305,7 @@
+             elseif not AT.db.questHUDCollapsed then
+                 local changed=refreshHighlights(false)
+                 local activeID,source=call(AT.GetQuestNavigationID)
+-                if changed or renderedNavigationID~=activeID or visibleAutoTurnIn~=(source=="nearby-turn-in" and activeID or nil) then arrange() end
++                if changed or renderedNavigationID~=activeID or visibleAutoTurnIn~=lifecycle.localAutomaticTurnIn(activeID,source) then arrange() end
+             end
+     end
+ 
