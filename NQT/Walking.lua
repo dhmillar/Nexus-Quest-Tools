@@ -509,9 +509,9 @@ local function fail(job, reason)
     job.retry = time() + ((reason == "loading" or reason == "combat") and 3 or 18)
     job.backoff={quest=job.quest,map=job.from.map,turnIn=job.turnIn,untilTime=job.retry,reason=job.failure,
         from=job.from,width=job.width,height=job.height,key=job.key,
-        -- The bundled provider may be off-mesh while faction is unreadable.
-        -- Retest once known, without shortening genuine failures or pin retries.
-        waitForFaction=reason=="offmesh" and job.quest>0 and safe(job.api.GetFactionContext)==0}
+        -- The provider may reject an origin while faction is unreadable.
+        -- Retest the same goal once it becomes known, including manual pins.
+        waitForFaction=reason=="offmesh" and safe(job.api.GetFactionContext)==0}
     providerBackoff[job.api] = job.backoff
 end
 
