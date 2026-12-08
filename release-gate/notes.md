@@ -1,1 +1,1 @@
-- Both Onyxia attunement quests that require the Blood of the Black Dragon Champion now identify General Drakkisath in Upper Blackrock Spire even when live progress is available. The Alliance and Horde turn-ins remain separate.
+- Map-pin route planning now retries after a temporary map transition interrupts the solver, rather than leaving a discarded job in the planning state for up to 35 seconds.

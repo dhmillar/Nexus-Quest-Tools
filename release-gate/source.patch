@@ -4,32 +4,46 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1203
-+## Version: 1.5.1204
+-## Version: 1.5.1204
++## Version: 1.5.1205
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -4909,6 +4909,21 @@
-             if phase=="talk" then return "Speak with Aamelia Windfield when you're ready to confront the bandit leader." end
-             if phase=="follow" then return "Follow Aamelia Windfield to confront the bandit leader." end
-         end
-+        -- The two native Onyxia quests share blood item #16663 but not
-+        -- objective IDs or faction hand-ins. Keep the exact pending count.
-+        if (q.id==6502 or q.id==6602) and type(list)=="table" and #list==1 then
-+            local locale=safe(GetLocale)
-+            local faction=safe(UnitFactionGroup,"player")
-+            local row=list[1]
-+            local id=q.id==6502 and 383849 or 382571
-+            local a,b=field(row,"objectiveID"),field(row,"objectiveId")
-+            if (locale=="enUS" or locale=="enGB")
-+                and faction==(q.id==6502 and "Alliance" or "Horde")
-+                and (a==nil or a==id) and (b==nil or b==id)
-+                and verifiedMixedItem(list,16663,1,"Blood of the Black Dragon Champion")=="pending" then
-+                return "Defeat General Drakkisath in Upper Blackrock Spire and loot the Blood of the Black Dragon Champion: 0/1."
-+            end
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -661,12 +661,22 @@
+ end
+ 
+ local function request(job, method, target, callback, refused)
+-    if not valid(job) then return end
++    if not valid(job) then
++        if state==job then clear() end
++        return
++    end
+     job.phase = job.phase + 1
+     local phase = job.phase
+     job.cancel = NO_CANCEL
+     local function completed(result, why)
+-        if not valid(job) or job.phase ~= phase then return end
++        if state~=job or job.phase~=phase then return end
++        if not valid(job) then
++            -- This solve actually completed but cannot be published. Do
++            -- not leave a dead job marked pending until its 35s timeout.
++            job.cancel=nil
++            state=nil
++            return
 +        end
-         -- Blizzard Dec 7 Forever hotfix (news #24315281). Keep Velarok's
-         -- original handoff in #4022 and never borrow this text for #4024.
-         if q.id==4022 or q.id==4023 then
+         job.phase = job.phase + 1
+         job.cancel = nil
+         callback(result, why)
+@@ -681,6 +691,10 @@
+         ok,cancel,reason=pcall(method,OWNER,job.from,target,completed)
+     end
+     if not valid(job) or job.phase ~= phase then
++        if state==job and job.phase==phase then
++            job.cancel=nil
++            state=nil
++        end
+         if ok and type(cancel) == "function" then pcall(cancel) end
+         return
+     end
