@@ -4847,10 +4847,22 @@ local scriptedJourneyActions={
 
 -- A level-up can make an already-held quest grey, not unheld. Keep progress
 -- visible without recommending it for XP or including it in ranking totals.
--- These exact native Forever 71139 credits share the monster counter shape
--- but the quest describes a non-kill action. This is display-only:
+-- These exact native Forever 71139 credits need more than a plain kill
+-- or collection caption to explain the action. This is display-only:
 -- no guessed entity, target macro, floor, or waypoint.
 local exactNonKillCounterActions={
+    [93547]={
+        [466733]={613773,1,"thorn seed planted near inn","Plant a thorn seed by the inn at the loyalist druid camp."},
+        [475072]={659199,1,"thorn seed planted near storage tower","Plant a thorn seed by the storage tower at the loyalist druid camp."},
+        [475073]={659200,1,"thorn seed planted near group of trees","Plant a thorn seed by the trees near the road at the loyalist druid camp."},
+    },
+    [96003]={
+        [471800]={263427,1,"bethra'zel slain","Siphon Bethra'zel's power with the Eye of Endless Influence before delivering the killing blow."},
+        [471805]={263426,1,"mazzogore slain","Siphon Mazzogore's power with the Eye of Endless Influence before delivering the killing blow."},
+    },
+    [96303]={
+        [472842]={264715,5,"wisp released","Use the Enchanted Branch on wisps under Nordrassil's root canopy. Wisps released: %d/%d."},
+    },
     [5211]={
         [382881]={11064,15,"darrowshire spirits freed","Hunt Cannibal Ghouls, Gibbering Ghouls and Diseased Flayers around Plaguewood and Corin's Crossing. Darrowshire Spirits freed: %d/%d."},
     },
@@ -4900,6 +4912,7 @@ local exactNonKillCounterActions={
     },
 }
 local captureQuestTools={
+    [96303]={273857,"Enchanted Branch","the "},
     [94907]={268646,"Amberhall's Soulstone"},
     [95163]={268521,"Swineherd's Staff"},
 }
@@ -5385,7 +5398,7 @@ function AT.GetLevelGuideActionText(q)
                     local tool=captureQuestTools[q.id]
                     if action and tool then
                         local state=verifiedMixedItem(list,tool[1],1,tool[2])
-                        if state=="pending" then return "Make sure you have "..tool[2].." before continuing." end
+                        if state=="pending" then return "Make sure you have "..(tool[3] or "")..tool[2].." before continuing." end
                         if state~="done" then action=nil end
                     end
                     if action and q.id==96082 then
