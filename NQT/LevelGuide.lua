@@ -3168,6 +3168,16 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
                 local chart=mixedDungeonObjective(q);if chart~=expectedChart then return false end
             end
             if dialogMap and expectedChart~=dialogMap then return false end
+            if status=="turn_in" and not dialogMap then
+                -- The button may survive a fresh native POI on another chart.
+                -- A chart-only preview is still valid when the client has
+                -- no current exact point, but never override a new exact one.
+                local liveChart,x,y,exact,actor=readyJourneyReference(q.id,outdoorForPlayer())
+                if positive(liveChart) and liveChart~=expectedChart and outdoor(liveChart)==liveChart
+                    and exact and validPoint(x,y) and validName(actor) then
+                    return false,"phase_changed"
+                end
+            end
             return openMap(expectedChart)
         end
         if status=="objectives" and q.journeyLocalObjectiveMap then
