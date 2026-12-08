@@ -47,7 +47,30 @@ else
 fi
 target=$(git rev-parse HEAD)
 if [ "$release_state" = draft ]; then
-  test "$(gh release view "$tag" -R "$repo" --json targetCommitish --jq '.targetCommitish')" = "$target"
+  # A draft can exist without an asset after an interrupted create/upload.
+  # Resume only this exact draft with the locally verified archive. Never
+  # replace or delete a release asset automatically.
+  draft_meta=$(gh release view "$tag" -R "$repo" --json isDraft,targetCommitish,assets)
+  draft_asset=$(python3 -c '
+import json,sys
+release=json.load(sys.stdin)
+target,asset=sys.argv[1:]
+if release.get("isDraft") is not True or release.get("targetCommitish") != target:
+    raise SystemExit("Release is no longer the expected draft")
+assets=release.get("assets")
+if not isinstance(assets,list):
+    raise SystemExit("Draft asset metadata unavailable")
+matches=[entry for entry in assets if entry["name"] == asset]
+if not matches:
+    print("missing")
+elif len(matches) == 1 and matches[0].get("state") == "uploaded" and matches[0].get("size",0) > 0:
+    print("present")
+else:
+    raise SystemExit("Draft has a duplicate, incomplete or starter asset; refusing to overwrite it")
+' "$target" "$asset" <<< "$draft_meta")
+  if [ "$draft_asset" = missing ]; then
+    gh release upload "$tag" "$archive" -R "$repo"
+  fi
 else
   gh release create "$tag" "$archive" -R "$repo" --draft --target "$target" --title "Nexus Quest Tools $version" --notes-file release-gate/notes.md
 fi
