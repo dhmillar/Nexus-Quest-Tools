@@ -1,2 +1,2 @@
-- Level Guide uses valid live quest difficulty first, then the recorded level when live data has not loaded. This stops gray quests from briefly inflating the XP total or affecting the next-step recommendations.
-- Verified with six difficulty-loading cases, 50 offline suites, and 57 Lua syntax checks.
+- Map-pin flight and ferry guidance can now recover in outdoor town subzones when WoW returns the player's exact position on the parent zone. Indoor, instance, and loading positions still do not produce travel advice.
+- 51 offline suites and 57 Lua syntax checks passed.

@@ -4,38 +4,43 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1149
-+## Version: 1.5.1150
+-## Version: 1.5.1150
++## Version: 1.5.1151
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1158,6 +1158,9 @@
-     end
- end
- function AT.BuildLevelGuide(playerLevel,size)
-+    local function knownLevel(v)
-+        if positive(v) and v==floor(v) then return v end
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -418,7 +418,23 @@
+     if not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
+         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
+     local playerMap=call(C_Map.GetBestMapForUnit,"player")
+-    if not finite(playerMap) or not outdoor(playerMap) then return end
++    if not finite(playerMap) then return end
++    if not outdoor(playerMap) then
++        -- Outdoor town micro-maps can briefly report themselves as the
++        -- current chart. Read the actual player position on their native
++        -- outdoor parent, never reinterpret micro-map fractions.
++        if call(IsIndoors)~=false or call(IsInInstance)~=false then return end
++        local micro=Enum and Enum.UIMapType and Enum.UIMapType.Micro or 5
++        local seen={}
++        for _=1,6 do
++            local kind,parent=mapKind(playerMap)
++            if kind~=micro or not finite(parent) or parent<=0 or parent%1~=0 or seen[parent] then return end
++            seen[playerMap]=true
++            playerMap=parent
++            if outdoor(playerMap) then break end
++        end
++        if not outdoor(playerMap) then return end
 +    end
-     local reported=safe(UnitLevel,"player")
-     local level=positive(playerLevel) and min(60,floor(playerLevel)) or positive(reported) and min(60,floor(reported)) or 1
-     size=positive(size) and max(1,min(3,floor(size))) or 1
-@@ -1660,11 +1663,13 @@
-         -- native held answer also beats a stale map offer.
-         if accepted[q] or not h and liveStart and safe(Q and Q.IsOnQuest,q)==true then blockedStarts[q]=true end
-         local gossipOffer=not (h or blockedStarts[q]) and gossipOffers[q]
--        local qLevel=h and h.level or gossipOffer and gossipOffer.level or d and d[2]
--        if not positive(h and h.level) and not positive(gossipOffer and gossipOffer.level) and (h or liveStart) then
--            local currentQuestLevel=safe(Q and Q.GetQuestDifficultyLevel,q)
--            if positive(currentQuestLevel) then qLevel=currentQuestLevel end
-+        -- Zero or otherwise invalid live levels can appear while quest
-+        -- data is loading. Keep the best valid difficulty for gray/XP checks.
-+        local qLevel=knownLevel(h and h.level) or knownLevel(gossipOffer and gossipOffer.level)
-+        if not qLevel and (h or liveStart) then
-+            qLevel=knownLevel(safe(Q and Q.GetQuestDifficultyLevel,q))
-         end
-+        qLevel=qLevel or knownLevel(d and d[2])
-         local minLevel=d and d[1] or 0
-         if q==97290 and side==2 then minLevel=15 end
-         local area=d and d[3]
+     local p=call(C_Map.GetPlayerMapPosition,playerMap,"player")
+     local px,py
+     if clean(p) and p then px,py=call(p.GetXY,p) end
+@@ -427,6 +443,7 @@
+     local target
+     if kind=="waypoint" then
+         target=call(AT.GetSelectedUserWaypoint)
++        if not target then return end
+     elseif clean(snapshot) and type(snapshot)=="table" and snapshot.quest==quest then
+         target=snapshot.selected or snapshot.target
+     end
