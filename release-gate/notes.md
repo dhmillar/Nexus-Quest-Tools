@@ -1,1 +1,1 @@
-- Journey now recognizes Farsen’s far-sight request and the remaining Hyjal poultice recipients when WoW shows objective names and counts without IDs.
+- Journey’s Are We There, Yeti? walkthrough shows the next unfinished stop in your current zone when WoW supplies objective names and counts without IDs.

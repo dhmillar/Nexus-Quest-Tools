@@ -4,38 +4,45 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1246
-+## Version: 1.5.1247
+-## Version: 1.5.1247
++## Version: 1.5.1248
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -5149,7 +5149,7 @@
-     local done,count=field(row,"finished"),field(row,"numFulfilled")
-     if type(done)~="boolean" or count~=(done and 1 or 0) then return end
-     local a,b=field(row,"objectiveID"),field(row,"objectiveId")
--    if (a or b)~=id or a~=nil and b~=nil and a~=b then return end
-+    if (a~=nil and a~=id) or (b~=nil and b~=id) then return end
-     for _,key in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
-         local npc=field(row,key)
-         if npc~=nil and npc~=step[2] and npc~=step[3] then return end
-@@ -5356,6 +5356,18 @@
-     local states={}
-     for _,row in ipairs(list) do
-         local oid=field(row,"objectiveID") or field(row,"objectiveId")
-+        -- Stock QuestObjectiveInfo can omit the IDs; match only the exact
-+        -- English delivery text, then verify counts and any available IDs.
-+        if oid==nil then
-+            local caption,count=field(row,"text"),field(row,"numFulfilled")
-+            if count~=0 and count~=1 then return end
-+            for id,spec in pairs(poulticeSteps) do
-+                if caption==spec[1] or caption==spec[1]..": "..count.."/1" then
-+                    oid=id
-+                    break
-+                end
+@@ -5169,19 +5169,25 @@
+         {"Scare Sprinkle",7583,7583,1446,"Sprinkle in Gadgetzan"},
+         {"Scare Quixxil",10977,10977,1449,"Quixxil at Marshal's Refuge"},
+     }
+-    local state={}
++    local state,itemRows={},0
+     for _,o in ipairs(list) do
+-        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
+-        local id=a or b
+-        if positive(id) and visits[id-382710] then
+-            local i=id-382710
+-            if state[i]~=nil then return end
+-            local done=exactDialogueCredit(o,id,visits[i])
+-            if done==nil then return end
++        if field(o,"type")=="item" then
++            local a,b=field(o,"objectiveID"),field(o,"objectiveId")
++            if (a~=nil and a~=382714) or (b~=nil and b~=382714) then return end
++            itemRows=itemRows+1
++        else
++            -- Match the exact native caption and require agreement with
++            -- progress and any IDs exposed by this client.
++            local i,done
++            for j,step in ipairs(visits) do
++                done=exactDialogueCredit(o,382710+j,step)
++                if done~=nil then i=j;break end
 +            end
-+        end
-         local step=positive(oid) and poulticeSteps[oid]
-         if not step or states[oid]~=nil then return end
-         local done=exactDialogueCredit(row,oid,step)
++            if not i or state[i]~=nil then return end
+             state[i]=done
+         end
+     end
+-    if state[1]==nil or state[2]==nil or state[3]==nil then return end
++    if itemRows~=1 or state[1]==nil or state[2]==nil or state[3]==nil then return end
+     local item=verifiedMixedItem(list,12928,1,"Umi's Mechanical Yeti")
+     if item=="pending" then return "Get Umi's Mechanical Yeti before visiting her friends." end
+     if item~="done" then return end
