@@ -1,2 +1,2 @@
-- Native map pins no longer disappear when map data is still loading and horizontal position alone looks close enough.
-- Automatic arrival resumes after fresh valid samples. Manual clearing, Nearby Services, and OpenMap ownership remain unchanged.
+- The Level Guide Next Action details now name the verified NPC offering a quest, rather than asking players to find a generic quest giver.
+- This uses the open quest dialogue or a matching live start marker. Historical leads do not supply the NPC name, and a quest-starting item in your bags still takes priority.

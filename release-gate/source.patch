@@ -4,24 +4,39 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1173
-+## Version: 1.5.1174
+-## Version: 1.5.1174
++## Version: 1.5.1175
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -438,8 +438,11 @@
-         local info=goodPlace(point) and safe(C_Map and C_Map.GetMapInfo,point.map)
-         local mapType=clean(info) and type(info)=="table" and info.mapType
-         local types=Enum and Enum.UIMapType
--        if finite(mapType) and (mapType==(types and types.Micro or 5)
--            or mapType==(types and types.Dungeon or 4)) then return false end
-+        -- Chart metadata can also be temporarily unavailable. Do not count
-+        -- that sample as outdoors (or carry an earlier sample across it).
-+        if not finite(mapType) or mapType%1~=0 or mapType<=0
-+            or mapType==(types and types.Micro or 5)
-+            or mapType==(types and types.Dungeon or 4) then return false end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1310,7 +1310,8 @@
+                     and (not previous or nativeMap==currentMap and previous.map~=currentMap) then
+                     -- Another city may also expose this quest. A verified
+                     -- current-chart starter wins, not hash iteration order.
+-                    nativeStarts[q]={map=nativeMap,x=x,y=y,name=field(v,"questGiverName"),nativeStart=true}
++                    local actor=field(v,"questGiverName")
++                    nativeStarts[q]={map=nativeMap,x=x,y=y,name=actor,nativeActor=actor,nativeStart=true}
+                 end
+             end
+         end
+@@ -4821,6 +4822,18 @@
+             local name=objectiveItemName(item) or ("item #"..item)
+             return "Use "..name.." from your bags to open the quest."
+         end
++        -- Keep the explanatory action in sync with the verified pickup.
++        -- A catalogue name alone is not evidence of an active quest giver.
++        local actor=q.journeyLiveOfferActor
++        if validName(actor) and actor:find("%S") then return "Accept from "..actor.."." end
++        local giver,offers=q.giver,q.journeyOffers
++        local chart=field(giver,"map")
++        actor=field(giver,"nativeActor")
++        if field(giver,"nativeStart")==true and field(giver,"displayOnly")~=true
++            and positive(chart) and field(offers,"zone:"..chart)=="map_offer"
++            and validName(actor) and actor:find("%S") then
++            return "Accept from "..actor.."."
++        end
+         return "Accept this quest from its quest giver."
      end
-     local remaining=safe(AT.GetWaypointWalkingDistance,point)
-     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
+     if not q.confirmed then return "Recorded lead: confirm availability in game." end
