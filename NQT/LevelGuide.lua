@@ -5270,6 +5270,64 @@ do
     end
 end
 
+-- Native Forever 71139 capital introductions. The instructions must
+-- precede the later visits, which may arrive in any objective row order.
+do
+    local tours={
+        [93739]={"Horde","Get directions from Nazgrel in Grommash Hold.",{
+            {467266,3230,"Obtain Instructions from Nazgrel",1454,"Nazgrel in Grommash Hold","monster"},
+            {479025,10540,"Speak with Vol'jin",1454,"Vol'jin in Orgrimmar","talkTo"},
+            {479026,3057,"Speak with Cairne Bloodhoof",1456,"Cairne Bloodhoof in Thunder Bluff","talkTo"},
+            {479027,10181,"Speak with Lady Sylvanas Windrunner",1458,"Lady Sylvanas Windrunner in the Undercity","monster"},
+        }},
+        [93963]={"Alliance","Get directions from Randal Emerson in Stormwind Keep.",{
+            {479017,275491,"Receive Instructions from Randal Emerson",1453,"Randal Emerson in Stormwind Keep","monster"},
+            {479018,7937,"Speak with High Tinker Mekkatorque",1455,"High Tinker Mekkatorque in Ironforge","talkTo"},
+            {479019,2784,"Speak with King Magni Bronzebeard",1455,"King Magni Bronzebeard in Ironforge","talkTo"},
+            {479020,7999,"Speak with Tyrande Whisperwind",1457,"Tyrande Whisperwind in Darnassus","talkTo"},
+        }},
+    }
+    function AT.GetCapitalTourJourneyAction(qid,list)
+        local tour=tours[qid]
+        local locale=safe(GetLocale)
+        if not tour or (locale~="enUS" and locale~="enGB") or safe(UnitFactionGroup,"player")~=tour[1]
+            or safe(Q and Q.IsOnQuest,qid)~=true or type(list)~="table" or #list~=4 then return end
+        local states={}
+        for _,row in ipairs(list) do
+            local done,n=field(row,"finished"),field(row,"numFulfilled")
+            if type(done)~="boolean" or n~=(done and 1 or 0) or field(row,"numRequired")~=1 then return end
+            local caption,k=field(row,"text"),field(row,"type")
+            local found
+            for i,step in ipairs(tour[3]) do
+                if caption==step[3] or caption==step[3]..": "..n.."/1" then
+                    if k~=step[6] and not (step[6]=="talkTo" and k=="talk") then return end
+                    for _,key in ipairs({"objectiveID","objectiveId","npcID","creatureID","monsterID","objectID","objectId"}) do
+                        local v=field(row,key)
+                        local expected=(key=="objectiveID" or key=="objectiveId") and step[1] or step[2]
+                        if v~=nil and v~=expected then return end
+                    end
+                    if states[i]~=nil then return end
+                    states[i],found=done,true
+                    break
+                end
+            end
+            if not found then return end
+        end
+        if states[1]==false then return tour[2] end
+        local city=safe(C_Map and C_Map.GetBestMapForUnit,"player")
+        local here,away={},{}
+        for i=2,4 do
+            if states[i]==false then
+                local step=tour[3][i]
+                local bucket=city==step[4] and here or away
+                bucket[#bucket+1]=step[5]
+            end
+        end
+        for _,name in ipairs(away) do here[#here+1]=name end
+        if #here>0 then return "Speak with "..table.concat(here,"; ").."." end
+    end
+end
+
 local farsenStep={"Use Farsen's Far Sight",264936}
 local function exactDialogueAction(id,list)
     local locale=safe(GetLocale)
@@ -5363,6 +5421,10 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==93739 or q.id==93963 then
+            local step=AT.GetCapitalTourJourneyAction(q.id,list)
+            if step then return step end
+        end
         if q.id==98216 or q.id==98310 then
             local step=AT.GetGoazJourneyAction(q,list)
             if step then return step end

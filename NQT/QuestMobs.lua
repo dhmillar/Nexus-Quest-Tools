@@ -834,6 +834,8 @@ local scriptedObjectives={
 -- Exact monster-shaped interaction/discovery credits from WoW: Forever
 -- client build 71139, Efficient Games (CC BY 4.0). Preserve native counters.
 local scriptedCreditSets={
+    [93739]={{467266,3230,"Obtain Instructions from Nazgrel"},{479027,10181,"Speak with Lady Sylvanas Windrunner"}},
+    [93963]={{479017,275491,"Receive Instructions from Randal Emerson"}},
     [92595]={{465192,251902,"Listen to Illaya"}},
     [92708]={{478339,273972,"Listen to Ayessa"}},
     [92709]={{478338,273972,"Listen to Elaadrin"}},
