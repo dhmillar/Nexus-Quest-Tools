@@ -1,3 +1,3 @@
-## Level Guide
+## Rank Quest
 
-- Rechecks a completed quest’s turn-in location when you click Map. If WoW has since confirmed a different outdoor zone, the guide refreshes the step instead of opening the old map. Chart-only previews still work when no exact point is available.
+- Zone quest totals now recheck an initially empty completion history after login. Previously completed quests can appear once WoW finishes loading their records, without repeatedly scanning a fresh character.

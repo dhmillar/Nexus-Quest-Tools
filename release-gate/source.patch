@@ -1,30 +1,42 @@
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -3168,6 +3168,16 @@
-                 local chart=mixedDungeonObjective(q);if chart~=expectedChart then return false end
-             end
-             if dialogMap and expectedChart~=dialogMap then return false end
-+            if status=="turn_in" and not dialogMap then
-+                -- The button may survive a fresh native POI on another chart.
-+                -- A chart-only preview is still valid when the client has
-+                -- no current exact point, but never override a new exact one.
-+                local liveChart,x,y,exact,actor=readyJourneyReference(q.id,outdoorForPlayer())
-+                if positive(liveChart) and liveChart~=expectedChart and outdoor(liveChart)==liveChart
-+                    and exact and validPoint(x,y) and validName(actor) then
-+                    return false,"phase_changed"
-+                end
-+            end
-             return openMap(expectedChart)
-         end
-         if status=="objectives" and q.journeyLocalObjectiveMap then
+@@ -838,17 +838,25 @@
+     -- Bulk history may not be ready on the first few draws. Keep exact
+     -- per-quest positives separate from the question of bulk readiness.
+     zoneCompleted=zoneCompleted or {}
+-    if not zoneBulkLoaded then
++    local now=safe(GetTime)
++    local retrying=type(zoneBulkLoaded)=="number"
++    if not zoneBulkLoaded or retrying and number(now) and now>=zoneBulkLoaded then
+         local lookup,loaded=completedQuestIDs()
+         for id in pairs(lookup) do zoneCompleted[id]=true end
+-        zoneBulkLoaded=loaded
++        -- The bulk APIs can report an empty table while login history is
++        -- still loading. Recheck once after it settles, only on a redraw.
++        -- A genuinely empty character must not rescan on every update.
++        if number(now) and not next(lookup) and (loaded and not retrying or not loaded and retrying) then
++            zoneBulkLoaded=now+2
++        else
++            zoneBulkLoaded=loaded
++        end
+     end
+     local _,_,race=safe(UnitRace,"player")
+     local _,_,class=safe(UnitClass,"player")
+     local faction=safe(UnitFactionGroup,"player")
+     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
+     local done,total=0,0
+-    local now=safe(GetTime)
+     local bucket=type(now)=="number" and floor(now/5) or nil
+     if bucket~=zoneCompletionBucket then zoneCompletionMisses={};zoneCompletionBucket=bucket end
+     local ledger=AT.char and AT.char.levelGuideTurnIns
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1146
-+## Version: 1.5.1147
+-## Version: 1.5.1147
++## Version: 1.5.1148
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
