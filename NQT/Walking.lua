@@ -384,8 +384,11 @@ function AT.WaypointArrivalReached(point,yards,native)
     -- Indoors the map can show the same horizontal point on a different
     -- floor. Preserve native manual pins; keep service arrival separate.
     if native==true then
-        local indoors=safe(IsIndoors)
-        if clean(indoors) and indoors==true then return false end
+        -- World transitions can temporarily hide indoor/instance state. A
+        -- missing answer from an available API is not evidence of arrival.
+        local indoors,instance=safe(IsIndoors),safe(IsInInstance)
+        if type(IsIndoors)=="function" and (not clean(indoors) or indoors~=false)
+            or type(IsInInstance)=="function" and (not clean(instance) or instance~=false) then return false end
     end
     local remaining=safe(AT.GetWaypointWalkingDistance,point)
     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
