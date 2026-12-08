@@ -4753,6 +4753,18 @@ local scriptedJourneyActions={
         faction="Horde",
         ["Eye of Kilrogg guided to the road"]="Guide Va'xug's Eye of Kilrogg back to the main Ashenvale road.",
     },
+    [97222]={
+        faction="Alliance",
+        ["Gatehouse Shipment delivered"]="Take the Gatehouse Shipment upstairs in Trias' shop and leave it outside the door.",
+    },
+    [98059]={
+        faction="Alliance",
+        ["Sealed Company Request delivered to Hillsbrad council"]="Place the Sealed Company Request on the bookkeeping table in Hillsbrad's town hall.",
+    },
+    [98071]={
+        faction="Alliance",
+        ["Fallrook Varietal delivered to Dun Garok"]="Deliver the Fallrook Varietal to Dun Garok in southeast Hillsbrad Foothills.",
+    },
 }
 
 -- A level-up can make an already-held quest grey, not unheld. Keep progress
