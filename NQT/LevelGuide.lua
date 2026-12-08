@@ -3971,6 +3971,7 @@ local stalvanColdPhases={
 }
 local exactColdGoals={
     [79677]="Collect a Hybrid Haunch and the Smuggler's Spice Blend for Skonk in Arathi Highlands. Party members can read Skonk's list.", -- native ingredient IDs 213526/213527
+    [79678]="Taste-test the recipe with Skonk in Arathi Highlands.", -- exact native follow-up, no objective coordinates
     [96931]="Touch the Crow Effigy on the bridge overlooking the Cradle of Tranquility to summon Jereman.", -- exact native Hyjal objective; text only
     -- The final Stranglethorn hunts use exact quest/item/NPC bindings,
     -- not the other stages with the same Tiger/Panther/Raptor Mastery title.
@@ -4706,6 +4707,7 @@ local exactColdGoals={
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
     [79677]={1417,"Skonk in Arathi Highlands"}, -- neutral NPC #217300; text only
+    [79678]={1417,"Skonk in Arathi Highlands"}, -- neutral NPC #217300; text only
     [96931]={2482,"Jereman in Mount Hyjal"}, -- native neutral recipient #267158; display only
     [98216]={1437,"Prospector Whelgar in the Wetlands","Alliance"}, -- NPC #1077
     [98310]={1437,"Prospector Whelgar in the Wetlands","Alliance"}, -- NPC #1077
@@ -5509,8 +5511,10 @@ function AT.GetLevelGuideActionText(q)
                 local haunch=verifiedMixedItem(list,213526,1,"Hybrid Haunch")
                 local spice=verifiedMixedItem(list,213527,1,"Smuggler's Spice Blend")
                 if haunch and spice and (haunch=="pending" or spice=="pending") then
-                    local a=haunch=="pending" and "Hybrid Haunch: 0/1"
-                    local b=spice=="pending" and "Smuggler's Spice Blend: 0/1"
+                    -- Exact native source IDs #2347 and #422911; the
+                    -- barrel's chart/position is not independently verified.
+                    local a=haunch=="pending" and "Hybrid Haunch: 0/1 (Wild Gryphon in Hillsbrad Foothills)"
+                    local b=spice=="pending" and "Smuggler's Spice Blend: 0/1 (Sealed Barrel)"
                     local remaining=a and b and (a.."; "..b) or a or b
                     return "Still needed: "..remaining..". Party members can read Skonk's list."
                 end
