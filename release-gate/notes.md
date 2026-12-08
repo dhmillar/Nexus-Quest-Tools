@@ -1,1 +1,1 @@
-- Quick Journey no longer mis-ranks nearby quests from the map origin while your player position is loading; live movement resumes proximity ranking when valid coordinates return.
+- Restored skycutter boarding guidance for both eligible Skyborne hand-in quests on Forever build 71309, without moving quest or map pins.
