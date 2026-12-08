@@ -1,1 +1,1 @@
-- Map-pin routes no longer linger on the wrong floor when map position briefly goes missing during a lift or floor transition.
+- Journey recognizes the Unsullied Owl Statuette when WoW confirms it starts a quest from your bags, without inventing a pickup location or XP estimate.

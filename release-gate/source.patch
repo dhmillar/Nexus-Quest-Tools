@@ -4,78 +4,95 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1230
-+## Version: 1.5.1231
+-## Version: 1.5.1231
++## Version: 1.5.1232
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -622,14 +622,14 @@
-     return math.abs(z-job.originZ)>=RETRY_FLOOR_YARDS
-         and (px-job.originWorldX)^2+(py-job.originWorldY)^2<=10^2
- end
---- Track only the active map pin. A fresh height sample every quarter
---- second is enough; minimap fast paints never need to re-read it.
--local function publishedPinChangedFloor(saved,quest,from)
-+-- Track only the active map pin. Both renderers share the quarter-second
-+-- floor sample; position-gap refreshes do not restart the clock.
-+local function publishedPinChangedFloor(saved,quest,map)
-     if quest~=WAYPOINT_ID or saved.quest~=quest then return false end
-     local now=time()
-     -- A chart transition can change floor at the same world XY. Check
-     -- before the boundary carry path can reuse the previous floor.
--    if not finite(now) or saved.map==from.map and saved.floorAt and now>=saved.floorAt
-+    if not finite(now) or saved.map==map and saved.floorAt and now>=saved.floorAt
-         and now-saved.floorAt<.25 then return false end
-     saved.floorAt=now
-     local z,world,px,py=currentFloorSample()
-@@ -726,6 +726,18 @@
-     if state and state.path==path then clear() end
- end
- 
-+-- A held paint can outlive map coordinates briefly, but not positive
-+-- evidence that its current pin path belongs to a different floor.
-+function AT.IsPublishedWaypointFloorCurrent(path,map)
-+    local saved=lastPublished
-+    if saved and saved.path==path and saved.quest==WAYPOINT_ID
-+        and publishedPinChangedFloor(saved,WAYPOINT_ID,finite(map) and map or saved.map) then
-+        AT.ReplanQuestWalking(path)
-+        return false
-+    end
-+    return true
-+end
-+
- local function valid(job)
-     if state ~= job or not active(job.quest) or isTurnIn(job.quest)~=job.turnIn or travelSuspension() then return false end
-     local api, nav = apiForWalking(job.from, job.quest,true,job.key,job.targets)
-@@ -1171,7 +1183,7 @@
-             lastPublished,lastRouteProgress,saved=nil,nil,nil
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1624,6 +1624,9 @@
          end
      end
--    if saved and publishedPinChangedFloor(saved,quest,from) then
-+    if saved and publishedPinChangedFloor(saved,quest,from.map) then
-         AT.ReplanQuestWalking(saved.path)
-         saved=nil
+     for q in pairs(data) do candidates[q]=true end
++    -- This verified bag starter can be live before its quest catalog row.
++    -- Add no static offer, place, reward or hand-in from that absence.
++    if carriedStarts[97267]==275985 then candidates[97267]=true end
+     local function blocked(q)
+         return safe(Q and Q.IsQuestDisabledForSession,q)==true
      end
-@@ -1310,7 +1322,7 @@
-             return nil,nil,"replan"
+@@ -1680,7 +1683,9 @@
+             d=native and native[q]
          end
-         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction}
--        publishedPinChangedFloor(lastPublished,quest,from) -- initialize the current floor, not the dispatch floor
-+        publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
-     end
-     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
-     return nil,nil,state and state.failure or "planning"
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -982,7 +982,8 @@
-     if scopeWaypoint then
-         local goal=call(AT.GetSelectedUserWaypoint)
-         local prior=painted.snapshot.selected
--        if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y then return false end
-+        if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y
-+            or call(AT.IsPublishedWaypointFloorCurrent,painted.snapshot.path,map)==false then return false end
-     elseif scopeGuide then
-         if not sameGuideTarget(quest,painted.snapshot.selected) then return false end
-     elseif scopeTurnIn then
+         local liveStart=live[q]
+-        local carried=positive(carriedStarts[q]) and d and currentArea
++        local unlistedBag=not d and not h and q==97267 and carriedStarts[q]==275985
++            and currentArea and currentArea.kind=="zone" and safe(IsInInstance)==false
++        local carried=positive(carriedStarts[q]) and (d or unlistedBag) and currentArea
+             and (not liveStart or not liveStart[currentArea.id]) and carriedStarts[q] or nil
+         -- An accepted event is stronger than cached POIs and dialogue
+         -- lists until the matching held row is readable. A direct positive
+@@ -1691,7 +1696,7 @@
+         -- data is loading. Keep the best valid difficulty for gray/XP checks.
+         local nativeRow=nativeHeld[q]
+         local qLevel=nativeRow and nativeRow.level or knownLevel(h and h.level) or knownLevel(gossipOffer and gossipOffer.level)
+-        if not qLevel and (h or liveStart) then
++        if not qLevel and (h or liveStart or unlistedBag) then
+             qLevel=knownLevel(safe(Q and Q.GetQuestDifficultyLevel,q))
+         end
+         qLevel=qLevel or knownLevel(d and d[2])
+@@ -1746,7 +1751,7 @@
+         -- A catalog area is not proof of outdoor eligibility. A held or
+         -- offered quest may have a current raid/PvP tag absent from the cache.
+         local raidOrPvP=excludedTag(tag)
+-        local liveTag=not raidOrPvP and (h or liveStart) and field(safe(Q and Q.GetQuestTagInfo,q),"tagID")
++        local liveTag=not raidOrPvP and (h or liveStart or unlistedBag) and field(safe(Q and Q.GetQuestTagInfo,q),"tagID")
+         raidOrPvP=raidOrPvP or excludedTag(liveTag)
+         -- This tagged quest has four native NPC-kill objectives in the Hinterlands.
+         -- A readable held Horde entry may receive help; do not propose it as a pickup.
+@@ -1782,7 +1787,7 @@
+                     return first
+                 end
+             end
+-            p=p or choose(liveStart) or area and categories[area] or choose(known[q]) or h and zones[h.destination]
++            p=p or choose(liveStart) or unlistedBag and currentArea or area and categories[area] or choose(known[q]) or h and zones[h.destination]
+                 or recordedStartZone(q,h~=nil)
+             -- Held Cuergo treasure can be localized by its exact native objective.
+             -- With no confirmed waypoint, this is a zone label only, never a route or offer.
+@@ -1883,7 +1888,7 @@
+                     local status=h and (not failed and (dialogReady or phaseReady) and "Turn in" or "In log")
+                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
+                     local qname=nativeRow and validName(nativeRow.title) and nativeRow.title
+-                        or h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
++                        or h and h.title or gossipOffer and gossipOffer.title or (liveStart or unlistedBag) and safe(Q and Q.GetTitleForQuestID,q)
+                     if not validName(qname) and h and listedQuestIDs[q] and not hiddenQuestIDs[q]
+                         and safe(Q and Q.IsOnQuest,q)==true then
+                         -- The exact visible native log row can be held before
+@@ -1898,7 +1903,7 @@
+                     local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true) or q==WATER_POUCH_REPEAT or zeroXPRepeat or (d and d[7]==0)
+                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
+                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
+-                        queryReward=level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
++                        queryReward=not unlistedBag and level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
+                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
+                     if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
+                     score.held=h~=nil
+@@ -2021,6 +2026,7 @@
+                         evidence[currentArea.id]="carried_item"
+                         score.journeyOffers=evidence
+                         score.journeyCarriedStartItem=carried
++                        score.journeyUnlistedBag=unlistedBag and true or nil
+                         -- The actionable start is in the player's bags, not
+                         -- at the historical loot source or the planned zone.
+                         score.giver={pickup=true,carried=true,item=carried,areas={}}
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -383,7 +383,7 @@
+             local quests,signals,sources,lead,recorded={}, {},{},0,{}
+             local witnessedPickups=0
+             local function add(q,originalPlace)
+-                if not id(q.id) or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
++                if not id(q.id) or q.journeyUnlistedBag or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
+                 if grayOnly and (place.kind~="zone" or not q.lowXP) then return end
+                 if heldOnly and not (q.held and q.status=="In log" and not q.journeyFailed
+                     and not q.journeyUnavailable and not q.journeyActiveRepeat) then return end
