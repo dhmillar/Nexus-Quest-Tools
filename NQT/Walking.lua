@@ -593,10 +593,17 @@ local function publishedPinChangedFloor(saved,quest,from)
     saved.floorAt=now
     local z,world,px,py=currentFloorSample()
     if z==nil then return false end
-    if saved.floorZ~=nil and (world~=saved.floorWorld
-        or math.abs(z-saved.floorZ)>=RETRY_FLOOR_YARDS and (px-saved.floorX)^2+(py-saved.floorY)^2<=3^2) then
-        return true
+    if saved.floorZ~=nil then
+        if world~=saved.floorWorld then return true end
+        -- A lift can move only a few yards per sample. Keep the signed
+        -- height reference within one small ground pocket instead of
+        -- throwing away accumulated vertical motion on every paint.
+        if (px-saved.floorX)^2+(py-saved.floorY)^2<=3^2 then
+            return math.abs(z-saved.floorZ)>=RETRY_FLOOR_YARDS
+        end
     end
+    -- Horizontal movement starts a new reference; a hillside is not
+    -- a floor change just because the total elevation difference is large.
     saved.floorZ,saved.floorWorld,saved.floorX,saved.floorY=z,world,px,py
     return false
 end
