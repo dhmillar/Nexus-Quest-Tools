@@ -933,12 +933,18 @@ local function heldMinimapProjectionMatches(p)
         and math.abs(math.sin(heading)-p.minimapSine)<.008
 end
 
+local function routeFaction()
+    local side=call(UnitFactionGroup,"player")
+    if ordinary(side) and (side=="Alliance" or side=="Horde") then return side end
+end
+
 local function holdPainted(quest)
-    if not painted or painted.snapshot.quest~=quest then return false end
+    if not painted or painted.snapshot.quest~=quest or painted.faction~=routeFaction() then return false end
     local now=call(GetTime) or 0
     if now<painted.at or now-painted.at>1.25 then return false end
     local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
-    if finite(map) and map~=painted.map then return false end
+    if finite(map) and map~=painted.map
+        and call(AT.GetOutdoorMicroRouteParent,map)~=painted.map then return false end
     if call(IsIndoors)==true or call(IsInInstance)==true then return false end
     if scopeWaypoint then
         local goal=call(AT.GetSelectedUserWaypoint)
@@ -1080,7 +1086,7 @@ local function draw()
         minimapAt=painted.minimapAt
         minimapScale,xLimit,yLimit,minimapMask=painted.minimapScale,painted.xLimit,painted.yLimit,painted.minimapMask
     end
-    painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt,
+    painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt,faction=routeFaction(),
         minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapMask=minimapMask,minimapData=count and d or nil,
         minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
@@ -1215,7 +1221,8 @@ local function fastMinimap()
     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
     local cached=p.minimapData
-    if cached.path~=currentPath or cached.origin.map~=currentProjectionMap or not projected then return false end
+    if cached.path~=currentPath or cached.origin.map~=currentProjectionMap or not projected
+        or p.faction~=routeFaction() then return false end
     local nav,source=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID)
     if not finite(nav) or nav~=statusQuest or not ordinary(source) or source~=selectionSource
         or call(AT.GetWalkingTravelSuspension) or call(IsIndoors)==true then return false end
