@@ -2028,7 +2028,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.eligible=true
                     score.verifiedLevel=positive(qLevel)
                     score.lowXP=xpTooLow and true or false
-                    if score.held and (score.lowXP or failed) then score.potential,score.exactXP=0,nil end
+                    -- Keep verified gray dungeon offers browsable but do
+                    -- not generate a leveling estimate before accepting them.
+                    if score.lowXP or failed then score.potential,score.exactXP=0,nil end
                     -- Quest level describes difficulty and XP, not whether you
                     -- can pick it up. Actual minimum level and prerequisite
                     -- checks above apply equally to higher and lower quests.
@@ -4896,6 +4898,8 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
     local function reward(q,later)
         if q.id then ids[q.id]=true end
         if q.variantKey then variants[q.variantKey]=true end
+        -- A known excluded XP reward is not missing reward data.
+        if q.lowXP then return end
         local xp=q.exactXP or q.estimatedXP
         if later then
             if xp then r.laterXP=r.laterXP+xp;r.laterEstimated=r.laterEstimated or not q.exactXP
