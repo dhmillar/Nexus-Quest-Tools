@@ -95,7 +95,7 @@ end
 -- navigation to a quest or service. This cache keeps priority only.
 local nativeRoutingOwner
 local function nativeForRouting()
-    local pin,chart,unreadable=rawNativeWaypoint()
+    local pin,chart=rawNativeWaypoint()
     local maps=C_Map
     local has=maps and maps.HasUserWaypoint
     local get=maps and maps.GetUserWaypoint
@@ -104,7 +104,7 @@ local function nativeForRouting()
     if pin or chart then present=true
     elseif clean(has) and type(has)=="function" then
         local ok,value=pcall(has)
-        if ok and clean(value) then present=value==true
+        if ok and clean(value) and type(value)=="boolean" then present=value
         else unknown=true end
     end
     local previous=nativeRoutingOwner
@@ -118,7 +118,8 @@ local function nativeForRouting()
         else nativeRoutingOwner=nil end
         return pin,chart,true
     end
-    if unreadable and unknown and same and now>=previous.stamp
+    -- A successful read returning nil is not a confirmed clear.
+    if unknown and same and now>=previous.stamp
         and now-previous.stamp<=1.25 then return nil,nil,true,true end
     nativeRoutingOwner=nil
     return nil,nil,false

@@ -4741,6 +4741,10 @@ end
 -- Only exact scripted counter matches can produce these phase-specific
 -- English instructions. Mixed quests keep their native item progress.
 local scriptedJourneyActions={
+    [97292]={
+        faction="Horde",
+        ["Hissing Serum administered"]="Inject the Hissing Serum into the mechanism above Othmar's body.",
+    },
     [95198]={
         faction="Alliance",
         ["Relieve Jaina's guard and eavesdrop"]="Use the SI:7 Disguise Kit, then eavesdrop in Theramore's Mage Tower. Keep your distance from Jaina.",
