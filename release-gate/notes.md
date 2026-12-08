@@ -1,2 +1,2 @@
-- Journey guides you through each remaining workstation in The Experimental Method and each landmark in Mapping the Way Forward.
-- Verified interaction counters are not kill targets. Journey leaves your map pin untouched and does not infer a route to these locations.
+- When OpenMap briefly can't find its waypoint module during a refresh, NQT remembers which pin has priority without reusing old coordinates or switching to your quest route.
+- The verified route resumes on both maps when the pin is readable again. Removing or replacing the module clears the temporary hold.
