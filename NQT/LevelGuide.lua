@@ -3922,6 +3922,12 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    -- The final Stranglethorn hunts use exact quest/item/NPC bindings,
+    -- not the other stages with the same Tiger/Panther/Raptor Mastery title.
+    [188]="Defeat Sin'Dall in Stranglethorn Vale. Loot the Paw of Sin'Dall and return to Ajeck Rouack at Nesingwary's Expedition.",
+    [193]="Defeat Bhag'thera in Stranglethorn Vale. Loot the Fang of Bhag'thera and return to Sir S. J. Erlgadin at Nesingwary's Expedition.",
+    [197]="Defeat Tethis in Stranglethorn Vale. Loot the Talon of Tethis and return to Hemet Nesingwary at Nesingwary's Expedition.",
+    [208]="Defeat King Bangalash in Stranglethorn Vale. Loot the Head of Bangalash and return to Hemet Nesingwary at Nesingwary's Expedition.",
     -- Keep Zorbin's original/return quests distinct even with cold text.
     [7003]="Use Zorbin's Ultra-Shrinker on Feralas giants. Collect 15 Miniaturization Residues and return to the Forgotten Coast docks.", -- #18904 / #18956
     [7725]="Use Zorbin's Ultra-Shrinker on Feralas giants. Collect 10 Miniaturization Residues and return to the Forgotten Coast docks.",
