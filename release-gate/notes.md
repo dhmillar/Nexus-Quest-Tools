@@ -1,2 +1,2 @@
-- Journey uses the verified live quest giver in both Next Action and quest details. It no longer labels an unnamed live offer with a different NPC taken from the catalog.
-- If the game provides no name, Journey keeps the pickup instructions generic without changing the map pin or route.
+- The minimap now drops the outdoor route as soon as WoW identifies a dungeon or an unverified cave, even if the map ID has not changed yet.
+- Routes stay visible when a town map still resolves to the same verified outdoor area.

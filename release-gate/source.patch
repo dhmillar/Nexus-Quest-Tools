@@ -4,52 +4,71 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1182
-+## Version: 1.5.1183
+-## Version: 1.5.1183
++## Version: 1.5.1184
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1962,6 +1962,14 @@
-                         end
-                     end
-                     local nativeStart=nativeStarts[q]
-+                    if not score.journeyLiveOfferActor and not h and nativeStart and currentArea
-+                        and p.id==currentArea.id and nativeStart.map==currentMap and score.journeyOffers
-+                        and score.journeyOffers[currentArea.id]=="map_offer" and validName(nativeStart.nativeActor)
-+                        and nativeStart.nativeActor:find("%S") then
-+                        -- Describe the live local actor separately from the
-+                        -- catalog lead. Do not change the pin or its route.
-+                        score.journeyLocalMapOfferActor=nativeStart.nativeActor
-+                    end
-                     if gossipOffer and gossipOffer.detail then
-                         -- An open Accept panel proves the actor and chart,
-                         -- not a position. Require a separate matching local POI.
-@@ -4844,6 +4852,8 @@
-         -- A catalogue name alone is not evidence of an active quest giver.
-         local actor=q.journeyLiveOfferActor
-         if validName(actor) and actor:find("%S") then return "Accept from "..actor.."." end
-+        actor=q.journeyLocalMapOfferActor
-+        if validName(actor) and actor:find("%S") then return "Accept from "..actor.."." end
-         local giver,offers=q.giver,q.journeyOffers
-         local chart=field(giver,"map")
-         actor=field(giver,"nativeActor")
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2523,12 +2523,9 @@
-                 local q=by[r.id] and by[r.id].q
-                 frame.nextRecord,frame.nextStatus=q,r.status
-                 nextState=q and journeyHasDungeonWork(q,r.status) and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
--                local giver=q and q.giver
--                if r.status=="pick_up" and giver and safeTitle(giver.name) then
--                    nextDetail="Accept from "..giver.name
--                else
--                    nextDetail=q and safeTitle(read(AT.GetLevelGuideActionText,q))
--                end
-+                -- Reuse the same evidence-aware instructions in the
-+                -- header and details, not the name of a recorded lead.
-+                nextDetail=q and safeTitle(read(AT.GetLevelGuideActionText,q))
-                 break
-             end
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -183,20 +183,10 @@
+     end
+ end
+ 
+-local function data(quest)
+-    local suspended=call(AT.GetWalkingTravelSuspension)
+-    if suspended then return nil,suspended end
+-    local maps = C_Map
+-    if not (maps and maps.GetBestMapForUnit and maps.GetPlayerMapPosition) then return nil,"position" end
+-    if quest==10 and not scopeTurnIn and not scopeGuide and not scopeWaypoint then
+-        local outside=call(IsIndoors)
+-        if not ordinary(outside) or outside~=false then return nil,"interior" end
+-    end
+-    local playerMap = call(maps.GetBestMapForUnit,"player")
+-    if not finite(playerMap) or playerMap <= 0 then return nil,"position" end
+-    -- A wide outdoor quest area can overlap a cave below it. Native area
+-    -- membership does not prove arrival on an interior or floor chart.
+-    if call(IsIndoors)==true then return nil,"interior" end
++-- The fast redraw and full solver share the same floor classification.
++-- A temporarily unreadable chart can only reuse bounded, verified geometry
++-- through the full refresh hold; a positively interior chart cannot.
++local function walkingPlayerChart(maps,playerMap)
+     local info = call(maps.GetMapInfo,playerMap)
+     local mapType=ordinary(info) and type(info)=="table" and info.mapType
+     -- During a zone change native coordinates can appear before the map
+@@ -211,6 +201,26 @@
+             if not finite(playerMap) then return nil,"interior" end
          end
+     end
++    return playerMap
++end
++
++local function data(quest)
++    local suspended=call(AT.GetWalkingTravelSuspension)
++    if suspended then return nil,suspended end
++    local maps = C_Map
++    if not (maps and maps.GetBestMapForUnit and maps.GetPlayerMapPosition) then return nil,"position" end
++    if quest==10 and not scopeTurnIn and not scopeGuide and not scopeWaypoint then
++        local outside=call(IsIndoors)
++        if not ordinary(outside) or outside~=false then return nil,"interior" end
++    end
++    local playerMap = call(maps.GetBestMapForUnit,"player")
++    if not finite(playerMap) or playerMap <= 0 then return nil,"position" end
++    -- A wide outdoor quest area can overlap a cave below it. Native area
++    -- membership does not prove arrival on an interior or floor chart.
++    if call(IsIndoors)==true then return nil,"interior" end
++    local chart,whyChart=walkingPlayerChart(maps,playerMap)
++    if not chart then return nil,whyChart end
++    playerMap=chart
+     local staging,original=AT.GetScrimshankStagingTarget(quest,1446)
+     if not staging and not scopeTurnIn and not scopeGuide and not scopeWaypoint and type(GetTaskInfo) == "function" then
+         local ok, inside = pcall(GetTaskInfo, quest)
+@@ -1262,7 +1272,7 @@
+     local maps=C_Map
+     local map=call(maps and maps.GetBestMapForUnit,"player")
+     if not finite(map) then return false end
+-    if map~=cached.origin.map then map=call(AT.GetOutdoorMicroRouteParent,map) end
++    map=walkingPlayerChart(maps,map)
+     if map~=cached.origin.map then return false end
+     local pos=call(maps.GetPlayerMapPosition,map,"player")
+     if not ordinary(pos) or not pos then return routeFloorCurrent(cached.path) and heldMinimapProjectionMatches(p) end
