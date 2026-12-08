@@ -5040,7 +5040,12 @@ function AT.GetLevelGuideActionText(q)
                 and faction==(q.id==6502 and "Alliance" or "Horde")
                 and (a==nil or a==id) and (b==nil or b==id)
                 and verifiedMixedItem(list,16663,1,"Blood of the Black Dragon Champion")=="pending" then
-                return "Defeat General Drakkisath in Upper Blackrock Spire and loot the Blood of the Black Dragon Champion: 0/1."
+                local step="Defeat General Drakkisath in Upper Blackrock Spire and loot the Blood of the Black Dragon Champion: 0/1."
+                -- A group reminder, not an inventory or eligibility check.
+                if safe(IsInInstance)==false then
+                    step=step.." Before you go, make sure someone in your group has the Seal of Ascension."
+                end
+                return step
             end
         end
         -- Blizzard Dec 7 Forever hotfix (news #24315281). Keep Velarok's
