@@ -1,3 +1,3 @@
-## Map pin routing
+## Level Guide
 
-- World-overview pins can now route through the outdoor zone returned by the client, not just pins on continent charts. The point must resolve to the same world and the same physical location; the original pin stays in place. This does not add terrain connections.
+- Rechecks a completed quest’s turn-in location when you click Map. If WoW has since confirmed a different outdoor zone, the guide refreshes the step instead of opening the old map. Chart-only previews still work when no exact point is available.
