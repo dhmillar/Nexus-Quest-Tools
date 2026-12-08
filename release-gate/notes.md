@@ -1,2 +1,2 @@
-- Level Guide skips blank native objective text. It shows the next readable objective, verified item or mob progress, or a known quest goal instead of a blank direction.
-- Validated 75 cloud regressions plus targeted Guide and map cases. Does not change objectives, quest eligibility, or map destinations.
+- The minimap now rechecks routes that depend on exact floor evidence during fast updates. If that floor can no longer be verified, old route lines no longer linger while the normal routing check catches up.
+- Existing unrestricted plans retain their fast updates; no new terrain or guessed shortcuts.
