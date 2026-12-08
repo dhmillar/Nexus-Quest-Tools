@@ -124,7 +124,7 @@ function AT.IsActiveTownServiceWaypoint(point)
         and math.abs(point.x-town.x)<.0001 and math.abs(point.y-town.y)<.0001 or false
 end
 
--- A pin placed while zoomed out can carry the continent chart instead of
+-- A pin placed while zoomed out can carry a world or continent chart instead of
 -- the outdoor zone. Resolve the same physical point through the client's own
 -- zone selection, never a guessed containing rectangle or another world.
 local lastRoutingPin
@@ -139,13 +139,14 @@ local function routingPin(point)
     end
     lastRoutingPin=nil
     local types=Enum and Enum.UIMapType
+    local worldOverview=types and types.World or 1
     local continent,zone=types and types.Continent or 2,types and types.Zone or 3
     local function info(id)
         local v=safe(maps and maps.GetMapInfo,id)
         if clean(v) and type(v)=="table" then return v end
     end
     local raw=info(point.map)
-    if not raw or not finite(raw.mapType) or raw.mapType~=continent
+    if not raw or not finite(raw.mapType) or (raw.mapType~=continent and raw.mapType~=worldOverview)
         or type(CreateVector2D)~="function" then return point end
     local function world(p)
         local vec=safe(CreateVector2D,p.x,p.y)
@@ -161,8 +162,8 @@ local function routingPin(point)
     if not finite(id) or id<=0 or id%1~=0 or id==point.map or not clean(projected) or not projected then return point end
     local leaf=info(id)
     if not leaf or not finite(leaf.mapType) or leaf.mapType~=zone then return point end
-    -- Require an official child of this continent and round-trip precision.
-    -- Do not pick a sibling or substitute an instance chart at shared XY.
+    -- Require an official descendant of the original chart and a precise
+    -- round trip on the same world. Never pick a sibling or instance chart.
     local parent=leaf.parentMapID
     for _=1,5 do
         if not finite(parent) or parent<=0 or parent==id then break end
