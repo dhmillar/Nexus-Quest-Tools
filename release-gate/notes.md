@@ -1,1 +1,1 @@
-- Restored verified manual-pin ferry, zeppelin and skycutter instructions on Forever build 71309, using the matched native transport data and existing map checks.
+- The Level Guide explains the Drakefire Amulet hand-in for Onyxia and the distinct Mark of Drakkisath objective in Blackhand’s Command, without moving your pin.
