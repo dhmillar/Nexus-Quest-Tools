@@ -309,7 +309,7 @@ end
 
 local function describeFerry(origin,board,land,mode)
     mode=mode or "ferry"
-    local atDock=mode=="ferry" and AT.IsAtFerryAdviceDock(origin,board)
+    local atDock=AT.IsAtFerryAdviceDock(origin,board)
     local suffix="take the "..mode.." to "..land.name
     local coords=string.format(" (%.1f, %.1f)",board.x*100,board.y*100)
     return {mode=mode,instruction=atDock and ("Take the "..mode.." to "..land.name)

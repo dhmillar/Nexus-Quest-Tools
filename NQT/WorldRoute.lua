@@ -508,13 +508,13 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
     if clean(advice) and type(advice)=="table" and clean(advice.instruction)
         and type(advice.instruction)=="string" and advice.instruction~="" then
         lastFlight.text=advice.instruction
-        lastFlight.ferry=advice.mode=="ferry"
-        if lastFlight.ferry and clean(advice.board) and type(advice.board)=="table"
+        lastFlight.mode=clean(advice.mode) and advice.mode or nil
+        lastFlight.ferry=lastFlight.mode=="ferry"
+        if (lastFlight.ferry or lastFlight.mode=="zeppelin" or lastFlight.mode=="skycutter") and clean(advice.board) and type(advice.board)=="table"
             and advice.board.map==origin.map and fraction(advice.board.x,advice.board.y) then
             lastFlight.dock=advice.board
             lastFlight.atDock=call(AT.IsAtFerryAdviceDock,origin,advice.board)
         end
-        lastFlight.mode=clean(advice.mode) and advice.mode or nil
         return lastFlight.text,lastFlight.ferry,lastFlight.mode
     end
 end
