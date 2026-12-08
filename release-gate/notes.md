@@ -1,1 +1,1 @@
-- A Rest Without Pain now tells you which poultice delivery remains and whom to return to. Farsen’s Watch now tells you to ask Earthseer Farsen for far sight, not fight him.
+- Both factions’ Onyxia blood quests now remind you to bring someone with the Seal of Ascension before you head into Upper Blackrock Spire. The reminder clears inside the dungeon or once the objective is complete.

@@ -4,84 +4,24 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1208
-+## Version: 1.5.1209
+-## Version: 1.5.1209
++## Version: 1.5.1210
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4686,6 +4686,8 @@
- 
- -- Authored native recipient labels only; these cannot create Map or Track targets.
- local exactColdHandoffs={
-+    [96392]={1426,"Earthseer Farsen in Dun Morogh","Alliance"}, -- NPC #264936
-+    [96622]={2482,"Ortak Lomgok in Mount Hyjal","Horde"}, -- NPC #244512
-     [7003]={1444,"Zorbin Fandazzle at the Forgotten Coast docks"}, -- NPC #14637; no new route points
-     [7725]={1444,"Zorbin Fandazzle at the Forgotten Coast docks"},
-     [7721]={1444,"Zorbin Fandazzle at the Forgotten Coast docks"},
-@@ -4909,6 +4911,53 @@
-     end
- end
- 
-+-- These counters are deliveries/dialogue, not monster kills. NPC credit
-+-- variants below are the matching IDs already distinguished in NQTDB.
-+local poulticeSteps={
-+    [473759]={"Poultice Delivered to Enho",265899,265862,"Enho in the camp infirmary"},
-+    [473760]={"Poultice Delivered to Maruke",265900,265895,"Maruke by the mounts north of camp"},
-+}
-+local function exactDialogueCredit(row,id,step)
-+    if field(row,"type")~="monster" or field(row,"numRequired")~=1 then return end
-+    local done,count=field(row,"finished"),field(row,"numFulfilled")
-+    if type(done)~="boolean" or count~=(done and 1 or 0) then return end
-+    local a,b=field(row,"objectiveID"),field(row,"objectiveId")
-+    if (a or b)~=id or a~=nil and b~=nil and a~=b then return end
-+    for _,key in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
-+        local npc=field(row,key)
-+        if npc~=nil and npc~=step[2] and npc~=step[3] then return end
-+    end
-+    local caption=field(row,"text")
-+    if caption~=step[1] and caption~=step[1]..": "..count.."/1" then return end
-+    return done
-+end
-+local farsenStep={"Use Farsen's Far Sight",264936}
-+local function exactDialogueAction(id,list)
-+    local locale=safe(GetLocale)
-+    if (locale~="enUS" and locale~="enGB") or type(list)~="table" or safe(IsInInstance)~=false then return end
-+    local faction=safe(UnitFactionGroup,"player")
-+    if id==96392 and #list==1 and faction=="Alliance" and exactDialogueCredit(list[1],473136,farsenStep)==false then
-+        return "Speak with Earthseer Farsen and ask to use his far sight to observe the Dark Iron threat."
-+    end
-+    if id~=96622 or #list~=2 or faction~="Horde" then return end
-+    local states={}
-+    for _,row in ipairs(list) do
-+        local oid=field(row,"objectiveID") or field(row,"objectiveId")
-+        local step=positive(oid) and poulticeSteps[oid]
-+        if not step or states[oid]~=nil then return end
-+        local done=exactDialogueCredit(row,oid,step)
-+        if done==nil then return end
-+        states[oid]=done
-+    end
-+    local enho,maruke=states[473759],states[473760]
-+    if enho==false and maruke==false then
-+        return "Deliver the Hyjal Silphium Poultice to "..poulticeSteps[473759][4].." and "..poulticeSteps[473760][4].."."
-+    end
-+    if enho~=maruke then
-+        return "Deliver the Hyjal Silphium Poultice to "..poulticeSteps[enho and 473760 or 473759][4].."."
-+    end
-+end
-+
- function AT.GetLevelGuideActionText(q)
-     if type(q)~="table" or not positive(q.id) then return end
-     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
-@@ -4966,6 +5015,10 @@
-             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
+@@ -5040,7 +5040,12 @@
+                 and faction==(q.id==6502 and "Alliance" or "Horde")
+                 and (a==nil or a==id) and (b==nil or b==id)
+                 and verifiedMixedItem(list,16663,1,"Blood of the Black Dragon Champion")=="pending" then
+-                return "Defeat General Drakkisath in Upper Blackrock Spire and loot the Blood of the Black Dragon Champion: 0/1."
++                local step="Defeat General Drakkisath in Upper Blackrock Spire and loot the Blood of the Black Dragon Champion: 0/1."
++                -- A group reminder, not an inventory or eligibility check.
++                if safe(IsInInstance)==false then
++                    step=step.." Before you go, make sure someone in your group has the Seal of Ascension."
++                end
++                return step
+             end
          end
-         local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        if q.id==96622 or q.id==96392 then
-+            local step=exactDialogueAction(q.id,list)
-+            if step then return step end
-+        end
-         if q.id==4282 then
-             local step=windsorInformationStep(list)
-             if step then return step end
+         -- Blizzard Dec 7 Forever hotfix (news #24315281). Keep Velarok's
