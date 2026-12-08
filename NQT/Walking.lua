@@ -226,14 +226,19 @@ end
 -- the outdoor zone. Resolve the same physical point through the client's own
 -- zone selection, never a guessed containing rectangle or another world.
 local lastRoutingPin
-local function routingPin(point)
+local function routingPin(point,source,arrival)
     if not point then lastRoutingPin=nil;return end
     local maps=C_Map
     local now=safe(GetTime)
     local cached=lastRoutingPin
-    if cached and cached.maps==maps and finite(now) and now>=cached.at and now-cached.at<.6
-        and point.map==cached.map and point.x==cached.x and point.y==cached.y
-        and (not cached.positionZone or verifiedOutdoors()) then
+    local same=cached and rawequal(cached.maps,maps) and rawequal(cached.character,AT.char)
+        and cached.source==source and rawequal(cached.inverse,maps and maps.GetMapPosFromWorldPos)
+        and rawequal(cached.hit,maps and maps.GetMapInfoAtPosition)
+        and rawequal(cached.forward,maps and maps.GetWorldPosFromMapPos)
+        and rawequal(cached.info,maps and maps.GetMapInfo)
+        and rawequal(cached.get,maps and maps.GetUserWaypoint)
+        and finite(now) and now>=cached.at and point.map==cached.map and point.x==cached.x and point.y==cached.y
+    if same and now-cached.at<.6 and (not cached.positionZone or verifiedOutdoors()) then
         return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
     end
     lastRoutingPin=nil
@@ -258,12 +263,13 @@ local function routingPin(point)
     local w,x,y,pos=world(point)
     if not pos then return point end
     local function below(id,ancestor)
-        local cursor=id
+        local cursor,chain=id,""
         for _=1,5 do
             local node=info(cursor)
             local parent=node and node.parentMapID
             if not finite(parent) or parent<=0 or parent==cursor or parent==id then return false end
-            if parent==ancestor then return true end
+            chain=chain..":"..parent
+            if parent==ancestor then return true,chain end
             cursor=parent
         end
         return false
@@ -277,14 +283,17 @@ local function routingPin(point)
         if other==w and (X-x)^2+(Y-y)^2<=.10^2 then return p end
     end
     local function chartAt(p)
-        local picked=safe(maps.GetMapInfoAtPosition,p.map,p.x,p.y)
+        local ok,picked=pcall(maps.GetMapInfoAtPosition,p.map,p.x,p.y)
+        if not ok then return end
+        if clean(picked) and picked==nil then return nil,true end
         if clean(picked) and type(picked)=="table" and finite(picked.mapType) and finite(picked.mapID)
             and picked.mapID>0 and picked.mapID%1==0 and picked.mapID~=p.map then
             local own=info(picked.mapID)
             if own and finite(own.mapType) and own.mapType==picked.mapType then return picked end
         end
     end
-    local id,projected=safe(maps.GetMapPosFromWorldPos,w,pos)
+    local inverseOK,id,projected=pcall(maps.GetMapPosFromWorldPos,w,pos)
+    if not inverseOK then id,projected=nil,nil end
     -- The unscoped inverse can be empty while the explicit zone
     -- projection is ready. Treat only an empty answer as missing.
     local missingDefault=clean(id) and clean(projected) and id==nil and projected==nil
@@ -301,7 +310,21 @@ local function routingPin(point)
     if (missingDefault or id==point.map or continentOnly or leafHint) and verifiedOutdoors() then
         -- Rectangles can overlap; derive the destination zone from the
         -- native position lookup, not the player's chart or nearby bounds.
-        local picked=chartAt(point)
+        local picked,blank=chartAt(point)
+        -- With two explicitly empty lookups, keep the already witnessed
+        -- destination briefly, only if its chart ancestry and exact
+        -- physical point still round-trip. Never extend the proof clock.
+        if source=="native" and same and inverseOK and missingDefault and blank and now-cached.at<=1.25 then
+            local leaf=info(cached.child.map)
+            local under,ancestry=below(cached.child.map,point.map)
+            local cw,cx,cy=world(cached.child)
+            if under and ancestry==cached.ancestry and leaf and finite(leaf.mapType) and leaf.mapType==zone
+                and cw==w and (cx-x)^2+(cy-y)^2<=.10^2 then
+                lastRoutingPin=cached
+                if arrival then return end -- incomplete readings never authorize clearing
+                return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
+            end
+        end
         if raw.mapType==worldOverview and picked and picked.mapType==continent then
             branch=picked.mapID
             if (continentOnly and id~=branch) or not below(branch,point.map) then return point end
@@ -322,13 +345,17 @@ local function routingPin(point)
     -- Require exact ancestry, both through the validated intermediate
     -- continent when present and back to the original overview.
     local leaf=finite(id) and info(id)
-    if not leaf or not finite(leaf.mapType) or leaf.mapType~=zone or not below(id,point.map)
+    local under,ancestry
+    if leaf then under,ancestry=below(id,point.map) end
+    if not leaf or not finite(leaf.mapType) or leaf.mapType~=zone or not under
         or branch and (not below(branch,point.map) or not below(id,branch)) then return point end
     local child=exactPoint(id,projected)
     if not child then return point end
     if finite(now) then
         lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
-            child=child,positionZone=pickedAtPosition}
+            child=child,positionZone=pickedAtPosition,source=source,character=AT.char,ancestry=ancestry,
+            inverse=maps.GetMapPosFromWorldPos,hit=maps.GetMapInfoAtPosition,forward=maps.GetWorldPosFromMapPos,
+            info=maps.GetMapInfo,get=maps.GetUserWaypoint}
         return {map=child.map,x=child.x,y=child.y}
     end
     return child
@@ -340,7 +367,7 @@ function AT.GetSelectedUserWaypoint()
     -- Placement owns priority even while its coordinates cannot be read.
     -- Do not substitute an older service or OpenMap target for a new pin.
     if present then
-        if pin then return routingPin(pin) end
+        if pin then return routingPin(pin,"native") end
         local projection,overview=projectedNativeWaypoint(chart)
         if projection then
             local pathPoint=routingPin(projection)
@@ -354,7 +381,7 @@ function AT.GetSelectedUserWaypoint()
         return
     end
     local own,_,owns=openMapWaypoint()
-    if owns then return routingPin(own) end
+    if owns then return routingPin(own,"openmap") end
     return townWaypoint()
 end
 
@@ -547,7 +574,7 @@ function AT.UpdateNativeWaypointArrival()
     -- An active service owns its arrival timer; do not race it or clear a
     -- coincident manual pin through the native watcher while it is active.
     if pin and not AT.IsActiveTownServiceWaypoint(pin)
-        and AT.WaypointArrivalReached(routingPin(pin),waypointDistance(pin),true) then
+        and AT.WaypointArrivalReached(routingPin(pin,"native",true),waypointDistance(pin),true) then
         if not arrivalPin or pin.map~=arrivalPin.map or pin.x~=arrivalPin.x or pin.y~=arrivalPin.y then
             arrivalSamples=0
         end
