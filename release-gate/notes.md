@@ -1,3 +1,2 @@
-- The Level Guide explains the SI:7 disguise and eavesdropping step in Theramore.
-- It also gives the exact incense ritual and waterfall steps for Arch Absolution and Sacred Refreshment in Mount Hyjal.
-- Item objectives and existing map pins remain separate from these instructions.
+- A temporarily empty or unavailable Blizzard map-pin read no longer hands navigation to a quest or service. No previously drawn path is shown until the active pin can be read again.
+- The Level Guide explains where to administer the Hissing Serum in Unending Torment, without masking the item objective.
