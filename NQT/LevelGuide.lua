@@ -4779,7 +4779,12 @@ function AT.GetLevelGuideActionText(q)
                 local unfinished=field(objective,"finished")==false
                 knownUnfinished=knownUnfinished or unfinished
                 local text=field(objective,"text")
-                if not validName(text) then text=heldItemProgressText(q.id,objective) end
+                -- A cold native row can contain whitespace instead of its
+                -- title. It must not mask a later readable objective or
+                -- prevent the exact progress and authored-goal fallbacks.
+                if not validName(text) or not text:find("%S") then
+                    text=heldItemProgressText(q.id,objective)
+                end
                 if not validName(text) then
                     text=heldMonsterProgressText(q.id,objective,AT.QuestMobData and AT.QuestMobData.creatures)
                 end
