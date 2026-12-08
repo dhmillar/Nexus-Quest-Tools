@@ -4,48 +4,53 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1244
-+## Version: 1.5.1245
+-## Version: 1.5.1245
++## Version: 1.5.1246
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -71,6 +71,17 @@
-     return clean(mod) and type(mod)=="table" and call(mod.PadViewOn)==true or false
- end
- 
-+-- OpenMap v0.8.17 uses a separate dungeon floor while Blizzard's
-+-- map ID can still be the outdoor host. Only a positive ownership
-+-- report suppresses outdoor art; an absent optional API is not ownership.
-+function AT.IsOpenMapDungeonSurfaceActive()
-+    local api,addon=OpenMapAPI,OpenMap
-+    if not clean(api) or type(api)~="table" or not finite(api.major) or api.major~=1
-+        or not clean(addon) or type(addon)~="table" then return false end
-+    local mod=call(addon.GetModule,addon,"worldmap",true)
-+    return clean(mod) and type(mod)=="table" and call(mod.DungeonViewShown)==true or false
-+end
-+
- -- OpenMap 0.8.14 can draw its stitched combat view on a separate
- -- canvas, leaving the stock scroll child fully transparent. Its public
- -- projection still yields the host-canvas normalized coordinates used by
-@@ -553,6 +564,7 @@
-     local nativeVisible=not mw and measurable(map) and call(map.IsVisible,map)
-     if not mw and not nativeVisible then AT.HideWorldQuestRoute("closed or unavailable");return end
-     if not mw and AT.IsOpenMapPadSurfaceActive() then AT.HideWorldQuestRoute("OpenMap controller view");return end
-+    if not mw and AT.IsOpenMapDungeonSurfaceActive() then AT.HideWorldQuestRoute("OpenMap dungeon view");return end
-     local full=(status=="routed" or status=="road")
-     local usable=clean(snapshot) and type(snapshot)=="table" and finite(snapshot.quest) and snapshot.quest==quest
-     local walk=full and usable and clean(snapshot.path) and type(snapshot.path)=="table"
---- a/NQT/MapCoordinates.lua
-+++ b/NQT/MapCoordinates.lua
-@@ -49,7 +49,8 @@
- end
- 
- local function update()
--    if not AT.db or AT.db.enabled == false or read(AT.IsOpenMapPadSurfaceActive) == true then
-+    if not AT.db or AT.db.enabled == false or read(AT.IsOpenMapPadSurfaceActive) == true
-+        or read(AT.IsOpenMapDungeonSurfaceActive) == true then
-         hide()
-         return
-     end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -5233,6 +5233,10 @@
+         [98310]={280394,1308528,477338,280395,{"Ados at the Dragonmaw Gates", "Modr outside Dun Modr",
+             "Golm beneath Grim Batol, east of Dun Algaz", "Neru behind Direforge Hill"}},
+     }
++    local objectiveCaptions={
++        [279993]="Titanic Keystone", [280395]="Heart of Ados", [280396]="Heart of Modr",
++        [280397]="Heart of Golm", [280398]="Heart of Neru",
++    }
+     function AT.GetGoazJourneyAction(q,list)
+         local spec=goaz[q.id]
+         local locale=safe(GetLocale)
+@@ -5242,13 +5246,25 @@
+         for _,o in ipairs(list) do
+             local a,b=field(o,"objectiveID"),field(o,"objectiveId")
+             local x,y=field(o,"itemID"),field(o,"itemId")
+-            local oid,item=a or b,x or y
+-            local i=number(oid) and oid-spec[3]+1 or number(item) and item-spec[4]+1
++            local object,other=field(o,"objectID"),field(o,"objectId")
++            local oid,item=a or b,x or y or object or other
+             local n,done=field(o,"numFulfilled"),field(o,"finished")
+-            if not i or not spec[5][i] or seen[i] or (a~=nil and b~=nil and a~=b)
+-                or (x~=nil and y~=nil and x~=y) or (oid~=nil and oid~=spec[3]+i-1)
+-                or (item~=nil and item~=spec[4]+i-1) or field(o,"type")~="item"
+-                or field(o,"numRequired")~=1 or type(done)~="boolean" or n~=(done and 1 or 0) then return end
++            if field(o,"type")~="item" or field(o,"numRequired")~=1
++                or type(done)~="boolean" or n~=(done and 1 or 0) then return end
++            local i=number(oid) and oid-spec[3]+1 or number(item) and item-spec[4]+1
++            local caption=field(o,"text")
++            local captionID
++            for j=1,#spec[5] do
++                local label=objectiveCaptions[spec[4]+j-1]
++                if caption==label or caption==label..": "..n.."/1" then captionID=j;break end
++                if validName(caption) and caption:sub(1,#label+1)==label..":" then return end
++            end
++            if oid==nil and item==nil then i=captionID end
++            if not i or not spec[5][i] or seen[i] or (captionID and captionID~=i) then return end
++            local expectedOID,expectedItem=spec[3]+i-1,spec[4]+i-1
++            if (a~=nil and a~=expectedOID) or (b~=nil and b~=expectedOID)
++                or (x~=nil and x~=expectedItem) or (y~=nil and y~=expectedItem)
++                or (object~=nil and object~=expectedItem) or (other~=nil and other~=expectedItem) then return end
+             seen[i]=true
+             if not done then remaining[i]=spec[5][i] end
+         end

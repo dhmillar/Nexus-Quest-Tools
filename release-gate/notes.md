@@ -1,1 +1,1 @@
-- The outdoor walking line and world cursor coordinates now stay off OpenMap’s separate dungeon floors. The minimap route stays active outdoors, and the same world route comes straight back when you return to the world view.
+- Whelgar’s Wetlands guide still identifies the correct Goaz Stone and remaining constructs when WoW supplies objective names and counts instead of IDs.
