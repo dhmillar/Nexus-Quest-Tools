@@ -1,1 +1,1 @@
-- Journey shows the next unmarked Andorhal watchtower and your live progress, then names the faction-specific turn-in for All Along the Watchtowers.
+- A briefly unreadable Blizzard pin keeps navigation priority even when the client only exposes its position API. It resumes its exact route without jumping to Nearby Services or a tracked quest.
