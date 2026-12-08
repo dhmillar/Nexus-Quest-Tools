@@ -1195,7 +1195,9 @@ function AT.BuildLevelGuide(playerLevel,size)
     local data=AT.ForeverLevelGuideQuests or {}
     local places,zones,categories,dungeonAreas,dungeons,current,areaNames,dungeonMaps,rawCurrent=mapSet()
     local currentArea=current and zones[current] or rawCurrent and (zones[rawCurrent] or dungeonMaps[rawCurrent])
-    local currentMap=current or currentArea and (currentArea.artMap or currentArea.map)
+    -- An instance's generic art or entrance chart is for browsing,
+    -- not current quest evidence. Capture the exact native wing the player is in.
+    local currentMap=current or currentArea and (currentArea.kind=="dungeon" and rawCurrent or currentArea.map)
     local carriedStarts=level==reported and currentArea and side>0 and positive(race) and positive(class)
         and safe(AT.GetLevelGuideCarriedStarts) or {}
     local dialogQuest,dialogActor
