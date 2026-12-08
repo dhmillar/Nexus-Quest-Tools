@@ -1,1 +1,1 @@
-- Restored skycutter boarding guidance for both eligible Skyborne hand-in quests on Forever build 71309, without moving quest or map pins.
+- The Level Guide now tells Skyborne characters which Windshaper to speak with on three Zephras quests, and Rank Quest no longer treats those dialogue objectives as hostile targets.

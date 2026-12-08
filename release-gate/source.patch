@@ -4,43 +4,38 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1239
-+## Version: 1.5.1240
+-## Version: 1.5.1240
++## Version: 1.5.1241
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -276,6 +276,11 @@
- }
- 
- local skycutterTrips,projectShipStop
-+local function verifiedTransportBuild()
-+    -- Matching 71139 and 71309 TaxiPathNode exports, never future builds.
-+    local build=buildEpoch()
-+    return build=="71139" or build=="71309"
-+end
- local function activeTrip(origin,quest)
-     if not AT.db or AT.db.enabled==false or AT.db.showQuestFlightAdvice==false then return end
-     if not positiveID(quest) or not checkedPoint(origin)
-@@ -287,7 +292,7 @@
-         local _,_,race=safe(UnitRace,"player")
-         local side=safe(UnitFactionGroup,"player")
-         if not ordinary(race) or race~=trip.race or not ordinary(side) or side~=trip.side
--            or buildEpoch()~="71139" then return end
-+            or not verifiedTransportBuild() then return end
-     end
-     return trip
- end
-@@ -394,10 +399,8 @@
-     if dockMatch(origin,coastDock) and dockMatch(goal,moonDock) then return 2 end
- end
- projectShipStop=function(dock)
--    -- The native TaxiPathNode exports for 71139 and 71309 match byte-for-byte.
-     -- Still require each exact endpoint to round-trip through the live chart.
--    local build=buildEpoch()
--    if build~="71139" and build~="71309" or not C_Map then return end
-+    if not verifiedTransportBuild() or not C_Map then return end
-     local point=safe(CreateVector2D,dock.wx,dock.wy)
-     if not ordinary(point) or not point then return end
-     local chart,p=safe(C_Map.GetMapPosFromWorldPos,dock.world,point,dock.map)
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4862,6 +4862,15 @@
+ -- or collection caption to explain the action. This is display-only:
+ -- no guessed entity, target macro, floor, or waypoint.
+ local exactNonKillCounterActions={
++    [92595]={
++        [465192]={251902,1,"listen to illaya","Speak with Illaya Amberwind and listen to her explanation of the Windshapers.","Horde"},
++    },
++    [92708]={
++        [478339]={273972,1,"listen to ayessa","Speak with Ayessa Dawnsinger and listen to her plan for Zephras Isle.","Horde"},
++    },
++    [92709]={
++        [478338]={273972,1,"listen to elaadrin","Speak with Elaadrin Evengale in Valanaar and listen to his plan for Zephras Isle.","Alliance"},
++    },
+     [96060]={
+         [471880]={263491,8,"shen'dralas wildlife slain with the blade","Finish weakened wildlife in Shen'dralas with the Phantasmal Blade. Progress: %d/%d."},
+     },
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -834,6 +834,9 @@
+ -- Exact monster-shaped interaction/discovery credits from WoW: Forever
+ -- client build 71139, Efficient Games (CC BY 4.0). Preserve native counters.
+ local scriptedCreditSets={
++    [92595]={{465192,251902,"Listen to Illaya"}},
++    [92708]={{478339,273972,"Listen to Ayessa"}},
++    [92709]={{478338,273972,"Listen to Elaadrin"}},
+     -- Native monster-shaped action credits, not hostile units: exact 71139
+     -- enUS quest-cache objective/credit IDs and explicit player instructions.
+     [92679]={{465403,252448,"Listen to Alvarion Windfield's Story"}},
