@@ -369,6 +369,14 @@ function AT.HideWorldQuestRoute(reason)
     if legend then call(legend.SetText,legend,"") end
 end
 
+-- A closed or replaced view can rebuild its chart without replacing the
+-- world-map canvas. Drop only projected pixels; the walking route and pin
+-- are still valid and the minimap can keep painting them independently.
+local function suspendWorldProjection(reason)
+    projectedPath,projectedMap,points=nil,nil,nil
+    AT.HideWorldQuestRoute(reason)
+end
+
 function AT.ReleaseWorldQuestRouteState()
     AT.HideWorldQuestRoute()
     projectedPath,projectedMap,points=nil,nil,nil
@@ -562,9 +570,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     -- not inspect restricted native geometry or request travel advice just
     -- because that object still exists. MapWise's own host is independent.
     local nativeVisible=not mw and measurable(map) and call(map.IsVisible,map)
-    if not mw and not nativeVisible then AT.HideWorldQuestRoute("closed or unavailable");return end
-    if not mw and AT.IsOpenMapPadSurfaceActive() then AT.HideWorldQuestRoute("OpenMap controller view");return end
-    if not mw and AT.IsOpenMapDungeonSurfaceActive() then AT.HideWorldQuestRoute("OpenMap dungeon view");return end
+    if not mw and not nativeVisible then suspendWorldProjection("closed or unavailable");return end
+    if not mw and AT.IsOpenMapPadSurfaceActive() then suspendWorldProjection("OpenMap controller view");return end
+    if not mw and AT.IsOpenMapDungeonSurfaceActive() then suspendWorldProjection("OpenMap dungeon view");return end
     local full=(status=="routed" or status=="road")
     local usable=clean(snapshot) and type(snapshot)=="table" and finite(snapshot.quest) and snapshot.quest==quest
     local walk=full and usable and clean(snapshot.path) and type(snapshot.path)=="table"
@@ -609,7 +617,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         return
     end
     local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable=openMapSurface(map,r~=nil)
-    if ownUnavailable then AT.HideWorldQuestRoute("OpenMap canvas unavailable");return end
+    if ownUnavailable then suspendWorldProjection("OpenMap canvas unavailable");return end
     local parent=m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
     local sizeHost=m and m.canvas or parent
     if not measurable(parent) or not measurable(sizeHost) then AT.HideWorldQuestRoute();return end
