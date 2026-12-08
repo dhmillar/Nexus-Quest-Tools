@@ -1,2 +1,2 @@
-- Native pins on dungeon and micro maps no longer auto-clear when your horizontal position overlaps the destination but the floor is unverified.
-- Manual clearing, normal outdoor arrival, and Nearby Services arrival behavior are unchanged.
+- Continent-map pins can route even when WoW's coordinate lookup only returns the continent, provided that the native map identifies the destination zone and the point maps back exactly.
+- Tested on verified Un'Goro terrain for both factions. Pins where the zone or point is ambiguous are preserved without guessing a route.
