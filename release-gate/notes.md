@@ -1,2 +1,2 @@
-- Quest routing now retries a verified walking approach immediately when you return to its correct floor, even if your map coordinates haven't moved.
-- An unsuccessful check is still reused while your exact position stays unchanged. No new routes are drawn on an unverified floor.
+- Journey shows instructions for the exact step of The Legend of Stalvan, even while the quest objective text is loading.
+- All 13 chapters share a name. The guide distinguishes them by quest ID, uses live progress as soon as it loads, and leaves your map pin alone.

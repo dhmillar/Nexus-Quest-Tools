@@ -4,49 +4,36 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1178
-+## Version: 1.5.1179
+-## Version: 1.5.1179
++## Version: 1.5.1180
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -23,8 +23,8 @@
- 
- local function safe(fn,...)
-     if type(fn)~="function" then return end
--    local ok,a,b,c=pcall(fn,...)
--    if ok then return a,b,c end
-+    local ok,a,b,c,d=pcall(fn,...)
-+    if ok then return a,b,c,d end
- end
- 
- local function travelSuspension()
-@@ -1013,9 +1013,14 @@
-             local side=safe(UnitFactionGroup,"player")
-             local currentSide=clean(side) and (side=="Alliance" or side=="Horde")
-             local knownTime=finite(now) and now>0
--            local repeatRefusal=currentSide and knownTime and attempted and now>=attempted.at and now-attempted.at<2
-+            local px,py,pz,world=safe(UnitPosition,"player")
-+            local hasFloorSample=finite(px) and finite(py) and finite(pz) and finite(world)
-+            -- A refusal on one floor is not evidence about the same map XY on another.
-+            local repeatRefusal=currentSide and knownTime and hasFloorSample and attempted
-+                and now>=attempted.at and now-attempted.at<2
-                 and attempted.quest==quest and attempted.map==from.map and attempted.key==cache.key
-                 and attempted.side==side and attempted.x==from.x and attempted.y==from.y
-+                and attempted.px==px and attempted.py==py and attempted.pz==pz and attempted.world==world
-             local onQuest=safe(C_QuestLog and C_QuestLog.IsOnQuest,quest)
-             if quest>0 and source~="guide" and source~="waypoint" and clean(onQuest) and onQuest==true
-                 and not repeatRefusal then
-@@ -1025,8 +1030,9 @@
-                     lastPublished={path=path,target=point,quest=quest,map=from.map,key=cache.key,turnIn=false}
-                     return path,point,"routed"
-                 end
--                if currentSide and knownTime then
--                    lastSignedRefusal={quest=quest,map=from.map,key=cache.key,side=side,x=from.x,y=from.y,at=now}
-+                if currentSide and knownTime and hasFloorSample then
-+                    lastSignedRefusal={quest=quest,map=from.map,key=cache.key,side=side,x=from.x,y=from.y,
-+                        px=px,py=py,pz=pz,world=world,at=now}
-                 end
-             end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -3921,6 +3921,12 @@
+ -- Verified item objectives, not the later outdoor hand-ins described by
+ -- the catalog summaries. These lines describe the goal, not live progress
+ -- or an exact dungeon floor, and are never shown over a live objective row.
++-- Thirteen same-title 71139 phases; match only the native quest ID.
++-- Use the existing authored summaries as text, never as route points.
++local stalvanColdPhases={
++    [66]=true,[67]=true,[68]=true,[69]=true,[70]=true,[72]=true,[74]=true,
++    [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
++}
+ local exactColdGoals={
+     -- The final Stranglethorn hunts use exact quest/item/NPC bindings,
+     -- not the other stages with the same Tiger/Panther/Raptor Mastery title.
+@@ -4782,6 +4788,12 @@
+             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
+             if validName(authored) then coldGoal=authored end
          end
++        -- Stalvan's same-title phases cross several towns. Only the
++        -- exact held Alliance phase can borrow its native text while cold.
++        if not coldGoal and stalvanColdPhases[q.id] and safe(UnitFactionGroup,"player")=="Alliance" then
++            local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
++            if validName(authored) then coldGoal=authored end
++        end
+         -- These verified dungeon interactions can briefly provide an empty
+         -- list or an unfinished row without usable text while objectives load.
+         -- Use the same authored, English-only fallback in both cases.
