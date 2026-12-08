@@ -1,1 +1,1 @@
-- Riverglades Journey steps for A Small Favor and Drive Them Back now tell you when and how to use the correct quest item, and preserve live progress.
+- Map-pin route searches now restart promptly if a floor change makes an in-progress search stale. Small height changes and ordinary uphill movement do not restart the search.
