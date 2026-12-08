@@ -2691,7 +2691,11 @@ local function stopGiver(clear)
 end
 function AT.IsLevelGuideNativeWaypoint(point)
     local g=trackedGiver
-    return point and g and g.native and sameWaypoint(g) or false
+    -- Ownership must match the caller's exact sample, not just a second
+    -- native read that may belong to a different pin during replacement.
+    local map,x,y=field(point,"map"),field(point,"x"),field(point,"y")
+    return g and g.native and positive(map) and map==g.map and validPoint(x,y)
+        and abs(x-g.x)<.0001 and abs(y-g.y)<.0001 and sameWaypoint(g) or false
 end
 function AT.UntrackLevelGuideWaypoint()
     if trackedGiver then stopGiver(false) end
