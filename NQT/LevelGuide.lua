@@ -4738,6 +4738,23 @@ local function referenceHandoffCaption(q,origin,destination)
     return "Turn in to "..recipient..(validName(area) and (" in "..area) or "").."."
 end
 
+-- Only exact scripted counter matches can produce these phase-specific
+-- English instructions. Mixed quests keep their native item progress.
+local scriptedJourneyActions={
+    [92328]={
+        ["Battery cables connected"]="Connect both battery terminals on Kaylaena's Glaive Thrower.",
+        ["Left and right gears adjusted"]="Adjust the left and right gears on Kaylaena's Glaive Thrower.",
+    },
+    [96018]={
+        ["Western pylon repaired"]="Once you've collected enough mana with the Mana Sieve, power the western pylon.",
+        ["Eastern pylon repaired"]="Once you've collected enough mana with the Mana Sieve, power the eastern pylon.",
+    },
+    [98252]={
+        faction="Horde",
+        ["Eye of Kilrogg guided to the road"]="Guide Va'xug's Eye of Kilrogg back to the main Ashenvale road.",
+    },
+}
+
 -- A level-up can make an already-held quest grey, not unheld. Keep progress
 -- visible without recommending it for XP or including it in ranking totals.
 function AT.GetLevelGuideActionText(q)
@@ -4790,7 +4807,11 @@ function AT.GetLevelGuideActionText(q)
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
         local owlPlacement=q.id==98067 and safe(UnitFactionGroup,"player")=="Alliance"
         local scriptedAction=q.id==95316 and "workstation" or q.id==95925 and "landmark"
-        if (owlPlacement or scriptedAction) and (list==nil or type(list)=="table" and next(list)==nil) then
+        local phaseActions=scriptedJourneyActions[q.id]
+        if phaseActions and phaseActions.faction and safe(UnitFactionGroup,"player")~=phaseActions.faction then
+            phaseActions=nil
+        end
+        if (owlPlacement or scriptedAction or phaseActions) and (list==nil or type(list)=="table" and next(list)==nil) then
             -- No location is selected until the exact live counter appears.
             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
             if validName(authored) then coldGoal=authored end
@@ -4835,7 +4856,7 @@ function AT.GetLevelGuideActionText(q)
                         return "Place a Sentinel Owl at the "..location.."."
                     end
                 end
-                if scriptedAction and unfinished and field(objective,"numRequired")==1
+                if (scriptedAction or phaseActions) and unfinished and field(objective,"numRequired")==1
                     and field(objective,"numFulfilled")==0
                     and (positive(field(objective,"objectiveID")) or positive(field(objective,"objectiveId"))) then
                     -- Author imperative text only when the native ID agrees
@@ -4845,7 +4866,8 @@ function AT.GetLevelGuideActionText(q)
                         if scriptedAction=="workstation" then
                             return "Use the pinecones to disrupt the "..name:gsub(" disrupted$","").."."
                         end
-                        return "Fill out the explorer's map at "..name.."."
+                        if scriptedAction=="landmark" then return "Fill out the explorer's map at "..name.."." end
+                        if phaseActions and phaseActions[name] then return phaseActions[name] end
                     end
                 end
                 -- A cold native row can contain whitespace instead of its
