@@ -1,52 +1,49 @@
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -2913,6 +2913,7 @@
-     if not map then return end
-     if status=="turn_in" and q.held then
-         local m,x,y,routeEligible,name=readyJourneyReference(q.id,map)
-+        if positive(m) and positive(q.journeyTurnInMap) and m~=q.journeyTurnInMap then return end
-         if q.journeyDialogActor then
-             local dialogMap,actor=nativeTurnInChart(q.id)
-             if dialogMap and (m~=dialogMap or not validName(name) or lower(name)~=lower(actor)) then return end
-@@ -2981,6 +2982,9 @@
-             return dialogMap,nil,"Turn in to "..dialogActor..(validName(area) and (" in "..area) or "")
-         end
-         m=m or namedReadyBrowseMap(q.id)
-+        if positive(m) and positive(q.journeyTurnInMap) and m~=q.journeyTurnInMap then
-+            return nil,nil,"Turn in location not verified"
-+        end
-     elseif mixedDungeonQuests[q.id] then
-         local chart,caption=mixedDungeonObjective(q)
-         return chart,nil,caption
-@@ -3038,6 +3042,8 @@
-         lookup=function(map) return snapshot.capturedReadyPOIs(map,q.id) end
-     end
-     local m,x,y,exact,recipient=readyJourneyReference(q.id,origin,lookup)
-+    -- The current guide step and the cached point must agree on the chart.
-+    if positive(m) and positive(q.journeyTurnInMap) and m~=q.journeyTurnInMap then return end
-     if positive(m) and outdoor(m)==m and validName(recipient) and exact and validPoint(x,y) then return m,recipient,x,y end
-     -- A verified shared chest area is enough for a passive chart preview.
-     -- It never supplies XP proximity, coordinates, or a walking target.
-@@ -3071,8 +3077,10 @@
- function AT.GetLevelGuideJourneyReadyPreviewMap(q,snapshot)
-     if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in" then return end
-     if validName(q.journeyDialogActor) and positive(q.journeyTurnInMap) then return q.journeyTurnInMap end
--    return readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
-+    local chart=readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
-         snapshot and snapshot.capturedPOIs or noRankedPOIs) or namedReadyBrowseMap(q.id)
-+    if positive(chart) and positive(q.journeyTurnInMap) and chart~=q.journeyTurnInMap then return end
-+    return chart
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -124,7 +124,7 @@
+         and math.abs(point.x-town.x)<.0001 and math.abs(point.y-town.y)<.0001 or false
  end
- function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot,placeKind)
-     if type(q)~="table" or not positive(q.id) or not q.confirmed then return end
+ 
+--- A pin placed while zoomed out can carry the continent chart instead of
++-- A pin placed while zoomed out can carry a world or continent chart instead of
+ -- the outdoor zone. Resolve the same physical point through the client's own
+ -- zone selection, never a guessed containing rectangle or another world.
+ local lastRoutingPin
+@@ -139,13 +139,14 @@
+     end
+     lastRoutingPin=nil
+     local types=Enum and Enum.UIMapType
++    local worldOverview=types and types.World or 1
+     local continent,zone=types and types.Continent or 2,types and types.Zone or 3
+     local function info(id)
+         local v=safe(maps and maps.GetMapInfo,id)
+         if clean(v) and type(v)=="table" then return v end
+     end
+     local raw=info(point.map)
+-    if not raw or not finite(raw.mapType) or raw.mapType~=continent
++    if not raw or not finite(raw.mapType) or (raw.mapType~=continent and raw.mapType~=worldOverview)
+         or type(CreateVector2D)~="function" then return point end
+     local function world(p)
+         local vec=safe(CreateVector2D,p.x,p.y)
+@@ -161,8 +162,8 @@
+     if not finite(id) or id<=0 or id%1~=0 or id==point.map or not clean(projected) or not projected then return point end
+     local leaf=info(id)
+     if not leaf or not finite(leaf.mapType) or leaf.mapType~=zone then return point end
+-    -- Require an official child of this continent and round-trip precision.
+-    -- Do not pick a sibling or substitute an instance chart at shared XY.
++    -- Require an official descendant of the original chart and a precise
++    -- round trip on the same world. Never pick a sibling or instance chart.
+     local parent=leaf.parentMapID
+     for _=1,5 do
+         if not finite(parent) or parent<=0 or parent==id then break end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1144
-+## Version: 1.5.1145
+-## Version: 1.5.1145
++## Version: 1.5.1146
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

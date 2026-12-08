@@ -1,3 +1,3 @@
-## Level Guide
+## Map pin routing
 
-- Suppresses stale turn-in NPC captions and conflicting map or tracking points when the current guide step records a different zone. Matching turn-ins and live NPC dialogue are preserved.
+- World-overview pins can now route through the outdoor zone returned by the client, not just pins on continent charts. The point must resolve to the same world and the same physical location; the original pin stays in place. This does not add terrain connections.
