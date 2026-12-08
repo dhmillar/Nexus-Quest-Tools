@@ -4834,6 +4834,12 @@ local scriptedJourneyActions={
 -- but the quest describes a non-kill action. This is display-only:
 -- no guessed entity, target macro, floor, or waypoint.
 local exactNonKillCounterActions={
+    [94907]={
+        [470203]={271293,1,"twilight thrall captured","Summon a Twilight Thrall at a conduit in the Twilight Shroud, then capture it with Amberhall's Soulstone.","Alliance",258652},
+    },
+    [95163]={
+        [470096]={266883,10,"young paletusk returned","Use the Swineherd's Staff on Young Paletusks across the river to send them back to Na'zok's farm near Bolder'ok. Returned: %d/%d.","Horde",258331},
+    },
     [93058]={
         [466020]={254825,5,"gelkis captive rescued","Free the Gelkis Captives in the Valley of Bones. Rescued: %d/%d."},
     },
@@ -4866,6 +4872,10 @@ local exactNonKillCounterActions={
     [98386]={
         [477504]={271912,6,"tarantula egg destroyed","Destroy the Tarantula Eggs at Alther's Mill. Eggs destroyed: %d/%d."},
     },
+}
+local captureQuestTools={
+    [94907]={268646,"Amberhall's Soulstone"},
+    [95163]={268521,"Swineherd's Staff"},
 }
 local function exactNonKillCounterAction(actions,objective,text)
     local locale=safe(GetLocale)
@@ -5148,6 +5158,12 @@ function AT.GetLevelGuideActionText(q)
                 local actions=exactNonKillCounterActions[q.id]
                 if actions and unfinished then
                     local action=exactNonKillCounterAction(actions,objective,text)
+                    local tool=captureQuestTools[q.id]
+                    if action and tool then
+                        local state=verifiedMixedItem(list,tool[1],1,tool[2])
+                        if state=="pending" then return "Make sure you have "..tool[2].." before continuing." end
+                        if state~="done" then action=nil end
+                    end
                     if action and q.id==96082 then
                         -- The quest has a native bandage-acquisition row.
                         -- If it is still open, prepare before treating.
