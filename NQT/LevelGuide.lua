@@ -1721,6 +1721,11 @@ function AT.BuildLevelGuide(playerLevel,size)
         if not p and h and area==0 and class==11 and druidZone and side==druidZone[2] then
             p,outdoors=zones[druidZone[1]],true
         end
+        -- Native Triage records have area 0. The exact faction-specific
+        -- doctor endpoints identify the zone for held training quests only.
+        if not p and h and area==0 and (q==6622 and side==2 or q==6624 and side==1) then
+            p,outdoors=zones[q==6622 and 1417 or 1445],true
+        end
         local garments=heldPriestGarments[q]
         if not p and h and area==0 and class==5 and garments and side==garments[2] then
             p,outdoors=zones[garments[1]],true
@@ -3970,6 +3975,8 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [6622]="Use the Triage Bandages to save 15 patients before 6 die. Treat Critically Injured first, then Badly Injured, then Injured.", -- native Horde Triage
+    [6624]="Use the Triage Bandages to save 15 patients before 6 die. Treat Critically Injured first, then Badly Injured, then Injured.", -- native Alliance Triage
     [79677]="Collect a Hybrid Haunch and the Smuggler's Spice Blend for Skonk in Arathi Highlands. Party members can read Skonk's list.", -- native ingredient IDs 213526/213527
     [79678]="Taste-test the recipe with Skonk in Arathi Highlands.", -- exact native follow-up, no objective coordinates
     [96931]="Touch the Crow Effigy on the bridge overlooking the Cradle of Tranquility to summon Jereman.", -- exact native Hyjal objective; text only
