@@ -4694,6 +4694,8 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [5097]={1422,"Commander Ashlam Valorfist at Chillwind Camp","Alliance"}, -- NPC #10838
+    [5098]={1420,"High Executor Derrington at the Bulwark","Horde"}, -- NPC #10837
     [96392]={1426,"Earthseer Farsen in Dun Morogh","Alliance"}, -- NPC #264936
     [96622]={2482,"Ortak Lomgok in Mount Hyjal","Horde"}, -- NPC #244512
     [7003]={1444,"Zorbin Fandazzle at the Forgotten Coast docks"}, -- NPC #14637; no new route points
@@ -4913,6 +4915,53 @@ local function exactNonKillCounterAction(actions,objective,text)
     return action[4]:format(count,action[2])
 end
 
+-- Native Forever 71139 quests 5097/5098 share the Beacon Torch but
+-- have separate objective IDs. The ordered list is by tower number,
+-- not the order the client returns. No walking point is inferred.
+function AT.GetWatchtowerJourneyAction(quest,list)
+    if quest~=5097 and quest~=5098 then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local alliance=quest==5097
+    if safe(UnitFactionGroup,"player")~=(alliance and "Alliance" or "Horde")
+        or type(list)~="table" or #list~=4 then return end
+    local first=alliance and 382627 or 382816
+    local names={"One","Two","Three","Four"}
+    local seen,marked,nextTower={},0,nil
+    for _,objective in ipairs(list) do
+        local a,b=field(objective,"objectiveID"),field(objective,"objectiveId")
+        local id=a or b
+        local kind=field(objective,"type")
+        if not positive(id) or a~=nil and b~=nil and a~=b
+            or kind~="monster" and kind~="event" and kind~="object" then return end
+        local i=id-first+1
+        local name=names[i]
+        local count,done=field(objective,"numFulfilled"),field(objective,"finished")
+        if not name or seen[i] or field(objective,"numRequired")~=1
+            or count~=0 and count~=1 or done~=(count==1) then return end
+        local verifiedActor=false
+        for _,key in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
+            local actor=field(objective,key)
+            if actor~=nil then
+                if actor~=10901+i then return end
+                verifiedActor=true
+            end
+        end
+        local caption=field(objective,"text")
+        if validName(caption) and caption:find("%S") then
+            local label=caption:lower():gsub("%s*:?%s*%d+%s*/%s*%d+%s*$",""):gsub("^%s+",""):gsub("[%s.!]+$","")
+            if label~="tower "..name:lower().." marked" then return end
+        elseif not verifiedActor then return end
+        seen[i]=true
+        if done then marked=marked+1
+        elseif not nextTower or i<nextTower then nextTower=i end
+    end
+    if nextTower then
+        return ("Use the Beacon Torch from the doorway of Tower %s in Andorhal. Towers marked: %d/4.")
+            :format(names[nextTower],marked)
+    end
+end
+
 local function incenseJourneyAction(list)
     local locale=safe(GetLocale)
     if (locale~="enUS" and locale~="enGB") or safe(UnitFactionGroup,"player")~="Horde"
@@ -5092,6 +5141,10 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==5097 or q.id==5098 then
+            local step=AT.GetWatchtowerJourneyAction(q.id,list)
+            if step then return step end
+        end
         if q.id==97485 then
             local step=incenseJourneyAction(list)
             if step then return step end
