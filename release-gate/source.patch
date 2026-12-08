@@ -4,74 +4,58 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1195
-+## Version: 1.5.1196
+-## Version: 1.5.1196
++## Version: 1.5.1197
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4741,6 +4741,21 @@
- -- Only exact scripted counter matches can produce these phase-specific
- -- English instructions. Mixed quests keep their native item progress.
- local scriptedJourneyActions={
-+    [92840]={
-+        repeatedID=465667,amount=6,
-+        ["Gather Data on Elemental Currents"]="Use the Index Esoteria on Windstone Formations at the Overlook Standing Stones. Readings: %d/%d.",
-+    },
-+    [92015]={
-+        faction="Alliance",repeatedID=463938,amount=6,
-+        ["Skunks repelled"]="Gently drive the skunks away from Johun's equipment. Do not attack them. Repelled: %d/%d.",
-+    },
-+    [89053]={
-+        faction="Alliance",
-+        ["See what Saria has to show you"]="Stay with Saria and watch what she shows you.",
-+    },
-+    [92643]={
-+        ["Find the secluded house in Shen'dar Highlands"]="Find the secluded house just northwest of Valanaar, inside the Shen'dar Highlands.",
-+    },
-     [93404]={
-         ["Woodwyrd extinguished"]="Use the Vial of Earth Song Water to extinguish Woodwyrd at the Forlorn Gardens.",
-     },
-@@ -4840,8 +4855,7 @@
-         if phaseActions and phaseActions.faction and safe(UnitFactionGroup,"player")~=phaseActions.faction then
-             phaseActions=nil
+@@ -4848,6 +4848,11 @@
+             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
          end
--        local windReadings=q.id==92840
--        if (owlPlacement or scriptedAction or phaseActions or windReadings) and (list==nil or type(list)=="table" and next(list)==nil) then
-+        if (owlPlacement or scriptedAction or phaseActions) and (list==nil or type(list)=="table" and next(list)==nil) then
-             -- No location is selected until the exact live counter appears.
-             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
-             if validName(authored) then coldGoal=authored end
-@@ -4886,14 +4900,16 @@
-                         return "Place a Sentinel Owl at the "..location.."."
-                     end
-                 end
--                if windReadings and unfinished and field(objective,"numRequired")==6
--                    and (field(objective,"objectiveID")==465667 or field(objective,"objectiveId")==465667) then
--                    -- The native credit is a reading, not a creature to kill.
-+                if phaseActions and phaseActions.repeatedID and unfinished
-+                    and field(objective,"numRequired")==phaseActions.amount
-+                    and (field(objective,"objectiveID")==phaseActions.repeatedID
-+                        or field(objective,"objectiveId")==phaseActions.repeatedID) then
-+                    -- Known repeated interactions keep the exact native count.
-                     local count=field(objective,"numFulfilled")
-                     local scripted,name=safe(AT.IsScriptedQuestObjective,q.id,objective,text)
--                    if scripted==true and name=="Gather Data on Elemental Currents"
--                        and number(count) and count>=0 and count<6 and count==floor(count) then
--                        return ("Use the Index Esoteria on Windstone Formations at the Overlook Standing Stones. Readings: %d/6."):format(count)
-+                    local format=scripted==true and phaseActions[name]
-+                    if validName(format) and number(count) and count>=0 and count<phaseActions.amount and count==floor(count) then
-+                        return format:format(count,phaseActions.amount)
-                     end
-                 end
-                 if (scriptedAction or phaseActions) and unfinished and field(objective,"numRequired")==1
-@@ -4907,7 +4923,7 @@
-                             return "Use the pinecones to disrupt the "..name:gsub(" disrupted$","").."."
-                         end
-                         if scriptedAction=="landmark" then return "Fill out the explorer's map at "..name.."." end
--                        if phaseActions and phaseActions[name] then return phaseActions[name] end
-+                        if phaseActions and not phaseActions.repeatedID and phaseActions[name] then return phaseActions[name] end
-                     end
-                 end
-                 -- A cold native row can contain whitespace instead of its
+         local list=safe(Q and Q.GetQuestObjectives,q.id)
++        if q.id==92693 then
++            local phase=safe(AT.GetStandingOurGroundGuidePhase,list)
++            if phase=="talk" then return "Speak with Aamelia Windfield when you're ready to confront the bandit leader." end
++            if phase=="follow" then return "Follow Aamelia Windfield to confront the bandit leader." end
++        end
+         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+         local owlPlacement=q.id==98067 and safe(UnitFactionGroup,"player")=="Alliance"
+         local scriptedAction=q.id==95316 and "workstation" or q.id==95925 and "landmark"
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -1001,6 +1001,33 @@
+     end
+     return true
+ end
++-- Do not infer the escort phase from row order or the final credit actor.
++function AT.GetStandingOurGroundGuidePhase(objectives)
++    if not english() or not public(objectives,"table") then return end
++    local readiness,follow
++    for _,o in ipairs(objectives) do
++        if not public(o,"table") then return end
++        local exactID=public(o.objectiveID,"number") and o.objectiveID
++            or public(o.objectiveId,"number") and o.objectiveId
++        if exactID==474454 then
++            if readiness then return end
++            readiness=o
++        elseif exactID==465421 then
++            if follow then return end
++            follow=o
++        end
++    end
++    if not readiness or not follow
++        or not isStandingOurGroundPhase(follow,follow.text,465421,252863,aameliaFollowCaption,false)
++        or not public(follow.numRequired,"number") or follow.numRequired~=1
++        or not public(follow.numFulfilled,"number") or follow.numFulfilled~=0
++        or not public(readiness.numRequired,"number") or readiness.numRequired~=1
++        or not public(readiness.numFulfilled,"number") then return end
++    local done=readiness.numFulfilled==1
++    if readiness.numFulfilled~=0 and not done then return end
++    if not isStandingOurGroundPhase(readiness,readiness.text,474454,252800,"speak with aamelia windfield",done) then return end
++    return done and "follow" or "talk"
++end
+ -- Exact native 71139 criterion-to-trainer bindings. The criterion object
+ -- is not a creature and none of these portraits is a combat target.
+ local criteriaTrainers={

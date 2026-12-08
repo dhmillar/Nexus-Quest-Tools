@@ -1,2 +1,2 @@
-- The Level Guide now tells you to repel rather than attack the skunks at Johun's equipment and shows your progress out of six.
-- It also explains the Saria observation step and where to find the Turncoat's secluded house, keeping the subsequent talk objective separate.
+- Standing Our Ground now tells you to speak to Aamelia before following her to confront the bandit leader, regardless of which objective the log lists first.
+- The escort instruction appears only after the dialogue is confirmed. It does not set a map pin or turn the escort credit into a kill target.
