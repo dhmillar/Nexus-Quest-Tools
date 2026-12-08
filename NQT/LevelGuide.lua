@@ -1158,6 +1158,9 @@ local function coherentIncompleteObjective(q,requireExactSingleItem)
     end
 end
 function AT.BuildLevelGuide(playerLevel,size)
+    local function knownLevel(v)
+        if positive(v) and v==floor(v) then return v end
+    end
     local reported=safe(UnitLevel,"player")
     local level=positive(playerLevel) and min(60,floor(playerLevel)) or positive(reported) and min(60,floor(reported)) or 1
     size=positive(size) and max(1,min(3,floor(size))) or 1
@@ -1660,11 +1663,13 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- native held answer also beats a stale map offer.
         if accepted[q] or not h and liveStart and safe(Q and Q.IsOnQuest,q)==true then blockedStarts[q]=true end
         local gossipOffer=not (h or blockedStarts[q]) and gossipOffers[q]
-        local qLevel=h and h.level or gossipOffer and gossipOffer.level or d and d[2]
-        if not positive(h and h.level) and not positive(gossipOffer and gossipOffer.level) and (h or liveStart) then
-            local currentQuestLevel=safe(Q and Q.GetQuestDifficultyLevel,q)
-            if positive(currentQuestLevel) then qLevel=currentQuestLevel end
+        -- Zero or otherwise invalid live levels can appear while quest
+        -- data is loading. Keep the best valid difficulty for gray/XP checks.
+        local qLevel=knownLevel(h and h.level) or knownLevel(gossipOffer and gossipOffer.level)
+        if not qLevel and (h or liveStart) then
+            qLevel=knownLevel(safe(Q and Q.GetQuestDifficultyLevel,q))
         end
+        qLevel=qLevel or knownLevel(d and d[2])
         local minLevel=d and d[1] or 0
         if q==97290 and side==2 then minLevel=15 end
         local area=d and d[3]
