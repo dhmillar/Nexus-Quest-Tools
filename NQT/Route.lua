@@ -198,10 +198,15 @@ local function data(quest)
     -- membership does not prove arrival on an interior or floor chart.
     if call(IsIndoors)==true then return nil,"interior" end
     local info = call(maps.GetMapInfo,playerMap)
-    if ordinary(info) and type(info)=="table" and finite(info.mapType) then
+    local mapType=ordinary(info) and type(info)=="table" and info.mapType
+    -- During a zone change native coordinates can appear before the map
+    -- type. Do not solve on an unclassified chart. The caller may hold an
+    -- already-verified projection briefly, but only for the same chart.
+    if type(maps.GetMapInfo)=="function" and not finite(mapType) then return nil,"position" end
+    if finite(mapType) then
         local kinds=Enum and Enum.UIMapType
-        if info.mapType==(kinds and kinds.Dungeon or 4) then return nil,"interior" end
-        if info.mapType==(kinds and kinds.Micro or 5) then
+        if mapType==(kinds and kinds.Dungeon or 4) then return nil,"interior" end
+        if mapType==(kinds and kinds.Micro or 5) then
             playerMap=call(AT.GetOutdoorMicroRouteParent,playerMap)
             if not finite(playerMap) then return nil,"interior" end
         end
