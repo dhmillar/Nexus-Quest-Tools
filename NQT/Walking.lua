@@ -118,16 +118,34 @@ end
 
 -- OpenMap can draw its own manual waypoint even when Blizzard never
 -- receives one. Read only that exact active destination, not its POI pins.
+local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
+local function forgetOpenMapOwner()
+    openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=nil,nil,nil,nil
+end
 local function openMapWaypoint()
     local api,addon=OpenMapAPI,OpenMap
     if not clean(api) or type(api)~="table" or not clean(api.major) or api.major~=1
-        or not finite(api.version) or api.version<5 or not clean(addon) or type(addon)~="table" then return end
+        or not finite(api.version) or api.version<5 or not clean(addon) or type(addon)~="table" then
+        forgetOpenMapOwner();return
+    end
     local mod=safe(addon.GetModule,addon,"worldmap",true)
-    if not clean(mod) or type(mod)~="table" then return end
-    if type(mod.WaypointPoint)~="function" then return end
-    local ok,id,x,y,own=pcall(mod.WaypointPoint)
+    if not clean(mod) or type(mod)~="table" or type(mod.WaypointPoint)~="function" then
+        forgetOpenMapOwner();return
+    end
+    local reader=mod.WaypointPoint
+    local ok,id,x,y,own=pcall(reader)
+    local now=safe(GetTime)
+    if not ok or not clean(own) then
+        -- A brief getter failure is not an explicit clear. Retain priority
+        -- only, never old coordinates, a route, or permission to clear it.
+        if rawequal(mod,openMapOwner) and rawequal(reader,openMapReader)
+            and rawequal(AT.char,openMapCharacter) and finite(now) and openMapSeenAt
+            and now>=openMapSeenAt and now-openMapSeenAt<=1.25 then return nil,mod,true end
+        forgetOpenMapOwner();return
+    end
+    if own~=true then forgetOpenMapOwner();return end
+    openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=mod,reader,AT.char,finite(now) and now or nil
     local p={map=id,x=x,y=y}
-    if not (ok and clean(own) and own==true) then return end
     if goodPlace(p) and (x~=0 or y~=0) then return p,mod,true end
     -- Like a native pin, positively known ownership survives a position gap.
     return nil,mod,true
