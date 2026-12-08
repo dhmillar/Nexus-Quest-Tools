@@ -5233,6 +5233,10 @@ do
         [98310]={280394,1308528,477338,280395,{"Ados at the Dragonmaw Gates", "Modr outside Dun Modr",
             "Golm beneath Grim Batol, east of Dun Algaz", "Neru behind Direforge Hill"}},
     }
+    local objectiveCaptions={
+        [279993]="Titanic Keystone", [280395]="Heart of Ados", [280396]="Heart of Modr",
+        [280397]="Heart of Golm", [280398]="Heart of Neru",
+    }
     function AT.GetGoazJourneyAction(q,list)
         local spec=goaz[q.id]
         local locale=safe(GetLocale)
@@ -5242,13 +5246,25 @@ do
         for _,o in ipairs(list) do
             local a,b=field(o,"objectiveID"),field(o,"objectiveId")
             local x,y=field(o,"itemID"),field(o,"itemId")
-            local oid,item=a or b,x or y
-            local i=number(oid) and oid-spec[3]+1 or number(item) and item-spec[4]+1
+            local object,other=field(o,"objectID"),field(o,"objectId")
+            local oid,item=a or b,x or y or object or other
             local n,done=field(o,"numFulfilled"),field(o,"finished")
-            if not i or not spec[5][i] or seen[i] or (a~=nil and b~=nil and a~=b)
-                or (x~=nil and y~=nil and x~=y) or (oid~=nil and oid~=spec[3]+i-1)
-                or (item~=nil and item~=spec[4]+i-1) or field(o,"type")~="item"
-                or field(o,"numRequired")~=1 or type(done)~="boolean" or n~=(done and 1 or 0) then return end
+            if field(o,"type")~="item" or field(o,"numRequired")~=1
+                or type(done)~="boolean" or n~=(done and 1 or 0) then return end
+            local i=number(oid) and oid-spec[3]+1 or number(item) and item-spec[4]+1
+            local caption=field(o,"text")
+            local captionID
+            for j=1,#spec[5] do
+                local label=objectiveCaptions[spec[4]+j-1]
+                if caption==label or caption==label..": "..n.."/1" then captionID=j;break end
+                if validName(caption) and caption:sub(1,#label+1)==label..":" then return end
+            end
+            if oid==nil and item==nil then i=captionID end
+            if not i or not spec[5][i] or seen[i] or (captionID and captionID~=i) then return end
+            local expectedOID,expectedItem=spec[3]+i-1,spec[4]+i-1
+            if (a~=nil and a~=expectedOID) or (b~=nil and b~=expectedOID)
+                or (x~=nil and x~=expectedItem) or (y~=nil and y~=expectedItem)
+                or (object~=nil and object~=expectedItem) or (other~=nil and other~=expectedItem) then return end
             seen[i]=true
             if not done then remaining[i]=spec[5][i] end
         end
