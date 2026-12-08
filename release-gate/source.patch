@@ -4,24 +4,59 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1227
-+## Version: 1.5.1228
+-## Version: 1.5.1228
++## Version: 1.5.1229
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2761,9 +2761,10 @@
-             -- area. Preview its verified objective; do not create a route or
-             -- a plan from the player's old zone or from catalog guesses.
-             -- The reconciled next action, not cached local membership, decides
--            -- whether the preview is blocked. Only held objectives may
--            -- outrank a blocked local candidate.
--            frame.nextAreaCandidate=nextArea(map,nil,hasLocal or env.logFull~=false)
-+            -- whether the preview is blocked. Dynamic Journey can show
-+            -- a verified remote pickup if the log has room, even when
-+            -- a cached local quest failed reconciliation.
-+            frame.nextAreaCandidate=nextArea(map,nil,env.logFull~=false or not dynamic and hasLocal)
-         end
-         frame.nextAreaContext=frame.nextAreaCandidate and {owner=key,record=current and current.record,origin=map} or nil
-         frame.previewNextArea:SetShown(frame.nextAreaCandidate~=nil)
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -164,7 +164,9 @@
+ -- receives one. Read only that exact active destination, not its POI pins.
+ local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
+ local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
++local lastRoutingPin
+ local function forgetOpenMapOwner()
++    if lastRoutingPin and lastRoutingPin.source=="openmap" then lastRoutingPin=nil end
+     openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=nil,nil,nil,nil
+     openMapAPISeen,openMapAddonSeen,openMapResolverSeen=nil,nil,nil
+ end
+@@ -225,13 +227,15 @@
+ -- A pin placed while zoomed out can carry a world or continent chart instead of
+ -- the outdoor zone. Resolve the same physical point through the client's own
+ -- zone selection, never a guessed containing rectangle or another world.
+-local lastRoutingPin
+ local function routingPin(point,source,arrival)
+     if not point then lastRoutingPin=nil;return end
+     local maps=C_Map
+     local now=safe(GetTime)
+     local cached=lastRoutingPin
+-    local same=cached and rawequal(cached.maps,maps) and rawequal(cached.character,AT.char)
++    local sameOpenMap=source~="openmap" or cached and rawequal(cached.openOwner,openMapOwner)
++        and rawequal(cached.openReader,openMapReader) and rawequal(cached.openAPI,openMapAPISeen)
++        and rawequal(cached.openAddon,openMapAddonSeen) and rawequal(cached.openResolver,openMapResolverSeen)
++    local same=sameOpenMap and cached and rawequal(cached.maps,maps) and rawequal(cached.character,AT.char)
+         and cached.source==source and rawequal(cached.inverse,maps and maps.GetMapPosFromWorldPos)
+         and rawequal(cached.hit,maps and maps.GetMapInfoAtPosition)
+         and rawequal(cached.forward,maps and maps.GetWorldPosFromMapPos)
+@@ -314,7 +318,7 @@
+         -- With two explicitly empty lookups, keep the already witnessed
+         -- destination briefly, only if its chart ancestry and exact
+         -- physical point still round-trip. Never extend the proof clock.
+-        if source=="native" and same and inverseOK and missingDefault and blank and now-cached.at<=1.25 then
++        if (source=="native" or source=="openmap") and same and inverseOK and missingDefault and blank and now-cached.at<=1.25 then
+             local leaf=info(cached.child.map)
+             local under,ancestry=below(cached.child.map,point.map)
+             local cw,cx,cy=world(cached.child)
+@@ -355,7 +359,10 @@
+         lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
+             child=child,positionZone=pickedAtPosition,source=source,character=AT.char,ancestry=ancestry,
+             inverse=maps.GetMapPosFromWorldPos,hit=maps.GetMapInfoAtPosition,forward=maps.GetWorldPosFromMapPos,
+-            info=maps.GetMapInfo,get=maps.GetUserWaypoint}
++            info=maps.GetMapInfo,get=maps.GetUserWaypoint,
++            openOwner=source=="openmap" and openMapOwner or nil,openReader=source=="openmap" and openMapReader or nil,
++            openAPI=source=="openmap" and openMapAPISeen or nil,openAddon=source=="openmap" and openMapAddonSeen or nil,
++            openResolver=source=="openmap" and openMapResolverSeen or nil}
+         return {map=child.map,x=child.x,y=child.y}
+     end
+     return child

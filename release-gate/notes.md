@@ -1,1 +1,1 @@
-- Dynamic Journey now suggests verified remote pickups when a stale local quest is no longer available and the quest log has space.
+- OpenMap-owned continent pins keep their verified route during a brief empty map refresh without carrying it to another pin.
