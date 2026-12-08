@@ -5413,6 +5413,26 @@ local function exactDialogueAction(id,list)
     end
 end
 
+-- Forever hotfix #24315281 confirms healer assist for this exact
+-- non-scripted kill objective. Read live quest credit; never emulate it.
+function AT.GetYashiroHealerCreditAction(list)
+    local locale=safe(GetLocale)
+    if (locale~="enUS" and locale~="enGB") or type(list)~="table" or #list~=1 then return end
+    local row=list[1]
+    local kind=field(row,"type")
+    if (kind~="monster" and kind~="kill") or field(row,"numRequired")~=1
+        or field(row,"numFulfilled")~=0 or field(row,"finished")~=false then return end
+    local a,b=field(row,"objectiveID"),field(row,"objectiveId")
+    if (a~=nil and a~=474651) or (b~=nil and b~=474651) then return end
+    for _,key in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
+        local actor=field(row,key)
+        if actor~=nil and actor~=267439 then return end
+    end
+    local caption=field(row,"text")
+    if caption~="Doomguard Xarkul slain" and caption~="Doomguard Xarkul slain: 0/1" then return end
+    return "Help Yashiro defeat Doomguard Xarkul in Dae'gun: 0/1. Healers who assist Yashiro during the fight can earn kill credit."
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -5479,6 +5499,10 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==96983 then
+            local step=AT.GetYashiroHealerCreditAction(list)
+            if step then return step end
+        end
         if q.id==93739 or q.id==93963 then
             local step=AT.GetCapitalTourJourneyAction(q.id,list)
             if step then return step end
