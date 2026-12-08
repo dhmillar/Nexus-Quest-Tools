@@ -1,1 +1,1 @@
-- The Level Guide now shows five Priest Garments quests already in your log. It names who needs Lesser Heal (Rank 2) and Power Word: Fortitude, then who to return to once the objective is complete.
+- Map-pin navigation retries a failed path after you move to a different floor, even if your map position barely changes. It keeps the pin and does not draw an unverified line or bypass client cooldowns.
