@@ -23,8 +23,8 @@ end
 
 local function safe(fn,...)
     if type(fn)~="function" then return end
-    local ok,a,b,c=pcall(fn,...)
-    if ok then return a,b,c end
+    local ok,a,b,c,d=pcall(fn,...)
+    if ok then return a,b,c,d end
 end
 
 local function travelSuspension()
@@ -1013,9 +1013,14 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             local side=safe(UnitFactionGroup,"player")
             local currentSide=clean(side) and (side=="Alliance" or side=="Horde")
             local knownTime=finite(now) and now>0
-            local repeatRefusal=currentSide and knownTime and attempted and now>=attempted.at and now-attempted.at<2
+            local px,py,pz,world=safe(UnitPosition,"player")
+            local hasFloorSample=finite(px) and finite(py) and finite(pz) and finite(world)
+            -- A refusal on one floor is not evidence about the same map XY on another.
+            local repeatRefusal=currentSide and knownTime and hasFloorSample and attempted
+                and now>=attempted.at and now-attempted.at<2
                 and attempted.quest==quest and attempted.map==from.map and attempted.key==cache.key
                 and attempted.side==side and attempted.x==from.x and attempted.y==from.y
+                and attempted.px==px and attempted.py==py and attempted.pz==pz and attempted.world==world
             local onQuest=safe(C_QuestLog and C_QuestLog.IsOnQuest,quest)
             if quest>0 and source~="guide" and source~="waypoint" and clean(onQuest) and onQuest==true
                 and not repeatRefusal then
@@ -1025,8 +1030,9 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                     lastPublished={path=path,target=point,quest=quest,map=from.map,key=cache.key,turnIn=false}
                     return path,point,"routed"
                 end
-                if currentSide and knownTime then
-                    lastSignedRefusal={quest=quest,map=from.map,key=cache.key,side=side,x=from.x,y=from.y,at=now}
+                if currentSide and knownTime and hasFloorSample then
+                    lastSignedRefusal={quest=quest,map=from.map,key=cache.key,side=side,x=from.x,y=from.y,
+                        px=px,py=py,pz=pz,world=world,at=now}
                 end
             end
         end
