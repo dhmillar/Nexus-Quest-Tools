@@ -1,1 +1,1 @@
-- Journey explains how healers can earn Doomguard Xarkul kill credit by assisting Yashiro, with live progress and a separate turn-in.
+- Journey shows how to summon Jereman at the Crow Effigy in Mount Hyjal when quest objectives have not loaded, and names Jereman after the quest is ready to turn in.

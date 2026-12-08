@@ -4,48 +4,26 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1253
-+## Version: 1.5.1254
+-## Version: 1.5.1254
++## Version: 1.5.1255
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -5413,6 +5413,26 @@
-     end
- end
+@@ -3970,6 +3970,7 @@
+     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
+ }
+ local exactColdGoals={
++    [96931]="Touch the Crow Effigy on the bridge overlooking the Cradle of Tranquility to summon Jereman.", -- exact native Hyjal objective; text only
+     -- The final Stranglethorn hunts use exact quest/item/NPC bindings,
+     -- not the other stages with the same Tiger/Panther/Raptor Mastery title.
+     [188]="Defeat Sin'Dall in Stranglethorn Vale. Loot the Paw of Sin'Dall and return to Ajeck Rouack at Nesingwary's Expedition.",
+@@ -4703,6 +4704,7 @@
  
-+-- Forever hotfix #24315281 confirms healer assist for this exact
-+-- non-scripted kill objective. Read live quest credit; never emulate it.
-+function AT.GetYashiroHealerCreditAction(list)
-+    local locale=safe(GetLocale)
-+    if (locale~="enUS" and locale~="enGB") or type(list)~="table" or #list~=1 then return end
-+    local row=list[1]
-+    local kind=field(row,"type")
-+    if (kind~="monster" and kind~="kill") or field(row,"numRequired")~=1
-+        or field(row,"numFulfilled")~=0 or field(row,"finished")~=false then return end
-+    local a,b=field(row,"objectiveID"),field(row,"objectiveId")
-+    if (a~=nil and a~=474651) or (b~=nil and b~=474651) then return end
-+    for _,key in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
-+        local actor=field(row,key)
-+        if actor~=nil and actor~=267439 then return end
-+    end
-+    local caption=field(row,"text")
-+    if caption~="Doomguard Xarkul slain" and caption~="Doomguard Xarkul slain: 0/1" then return end
-+    return "Help Yashiro defeat Doomguard Xarkul in Dae'gun: 0/1. Healers who assist Yashiro during the fight can earn kill credit."
-+end
-+
- function AT.GetLevelGuideActionText(q)
-     if type(q)~="table" or not positive(q.id) then return end
-     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
-@@ -5479,6 +5499,10 @@
-             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
-         end
-         local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        if q.id==96983 then
-+            local step=AT.GetYashiroHealerCreditAction(list)
-+            if step then return step end
-+        end
-         if q.id==93739 or q.id==93963 then
-             local step=AT.GetCapitalTourJourneyAction(q.id,list)
-             if step then return step end
+ -- Authored native recipient labels only; these cannot create Map or Track targets.
+ local exactColdHandoffs={
++    [96931]={2482,"Jereman in Mount Hyjal"}, -- native neutral recipient #267158; display only
+     [98216]={1437,"Prospector Whelgar in the Wetlands","Alliance"}, -- NPC #1077
+     [98310]={1437,"Prospector Whelgar in the Wetlands","Alliance"}, -- NPC #1077
+     [2078]={1439,"Gelkak Gyromast in Darkshore","Alliance"}, -- NPC #6667
