@@ -5046,11 +5046,22 @@ function AT.GetWatchtowerJourneyAction(quest,list)
         local a,b=field(objective,"objectiveID"),field(objective,"objectiveId")
         local id=a or b
         local kind=field(objective,"type")
-        if not positive(id) or a~=nil and b~=nil and a~=b
+        if a~=nil and b~=nil and a~=b
             or kind~="monster" and kind~="event" and kind~="object" then return end
-        local i=id-first+1
-        local name=names[i]
         local count,done=field(objective,"numFulfilled"),field(objective,"finished")
+        local i
+        if id==nil and (count==0 or count==1) then
+            local caption=field(objective,"text")
+            if validName(caption) then
+                local label,n,total=caption:lower():match("^(.+):%s*(%d+)%s*/%s*(%d+)%s*$")
+                if tonumber(n)==count and tonumber(total)==1 then
+                    for j,name in ipairs(names) do
+                        if label=="tower "..name:lower().." marked" then i=j;break end
+                    end
+                end
+            end
+        elseif positive(id) then i=id-first+1 end
+        local name=i and names[i]
         if not name or seen[i] or field(objective,"numRequired")~=1
             or count~=0 and count~=1 or done~=(count==1) then return end
         local verifiedActor=false
