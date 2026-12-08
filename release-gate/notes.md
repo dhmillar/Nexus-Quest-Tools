@@ -1,2 +1,2 @@
-- A brief error reading the game's own map pin no longer switches navigation to a quest or service. NQT resumes the original route once the pin is readable.
-- An unreadable pin cannot be cleared from stale state. A confirmed removal releases priority immediately.
+- The Level Guide now tells you where to use the Index Esoteria for Catching Wind and shows progress toward all six readings.
+- The Index Esoteria item objective stays separate; the readings do not appear as a kill target and do not set a waypoint.
