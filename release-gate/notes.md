@@ -1,1 +1,1 @@
-- Journey now names Thera Duskwhisper in Winterspring when Secret of the Barrow Deeps is ready to turn in, without guessing an entrance or waypoint.
+- Defenders of Darrowshire now shows which ghouls to hunt and tracks spirits freed even when WoW supplies only the objective name and count.

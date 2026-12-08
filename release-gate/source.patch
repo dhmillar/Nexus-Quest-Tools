@@ -4,18 +4,19 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1249
-+## Version: 1.5.1250
+-## Version: 1.5.1250
++## Version: 1.5.1251
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4733,6 +4733,7 @@
-     [6501]={1452,"Haleh in Winterspring"}, -- verified #10929; caption only
-     [6502]={1452,"Haleh in Winterspring","Alliance"}, -- NPC #10929, Onyxia reward
-     [6602]={1443,"Rexxar in Desolace","Horde"}, -- NPC #10182, Onyxia reward
-+    [96265]={1452,"Thera Duskwhisper in Winterspring"}, -- native item #277154 handoff; no entrance claim
-     [96131]={2482,"Ketharas in Mount Hyjal"}, -- display only; no new path or floor claim
-     [2039]={1432,"Bingles Blastenheimer in Loch Modan"}, -- native quest text; display only
-     -- Display only: exact Forever assay recipient, no waypoint or eligibility change.
+@@ -5621,7 +5621,7 @@
+                         and verifiedMixedItem(list,tool[1],1,tool[2])=="pending" then return tool[4] end
+                 end
+                 if actions and unfinished then
+-                    local action=exactNonKillCounterAction(actions,objective,text)
++                    local action=exactNonKillCounterAction(actions,objective,text,q.id==5211 and #list==1)
+                     if action and tool then
+                         local state=verifiedMixedItem(list,tool[1],1,tool[2])
+                         if state=="pending" then return tool[4] or ("Make sure you have "..(tool[3] or "")..tool[2].." before continuing.") end
