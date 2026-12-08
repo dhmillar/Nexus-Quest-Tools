@@ -4823,7 +4823,8 @@ function AT.GetLevelGuideActionText(q)
         if phaseActions and phaseActions.faction and safe(UnitFactionGroup,"player")~=phaseActions.faction then
             phaseActions=nil
         end
-        if (owlPlacement or scriptedAction or phaseActions) and (list==nil or type(list)=="table" and next(list)==nil) then
+        local windReadings=q.id==92840
+        if (owlPlacement or scriptedAction or phaseActions or windReadings) and (list==nil or type(list)=="table" and next(list)==nil) then
             -- No location is selected until the exact live counter appears.
             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
             if validName(authored) then coldGoal=authored end
@@ -4866,6 +4867,16 @@ function AT.GetLevelGuideActionText(q)
                     local scripted,location=safe(AT.IsScriptedQuestObjective,q.id,objective,text)
                     if scripted==true and validName(location) then
                         return "Place a Sentinel Owl at the "..location.."."
+                    end
+                end
+                if windReadings and unfinished and field(objective,"numRequired")==6
+                    and (field(objective,"objectiveID")==465667 or field(objective,"objectiveId")==465667) then
+                    -- The native credit is a reading, not a creature to kill.
+                    local count=field(objective,"numFulfilled")
+                    local scripted,name=safe(AT.IsScriptedQuestObjective,q.id,objective,text)
+                    if scripted==true and name=="Gather Data on Elemental Currents"
+                        and number(count) and count>=0 and count<6 and count==floor(count) then
+                        return ("Use the Index Esoteria on Windstone Formations at the Overlook Standing Stones. Readings: %d/6."):format(count)
                     end
                 end
                 if (scriptedAction or phaseActions) and unfinished and field(objective,"numRequired")==1
