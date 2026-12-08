@@ -4857,6 +4857,16 @@ local scriptedJourneyActions={
 -- or collection caption to explain the action. This is display-only:
 -- no guessed entity, target macro, floor, or waypoint.
 local exactNonKillCounterActions={
+    [97663]={
+        [476288]={668003,1,"small rock rubbing","Use the recovered supplies to take a rubbing of the small rock etching in the Dustbowl.","Horde"},
+        [476289]={668004,1,"large rock rubbing","Use the recovered supplies to take a rubbing of the large rock etching in the Dustbowl.","Horde"},
+    },
+    [95140]={
+        [469966]={259897,1,nil,"Use the Moonsilver Blade to defeat Old Fire-Eye near the gates of Gilneas.","Horde"},
+    },
+    [92894]={
+        [465787]={253446,10,"summon or slay haggard bones","Use the Enhanced Necromancy Staff on Haggard Bones in the Valley of Bones. Defeat any that fight back. Progress: %d/%d."},
+    },
     [93547]={
         [466733]={613773,1,"thorn seed planted near inn","Plant a thorn seed by the inn at the loyalist druid camp."},
         [475072]={659199,1,"thorn seed planted near storage tower","Plant a thorn seed by the storage tower at the loyalist druid camp."},
@@ -4918,6 +4928,8 @@ local exactNonKillCounterActions={
     },
 }
 local captureQuestTools={
+    [97663]={278515,"Mus'hale's Stolen Supplies",nil,"Recover Mus'hale's Stolen Supplies from the Dustbowl ogres first.",476287},
+    [95140]={268484,"Moonsilver Blade","the ","Make sure you have the Moonsilver Blade before continuing.",470085},
     [96303]={273857,"Enchanted Branch","the "},
     [94907]={268646,"Amberhall's Soulstone"},
     [95163]={268521,"Swineherd's Staff"},
@@ -4943,7 +4955,7 @@ local function exactNonKillCounterAction(actions,objective,text)
             credit=true
         end
     end
-    if validName(text) and text:find("%S") then
+    if action[3] and validName(text) and text:find("%S") then
         local label=text:lower():gsub("%s*:?%s*%d+%s*/%s*%d+%s*$",""):gsub("^%s+",""):gsub("[%s.!]+$","")
         if label~=action[3] then return end
     elseif not credit then return end
@@ -5399,12 +5411,19 @@ function AT.GetLevelGuideActionText(q)
                     end
                 end
                 local actions=exactNonKillCounterActions[q.id]
+                local tool=captureQuestTools[q.id]
+                if tool and tool[5] and unfinished and field(objective,"type")=="item"
+                    and safe(UnitFactionGroup,"player")=="Horde" then
+                    local locale=safe(GetLocale)
+                    local a,b=field(objective,"objectiveID"),field(objective,"objectiveId")
+                    if (locale=="enUS" or locale=="enGB") and (a or b)==tool[5] and (a==nil or b==nil or a==b)
+                        and verifiedMixedItem(list,tool[1],1,tool[2])=="pending" then return tool[4] end
+                end
                 if actions and unfinished then
                     local action=exactNonKillCounterAction(actions,objective,text)
-                    local tool=captureQuestTools[q.id]
                     if action and tool then
                         local state=verifiedMixedItem(list,tool[1],1,tool[2])
-                        if state=="pending" then return "Make sure you have "..(tool[3] or "")..tool[2].." before continuing." end
+                        if state=="pending" then return tool[4] or ("Make sure you have "..(tool[3] or "")..tool[2].." before continuing.") end
                         if state~="done" then action=nil end
                     end
                     if action and q.id==96082 then
