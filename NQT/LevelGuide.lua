@@ -5621,7 +5621,7 @@ function AT.GetLevelGuideActionText(q)
                         and verifiedMixedItem(list,tool[1],1,tool[2])=="pending" then return tool[4] end
                 end
                 if actions and unfinished then
-                    local action=exactNonKillCounterAction(actions,objective,text)
+                    local action=exactNonKillCounterAction(actions,objective,text,q.id==5211 and #list==1)
                     if action and tool then
                         local state=verifiedMixedItem(list,tool[1],1,tool[2])
                         if state=="pending" then return tool[4] or ("Make sure you have "..(tool[3] or "")..tool[2].." before continuing.") end
