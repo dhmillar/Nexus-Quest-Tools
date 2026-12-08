@@ -1,1 +1,1 @@
-- Map-pin route searches now restart promptly if a floor change makes an in-progress search stale. Small height changes and ordinary uphill movement do not restart the search.
+- Journey now updates Traditions of the Bluff as ingredients arrive, names the next vendor, and walks through crafting the incense and using it at Hunter’s Rise.

@@ -4,30 +4,101 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1215
-+## Version: 1.5.1216
+-## Version: 1.5.1216
++## Version: 1.5.1217
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -1127,6 +1127,19 @@
-         AT.ReplanQuestWalking(saved.path)
-         saved=nil
-     end
-+    -- A native pin solve can spend several seconds on cooperative work
-+    -- before its next result. Retire the old-floor job as soon as the
-+    -- new floor is known instead of waiting for that callback or timeout.
-+    if not saved and quest==WAYPOINT_ID and state and state.cancel
-+        and state.quest==quest and state.from.map==from.map and state.key==cache.key
-+        and state.originZ~=nil then
-+        local now=time()
-+        local checked=state.pendingFloorAt or state.started
-+        if finite(now) and (now<checked or now-checked>=.25) then
-+            state.pendingFloorAt=now
-+            if pinChangedFloor(state) then clear() end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4905,6 +4905,42 @@
+     return action[4]:format(count,action[2])
+ end
+ 
++local function incenseJourneyAction(list)
++    local locale=safe(GetLocale)
++    if (locale~="enUS" and locale~="enGB") or safe(UnitFactionGroup,"player")~="Horde"
++        or type(list)~="table" or safe(Q and Q.IsOnQuest,97485)~=true then return end
++    local craft,ritual
++    for _,o in ipairs(list) do
++        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
++        local item,item2=field(o,"itemID"),field(o,"itemId")
++        if a==476015 or b==476015 or item==278078 or item2==278078 then
++            if craft~=nil or (a~=nil and a~=476015) or (b~=nil and b~=476015)
++                or (item~=nil and item~=278078) or (item2~=nil and item2~=278078)
++                or field(o,"type")~="item" or field(o,"numRequired")~=1 then return end
++            local done,finished=field(o,"numFulfilled"),field(o,"finished")
++            if (done~=0 and done~=1) or finished~=(done==1) then return end
++            craft=finished
++        elseif a==476016 or b==476016 then
++            if ritual~=nil then return end
++            ritual=exactNonKillCounterAction({[476016]={269255,1,"spread incense",
++                "Use the Prepared Incense on the south-facing cliff of Hunter's Rise."}},o,field(o,"text")) or false
++            if field(o,"finished")~=false then ritual=false end
 +        end
 +    end
-     if saved and AT.IsMeasuredFloorOriginCurrent and not AT.IsMeasuredFloorOriginCurrent(saved.path,from) then
-         AT.CancelQuestWalking()
-         saved=nil
++    if craft==false then
++        local missing,known=safe(AT.GetMissingQuestVendorComponents,97485,list)
++        if type(missing)~="table" then return end
++        local nextItem=missing[1]
++        if nextItem and validName(nextItem.name) and validName(nextItem.vendor) then
++            return "Buy "..nextItem.name.." from "..nextItem.vendor.."."
++        end
++        if known==true then return "Combine the four ingredients to make Prepared Incense." end
++    elseif craft==true and validName(ritual) then
++        local count=(C_Item and C_Item.GetItemCount) or GetItemCount
++        if positive(safe(count,278078,false,false)) then return ritual end
++    end
++end
++
+ -- #4282 uses two different native item credits with very similar names.
+ -- Do not use row order or the shared inventory item caption to pick a boss.
+ local windsorInformation={
+@@ -5048,6 +5084,10 @@
+             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
+         end
+         local list=safe(Q and Q.GetQuestObjectives,q.id)
++        if q.id==97485 then
++            local step=incenseJourneyAction(list)
++            if step then return step end
++        end
+         if q.id==96622 or q.id==96392 then
+             local step=exactDialogueAction(q.id,list)
+             if step then return step end
+@@ -6954,7 +6994,13 @@
+                     changed=chart~=cached.map or caption~=cached.text
+                 end
+                 if changed or result.woolTier~=nil and result.woolTier~=woolPaymentTier()
+-                    or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh() end
++                    or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh()
++                elseif w.batchView and w.batchView:IsShown()
++                    and safe(Q and Q.IsOnQuest,97485)==true then
++                    -- Ingredients can change before quest-log objectives.
++                    -- Redraw the visible Journey without a new quest census.
++                    queueRefresh(false,true)
++                end
+             end
+             return
+         end
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -698,14 +698,16 @@
+         end
+     end
+     if matches~=1 then return end
+-    local result={}
++    local result,allKnown={},true
+     for _,part in ipairs(r.parts) do
+-        if value(count,part[1],false,false)==0 then
++        local qty=value(count,part[1],false,false)
++        if not public(qty,"number") or qty~=qty or qty<0 or qty%1~=0 then allKnown=false end
++        if qty==0 then
+             local actor=mob(part[3])
+             result[#result+1]={item=part[1],name=part[2],npc=part[3],vendor=part[4],display=actor and actor[5],map=r.zone}
+         end
+     end
+-    return result
++    return result,allKnown
+ end
+ AT.GetMissingQuestVendorComponents=missingVendorComponents
+ function AT.GetNeededQuestVendorItems(stock,npcID,npcName)
