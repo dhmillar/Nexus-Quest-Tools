@@ -1,1 +1,1 @@
-- Journey shows how to summon Jereman at the Crow Effigy in Mount Hyjal when quest objectives have not loaded, and names Jereman after the quest is ready to turn in.
+- Journey shows only the missing ingredients for A Quick Grocery Run, notes that party members can read Skonk's list, and names Skonk for the Arathi Highlands turn-in.
