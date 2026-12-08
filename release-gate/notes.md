@@ -1,5 +1,5 @@
-## Level Guide
+## Level Guide routing
 
-- Adds fallback objective text for ten Blasted Lands collection quests when live progress text has not loaded. Shows the recorded materials and recipient without claiming progress or setting a pin.
+- Retires the old route when the Level Guide changes to a different destination for the same quest, even while player coordinates briefly load. An unchanged destination still stays visible through that short gap.
 
-Verified in 62 offline regression suites.
+Verified in 63 offline regression suites.
