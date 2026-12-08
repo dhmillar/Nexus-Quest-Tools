@@ -2913,6 +2913,7 @@ local function journeyDestination(q,status)
     if not map then return end
     if status=="turn_in" and q.held then
         local m,x,y,routeEligible,name=readyJourneyReference(q.id,map)
+        if positive(m) and positive(q.journeyTurnInMap) and m~=q.journeyTurnInMap then return end
         if q.journeyDialogActor then
             local dialogMap,actor=nativeTurnInChart(q.id)
             if dialogMap and (m~=dialogMap or not validName(name) or lower(name)~=lower(actor)) then return end
@@ -2981,6 +2982,9 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor)
             return dialogMap,nil,"Turn in to "..dialogActor..(validName(area) and (" in "..area) or "")
         end
         m=m or namedReadyBrowseMap(q.id)
+        if positive(m) and positive(q.journeyTurnInMap) and m~=q.journeyTurnInMap then
+            return nil,nil,"Turn in location not verified"
+        end
     elseif mixedDungeonQuests[q.id] then
         local chart,caption=mixedDungeonObjective(q)
         return chart,nil,caption
@@ -3038,6 +3042,8 @@ function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowD
         lookup=function(map) return snapshot.capturedReadyPOIs(map,q.id) end
     end
     local m,x,y,exact,recipient=readyJourneyReference(q.id,origin,lookup)
+    -- The current guide step and the cached point must agree on the chart.
+    if positive(m) and positive(q.journeyTurnInMap) and m~=q.journeyTurnInMap then return end
     if positive(m) and outdoor(m)==m and validName(recipient) and exact and validPoint(x,y) then return m,recipient,x,y end
     -- A verified shared chest area is enough for a passive chart preview.
     -- It never supplies XP proximity, coordinates, or a walking target.
@@ -3071,8 +3077,10 @@ end
 function AT.GetLevelGuideJourneyReadyPreviewMap(q,snapshot)
     if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in" then return end
     if validName(q.journeyDialogActor) and positive(q.journeyTurnInMap) then return q.journeyTurnInMap end
-    return readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
+    local chart=readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
         snapshot and snapshot.capturedPOIs or noRankedPOIs) or namedReadyBrowseMap(q.id)
+    if positive(chart) and positive(q.journeyTurnInMap) and chart~=q.journeyTurnInMap then return end
+    return chart
 end
 function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot,placeKind)
     if type(q)~="table" or not positive(q.id) or not q.confirmed then return end
