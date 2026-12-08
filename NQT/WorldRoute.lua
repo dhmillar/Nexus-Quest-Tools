@@ -545,6 +545,22 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         and snapshot.segment<#snapshot.path.waypoints and finite(snapshot.fraction)
         and snapshot.fraction>=0 and snapshot.fraction<=1
     if full and not walk then AT.HideWorldQuestRoute("missing route geometry");return end
+    if walk and waypoint and type(AT.GetSelectedUserWaypoint)=="function" then
+        -- All manual destinations share the same internal ID. A pin can
+        -- move between the walking update and world painting; require the
+        -- same resolved destination before reusing its geometry.
+        local selected=snapshot.selected
+        local current=call(AT.GetSelectedUserWaypoint)
+        if not clean(selected) or type(selected)~="table" or not finite(selected.map)
+            or not fraction(selected.x,selected.y)
+            or not clean(current) or type(current)~="table" or not finite(current.map)
+            or not fraction(current.x,current.y)
+            or selected.map~=current.map or selected.x~=current.x or selected.y~=current.y then
+            AT.HideWorldQuestRoute("waypoint changed or loading")
+            return
+        end
+    end
+
     local staging=usable and snapshot.caveStaging or quest==10 and call(AT.GetScrimshankStagingTarget,10,1446)
     local flight
     if not staging then flight=call(flightInstruction,status,quest,kind,snapshot) end
