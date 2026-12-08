@@ -571,8 +571,18 @@ local RETRY_FLOOR_YARDS=8
 local function currentFloorSample()
     local px,py,z,world=safe(UnitPosition,"player")
     if finite(px) and finite(py) and finite(z) and z~=0 and finite(world) then
-        return z,world
+        return z,world,px,py
     end
+end
+local function pinChangedFloor(job)
+    if job.quest~=WAYPOINT_ID or job.originZ==nil then return false end
+    local z,world,px,py=currentFloorSample()
+    if z==nil then return false end
+    if world~=job.originWorld then return true end
+    -- A short horizontal move with a large vertical jump is a floor
+    -- transition, not the ordinary approach along an inclined route.
+    return math.abs(z-job.originZ)>=RETRY_FLOOR_YARDS
+        and (px-job.originWorldX)^2+(py-job.originWorldY)^2<=10^2
 end
 local function sameFailedStart(failure,from,key)
     if key~=failure.key then return false end
@@ -722,6 +732,10 @@ local function request(job, method, target, callback, refused)
 end
 
 local function acceptPath(job,path,why)
+        if not why and type(path)=="table" and pinChangedFloor(job) then
+            clear()
+            return
+        end
         -- Quest progress can replace objective POIs without changing the quest ID.
         local latest = currentTargets(job.quest, job.from.map, true)
         if latest.key ~= job.key then clear(); return end
@@ -1191,10 +1205,10 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     end
     if not state and not cache.stale then
         local turnIn=cache.turnIn
-        local originZ,originWorld=currentFloorSample()
+        local originZ,originWorld,originWorldX,originWorldY=currentFloorSample()
         state = {quest=quest, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
             started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
-            originZ=originZ,originWorld=originWorld}
+            originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY}
         if #cache.points==1 and (turnIn or quest==WAYPOINT_ID) and (#cache.backups==0 or type(api.WalkBestPath)~="function") then
             state.best=cache.points[1]
             requestPath(state)
@@ -1209,7 +1223,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     end
     if state and state.path and (not lastPublished or lastPublished.path~=state.path) then
         -- A floor can change at the same XY during a cooperative solve.
-        if state.path.measuredFloorOrigin and AT.IsMeasuredFloorOriginCurrent
+        if pinChangedFloor(state) or state.path.measuredFloorOrigin and AT.IsMeasuredFloorOriginCurrent
             and not AT.IsMeasuredFloorOriginCurrent(state.path,from) then
             AT.CancelQuestWalking()
             return nil,nil,"replan"
