@@ -1127,6 +1127,19 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         AT.ReplanQuestWalking(saved.path)
         saved=nil
     end
+    -- A native pin solve can spend several seconds on cooperative work
+    -- before its next result. Retire the old-floor job as soon as the
+    -- new floor is known instead of waiting for that callback or timeout.
+    if not saved and quest==WAYPOINT_ID and state and state.cancel
+        and state.quest==quest and state.from.map==from.map and state.key==cache.key
+        and state.originZ~=nil then
+        local now=time()
+        local checked=state.pendingFloorAt or state.started
+        if finite(now) and (now<checked or now-checked>=.25) then
+            state.pendingFloorAt=now
+            if pinChangedFloor(state) then clear() end
+        end
+    end
     if saved and AT.IsMeasuredFloorOriginCurrent and not AT.IsMeasuredFloorOriginCurrent(saved.path,from) then
         AT.CancelQuestWalking()
         saved=nil
