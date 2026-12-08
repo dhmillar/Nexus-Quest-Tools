@@ -1,1 +1,1 @@
-- Map-pin route planning now retries after a temporary map transition interrupts the solver, rather than leaving a discarded job in the planning state for up to 35 seconds.
+- A Shred of Hope now names both Blackrock Depths bosses at the start, then points to the boss still holding Windsor's information and shows how many pieces you've recovered.
