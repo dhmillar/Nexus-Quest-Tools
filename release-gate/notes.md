@@ -1,2 +1,1 @@
-- A Taste of Flame now explains the December 7 WoW: Forever party-loot change for the Frenzied Black Drake while keeping the original handoff and Bael'Gar step separate.
-- The guide preserves live Molt progress. Native Badlands Reagent Run waypoint hints take precedence over fallback points, while manual pins still take priority.
+- The Restless Souls walkthrough in Stratholme now explains both uses of Egan's Blaster while showing the exact in-game souls-freed count. The turn-in remains separate.
