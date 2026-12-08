@@ -1,2 +1,2 @@
-- Level Guide now uses the active dungeon wing for current quest evidence instead of silently using the generic dungeon or entrance map. Tested the two Stratholme wings, their generic chart, an unknown instance, and an outdoor zone.
-- 54 offline suites, 57 Lua syntax checks, and full package parity passed.
+- Manual pins retry when WoW finishes loading the character's faction after a route origin was rejected. Genuine terrain failures still use the existing cooldown; no path is guessed.
+- 55 offline suites, 57 Lua syntax checks, and full package parity passed.

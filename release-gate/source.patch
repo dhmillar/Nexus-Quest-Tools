@@ -4,21 +4,23 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1153
-+## Version: 1.5.1154
+-## Version: 1.5.1154
++## Version: 1.5.1155
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1195,7 +1195,9 @@
-     local data=AT.ForeverLevelGuideQuests or {}
-     local places,zones,categories,dungeonAreas,dungeons,current,areaNames,dungeonMaps,rawCurrent=mapSet()
-     local currentArea=current and zones[current] or rawCurrent and (zones[rawCurrent] or dungeonMaps[rawCurrent])
--    local currentMap=current or currentArea and (currentArea.artMap or currentArea.map)
-+    -- An instance's generic art or entrance chart is for browsing,
-+    -- not current quest evidence. Capture the exact native wing the player is in.
-+    local currentMap=current or currentArea and (currentArea.kind=="dungeon" and rawCurrent or currentArea.map)
-     local carriedStarts=level==reported and currentArea and side>0 and positive(race) and positive(class)
-         and safe(AT.GetLevelGuideCarriedStarts) or {}
-     local dialogQuest,dialogActor
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -509,9 +509,9 @@
+     job.retry = time() + ((reason == "loading" or reason == "combat") and 3 or 18)
+     job.backoff={quest=job.quest,map=job.from.map,turnIn=job.turnIn,untilTime=job.retry,reason=job.failure,
+         from=job.from,width=job.width,height=job.height,key=job.key,
+-        -- The bundled provider may be off-mesh while faction is unreadable.
+-        -- Retest once known, without shortening genuine failures or pin retries.
+-        waitForFaction=reason=="offmesh" and job.quest>0 and safe(job.api.GetFactionContext)==0}
++        -- The provider may reject an origin while faction is unreadable.
++        -- Retest the same goal once it becomes known, including manual pins.
++        waitForFaction=reason=="offmesh" and safe(job.api.GetFactionContext)==0}
+     providerBackoff[job.api] = job.backoff
+ end
+ 
