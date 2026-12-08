@@ -1,1 +1,1 @@
-- Verified zeppelin pins now show the Durotar tower approach from the overlapping outdoor Orgrimmar city chart, while keeping the pin and requiring the verified Durotar chart for boarding.
+- Quick Journey no longer mis-ranks nearby quests from the map origin while your player position is loading; live movement resumes proximity ranking when valid coordinates return.

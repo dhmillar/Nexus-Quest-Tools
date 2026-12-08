@@ -4,80 +4,37 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1237
-+## Version: 1.5.1238
+-## Version: 1.5.1238
++## Version: 1.5.1239
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -311,7 +311,9 @@
-     mode=mode or "ferry"
-     local atDock=AT.IsAtFerryAdviceDock(origin,board)
-     local suffix="take the "..mode.." to "..land.name
--    local coords=string.format(" (%.1f, %.1f)",board.x*100,board.y*100)
-+    local coords=origin.map==1454 and board.map==1411 and mode=="zeppelin"
-+        and string.format(" (Durotar %.1f, %.1f)",board.x*100,board.y*100)
-+        or string.format(" (%.1f, %.1f)",board.x*100,board.y*100)
-     return {mode=mode,instruction=atDock and ("Take the "..mode.." to "..land.name)
-         or ("Go to "..board.name..coords..", then "..suffix),
-         board={map=board.map,x=board.x,y=board.y},land={map=land.map,x=land.x,y=land.y}}
-@@ -417,6 +419,22 @@
-         or not checkedPoint(origin) or not checkedPoint(goal) then return end
-     local side=safe(UnitFactionGroup,"player")
-     if not ordinary(side) or side~="Alliance" and side~="Horde" then return end
-+    -- Orgrimmar and Durotar's native chart bounds overlap near the
-+    -- zeppelin towers. Require the current outdoor point to genuinely
-+    -- round-trip through Durotar before offering an approach from the city.
-+    local orgrimmarApproach
-+    if side=="Horde" and origin.map==1454 and (goal.map==1434 or goal.map==1420)
-+        and safe(IsIndoors)==false and safe(IsInInstance)==false and C_Map then
-+        local world,x,y=fromMap(origin.map,origin)
-+        if world==1 then
-+            local map,point=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),1411)
-+            local px,py=coordinates(point)
-+            if ordinary(map) and map==1411 and px then
-+                local w,u,v=fromMap(map,{x=px,y=py})
-+                orgrimmarApproach=w==world and (u-x)^2+(v-y)^2<=2^2
-+            end
-+        end
-+    end
-     local board,land,mode
-     if origin.map==steam.map and goal.map==powder.map then board,land=steam,powder
-     elseif origin.map==powder.map and goal.map==steam.map then board,land=powder,steam
-@@ -439,8 +457,8 @@
-             end
-             if eligible then
-                 if not pair[5] and origin.map==to.map and goal.map==from.map then from,to=to,from end
--                if origin.map==from.map and goal.map==to.map
--                    and math.abs(goal.x-to.x)<=.017 and math.abs(goal.y-to.y)<=.017 then
-+                if (origin.map==from.map or orgrimmarApproach and from.map==1411 and pair[4]=="zeppelin")
-+                    and goal.map==to.map and math.abs(goal.x-to.x)<=.017 and math.abs(goal.y-to.y)<=.017 then
-                     board,land=projectShipStop(from),projectShipStop(to)
-                     if board and land then mode=pair[4];break end
-                 end
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -419,7 +419,10 @@
-         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
-     local playerMap=call(C_Map.GetBestMapForUnit,"player")
-     if not finite(playerMap) then return end
--    if not outdoor(playerMap) then
-+    local cityMap=Enum and Enum.UIMapType and Enum.UIMapType.City or 2
-+    local orgrimmarPin=kind=="waypoint" and playerMap==1454 and (mapKind(playerMap)==cityMap or outdoor(playerMap))
-+        and call(IsIndoors)==false and call(IsInInstance)==false
-+    if not outdoor(playerMap) and not orgrimmarPin then
-         -- Outdoor town micro-maps can briefly report themselves as the
-         -- current chart. Read the actual player position on their native
-         -- outdoor parent, never reinterpret micro-map fractions.
-@@ -504,7 +507,9 @@
-     elseif kind~="guide" then
-         advice=call(AT.GetFerryRouteAdvice,origin,target,quest)
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -296,7 +296,8 @@
+     local x,y=read(function()if pos then return pos:GetXY() end end)
+     local w,h=read(C_Map and C_Map.GetMapWorldSize,map)
+     local function coord(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=1 end
+-    if coord(x) and coord(y) and type(w)=="number" and w>0 and w<1000000
++    -- The native client reports (0,0) while a player chart is loading.
++    if coord(x) and coord(y) and (x~=0 or y~=0) and type(w)=="number" and w>0 and w<1000000
+         and type(h)=="number" and h>0 and h<1000000 then
+         return {x=x,y=y,w=w,h=h,map=map}
      end
--    if not advice then advice=call(AT.GetFlightRouteAdvice,origin,target) end
-+    if not advice and not (kind=="waypoint" and origin.map==1454 and not outdoor(playerMap)) then
-+        advice=call(AT.GetFlightRouteAdvice,origin,target)
-+    end
-     if clean(advice) and type(advice)=="table" and clean(advice.instruction)
-         and type(advice.instruction)=="string" and advice.instruction~="" then
-         lastFlight.text=advice.instruction
+@@ -363,14 +364,14 @@
+     local function nearbyTurnIn(q,place)
+         if place~=localArea or place.kind~="zone" or place.map~=currentMap or read(IsInInstance)~=false then return end
+         local chart,actor,x,y=read(AT.GetLevelGuideReadyHandoff,q,currentMap,w.result)
+-        if chart~=currentMap or not safeTitle(actor) or not (valid(x) and valid(y)) then return end
++        if chart~=currentMap or not safeTitle(actor) or not (valid(x) and valid(y)) or (x==0 and y==0) then return end
+         if not sampled then
+             sampled=true
+             local p=read(C_Map and C_Map.GetPlayerMapPosition,currentMap,"player")
+             originX,originY=read(function()if p then return p:GetXY() end end)
+             worldWidth,worldHeight=read(C_Map and C_Map.GetMapWorldSize,currentMap)
+         end
+-        if valid(originX) and valid(originY)
++        if valid(originX) and valid(originY) and (originX~=0 or originY~=0)
+             and type(worldWidth)=="number" and worldWidth>0 and worldWidth<1000000
+             and type(worldHeight)=="number" and worldHeight>0 and worldHeight<1000000 then
+             local yards=math.sqrt(((x-originX)*worldWidth)^2+((y-originY)*worldHeight)^2)
