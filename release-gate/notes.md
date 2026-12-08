@@ -1,5 +1,5 @@
-## Map pins
+## Level Guide
 
-- Keeps a manual pin while the game is still resolving indoor or instance status. It no longer treats nearby map coordinates alone as arrival during that transition.
+- Uses the title and difficulty from the current native quest log when available, so stale cached difficulty cannot count gray quests for XP or hide still-eligible quests. Keeps the previous valid difficulty while the game is loading.
 
-Verified in 57 offline regression suites.
+Verified in 58 offline regression suites.
