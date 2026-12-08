@@ -4789,7 +4789,8 @@ function AT.GetLevelGuideActionText(q)
         local list=safe(Q and Q.GetQuestObjectives,q.id)
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
         local owlPlacement=q.id==98067 and safe(UnitFactionGroup,"player")=="Alliance"
-        if owlPlacement and (list==nil or type(list)=="table" and next(list)==nil) then
+        local scriptedAction=q.id==95316 and "workstation" or q.id==95925 and "landmark"
+        if (owlPlacement or scriptedAction) and (list==nil or type(list)=="table" and next(list)==nil) then
             -- No location is selected until the exact live counter appears.
             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
             if validName(authored) then coldGoal=authored end
@@ -4832,6 +4833,19 @@ function AT.GetLevelGuideActionText(q)
                     local scripted,location=safe(AT.IsScriptedQuestObjective,q.id,objective,text)
                     if scripted==true and validName(location) then
                         return "Place a Sentinel Owl at the "..location.."."
+                    end
+                end
+                if scriptedAction and unfinished and field(objective,"numRequired")==1
+                    and field(objective,"numFulfilled")==0
+                    and (positive(field(objective,"objectiveID")) or positive(field(objective,"objectiveId"))) then
+                    -- Author imperative text only when the native ID agrees
+                    -- with the scripted counter; a caption alone is not proof.
+                    local scripted,name=safe(AT.IsScriptedQuestObjective,q.id,objective,text)
+                    if scripted==true and validName(name) then
+                        if scriptedAction=="workstation" then
+                            return "Use the pinecones to disrupt the "..name:gsub(" disrupted$","").."."
+                        end
+                        return "Fill out the explorer's map at "..name.."."
                     end
                 end
                 -- A cold native row can contain whitespace instead of its
