@@ -1,1 +1,1 @@
-- Journey explains how to collect Screecher Spirits, find the hottest area of Fire Plume Ridge, and free the bound servants in the Blasted Lands. It checks the supplied quest items and shows the turn-in NPCs.
+- A verified route to a zoomed-out map pin now stays visible through a brief empty map refresh. The pin must still resolve to the same spot and cannot be cleared during the gap.

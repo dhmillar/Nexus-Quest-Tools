@@ -4,79 +4,140 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1223
-+## Version: 1.5.1224
+-## Version: 1.5.1224
++## Version: 1.5.1225
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -4694,6 +4694,9 @@
- 
- -- Authored native recipient labels only; these cannot create Map or Track targets.
- local exactColdHandoffs={
-+    [974]={1449,"Krakle in Un'Goro Crater"}, -- NPC #10302
-+    [2681]={1435,"the Fallen Hero of the Horde in the Blasted Lands"}, -- NPC #7572
-+    [3520]={1446,"Yeh'kinya at Steamwheedle Port"}, -- NPC #8579
-     [5163]={1452,"Umi Rumplesnicker in Everlook"}, -- NPC #10305
-     [5097]={1422,"Commander Ashlam Valorfist at Chillwind Camp","Alliance"}, -- NPC #10838
-     [5098]={1420,"High Executor Derrington at the Bulwark","Horde"}, -- NPC #10837
-@@ -4845,6 +4848,12 @@
- -- but the quest describes a non-kill action. This is display-only:
- -- no guessed entity, target macro, floor, or waypoint.
- local exactNonKillCounterActions={
-+    [2681]={
-+        [382016]={7668,9,"servants of razelikh freed","Shatter the stones binding the Servants of Razelikh and stay close until they are freed: %d/%d."},
-+        [382017]={7669,3,"servants of grol freed","Shatter the stones binding the Servants of Grol and stay close until they are freed: %d/%d."},
-+        [382018]={7670,3,"servants of allistarj freed","Shatter the stones binding the Servants of Allistarj and stay close until they are freed: %d/%d."},
-+        [382019]={7671,3,"servants of sevine freed","Shatter the stones binding the Servants of Sevine and stay close until they are freed: %d/%d."},
-+    },
-     [94907]={
-         [470203]={271293,1,"twilight thrall captured","Summon a Twilight Thrall at a conduit in the Twilight Shroud, then capture it with Amberhall's Soulstone.","Alliance",258652},
-     },
-@@ -4916,6 +4925,34 @@
-     return action[4]:format(count,action[2])
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -226,14 +226,19 @@
+ -- the outdoor zone. Resolve the same physical point through the client's own
+ -- zone selection, never a guessed containing rectangle or another world.
+ local lastRoutingPin
+-local function routingPin(point)
++local function routingPin(point,source,arrival)
+     if not point then lastRoutingPin=nil;return end
+     local maps=C_Map
+     local now=safe(GetTime)
+     local cached=lastRoutingPin
+-    if cached and cached.maps==maps and finite(now) and now>=cached.at and now-cached.at<.6
+-        and point.map==cached.map and point.x==cached.x and point.y==cached.y
+-        and (not cached.positionZone or verifiedOutdoors()) then
++    local same=cached and rawequal(cached.maps,maps) and rawequal(cached.character,AT.char)
++        and cached.source==source and rawequal(cached.inverse,maps and maps.GetMapPosFromWorldPos)
++        and rawequal(cached.hit,maps and maps.GetMapInfoAtPosition)
++        and rawequal(cached.forward,maps and maps.GetWorldPosFromMapPos)
++        and rawequal(cached.info,maps and maps.GetMapInfo)
++        and rawequal(cached.get,maps and maps.GetUserWaypoint)
++        and finite(now) and now>=cached.at and point.map==cached.map and point.x==cached.x and point.y==cached.y
++    if same and now-cached.at<.6 and (not cached.positionZone or verifiedOutdoors()) then
+         return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
+     end
+     lastRoutingPin=nil
+@@ -258,12 +263,13 @@
+     local w,x,y,pos=world(point)
+     if not pos then return point end
+     local function below(id,ancestor)
+-        local cursor=id
++        local cursor,chain=id,""
+         for _=1,5 do
+             local node=info(cursor)
+             local parent=node and node.parentMapID
+             if not finite(parent) or parent<=0 or parent==cursor or parent==id then return false end
+-            if parent==ancestor then return true end
++            chain=chain..":"..parent
++            if parent==ancestor then return true,chain end
+             cursor=parent
+         end
+         return false
+@@ -277,14 +283,17 @@
+         if other==w and (X-x)^2+(Y-y)^2<=.10^2 then return p end
+     end
+     local function chartAt(p)
+-        local picked=safe(maps.GetMapInfoAtPosition,p.map,p.x,p.y)
++        local ok,picked=pcall(maps.GetMapInfoAtPosition,p.map,p.x,p.y)
++        if not ok then return end
++        if clean(picked) and picked==nil then return nil,true end
+         if clean(picked) and type(picked)=="table" and finite(picked.mapType) and finite(picked.mapID)
+             and picked.mapID>0 and picked.mapID%1==0 and picked.mapID~=p.map then
+             local own=info(picked.mapID)
+             if own and finite(own.mapType) and own.mapType==picked.mapType then return picked end
+         end
+     end
+-    local id,projected=safe(maps.GetMapPosFromWorldPos,w,pos)
++    local inverseOK,id,projected=pcall(maps.GetMapPosFromWorldPos,w,pos)
++    if not inverseOK then id,projected=nil,nil end
+     -- The unscoped inverse can be empty while the explicit zone
+     -- projection is ready. Treat only an empty answer as missing.
+     local missingDefault=clean(id) and clean(projected) and id==nil and projected==nil
+@@ -301,7 +310,21 @@
+     if (missingDefault or id==point.map or continentOnly or leafHint) and verifiedOutdoors() then
+         -- Rectangles can overlap; derive the destination zone from the
+         -- native position lookup, not the player's chart or nearby bounds.
+-        local picked=chartAt(point)
++        local picked,blank=chartAt(point)
++        -- With two explicitly empty lookups, keep the already witnessed
++        -- destination briefly, only if its chart ancestry and exact
++        -- physical point still round-trip. Never extend the proof clock.
++        if source=="native" and same and inverseOK and missingDefault and blank and now-cached.at<=1.25 then
++            local leaf=info(cached.child.map)
++            local under,ancestry=below(cached.child.map,point.map)
++            local cw,cx,cy=world(cached.child)
++            if under and ancestry==cached.ancestry and leaf and finite(leaf.mapType) and leaf.mapType==zone
++                and cw==w and (cx-x)^2+(cy-y)^2<=.10^2 then
++                lastRoutingPin=cached
++                if arrival then return end -- incomplete readings never authorize clearing
++                return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
++            end
++        end
+         if raw.mapType==worldOverview and picked and picked.mapType==continent then
+             branch=picked.mapID
+             if (continentOnly and id~=branch) or not below(branch,point.map) then return point end
+@@ -322,13 +345,17 @@
+     -- Require exact ancestry, both through the validated intermediate
+     -- continent when present and back to the original overview.
+     local leaf=finite(id) and info(id)
+-    if not leaf or not finite(leaf.mapType) or leaf.mapType~=zone or not below(id,point.map)
++    local under,ancestry
++    if leaf then under,ancestry=below(id,point.map) end
++    if not leaf or not finite(leaf.mapType) or leaf.mapType~=zone or not under
+         or branch and (not below(branch,point.map) or not below(id,branch)) then return point end
+     local child=exactPoint(id,projected)
+     if not child then return point end
+     if finite(now) then
+         lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
+-            child=child,positionZone=pickedAtPosition}
++            child=child,positionZone=pickedAtPosition,source=source,character=AT.char,ancestry=ancestry,
++            inverse=maps.GetMapPosFromWorldPos,hit=maps.GetMapInfoAtPosition,forward=maps.GetWorldPosFromMapPos,
++            info=maps.GetMapInfo,get=maps.GetUserWaypoint}
+         return {map=child.map,x=child.x,y=child.y}
+     end
+     return child
+@@ -340,7 +367,7 @@
+     -- Placement owns priority even while its coordinates cannot be read.
+     -- Do not substitute an older service or OpenMap target for a new pin.
+     if present then
+-        if pin then return routingPin(pin) end
++        if pin then return routingPin(pin,"native") end
+         local projection,overview=projectedNativeWaypoint(chart)
+         if projection then
+             local pathPoint=routingPin(projection)
+@@ -354,7 +381,7 @@
+         return
+     end
+     local own,_,owns=openMapWaypoint()
+-    if owns then return routingPin(own) end
++    if owns then return routingPin(own,"openmap") end
+     return townWaypoint()
  end
  
-+-- Native 71139 tools must be checked before choosing the next action:
-+-- the item row can come before the event counter on the native list.
-+function AT.GetFieldToolJourneyAction(quest,list)
-+    if type(list)~="table" or #list~=2 then return end
-+    local actionID,itemObjective,item,name,sub
-+    if quest==3520 then
-+        actionID,itemObjective,item,name=382468,382469,10699,"Yeh'kinya's Bramble"
-+        sub={8612,3,"screecher spirits collected","Use Yeh'kinya's Bramble on fallen vale screechers in Feralas, then touch the revealed spirits. Spirits collected: %d/%d."}
-+    elseif quest==974 then
-+        actionID,itemObjective,item,name=380862,380863,12472,"Krakle's Thermometer"
-+        sub={10541,1,"find the hottest area of fire plume ridge","Use Krakle's Thermometer at hot spots on Fire Plume Ridge until you find the hottest one. Find the hottest area of Fire Plume Ridge: %d/%d."}
-+    else return end
-+    local action,toolRow
-+    for _,o in ipairs(list) do
-+        if field(o,"type")=="item" then
-+            local a,b=field(o,"objectiveID"),field(o,"objectiveId")
-+            if toolRow or a~=nil and a~=itemObjective or b~=nil and b~=itemObjective then return end
-+            toolRow=true
-+        elseif field(o,"finished")==false then
-+            action=exactNonKillCounterAction({[actionID]=sub},o,field(o,"text"))
-+        end
-+    end
-+    if not action or not toolRow then return end
-+    local state=verifiedMixedItem(list,item,1,name)
-+    if state=="pending" then return "Make sure you have "..name.." before continuing." end
-+    if state=="done" then return action end
-+end
-+
- -- Native Forever 71139 quests 5097/5098 share the Beacon Torch but
- -- have separate objective IDs. The ordered list is by tower number,
- -- not the order the client returns. No walking point is inferred.
-@@ -5183,6 +5220,10 @@
-             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
+@@ -547,7 +574,7 @@
+     -- An active service owns its arrival timer; do not race it or clear a
+     -- coincident manual pin through the native watcher while it is active.
+     if pin and not AT.IsActiveTownServiceWaypoint(pin)
+-        and AT.WaypointArrivalReached(routingPin(pin),waypointDistance(pin),true) then
++        and AT.WaypointArrivalReached(routingPin(pin,"native",true),waypointDistance(pin),true) then
+         if not arrivalPin or pin.map~=arrivalPin.map or pin.x~=arrivalPin.x or pin.y~=arrivalPin.y then
+             arrivalSamples=0
          end
-         local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        if q.id==3520 or q.id==974 then
-+            local step=AT.GetFieldToolJourneyAction(q.id,list)
-+            if step then return step end
-+        end
-         if q.id==5163 then
-             local step=AT.GetYetiTourJourneyAction(list)
-             if step then return step end
