@@ -73,22 +73,22 @@ local function projectedNativeWaypoint(chart)
     if not finite(id) then return end
     local info=safe(map.GetMapInfo,id)
     local kinds=Enum and Enum.UIMapType
-    if not clean(info) or type(info)~="table" or not finite(info.mapType)
-        or info.mapType~=(kinds and kinds.Zone or 3) then return end
+    if not clean(info) or type(info)~="table" or not finite(info.mapType) then return end
+    local zone=info.mapType==(kinds and kinds.Zone or 3)
+    local overview=chart and (info.mapType==(kinds and kinds.World or 1)
+        or info.mapType==(kinds and kinds.Continent or 2))
+    if not zone and not overview then return end
     local v=safe(map.GetUserWaypointPositionForMap,id)
     if not clean(v) or not v then return end
     local x,y=safe(function() return v:GetXY() end)
     local p={map=id,x=x,y=y}
     -- (0,0) is used for unavailable projections on some client charts.
-    if goodPlace(p) and (x~=0 or y~=0) and nativePresent(rawNativeWaypoint()) then
-        if chart then
-            -- Revalidate identity in case the pin moved or became readable.
-            local current,currentChart=rawNativeWaypoint()
-            if (current and current.map or currentChart)~=chart then return end
-            if current then return current end
-        end
-        return p
-    end
+    -- Recheck after the projection. A newly readable pin wins even if
+    -- the original sample was untyped or the replacement is on another chart.
+    local current,currentChart=rawNativeWaypoint()
+    if current then return current end
+    if chart~=currentChart or not nativePresent(current,currentChart) then return end
+    if goodPlace(p) and (x~=0 or y~=0) then return p,overview end
 end
 
 -- OpenMap can draw its own manual waypoint even when Blizzard never
@@ -193,8 +193,15 @@ function AT.GetSelectedUserWaypoint()
     -- Placement owns priority even while its coordinates cannot be read.
     -- Do not substitute an older service or OpenMap target for a new pin.
     if nativePresent(pin,chart) then
-        pin=pin or projectedNativeWaypoint(chart)
         if pin then return routingPin(pin) end
+        local projection,overview=projectedNativeWaypoint(chart)
+        if projection then
+            local pathPoint=routingPin(projection)
+            -- An overview fallback is eligible only after exact native
+            -- conversion verifies the same outdoor point on a child chart.
+            if not overview or pathPoint.map~=projection.map then return pathPoint end
+            return
+        end
         local town=safe(AT.GetConfirmedTownServiceNativeWaypoint)
         if goodPlace(town) and (town.x~=0 or town.y~=0) and (not chart or town.map==chart) then return town end
         return
