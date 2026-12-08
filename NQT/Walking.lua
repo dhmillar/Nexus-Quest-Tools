@@ -247,9 +247,14 @@ local function routingPin(point)
     if not missingDefault and (not finite(id) or id<=0 or id%1~=0) then return point end
     local pickedAtPosition,branch
     local defaultInfo=not missingDefault and info(id)
+    -- Some refreshes return the zone ID before its position. Retry the
+    -- scoped projection only if native hit-testing independently names
+    -- that same zone; an opaque or conflicting zone is not missing data.
+    local leafHint=defaultInfo and finite(defaultInfo.mapType) and defaultInfo.mapType==zone
+        and clean(projected) and projected==nil and id or nil
     local continentOnly=raw.mapType==worldOverview and defaultInfo
         and finite(defaultInfo.mapType) and defaultInfo.mapType==continent
-    if (missingDefault or id==point.map or continentOnly) and verifiedOutdoors() then
+    if (missingDefault or id==point.map or continentOnly or leafHint) and verifiedOutdoors() then
         -- Rectangles can overlap; derive the destination zone from the
         -- native position lookup, not the player's chart or nearby bounds.
         local picked=chartAt(point)
@@ -265,6 +270,7 @@ local function routingPin(point)
         end
         if not picked or picked.mapType~=zone then return point end
         local childID=picked.mapID
+        if leafHint and childID~=leafHint then return point end
         id,projected=safe(maps.GetMapPosFromWorldPos,w,pos,childID)
         if not finite(id) or id~=childID then return point end
         pickedAtPosition=true
