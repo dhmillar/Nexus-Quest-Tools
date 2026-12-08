@@ -230,12 +230,15 @@ local function routingPin(point)
         end
     end
     local id,projected=safe(maps.GetMapPosFromWorldPos,w,pos)
-    if not finite(id) or id<=0 or id%1~=0 then return point end
+    -- The unscoped inverse can be empty while the explicit zone
+    -- projection is ready. Treat only an empty answer as missing.
+    local missingDefault=clean(id) and clean(projected) and id==nil and projected==nil
+    if not missingDefault and (not finite(id) or id<=0 or id%1~=0) then return point end
     local pickedAtPosition,branch
-    local defaultInfo=info(id)
+    local defaultInfo=not missingDefault and info(id)
     local continentOnly=raw.mapType==worldOverview and defaultInfo
         and finite(defaultInfo.mapType) and defaultInfo.mapType==continent
-    if (id==point.map or continentOnly) and verifiedOutdoors() then
+    if (missingDefault or id==point.map or continentOnly) and verifiedOutdoors() then
         -- Rectangles can overlap; derive the destination zone from the
         -- native position lookup, not the player's chart or nearby bounds.
         local picked=chartAt(point)
@@ -257,7 +260,7 @@ local function routingPin(point)
     end
     -- Require exact ancestry, both through the validated intermediate
     -- continent when present and back to the original overview.
-    local leaf=info(id)
+    local leaf=finite(id) and info(id)
     if not leaf or not finite(leaf.mapType) or leaf.mapType~=zone or not below(id,point.map)
         or branch and (not below(branch,point.map) or not below(id,branch)) then return point end
     local child=exactPoint(id,projected)
