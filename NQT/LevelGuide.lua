@@ -1975,6 +1975,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                         end
                     end
                     local nativeStart=nativeStarts[q]
+                    if not h and not carried and nativeStart and currentArea and p.id==currentArea.id
+                        and nativeStart.map==currentMap and score.journeyOffers
+                        and score.journeyOffers[currentArea.id]=="map_offer"
+                        and (not gossipOffer or not gossipOffer.detail or nativeStart.nativeActor==gossipOffer.name) then
+                        -- Keep the current client's offer point separate from a
+                        -- catalog giver and do not publish it as a walking target.
+                        score.journeyNativePickupPoint=nativeStart
+                    end
                     if not score.journeyLiveOfferActor and not h and nativeStart and currentArea
                         and p.id==currentArea.id and nativeStart.map==currentMap and score.journeyOffers
                         and score.journeyOffers[currentArea.id]=="map_offer" and validName(nativeStart.nativeActor)

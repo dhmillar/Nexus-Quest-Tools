@@ -95,7 +95,10 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
       -- Exact endpoint proximity adjusts ranking only; it is not a
       -- verified walk, shortcut, route permission, or time estimate.
       local near=type(s)=="table" and s.proximity
-      local close=action=="turn_in" and localArea and type(near)=="table" and near.verified==true
+      local close=(action=="turn_in" or profile.strategy=="quick" and action=="pick_up"
+          and allowed and type(s)=="table" and s.offer==true and s.eligible==true
+          and type(near)=="table" and near.action=="pick_up")
+        and localArea and type(near)=="table" and near.verified==true
         and near.questID==q.id and near.map==world and near.map==p.map and number(near.yards) and near.yards>=0
         and scoreN(near.yards,100000) or nil
       local travel=r and r.yards and (r.yards/120) or close and close/120 or (localArea and 4 or 22)

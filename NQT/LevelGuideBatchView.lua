@@ -291,6 +291,29 @@ function AT.GetLevelGuideSharedReadyRecipient(result,chart,quest,forDisplay)
     -- merely for the same held ready quest to remain actionable outside.
     if map==chart and id(quest) then return sharedDungeonReady(result,map,quest,forDisplay==true)[quest] end
 end
+local function currentRankingPosition(map)
+    local pos=read(C_Map and C_Map.GetPlayerMapPosition,map,"player")
+    local x,y=read(function()if pos then return pos:GetXY() end end)
+    local w,h=read(C_Map and C_Map.GetMapWorldSize,map)
+    local function coord(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=1 end
+    if coord(x) and coord(y) and type(w)=="number" and w>0 and w<1000000
+        and type(h)=="number" and h>0 and h<1000000 then
+        return {x=x,y=y,w=w,h=h,map=map}
+    end
+end
+local function pickupProximity(q,place,map,getOrigin)
+    if place.kind~="zone" or q.held or q.status~="Pick up" or q.journeyCarriedStartItem
+        or type(q.journeyOffers)~="table" or q.journeyOffers["zone:"..map]~="map_offer" then return end
+    local point=q.journeyNativePickupPoint
+    if type(point)~="table" or point.nativeStart~=true or point.map~=map
+        or not (ordinary(point.x) and type(point.x)=="number" and point.x>0 and point.x<1
+            and ordinary(point.y) and type(point.y)=="number" and point.y>0 and point.y<1) then return end
+    local from=getOrigin()
+    if from then
+        return {action="pick_up",questID=q.id,map=map,verified=true,
+            yards=math.sqrt(((from.x-point.x)*from.w)^2+((from.y-point.y)*from.h)^2)}
+    end
+end
 local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayout)
     local build=AT.BuildJourneyRecommendations
     if type(build)~="function" or not w.result or not id(w.result.level) then return {} end
@@ -328,6 +351,14 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
     local sharedReady=(dungeons or allowOutdoorPayout) and localArea and localArea.kind=="zone" and localArea.map==currentMap
         and sharedDungeonReady(w.result,currentMap) or {}
     local sampled,originX,originY,worldWidth,worldHeight
+    local pickupOrigin,seenPickupOrigin
+    local function bestPickupOrigin()
+        if not seenPickupOrigin then
+            seenPickupOrigin=true
+            if read(IsInInstance)==false then pickupOrigin=currentRankingPosition(currentMap) end
+        end
+        return pickupOrigin
+    end
     local function valid(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=1 end
     local function nearbyTurnIn(q,place)
         if place~=localArea or place.kind~="zone" or place.map~=currentMap or read(IsInInstance)~=false then return end
@@ -350,6 +381,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
         if (not onlyArea or onlyArea.id==place.id and onlyArea.kind==place.kind)
             and id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
             local quests,signals,sources,lead,recorded={}, {},{},0,{}
+            local witnessedPickups=0
             local function add(q,originalPlace)
                 if not id(q.id) or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
                 if grayOnly and (place.kind~="zone" or not q.lowXP) then return end
@@ -403,7 +435,11 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                             if pickup and source.id~=place.id and not q.journeyCarriedStartItem then row.offerPlaceName=safeTitle(source.name) end
                             quests[#quests+1]=row
                             sources[q.id]={quest=q,offerMap=source and source.map,browsePlace=originalPlace}
-                            signals[q.id]={eligible=observed.eligible,offer=source~=nil,completed=observed.turnedIn, proximity=held and observed.ready and nearbyTurnIn(q,place) or nil}
+                            signals[q.id]={eligible=observed.eligible,offer=source~=nil,completed=observed.turnedIn,
+                                proximity=held and observed.ready and nearbyTurnIn(q,place)
+                                    or pickup and w.journeyStrategy=="quick" and place==localArea
+                                        and pickupProximity(q,place,currentMap,bestPickupOrigin) or nil}
+                            if pickup and signals[q.id].proximity then witnessedPickups=witnessedPickups+1 end
                         end
                     elseif not heldOnly and q.status=="Recorded start" and not q.confirmed then
                         local observed=facts(q.id,{q=q,place=place},w.result,false)
@@ -446,6 +482,11 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                 for i=#quests,1,-1 do if waits[quests[i].id] then table.remove(quests,i) end end
             end
             if #quests>0 or lead>0 then
+                if w.journeyStrategy=="quick" and witnessedPickups<2 then
+                    for _,signal in pairs(signals) do
+                        if signal.proximity and signal.proximity.action=="pick_up" then signal.proximity=nil end
+                    end
+                end
                 local result=read(build,{places={{id=place.id,map=place.map,kind=place.kind,name=place.name,quests=quests}}},{
                     zoneID=currentMap,placeID=currentPlace,dungeons=dungeons,freeSlots=slots,
                     strategy=w.journeyStrategy,signals=signals,limit=CAP,
@@ -740,7 +781,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         return m,key,true
     end
+    local pickupMotion,pickupElapsed
     local function inputs(plan)
+        pickupMotion=nil
         local map,placeID=location(w.result)
         local within
         if plan then
@@ -754,6 +797,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local b,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified,outsideObjective=gather(w,map,placeID,dungeon,within,dynamic)
         if id(map) and #ids>0 and AT.BuildJourneyRecommendations then
             local localPlaces,evidence,wanted,groups={},{},{},{}
+            local origin,sampled,withPosition=nil,false,0
+            local function originForPickup()
+                if not sampled then
+                    sampled=true
+                    if read(IsInInstance)==false then origin=currentRankingPosition(map) end
+                end
+                return origin
+            end
             for _,q in ipairs(ids) do
                 wanted[q]=true
                 local source=b[q]
@@ -767,7 +818,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     localPlaces[#localPlaces+1]=p
                 end
                 p.quests[#p.quests+1]=source.q
-                evidence[q]={completed=f.turnedIn,offer=source.offer,eligible=f.eligible}
+                local nearby
+                if w.journeyStrategy=="quick" and source.offer and f.eligible==true and f.turnedIn==false then
+                    nearby=pickupProximity(source.q,place,map,originForPickup)
+                    if nearby then withPosition=withPosition+1 end
+                end
+                evidence[q]={completed=f.turnedIn,offer=source.offer,eligible=f.eligible,proximity=nearby}
+            end
+            if withPosition>=2 then pickupMotion=origin
+            else
+                -- A lone distance is not a comparison with an unknown
+                -- offer location. Keep the neutral strategy in this case.
+                for _,signal in pairs(evidence) do signal.proximity=nil end
             end
             local r=read(AT.BuildJourneyRecommendations,{places=localPlaces,completed=w.result and w.result.completed}, {
                 zoneID=map,dungeons=dungeon,freeSlots=questlogSlots(C_QuestLog,w.result),
@@ -2456,6 +2518,23 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 frame:UpdateLiveLevelAdvice()
             end
         else adviceElapsed=0 end
+        if pickupMotion and w:IsShown() and frame:IsShown() and not areaPicker:IsShown()
+            and not openedOffer and frame.nextStatus=="pick_up" and w.journeyStrategy=="quick" then
+            pickupElapsed=(pickupElapsed or 0)+delta
+            if pickupElapsed>=1 then
+                pickupElapsed=0
+                local from=pickupMotion
+                if characterKey()==owner and location(w.result)==from.map then
+                    local currentPos=currentRankingPosition(from.map)
+                    if currentPos and ((from.x-currentPos.x)*from.w)^2+((from.y-currentPos.y)*from.h)^2>=50^2 then
+                        -- Re-rank from the current census only after a
+                        -- meaningful move. No new quest or route scan.
+                        frame:Update()
+                        return
+                    end
+                end
+            end
+        else pickupElapsed=0 end
         local proof=handoffMotion
         if not proof or not w:IsShown() or not frame:IsShown() or areaPicker:IsShown() or frame.readyPreview
             or (current and current.record)~=proof.record
