@@ -4815,6 +4815,48 @@ local scriptedJourneyActions={
 
 -- A level-up can make an already-held quest grey, not unheld. Keep progress
 -- visible without recommending it for XP or including it in ranking totals.
+-- These exact native Forever 71139 credits share the monster counter shape
+-- but the quest itself describes destroying scenery. This is display-only:
+-- no guessed entity, target macro, floor, or waypoint.
+local exactWorldObjectActions={
+    [95108]={
+        [470230]={260373,1,"first cauldron destroyed","Destroy the first Deadwood Cauldron in Deadwood Den. Cauldron: %d/%d."},
+        [470229]={260374,1,"second cauldron destroyed","Destroy the second Deadwood Cauldron in Deadwood Den. Cauldron: %d/%d."},
+    },
+    [95602]={
+        [471034]={272603,5,"twilight ritual circle destroyed","Destroy the Twilight Ritual Circles in the caves underneath Sunnyglade. Circles destroyed: %d/%d."},
+    },
+    [98386]={
+        [477504]={271912,6,"tarantula egg destroyed","Destroy the Tarantula Eggs at Alther's Mill. Eggs destroyed: %d/%d."},
+    },
+}
+local function exactWorldObjectAction(actions,objective,text)
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local kind=field(objective,"type")
+    if kind~="monster" and kind~="kill" and kind~="event" and kind~="object" then return end
+    local a,b=field(objective,"objectiveID"),field(objective,"objectiveId")
+    if a~=nil and b~=nil and a~=b then return end
+    local id=a or b
+    local action=positive(id) and actions[id]
+    if not action or field(objective,"numRequired")~=action[2] then return end
+    local count=field(objective,"numFulfilled")
+    if not number(count) or count>=action[2] or count~=floor(count) then return end
+    local credit
+    for _,name in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
+        local value=field(objective,name)
+        if value~=nil then
+            if value~=action[1] then return end
+            credit=true
+        end
+    end
+    if validName(text) and text:find("%S") then
+        local label=text:lower():gsub("%s*:?%s*%d+%s*/%s*%d+%s*$",""):gsub("^%s+",""):gsub("[%s.!]+$","")
+        if label~=action[3] then return end
+    elseif not credit then return end
+    return action[4]:format(count,action[2])
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -4925,6 +4967,11 @@ function AT.GetLevelGuideActionText(q)
                 local unfinished=field(objective,"finished")==false
                 knownUnfinished=knownUnfinished or unfinished
                 local text=field(objective,"text")
+                local actions=exactWorldObjectActions[q.id]
+                if actions and unfinished then
+                    local action=exactWorldObjectAction(actions,objective,text)
+                    if action then return action end
+                end
                 -- This native monster-shaped counter tracks freeing souls, not kills.
                 -- Reuse Rank Quest's exact actor/caption guard and retain the native count.
                 if q.id==5282 and unfinished and field(objective,"numRequired")==15
