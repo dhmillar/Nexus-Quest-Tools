@@ -4,37 +4,27 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1191
-+## Version: 1.5.1192
+-## Version: 1.5.1192
++## Version: 1.5.1193
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4823,7 +4823,8 @@
-         if phaseActions and phaseActions.faction and safe(UnitFactionGroup,"player")~=phaseActions.faction then
-             phaseActions=nil
-         end
--        if (owlPlacement or scriptedAction or phaseActions) and (list==nil or type(list)=="table" and next(list)==nil) then
-+        local windReadings=q.id==92840
-+        if (owlPlacement or scriptedAction or phaseActions or windReadings) and (list==nil or type(list)=="table" and next(list)==nil) then
-             -- No location is selected until the exact live counter appears.
-             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
-             if validName(authored) then coldGoal=authored end
-@@ -4868,6 +4869,16 @@
-                         return "Place a Sentinel Owl at the "..location.."."
-                     end
-                 end
-+                if windReadings and unfinished and field(objective,"numRequired")==6
-+                    and (field(objective,"objectiveID")==465667 or field(objective,"objectiveId")==465667) then
-+                    -- The native credit is a reading, not a creature to kill.
-+                    local count=field(objective,"numFulfilled")
-+                    local scripted,name=safe(AT.IsScriptedQuestObjective,q.id,objective,text)
-+                    if scripted==true and name=="Gather Data on Elemental Currents"
-+                        and number(count) and count>=0 and count<6 and count==floor(count) then
-+                        return ("Use the Index Esoteria on Windstone Formations at the Overlook Standing Stones. Readings: %d/6."):format(count)
-+                    end
-+                end
-                 if (scriptedAction or phaseActions) and unfinished and field(objective,"numRequired")==1
-                     and field(objective,"numFulfilled")==0
-                     and (positive(field(objective,"objectiveID")) or positive(field(objective,"objectiveId"))) then
+@@ -4741,6 +4741,16 @@
+ -- Only exact scripted counter matches can produce these phase-specific
+ -- English instructions. Mixed quests keep their native item progress.
+ local scriptedJourneyActions={
++    [95198]={
++        faction="Alliance",
++        ["Relieve Jaina's guard and eavesdrop"]="Use the SI:7 Disguise Kit, then eavesdrop in Theramore's Mage Tower. Keep your distance from Jaina.",
++    },
++    [96302]={
++        ["Warding Ritual performed"]="Light Marn's incense before Archimonde's remains and speak the incantation as the smoke rises.",
++    },
++    [96979]={
++        ["Galvinquam's Drinking Gourd refilled"]="Fill Galvinquam Leafsyre's drinking gourd at the waterfall ahead.",
++    },
+     [92328]={
+         ["Battery cables connected"]="Connect both battery terminals on Kaylaena's Glaive Thrower.",
+         ["Left and right gears adjusted"]="Adjust the left and right gears on Kaylaena's Glaive Thrower.",

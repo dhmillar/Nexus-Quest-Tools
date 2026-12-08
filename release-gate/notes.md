@@ -1,2 +1,3 @@
-- The Level Guide now tells you where to use the Index Esoteria for Catching Wind and shows progress toward all six readings.
-- The Index Esoteria item objective stays separate; the readings do not appear as a kill target and do not set a waypoint.
+- The Level Guide explains the SI:7 disguise and eavesdropping step in Theramore.
+- It also gives the exact incense ritual and waterfall steps for Arch Absolution and Sacred Refreshment in Mount Hyjal.
+- Item objectives and existing map pins remain separate from these instructions.
