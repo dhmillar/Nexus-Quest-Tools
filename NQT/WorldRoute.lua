@@ -419,7 +419,10 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
     local playerMap=call(C_Map.GetBestMapForUnit,"player")
     if not finite(playerMap) then return end
-    if not outdoor(playerMap) then
+    local cityMap=Enum and Enum.UIMapType and Enum.UIMapType.City or 2
+    local orgrimmarPin=kind=="waypoint" and playerMap==1454 and (mapKind(playerMap)==cityMap or outdoor(playerMap))
+        and call(IsIndoors)==false and call(IsInInstance)==false
+    if not outdoor(playerMap) and not orgrimmarPin then
         -- Outdoor town micro-maps can briefly report themselves as the
         -- current chart. Read the actual player position on their native
         -- outdoor parent, never reinterpret micro-map fractions.
@@ -504,7 +507,9 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
     elseif kind~="guide" then
         advice=call(AT.GetFerryRouteAdvice,origin,target,quest)
     end
-    if not advice then advice=call(AT.GetFlightRouteAdvice,origin,target) end
+    if not advice and not (kind=="waypoint" and origin.map==1454 and not outdoor(playerMap)) then
+        advice=call(AT.GetFlightRouteAdvice,origin,target)
+    end
     if clean(advice) and type(advice)=="table" and clean(advice.instruction)
         and type(advice.instruction)=="string" and advice.instruction~="" then
         lastFlight.text=advice.instruction

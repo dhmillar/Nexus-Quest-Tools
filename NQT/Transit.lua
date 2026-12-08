@@ -311,7 +311,9 @@ local function describeFerry(origin,board,land,mode)
     mode=mode or "ferry"
     local atDock=AT.IsAtFerryAdviceDock(origin,board)
     local suffix="take the "..mode.." to "..land.name
-    local coords=string.format(" (%.1f, %.1f)",board.x*100,board.y*100)
+    local coords=origin.map==1454 and board.map==1411 and mode=="zeppelin"
+        and string.format(" (Durotar %.1f, %.1f)",board.x*100,board.y*100)
+        or string.format(" (%.1f, %.1f)",board.x*100,board.y*100)
     return {mode=mode,instruction=atDock and ("Take the "..mode.." to "..land.name)
         or ("Go to "..board.name..coords..", then "..suffix),
         board={map=board.map,x=board.x,y=board.y},land={map=land.map,x=land.x,y=land.y}}
@@ -417,6 +419,22 @@ function AT.GetPinnedFerryRouteAdvice(origin,goal)
         or not checkedPoint(origin) or not checkedPoint(goal) then return end
     local side=safe(UnitFactionGroup,"player")
     if not ordinary(side) or side~="Alliance" and side~="Horde" then return end
+    -- Orgrimmar and Durotar's native chart bounds overlap near the
+    -- zeppelin towers. Require the current outdoor point to genuinely
+    -- round-trip through Durotar before offering an approach from the city.
+    local orgrimmarApproach
+    if side=="Horde" and origin.map==1454 and (goal.map==1434 or goal.map==1420)
+        and safe(IsIndoors)==false and safe(IsInInstance)==false and C_Map then
+        local world,x,y=fromMap(origin.map,origin)
+        if world==1 then
+            local map,point=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),1411)
+            local px,py=coordinates(point)
+            if ordinary(map) and map==1411 and px then
+                local w,u,v=fromMap(map,{x=px,y=py})
+                orgrimmarApproach=w==world and (u-x)^2+(v-y)^2<=2^2
+            end
+        end
+    end
     local board,land,mode
     if origin.map==steam.map and goal.map==powder.map then board,land=steam,powder
     elseif origin.map==powder.map and goal.map==steam.map then board,land=powder,steam
@@ -439,8 +457,8 @@ function AT.GetPinnedFerryRouteAdvice(origin,goal)
             end
             if eligible then
                 if not pair[5] and origin.map==to.map and goal.map==from.map then from,to=to,from end
-                if origin.map==from.map and goal.map==to.map
-                    and math.abs(goal.x-to.x)<=.017 and math.abs(goal.y-to.y)<=.017 then
+                if (origin.map==from.map or orgrimmarApproach and from.map==1411 and pair[4]=="zeppelin")
+                    and goal.map==to.map and math.abs(goal.x-to.x)<=.017 and math.abs(goal.y-to.y)<=.017 then
                     board,land=projectShipStop(from),projectShipStop(to)
                     if board and land then mode=pair[4];break end
                 end
