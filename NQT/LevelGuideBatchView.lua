@@ -383,7 +383,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
             local quests,signals,sources,lead,recorded={}, {},{},0,{}
             local witnessedPickups=0
             local function add(q,originalPlace)
-                if not id(q.id) or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
+                if not id(q.id) or q.journeyUnlistedBag or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
                 if grayOnly and (place.kind~="zone" or not q.lowXP) then return end
                 if heldOnly and not (q.held and q.status=="In log" and not q.journeyFailed
                     and not q.journeyUnavailable and not q.journeyActiveRepeat) then return end

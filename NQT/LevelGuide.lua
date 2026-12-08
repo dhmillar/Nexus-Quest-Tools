@@ -1624,6 +1624,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
     end
     for q in pairs(data) do candidates[q]=true end
+    -- This verified bag starter can be live before its quest catalog row.
+    -- Add no static offer, place, reward or hand-in from that absence.
+    if carriedStarts[97267]==275985 then candidates[97267]=true end
     local function blocked(q)
         return safe(Q and Q.IsQuestDisabledForSession,q)==true
     end
@@ -1680,7 +1683,9 @@ function AT.BuildLevelGuide(playerLevel,size)
             d=native and native[q]
         end
         local liveStart=live[q]
-        local carried=positive(carriedStarts[q]) and d and currentArea
+        local unlistedBag=not d and not h and q==97267 and carriedStarts[q]==275985
+            and currentArea and currentArea.kind=="zone" and safe(IsInInstance)==false
+        local carried=positive(carriedStarts[q]) and (d or unlistedBag) and currentArea
             and (not liveStart or not liveStart[currentArea.id]) and carriedStarts[q] or nil
         -- An accepted event is stronger than cached POIs and dialogue
         -- lists until the matching held row is readable. A direct positive
@@ -1691,7 +1696,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- data is loading. Keep the best valid difficulty for gray/XP checks.
         local nativeRow=nativeHeld[q]
         local qLevel=nativeRow and nativeRow.level or knownLevel(h and h.level) or knownLevel(gossipOffer and gossipOffer.level)
-        if not qLevel and (h or liveStart) then
+        if not qLevel and (h or liveStart or unlistedBag) then
             qLevel=knownLevel(safe(Q and Q.GetQuestDifficultyLevel,q))
         end
         qLevel=qLevel or knownLevel(d and d[2])
@@ -1746,7 +1751,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- A catalog area is not proof of outdoor eligibility. A held or
         -- offered quest may have a current raid/PvP tag absent from the cache.
         local raidOrPvP=excludedTag(tag)
-        local liveTag=not raidOrPvP and (h or liveStart) and field(safe(Q and Q.GetQuestTagInfo,q),"tagID")
+        local liveTag=not raidOrPvP and (h or liveStart or unlistedBag) and field(safe(Q and Q.GetQuestTagInfo,q),"tagID")
         raidOrPvP=raidOrPvP or excludedTag(liveTag)
         -- This tagged quest has four native NPC-kill objectives in the Hinterlands.
         -- A readable held Horde entry may receive help; do not propose it as a pickup.
@@ -1782,7 +1787,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     return first
                 end
             end
-            p=p or choose(liveStart) or area and categories[area] or choose(known[q]) or h and zones[h.destination]
+            p=p or choose(liveStart) or unlistedBag and currentArea or area and categories[area] or choose(known[q]) or h and zones[h.destination]
                 or recordedStartZone(q,h~=nil)
             -- Held Cuergo treasure can be localized by its exact native objective.
             -- With no confirmed waypoint, this is a zone label only, never a route or offer.
@@ -1883,7 +1888,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     local status=h and (not failed and (dialogReady or phaseReady) and "Turn in" or "In log")
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
                     local qname=nativeRow and validName(nativeRow.title) and nativeRow.title
-                        or h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
+                        or h and h.title or gossipOffer and gossipOffer.title or (liveStart or unlistedBag) and safe(Q and Q.GetTitleForQuestID,q)
                     if not validName(qname) and h and listedQuestIDs[q] and not hiddenQuestIDs[q]
                         and safe(Q and Q.IsOnQuest,q)==true then
                         -- The exact visible native log row can be held before
@@ -1898,7 +1903,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true) or q==WATER_POUCH_REPEAT or zeroXPRepeat or (d and d[7]==0)
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
-                        queryReward=level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
+                        queryReward=not unlistedBag and level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
                     if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
                     score.held=h~=nil
@@ -2021,6 +2026,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         evidence[currentArea.id]="carried_item"
                         score.journeyOffers=evidence
                         score.journeyCarriedStartItem=carried
+                        score.journeyUnlistedBag=unlistedBag and true or nil
                         -- The actionable start is in the player's bags, not
                         -- at the historical loot source or the planned zone.
                         score.giver={pickup=true,carried=true,item=carried,areas={}}
