@@ -946,8 +946,18 @@ local function sameGuideTarget(quest,selected)
         and map==selected.map and x==selected.x and y==selected.y
 end
 
-local function holdPainted(quest)
-    if not painted or painted.snapshot.quest~=quest or painted.faction~=routeFaction() then return false end
+-- Most routes need only chart and target checks here. A floor-scoped
+-- route also needs its original independent floor proof on fast redraws.
+local function routeFloorCurrent(path,from)
+    if not path then return true end
+    if path.signedAlternative and (not from or call(AT.IsBundledSignedObjectiveAlternativeCurrent,path,from)~=true) then return false end
+    if path.measuredFloorOrigin and (not from or call(AT.IsMeasuredFloorOriginCurrent,path,from)~=true) then return false end
+    return true
+end
+
+local function holdPainted(quest,from)
+    if not painted or painted.snapshot.quest~=quest or painted.faction~=routeFaction()
+        or not routeFloorCurrent(painted.snapshot.path,from) then return false end
     local now=call(GetTime) or 0
     if now<painted.at or now-painted.at>1.25 then return false end
     local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
@@ -1042,7 +1052,7 @@ local function draw()
         local now=call(GetTime) or 0
         taskArrivalAt=taskArrivalAt or now
         -- One boundary sample is not enough to discard a visible route.
-        if now-taskArrivalAt<.6 and not (painted and painted.snapshot.caveStaging) and holdPainted(quest) then return end
+        if now-taskArrivalAt<.6 and not (painted and painted.snapshot.caveStaging) and holdPainted(quest,d.origin) then return end
         painted,currentPath=nil,nil
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival=nil
@@ -1250,9 +1260,11 @@ local function fastMinimap()
     if map~=cached.origin.map then map=call(AT.GetOutdoorMicroRouteParent,map) end
     if map~=cached.origin.map then return false end
     local pos=call(maps.GetPlayerMapPosition,map,"player")
-    if not ordinary(pos) or not pos then return heldMinimapProjectionMatches(p) end
+    if not ordinary(pos) or not pos then return routeFloorCurrent(cached.path) and heldMinimapProjectionMatches(p) end
     local x,y=call(pos.GetXY,pos)
-    if not frac(x,y) or (x==0 and y==0) then return heldMinimapProjectionMatches(p) end
+    if not frac(x,y) or (x==0 and y==0) then return routeFloorCurrent(cached.path) and heldMinimapProjectionMatches(p) end
+    if (cached.path.signedAlternative or cached.path.measuredFloorOrigin)
+        and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
     local rotating=rotateEnabled()
     if not ordinary(rotating) or type(rotating)~="boolean" then return heldMinimapProjectionMatches(p) end
     local heading=rotating and call(GetPlayerFacing) or (not rotating and 0)
