@@ -37,6 +37,27 @@ local function travelSuspension()
 end
 AT.GetWalkingTravelSuspension=travelSuspension
 
+-- A native outdoor town micro-chart may provide the player's position in
+-- its parent zone. Do not reinterpret the town chart or admit cave floors.
+function AT.GetOutdoorMicroRouteParent(id)
+    local maps=C_Map
+    if not maps or not finite(id) or id<=0 or id%1~=0 then return end
+    local indoors,instance=safe(IsIndoors),safe(IsInInstance)
+    if not clean(indoors) or not clean(instance) or indoors~=false or instance~=false then return end
+    local types=Enum and Enum.UIMapType
+    local micro,zone=types and types.Micro or 5,types and types.Zone or 3
+    local seen={}
+    for i=1,7 do
+        local info=safe(maps.GetMapInfo,id)
+        if not clean(info) or type(info)~="table" or not finite(info.mapType) then return end
+        if info.mapType==zone then return i>1 and id or nil end
+        local parent=info.parentMapID
+        if info.mapType~=micro or not finite(parent) or parent<=0 or parent%1~=0 or parent==id or seen[parent] then return end
+        seen[id]=true
+        id=parent
+    end
+end
+
 -- On Forever a native pin can still be placed after Blizzard switches which
 -- thing is super-tracked. Placement, not super-tracking, owns navigation.
 local function rawNativeWaypoint()
@@ -477,7 +498,7 @@ local function valid(job)
     if api ~= job.api or nav ~= job.nav then return false end
     if C_Map and C_Map.GetBestMapForUnit then
         local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
-        if not ok or (finite(map) and map ~= job.from.map) then return false end
+        if not ok or (finite(map) and map~=job.from.map and AT.GetOutdoorMicroRouteParent(map)~=job.from.map) then return false end
     end
     return true
 end

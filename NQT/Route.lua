@@ -200,8 +200,10 @@ local function data(quest)
     local info = call(maps.GetMapInfo,playerMap)
     if ordinary(info) and type(info)=="table" and finite(info.mapType) then
         local kinds=Enum and Enum.UIMapType
-        if info.mapType==(kinds and kinds.Dungeon or 4) or info.mapType==(kinds and kinds.Micro or 5) then
-            return nil,"interior"
+        if info.mapType==(kinds and kinds.Dungeon or 4) then return nil,"interior" end
+        if info.mapType==(kinds and kinds.Micro or 5) then
+            playerMap=call(AT.GetOutdoorMicroRouteParent,playerMap)
+            if not finite(playerMap) then return nil,"interior" end
         end
     end
     local staging,original=AT.GetScrimshankStagingTarget(quest,1446)
@@ -1225,7 +1227,9 @@ local function fastMinimap()
     end
     local maps=C_Map
     local map=call(maps and maps.GetBestMapForUnit,"player")
-    if not finite(map) or map~=cached.origin.map then return false end
+    if not finite(map) then return false end
+    if map~=cached.origin.map then map=call(AT.GetOutdoorMicroRouteParent,map) end
+    if map~=cached.origin.map then return false end
     local pos=call(maps.GetPlayerMapPosition,map,"player")
     if not ordinary(pos) or not pos then return heldMinimapProjectionMatches(p) end
     local x,y=call(pos.GetXY,pos)
