@@ -566,12 +566,27 @@ local function isTurnIn(quest)
 end
 
 local spatialFailure={offmesh=true,unreachable=true,projection=true,budget=true}
+local floorSensitiveFailure={offmesh=true,unreachable=true,projection=true}
+local RETRY_FLOOR_YARDS=8
+local function currentFloorSample()
+    local px,py,z,world=safe(UnitPosition,"player")
+    if finite(px) and finite(py) and finite(z) and z~=0 and finite(world) then
+        return z,world
+    end
+end
 local function sameFailedStart(failure,from,key)
     if key~=failure.key then return false end
     if not spatialFailure[failure.reason] then return true end
     local dx=(from.x-failure.from.x)*failure.width
     local dy=(from.y-failure.from.y)*failure.height
-    return dx*dx+dy*dy<=24^2
+    if dx*dx+dy*dy>24^2 then return false end
+    if floorSensitiveFailure[failure.reason] and failure.originZ~=nil then
+        local z,world=currentFloorSample()
+        -- A materially different height invalidates this refusal, but is
+        -- never evidence that the new origin can be routed.
+        if z and (world~=failure.originWorld or math.abs(z-failure.originZ)>=RETRY_FLOOR_YARDS) then return false end
+    end
+    return true
 end
 
 local function walkingFaction(api)
@@ -656,7 +671,7 @@ local function fail(job, reason)
         from=job.from,width=job.width,height=job.height,key=job.key,
         -- A provider refusal is evidence only for the settlement rules
         -- that were known when that solve began.
-        faction=job.faction}
+        faction=job.faction,originZ=job.originZ,originWorld=job.originWorld}
     providerBackoff[job.api] = job.backoff
 end
 
@@ -1176,8 +1191,10 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     end
     if not state and not cache.stale then
         local turnIn=cache.turnIn
+        local originZ,originWorld=currentFloorSample()
         state = {quest=quest, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
-            started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api)}
+            started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
+            originZ=originZ,originWorld=originWorld}
         if #cache.points==1 and (turnIn or quest==WAYPOINT_ID) and (#cache.backups==0 or type(api.WalkBestPath)~="function") then
             state.best=cache.points[1]
             requestPath(state)
