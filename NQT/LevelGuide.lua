@@ -4694,6 +4694,7 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [5163]={1452,"Umi Rumplesnicker in Everlook"}, -- NPC #10305
     [5097]={1422,"Commander Ashlam Valorfist at Chillwind Camp","Alliance"}, -- NPC #10838
     [5098]={1420,"High Executor Derrington at the Bulwark","Horde"}, -- NPC #10837
     [96392]={1426,"Earthseer Farsen in Dun Morogh","Alliance"}, -- NPC #264936
@@ -5057,6 +5058,47 @@ local function exactDialogueCredit(row,id,step)
     if caption~=step[1] and caption~=step[1]..": "..count.."/1" then return end
     return done
 end
+-- Native 71139 #5163: three separate friends and the retained item.
+-- Prefer an unfinished friend in the player's zone, not the first row
+-- or a completed visit. This is text guidance, never a new waypoint.
+function AT.GetYetiTourJourneyAction(list)
+    local locale=safe(GetLocale)
+    if (locale~="enUS" and locale~="enGB") or type(list)~="table" or #list~=4 then return end
+    local visits={
+        {"Scare Legacki",10978,10978,1452,"Legacki in Everlook"},
+        {"Scare Sprinkle",7583,7583,1446,"Sprinkle in Gadgetzan"},
+        {"Scare Quixxil",10977,10977,1449,"Quixxil at Marshal's Refuge"},
+    }
+    local state={}
+    for _,o in ipairs(list) do
+        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
+        local id=a or b
+        if positive(id) and visits[id-382710] then
+            local i=id-382710
+            if state[i]~=nil then return end
+            local done=exactDialogueCredit(o,id,visits[i])
+            if done==nil then return end
+            state[i]=done
+        end
+    end
+    if state[1]==nil or state[2]==nil or state[3]==nil then return end
+    local item=verifiedMixedItem(list,12928,1,"Umi's Mechanical Yeti")
+    if item=="pending" then return "Get Umi's Mechanical Yeti before visiting her friends." end
+    if item~="done" then return end
+    local here=outdoorForPlayer()
+    local sameZone,nextVisit,done
+    done=0
+    for i,v in ipairs(visits) do
+        if state[i] then done=done+1
+        else
+            nextVisit=nextVisit or v
+            if v[4]==here then sameZone=v end
+        end
+    end
+    local v=sameZone or nextVisit
+    if v then return ("Use Umi's Mechanical Yeti on %s. Friends surprised: %d/3."):format(v[5],done) end
+end
+
 local farsenStep={"Use Farsen's Far Sight",264936}
 local function exactDialogueAction(id,list)
     local locale=safe(GetLocale)
@@ -5141,6 +5183,10 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==5163 then
+            local step=AT.GetYetiTourJourneyAction(list)
+            if step then return step end
+        end
         if q.id==5097 or q.id==5098 then
             local step=AT.GetWatchtowerJourneyAction(q.id,list)
             if step then return step end
