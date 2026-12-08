@@ -1,2 +1,2 @@
-- Level Guide's Map button no longer rejects an objective because an old turn-in marker lingers when WoW still reports incomplete progress. Fresh turn-in evidence still takes priority.
-- 52 offline suites and 57 Lua syntax checks passed.
+- Walking routes no longer disappear when WoW reports an outdoor town subzone instead of its parent zone. Both maps use the existing verified terrain route when WoW gives a valid parent-zone position; cave and instance guards are unchanged.
+- Verified equivalent path distance for Alliance and Horde across a Tanaris–Un'Goro pin case. 53 offline suites and 57 Lua syntax checks passed.
