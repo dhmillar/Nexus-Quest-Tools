@@ -1,2 +1,2 @@
-- The minimap now rechecks routes that depend on exact floor evidence during fast updates. If that floor can no longer be verified, old route lines no longer linger while the normal routing check catches up.
-- Existing unrestricted plans retain their fast updates; no new terrain or guessed shortcuts.
+- The Level Guide names the two verified Feralas enemies that can drop a replacement Perfect Yeti Hide and shows Jangdor Swiftstrider at Camp Mojache for the Horde turn-in.
+- Native progress and completion take priority. The new text does not create a waypoint, change eligibility, or claim a drop rate.
