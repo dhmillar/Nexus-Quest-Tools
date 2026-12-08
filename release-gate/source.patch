@@ -4,59 +4,52 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1228
-+## Version: 1.5.1229
+-## Version: 1.5.1229
++## Version: 1.5.1230
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -164,7 +164,9 @@
- -- receives one. Read only that exact active destination, not its POI pins.
- local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
- local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
-+local lastRoutingPin
- local function forgetOpenMapOwner()
-+    if lastRoutingPin and lastRoutingPin.source=="openmap" then lastRoutingPin=nil end
-     openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=nil,nil,nil,nil
-     openMapAPISeen,openMapAddonSeen,openMapResolverSeen=nil,nil,nil
- end
-@@ -225,13 +227,15 @@
- -- A pin placed while zoomed out can carry a world or continent chart instead of
- -- the outdoor zone. Resolve the same physical point through the client's own
- -- zone selection, never a guessed containing rectangle or another world.
--local lastRoutingPin
- local function routingPin(point,source,arrival)
-     if not point then lastRoutingPin=nil;return end
-     local maps=C_Map
-     local now=safe(GetTime)
-     local cached=lastRoutingPin
--    local same=cached and rawequal(cached.maps,maps) and rawequal(cached.character,AT.char)
-+    local sameOpenMap=source~="openmap" or cached and rawequal(cached.openOwner,openMapOwner)
-+        and rawequal(cached.openReader,openMapReader) and rawequal(cached.openAPI,openMapAPISeen)
-+        and rawequal(cached.openAddon,openMapAddonSeen) and rawequal(cached.openResolver,openMapResolverSeen)
-+    local same=sameOpenMap and cached and rawequal(cached.maps,maps) and rawequal(cached.character,AT.char)
-         and cached.source==source and rawequal(cached.inverse,maps and maps.GetMapPosFromWorldPos)
-         and rawequal(cached.hit,maps and maps.GetMapInfoAtPosition)
-         and rawequal(cached.forward,maps and maps.GetWorldPosFromMapPos)
-@@ -314,7 +318,7 @@
-         -- With two explicitly empty lookups, keep the already witnessed
-         -- destination briefly, only if its chart ancestry and exact
-         -- physical point still round-trip. Never extend the proof clock.
--        if source=="native" and same and inverseOK and missingDefault and blank and now-cached.at<=1.25 then
-+        if (source=="native" or source=="openmap") and same and inverseOK and missingDefault and blank and now-cached.at<=1.25 then
-             local leaf=info(cached.child.map)
-             local under,ancestry=below(cached.child.map,point.map)
-             local cw,cx,cy=world(cached.child)
-@@ -355,7 +359,10 @@
-         lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
-             child=child,positionZone=pickedAtPosition,source=source,character=AT.char,ancestry=ancestry,
-             inverse=maps.GetMapPosFromWorldPos,hit=maps.GetMapInfoAtPosition,forward=maps.GetWorldPosFromMapPos,
--            info=maps.GetMapInfo,get=maps.GetUserWaypoint}
-+            info=maps.GetMapInfo,get=maps.GetUserWaypoint,
-+            openOwner=source=="openmap" and openMapOwner or nil,openReader=source=="openmap" and openMapReader or nil,
-+            openAPI=source=="openmap" and openMapAPISeen or nil,openAddon=source=="openmap" and openMapAddonSeen or nil,
-+            openResolver=source=="openmap" and openMapResolverSeen or nil}
-         return {map=child.map,x=child.x,y=child.y}
-     end
-     return child
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4847,10 +4847,22 @@
+ 
+ -- A level-up can make an already-held quest grey, not unheld. Keep progress
+ -- visible without recommending it for XP or including it in ranking totals.
+--- These exact native Forever 71139 credits share the monster counter shape
+--- but the quest describes a non-kill action. This is display-only:
++-- These exact native Forever 71139 credits need more than a plain kill
++-- or collection caption to explain the action. This is display-only:
+ -- no guessed entity, target macro, floor, or waypoint.
+ local exactNonKillCounterActions={
++    [93547]={
++        [466733]={613773,1,"thorn seed planted near inn","Plant a thorn seed by the inn at the loyalist druid camp."},
++        [475072]={659199,1,"thorn seed planted near storage tower","Plant a thorn seed by the storage tower at the loyalist druid camp."},
++        [475073]={659200,1,"thorn seed planted near group of trees","Plant a thorn seed by the trees near the road at the loyalist druid camp."},
++    },
++    [96003]={
++        [471800]={263427,1,"bethra'zel slain","Siphon Bethra'zel's power with the Eye of Endless Influence before delivering the killing blow."},
++        [471805]={263426,1,"mazzogore slain","Siphon Mazzogore's power with the Eye of Endless Influence before delivering the killing blow."},
++    },
++    [96303]={
++        [472842]={264715,5,"wisp released","Use the Enchanted Branch on wisps under Nordrassil's root canopy. Wisps released: %d/%d."},
++    },
+     [5211]={
+         [382881]={11064,15,"darrowshire spirits freed","Hunt Cannibal Ghouls, Gibbering Ghouls and Diseased Flayers around Plaguewood and Corin's Crossing. Darrowshire Spirits freed: %d/%d."},
+     },
+@@ -4900,6 +4912,7 @@
+     },
+ }
+ local captureQuestTools={
++    [96303]={273857,"Enchanted Branch","the "},
+     [94907]={268646,"Amberhall's Soulstone"},
+     [95163]={268521,"Swineherd's Staff"},
+ }
+@@ -5385,7 +5398,7 @@
+                     local tool=captureQuestTools[q.id]
+                     if action and tool then
+                         local state=verifiedMixedItem(list,tool[1],1,tool[2])
+-                        if state=="pending" then return "Make sure you have "..tool[2].." before continuing." end
++                        if state=="pending" then return "Make sure you have "..(tool[3] or "")..tool[2].." before continuing." end
+                         if state~="done" then action=nil end
+                     end
+                     if action and q.id==96082 then

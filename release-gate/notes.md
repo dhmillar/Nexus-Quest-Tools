@@ -1,1 +1,1 @@
-- OpenMap-owned continent pins keep their verified route during a brief empty map refresh without carrying it to another pin.
+- Journey shows which Hyjal thorn barricade remains, explains siphoning the remaining demon before killing it, and tracks wisps released with the Enchanted Branch.
