@@ -95,7 +95,7 @@ end
 -- navigation to a quest or service. This cache keeps priority only.
 local nativeRoutingOwner
 local function nativeForRouting()
-    local pin,chart=rawNativeWaypoint()
+    local pin,chart,getterFault=rawNativeWaypoint()
     local maps=C_Map
     local has=maps and maps.HasUserWaypoint
     local get=maps and maps.GetUserWaypoint
@@ -106,9 +106,13 @@ local function nativeForRouting()
         local ok,value=pcall(has)
         if ok and clean(value) and type(value)=="boolean" then present=value
         else unknown=true end
+    elseif getterFault then
+        -- Some integrations expose GetUserWaypoint without a presence
+        -- probe. A fault is not a clear; ordinary nil remains authoritative.
+        unknown=true
     end
     local previous=nativeRoutingOwner
-    local usable=finite(now) and clean(maps) and clean(has) and clean(get)
+    local usable=finite(now) and clean(maps) and clean(has) and clean(get) and type(get)=="function"
     local same=usable and previous and rawequal(previous.maps,maps)
         and rawequal(previous.owner,AT.char) and rawequal(previous.has,has)
         and rawequal(previous.get,get)
