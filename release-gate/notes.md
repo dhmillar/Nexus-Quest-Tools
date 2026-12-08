@@ -1,2 +1,2 @@
-- The Level Guide Next Action details now name the verified NPC offering a quest, rather than asking players to find a generic quest giver.
-- This uses the open quest dialogue or a matching live start marker. Historical leads do not supply the NPC name, and a quest-starting item in your bags still takes priority.
+- A surface pin no longer clears when you walk underneath it in a cave or dungeon, even if WoW briefly reports you as outdoors.
+- Manual clearing and Nearby Services are unchanged. Ordinary outdoor zone crossings still count for arrival.
