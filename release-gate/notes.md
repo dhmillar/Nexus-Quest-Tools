@@ -1,1 +1,1 @@
-- The Level Guide now tells Skyborne characters which Windshaper to speak with on three Zephras quests, and Rank Quest no longer treats those dialogue objectives as hostile targets.
+- The Level Guide separates the two same-name Goaz Stones in Whelgar’s Wetlands chain, explains which constructs still need their hearts collected, and names Prospector Whelgar when ready to turn in.
