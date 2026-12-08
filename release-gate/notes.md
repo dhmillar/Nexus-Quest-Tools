@@ -1,2 +1,2 @@
-- Walking routes no longer disappear when WoW reports an outdoor town subzone instead of its parent zone. Both maps use the existing verified terrain route when WoW gives a valid parent-zone position; cave and instance guards are unchanged.
-- Verified equivalent path distance for Alliance and Horde across a Tanaris–Un'Goro pin case. 53 offline suites and 57 Lua syntax checks passed.
+- Level Guide now uses the active dungeon wing for current quest evidence instead of silently using the generic dungeon or entrance map. Tested the two Stratholme wings, their generic chart, an unknown instance, and an outdoor zone.
+- 54 offline suites, 57 Lua syntax checks, and full package parity passed.
