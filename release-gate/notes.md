@@ -1,1 +1,1 @@
-- The Level Guide explains the Drakefire Amulet hand-in for Onyxia and the distinct Mark of Drakkisath objective in Blackhand’s Command, without moving your pin.
+- Verified zeppelin pins now show the Durotar tower approach from the overlapping outdoor Orgrimmar city chart, while keeping the pin and requiring the verified Durotar chart for boarding.
