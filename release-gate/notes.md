@@ -1,1 +1,1 @@
-- Map-pin navigation retries a failed path after you move to a different floor, even if your map position barely changes. It keeps the pin and does not draw an unverified line or bypass client cooldowns.
+- A Rest Without Pain now tells you which poultice delivery remains and whom to return to. Farsen’s Watch now tells you to ask Earthseer Farsen for far sight, not fight him.
