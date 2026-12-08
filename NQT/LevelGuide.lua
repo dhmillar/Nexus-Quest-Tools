@@ -4741,6 +4741,16 @@ end
 -- Only exact scripted counter matches can produce these phase-specific
 -- English instructions. Mixed quests keep their native item progress.
 local scriptedJourneyActions={
+    [95198]={
+        faction="Alliance",
+        ["Relieve Jaina's guard and eavesdrop"]="Use the SI:7 Disguise Kit, then eavesdrop in Theramore's Mage Tower. Keep your distance from Jaina.",
+    },
+    [96302]={
+        ["Warding Ritual performed"]="Light Marn's incense before Archimonde's remains and speak the incantation as the smoke rises.",
+    },
+    [96979]={
+        ["Galvinquam's Drinking Gourd refilled"]="Fill Galvinquam Leafsyre's drinking gourd at the waterfall ahead.",
+    },
     [92328]={
         ["Battery cables connected"]="Connect both battery terminals on Kaylaena's Glaive Thrower.",
         ["Left and right gears adjusted"]="Adjust the left and right gears on Kaylaena's Glaive Thrower.",
