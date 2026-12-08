@@ -1,1 +1,1 @@
-- Journey names the Wild Gryphon and Sealed Barrel as ingredient sources for A Quick Grocery Run, and guides the separate Taste Testing follow-up with Skonk.
+- Alliance Triage now appears in Journey in Dustwallow Marsh when held. Both factions get patient priority and the success/failure limits when objective text is missing; live progress still takes precedence.

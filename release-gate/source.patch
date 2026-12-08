@@ -4,39 +4,31 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1257
-+## Version: 1.5.1258
+-## Version: 1.5.1258
++## Version: 1.5.1259
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -3971,6 +3971,7 @@
+@@ -1721,6 +1721,11 @@
+         if not p and h and area==0 and class==11 and druidZone and side==druidZone[2] then
+             p,outdoors=zones[druidZone[1]],true
+         end
++        -- Native Triage records have area 0. The exact faction-specific
++        -- doctor endpoints identify the zone for held training quests only.
++        if not p and h and area==0 and (q==6622 and side==2 or q==6624 and side==1) then
++            p,outdoors=zones[q==6622 and 1417 or 1445],true
++        end
+         local garments=heldPriestGarments[q]
+         if not p and h and area==0 and class==5 and garments and side==garments[2] then
+             p,outdoors=zones[garments[1]],true
+@@ -3970,6 +3975,8 @@
+     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
  }
  local exactColdGoals={
++    [6622]="Use the Triage Bandages to save 15 patients before 6 die. Treat Critically Injured first, then Badly Injured, then Injured.", -- native Horde Triage
++    [6624]="Use the Triage Bandages to save 15 patients before 6 die. Treat Critically Injured first, then Badly Injured, then Injured.", -- native Alliance Triage
      [79677]="Collect a Hybrid Haunch and the Smuggler's Spice Blend for Skonk in Arathi Highlands. Party members can read Skonk's list.", -- native ingredient IDs 213526/213527
-+    [79678]="Taste-test the recipe with Skonk in Arathi Highlands.", -- exact native follow-up, no objective coordinates
+     [79678]="Taste-test the recipe with Skonk in Arathi Highlands.", -- exact native follow-up, no objective coordinates
      [96931]="Touch the Crow Effigy on the bridge overlooking the Cradle of Tranquility to summon Jereman.", -- exact native Hyjal objective; text only
-     -- The final Stranglethorn hunts use exact quest/item/NPC bindings,
-     -- not the other stages with the same Tiger/Panther/Raptor Mastery title.
-@@ -4706,6 +4707,7 @@
- -- Authored native recipient labels only; these cannot create Map or Track targets.
- local exactColdHandoffs={
-     [79677]={1417,"Skonk in Arathi Highlands"}, -- neutral NPC #217300; text only
-+    [79678]={1417,"Skonk in Arathi Highlands"}, -- neutral NPC #217300; text only
-     [96931]={2482,"Jereman in Mount Hyjal"}, -- native neutral recipient #267158; display only
-     [98216]={1437,"Prospector Whelgar in the Wetlands","Alliance"}, -- NPC #1077
-     [98310]={1437,"Prospector Whelgar in the Wetlands","Alliance"}, -- NPC #1077
-@@ -5509,8 +5511,10 @@
-                 local haunch=verifiedMixedItem(list,213526,1,"Hybrid Haunch")
-                 local spice=verifiedMixedItem(list,213527,1,"Smuggler's Spice Blend")
-                 if haunch and spice and (haunch=="pending" or spice=="pending") then
--                    local a=haunch=="pending" and "Hybrid Haunch: 0/1"
--                    local b=spice=="pending" and "Smuggler's Spice Blend: 0/1"
-+                    -- Exact native source IDs #2347 and #422911; the
-+                    -- barrel's chart/position is not independently verified.
-+                    local a=haunch=="pending" and "Hybrid Haunch: 0/1 (Wild Gryphon in Hillsbrad Foothills)"
-+                    local b=spice=="pending" and "Smuggler's Spice Blend: 0/1 (Sealed Barrel)"
-                     local remaining=a and b and (a.."; "..b) or a or b
-                     return "Still needed: "..remaining..". Party members can read Skonk's list."
-                 end
