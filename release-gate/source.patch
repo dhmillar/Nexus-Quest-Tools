@@ -4,34 +4,29 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1188
-+## Version: 1.5.1189
+-## Version: 1.5.1189
++## Version: 1.5.1190
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -247,9 +247,14 @@
-     if not missingDefault and (not finite(id) or id<=0 or id%1~=0) then return point end
-     local pickedAtPosition,branch
-     local defaultInfo=not missingDefault and info(id)
-+    -- Some refreshes return the zone ID before its position. Retry the
-+    -- scoped projection only if native hit-testing independently names
-+    -- that same zone; an opaque or conflicting zone is not missing data.
-+    local leafHint=defaultInfo and finite(defaultInfo.mapType) and defaultInfo.mapType==zone
-+        and clean(projected) and projected==nil and id or nil
-     local continentOnly=raw.mapType==worldOverview and defaultInfo
-         and finite(defaultInfo.mapType) and defaultInfo.mapType==continent
--    if (missingDefault or id==point.map or continentOnly) and verifiedOutdoors() then
-+    if (missingDefault or id==point.map or continentOnly or leafHint) and verifiedOutdoors() then
-         -- Rectangles can overlap; derive the destination zone from the
-         -- native position lookup, not the player's chart or nearby bounds.
-         local picked=chartAt(point)
-@@ -265,6 +270,7 @@
-         end
-         if not picked or picked.mapType~=zone then return point end
-         local childID=picked.mapID
-+        if leafHint and childID~=leafHint then return point end
-         id,projected=safe(maps.GetMapPosFromWorldPos,w,pos,childID)
-         if not finite(id) or id~=childID then return point end
-         pickedAtPosition=true
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4753,6 +4753,18 @@
+         faction="Horde",
+         ["Eye of Kilrogg guided to the road"]="Guide Va'xug's Eye of Kilrogg back to the main Ashenvale road.",
+     },
++    [97222]={
++        faction="Alliance",
++        ["Gatehouse Shipment delivered"]="Take the Gatehouse Shipment upstairs in Trias' shop and leave it outside the door.",
++    },
++    [98059]={
++        faction="Alliance",
++        ["Sealed Company Request delivered to Hillsbrad council"]="Place the Sealed Company Request on the bookkeeping table in Hillsbrad's town hall.",
++    },
++    [98071]={
++        faction="Alliance",
++        ["Fallrook Varietal delivered to Dun Garok"]="Deliver the Fallrook Varietal to Dun Garok in southeast Hillsbrad Foothills.",
++    },
+ }
+ 
+ -- A level-up can make an already-held quest grey, not unheld. Keep progress

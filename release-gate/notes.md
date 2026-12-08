@@ -1,2 +1,2 @@
-- World and continent map pins can route when the game reports the destination zone but leaves the position blank on the first lookup. NQT requires a second, independent match for the same zone and exact location.
-- The original pin stays in place. Both maps use the verified route, and conflicting or unreadable points do not produce a guessed shortcut.
+- Journey tells you where to make the delivery for Gatehouse Goods, Hillsbrad's Hoard, and Brewer's Trade.
+- Brewer's Trade still shows Homebrew Hops as a separate, live collection objective. The guide leaves manual pins untouched.
