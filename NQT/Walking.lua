@@ -438,8 +438,11 @@ function AT.WaypointArrivalReached(point,yards,native)
         local info=goodPlace(point) and safe(C_Map and C_Map.GetMapInfo,point.map)
         local mapType=clean(info) and type(info)=="table" and info.mapType
         local types=Enum and Enum.UIMapType
-        if finite(mapType) and (mapType==(types and types.Micro or 5)
-            or mapType==(types and types.Dungeon or 4)) then return false end
+        -- Chart metadata can also be temporarily unavailable. Do not count
+        -- that sample as outdoors (or carry an earlier sample across it).
+        if not finite(mapType) or mapType%1~=0 or mapType<=0
+            or mapType==(types and types.Micro or 5)
+            or mapType==(types and types.Dungeon or 4) then return false end
     end
     local remaining=safe(AT.GetWaypointWalkingDistance,point)
     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
