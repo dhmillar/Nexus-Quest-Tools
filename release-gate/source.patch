@@ -4,45 +4,47 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1247
-+## Version: 1.5.1248
+-## Version: 1.5.1248
++## Version: 1.5.1249
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -5169,19 +5169,25 @@
-         {"Scare Sprinkle",7583,7583,1446,"Sprinkle in Gadgetzan"},
-         {"Scare Quixxil",10977,10977,1449,"Quixxil at Marshal's Refuge"},
-     }
--    local state={}
-+    local state,itemRows={},0
-     for _,o in ipairs(list) do
--        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
--        local id=a or b
--        if positive(id) and visits[id-382710] then
--            local i=id-382710
--            if state[i]~=nil then return end
--            local done=exactDialogueCredit(o,id,visits[i])
--            if done==nil then return end
-+        if field(o,"type")=="item" then
-+            local a,b=field(o,"objectiveID"),field(o,"objectiveId")
-+            if (a~=nil and a~=382714) or (b~=nil and b~=382714) then return end
-+            itemRows=itemRows+1
-+        else
-+            -- Match the exact native caption and require agreement with
-+            -- progress and any IDs exposed by this client.
-+            local i,done
-+            for j,step in ipairs(visits) do
-+                done=exactDialogueCredit(o,382710+j,step)
-+                if done~=nil then i=j;break end
+@@ -4960,7 +4960,7 @@
+     [94907]={268646,"Amberhall's Soulstone"},
+     [95163]={268521,"Swineherd's Staff"},
+ }
+-local function exactNonKillCounterAction(actions,objective,text)
++local function exactNonKillCounterAction(actions,objective,text,allowExactCaption)
+     local locale=safe(GetLocale)
+     if locale~="enUS" and locale~="enGB" then return end
+     local kind=field(objective,"type")
+@@ -4969,6 +4969,18 @@
+     if a~=nil and b~=nil and a~=b then return end
+     local id=a or b
+     local action=positive(id) and actions[id]
++    if id==nil and allowExactCaption and validName(text) and field(objective,"finished")==false then
++        local label,amount,total=text:lower():match("^(.+):%s*(%d+)%s*/%s*(%d+)%s*$")
++        if label and tonumber(amount)==field(objective,"numFulfilled")
++            and tonumber(total)==field(objective,"numRequired") then
++            for _,candidate in pairs(actions) do
++                if label==candidate[3] and tonumber(total)==candidate[2] then
++                    if action then return end
++                    action=candidate
++                end
 +            end
-+            if not i or state[i]~=nil then return end
-             state[i]=done
++        end
++    end
+     if not action or field(objective,"numRequired")~=action[2]
+         or action[5] and safe(UnitFactionGroup,"player")~=action[5] then return end
+     local count=field(objective,"numFulfilled")
+@@ -5007,7 +5019,7 @@
+             if toolRow or a~=nil and a~=itemObjective or b~=nil and b~=itemObjective then return end
+             toolRow=true
+         elseif field(o,"finished")==false then
+-            action=exactNonKillCounterAction({[actionID]=sub},o,field(o,"text"))
++            action=exactNonKillCounterAction({[actionID]=sub},o,field(o,"text"),true)
          end
      end
--    if state[1]==nil or state[2]==nil or state[3]==nil then return end
-+    if itemRows~=1 or state[1]==nil or state[2]==nil or state[3]==nil then return end
-     local item=verifiedMixedItem(list,12928,1,"Umi's Mechanical Yeti")
-     if item=="pending" then return "Get Umi's Mechanical Yeti before visiting her friends." end
-     if item~="done" then return end
+     if not action or not toolRow then return end

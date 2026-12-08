@@ -1,1 +1,1 @@
-- Journey’s Are We There, Yeti? walkthrough shows the next unfinished stop in your current zone when WoW supplies objective names and counts without IDs.
+- Journey now explains Yeh’kinya’s Bramble and Krakle’s Thermometer objectives when WoW returns only objective names and counts.
