@@ -1,1 +1,1 @@
-- Map-pin travel instructions switch from approach to boarding at verified zeppelin and skycutter stops, and switch back when you leave the dock.
+- Journey shows how to use the Phantasmal Blade to finish wildlife, summon the War Veteran with the Embroidered Scabbard, and reveal Terrordale Spirits with the Exorcism Censer.
