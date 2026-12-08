@@ -1,1 +1,1 @@
-- Routes that are already drawn now recalculate when the character changes floors in place, rather than following the old floor. Ordinary slopes and small height changes keep the same route.
+- Journey now shows the next action and native progress for Saving Our Own, The Wounds of Betrayal, Rise Up!, and Rediscovering the Light. Healing, rescuing and recruiting are not presented as kills.

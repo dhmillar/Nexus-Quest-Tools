@@ -4,52 +4,30 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1212
-+## Version: 1.5.1213
+-## Version: 1.5.1213
++## Version: 1.5.1214
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -584,6 +584,22 @@
-     return math.abs(z-job.originZ)>=RETRY_FLOOR_YARDS
-         and (px-job.originWorldX)^2+(py-job.originWorldY)^2<=10^2
- end
-+-- Track only the active map pin. A fresh height sample every quarter
-+-- second is enough; minimap fast paints never need to re-read it.
-+local function publishedPinChangedFloor(saved,quest,from)
-+    if quest~=WAYPOINT_ID or saved.quest~=quest or saved.map~=from.map then return false end
-+    local now=time()
-+    if not finite(now) or saved.floorAt and now>=saved.floorAt and now-saved.floorAt<.25 then return false end
-+    saved.floorAt=now
-+    local z,world,px,py=currentFloorSample()
-+    if z==nil then return false end
-+    if saved.floorZ~=nil and (world~=saved.floorWorld
-+        or math.abs(z-saved.floorZ)>=RETRY_FLOOR_YARDS and (px-saved.floorX)^2+(py-saved.floorY)^2<=3^2) then
-+        return true
-+    end
-+    saved.floorZ,saved.floorWorld,saved.floorX,saved.floorY=z,world,px,py
-+    return false
-+end
- local function sameFailedStart(failure,from,key)
-     if key~=failure.key then return false end
-     if not spatialFailure[failure.reason] then return true end
-@@ -1107,6 +1123,10 @@
-             lastPublished,lastRouteProgress,saved=nil,nil,nil
-         end
-     end
-+    if saved and publishedPinChangedFloor(saved,quest,from) then
-+        AT.ReplanQuestWalking(saved.path)
-+        saved=nil
-+    end
-     if saved and AT.IsMeasuredFloorOriginCurrent and not AT.IsMeasuredFloorOriginCurrent(saved.path,from) then
-         AT.CancelQuestWalking()
-         saved=nil
-@@ -1229,6 +1249,7 @@
-             return nil,nil,"replan"
-         end
-         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction}
-+        publishedPinChangedFloor(lastPublished,quest,from) -- initialize the current floor, not the dispatch floor
-     end
-     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
-     return nil,nil,state and state.failure or "planning"
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4834,6 +4834,19 @@
+ -- but the quest describes a non-kill action. This is display-only:
+ -- no guessed entity, target macro, floor, or waypoint.
+ local exactNonKillCounterActions={
++    [93058]={
++        [466020]={254825,5,"gelkis captive rescued","Free the Gelkis Captives in the Valley of Bones. Rescued: %d/%d."},
++    },
++    [94489]={
++        [468886]={257964,7,"injured druids healed","Use the poultices to heal Injured Druids in Nightfang Den. Healed: %d/%d."},
++        [468803]={258130,1,"find jorel windsinger","Find Jorel Windsinger in Shadowgale Forest."},
++    },
++    [95432]={
++        [470581]={260417,5,"ogre miners recruited","Free and recruit the Ogre Miners. Recruited: %d/%d.","Horde",260995},
++    },
++    [90902]={
++        [461780]={259377,5,"injured deathguard healed","Cast Holy Light on Injured Deathguards. Healed: %d/%d.","Horde"},
++    },
+     [96674]={
+         [473857]={265988,6,"escaped sheep","Capture and return the Escaped Sheep: %d/%d.","Alliance",265962},
+     },
