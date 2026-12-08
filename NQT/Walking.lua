@@ -618,9 +618,12 @@ end
 -- Track only the active map pin. A fresh height sample every quarter
 -- second is enough; minimap fast paints never need to re-read it.
 local function publishedPinChangedFloor(saved,quest,from)
-    if quest~=WAYPOINT_ID or saved.quest~=quest or saved.map~=from.map then return false end
+    if quest~=WAYPOINT_ID or saved.quest~=quest then return false end
     local now=time()
-    if not finite(now) or saved.floorAt and now>=saved.floorAt and now-saved.floorAt<.25 then return false end
+    -- A chart transition can change floor at the same world XY. Check
+    -- before the boundary carry path can reuse the previous floor.
+    if not finite(now) or saved.map==from.map and saved.floorAt and now>=saved.floorAt
+        and now-saved.floorAt<.25 then return false end
     saved.floorAt=now
     local z,world,px,py=currentFloorSample()
     if z==nil then return false end
