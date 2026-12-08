@@ -1,1 +1,1 @@
-- The world map stops drawing the previous walking route when you move a manual pin or its new location is still loading. The route resumes once the new destination is available.
+- Both Onyxia attunement quests that require the Blood of the Black Dragon Champion now identify General Drakkisath in Upper Blackrock Spire even when live progress is available. The Alliance and Horde turn-ins remain separate.

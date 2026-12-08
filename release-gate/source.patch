@@ -4,33 +4,32 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1202
-+## Version: 1.5.1203
+-## Version: 1.5.1203
++## Version: 1.5.1204
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -545,6 +545,22 @@
-         and snapshot.segment<#snapshot.path.waypoints and finite(snapshot.fraction)
-         and snapshot.fraction>=0 and snapshot.fraction<=1
-     if full and not walk then AT.HideWorldQuestRoute("missing route geometry");return end
-+    if walk and waypoint and type(AT.GetSelectedUserWaypoint)=="function" then
-+        -- All manual destinations share the same internal ID. A pin can
-+        -- move between the walking update and world painting; require the
-+        -- same resolved destination before reusing its geometry.
-+        local selected=snapshot.selected
-+        local current=call(AT.GetSelectedUserWaypoint)
-+        if not clean(selected) or type(selected)~="table" or not finite(selected.map)
-+            or not fraction(selected.x,selected.y)
-+            or not clean(current) or type(current)~="table" or not finite(current.map)
-+            or not fraction(current.x,current.y)
-+            or selected.map~=current.map or selected.x~=current.x or selected.y~=current.y then
-+            AT.HideWorldQuestRoute("waypoint changed or loading")
-+            return
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4909,6 +4909,21 @@
+             if phase=="talk" then return "Speak with Aamelia Windfield when you're ready to confront the bandit leader." end
+             if phase=="follow" then return "Follow Aamelia Windfield to confront the bandit leader." end
+         end
++        -- The two native Onyxia quests share blood item #16663 but not
++        -- objective IDs or faction hand-ins. Keep the exact pending count.
++        if (q.id==6502 or q.id==6602) and type(list)=="table" and #list==1 then
++            local locale=safe(GetLocale)
++            local faction=safe(UnitFactionGroup,"player")
++            local row=list[1]
++            local id=q.id==6502 and 383849 or 382571
++            local a,b=field(row,"objectiveID"),field(row,"objectiveId")
++            if (locale=="enUS" or locale=="enGB")
++                and faction==(q.id==6502 and "Alliance" or "Horde")
++                and (a==nil or a==id) and (b==nil or b==id)
++                and verifiedMixedItem(list,16663,1,"Blood of the Black Dragon Champion")=="pending" then
++                return "Defeat General Drakkisath in Upper Blackrock Spire and loot the Blood of the Black Dragon Champion: 0/1."
++            end
 +        end
-+    end
-+
-     local staging=usable and snapshot.caveStaging or quest==10 and call(AT.GetScrimshankStagingTarget,10,1446)
-     local flight
-     if not staging then flight=call(flightInstruction,status,quest,kind,snapshot) end
+         -- Blizzard Dec 7 Forever hotfix (news #24315281). Keep Velarok's
+         -- original handoff in #4022 and never borrow this text for #4024.
+         if q.id==4022 or q.id==4023 then
