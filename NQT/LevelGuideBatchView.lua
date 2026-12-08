@@ -2523,12 +2523,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local q=by[r.id] and by[r.id].q
                 frame.nextRecord,frame.nextStatus=q,r.status
                 nextState=q and journeyHasDungeonWork(q,r.status) and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
-                local giver=q and q.giver
-                if r.status=="pick_up" and giver and safeTitle(giver.name) then
-                    nextDetail="Accept from "..giver.name
-                else
-                    nextDetail=q and safeTitle(read(AT.GetLevelGuideActionText,q))
-                end
+                -- Reuse the same evidence-aware instructions in the
+                -- header and details, not the name of a recorded lead.
+                nextDetail=q and safeTitle(read(AT.GetLevelGuideActionText,q))
                 break
             end
         end

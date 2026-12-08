@@ -1962,6 +1962,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                         end
                     end
                     local nativeStart=nativeStarts[q]
+                    if not score.journeyLiveOfferActor and not h and nativeStart and currentArea
+                        and p.id==currentArea.id and nativeStart.map==currentMap and score.journeyOffers
+                        and score.journeyOffers[currentArea.id]=="map_offer" and validName(nativeStart.nativeActor)
+                        and nativeStart.nativeActor:find("%S") then
+                        -- Describe the live local actor separately from the
+                        -- catalog lead. Do not change the pin or its route.
+                        score.journeyLocalMapOfferActor=nativeStart.nativeActor
+                    end
                     if gossipOffer and gossipOffer.detail then
                         -- An open Accept panel proves the actor and chart,
                         -- not a position. Require a separate matching local POI.
@@ -4843,6 +4851,8 @@ function AT.GetLevelGuideActionText(q)
         -- Keep the explanatory action in sync with the verified pickup.
         -- A catalogue name alone is not evidence of an active quest giver.
         local actor=q.journeyLiveOfferActor
+        if validName(actor) and actor:find("%S") then return "Accept from "..actor.."." end
+        actor=q.journeyLocalMapOfferActor
         if validName(actor) and actor:find("%S") then return "Accept from "..actor.."." end
         local giver,offers=q.giver,q.journeyOffers
         local chart=field(giver,"map")
