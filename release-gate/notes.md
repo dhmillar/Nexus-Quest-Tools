@@ -1,1 +1,1 @@
-- A verified route to a zoomed-out map pin now stays visible through a brief empty map refresh. The pin must still resolve to the same spot and cannot be cleared during the gap.
+- Journey now guides the Videre Elixir ritual, the Threshwackonator escort, and the remaining Darrowshire spirits, with the correct tools and turn-in NPCs.
