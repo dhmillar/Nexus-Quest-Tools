@@ -1,2 +1,3 @@
-- Level Guide adds exact fallback directions and Zorbin's turn-in for Zapped Giants, Again With the Zapped Giants, Fuel for the Zapping, and Refuel for the Zapping in Feralas.
-- The repeat quests use their own counts, not the counts from the original quests. Native progress takes priority. No waypoint, drop-rate, eligibility, or XP change.
+- World-map pins can now resolve through a verified continent to a verified zone when WoW initially returns only an overview map.
+- Each step must identify the same point on the same world and agree with the native map hierarchy. Conflicting or unreadable map results leave the original pin alone.
+- Cloud-tested with known Un'Goro terrain on both factions. No guessed route or travel leg was added.
