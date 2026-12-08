@@ -1,1 +1,1 @@
-- Map-pin routes now refresh during gradual floor changes such as moving on a lift, even if each individual height update is small. Normal movement along a slope still keeps the route.
+- Quick Journey now factors in distance to confirmed local quest starters. The next pickup can update after you move, without replacing your map pin or counting a recorded lead as a live quest.
