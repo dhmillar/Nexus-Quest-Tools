@@ -4,93 +4,171 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1241
-+## Version: 1.5.1242
+-## Version: 1.5.1242
++## Version: 1.5.1243
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -4703,6 +4703,8 @@
- 
- -- Authored native recipient labels only; these cannot create Map or Track targets.
- local exactColdHandoffs={
-+    [98216]={1437,"Prospector Whelgar in the Wetlands","Alliance"}, -- NPC #1077
-+    [98310]={1437,"Prospector Whelgar in the Wetlands","Alliance"}, -- NPC #1077
-     [2078]={1439,"Gelkak Gyromast in Darkshore","Alliance"}, -- NPC #6667
-     [3912]={1446,"Gaeriyan in the rocky crevices north of Gadgetzan"}, -- NPC #9299
-     [5211]={1423,"Carlin Redpath in Eastern Plaguelands"}, -- NPC #11063
-@@ -5223,6 +5225,51 @@
-     return step
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -1433,6 +1433,7 @@
  end
  
-+-- Wetlands: the two held quests use different same-name stones.
-+-- Match each native item credit rather than choosing by objective row order.
-+do
-+    local goaz={
-+        [98216]={279996,1307423,477035,279993,{"the Goaz Warder in Whelgar's Excavation"}},
-+        [98310]={280394,1308528,477338,280395,{"Ados at the Dragonmaw Gates", "Modr outside Dun Modr",
-+            "Golm beneath Grim Batol, east of Dun Algaz", "Neru behind Direforge Hill"}},
-+    }
-+    function AT.GetGoazJourneyAction(q,list)
-+        local spec=goaz[q.id]
-+        local locale=safe(GetLocale)
-+        if not spec or (locale~="enUS" and locale~="enGB") or safe(UnitFactionGroup,"player")~="Alliance"
-+            or type(list)~="table" or #list~=#spec[5] or safe(Q and Q.IsOnQuest,q.id)~=true then return end
-+        local seen,remaining={},{}
-+        for _,o in ipairs(list) do
-+            local a,b=field(o,"objectiveID"),field(o,"objectiveId")
-+            local x,y=field(o,"itemID"),field(o,"itemId")
-+            local oid,item=a or b,x or y
-+            local i=number(oid) and oid-spec[3]+1 or number(item) and item-spec[4]+1
-+            local n,done=field(o,"numFulfilled"),field(o,"finished")
-+            if not i or not spec[5][i] or seen[i] or (a~=nil and b~=nil and a~=b)
-+                or (x~=nil and y~=nil and x~=y) or (oid~=nil and oid~=spec[3]+i-1)
-+                or (item~=nil and item~=spec[4]+i-1) or field(o,"type")~="item"
-+                or field(o,"numRequired")~=1 or type(done)~="boolean" or n~=(done and 1 or 0) then return end
-+            seen[i]=true
-+            if not done then remaining[i]=spec[5][i] end
-+        end
-+        local names={}
-+        for i=1,#spec[5] do if remaining[i] then names[#names+1]=remaining[i] end end
-+        if #names==0 then return end
-+        local count=safe((C_Item and C_Item.GetItemCount) or GetItemCount,spec[1],false,false)
-+        if count==0 then
-+            local name=q.id==98216 and "Understanding Our Present" or "Gleaning Our Future"
-+            return "Check your bags for the Goaz Stone for "..name..". The other stone has the same name."
-+        end
-+        local _,spell=safe((C_Item and C_Item.GetItemSpell) or GetItemSpell,spec[1])
-+        if not positive(count) or spell~=spec[2] then return end
-+        if q.id==98216 then
-+            return "Use the Goaz Stone in Whelgar's Excavation. Activate the Goaz Warder to collect its Titanic Keystone."
-+        end
-+        return ("Use the Goaz Stone near %s. Defeat the remaining constructs and collect their hearts. %d/4 hearts collected.")
-+            :format(table.concat(names,"; "),4-#names)
-+    end
+ function AT.RefreshQuestRoute()
++    if AT.InitFlightRoutes then AT.InitFlightRoutes() end
+     if not observer then return end
+     hookMap()
+     ensureRouteArt()
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -1,9 +1,13 @@
+ local _, AT = ...
+-local watcher, volatile
++local watcher, watching, volatile
+ local open, openGeneration = false, 0
+ local liveBoard, taxiCue, taxiText, taxiMark
+ local refreshTaxiCue
+ local MAX_BOARDS, MAX_LANDS = 64, 320
++local flightEvents={"TAXIMAP_OPENED","TAXIMAP_CLOSED","TAXI_NODE_STATUS_CHANGED"}
++local function transitEnabled()
++    return AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false and AT.db.showQuestFlightAdvice~=false
 +end
-+
- local farsenStep={"Use Farsen's Far Sight",264936}
- local function exactDialogueAction(id,list)
-     local locale=safe(GetLocale)
-@@ -5316,6 +5363,10 @@
-             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
+ 
+ local function ordinary(v)
+     return not issecretvalue or not issecretvalue(v)
+@@ -101,7 +105,7 @@
+ end
+ local function capture()
+     liveBoard=nil
+-    if not AT.db or AT.db.enabled==false or AT.db.showQuestFlightAdvice==false then return false end
++    if not transitEnabled() then return false end
+     local state=Enum and Enum.FlightPathState
+     local m=C_Map
+     if not state or not m then return false end
+@@ -162,44 +166,60 @@
+ end
+ 
+ function AT.InitFlightRoutes()
+-    if watcher or not CreateFrame then return end
+-    watcher=CreateFrame("Frame")
+-    watcher:RegisterEvent("TAXIMAP_OPENED")
+-    watcher:RegisterEvent("TAXIMAP_CLOSED")
+-    watcher:RegisterEvent("TAXI_NODE_STATUS_CHANGED")
+-    watcher:SetScript("OnEvent",function(_,event)
+-        -- Advice changes with native reachability and taxi-map visibility.
+-        if event~="TAXI_NODE_STATUS_CHANGED" or open then safe(AT.InvalidateTravelAdvice) end
+-        if event=="TAXIMAP_CLOSED" then
++    if not transitEnabled() then
++        if watching then
++            watching=false
+             open=false
++            openGeneration=openGeneration+1
+             liveBoard=nil
++            volatile=nil
++            for _,event in ipairs(flightEvents) do watcher:UnregisterEvent(event) end
+             if taxiCue then taxiCue:Hide() end
+-            return
++            safe(AT.HidePinnedFerryCard,true)
++            safe(AT.InvalidateTravelAdvice)
          end
-         local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        if q.id==98216 or q.id==98310 then
-+            local step=AT.GetGoazJourneyAction(q,list)
-+            if step then return step end
-+        end
-         if q.id==2078 or q.id==3912 then
-             local step=AT.GetEscortedQuestJourneyAction(q.id,list)
-             if step then return step end
-@@ -7260,6 +7311,10 @@
-                     or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh()
-                 elseif w.batchView and w.batchView:IsShown()
-                     and (safe(Q and Q.IsOnQuest,97485)==true
-+                        or (w.batchView.nextQuest==98216 or w.batchView.nextQuest==98310
-+                            or w.selectedQuest==98216 or w.selectedQuest==98310)
-+                            and safe(Q and Q.IsOnQuest,(w.selectedQuest==98216 or w.selectedQuest==98310)
-+                                and w.selectedQuest or w.batchView.nextQuest)==true
-                         or (w.batchView.nextQuest==3912 or w.batchView.nextQuest==2078)
-                         and safe(Q and Q.IsOnQuest,w.batchView.nextQuest)==true) then
-                     -- Visible quest tools can change before quest-log objectives.
+-        if event=="TAXIMAP_OPENED" then
+-            open=true
+-            liveBoard=nil
+-            openGeneration=openGeneration+1
+-            local generation=openGeneration
+-            safe(capture)
+-            safe(refreshTaxiCue)
+-            -- Classic data can follow the UI event. Only retry during the same
+-            -- manually opened taxi screen; no UI or movement action is taken.
+-            if C_Timer and C_Timer.After then
+-                C_Timer.After(.35,function()
+-                    if open and generation==openGeneration then safe(capture); safe(refreshTaxiCue) end
+-                end)
++        return
++    end
++    if watching or not CreateFrame then return end
++    if not watcher then
++        watcher=CreateFrame("Frame")
++        watcher:SetScript("OnEvent",function(_,event)
++            if not watching or not transitEnabled() then return end
++            -- Advice changes with native reachability and taxi-map visibility.
++            if event~="TAXI_NODE_STATUS_CHANGED" or open then safe(AT.InvalidateTravelAdvice) end
++            if event=="TAXIMAP_CLOSED" then
++                open=false
++                liveBoard=nil
++                if taxiCue then taxiCue:Hide() end
++                return
+             end
+-        elseif event=="TAXI_NODE_STATUS_CHANGED" and open then
+-            liveBoard=nil
+-            safe(capture)
+-            safe(refreshTaxiCue)
+-        end
+-    end)
++            if event=="TAXIMAP_OPENED" then
++                open=true
++                liveBoard=nil
++                openGeneration=openGeneration+1
++                local generation=openGeneration
++                safe(capture)
++                safe(refreshTaxiCue)
++                -- Classic data can follow the UI event. Only retry during the same
++                -- manually opened taxi screen; no UI or movement action is taken.
++                if C_Timer and C_Timer.After then
++                    C_Timer.After(.35,function()
++                        if watching and transitEnabled() and open and generation==openGeneration then safe(capture); safe(refreshTaxiCue) end
++                    end)
++                end
++            elseif event=="TAXI_NODE_STATUS_CHANGED" and open then
++                liveBoard=nil
++                safe(capture)
++                safe(refreshTaxiCue)
++            end
++        end)
++    end
++    watching=true
++    for _,event in ipairs(flightEvents) do watcher:RegisterEvent(event) end
+ end
+ 
+ function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
+-    if not AT.db or AT.db.enabled==false or AT.db.showQuestFlightAdvice==false then return end
++    if not transitEnabled() then return end
+     if not checkedPoint(origin) or not checkedPoint(goal) then return end
+     currentOnly=currentOnly==true
+     if currentOnly and (not open or not liveBoard or liveBoard.generation~=openGeneration) then return end
+@@ -282,7 +302,7 @@
+     return build=="71139" or build=="71309"
+ end
+ local function activeTrip(origin,quest)
+-    if not AT.db or AT.db.enabled==false or AT.db.showQuestFlightAdvice==false then return end
++    if not transitEnabled() then return end
+     if not positiveID(quest) or not checkedPoint(origin)
+         or safe(UnitOnTaxi,"player")==true or safe(InCombatLockdown)==true then return end
+     local trip=ferryTrips[quest] or skycutterTrips and skycutterTrips[quest]
+@@ -417,7 +437,7 @@
+ -- dock. This does not infer any route onward from the dock or draw over water.
+ -- Blizzard: https://news.blizzard.com/en-gb/article/24304071/world-of-warcraft-forever-found-photos-panel-recap
+ function AT.GetPinnedFerryRouteAdvice(origin,goal)
+-    if not AT.db or AT.db.enabled==false or AT.db.showQuestFlightAdvice==false
++    if not transitEnabled()
+         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true
+         or not checkedPoint(origin) or not checkedPoint(goal) then return end
+     local side=safe(UnitFactionGroup,"player")
+@@ -528,7 +548,7 @@
+ end
+ function AT.UpdatePinnedFerryCard(status,quest)
+     local nav,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
+-    if not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false or AT.db.showQuestFlightAdvice==false
++    if not transitEnabled()
+         or kind~="waypoint" or not num(nav) or nav~=quest then
+         AT.HidePinnedFerryCard(true)
+         return
+@@ -607,7 +627,7 @@
+ -- This is the game's selected directed chain, not an estimate assembled
+ -- from separately observed destinations. Only valid on this open taxi map.
+ function AT.GetLiveFlightRouteChain(boardID,landID)
+-    if not AT.db or AT.db.enabled==false or AT.db.showQuestFlightAdvice==false
++    if not transitEnabled()
+         or not positiveID(boardID) or not positiveID(landID) then return end
+     return liveFlightChain(boardID,landID)
+ end

@@ -1,1 +1,1 @@
-- The Level Guide separates the two same-name Goaz Stones in Whelgar’s Wetlands chain, explains which constructs still need their hearts collected, and names Prospector Whelgar when ready to turn in.
+- Turning off the Routing Engine or travel suggestions stops flight-map observation immediately. Existing learned routes are retained for re-enable; quest tracking is unchanged.
