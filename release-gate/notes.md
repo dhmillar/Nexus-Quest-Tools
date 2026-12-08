@@ -1,1 +1,1 @@
-- Both factions’ Onyxia blood quests now remind you to bring someone with the Seal of Ascension before you head into Upper Blackrock Spire. The reminder clears inside the dungeon or once the objective is complete.
+- Map-pin navigation no longer shows a route calculated from the previous floor when a route finishes as you change floors. The pin stays in place and the planner retries from the new floor.
