@@ -1,5 +1,5 @@
-## Routing
+## Level Guide
 
-- Keeps an existing map-pin route visible through brief position gaps in verified outdoor subzones. The display still drops the old path when faction changes or the route position is too stale.
+- Adds fallback objective text for ten Blasted Lands collection quests when live progress text has not loaded. Shows the recorded materials and recipient without claiming progress or setting a pin.
 
-Verified in 61 offline regression suites.
+Verified in 62 offline regression suites.
