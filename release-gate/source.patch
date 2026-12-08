@@ -4,27 +4,24 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1163
-+## Version: 1.5.1164
+-## Version: 1.5.1164
++## Version: 1.5.1165
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -605,8 +605,14 @@
-         local art=stitch and call(stitch.ArtTopLevel)
-         if finite(art) then level=math.max(level,art+2) end
-         if ownCanvas and finite(pinLevel) then level=math.max(level,pinLevel+1) end
--        local hasRectAPI=clean(port) and port and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
--        if hasRectAPI and not measurable(port) then AT.HideWorldQuestRoute();return end
-+        -- ScrollContainer can exist before its geometry API is readable.
-+        -- Gate the frame before looking up its geometry methods; an unsafe
-+        -- viewport is not permission to draw across the full map.
-+        if (not clean(port)) or (port~=nil and not measurable(port)) then
-+            AT.HideWorldQuestRoute("world-map viewport unavailable")
-+            return
-+        end
-+        local hasRectAPI=port and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
-         if hasRectAPI then
-             local l,b,pw,ph=call(port.GetRect,port)
-             local cl,cb,_,ch=call(canvas.GetRect,canvas)
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4779,7 +4779,12 @@
+                 local unfinished=field(objective,"finished")==false
+                 knownUnfinished=knownUnfinished or unfinished
+                 local text=field(objective,"text")
+-                if not validName(text) then text=heldItemProgressText(q.id,objective) end
++                -- A cold native row can contain whitespace instead of its
++                -- title. It must not mask a later readable objective or
++                -- prevent the exact progress and authored-goal fallbacks.
++                if not validName(text) or not text:find("%S") then
++                    text=heldItemProgressText(q.id,objective)
++                end
+                 if not validName(text) then
+                     text=heldMonsterProgressText(q.id,objective,AT.QuestMobData and AT.QuestMobData.creatures)
+                 end

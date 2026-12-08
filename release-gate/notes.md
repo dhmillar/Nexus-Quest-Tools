@@ -1,2 +1,2 @@
-- Safely skip world-map route drawing when the map's scroll frame is protected or temporarily unavailable. The minimap keeps the existing route while the world map recovers.
-- Cloud validation: 75 passing regression suites plus targeted world-map, minimap, and simulated OpenMap transition tests. No new route geometry.
+- Level Guide skips blank native objective text. It shows the next readable objective, verified item or mob progress, or a known quest goal instead of a blank direction.
+- Validated 75 cloud regressions plus targeted Guide and map cases. Does not change objectives, quest eligibility, or map destinations.
