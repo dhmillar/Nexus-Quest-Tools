@@ -4756,6 +4756,13 @@ function AT.GetLevelGuideActionText(q)
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+        -- These exact Blasted Lands collection pairs have corroborated
+        -- item counts and recipients. Show the authored goal when live
+        -- progress text is unavailable, without routing to its recipient.
+        if not coldGoal and (q.id>=2581 and q.id<=2586 or q.id>=2601 and q.id<=2604) then
+            local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
+            if validName(authored) then coldGoal=authored end
+        end
         if coldGoal and (list==nil or type(list)=="table" and next(list)==nil) then
             local locale=safe(GetLocale)
             if locale=="enUS" or locale=="enGB" then return "Quest objective: "..coldGoal end
