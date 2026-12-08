@@ -296,7 +296,8 @@ local function currentRankingPosition(map)
     local x,y=read(function()if pos then return pos:GetXY() end end)
     local w,h=read(C_Map and C_Map.GetMapWorldSize,map)
     local function coord(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=1 end
-    if coord(x) and coord(y) and type(w)=="number" and w>0 and w<1000000
+    -- The native client reports (0,0) while a player chart is loading.
+    if coord(x) and coord(y) and (x~=0 or y~=0) and type(w)=="number" and w>0 and w<1000000
         and type(h)=="number" and h>0 and h<1000000 then
         return {x=x,y=y,w=w,h=h,map=map}
     end
@@ -363,14 +364,14 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
     local function nearbyTurnIn(q,place)
         if place~=localArea or place.kind~="zone" or place.map~=currentMap or read(IsInInstance)~=false then return end
         local chart,actor,x,y=read(AT.GetLevelGuideReadyHandoff,q,currentMap,w.result)
-        if chart~=currentMap or not safeTitle(actor) or not (valid(x) and valid(y)) then return end
+        if chart~=currentMap or not safeTitle(actor) or not (valid(x) and valid(y)) or (x==0 and y==0) then return end
         if not sampled then
             sampled=true
             local p=read(C_Map and C_Map.GetPlayerMapPosition,currentMap,"player")
             originX,originY=read(function()if p then return p:GetXY() end end)
             worldWidth,worldHeight=read(C_Map and C_Map.GetMapWorldSize,currentMap)
         end
-        if valid(originX) and valid(originY)
+        if valid(originX) and valid(originY) and (originX~=0 or originY~=0)
             and type(worldWidth)=="number" and worldWidth>0 and worldWidth<1000000
             and type(worldHeight)=="number" and worldHeight>0 and worldHeight<1000000 then
             local yards=math.sqrt(((x-originX)*worldWidth)^2+((y-originY)*worldHeight)^2)
