@@ -1,2 +1,2 @@
-- The Level Guide now describes the exact cliffs for Dutiful Steps and the two distinct ritual sites in Desolace for Test Your Theory and Khan Jehn.
-- Only the verified active step changes; no faction, reputation, item requirements, or map pins are changed.
+- A Taste of Flame now explains the December 7 WoW: Forever party-loot change for the Frenzied Black Drake while keeping the original handoff and Bael'Gar step separate.
+- The guide preserves live Molt progress. Native Badlands Reagent Run waypoint hints take precedence over fallback points, while manual pins still take priority.
