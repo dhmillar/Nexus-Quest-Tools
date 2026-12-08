@@ -4694,6 +4694,9 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [974]={1449,"Krakle in Un'Goro Crater"}, -- NPC #10302
+    [2681]={1435,"the Fallen Hero of the Horde in the Blasted Lands"}, -- NPC #7572
+    [3520]={1446,"Yeh'kinya at Steamwheedle Port"}, -- NPC #8579
     [5163]={1452,"Umi Rumplesnicker in Everlook"}, -- NPC #10305
     [5097]={1422,"Commander Ashlam Valorfist at Chillwind Camp","Alliance"}, -- NPC #10838
     [5098]={1420,"High Executor Derrington at the Bulwark","Horde"}, -- NPC #10837
@@ -4845,6 +4848,12 @@ local scriptedJourneyActions={
 -- but the quest describes a non-kill action. This is display-only:
 -- no guessed entity, target macro, floor, or waypoint.
 local exactNonKillCounterActions={
+    [2681]={
+        [382016]={7668,9,"servants of razelikh freed","Shatter the stones binding the Servants of Razelikh and stay close until they are freed: %d/%d."},
+        [382017]={7669,3,"servants of grol freed","Shatter the stones binding the Servants of Grol and stay close until they are freed: %d/%d."},
+        [382018]={7670,3,"servants of allistarj freed","Shatter the stones binding the Servants of Allistarj and stay close until they are freed: %d/%d."},
+        [382019]={7671,3,"servants of sevine freed","Shatter the stones binding the Servants of Sevine and stay close until they are freed: %d/%d."},
+    },
     [94907]={
         [470203]={271293,1,"twilight thrall captured","Summon a Twilight Thrall at a conduit in the Twilight Shroud, then capture it with Amberhall's Soulstone.","Alliance",258652},
     },
@@ -4914,6 +4923,34 @@ local function exactNonKillCounterAction(actions,objective,text)
         if label~=action[3] then return end
     elseif not credit then return end
     return action[4]:format(count,action[2])
+end
+
+-- Native 71139 tools must be checked before choosing the next action:
+-- the item row can come before the event counter on the native list.
+function AT.GetFieldToolJourneyAction(quest,list)
+    if type(list)~="table" or #list~=2 then return end
+    local actionID,itemObjective,item,name,sub
+    if quest==3520 then
+        actionID,itemObjective,item,name=382468,382469,10699,"Yeh'kinya's Bramble"
+        sub={8612,3,"screecher spirits collected","Use Yeh'kinya's Bramble on fallen vale screechers in Feralas, then touch the revealed spirits. Spirits collected: %d/%d."}
+    elseif quest==974 then
+        actionID,itemObjective,item,name=380862,380863,12472,"Krakle's Thermometer"
+        sub={10541,1,"find the hottest area of fire plume ridge","Use Krakle's Thermometer at hot spots on Fire Plume Ridge until you find the hottest one. Find the hottest area of Fire Plume Ridge: %d/%d."}
+    else return end
+    local action,toolRow
+    for _,o in ipairs(list) do
+        if field(o,"type")=="item" then
+            local a,b=field(o,"objectiveID"),field(o,"objectiveId")
+            if toolRow or a~=nil and a~=itemObjective or b~=nil and b~=itemObjective then return end
+            toolRow=true
+        elseif field(o,"finished")==false then
+            action=exactNonKillCounterAction({[actionID]=sub},o,field(o,"text"))
+        end
+    end
+    if not action or not toolRow then return end
+    local state=verifiedMixedItem(list,item,1,name)
+    if state=="pending" then return "Make sure you have "..name.." before continuing." end
+    if state=="done" then return action end
 end
 
 -- Native Forever 71139 quests 5097/5098 share the Beacon Torch but
@@ -5183,6 +5220,10 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==3520 or q.id==974 then
+            local step=AT.GetFieldToolJourneyAction(q.id,list)
+            if step then return step end
+        end
         if q.id==5163 then
             local step=AT.GetYetiTourJourneyAction(list)
             if step then return step end
