@@ -1792,6 +1792,9 @@ function AT.BuildLevelGuide(playerLevel,size)
             -- Held Cuergo treasure can be localized by its exact native objective.
             -- With no confirmed waypoint, this is a zone label only, never a route or offer.
             if not p and h and q==2882 and area==0 then p,outdoors=zones[1446],true end
+            -- Native held Exorcising Terrordale lacks a zone ID. Its
+            -- objective names Eastern Plaguelands; the hand-in is in Tirisfal.
+            if not p and h and q==97176 and side==2 and area==0 then p,outdoors=zones[1423],true end
             if p and (outdoors or p.kind=="dungeon" or tag~=81 and liveTag~=81) and (positive(qLevel) or h or liveStart) then
                 if not p.rangeKnown and positive(qLevel) then
                     p.lo=min(p.lo or qLevel,qLevel);p.hi=max(p.hi or qLevel,qLevel)
@@ -4857,6 +4860,15 @@ local scriptedJourneyActions={
 -- or collection caption to explain the action. This is display-only:
 -- no guessed entity, target macro, floor, or waypoint.
 local exactNonKillCounterActions={
+    [96060]={
+        [471880]={263491,8,"shen'dralas wildlife slain with the blade","Finish weakened wildlife in Shen'dralas with the Phantasmal Blade. Progress: %d/%d."},
+    },
+    [96550]={
+        [473552]={255038,1,"war veteran's story told","Use the Embroidered Scabbard at the overlook in Elderwild, then listen to the war veteran's story."},
+    },
+    [97176]={
+        [475289]={14564,25,nil,"Use the Exorcism Censer where the ground glows green in Terrordale, then defeat the spirits it reveals. Spirits freed: %d/%d.","Horde"},
+    },
     [97663]={
         [476288]={668003,1,"small rock rubbing","Use the recovered supplies to take a rubbing of the small rock etching in the Dustbowl.","Horde"},
         [476289]={668004,1,"large rock rubbing","Use the recovered supplies to take a rubbing of the large rock etching in the Dustbowl.","Horde"},
@@ -4928,6 +4940,7 @@ local exactNonKillCounterActions={
     },
 }
 local captureQuestTools={
+    [97176]={18752,"Exorcism Censer","the ","Make sure you have the Exorcism Censer before continuing.",475290},
     [97663]={278515,"Mus'hale's Stolen Supplies",nil,"Recover Mus'hale's Stolen Supplies from the Dustbowl ogres first.",476287},
     [95140]={268484,"Moonsilver Blade","the ","Make sure you have the Moonsilver Blade before continuing.",470085},
     [96303]={273857,"Enchanted Branch","the "},
