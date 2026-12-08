@@ -392,7 +392,10 @@ function AT.GetFeralasFerryDeparture(origin,goal)
     if dockMatch(origin,coastDock) and dockMatch(goal,moonDock) then return 2 end
 end
 projectShipStop=function(dock)
-    if buildEpoch()~="71139" or not C_Map then return end
+    -- The native TaxiPathNode exports for 71139 and 71309 match byte-for-byte.
+    -- Still require each exact endpoint to round-trip through the live chart.
+    local build=buildEpoch()
+    if build~="71139" and build~="71309" or not C_Map then return end
     local point=safe(CreateVector2D,dock.wx,dock.wy)
     if not ordinary(point) or not point then return end
     local chart,p=safe(C_Map.GetMapPosFromWorldPos,dock.world,point,dock.map)
