@@ -584,6 +584,22 @@ local function pinChangedFloor(job)
     return math.abs(z-job.originZ)>=RETRY_FLOOR_YARDS
         and (px-job.originWorldX)^2+(py-job.originWorldY)^2<=10^2
 end
+-- Track only the active map pin. A fresh height sample every quarter
+-- second is enough; minimap fast paints never need to re-read it.
+local function publishedPinChangedFloor(saved,quest,from)
+    if quest~=WAYPOINT_ID or saved.quest~=quest or saved.map~=from.map then return false end
+    local now=time()
+    if not finite(now) or saved.floorAt and now>=saved.floorAt and now-saved.floorAt<.25 then return false end
+    saved.floorAt=now
+    local z,world,px,py=currentFloorSample()
+    if z==nil then return false end
+    if saved.floorZ~=nil and (world~=saved.floorWorld
+        or math.abs(z-saved.floorZ)>=RETRY_FLOOR_YARDS and (px-saved.floorX)^2+(py-saved.floorY)^2<=3^2) then
+        return true
+    end
+    saved.floorZ,saved.floorWorld,saved.floorX,saved.floorY=z,world,px,py
+    return false
+end
 local function sameFailedStart(failure,from,key)
     if key~=failure.key then return false end
     if not spatialFailure[failure.reason] then return true end
@@ -1107,6 +1123,10 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             lastPublished,lastRouteProgress,saved=nil,nil,nil
         end
     end
+    if saved and publishedPinChangedFloor(saved,quest,from) then
+        AT.ReplanQuestWalking(saved.path)
+        saved=nil
+    end
     if saved and AT.IsMeasuredFloorOriginCurrent and not AT.IsMeasuredFloorOriginCurrent(saved.path,from) then
         AT.CancelQuestWalking()
         saved=nil
@@ -1229,6 +1249,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             return nil,nil,"replan"
         end
         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction}
+        publishedPinChangedFloor(lastPublished,quest,from) -- initialize the current floor, not the dispatch floor
     end
     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
     return nil,nil,state and state.failure or "planning"
