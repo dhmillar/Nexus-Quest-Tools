@@ -4857,6 +4857,45 @@ local function exactWorldObjectAction(actions,objective,text)
     return action[4]:format(count,action[2])
 end
 
+-- #4282 uses two different native item credits with very similar names.
+-- Do not use row order or the shared inventory item caption to pick a boss.
+local windsorInformation={
+    {383461,11464,"General Angerforge"},
+    {383462,11465,"Golem Lord Argelmach"},
+}
+local function windsorInformationStep(list)
+    if type(list)~="table" or #list~=2 or safe(UnitFactionGroup,"player")~="Alliance" then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local opened,done={},0
+    for _,o in ipairs(list) do
+        if field(o,"type")~="item" or field(o,"numRequired")~=1 then return end
+        local f,n=field(o,"finished"),field(o,"numFulfilled")
+        if type(f)~="boolean" or n~=(f and 1 or 0) then return end
+        local oid,other=field(o,"objectiveID"),field(o,"objectiveId")
+        local item,alias=field(o,"itemID"),field(o,"itemId")
+        local label=field(o,"text")
+        local match
+        for i,spec in ipairs(windsorInformation) do
+            if (oid==spec[1] or other==spec[1] or item==spec[2] or alias==spec[2]
+                or label=="Marshal Windsor's Lost Information from "..spec[3]..": "..n.."/1")
+                and (oid==nil or oid==spec[1]) and (other==nil or other==spec[1])
+                and (item==nil or item==spec[2]) and (alias==nil or alias==spec[2]) then
+                match=i
+                break
+            end
+        end
+        if not match or opened[match]~=nil then return end
+        opened[match]=f
+        if f then done=done+1 end
+    end
+    if done==0 then return "Loot Windsor's information from General Angerforge and Golem Lord Argelmach in Blackrock Depths: 0/2." end
+    if done==1 then
+        local remaining=windsorInformation[opened[1] and 2 or 1][3]
+        return "Loot the remaining information from "..remaining.." in Blackrock Depths: 1/2."
+    end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -4904,6 +4943,10 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==4282 then
+            local step=windsorInformationStep(list)
+            if step then return step end
+        end
         if q.id==92693 then
             local phase=safe(AT.GetStandingOurGroundGuidePhase,list)
             if phase=="talk" then return "Speak with Aamelia Windfield when you're ready to confront the bandit leader." end
