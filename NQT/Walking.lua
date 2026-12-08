@@ -184,48 +184,72 @@ local function routingPin(point)
     end
     local w,x,y,pos=world(point)
     if not pos then return point end
+    local function below(id,ancestor)
+        local cursor=id
+        for _=1,5 do
+            local node=info(cursor)
+            local parent=node and node.parentMapID
+            if not finite(parent) or parent<=0 or parent==cursor or parent==id then return false end
+            if parent==ancestor then return true end
+            cursor=parent
+        end
+        return false
+    end
+    local function exactPoint(id,projected)
+        if not clean(projected) or not projected then return end
+        local u,v=safe(function() return projected:GetXY() end)
+        local p={map=id,x=u,y=v}
+        if not goodPlace(p) or (u==0 and v==0) then return end
+        local other,X,Y=world(p)
+        if other==w and (X-x)^2+(Y-y)^2<=.10^2 then return p end
+    end
+    local function chartAt(p)
+        local picked=safe(maps.GetMapInfoAtPosition,p.map,p.x,p.y)
+        if clean(picked) and type(picked)=="table" and finite(picked.mapType) and finite(picked.mapID)
+            and picked.mapID>0 and picked.mapID%1==0 and picked.mapID~=p.map then
+            local own=info(picked.mapID)
+            if own and finite(own.mapType) and own.mapType==picked.mapType then return picked end
+        end
+    end
     local id,projected=safe(maps.GetMapPosFromWorldPos,w,pos)
-    local positionZone
-    if finite(id) and id==point.map and verifiedOutdoors() then
-        -- An inverse can return only the overview. The game must
-        -- independently identify a zone *at the pin*, not at the player:
-        -- two overlapping chart rectangles can both round-trip exactly.
-        local selected=safe(maps.GetMapInfoAtPosition,point.map,point.x,point.y)
-        if clean(selected) and type(selected)=="table" and finite(selected.mapType)
-            and selected.mapType==zone and finite(selected.mapID) and selected.mapID>0 and selected.mapID%1==0 then
-            local childID=selected.mapID
-            id,projected=safe(maps.GetMapPosFromWorldPos,w,pos,childID)
-            if not finite(id) or id~=childID then return point end
-            positionZone=true
+    if not finite(id) or id<=0 or id%1~=0 then return point end
+    local pickedAtPosition,branch
+    local defaultInfo=info(id)
+    local continentOnly=raw.mapType==worldOverview and defaultInfo
+        and finite(defaultInfo.mapType) and defaultInfo.mapType==continent
+    if (id==point.map or continentOnly) and verifiedOutdoors() then
+        -- Rectangles can overlap; derive the destination zone from the
+        -- native position lookup, not the player's chart or nearby bounds.
+        local picked=chartAt(point)
+        if raw.mapType==worldOverview and picked and picked.mapType==continent then
+            branch=picked.mapID
+            if (continentOnly and id~=branch) or not below(branch,point.map) then return point end
+            local map,v=safe(maps.GetMapPosFromWorldPos,w,pos,branch)
+            local intermediate=finite(map) and map==branch and exactPoint(map,v)
+            if not intermediate then return point end
+            picked=chartAt(intermediate)
+        elseif continentOnly then
+            branch=id -- direct zone answer must agree with the default branch
         end
+        if not picked or picked.mapType~=zone then return point end
+        local childID=picked.mapID
+        id,projected=safe(maps.GetMapPosFromWorldPos,w,pos,childID)
+        if not finite(id) or id~=childID then return point end
+        pickedAtPosition=true
     end
-    if not finite(id) or id<=0 or id%1~=0 or id==point.map or not clean(projected) or not projected then return point end
+    -- Require exact ancestry, both through the validated intermediate
+    -- continent when present and back to the original overview.
     local leaf=info(id)
-    if not leaf or not finite(leaf.mapType) or leaf.mapType~=zone then return point end
-    -- Require an official descendant of the original chart and a precise
-    -- round trip on the same world. Never pick a sibling or instance chart.
-    local parent=leaf.parentMapID
-    for _=1,5 do
-        if not finite(parent) or parent<=0 or parent==id then break end
-        if parent==point.map then
-            local u,v=safe(function() return projected:GetXY() end)
-            local child={map=id,x=u,y=v}
-            if not goodPlace(child) or (u==0 and v==0) then return point end
-            local other,X,Y=world(child)
-            if other==w and (X-x)^2+(Y-y)^2<=.10^2 then
-                if finite(now) then
-                    lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
-                        child={map=id,x=u,y=v},positionZone=positionZone}
-                end
-                return child
-            end
-            return point
-        end
-        local nextMap=info(parent)
-        if not nextMap then break end
-        parent=nextMap.parentMapID
+    if not leaf or not finite(leaf.mapType) or leaf.mapType~=zone or not below(id,point.map)
+        or branch and (not below(branch,point.map) or not below(id,branch)) then return point end
+    local child=exactPoint(id,projected)
+    if not child then return point end
+    if finite(now) then
+        lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
+            child=child,positionZone=pickedAtPosition}
+        return {map=child.map,x=child.x,y=child.y}
     end
-    return point
+    return child
 end
 
 function AT.GetSelectedUserWaypoint()
