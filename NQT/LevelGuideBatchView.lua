@@ -2761,9 +2761,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- area. Preview its verified objective; do not create a route or
             -- a plan from the player's old zone or from catalog guesses.
             -- The reconciled next action, not cached local membership, decides
-            -- whether the preview is blocked. Only held objectives may
-            -- outrank a blocked local candidate.
-            frame.nextAreaCandidate=nextArea(map,nil,hasLocal or env.logFull~=false)
+            -- whether the preview is blocked. Dynamic Journey can show
+            -- a verified remote pickup if the log has room, even when
+            -- a cached local quest failed reconciliation.
+            frame.nextAreaCandidate=nextArea(map,nil,env.logFull~=false or not dynamic and hasLocal)
         end
         frame.nextAreaContext=frame.nextAreaCandidate and {owner=key,record=current and current.record,origin=map} or nil
         frame.previewNextArea:SetShown(frame.nextAreaCandidate~=nil)
