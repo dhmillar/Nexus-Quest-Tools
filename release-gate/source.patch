@@ -4,38 +4,52 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1181
-+## Version: 1.5.1182
+-## Version: 1.5.1182
++## Version: 1.5.1183
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -230,12 +230,15 @@
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1962,6 +1962,14 @@
+                         end
+                     end
+                     local nativeStart=nativeStarts[q]
++                    if not score.journeyLiveOfferActor and not h and nativeStart and currentArea
++                        and p.id==currentArea.id and nativeStart.map==currentMap and score.journeyOffers
++                        and score.journeyOffers[currentArea.id]=="map_offer" and validName(nativeStart.nativeActor)
++                        and nativeStart.nativeActor:find("%S") then
++                        -- Describe the live local actor separately from the
++                        -- catalog lead. Do not change the pin or its route.
++                        score.journeyLocalMapOfferActor=nativeStart.nativeActor
++                    end
+                     if gossipOffer and gossipOffer.detail then
+                         -- An open Accept panel proves the actor and chart,
+                         -- not a position. Require a separate matching local POI.
+@@ -4844,6 +4852,8 @@
+         -- A catalogue name alone is not evidence of an active quest giver.
+         local actor=q.journeyLiveOfferActor
+         if validName(actor) and actor:find("%S") then return "Accept from "..actor.."." end
++        actor=q.journeyLocalMapOfferActor
++        if validName(actor) and actor:find("%S") then return "Accept from "..actor.."." end
+         local giver,offers=q.giver,q.journeyOffers
+         local chart=field(giver,"map")
+         actor=field(giver,"nativeActor")
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2523,12 +2523,9 @@
+                 local q=by[r.id] and by[r.id].q
+                 frame.nextRecord,frame.nextStatus=q,r.status
+                 nextState=q and journeyHasDungeonWork(q,r.status) and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
+-                local giver=q and q.giver
+-                if r.status=="pick_up" and giver and safeTitle(giver.name) then
+-                    nextDetail="Accept from "..giver.name
+-                else
+-                    nextDetail=q and safeTitle(read(AT.GetLevelGuideActionText,q))
+-                end
++                -- Reuse the same evidence-aware instructions in the
++                -- header and details, not the name of a recorded lead.
++                nextDetail=q and safeTitle(read(AT.GetLevelGuideActionText,q))
+                 break
+             end
          end
-     end
-     local id,projected=safe(maps.GetMapPosFromWorldPos,w,pos)
--    if not finite(id) or id<=0 or id%1~=0 then return point end
-+    -- The unscoped inverse can be empty while the explicit zone
-+    -- projection is ready. Treat only an empty answer as missing.
-+    local missingDefault=clean(id) and clean(projected) and id==nil and projected==nil
-+    if not missingDefault and (not finite(id) or id<=0 or id%1~=0) then return point end
-     local pickedAtPosition,branch
--    local defaultInfo=info(id)
-+    local defaultInfo=not missingDefault and info(id)
-     local continentOnly=raw.mapType==worldOverview and defaultInfo
-         and finite(defaultInfo.mapType) and defaultInfo.mapType==continent
--    if (id==point.map or continentOnly) and verifiedOutdoors() then
-+    if (missingDefault or id==point.map or continentOnly) and verifiedOutdoors() then
-         -- Rectangles can overlap; derive the destination zone from the
-         -- native position lookup, not the player's chart or nearby bounds.
-         local picked=chartAt(point)
-@@ -257,7 +260,7 @@
-     end
-     -- Require exact ancestry, both through the validated intermediate
-     -- continent when present and back to the original overview.
--    local leaf=info(id)
-+    local leaf=finite(id) and info(id)
-     if not leaf or not finite(leaf.mapType) or leaf.mapType~=zone or not below(id,point.map)
-         or branch and (not below(branch,point.map) or not below(id,branch)) then return point end
-     local child=exactPoint(id,projected)

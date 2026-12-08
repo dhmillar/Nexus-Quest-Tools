@@ -1,2 +1,2 @@
-- Pins dropped from World or Continent maps can route even when WoW returns no default map for the point. NQT uses the exact zone only if WoW can verify that the location matches.
-- The original pin stays where it was placed. NQT still does not guess a route when the zone or coordinates cannot be verified.
+- Journey uses the verified live quest giver in both Next Action and quest details. It no longer labels an unnamed live offer with a different NPC taken from the catalog.
+- If the game provides no name, Journey keeps the pickup instructions generic without changing the map pin or route.
