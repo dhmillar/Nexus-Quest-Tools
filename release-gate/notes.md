@@ -1,8 +1,8 @@
-# Nexus Quest Tools 1.5.1143 for WoW Forever
+# Nexus Quest Tools 1.5.1144 for WoW Forever
 
-- Nearby Services Search All lists verified same-world matches within 3,000 yards, closest first. Outside that radius, profession and class searches show the nearest verified option per specialty. The list stays open through taxi transitions and retries briefly while the landing map becomes readable.
-- Level Guide restores Top 10 Zones with remaining quest counts, quest previews, and confirmed XP separated from estimates. Rankings do not open from stale data. Add exact quest handoff hints for Blasted Lands assays, Bingles, Windsor, Haleh, and Ketharas. Recognize the bag item for Unsullied Owl Statuette and independently verify recurring Pix dungeon quests against current quest state.
-- Route projection rejects a signed approach from the wrong floor near the verified anchor. A manual pin at the exact opposite Steamwheedle or Powderfuse dock can show a dismissible ferry instruction without touching the pin or drawing a walking line over water.
-- Friendly NPC replacement display suppresses the matching stock health/nameplate elements where safely editable and restores them when the replacement is disabled.
+- Resolve a zoomed-out continent-chart waypoint to its verified zone before routing, without changing the actual waypoint. Restores 40 archived test cases; it does not guarantee a route for every pin. Avoid clearing a native map pin during loading or on a different indoor floor.
+- Add verified ferry and zeppelin guidance for supported travel paths, with clearer handling of temporary position loss. `/at gps` now distinguishes waypoint intake from world-map rendering.
+- Draw the same world-map route with fewer objects on straight segments. One cross-zone OpenMap replay used 73% fewer world-map line objects with the same path, distance, and minimap result.
+- Improve Level Guide handling of quest completion, local hand-ins, and eligibility. Exclude raid and PvP quests from ordinary recommendations when the current client tag contradicts a cached assignment.
 
-Scope: exact evidence only. Does not add general intercontinental routing, solve all Stormwind floors, claim complete quest coverage, or imply WowUp catalog approval. Cloud fixtures emulate WoW APIs; no live client checks performed. 
+Cloud-tested against archived native data and OpenMap's verified waypoint entry points. Unsupported paths and ambiguous floors are still left unplotted. No live-client verification was performed.
