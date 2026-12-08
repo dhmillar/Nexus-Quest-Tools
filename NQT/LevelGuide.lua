@@ -4905,6 +4905,42 @@ local function exactNonKillCounterAction(actions,objective,text)
     return action[4]:format(count,action[2])
 end
 
+local function incenseJourneyAction(list)
+    local locale=safe(GetLocale)
+    if (locale~="enUS" and locale~="enGB") or safe(UnitFactionGroup,"player")~="Horde"
+        or type(list)~="table" or safe(Q and Q.IsOnQuest,97485)~=true then return end
+    local craft,ritual
+    for _,o in ipairs(list) do
+        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
+        local item,item2=field(o,"itemID"),field(o,"itemId")
+        if a==476015 or b==476015 or item==278078 or item2==278078 then
+            if craft~=nil or (a~=nil and a~=476015) or (b~=nil and b~=476015)
+                or (item~=nil and item~=278078) or (item2~=nil and item2~=278078)
+                or field(o,"type")~="item" or field(o,"numRequired")~=1 then return end
+            local done,finished=field(o,"numFulfilled"),field(o,"finished")
+            if (done~=0 and done~=1) or finished~=(done==1) then return end
+            craft=finished
+        elseif a==476016 or b==476016 then
+            if ritual~=nil then return end
+            ritual=exactNonKillCounterAction({[476016]={269255,1,"spread incense",
+                "Use the Prepared Incense on the south-facing cliff of Hunter's Rise."}},o,field(o,"text")) or false
+            if field(o,"finished")~=false then ritual=false end
+        end
+    end
+    if craft==false then
+        local missing,known=safe(AT.GetMissingQuestVendorComponents,97485,list)
+        if type(missing)~="table" then return end
+        local nextItem=missing[1]
+        if nextItem and validName(nextItem.name) and validName(nextItem.vendor) then
+            return "Buy "..nextItem.name.." from "..nextItem.vendor.."."
+        end
+        if known==true then return "Combine the four ingredients to make Prepared Incense." end
+    elseif craft==true and validName(ritual) then
+        local count=(C_Item and C_Item.GetItemCount) or GetItemCount
+        if positive(safe(count,278078,false,false)) then return ritual end
+    end
+end
+
 -- #4282 uses two different native item credits with very similar names.
 -- Do not use row order or the shared inventory item caption to pick a boss.
 local windsorInformation={
@@ -5048,6 +5084,10 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==97485 then
+            local step=incenseJourneyAction(list)
+            if step then return step end
+        end
         if q.id==96622 or q.id==96392 then
             local step=exactDialogueAction(q.id,list)
             if step then return step end
@@ -6954,7 +6994,13 @@ local function buildWindow()
                     changed=chart~=cached.map or caption~=cached.text
                 end
                 if changed or result.woolTier~=nil and result.woolTier~=woolPaymentTier()
-                    or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh() end
+                    or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh()
+                elseif w.batchView and w.batchView:IsShown()
+                    and safe(Q and Q.IsOnQuest,97485)==true then
+                    -- Ingredients can change before quest-log objectives.
+                    -- Redraw the visible Journey without a new quest census.
+                    queueRefresh(false,true)
+                end
             end
             return
         end

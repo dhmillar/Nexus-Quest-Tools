@@ -698,14 +698,16 @@ missingVendorComponents=function(qid,objectives)
         end
     end
     if matches~=1 then return end
-    local result={}
+    local result,allKnown={},true
     for _,part in ipairs(r.parts) do
-        if value(count,part[1],false,false)==0 then
+        local qty=value(count,part[1],false,false)
+        if not public(qty,"number") or qty~=qty or qty<0 or qty%1~=0 then allKnown=false end
+        if qty==0 then
             local actor=mob(part[3])
             result[#result+1]={item=part[1],name=part[2],npc=part[3],vendor=part[4],display=actor and actor[5],map=r.zone}
         end
     end
-    return result
+    return result,allKnown
 end
 AT.GetMissingQuestVendorComponents=missingVendorComponents
 function AT.GetNeededQuestVendorItems(stock,npcID,npcName)
