@@ -490,7 +490,13 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
     local character=AT.char
     if current and rawequal(current.character,character) and current.quest==quest and current.kind==kind and current.map==playerMap
         and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
-        and now>=current.at and now-current.at<.8 then return current.text,current.ferry,current.mode end
+        and now>=current.at and now-current.at<.8 then
+        -- Keep sharing the cached lookup unless the player crossed the
+        -- verified ferry's approach/boarding threshold on the same chart.
+        if not current.dock or call(AT.IsAtFerryAdviceDock,origin,current.dock)==current.atDock then
+            return current.text,current.ferry,current.mode
+        end
+    end
     lastFlight={character=character,quest=quest,kind=kind,map=playerMap,ferryDeparture=ferryDeparture,status=status,at=now,goalMap=target.map,x=target.x,y=target.y}
     local advice
     if kind=="waypoint" then
@@ -503,6 +509,11 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
         and type(advice.instruction)=="string" and advice.instruction~="" then
         lastFlight.text=advice.instruction
         lastFlight.ferry=advice.mode=="ferry"
+        if lastFlight.ferry and clean(advice.board) and type(advice.board)=="table"
+            and advice.board.map==origin.map and fraction(advice.board.x,advice.board.y) then
+            lastFlight.dock=advice.board
+            lastFlight.atDock=call(AT.IsAtFerryAdviceDock,origin,advice.board)
+        end
         lastFlight.mode=clean(advice.mode) and advice.mode or nil
         return lastFlight.text,lastFlight.ferry,lastFlight.mode
     end

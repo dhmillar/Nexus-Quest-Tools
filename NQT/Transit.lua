@@ -300,12 +300,16 @@ function AT.GetFerryRouteAdviceGoal(origin,quest)
     return {map=trip.goal.map,x=trip.goal.x,y=trip.goal.y}
 end
 
+-- Tower map coordinates alone cannot distinguish the ground from the
+-- boarding platform. Only ferry advice uses the dock proximity stage.
+function AT.IsAtFerryAdviceDock(origin,board)
+    return board and origin.map==board.map
+        and math.abs(origin.x-board.x)<=.008 and math.abs(origin.y-board.y)<=.008
+end
+
 local function describeFerry(origin,board,land,mode)
     mode=mode or "ferry"
-    -- Tower map coordinates alone cannot distinguish ground level from
-    -- the boarding platform. The recorded stop height is the vehicle,
-    -- not proof of a walkable surface or the player's current floor.
-    local atDock=mode=="ferry" and math.abs(origin.x-board.x)<=.008 and math.abs(origin.y-board.y)<=.008
+    local atDock=mode=="ferry" and AT.IsAtFerryAdviceDock(origin,board)
     local suffix="take the "..mode.." to "..land.name
     local coords=string.format(" (%.1f, %.1f)",board.x*100,board.y*100)
     return {mode=mode,instruction=atDock and ("Take the "..mode.." to "..land.name)
