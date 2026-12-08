@@ -4,60 +4,66 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1186
-+## Version: 1.5.1187
+-## Version: 1.5.1187
++## Version: 1.5.1188
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -119,8 +119,10 @@
- -- OpenMap can draw its own manual waypoint even when Blizzard never
- -- receives one. Read only that exact active destination, not its POI pins.
- local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
-+local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
- local function forgetOpenMapOwner()
-     openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=nil,nil,nil,nil
-+    openMapAPISeen,openMapAddonSeen,openMapResolverSeen=nil,nil,nil
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4738,6 +4738,23 @@
+     return "Turn in to "..recipient..(validName(area) and (" in "..area) or "").."."
  end
- local function openMapWaypoint()
-     local api,addon=OpenMapAPI,OpenMap
-@@ -128,23 +130,32 @@
-         or not finite(api.version) or api.version<5 or not clean(addon) or type(addon)~="table" then
-         forgetOpenMapOwner();return
-     end
--    local mod=safe(addon.GetModule,addon,"worldmap",true)
--    if not clean(mod) or type(mod)~="table" or type(mod.WaypointPoint)~="function" then
-+    local resolver,now=addon.GetModule,safe(GetTime)
-+    if not clean(resolver) or type(resolver)~="function" then forgetOpenMapOwner();return end
-+    local sameSource=rawequal(api,openMapAPISeen) and rawequal(addon,openMapAddonSeen)
-+        and rawequal(resolver,openMapResolverSeen) and rawequal(AT.char,openMapCharacter)
-+        and finite(now) and finite(openMapSeenAt) and now>=openMapSeenAt and now-openMapSeenAt<=1.25
-+    local resolved,mod=pcall(resolver,addon,"worldmap",true)
-+    if not resolved or not clean(mod) then
-+        -- Resolver interruption is not a registered-module removal. Hold
-+        -- priority only, with no module reference or coordinates to clear.
-+        if sameSource then return nil,nil,true end
-+        forgetOpenMapOwner();return
-+    end
-+    if type(mod)~="table" or not clean(mod.WaypointPoint) or type(mod.WaypointPoint)~="function" then
-         forgetOpenMapOwner();return
-     end
-     local reader=mod.WaypointPoint
-     local ok,id,x,y,own=pcall(reader)
--    local now=safe(GetTime)
-     if not ok or not clean(own) then
-         -- A brief getter failure is not an explicit clear. Retain priority
-         -- only, never old coordinates, a route, or permission to clear it.
--        if rawequal(mod,openMapOwner) and rawequal(reader,openMapReader)
--            and rawequal(AT.char,openMapCharacter) and finite(now) and openMapSeenAt
--            and now>=openMapSeenAt and now-openMapSeenAt<=1.25 then return nil,mod,true end
-+        if sameSource and rawequal(mod,openMapOwner) and rawequal(reader,openMapReader) then return nil,mod,true end
-         forgetOpenMapOwner();return
-     end
-     if own~=true then forgetOpenMapOwner();return end
-     openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=mod,reader,AT.char,finite(now) and now or nil
-+    openMapAPISeen,openMapAddonSeen,openMapResolverSeen=api,addon,resolver
-     local p={map=id,x=x,y=y}
-     if goodPlace(p) and (x~=0 or y~=0) then return p,mod,true end
-     -- Like a native pin, positively known ownership survives a position gap.
+ 
++-- Only exact scripted counter matches can produce these phase-specific
++-- English instructions. Mixed quests keep their native item progress.
++local scriptedJourneyActions={
++    [92328]={
++        ["Battery cables connected"]="Connect both battery terminals on Kaylaena's Glaive Thrower.",
++        ["Left and right gears adjusted"]="Adjust the left and right gears on Kaylaena's Glaive Thrower.",
++    },
++    [96018]={
++        ["Western pylon repaired"]="Once you've collected enough mana with the Mana Sieve, power the western pylon.",
++        ["Eastern pylon repaired"]="Once you've collected enough mana with the Mana Sieve, power the eastern pylon.",
++    },
++    [98252]={
++        faction="Horde",
++        ["Eye of Kilrogg guided to the road"]="Guide Va'xug's Eye of Kilrogg back to the main Ashenvale road.",
++    },
++}
++
+ -- A level-up can make an already-held quest grey, not unheld. Keep progress
+ -- visible without recommending it for XP or including it in ranking totals.
+ function AT.GetLevelGuideActionText(q)
+@@ -4790,7 +4807,11 @@
+         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+         local owlPlacement=q.id==98067 and safe(UnitFactionGroup,"player")=="Alliance"
+         local scriptedAction=q.id==95316 and "workstation" or q.id==95925 and "landmark"
+-        if (owlPlacement or scriptedAction) and (list==nil or type(list)=="table" and next(list)==nil) then
++        local phaseActions=scriptedJourneyActions[q.id]
++        if phaseActions and phaseActions.faction and safe(UnitFactionGroup,"player")~=phaseActions.faction then
++            phaseActions=nil
++        end
++        if (owlPlacement or scriptedAction or phaseActions) and (list==nil or type(list)=="table" and next(list)==nil) then
+             -- No location is selected until the exact live counter appears.
+             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
+             if validName(authored) then coldGoal=authored end
+@@ -4835,7 +4856,7 @@
+                         return "Place a Sentinel Owl at the "..location.."."
+                     end
+                 end
+-                if scriptedAction and unfinished and field(objective,"numRequired")==1
++                if (scriptedAction or phaseActions) and unfinished and field(objective,"numRequired")==1
+                     and field(objective,"numFulfilled")==0
+                     and (positive(field(objective,"objectiveID")) or positive(field(objective,"objectiveId"))) then
+                     -- Author imperative text only when the native ID agrees
+@@ -4845,7 +4866,8 @@
+                         if scriptedAction=="workstation" then
+                             return "Use the pinecones to disrupt the "..name:gsub(" disrupted$","").."."
+                         end
+-                        return "Fill out the explorer's map at "..name.."."
++                        if scriptedAction=="landmark" then return "Fill out the explorer's map at "..name.."." end
++                        if phaseActions and phaseActions[name] then return phaseActions[name] end
+                     end
+                 end
+                 -- A cold native row can contain whitespace instead of its

@@ -1,2 +1,2 @@
-- When OpenMap briefly can't find its waypoint module during a refresh, NQT remembers which pin has priority without reusing old coordinates or switching to your quest route.
-- The verified route resumes on both maps when the pin is readable again. Removing or replacing the module clears the temporary hold.
+- Journey now tells you what to do next for Siegecraft, Powering the Pylons, and A Void Path, and advances as you complete each interaction.
+- Item collection stays separate from scripted objectives. No new pins or kill goals are inferred from interaction credits.
