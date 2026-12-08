@@ -1,1 +1,1 @@
-- A briefly unreadable Blizzard pin keeps navigation priority even when the client only exposes its position API. It resumes its exact route without jumping to Nearby Services or a tracked quest.
+- For Are We There, Yeti?, Journey shows the unfinished friend in your current zone first, updates your progress across all three visits, and names the Everlook turn-in.
