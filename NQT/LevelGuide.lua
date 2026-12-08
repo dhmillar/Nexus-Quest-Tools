@@ -4694,6 +4694,9 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [2078]={1439,"Gelkak Gyromast in Darkshore","Alliance"}, -- NPC #6667
+    [3912]={1446,"Gaeriyan in the rocky crevices north of Gadgetzan"}, -- NPC #9299
+    [5211]={1423,"Carlin Redpath in Eastern Plaguelands"}, -- NPC #11063
     [974]={1449,"Krakle in Un'Goro Crater"}, -- NPC #10302
     [2681]={1435,"the Fallen Hero of the Horde in the Blasted Lands"}, -- NPC #7572
     [3520]={1446,"Yeh'kinya at Steamwheedle Port"}, -- NPC #8579
@@ -4848,6 +4851,9 @@ local scriptedJourneyActions={
 -- but the quest describes a non-kill action. This is display-only:
 -- no guessed entity, target macro, floor, or waypoint.
 local exactNonKillCounterActions={
+    [5211]={
+        [382881]={11064,15,"darrowshire spirits freed","Hunt Cannibal Ghouls, Gibbering Ghouls and Diseased Flayers around Plaguewood and Corin's Crossing. Darrowshire Spirits freed: %d/%d."},
+    },
     [2681]={
         [382016]={7668,9,"servants of razelikh freed","Shatter the stones binding the Servants of Razelikh and stay close until they are freed: %d/%d."},
         [382017]={7669,3,"servants of grol freed","Shatter the stones binding the Servants of Grol and stay close until they are freed: %d/%d."},
@@ -5136,6 +5142,32 @@ function AT.GetYetiTourJourneyAction(list)
     if v then return ("Use Umi's Mechanical Yeti on %s. Friends surprised: %d/3."):format(v[5],done) end
 end
 
+-- Native 71139 item-use/escort steps do not have a separate item row.
+-- The Elixir is #11243; #11136 is Linken's sword, not the consumable.
+function AT.GetEscortedQuestJourneyAction(q,list)
+    local locale=safe(GetLocale)
+    if (locale~="enUS" and locale~="enGB") or type(list)~="table" or #list~=1 then return end
+    local id,credit,item,caption,missing,step
+    if q==3912 then
+        id,credit,item,caption=477491,271897,11243,"Videre Elixir Used at Gravestone"
+        missing="Check your bags for the Videre Elixir before going to the graveyard."
+        step="Use the Videre Elixir in the graveyard just outside Gadgetzan. Then head north to find Gaeriyan."
+    elseif q==2078 and safe(UnitFactionGroup,"player")=="Alliance" then
+        id,credit,item,caption=382065,6669,7442,"Gelkak's First Mate"
+        missing="Check your bags for Gelkak's key before starting the escort."
+        step="Use Gelkak's key on the Threshwackonator 4100 and escort it back to Gelkak Gyromast."
+    else return end
+    local done=exactDialogueCredit(list[1],id,{caption,credit,credit})
+    if done==nil then return end
+    if done then
+        if q==3912 then return "Find Gaeriyan in the rocky crevices north of Gadgetzan while the elixir's effect is active." end
+        return
+    end
+    local count=safe((C_Item and C_Item.GetItemCount) or GetItemCount,item,false,false)
+    if number(count) and count==0 then return missing end
+    return step
+end
+
 local farsenStep={"Use Farsen's Far Sight",264936}
 local function exactDialogueAction(id,list)
     local locale=safe(GetLocale)
@@ -5220,6 +5252,10 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==2078 or q.id==3912 then
+            local step=AT.GetEscortedQuestJourneyAction(q.id,list)
+            if step then return step end
+        end
         if q.id==3520 or q.id==974 then
             local step=AT.GetFieldToolJourneyAction(q.id,list)
             if step then return step end
@@ -7144,8 +7180,10 @@ local function buildWindow()
                 if changed or result.woolTier~=nil and result.woolTier~=woolPaymentTier()
                     or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh()
                 elseif w.batchView and w.batchView:IsShown()
-                    and safe(Q and Q.IsOnQuest,97485)==true then
-                    -- Ingredients can change before quest-log objectives.
+                    and (safe(Q and Q.IsOnQuest,97485)==true
+                        or (w.batchView.nextQuest==3912 or w.batchView.nextQuest==2078)
+                        and safe(Q and Q.IsOnQuest,w.batchView.nextQuest)==true) then
+                    -- Visible quest tools can change before quest-log objectives.
                     -- Redraw the visible Journey without a new quest census.
                     queueRefresh(false,true)
                 end
