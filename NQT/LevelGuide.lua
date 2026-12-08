@@ -4863,6 +4863,21 @@ function AT.GetLevelGuideActionText(q)
             if phase=="talk" then return "Speak with Aamelia Windfield when you're ready to confront the bandit leader." end
             if phase=="follow" then return "Follow Aamelia Windfield to confront the bandit leader." end
         end
+        -- Blizzard Dec 7 Forever hotfix (news #24315281). Keep Velarok's
+        -- original handoff in #4022 and never borrow this text for #4024.
+        if q.id==4022 or q.id==4023 then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local party="If the Frenzied Black Drake drops the Molt, every party member can loot it."
+                if verifiedMixedItem(list,10575,1,"Black Dragonflight Molt")=="pending" then
+                    return "Black Dragonflight Molt: 0/1. "..party
+                end
+                if list==nil or type(list)=="table" and next(list)==nil then
+                    local goal=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
+                    if validName(goal) then return "Quest objective: "..goal.." "..party end
+                end
+            end
+        end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
         local owlPlacement=q.id==98067 and safe(UnitFactionGroup,"player")=="Alliance"
         local scriptedAction=q.id==95316 and "workstation" or q.id==95925 and "landmark"
