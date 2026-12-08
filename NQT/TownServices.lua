@@ -422,11 +422,23 @@ end
 
 -- Explicit search, not a per-frame world scan. World-space yards let a
 -- closer NPC across a zone boundary beat one on the player's own chart.
-function AT.FindClosestTownService(role,group)
+local searchRadius=3000
+local function serviceSpecialty(r)
+    if r.role~="class" and r.role~="profession" then return end
+    local group=clean(r.group)
+    if group=="" or group=="class" or group=="profession" then
+        local verified=AT.NQTDB and AT.NQTDB.VerifiedTrainerServices
+        local trainer=verified and r.id and verified[r.id]
+        group=clean(trainer and trainer[2])
+    end
+    if group=="" or group=="class" or group=="profession" then return end
+    return (group:gsub("%s+"," "))
+end
+local function searchTownServices(role,group,single)
     if not byRole[role] then return nil,"Unknown service." end
     local _,_,_,_,px,py,instance,map=player()
     if instance then return nil,"Search is available outdoors." end
-    if not point(map,px,py) then return nil,"Player position is unavailable." end
+    if not point(map,px,py) then return nil,"Player position is unavailable.",true end
     local continent,ox,oy=world(map,px,py)
     local chartWidth,chartHeight
     local function sizeOnChart()
@@ -462,10 +474,19 @@ function AT.FindClosestTownService(role,group)
     end
     local faction=side()
     local filter=clean(group)
-    local best,bestSquared
+    local best,near,bySpecialty,seen=nil,{}, {}, {}
+    local function less(a,b)
+        if a.rank~=b.rank then return a.rank<b.rank end
+        if a.name~=b.name then return a.name<b.name end
+        if a.map~=b.map then return a.map<b.map end
+        if a.x~=b.x then return a.x<b.x end
+        if a.y~=b.y then return a.y<b.y end
+        return (a.id or 0)<(b.id or 0)
+    end
     local function consider(r)
         if r.role~=role and not (role=="vendor" and (r.shop or aliases[r.role]=="vendor")) then return end
-        if not inFaction(r,faction) or not inGroup(r,filter) then return end
+        local specialty=serviceSpecialty(r)
+        if not inFaction(r,faction) or not (inGroup(r,filter) or specialty==filter) then return end
         local distance
         if continent then
             local id,x,y=world(r.map,r.x,r.y)
@@ -478,10 +499,17 @@ function AT.FindClosestTownService(role,group)
         -- player chart. An unprojectable remote row remains unrankable.
         if not distance then distance=distanceOnChart(r) end
         if not finite(distance) then return end
-        if not best or distance<bestSquared or distance==bestSquared and
-            (r.name<best.name or r.name==best.name and
-                (r.map<best.map or r.map==best.map and (r.x<best.x or r.x==best.x and r.y<best.y))) then
-            best,bestSquared=r,distance
+        local key=table.concat({r.map,r.id and r.id>0 and r.id or r.name,("%.4f"):format(r.x),("%.4f"):format(r.y),specialty or ""},":")
+        if seen[key] then return end
+        seen[key]=true
+        local row={map=r.map,id=r.id,name=r.name,role=r.role,group=specialty or r.group,
+            x=r.x,y=r.y,rank=distance,localOnly=continent==nil or nil}
+        if not best or less(row,best) then best=row end
+        if not single then
+            if distance<=searchRadius^2 then near[#near+1]=row end
+            if specialty and (not bySpecialty[specialty] or less(row,bySpecialty[specialty])) then
+                bySpecialty[specialty]=row
+            end
         end
     end
     for _,r in ipairs(dataset().rows) do consider(r) end
@@ -494,20 +522,35 @@ function AT.FindClosestTownService(role,group)
         for _,r in ipairs(rows) do consider(r) end
     end
     if not best then
-        if continent==nil and not parent and not sizeOnChart() then return nil,"Player position is unavailable." end
+        if continent==nil and not parent and not sizeOnChart() then return nil,"Player position is unavailable.",true end
         return nil,continent~=nil and "No verified match on this continent." or "No verified match on this map."
     end
-    local distance=math.sqrt(bestSquared)
-    return {map=best.map,id=best.id,name=best.name,role=best.role,group=best.group,
-        x=best.x,y=best.y,distance=distance,rank=distance,localOnly=continent==nil or nil}
+    if not single and #near==0 then
+        for _,row in pairs(bySpecialty) do near[#near+1]=row end
+    end
+    if #near==0 then near[1]=best end
+    table.sort(near,less)
+    for _,row in ipairs(near) do
+        row.distance=math.sqrt(row.rank)
+        row.rank=row.distance
+    end
+    return near
+end
+function AT.FindClosestTownService(role,group)
+    local rows,err=searchTownServices(role,group,true)
+    return rows and rows[1],err
+end
+function AT.SearchTownServices(role,group)
+    return searchTownServices(role,group,false)
 end
 
 local classHex={WARRIOR="c79c6e",PALADIN="f58cba",HUNTER="abd473",ROGUE="fff569",
     PRIEST="ffffff",SHAMAN="0070de",MAGE="69ccf0",WARLOCK="9482c9",DRUID="ff7d0a",
     DEATHKNIGHT="c41e3a",MONK="00ff96",DEMONHUNTER="a330c9",EVOKER="33937f"}
 local function trainerSpecialty(r)
-    if (r.role~="class" and r.role~="profession") or type(r.group)~="string" then return end
-    local name=r.group:lower():gsub("(%a)([%w]*)",function(a,b) return a:upper()..b end)
+    local specialty=serviceSpecialty(r)
+    if not specialty then return end
+    local name=specialty:gsub("(%a)([%w]*)",function(a,b) return a:upper()..b end)
     if name=="" or name=="Class" or name=="Profession" then return end
     if r.role=="profession" then return name end
     local token=name:upper():gsub("%s+","")
@@ -902,13 +945,62 @@ local function fitHeight(optionCount,resultCount)
     if dockEnabled() and state().fullDock then anchorWindow() end
 end
 local resetResultsScroll,lastRenderedLists
-local searching,searchError
+local searching,searchError,searchInTransit,searchRetries
+local activeResults
+local function renderResultRows()
+    if not activeResults then return end
+    local list,count,resultColumn,map=activeResults.list,activeResults.count,activeResults.width,activeResults.map
+    local first,shown=1,count
+    if activeResults.reuse then
+        local offset=call(listScroll.GetVerticalScroll,listScroll)
+        local viewport=call(listScroll.GetHeight,listScroll)
+        if not finite(viewport) or viewport<20 then viewport=window:GetHeight() end
+        first=math.max(1,math.min(count,math.floor((finite(offset) and offset or 0)/39)+1))
+        shown=math.min(count-first+1,math.ceil(viewport/39)+2)
+    end
+    activeResults.first=first
+    for i=1,shown do
+        local rowIndex=first+i-1
+        local r=list[rowIndex]
+        local b=resultButtons[i]
+        if not b then
+            b=button(listBody,"",function(self) AT.TrackTownService(self.result) end);resultButtons[i]=b
+            b:SetHeight(36)
+            b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7,-5)
+            b.detail=label(b,"",9);b.detail:SetPoint("BOTTOMLEFT",7,5);b.detail:SetTextColor(.75,.73,.65)
+            b.distance=label(b,"",10,true);b.distance:SetPoint("TOPRIGHT",-7,-5)
+            if b.distance.SetJustifyH then b.distance:SetJustifyH("RIGHT") end
+        end
+        b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(rowIndex-1)*39)
+        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61);b.detail:SetWidth(resultColumn-17)
+        b.distance:SetText(finite(r.distance) and (math.floor(r.distance+.5).." yd") or "")
+        if b.title.SetWordWrap then b.title:SetWordWrap(false);b.detail:SetWordWrap(false) end
+        b.result=r
+        b.title:SetText(r.name)
+        local destination=call(C_Map and C_Map.GetMapInfo,r.map)
+        local area=r.map~=map and field(destination,"name")
+        local specialty=trainerSpecialty(r)
+        b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
+            ..("%.1f, %.1f"):format(r.x*100,r.y*100)
+            ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
+        b:Show()
+    end
+    for i=shown+1,#resultButtons do resultButtons[i]:Hide();resultButtons[i].result=nil end
+end
+local function refreshSearch(retry)
+    if not retry then searchRetries=3 end
+    local rows,err,positionMissing=AT.SearchTownServices(selected,selectedGroup)
+    if positionMissing and searchRetries>0 then
+        searchError=err
+        return -- Keep the last confirmed rows until the new position is readable.
+    end
+    results,searchError,searchRetries=rows or {},err,nil
+end
 local function choose(role,group)
     selected,selectedGroup=role,group
     if searching then
-        local nearest
-        nearest,searchError=AT.FindClosestTownService(role,group)
-        results=nearest and {nearest} or {}
+        results=nil
+        refreshSearch()
     end
     resetResultsScroll=true
     render()
@@ -916,9 +1008,16 @@ end
 render=function()
     if not window or layoutChanging or not window:IsShown() then return end
     local map,capital,zone=AT.GetTownServiceContext()
-    if map~=activeMap or capital~=activeCapital then
-        activeMap,activeCapital,selected,selectedGroup,results=map,capital,nil,nil,nil
+    local changed=map~=activeMap or capital~=activeCapital
+    if changed then
+        activeMap,activeCapital=map,capital
+        if not searching then selected,selectedGroup,results=nil,nil,nil end
         showUnavailable=false
+    end
+    if searching then
+        local inTransit=call(UnitOnTaxi,"player")==true
+        if selected and not inTransit and (changed or searchInTransit) then refreshSearch() end
+        searchInTransit=inTransit
     end
     local lists=searching and emptyServices or queryServices()
     lastRenderedLists=lists
@@ -1055,39 +1154,22 @@ render=function()
     for i=#live+1,#categoryButtons do categoryButtons[i]:Hide() end
     catBody:SetHeight(math.max(1,#live*27))
     local list=showingResults and results or {}
-    local shown=math.min(#list,140)
-    for i=1,shown do
-        local r=list[i]
-        local b=resultButtons[i]
-        if not b then
-            b=button(listBody,"",function(self) AT.TrackTownService(self.result) end);resultButtons[i]=b
-            b:SetPoint("TOPLEFT",0,-(i-1)*39);b:SetHeight(36)
-            b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7,-5)
-            b.detail=label(b,"",9);b.detail:SetPoint("BOTTOMLEFT",7,5);b.detail:SetTextColor(.75,.73,.65)
-            b.distance=label(b,"",10,true);b.distance:SetPoint("TOPRIGHT",-7,-5)
-            if b.distance.SetJustifyH then b.distance:SetJustifyH("RIGHT") end
-        end
-        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61);b.detail:SetWidth(resultColumn-17)
-        b.distance:SetText(finite(r.distance) and (math.floor(r.distance+.5).." yd") or "")
-        if b.title.SetWordWrap then b.title:SetWordWrap(false);b.detail:SetWordWrap(false) end
-        b.result=r
-        b.title:SetText(r.name)
-        local destination=call(C_Map and C_Map.GetMapInfo,r.map)
-        local area=r.map~=map and field(destination,"name")
-        local specialty=trainerSpecialty(r)
-        b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
-            ..("%.1f, %.1f"):format(r.x*100,r.y*100)
-            ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
-        b:Show()
-    end
-    for i=shown+1,#resultButtons do resultButtons[i]:Hide() end
+    local shown=searching and #list or math.min(#list,140)
+    local reuse=searching and shown>0
+    activeResults={list=list,count=shown,reuse=reuse,width=resultColumn,map=map}
     listBody:SetHeight(math.max(1,shown*39))
-    -- Scroll ranges belong to the laid-out child. During the first
-    -- selection the list was hidden and had no live scroll extent.
-    if showingResults and resetResultsScroll then
-        listScroll:SetVerticalScroll(0)
+    -- The range may change after ranking or resizing. Keep the offset valid
+    -- before binding the buttons, so a retained bottom scroll cannot go blank.
+    if showingResults then
+        local offset,limit=call(listScroll.GetVerticalScroll,listScroll),call(listScroll.GetVerticalScrollRange,listScroll)
+        if resetResultsScroll then
+            listScroll:SetVerticalScroll(0)
+        elseif finite(offset) and finite(limit) and offset>limit then
+            listScroll:SetVerticalScroll(math.max(0,limit))
+        end
         resetResultsScroll=nil
     end
+    renderResultRows()
     status:ClearAllPoints()
     status:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",1,7)
     status:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",showingResults and -67 or -13,7)
@@ -1095,7 +1177,8 @@ render=function()
     elseif tracked then status:SetText("Tracking: "..(tracked.name or "Town service"))
     elseif selected and (not results or #results==0) then status:SetText(searching and searchError or "No verified destination nearby.")
     elseif not selected then status:SetText(searching and "Choose a category." or "Choose a service, then click an NPC.")
-    elseif searching then status:SetText(list[1] and list[1].localOnly and "Closest on this map | Click to track" or "Closest match | Click to track")
+    elseif searching and searchRetries then status:SetText("Updating player position…")
+    elseif searching then status:SetText(shown.." "..(shown==1 and "match" or "matches").." · Click to track")
     else status:SetText(shown.." "..(shown==1 and "destination" or "destinations").." · Click to track") end
 end
 local function showCollapsed(value)
@@ -1184,7 +1267,7 @@ local function setup()
     subtitle:SetWidth(97);if subtitle.SetWordWrap then subtitle:SetWordWrap(false) end
     searchButton=button(window,"Search All",function()
         searching=not searching
-        selected,selectedGroup,results,searchError=nil,nil,nil,nil
+        selected,selectedGroup,results,searchError,searchRetries=nil,nil,nil,nil,nil
         showUnavailable=false
         render()
         if catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
@@ -1193,6 +1276,12 @@ local function setup()
     body=CreateFrame("Frame",nil,window)
     body:SetPoint("TOPLEFT",11,-68);body:SetPoint("BOTTOMRIGHT",-12,7)
     catScroll,catBody=scroll(body);listScroll,listBody=scroll(body)
+    listScroll:SetScript("OnVerticalScroll",function(_,offset)
+        if activeResults and activeResults.reuse and finite(offset)
+            and activeResults.first~=math.max(1,math.min(activeResults.count,math.floor(offset/39)+1)) then
+            renderResultRows()
+        end
+    end)
     catScroll:SetPoint("TOPLEFT");catScroll:SetPoint("BOTTOMRIGHT",-2,27)
     listScroll:SetPoint("TOPLEFT");listScroll:SetPoint("BOTTOMRIGHT",-2,27)
     status=label(body,"",10);status:SetPoint("BOTTOMLEFT",1,7);status:SetPoint("BOTTOMRIGHT",-13,7)
@@ -1215,11 +1304,20 @@ local function setup()
     window:SetScript("OnSizeChanged",function() if body and not collapsed and not layoutChanging then render() end end)
     local updateAt=0
     window:SetScript("OnUpdate",function(_,elapsed)
-        if collapsed or searching then return end
+        if collapsed then return end
         updateAt=updateAt+elapsed
         if updateAt<1.25 then return end
         updateAt=0
-        if queryServices()~=lastRenderedLists then render() end
+        if searching then
+            local inTransit=call(UnitOnTaxi,"player")==true
+            if searchInTransit~=inTransit then
+                render()
+            elseif selected and not inTransit and searchRetries and searchRetries>0 then
+                searchRetries=searchRetries-1
+                refreshSearch(true)
+                render()
+            end
+        elseif queryServices()~=lastRenderedLists then render() end
     end)
     window:SetScript("OnHide",function()window:StopMovingOrSizing()end)
     window:Hide()
@@ -1247,7 +1345,7 @@ end
 local function show()
     activeMap,activeCapital,selected,selectedGroup,results=nil,nil,nil,nil,nil
     heightSignature=nil
-    searching,searchError=nil,nil
+    searching,searchError,searchInTransit,searchRetries=nil,nil,nil,nil
     query=nil
     window:Show()
     render()

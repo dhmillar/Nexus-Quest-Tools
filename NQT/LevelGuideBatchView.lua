@@ -518,7 +518,7 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
         return tostring(a.area.id)<tostring(b.area.id)
     end)
     local out={}
-    for i=1,math.min(5,#candidates) do out[i]=candidates[i].area end
+    for i=1,math.min(10,#candidates) do out[i]=candidates[i].area end
     return out
 end
 
@@ -1511,9 +1511,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         self.areaMode=nil;self.areaPicker:Hide();self:Show();self:Update()
     end
     function frame:ShowTopZones()
+        -- Do not open a ranking from a previous level or character after a
+        -- failed fresh read. Keep the current surface intact until retry.
+        if not refreshEvidence() then return false end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
         frame.areaMode="topZones";frame:Show();frame.areaPicker:Show()
-        refreshEvidence();frame:Update()
+        frame:Update()
+        return true
     end
     local function exactVisibleNativeHold(Q,q,allowDisabled)
         local index=read(Q.GetLogIndexForQuestID,q)
@@ -2231,12 +2235,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local function findArea(mode)
             local candidates=bestAreas(w,dungeon,nil,skipped,mode)
             if dynamic and mode==true then
-                local order={}
-                for i,a in ipairs(dynamicZones()) do order[a.id]=i end
+                local order,ranked={},dynamicZones()
+                for i,a in ipairs(ranked) do order[a.id]=i end
+                local unranked=#ranked+1
                 local existing={}
                 for i,a in ipairs(candidates) do existing[a.id]=i end
                 table.sort(candidates,function(a,b)
-                    local aRank,bRank=order[a.id] or 6,order[b.id] or 6
+                    local aRank,bRank=order[a.id] or unranked,order[b.id] or unranked
                     return aRank==bRank and existing[a.id]<existing[b.id] or aRank<bRank
                 end)
             end
@@ -2357,7 +2362,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         else output=recordedOnly or topZones or areas end
         areaTitle:SetText(showLeads and ("Recorded starts: "..selected.name)
             or selected and ("Preview: "..selected.name) or recordedOnly and "Recorded starts to check"
-            or (top and "Top leveling zones" or "Best areas to level"))
+            or (top and "Top 10 leveling zones" or "Best areas to level"))
         areaHint:SetText(areaNotice or showLeads and "Unconfirmed NPC offers. These do not count toward quest XP."
             or recordedOnly and "No verified leveling steps. Check these NPCs to confirm their offers."
             or top and not selected and not capped and #output>0 and
@@ -2413,7 +2418,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     end
                 else
                     local detail={recordedOnly and ("%d recorded starts | Unconfirmed"):format(#item.recorded)
-                        or ("%d steps"):format(#item.rows)}
+                        or (ordinal and ("%d available quest%s"):format(#item.rows,#item.rows==1 and "" or "s") or ("%d steps"):format(#item.rows))}
                     if ordinal and id(item.lo) and id(item.hi) then detail[#detail+1]=("Levels %d-%d"):format(item.lo,item.hi) end
                     if item.confirmed>#item.rows then detail[#detail+1]=("%d waiting"):format(item.confirmed-#item.rows) end
                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end

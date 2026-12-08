@@ -2,7 +2,7 @@ local _, AT = ...
 local OWNER = "AutoTrack.QuestWalking"
 local BATCH_SIZE, SAMPLE_SECONDS, REPLAN_YARDS = 256, 0.70, 80
 local candidateCache, state, currentTargets, lastPublished, lastGoodTargets
-local lastRouteProgress
+local lastRouteProgress, lastSignedRefusal
 local providerBackoff=setmetatable({},{__mode="k"})
 local NO_CANCEL = function() end
 
@@ -354,6 +354,7 @@ end
 function AT.CancelQuestWalking()
     clear()
     candidateCache, lastGoodTargets, lastPublished, lastRouteProgress = nil, nil, nil, nil
+    lastSignedRefusal=nil
 end
 
 function AT.NoteQuestWalkingProgress(path, from, yards, segment)
@@ -817,15 +818,25 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         if not why and not cache.turnIn and not cache.stale and #cache.points>=2 and #cache.points<=4
             and AT.GetBundledSignedObjectiveAlternative then
             local _,source=AT.GetWalkingNavigationID()
-            local attempted=cache.signedAttempt
+            local attempted=lastSignedRefusal
+            local now=time()
+            local side=safe(UnitFactionGroup,"player")
+            local currentSide=clean(side) and (side=="Alliance" or side=="Horde")
+            local knownTime=finite(now) and now>0
+            local repeatRefusal=currentSide and knownTime and attempted and now>=attempted.at and now-attempted.at<2
+                and attempted.quest==quest and attempted.map==from.map and attempted.key==cache.key
+                and attempted.side==side and attempted.x==from.x and attempted.y==from.y
             local onQuest=safe(C_QuestLog and C_QuestLog.IsOnQuest,quest)
             if quest>0 and source~="guide" and source~="waypoint" and clean(onQuest) and onQuest==true
-                and (not attempted or attempted.x~=from.x or attempted.y~=from.y) then
-                cache.signedAttempt={x=from.x,y=from.y}
+                and not repeatRefusal then
+                lastSignedRefusal=nil
                 local path,point=AT.GetBundledSignedObjectiveAlternative(from,cache.points)
                 if path then
                     lastPublished={path=path,target=point,quest=quest,map=from.map,key=cache.key,turnIn=false}
                     return path,point,"routed"
+                end
+                if currentSide and knownTime then
+                    lastSignedRefusal={quest=quest,map=from.map,key=cache.key,side=side,x=from.x,y=from.y,at=now}
                 end
             end
         end

@@ -1088,10 +1088,12 @@ local function acceptedEventQuestID(qid,second)
     local id=second==nil and qid or second
     if positive(id) and id==floor(id) then return id end
 end
-local WATER_POUCH_REPEAT,BLACKROCK_WEEKLY=1878,96075
+local WATER_POUCH_REPEAT=1878
+-- Exact Pix Xizzix weekly IDs, not a blanket exception for repeatables.
+local pixDungeonWeekly={[96075]=true,[96076]=true,[96087]=true,[96088]=true}
 function AT.IsLevelGuideActiveRepeat(id)
     -- Previous turn-ins are not the current phase of a verified repeat.
-    if not plain(id) or id~=WATER_POUCH_REPEAT and id~=BLACKROCK_WEEKLY
+    if not plain(id) or id~=WATER_POUCH_REPEAT and not pixDungeonWeekly[id]
         or characterAcceptances()[id]==false or safe(Q and Q.IsRepeatableQuest,id)~=true
         or safe(Q and Q.IsOnQuest,id)~=true or safe(Q and Q.IsQuestDisabledForSession,id)==true then return false end
     -- The audited weekly must be uncompleted in the current native cycle.
@@ -3832,6 +3834,10 @@ end
 -- the catalog summaries. These lines describe the goal, not live progress
 -- or an exact dungeon floor, and are never shown over a live objective row.
 local exactColdGoals={
+    [6501]="Take the Fragment of the Dragon's Eye to Haleh in Winterspring.", -- native item and verified recipient; not a path
+    [6403]="Follow and protect Reginald Windsor through Stormwind. If you lose him, speak to Squire Rowe.", -- exact native objective, not an escort waypoint
+    [99435]="Follow and protect Reginald Windsor through Stormwind. If you lose him, speak to Squire Rowe.", -- exact native objective, not an escort waypoint
+    [96131]="Take the Faintly Glowing Branch to Ketharas in Mount Hyjal.", -- native objective and verified chart
     [5212]="Collect 20 Plagued Flesh Samples from creatures in Stratholme. Bring them to Betina Bigglezink.", -- native Forever 71139 quest 5212
     [5213]="Search the Stratholme ziggurats for new Scourge Data and take it to Betina Bigglezink.", -- native Forever 71139 quest 5213
     [5214]="Find Ezra Grimm's smoke shop and recover Grimm's Premium Tobacco. Take it to Smokey LaRue.", -- native Forever 71139 quest 5214
@@ -4549,6 +4555,20 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [6501]={1452,"Haleh in Winterspring"}, -- verified #10929; caption only
+    [96131]={2482,"Ketharas in Mount Hyjal"}, -- display only; no new path or floor claim
+    [2039]={1432,"Bingles Blastenheimer in Loch Modan"}, -- native quest text; display only
+    -- Display only: exact Forever assay recipient, no waypoint or eligibility change.
+    [2581]={1419,"Bloodmage Drazial in the Blasted Lands"},
+    [2582]={1419,"Bloodmage Drazial in the Blasted Lands"},
+    [2583]={1419,"Bloodmage Drazial in the Blasted Lands"},
+    [2584]={1419,"Bloodmage Drazial in the Blasted Lands"},
+    [2585]={1419,"Bloodmage Drazial in the Blasted Lands"},
+    [2586]={1419,"Bloodmage Drazial in the Blasted Lands"},
+    [2601]={1419,"Bloodmage Lynnore in the Blasted Lands"},
+    [2602]={1419,"Bloodmage Lynnore in the Blasted Lands"},
+    [2603]={1419,"Bloodmage Lynnore in the Blasted Lands"},
+    [2604]={1419,"Bloodmage Lynnore in the Blasted Lands"},
     [98815]={false,"James Halloran in Menethil Harbor"}, -- native quest text; no routable endpoint
     [80411]={false,"Fahrad at Ravenholdt Manor"}, -- native quest text, no map point or floor
     [77]={1425,"Gilveradin Sunchaser in the Hinterlands"},
@@ -4715,7 +4735,7 @@ function AT.GetDungeonGuideQuestList(p,hideHeld)
         -- Keep an exact held failed quest readable for retry, not actionable.
         local failedHeld=q.held and q.confirmed and q.journeyFailed and positive(q.id)
             and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
-        local usable=(not q.journeyActiveRepeat or q.id==BLACKROCK_WEEKLY) and not q.locked and not q.dungeonNeedsPrior
+        local usable=(not q.journeyActiveRepeat or pixDungeonWeekly[q.id]) and not q.locked and not q.dungeonNeedsPrior
             and (failedHeld or not q.journeyUnavailable and not q.journeyFailed)
         -- Browse keeps held quests in all their real dungeon memberships.
         -- Journey separately filters the remaining objectives worth recommending.
@@ -5554,7 +5574,7 @@ local function buildWindow()
     end
     w.dynamicLevelGuide=true
     local tabs={{"dungeons","Dungeons",78}}
-    local offset=131
+    local offset=247
     for _,d in ipairs(tabs) do
         local mode=d[1]
         w.tabs[mode]=button(canvas,d[2],d[3],21,offset,-59,function()
@@ -5646,13 +5666,13 @@ local function buildWindow()
                 else w.batchView.areaPicker:Hide();w.batchView:Show() end
                 render()
             end)
-            if not w.dynamicLevelGuide and w.batchView.ShowTopZones then
-                w.rankTab=button(canvas,"Top Zones",86,21,99,-59,function()
+            if w.batchView.ShowTopZones then
+                w.rankTab=button(canvas,"Top 10 Zones",105,21,133,-59,function()
                     rememberCurrentBrowseTab()
                     if w.partyMenu then w.partyMenu:Hide() end
                     if w.scaleMenu then w.scaleMenu:Hide() end
                     w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
-                    w.batchView:ShowTopZones();render()
+                    if w.batchView:ShowTopZones() then render() end
                 end)
             end
         end
@@ -6382,7 +6402,7 @@ local function buildWindow()
             local accepted=characterAcceptances()
             -- The exact removal event wins over the previous held row even
             -- after an ordinary quest has finished its acceptance transition.
-            if qid==WATER_POUCH_REPEAT or qid==BLACKROCK_WEEKLY or event=="QUEST_REMOVED" then accepted[qid]=false
+            if qid==WATER_POUCH_REPEAT or pixDungeonWeekly[qid] or event=="QUEST_REMOVED" then accepted[qid]=false
             else accepted[qid]=nil end
         end
         local tracking=trackedGiver
@@ -6435,7 +6455,7 @@ do
                 if event=="QUEST_REMOVED" then characterAcceptances()[qid]=false
                 elseif event=="QUEST_TURNED_IN" then
                     local accepted=characterAcceptances()
-                    if qid==WATER_POUCH_REPEAT or qid==BLACKROCK_WEEKLY then accepted[qid]=false
+                    if qid==WATER_POUCH_REPEAT or pixDungeonWeekly[qid] then accepted[qid]=false
                     else accepted[qid]=nil end
                     AT.InvalidateZoneQuestProgress(qid)
                 end

@@ -1158,6 +1158,7 @@ refresh=function()
     if not distanceOK then yards=nil end
     pcall(drawMeter,yards)
     pcall(updateStockQuestArrow)
+    if AT.UpdatePinnedFerryCard then pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest) end
     if AT.RenderWorldQuestRoute then
         local mapOK,mapError=pcall(AT.RenderWorldQuestRoute, routeStatus, statusQuest, mapRoute)
         if not mapOK and ordinary(mapError) and type(mapError)=="string" then
@@ -1189,6 +1190,7 @@ stopRoute=function()
     hide()
     if meter then meter:Hide() end
     pcall(updateStockQuestArrow)
+    if AT.HidePinnedFerryCard then pcall(AT.HidePinnedFerryCard,true) end
     if AT.ReleaseWorldQuestRouteState then pcall(AT.ReleaseWorldQuestRouteState)
     elseif AT.HideWorldQuestRoute then pcall(AT.HideWorldQuestRoute)
     elseif AT.RenderWorldQuestRoute then pcall(AT.RenderWorldQuestRoute,"disabled") end

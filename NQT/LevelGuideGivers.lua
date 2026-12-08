@@ -5449,4 +5449,4 @@ AT.LevelGuideHistoricalStartLeads={
 -- Both Guide and alerts require exact, inactive live bag quest metadata.
 -- https://theforeverera.com/en/quests/1100/
 -- https://db.icy-veins.com/wow-forever/quests/1100
-AT.LiveOnlyItemStarterWitnesses={[5791]=1100}
+AT.LiveOnlyItemStarterWitnesses={[5791]=1100,[275985]=97267}

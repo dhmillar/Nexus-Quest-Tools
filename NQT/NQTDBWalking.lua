@@ -5410,7 +5410,9 @@ function AT.GetBundledSignedObjectiveAlternative(origin,targets)
     end
     if best then
         best.targetIndex=index
-        best.signedAlternative={side=playerSide(),map=origin.map,x=origin.x,y=origin.y,z=z}
+        local world,x,y=project(origin)
+        if not (finite(world) and finite(x) and finite(y)) then return end
+        best.signedAlternative={side=playerSide(),map=origin.map,world=world,worldX=x,worldY=y,z=z}
         return best,targets[index]
     end
 end
@@ -5422,9 +5424,14 @@ function AT.IsBundledSignedObjectiveAlternativeCurrent(path,from)
     if (issecretvalue and (issecretvalue(build) or issecretvalue(indoors) or issecretvalue(instance)))
         or build~="71139" or indoors~=false or instance~=false or not eligible(from)
         or playerSide()~=witness.side or from.map~=witness.map then return false end
-    if from.x==witness.x and from.y==witness.y then
-        local _,_,z=call(UnitPosition,"player")
-        return finite(z) and abs(z-witness.z)<=2
+    local world,x,y=project(from)
+    if not (finite(world) and finite(x) and finite(y)) or world~=witness.world then return false end
+    -- Ignore map-coordinate jitter while still on the signed origin floor.
+    -- Do not apply the origin height once the player has started the leg.
+    if (x-witness.worldX)^2+(y-witness.worldY)^2<=.5^2 then
+        local px,py,z,liveWorld=call(UnitPosition,"player")
+        return finite(liveWorld) and liveWorld==world and finite(px) and finite(py)
+            and (px-x)^2+(py-y)^2<=.5^2 and finite(z) and abs(z-witness.z)<=2
     end
     return true
 end

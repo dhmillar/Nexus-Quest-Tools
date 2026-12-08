@@ -446,7 +446,7 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
 end
 
 local function flightInstruction(status,quest,kind,snapshot)
-    if not AT.GetFlightRouteAdvice or (AT.db and AT.db.showQuestFlightAdvice==false)
+    if (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
         or status=="interior" or status=="hostile_settlement" then return end
     local origin,target=AT.GetTravelAdvicePoints(quest,kind,snapshot)
     if not origin then return end
@@ -458,7 +458,9 @@ local function flightInstruction(status,quest,kind,snapshot)
         and now>=current.at and now-current.at<.8 then return current.text,current.ferry end
     lastFlight={quest=quest,kind=kind,map=playerMap,status=status,at=now,goalMap=target.map,x=target.x,y=target.y}
     local advice
-    if kind~="waypoint" and kind~="guide" then
+    if kind=="waypoint" then
+        advice=call(AT.GetPinnedFerryRouteAdvice,origin,target)
+    elseif kind~="guide" then
         advice=call(AT.GetFerryRouteAdvice,origin,target,quest)
     end
     if not advice then advice=call(AT.GetFlightRouteAdvice,origin,target) end

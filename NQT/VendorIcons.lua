@@ -714,23 +714,24 @@ local function stockHealthRegions(plate,seen)
         end
     end
     local group=field(stock,"HealthBarsContainer")
-    if group and type(field(group,"SetAlpha"))=="function" and safe(group.IsForbidden,group)~=true
-        and safe(group.IsProtected,group)~=true and type(safe(group.GetAlpha,group))=="number" then
-        if seen then seen[group]=true end
-        return group
-    else
-        -- Older stock frames expose the bar and its artwork separately.
-        local anchor
-        for _,key in ipairs({"healthBar","HealthBar","healthBarBorder","HealthBarBorder","healthBarBackground","HealthBarBackground"}) do
-            local part=field(stock,key)
-            if part and type(field(part,"SetAlpha"))=="function"
-                and safe(part.IsForbidden,part)~=true and safe(part.IsProtected,part)~=true then
-                if seen then seen[part]=true end
-                if not anchor and (key=="healthBar" or key=="HealthBar") then anchor=part end
-            end
-        end
-        return anchor
+    local groupOK=group and type(field(group,"SetAlpha"))=="function" and safe(group.IsForbidden,group)~=true
+        and safe(group.IsProtected,group)~=true and type(safe(group.GetAlpha,group))=="number"
+    if groupOK then
+        if not seen then return group end
+        seen[group]=true
     end
+    -- Some stock skins draw named sibling artwork outside this container.
+    -- Only lease these exact regions; the plate and quest marks stay native.
+    local anchor
+    for _,key in ipairs({"healthBar","HealthBar","healthBarBorder","HealthBarBorder","healthBarBackground","HealthBarBackground"}) do
+        local part=field(stock,key)
+        if part and type(field(part,"SetAlpha"))=="function"
+            and safe(part.IsForbidden,part)~=true and safe(part.IsProtected,part)~=true then
+            if seen then seen[part]=true end
+            if not anchor and (key=="healthBar" or key=="HealthBar") then anchor=part end
+        end
+    end
+    return groupOK and group or anchor
 end
 
 local function stockTitleRegion(entry)
@@ -1187,6 +1188,8 @@ local function syncCompactNames()
                         if actual==e.labelName then raidCaption=drawFallbackCaption(e.plate,actual,size,bar) end
                         if raidCaption then
                             captionSeen[e.plate]=true
+                            -- The fallback caption owns the same friendly NPC artwork.
+                            stockHealthRegions(e.plate,duplicates)
                             for label in pairs(candidates) do
                                 duplicates[label],ownedNames[label]=true,true
                                 holdStockName(label,token,e.plate)

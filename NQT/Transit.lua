@@ -289,17 +289,99 @@ function AT.GetFerryRouteAdviceGoal(origin,quest)
     return {map=trip.goal.map,x=trip.goal.x,y=trip.goal.y}
 end
 
-function AT.GetFerryRouteAdvice(origin,goal,quest)
-    local trip=activeTrip(origin,quest)
-    if not trip or not checkedPoint(goal) or goal.map~=trip.goal.map
-        or math.abs(goal.x-trip.goal.x)>.006 or math.abs(goal.y-trip.goal.y)>.006 then return end
-    local board,land=trip.board,trip.land
+local function describeFerry(origin,board,land)
     local atDock=math.abs(origin.x-board.x)<=.008 and math.abs(origin.y-board.y)<=.008
     local suffix="take the ferry to "..land.name
     local coords=string.format(" (%.1f, %.1f)",board.x*100,board.y*100)
     return {mode="ferry",instruction=atDock and ("Take the ferry to "..land.name)
         or ("Go to "..board.name..coords..", then "..suffix),
         board={map=board.map,x=board.x,y=board.y},land={map=land.map,x=land.x,y=land.y}}
+end
+
+function AT.GetFerryRouteAdvice(origin,goal,quest)
+    local trip=activeTrip(origin,quest)
+    if not trip or not checkedPoint(goal) or goal.map~=trip.goal.map
+        or math.abs(goal.x-trip.goal.x)>.006 or math.abs(goal.y-trip.goal.y)>.006 then return end
+    return describeFerry(origin,trip.board,trip.land)
+end
+
+-- The verified neutral ferry can also advise a manual pin at the opposite
+-- dock. This does not infer any route onward from the dock or draw over water.
+-- Blizzard: https://news.blizzard.com/en-gb/article/24304071/world-of-warcraft-forever-found-photos-panel-recap
+function AT.GetPinnedFerryRouteAdvice(origin,goal)
+    if not AT.db or AT.db.enabled==false or AT.db.showQuestFlightAdvice==false
+        or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true
+        or not checkedPoint(origin) or not checkedPoint(goal) then return end
+    local side=safe(UnitFactionGroup,"player")
+    if not ordinary(side) or side~="Alliance" and side~="Horde" then return end
+    local board,land
+    if origin.map==steam.map and goal.map==powder.map then board,land=steam,powder
+    elseif origin.map==powder.map and goal.map==steam.map then board,land=powder,steam
+    else return end
+    -- Allow only clicks at the audited dock marker, not the surrounding zone.
+    if math.abs(goal.x-land.x)>.002 or math.abs(goal.y-land.y)>.002 then return end
+    return describeFerry(origin,board,land)
+end
+
+
+local pinCard,pinCardText,pinCardKey,pinCardDismissed,pinCardInstruction,pinCardVisible
+function AT.HidePinnedFerryCard(reset)
+    if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
+    if reset then pinCardKey,pinCardDismissed=nil,nil end
+end
+local function createPinCard()
+    local card=CreateFrame("Button",nil,UIParent,"BackdropTemplate")
+    card:SetSize(370,76)
+    card:SetPoint("TOP",UIParent,"TOP",0,-136)
+    card:SetFrameStrata("MEDIUM")
+    card:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",
+        edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
+    card:SetBackdropColor(.035,.065,.095,.94)
+    card:SetBackdropBorderColor(.21,.49,.65,.95)
+    card:RegisterForClicks("RightButtonUp")
+    card:SetScript("OnClick",function(_,button)
+        if button=="RightButton" then
+            pinCardDismissed=pinCardKey
+            AT.HidePinnedFerryCard()
+        end
+    end)
+    local title=card:CreateFontString(nil,"ARTWORK","GameFontNormal")
+    title:SetPoint("TOPLEFT",12,-9);title:SetTextColor(.59,.86,1);title:SetText("Next step: Ferry")
+    local text=card:CreateFontString(nil,"ARTWORK","GameFontHighlightSmall")
+    text:SetPoint("TOPLEFT",12,-27);text:SetPoint("TOPRIGHT",-12,-27);text:SetJustifyH("LEFT")
+    local hint=card:CreateFontString(nil,"ARTWORK","GameFontDisableSmall")
+    hint:SetPoint("BOTTOMRIGHT",-11,8);hint:SetText("Right-click to dismiss")
+    card:Hide()
+    pinCard,pinCardText=card,text
+end
+function AT.UpdatePinnedFerryCard(status,quest)
+    local nav,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
+    if not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false or AT.db.showQuestFlightAdvice==false
+        or kind~="waypoint" or not num(nav) or nav~=quest then
+        AT.HidePinnedFerryCard(true)
+        return
+    end
+    if status=="interior" or status=="hostile_settlement" or status=="cave_staging" or status=="routed" or status=="not_walking" or status=="arrival"
+        or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true then
+        AT.HidePinnedFerryCard()
+        return
+    end
+    local origin,goal=safe(AT.GetTravelAdvicePoints,quest,kind)
+    if not checkedPoint(goal) then AT.HidePinnedFerryCard();return end
+    local key=("%d:%.9f:%.9f"):format(goal.map,goal.x,goal.y)
+    if pinCardKey~=key then pinCardKey,pinCardDismissed=key,nil end
+    if pinCardDismissed==key then return end
+    local advice=AT.GetPinnedFerryRouteAdvice(origin,goal)
+    if not advice then AT.HidePinnedFerryCard();return end
+    if not pinCard then
+        if not (CreateFrame and UIParent) then return end
+        createPinCard()
+    end
+    if pinCardInstruction~=advice.instruction then
+        pinCardInstruction=advice.instruction
+        pinCardText:SetText(pinCardInstruction)
+    end
+    if not pinCardVisible then pinCard:Show();pinCardVisible=true end
 end
 
 
