@@ -4,67 +4,77 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1205
-+## Version: 1.5.1206
+-## Version: 1.5.1206
++## Version: 1.5.1207
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4857,6 +4857,45 @@
-     return action[4]:format(count,action[2])
- end
- 
-+-- #4282 uses two different native item credits with very similar names.
-+-- Do not use row order or the shared inventory item caption to pick a boss.
-+local windsorInformation={
-+    {383461,11464,"General Angerforge"},
-+    {383462,11465,"Golem Lord Argelmach"},
+@@ -1010,6 +1010,15 @@
+ }
+ -- Native text places these held Shaman quests with no catalog area.
+ -- Native objective and reward zones for held Warrior armor quests.
++-- Forever 71139 priest class quests with no catalog area. Native quest
++-- descriptions identify the wounded NPC and where to return. Text only.
++local heldPriestGarments={
++    [5621]={1438,1,382626,12429,"Sentinel Shaya","Laurna Morninglight in Dolanaar"},
++    [5624]={1429,1,382847,12423,"Guard Roberts","Priestess Josetta in Goldshire"},
++    [5625]={1426,1,382849,12427,"Mountaineer Dolf","Maxan Anvol in Kharanos"},
++    [5648]={1411,2,382607,12430,"Grunt Kor'ja","Tai'jin at Razor Hill"},
++    [5650]={1420,2,383114,12428,"Deathguard Kel","Dark Cleric Beryl in Brill"},
 +}
-+local function windsorInformationStep(list)
-+    if type(list)~="table" or #list~=2 or safe(UnitFactionGroup,"player")~="Alliance" then return end
-+    local locale=safe(GetLocale)
-+    if locale~="enUS" and locale~="enGB" then return end
-+    local opened,done={},0
-+    for _,o in ipairs(list) do
-+        if field(o,"type")~="item" or field(o,"numRequired")~=1 then return end
-+        local f,n=field(o,"finished"),field(o,"numFulfilled")
-+        if type(f)~="boolean" or n~=(f and 1 or 0) then return end
-+        local oid,other=field(o,"objectiveID"),field(o,"objectiveId")
-+        local item,alias=field(o,"itemID"),field(o,"itemId")
-+        local label=field(o,"text")
-+        local match
-+        for i,spec in ipairs(windsorInformation) do
-+            if (oid==spec[1] or other==spec[1] or item==spec[2] or alias==spec[2]
-+                or label=="Marshal Windsor's Lost Information from "..spec[3]..": "..n.."/1")
-+                and (oid==nil or oid==spec[1]) and (other==nil or other==spec[1])
-+                and (item==nil or item==spec[2]) and (alias==nil or alias==spec[2]) then
-+                match=i
-+                break
-+            end
-+        end
-+        if not match or opened[match]~=nil then return end
-+        opened[match]=f
-+        if f then done=done+1 end
-+    end
-+    if done==0 then return "Loot Windsor's information from General Angerforge and Golem Lord Argelmach in Blackrock Depths: 0/2." end
-+    if done==1 then
-+        local remaining=windsorInformation[opened[1] and 2 or 1][3]
-+        return "Loot the remaining information from "..remaining.." in Blackrock Depths: 1/2."
-+    end
-+end
-+
- function AT.GetLevelGuideActionText(q)
-     if type(q)~="table" or not positive(q.id) then return end
-     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
-@@ -4904,6 +4943,10 @@
-             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
+ local heldWarriorArmorMaps={
+     [1678]={1426,1455},
+     [1683]={1438,1457},
+@@ -1707,6 +1716,10 @@
+         if not p and h and area==0 and class==11 and druidZone and side==druidZone[2] then
+             p,outdoors=zones[druidZone[1]],true
          end
-         local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        if q.id==4282 then
-+            local step=windsorInformationStep(list)
-+            if step then return step end
++        local garments=heldPriestGarments[q]
++        if not p and h and area==0 and class==5 and garments and side==garments[2] then
++            p,outdoors=zones[garments[1]],true
 +        end
-         if q.id==92693 then
-             local phase=safe(AT.GetStandingOurGroundGuidePhase,list)
-             if phase=="talk" then return "Speak with Aamelia Windfield when you're ready to confront the bandit leader." end
+         -- These two Warrior quests have no catalog area, but the native
+         -- objective text places both outdoors in Blasted Lands. Only place
+         -- a held entry; this does not promote it to a pickup or add a pin.
+@@ -4916,6 +4929,16 @@
+             local area=destination~=origin and field(mapInfo(destination),"name")
+             return "Turn in to "..recipient..(validName(area) and (" in "..area) or "").."."
+         end
++        local garments=heldPriestGarments[q.id]
++        local locale=safe(GetLocale)
++        local faction=safe(UnitFactionGroup,"player")
++        local _,_,class=safe(UnitClass,"player")
++        if garments and class==5 and faction==(garments[2]==1 and "Alliance" or "Horde")
++            and (locale=="enUS" or locale=="enGB") and safe(IsInInstance)==false
++            and (not destination or destination==garments[1])
++            and (not q.journeyTurnInMap or q.journeyTurnInMap==garments[1]) then
++            return "Turn in to "..garments[6].."."
++        end
+         local handoff=exactColdHandoffs[q.id]
+         if handoff and (not handoff[3] or safe(UnitFactionGroup,"player")==handoff[3])
+             and (not positive(destination) or destination==handoff[1])
+@@ -5025,6 +5048,22 @@
+                 local unfinished=field(objective,"finished")==false
+                 knownUnfinished=knownUnfinished or unfinished
+                 local text=field(objective,"text")
++                local garments=heldPriestGarments[q.id]
++                if garments and unfinished then
++                    local locale=safe(GetLocale)
++                    local faction=safe(UnitFactionGroup,"player")
++                    local _,_,class=safe(UnitClass,"player")
++                    local a,b=field(objective,"objectiveID"),field(objective,"objectiveId")
++                    local npc=field(objective,"npcID")
++                    local label=validName(text) and text:gsub("%s*:?%s*%d+%s*/%s*%d+%s*$","")
++                    if class==5 and faction==(garments[2]==1 and "Alliance" or "Horde")
++                        and (locale=="enUS" or locale=="enGB") and field(objective,"type")=="monster"
++                        and (a or b)==garments[3] and (a==nil or b==nil or a==b)
++                        and (npc==nil or npc==garments[4]) and label=="Heal and fortify "..garments[5]
++                        and field(objective,"numRequired")==1 and field(objective,"numFulfilled")==0 then
++                        return "Cast Lesser Heal (Rank 2) on "..garments[5]..", then cast Power Word: Fortitude on them."
++                    end
++                end
+                 local actions=exactWorldObjectActions[q.id]
+                 if actions and unfinished then
+                     local action=exactWorldObjectAction(actions,objective,text)

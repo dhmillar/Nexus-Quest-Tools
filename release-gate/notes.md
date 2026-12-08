@@ -1,1 +1,1 @@
-- A Shred of Hope now names both Blackrock Depths bosses at the start, then points to the boss still holding Windsor's information and shows how many pieces you've recovered.
+- The Level Guide now shows five Priest Garments quests already in your log. It names who needs Lesser Heal (Rank 2) and Power Word: Fortitude, then who to return to once the objective is complete.
