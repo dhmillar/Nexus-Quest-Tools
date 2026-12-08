@@ -1,5 +1,5 @@
-## Routing
+## Level Guide
 
-- Recalculates cached walking routes when faction information changes. A route solved for the wrong settlement rules is no longer kept, and an old in-progress solve cannot put it back.
+- Keeps available gray dungeon quests visible in the dungeon browser without adding their XP estimates to leveling totals. In-range quests still count normally.
 
-Verified in 59 offline regression suites.
+Verified in 60 offline regression suites.
