@@ -1,2 +1,2 @@
-- Journey tells you where to make the delivery for Gatehouse Goods, Hillsbrad's Hoard, and Brewer's Trade.
-- Brewer's Trade still shows Homebrew Hops as a separate, live collection objective. The guide leaves manual pins untouched.
+- A brief error reading the game's own map pin no longer switches navigation to a quest or service. NQT resumes the original route once the pin is readable.
+- An unreadable pin cannot be cleared from stale state. A confirmed removal releases priority immediately.
