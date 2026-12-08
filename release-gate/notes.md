@@ -1,1 +1,1 @@
-- The Level Guide gives step-by-step instructions for Mystic Mix, Sickening Lights, and Alther's Mill. It separates the cauldrons, ritual circles, and eggs from any actual creature kills and shows live progress.
+- The world map stops drawing the previous walking route when you move a manual pin or its new location is still loading. The route resumes once the new destination is available.

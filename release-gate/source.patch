@@ -4,71 +4,33 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1201
-+## Version: 1.5.1202
+-## Version: 1.5.1202
++## Version: 1.5.1203
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -4815,6 +4815,48 @@
- 
- -- A level-up can make an already-held quest grey, not unheld. Keep progress
- -- visible without recommending it for XP or including it in ranking totals.
-+-- These exact native Forever 71139 credits share the monster counter shape
-+-- but the quest itself describes destroying scenery. This is display-only:
-+-- no guessed entity, target macro, floor, or waypoint.
-+local exactWorldObjectActions={
-+    [95108]={
-+        [470230]={260373,1,"first cauldron destroyed","Destroy the first Deadwood Cauldron in Deadwood Den. Cauldron: %d/%d."},
-+        [470229]={260374,1,"second cauldron destroyed","Destroy the second Deadwood Cauldron in Deadwood Den. Cauldron: %d/%d."},
-+    },
-+    [95602]={
-+        [471034]={272603,5,"twilight ritual circle destroyed","Destroy the Twilight Ritual Circles in the caves underneath Sunnyglade. Circles destroyed: %d/%d."},
-+    },
-+    [98386]={
-+        [477504]={271912,6,"tarantula egg destroyed","Destroy the Tarantula Eggs at Alther's Mill. Eggs destroyed: %d/%d."},
-+    },
-+}
-+local function exactWorldObjectAction(actions,objective,text)
-+    local locale=safe(GetLocale)
-+    if locale~="enUS" and locale~="enGB" then return end
-+    local kind=field(objective,"type")
-+    if kind~="monster" and kind~="kill" and kind~="event" and kind~="object" then return end
-+    local a,b=field(objective,"objectiveID"),field(objective,"objectiveId")
-+    if a~=nil and b~=nil and a~=b then return end
-+    local id=a or b
-+    local action=positive(id) and actions[id]
-+    if not action or field(objective,"numRequired")~=action[2] then return end
-+    local count=field(objective,"numFulfilled")
-+    if not number(count) or count>=action[2] or count~=floor(count) then return end
-+    local credit
-+    for _,name in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
-+        local value=field(objective,name)
-+        if value~=nil then
-+            if value~=action[1] then return end
-+            credit=true
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -545,6 +545,22 @@
+         and snapshot.segment<#snapshot.path.waypoints and finite(snapshot.fraction)
+         and snapshot.fraction>=0 and snapshot.fraction<=1
+     if full and not walk then AT.HideWorldQuestRoute("missing route geometry");return end
++    if walk and waypoint and type(AT.GetSelectedUserWaypoint)=="function" then
++        -- All manual destinations share the same internal ID. A pin can
++        -- move between the walking update and world painting; require the
++        -- same resolved destination before reusing its geometry.
++        local selected=snapshot.selected
++        local current=call(AT.GetSelectedUserWaypoint)
++        if not clean(selected) or type(selected)~="table" or not finite(selected.map)
++            or not fraction(selected.x,selected.y)
++            or not clean(current) or type(current)~="table" or not finite(current.map)
++            or not fraction(current.x,current.y)
++            or selected.map~=current.map or selected.x~=current.x or selected.y~=current.y then
++            AT.HideWorldQuestRoute("waypoint changed or loading")
++            return
 +        end
 +    end
-+    if validName(text) and text:find("%S") then
-+        local label=text:lower():gsub("%s*:?%s*%d+%s*/%s*%d+%s*$",""):gsub("^%s+",""):gsub("[%s.!]+$","")
-+        if label~=action[3] then return end
-+    elseif not credit then return end
-+    return action[4]:format(count,action[2])
-+end
 +
- function AT.GetLevelGuideActionText(q)
-     if type(q)~="table" or not positive(q.id) then return end
-     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
-@@ -4925,6 +4967,11 @@
-                 local unfinished=field(objective,"finished")==false
-                 knownUnfinished=knownUnfinished or unfinished
-                 local text=field(objective,"text")
-+                local actions=exactWorldObjectActions[q.id]
-+                if actions and unfinished then
-+                    local action=exactWorldObjectAction(actions,objective,text)
-+                    if action then return action end
-+                end
-                 -- This native monster-shaped counter tracks freeing souls, not kills.
-                 -- Reuse Rank Quest's exact actor/caption guard and retain the native count.
-                 if q.id==5282 and unfinished and field(objective,"numRequired")==15
+     local staging=usable and snapshot.caveStaging or quest==10 and call(AT.GetScrimshankStagingTarget,10,1446)
+     local flight
+     if not staging then flight=call(flightInstruction,status,quest,kind,snapshot) end
