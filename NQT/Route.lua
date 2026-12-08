@@ -1414,6 +1414,9 @@ local function hookMap()
     if type(map.HookScript)~="function" then return end
     local ok=pcall(map.HookScript,map,"OnShow",function()
         if not enabled() then return end
+        -- OpenMap can close and reopen between route polls. The map's
+        -- own entry point still has to reproject from its live atlas.
+        if AT.InvalidateWorldRouteProjection then AT.InvalidateWorldRouteProjection() end
         if wantRoute() then AT.RefreshQuestRoute() else refreshControl() end
     end)
     if ok then mapHooked=map end

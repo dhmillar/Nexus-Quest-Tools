@@ -372,8 +372,11 @@ end
 -- A closed or replaced view can rebuild its chart without replacing the
 -- world-map canvas. Drop only projected pixels; the walking route and pin
 -- are still valid and the minimap can keep painting them independently.
-local function suspendWorldProjection(reason)
+function AT.InvalidateWorldRouteProjection()
     projectedPath,projectedMap,points=nil,nil,nil
+end
+local function suspendWorldProjection(reason)
+    AT.InvalidateWorldRouteProjection()
     AT.HideWorldQuestRoute(reason)
 end
 
