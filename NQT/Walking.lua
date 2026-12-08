@@ -37,13 +37,17 @@ local function travelSuspension()
 end
 AT.GetWalkingTravelSuspension=travelSuspension
 
+local function verifiedOutdoors()
+    local indoors,instance=safe(IsIndoors),safe(IsInInstance)
+    return clean(indoors) and clean(instance) and indoors==false and instance==false
+end
+
 -- A native outdoor town micro-chart may provide the player's position in
 -- its parent zone. Do not reinterpret the town chart or admit cave floors.
 function AT.GetOutdoorMicroRouteParent(id)
     local maps=C_Map
     if not maps or not finite(id) or id<=0 or id%1~=0 then return end
-    local indoors,instance=safe(IsIndoors),safe(IsInInstance)
-    if not clean(indoors) or not clean(instance) or indoors~=false or instance~=false then return end
+    if not verifiedOutdoors() then return end
     local types=Enum and Enum.UIMapType
     local micro,zone=types and types.Micro or 5,types and types.Zone or 3
     local seen={}
@@ -155,7 +159,8 @@ local function routingPin(point)
     local now=safe(GetTime)
     local cached=lastRoutingPin
     if cached and cached.maps==maps and finite(now) and now>=cached.at and now-cached.at<.6
-        and point.map==cached.map and point.x==cached.x and point.y==cached.y then
+        and point.map==cached.map and point.x==cached.x and point.y==cached.y
+        and (not cached.positionZone or verifiedOutdoors()) then
         return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
     end
     lastRoutingPin=nil
@@ -180,6 +185,20 @@ local function routingPin(point)
     local w,x,y,pos=world(point)
     if not pos then return point end
     local id,projected=safe(maps.GetMapPosFromWorldPos,w,pos)
+    local positionZone
+    if finite(id) and id==point.map and verifiedOutdoors() then
+        -- An inverse can return only the overview. The game must
+        -- independently identify a zone *at the pin*, not at the player:
+        -- two overlapping chart rectangles can both round-trip exactly.
+        local selected=safe(maps.GetMapInfoAtPosition,point.map,point.x,point.y)
+        if clean(selected) and type(selected)=="table" and finite(selected.mapType)
+            and selected.mapType==zone and finite(selected.mapID) and selected.mapID>0 and selected.mapID%1==0 then
+            local childID=selected.mapID
+            id,projected=safe(maps.GetMapPosFromWorldPos,w,pos,childID)
+            if not finite(id) or id~=childID then return point end
+            positionZone=true
+        end
+    end
     if not finite(id) or id<=0 or id%1~=0 or id==point.map or not clean(projected) or not projected then return point end
     local leaf=info(id)
     if not leaf or not finite(leaf.mapType) or leaf.mapType~=zone then return point end
@@ -196,7 +215,7 @@ local function routingPin(point)
             if other==w and (X-x)^2+(Y-y)^2<=.10^2 then
                 if finite(now) then
                     lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
-                        child={map=id,x=u,y=v}}
+                        child={map=id,x=u,y=v},positionZone=positionZone}
                 end
                 return child
             end
