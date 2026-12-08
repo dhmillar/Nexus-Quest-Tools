@@ -982,7 +982,8 @@ local function holdPainted(quest,from)
     if scopeWaypoint then
         local goal=call(AT.GetSelectedUserWaypoint)
         local prior=painted.snapshot.selected
-        if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y then return false end
+        if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y
+            or call(AT.IsPublishedWaypointFloorCurrent,painted.snapshot.path,map)==false then return false end
     elseif scopeGuide then
         if not sameGuideTarget(quest,painted.snapshot.selected) then return false end
     elseif scopeTurnIn then

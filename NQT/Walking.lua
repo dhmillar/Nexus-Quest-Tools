@@ -622,14 +622,14 @@ local function pinChangedFloor(job)
     return math.abs(z-job.originZ)>=RETRY_FLOOR_YARDS
         and (px-job.originWorldX)^2+(py-job.originWorldY)^2<=10^2
 end
--- Track only the active map pin. A fresh height sample every quarter
--- second is enough; minimap fast paints never need to re-read it.
-local function publishedPinChangedFloor(saved,quest,from)
+-- Track only the active map pin. Both renderers share the quarter-second
+-- floor sample; position-gap refreshes do not restart the clock.
+local function publishedPinChangedFloor(saved,quest,map)
     if quest~=WAYPOINT_ID or saved.quest~=quest then return false end
     local now=time()
     -- A chart transition can change floor at the same world XY. Check
     -- before the boundary carry path can reuse the previous floor.
-    if not finite(now) or saved.map==from.map and saved.floorAt and now>=saved.floorAt
+    if not finite(now) or saved.map==map and saved.floorAt and now>=saved.floorAt
         and now-saved.floorAt<.25 then return false end
     saved.floorAt=now
     local z,world,px,py=currentFloorSample()
@@ -724,6 +724,18 @@ function AT.ReplanQuestWalking(path)
     if not lastPublished or lastPublished.path~=path then return end
     lastPublished,lastRouteProgress=nil,nil
     if state and state.path==path then clear() end
+end
+
+-- A held paint can outlive map coordinates briefly, but not positive
+-- evidence that its current pin path belongs to a different floor.
+function AT.IsPublishedWaypointFloorCurrent(path,map)
+    local saved=lastPublished
+    if saved and saved.path==path and saved.quest==WAYPOINT_ID
+        and publishedPinChangedFloor(saved,WAYPOINT_ID,finite(map) and map or saved.map) then
+        AT.ReplanQuestWalking(path)
+        return false
+    end
+    return true
 end
 
 local function valid(job)
@@ -1171,7 +1183,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             lastPublished,lastRouteProgress,saved=nil,nil,nil
         end
     end
-    if saved and publishedPinChangedFloor(saved,quest,from) then
+    if saved and publishedPinChangedFloor(saved,quest,from.map) then
         AT.ReplanQuestWalking(saved.path)
         saved=nil
     end
@@ -1310,7 +1322,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             return nil,nil,"replan"
         end
         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction}
-        publishedPinChangedFloor(lastPublished,quest,from) -- initialize the current floor, not the dispatch floor
+        publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
     end
     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
     return nil,nil,state and state.failure or "planning"
