@@ -1,2 +1,2 @@
-- A temporarily empty or unavailable Blizzard map-pin read no longer hands navigation to a quest or service. No previously drawn path is shown until the active pin can be read again.
-- The Level Guide explains where to administer the Hissing Serum in Unending Torment, without masking the item objective.
+- For Rot and Regret, the Level Guide separates collecting the vial in Maraudon from using the water on Woodwyrd at the Forlorn Gardens.
+- The guide leaves item counts and your active map pin unchanged.
