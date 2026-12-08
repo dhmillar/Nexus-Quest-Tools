@@ -1466,7 +1466,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     if not number(maxEntries) then maxEntries=safe(_G.GetNumQuestLogEntries) end
     local accepted=characterAcceptances()
     local hiddenQuestIDs={}
-    local listedQuestIDs,listedQuestCount={},0
+    local listedQuestIDs,listedQuestCount,nativeHeld={},0,{}
     if positive(maxEntries) then
         for i=1,min(512,maxEntries) do
             local v=safe(Q and Q.GetInfo,i);local q=field(v,"questID")
@@ -1480,7 +1480,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                 hiddenQuestIDs[q]=true
             end
             if positive(q) and field(v,"isHidden")~=true and field(v,"isHeader")~=true then
-                held[q]=held[q] or {title=field(v,"title"),level=field(v,"level")}
+                local title,questLevel=field(v,"title"),knownLevel(field(v,"level"))
+                local prior=held[q]
+                held[q]=prior or {title=title,level=questLevel}
+                if prior and (questLevel or validName(title)) and plain(v.isHeader) and plain(v.isHidden) then
+                    -- Refresh exact readable native metadata without mutating
+                    -- the shared HUD snapshot or discarding its route fields.
+                    nativeHeld[q]={title=title,level=questLevel}
+                end
                 candidates[q]=true
                 local logState=field(v,"isComplete")
                 if logState==true or logState==1 then ready[q]=true
@@ -1672,7 +1679,8 @@ function AT.BuildLevelGuide(playerLevel,size)
         local gossipOffer=not (h or blockedStarts[q]) and gossipOffers[q]
         -- Zero or otherwise invalid live levels can appear while quest
         -- data is loading. Keep the best valid difficulty for gray/XP checks.
-        local qLevel=knownLevel(h and h.level) or knownLevel(gossipOffer and gossipOffer.level)
+        local nativeRow=nativeHeld[q]
+        local qLevel=nativeRow and nativeRow.level or knownLevel(h and h.level) or knownLevel(gossipOffer and gossipOffer.level)
         if not qLevel and (h or liveStart) then
             qLevel=knownLevel(safe(Q and Q.GetQuestDifficultyLevel,q))
         end
@@ -1860,7 +1868,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if h and not failed and not dialogReady then phaseReady,liveIncomplete=guidePhaseReady(q) end
                     local status=h and (not failed and (dialogReady or phaseReady) and "Turn in" or "In log")
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
-                    local qname=h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
+                    local qname=nativeRow and validName(nativeRow.title) and nativeRow.title
+                        or h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
                     if not validName(qname) and h and listedQuestIDs[q] and not hiddenQuestIDs[q]
                         and safe(Q and Q.IsOnQuest,q)==true then
                         -- The exact visible native log row can be held before
