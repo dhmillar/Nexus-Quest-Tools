@@ -4,95 +4,67 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1231
-+## Version: 1.5.1232
+-## Version: 1.5.1232
++## Version: 1.5.1233
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1624,6 +1624,9 @@
+@@ -4857,6 +4857,16 @@
+ -- or collection caption to explain the action. This is display-only:
+ -- no guessed entity, target macro, floor, or waypoint.
+ local exactNonKillCounterActions={
++    [97663]={
++        [476288]={668003,1,"small rock rubbing","Use the recovered supplies to take a rubbing of the small rock etching in the Dustbowl.","Horde"},
++        [476289]={668004,1,"large rock rubbing","Use the recovered supplies to take a rubbing of the large rock etching in the Dustbowl.","Horde"},
++    },
++    [95140]={
++        [469966]={259897,1,nil,"Use the Moonsilver Blade to defeat Old Fire-Eye near the gates of Gilneas.","Horde"},
++    },
++    [92894]={
++        [465787]={253446,10,"summon or slay haggard bones","Use the Enhanced Necromancy Staff on Haggard Bones in the Valley of Bones. Defeat any that fight back. Progress: %d/%d."},
++    },
+     [93547]={
+         [466733]={613773,1,"thorn seed planted near inn","Plant a thorn seed by the inn at the loyalist druid camp."},
+         [475072]={659199,1,"thorn seed planted near storage tower","Plant a thorn seed by the storage tower at the loyalist druid camp."},
+@@ -4918,6 +4928,8 @@
+     },
+ }
+ local captureQuestTools={
++    [97663]={278515,"Mus'hale's Stolen Supplies",nil,"Recover Mus'hale's Stolen Supplies from the Dustbowl ogres first.",476287},
++    [95140]={268484,"Moonsilver Blade","the ","Make sure you have the Moonsilver Blade before continuing.",470085},
+     [96303]={273857,"Enchanted Branch","the "},
+     [94907]={268646,"Amberhall's Soulstone"},
+     [95163]={268521,"Swineherd's Staff"},
+@@ -4943,7 +4955,7 @@
+             credit=true
          end
      end
-     for q in pairs(data) do candidates[q]=true end
-+    -- This verified bag starter can be live before its quest catalog row.
-+    -- Add no static offer, place, reward or hand-in from that absence.
-+    if carriedStarts[97267]==275985 then candidates[97267]=true end
-     local function blocked(q)
-         return safe(Q and Q.IsQuestDisabledForSession,q)==true
-     end
-@@ -1680,7 +1683,9 @@
-             d=native and native[q]
-         end
-         local liveStart=live[q]
--        local carried=positive(carriedStarts[q]) and d and currentArea
-+        local unlistedBag=not d and not h and q==97267 and carriedStarts[q]==275985
-+            and currentArea and currentArea.kind=="zone" and safe(IsInInstance)==false
-+        local carried=positive(carriedStarts[q]) and (d or unlistedBag) and currentArea
-             and (not liveStart or not liveStart[currentArea.id]) and carriedStarts[q] or nil
-         -- An accepted event is stronger than cached POIs and dialogue
-         -- lists until the matching held row is readable. A direct positive
-@@ -1691,7 +1696,7 @@
-         -- data is loading. Keep the best valid difficulty for gray/XP checks.
-         local nativeRow=nativeHeld[q]
-         local qLevel=nativeRow and nativeRow.level or knownLevel(h and h.level) or knownLevel(gossipOffer and gossipOffer.level)
--        if not qLevel and (h or liveStart) then
-+        if not qLevel and (h or liveStart or unlistedBag) then
-             qLevel=knownLevel(safe(Q and Q.GetQuestDifficultyLevel,q))
-         end
-         qLevel=qLevel or knownLevel(d and d[2])
-@@ -1746,7 +1751,7 @@
-         -- A catalog area is not proof of outdoor eligibility. A held or
-         -- offered quest may have a current raid/PvP tag absent from the cache.
-         local raidOrPvP=excludedTag(tag)
--        local liveTag=not raidOrPvP and (h or liveStart) and field(safe(Q and Q.GetQuestTagInfo,q),"tagID")
-+        local liveTag=not raidOrPvP and (h or liveStart or unlistedBag) and field(safe(Q and Q.GetQuestTagInfo,q),"tagID")
-         raidOrPvP=raidOrPvP or excludedTag(liveTag)
-         -- This tagged quest has four native NPC-kill objectives in the Hinterlands.
-         -- A readable held Horde entry may receive help; do not propose it as a pickup.
-@@ -1782,7 +1787,7 @@
-                     return first
+-    if validName(text) and text:find("%S") then
++    if action[3] and validName(text) and text:find("%S") then
+         local label=text:lower():gsub("%s*:?%s*%d+%s*/%s*%d+%s*$",""):gsub("^%s+",""):gsub("[%s.!]+$","")
+         if label~=action[3] then return end
+     elseif not credit then return end
+@@ -5399,12 +5411,19 @@
+                     end
                  end
-             end
--            p=p or choose(liveStart) or area and categories[area] or choose(known[q]) or h and zones[h.destination]
-+            p=p or choose(liveStart) or unlistedBag and currentArea or area and categories[area] or choose(known[q]) or h and zones[h.destination]
-                 or recordedStartZone(q,h~=nil)
-             -- Held Cuergo treasure can be localized by its exact native objective.
-             -- With no confirmed waypoint, this is a zone label only, never a route or offer.
-@@ -1883,7 +1888,7 @@
-                     local status=h and (not failed and (dialogReady or phaseReady) and "Turn in" or "In log")
-                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
-                     local qname=nativeRow and validName(nativeRow.title) and nativeRow.title
--                        or h and h.title or gossipOffer and gossipOffer.title or liveStart and safe(Q and Q.GetTitleForQuestID,q)
-+                        or h and h.title or gossipOffer and gossipOffer.title or (liveStart or unlistedBag) and safe(Q and Q.GetTitleForQuestID,q)
-                     if not validName(qname) and h and listedQuestIDs[q] and not hiddenQuestIDs[q]
-                         and safe(Q and Q.IsOnQuest,q)==true then
-                         -- The exact visible native log row can be held before
-@@ -1898,7 +1903,7 @@
-                     local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true) or q==WATER_POUCH_REPEAT or zeroXPRepeat or (d and d[7]==0)
-                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
-                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
--                        queryReward=level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
-+                        queryReward=not unlistedBag and level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
-                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
-                     if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
-                     score.held=h~=nil
-@@ -2021,6 +2026,7 @@
-                         evidence[currentArea.id]="carried_item"
-                         score.journeyOffers=evidence
-                         score.journeyCarriedStartItem=carried
-+                        score.journeyUnlistedBag=unlistedBag and true or nil
-                         -- The actionable start is in the player's bags, not
-                         -- at the historical loot source or the planned zone.
-                         score.giver={pickup=true,carried=true,item=carried,areas={}}
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -383,7 +383,7 @@
-             local quests,signals,sources,lead,recorded={}, {},{},0,{}
-             local witnessedPickups=0
-             local function add(q,originalPlace)
--                if not id(q.id) or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
-+                if not id(q.id) or q.journeyUnlistedBag or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
-                 if grayOnly and (place.kind~="zone" or not q.lowXP) then return end
-                 if heldOnly and not (q.held and q.status=="In log" and not q.journeyFailed
-                     and not q.journeyUnavailable and not q.journeyActiveRepeat) then return end
+                 local actions=exactNonKillCounterActions[q.id]
++                local tool=captureQuestTools[q.id]
++                if tool and tool[5] and unfinished and field(objective,"type")=="item"
++                    and safe(UnitFactionGroup,"player")=="Horde" then
++                    local locale=safe(GetLocale)
++                    local a,b=field(objective,"objectiveID"),field(objective,"objectiveId")
++                    if (locale=="enUS" or locale=="enGB") and (a or b)==tool[5] and (a==nil or b==nil or a==b)
++                        and verifiedMixedItem(list,tool[1],1,tool[2])=="pending" then return tool[4] end
++                end
+                 if actions and unfinished then
+                     local action=exactNonKillCounterAction(actions,objective,text)
+-                    local tool=captureQuestTools[q.id]
+                     if action and tool then
+                         local state=verifiedMixedItem(list,tool[1],1,tool[2])
+-                        if state=="pending" then return "Make sure you have "..(tool[3] or "")..tool[2].." before continuing." end
++                        if state=="pending" then return tool[4] or ("Make sure you have "..(tool[3] or "")..tool[2].." before continuing.") end
+                         if state~="done" then action=nil end
+                     end
+                     if action and q.id==96082 then

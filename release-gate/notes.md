@@ -1,1 +1,1 @@
-- Journey recognizes the Unsullied Owl Statuette when WoW confirms it starts a quest from your bags, without inventing a pickup location or XP estimate.
+- Journey shows when to recover supplies or take the next Badlands rubbing, how to use the Moonsilver Blade in Silverpine, and which Desolace objective uses the Enhanced Necromancy Staff.
