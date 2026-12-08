@@ -4775,15 +4775,16 @@ function AT.GetLevelGuideActionText(q)
             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
             if validName(authored) then coldGoal=authored end
         end
+        -- These verified dungeon interactions can briefly provide an empty
+        -- list or an unfinished row without usable text while objectives load.
+        -- Use the same authored, English-only fallback in both cases.
+        if not coldGoal and (q.id==5722 or q.id==7046) then
+            local recorded=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
+            if validName(recorded) then coldGoal=recorded end
+        end
         if coldGoal and (list==nil or type(list)=="table" and next(list)==nil) then
             local locale=safe(GetLocale)
             if locale=="enUS" or locale=="enGB" then return "Quest objective: "..coldGoal end
-        end
-        -- These verified interactions may have no native objective rows.
-        -- Show the recorded goal, never inferred progress or a new target.
-        if (q.id==5722 or q.id==7046) and (list==nil or type(list)=="table" and next(list)==nil) then
-            local recorded=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
-            if validName(recorded) then return "Quest objective: "..recorded end
         end
         local knownUnfinished=false
         if type(list)=="table" then
