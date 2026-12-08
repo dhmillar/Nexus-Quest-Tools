@@ -110,7 +110,7 @@ local function journeyHasDungeonWork(q,status)
     local progress=q and q.journeySplitDungeonProgress
     return status~="objectives" or type(progress)~="table" or progress[q.journeySplitDungeonID]~=false
 end
-local function gather(w,map,placeID,dungeons,within)
+local function gather(w,map,placeID,dungeons,within,dynamic)
     local byID,candidates={},{}
     local hasLocal,outsideHeld,outsidePickup,outsideObjective=false,false,false,false
     local outsideVerified
@@ -138,6 +138,10 @@ local function gather(w,map,placeID,dungeons,within)
                 if localAction then
                     hasLocal=true
                     if not within or within[q.id] then candidates[#candidates+1]=q.id end
+                    if dynamic and not within and offered and directLocalOffer(q,placeID)=="npc" then
+                        outsideVerified=outsideVerified or {}
+                        outsideVerified[q.id]=true
+                    end
                     if within and within[q.id]==nil then
                         if q.held then
                             outsideHeld=true
@@ -747,7 +751,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 within[q]=not plan.record.skipped[q]
             end
         end
-        local b,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified,outsideObjective=gather(w,map,placeID,dungeon,within)
+        local b,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified,outsideObjective=gather(w,map,placeID,dungeon,within,dynamic)
         if id(map) and #ids>0 and AT.BuildJourneyRecommendations then
             local localPlaces,evidence,wanted,groups={},{},{},{}
             for _,q in ipairs(ids) do
@@ -2467,6 +2471,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame:Update()
         end
     end)
+    function frame:DynamicDialoguePickup(by,offered)
+        local _,placeID=location(w.result)
+        local choice,actor
+        for qid in pairs(offered) do
+            local source=by[qid]
+            if source and source.localAction and directLocalOffer(source.q,placeID)=="npc" then
+                local q,kind,giver=verifiedLocalPreview(qid,by)
+                if q and kind=="npc" and (not choice or (q.efficiency or 0)>(choice.efficiency or 0)
+                    or (q.efficiency or 0)==(choice.efficiency or 0) and q.id<choice.id) then
+                    choice,actor=q,giver
+                end
+            end
+        end
+        return choice,actor
+    end
     function frame:Update()
         handoffMotion=nil
         local m,key,canSave=resolve()
@@ -2554,6 +2573,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 else
                     nextDetail=(action and action.." " or "").."Rebuild journey to add it."
                 end
+            end
+        end
+        -- A proven in-person offer beats another pickup on the same chart.
+        -- Keep turn-ins/objectives ahead of pickups and never auto-accept.
+        if dynamic and outsideVerified and not transfer and id(map) and env.logFull==false
+            and (not nextQuest or frame.nextStatus=="pick_up") then
+            local choice,actor=frame:DynamicDialoguePickup(by,outsideVerified)
+            if choice then
+                frame.localOfferPreview,frame.localOfferKind=map,"npc"
+                nextQuest,nextTitle,nextStatus,nextState=choice.id,safeTitle(choice.name),stages.pick_up,nil
+                frame.nextQuest,frame.nextRecord,frame.nextStatus=choice.id,choice,"pick_up"
+                nextDetail="Accept from "..actor.."."
             end
         end
         local newWork=outsideHeld or outsidePickup and env.logFull==false

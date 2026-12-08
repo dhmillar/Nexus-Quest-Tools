@@ -338,7 +338,13 @@ local function objective(quest,id,guide)
     end
 end
 
-function AT.HideWorldQuestRoute()
+local worldRouteDisplay="hidden"
+function AT.GetWorldRouteDisplayStatus()
+    return worldRouteDisplay
+end
+
+function AT.HideWorldQuestRoute(reason)
+    worldRouteDisplay=type(reason)=="string" and reason or "hidden"
     if overlay then call(overlay.Hide,overlay) end
     if lines then
         for _,line in ipairs(lines) do
@@ -407,6 +413,7 @@ end
 -- Travel advice is an optional step, not walking geometry. It never
 -- changes the selected quest, waypoint, native taxi selection, or route line.
 local lastFlight
+function AT.InvalidateTravelAdvice() lastFlight=nil end
 function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     if not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
@@ -415,7 +422,8 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     local p=call(C_Map.GetPlayerMapPosition,playerMap,"player")
     local px,py
     if clean(p) and p then px,py=call(p.GetXY,p) end
-    if not fraction(px,py) then return end
+    -- The client can return (0,0) while the new map position loads.
+    if not fraction(px,py) or (px==0 and py==0) then return end
     local target
     if kind=="waypoint" then
         target=call(AT.GetSelectedUserWaypoint)
@@ -445,18 +453,28 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     return origin,target
 end
 
-local function flightInstruction(status,quest,kind,snapshot)
+local pinAdviceSuppressed={routed=true,road=true,not_walking=true,arrival=true,disabled=true,
+    no_quest=true,cave_staging=true,interior=true,hostile_settlement=true}
+local function flightInstruction(status,quest,kind,snapshot,origin,target)
     if (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
         or status=="interior" or status=="hostile_settlement" then return end
-    local origin,target=AT.GetTravelAdvicePoints(quest,kind,snapshot)
-    if not origin then return end
+    if not origin or not target then origin,target=AT.GetTravelAdvicePoints(quest,kind,snapshot) end
+    -- The card can supply explicit points rather than using the map
+    -- reader above. Apply the same coordinate checks before caching.
+    if not clean(origin) or type(origin)~="table" or not finite(origin.map) or not fraction(origin.x,origin.y)
+        or not clean(target) or type(target)~="table" or not finite(target.map) or not fraction(target.x,target.y) then return end
+    if kind=="waypoint" and (pinAdviceSuppressed[status]
+        or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true) then return end
     local playerMap=origin.map
     local now=call(GetTime) or 0
     local current=lastFlight
-    if current and current.quest==quest and current.kind==kind and current.map==playerMap
-        and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
-        and now>=current.at and now-current.at<.8 then return current.text,current.ferry end
-    lastFlight={quest=quest,kind=kind,map=playerMap,status=status,at=now,goalMap=target.map,x=target.x,y=target.y}
+    local ferryDeparture=kind=="waypoint" and call(AT.GetFeralasFerryDeparture,origin,target)
+    -- Taxi reachability comes from the active character, not the pin ID.
+    local character=AT.char
+    if current and rawequal(current.character,character) and current.quest==quest and current.kind==kind and current.map==playerMap
+        and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
+        and now>=current.at and now-current.at<.8 then return current.text,current.ferry,current.mode end
+    lastFlight={character=character,quest=quest,kind=kind,map=playerMap,ferryDeparture=ferryDeparture,status=status,at=now,goalMap=target.map,x=target.x,y=target.y}
     local advice
     if kind=="waypoint" then
         advice=call(AT.GetPinnedFerryRouteAdvice,origin,target)
@@ -468,10 +486,15 @@ local function flightInstruction(status,quest,kind,snapshot)
         and type(advice.instruction)=="string" and advice.instruction~="" then
         lastFlight.text=advice.instruction
         lastFlight.ferry=advice.mode=="ferry"
-        return lastFlight.text,lastFlight.ferry
+        lastFlight.mode=clean(advice.mode) and advice.mode or nil
+        return lastFlight.text,lastFlight.ferry,lastFlight.mode
     end
 end
 
+-- The on-screen pin card and visible map share one bounded advice lookup.
+function AT.GetPinnedTravelCardInstruction(status,quest,origin,target)
+    return flightInstruction(status,quest,"waypoint",nil,origin,target)
+end
 function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
@@ -480,12 +503,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     -- providers, inspect the canvas, or create an overlay just to hide it.
     call(AT.UpdateWorldWaypointControl)
     if status=="interior" then
-        AT.HideWorldQuestRoute()
+        AT.HideWorldQuestRoute("no walking geometry")
         return
     end
     if not (CreateFrame and C_Map and finite(quest) and (quest>0 or waypoint))
         or status=="arrival" or status=="disabled" or status=="no_quest" or status=="not_walking" then
-        AT.HideWorldQuestRoute()
+        AT.HideWorldQuestRoute("inactive")
         return
     end
     -- Planning a flight or projecting caches with no visible world map
@@ -495,7 +518,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     -- not inspect restricted native geometry or request travel advice just
     -- because that object still exists. MapWise's own host is independent.
     local nativeVisible=not mw and measurable(map) and call(map.IsVisible,map)
-    if not mw and (not nativeVisible or AT.IsOpenMapPadSurfaceActive()) then AT.HideWorldQuestRoute(); return end
+    if not mw and not nativeVisible then AT.HideWorldQuestRoute("closed or unavailable");return end
+    if not mw and AT.IsOpenMapPadSurfaceActive() then AT.HideWorldQuestRoute("OpenMap controller view");return end
     local full=(status=="routed" or status=="road")
     local usable=clean(snapshot) and type(snapshot)=="table" and finite(snapshot.quest) and snapshot.quest==quest
     local walk=full and usable and clean(snapshot.path) and type(snapshot.path)=="table"
@@ -503,7 +527,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         and finite(snapshot.segment) and snapshot.segment%1==0 and snapshot.segment>=1
         and snapshot.segment<#snapshot.path.waypoints and finite(snapshot.fraction)
         and snapshot.fraction>=0 and snapshot.fraction<=1
-    if full and not walk then AT.HideWorldQuestRoute();return end
+    if full and not walk then AT.HideWorldQuestRoute("missing route geometry");return end
     local staging=usable and snapshot.caveStaging or quest==10 and call(AT.GetScrimshankStagingTarget,10,1446)
     local flight
     if not staging then flight=call(flightInstruction,status,quest,kind,snapshot) end
@@ -511,7 +535,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local guide=finite(nav) and nav==quest and kind=="guide"
     local turnIn=not waypoint and call(AT.IsQuestTurnInNavigation,quest)
     if not walk and not flight and status~="cave_staging" and not calculating then
-        AT.HideWorldQuestRoute()
+        AT.HideWorldQuestRoute("no walking geometry")
         return
     end
     local id=map and call(map.GetMapID,map)
@@ -524,7 +548,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         return
     end
     local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable=openMapSurface(map,r~=nil)
-    if ownUnavailable then AT.HideWorldQuestRoute();return end
+    if ownUnavailable then AT.HideWorldQuestRoute("OpenMap canvas unavailable");return end
     local parent=m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
     local sizeHost=m and m.canvas or parent
     if not measurable(parent) or not measurable(sizeHost) then AT.HideWorldQuestRoute();return end
@@ -640,6 +664,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             if p then return p[1],p[2] end
         end
         local a,b=at(first)
+        local headX,headY,tailX,tailY
+        local function flush()
+            if headX and line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint) then used=used+1 end
+            headX,headY,tailX,tailY=nil,nil,nil,nil
+        end
         for i=first,last-1 do
             local u,v=at(i+1)
             if a and u then
@@ -648,10 +677,26 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                     startX=a+(u-a)*snapshot.fraction
                     startY=b+(v-b)*snapshot.fraction
                 end
-                if line(used+1,w,h,startX,startY,u,v,turnIn,artScale,waypoint) then used=used+1 end
+                -- Consecutive vertices on the same straight segment are one
+                -- stroke. This changes only rendering, not route geometry or
+                -- distance. Never join a reversal, corner or unmapped vertex.
+                if u~=startX or v~=startY then
+                    local extends=false
+                    if headX and tailX==startX and tailY==startY then
+                        local dx,dy=tailX-headX,tailY-headY
+                        local ex,ey=u-startX,v-startY
+                        local dot=dx*ex+dy*ey
+                        extends=dot>0 and math.abs(dx*ey-dy*ex)<=dot*1e-10
+                    end
+                    if not extends then flush();headX,headY=startX,startY end
+                    tailX,tailY=u,v
+                end
+            else
+                flush()
             end
             a,b=u,v
         end
+        flush()
         if used>0 then
             text=(snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
             if turnIn then
@@ -685,6 +730,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if flight then legend:SetTextColor(.62,.88,1)
     elseif waypoint then legend:SetTextColor(.40,.75,1)
     elseif turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end
+    worldRouteDisplay=used>0 and ("walking path ("..(m and "MapWise" or stitch and "OpenMap" or "Blizzard")..")")
+        or walk and "path outside view or projection unavailable"
+        or flight and "travel advice only"
+        or calculating and "planning"
+        or "no walking geometry"
     if text or used>0 then overlay:Show() else overlay:Hide() end
 end
 

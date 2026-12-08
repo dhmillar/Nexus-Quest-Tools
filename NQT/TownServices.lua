@@ -450,7 +450,7 @@ local function searchTownServices(role,group,single)
         return chartWidth
     end
     local parent,ppx,ppy,parentWidth,parentHeight
-    if not continent then
+    do
         local info=call(C_Map and C_Map.GetMapInfo,map)
         local candidate=field(info,"parentMapID")
         -- A visible micro-map can supply its own coordinates but not a
@@ -460,7 +460,11 @@ local function searchTownServices(role,group,single)
             and candidate~=map and placeKinds[field(call(C_Map and C_Map.GetMapInfo,candidate),"mapType")] then
             local a,b=chartPosition(candidate)
             if a then
-                local w,h=call(C_Map and C_Map.GetMapWorldSize,candidate)
+                local pworld,wx,wy
+                if continent then pworld,wx,wy=world(candidate,a,b) end
+                local samePlayer=not continent or pworld==continent and (wx-ox)^2+(wy-oy)^2<=15^2
+                local w,h
+                if samePlayer then w,h=call(C_Map and C_Map.GetMapWorldSize,candidate) end
                 if finite(w) and w>0 and finite(h) and h>0 then
                     parent,ppx,ppy,parentWidth,parentHeight=candidate,a,b,w,h
                 end
@@ -497,13 +501,14 @@ local function searchTownServices(role,group,single)
         end
         -- The client's chart dimensions are only meaningful on this same
         -- player chart. An unprojectable remote row remains unrankable.
-        if not distance then distance=distanceOnChart(r) end
+        local localOnly=continent==nil
+        if not distance then distance=distanceOnChart(r);localOnly=true end
         if not finite(distance) then return end
         local key=table.concat({r.map,r.id and r.id>0 and r.id or r.name,("%.4f"):format(r.x),("%.4f"):format(r.y),specialty or ""},":")
         if seen[key] then return end
         seen[key]=true
         local row={map=r.map,id=r.id,name=r.name,role=r.role,group=specialty or r.group,
-            x=r.x,y=r.y,rank=distance,localOnly=continent==nil or nil}
+            x=r.x,y=r.y,rank=distance,localOnly=localOnly or nil}
         if not best or less(row,best) then best=row end
         if not single then
             if distance<=searchRadius^2 then near[#near+1]=row end

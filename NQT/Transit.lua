@@ -65,7 +65,7 @@ local function fromMap(map,p)
 end
 local function checkedPoint(point)
     return positiveID(field(point,"map")) and num(field(point,"x")) and num(field(point,"y"))
-        and point.x>=0 and point.x<=1 and point.y>=0 and point.y<=1
+        and point.x>=0 and point.x<=1 and point.y>=0 and point.y<=1 and (point.x~=0 or point.y~=0)
 end
 local function distance(a,b)
     if a.map==b.map and C_Map then
@@ -157,6 +157,7 @@ local function capture()
     -- its prior availability. No player names or travel history are stored.
     cache[result.id]={map=result.map,land=result.land}
     liveBoard={id=result.id,generation=openGeneration,slots=result.slots}
+    safe(AT.InvalidateTravelAdvice)
     return true
 end
 
@@ -167,6 +168,8 @@ function AT.InitFlightRoutes()
     watcher:RegisterEvent("TAXIMAP_CLOSED")
     watcher:RegisterEvent("TAXI_NODE_STATUS_CHANGED")
     watcher:SetScript("OnEvent",function(_,event)
+        -- Advice changes with native reachability and taxi-map visibility.
+        if event~="TAXI_NODE_STATUS_CHANGED" or open then safe(AT.InvalidateTravelAdvice) end
         if event=="TAXIMAP_CLOSED" then
             open=false
             liveBoard=nil
@@ -272,12 +275,20 @@ local ferryTrips={
     [95472]={board=steam,land=powder,goal=friz},
 }
 
+local skycutterTrips,projectShipStop
 local function activeTrip(origin,quest)
     if not AT.db or AT.db.enabled==false or AT.db.showQuestFlightAdvice==false then return end
-    if not ordinary(quest) or not checkedPoint(origin) then return end
-    local trip=ferryTrips[quest]
+    if not positiveID(quest) or not checkedPoint(origin)
+        or safe(UnitOnTaxi,"player")==true or safe(InCombatLockdown)==true then return end
+    local trip=ferryTrips[quest] or skycutterTrips and skycutterTrips[quest]
     if not trip or origin.map~=trip.board.map or safe(C_QuestLog and C_QuestLog.IsOnQuest,quest)~=true
         or trip.ready and safe(AT.IsQuestTurnInNavigation,quest)~=true then return end
+    if trip.mode=="skycutter" then
+        local _,_,race=safe(UnitRace,"player")
+        local side=safe(UnitFactionGroup,"player")
+        if not ordinary(race) or race~=trip.race or not ordinary(side) or side~=trip.side
+            or buildEpoch()~="71139" then return end
+    end
     return trip
 end
 
@@ -289,11 +300,15 @@ function AT.GetFerryRouteAdviceGoal(origin,quest)
     return {map=trip.goal.map,x=trip.goal.x,y=trip.goal.y}
 end
 
-local function describeFerry(origin,board,land)
-    local atDock=math.abs(origin.x-board.x)<=.008 and math.abs(origin.y-board.y)<=.008
-    local suffix="take the ferry to "..land.name
+local function describeFerry(origin,board,land,mode)
+    mode=mode or "ferry"
+    -- Tower map coordinates alone cannot distinguish ground level from
+    -- the boarding platform. The recorded stop height is the vehicle,
+    -- not proof of a walkable surface or the player's current floor.
+    local atDock=mode=="ferry" and math.abs(origin.x-board.x)<=.008 and math.abs(origin.y-board.y)<=.008
+    local suffix="take the "..mode.." to "..land.name
     local coords=string.format(" (%.1f, %.1f)",board.x*100,board.y*100)
-    return {mode="ferry",instruction=atDock and ("Take the ferry to "..land.name)
+    return {mode=mode,instruction=atDock and ("Take the "..mode.." to "..land.name)
         or ("Go to "..board.name..coords..", then "..suffix),
         board={map=board.map,x=board.x,y=board.y},land={map=land.map,x=land.x,y=land.y}}
 end
@@ -302,7 +317,88 @@ function AT.GetFerryRouteAdvice(origin,goal,quest)
     local trip=activeTrip(origin,quest)
     if not trip or not checkedPoint(goal) or goal.map~=trip.goal.map
         or math.abs(goal.x-trip.goal.x)>.006 or math.abs(goal.y-trip.goal.y)>.006 then return end
+    if trip.mode=="skycutter" then
+        local board,land=projectShipStop(trip.board),projectShipStop(trip.land)
+        if not board or not land then return end
+        return describeFerry(origin,board,land,trip.mode)
+    end
     return describeFerry(origin,trip.board,trip.land)
+end
+
+-- Native Forever TaxiPathNode stops, path 241, build 1.60.1.71139.
+-- The paired neutral route is documented by Blizzard's Classic travel guide.
+-- Independent data check: Shortest Path Forever v1.51.3, Data/Routes.lua.
+-- These are ship stop anchors for advice only, never walking endpoints.
+local ratchetDock={map=1413,world=1,wx=-1005.6,wy=-3841.6,x=.638,y=.388,name="Ratchet"}
+local bootyDock={map=1434,world=0,wx=-14277.7,wy=582.9,x=.257,y=.731,name="Booty Bay"}
+-- Two-stop Alliance routes: TaxiPathNode paths 292 and 11616, same build.
+-- Do not treat Menethil's other pier or Auberdine's other boats as endpoints.
+-- Alliance path 11167 runs in this order, not as three round trips.
+-- Stop anchors cross-checked against the archived 71139 TaxiPathNode export.
+local menethilLoop={map=1437,world=0,wx=-3709.5,wy=-575.1,x=.045,y=.567,name="Menethil Harbor"}
+local southshoreLoop={map=1424,world=0,wx=-1102.6,wy=-554.7,x=.507,y=.704,name="Southshore"}
+local auberdineLoop={map=1439,world=1,wx=6406.2,wy=823.1,x=.323,y=.441,name="Auberdine"}
+local southshoreCircuit={menethilLoop,southshoreLoop,auberdineLoop}
+-- Shared dock evidence for manual pins and the two exact hand-in quests.
+local hordeSkyBoard={map=2521,world=2991,wx=1952.1,wy=1017.1,x=.578,y=.810,name="Windshapers Dock"}
+local hordeSkyLand={map=1412,world=1,wx=-802,wy=366.5,x=.343,y=.261,name="Skywatch Plateau"}
+local allianceSkyBoard={map=2521,world=2991,wx=1848.3,wy=569.1,x=.658,y=.838,name="Valanaar east dock"}
+local allianceSkyLand={map=1416,world=0,wx=544.8,wy=424.2,x=.128,y=.512,name="Dalaran skycutter dock"}
+skycutterTrips={
+    [94946]={board=allianceSkyBoard,land=allianceSkyLand,goal={map=1416,x=.123,y=.563},ready=true,mode="skycutter",side="Alliance",race=95},
+    [95349]={board=hordeSkyBoard,land=hordeSkyLand,goal={map=1412,x=.3342,y=.2246},ready=true,mode="skycutter",side="Horde",race=96},
+}
+local knownShipPairs={
+    {menethilLoop,southshoreLoop,"Alliance","ferry",true},
+    {southshoreLoop,auberdineLoop,"Alliance","ferry",true},
+    {auberdineLoop,menethilLoop,"Alliance","ferry",true},
+    {ratchetDock,bootyDock},
+    -- TaxiPathNode 11457; Horde Skyborne skycutter documented by quest
+    -- 95349. The archived height belongs to the vehicle, not the platform.
+    {hordeSkyBoard,hordeSkyLand,"Horde","skycutter",false,96},
+    -- TaxiPathNode 11398; this dock is not the quest recipient.
+    {allianceSkyBoard,allianceSkyLand,"Alliance","skycutter",false,95},
+    -- Path 293: Rut'theran uses a different Auberdine pier from Stormwind
+    -- and the Southshore circuit. The stop coordinates are ship anchors.
+    {{map=1438,world=1,wx=8532.0,wy=1023.7,x=.548,y=.972,name="Rut'theran Village"},
+     {map=1439,world=1,wx=6594.4,wy=759.8,x=.333,y=.398,name="Auberdine"},"Alliance"},
+    {{map=1437,world=0,wx=-3905.2,wy=-585.8,x=.047,y=.638,name="Menethil Harbor"},
+     {map=1445,world=1,wx=-4016.4,wy=-4740.6,x=.717,y=.567,name="Theramore"},"Alliance"},
+    {{map=1439,world=1,wx=6548.3,wy=942.2,x=.305,y=.409,name="Auberdine"},
+     {map=1453,world=0,wx=-8654.5,wy=1344.4,x=.218,y=.569,name="Stormwind Harbor"},"Alliance"},
+    -- Horde zeppelin paths 285, 302 and 301. Town labels are distinct
+    -- from the two adjacent platform positions for each taxi path.
+    {{map=1411,world=1,wx=1360.9,wy=-4631.3,x=.505,y=.127,name="Orgrimmar zeppelin tower"},
+     {map=1434,world=0,wx=-12464,wy=231.6,x=.312,y=.304,name="Grom'gol zeppelin tower"},"Horde","zeppelin"},
+    {{map=1411,world=1,wx=1318.1,wy=-4658,x=.510,y=.139,name="Orgrimmar zeppelin tower"},
+     {map=1420,world=0,wx=2062.4,wy=293,x=.606,y=.589,name="Undercity zeppelin tower"},"Horde","zeppelin"},
+    {{map=1434,world=0,wx=-12406.9,wy=211.8,x=.315,y=.291,name="Grom'gol zeppelin tower"},
+     {map=1420,world=0,wx=2062.6,wy=235.3,x=.619,y=.589,name="Undercity zeppelin tower"},"Horde","zeppelin"},
+}
+-- TaxiPathNode 303: both 71139 Feralas stops share one chart.
+-- Ship-stop anchors are for guidance only, never as walking vertices.
+local moonDock={map=1444,world=1,wx=-4197.3,wy=3286.6,x=.31008,y=.39510,name="Feathermoon Stronghold"}
+local coastDock={map=1444,world=1,wx=-4347.8,wy=2444.4,x=.43126,y=.42758,name="The Forgotten Coast"}
+local function dockMatch(point,dock)
+    return math.abs(point.x-dock.x)<=.002 and math.abs(point.y-dock.y)<=.002
+end
+function AT.GetFeralasFerryDeparture(origin,goal)
+    if not checkedPoint(origin) or not checkedPoint(goal) or origin.map~=1444 or goal.map~=1444 then return end
+    if dockMatch(origin,moonDock) and dockMatch(goal,coastDock) then return 1 end
+    if dockMatch(origin,coastDock) and dockMatch(goal,moonDock) then return 2 end
+end
+projectShipStop=function(dock)
+    if buildEpoch()~="71139" or not C_Map then return end
+    local point=safe(CreateVector2D,dock.wx,dock.wy)
+    if not ordinary(point) or not point then return end
+    local chart,p=safe(C_Map.GetMapPosFromWorldPos,dock.world,point,dock.map)
+    if not ordinary(chart) or chart~=dock.map then return end
+    local x,y=coordinates(p)
+    if not x or math.abs(x-dock.x)>.015 or math.abs(y-dock.y)>.015 then return end
+    local actual={map=chart,x=x,y=y,name=dock.name}
+    local world,wx,wy=fromMap(chart,actual)
+    if world~=dock.world or (wx-dock.wx)^2+(wy-dock.wy)^2>2^2 then return end
+    return actual
 end
 
 -- The verified neutral ferry can also advise a manual pin at the opposite
@@ -314,20 +410,68 @@ function AT.GetPinnedFerryRouteAdvice(origin,goal)
         or not checkedPoint(origin) or not checkedPoint(goal) then return end
     local side=safe(UnitFactionGroup,"player")
     if not ordinary(side) or side~="Alliance" and side~="Horde" then return end
-    local board,land
+    local board,land,mode
     if origin.map==steam.map and goal.map==powder.map then board,land=steam,powder
     elseif origin.map==powder.map and goal.map==steam.map then board,land=powder,steam
-    else return end
+    elseif side=="Alliance" and origin.map==moonDock.map and goal.map==coastDock.map then
+        -- The chart alone never proves which side of the channel the
+        -- player is on. Require the audited departure and opposite pin.
+        local direction=AT.GetFeralasFerryDeparture(origin,goal)
+        if not direction then return end
+        local from,to=moonDock,coastDock
+        if direction==2 then from,to=coastDock,moonDock end
+        board,land=projectShipStop(from),projectShipStop(to)
+        if not (board and land and dockMatch(origin,board)) then return end
+    else
+        for _,pair in ipairs(knownShipPairs) do
+            local from,to,faction=pair[1],pair[2],pair[3]
+            local eligible=not faction or faction==side
+            if eligible and pair[6] then
+                local _,_,race=safe(UnitRace,"player")
+                eligible=ordinary(race) and race==pair[6]
+            end
+            if eligible then
+                if not pair[5] and origin.map==to.map and goal.map==from.map then from,to=to,from end
+                if origin.map==from.map and goal.map==to.map
+                    and math.abs(goal.x-to.x)<=.017 and math.abs(goal.y-to.y)<=.017 then
+                    board,land=projectShipStop(from),projectShipStop(to)
+                    if board and land then mode=pair[4];break end
+                end
+            end
+        end
+        -- An audited pin one stop past the next dock stays on the same
+        -- directed vessel. Verify the intermediate stop as well, and name
+        -- it so a shared pier cannot imply that any boat is the intended one.
+        if not board and side=="Alliance" then
+            for i,stop in ipairs(southshoreCircuit) do
+                local via=southshoreCircuit[i%3+1]
+                local final=southshoreCircuit[(i+1)%3+1]
+                if origin.map==stop.map and goal.map==final.map
+                    and math.abs(goal.x-final.x)<=.017 and math.abs(goal.y-final.y)<=.017 then
+                    local depart,intermediate,arrive=projectShipStop(stop),projectShipStop(via),projectShipStop(final)
+                    if depart and intermediate and arrive
+                        and math.abs(goal.x-arrive.x)<=.002 and math.abs(goal.y-arrive.y)<=.002 then
+                        local advice=describeFerry(origin,depart,arrive)
+                        advice.instruction=advice.instruction.." via "..intermediate.name.."; stay aboard there."
+                        return advice
+                    end
+                    break
+                end
+            end
+        end
+        if not board or not land then return end
+    end
     -- Allow only clicks at the audited dock marker, not the surrounding zone.
     if math.abs(goal.x-land.x)>.002 or math.abs(goal.y-land.y)>.002 then return end
-    return describeFerry(origin,board,land)
+    return describeFerry(origin,board,land,mode)
 end
 
 
 local pinCard,pinCardText,pinCardKey,pinCardDismissed,pinCardInstruction,pinCardVisible
+local pinCardTitle,pinCardTitleText,pinCardCharacter
 function AT.HidePinnedFerryCard(reset)
     if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
-    if reset then pinCardKey,pinCardDismissed=nil,nil end
+    if reset then pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil end
 end
 local function createPinCard()
     local card=CreateFrame("Button",nil,UIParent,"BackdropTemplate")
@@ -346,13 +490,13 @@ local function createPinCard()
         end
     end)
     local title=card:CreateFontString(nil,"ARTWORK","GameFontNormal")
-    title:SetPoint("TOPLEFT",12,-9);title:SetTextColor(.59,.86,1);title:SetText("Next step: Ferry")
+    title:SetPoint("TOPLEFT",12,-9);title:SetTextColor(.59,.86,1)
     local text=card:CreateFontString(nil,"ARTWORK","GameFontHighlightSmall")
     text:SetPoint("TOPLEFT",12,-27);text:SetPoint("TOPRIGHT",-12,-27);text:SetJustifyH("LEFT")
     local hint=card:CreateFontString(nil,"ARTWORK","GameFontDisableSmall")
     hint:SetPoint("BOTTOMRIGHT",-11,8);hint:SetText("Right-click to dismiss")
     card:Hide()
-    pinCard,pinCardText=card,text
+    pinCard,pinCardText,pinCardTitle=card,text,title
 end
 function AT.UpdatePinnedFerryCard(status,quest)
     local nav,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
@@ -361,7 +505,7 @@ function AT.UpdatePinnedFerryCard(status,quest)
         AT.HidePinnedFerryCard(true)
         return
     end
-    if status=="interior" or status=="hostile_settlement" or status=="cave_staging" or status=="routed" or status=="not_walking" or status=="arrival"
+    if status=="interior" or status=="hostile_settlement" or status=="cave_staging" or status=="routed" or status=="road" or status=="not_walking" or status=="arrival"
         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true then
         AT.HidePinnedFerryCard()
         return
@@ -369,16 +513,30 @@ function AT.UpdatePinnedFerryCard(status,quest)
     local origin,goal=safe(AT.GetTravelAdvicePoints,quest,kind)
     if not checkedPoint(goal) then AT.HidePinnedFerryCard();return end
     local key=("%d:%.9f:%.9f"):format(goal.map,goal.x,goal.y)
-    if pinCardKey~=key then pinCardKey,pinCardDismissed=key,nil end
+    local character=AT.char
+    if pinCardKey~=key or not rawequal(pinCardCharacter,character) then
+        pinCardKey,pinCardDismissed,pinCardCharacter=key,nil,character
+    end
     if pinCardDismissed==key then return end
-    local advice=AT.GetPinnedFerryRouteAdvice(origin,goal)
-    if not advice then AT.HidePinnedFerryCard();return end
+    if not checkedPoint(origin) then AT.HidePinnedFerryCard();return end
+    local instruction,isFerry,mode
+    if AT.GetPinnedTravelCardInstruction then
+        instruction,isFerry,mode=safe(AT.GetPinnedTravelCardInstruction,status,quest,origin,goal)
+    else
+        local advice=AT.GetPinnedFerryRouteAdvice(origin,goal)
+        instruction,isFerry,mode=advice and advice.instruction,advice~=nil,advice and advice.mode
+    end
+    if not ordinary(instruction) or type(instruction)~="string" or instruction=="" then AT.HidePinnedFerryCard();return end
     if not pinCard then
         if not (CreateFrame and UIParent) then return end
         createPinCard()
     end
-    if pinCardInstruction~=advice.instruction then
-        pinCardInstruction=advice.instruction
+    local heading=mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or isFerry and "Next step: Ferry" or "Flight option"
+    if pinCardTitleText~=heading then
+        pinCardTitleText=heading;pinCardTitle:SetText(heading)
+    end
+    if pinCardInstruction~=instruction then
+        pinCardInstruction=instruction
         pinCardText:SetText(pinCardInstruction)
     end
     if not pinCardVisible then pinCard:Show();pinCardVisible=true end

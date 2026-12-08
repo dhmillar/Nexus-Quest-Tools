@@ -51,7 +51,7 @@ local function rawNativeWaypoint()
         return chart,x,y
     end)
     local point={map=id,x=x,y=y}
-    if ok and goodPlace(point) then return point end
+    if ok and goodPlace(point) and (x~=0 or y~=0) then return point end
     if finite(chart) and chart>0 and chart%1==0 then return nil,chart end
 end
 
@@ -60,15 +60,15 @@ function AT.GetNativeUserWaypoint()
     return point
 end
 
-local function nativePresent(point)
-    return point~=nil or safe(C_Map and C_Map.HasUserWaypoint)==true
+local function nativePresent(point,chart)
+    return point~=nil or chart~=nil or safe(C_Map and C_Map.HasUserWaypoint)==true
 end
 
 -- Prefer a positively reported destination chart when native coordinates
 -- are unavailable. Keep the player-chart fallback only for an untyped pin.
 local function projectedNativeWaypoint(chart)
     local map=C_Map
-    if not map or not nativePresent() or safe(IsInInstance)==true then return end
+    if not map or not nativePresent(rawNativeWaypoint()) or safe(IsInInstance)==true then return end
     local id=chart or safe(map.GetBestMapForUnit,"player")
     if not finite(id) then return end
     local info=safe(map.GetMapInfo,id)
@@ -80,7 +80,7 @@ local function projectedNativeWaypoint(chart)
     local x,y=safe(function() return v:GetXY() end)
     local p={map=id,x=x,y=y}
     -- (0,0) is used for unavailable projections on some client charts.
-    if goodPlace(p) and (x~=0 or y~=0) and nativePresent() then
+    if goodPlace(p) and (x~=0 or y~=0) and nativePresent(rawNativeWaypoint()) then
         if chart then
             -- Revalidate identity in case the pin moved or became readable.
             local current,currentChart=rawNativeWaypoint()
@@ -124,31 +124,112 @@ function AT.IsActiveTownServiceWaypoint(point)
         and math.abs(point.x-town.x)<.0001 and math.abs(point.y-town.y)<.0001 or false
 end
 
+-- A pin placed while zoomed out can carry the continent chart instead of
+-- the outdoor zone. Resolve the same physical point through the client's own
+-- zone selection, never a guessed containing rectangle or another world.
+local lastRoutingPin
+local function routingPin(point)
+    if not point then lastRoutingPin=nil;return end
+    local maps=C_Map
+    local now=safe(GetTime)
+    local cached=lastRoutingPin
+    if cached and cached.maps==maps and finite(now) and now>=cached.at and now-cached.at<.6
+        and point.map==cached.map and point.x==cached.x and point.y==cached.y then
+        return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
+    end
+    lastRoutingPin=nil
+    local types=Enum and Enum.UIMapType
+    local continent,zone=types and types.Continent or 2,types and types.Zone or 3
+    local function info(id)
+        local v=safe(maps and maps.GetMapInfo,id)
+        if clean(v) and type(v)=="table" then return v end
+    end
+    local raw=info(point.map)
+    if not raw or not finite(raw.mapType) or raw.mapType~=continent
+        or type(CreateVector2D)~="function" then return point end
+    local function world(p)
+        local vec=safe(CreateVector2D,p.x,p.y)
+        if not clean(vec) or not vec then return end
+        local w,pos=safe(maps.GetWorldPosFromMapPos,p.map,vec)
+        if not finite(w) or not clean(pos) or not pos then return end
+        local x,y=safe(function() return pos:GetXY() end)
+        if finite(x) and finite(y) then return w,x,y,pos end
+    end
+    local w,x,y,pos=world(point)
+    if not pos then return point end
+    local id,projected=safe(maps.GetMapPosFromWorldPos,w,pos)
+    if not finite(id) or id<=0 or id%1~=0 or id==point.map or not clean(projected) or not projected then return point end
+    local leaf=info(id)
+    if not leaf or not finite(leaf.mapType) or leaf.mapType~=zone then return point end
+    -- Require an official child of this continent and round-trip precision.
+    -- Do not pick a sibling or substitute an instance chart at shared XY.
+    local parent=leaf.parentMapID
+    for _=1,5 do
+        if not finite(parent) or parent<=0 or parent==id then break end
+        if parent==point.map then
+            local u,v=safe(function() return projected:GetXY() end)
+            local child={map=id,x=u,y=v}
+            if not goodPlace(child) or (u==0 and v==0) then return point end
+            local other,X,Y=world(child)
+            if other==w and (X-x)^2+(Y-y)^2<=.10^2 then
+                if finite(now) then
+                    lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
+                        child={map=id,x=u,y=v}}
+                end
+                return child
+            end
+            return point
+        end
+        local nextMap=info(parent)
+        if not nextMap then break end
+        parent=nextMap.parentMapID
+    end
+    return point
+end
+
 function AT.GetSelectedUserWaypoint()
     local pin,chart=rawNativeWaypoint()
     -- Placement owns priority even while its coordinates cannot be read.
     -- Do not substitute an older service or OpenMap target for a new pin.
-    if nativePresent(pin) then
-        return pin or projectedNativeWaypoint(chart) or safe(AT.GetConfirmedTownServiceNativeWaypoint)
+    if nativePresent(pin,chart) then
+        pin=pin or projectedNativeWaypoint(chart)
+        if pin then return routingPin(pin) end
+        local town=safe(AT.GetConfirmedTownServiceNativeWaypoint)
+        if goodPlace(town) and (town.x~=0 or town.y~=0) and (not chart or town.map==chart) then return town end
+        return
     end
     local own,_,owns=openMapWaypoint()
-    if owns then return own end
+    if owns then return routingPin(own) end
     return townWaypoint()
 end
 
 function AT.HasNavigationWaypoint()
-    return nativePresent(AT.GetNativeUserWaypoint()) or openMapPresent()
+    return nativePresent(rawNativeWaypoint()) or openMapPresent()
         or townWaypoint()~=nil or safe(AT.GetLevelGuideRoutePoint)~=nil
 end
 
 function AT.HasPriorityWaypoint(ignoreNative)
-    return (ignoreNative~=true and nativePresent(AT.GetNativeUserWaypoint())) or openMapPresent() or townWaypoint()~=nil
+    return (ignoreNative~=true and nativePresent(rawNativeWaypoint())) or openMapPresent() or townWaypoint()~=nil
+end
+
+-- On-demand only: distinguish active pins from saved markers, without
+-- printing coordinates or taking ownership of any pin.
+function AT.GetWaypointInputStatus()
+    local pin,chart=rawNativeWaypoint()
+    if nativePresent(pin,chart) then
+        return pin and "Blizzard" or "Blizzard (position loading)",pin and pin.map or chart
+    end
+    local own,_,owns=openMapWaypoint()
+    if owns then return own and "OpenMap" or "OpenMap (position loading)",own and own.map end
+    local town=townWaypoint()
+    if town then return "Nearby Services",town.map end
+    return "no active waypoint"
 end
 
 function AT.GetWalkingNavigationID()
-    local pin=AT.GetNativeUserWaypoint()
+    local pin,chart=rawNativeWaypoint()
     local source=AT.GetQuestNavigationID or AT.GetFocusedQuestID
-    if nativePresent(pin) then
+    if nativePresent(pin,chart) then
         local guide=safe(AT.IsLevelGuideNativeWaypoint,pin)
         if guide then
             local id=safe(AT.GetLevelGuideRoutePoint)
@@ -179,8 +260,8 @@ local function worldClearTarget(native,hasNative)
 end
 
 function AT.GetWorldWaypointClearTarget()
-    local native=AT.GetNativeUserWaypoint()
-    return worldClearTarget(native,nativePresent(native))
+    local native,chart=rawNativeWaypoint()
+    return worldClearTarget(native,nativePresent(native,chart))
 end
 
 local function sameClearTarget(a,b)
@@ -191,15 +272,15 @@ end
 local clearing,arrivalPin,arrivalSamples
 function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
     if clearing then return false end
-    local native=AT.GetNativeUserWaypoint()
+    local native,chart=rawNativeWaypoint()
     if expectedNative and (not native or native.map~=expectedNative.map
         or native.x~=expectedNative.x or native.y~=expectedNative.y) then return false end
-    local hasNative=nativePresent(native)
+    local hasNative=nativePresent(native,chart)
     if displayedTarget and not sameClearTarget(displayedTarget,worldClearTarget(native,hasNative)) then return false end
     clearing=true
     if hasNative then
         safe(C_Map and C_Map.ClearUserWaypoint)
-        if nativePresent(AT.GetNativeUserWaypoint()) then
+        if nativePresent(rawNativeWaypoint()) then
             clearing=nil
             return false
         end
@@ -217,7 +298,7 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
                 or displayedTarget and not sameClearTarget(displayedTarget,
                     {kind="openmap",map=current.map,x=current.x,y=current.y,owner=mod})
                 or current.map~=own.map or current.x~=own.x or current.y~=own.y
-                or nativePresent(AT.GetNativeUserWaypoint()) or type(owner.ClearPin)~="function" then
+                or nativePresent(rawNativeWaypoint()) or type(owner.ClearPin)~="function" then
                 clearing=nil
                 return false
             end
@@ -226,7 +307,7 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
             if not ok or not clean(result) or result==false or not readable
                 or not clean(mapID) or not clean(x) or not clean(y) or not clean(localPin)
                 or mapID~=nil or x~=nil or y~=nil or localPin~=nil
-                or nativePresent(AT.GetNativeUserWaypoint()) or openMapWaypoint() then
+                or nativePresent(rawNativeWaypoint()) or openMapWaypoint() then
                 clearing=nil
                 return false
             end
@@ -245,8 +326,11 @@ local function waypointDistance(pin)
     local id=safe(map and map.GetBestMapForUnit,"player")
     if not finite(id) then return end
     local me=safe(map.GetPlayerMapPosition,id,"player")
-    local x,y=safe(me and clean(me) and me.GetXY,me)
-    if not goodPlace({map=id,x=x,y=y}) then return end
+    if not me or not clean(me) then return end
+    local x,y=safe(function() return me:GetXY() end)
+    -- A loading (0,0) sample cannot prove arrival. A real point on just
+    -- one edge remains valid, as it does for the manual pin itself.
+    if not goodPlace({map=id,x=x,y=y}) or (x==0 and y==0) then return end
     if id==pin.map then
         local w,h=safe(map.GetMapWorldSize,id)
         if finite(w) and finite(h) and w>0 and h>0 then
@@ -268,6 +352,12 @@ end
 -- line. Without a verified path, require the player to reach the pin itself.
 function AT.WaypointArrivalReached(point,yards,native)
     if not finite(yards) or yards>8 or travelSuspension() then return false end
+    -- Indoors the map can show the same horizontal point on a different
+    -- floor. Preserve native manual pins; keep service arrival separate.
+    if native==true then
+        local indoors=safe(IsIndoors)
+        if clean(indoors) and indoors==true then return false end
+    end
     local remaining=safe(AT.GetWaypointWalkingDistance,point)
     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
     if known then return remaining>=0 and remaining<=10 end
@@ -282,7 +372,7 @@ function AT.UpdateNativeWaypointArrival()
     -- An active service owns its arrival timer; do not race it or clear a
     -- coincident manual pin through the native watcher while it is active.
     if pin and not AT.IsActiveTownServiceWaypoint(pin)
-        and AT.WaypointArrivalReached(pin,waypointDistance(pin),true) then
+        and AT.WaypointArrivalReached(routingPin(pin),waypointDistance(pin),true) then
         if not arrivalPin or pin.map~=arrivalPin.map or pin.x~=arrivalPin.x or pin.y~=arrivalPin.y then
             arrivalSamples=0
         end

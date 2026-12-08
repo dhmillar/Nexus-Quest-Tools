@@ -746,8 +746,9 @@ local function mapSet()
 end
 -- Rank Quest's geography census is intentionally independent of For You:
 -- a pickup need not be available right now to count toward zone completion.
-local zoneCensus,zoneCensusData,zoneCompleted
+local zoneCensus,zoneCensusData,zoneCompleted,zoneBulkLoaded
 local zoneCompletionMisses,zoneCompletionBucket={},nil
+local zoneCompletionOwner,zoneCompletionGUID
 -- Forever clients can expose both the modern ID list and the older
 -- quest-ID keyed completion table. Positive history from either wins
 -- over a stale negative result from a per-quest API.
@@ -795,8 +796,12 @@ local function rememberTurnIn(q)
     AT.char.levelGuideTurnIns[q]=true
 end
 function AT.InvalidateZoneQuestProgress(q)
-    if positive(q) then rememberTurnIn(q);if zoneCompleted then zoneCompleted[q]=true end
-    else zoneCompleted=nil;zoneCensus=nil;zoneCompletionMisses={} end
+    if positive(q) then
+        rememberTurnIn(q)
+        if zoneCompleted and zoneCompletionOwner==AT.char and zoneCompletionGUID==safe(UnitGUID,"player") then
+            zoneCompleted[q]=true
+        end
+    else zoneCompleted=nil;zoneBulkLoaded=nil;zoneCensus=nil;zoneCompletionMisses={} end
 end
 function AT.GetZoneQuestProgress(map)
     if not positive(map) then return end
@@ -825,9 +830,18 @@ function AT.GetZoneQuestProgress(map)
             end
         end
     end
-    if not zoneCompleted then
+    local owner,guid=AT.char,safe(UnitGUID,"player")
+    if zoneCompletionOwner~=owner or zoneCompletionGUID~=guid then
+        zoneCompletionOwner,zoneCompletionGUID=owner,guid
+        zoneCompleted,zoneBulkLoaded,zoneCompletionMisses,zoneCompletionBucket=nil,nil,{},nil
+    end
+    -- Bulk history may not be ready on the first few draws. Keep exact
+    -- per-quest positives separate from the question of bulk readiness.
+    zoneCompleted=zoneCompleted or {}
+    if not zoneBulkLoaded then
         local lookup,loaded=completedQuestIDs()
-        if loaded then zoneCompleted=lookup end
+        for id in pairs(lookup) do zoneCompleted[id]=true end
+        zoneBulkLoaded=loaded
     end
     local _,_,race=safe(UnitRace,"player")
     local _,_,class=safe(UnitClass,"player")
@@ -843,7 +857,7 @@ function AT.GetZoneQuestProgress(map)
         local completion=(zoneCompleted and zoneCompleted[q]) or ledger and ledger[q]==true
         if not completion and not zoneCompletionMisses[q] then
             completion=completionFlag(q)==true
-            if completion and zoneCompleted then zoneCompleted[q]=true
+            if completion then zoneCompleted[q]=true
             elseif bucket then zoneCompletionMisses[q]=true end
         end
         if completion or (not bundledFaction[q] or side<0 or bundledFaction[q]==faction)
@@ -1048,14 +1062,18 @@ local function exactLocalHeldObjective(quest,map)
     -- live objective identity. A unique objective count alone isn't proof.
     local _,off=safe(AT.GetObservedQuestObjectiveSpots,quest,pair[1],true)
     local localPoints={}
+    local function pending(p)
+        return plain(p) and type(p)=="table" and field(p,1)==map and validPoint(field(p,2),field(p,3))
+            and safe(AT.IsCompletedNativeQuestObjectivePoint,quest,map,p[2],p[3])~=true
+    end
     for _,p in ipairs(type(off)=="table" and off or {}) do
-        if p[1]==map and validPoint(p[2],p[3]) then localPoints[#localPoints+1]=p end
+        if pending(p) then localPoints[#localPoints+1]=p end
     end
     -- Share the route engine's bounded position/world-projection gate.
     -- No POI query, speculative entrance or path solve on Guide refresh.
     local nearby=safe(AT.GetNearbyObservedQuestObjectiveSpots,map,localPoints)
     local p=type(nearby)=="table" and #nearby==1 and nearby[1]
-    if p then return p[1],p[2],p[3] end
+    if pending(p) then return p[1],p[2],p[3] end
 end
 local readyJourneyReference,heldItemProgressIdentity
 local function nativeTurnInDialog()
@@ -1138,7 +1156,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local greenRange=level==reported and safe(GetQuestGreenRange)
     -- The live client owns the gray threshold. Use a widening Classic-style
     -- estimate only when the API is absent or the requested level is hypothetical.
-    if not number(greenRange) or greenRange>30 then greenRange=5+floor(level/10) end
+    if not number(greenRange) or greenRange<0 or greenRange>30 or greenRange~=floor(greenRange) then greenRange=5+floor(level/10) end
     local function trivial(q,qLevel,clientKnown)
         local native=level==reported and safe(Q and Q.IsQuestTrivial,q)
         if native==true then return true end
@@ -1613,6 +1631,11 @@ function AT.BuildLevelGuide(playerLevel,size)
         if not ambiguous then return best end
     end
     local tags=Enum and Enum.QuestTag
+    local function excludedTag(id)
+        if not positive(id) then return false end
+        return id==62 or id==41 or id==83 or id==84 or id==85 or id==88 or id==89
+            or tags and (id==tags.Raid or id==tags.Raid10 or id==tags.Raid25 or id==tags.PvP)
+    end
     local dungeonCensus={}
     for q in pairs(hiddenQuestIDs) do candidates[q]=nil end
     for q in pairs(candidates) do
@@ -1678,11 +1701,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                 categories[area]=zones[zoneID] or false
             end
         end
-        local raidOrPvP=tag==62 or tag==41 or tag==83 or tag==84 or tag==85 or tag==88 or tag==89
-        local liveTag=(h or liveStart) and not p and field(safe(Q and Q.GetQuestTagInfo,q),"tagID")
-        if tags and positive(liveTag) then
-            raidOrPvP=raidOrPvP or liveTag==tags.Raid or liveTag==tags.Raid10 or liveTag==tags.Raid25 or liveTag==tags.PvP
-        end
+        -- A catalog area is not proof of outdoor eligibility. A held or
+        -- offered quest may have a current raid/PvP tag absent from the cache.
+        local raidOrPvP=excludedTag(tag)
+        local liveTag=not raidOrPvP and (h or liveStart) and field(safe(Q and Q.GetQuestTagInfo,q),"tagID")
+        raidOrPvP=raidOrPvP or excludedTag(liveTag)
         -- This tagged quest has four native NPC-kill objectives in the Hinterlands.
         -- A readable held Horde entry may receive help; do not propose it as a pickup.
         if not raidOrPvP or q==7841 and h and side==2 and area==47 then
@@ -1760,8 +1783,15 @@ function AT.BuildLevelGuide(playerLevel,size)
                 local pendingChain=chain and (not strictReady or documentedPrior and not priorDone)
                 local canOffer=canConsider and strictReady
                 -- An in-person offer can override incomplete local history; a map preview cannot.
+                local observedStart=nativeStarts[q]
+                local exactAdvisoryOffer=not strictChains[q] and observedStart
+                    and observedStart.map==currentMap and validName(observedStart.name)
+                -- An unlabelled or remote POI can outlive the last character
+                -- state. Keep linked outdoor quests locked until the prior
+                -- step or an exact current offer is witnessed.
+                local outdoorOfferOkay=p.kind~="zone" or not pendingChain or gossipOffer or carried or exactAdvisoryOffer
                 local liveOffer=(liveStart or carried) and canConsider and (strictReady or gossipOffer~=nil)
-                    and not blockedStarts[q]
+                    and outdoorOfferOkay and not blockedStarts[q]
                 local recordedGiver
                 if not (h or liveOffer or blockedStarts[q] or pendingChain) and isDone~=true and d and plausible and canOffer
                     and side>0 and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true then
@@ -1961,9 +1991,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         -- An advisory chain edge is not a hard prerequisite.
                         -- A named current-chart offer can establish eligibility
                         -- without historical completion; bare or remote POIs cannot.
-                        local exactAdvisoryOffer=not strictChains[q] and liveOffer and nativeStart
-                            and nativeStart.map==currentMap and validName(nativeStart.name)
-                        score.dungeonNeedsPrior=pendingChain and not (gossipOffer or carried or h or exactAdvisoryOffer) or nil
+                        score.dungeonNeedsPrior=pendingChain and not (gossipOffer or carried or h or liveOffer and exactAdvisoryOffer) or nil
                         score.dungeonPrior=documentedPrior
                     end
                     score.locked=locked and true or false
@@ -2897,19 +2925,19 @@ local function journeyDestination(q,status)
         end
         local queryMap=positive(q.journeyMap) and q.journeyMap or map
         local offZone
+        local function pendingPoint(m,x,y)
+            return validPoint(x,y) and safe(AT.IsCompletedNativeQuestObjectivePoint,q.id,m,x,y)~=true
+        end
         local function onMap(m)
             if not outdoor(m) then return end
-            local function pendingPoint(x,y)
-                return validPoint(x,y) and safe(AT.IsCompletedNativeQuestObjectivePoint,q.id,m,x,y)~=true
-            end
             local x,y=safe(AT.GetNativeQuestRoutePointForMap,q.id,m)
-            if pendingPoint(x,y) then return m,x,y end
+            if pendingPoint(m,x,y) then return m,x,y end
             x,y=safe(Q and Q.GetNextWaypointForMap,q.id,m)
-            if pendingPoint(x,y) then return m,x,y end
+            if pendingPoint(m,x,y) then return m,x,y end
             local spots,near=safe(AT.GetObservedQuestObjectiveSpots,q.id,m,m==map)
             if m==map then offZone=near end
             for _,p in ipairs(type(spots)=="table" and spots or {}) do
-                if p[1]==m and validPoint(p[2],p[3]) then return m,p[2],p[3] end
+                if type(p)=="table" and p[1]==m and pendingPoint(m,p[2],p[3]) then return m,p[2],p[3] end
             end
         end
         local m,x,y=onMap(queryMap)
@@ -2919,8 +2947,14 @@ local function journeyDestination(q,status)
         -- exact cross-chart objective evidence. Do not pick a single map
         -- pin from competing locations or infer one from its catalog zone.
         local candidates=safe(AT.GetNearbyObservedQuestObjectiveSpots,map,offZone)
-        local p=type(candidates)=="table" and #candidates==1 and candidates[1]
-        if p then return p[1],p[2],p[3] end
+        local pending
+        for _,p in ipairs(type(candidates)=="table" and candidates or {}) do
+            if type(p)=="table" and positive(p[1]) and outdoor(p[1])==p[1] and pendingPoint(p[1],p[2],p[3]) then
+                if pending then return end
+                pending=p
+            end
+        end
+        if pending then return pending[1],pending[2],pending[3] end
     elseif status=="pick_up" and q.confirmed and not q.held and q.status=="Pick up" then
         local g=q.giver
         if g and not g.pickup and not g.startReference and not g.displayOnly
@@ -3065,7 +3099,7 @@ function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot,placeKind)
         -- inferred from the outdoor objective resolver.
         if placeKind=="zone" then
             local map=journeyDestination(q,"objectives")
-            if map then return map end
+            if map or q.journeyLocalObjectiveMap then return map end
         end
         return q.journeyBrowseMap or q.journeyNativeMap
     end
@@ -4555,6 +4589,16 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    -- Native quest text; recipient name follows the NPC records, not the
+    -- Dalaran quest's spelling. Captions do not target the Skycutter dock.
+    [94946]={1416,"Denaaris Stargale in Dalaran City","Alliance"}, -- NPC 259084
+    [95349]={1412,"Alaana Stormwalker in Mulgore","Horde"}, -- NPC 259119
+    [92070]={1447,"Unele in Azshara"}, -- hand-in only; exact neutral NPC #249855
+    -- Three distinct item-start legs share the Menethil Statuette name.
+    -- Match the quest IDs, not the item name; never supply coordinates.
+    [98189]={1437,"Captain Stoutfist at Menethil Keep","Alliance"}, -- item 279589, NPC 2104
+    [98190]={1453,"Highlord Bolvar Fordragon at Stormwind Keep","Alliance"}, -- item 279595, NPC 1748
+    [98191]={1453,"Lord Grayson Shadowbreaker at the Cathedral of Light","Alliance"}, -- item 279598, NPC 928
     [6501]={1452,"Haleh in Winterspring"}, -- verified #10929; caption only
     [96131]={2482,"Ketharas in Mount Hyjal"}, -- display only; no new path or floor claim
     [2039]={1432,"Bingles Blastenheimer in Loch Modan"}, -- native quest text; display only
@@ -4576,6 +4620,38 @@ local exactColdHandoffs={
     [484]={1437,"James Halloran in Menethil Harbor"},
     [4504]={1446,"Tran'rek in Gadgetzan"},
 }
+
+-- Cross-checked Forever finisher references can fill a text-only gap.
+-- Do not export the coordinates or alter the recommended quest/map.
+local function referenceHandoffCaption(q,origin,destination)
+    local refs=AT.ForeverATTQuestNPCReferences
+    local rows=refs and refs[q.id]
+    if type(rows)~="table" or not positive(origin) or safe(IsInInstance)==true
+        or q.journeyDialogActor~=nil or positive(destination) then return end
+    local faction=safe(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local m,npc,recipient
+    local function consistent(entries,allow)
+        for _,r in ipairs(entries or {}) do
+            if r[6]==0 or r[6]==side then
+                if r[4]~=1 or not positive(r[1]) or not positive(r[5]) or not validName(r[7])
+                    or (npc and (m~=r[1] or npc~=r[5] or recipient~=r[7])) then return false end
+                if not npc and allow then m,npc,recipient=r[1],r[5],r[7] end
+            end
+        end
+        return true
+    end
+    if not consistent(rows,true) or not npc or outdoor(m)~=m
+        or (positive(q.journeyTurnInMap) and q.journeyTurnInMap~=m)
+        or not consistent(AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[q.id])
+        or not consistent(AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[q.id])
+        or not consistent(AT.ForeverQuestNPCReferences and AT.ForeverQuestNPCReferences[q.id]) then return end
+    local area=field(mapInfo(m),"name")
+    return "Turn in to "..recipient..(validName(area) and (" in "..area) or "").."."
+end
 
 -- A level-up can make an already-held quest grey, not unheld. Keep progress
 -- visible without recommending it for XP or including it in ranking totals.
@@ -4600,10 +4676,15 @@ function AT.GetLevelGuideActionText(q)
             return "Turn in to "..recipient..(validName(area) and (" in "..area) or "").."."
         end
         local handoff=exactColdHandoffs[q.id]
-        if handoff and (not positive(destination) or destination==handoff[1])
+        if handoff and (not handoff[3] or safe(UnitFactionGroup,"player")==handoff[3])
+            and (not positive(destination) or destination==handoff[1])
             and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==handoff[1]) then
             local locale=safe(GetLocale)
             if locale=="enUS" or locale=="enGB" then return "Turn in to "..handoff[2].."." end
+        end
+        if not handoff then
+            local caption=referenceHandoffCaption(q,origin,destination)
+            if caption then return caption end
         end
         return "Turn in this quest."
     end
@@ -6426,7 +6507,7 @@ local function buildWindow()
             end
         end
         if event=="QUEST_TURNED_IN" and positive(qid) then AT.InvalidateZoneQuestProgress(qid)
-        elseif event=="QUEST_QUERY_COMPLETE" then zoneCompleted=nil;zoneCompletionMisses={} end
+        elseif event=="QUEST_QUERY_COMPLETE" then zoneBulkLoaded=nil;zoneCompletionMisses={} end
         -- A pin or native tracker change affects ownership and route
         -- controls, not eligibility, objective progress or the catalog.
         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")

@@ -1107,6 +1107,13 @@ function AT.GetQuestRouteStatus()
     local details=string.format("quest source: %s; location: %s; distance: %s; minimap: %s%s",
         selectionSource or "none",m and m.source or "unavailable",distanceSource or "unavailable",
         call(frame and frame.IsShown,frame)==true and "walking path" or "hidden",drawFailure and ("; rendering error: " .. drawFailure) or "")
+    local worldDisplay=call(AT.GetWorldRouteDisplayStatus)
+    if ordinary(worldDisplay) and type(worldDisplay)=="string" then details=details.."; world map: "..worldDisplay end
+    local input,rawChart=call(AT.GetWaypointInputStatus)
+    if ordinary(input) and type(input)=="string" then
+        details=details.."; pin: "..input..(finite(rawChart) and (" #"..rawChart) or "")
+        if scopeWaypoint and m and finite(m.map) and m.map~=rawChart then details=details.." → #"..m.map end
+    end
     return routeStatus,not scopeWaypoint and statusQuest or nil,details,selectionSource
 end
 -- Only the exposed quest-arrow artwork on the minimap is eligible. Do not
