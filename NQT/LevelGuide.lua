@@ -4921,6 +4921,16 @@ function AT.GetLevelGuideActionText(q)
                 local unfinished=field(objective,"finished")==false
                 knownUnfinished=knownUnfinished or unfinished
                 local text=field(objective,"text")
+                -- This native monster-shaped counter tracks freeing souls, not kills.
+                -- Reuse Rank Quest's exact actor/caption guard and retain the native count.
+                if q.id==5282 and unfinished and field(objective,"numRequired")==15
+                    and (field(objective,"objectiveID")==382541 or field(objective,"objectiveId")==382541) then
+                    local count=field(objective,"numFulfilled")
+                    if number(count) and count>=0 and count<15 and count==floor(count)
+                        and safe(AT.GetQuestObjectiveTargetChoices,q.id,objective,text) then
+                        return "Use Egan's Blaster on ghostly or spectral citizens, then use it again on each released soul. Souls freed: "..count.."/15."
+                    end
+                end
                 if owlPlacement and unfinished and field(objective,"numRequired")==1
                     and field(objective,"numFulfilled")==0 then
                     -- The four native counters are owl placements, not kills.
