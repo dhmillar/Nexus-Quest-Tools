@@ -1,1 +1,1 @@
-- Journey now guides the Videre Elixir ritual, the Threshwackonator escort, and the remaining Darrowshire spirits, with the correct tools and turn-in NPCs.
+- Map-pin routes now check your floor before carrying an existing route across a map-chart boundary. Ordinary borders still retain the same route.
