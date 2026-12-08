@@ -4,37 +4,38 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1184
-+## Version: 1.5.1185
+-## Version: 1.5.1185
++## Version: 1.5.1186
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4788,6 +4788,12 @@
-         end
+@@ -4789,7 +4789,8 @@
          local list=safe(Q and Q.GetQuestObjectives,q.id)
          local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
-+        local owlPlacement=q.id==98067 and safe(UnitFactionGroup,"player")=="Alliance"
-+        if owlPlacement and (list==nil or type(list)=="table" and next(list)==nil) then
-+            -- No location is selected until the exact live counter appears.
-+            local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
-+            if validName(authored) then coldGoal=authored end
-+        end
-         if q.id==7738 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
-         -- These exact Blasted Lands collection pairs have corroborated
-         -- item counts and recipients. Show the authored goal when live
-@@ -4819,6 +4825,15 @@
-                 local unfinished=field(objective,"finished")==false
-                 knownUnfinished=knownUnfinished or unfinished
-                 local text=field(objective,"text")
-+                if owlPlacement and unfinished and field(objective,"numRequired")==1
-+                    and field(objective,"numFulfilled")==0 then
-+                    -- The four native counters are owl placements, not kills.
-+                    -- Use the exact scripted ID/caption match, never list order.
-+                    local scripted,location=safe(AT.IsScriptedQuestObjective,q.id,objective,text)
-+                    if scripted==true and validName(location) then
-+                        return "Place a Sentinel Owl at the "..location.."."
+         local owlPlacement=q.id==98067 and safe(UnitFactionGroup,"player")=="Alliance"
+-        if owlPlacement and (list==nil or type(list)=="table" and next(list)==nil) then
++        local scriptedAction=q.id==95316 and "workstation" or q.id==95925 and "landmark"
++        if (owlPlacement or scriptedAction) and (list==nil or type(list)=="table" and next(list)==nil) then
+             -- No location is selected until the exact live counter appears.
+             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
+             if validName(authored) then coldGoal=authored end
+@@ -4834,6 +4835,19 @@
+                         return "Place a Sentinel Owl at the "..location.."."
+                     end
+                 end
++                if scriptedAction and unfinished and field(objective,"numRequired")==1
++                    and field(objective,"numFulfilled")==0
++                    and (positive(field(objective,"objectiveID")) or positive(field(objective,"objectiveId"))) then
++                    -- Author imperative text only when the native ID agrees
++                    -- with the scripted counter; a caption alone is not proof.
++                    local scripted,name=safe(AT.IsScriptedQuestObjective,q.id,objective,text)
++                    if scripted==true and validName(name) then
++                        if scriptedAction=="workstation" then
++                            return "Use the pinecones to disrupt the "..name:gsub(" disrupted$","").."."
++                        end
++                        return "Fill out the explorer's map at "..name.."."
 +                    end
 +                end
                  -- A cold native row can contain whitespace instead of its

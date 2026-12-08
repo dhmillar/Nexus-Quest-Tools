@@ -1,2 +1,2 @@
-- Journey now tells you where to place the next Sentinel Owl in Eyes of the Sentinels. It moves through the four Darnassus locations as you complete them.
-- Placement counters stay separate from kill targets. No new map pin or travel route is inferred from a placement counter.
+- Journey guides you through each remaining workstation in The Experimental Method and each landmark in Mapping the Way Forward.
+- Verified interaction counters are not kill targets. Journey leaves your map pin untouched and does not infer a route to these locations.
