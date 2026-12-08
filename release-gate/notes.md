@@ -1,2 +1,2 @@
-- Route lines no longer start on an unclassified map while changing zones or entering a dungeon.
-- A verified route can stay briefly during a loading gap on the same map. The route returns when the outdoor map is readable again.
+- Quest routing now retries a verified walking approach immediately when you return to its correct floor, even if your map coordinates haven't moved.
+- An unsuccessful check is still reused while your exact position stays unchanged. No new routes are drawn on an unverified floor.

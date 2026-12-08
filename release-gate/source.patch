@@ -4,29 +4,49 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1177
-+## Version: 1.5.1178
+-## Version: 1.5.1178
++## Version: 1.5.1179
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -198,10 +198,15 @@
-     -- membership does not prove arrival on an interior or floor chart.
-     if call(IsIndoors)==true then return nil,"interior" end
-     local info = call(maps.GetMapInfo,playerMap)
--    if ordinary(info) and type(info)=="table" and finite(info.mapType) then
-+    local mapType=ordinary(info) and type(info)=="table" and info.mapType
-+    -- During a zone change native coordinates can appear before the map
-+    -- type. Do not solve on an unclassified chart. The caller may hold an
-+    -- already-verified projection briefly, but only for the same chart.
-+    if type(maps.GetMapInfo)=="function" and not finite(mapType) then return nil,"position" end
-+    if finite(mapType) then
-         local kinds=Enum and Enum.UIMapType
--        if info.mapType==(kinds and kinds.Dungeon or 4) then return nil,"interior" end
--        if info.mapType==(kinds and kinds.Micro or 5) then
-+        if mapType==(kinds and kinds.Dungeon or 4) then return nil,"interior" end
-+        if mapType==(kinds and kinds.Micro or 5) then
-             playerMap=call(AT.GetOutdoorMicroRouteParent,playerMap)
-             if not finite(playerMap) then return nil,"interior" end
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -23,8 +23,8 @@
+ 
+ local function safe(fn,...)
+     if type(fn)~="function" then return end
+-    local ok,a,b,c=pcall(fn,...)
+-    if ok then return a,b,c end
++    local ok,a,b,c,d=pcall(fn,...)
++    if ok then return a,b,c,d end
+ end
+ 
+ local function travelSuspension()
+@@ -1013,9 +1013,14 @@
+             local side=safe(UnitFactionGroup,"player")
+             local currentSide=clean(side) and (side=="Alliance" or side=="Horde")
+             local knownTime=finite(now) and now>0
+-            local repeatRefusal=currentSide and knownTime and attempted and now>=attempted.at and now-attempted.at<2
++            local px,py,pz,world=safe(UnitPosition,"player")
++            local hasFloorSample=finite(px) and finite(py) and finite(pz) and finite(world)
++            -- A refusal on one floor is not evidence about the same map XY on another.
++            local repeatRefusal=currentSide and knownTime and hasFloorSample and attempted
++                and now>=attempted.at and now-attempted.at<2
+                 and attempted.quest==quest and attempted.map==from.map and attempted.key==cache.key
+                 and attempted.side==side and attempted.x==from.x and attempted.y==from.y
++                and attempted.px==px and attempted.py==py and attempted.pz==pz and attempted.world==world
+             local onQuest=safe(C_QuestLog and C_QuestLog.IsOnQuest,quest)
+             if quest>0 and source~="guide" and source~="waypoint" and clean(onQuest) and onQuest==true
+                 and not repeatRefusal then
+@@ -1025,8 +1030,9 @@
+                     lastPublished={path=path,target=point,quest=quest,map=from.map,key=cache.key,turnIn=false}
+                     return path,point,"routed"
+                 end
+-                if currentSide and knownTime then
+-                    lastSignedRefusal={quest=quest,map=from.map,key=cache.key,side=side,x=from.x,y=from.y,at=now}
++                if currentSide and knownTime and hasFloorSample then
++                    lastSignedRefusal={quest=quest,map=from.map,key=cache.key,side=side,x=from.x,y=from.y,
++                        px=px,py=py,pz=pz,world=world,at=now}
+                 end
+             end
          end
