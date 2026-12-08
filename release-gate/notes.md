@@ -1,2 +1,2 @@
-- Journey now tells you what to do next for Siegecraft, Powering the Pylons, and A Void Path, and advances as you complete each interaction.
-- Item collection stays separate from scripted objectives. No new pins or kill goals are inferred from interaction credits.
+- World and continent map pins can route when the game reports the destination zone but leaves the position blank on the first lookup. NQT requires a second, independent match for the same zone and exact location.
+- The original pin stays in place. Both maps use the verified route, and conflicting or unreadable points do not produce a guessed shortcut.
