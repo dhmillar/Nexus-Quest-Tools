@@ -1,2 +1,2 @@
-- Native map pins placed while zoomed out can recover routing when their raw coordinates are still loading, if the game's projection proves the same outdoor location on a child zone. A newly readable or replacement pin takes priority. Unverified floors or terrain still do not get a made-up route.
-- Validated against 49 offline suites and parsed 57 Lua files.
+- Level Guide uses valid live quest difficulty first, then the recorded level when live data has not loaded. This stops gray quests from briefly inflating the XP total or affecting the next-step recommendations.
+- Verified with six difficulty-loading cases, 50 offline suites, and 57 Lua syntax checks.
