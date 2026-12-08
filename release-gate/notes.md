@@ -1,1 +1,1 @@
-- Ferry guidance now switches between approaching and boarding as the player crosses the dock threshold, without replacing the pin or repeating lookups during ordinary movement.
+- Journey shows the next unmarked Andorhal watchtower and your live progress, then names the faction-specific turn-in for All Along the Watchtowers.

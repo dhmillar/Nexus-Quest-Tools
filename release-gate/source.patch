@@ -4,60 +4,84 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1219
-+## Version: 1.5.1220
+-## Version: 1.5.1220
++## Version: 1.5.1221
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -300,12 +300,16 @@
-     return {map=trip.goal.map,x=trip.goal.x,y=trip.goal.y}
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4694,6 +4694,8 @@
+ 
+ -- Authored native recipient labels only; these cannot create Map or Track targets.
+ local exactColdHandoffs={
++    [5097]={1422,"Commander Ashlam Valorfist at Chillwind Camp","Alliance"}, -- NPC #10838
++    [5098]={1420,"High Executor Derrington at the Bulwark","Horde"}, -- NPC #10837
+     [96392]={1426,"Earthseer Farsen in Dun Morogh","Alliance"}, -- NPC #264936
+     [96622]={2482,"Ortak Lomgok in Mount Hyjal","Horde"}, -- NPC #244512
+     [7003]={1444,"Zorbin Fandazzle at the Forgotten Coast docks"}, -- NPC #14637; no new route points
+@@ -4913,6 +4915,53 @@
+     return action[4]:format(count,action[2])
  end
  
-+-- Tower map coordinates alone cannot distinguish the ground from the
-+-- boarding platform. Only ferry advice uses the dock proximity stage.
-+function AT.IsAtFerryAdviceDock(origin,board)
-+    return board and origin.map==board.map
-+        and math.abs(origin.x-board.x)<=.008 and math.abs(origin.y-board.y)<=.008
++-- Native Forever 71139 quests 5097/5098 share the Beacon Torch but
++-- have separate objective IDs. The ordered list is by tower number,
++-- not the order the client returns. No walking point is inferred.
++function AT.GetWatchtowerJourneyAction(quest,list)
++    if quest~=5097 and quest~=5098 then return end
++    local locale=safe(GetLocale)
++    if locale~="enUS" and locale~="enGB" then return end
++    local alliance=quest==5097
++    if safe(UnitFactionGroup,"player")~=(alliance and "Alliance" or "Horde")
++        or type(list)~="table" or #list~=4 then return end
++    local first=alliance and 382627 or 382816
++    local names={"One","Two","Three","Four"}
++    local seen,marked,nextTower={},0,nil
++    for _,objective in ipairs(list) do
++        local a,b=field(objective,"objectiveID"),field(objective,"objectiveId")
++        local id=a or b
++        local kind=field(objective,"type")
++        if not positive(id) or a~=nil and b~=nil and a~=b
++            or kind~="monster" and kind~="event" and kind~="object" then return end
++        local i=id-first+1
++        local name=names[i]
++        local count,done=field(objective,"numFulfilled"),field(objective,"finished")
++        if not name or seen[i] or field(objective,"numRequired")~=1
++            or count~=0 and count~=1 or done~=(count==1) then return end
++        local verifiedActor=false
++        for _,key in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
++            local actor=field(objective,key)
++            if actor~=nil then
++                if actor~=10901+i then return end
++                verifiedActor=true
++            end
++        end
++        local caption=field(objective,"text")
++        if validName(caption) and caption:find("%S") then
++            local label=caption:lower():gsub("%s*:?%s*%d+%s*/%s*%d+%s*$",""):gsub("^%s+",""):gsub("[%s.!]+$","")
++            if label~="tower "..name:lower().." marked" then return end
++        elseif not verifiedActor then return end
++        seen[i]=true
++        if done then marked=marked+1
++        elseif not nextTower or i<nextTower then nextTower=i end
++    end
++    if nextTower then
++        return ("Use the Beacon Torch from the doorway of Tower %s in Andorhal. Towers marked: %d/4.")
++            :format(names[nextTower],marked)
++    end
 +end
 +
- local function describeFerry(origin,board,land,mode)
-     mode=mode or "ferry"
--    -- Tower map coordinates alone cannot distinguish ground level from
--    -- the boarding platform. The recorded stop height is the vehicle,
--    -- not proof of a walkable surface or the player's current floor.
--    local atDock=mode=="ferry" and math.abs(origin.x-board.x)<=.008 and math.abs(origin.y-board.y)<=.008
-+    local atDock=mode=="ferry" and AT.IsAtFerryAdviceDock(origin,board)
-     local suffix="take the "..mode.." to "..land.name
-     local coords=string.format(" (%.1f, %.1f)",board.x*100,board.y*100)
-     return {mode=mode,instruction=atDock and ("Take the "..mode.." to "..land.name)
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -490,7 +490,13 @@
-     local character=AT.char
-     if current and rawequal(current.character,character) and current.quest==quest and current.kind==kind and current.map==playerMap
-         and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
--        and now>=current.at and now-current.at<.8 then return current.text,current.ferry,current.mode end
-+        and now>=current.at and now-current.at<.8 then
-+        -- Keep sharing the cached lookup unless the player crossed the
-+        -- verified ferry's approach/boarding threshold on the same chart.
-+        if not current.dock or call(AT.IsAtFerryAdviceDock,origin,current.dock)==current.atDock then
-+            return current.text,current.ferry,current.mode
+ local function incenseJourneyAction(list)
+     local locale=safe(GetLocale)
+     if (locale~="enUS" and locale~="enGB") or safe(UnitFactionGroup,"player")~="Horde"
+@@ -5092,6 +5141,10 @@
+             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
+         end
+         local list=safe(Q and Q.GetQuestObjectives,q.id)
++        if q.id==5097 or q.id==5098 then
++            local step=AT.GetWatchtowerJourneyAction(q.id,list)
++            if step then return step end
 +        end
-+    end
-     lastFlight={character=character,quest=quest,kind=kind,map=playerMap,ferryDeparture=ferryDeparture,status=status,at=now,goalMap=target.map,x=target.x,y=target.y}
-     local advice
-     if kind=="waypoint" then
-@@ -503,6 +509,11 @@
-         and type(advice.instruction)=="string" and advice.instruction~="" then
-         lastFlight.text=advice.instruction
-         lastFlight.ferry=advice.mode=="ferry"
-+        if lastFlight.ferry and clean(advice.board) and type(advice.board)=="table"
-+            and advice.board.map==origin.map and fraction(advice.board.x,advice.board.y) then
-+            lastFlight.dock=advice.board
-+            lastFlight.atDock=call(AT.IsAtFerryAdviceDock,origin,advice.board)
-+        end
-         lastFlight.mode=clean(advice.mode) and advice.mode or nil
-         return lastFlight.text,lastFlight.ferry,lastFlight.mode
-     end
+         if q.id==97485 then
+             local step=incenseJourneyAction(list)
+             if step then return step end
