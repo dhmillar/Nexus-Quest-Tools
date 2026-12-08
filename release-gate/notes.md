@@ -1,1 +1,1 @@
-- Quick Journey now factors in distance to confirmed local quest starters. The next pickup can update after you move, without replacing your map pin or counting a recorded lead as a live quest.
+- Ferry guidance now switches between approaching and boarding as the player crosses the dock threshold, without replacing the pin or repeating lookups during ordinary movement.
