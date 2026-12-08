@@ -1,2 +1,2 @@
-- Standing Our Ground now tells you to speak to Aamelia before following her to confront the bandit leader, regardless of which objective the log lists first.
-- The escort instruction appears only after the dialogue is confirmed. It does not set a map pin or turn the escort credit into a kill target.
+- The Level Guide now describes the exact cliffs for Dutiful Steps and the two distinct ritual sites in Desolace for Test Your Theory and Khan Jehn.
+- Only the verified active step changes; no faction, reputation, item requirements, or map pins are changed.

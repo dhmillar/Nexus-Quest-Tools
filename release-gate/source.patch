@@ -4,58 +4,27 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1196
-+## Version: 1.5.1197
+-## Version: 1.5.1197
++## Version: 1.5.1198
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4848,6 +4848,11 @@
-             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
-         end
-         local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        if q.id==92693 then
-+            local phase=safe(AT.GetStandingOurGroundGuidePhase,list)
-+            if phase=="talk" then return "Speak with Aamelia Windfield when you're ready to confront the bandit leader." end
-+            if phase=="follow" then return "Follow Aamelia Windfield to confront the bandit leader." end
-+        end
-         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
-         local owlPlacement=q.id==98067 and safe(UnitFactionGroup,"player")=="Alliance"
-         local scriptedAction=q.id==95316 and "workstation" or q.id==95925 and "landmark"
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -1001,6 +1001,33 @@
-     end
-     return true
- end
-+-- Do not infer the escort phase from row order or the final credit actor.
-+function AT.GetStandingOurGroundGuidePhase(objectives)
-+    if not english() or not public(objectives,"table") then return end
-+    local readiness,follow
-+    for _,o in ipairs(objectives) do
-+        if not public(o,"table") then return end
-+        local exactID=public(o.objectiveID,"number") and o.objectiveID
-+            or public(o.objectiveId,"number") and o.objectiveId
-+        if exactID==474454 then
-+            if readiness then return end
-+            readiness=o
-+        elseif exactID==465421 then
-+            if follow then return end
-+            follow=o
-+        end
-+    end
-+    if not readiness or not follow
-+        or not isStandingOurGroundPhase(follow,follow.text,465421,252863,aameliaFollowCaption,false)
-+        or not public(follow.numRequired,"number") or follow.numRequired~=1
-+        or not public(follow.numFulfilled,"number") or follow.numFulfilled~=0
-+        or not public(readiness.numRequired,"number") or readiness.numRequired~=1
-+        or not public(readiness.numFulfilled,"number") then return end
-+    local done=readiness.numFulfilled==1
-+    if readiness.numFulfilled~=0 and not done then return end
-+    if not isStandingOurGroundPhase(readiness,readiness.text,474454,252800,"speak with aamelia windfield",done) then return end
-+    return done and "follow" or "talk"
-+end
- -- Exact native 71139 criterion-to-trainer bindings. The criterion object
- -- is not a creature and none of these portraits is a combat target.
- local criteriaTrainers={
+@@ -4741,6 +4741,16 @@
+ -- Only exact scripted counter matches can produce these phase-specific
+ -- English instructions. Mixed quests keep their native item progress.
+ local scriptedJourneyActions={
++    [92872]={
++        faction="Alliance",
++        ["Pouch of Tomb Dust thrown into the sea behind Stromgarde"]="Cast the Pouch of Tomb Dust into the sea from the cliffs behind Stromgarde Keep.",
++    },
++    [93045]={
++        ["Dispel the Accursed Skull"]="Dispel the curse on the Accursed Skull at the ritual site by the pond east of Gelkis Village.",
++    },
++    [93196]={
++        ["Khan Jehn resurrected"]="Perform the ritual to resurrect Khan Jehn in the tent beside the central lake in Magram Village.",
++    },
+     [92840]={
+         repeatedID=465667,amount=6,
+         ["Gather Data on Elemental Currents"]="Use the Index Esoteria on Windstone Formations at the Overlook Standing Stones. Readings: %d/%d.",
