@@ -1,2 +1,2 @@
-- The Level Guide names the two verified Feralas enemies that can drop a replacement Perfect Yeti Hide and shows Jangdor Swiftstrider at Camp Mojache for the Horde turn-in.
-- Native progress and completion take priority. The new text does not create a waypoint, change eligibility, or claim a drop rate.
+- Native pins on dungeon and micro maps no longer auto-clear when your horizontal position overlaps the destination but the floor is unverified.
+- Manual clearing, normal outdoor arrival, and Nearby Services arrival behavior are unchanged.
