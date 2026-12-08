@@ -1001,6 +1001,33 @@ local function isStandingOurGroundPhase(objective,label,objectiveID,objectID,cap
     end
     return true
 end
+-- Do not infer the escort phase from row order or the final credit actor.
+function AT.GetStandingOurGroundGuidePhase(objectives)
+    if not english() or not public(objectives,"table") then return end
+    local readiness,follow
+    for _,o in ipairs(objectives) do
+        if not public(o,"table") then return end
+        local exactID=public(o.objectiveID,"number") and o.objectiveID
+            or public(o.objectiveId,"number") and o.objectiveId
+        if exactID==474454 then
+            if readiness then return end
+            readiness=o
+        elseif exactID==465421 then
+            if follow then return end
+            follow=o
+        end
+    end
+    if not readiness or not follow
+        or not isStandingOurGroundPhase(follow,follow.text,465421,252863,aameliaFollowCaption,false)
+        or not public(follow.numRequired,"number") or follow.numRequired~=1
+        or not public(follow.numFulfilled,"number") or follow.numFulfilled~=0
+        or not public(readiness.numRequired,"number") or readiness.numRequired~=1
+        or not public(readiness.numFulfilled,"number") then return end
+    local done=readiness.numFulfilled==1
+    if readiness.numFulfilled~=0 and not done then return end
+    if not isStandingOurGroundPhase(readiness,readiness.text,474454,252800,"speak with aamelia windfield",done) then return end
+    return done and "follow" or "talk"
+end
 -- Exact native 71139 criterion-to-trainer bindings. The criterion object
 -- is not a creature and none of these portraits is a combat target.
 local criteriaTrainers={

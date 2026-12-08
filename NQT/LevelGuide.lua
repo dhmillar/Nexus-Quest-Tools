@@ -4848,6 +4848,11 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==92693 then
+            local phase=safe(AT.GetStandingOurGroundGuidePhase,list)
+            if phase=="talk" then return "Speak with Aamelia Windfield when you're ready to confront the bandit leader." end
+            if phase=="follow" then return "Follow Aamelia Windfield to confront the bandit leader." end
+        end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
         local owlPlacement=q.id==98067 and safe(UnitFactionGroup,"player")=="Alliance"
         local scriptedAction=q.id==95316 and "workstation" or q.id==95925 and "landmark"
