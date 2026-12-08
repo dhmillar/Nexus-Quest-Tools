@@ -1,2 +1,5 @@
-- Manual pins retry when WoW finishes loading the character's faction after a route origin was rejected. Genuine terrain failures still use the existing cooldown; no path is guessed.
-- 55 offline suites, 57 Lua syntax checks, and full package parity passed.
+## Level Guide
+
+- Keeps the opened dungeon NPC quest in the guide after its offer list closes. The detail panel confirms the pickup and NPC, but does not invent a route or coordinates.
+
+Verified in 56 offline regression suites.
