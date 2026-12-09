@@ -4102,6 +4102,11 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [2902]="Look for the Woodpaw Battle Map in the gnoll camps south of Camp Mojache.",
+    [2903]="Bring the Woodpaw Battle Plans back to Hadoken Swiftstrider in Camp Mojache.",
+    [4281]="Take the Undelivered Parcel to Falfindel Waywarder in Thalanaar, in southeastern Feralas.",
+    [2976]="Take the Crate of Grimtotem Horns to Belgrom Rockmaul in Orgrimmar's Valley of Honor.",
+    [7732]="Take the Camp Mojache Zukk'ash Report to Zilzibin Drumlore in the Drag in Orgrimmar.",
     [4542]="Take the Urgent Message southeast to Cliffwatcher Longhorn at Freewind Post. Avoid the nearby Grimtotem.",
     [4767]="Follow the canyon walls northwest from Freewind Post to the ramp into Highperch. Gather 10 wyvern eggs for Elu.",
     [98069]="Recover 8 Stolen Freewind Supplies from harpies west of Freewind Post, at the base of the cliffs or in the cave above.",
@@ -5017,6 +5022,11 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [2902]={1444,"Woodpaw Battle Map south of Camp Mojache","Horde"},
+    [2903]={1444,"Hadoken Swiftstrider in Camp Mojache","Horde"},
+    [4281]={1444,"Falfindel Waywarder in Thalanaar","Alliance"},
+    [2976]={1454,"Belgrom Rockmaul in Orgrimmar","Horde"},
+    [7732]={1454,"Zilzibin Drumlore in Orgrimmar","Horde"},
     [4542]={1441,"Cliffwatcher Longhorn in Freewind Post","Horde"},
     [4767]={1441,"Elu in Freewind Post","Horde"},
     [98069]={1441,"Jandia in Freewind Post","Horde"},
@@ -5945,6 +5955,12 @@ function AT.GetKerlonianJourneyAction(list)
 end
 
 do
+local feralasDeliveries={
+    [2903]={"Horde",9266,380361,"Woodpaw Battle Plans"},
+    [4281]={"Alliance",11463,383436,"Undelivered Parcel"},
+    [2976]={"Horde",9462,382129,"Crate of Grimtotem Horns"},
+    [7732]={"Horde",19020,383853,"Camp Mojache Zukk'ash Report"},
+}
 local hyjalKittens={
     {466998,255685,"Solstice"},
     {467060,255771,"Whisperfur"},
@@ -6079,6 +6095,20 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        do
+            local delivery=feralasDeliveries[q.id]
+            if delivery and type(list)=="table" and #list==1 and safe(UnitFactionGroup,"player")==delivery[1] then
+                local loc=safe(GetLocale)
+                local o=list[1]
+                if (loc=="enUS" or loc=="enGB") and plain(o) and type(o)=="table"
+                    and plain(o.objectiveID) and plain(o.objectiveId)
+                    and (o.objectiveID==nil or o.objectiveID==delivery[3])
+                    and (o.objectiveId==nil or o.objectiveId==delivery[3])
+                    and verifiedMixedItem(list,delivery[2],1,delivery[4])=="done" then
+                    return exactColdGoals[q.id]
+                end
+            end
+        end
         if (q.id==5088 or q.id==98069 or q.id==4767) and type(list)=="table" and safe(UnitFactionGroup,"player")=="Horde" then
             local locale=safe(GetLocale)
             if locale=="enUS" or locale=="enGB" then
@@ -6407,6 +6437,11 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+        do
+            local delivery=feralasDeliveries[q.id]
+            local faction=delivery and delivery[1] or q.id==2902 and "Horde"
+            if faction and safe(UnitFactionGroup,"player")~=faction then coldGoal=nil end
+        end
         if (q.id==4542 or q.id==4767 or q.id==98069 or q.id==98070 or q.id==5088)
             and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==87491 or q.id==93585 or q.id==94969 or q.id==96494 or q.id==96529 or q.id==91688
