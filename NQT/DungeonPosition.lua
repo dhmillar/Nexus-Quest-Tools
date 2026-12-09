@@ -172,15 +172,19 @@ local function recordBossSighting(id, label)
     bossSighting={id=id,label=label,at=at,chart=currentPlayerMap(),close=usable(close,"boolean") and close==true}
 end
 
+-- Run on player chart events even when both map overlays are closed.
+local function invalidateSightingOnChartChange()
+    if bossSighting and bossSighting.chart and bossSighting.chart~=currentPlayerMap() then
+        bossSighting=nil
+    end
+end
+
 local function currentSighting(id)
     if not (AT.db and AT.db.dungeonPositionEnabled~=false and AT.db.dungeonPositionShowSelf~=false) then return end
     if not bossSighting or bossSighting.id~=id then return end
-    if bossSighting.chart and bossSighting.chart~=currentPlayerMap() then
-        -- Don't revive a stale observation after a floor change or after
-        -- losing a previously confirmed chart. A new sighting must earn it.
-        bossSighting=nil
-        return
-    end
+    -- Also verify on reads in case a chart changed without a player event.
+    invalidateSightingOnChartChange()
+    if not bossSighting then return end
     local t=safe(GetTime)
     if num(t) and t>=bossSighting.at and t-bossSighting.at<=30 then return bossSighting end
 end
@@ -226,6 +230,8 @@ local function stockSignal(event,value,second)
     if event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" or
         event=="PLAYER_DEAD" or event=="PLAYER_ALIVE" or event=="PLAYER_UNGHOST" then
         bossSighting=nil
+    elseif event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_INDOORS" or event=="ZONE_CHANGED" then
+        invalidateSightingOnChartChange()
     end
     if event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
         if id~=34 or kind~="party" then stockLandmark=nil end
