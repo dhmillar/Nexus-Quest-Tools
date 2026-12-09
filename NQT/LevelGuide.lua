@@ -4102,6 +4102,10 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [93615]="Find and check on Shalla'kal's kittens Solstice, Whisperfur, and Brie in the wilds of Mount Hyjal.",
+    [93831]="Look for Bear Berries in the shade of trees in Mount Hyjal. Gather 30 for Osi Mistpaw.",
+    [93832]="Destroy 6 Eternal Sentry gargoyles at the destroyed Alliance base in upper Hyjal, then report to Elder Mistpaw.",
+    [93833]="Collect 5 owl bodies in Mount Hyjal and bring them to Elder Pinespeaker in Barkskin Burrow.",
     [93407]="Gather 18 thorn seeds from thorn bushes in the forests at the summit of Mount Hyjal.",
     [93759]="Gather 2 Hyjal Venison Cuts from untainted Hyjal Stags and 6 Scarlet Dart Tubers from the nearby green areas.",
     [96321]="Bring the Faintly Glowing Staff to the Curious Crow in Mount Hyjal.",
@@ -5008,6 +5012,10 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [93615]={2482,"Shalla'kal in Mount Hyjal"},
+    [93831]={2482,"Osi Mistpaw in Mount Hyjal"},
+    [93832]={2482,"Elder Mistpaw in Mount Hyjal"},
+    [93833]={2482,"Elder Pinespeaker in Mount Hyjal"},
     [93407]={2482,"Tiala Whitemane in Mount Hyjal"},
     [93759]={2482,"Ketharas in Mount Hyjal"},
     [96321]={2482,"Curious Crow in Mount Hyjal"},
@@ -5927,7 +5935,48 @@ function AT.GetKerlonianJourneyAction(list)
 end
 
 do
+local hyjalKittens={
+    {466998,255685,"Solstice"},
+    {467060,255771,"Whisperfur"},
+    {467061,255773,"Brie"},
+}
+local function remainingHyjalKittens(list)
+    local locale=safe(GetLocale)
+    if (locale~="enUS" and locale~="enGB") or not plain(list) or type(list)~="table" or #list~=3 then return end
+    local state={}
+    for _,o in ipairs(list) do
+        if not plain(o) or type(o)~="table" then return end
+        local kind=field(o,"type")
+        local done=field(o,"finished")
+        if (kind~="talk" and kind~="talkTo" and kind~="event") or type(done)~="boolean" then return end
+        local caption=field(o,"text")
+        if validName(caption) then caption=caption:gsub(":%s*%d+%s*/%s*%d+%s*$","") end
+        local resolved
+        for i,r in ipairs(hyjalKittens) do
+            local exact=validName(caption) and caption==r[3].." found"
+            local agrees=true
+            for _,key in ipairs({"objectiveID","objectiveId","npcID","creatureID","objectID","objectId"}) do
+                local v=o[key]
+                if not plain(v) then return end
+                local want=(key=="objectiveID" or key=="objectiveId") and r[1] or r[2]
+                if v~=nil then
+                    if v~=want then agrees=false;break end
+                    exact=true
+                end
+            end
+            if agrees and exact and (not validName(caption) or not caption:find("%S") or caption==r[3].." found") then
+                resolved=i;break
+            end
+        end
+        if not resolved or state[resolved]~=nil then return end
+        state[resolved]=done
+    end
+    local pending={}
+    for i,r in ipairs(hyjalKittens) do if state[i]==false then pending[#pending+1]=r[3] end end
+    if #pending>0 then return ("Check on the remaining kittens in Mount Hyjal: %s (%d/3 found)."):format(table.concat(pending,", "),3-#pending) end
+end
 local hyjalGather={
+    [93831]={"Gather Bear Berries in the shade of trees in Mount Hyjal", "Bear Berry", 262818, 470335, 30},
     [97009]={"Collect Felhound Spikes from Defiling Hounds in Dae'gun", "Felhound Spike", 276100, 474726, 12},
     [91754]={"Look for Untainted Soil in the uncorrupted foothills southeast of Hyacinth", "Untainted Soil", 247889, 463376, 6},
     [91755]={"Collect Verdant Leaves from Tainted Shrubbery in the Hyjal foothills", "Verdant Leaf", 247892, 463378, 12},
@@ -6020,6 +6069,10 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==93615 then
+            local pending=remainingHyjalKittens(list)
+            if pending then return pending end
+        end
         if q.id==93759 and type(list)=="table" and #list==2 then
             local locale=safe(GetLocale)
             if locale=="enUS" or locale=="enGB" then
