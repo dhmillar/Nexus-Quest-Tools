@@ -1,1 +1,1 @@
-- World-map routes refresh their placement when OpenMap recovers from an unreadable viewport, even if it keeps the same map and canvas. Your pin and minimap route stay intact.
+- The Level Guide explains how to start the Darkreaver ritual for The Darkreaver Menace and Justice and Retribution in Scholomance, and keeps their different hand-ins clear.
