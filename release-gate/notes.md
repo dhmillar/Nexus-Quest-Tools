@@ -1,1 +1,1 @@
-- Native manual pins no longer clear when you fall through the destination, pass over it as a ghost, or temporarily lose readable travel-state information. Arrival still requires two consecutive grounded samples. Manual clearing and Nearby Services arrival behavior are unchanged.
+- Dungeon maps no longer bring back an old boss landmark after the player changes floors with both maps closed. Same-floor events still retain valid sightings, and exact player coordinates retain priority.

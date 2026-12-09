@@ -4,50 +4,45 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1367
-+## Version: 1.5.1368
+-## Version: 1.5.1368
++## Version: 1.5.1369
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -634,22 +634,31 @@
-     end
+--- a/NQT/DungeonPosition.lua
++++ b/NQT/DungeonPosition.lua
+@@ -172,15 +172,19 @@
+     bossSighting={id=id,label=label,at=at,chart=currentPlayerMap(),close=usable(close,"boolean") and close==true}
  end
  
-+local function arrivalStateFalse(fn,...)
-+    if type(fn)~="function" then return true end
-+    local v=safe(fn,...)
-+    return clean(v) and v==false
++-- Run on player chart events even when both map overlays are closed.
++local function invalidateSightingOnChartChange()
++    if bossSighting and bossSighting.chart and bossSighting.chart~=currentPlayerMap() then
++        bossSighting=nil
++    end
 +end
 +
- -- A cross-wall detour is not arrival, even if the pin is close in a straight
- -- line. Without a verified path, require the player to reach the pin itself.
- function AT.WaypointArrivalReached(point,yards,native)
--    if not finite(yards) or yards>8 or travelSuspension() then return false end
--    -- Indoors the map can show the same horizontal point on a different
--    -- floor. Preserve native manual pins; keep service arrival separate.
-+    if not finite(yards) or yards>8 then return false end
-     if native==true then
--        -- World transitions can temporarily hide indoor/instance state. A
--        -- missing answer from an available API is not evidence of arrival.
--        local indoors,instance=safe(IsIndoors),safe(IsInInstance)
--        if type(IsIndoors)=="function" and (not clean(indoors) or indoors~=false)
--            or type(IsInInstance)=="function" and (not clean(instance) or instance~=false) then return false end
-+        -- Clearance changes the user's saved destination. Passing over the
-+        -- same horizontal position in the air (or as a ghost) is not proof
-+        -- of arrival. An unreadable present API also cannot prove safe footing.
-+        if not arrivalStateFalse(IsIndoors) or not arrivalStateFalse(IsInInstance)
-+            or not arrivalStateFalse(IsSwimming) or not arrivalStateFalse(IsFlying)
-+            or not arrivalStateFalse(UnitOnTaxi,"player") or not arrivalStateFalse(IsFalling)
-+            or not arrivalStateFalse(UnitIsDeadOrGhost,"player") then return false end
-         -- Some cave entrances briefly report outdoor flags even when the
-         -- selected pin belongs to an interior micro/dungeon chart. A close
-         -- position, or a prior surface distance, cannot prove that floor.
-         if not goodPlace(point) or not verifiedArrivalChart(C_Map,point.map) then return false end
-+    elseif travelSuspension() then
-+        -- Nearby Services retains its existing travel/arrival policy.
-+        return false
+ local function currentSighting(id)
+     if not (AT.db and AT.db.dungeonPositionEnabled~=false and AT.db.dungeonPositionShowSelf~=false) then return end
+     if not bossSighting or bossSighting.id~=id then return end
+-    if bossSighting.chart and bossSighting.chart~=currentPlayerMap() then
+-        -- Don't revive a stale observation after a floor change or after
+-        -- losing a previously confirmed chart. A new sighting must earn it.
+-        bossSighting=nil
+-        return
+-    end
++    -- Also verify on reads in case a chart changed without a player event.
++    invalidateSightingOnChartChange()
++    if not bossSighting then return end
+     local t=safe(GetTime)
+     if num(t) and t>=bossSighting.at and t-bossSighting.at<=30 then return bossSighting end
+ end
+@@ -226,6 +230,8 @@
+     if event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" or
+         event=="PLAYER_DEAD" or event=="PLAYER_ALIVE" or event=="PLAYER_UNGHOST" then
+         bossSighting=nil
++    elseif event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_INDOORS" or event=="ZONE_CHANGED" then
++        invalidateSightingOnChartChange()
      end
-     local remaining=safe(AT.GetWaypointWalkingDistance,point)
-     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
+     if event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
+         if id~=34 or kind~="party" then stockLandmark=nil end
