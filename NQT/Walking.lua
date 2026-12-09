@@ -334,7 +334,17 @@ local function routingPin(point,source,arrival)
             if arrival then return end -- incomplete readings never authorize clearing
             return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
         end
-        if raw.mapType==worldOverview and picked and picked.mapType==continent then
+        if continentOnly and blank then
+            -- The native inverse can supply the exact continent before
+            -- hit testing on the world chart has populated. Use only a
+            -- round-tripping continent point and its own exact zone hit.
+            -- Exceptions and contradictory chart responses aren't blanks.
+            if not inverseOK or not below(id,point.map) then return point end
+            local intermediate=exactPoint(id,projected)
+            if not intermediate then return point end
+            branch=id
+            picked=chartAt(intermediate)
+        elseif raw.mapType==worldOverview and picked and picked.mapType==continent then
             branch=picked.mapID
             if (continentOnly and id~=branch) or not below(branch,point.map) then return point end
             local branchOK,map,v=pcall(maps.GetMapPosFromWorldPos,w,pos,branch)
