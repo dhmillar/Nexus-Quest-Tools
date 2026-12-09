@@ -1,1 +1,1 @@
-- Journey now covers the Warlock Felhunter lesson and both Tome of the Cabal variants, with live quest credit and the return to Strahad Farsan in Ratchet.
+- Journey now distinguishes the dwarf and human Paladin resurrection and follow-up script quests, showing the right target and trainer.
