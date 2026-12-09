@@ -1,1 +1,1 @@
-- Shows a ferry option for exact Ratchet and Booty Bay arrival-dock pins from other outdoor zones on the opposite continent. The option does not claim a walking approach, change the pin, or draw a route across water.
+- Top 10 Zones now separates turn-ins, in-progress quests, and new pickups rather than labeling all work as available quests. Restores the native-ready Sacred Cloth hand-in to the Guide with Blizzard’s conditional Mooncloth Boots recipe recovery note. No route changes.

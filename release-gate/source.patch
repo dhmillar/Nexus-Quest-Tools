@@ -4,64 +4,92 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1357
-+## Version: 1.5.1358
+-## Version: 1.5.1358
++## Version: 1.5.1359
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -440,6 +440,35 @@
- local function knownInterior()
-     return safe(IsIndoors)==true or safe(IsInInstance)==true
- end
-+-- Exact neutral arrival-dock pins may get a transport option even when
-+-- the player is outside the departure zone. This is not a verified foot
-+-- approach or a ranking claim; both ship stops must still round-trip.
-+local function remoteNeutralFerry(origin,goal)
-+    if not verifiedTransportBuild() or safe(IsIndoors)~=false or safe(IsInInstance)~=false
-+        or safe(IsSwimming)==true or safe(IsFlying)==true then return end
-+    local from,to
-+    if goal.map==bootyDock.map then from,to=ratchetDock,bootyDock
-+    elseif goal.map==ratchetDock.map then from,to=bootyDock,ratchetDock end
-+    if not from or origin.map==from.map or not C_Map
-+        or math.abs(goal.x-to.x)>.017 or math.abs(goal.y-to.y)>.017 then return end
-+    local current=safe(C_Map.GetBestMapForUnit,"player")
-+    local chart=safe(C_Map.GetMapInfo,origin.map)
-+    if not positiveID(current) or current~=origin.map
-+        or field(chart,"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then return end
-+    local world,x,y=fromMap(origin.map,origin)
-+    if world~=from.world then return end
-+    local id,position=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),origin.map)
-+    local u,v=coordinates(position)
-+    if not positiveID(id) or id~=origin.map or not u then return end
-+    local w,X,Y=fromMap(id,{x=u,y=v})
-+    if w~=world or (X-x)^2+(Y-y)^2>2^2 then return end
-+    local board,land=projectShipStop(from),projectShipStop(to)
-+    if not board or not land or not dockMatch(goal,land) then return end
-+    local area=from==ratchetDock and "The Barrens" or "Stranglethorn Vale"
-+    return {mode="ferry_option",
-+        instruction=("%s (%s %.1f, %.1f) to %s. Walking approach not verified."):format(
-+            board.name,area,board.x*100,board.y*100,land.name)}
-+end
- function AT.GetPinnedFerryRouteAdvice(origin,goal)
-     if not transitEnabled() or knownInterior()
-         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true
-@@ -462,6 +491,8 @@
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1951,6 +1951,11 @@
+             if not p and h and q==96812 and area==16560 and side==1 then
+                 p,outdoors=zones[1416],true
              end
-         end
-     end
-+    local remote=remoteNeutralFerry(origin,goal)
-+    if remote then return remote end
-     local board,land,mode
-     if origin.map==steam.map and goal.map==powder.map then board,land=steam,powder
-     elseif origin.map==powder.map and goal.map==steam.map then board,land=powder,steam
-@@ -583,7 +614,7 @@
-         if not (CreateFrame and UIParent) then return end
-         createPinCard()
-     end
--    local heading=mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or isFerry and "Next step: Ferry" or "Flight option"
-+    local heading=mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
-     if pinCardTitleText~=heading then
-         pinCardTitleText=heading;pinCardTitle:SetText(heading)
-     end
++            -- Timbermaw Hold's quest area ID is not an outdoor chart.
++            -- The exact native-ready Sacred Cloth hand-in belongs to
++            -- Meilosh in Felwood. Do not infer a new offer or position.
++            if not p and h and q==6032 and area==1216 and nativeReady(q)
++                and safe(Q and Q.IsOnQuest,q)==true then p,outdoors=zones[1448],true end
+             -- Native held Exorcising Terrordale lacks a zone ID. Its
+             -- objective names Eastern Plaguelands; the hand-in is in Tirisfal.
+             if not p and h and q==97176 and side==2 and area==0 then p,outdoors=zones[1423],true end
+@@ -5299,6 +5304,7 @@
+     [6502]={1452,"Haleh in Winterspring","Alliance"}, -- NPC #10929, Onyxia reward
+     [6602]={1443,"Rexxar in Desolace","Horde"}, -- NPC #10182, Onyxia reward
+     [96265]={1452,"Thera Duskwhisper in Winterspring"}, -- native item #277154 handoff; no entrance claim
++    [6032]={1448,"Meilosh in Timbermaw Hold"}, -- exact neutral turn-in #11557, caption only
+     [96131]={2482,"Ketharas in Mount Hyjal"}, -- display only; no new path or floor claim
+     [2039]={1432,"Bingles Blastenheimer in Loch Modan"}, -- native quest text; display only
+     -- Display only: exact Forever assay recipient, no waypoint or eligibility change.
+@@ -6371,6 +6377,18 @@
+                 end
+                 return instruction
+             end
++            if q.id==6032 then
++                local locale=safe(GetLocale)
++                if (locale=="enUS" or locale=="enGB")
++                    and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1448)
++                    and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Meilosh")
++                    and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Meilosh") then
++                    -- Blizzard's Dec 8 Forever hotfix: this is a recovery
++                    -- threshold, not evidence a character lacks the recipe.
++                    return instruction.." If you're missing Mooncloth Boots after turning this in, speak to Meilosh with Tailoring above 240."
++                end
++                return instruction
++            end
+             if q.id~=6502 and q.id~=6602 then return instruction end
+             local locale=safe(GetLocale)
+             local faction=safe(UnitFactionGroup,"player")
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2433,7 +2433,7 @@
+         areaHint:SetText(areaNotice or showLeads and "Unconfirmed NPC offers. These do not count toward quest XP."
+             or recordedOnly and "No verified leveling steps. Check these NPCs to confirm their offers."
+             or top and not selected and not capped and #output>0 and
+-            ("Level %d  |  Ranked by quest XP, available quests, effort, and level fit."):format(w.result.level)
++            ("Level %d  |  Ranked by quest XP, verified steps, effort, and level fit."):format(w.result.level)
+             or availabilityHint(areas,selected,capped))
+         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
+         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP-AREA_ROW_HEIGHT
+@@ -2510,7 +2510,7 @@
+                     end
+                 else
+                     local detail={recordedOnly and ("%d recorded starts | Unconfirmed"):format(#item.recorded)
+-                        or (ordinal and ("%d available quest%s"):format(#item.rows,#item.rows==1 and "" or "s") or ("%d steps"):format(#item.rows))}
++                        or (ordinal and ("%d step%s"):format(#item.rows,#item.rows==1 and "" or "s") or ("%d steps"):format(#item.rows))}
+                     if ordinal and id(item.lo) and id(item.hi) then detail[#detail+1]=("Levels %d-%d"):format(item.lo,item.hi) end
+                     if item.confirmed>#item.rows then detail[#detail+1]=("%d waiting"):format(item.confirmed-#item.rows) end
+                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end
+@@ -2519,10 +2519,19 @@
+                     local deferred=(item.deferredDungeonXP or 0)+(item.deferredOutdoorXP or 0)
+                     if deferred>0 then detail[#detail+1]=("%d reward%s deferred"):format(deferred,deferred==1 and "" or "s") end
+                     local kinds={}
+-                    for _,kind in ipairs({"kill","collect","mixed","other"}) do
+-                        if item.mix[kind]>0 then kinds[#kinds+1]=item.mix[kind].." "..kind end
++                    if ordinal then
++                        -- Counts come from the same eligible rows as the XP.
++                        -- A held objective or payout is not a new pickup.
++                        local c=item.counts
++                        if c.turn_in>0 then kinds[#kinds+1]=("%d turn-in%s"):format(c.turn_in,c.turn_in==1 and "" or "s") end
++                        if c.objective>0 then kinds[#kinds+1]=c.objective.." in progress" end
++                        if c.pick_up>0 then kinds[#kinds+1]=c.pick_up.." to pick up" end
++                    else
++                        for _,kind in ipairs({"kill","collect","mixed","other"}) do
++                            if item.mix[kind]>0 then kinds[#kinds+1]=item.mix[kind].." "..kind end
++                        end
++                        if item.counts.turn_in>0 then kinds[#kinds+1]=item.counts.turn_in.." turn-in" end
+                     end
+-                    if item.counts.turn_in>0 then kinds[#kinds+1]=item.counts.turn_in.." turn-in" end
+                     if #kinds>0 then detail[#detail+1]=table.concat(kinds," / ") end
+                     if not recordedOnly and item.leads>0 then detail[#detail+1]=item.leads.." recorded" end
+                     row.detail:SetText(table.concat(detail," | "))
