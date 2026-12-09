@@ -436,7 +436,8 @@ end
 -- changes the selected quest, waypoint, native taxi selection, or route line.
 local lastFlight
 local function suspendPinnedTravelAdvice(kind)
-    if kind=="waypoint" and (call(IsIndoors)==true or call(IsInInstance)==true) then
+    if kind=="waypoint" and (call(IsIndoors)==true or call(IsInInstance)==true
+        or call(IsSwimming)==true or call(IsFlying)==true) then
         lastFlight=nil
         return true
     end
@@ -519,7 +520,14 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
     local ferryDeparture=kind=="waypoint" and call(AT.GetFeralasFerryDeparture,origin,target)
     -- Taxi reachability comes from the active character, not the pin ID.
     local character=AT.char
-    if current and rawequal(current.character,character) and current.quest==quest and current.kind==kind and current.map==playerMap
+    local side,race,build
+    if kind=="waypoint" then
+        side=call(UnitFactionGroup,"player")
+        race=select(3,call(UnitRace,"player"))
+        build=select(2,call(GetBuildInfo))
+    end
+    if current and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
+        and current.quest==quest and current.kind==kind and current.map==playerMap
         and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
         and now>=current.at and now-current.at<.8 then
         -- Keep sharing the cached lookup unless the player crossed the
@@ -528,7 +536,8 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
             return current.text,current.ferry,current.mode
         end
     end
-    lastFlight={character=character,quest=quest,kind=kind,map=playerMap,ferryDeparture=ferryDeparture,status=status,at=now,goalMap=target.map,x=target.x,y=target.y}
+    lastFlight={character=character,side=side,race=race,build=build,quest=quest,kind=kind,map=playerMap,
+        ferryDeparture=ferryDeparture,status=status,at=now,goalMap=target.map,x=target.x,y=target.y}
     local advice
     if kind=="waypoint" then
         advice=call(AT.GetPinnedFerryRouteAdvice,origin,target)
