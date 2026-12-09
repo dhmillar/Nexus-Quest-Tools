@@ -4091,6 +4091,7 @@ local exactColdGoals={
     [91548]="Use the Sin'dorei Tome of Summoning at the Altar of Storms in the Blasted Lands. Defeat Vek'zol and loot his heart.", -- exact native summon; no new pin
     [95805]="Carry the Smoldering Incense to the shrine of An'she and Mu'sha in the southeastern hills within 10 minutes.", -- native quest limit, not a live countdown
     [97169]="Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits, then Death Knight Darkreaver. Take his head to Eldrun Stormbreaker in Ironforge.",
+    [8318]="Collect 10 Encrypted Twilight Texts from Twilight's Hammer cultists in Silithus, then bring them to Bor Wildmane at Cenarion Hold.",
     [7631]="Read Mor'zul's Instructions and perform the ritual at Immol'thar's prison in Dire Maul. Summon the Xorothian Dreadsteed, defeat it, then bind its spirit.",
     [7647]="Use the Divination Scryer in Scholomance's Great Ossuary basement. Judge the spirits and defeat Darkreaver, then bring the Charger's Redeemed Soul and Blessed Enchanted Barding to Darkreaver's Fallen Charger.",
     [97185]="Use the Divination Scryer in the Great Ossuary basement in Scholomance. Judge and defeat the spirits, then defeat Darkreaver. Give the Spirit of Retribution and Blessed Enchanted Barding to Darkreaver's Fallen Charger.",
@@ -4832,6 +4833,7 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [8318]={1451,"Bor Wildmane at Cenarion Hold"}, -- exact Forever 71139 quest text
     [1661]={1453,"Duthorian Rall in Stormwind","Alliance",2},
     [94971]={1420,"Danitha Morr at Bandarion Keep","Horde",2,5},
     [94436]={1420,"Deathguard Billmuth at Bandarion Keep","Horde",2},
@@ -5814,6 +5816,15 @@ function AT.GetLevelGuideActionText(q)
                     local goal=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
                     if validName(goal) then return "Quest objective: "..goal.." "..party end
                 end
+            end
+        end
+        if q.id==8318 and type(list)=="table" and #list==1 then
+            local locale=safe(GetLocale)
+            local objective=list[1]
+            local a,b=field(objective,"objectiveID"),field(objective,"objectiveId")
+            if (locale=="enUS" or locale=="enGB") and (a==nil or a==381817) and (b==nil or b==381817)
+                and verifiedMixedItem(list,20404,10,"Encrypted Twilight Text")=="pending" then
+                return ("Collect Encrypted Twilight Texts from Twilight's Hammer cultists in Silithus: %d/10. Then return to Bor Wildmane at Cenarion Hold."):format(field(objective,"numFulfilled"))
             end
         end
         if q.id==7761 and (list==nil or type(list)=="table" and next(list)==nil) then
