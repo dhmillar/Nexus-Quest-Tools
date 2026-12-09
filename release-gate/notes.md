@@ -1,1 +1,1 @@
-- Journey now includes Thicker Than Water when held and tells players where to bring Sergeant Danneth’s news. The fix does not create an offer or a route into Dalaran.
+- The Dungeon guide now shows exact item progress and different hand-ins for five City of Dalaran quests, including both Arcane Mote versions and the six Sentry Cores.
