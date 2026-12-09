@@ -1813,6 +1813,10 @@ function AT.BuildLevelGuide(playerLevel,size)
             local chart=AT.GetLevelGuideAlcazReport(q)
             if chart then p,outdoors=zones[chart],true end
         end
+        if h and (q==96381 or q==96332 or q==96334) and nativeReady(q) then
+            local chart=AT.GetLevelGuideAlcazRewards(q)
+            if chart then p,outdoors=zones[chart],true end
+        end
         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
         local courier=outdoorCourierHandIns[q]
@@ -6169,23 +6173,44 @@ end
 
 -- Native Forever Alcaz objectives: the two investigation variants share
 -- a boss, but the other counter is the note interaction, never an NPC kill.
+function AT.GetLevelGuideAlcazRewards(id)
+    local faction=safe(UnitFactionGroup,"player")
+    local map,recipient
+    if id==96381 and faction=="Alliance" then map,recipient=1445,"Sully McCleary in Dustwallow Marsh"
+    elseif id==96332 and faction=="Horde" then map,recipient=1445,"Sergeant Ulka in Dustwallow Marsh"
+    elseif id==96334 and faction=="Horde" then map,recipient=1454,"Eitrigg in Orgrimmar"
+    else return end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    if (ready==true or ready==1) and safe(Q and Q.IsOnQuest,id)==true
+        and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map then
+        return map,recipient
+    end
+end
+
 function AT.GetAlcazDungeonObjectivesGuideText(q)
     local id=q.id
-    if (id~=95262 and id~=95454 and id~=96381) or not q.held or safe(Q and Q.IsOnQuest,id)~=true then return end
+    if (id~=95262 and id~=95454 and id~=96381 and id~=96332 and id~=96334 and id~=95309)
+        or not q.held or safe(Q and Q.IsOnQuest,id)~=true then return end
+    local mixed=id==96381 or id==96332
     local locale=safe(GetLocale)
     if (locale~="enUS" and locale~="enGB")
-        or safe(UnitFactionGroup,"player")~=(id==95454 and "Horde" or "Alliance") then return end
+        or safe(UnitFactionGroup,"player")~=((id==95262 or id==96381) and "Alliance" or "Horde") then return end
+    if q.status=="Turn in" and (mixed or id==96334) then
+        local map,recipient=AT.GetLevelGuideAlcazRewards(id)
+        if map and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map) then return "Turn in to "..recipient.."." end
+        return
+    end
     local chart=safe(Q and Q.GetQuestUiMapID,id,false)
     local info=positive(chart) and mapInfo(chart)
     if field(info,"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
         or field(info,"name")~="Alcaz Prison" then return end
-    if q.status=="Turn in" and id~=96381 and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==chart)
+    if q.status=="Turn in" and (id==95262 or id==95454) and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==chart)
         and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Perfumed Note") then
         return "Turn in at the Perfumed Note in Alcaz Prison."
     end
     if q.status~="In log" then return end
     local list=safe(Q and Q.GetQuestObjectives,id)
-    if type(list)~="table" or #list~=(id==96381 and 3 or 2) then return end
+    if type(list)~="table" or #list~=(mixed and 3 or (id==96334 or id==95309) and 1 or 2) then return end
     local function score(o,label,count,kind,npc,objective)
         local k=field(o,"type")
         if k~=kind and not (kind=="monster" and k=="kill")
@@ -6209,7 +6234,22 @@ function AT.GetAlcazDungeonObjectivesGuideText(q)
         if not named and not identified and not (objective and (a==objective or b==objective)) then return end
         return n
     end
-    if id==96381 then
+    if id==96334 then
+        local progress=verifiedMixedItem(list,274028,8,"Blood Red Bandana")
+        if progress=="pending" then
+            return ("Collect Blood Red Bandanas from the human guards in Alcaz Prison: %d/8."):format(field(list[1],"numFulfilled"))
+        elseif progress=="done" then
+            return "Blood Red Bandanas: 8/8. Bring them to Eitrigg in Orgrimmar when the quest is ready."
+        end
+        return
+    end
+    if id==95309 then
+        local credit=score(list[1],"Find Commander Folkar",1,"monster",257016,472860)
+        if credit==0 then return "Defeat Katerina the Cleaner in Alcaz Prison, then find Commander Folkar." end
+        if credit==1 then return "Return to Commander Folkar in Alcaz Prison when the quest is ready." end
+        return
+    end
+    if mixed then
         local soldiers,enchantresses,head
         for _,row in ipairs(list) do
             local a=score(row,"Strashaz Soldier slain",15,"monster",255995)
@@ -6225,7 +6265,8 @@ function AT.GetAlcazDungeonObjectivesGuideText(q)
         if enchantresses<8 then next[#next+1]="Strashaz Enchantresses "..enchantresses.."/8" end
         if head=="pending" then next[#next+1]="Ca'zass's Head from Tidemistress Ca'zass 0/1" end
         if #next>0 then return "Remaining in Alcaz Prison: "..table.concat(next,"; ").."." end
-        return "All objectives credited. Report to Sully McCleary in Dustwallow Marsh when the quest is ready."
+        local recipient=id==96381 and "Sully McCleary" or "Sergeant Ulka"
+        return "All objectives credited. Report to "..recipient.." in Dustwallow Marsh when the quest is ready."
     end
     local boss,note
     for _,row in ipairs(list) do
