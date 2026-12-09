@@ -4102,6 +4102,10 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [96797]="Look for Sergeant Danneth at Nethergarde Keep in the Blasted Lands.",
+    [96798]="Look for Sergeant Danneth inside Serpent's Coil, southeast of Nethergarde Keep.",
+    [96799]="Speak with Sergeant Danneth at Nethergarde Keep.",
+    [96811]="Escort Sergeant Danneth out of Serpent's Coil and back to Nethergarde Keep.",
     [2902]="Look for the Woodpaw Battle Map in the gnoll camps south of Camp Mojache.",
     [2903]="Bring the Woodpaw Battle Plans back to Hadoken Swiftstrider in Camp Mojache.",
     [4281]="Take the Undelivered Parcel to Falfindel Waywarder in Thalanaar, in southeastern Feralas.",
@@ -5022,6 +5026,10 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [96797]={1419,"Lieutenant Connar at Nethergarde Keep","Alliance"},
+    [96798]={1419,"Sergeant Danneth inside Serpent's Coil","Alliance"},
+    [96799]={1419,"Sergeant Danneth at Nethergarde Keep","Alliance"},
+    [96811]={1419,"Lieutenant Connar at Nethergarde Keep","Alliance"},
     [1106]={1418,"Martek the Exiled in the Badlands"},
     [1107]={1441,"Wizzle Brassbolts in the Shimmering Flats"},
     [1108]={1418,"Martek the Exiled in the Badlands"},
@@ -6498,6 +6506,8 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+        if (q.id>=96797 and q.id<=96799 or q.id==96811)
+            and safe(UnitFactionGroup,"player")~="Alliance" then coldGoal=nil end
         do
             local delivery=feralasDeliveries[q.id]
             local faction=delivery and delivery[1] or q.id==2902 and "Horde"
