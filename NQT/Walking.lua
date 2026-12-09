@@ -135,6 +135,14 @@ end
 
 -- Prefer a positively reported destination chart when native coordinates
 -- are unavailable. Keep the player-chart fallback only for an untyped pin.
+local function liveWaypointMicroParent(id)
+    local maps=C_Map
+    local current=safe(maps and maps.GetBestMapForUnit,"player")
+    -- A chart's name/type and a horizontal projection cannot determine
+    -- whether a remote micro-map is a cave. Only the active outdoor map
+    -- can provide this evidence.
+    if finite(current) and current==id then return AT.GetOutdoorMicroRouteParent(id) end
+end
 local function projectedNativeWaypoint(chart)
     local map=C_Map
     if not map or not nativePresent(rawNativeWaypoint()) or safe(IsInInstance)==true then return end
@@ -146,7 +154,8 @@ local function projectedNativeWaypoint(chart)
     local zone=info.mapType==(kinds and kinds.Zone or 3)
     local overview=chart and (info.mapType==(kinds and kinds.World or 1)
         or info.mapType==(kinds and kinds.Continent or 2))
-    if not zone and not overview then return end
+    local outdoorMicro=chart and info.mapType==(kinds and kinds.Micro or 5) and liveWaypointMicroParent(id)
+    if not zone and not overview and not outdoorMicro then return end
     local v=safe(map.GetUserWaypointPositionForMap,id)
     if not clean(v) or not v then return end
     local x,y=safe(function() return v:GetXY() end)
@@ -157,7 +166,7 @@ local function projectedNativeWaypoint(chart)
     local current,currentChart=rawNativeWaypoint()
     if current then return current end
     if chart~=currentChart or not nativePresent(current,currentChart) then return end
-    if goodPlace(p) and (x~=0 or y~=0) then return p,overview end
+    if goodPlace(p) and (x~=0 or y~=0) then return p,overview or outdoorMicro~=nil and outdoorMicro~=false end
 end
 
 -- OpenMap can draw its own manual waypoint even when Blizzard never
@@ -254,8 +263,10 @@ local function routingPin(point,source,arrival)
         if clean(v) and type(v)=="table" then return v end
     end
     local raw=info(point.map)
-    if not raw or not finite(raw.mapType) or (raw.mapType~=continent and raw.mapType~=worldOverview)
-        or type(CreateVector2D)~="function" then return point end
+    if not raw or not finite(raw.mapType) or type(CreateVector2D)~="function" then return point end
+    local micro=types and types.Micro or 5
+    local parent=not arrival and raw.mapType==micro and liveWaypointMicroParent(point.map)
+    if raw.mapType~=continent and raw.mapType~=worldOverview and not parent then return point end
     local function world(p)
         local vec=safe(CreateVector2D,p.x,p.y)
         if not clean(vec) or not vec then return end
@@ -285,6 +296,16 @@ local function routingPin(point,source,arrival)
         if not goodPlace(p) or (u==0 and v==0) then return end
         local other,X,Y=world(p)
         if other==w and (X-x)^2+(Y-y)^2<=.10^2 then return p end
+    end
+    if parent then
+        -- Route through the exact parent-zone projection, never move the
+        -- pin or clear it on arrival from this less-specific chart.
+        local id,projected=safe(maps.GetMapPosFromWorldPos,w,pos,parent)
+        if not finite(id) or id~=parent then return point end
+        local child=exactPoint(parent,projected)
+        if child and liveWaypointMicroParent(point.map)==parent
+            and safe(AT.IsBundledWaypointEndpointLayered,child)~=true then return child end
+        return point
     end
     local function chartAt(p)
         local ok,picked=pcall(maps.GetMapInfoAtPosition,p.map,p.x,p.y)
@@ -418,13 +439,13 @@ function AT.GetSelectedUserWaypoint()
     -- Do not substitute an older service or OpenMap target for a new pin.
     if present then
         if pin then return routingPin(pin,"native") end
-        local projection,overview=projectedNativeWaypoint(chart)
+        local projection,needsOutdoorResolution=projectedNativeWaypoint(chart)
         if projection then
             -- This scoped projection still belongs to the native pin.
             local pathPoint=routingPin(projection,"native")
-            -- An overview fallback is eligible only after exact native
-            -- conversion verifies the same outdoor point on a child chart.
-            if not overview or pathPoint.map~=projection.map then return pathPoint end
+            -- Overview and micro fallbacks are eligible only after exact
+            -- conversion to a usable outdoor zone at the same position.
+            if not needsOutdoorResolution or pathPoint.map~=projection.map then return pathPoint end
             return
         end
         local town=safe(AT.GetConfirmedTownServiceNativeWaypoint)
