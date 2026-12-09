@@ -1,1 +1,1 @@
-- Journey now shows the Great Bear Spirit lesson in Moonglade for both factions and keeps the Darnassus and Thunder Bluff trainer returns separate.
+- Journey now covers the Warlock Felhunter lesson and both Tome of the Cabal variants, with live quest credit and the return to Strahad Farsan in Ratchet.
