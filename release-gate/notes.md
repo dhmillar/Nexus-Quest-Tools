@@ -1,1 +1,1 @@
-- Journey shows gathering landmarks and verified live counts for five Hyjal quests: Rub Some Dirt In It, Leaves to Ligatures, Hope for Hatchlings, Ashes of the Legion Ascent, and A Bit of the Sky.
+- Journey gives directions and the correct handoffs for six Hyjal travel quests, including both legs of the Everlook mail run and the timed shipment to Kaylaena Springwhisper.

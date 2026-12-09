@@ -4,76 +4,66 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1320
-+## Version: 1.5.1321
+-## Version: 1.5.1321
++## Version: 1.5.1322
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4102,6 +4102,11 @@
+@@ -4102,6 +4102,12 @@
      [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
  }
  local exactColdGoals={
-+    [91754]="Look for Untainted Soil in the uncorrupted foothills southeast of Hyacinth.",
-+    [91755]="Collect Verdant Leaves from Tainted Shrubbery in the Hyjal foothills.",
-+    [95569]="Search abandoned nests at the base of trees north and east of Ketharas for Hyjal Owl Eggs.",
-+    [92335]="Look for Azgalor's Ashes in the middle of the ruins of Dae'gun.",
-+    [92500]="Search in or near the Wormwing harpy nests for the Jewel of the Horizon.",
-     [92014]='Collect 9 Rustleaf Fox Tails from the foxes near the boulders by Johun "Punchy" Dillas in Hyjal.',
-     [96992]="Search the burned Alliance buildings around the Cradle of Tranquility for 30 Nails and 6 Metal Brackets.",
-     [92593]="Enter the ruined Horde base at Dae'gun and scout a high vantage point, then report back to Johun.",
-@@ -4989,6 +4994,11 @@
++    [93197]="Carry Sebelia’s mail parcels down from the summit camp in Mount Hyjal to Innkeeper Vizzie in Everlook.",
++    [93269]="Take the mail from Everlook back to Innkeeper Sebelia at the summit camp on Mount Hyjal.",
++    [92009]="Carry the crate gently to Kaylaena Springwhisper in Mount Hyjal before the shipment expires. If riding, take it slowly.",
++    [96796]="Take the Spare Part to Kaylaena Springwhisper’s workshop in the northern hills of lower Hyjal.",
++    [92171]="Go to the Shrine of Aviana on Mount Hyjal and ask Skylord Omnuron for help.",
++    [91952]="Leave Felwood and find the hermit Ketharas on Mount Hyjal to investigate the source of the corruption.",
+     [91754]="Look for Untainted Soil in the uncorrupted foothills southeast of Hyacinth.",
+     [91755]="Collect Verdant Leaves from Tainted Shrubbery in the Hyjal foothills.",
+     [95569]="Search abandoned nests at the base of trees north and east of Ketharas for Hyjal Owl Eggs.",
+@@ -4994,6 +5000,12 @@
  
  -- Authored native recipient labels only; these cannot create Map or Track targets.
  local exactColdHandoffs={
-+    [91754]={2482,"Hyacinth in Mount Hyjal"},
-+    [91755]={2482,"Hyacinth in Mount Hyjal"},
-+    [95569]={2482,"Ketharas in Mount Hyjal"},
-+    [92335]={2482,"Ketharas in Mount Hyjal"},
-+    [92500]={2482,"Ketharas in Mount Hyjal"},
-     [92014]={2482,'Johun "Punchy" Dillas in Hyjal',"Alliance"},
-     [96992]={2482,'Johun "Punchy" Dillas in Hyjal',"Alliance"},
-     [92593]={2482,'Johun "Punchy" Dillas in Hyjal',"Alliance"},
-@@ -5888,6 +5898,14 @@
-     if state=="done" then return "Stay with Kerlonian on the road south and use the Horn of Awakening if he falls asleep." end
- end
- 
-+do
-+local hyjalGather={
-+    [91754]={"Look for Untainted Soil in the uncorrupted foothills southeast of Hyacinth", "Untainted Soil", 247889, 463376, 6},
-+    [91755]={"Collect Verdant Leaves from Tainted Shrubbery in the Hyjal foothills", "Verdant Leaf", 247892, 463378, 12},
-+    [95569]={"Search abandoned nests at the base of trees north and east of Ketharas for Hyjal Owl Eggs", "Hyjal Owl Egg", 269920, 470950, 12},
-+    [92335]={"Look for Azgalor's Ashes in the middle of the ruins of Dae'gun", "Azgalor's Ashes", 253239, 472547, 1},
-+    [92500]={"Search in or near the Wormwing harpy nests for the Jewel of the Horizon", "Jewel of the Horizon", 272974, 472539, 1},
-+}
- function AT.GetLevelGuideActionText(q)
-     if type(q)~="table" or not positive(q.id) then return end
-     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
-@@ -5973,6 +5991,18 @@
++    [93197]={1452,"Innkeeper Vizzie in Everlook"},
++    [93269]={2482,"Sebelia in Mount Hyjal"},
++    [92009]={2482,"Kaylaena Springwhisper in Mount Hyjal"},
++    [96796]={2482,"Kaylaena Springwhisper in Mount Hyjal"},
++    [92171]={2482,"Skylord Omnuron in Mount Hyjal"},
++    [91952]={2482,"Ketharas in Mount Hyjal"},
+     [91754]={2482,"Hyacinth in Mount Hyjal"},
+     [91755]={2482,"Hyacinth in Mount Hyjal"},
+     [95569]={2482,"Ketharas in Mount Hyjal"},
+@@ -5991,6 +6003,29 @@
              return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
          end
          local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        do
-+            local guide=hyjalGather[q.id]
-+            if guide and type(list)=="table" and #list==1 then
-+                local locale=safe(GetLocale)
-+                local a,b=field(list[1],"objectiveID"),field(list[1],"objectiveId")
-+                local count=field(list[1],"numFulfilled")
-+                if (locale=="enUS" or locale=="enGB") and (a==nil or a==guide[4]) and (b==nil or b==guide[4])
-+                    and number(count) and count>=0 and verifiedMixedItem(list,guide[3],guide[5],guide[2])=="pending" then
-+                    return ("%s: %d/%d."):format(guide[1],count,guide[5])
++        if q.id==92009 and type(list)=="table" and #list==2 then
++            -- The shipment, its timed arrival, and the NPC turn-in are not
++            -- interchangeable. Don't override unreadable or conflicting rows.
++            local locale=safe(GetLocale)
++            if locale=="enUS" or locale=="enGB" then
++                local crate,arrival
++                for _,o in ipairs(list) do
++                    local id,alias=field(o,"objectiveID"),field(o,"objectiveId")
++                    local label=field(o,"text")
++                    local kind=field(o,"type")
++                    if (id==nil or id==464541) and (alias==nil or alias==464541)
++                        and verifiedMixedItem({o},250725,1,"Crate of Parts and Baubles")=="done" then
++                        crate=true
++                    elseif (kind=="event" or kind=="areatrigger" or kind=="areaTriggerEnter")
++                        and (id==nil or id==463923) and (alias==nil or alias==463923)
++                        and (id==463923 or alias==463923 or label=="Shipment delivered to Mount Hyjal before it expires")
++                        and field(o,"finished")==false then
++                        arrival=true
++                    end
 +                end
++                if crate and arrival then return exactColdGoals[q.id] end
 +            end
 +        end
-         if (q.id==92014 or q.id==96992) and type(list)=="table" and safe(UnitFactionGroup,"player")=="Alliance" then
-             local locale=safe(GetLocale)
-             if locale=="enUS" or locale=="enGB" then
-@@ -6399,6 +6429,7 @@
-     end
-     if not q.confirmed then return "Recorded lead: confirm availability in game." end
- end
-+end
- 
- -- Filters are a view, not a new quest selection. Keep only the explicit
- -- area/quest pair, and retire it if fresh gameplay evidence invalidates it.
+         do
+             local guide=hyjalGather[q.id]
+             if guide and type(list)=="table" and #list==1 then
