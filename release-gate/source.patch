@@ -4,8 +4,8 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1322
-+## Version: 1.5.1323
+-## Version: 1.5.1323
++## Version: 1.5.1324
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
@@ -15,75 +15,53 @@
      [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
  }
  local exactColdGoals={
-+    [96959]="Light the south and southeast bonfires in Dae'gun, then report back to Yashiro.",
-+    [96983]="Fight alongside Yashiro through the ruins of Dae'gun.",
-+    [97009]="Collect 12 Felhound Spikes from Defiling Hounds in Dae'gun.",
-+    [95793]="Defeat 12 Felguard Sentinels in the ruins of Dae'gun, east of Witherbeard.",
-     [93197]="Carry Sebelia’s mail parcels down from the summit camp in Mount Hyjal to Innkeeper Vizzie in Everlook.",
-     [93269]="Take the mail from Everlook back to Innkeeper Sebelia at the summit camp on Mount Hyjal.",
-     [92009]="Carry the crate gently to Kaylaena Springwhisper in Mount Hyjal before the shipment expires. If riding, take it slowly.",
-@@ -5000,6 +5004,10 @@
++    [93407]="Gather 18 thorn seeds from thorn bushes in the forests at the summit of Mount Hyjal.",
++    [93759]="Gather 2 Hyjal Venison Cuts from untainted Hyjal Stags and 6 Scarlet Dart Tubers from the nearby green areas.",
++    [96321]="Bring the Faintly Glowing Staff to the Curious Crow in Mount Hyjal.",
++    [99670]="Return to Jereman at the Cradle of Tranquility in Mount Hyjal.",
+     [96959]="Light the south and southeast bonfires in Dae'gun, then report back to Yashiro.",
+     [96983]="Fight alongside Yashiro through the ruins of Dae'gun.",
+     [97009]="Collect 12 Felhound Spikes from Defiling Hounds in Dae'gun.",
+@@ -5004,6 +5008,10 @@
  
  -- Authored native recipient labels only; these cannot create Map or Track targets.
  local exactColdHandoffs={
-+    [96959]={2482,"Yashiro in Mount Hyjal"},
-+    [96983]={2482,"Yashiro in Mount Hyjal"},
-+    [97009]={2482,"Maerion Thaelemaches in Mount Hyjal"},
-+    [95793]={2482,"Witherbeard in Mount Hyjal"},
-     [93197]={1452,"Innkeeper Vizzie in Everlook"},
-     [93269]={2482,"Sebelia in Mount Hyjal"},
-     [92009]={2482,"Kaylaena Springwhisper in Mount Hyjal"},
-@@ -5912,6 +5920,7 @@
- 
- do
- local hyjalGather={
-+    [97009]={"Collect Felhound Spikes from Defiling Hounds in Dae'gun", "Felhound Spike", 276100, 474726, 12},
-     [91754]={"Look for Untainted Soil in the uncorrupted foothills southeast of Hyacinth", "Untainted Soil", 247889, 463376, 6},
-     [91755]={"Collect Verdant Leaves from Tainted Shrubbery in the Hyjal foothills", "Verdant Leaf", 247892, 463378, 12},
-     [95569]={"Search abandoned nests at the base of trees north and east of Ketharas for Hyjal Owl Eggs", "Hyjal Owl Egg", 269920, 470950, 12},
-@@ -6003,6 +6012,45 @@
++    [93407]={2482,"Tiala Whitemane in Mount Hyjal"},
++    [93759]={2482,"Ketharas in Mount Hyjal"},
++    [96321]={2482,"Curious Crow in Mount Hyjal"},
++    [99670]={2482,"Jereman in Mount Hyjal"},
+     [96959]={2482,"Yashiro in Mount Hyjal"},
+     [96983]={2482,"Yashiro in Mount Hyjal"},
+     [97009]={2482,"Maerion Thaelemaches in Mount Hyjal"},
+@@ -6012,6 +6020,31 @@
              return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
          end
          local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        if q.id==96959 and type(list)=="table" and #list==2 then
++        if q.id==93759 and type(list)=="table" and #list==2 then
 +            local locale=safe(GetLocale)
 +            if locale=="enUS" or locale=="enGB" then
-+                -- These are object interactions, not creature targets. Use
-+                -- both exact rows before suppressing a finished bonfire.
-+                local south,southeast
-+                local function matchBonfire(o,objective,object,caption)
-+                    if not plain(o) or type(o)~="table" then return end
-+                    local kind=field(o,"type")
-+                    if kind~="object" and kind~="gameObject" then return end
-+                    local found,hasID=false,false
-+                    for _,key in ipairs({"objectiveID","objectiveId","objectID","objectId"}) do
-+                        local v=o[key]
-+                        if not plain(v) then return end
-+                        if v~=nil then
-+                            local want=(key=="objectiveID" or key=="objectiveId") and objective or object
-+                            if v~=want then return end
-+                            hasID=true
++                local venison,tubers
++                for _,o in ipairs(list) do
++                    if plain(o) and type(o)=="table" and plain(o.objectiveID) and plain(o.objectiveId) then
++                        local a,b=o.objectiveID,o.objectiveId
++                        local n=field(o,"numFulfilled")
++                        if number(n) then
++                            if (a==nil or a==467337) and (b==nil or b==467337)
++                                and verifiedMixedItem({o},251641,2,"Hyjal Venison Cut") then venison=n
++                            elseif (a==nil or a==467338) and (b==nil or b==467338)
++                                and verifiedMixedItem({o},267289,6,"Scarlet Dart Tuber") then tubers=n end
 +                        end
 +                    end
-+                    local raw=field(o,"text")
-+                    if validName(raw) and raw:find("%S") then
-+                        if raw:gsub(":%s*%d+%s*/%s*%d+%s*$","")~=caption then return end
-+                        found=true
-+                    end
-+                    local done=field(o,"finished")
-+                    if (hasID or found) and type(done)=="boolean" then return done end
 +                end
-+                for _,o in ipairs(list) do
-+                    local a=matchBonfire(o,474601,656668,"South Bonfire lit")
-+                    local b=matchBonfire(o,474648,656669,"Southeast Bonfire lit")
-+                    if a~=nil and south==nil then south=a
-+                    elseif b~=nil and southeast==nil then southeast=b end
++                if venison==2 and tubers and tubers<6 then
++                    return ("Venison collected. Gather Scarlet Dart Tubers in the green areas near Ketharas: %d/6."):format(tubers)
++                elseif tubers==6 and venison and venison<2 then
++                    return ("Tubers collected. Gather Hyjal Venison Cuts from untainted Hyjal Stags: %d/2."):format(venison)
++                elseif venison and venison<2 and tubers and tubers<6 then
++                    return ("Gather Hyjal Venison Cuts from untainted Hyjal Stags (%d/2) and Scarlet Dart Tubers from the nearby green areas (%d/6)."):format(venison,tubers)
 +                end
-+                if south==false and southeast==true then return "Light the south bonfire in Dae'gun." end
-+                if south==true and southeast==false then return "Light the southeast bonfire in Dae'gun." end
-+                if south==false and southeast==false then return exactColdGoals[q.id] end
 +            end
 +        end
-         if q.id==92009 and type(list)=="table" and #list==2 then
-             -- The shipment, its timed arrival, and the NPC turn-in are not
-             -- interchangeable. Don't override unreadable or conflicting rows.
+         if q.id==96959 and type(list)=="table" and #list==2 then
+             local locale=safe(GetLocale)
+             if locale=="enUS" or locale=="enGB" then

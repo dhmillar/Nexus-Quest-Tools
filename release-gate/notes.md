@@ -1,1 +1,1 @@
-- Journey now tells you which Dae’gun bonfire still needs lighting, shows your Defiling Hound spike count, and gives clear steps for Yashiro’s Windwalk and Stemming the Demon Tide.
+- Journey separates the remaining venison and tuber objectives for Ketharas and gives exact directions for A Thorn in the Paw, The Dying God, and Return to Jereman.
