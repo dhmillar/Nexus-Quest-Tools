@@ -850,6 +850,14 @@ local function request(job, method, target, callback, refused)
     end
 end
 
+-- Preserve completed work during a bounded native read failure. This is
+-- still not proof of coordinates: neither renderer receives that path now.
+local function nativeWaypointReadGap(job)
+    if not job or job.quest~=WAYPOINT_ID or not job.nativeOwner then return false end
+    local _,_,_,held=nativeForRouting()
+    return held==true and rawequal(job.nativeOwner,nativeRoutingOwner)
+end
+
 local function acceptPath(job,path,why)
         if not why and type(path)=="table" and pinChangedFloor(job) then
             clear()
@@ -857,7 +865,12 @@ local function acceptPath(job,path,why)
         end
         -- Quest progress can replace objective POIs without changing the quest ID.
         local latest = currentTargets(job.quest, job.from.map, true)
-        if latest.key ~= job.key then clear(); return end
+        local loadingPin=not why and type(path)=="table" and latest.key=="W:" and nativeWaypointReadGap(job)
+        if latest.key ~= job.key and not loadingPin then clear(); return end
+        if job.quest==WAYPOINT_ID and not loadingPin and not rawequal(job.nativeOwner,latest.nativeOwner) then
+            clear()
+            return
+        end
         if why or type(path) ~= "table" or type(path.waypoints) ~= "table"
             or #path.waypoints < 1 or not finite(path.yards) or path.yards < 0
             or path.navVersion ~= job.nav then fail(job, why); return end
@@ -896,7 +909,7 @@ local function acceptPath(job,path,why)
         if job.usingBackup then
             if job.turnIn then path.verifiedTurnInApproach=true else path.observedApproach=true end
         end
-        if latest.stale then job.waitingPath = path else job.path = path end
+        if latest.stale or loadingPin then job.waitingPath = path else job.path = path end
 end
 local chooseWalkingPath
 local function tryNearbyApproach(job,why)
@@ -1054,7 +1067,8 @@ currentTargets = function(quest, map, force)
                 or kind==(types and types.Micro or 5) or kind==(types and types.Orphan or 6) then p=nil end
         end
         local key=p and ("W:"..p.map..":"..p.x..":"..p.y) or "W:"
-        return {quest=quest,map=map,turnIn=false,points=p and {p} or {},backups={},key=key}
+        return {quest=quest,map=map,turnIn=false,points=p and {p} or {},backups={},key=key,
+            nativeOwner=p and nativeRoutingOwner or nil}
     end
     local staging=AT.GetScrimshankStagingTarget and AT.GetScrimshankStagingTarget(quest,map)
     if staging then
@@ -1208,6 +1222,11 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         saved=nil
     end
     local cache = currentTargets(quest, from.map)
+    if quest==WAYPOINT_ID and cache.key=="W:" and state and state.from.map==from.map
+        and nativeWaypointReadGap(state) then
+        if pinChangedFloor(state) then AT.CancelQuestWalking() end
+        return nil,nil,"loading"
+    end
     -- Native objective credit can land inside the sampling interval even
     -- with a healthy player position. Drop only a proven completed target,
     -- and never reuse it while the fresh remaining-objective query runs.
@@ -1334,6 +1353,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         end
         if state.quest ~= quest or old.map ~= from.map or state.api ~= api or state.nav ~= nav
             or state.key ~= cache.key or moved
+            or (quest==WAYPOINT_ID and not rawequal(state.nativeOwner,cache.nativeOwner))
             -- Stop a silent job, not a long search still consuming bounded frames.
             or (state.cancel and now - (state.lastWork or state.started) > 35)
             or (state.retry and (now >= state.retry or not sameRetryFaction(state.backoff,state.api) or not sameFailedStart(state.backoff,from,cache.key))) then clear() end
@@ -1343,7 +1363,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         local originZ,originWorld,originWorldX,originWorldY=currentFloorSample()
         state = {quest=quest, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
             started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
-            originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY}
+            originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY,
+            nativeOwner=cache.nativeOwner}
         if #cache.points==1 and (turnIn or quest==WAYPOINT_ID) and (#cache.backups==0 or type(api.WalkBestPath)~="function") then
             state.best=cache.points[1]
             requestPath(state)
