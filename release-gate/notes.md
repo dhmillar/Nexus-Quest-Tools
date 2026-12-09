@@ -1,1 +1,1 @@
-- Held Craftsman’s Writs now show their live delivery area in Journey before you collect the requested goods. Native counts and readiness remain authoritative.
+- An OpenMap pin route that finishes during a brief read interruption can resume without solving again. The route remains hidden until the exact pin is readable again.
