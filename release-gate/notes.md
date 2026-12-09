@@ -1,1 +1,1 @@
-- Ferry and zeppelin suggestions on map pins now refresh when the player’s faction, race or client build changes. They clear when swimming or flying starts instead of lingering from the previous reading.
+- Journey shows which of the four Bandarion Keep residents you still need to speak with for Touring the Grounds, even if the client leaves the objective captions blank. Each conversation keeps separate progress.
