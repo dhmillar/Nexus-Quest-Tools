@@ -1,1 +1,1 @@
-- Shows the exact remaining dungeon item and count for verified split-dungeon objectives when WoW omits their display text. Does not change XP, pins, or which dungeon is next.
+- Prevents native pins placed from zoomed-out maps from clearing themselves before WoW verifies the underlying zone and floor. Keeps drawing through brief supported map-data gaps and still clears after two verified arrival samples.
