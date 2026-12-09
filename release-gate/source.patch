@@ -4,19 +4,72 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1282
-+## Version: 1.5.1283
+-## Version: 1.5.1283
++## Version: 1.5.1284
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -5099,7 +5099,7 @@
- local captureQuestTools={
-     [97176]={18752,"Exorcism Censer","the ","Make sure you have the Exorcism Censer before continuing.",475290},
-     [97663]={278515,"Mus'hale's Stolen Supplies",nil,"Recover Mus'hale's Stolen Supplies from the Dustbowl ogres first.",476287},
--    [95140]={268484,"Moonsilver Blade","the ","Make sure you have the Moonsilver Blade before continuing.",470085},
-+    [95140]={268484,"Moonsilver Blade","the ","If you lost the Moonsilver Blade, buy a replacement from Ott in Tarren Mill before facing Old Fire-Eye.",470085},
-     [96303]={273857,"Enchanted Branch","the "},
-     [94907]={268646,"Amberhall's Soulstone"},
-     [95163]={268521,"Swineherd's Staff"},
+@@ -1005,6 +1005,7 @@
+ -- The client leaves these six class quest area fields unset. Restrict the
+ -- walkthrough placement to a verified held quest and the right class/faction.
+ local heldTrainingZones={
++    [94436]={1420,2,2,5}, [94438]={1420,2,2,5}, [94440]={1420,2,2,5},
+     [6121]={1450,1,11},
+     [6126]={1450,2,11},
+     [6127]={1413,2,11},
+@@ -4022,6 +4023,9 @@
+     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
+ }
+ local exactColdGoals={
++    [94436]="Speak with Deathguard Billmuth at Bandarion Keep.",
++    [94438]="Use the Symbol of Life to resurrect Deathguard Falgan in Venomweb Vale.",
++    [94440]="Recover the Scarlet Crusade Attack Plans from Scarlet Crusaders in Venomweb Vale, then return to Deathguard Billmuth at Bandarion Keep.",
+     [6121]="Travel to Nighthaven in Moonglade and speak with Dendrite Starblaze.",
+     [6126]="Travel to Nighthaven in Moonglade and speak with Dendrite Starblaze.",
+     [6127]="Use the Empty Dreadmist Peak Sampler at a pool on the summit. Bring the filled sampler to Tonga Runetotem at the Crossroads.",
+@@ -4806,6 +4810,8 @@
+ 
+ -- Authored native recipient labels only; these cannot create Map or Track targets.
+ local exactColdHandoffs={
++    [94436]={1420,"Deathguard Billmuth at Bandarion Keep","Horde",2},
++    [94440]={1420,"Deathguard Billmuth at Bandarion Keep","Horde",2},
+     [6121]={1450,"Dendrite Starblaze in Nighthaven","Alliance",11},
+     [6126]={1450,"Dendrite Starblaze in Nighthaven","Horde",11},
+     [6127]={1413,"Tonga Runetotem at the Crossroads","Horde",11},
+@@ -5644,6 +5650,25 @@
+             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
+         end
+         local list=safe(Q and Q.GetQuestObjectives,q.id)
++        -- Forever 71139 objectives and Blizzard's Dec 8 hotfix name
++        -- Danitha for the replacement Symbol; only a readable empty bag
++        -- and the exact Forsaken Paladin lesson warrant the detour.
++        if q.id==94436 or q.id==94438 then
++            local _,_,class=safe(UnitClass,"player")
++            local _,_,race=safe(UnitRace,"player")
++            local locale=safe(GetLocale)
++            local complete=type(list)=="table" and #list>0
++            if complete then
++                for _,objective in ipairs(list) do
++                    if field(objective,"finished")~=true then complete=false;break end
++                end
++            end
++            if not complete and class==2 and race==5 and safe(UnitFactionGroup,"player")=="Horde"
++                and (locale=="enUS" or locale=="enGB")
++                and safe((C_Item and C_Item.GetItemCount) or GetItemCount,6866,false,false)==0 then
++                return "Ask Danitha Morr at Bandarion Keep to replace your missing Symbol of Life."
++            end
++        end
+         if q.id==91548 or q.id==95805 then
+             local locale=safe(GetLocale)
+             if (locale=="enUS" or locale=="enGB") and safe(UnitFactionGroup,"player")=="Horde" then
+@@ -7667,6 +7692,8 @@
+                     or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh()
+                 elseif w.batchView and w.batchView:IsShown()
+                     and (safe(Q and Q.IsOnQuest,97485)==true
++                        or safe(Q and Q.IsOnQuest,94436)==true
++                        or safe(Q and Q.IsOnQuest,94438)==true
+                         or (w.batchView.nextQuest==98216 or w.batchView.nextQuest==98310
+                             or w.selectedQuest==98216 or w.selectedQuest==98310)
+                             and safe(Q and Q.IsOnQuest,(w.selectedQuest==98216 or w.selectedQuest==98310)

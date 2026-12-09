@@ -1,1 +1,1 @@
-- The Old Fire-Eye Journey step now names Ott in Tarren Mill when the Moonsilver Blade is missing, following Blizzard's December 8 hotfix. Existing pin and ready turn-in behavior are unchanged.
+- Journey guides three Forsaken Paladin Divinity stages and names Danitha Morr when a required Symbol of Life is missing. Bag changes refresh the visible step without moving pins.
