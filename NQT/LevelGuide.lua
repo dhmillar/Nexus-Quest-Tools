@@ -1005,6 +1005,10 @@ local heldCrossChart={
 -- The client leaves these six class quest area fields unset. Restrict the
 -- walkthrough placement to a verified held quest and the right class/faction.
 local heldTrainingZones={
+    -- Menara's chain has a distinct outdoor cleansing in Dustwallow;
+    -- the four class mount lessons share Ratchet but not eligibility.
+    [4961]={1445,0,9},
+    [4487]={1413,1,9}, [4488]={1413,1,9}, [4489]={1413,2,9}, [4490]={1413,0,9},
     -- The Warlock Orb branches have no native catalog area. Keep the
     -- held objective and confirmed ready hand-in on their own charts.
     [1799]={1413,0,9,nil,1445}, [4962]={1443,0,9,nil,1413}, [4963]={1443,0,9,nil,1413},
@@ -4007,6 +4011,11 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [4961]="Defeat the Demon of the Orb, then speak with Tabetha in Dustwallow Marsh.",
+    [4487]="Speak with Strahad Farsan in Ratchet.",
+    [4488]="Speak with Strahad Farsan in Ratchet.",
+    [4489]="Speak with Strahad Farsan in Ratchet.",
+    [4490]="Speak with Strahad Farsan in Ratchet to learn Summon Felsteed.",
     [1799]="Speak to Menara's acolytes in the tower above Ratchet and choose one path. Then bring an Infernal Orb to Tabetha in Dustwallow Marsh.",
     [4962]="Use the Felhas Ruby on a Felhound in Desolace. Bring the ruby and its Imprisoned Felhound Spirit back to Menara Voidrender in the Barrens.",
     [4963]="Use the Infus Emerald on an Infernal in Desolace. Bring the emerald and its Imprisoned Infernal Spirit back to Menara Voidrender in the Barrens.",
@@ -4776,6 +4785,11 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [4961]={1445,"Tabetha in Dustwallow Marsh",nil,9}, -- native #6546
+    [4487]={1413,"Strahad Farsan in Ratchet","Alliance",9}, -- native #6251
+    [4488]={1413,"Strahad Farsan in Ratchet","Alliance",9},
+    [4489]={1413,"Strahad Farsan in Ratchet","Horde",9},
+    [4490]={1413,"Strahad Farsan in Ratchet",nil,9},
     [1799]={1445,"Tabetha in Dustwallow Marsh",nil,9}, -- native #6546
     [4962]={1413,"Menara Voidrender in the Barrens",nil,9}, -- native #6266
     [4963]={1413,"Menara Voidrender in the Barrens",nil,9},
