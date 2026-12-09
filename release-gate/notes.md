@@ -1,1 +1,1 @@
-- Journey explains where to escort Kinelory, Gilthares Firebough, Arei, Lakota Windsong, and Melizza Brimbuzzle, and who to report to after each rescue.
+- Journey explains Ranshalla's altar defense, Arko'narin's equipment recovery, Kaya's escort, and Muglash's brazier defense; each includes the verified place to report afterward.
