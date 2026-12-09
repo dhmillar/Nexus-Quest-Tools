@@ -4041,6 +4041,10 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [4901]="Defend Ranshalla while she reactivates the Altar of Elune in Winterspring. Then report to Erelas Ambersky in Rut'theran Village.",
+    [5203]="Recover Lightforge and Arko'narin's equipment with her, then keep her safe as she escapes Shadow Hold. Report to Jessir Moonbow near the Ashenvale border in Felwood.",
+    [6523]="Escort Kaya Flathoof to Camp Aparaje, then return to Makaba Flathoof near the southeastern edge of Stonetalon Mountains.",
+    [6641]="Keep Muglash safe on the way to the brazier. Put out the brazier, then defend him against the naga and defeat Vorsha. Report to the Warsong Runner at Zoram'gar Outpost.",
     [660]="Protect Kinelory until she returns to Quae in Hillsbrad Foothills.",
     [898]="Escort Gilthares Firebough to safety, then report to Captain Brightsun in Ratchet.",
     [4261]="Escort Arei to safety out of Felwood, then speak with Kayneth Stillwind in Forest Song, in eastern Ashenvale.",
@@ -4862,6 +4866,10 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [4901]={1438,"Erelas Ambersky in Rut'theran Village"},
+    [5203]={1448,"Jessir Moonbow near the Ashenvale border in Felwood"},
+    [6523]={1442,"Makaba Flathoof in southeastern Stonetalon Mountains","Horde"},
+    [6641]={1440,"the Warsong Runner at Zoram'gar Outpost","Horde"},
     [660]={1424,"Quae in Hillsbrad Foothills"},
     [898]={1413,"Captain Brightsun in Ratchet","Horde"},
     [4261]={1440,"Kayneth Stillwind in Forest Song"},
@@ -5908,7 +5916,7 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
-        if (q.id==4770 or q.id==898) and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
+        if (q.id==4770 or q.id==898 or q.id==6523 or q.id==6641) and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==155 or q.id==219 or q.id==938) and safe(UnitFactionGroup,"player")~="Alliance"
             or q.id==435 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==994 or q.id==995 or q.id==5713)
