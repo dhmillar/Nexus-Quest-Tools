@@ -4102,6 +4102,10 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [93407]="Gather 18 thorn seeds from thorn bushes in the forests at the summit of Mount Hyjal.",
+    [93759]="Gather 2 Hyjal Venison Cuts from untainted Hyjal Stags and 6 Scarlet Dart Tubers from the nearby green areas.",
+    [96321]="Bring the Faintly Glowing Staff to the Curious Crow in Mount Hyjal.",
+    [99670]="Return to Jereman at the Cradle of Tranquility in Mount Hyjal.",
     [96959]="Light the south and southeast bonfires in Dae'gun, then report back to Yashiro.",
     [96983]="Fight alongside Yashiro through the ruins of Dae'gun.",
     [97009]="Collect 12 Felhound Spikes from Defiling Hounds in Dae'gun.",
@@ -5004,6 +5008,10 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [93407]={2482,"Tiala Whitemane in Mount Hyjal"},
+    [93759]={2482,"Ketharas in Mount Hyjal"},
+    [96321]={2482,"Curious Crow in Mount Hyjal"},
+    [99670]={2482,"Jereman in Mount Hyjal"},
     [96959]={2482,"Yashiro in Mount Hyjal"},
     [96983]={2482,"Yashiro in Mount Hyjal"},
     [97009]={2482,"Maerion Thaelemaches in Mount Hyjal"},
@@ -6012,6 +6020,31 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==93759 and type(list)=="table" and #list==2 then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local venison,tubers
+                for _,o in ipairs(list) do
+                    if plain(o) and type(o)=="table" and plain(o.objectiveID) and plain(o.objectiveId) then
+                        local a,b=o.objectiveID,o.objectiveId
+                        local n=field(o,"numFulfilled")
+                        if number(n) then
+                            if (a==nil or a==467337) and (b==nil or b==467337)
+                                and verifiedMixedItem({o},251641,2,"Hyjal Venison Cut") then venison=n
+                            elseif (a==nil or a==467338) and (b==nil or b==467338)
+                                and verifiedMixedItem({o},267289,6,"Scarlet Dart Tuber") then tubers=n end
+                        end
+                    end
+                end
+                if venison==2 and tubers and tubers<6 then
+                    return ("Venison collected. Gather Scarlet Dart Tubers in the green areas near Ketharas: %d/6."):format(tubers)
+                elseif tubers==6 and venison and venison<2 then
+                    return ("Tubers collected. Gather Hyjal Venison Cuts from untainted Hyjal Stags: %d/2."):format(venison)
+                elseif venison and venison<2 and tubers and tubers<6 then
+                    return ("Gather Hyjal Venison Cuts from untainted Hyjal Stags (%d/2) and Scarlet Dart Tubers from the nearby green areas (%d/6)."):format(venison,tubers)
+                end
+            end
+        end
         if q.id==96959 and type(list)=="table" and #list==2 then
             local locale=safe(GetLocale)
             if locale=="enUS" or locale=="enGB" then
