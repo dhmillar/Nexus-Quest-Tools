@@ -3747,6 +3747,12 @@ local nativeDiscoverySteps={
         "Find Ardin Grassman in the Excavation Site in the Wetlands and learn what happened to him.","Alliance"},
 }
 local nativeDiscoveryGroups={
+    [91294]={1420,"Horde","Bandarion Keep",{
+        {462436,"Speak with Hilda the Breaker","Hilda the Breaker"},
+        {462437,"Speak with Jorin Croge","Jorin Croge"},
+        {462438,"Speak with Ander Solliden","Ander Solliden"},
+        {462439,"Speak with Danitha Morr","Danitha Morr"},
+    },5},
     [91697]={2482,nil,"Barkskin Burrow",{
         {470295,"Elder Mistpaw met","Elder Mistpaw"},
         {463240,"Elder Pinespeaker met","Elder Pinespeaker"},
@@ -3759,6 +3765,7 @@ local nativeDiscoveryGroups={
 function AT.GetNativeDiscoveryGroup(qid)
     local group=nativeDiscoveryGroups[qid]
     if group and (not group[2] or safe(UnitFactionGroup,"player")==group[2])
+        and (not group[5] or select(3,safe(UnitRace,"player"))==group[5])
         and safe(Q and Q.GetQuestUiMapID,qid,false)==group[1]
         and outdoor(group[1])==group[1] then return group end
 end
