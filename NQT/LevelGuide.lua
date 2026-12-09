@@ -1790,6 +1790,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         local p,tag
         if d then tag=d[4] end
         local outdoors=safe(AT.IsForeverOutdoorQuest,q)==true
+        if h and AT.GetLevelGuideWritHotfixContext then
+            local map=AT.GetLevelGuideWritHotfixContext(q,field(h,"title"))
+            if positive(map) then p,outdoors=zones[map],true end
+        end
         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
         local courier=outdoorCourierHandIns[q]
@@ -6050,6 +6054,22 @@ local hyjalGather={
     [92335]={"Look for Azgalor's Ashes in the middle of the ruins of Dae'gun", "Azgalor's Ashes", 253239, 472547, 1},
     [92500]={"Search in or near the Wormwing harpy nests for the Jewel of the Horizon", "Jewel of the Horizon", 272974, 472539, 1},
 }
+-- December 8 hotfix: apply the new trades chain only to a live, matching
+-- quest. The older packaged catalog has none of these four entries.
+function AT.GetLevelGuideWritHotfixContext(id,title)
+    local hired=id==100360 or id==100361
+    if not hired and id~=100362 and id~=100363 then return end
+    local locale=safe(GetLocale)
+    if (locale~="enUS" and locale~="enGB") or not validName(title)
+        or key(title)~=(hired and "you're hired!" or "special deliveries") then return end
+    local alliance=id==100360 or id==100362
+    if safe(UnitFactionGroup,"player")~=(alliance and "Alliance" or "Horde") then return end
+    local expected=alliance and 1433 or 1413
+    local actual=safe(Q and Q.GetQuestUiMapID,id,false)
+    if not positive(actual) or actual~=expected then return end
+    return expected,hired
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -6135,6 +6155,32 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        -- Official Dec 8 hotfix: only post-change fulfilled writs carry
+        -- into Special Deliveries. Never reconstruct that tally from items.
+        do
+            local area,hired=AT.GetLevelGuideWritHotfixContext(q.id,q.name)
+            if area then
+                local noun=hired and "stocked Waylaid Crates" or "Craftsman's Writs"
+                local reminder=hired and "Deliver three more stocked Waylaid Crates."
+                    or "Fulfill three Craftsman's Writs. Writs fulfilled since the hotfix can already count."
+                if list==nil or type(list)=="table" and next(list)==nil then return reminder end
+                if type(list)=="table" and #list==1 then
+                    local row=list[1]
+                    local n,total,done=field(row,"numFulfilled"),field(row,"numRequired"),field(row,"finished")
+                    local label,kind=field(row,"text"),field(row,"type")
+                    if number(n) and n>=0 and n<=3 and n==floor(n) and total==3
+                        and type(done)=="boolean" and done==(n==3)
+                        and (kind=="event" or kind=="object" or kind=="gameObject") and validName(label) then
+                        local l=key(label)
+                        local need=hired and l:find("crate",1,true) or not hired and l:find("writ",1,true)
+                        local count,max=label:match(":%s*(%d+)%s*/%s*(%d+)%s*$")
+                        if need and (not count or tonumber(count)==n and tonumber(max)==3) then
+                            return ("%d/3 %s. "):format(n,noun)..(done and "Turn in when the quest is ready." or reminder)
+                        end
+                    end
+                end
+            end
+        end
         -- Three exact Dalaran combat quests. Power Overwhelming's
         -- generic “Mana Elemental” description means Arcanic Enigma,
         -- not Mana Echoes or any other mana enemy.
