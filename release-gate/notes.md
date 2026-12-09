@@ -1,1 +1,1 @@
-- Best Areas now names the verified recipient for outdoor quest turn-ins, including rewards in a different zone from the objectives. Unverified recipients remain generic and map previews do not change tracking.
+- Journey adds five native rescue and defense steps in Arathi Highlands, Desolace and Ashenvale, with the verified recipient after each objective.
