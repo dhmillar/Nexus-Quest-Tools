@@ -1,1 +1,1 @@
-- The dungeon guide explains Willix's escort out of Razorfen Kraul and Kernobee's escape to the Clockwerk Run exit. It keeps the Gnomeregan escort separate from Scooty's hand-in in Booty Bay.
+- If the native map pin is briefly unreadable while a route finishes calculating, NQT keeps the finished work and shows it when the same pin comes back. A moved or cleared pin never draws the old route.
