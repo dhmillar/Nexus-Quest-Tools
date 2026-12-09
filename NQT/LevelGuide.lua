@@ -4102,6 +4102,10 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [96959]="Light the south and southeast bonfires in Dae'gun, then report back to Yashiro.",
+    [96983]="Fight alongside Yashiro through the ruins of Dae'gun.",
+    [97009]="Collect 12 Felhound Spikes from Defiling Hounds in Dae'gun.",
+    [95793]="Defeat 12 Felguard Sentinels in the ruins of Dae'gun, east of Witherbeard.",
     [93197]="Carry Sebelia’s mail parcels down from the summit camp in Mount Hyjal to Innkeeper Vizzie in Everlook.",
     [93269]="Take the mail from Everlook back to Innkeeper Sebelia at the summit camp on Mount Hyjal.",
     [92009]="Carry the crate gently to Kaylaena Springwhisper in Mount Hyjal before the shipment expires. If riding, take it slowly.",
@@ -5000,6 +5004,10 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [96959]={2482,"Yashiro in Mount Hyjal"},
+    [96983]={2482,"Yashiro in Mount Hyjal"},
+    [97009]={2482,"Maerion Thaelemaches in Mount Hyjal"},
+    [95793]={2482,"Witherbeard in Mount Hyjal"},
     [93197]={1452,"Innkeeper Vizzie in Everlook"},
     [93269]={2482,"Sebelia in Mount Hyjal"},
     [92009]={2482,"Kaylaena Springwhisper in Mount Hyjal"},
@@ -5912,6 +5920,7 @@ end
 
 do
 local hyjalGather={
+    [97009]={"Collect Felhound Spikes from Defiling Hounds in Dae'gun", "Felhound Spike", 276100, 474726, 12},
     [91754]={"Look for Untainted Soil in the uncorrupted foothills southeast of Hyacinth", "Untainted Soil", 247889, 463376, 6},
     [91755]={"Collect Verdant Leaves from Tainted Shrubbery in the Hyjal foothills", "Verdant Leaf", 247892, 463378, 12},
     [95569]={"Search abandoned nests at the base of trees north and east of Ketharas for Hyjal Owl Eggs", "Hyjal Owl Egg", 269920, 470950, 12},
@@ -6003,6 +6012,45 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==96959 and type(list)=="table" and #list==2 then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                -- These are object interactions, not creature targets. Use
+                -- both exact rows before suppressing a finished bonfire.
+                local south,southeast
+                local function matchBonfire(o,objective,object,caption)
+                    if not plain(o) or type(o)~="table" then return end
+                    local kind=field(o,"type")
+                    if kind~="object" and kind~="gameObject" then return end
+                    local found,hasID=false,false
+                    for _,key in ipairs({"objectiveID","objectiveId","objectID","objectId"}) do
+                        local v=o[key]
+                        if not plain(v) then return end
+                        if v~=nil then
+                            local want=(key=="objectiveID" or key=="objectiveId") and objective or object
+                            if v~=want then return end
+                            hasID=true
+                        end
+                    end
+                    local raw=field(o,"text")
+                    if validName(raw) and raw:find("%S") then
+                        if raw:gsub(":%s*%d+%s*/%s*%d+%s*$","")~=caption then return end
+                        found=true
+                    end
+                    local done=field(o,"finished")
+                    if (hasID or found) and type(done)=="boolean" then return done end
+                end
+                for _,o in ipairs(list) do
+                    local a=matchBonfire(o,474601,656668,"South Bonfire lit")
+                    local b=matchBonfire(o,474648,656669,"Southeast Bonfire lit")
+                    if a~=nil and south==nil then south=a
+                    elseif b~=nil and southeast==nil then southeast=b end
+                end
+                if south==false and southeast==true then return "Light the south bonfire in Dae'gun." end
+                if south==true and southeast==false then return "Light the southeast bonfire in Dae'gun." end
+                if south==false and southeast==false then return exactColdGoals[q.id] end
+            end
+        end
         if q.id==92009 and type(list)=="table" and #list==2 then
             -- The shipment, its timed arrival, and the NPC turn-in are not
             -- interchangeable. Don't override unreadable or conflicting rows.
