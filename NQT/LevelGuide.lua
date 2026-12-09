@@ -4102,6 +4102,11 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [4542]="Take the Urgent Message southeast to Cliffwatcher Longhorn at Freewind Post. Avoid the nearby Grimtotem.",
+    [4767]="Follow the canyon walls northwest from Freewind Post to the ramp into Highperch. Gather 10 wyvern eggs for Elu.",
+    [98069]="Recover 8 Stolen Freewind Supplies from harpies west of Freewind Post, at the base of the cliffs or in the cave above.",
+    [98070]="In Screeching Canyon, defeat 5 Screeching Harpies, 5 Screeching Roguefeathers, and 5 Screeching Windcallers. Return to Jandia.",
+    [5088]="At Darkcloud Pinnacle, use the Incendia Powder on the sacred Fire of Life to summon Arikara. Defeat her and collect the Arikara Serpent Skin.",
     [93615]="Find and check on Shalla'kal's kittens Solstice, Whisperfur, and Brie in the wilds of Mount Hyjal.",
     [93831]="Look for Bear Berries in the shade of trees in Mount Hyjal. Gather 30 for Osi Mistpaw.",
     [93832]="Destroy 6 Eternal Sentry gargoyles at the destroyed Alliance base in upper Hyjal, then report to Elder Mistpaw.",
@@ -5012,6 +5017,11 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [4542]={1441,"Cliffwatcher Longhorn in Freewind Post","Horde"},
+    [4767]={1441,"Elu in Freewind Post","Horde"},
+    [98069]={1441,"Jandia in Freewind Post","Horde"},
+    [98070]={1441,"Jandia in Freewind Post","Horde"},
+    [5088]={1441,"Motega Firemane in Whitereach Post","Horde"},
     [93615]={2482,"Shalla'kal in Mount Hyjal"},
     [93831]={2482,"Osi Mistpaw in Mount Hyjal"},
     [93832]={2482,"Elder Mistpaw in Mount Hyjal"},
@@ -6069,6 +6079,35 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if (q.id==5088 or q.id==98069 or q.id==4767) and type(list)=="table" and safe(UnitFactionGroup,"player")=="Horde" then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                if q.id==5088 and #list==2 then
+                    local powder,skin
+                    for _,o in ipairs(list) do
+                        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
+                        if (a==nil or a==382792) and (b==nil or b==382792) then
+                            powder=verifiedMixedItem({o},12785,1,"Incendia Powder") or powder
+                        end
+                        if (a==nil or a==382793) and (b==nil or b==382793) then
+                            skin=verifiedMixedItem({o},12925,1,"Arikara Serpent Skin") or skin
+                        end
+                    end
+                    if powder=="done" and skin=="pending" then return exactColdGoals[q.id] end
+                elseif (q.id==98069 or q.id==4767) and #list==1 then
+                    local supplies=q.id==98069
+                    local oid,item,need,label=supplies and 476828 or 383544,supplies and 279383 or 12356,
+                        supplies and 8 or 10,supplies and "Stolen Freewind Supplies" or "Highperch Wyvern Egg"
+                    local a,b=field(list[1],"objectiveID"),field(list[1],"objectiveId")
+                    local count=field(list[1],"numFulfilled")
+                    if (a==nil or a==oid) and (b==nil or b==oid) and number(count)
+                        and verifiedMixedItem(list,item,need,label)=="pending" then
+                        if supplies then return ("Recover supplies from harpies west of Freewind Post: %d/8."):format(count) end
+                        return ("Take the ramp northwest of Freewind Post into Highperch. Wyvern eggs: %d/10."):format(count)
+                    end
+                end
+            end
+        end
         if q.id==93615 then
             local pending=remainingHyjalKittens(list)
             if pending then return pending end
@@ -6368,6 +6407,8 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+        if (q.id==4542 or q.id==4767 or q.id==98069 or q.id==98070 or q.id==5088)
+            and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==87491 or q.id==93585 or q.id==94969 or q.id==96494 or q.id==96529 or q.id==91688
             or q.id==92014 or q.id==96992 or q.id==92593 or q.id==96676)
             and safe(UnitFactionGroup,"player")~="Alliance"
