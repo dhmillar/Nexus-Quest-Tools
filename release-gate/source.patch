@@ -4,99 +4,96 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1364
-+## Version: 1.5.1365
+-## Version: 1.5.1365
++## Version: 1.5.1366
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1969,6 +1969,14 @@
-             -- Meilosh in Felwood. Do not infer a new offer or position.
-             if not p and h and q==6032 and area==1216 and nativeReady(q)
-                 and safe(Q and Q.IsOnQuest,q)==true then p,outdoors=zones[1448],true end
-+            -- This quest's Riverglades AreaTable category is not a UI
-+            -- chart. Require the held native chart plus the independent
-+            -- Riverglades record; never advertise a new availability.
-+            if not p and h and q==94829 and area==16591 and side==1
-+                and currentMap==2548 and safe(IsInInstance)==false
-+                and safe(Q and Q.IsOnQuest,q)==true and safe(Q and Q.GetQuestUiMapID,q,false)==2548 then
-+                p,outdoors=zones[2548],true
-+            end
-             -- Native held Exorcising Terrordale lacks a zone ID. Its
-             -- objective names Eastern Plaguelands; the hand-in is in Tirisfal.
-             if not p and h and q==97176 and side==2 and area==0 then p,outdoors=zones[1423],true end
-@@ -3761,6 +3769,9 @@
-         [95322]={
-             [470256]={639870,"Bloodsail Trunk examined","Examine the Bloodsail Trunk outside Booty Bay in Stranglethorn Vale."},
-         },
-+        [94829]={
-+            [469212]={621813,"Mementos buried",nil,5},
-+        },
-     }
-     function AT.GetLevelGuideVerifiedObjectCounter(qid,o)
-         local mapped=verifiedObjects[qid]
-@@ -3782,14 +3793,49 @@
-             if not plain(extra) or extra~=nil then return end
-         end
-         local done,count=field(o,"finished"),field(o,"numFulfilled")
--        if field(o,"numRequired")~=1 or type(done)~="boolean" or count~=(done and 1 or 0)
-+        local total=spec[4] or 1
-+        if field(o,"numRequired")~=total or not number(count) or count~=floor(count) or count>total
-+            or type(done)~="boolean" or done~=(count==total)
-             or not exactVisibleProgressHold(qid) then return end
--        local label=("%s: %d/1"):format(spec[2],count)
-+        local label=("%s: %d/%d"):format(spec[2],count,total)
-         -- Preserve a new native instruction if it doesn't match this row's
-         -- known caption, even when the object identity has not changed.
-         local native=field(o,"text")
-         if validName(native) and native:find("%S") and native~=spec[2] and native~=label then return end
--        return label,not done and spec[3] or nil
-+        return label,not done and spec[3] or nil,count
-+    end
-+
-+    function AT.GetLevelGuideMementosAction(list)
-+        if type(list)~="table" or #list~=2 or safe(UnitFactionGroup,"player")~="Alliance"
-+            or safe(IsInInstance)~=false then return end
-+        local item,buried
-+        for _,o in ipairs(list) do
-+            if field(o,"type")=="item" then
-+                if item or not plain(o.objectiveID) or not plain(o.objectiveId)
-+                    or o.objectiveID~=nil and o.objectiveID~=476247
-+                    or o.objectiveId~=nil and o.objectiveId~=476247
-+                    or o.objectiveID==nil and o.objectiveId==nil then return end
-+                for _,key in ipairs({"itemID","itemId","objectID","objectId"}) do
-+                    local value=o[key]
-+                    if not plain(value) or value~=nil and value~=266148 then return end
-+                end
-+                if not verifiedMixedItem({o},266148,5,"Farmers' Mementos") then return end
-+                item=o
-+            else
-+                local _,_,credit=AT.GetLevelGuideVerifiedObjectCounter(94829,o)
-+                if buried~=nil or credit==nil then return end
-+                buried=credit
-+            end
-+        end
-+        if not item or buried==nil or buried>=5 then return end
-+        local bags=safe((C_Item and C_Item.GetItemCount) or GetItemCount,266148,false,false)
-+        if not number(bags) or bags~=floor(bags) then return end
-+        if bags>0 then
-+            return ("Place a Farmer's Memento on a grave west of Elbrim's Farm. Mementos buried: %d/5."):format(buried)
-+        end
-+        if field(item,"numFulfilled")==0 then
-+            return ("Collect Farmers' Mementos from Twilight Raiders. Mementos buried: %d/5."):format(buried)
-+        end
-     end
+--- a/NQT/DungeonPosition.lua
++++ b/NQT/DungeonPosition.lua
+@@ -169,18 +169,26 @@
+     local at=safe(GetTime)
+     if not num(at) then return end
+     local close=safe(CheckInteractDistance,"target",3)
+-    bossSighting={id=id,label=label,at=at,close=usable(close,"boolean") and close==true}
++    bossSighting={id=id,label=label,at=at,chart=currentPlayerMap(),close=usable(close,"boolean") and close==true}
  end
  
-@@ -6581,6 +6627,10 @@
-             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
+ local function currentSighting(id)
+     if not (AT.db and AT.db.dungeonPositionEnabled~=false and AT.db.dungeonPositionShowSelf~=false) then return end
+     if not bossSighting or bossSighting.id~=id then return end
++    if bossSighting.chart and bossSighting.chart~=currentPlayerMap() then
++        -- Don't revive a stale observation after a floor change or after
++        -- losing a previously confirmed chart. A new sighting must earn it.
++        bossSighting=nil
++        return
++    end
+     local t=safe(GetTime)
+     if num(t) and t>=bossSighting.at and t-bossSighting.at<=30 then return bossSighting end
+ end
+ 
+ local function bossSightingPoint(name,id,map,sighting)
+     if not sighting or not mapID(map) or nativePolicy(map)==false then return end
++    local current=currentPlayerMap()
++    if current and current~=map or sighting.chart and sighting.chart~=map then return end
+     local floors,journal,key=journalMaps(name,id)
+     if not floors then return end
+     local matches=0
+@@ -1941,6 +1949,28 @@
          end
-         local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        if q.id==94829 then
-+            local action=AT.GetLevelGuideMementosAction(list)
-+            if action then return action end
+     end
+ 
++    local function canRecordBossSighting(dungeon,id,label,identity,planned)
++        local ids,names=bossIDs(dungeon,id)
++        if not usable(label,"string") or label=="" then return false end
++        local key=normalized(label)
++        if usable(identity,"string") and identity~="" then
++            local npc=tonumber(identity:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
++            -- A readable conflicting GUID must never borrow a display name.
++            if not npc or not ids[npc] then return false end
++            local j=_G.ForeverDungeonJournal_NS
++            for _,entry in ipairs(factRoster(id)) do
++                if entry[1]==npc then
++                    local localName=safe(j and j.LocalizeBossName,entry[2])
++                    return key==normalized(entry[2]) or key==normalized(localName) and key~=""
++                end
++            end
++            return names[label:lower()]==true
 +        end
-         do
-             local locale=safe(GetLocale)
-             if locale=="enUS" or locale=="enGB" then
++        -- Some clients withhold GUIDs. A known exact sighting name is
++        -- still an approximate landmark, never the player's coordinates.
++        return planned~=nil or names[label:lower()]==true
++    end
++
+     local function observeReadableBossTarget(dungeon,id)
+         if AT.db.dungeonPositionEnabled==false or AT.db.dungeonPositionShowSelf==false then return end
+         if safe(InCombatLockdown)==true or safe(UnitExists,"target")~=true
+@@ -1949,9 +1979,7 @@
+         local label=safe(UnitName,"target")
+         if not usable(label,"string") or label=="" then return end
+         local guid=safe(UnitGUID,"target")
+-        local npc=usable(guid,"string") and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+-        local ids,names=bossIDs(dungeon,id)
+-        if (npc and ids[npc]) or names[label:lower()] then recordBossSighting(id,label) end
++        if canRecordBossSighting(dungeon,id,label,guid,nil) then recordBossSighting(id,label) end
+     end
+     local function journalDefeated(id,fallback)
+         local result={}
+@@ -2459,15 +2487,8 @@
+         if planID and (not planned or (name and name~=planned)) then return end
+         name=name or planned
+         if AT.db.dungeonPositionEnabled~=false and name then safe(function()
+-            if planned then
+-                recordBossSighting(id,usable(label,"string") and label or planned)
+-            else
+-                local ids,names=bossIDs(dungeon,id)
+-                local npc=identity and tonumber(identity:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+-                if (npc and ids[npc]) or names[name] then
+-                    recordBossSighting(id,usable(label,"string") and label or name)
+-                end
+-            end
++            local shown=usable(label,"string") and label or name
++            if canRecordBossSighting(dungeon,id,shown,identity,planned) then recordBossSighting(id,shown) end
+         end) end
+         lastTargetLabel=name
+         if id==3039 and name and name~=(lastPress and lastPress.name) then
