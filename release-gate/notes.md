@@ -1,1 +1,1 @@
-- Prevents native pins placed from zoomed-out maps from clearing themselves before WoW verifies the underlying zone and floor. Keeps drawing through brief supported map-data gaps and still clears after two verified arrival samples.
+- Shows a ferry option for exact Ratchet and Booty Bay arrival-dock pins from other outdoor zones on the opposite continent. The option does not claim a walking approach, change the pin, or draw a route across water.

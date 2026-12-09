@@ -4,58 +4,64 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1356
-+## Version: 1.5.1357
+-## Version: 1.5.1357
++## Version: 1.5.1358
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -262,10 +262,10 @@
-         and rawequal(cached.info,maps and maps.GetMapInfo)
-         and rawequal(cached.get,maps and maps.GetUserWaypoint)
-         and finite(now) and now>=cached.at and point.map==cached.map and point.x==cached.x and point.y==cached.y
--    if same and now-cached.at<.6 and (not cached.positionZone or verifiedOutdoors()) then
-+    if not arrival and same and now-cached.at<.6 and (not cached.positionZone or verifiedOutdoors()) then
-         return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
-     end
--    lastRoutingPin=nil
-+    if not arrival then lastRoutingPin=nil end
-     local types=Enum and Enum.UIMapType
-     local worldOverview=types and types.World or 1
-     local continent,zone=types and types.Continent or 2,types and types.Zone or 3
-@@ -430,7 +430,7 @@
-         or branch and (not below(branch,point.map) or not below(id,branch)) then return point end
-     local child=exactPoint(id,projected)
-     if not child then return point end
--    if finite(now) then
-+    if not arrival and finite(now) then
-         lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
-             child=child,positionZone=pickedAtPosition,source=source,character=AT.char,ancestry=ancestry,
-             inverse=maps.GetMapPosFromWorldPos,hit=maps.GetMapInfoAtPosition,forward=maps.GetWorldPosFromMapPos,
-@@ -592,7 +592,11 @@
-     local info=safe(maps and maps.GetMapInfo,id)
-     local kind=clean(info) and type(info)=="table" and info.mapType
-     local types=Enum and Enum.UIMapType
-+    -- A raw map overview is enough to keep a pin visible, not to prove
-+    -- the floor beneath it. An overview pin must freshly resolve to its
-+    -- exact underlying zone before the native watcher can auto-clear it.
-     return finite(kind) and kind%1==0 and kind>0
-+        and kind~=(types and types.World or 1) and kind~=(types and types.Continent or 2)
-         and kind~=(types and types.Micro or 5) and kind~=(types and types.Dungeon or 4)
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -440,6 +440,35 @@
+ local function knownInterior()
+     return safe(IsIndoors)==true or safe(IsInInstance)==true
  end
- 
-@@ -657,8 +661,11 @@
-     local pin=AT.GetNativeUserWaypoint()
-     -- An active service owns its arrival timer; do not race it or clear a
-     -- coincident manual pin through the native watcher while it is active.
--    if pin and not AT.IsActiveTownServiceWaypoint(pin)
--        and AT.WaypointArrivalReached(routingPin(pin,"native",true),waypointDistance(pin),true) then
-+    local yards=pin and not AT.IsActiveTownServiceWaypoint(pin) and waypointDistance(pin)
-+    -- Only verify the fresh zone near the pin. A routine pulse on the
-+    -- way there must not run the extra inverse-chart lookup.
-+    if finite(yards) and yards<=8
-+        and AT.WaypointArrivalReached(routingPin(pin,"native",true),yards,true) then
-         if not arrivalPin or pin.map~=arrivalPin.map or pin.x~=arrivalPin.x or pin.y~=arrivalPin.y then
-             arrivalSamples=0
++-- Exact neutral arrival-dock pins may get a transport option even when
++-- the player is outside the departure zone. This is not a verified foot
++-- approach or a ranking claim; both ship stops must still round-trip.
++local function remoteNeutralFerry(origin,goal)
++    if not verifiedTransportBuild() or safe(IsIndoors)~=false or safe(IsInInstance)~=false
++        or safe(IsSwimming)==true or safe(IsFlying)==true then return end
++    local from,to
++    if goal.map==bootyDock.map then from,to=ratchetDock,bootyDock
++    elseif goal.map==ratchetDock.map then from,to=bootyDock,ratchetDock end
++    if not from or origin.map==from.map or not C_Map
++        or math.abs(goal.x-to.x)>.017 or math.abs(goal.y-to.y)>.017 then return end
++    local current=safe(C_Map.GetBestMapForUnit,"player")
++    local chart=safe(C_Map.GetMapInfo,origin.map)
++    if not positiveID(current) or current~=origin.map
++        or field(chart,"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then return end
++    local world,x,y=fromMap(origin.map,origin)
++    if world~=from.world then return end
++    local id,position=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),origin.map)
++    local u,v=coordinates(position)
++    if not positiveID(id) or id~=origin.map or not u then return end
++    local w,X,Y=fromMap(id,{x=u,y=v})
++    if w~=world or (X-x)^2+(Y-y)^2>2^2 then return end
++    local board,land=projectShipStop(from),projectShipStop(to)
++    if not board or not land or not dockMatch(goal,land) then return end
++    local area=from==ratchetDock and "The Barrens" or "Stranglethorn Vale"
++    return {mode="ferry_option",
++        instruction=("%s (%s %.1f, %.1f) to %s. Walking approach not verified."):format(
++            board.name,area,board.x*100,board.y*100,land.name)}
++end
+ function AT.GetPinnedFerryRouteAdvice(origin,goal)
+     if not transitEnabled() or knownInterior()
+         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true
+@@ -462,6 +491,8 @@
+             end
          end
+     end
++    local remote=remoteNeutralFerry(origin,goal)
++    if remote then return remote end
+     local board,land,mode
+     if origin.map==steam.map and goal.map==powder.map then board,land=steam,powder
+     elseif origin.map==powder.map and goal.map==steam.map then board,land=powder,steam
+@@ -583,7 +614,7 @@
+         if not (CreateFrame and UIParent) then return end
+         createPinCard()
+     end
+-    local heading=mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or isFerry and "Next step: Ferry" or "Flight option"
++    local heading=mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
+     if pinCardTitleText~=heading then
+         pinCardTitleText=heading;pinCardTitle:SetText(heading)
+     end
