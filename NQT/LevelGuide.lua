@@ -3875,6 +3875,11 @@ function AT.GetDungeonGuideWalkthrough(q,p)
             -- An explicit dungeon scope may own a more specific subarea
             -- label. This remains guidance only, with no floor coordinates.
             step("Turn in at "..ref[2].." in "..(validName(ref[5]) and ref[1] or p.name)..".")
+        elseif q.id==96987 and q.status=="Turn in" and q.confirmed and not q.journeyFailed and not q.journeyUnavailable
+            and side==2 and not validName(nativeActor) and dungeonKey(p.name)==dungeonKey("City of Dalaran")
+            and ref and ref[1]=="Dalaran, near the sewer entrance" and ref[2]=="Rexxie Copperclutch" and ref[4]==2
+            and (safe(GetLocale)=="enUS" or safe(GetLocale)=="enGB") then
+            step("Return to Rexxie Copperclutch near the Dalaran sewer entrance.")
         elseif q.id==8949 and q.status=="Turn in" and q.confirmed and not q.journeyFailed and not q.journeyUnavailable
             and not validName(nativeActor) and (dungeonKey(p.name)==dungeonKey("Dire Maul")
                 or dungeonKey(p.name)==dungeonKey("Blackrock Spire"))
@@ -5033,6 +5038,10 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [92456]={1453,"Shylamiir in Stormwind City","Alliance"},
+    [92458]={1421,"the Image of Archmage Modera outside Dalaran","Alliance"},
+    [96984]={1424,"Magus Wordeen Voidglare in Tarren Mill","Horde"},
+    [96988]={1458,"Doctor Martin Felben in the Undercity","Horde"},
     [96812]={1416,"Orphan Matron Aria in Dalaran","Alliance"},
     [1048]={1458,"Varimathras in the Undercity","Horde"},
     [1053]={1424,"Raleigh the Devout in Southshore","Alliance"},
@@ -6123,6 +6132,42 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        -- The same Arcane Mote is exchanged with different recipients.
+        -- Quest ID owns the handoff. These verified item hints do not
+        -- locate a Dalaran floor or establish a waypoint.
+        do
+            local id=q.id
+            local alliance=id==92456 or id==92458
+            if (alliance or id==96984 or id==96987 or id==96988)
+                and safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde") then
+                local locale=safe(GetLocale)
+                if locale=="enUS" or locale=="enGB" then
+                    local item,label,recipient,needed
+                    if id==92456 then
+                        item,label,recipient=251983,"Fel Infused Blossom","Shylamiir in Stormwind City"
+                    elseif id==92458 then
+                        item,label,recipient=251961,"Arcane Mote","the Image of Archmage Modera outside Dalaran"
+                    elseif id==96984 then
+                        item,label,recipient=251961,"Arcane Mote","Magus Wordeen Voidglare in Tarren Mill"
+                    elseif id==96987 then
+                        item,label,recipient=275996,"The Founding of Dalaran","Rexxie Copperclutch near the sewer entrance"
+                    else
+                        item,label,recipient,needed=275997,"Cracked Sentry Core","Doctor Martin Felben in the Undercity",6
+                    end
+                    needed=needed or 1
+                    local action="Collect "..label..(needed>1 and "s" or "").." in the City of Dalaran."
+                    if list==nil or type(list)=="table" and next(list)==nil then return action end
+                    if type(list)=="table" and #list==1 then
+                        local phase=verifiedMixedItem(list,item,needed,label)
+                        if phase=="pending" then
+                            return ("%d/%d. "):format(field(list[1],"numFulfilled"),needed)..action
+                        elseif phase=="done" then
+                            return ("%d/%d collected. Return to "):format(needed,needed)..recipient.."."
+                        end
+                    end
+                end
+            end
+        end
         -- The two native Scarlet Monastery clears name the same four
         -- objective NPCs. Show only unfinished targets once all live rows
         -- agree; partial, conflicting, or altered rows stay native.
