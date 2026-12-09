@@ -5022,6 +5022,8 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [2203]={1418,"Jarkal Mossmeld in Kargath","Horde"},
+    [2501]={1432,"Ghak Healtouch in Thelsamar","Alliance"},
     [2902]={1444,"Woodpaw Battle Map south of Camp Mojache","Horde"},
     [2903]={1444,"Hadoken Swiftstrider in Camp Mojache","Horde"},
     [4281]={1444,"Falfindel Waywarder in Thalanaar","Alliance"},
@@ -6095,6 +6097,29 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        -- Badlands Reagent Run II is an item use, not a loot drop.
+        -- Scope the two native IDs to their own faction and turn-in.
+        do
+            local h=q.id==2203
+            if (h or q.id==2501) and safe(UnitFactionGroup,"player")== (h and "Horde" or "Alliance") then
+                local locale=safe(GetLocale)
+                if locale=="enUS" or locale=="enGB" then
+                    local collect="Use an Empty Thaumaturgy Vessel on living Scorched Guardians in the Badlands. Let each channel finish."
+                    local recipient=h and "Jarkal Mossmeld in Kargath" or "Ghak Healtouch in Thelsamar"
+                    if list==nil or type(list)=="table" and next(list)==nil then
+                        return "Open the Thaumaturgy Vessel Lockbox if you have not unpacked it. "..collect
+                    end
+                    if type(list)=="table" and #list==1 then
+                        local phase=verifiedMixedItem(list,7867,3,"Vessel of Dragon's Blood")
+                        if phase=="pending" then
+                            return ("Vessels of Dragon's Blood: %d/3. "):format(field(list[1],"numFulfilled"))..collect
+                        elseif phase=="done" then
+                            return "Vessels of Dragon's Blood: 3/3. Bring the filled vessels to "..recipient.."."
+                        end
+                    end
+                end
+            end
+        end
         do
             local delivery=feralasDeliveries[q.id]
             if delivery and type(list)=="table" and #list==1 and safe(UnitFactionGroup,"player")==delivery[1] then
