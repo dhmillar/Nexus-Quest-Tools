@@ -1,1 +1,1 @@
-- Journey restores five outdoor Hyjal stages, including the Blackthorne entrance scouting step and its Stormwind briefing, both factions’ Summit of Eternity messages, and Elaena’s introduction.
+- Journey guides four Alliance Hyjal operations: Fox Hole, Resupply, scouting Dae’gun, and taking Shaw’s equipment back to Johun. Fox tails, nails, and metal brackets now show their verified live counts.
