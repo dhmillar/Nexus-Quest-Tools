@@ -4,57 +4,88 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1332
-+## Version: 1.5.1333
+-## Version: 1.5.1333
++## Version: 1.5.1334
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -5026,6 +5026,10 @@
+@@ -5026,6 +5026,8 @@
  
  -- Authored native recipient labels only; these cannot create Map or Track targets.
  local exactColdHandoffs={
-+    [1049]={1456,"Sage Truthseeker in Thunder Bluff","Horde"},
-+    [1050]={1455,"Librarian Mae Paledust in Ironforge","Alliance"},
-+    [1160]={1458,"Parqual Fintallas in the Undercity","Horde"},
-+    [96800]={1416,"Magus Olvek in Dalaran","Alliance"},
-     [96797]={1419,"Lieutenant Connar at Nethergarde Keep","Alliance"},
-     [96798]={1419,"Sergeant Danneth inside Serpent's Coil","Alliance"},
-     [96799]={1419,"Sergeant Danneth at Nethergarde Keep","Alliance"},
-@@ -6109,6 +6113,35 @@
++    [1048]={1458,"Varimathras in the Undercity","Horde"},
++    [1053]={1424,"Raleigh the Devout in Southshore","Alliance"},
+     [1049]={1456,"Sage Truthseeker in Thunder Bluff","Horde"},
+     [1050]={1455,"Librarian Mae Paledust in Ironforge","Alliance"},
+     [1160]={1458,"Parqual Fintallas in the Undercity","Horde"},
+@@ -6113,6 +6115,60 @@
              return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
          end
          local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        -- Scarlet Monastery books belong to separate quests and turn-ins.
-+        -- The general dungeon name doesn't establish a specific wing.
++        -- The two native Scarlet Monastery clears name the same four
++        -- objective NPCs. Show only unfinished targets once all live rows
++        -- agree; partial, conflicting, or altered rows stay native.
 +        do
 +            local id=q.id
-+            local alliance=id==96800 or id==1050
-+            if (alliance or id==1049 or id==1160)
-+                and safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde") then
++            local alliance=id==1053
++            if (alliance or id==1048) and safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde") then
 +                local locale=safe(GetLocale)
 +                if locale=="enUS" or locale=="enGB" then
-+                    local title,item,recipient
-+                    if id==96800 then
-+                        title,item,recipient="The Lost Magic of the Runemasters",273169,"Magus Olvek in Dalaran"
-+                    elseif id==1049 then
-+                        title,item,recipient="Compendium of the Fallen",5535,"Sage Truthseeker in Thunder Bluff"
-+                    elseif id==1050 then
-+                        title,item,recipient="Mythology of the Titans",5536,"Librarian Mae Paledust in Ironforge"
-+                    else
-+                        title,item,recipient="The Beginnings of the Undead Threat",5861,"Parqual Fintallas in the Undercity"
++                    local bosses={
++                        {3974,"Houndmaster Loksey","the Library"},
++                        {3975,"Herod","the Armory"},
++                        {3976,"Scarlet Commander Mograine","the Cathedral"},
++                        {3977,"High Inquisitor Whitemane","the Cathedral"},
++                    }
++                    local recipient=alliance and "Raleigh the Devout in Southshore" or "Varimathras in the Undercity"
++                    if list==nil or type(list)=="table" and next(list)==nil then
++                        return "Defeat Houndmaster Loksey in the Library, Herod in the Armory, and Scarlet Commander Mograine and High Inquisitor Whitemane in the Cathedral. Report to "..recipient.."."
 +                    end
-+                    local collect="Retrieve "..title.." in Scarlet Monastery."
-+                    if list==nil or type(list)=="table" and next(list)==nil then return collect end
-+                    if type(list)=="table" and #list==1 then
-+                        local phase=verifiedMixedItem(list,item,1,title)
-+                        if phase=="pending" then return "0/1. "..collect end
-+                        if phase=="done" then return "1/1 collected. Bring the book to "..recipient.."." end
++                    if type(list)=="table" and #list==4 then
++                        local seen,ok={},true
++                        for _,o in ipairs(list) do
++                            if not plain(o) or type(o)~="table" then ok=false;break end
++                            local count,done=field(o,"numFulfilled"),field(o,"finished")
++                            local kind,text=field(o,"type"),field(o,"text")
++                            if (kind~="monster" and kind~="kill") or field(o,"numRequired")~=1
++                                or type(done)~="boolean" or count~=(done and 1 or 0) then ok=false;break end
++                            local match
++                            for i,step in ipairs(bosses) do
++                                local label=step[2].." slain"
++                                if text==label or text==label..": "..count.."/1" then match=i;break end
++                            end
++                            if not match or seen[match]~=nil then ok=false;break end
++                            for _,k in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
++                                local v=o[k]
++                                if not plain(v) or v~=nil and v~=bosses[match][1] then ok=false;break end
++                            end
++                            local a,b=o.objectiveID,o.objectiveId
++                            if not plain(a) or not plain(b) or a~=nil and b~=nil and a~=b then ok=false end
++                            if not ok then break end
++                            seen[match]=done
++                        end
++                        if ok then
++                            local pending={}
++                            for i,step in ipairs(bosses) do
++                                if not seen[i] then pending[#pending+1]=step[2].." in "..step[3] end
++                            end
++                            if #pending==0 then return "All four bosses are credited. Report to "..recipient.." when the quest is ready." end
++                            return "Remaining: "..table.concat(pending,"; ").."."
++                        end
 +                    end
 +                end
 +            end
 +        end
-         -- Use exact quest/item IDs from the neutral Shimmering Flats chain.
-         -- Explicit incompatible objective rows stay native.
+         -- Scarlet Monastery books belong to separate quests and turn-ins.
+         -- The general dungeon name doesn't establish a specific wing.
+         do
+@@ -6539,6 +6595,7 @@
+             end
+         end
+         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
++        if q.id==1053 and safe(UnitFactionGroup,"player")~="Alliance" then coldGoal=nil end
+         if (q.id>=96797 and q.id<=96799 or q.id==96811)
+             and safe(UnitFactionGroup,"player")~="Alliance" then coldGoal=nil end
          do

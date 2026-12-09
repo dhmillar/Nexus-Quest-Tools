@@ -1,1 +1,1 @@
-- The Dungeon guide distinguishes four Scarlet Monastery book quests, tracks exact collection progress, and directs players to the correct hand-in city.
+- Scarlet Monastery walkthroughs now list only the bosses still needed for both factions and identify each remaining boss's wing and the right turn-in.
