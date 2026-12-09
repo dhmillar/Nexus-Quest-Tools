@@ -1,1 +1,1 @@
-- Both versions of Praise now explain where to use the Embroidered Scabbard in Mount Hyjal when objective text is missing. The later Elderwild quest remains separate.
+- When a quest objective completes during a brief player-position interruption, the minimap and world map stop showing the finished route. Ordinary position interruptions still preserve an unfinished route.
