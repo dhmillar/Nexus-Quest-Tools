@@ -1,1 +1,1 @@
-- Journey restores five Warrior trainer introductions in Ironforge, Darnassus, Lakeshire, and Fray Island for both factions where appropriate.
+- Journey restores five outdoor Hyjal stages, including the Blackthorne entrance scouting step and its Stormwind briefing, both factions’ Summit of Eternity messages, and Elaena’s introduction.
