@@ -1005,6 +1005,9 @@ local heldCrossChart={
 -- The client leaves these six class quest area fields unset. Restrict the
 -- walkthrough placement to a verified held quest and the right class/faction.
 local heldTrainingZones={
+    -- Nature of the bear and the two separate capital hand-offs have
+    -- no native catalog area; only associate already-held Druid work.
+    [5929]={1450,1,11}, [5930]={1450,2,11}, [5931]={1457,1,11}, [5932]={1456,2,11},
     -- The Binding shares a title but the three cities, reagents and
     -- Warlock trainers differ. Native descriptions place held work only.
     [1471]={1458,2,9}, [1504]={1454,2,9}, [1689]={1453,1,9},
@@ -3987,6 +3990,10 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [5929]="Speak with the Great Bear Spirit in northwestern Moonglade about the nature of the bear. Return to Dendrite Starblaze in Nighthaven.",
+    [5930]="Speak with the Great Bear Spirit in northwestern Moonglade about the nature of the bear. Return to Dendrite Starblaze in Nighthaven.",
+    [5931]="Return to Mathrengyl Bearwalker in Darnassus.",
+    [5932]="Return to Turak Runetotem in Thunder Bluff.",
     [1471]="Use the Runes of Summoning to summon and subdue a Voidwalker. Return the runes to Carendin Halgar in the Magic Quarter of the Undercity.",
     [1504]="Use the Glyphs of Summoning to summon and subdue a Voidwalker. Return the glyphs to Gan'rul Bloodeye in Orgrimmar.",
     [1689]="Use the Bloodstone Choker to summon and subdue a Voidwalker. Return the choker to Gakin the Darkbinder in Stormwind.",
@@ -4737,6 +4744,10 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [5929]={1450,"Dendrite Starblaze in Nighthaven","Alliance"}, -- verified #11802
+    [5930]={1450,"Dendrite Starblaze in Nighthaven","Horde"},
+    [5931]={1457,"Mathrengyl Bearwalker in Darnassus","Alliance"}, -- #4217
+    [5932]={1456,"Turak Runetotem in Thunder Bluff","Horde"}, -- #3033
     [1471]={1458,"Carendin Halgar in the Magic Quarter","Horde"}, -- native NPC #5675
     [1504]={1454,"Gan'rul Bloodeye in Orgrimmar","Horde"}, -- native NPC #5875
     [1689]={1453,"Gakin the Darkbinder in Stormwind","Alliance"}, -- native NPC #6122
@@ -5656,10 +5667,10 @@ function AT.GetLevelGuideActionText(q)
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
         local training=heldTrainingZones[q.id]
-        if training and training[3]==9 then
+        if training and (training[3]==9 or training[3]==11) then
             local _,_,class=safe(UnitClass,"player")
             local faction=safe(UnitFactionGroup,"player")
-            if class~=9 or faction~=(training[2]==1 and "Alliance" or "Horde") then coldGoal=nil end
+            if class~=training[3] or faction~=(training[2]==1 and "Alliance" or "Horde") then coldGoal=nil end
         end
         if q.id==94013 or q.id==94978 or q.id==94979 then
             local _,_,class=safe(UnitClass,"player")
