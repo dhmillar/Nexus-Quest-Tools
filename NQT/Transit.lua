@@ -297,9 +297,10 @@ local ferryTrips={
 
 local skycutterTrips,projectShipStop
 local function verifiedTransportBuild()
-    -- Matching 71139 and 71309 TaxiPathNode exports, never future builds.
+    -- 71346 TaxiNodes, TaxiPath and TaxiPathNode match the previously
+    -- verified 71309 exports. Every stop still needs native chart proof.
     local build=buildEpoch()
-    return build=="71139" or build=="71309"
+    return build=="71139" or build=="71309" or build=="71346"
 end
 local function activeTrip(origin,quest)
     if not transitEnabled() then return end
