@@ -4,48 +4,50 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1366
-+## Version: 1.5.1367
+-## Version: 1.5.1367
++## Version: 1.5.1368
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -3748,10 +3748,13 @@
-         or have~=floor(have) or type(done)~="boolean" or done~=(have==need) then return end
-     local quest=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
-     for _,row in ipairs(quest and quest[10] or {}) do
--        -- The alternate Stormwind escort is an event in the condensed
--        -- catalogue. Its exact actor and row come from the native record.
--        local escort=qid==99435 and oid==480182 and credit==12580 and row[1]==3 and row[2]==0
--        if (row[1]==1 and row[2]==credit or escort) and row[3]==need and exactVisibleProgressHold(qid) then
-+        -- These exact talks/escort are stored as generic events in the
-+        -- condensed catalog. The native table above binds each actor and row.
-+        local namedEvent=row[1]==3 and row[2]==0 and (
-+            qid==99435 and oid==480182 and credit==12580
-+            or qid==93926 and oid==467938 and credit==252155
-+            or qid==95647 and oid==471712 and credit==262681)
-+        if (row[1]==1 and row[2]==credit or namedEvent) and row[3]==need and exactVisibleProgressHold(qid) then
-             return ("%s: %d/%d"):format(hint[3],have,need)
-         end
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -634,22 +634,31 @@
      end
-@@ -6631,6 +6634,19 @@
-             local action=AT.GetLevelGuideMementosAction(list)
-             if action then return action end
-         end
-+        if (q.id==93926 or q.id==95647) and type(list)=="table" and #list==1
-+            and (q.id~=95647 or safe(UnitFactionGroup,"player")=="Alliance") then
-+            local row=list[1]
-+            local caption=q.id==93926 and "Check in on the Western Watchtower in the Shen'dar Highlands"
-+                or "Learn what happened to Ardin Grassman"
-+            local live=field(row,"text")
-+            if field(row,"finished")==false
-+                and (not validName(live) or live==caption or live==caption..": 0/1")
-+                and AT.GetHeldLevelGuideInteractionProgressText(q.id,row)==caption..": 0/1" then
-+                if q.id==93926 then return "Speak with Peacekeeper Vaaniel at the western watchtower in the Shen'dar Highlands." end
-+                return "Find Ardin Grassman in the Excavation Site in the Wetlands and learn what happened to him."
-+            end
-+        end
-         do
-             local locale=safe(GetLocale)
-             if locale=="enUS" or locale=="enGB" then
+ end
+ 
++local function arrivalStateFalse(fn,...)
++    if type(fn)~="function" then return true end
++    local v=safe(fn,...)
++    return clean(v) and v==false
++end
++
+ -- A cross-wall detour is not arrival, even if the pin is close in a straight
+ -- line. Without a verified path, require the player to reach the pin itself.
+ function AT.WaypointArrivalReached(point,yards,native)
+-    if not finite(yards) or yards>8 or travelSuspension() then return false end
+-    -- Indoors the map can show the same horizontal point on a different
+-    -- floor. Preserve native manual pins; keep service arrival separate.
++    if not finite(yards) or yards>8 then return false end
+     if native==true then
+-        -- World transitions can temporarily hide indoor/instance state. A
+-        -- missing answer from an available API is not evidence of arrival.
+-        local indoors,instance=safe(IsIndoors),safe(IsInInstance)
+-        if type(IsIndoors)=="function" and (not clean(indoors) or indoors~=false)
+-            or type(IsInInstance)=="function" and (not clean(instance) or instance~=false) then return false end
++        -- Clearance changes the user's saved destination. Passing over the
++        -- same horizontal position in the air (or as a ghost) is not proof
++        -- of arrival. An unreadable present API also cannot prove safe footing.
++        if not arrivalStateFalse(IsIndoors) or not arrivalStateFalse(IsInInstance)
++            or not arrivalStateFalse(IsSwimming) or not arrivalStateFalse(IsFlying)
++            or not arrivalStateFalse(UnitOnTaxi,"player") or not arrivalStateFalse(IsFalling)
++            or not arrivalStateFalse(UnitIsDeadOrGhost,"player") then return false end
+         -- Some cave entrances briefly report outdoor flags even when the
+         -- selected pin belongs to an interior micro/dungeon chart. A close
+         -- position, or a prior surface distance, cannot prove that floor.
+         if not goodPlace(point) or not verifiedArrivalChart(C_Map,point.map) then return false end
++    elseif travelSuspension() then
++        -- Nearby Services retains its existing travel/arrival policy.
++        return false
+     end
+     local remaining=safe(AT.GetWaypointWalkingDistance,point)
+     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining

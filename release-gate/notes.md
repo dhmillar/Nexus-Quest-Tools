@@ -1,1 +1,1 @@
-- Journey and Dungeon Browse now retain the check-in with Peacekeeper Vaaniel and the search for Ardin Grassman when the corresponding native dialogue caption is blank. Restores only exact held objectives, preserves updated in-game instructions, and makes no new coordinate or route claims.
+- Native manual pins no longer clear when you fall through the destination, pass over it as a ghost, or temporarily lose readable travel-state information. Arrival still requires two consecutive grounded samples. Manual clearing and Nearby Services arrival behavior are unchanged.
