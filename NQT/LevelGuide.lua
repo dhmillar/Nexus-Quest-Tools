@@ -1005,6 +1005,10 @@ local heldCrossChart={
 -- The client leaves these six class quest area fields unset. Restrict the
 -- walkthrough placement to a verified held quest and the right class/faction.
 local heldTrainingZones={
+    -- Native Paladin category 141; these five exact held chapters lack an
+    -- area ID. Keep the defense in Westfall and the later trainer handoffs distinct.
+    [1649]={1453,1,2}, [1650]={1436,1,2}, [1651]={1436,1,2},
+    [1652]={1453,1,2}, [1653]={1455,1,2},
     [1661]={1453,1,2}, [94971]={1420,2,2,5},
     [94436]={1420,2,2,5}, [94438]={1420,2,2,5}, [94440]={1420,2,2,5},
     [6121]={1450,1,11},
@@ -4065,6 +4069,11 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [1649]="Speak to Duthorian Rall in Stormwind.",
+    [1650]="Find Daphne Stilwell in Westfall.",
+    [1651]="Defend Daphne Stilwell against the Defias at her house in Westfall. Both of you must survive. Speak to Daphne afterward.",
+    [1652]="Return to Duthorian Rall in Stormwind.",
+    [1653]="Speak to Jordan Stilwell in Ironforge before starting the weapon trial.",
     [4122]="Use the Thorium Shackles on Grark Lorkrub at the Blackrock fortress in the Burning Steppes.",
     [4121]="Escort Grark Lorkrub through Blackrock Mountain from Burning Steppes to Searing Gorge. Keep the Thorium Shackles for Lexlort.",
     [3382]="Defend Captain Vanessa Beltis, her crew, and the Horizon Scout's passengers against the naga attack. The captain must survive.",
@@ -4909,6 +4918,11 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [1649]={1453,"Duthorian Rall in Stormwind","Alliance",2},
+    [1650]={1436,"Daphne Stilwell in Westfall","Alliance",2},
+    [1651]={1436,"Daphne Stilwell in Westfall","Alliance",2},
+    [1652]={1453,"Duthorian Rall in Stormwind","Alliance",2},
+    [1653]={1455,"Jordan Stilwell in Ironforge","Alliance",2},
     [4122]={1428,"Grark Lorkrub in Burning Steppes","Horde"},
     [4121]={1418,"Lexlort in the Badlands","Horde"},
     [3382]={1447,"Captain Vanessa Beltis in Azshara"},
