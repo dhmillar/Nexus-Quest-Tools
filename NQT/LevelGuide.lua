@@ -1005,6 +1005,19 @@ local heldCrossChart={
 -- The client leaves these six class quest area fields unset. Restrict the
 -- walkthrough placement to a verified held quest and the right class/faction.
 local heldTrainingZones={
+    -- Exact Human and Dwarf Tome of Divinity held steps; the shared title is not a racial or phase key.
+    [1642]={1453,1,2,1},
+    [1643]={1453,1,2,1},
+    [1644]={1453,1,2,1},
+    [1646]={1455,1,2,3},
+    [1647]={1455,1,2,3},
+    [1648]={1455,1,2,3},
+    [1778]={1455,1,2,3},
+    [1779]={1455,1,2,3},
+    [1780]={1453,1,2,1},
+    [1781]={1453,1,2,1},
+    [1785]={1455,1,2,3},
+    [1788]={1453,1,2,1},
     [1758]={1455,1,9}, [1801]={1458,2,9},
     [1802]={1455,1,9}, [1803]={1458,2,9}, [1806]={1455,1,2},
     -- Native Paladin category 141; these five exact held chapters lack an
@@ -4071,6 +4084,18 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [1642]="Speak to Duthorian Rall in Stormwind.",
+    [1643]="Find Stephanie Turner in the Trade District of Stormwind.",
+    [1644]="Bring 10 Linen Cloth to Stephanie Turner in Stormwind.",
+    [1646]="Speak to Tiza Battleforge in Ironforge.",
+    [1647]="Find John Turner on the outer ring of Ironforge.",
+    [1648]="Bring 10 Linen Cloth to John Turner in Ironforge.",
+    [1778]="Return to Tiza Battleforge in Ironforge.",
+    [1779]="Take the Symbol of Life and speak with Muiredon Battleforge in Ironforge.",
+    [1780]="Return to Duthorian Rall in Stormwind.",
+    [1781]="Take the Symbol of Life to Gazin Tenorm in Stormwind.",
+    [1785]="Speak to Tiza Battleforge in Ironforge.",
+    [1788]="Speak to Duthorian Rall in Stormwind.",
     [1758]="Speak with Krom Stoutarm at the library in Ironforge about the Tome of the Cabal.",
     [1801]="Speak with Jorah Annison, the Undercity cartographer, about the Tome of the Cabal.",
     [1802]="Find the Moldy Tome and Tattered Manuscript by checking the centaur in Thousand Needles and the coast west of Southshore. Bring both to Krom Stoutarm in Ironforge.",
@@ -4925,6 +4950,18 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [1642]={1453,"Duthorian Rall in Stormwind","Alliance",2,1},
+    [1643]={1453,"Stephanie Turner in Stormwind","Alliance",2,1},
+    [1644]={1453,"Stephanie Turner in Stormwind","Alliance",2,1},
+    [1646]={1455,"Tiza Battleforge in Ironforge","Alliance",2,3},
+    [1647]={1455,"John Turner in Ironforge","Alliance",2,3},
+    [1648]={1455,"John Turner in Ironforge","Alliance",2,3},
+    [1778]={1455,"Tiza Battleforge in Ironforge","Alliance",2,3},
+    [1779]={1455,"Muiredon Battleforge in Ironforge","Alliance",2,3},
+    [1780]={1453,"Duthorian Rall in Stormwind","Alliance",2,1},
+    [1781]={1453,"Gazin Tenorm in Stormwind","Alliance",2,1},
+    [1785]={1455,"Tiza Battleforge in Ironforge","Alliance",2,3},
+    [1788]={1453,"Duthorian Rall in Stormwind","Alliance",2,1},
     [1758]={1455,"Krom Stoutarm in Ironforge","Alliance",9},
     [1801]={1458,"Jorah Annison in the Undercity","Horde",9},
     [1802]={1455,"Krom Stoutarm in Ironforge","Alliance",9},
