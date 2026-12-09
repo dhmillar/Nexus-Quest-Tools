@@ -4102,6 +4102,12 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [93197]="Carry Sebelia’s mail parcels down from the summit camp in Mount Hyjal to Innkeeper Vizzie in Everlook.",
+    [93269]="Take the mail from Everlook back to Innkeeper Sebelia at the summit camp on Mount Hyjal.",
+    [92009]="Carry the crate gently to Kaylaena Springwhisper in Mount Hyjal before the shipment expires. If riding, take it slowly.",
+    [96796]="Take the Spare Part to Kaylaena Springwhisper’s workshop in the northern hills of lower Hyjal.",
+    [92171]="Go to the Shrine of Aviana on Mount Hyjal and ask Skylord Omnuron for help.",
+    [91952]="Leave Felwood and find the hermit Ketharas on Mount Hyjal to investigate the source of the corruption.",
     [91754]="Look for Untainted Soil in the uncorrupted foothills southeast of Hyacinth.",
     [91755]="Collect Verdant Leaves from Tainted Shrubbery in the Hyjal foothills.",
     [95569]="Search abandoned nests at the base of trees north and east of Ketharas for Hyjal Owl Eggs.",
@@ -4994,6 +5000,12 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [93197]={1452,"Innkeeper Vizzie in Everlook"},
+    [93269]={2482,"Sebelia in Mount Hyjal"},
+    [92009]={2482,"Kaylaena Springwhisper in Mount Hyjal"},
+    [96796]={2482,"Kaylaena Springwhisper in Mount Hyjal"},
+    [92171]={2482,"Skylord Omnuron in Mount Hyjal"},
+    [91952]={2482,"Ketharas in Mount Hyjal"},
     [91754]={2482,"Hyacinth in Mount Hyjal"},
     [91755]={2482,"Hyacinth in Mount Hyjal"},
     [95569]={2482,"Ketharas in Mount Hyjal"},
@@ -5991,6 +6003,29 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==92009 and type(list)=="table" and #list==2 then
+            -- The shipment, its timed arrival, and the NPC turn-in are not
+            -- interchangeable. Don't override unreadable or conflicting rows.
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local crate,arrival
+                for _,o in ipairs(list) do
+                    local id,alias=field(o,"objectiveID"),field(o,"objectiveId")
+                    local label=field(o,"text")
+                    local kind=field(o,"type")
+                    if (id==nil or id==464541) and (alias==nil or alias==464541)
+                        and verifiedMixedItem({o},250725,1,"Crate of Parts and Baubles")=="done" then
+                        crate=true
+                    elseif (kind=="event" or kind=="areatrigger" or kind=="areaTriggerEnter")
+                        and (id==nil or id==463923) and (alias==nil or alias==463923)
+                        and (id==463923 or alias==463923 or label=="Shipment delivered to Mount Hyjal before it expires")
+                        and field(o,"finished")==false then
+                        arrival=true
+                    end
+                end
+                if crate and arrival then return exactColdGoals[q.id] end
+            end
+        end
         do
             local guide=hyjalGather[q.id]
             if guide and type(list)=="table" and #list==1 then
