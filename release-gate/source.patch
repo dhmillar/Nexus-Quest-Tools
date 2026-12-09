@@ -4,31 +4,40 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1280
-+## Version: 1.5.1281
+-## Version: 1.5.1281
++## Version: 1.5.1282
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -357,8 +357,18 @@
-         if not picked or picked.mapType~=zone then return point end
-         local childID=picked.mapID
-         if leafHint and childID~=leafHint then return point end
--        id,projected=safe(maps.GetMapPosFromWorldPos,w,pos,childID)
--        if not finite(id) or id~=childID then return point end
-+        local leafOK
-+        leafOK,id,projected=pcall(maps.GetMapPosFromWorldPos,w,pos,childID)
-+        -- Only a matching native zone ID plus exact, unchanged proof can
-+        -- bridge a briefly incomplete scoped read. Refuse mismatches/errors.
-+        local missingLeafPosition=leafOK and clean(id) and clean(projected) and projected==nil
-+            and (id==nil or finite(id) and id==childID)
-+        if leafHint==childID and missingLeafPosition and same and cached.child.map==childID
-+            and preserveExactChild(branch) then
-+            if arrival then return end
-+            return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
-+        end
-+        if not leafOK or not finite(id) or id~=childID then return point end
-         pickedAtPosition=true
-     end
-     -- Require exact ancestry, both through the validated intermediate
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1005,6 +1005,9 @@
+ -- The client leaves these six class quest area fields unset. Restrict the
+ -- walkthrough placement to a verified held quest and the right class/faction.
+ local heldTrainingZones={
++    [6121]={1450,1,11},
++    [6126]={1450,2,11},
++    [6127]={1413,2,11},
+     [1796]={1413,0,9},
+     [4781]={1434,0,9},
+     [4783]={1443,0,9,nil,1413},
+@@ -4019,6 +4022,9 @@
+     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
+ }
+ local exactColdGoals={
++    [6121]="Travel to Nighthaven in Moonglade and speak with Dendrite Starblaze.",
++    [6126]="Travel to Nighthaven in Moonglade and speak with Dendrite Starblaze.",
++    [6127]="Use the Empty Dreadmist Peak Sampler at a pool on the summit. Bring the filled sampler to Tonga Runetotem at the Crossroads.",
+     [1796]="Bring Robes of Arcana to Menara Voidrender in Ratchet. A tailor can make the robes, or you can buy them from another player.",
+     [4781]="Bring one Gold Bar to Xizk Goodstitch in Booty Bay so he can spin the gold thread.",
+     [4786]="Wait nearby while Menara Voidrender makes the robe, then speak to her again.",
+@@ -4800,6 +4806,9 @@
+ 
+ -- Authored native recipient labels only; these cannot create Map or Track targets.
+ local exactColdHandoffs={
++    [6121]={1450,"Dendrite Starblaze in Nighthaven","Alliance",11},
++    [6126]={1450,"Dendrite Starblaze in Nighthaven","Horde",11},
++    [6127]={1413,"Tonga Runetotem at the Crossroads","Horde",11},
+     [1796]={1413,"Menara Voidrender in Ratchet",nil,9},
+     [4781]={1434,"Xizk Goodstitch in Booty Bay",nil,9},
+     [4783]={1413,"Menara Voidrender in Ratchet",nil,9},

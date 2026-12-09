@@ -1,1 +1,1 @@
-- Preserve verified routes to zoomed-out world pins when two native map lookups confirm the same zone but scoped coordinates are briefly delayed.
+- Journey guides Alliance and Horde Druid Lessons Anew to Nighthaven and the Horde Principal Source sampler and hand-in.
