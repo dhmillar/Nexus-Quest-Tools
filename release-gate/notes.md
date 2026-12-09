@@ -1,1 +1,1 @@
-- Alliance Triage now appears in Journey in Dustwallow Marsh when held. Both factions get patient priority and the success/failure limits when objective text is missing; live progress still takes precedence.
+- World-map routes refresh their placement when OpenMap recovers from an unreadable viewport, even if it keeps the same map and canvas. Your pin and minimap route stay intact.
