@@ -3975,6 +3975,8 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [97169]="Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits, then Death Knight Darkreaver. Take his head to Eldrun Stormbreaker in Ironforge.",
+    [97185]="Use the Divination Scryer in the Great Ossuary basement in Scholomance. Judge and defeat the spirits, then defeat Darkreaver. Give the Spirit of Retribution and Blessed Enchanted Barding to Darkreaver's Fallen Charger.",
     [6622]="Use the Triage Bandages to save 15 patients before 6 die. Treat Critically Injured first, then Badly Injured, then Injured.", -- native Horde Triage
     [6624]="Use the Triage Bandages to save 15 patients before 6 die. Treat Critically Injured first, then Badly Injured, then Injured.", -- native Alliance Triage
     [79677]="Collect a Hybrid Haunch and the Smuggler's Spice Blend for Skonk in Arathi Highlands. Party members can read Skonk's list.", -- native ingredient IDs 213526/213527
