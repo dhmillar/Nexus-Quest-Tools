@@ -3748,10 +3748,13 @@ function AT.GetHeldLevelGuideInteractionProgressText(qid,o)
         or have~=floor(have) or type(done)~="boolean" or done~=(have==need) then return end
     local quest=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
     for _,row in ipairs(quest and quest[10] or {}) do
-        -- The alternate Stormwind escort is an event in the condensed
-        -- catalogue. Its exact actor and row come from the native record.
-        local escort=qid==99435 and oid==480182 and credit==12580 and row[1]==3 and row[2]==0
-        if (row[1]==1 and row[2]==credit or escort) and row[3]==need and exactVisibleProgressHold(qid) then
+        -- These exact talks/escort are stored as generic events in the
+        -- condensed catalog. The native table above binds each actor and row.
+        local namedEvent=row[1]==3 and row[2]==0 and (
+            qid==99435 and oid==480182 and credit==12580
+            or qid==93926 and oid==467938 and credit==252155
+            or qid==95647 and oid==471712 and credit==262681)
+        if (row[1]==1 and row[2]==credit or namedEvent) and row[3]==need and exactVisibleProgressHold(qid) then
             return ("%s: %d/%d"):format(hint[3],have,need)
         end
     end
@@ -6630,6 +6633,19 @@ function AT.GetLevelGuideActionText(q)
         if q.id==94829 then
             local action=AT.GetLevelGuideMementosAction(list)
             if action then return action end
+        end
+        if (q.id==93926 or q.id==95647) and type(list)=="table" and #list==1
+            and (q.id~=95647 or safe(UnitFactionGroup,"player")=="Alliance") then
+            local row=list[1]
+            local caption=q.id==93926 and "Check in on the Western Watchtower in the Shen'dar Highlands"
+                or "Learn what happened to Ardin Grassman"
+            local live=field(row,"text")
+            if field(row,"finished")==false
+                and (not validName(live) or live==caption or live==caption..": 0/1")
+                and AT.GetHeldLevelGuideInteractionProgressText(q.id,row)==caption..": 0/1" then
+                if q.id==93926 then return "Speak with Peacekeeper Vaaniel at the western watchtower in the Shen'dar Highlands." end
+                return "Find Ardin Grassman in the Excavation Site in the Wetlands and learn what happened to him."
+            end
         end
         do
             local locale=safe(GetLocale)
