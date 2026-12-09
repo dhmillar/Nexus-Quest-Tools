@@ -1275,6 +1275,9 @@ local function fastMinimap()
     if not finite(map) then return false end
     map=walkingPlayerChart(maps,map)
     if map~=cached.origin.map then return false end
+    -- A fast minimap paint can precede the next full refresh. Share the
+    -- published pin's floor sampler, including when map XY is unreadable.
+    if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
     local pos=call(maps.GetPlayerMapPosition,map,"player")
     if not ordinary(pos) or not pos then return routeFloorCurrent(cached.path) and heldMinimapProjectionMatches(p) end
     local x,y=call(pos.GetXY,pos)
