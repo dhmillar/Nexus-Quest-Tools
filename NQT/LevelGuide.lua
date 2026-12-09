@@ -4041,6 +4041,9 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [994]="Protect Volcor as you fight your way down to the road in Darkshore. Then report to Terenthis in Auberdine.",
+    [995]="Sneak out of the furbolg cave in Darkshore. Volcor heads to Auberdine on his own; meet Terenthis there.",
+    [5713]="Defend Sentinel Aynasha while she prepares and applies the antidote. Then speak with Sentinel Onaeya at Maestra's Post in Ashenvale.",
     [5821]="Protect the Gizelton Caravan past the Kolkar Centaur village in Desolace. Then visit Smeed at Scrabblescrew's Camp.",
     [5943]="Protect the Gizelton Caravan through Mannoroc Coven in Desolace. Then visit Smeed at Scrabblescrew's Camp.",
     [1222]="Keep Stinky Ignatz safe while he looks for bogbean leaves in Dustwallow Marsh, then speak with Morgan Stern in Theramore.",
@@ -4847,6 +4850,9 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [994]={1439,"Terenthis in Auberdine","Alliance"},
+    [995]={1439,"Terenthis in Auberdine","Alliance"},
+    [5713]={1440,"Sentinel Onaeya at Maestra's Post in Ashenvale","Alliance"},
     [5821]={1443,"Smeed Scrabblescrew at Scrabblescrew's Camp"},
     [5943]={1443,"Smeed Scrabblescrew at Scrabblescrew's Camp"},
     [1222]={1445,"Morgan Stern in Theramore","Alliance"},
@@ -5878,6 +5884,8 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+        if (q.id==994 or q.id==995 or q.id==5713)
+            and safe(UnitFactionGroup,"player")~="Alliance" then coldGoal=nil end
         if q.id==2782 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if q.id==1222 and safe(UnitFactionGroup,"player")~="Alliance"
             or q.id==1270 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
