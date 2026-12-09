@@ -1,1 +1,1 @@
-- Scarlet Monastery walkthroughs now list only the bosses still needed for both factions and identify each remaining boss's wing and the right turn-in.
+- Journey now includes Thicker Than Water when held and tells players where to bring Sergeant Danneth’s news. The fix does not create an offer or a route into Dalaran.
