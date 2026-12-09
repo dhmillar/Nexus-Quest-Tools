@@ -1,1 +1,1 @@
-- Journey shows which of the four Bandarion Keep residents you still need to speak with for Touring the Grounds, even if the client leaves the objective captions blank. Each conversation keeps separate progress.
+- Exact opposite-continent dock pins now suggest the Stormwind Harbor–Auberdine ferry or the Orgrimmar–Undercity zeppelin, in either direction for the appropriate faction. These are transport options, not verified walking approaches or travel-time estimates.
