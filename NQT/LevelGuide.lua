@@ -1813,7 +1813,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             local chart=AT.GetLevelGuideAlcazReport(q)
             if chart then p,outdoors=zones[chart],true end
         end
-        if h and (q==96381 or q==96332 or q==96334) and nativeReady(q) then
+        if h and (q==96381 or q==96332 or q==96334 or q==96772) and nativeReady(q) then
             local chart=AT.GetLevelGuideAlcazRewards(q)
             if chart then p,outdoors=zones[chart],true end
         end
@@ -6179,6 +6179,7 @@ function AT.GetLevelGuideAlcazRewards(id)
     if id==96381 and faction=="Alliance" then map,recipient=1445,"Sully McCleary in Dustwallow Marsh"
     elseif id==96332 and faction=="Horde" then map,recipient=1445,"Sergeant Ulka in Dustwallow Marsh"
     elseif id==96334 and faction=="Horde" then map,recipient=1454,"Eitrigg in Orgrimmar"
+    elseif id==96772 and faction=="Alliance" then map,recipient=1416,"Archmage Lan'dalock in Alterac Mountains"
     else return end
     local ready=safe(Q and Q.ReadyForTurnIn,id)
     if (ready==true or ready==1) and safe(Q and Q.IsOnQuest,id)==true
@@ -6189,13 +6190,13 @@ end
 
 function AT.GetAlcazDungeonObjectivesGuideText(q)
     local id=q.id
-    if (id~=95262 and id~=95454 and id~=96381 and id~=96332 and id~=96334 and id~=95309)
+    if (id~=95262 and id~=95454 and id~=96381 and id~=96332 and id~=96334 and id~=95309 and id~=96772)
         or not q.held or safe(Q and Q.IsOnQuest,id)~=true then return end
     local mixed=id==96381 or id==96332
     local locale=safe(GetLocale)
     if (locale~="enUS" and locale~="enGB")
-        or safe(UnitFactionGroup,"player")~=((id==95262 or id==96381) and "Alliance" or "Horde") then return end
-    if q.status=="Turn in" and (mixed or id==96334) then
+        or safe(UnitFactionGroup,"player")~=((id==95262 or id==96381 or id==96772) and "Alliance" or "Horde") then return end
+    if q.status=="Turn in" and (mixed or id==96334 or id==96772) then
         local map,recipient=AT.GetLevelGuideAlcazRewards(id)
         if map and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map) then return "Turn in to "..recipient.."." end
         return
@@ -6210,7 +6211,7 @@ function AT.GetAlcazDungeonObjectivesGuideText(q)
     end
     if q.status~="In log" then return end
     local list=safe(Q and Q.GetQuestObjectives,id)
-    if type(list)~="table" or #list~=(mixed and 3 or (id==96334 or id==95309) and 1 or 2) then return end
+    if type(list)~="table" or #list~=(mixed and 3 or (id==96334 or id==95309 or id==96772) and 1 or 2) then return end
     local function score(o,label,count,kind,npc,objective)
         local k=field(o,"type")
         if k~=kind and not (kind=="monster" and k=="kill")
@@ -6233,6 +6234,15 @@ function AT.GetAlcazDungeonObjectivesGuideText(q)
             or objective and (a~=nil and a~=objective or b~=nil and b~=objective) then return end
         if not named and not identified and not (objective and (a==objective or b==objective)) then return end
         return n
+    end
+    if id==96772 then
+        local progress=verifiedMixedItem(list,276890,1,"Zarla's Journal")
+        if progress=="pending" then
+            return "Loot Zarla's Journal from Blazeroar in Alcaz Prison."
+        elseif progress=="done" then
+            return "Zarla's Journal: 1/1. Return to Archmage Lan'dalock in Alterac Mountains when the quest is ready."
+        end
+        return
     end
     if id==96334 then
         local progress=verifiedMixedItem(list,274028,8,"Blood Red Bandana")
