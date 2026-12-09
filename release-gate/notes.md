@@ -1,1 +1,1 @@
-- Journey gives the escort steps and correct turn-ins for Wizzlecrank, A-Me 01, and Pao’ka Swiftmountain.
+- Journey explains where to escort Kinelory, Gilthares Firebough, Arei, Lakota Windsong, and Melizza Brimbuzzle, and who to report to after each rescue.
