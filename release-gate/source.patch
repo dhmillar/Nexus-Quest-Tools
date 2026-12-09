@@ -4,82 +4,62 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1377
-+## Version: 1.5.1378
+-## Version: 1.5.1378
++## Version: 1.5.1379
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1961,6 +1961,12 @@
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -444,7 +444,13 @@
+ -- the departure continent. This is not a dry approach or a ranking claim.
+ local remoteStopArea={[1413]="The Barrens",[1434]="Stranglethorn Vale",
+     [1437]="Wetlands",[1445]="Dustwallow Marsh",[1411]="Durotar",
+-    [1420]="Tirisfal Glades",[1439]="Darkshore",[1453]="Stormwind City"}
++    [1420]="Tirisfal Glades",[1424]="Hillsbrad Foothills",[1439]="Darkshore",[1453]="Stormwind City"}
++-- Path 11167 is directional. From a different zone, prefer a direct ship
++-- leg when it exists; this makes no claim about the fastest land approach.
++local remoteCircuit={
++    {auberdineLoop,menethilLoop},{auberdineLoop,southshoreLoop,menethilLoop},
++    {southshoreLoop,auberdineLoop},
++}
+ local function remoteTransport(origin,goal,side)
+     if not verifiedTransportBuild() or safe(IsIndoors)~=false or safe(IsInInstance)~=false
+         or safe(IsSwimming)==true or safe(IsFlying)==true then return end
+@@ -466,6 +472,15 @@
              end
-             p=p or choose(liveStart) or unlistedBag and currentArea or area and categories[area] or choose(known[q]) or h and zones[h.destination]
-                 or recordedStartZone(q,h~=nil)
-+            -- The held orders have no static area; localize the handoff
-+            -- only once the precise item, conversation and map agree.
-+            if not p and h and q==79945 and area==0
-+                and AT.GetHeldKatherineOrdersAction(safe(Q and Q.GetQuestObjectives,q)) then
-+                p,outdoors=zones[1453],true
-+            end
-             -- Held Cuergo treasure can be localized by its exact native objective.
-             -- With no confirmed waypoint, this is a zone label only, never a route or offer.
-             if not p and h and q==2882 and area==0 then p,outdoors=zones[1446],true end
-@@ -3815,6 +3821,9 @@
-         -- These exact talks/escort are stored as generic events in the
-         -- condensed catalog. The native table above binds each actor and row.
-         local discovery=kind=="talkTo" and AT.GetNativeDiscoveryStep(qid)
-+        local katherine=kind=="talkTo" and qid==79945 and oid==446867 and credit==5492
-+            and safe(UnitFactionGroup,"player")=="Alliance"
-+            and safe(Q and Q.GetQuestUiMapID,qid,false)==1453 and outdoor(1453)==1453
-         local group=kind=="talkTo" and AT.GetNativeDiscoveryGroup(qid)
-         local exactGroup
-         if group then
-@@ -3825,7 +3834,7 @@
-         local namedEvent=row[1]==3 and row[2]==0 and (
-             qid==99435 and oid==480182 and credit==12580
-             or discovery and oid==discovery[1] and credit==discovery[2]
--            or exactGroup)
-+            or exactGroup or katherine)
-         if (row[1]==1 and row[2]==credit or namedEvent) and row[3]==need and exactVisibleProgressHold(qid) then
-             return ("%s: %d/%d"):format(hint[3],have,need)
          end
-@@ -3862,6 +3871,28 @@
      end
- end
- 
-+function AT.GetHeldKatherineOrdersAction(list)
-+    local qid=79945
-+    if not plain(list) or type(list)~="table" or #list~=2 or not exactVisibleProgressHold(qid)
-+        or safe(Q and Q.IsFailed,qid)==true then return end
-+    local item,talk
-+    for _,o in ipairs(list) do
-+        local kind=field(o,"type")
-+        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
-+        if a~=nil and b~=nil and a~=b then return end
-+        local id=a or b
-+        if kind=="item" and id==446927 and not item then item=o
-+        elseif kind=="talkTo" and id==446867 and not talk then talk=o
-+        else return end
-+    end
-+    if verifiedMixedItem({item},216610,1,"Orders from the Grand Crusader")~="done"
-+        or AT.GetHeldLevelGuideInteractionProgressText(qid,talk)~="Report back to Katherine the Pure: 0/1" then return end
-+    local native=field(talk,"text")
-+    if validName(native) and native~="Report back to Katherine the Pure"
-+        and native~="Report back to Katherine the Pure: 0/1" then return end
-+    return "Bring the Orders from the Grand Crusader to Katherine the Pure in Stormwind."
-+end
-+
- function AT.GetHeldDiscoveryGuideMap(qid)
-     if safe(Q and Q.IsOnQuest,qid)~=true or safe(Q and Q.IsFailed,qid)==true then return end
-     local step=AT.GetNativeDiscoveryStep(qid)
-@@ -6750,6 +6781,10 @@
-             local action=AT.GetLevelGuideMementosAction(list)
-             if action then return action end
-         end
-+        if q.id==79945 then
-+            local action=AT.GetHeldKatherineOrdersAction(list)
-+            if action then return action end
++    if side=="Alliance" and origin.map~=menethilLoop.map and origin.map~=southshoreLoop.map
++        and origin.map~=auberdineLoop.map then
++        for _,trip in ipairs(remoteCircuit) do
++            local from,to,via=trip[1],trip[2],trip[3]
++            if goal.map==to.map and math.abs(goal.x-to.x)<=.017 and math.abs(goal.y-to.y)<=.017 then
++                candidates[#candidates+1]={from,to,"ferry",via}
++            end
 +        end
-         local groupAction=AT.GetHeldDiscoveryGroupAction(q.id,list)
-         if groupAction then return groupAction end
-         local discovery=AT.GetNativeDiscoveryStep(q.id)
++    end
+     if #candidates==0 then return end
+     local current=safe(C_Map.GetBestMapForUnit,"player")
+     local chart=safe(C_Map.GetMapInfo,origin.map)
+@@ -480,14 +495,16 @@
+     if w~=world or (X-x)^2+(Y-y)^2>2^2 then return end
+     local option
+     for _,pair in ipairs(candidates) do
+-        local from,to,mode=pair[1],pair[2],pair[3]
++        local from,to,mode,via=pair[1],pair[2],pair[3],pair[4]
+         if world==from.world and world~=to.world then
+             local board,land=projectShipStop(from),projectShipStop(to)
+-            if board and land and dockMatch(goal,land) then
++            local viaStop=via and projectShipStop(via)
++            if board and land and (not via or viaStop) and dockMatch(goal,land) then
+                 if option then return end -- overlapping stops do not pick a trip for the player
+                 option={mode=mode=="zeppelin" and "zeppelin_option" or "ferry_option",
+-                    instruction=("%s (%s %.1f, %.1f) to %s. Walking approach not verified."):format(
+-                        board.name,remoteStopArea[from.map],board.x*100,board.y*100,land.name)}
++                    instruction=("%s (%s %.1f, %.1f) to %s%s. Walking approach not verified."):format(
++                        board.name,remoteStopArea[from.map],board.x*100,board.y*100,land.name,
++                        viaStop and (" via "..viaStop.name.."; stay aboard there") or "")}
+             end
+         end
+     end

@@ -1,1 +1,1 @@
-- Once WoW confirms you collected the Orders from the Grand Crusader, Journey now directs you to Katherine the Pure in Stormwind. The item and conversation keep separate progress.
+- Exact Alliance dock pins now show ferry options for the Auberdine–Menethil–Southshore circuit, including when to stay aboard at Menethil. Walking approaches and travel times are not assumed.
