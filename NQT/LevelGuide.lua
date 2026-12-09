@@ -4054,6 +4054,9 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [3382]="Defend Captain Vanessa Beltis, her crew, and the Horizon Scout's passengers against the naga attack. The captain must survive.",
+    [93125]="Escort Rokren safely out of the Outcast Hideaway in Desolace while maintaining your Gelkis reputation. Then report to Nerlokh near the Valley of Bones.",
+    [93572]="Protect the draenei refugees as they pass through Kum'isha's rift to Outland. Keep all the refugees alive.",
     [4881]="Warn Kanati Greycloud at Whitereach Post in Thousand Needles about the Centaur Assassins.",
     [4966]="Defend Kanati Greycloud at Whitereach Post in Thousand Needles from the Centaur Assassins.",
     [94969]="Escort Marcus Tilwell to safety. Stay with him until the escort completes.",
@@ -4893,6 +4896,9 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [3382]={1447,"Captain Vanessa Beltis in Azshara"},
+    [93125]={1443,"Nerlokh near the Valley of Bones"},
+    [93572]={1419,"Kum'isha the Collector in the Blasted Lands"},
     [5321]={1440,"Liladris Moonriver at Maestra's Post","Alliance"},
     [93585]={1435,"Magtoor at the Harborage","Alliance"},
     [94556]={2548,"Clugfist at Bolder'ok","Horde"},
