@@ -1,1 +1,1 @@
-- The minimap drops a map-pin route from the previous floor on the first verified floor change, even between full route refreshes. The pin stays in place and routing recalculates.
+- Both versions of Praise now explain where to use the Embroidered Scabbard in Mount Hyjal when objective text is missing. The later Elderwild quest remains separate.

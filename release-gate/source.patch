@@ -4,20 +4,19 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1262
-+## Version: 1.5.1263
+-## Version: 1.5.1263
++## Version: 1.5.1264
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -1275,6 +1275,9 @@
-     if not finite(map) then return false end
-     map=walkingPlayerChart(maps,map)
-     if map~=cached.origin.map then return false end
-+    -- A fast minimap paint can precede the next full refresh. Share the
-+    -- published pin's floor sampler, including when map XY is unreadable.
-+    if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
-     local pos=call(maps.GetPlayerMapPosition,map,"player")
-     if not ordinary(pos) or not pos then return routeFloorCurrent(cached.path) and heldMinimapProjectionMatches(p) end
-     local x,y=call(pos.GetXY,pos)
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -3975,6 +3975,8 @@
+     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
+ }
+ local exactColdGoals={
++    [92102]="Use the Embroidered Scabbard at the broken cannon in Mourning's Rest, Mount Hyjal, to meet the Veteran of the Third War.", -- Praise; distinct from the later Elderwild overlook
++    [93551]="Use the Embroidered Scabbard at the broken cannon in Mourning's Rest, Mount Hyjal, to meet the Veteran of the Third War.",
+     [91548]="Use the Sin'dorei Tome of Summoning at the Altar of Storms in the Blasted Lands. Defeat Vek'zol and loot his heart.", -- exact native summon; no new pin
+     [95805]="Carry the Smoldering Incense to the shrine of An'she and Mu'sha in the southeastern hills within 10 minutes.", -- native quest limit, not a live countdown
+     [97169]="Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits, then Death Knight Darkreaver. Take his head to Eldrun Stormbreaker in Ironforge.",
