@@ -1,1 +1,1 @@
-- Journey now shows the Horde Grark Lorkrub chain outdoors: shackle Grark in Burning Steppes, escort him toward Searing Gorge, and report to Lexlort in Badlands.
+- Journey restores five Alliance Paladin chapters through Tome of Valor and the introduction to The Test of Righteousness, including Daphne’s defense, the Stormwind return, and Jordan’s Ironforge handoff.
