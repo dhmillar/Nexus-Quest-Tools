@@ -169,18 +169,26 @@ local function recordBossSighting(id, label)
     local at=safe(GetTime)
     if not num(at) then return end
     local close=safe(CheckInteractDistance,"target",3)
-    bossSighting={id=id,label=label,at=at,close=usable(close,"boolean") and close==true}
+    bossSighting={id=id,label=label,at=at,chart=currentPlayerMap(),close=usable(close,"boolean") and close==true}
 end
 
 local function currentSighting(id)
     if not (AT.db and AT.db.dungeonPositionEnabled~=false and AT.db.dungeonPositionShowSelf~=false) then return end
     if not bossSighting or bossSighting.id~=id then return end
+    if bossSighting.chart and bossSighting.chart~=currentPlayerMap() then
+        -- Don't revive a stale observation after a floor change or after
+        -- losing a previously confirmed chart. A new sighting must earn it.
+        bossSighting=nil
+        return
+    end
     local t=safe(GetTime)
     if num(t) and t>=bossSighting.at and t-bossSighting.at<=30 then return bossSighting end
 end
 
 local function bossSightingPoint(name,id,map,sighting)
     if not sighting or not mapID(map) or nativePolicy(map)==false then return end
+    local current=currentPlayerMap()
+    if current and current~=map or sighting.chart and sighting.chart~=map then return end
     local floors,journal,key=journalMaps(name,id)
     if not floors then return end
     local matches=0
@@ -1941,6 +1949,28 @@ do
         end
     end
 
+    local function canRecordBossSighting(dungeon,id,label,identity,planned)
+        local ids,names=bossIDs(dungeon,id)
+        if not usable(label,"string") or label=="" then return false end
+        local key=normalized(label)
+        if usable(identity,"string") and identity~="" then
+            local npc=tonumber(identity:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+            -- A readable conflicting GUID must never borrow a display name.
+            if not npc or not ids[npc] then return false end
+            local j=_G.ForeverDungeonJournal_NS
+            for _,entry in ipairs(factRoster(id)) do
+                if entry[1]==npc then
+                    local localName=safe(j and j.LocalizeBossName,entry[2])
+                    return key==normalized(entry[2]) or key==normalized(localName) and key~=""
+                end
+            end
+            return names[label:lower()]==true
+        end
+        -- Some clients withhold GUIDs. A known exact sighting name is
+        -- still an approximate landmark, never the player's coordinates.
+        return planned~=nil or names[label:lower()]==true
+    end
+
     local function observeReadableBossTarget(dungeon,id)
         if AT.db.dungeonPositionEnabled==false or AT.db.dungeonPositionShowSelf==false then return end
         if safe(InCombatLockdown)==true or safe(UnitExists,"target")~=true
@@ -1949,9 +1979,7 @@ do
         local label=safe(UnitName,"target")
         if not usable(label,"string") or label=="" then return end
         local guid=safe(UnitGUID,"target")
-        local npc=usable(guid,"string") and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
-        local ids,names=bossIDs(dungeon,id)
-        if (npc and ids[npc]) or names[label:lower()] then recordBossSighting(id,label) end
+        if canRecordBossSighting(dungeon,id,label,guid,nil) then recordBossSighting(id,label) end
     end
     local function journalDefeated(id,fallback)
         local result={}
@@ -2459,15 +2487,8 @@ do
         if planID and (not planned or (name and name~=planned)) then return end
         name=name or planned
         if AT.db.dungeonPositionEnabled~=false and name then safe(function()
-            if planned then
-                recordBossSighting(id,usable(label,"string") and label or planned)
-            else
-                local ids,names=bossIDs(dungeon,id)
-                local npc=identity and tonumber(identity:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
-                if (npc and ids[npc]) or names[name] then
-                    recordBossSighting(id,usable(label,"string") and label or name)
-                end
-            end
+            local shown=usable(label,"string") and label or name
+            if canRecordBossSighting(dungeon,id,shown,identity,planned) then recordBossSighting(id,shown) end
         end) end
         lastTargetLabel=name
         if id==3039 and name and name~=(lastPress and lastPress.name) then
