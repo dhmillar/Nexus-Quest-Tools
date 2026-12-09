@@ -4,53 +4,61 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1342
-+## Version: 1.5.1343
+-## Version: 1.5.1343
++## Version: 1.5.1344
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -6120,6 +6120,31 @@
+@@ -1807,6 +1807,12 @@
+             local map=AT.GetLevelGuideStateSecretsContact(q)
+             if map then p,outdoors=zones[map],true end
+         end
++        -- Completed reports leave Alcaz for the faction-specific contact.
++        -- Keep the dungeon pickup category and never move the indoor Folkar leg.
++        if h and (q==95263 or q==95483) and nativeReady(q) then
++            local chart=AT.GetLevelGuideAlcazReport(q)
++            if chart then p,outdoors=zones[chart],true end
++        end
+         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
+         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
+         local courier=outdoorCourierHandIns[q]
+@@ -6145,6 +6151,22 @@
      end
  end
  
-+-- Native Forever quest 96335 names the item/source and the player-facing
-+-- handoff, but not a fixed indoor location for the moving prisoner.
-+function AT.GetAlcazChainsGuideText(q)
-+    if q.id~=96335 or not q.held or safe(Q and Q.IsOnQuest,q.id)~=true then return end
-+    local locale=safe(GetLocale)
-+    if locale~="enUS" and locale~="enGB" then return end
-+    local chart=safe(Q and Q.GetQuestUiMapID,q.id,false)
-+    local info=positive(chart) and mapInfo(chart)
-+    if field(info,"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
-+        or field(info,"name")~="Alcaz Prison" then return end
-+    if q.status=="Turn in" then
-+        if positive(q.journeyTurnInMap) and q.journeyTurnInMap~=chart
-+            or validName(q.journeyDialogActor) and q.journeyDialogActor~="Mason Connery" then return end
-+        return "Return the Ornate Shackle Key to Mason Connery in Alcaz Prison."
-+    end
-+    if q.status~="In log" then return end
-+    local rows=safe(Q and Q.GetQuestObjectives,q.id)
-+    local progress=verifiedMixedItem(rows,274029,1,"Ornate Shackle Key")
-+    if progress=="pending" then
-+        return "Loot the Ornate Shackle Key from The Questioner in Alcaz Prison, then return to Mason Connery."
-+    elseif progress=="done" then
-+        return "Ornate Shackle Key: 1/1. Return to Mason Connery in Alcaz Prison when the quest is ready."
-+    end
++-- Native Forever 71139 report texts distinguish the two outdoor recipients.
++-- A current map name/type corroborates only the destination, not a route.
++function AT.GetLevelGuideAlcazReport(id)
++    if id~=95263 and id~=95483 then return end
++    if safe(Q and Q.IsOnQuest,id)~=true then return end
++    local ready=safe(Q and Q.ReadyForTurnIn,id)
++    if ready~=true and ready~=1 then return end
++    local faction=safe(UnitFactionGroup,"player")
++    if faction~=(id==95263 and "Alliance" or "Horde") then return end
++    local chart=safe(Q and Q.GetQuestUiMapID,id,false)
++    if not positive(chart) then return end
++    if outdoor(chart)~=chart then return end
++    if id==95263 and chart==1445 then return chart,"Sully McCleary in Dustwallow Marsh" end
++    if id==95483 and chart==1454 then return chart,"Thrall in Orgrimmar" end
 +end
 +
  function AT.GetLevelGuideActionText(q)
      if type(q)~="table" or not positive(q.id) then return end
      if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
-@@ -6129,6 +6154,10 @@
-     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
-     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
-     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
-+    do
-+        local alcaz=AT.GetAlcazChainsGuideText(q)
-+        if alcaz then return alcaz end
-+    end
+@@ -6159,6 +6181,14 @@
+         if alcaz then return alcaz end
+     end
      if q.status=="Turn in" and q.held then
++        if q.id==95263 or q.id==95483 then
++            local locale=safe(GetLocale)
++            local chart,recipient=AT.GetLevelGuideAlcazReport(q.id)
++            if chart and (locale=="enUS" or locale=="enGB")
++                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==chart) then
++                return "Deliver the report to "..recipient.."."
++            end
++        end
          local function withTurnInTips(instruction)
              -- Blizzard's Dec 8 Forever fix is conditional, not a diagnosis.
+             -- These three exact final lessons teach the level-40 class mount.

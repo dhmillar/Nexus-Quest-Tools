@@ -1,1 +1,1 @@
-- Dungeon details for The Man in the Iron Chains now identify The Questioner as the key source, then switch to Mason Connery once that objective is complete.
+- Journey now shows the verified outdoor turn-in for Somber News (Sully McCleary) and Thrall Needs to Know (Thrall). Commander Folkar’s separate handoff remains in Alcaz Prison.
