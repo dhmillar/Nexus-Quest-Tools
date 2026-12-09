@@ -4,23 +4,37 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1352
-+## Version: 1.5.1353
+-## Version: 1.5.1353
++## Version: 1.5.1354
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -297,9 +297,10 @@
- 
- local skycutterTrips,projectShipStop
- local function verifiedTransportBuild()
--    -- Matching 71139 and 71309 TaxiPathNode exports, never future builds.
-+    -- 71346 TaxiNodes, TaxiPath and TaxiPathNode match the previously
-+    -- verified 71309 exports. Every stop still needs native chart proof.
-     local build=buildEpoch()
--    return build=="71139" or build=="71309"
-+    return build=="71139" or build=="71309" or build=="71346"
- end
- local function activeTrip(origin,quest)
-     if not transitEnabled() then return end
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -144,7 +144,11 @@
+     local Q=C_QuestLog
+     local held=Q and call(Q.IsOnQuest,10)
+     local instance,indoor=call(IsInInstance),call(IsIndoors)
+-    if not ordinary(build) or (build~="71139" and build~="71309") or not ordinary(held) or held~=true
++    if not ordinary(build) then return end
++    -- Later verified terrain uses the same signed staging cell, but only
++    -- the live native item/objective and native waypoint can select it.
++    local requireNative=build=="71309" or build=="71346"
++    if (build~="71139" and not requireNative) or not ordinary(held) or held~=true
+         or not ordinary(instance) or instance~=false or not ordinary(indoor) or indoor~=false
+         or call(AT.IsQuestTurnInNavigation,10)==true then return end
+     local id,source=call(AT.GetWalkingNavigationID)
+@@ -155,11 +159,11 @@
+     if not ordinary(row) or type(row)~="table" or not ordinary(row.finished) or row.finished~=false
+         or not ordinary(row.type) or row.type~="item"
+         or not ordinary(row.itemID) or row.itemID~=nil and row.itemID~=8593
+-        or build=="71309" and
++        or requireNative and
+             (not ordinary(row.objectiveID) or row.objectiveID~=nil and row.objectiveID~=380049
+               or row.itemID~=8593 and row.objectiveID~=380049)
+         or not finite(row.numFulfilled) or row.numFulfilled~=0 or not finite(row.numRequired) or row.numRequired~=1 then return end
+-    if build=="71309" then
++    if requireNative then
+         local x,y=call(Q.GetNextWaypointForMap,10,1446)
+         if not nearScrimshankTarget({map=1446,x=x,y=y},.003) then return end
+     end

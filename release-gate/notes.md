@@ -1,1 +1,1 @@
-- Restores verified ferry, zeppelin, and skycutter directions on WoW Forever build 1.60.1.71346. Existing faction, destination, and right-click dismissal checks remain active.
+- Restores the outdoor approach to the Scrimshank Gear cave in Tanaris on WoW Forever build 1.60.1.71346. The route ends outside and does not claim arrival inside the cave or move the selected waypoint.
