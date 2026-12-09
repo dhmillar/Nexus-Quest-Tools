@@ -4041,6 +4041,9 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [648]="Escort OOX-17/TN to Steamwheedle Port in Tanaris. After the escort, report to Oglethorpe Obnoticus in Booty Bay.",
+    [836]="Escort OOX-09/HL to the shoreline beyond Overlook Cliff in the Hinterlands. After the escort, report to Oglethorpe Obnoticus in Booty Bay.",
+    [2767]="Escort OOX-22/FE to the Forgotten Coast dock in Feralas. After the escort, report to Oglethorpe Obnoticus in Booty Bay.",
     [2932]="Gather skulls from Witherbark trolls. Place Nimboya's Laden Pike at Hiri'watha or Zun'watha in the Hinterlands, then report to Nimboya in Stranglethorn.",
     [2937]="Read the parchment at the altar of Shadra'Alor in the Hinterlands. Defeat Shadra, collect her venom and return to Apothecary Lydon in Tarren Mill.",
     [2995]="Burn the Highvale Records, Notes and Report at Quel'Danil Lodge in the Hinterlands, then report to Oran Snakewrithe in the Undercity.",
@@ -4837,6 +4840,9 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [648]={1434,"Oglethorpe Obnoticus in Booty Bay"},
+    [836]={1434,"Oglethorpe Obnoticus in Booty Bay"},
+    [2767]={1434,"Oglethorpe Obnoticus in Booty Bay"},
     [2932]={1434,"Nimboya in Stranglethorn","Horde"},
     [2937]={1424,"Apothecary Lydon in Tarren Mill","Horde"},
     [2995]={1458,"Oran Snakewrithe in the Undercity","Horde"},
