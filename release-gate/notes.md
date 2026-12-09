@@ -1,1 +1,1 @@
-- The Level Guide names Nazeer Bloodpike or Sergeant Ulka for three ready Horde Alcaz briefing quests, without changing the active map pin.
+- Rank Quest shows a verified Shadowsilk Poacher portrait for Shadoweaver. Conflicting live creature IDs no longer select a generic kill portrait or macro.
