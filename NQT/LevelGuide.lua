@@ -1905,6 +1905,12 @@ function AT.BuildLevelGuide(playerLevel,size)
             -- Held Cuergo treasure can be localized by its exact native objective.
             -- With no confirmed waypoint, this is a zone label only, never a route or offer.
             if not p and h and q==2882 and area==0 then p,outdoors=zones[1446],true end
+            -- 16560 is Dalaran's catalog area, not the Alterac browse
+            -- chart. Keep this exact held return visible without using
+            -- the area alias to advertise an offer or invent a waypoint.
+            if not p and h and q==96812 and area==16560 and side==1 then
+                p,outdoors=zones[1416],true
+            end
             -- Native held Exorcising Terrordale lacks a zone ID. Its
             -- objective names Eastern Plaguelands; the hand-in is in Tirisfal.
             if not p and h and q==97176 and side==2 and area==0 then p,outdoors=zones[1423],true end
@@ -4102,6 +4108,7 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [96812]="Return to Orphan Matron Aria in Dalaran and report that Sergeant Danneth intends to take in Randal.",
     [96797]="Look for Sergeant Danneth at Nethergarde Keep in the Blasted Lands.",
     [96798]="Look for Sergeant Danneth inside Serpent's Coil, southeast of Nethergarde Keep.",
     [96799]="Speak with Sergeant Danneth at Nethergarde Keep.",
@@ -5026,6 +5033,7 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [96812]={1416,"Orphan Matron Aria in Dalaran","Alliance"},
     [1048]={1458,"Varimathras in the Undercity","Horde"},
     [1053]={1424,"Raleigh the Devout in Southshore","Alliance"},
     [1049]={1456,"Sage Truthseeker in Thunder Bluff","Horde"},
@@ -6595,6 +6603,7 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+        if q.id==96812 and safe(UnitFactionGroup,"player")~="Alliance" then coldGoal=nil end
         if q.id==1053 and safe(UnitFactionGroup,"player")~="Alliance" then coldGoal=nil end
         if (q.id>=96797 and q.id<=96799 or q.id==96811)
             and safe(UnitFactionGroup,"player")~="Alliance" then coldGoal=nil end
