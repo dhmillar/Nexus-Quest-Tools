@@ -1,2 +1,2 @@
-- Replacing a native pin at the same spot, or restarting route tracking, discards the previous arrival reading.
-- Journey now shows the held Alliance quest The Mysterious Merchant when WoW confirms its Dustwallow Marsh destination and conversation objective. The guide points to the Theramore Inn without guessing a pin location.
+- Journey now puts the held Aeonas the Vindicated conversation at the Cathedral of Light in Stormwind when WoW confirms the chart and objective, instead of treating it as Scarlet Monastery work.
+- Continue Your Training now points Forsaken paladins to Shari Stilwell in Brill when the held quest and native objective match. No coordinates or routes are guessed.
