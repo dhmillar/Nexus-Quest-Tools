@@ -5026,6 +5026,10 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [1049]={1456,"Sage Truthseeker in Thunder Bluff","Horde"},
+    [1050]={1455,"Librarian Mae Paledust in Ironforge","Alliance"},
+    [1160]={1458,"Parqual Fintallas in the Undercity","Horde"},
+    [96800]={1416,"Magus Olvek in Dalaran","Alliance"},
     [96797]={1419,"Lieutenant Connar at Nethergarde Keep","Alliance"},
     [96798]={1419,"Sergeant Danneth inside Serpent's Coil","Alliance"},
     [96799]={1419,"Sergeant Danneth at Nethergarde Keep","Alliance"},
@@ -6109,6 +6113,35 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        -- Scarlet Monastery books belong to separate quests and turn-ins.
+        -- The general dungeon name doesn't establish a specific wing.
+        do
+            local id=q.id
+            local alliance=id==96800 or id==1050
+            if (alliance or id==1049 or id==1160)
+                and safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde") then
+                local locale=safe(GetLocale)
+                if locale=="enUS" or locale=="enGB" then
+                    local title,item,recipient
+                    if id==96800 then
+                        title,item,recipient="The Lost Magic of the Runemasters",273169,"Magus Olvek in Dalaran"
+                    elseif id==1049 then
+                        title,item,recipient="Compendium of the Fallen",5535,"Sage Truthseeker in Thunder Bluff"
+                    elseif id==1050 then
+                        title,item,recipient="Mythology of the Titans",5536,"Librarian Mae Paledust in Ironforge"
+                    else
+                        title,item,recipient="The Beginnings of the Undead Threat",5861,"Parqual Fintallas in the Undercity"
+                    end
+                    local collect="Retrieve "..title.." in Scarlet Monastery."
+                    if list==nil or type(list)=="table" and next(list)==nil then return collect end
+                    if type(list)=="table" and #list==1 then
+                        local phase=verifiedMixedItem(list,item,1,title)
+                        if phase=="pending" then return "0/1. "..collect end
+                        if phase=="done" then return "1/1 collected. Bring the book to "..recipient.."." end
+                    end
+                end
+            end
+        end
         -- Use exact quest/item IDs from the neutral Shimmering Flats chain.
         -- Explicit incompatible objective rows stay native.
         do
