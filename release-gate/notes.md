@@ -1,1 +1,1 @@
-- Journey now shows the verified outdoor turn-in for Somber News (Sully McCleary) and Thrall Needs to Know (Thrall). Commander Folkar’s separate handoff remains in Alcaz Prison.
+- Alcaz Prison guidance now distinguishes Blazeroar and the Perfumed Note for the two investigations, and lists the remaining kills and quest-item source for A Bit of Wet Work.
