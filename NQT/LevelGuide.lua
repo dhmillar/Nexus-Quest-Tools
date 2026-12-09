@@ -4102,6 +4102,11 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [91754]="Look for Untainted Soil in the uncorrupted foothills southeast of Hyacinth.",
+    [91755]="Collect Verdant Leaves from Tainted Shrubbery in the Hyjal foothills.",
+    [95569]="Search abandoned nests at the base of trees north and east of Ketharas for Hyjal Owl Eggs.",
+    [92335]="Look for Azgalor's Ashes in the middle of the ruins of Dae'gun.",
+    [92500]="Search in or near the Wormwing harpy nests for the Jewel of the Horizon.",
     [92014]='Collect 9 Rustleaf Fox Tails from the foxes near the boulders by Johun "Punchy" Dillas in Hyjal.',
     [96992]="Search the burned Alliance buildings around the Cradle of Tranquility for 30 Nails and 6 Metal Brackets.",
     [92593]="Enter the ruined Horde base at Dae'gun and scout a high vantage point, then report back to Johun.",
@@ -4989,6 +4994,11 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [91754]={2482,"Hyacinth in Mount Hyjal"},
+    [91755]={2482,"Hyacinth in Mount Hyjal"},
+    [95569]={2482,"Ketharas in Mount Hyjal"},
+    [92335]={2482,"Ketharas in Mount Hyjal"},
+    [92500]={2482,"Ketharas in Mount Hyjal"},
     [92014]={2482,'Johun "Punchy" Dillas in Hyjal',"Alliance"},
     [96992]={2482,'Johun "Punchy" Dillas in Hyjal',"Alliance"},
     [92593]={2482,'Johun "Punchy" Dillas in Hyjal',"Alliance"},
@@ -5888,6 +5898,14 @@ function AT.GetKerlonianJourneyAction(list)
     if state=="done" then return "Stay with Kerlonian on the road south and use the Horn of Awakening if he falls asleep." end
 end
 
+do
+local hyjalGather={
+    [91754]={"Look for Untainted Soil in the uncorrupted foothills southeast of Hyacinth", "Untainted Soil", 247889, 463376, 6},
+    [91755]={"Collect Verdant Leaves from Tainted Shrubbery in the Hyjal foothills", "Verdant Leaf", 247892, 463378, 12},
+    [95569]={"Search abandoned nests at the base of trees north and east of Ketharas for Hyjal Owl Eggs", "Hyjal Owl Egg", 269920, 470950, 12},
+    [92335]={"Look for Azgalor's Ashes in the middle of the ruins of Dae'gun", "Azgalor's Ashes", 253239, 472547, 1},
+    [92500]={"Search in or near the Wormwing harpy nests for the Jewel of the Horizon", "Jewel of the Horizon", 272974, 472539, 1},
+}
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -5973,6 +5991,18 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        do
+            local guide=hyjalGather[q.id]
+            if guide and type(list)=="table" and #list==1 then
+                local locale=safe(GetLocale)
+                local a,b=field(list[1],"objectiveID"),field(list[1],"objectiveId")
+                local count=field(list[1],"numFulfilled")
+                if (locale=="enUS" or locale=="enGB") and (a==nil or a==guide[4]) and (b==nil or b==guide[4])
+                    and number(count) and count>=0 and verifiedMixedItem(list,guide[3],guide[5],guide[2])=="pending" then
+                    return ("%s: %d/%d."):format(guide[1],count,guide[5])
+                end
+            end
+        end
         if (q.id==92014 or q.id==96992) and type(list)=="table" and safe(UnitFactionGroup,"player")=="Alliance" then
             local locale=safe(GetLocale)
             if locale=="enUS" or locale=="enGB" then
@@ -6398,6 +6428,7 @@ function AT.GetLevelGuideActionText(q)
         return "Accept this quest from its quest giver."
     end
     if not q.confirmed then return "Recorded lead: confirm availability in game." end
+end
 end
 
 -- Filters are a view, not a new quest selection. Keep only the explicit
