@@ -4,38 +4,22 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1272
-+## Version: 1.5.1273
+-## Version: 1.5.1273
++## Version: 1.5.1274
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1005,6 +1005,9 @@
- -- The client leaves these six class quest area fields unset. Restrict the
- -- walkthrough placement to a verified held quest and the right class/faction.
- local heldTrainingZones={
-+    -- Heartswood collection belongs to Ashenvale even though both
-+    -- verified hand-ins, and the later summons, are in Stormwind.
-+    [1738]={1440,1,9}, [1739]={1453,1,9},
-     -- Native Tome of Divinity tells each Paladin race where to resurrect
-     -- the target and where to gather the follow-up script. Held quests only.
-     [1783]={1426,1,2,3}, [1784]={1426,1,2,3},
-@@ -4000,6 +4003,8 @@
-     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
- }
- local exactColdGoals={
-+    [1738]="Retrieve the Heartswood in Ashenvale. Bring it to Gakin the Darkbinder in the Mage Quarter of Stormwind.",
-+    [1739]="Use the Heartswood Core to summon and subdue a Succubus. Return the core to Gakin the Darkbinder in the Slaughtered Lamb.",
-     [1783]="Use the Symbol of Life to resurrect Narm Faulk in Dun Morogh.",
-     [1784]="Retrieve a Dark Iron Script from the Dark Iron dwarves near Helm's Bed. Return it to Muiredon Battleforge in Ironforge.",
-     [1786]="Use the Symbol of Life to resurrect Henze Faulk in Elwynn Forest.",
-@@ -4761,6 +4766,8 @@
- 
- -- Authored native recipient labels only; these cannot create Map or Track targets.
- local exactColdHandoffs={
-+    [1738]={1453,"Gakin the Darkbinder in the Mage Quarter of Stormwind","Alliance",9}, -- native #6122
-+    [1739]={1453,"Gakin the Darkbinder in the Slaughtered Lamb","Alliance",9},
-     [1784]={1455,"Muiredon Battleforge in Ironforge","Alliance",2,3}, -- native #6178
-     [1787]={1453,"Gazin Tenorm in Stormwind","Alliance",2,1}, -- native #6173
-     [1795]={1413,"Strahad Farsan in Ratchet",nil,9}, -- native NPC #6251
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -608,7 +608,10 @@
+ local RETRY_FLOOR_YARDS=8
+ local function currentFloorSample()
+     local px,py,z,world=safe(UnitPosition,"player")
+-    if finite(px) and finite(py) and finite(z) and z~=0 and finite(world) then
++    -- Zero is a real world elevation. Reject an entirely zero XYZ loading
++    -- placeholder, not a sea-level sample with known horizontal position.
++    if finite(px) and finite(py) and finite(z) and finite(world)
++        and (px~=0 or py~=0 or z~=0) then
+         return z,world,px,py
+     end
+ end

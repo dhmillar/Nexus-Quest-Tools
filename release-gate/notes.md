@@ -1,1 +1,1 @@
-- Journey now covers the Alliance Warlock Heartswood pickup in Ashenvale and the subsequent succubus summoning and turn-in in Stormwind.
+- Map pins now recheck the walking route when a floor change crosses zero elevation. Unavailable position readings still preserve the pin.
