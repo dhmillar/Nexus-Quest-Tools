@@ -262,10 +262,10 @@ local function routingPin(point,source,arrival)
         and rawequal(cached.info,maps and maps.GetMapInfo)
         and rawequal(cached.get,maps and maps.GetUserWaypoint)
         and finite(now) and now>=cached.at and point.map==cached.map and point.x==cached.x and point.y==cached.y
-    if same and now-cached.at<.6 and (not cached.positionZone or verifiedOutdoors()) then
+    if not arrival and same and now-cached.at<.6 and (not cached.positionZone or verifiedOutdoors()) then
         return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
     end
-    lastRoutingPin=nil
+    if not arrival then lastRoutingPin=nil end
     local types=Enum and Enum.UIMapType
     local worldOverview=types and types.World or 1
     local continent,zone=types and types.Continent or 2,types and types.Zone or 3
@@ -430,7 +430,7 @@ local function routingPin(point,source,arrival)
         or branch and (not below(branch,point.map) or not below(id,branch)) then return point end
     local child=exactPoint(id,projected)
     if not child then return point end
-    if finite(now) then
+    if not arrival and finite(now) then
         lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
             child=child,positionZone=pickedAtPosition,source=source,character=AT.char,ancestry=ancestry,
             inverse=maps.GetMapPosFromWorldPos,hit=maps.GetMapInfoAtPosition,forward=maps.GetWorldPosFromMapPos,
@@ -592,7 +592,11 @@ local function verifiedArrivalChart(maps,id)
     local info=safe(maps and maps.GetMapInfo,id)
     local kind=clean(info) and type(info)=="table" and info.mapType
     local types=Enum and Enum.UIMapType
+    -- A raw map overview is enough to keep a pin visible, not to prove
+    -- the floor beneath it. An overview pin must freshly resolve to its
+    -- exact underlying zone before the native watcher can auto-clear it.
     return finite(kind) and kind%1==0 and kind>0
+        and kind~=(types and types.World or 1) and kind~=(types and types.Continent or 2)
         and kind~=(types and types.Micro or 5) and kind~=(types and types.Dungeon or 4)
 end
 
@@ -657,8 +661,11 @@ function AT.UpdateNativeWaypointArrival()
     local pin=AT.GetNativeUserWaypoint()
     -- An active service owns its arrival timer; do not race it or clear a
     -- coincident manual pin through the native watcher while it is active.
-    if pin and not AT.IsActiveTownServiceWaypoint(pin)
-        and AT.WaypointArrivalReached(routingPin(pin,"native",true),waypointDistance(pin),true) then
+    local yards=pin and not AT.IsActiveTownServiceWaypoint(pin) and waypointDistance(pin)
+    -- Only verify the fresh zone near the pin. A routine pulse on the
+    -- way there must not run the extra inverse-chart lookup.
+    if finite(yards) and yards<=8
+        and AT.WaypointArrivalReached(routingPin(pin,"native",true),yards,true) then
         if not arrivalPin or pin.map~=arrivalPin.map or pin.x~=arrivalPin.x or pin.y~=arrivalPin.y then
             arrivalSamples=0
         end
