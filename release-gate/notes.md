@@ -1,1 +1,1 @@
-- If a map-pin route starts before the player’s floor is known, NQT recalculates it as soon as real floor data arrives instead of displaying an unverified route.
+- Journey gives the escort steps and correct turn-ins for Wizzlecrank, A-Me 01, and Pao’ka Swiftmountain.

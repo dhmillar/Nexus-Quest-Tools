@@ -4,53 +4,38 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1297
-+## Version: 1.5.1298
+-## Version: 1.5.1298
++## Version: 1.5.1299
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -650,10 +650,12 @@
-     end
- end
- local function pinChangedFloor(job)
--    if job.quest~=WAYPOINT_ID or job.originZ==nil then return false end
-+    if job.quest~=WAYPOINT_ID then return false end
-     local z,world,px,py=currentFloorSample()
-     if z==nil then return false end
--    if world~=job.originWorld then return true end
-+    -- A route calculated before any real world position was available
-+    -- needs a fresh solve as soon as its floor can actually be checked.
-+    if job.originZ==nil or world~=job.originWorld then return true end
-     -- A short horizontal move with a large vertical jump is a floor
-     -- transition, not the ordinary approach along an inclined route.
-     return math.abs(z-job.originZ)>=RETRY_FLOOR_YARDS
-@@ -671,6 +673,7 @@
-     saved.floorAt=now
-     local z,world,px,py=currentFloorSample()
-     if z==nil then return false end
-+    if saved.startedWithoutFloor then return true end
-     if saved.floorZ~=nil then
-         if world~=saved.floorWorld then return true end
-         -- A lift can move only a few yards per sample. Keep the signed
-@@ -1231,8 +1234,7 @@
-     -- before its next result. Retire the old-floor job as soon as the
-     -- new floor is known instead of waiting for that callback or timeout.
-     if not saved and quest==WAYPOINT_ID and state and state.cancel
--        and state.quest==quest and state.from.map==from.map and state.key==cache.key
--        and state.originZ~=nil then
-+        and state.quest==quest and state.from.map==from.map and state.key==cache.key then
-         local now=time()
-         local checked=state.pendingFloorAt or state.started
-         if finite(now) and (now<checked or now-checked>=.25) then
-@@ -1361,7 +1363,8 @@
-             AT.CancelQuestWalking()
-             return nil,nil,"replan"
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4041,6 +4041,9 @@
+     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
+ }
+ local exactColdGoals={
++    [863]="Protect Wizzlecrank and his stolen goblin shredder on the way to Ratchet. Report to Sputtervalve after the escort.",
++    [4245]="Escort A-Me 01 back to Karna Remtravel in Un'Goro Crater. Stay with A-Me until the escort finishes.",
++    [4770]="Escort Pao'ka Swiftmountain safely out of Highperch, then report to Motega Firemane at Whitereach Post.",
+     [155]="Stay close to the Defias Traitor and escort him to the Defias hideout in Westfall. Then report to Gryan Stoutmantle.",
+     [219]="Protect Corporal Keeshan on the way out of the cave and back to town in Redridge Mountains. Then speak with Marshal Marris.",
+     [435]="Escort Erland past the wolves to Deathstalker Rane Yorick in Silverpine Forest.",
+@@ -4854,6 +4857,9 @@
+ 
+ -- Authored native recipient labels only; these cannot create Map or Track targets.
+ local exactColdHandoffs={
++    [863]={1413,"Sputtervalve in Ratchet"},
++    [4245]={1449,"Karna Remtravel in Un'Goro Crater"},
++    [4770]={1441,"Motega Firemane at Whitereach Post","Horde"},
+     [155]={1436,"Gryan Stoutmantle in Westfall","Alliance"},
+     [219]={1433,"Marshal Marris in Redridge Mountains","Alliance"},
+     [435]={1421,"Deathstalker Rane Yorick in Silverpine Forest","Horde"},
+@@ -5892,6 +5898,7 @@
+             end
          end
--        lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction}
-+        lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction,
-+            startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil}
-         publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
-     end
-     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
+         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
++        if q.id==4770 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
+         if (q.id==155 or q.id==219 or q.id==938) and safe(UnitFactionGroup,"player")~="Alliance"
+             or q.id==435 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
+         if (q.id==994 or q.id==995 or q.id==5713)
