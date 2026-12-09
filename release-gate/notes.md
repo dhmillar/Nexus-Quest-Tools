@@ -1,1 +1,1 @@
-- The Dungeon guide names Arcanic Enigma for Power Overwhelming and now shows the remaining enemies and exact turn-ins for three City of Dalaran combat quests.
+- Journey shows the new You're Hired! and Special Deliveries quests when the live log confirms them and uses the game's own three-step progress, including previously credited writs.

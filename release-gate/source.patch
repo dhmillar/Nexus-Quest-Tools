@@ -4,86 +4,77 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1336
-+## Version: 1.5.1337
+-## Version: 1.5.1337
++## Version: 1.5.1338
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -5038,6 +5038,9 @@
- 
- -- Authored native recipient labels only; these cannot create Map or Track targets.
- local exactColdHandoffs={
-+    [92457]={1421,"the Image of Archmage Modera outside Dalaran","Alliance"},
-+    [92489]={1453,"High Sorcerer Andromath in Stormwind City","Alliance"},
-+    [96986]={1424,"Melisara in Tarren Mill","Horde"},
-     [92456]={1453,"Shylamiir in Stormwind City","Alliance"},
-     [92458]={1421,"the Image of Archmage Modera outside Dalaran","Alliance"},
-     [96984]={1424,"Magus Wordeen Voidglare in Tarren Mill","Horde"},
-@@ -6132,6 +6135,65 @@
+@@ -1790,6 +1790,10 @@
+         local p,tag
+         if d then tag=d[4] end
+         local outdoors=safe(AT.IsForeverOutdoorQuest,q)==true
++        if h and AT.GetLevelGuideWritHotfixContext then
++            local map=AT.GetLevelGuideWritHotfixContext(q,field(h,"title"))
++            if positive(map) then p,outdoors=zones[map],true end
++        end
+         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
+         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
+         local courier=outdoorCourierHandIns[q]
+@@ -6050,6 +6054,22 @@
+     [92335]={"Look for Azgalor's Ashes in the middle of the ruins of Dae'gun", "Azgalor's Ashes", 253239, 472547, 1},
+     [92500]={"Search in or near the Wormwing harpy nests for the Jewel of the Horizon", "Jewel of the Horizon", 272974, 472539, 1},
+ }
++-- December 8 hotfix: apply the new trades chain only to a live, matching
++-- quest. The older packaged catalog has none of these four entries.
++function AT.GetLevelGuideWritHotfixContext(id,title)
++    local hired=id==100360 or id==100361
++    if not hired and id~=100362 and id~=100363 then return end
++    local locale=safe(GetLocale)
++    if (locale~="enUS" and locale~="enGB") or not validName(title)
++        or key(title)~=(hired and "you're hired!" or "special deliveries") then return end
++    local alliance=id==100360 or id==100362
++    if safe(UnitFactionGroup,"player")~=(alliance and "Alliance" or "Horde") then return end
++    local expected=alliance and 1433 or 1413
++    local actual=safe(Q and Q.GetQuestUiMapID,id,false)
++    if not positive(actual) or actual~=expected then return end
++    return expected,hired
++end
++
+ function AT.GetLevelGuideActionText(q)
+     if type(q)~="table" or not positive(q.id) then return end
+     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
+@@ -6135,6 +6155,32 @@
              return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
          end
          local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        -- Three exact Dalaran combat quests. Power Overwhelming's
-+        -- generic “Mana Elemental” description means Arcanic Enigma,
-+        -- not Mana Echoes or any other mana enemy.
++        -- Official Dec 8 hotfix: only post-change fulfilled writs carry
++        -- into Special Deliveries. Never reconstruct that tally from items.
 +        do
-+            local id=q.id
-+            local alliance=id==92457 or id==92489
-+            if (alliance or id==96986) and safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde") then
-+                local locale=safe(GetLocale)
-+                if locale=="enUS" or locale=="enGB" then
-+                    local targets,action,recipient
-+                    if id==92457 then
-+                        targets={{247003,"Seeking Remnant",8},{247001,"Saturated Remnant",8},{246600,"Mana Echo",8}}
-+                        action="Defeat 8 Seeking Remnants, 8 Saturated Remnants and 8 Mana Echoes"
-+                        recipient="the Image of Archmage Modera outside Dalaran"
-+                    elseif id==92489 then
-+                        targets={{246016,"Arcanic Enigma",1}};action="Defeat Arcanic Enigma"
-+                        recipient="High Sorcerer Andromath in Stormwind City"
-+                    else
-+                        targets={{247126,"Atrexis the Grave Knight",1}};action="Defeat Atrexis the Grave Knight"
-+                        recipient="Melisara in Tarren Mill"
-+                    end
-+                    if list==nil or type(list)=="table" and next(list)==nil then
-+                        return action.." in the City of Dalaran. Return to "..recipient.."."
-+                    end
-+                    if type(list)=="table" and #list==#targets then
-+                        local seen,ok={},true
-+                        for _,o in ipairs(list) do
-+                            if not plain(o) or type(o)~="table" then ok=false;break end
-+                            local kind,label=field(o,"type"),field(o,"text")
-+                            local n,need,done=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
-+                            if (kind~="monster" and kind~="kill") or not number(n) or n<0 or n~=floor(n)
-+                                or not positive(need) or n>need or type(done)~="boolean" or done~=(n==need) then ok=false;break end
-+                            local idx
-+                            for j,s in ipairs(targets) do
-+                                local name=s[2].." slain"
-+                                if s[3]==need and (label==name or label==name..": "..n.."/"..need) then idx=j;break end
-+                            end
-+                            if not idx or seen[idx]~=nil then ok=false;break end
-+                            for _,k in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
-+                                local v=o[k]
-+                                if not plain(v) or v~=nil and v~=targets[idx][1] then ok=false;break end
-+                            end
-+                            local a,b=o.objectiveID,o.objectiveId
-+                            if not plain(a) or not plain(b) or a~=nil and b~=nil and a~=b then ok=false end
-+                            if not ok then break end
-+                            seen[idx]=n
-+                        end
-+                        if ok then
-+                            local remaining={}
-+                            for i,t in ipairs(targets) do
-+                                if seen[i]<t[3] then remaining[#remaining+1]=("%s %d/%d"):format(t[2],seen[i],t[3]) end
-+                            end
-+                            if #remaining==0 then return "All objectives are credited. Return to "..recipient.." when the quest is ready." end
-+                            return "Remaining: "..table.concat(remaining,"; ").." in the City of Dalaran."
++            local area,hired=AT.GetLevelGuideWritHotfixContext(q.id,q.name)
++            if area then
++                local noun=hired and "stocked Waylaid Crates" or "Craftsman's Writs"
++                local reminder=hired and "Deliver three more stocked Waylaid Crates."
++                    or "Fulfill three Craftsman's Writs. Writs fulfilled since the hotfix can already count."
++                if list==nil or type(list)=="table" and next(list)==nil then return reminder end
++                if type(list)=="table" and #list==1 then
++                    local row=list[1]
++                    local n,total,done=field(row,"numFulfilled"),field(row,"numRequired"),field(row,"finished")
++                    local label,kind=field(row,"text"),field(row,"type")
++                    if number(n) and n>=0 and n<=3 and n==floor(n) and total==3
++                        and type(done)=="boolean" and done==(n==3)
++                        and (kind=="event" or kind=="object" or kind=="gameObject") and validName(label) then
++                        local l=key(label)
++                        local need=hired and l:find("crate",1,true) or not hired and l:find("writ",1,true)
++                        local count,max=label:match(":%s*(%d+)%s*/%s*(%d+)%s*$")
++                        if need and (not count or tonumber(count)==n and tonumber(max)==3) then
++                            return ("%d/3 %s. "):format(n,noun)..(done and "Turn in when the quest is ready." or reminder)
 +                        end
 +                    end
 +                end
 +            end
 +        end
-         -- The same Arcane Mote is exchanged with different recipients.
-         -- Quest ID owns the handoff. These verified item hints do not
-         -- locate a Dalaran floor or establish a waypoint.
+         -- Three exact Dalaran combat quests. Power Overwhelming's
+         -- generic “Mana Elemental” description means Arcanic Enigma,
+         -- not Mana Echoes or any other mana enemy.
