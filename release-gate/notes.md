@@ -1,1 +1,1 @@
-- Journey now guides The Sleeper Has Awakened: get the Horn of Awakening, wake Kerlonian if he falls asleep, and meet Liladris Moonriver at Maestra's Post when the escort is complete.
+- Journey now guides the defense of Captain Vanessa Beltis in Azshara, Rokren’s escape with Gelkis reputation preserved in Desolace, and Kum’isha’s refugee defense in the Blasted Lands.
