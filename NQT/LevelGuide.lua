@@ -439,8 +439,17 @@ local function splitDungeonProgress(q,catalog,live)
                 byDungeon.remainingDungeon=part[2]
             end
             byDungeon[key]=true
-            if validName(line) and (not pendingIDs[key] or item<pendingIDs[key]) then
-                pendingText[key],pendingIDs[key]=line,item
+            if not pendingIDs[key] or item<pendingIDs[key] then
+                local caption=validName(line) and line or nil
+                -- Exact typed IDs and coherent native counts already proved
+                -- this portion. Recover only its display text, not a route,
+                -- source NPC, or reward. Foreign clients need the item name
+                -- from their own locale rather than an English guess.
+                if not caption and (line==nil or line=="") then
+                    local name=phaseItemName(item,part[3])
+                    if validName(name) then caption=("%s: %d/%d"):format(name,count,need) end
+                end
+                if caption then pendingText[key],pendingIDs[key]=caption,item end
             end
         elseif byDungeon[key]==nil then byDungeon[key]=false end
     end
