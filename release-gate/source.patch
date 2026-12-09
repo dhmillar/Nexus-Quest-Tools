@@ -4,69 +4,30 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1289
-+## Version: 1.5.1290
+-## Version: 1.5.1290
++## Version: 1.5.1291
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4041,6 +4041,10 @@
+@@ -4041,6 +4041,9 @@
      [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
  }
  local exactColdGoals={
-+    [2932]="Gather skulls from Witherbark trolls. Place Nimboya's Laden Pike at Hiri'watha or Zun'watha in the Hinterlands, then report to Nimboya in Stranglethorn.",
-+    [2937]="Read the parchment at the altar of Shadra'Alor in the Hinterlands. Defeat Shadra, collect her venom and return to Apothecary Lydon in Tarren Mill.",
-+    [2995]="Burn the Highvale Records, Notes and Report at Quel'Danil Lodge in the Hinterlands, then report to Oran Snakewrithe in the Undercity.",
-+    [7840]="Recover Lard's Lunch from the island north of Revantusk Village. Watch for Vilebranch trolls and take the lunch back to Lard.",
-     [1661]="Speak with Duthorian Rall in Stormwind to learn Summon Warhorse.",
-     [94971]="Speak with Danitha Morr at Bandarion Keep to learn to summon your Warhorse.",
-     [94436]="Speak with Deathguard Billmuth at Bandarion Keep.",
-@@ -4833,6 +4837,10 @@
++    [648]="Escort OOX-17/TN to Steamwheedle Port in Tanaris. After the escort, report to Oglethorpe Obnoticus in Booty Bay.",
++    [836]="Escort OOX-09/HL to the shoreline beyond Overlook Cliff in the Hinterlands. After the escort, report to Oglethorpe Obnoticus in Booty Bay.",
++    [2767]="Escort OOX-22/FE to the Forgotten Coast dock in Feralas. After the escort, report to Oglethorpe Obnoticus in Booty Bay.",
+     [2932]="Gather skulls from Witherbark trolls. Place Nimboya's Laden Pike at Hiri'watha or Zun'watha in the Hinterlands, then report to Nimboya in Stranglethorn.",
+     [2937]="Read the parchment at the altar of Shadra'Alor in the Hinterlands. Defeat Shadra, collect her venom and return to Apothecary Lydon in Tarren Mill.",
+     [2995]="Burn the Highvale Records, Notes and Report at Quel'Danil Lodge in the Hinterlands, then report to Oran Snakewrithe in the Undercity.",
+@@ -4837,6 +4840,9 @@
  
  -- Authored native recipient labels only; these cannot create Map or Track targets.
  local exactColdHandoffs={
-+    [2932]={1434,"Nimboya in Stranglethorn","Horde"},
-+    [2937]={1424,"Apothecary Lydon in Tarren Mill","Horde"},
-+    [2995]={1458,"Oran Snakewrithe in the Undercity","Horde"},
-+    [7840]={1425,"Lard in Revantusk Village","Horde"},
-     [8318]={1451,"Bor Wildmane at Cenarion Hold"}, -- exact Forever 71139 quest text
-     [1661]={1453,"Duthorian Rall in Stormwind","Alliance",2},
-     [94971]={1420,"Danitha Morr at Bandarion Keep","Horde",2,5},
-@@ -5040,6 +5048,11 @@
- -- or collection caption to explain the action. This is display-only:
- -- no guessed entity, target macro, floor, or waypoint.
- local exactNonKillCounterActions={
-+    [2995]={
-+        [382531]={144071,1,"burn the highvale records","Burn the Highvale Records inside Quel'Danil Lodge in the Hinterlands.","Horde"},
-+        [382532]={144072,1,"burn the highvale notes","Burn the Highvale Notes inside Quel'Danil Lodge in the Hinterlands.","Horde"},
-+        [382533]={144073,1,"burn the highvale report","Burn the Highvale Report inside Quel'Danil Lodge in the Hinterlands.","Horde"},
-+    },
-     [92595]={
-         [465192]={251902,1,"listen to illaya","Speak with Illaya Amberwind and listen to her explanation of the Windshapers.","Horde"},
-     },
-@@ -5818,6 +5831,15 @@
-                 end
-             end
-         end
-+        if q.id==2937 and type(list)=="table" and #list==1 and safe(UnitFactionGroup,"player")=="Horde" then
-+            local locale=safe(GetLocale)
-+            local objective=list[1]
-+            local a,b=field(objective,"objectiveID"),field(objective,"objectiveId")
-+            if (locale=="enUS" or locale=="enGB") and (a==nil or a==382148) and (b==nil or b==382148)
-+                and verifiedMixedItem(list,9324,1,"Shadra's Venom")=="pending" then
-+                return "Read the parchment at the altar of Shadra'Alor in the Hinterlands, then defeat Shadra and collect her venom: 0/1."
-+            end
-+        end
-         if q.id==8318 and type(list)=="table" and #list==1 then
-             local locale=safe(GetLocale)
-             local objective=list[1]
-@@ -5836,6 +5858,8 @@
-             end
-         end
-         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
-+        if (q.id==2932 or q.id==2937 or q.id==2995 or q.id==7840)
-+            and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
-         local training=heldTrainingZones[q.id]
-         if training and (training[3]==2 or training[3]==9 or training[3]==11 or training[4]) then
-             local _,_,class=safe(UnitClass,"player")
++    [648]={1434,"Oglethorpe Obnoticus in Booty Bay"},
++    [836]={1434,"Oglethorpe Obnoticus in Booty Bay"},
++    [2767]={1434,"Oglethorpe Obnoticus in Booty Bay"},
+     [2932]={1434,"Nimboya in Stranglethorn","Horde"},
+     [2937]={1424,"Apothecary Lydon in Tarren Mill","Horde"},
+     [2995]={1458,"Oran Snakewrithe in the Undercity","Horde"},

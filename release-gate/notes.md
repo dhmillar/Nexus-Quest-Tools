@@ -1,1 +1,1 @@
-- Journey adds precise objective and turn-in guidance for Grim Message, Summoning Shadra, Lines of Communication, and Lard Lost His Lunch. Open Highvale document objectives follow verified live progress.
+- Journey distinguishes the three OOX chicken escorts in Tanaris, the Hinterlands, and Feralas, and shows their shared Booty Bay hand-in after completion.
