@@ -1,1 +1,1 @@
-- Alcaz Prison guidance now distinguishes Blazeroar and the Perfumed Note for the two investigations, and lists the remaining kills and quest-item source for A Bit of Wet Work.
+- Alcaz guidance now covers A Little Payback, Blood Red Bandanas and No Orc Left Behind, and shows the correct outdoor turn-in for the two faction combat quests and Blood Red Bandanas.
