@@ -7507,9 +7507,10 @@ function AT.ProjectLevelGuideCurrentLevels(level,xp)
     local levels=AT.NQTDB and AT.NQTDB.GuideLevelXP
     -- The current native bar is usable on its own. Future thresholds
     -- require both the observed Forever build and a matching curve.
-    -- Both complete native LevelExperience curves agree; later builds
-    -- and any mismatch against the live XP bar are still unverified.
-    local matches=(nativeBuild==71139 or nativeBuild=="71139" or nativeBuild==71309 or nativeBuild=="71309")
+    -- Native LevelExperience is identical through 71346 (all 59 steps).
+    -- An unknown future build or mismatched live XP bar still stops at the current threshold.
+    local matches=(nativeBuild==71139 or nativeBuild=="71139" or nativeBuild==71309 or nativeBuild=="71309"
+        or nativeBuild==71346 or nativeBuild=="71346")
         and levels and positive(threshold) and levels[level]==threshold
     return AT.ProjectLevelGuideLevels(level,xp,progress,threshold,matches==true)
 end
