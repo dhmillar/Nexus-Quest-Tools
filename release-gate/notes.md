@@ -1,1 +1,1 @@
-- The minimap and world map now retire obsolete quest turn-in routes promptly if a native hand-in location changes during a brief loss of player position. Unchanged stops, manual pins and Guide routes are preserved.
+- Journey now shows the three Zephras Isle Hunter taming exercises, names each exact beast, and directs players back to Quel'ana Quickgale in Valanaar.
