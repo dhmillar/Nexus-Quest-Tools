@@ -1805,6 +1805,16 @@ function AT.BuildLevelGuide(playerLevel,size)
         if h and area==0 and class==1 and (q==8423 or q==8424) then
             p,outdoors=zones[1419],true
         end
+        -- The native dungeon tag on Grark's escort is not its setting.
+        -- Only place the two verified held outdoor phases. The escort
+        -- crosses Blackrock Mountain, but no interior floor is implied.
+        local grarkHeld=h and outdoors and side==2 and (q==4121 or q==4122)
+        if grarkHeld then
+            local escortChart=q==4121 and currentArea and currentArea.kind=="zone"
+                and (currentMap==1428 or currentMap==1427) and currentMap or 1428
+            if q==4121 and safe(Q and Q.IsFailed,q)~=true and guidePhaseReady(q) then escortChart=1418 end
+            p=zones[escortChart]
+        end
         if not p and positive(area) then
             p=not outdoors and dungeonAreas[area]
             if not p and categories[area]==nil then
@@ -1991,7 +2001,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if liveOffer and gossipOffer then score.journeyLiveOfferEntity=gossipOffer.entity end
                     if score.held and p.kind=="zone" then
                         local liveMap=field(h,"destination") or safe(Q and Q.GetQuestUiMapID,q,false)
-                        score.journeyNativeMap=outdoor(liveMap) or positive(liveMap) and zones[liveMap] and liveMap or nil
+                        score.journeyNativeMap=grarkHeld and p.map
+                            or outdoor(liveMap) or positive(liveMap) and zones[liveMap] and liveMap or nil
                         score.journeyMap=score.journeyNativeMap or p.map
                         local cross=heldCrossChart[q]
                         if cross and p.map==cross[1] and currentArea and currentArea.kind=="zone"
@@ -4054,6 +4065,8 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [4122]="Use the Thorium Shackles on Grark Lorkrub at the Blackrock fortress in the Burning Steppes.",
+    [4121]="Escort Grark Lorkrub through Blackrock Mountain from Burning Steppes to Searing Gorge. Keep the Thorium Shackles for Lexlort.",
     [3382]="Defend Captain Vanessa Beltis, her crew, and the Horizon Scout's passengers against the naga attack. The captain must survive.",
     [93125]="Escort Rokren safely out of the Outcast Hideaway in Desolace while maintaining your Gelkis reputation. Then report to Nerlokh near the Valley of Bones.",
     [93572]="Protect the draenei refugees as they pass through Kum'isha's rift to Outland. Keep all the refugees alive.",
@@ -4896,6 +4909,8 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [4122]={1428,"Grark Lorkrub in Burning Steppes","Horde"},
+    [4121]={1418,"Lexlort in the Badlands","Horde"},
     [3382]={1447,"Captain Vanessa Beltis in Azshara"},
     [93125]={1443,"Nerlokh near the Valley of Bones"},
     [93572]={1419,"Kum'isha the Collector in the Blasted Lands"},
@@ -5995,7 +6010,7 @@ function AT.GetLevelGuideActionText(q)
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
         if (q.id==87491 or q.id==93585 or q.id==94969) and safe(UnitFactionGroup,"player")~="Alliance"
             or q.id==94556 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
-        if (q.id==4770 or q.id==898 or q.id==6523 or q.id==6641 or q.id==6482 or q.id==6544) and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
+        if (q.id==4121 or q.id==4122 or q.id==4770 or q.id==898 or q.id==6523 or q.id==6641 or q.id==6482 or q.id==6544) and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==155 or q.id==219 or q.id==938) and safe(UnitFactionGroup,"player")~="Alliance"
             or q.id==435 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==994 or q.id==995 or q.id==5713)
