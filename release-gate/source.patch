@@ -4,71 +4,72 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1340
-+## Version: 1.5.1341
+-## Version: 1.5.1341
++## Version: 1.5.1342
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1798,6 +1798,11 @@
-             local map=AT.GetLevelGuideWritHotfixContext(q,field(h,"title"))
-             if positive(map) then p,outdoors=zones[map],true end
+@@ -1803,6 +1803,10 @@
+         if h and q==96337 and AT.GetLevelGuideConneryMap() then
+             p,outdoors=zones[1436],true
          end
-+        -- Alcaz is the pickup category. A held quest with a live Westfall
-+        -- destination belongs to the outdoor adventure, never a cold offer.
-+        if h and q==96337 and AT.GetLevelGuideConneryMap() then
-+            p,outdoors=zones[1436],true
++        if h and (q==96376 or q==96377 or q==96379) then
++            local map=AT.GetLevelGuideStateSecretsContact(q)
++            if map then p,outdoors=zones[map],true end
 +        end
          local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
          if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
          local courier=outdoorCourierHandIns[q]
-@@ -6086,6 +6091,15 @@
-     if positive(zone) and zone==map and validName(name) then return zone,name end
+@@ -6100,6 +6104,22 @@
+         and outdoor(1436)==1436
  end
  
-+-- Native 71139: exact Westfall handoff and the separately witnessed
-+-- floorboard interaction. A live chart does not authorize an indoor path.
-+function AT.GetLevelGuideConneryMap()
-+    local q=96337
-+    return safe(Q and Q.IsOnQuest,q)==true
-+        and safe(Q and Q.GetQuestUiMapID,q,false)==1436
-+        and outdoor(1436)==1436
++-- These three Forever variants share the Document Box. The Alcaz
++-- catalog category does not replace the exact live destination, nor
++-- does possessing a box prove that any contact is offering a quest.
++function AT.GetLevelGuideStateSecretsContact(id)
++    local side=safe(UnitFactionGroup,"player")
++    local chart,actor
++    if id==96376 and side=="Horde" then chart,actor=1454,"Nazgrel in Orgrimmar"
++    elseif id==96377 and side=="Alliance" then chart,actor=1453,'Renzik "The Shiv" in Stormwind City'
++    elseif id==96379 and (side=="Alliance" or side=="Horde") then chart,actor=1434,"Rix Xizzix in Booty Bay"
++    else return end
++    if safe(Q and Q.IsOnQuest,id)==true
++        and safe(Q and Q.GetQuestUiMapID,id,false)==chart and outdoor(chart)==chart then
++        return chart,actor
++    end
 +end
 +
  function AT.GetLevelGuideActionText(q)
      if type(q)~="table" or not positive(q.id) then return end
      if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
-@@ -6122,6 +6136,13 @@
+@@ -6143,6 +6163,14 @@
+                 return "Turn in at Connery's Trunk in Westfall."
              end
-             return instruction
          end
-+        if q.id==96337 and AT.GetLevelGuideConneryMap()
-+            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1436) then
++        if q.id==96376 or q.id==96377 or q.id==96379 then
 +            local locale=safe(GetLocale)
-+            if locale=="enUS" or locale=="enGB" then
-+                return "Turn in at Connery's Trunk in Westfall."
++            local map,contact=AT.GetLevelGuideStateSecretsContact(q.id)
++            if map and (locale=="enUS" or locale=="enGB")
++                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map) then
++                return "Turn in the Document Box to "..contact.."."
 +            end
 +        end
          local actor=q.journeyDialogActor or q.journeyTurnInActor
          if validName(actor) then return withTurnInTips("Turn in to "..actor..".") end
          -- This is a passive handoff label. A verified recipient/area is
-@@ -6191,6 +6212,20 @@
-                 end
+@@ -6226,6 +6254,14 @@
+                 return "Follow Mason Connery's note to the Loose Floorboard in Westfall. Interact with the floorboard first."
              end
          end
-+        if q.id==96337 and AT.GetLevelGuideConneryMap() and type(list)=="table" and #list==1 then
++        if q.id==96376 or q.id==96377 or q.id==96379 then
 +            local locale=safe(GetLocale)
-+            local row=list[1]
-+            local id,alias=field(row,"objectiveID"),field(row,"objectiveId")
-+            local object,other=field(row,"objectID"),field(row,"objectId")
-+            local caption=field(row,"text")
-+            if (locale=="enUS" or locale=="enGB") and (id==472910 or alias==472910)
-+                and (id==nil or id==472910) and (alias==nil or alias==472910)
-+                and (object==nil or object==653847) and (other==nil or other==653847)
-+                and field(row,"type")=="gameObject" and field(row,"finished")==false
-+                and (caption=="Find Mason Connery's Treasure" or caption=="Find Mason Connery's Treasure: 0/1") then
-+                return "Follow Mason Connery's note to the Loose Floorboard in Westfall. Interact with the floorboard first."
++            if (locale=="enUS" or locale=="enGB") and AT.GetLevelGuideStateSecretsContact(q.id)
++                and verifiedMixedItem(list,274041,1,"Document Box")=="pending"
++                and safe((C_Item and C_Item.GetItemCount) or GetItemCount,274041,false,false)==0 then
++                return "The Document Box comes from Connery's Trunk in Westfall. If you already claimed it, check your bags or bank."
 +            end
 +        end
          -- Official Dec 8 hotfix: only post-change fulfilled writs carry

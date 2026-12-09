@@ -1,1 +1,1 @@
-- Journey now shows the Westfall floorboard objective for More Valuable Than Gold, then directs players to Connery’s Trunk once the quest is ready.
+- Journey now explains where the Document Box comes from for State Secrets, then names the correct contact for the held Horde, Alliance, or neutral quest when it is ready.
