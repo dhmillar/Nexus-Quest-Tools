@@ -1,1 +1,1 @@
-- Journey now gives exact escort and turn-in steps for the Defias Traitor, Corporal Keeshan, Erland, and the timed Mist escort.
+- If a map-pin route starts before the player’s floor is known, NQT recalculates it as soon as real floor data arrives instead of displaying an unverified route.
