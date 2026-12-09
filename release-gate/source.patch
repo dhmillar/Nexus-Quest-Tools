@@ -4,80 +4,35 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1303
-+## Version: 1.5.1304
+-## Version: 1.5.1304
++## Version: 1.5.1305
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1252,7 +1252,7 @@
-     local dialogQuest,dialogActor
-     if currentArea and currentArea.kind=="zone" then dialogQuest,dialogActor=nativeTurnInDialog() end
-     local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
--    local offerEvidence={}
-+    local offerEvidence,nativeOfferActors={},{}
-     local db=AT.NQTDB or {}
-     local strictChains=db.RecordedStartPrerequisites or {}
-     local documentedChains=db.GuideChainPredecessors or {}
-@@ -1355,6 +1355,18 @@
-                 pin(q,p,live,questLines and "quest_line" or "map_offer")
-                 local x,y=field(v,"x"),field(v,"y")
-                 local previous=positive(q) and nativeStarts[q]
-+                if not admissionOnly and not questLines and positive(q) and positive(nativeMap)
-+                    and p.map==nativeMap and validPoint(x,y) then
-+                    -- Store only a name witnessed on this precise, live
-+                    -- offer chart. A conflicting or unnamed duplicate
-+                    -- cannot be resolved with a catalogue fallback.
-+                    local actor=field(v,"questGiverName")
-+                    local names=nativeOfferActors[q] or {}
-+                    nativeOfferActors[q]=names
-+                    local seen=names[p.id]
-+                    local usable=validName(actor) and actor:find("%S") and actor
-+                    names[p.id]=usable and (seen==nil or seen==usable) and usable or false
-+                end
-                 if not admissionOnly and positive(q) and positive(nativeMap) and validPoint(x,y)
-                     and (not previous or nativeMap==currentMap and previous.map~=currentMap) then
-                     -- Another city may also expose this quest. A verified
-@@ -1974,6 +1986,7 @@
-                     score.journeyActiveRepeat=repeatHeld or nil
-                     if score.journeySplitDungeonProgress~=nil then score.journeySplitDungeonID=p.id end
-                     score.journeyOffers=liveOffer and offerEvidence[q] or nil
-+                    score.journeyNativeOfferActors=liveOffer and not h and nativeOfferActors[q] or nil
-                     score.journeyLiveOfferActor=liveOffer and gossipOffer and gossipOffer.name or nil
-                     if liveOffer and gossipOffer then score.journeyLiveOfferEntity=gossipOffer.entity end
-                     if score.held and p.kind=="zone" then
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -435,7 +435,7 @@
-                             if originalPlace then row.exactXP,row.estimatedXP,row.potential=nil,nil,0 end
-                             if pickup and source.id~=place.id and not q.journeyCarriedStartItem then row.offerPlaceName=safeTitle(source.name) end
-                             quests[#quests+1]=row
--                            sources[q.id]={quest=q,offerMap=source and source.map,browsePlace=originalPlace}
-+                            sources[q.id]={quest=q,offerMap=source and source.map,offerPlaceID=source and source.id,browsePlace=originalPlace}
-                             signals[q.id]={eligible=observed.eligible,offer=source~=nil,completed=observed.turnedIn,
-                                 proximity=held and observed.ready and nearbyTurnIn(q,place)
-                                     or pickup and w.journeyStrategy=="quick" and place==localArea
-@@ -2474,6 +2474,22 @@
-                     local record=selected.sources and selected.sources[item.id]
-                     local carried=record and record.quest.journeyCarriedStartItem
-                     local source=carried and " | Starts from your bags" or item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""
-+                    if item.action=="pick_up" and item.actionable and record and not carried then
-+                        -- The pickup chart can differ from the work area.
-+                        -- Name only the NPC witnessed on the selected
-+                        -- live pickup, never a catalog or alternate giver.
-+                        local q=record.quest
-+                        local offers=q.journeyOffers
-+                        local evidence=type(offers)=="table" and offers[record.offerPlaceID]
-+                        local actor
-+                        if evidence=="map_offer" then
-+                            local actors=q.journeyNativeOfferActors
-+                            if type(actors)=="table" then actor=safeTitle(actors[record.offerPlaceID]) end
-+                        elseif evidence=="gossip" or evidence=="greeting" or evidence=="detail" then
-+                            actor=safeTitle(q.journeyLiveOfferActor)
-+                        end
-+                        if actor and actor:find("%S") then stage="Accept from "..actor end
-+                    end
-                     row.detail:SetText(item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
-                         or stage..source..reason..xp)
-                     row.preview:Hide();row.browse:SetShown(record~=nil)
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -854,8 +854,14 @@
+ -- still not proof of coordinates: neither renderer receives that path now.
+ local function nativeWaypointReadGap(job)
+     if not job or job.quest~=WAYPOINT_ID or not job.nativeOwner then return false end
+-    local _,_,_,held=nativeForRouting()
+-    return held==true and rawequal(job.nativeOwner,nativeRoutingOwner)
++    local point,chart,present=nativeForRouting()
++    if not rawequal(job.nativeOwner,nativeRoutingOwner) then return false end
++    -- Presence and coordinates are separate native signals. Positive
++    -- presence alone cannot keep renewing permission to retain old work.
++    -- Stop immediately when even the partial chart reports a different pin.
++    local now,seen=safe(GetTime),job.nativeOwner.lastResolvedAt
++    return present==true and point==nil and (chart==nil or job.best and chart==job.best.map)
++        and finite(now) and finite(seen) and now>=seen and now-seen<=1.25
+ end
+ 
+ local function acceptPath(job,path,why)
+@@ -1067,6 +1073,7 @@
+                 or kind==(types and types.Micro or 5) or kind==(types and types.Orphan or 6) then p=nil end
+         end
+         local key=p and ("W:"..p.map..":"..p.x..":"..p.y) or "W:"
++        if p and nativeRoutingOwner then nativeRoutingOwner.lastResolvedAt=safe(GetTime) end
+         return {quest=quest,map=map,turnIn=false,points=p and {p} or {},backups={},key=key,
+             nativeOwner=p and nativeRoutingOwner or nil}
+     end

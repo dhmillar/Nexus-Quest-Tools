@@ -1,1 +1,1 @@
-- Best Areas quest previews now name the current quest giver when WoW confirms the name at that pickup location. Unnamed offers and quest-starting items stay distinct, and no tracking is changed.
+- Preserve a solved native map-pin route through a brief coordinate gap when WoW still confirms the pin exists. Display it only after the same pin is verified again; a different chart, expired gap, or replaced pin requires a fresh route.
