@@ -363,7 +363,11 @@ local function routingPin(point,source,arrival)
         -- bridge a briefly incomplete scoped read. Refuse mismatches/errors.
         local missingLeafPosition=leafOK and clean(id) and clean(projected) and projected==nil
             and (id==nil or finite(id) and id==childID)
-        if leafHint==childID and missingLeafPosition and same and cached.child.map==childID
+        -- The unscoped inverse may be entirely empty although native hit-testing
+        -- still independently identifies the same cached zone. This is retention
+        -- only; never grant a new pin location or renew the proof window.
+        if (leafHint==childID or inverseOK and missingDefault) and missingLeafPosition
+            and same and cached.child.map==childID
             and preserveExactChild(branch) then
             if arrival then return end
             return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
