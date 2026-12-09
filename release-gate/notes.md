@@ -1,1 +1,1 @@
-- Journey explains four Forever rescues: the captive elemental at Dun Modr, the Barkskin family, Father Tuttle at the Harborage, and Jom-jom in Riverglades.
+- Journey distinguishes warning Kanati Greycloud from defending him at Whitereach Post, and adds the verified Alliance Marcus Tilwell escort without borrowing text from the Horde quest.
