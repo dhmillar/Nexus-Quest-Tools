@@ -258,6 +258,8 @@ AT.ForeverVerifiedEndpointReferences={
 -- Only the actual recipient is listed, never the quest giver as a proxy.
 -- Original source attribution above; cross-checks: https://www.wowhead.com/forever/
 AT.ForeverTurnInAreaReferences={
+ [7647]={"Scholomance","Darkreaver's Fallen Charger",true,1}, -- exact native 71139 objectives text
+ [7631]={"Dire Maul","Dreadsteed Spirit",true,0}, -- native quest 7631; scripted hand-in, no coordinates
  [97185]={"Scholomance","Darkreaver's Fallen Charger",true,2},
  [97182]={"Dire Maul","Ancient Equine Spirit",true,2},
  [7650]={"Dire Maul","Lorekeeper Lydros",true,0,"Dire Maul"},

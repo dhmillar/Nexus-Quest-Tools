@@ -3870,6 +3870,23 @@ function AT.GetDungeonGuideWalkthrough(q,p)
             end
         end
     end
+    if q.held and q.status=="Turn in" and not q.journeyFailed and not q.journeyUnavailable then
+        local locale=safe(GetLocale)
+        if locale=="enUS" or locale=="enGB" then
+            local _,_,class=safe(UnitClass,"player")
+            local faction=safe(UnitFactionGroup,"player")
+            local _,_,race=safe(UnitRace,"player")
+            local dungeon=dungeonKey(p.name)
+            local epicMount=(dungeon==dungeonKey("Dire Maul") and q.id==7631 and class==9
+                and (faction=="Alliance" or faction=="Horde"))
+                or (dungeon==dungeonKey("Scholomance") and class==2 and
+                    (q.id==7647 and faction=="Alliance" and (race==1 or race==3)
+                    or q.id==97185 and faction=="Horde" and race==5))
+            -- Blizzard's Dec 4 Forever hotfix grants riding on these final
+            -- turn-ins. This is a reward note, not a riding-skill diagnosis.
+            if epicMount then step("Completing this mount quest also teaches Journeyman Riding.") end
+        end
+    end
     return rows
 end
 local function nextDungeonStep(q,snapshot)
@@ -4074,6 +4091,8 @@ local exactColdGoals={
     [91548]="Use the Sin'dorei Tome of Summoning at the Altar of Storms in the Blasted Lands. Defeat Vek'zol and loot his heart.", -- exact native summon; no new pin
     [95805]="Carry the Smoldering Incense to the shrine of An'she and Mu'sha in the southeastern hills within 10 minutes.", -- native quest limit, not a live countdown
     [97169]="Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits, then Death Knight Darkreaver. Take his head to Eldrun Stormbreaker in Ironforge.",
+    [7631]="Read Mor'zul's Instructions and perform the ritual at Immol'thar's prison in Dire Maul. Summon the Xorothian Dreadsteed, defeat it, then bind its spirit.",
+    [7647]="Use the Divination Scryer in Scholomance's Great Ossuary basement. Judge the spirits and defeat Darkreaver, then bring the Charger's Redeemed Soul and Blessed Enchanted Barding to Darkreaver's Fallen Charger.",
     [97185]="Use the Divination Scryer in the Great Ossuary basement in Scholomance. Judge and defeat the spirits, then defeat Darkreaver. Give the Spirit of Retribution and Blessed Enchanted Barding to Darkreaver's Fallen Charger.",
     [6622]="Use the Triage Bandages to save 15 patients before 6 die. Treat Critically Injured first, then Badly Injured, then Injured.", -- native Horde Triage
     [6624]="Use the Triage Bandages to save 15 patients before 6 die. Treat Critically Injured first, then Badly Injured, then Injured.", -- native Alliance Triage
