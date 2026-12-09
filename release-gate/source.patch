@@ -4,8 +4,8 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1260
-+## Version: 1.5.1261
+-## Version: 1.5.1261
++## Version: 1.5.1262
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
@@ -15,8 +15,43 @@
      [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
  }
  local exactColdGoals={
-+    [97169]="Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits, then Death Knight Darkreaver. Take his head to Eldrun Stormbreaker in Ironforge.",
-+    [97185]="Use the Divination Scryer in the Great Ossuary basement in Scholomance. Judge and defeat the spirits, then defeat Darkreaver. Give the Spirit of Retribution and Blessed Enchanted Barding to Darkreaver's Fallen Charger.",
++    [91548]="Use the Sin'dorei Tome of Summoning at the Altar of Storms in the Blasted Lands. Defeat Vek'zol and loot his heart.", -- exact native summon; no new pin
++    [95805]="Carry the Smoldering Incense to the shrine of An'she and Mu'sha in the southeastern hills within 10 minutes.", -- native quest limit, not a live countdown
+     [97169]="Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits, then Death Knight Darkreaver. Take his head to Eldrun Stormbreaker in Ironforge.",
+     [97185]="Use the Divination Scryer in the Great Ossuary basement in Scholomance. Judge and defeat the spirits, then defeat Darkreaver. Give the Spirit of Retribution and Blessed Enchanted Barding to Darkreaver's Fallen Charger.",
      [6622]="Use the Triage Bandages to save 15 patients before 6 die. Treat Critically Injured first, then Badly Injured, then Injured.", -- native Horde Triage
-     [6624]="Use the Triage Bandages to save 15 patients before 6 die. Treat Critically Injured first, then Badly Injured, then Injured.", -- native Alliance Triage
-     [79677]="Collect a Hybrid Haunch and the Smuggler's Spice Blend for Skonk in Arathi Highlands. Party members can read Skonk's list.", -- native ingredient IDs 213526/213527
+@@ -4715,6 +4717,7 @@
+ 
+ -- Authored native recipient labels only; these cannot create Map or Track targets.
+ local exactColdHandoffs={
++    [91548]={1454,"Zevrost in Orgrimmar","Horde"}, -- native turn-in NPC #3326
+     [79677]={1417,"Skonk in Arathi Highlands"}, -- neutral NPC #217300; text only
+     [79678]={1417,"Skonk in Arathi Highlands"}, -- neutral NPC #217300; text only
+     [96931]={2482,"Jereman in Mount Hyjal"}, -- native neutral recipient #267158; display only
+@@ -5514,6 +5517,17 @@
+             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
+         end
+         local list=safe(Q and Q.GetQuestObjectives,q.id)
++        if q.id==91548 or q.id==95805 then
++            local locale=safe(GetLocale)
++            if (locale=="enUS" or locale=="enGB") and safe(UnitFactionGroup,"player")=="Horde" then
++                if q.id==91548 and verifiedMixedItem(list,246780,1,"Heart of Vek'zol")=="pending" then
++                    return exactColdGoals[q.id].." Heart of Vek'zol: 0/1."
++                end
++                if q.id==95805 and verifiedMixedItem(list,277199,1,"Pouch of Smoldering Incense")=="pending" then
++                    return exactColdGoals[q.id]
++                end
++            end
++        end
+         if q.id==79677 and type(list)=="table" and #list==2 then
+             local locale=safe(GetLocale)
+             if locale=="enUS" or locale=="enGB" then
+@@ -5629,7 +5643,7 @@
+             local authored=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
+             if validName(authored) then coldGoal=authored end
+         end
+-        if q.id==7738 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
++        if (q.id==7738 or q.id==91548 or q.id==95805) and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
+         -- These exact Blasted Lands collection pairs have corroborated
+         -- item counts and recipients. Show the authored goal when live
+         -- progress text is unavailable, without routing to its recipient.

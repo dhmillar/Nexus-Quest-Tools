@@ -1,1 +1,1 @@
-- The Level Guide explains how to start the Darkreaver ritual for The Darkreaver Menace and Justice and Retribution in Scholomance, and keeps their different hand-ins clear.
+- Journey explains where to summon Vek'zol in the Blasted Lands and how to deliver the timed Smoldering Incense in Mulgore, without changing tracking or pins.
