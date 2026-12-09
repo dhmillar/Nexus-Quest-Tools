@@ -4,60 +4,30 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1354
-+## Version: 1.5.1355
+-## Version: 1.5.1355
++## Version: 1.5.1356
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -437,8 +437,11 @@
- -- The verified neutral ferry can also advise a manual pin at the opposite
- -- dock. This does not infer any route onward from the dock or draw over water.
- -- Blizzard: https://news.blizzard.com/en-gb/article/24304071/world-of-warcraft-forever-found-photos-panel-recap
-+local function knownInterior()
-+    return safe(IsIndoors)==true or safe(IsInInstance)==true
-+end
- function AT.GetPinnedFerryRouteAdvice(origin,goal)
--    if not transitEnabled()
-+    if not transitEnabled() or knownInterior()
-         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true
-         or not checkedPoint(origin) or not checkedPoint(goal) then return end
-     local side=safe(UnitFactionGroup,"player")
-@@ -554,7 +557,7 @@
-         AT.HidePinnedFerryCard(true)
-         return
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -439,8 +439,17 @@
+                 byDungeon.remainingDungeon=part[2]
+             end
+             byDungeon[key]=true
+-            if validName(line) and (not pendingIDs[key] or item<pendingIDs[key]) then
+-                pendingText[key],pendingIDs[key]=line,item
++            if not pendingIDs[key] or item<pendingIDs[key] then
++                local caption=validName(line) and line or nil
++                -- Exact typed IDs and coherent native counts already proved
++                -- this portion. Recover only its display text, not a route,
++                -- source NPC, or reward. Foreign clients need the item name
++                -- from their own locale rather than an English guess.
++                if not caption and (line==nil or line=="") then
++                    local name=phaseItemName(item,part[3])
++                    if validName(name) then caption=("%s: %d/%d"):format(name,count,need) end
++                end
++                if caption then pendingText[key],pendingIDs[key]=caption,item end
+             end
+         elseif byDungeon[key]==nil then byDungeon[key]=false end
      end
--    if status=="interior" or status=="hostile_settlement" or status=="cave_staging" or status=="routed" or status=="road" or status=="not_walking" or status=="arrival"
-+    if knownInterior() or status=="interior" or status=="hostile_settlement" or status=="cave_staging" or status=="routed" or status=="road" or status=="not_walking" or status=="arrival"
-         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true then
-         AT.HidePinnedFerryCard()
-         return
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -435,9 +435,15 @@
- -- Travel advice is an optional step, not walking geometry. It never
- -- changes the selected quest, waypoint, native taxi selection, or route line.
- local lastFlight
-+local function suspendPinnedTravelAdvice(kind)
-+    if kind=="waypoint" and (call(IsIndoors)==true or call(IsInInstance)==true) then
-+        lastFlight=nil
-+        return true
-+    end
-+end
- function AT.InvalidateTravelAdvice() lastFlight=nil end
- function AT.GetTravelAdvicePoints(quest,kind,snapshot)
--    if not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
-+    if suspendPinnedTravelAdvice(kind) or not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
-         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
-     local playerMap=call(C_Map.GetBestMapForUnit,"player")
-     if not finite(playerMap) then return end
-@@ -498,7 +504,7 @@
- local pinAdviceSuppressed={routed=true,road=true,not_walking=true,arrival=true,disabled=true,
-     no_quest=true,cave_staging=true,interior=true,hostile_settlement=true}
- local function flightInstruction(status,quest,kind,snapshot,origin,target)
--    if (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
-+    if suspendPinnedTravelAdvice(kind) or (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
-         or status=="interior" or status=="hostile_settlement" then return end
-     if not origin or not target then origin,target=AT.GetTravelAdvicePoints(quest,kind,snapshot) end
-     -- The card can supply explicit points rather than using the map

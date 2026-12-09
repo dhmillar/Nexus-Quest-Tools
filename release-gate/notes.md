@@ -1,1 +1,1 @@
-- Hides outdoor transport instructions for a manual pin when you enter a cave or instance before the map catches up. The pin stays in place; verified advice resumes outside unless dismissed.
+- Shows the exact remaining dungeon item and count for verified split-dungeon objectives when WoW omits their display text. Does not change XP, pins, or which dungeon is next.
