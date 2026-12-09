@@ -1,2 +1,2 @@
-- Native pins require two recent grounded arrival readings; a stale reading from before a pause no longer clears one.
-- Journey gives exact next steps for Prepare for Battle, both faction versions of The Fate of Zephras, and Saving Marshal Ryan when the quest is in your log but its live objective text is blank.
+- Replacing a native pin at the same spot, or restarting route tracking, discards the previous arrival reading.
+- Journey now shows the held Alliance quest The Mysterious Merchant when WoW confirms its Dustwallow Marsh destination and conversation objective. The guide points to the Theramore Inn without guessing a pin location.
