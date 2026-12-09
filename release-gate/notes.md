@@ -1,1 +1,1 @@
-- An OpenMap pin route that finishes during a brief read interruption can resume without solving again. The route remains hidden until the exact pin is readable again.
+- Journey now shows the Westfall floorboard objective for More Valuable Than Gold, then directs players to Connery’s Trunk once the quest is ready.

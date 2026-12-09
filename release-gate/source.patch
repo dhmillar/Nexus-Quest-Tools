@@ -4,140 +4,73 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1339
-+## Version: 1.5.1340
+-## Version: 1.5.1340
++## Version: 1.5.1341
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -177,8 +177,9 @@
- -- receives one. Read only that exact active destination, not its POI pins.
- local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
- local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
--local lastRoutingPin
-+local lastRoutingPin,openMapWalkOwner
- local function forgetOpenMapOwner()
-+    openMapWalkOwner=nil
-     if lastRoutingPin and lastRoutingPin.source=="openmap" then lastRoutingPin=nil end
-     openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=nil,nil,nil,nil
-     openMapAPISeen,openMapAddonSeen,openMapResolverSeen=nil,nil,nil
-@@ -213,12 +214,18 @@
-         forgetOpenMapOwner();return
-     end
-     if own~=true then forgetOpenMapOwner();return end
-+    if not sameSource or not rawequal(mod,openMapOwner) or not rawequal(reader,openMapReader) then openMapWalkOwner=nil end
-     openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=mod,reader,AT.char,finite(now) and now or nil
-     openMapAPISeen,openMapAddonSeen,openMapResolverSeen=api,addon,resolver
-     local p={map=id,x=x,y=y}
--    if goodPlace(p) and (x~=0 or y~=0) then return p,mod,true end
-+    if goodPlace(p) and (x~=0 or y~=0) then
-+        if not openMapWalkOwner or openMapWalkOwner.map~=id or openMapWalkOwner.x~=x or openMapWalkOwner.y~=y then
-+            openMapWalkOwner={map=id,x=x,y=y}
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1798,6 +1798,11 @@
+             local map=AT.GetLevelGuideWritHotfixContext(q,field(h,"title"))
+             if positive(map) then p,outdoors=zones[map],true end
+         end
++        -- Alcaz is the pickup category. A held quest with a live Westfall
++        -- destination belongs to the outdoor adventure, never a cold offer.
++        if h and q==96337 and AT.GetLevelGuideConneryMap() then
++            p,outdoors=zones[1436],true
 +        end
-+        return p,mod,true
-+    end
-     -- Like a native pin, positively known ownership survives a position gap.
--    return nil,mod,true
-+    return nil,mod,true,finite(id) and id or nil
+         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
+         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
+         local courier=outdoorCourierHandIns[q]
+@@ -6086,6 +6091,15 @@
+     if positive(zone) and zone==map and validName(name) then return zone,name end
  end
  
- local function openMapPresent()
-@@ -442,6 +449,7 @@
-     -- Placement owns priority even while its coordinates cannot be read.
-     -- Do not substitute an older service or OpenMap target for a new pin.
-     if present then
-+        openMapWalkOwner=nil
-         if pin then return routingPin(pin,"native") end
-         local projection,needsOutdoorResolution=projectedNativeWaypoint(chart)
-         if projection then
-@@ -457,7 +465,7 @@
-         return
-     end
-     local own,_,owns=openMapWaypoint()
--    if owns then return routingPin(own,"openmap") end
-+    if owns then return routingPin(own,"openmap"),own and openMapWalkOwner or nil end
-     return townWaypoint()
- end
- 
-@@ -899,6 +907,19 @@
-         and finite(now) and finite(seen) and now>=seen and now-seen<=1.25
- end
- 
-+-- Temporarily keep completed OpenMap work private, just as for a native
-+-- pin. The module, reader and raw point must match before either map draws.
-+local function waypointReadGap(job)
-+    if not job.openOwner then return nativeWaypointReadGap(job) end
-+    local _,_,native=nativeForRouting()
-+    if native then openMapWalkOwner=nil;return false end
-+    local point,_,owns,chart=openMapWaypoint()
-+    local now,seen=safe(GetTime),job.openOwner.lastResolvedAt
-+    return owns==true and point==nil and rawequal(job.openOwner,openMapWalkOwner)
-+        and (chart==nil or chart==job.openOwner.map)
-+        and finite(now) and finite(seen) and now>=seen and now-seen<=1.25
++-- Native 71139: exact Westfall handoff and the separately witnessed
++-- floorboard interaction. A live chart does not authorize an indoor path.
++function AT.GetLevelGuideConneryMap()
++    local q=96337
++    return safe(Q and Q.IsOnQuest,q)==true
++        and safe(Q and Q.GetQuestUiMapID,q,false)==1436
++        and outdoor(1436)==1436
 +end
 +
- local function acceptPath(job,path,why)
-         if not why and type(path)=="table" and pinChangedFloor(job) then
-             clear()
-@@ -906,9 +927,10 @@
+ function AT.GetLevelGuideActionText(q)
+     if type(q)~="table" or not positive(q.id) then return end
+     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
+@@ -6122,6 +6136,13 @@
+             end
+             return instruction
          end
-         -- Quest progress can replace objective POIs without changing the quest ID.
-         local latest = currentTargets(job.quest, job.from.map, true)
--        local loadingPin=not why and type(path)=="table" and latest.key=="W:" and nativeWaypointReadGap(job)
-+        local loadingPin=not why and type(path)=="table" and latest.key=="W:" and waypointReadGap(job)
-         if latest.key ~= job.key and not loadingPin then clear(); return end
--        if job.quest==WAYPOINT_ID and not loadingPin and not rawequal(job.nativeOwner,latest.nativeOwner) then
-+        if job.quest==WAYPOINT_ID and not loadingPin and (not rawequal(job.nativeOwner,latest.nativeOwner)
-+            or not rawequal(job.openOwner,latest.openOwner)) then
-             clear()
-             return
++        if q.id==96337 and AT.GetLevelGuideConneryMap()
++            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1436) then
++            local locale=safe(GetLocale)
++            if locale=="enUS" or locale=="enGB" then
++                return "Turn in at Connery's Trunk in Westfall."
++            end
++        end
+         local actor=q.journeyDialogActor or q.journeyTurnInActor
+         if validName(actor) then return withTurnInTips("Turn in to "..actor..".") end
+         -- This is a passive handoff label. A verified recipient/area is
+@@ -6191,6 +6212,20 @@
+                 end
+             end
          end
-@@ -1095,7 +1117,7 @@
-     if quest==WAYPOINT_ID then
-         -- Read on every waypoint job validation so replacement/clear never
-         -- publishes geometry for the previous pin or reuses quest POIs.
--        local p=AT.GetSelectedUserWaypoint()
-+        local p,openOwner=AT.GetSelectedUserWaypoint()
-         if p and IsInInstance then
-             local ok,inInstance=pcall(IsInInstance)
-             if not ok or not clean(inInstance) or inInstance==true then p=nil end
-@@ -1109,8 +1131,9 @@
-         end
-         local key=p and ("W:"..p.map..":"..p.x..":"..p.y) or "W:"
-         if p and nativeRoutingOwner then nativeRoutingOwner.lastResolvedAt=safe(GetTime) end
-+        if p and openOwner then openOwner.lastResolvedAt=safe(GetTime) end
-         return {quest=quest,map=map,turnIn=false,points=p and {p} or {},backups={},key=key,
--            nativeOwner=p and nativeRoutingOwner or nil}
-+            nativeOwner=p and nativeRoutingOwner or nil,openOwner=p and openOwner or nil}
-     end
-     local staging=AT.GetScrimshankStagingTarget and AT.GetScrimshankStagingTarget(quest,map)
-     if staging then
-@@ -1265,7 +1288,7 @@
-     end
-     local cache = currentTargets(quest, from.map)
-     if quest==WAYPOINT_ID and cache.key=="W:" and state and state.from.map==from.map
--        and nativeWaypointReadGap(state) then
-+        and waypointReadGap(state) then
-         if pinChangedFloor(state) then AT.CancelQuestWalking() end
-         return nil,nil,"loading"
-     end
-@@ -1395,7 +1418,8 @@
-         end
-         if state.quest ~= quest or old.map ~= from.map or state.api ~= api or state.nav ~= nav
-             or state.key ~= cache.key or moved
--            or (quest==WAYPOINT_ID and not rawequal(state.nativeOwner,cache.nativeOwner))
-+            or (quest==WAYPOINT_ID and (not rawequal(state.nativeOwner,cache.nativeOwner)
-+                or not rawequal(state.openOwner,cache.openOwner)))
-             -- Stop a silent job, not a long search still consuming bounded frames.
-             or (state.cancel and now - (state.lastWork or state.started) > 35)
-             or (state.retry and (now >= state.retry or not sameRetryFaction(state.backoff,state.api) or not sameFailedStart(state.backoff,from,cache.key))) then clear() end
-@@ -1406,7 +1430,7 @@
-         state = {quest=quest, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
-             started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
-             originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY,
--            nativeOwner=cache.nativeOwner}
-+            nativeOwner=cache.nativeOwner,openOwner=cache.openOwner}
-         if #cache.points==1 and (turnIn or quest==WAYPOINT_ID) and (#cache.backups==0 or type(api.WalkBestPath)~="function") then
-             state.best=cache.points[1]
-             requestPath(state)
++        if q.id==96337 and AT.GetLevelGuideConneryMap() and type(list)=="table" and #list==1 then
++            local locale=safe(GetLocale)
++            local row=list[1]
++            local id,alias=field(row,"objectiveID"),field(row,"objectiveId")
++            local object,other=field(row,"objectID"),field(row,"objectId")
++            local caption=field(row,"text")
++            if (locale=="enUS" or locale=="enGB") and (id==472910 or alias==472910)
++                and (id==nil or id==472910) and (alias==nil or alias==472910)
++                and (object==nil or object==653847) and (other==nil or other==653847)
++                and field(row,"type")=="gameObject" and field(row,"finished")==false
++                and (caption=="Find Mason Connery's Treasure" or caption=="Find Mason Connery's Treasure: 0/1") then
++                return "Follow Mason Connery's note to the Loose Floorboard in Westfall. Interact with the floorboard first."
++            end
++        end
+         -- Official Dec 8 hotfix: only post-change fulfilled writs carry
+         -- into Special Deliveries. Never reconstruct that tally from items.
+         do
