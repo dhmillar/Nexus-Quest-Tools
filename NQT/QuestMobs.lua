@@ -1352,6 +1352,16 @@ function AT.GetQuestKillMobName(qid,objective,label)
         local e=mob(exact)
         return e and e[1],e and exact
     end
+    -- Generic kill objectives require the supplied live creature aliases
+    -- to agree. Quest-scoped proxy and interaction handling above is separate.
+    local identity
+    for _,key in ipairs({"npcID","creatureID","monsterID"}) do
+        local candidate=objective[key]
+        if pos(candidate) then
+            if identity and identity~=candidate then return end
+            identity=candidate
+        end
+    end
     for _,key in ipairs({"npcID","creatureID","monsterID"}) do
         local candidate=objective[key]
         if pos(candidate) then

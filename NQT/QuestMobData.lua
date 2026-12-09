@@ -10707,6 +10707,10 @@ AT.QuestMobData.creatures[275273][5]=148202
 -- existing corpse lists. These are source associations, not confirmed rates.
 -- Native 71139 creature details and the typed party loot from Frosthowl.
 AT.QuestMobData.creatures[271587]={"Frosthowl",0,0,"normal",6767}
+-- Exact Forever 71309 NPC 8442; use a representative of four equal-weight variants.
+-- Efficient Games, CC BY 4.0: https://github.com/JIVESCORP/eg-link-output-wowf/commit/af8630288080eb3b65c1f131ed19fe21afec1a98
+-- Retain the prior Classic reference level range; the new observation is art only.
+AT.QuestMobData.creatures[8442]={"Shadowsilk Poacher",47,50,"",7810}
 AT.ObservedQuestCorpseSupplements={
  [98326]={[280426]={271587}},
     [6161]={[15878]={11563}}, -- native 71139 silver-key source; preserve Crawler and gold-key sources
