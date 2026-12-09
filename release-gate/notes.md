@@ -1,1 +1,1 @@
-- Journey explains how to collect Encrypted Twilight Texts for Secret Communication in Silithus, preserves verified live progress, and names Bor Wildmane at Cenarion Hold when ready.
+- A verified world-map pin route remains on both maps when the continent is still confirmed but both coordinate lookups briefly return no position. No pin is moved or cleared.
