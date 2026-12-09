@@ -2489,6 +2489,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             actor=safeTitle(q.journeyLiveOfferActor)
                         end
                         if actor and actor:find("%S") then stage="Accept from "..actor end
+                    elseif item.action=="turn_in" and item.actionable and record and selected.kind=="zone" then
+                        -- Best Areas may put the payout in a different area
+                        -- from the work. Read the verified hand-in, not the
+                        -- old objective or a similarly named NPC.
+                        local chart,actor=read(AT.GetLevelGuideReadyHandoff,record.quest,selected.map,w.result,true)
+                        actor=safeTitle(actor)
+                        if id(chart) and chart==selected.map and actor and actor:find("%S") then
+                            stage="Turn in to "..actor
+                        end
                     end
                     row.detail:SetText(item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
                         or stage..source..reason..xp)
