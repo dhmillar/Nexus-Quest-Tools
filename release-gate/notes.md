@@ -1,1 +1,1 @@
-- Journey adds five native rescue and defense steps in Arathi Highlands, Desolace and Ashenvale, with the verified recipient after each objective.
+- A pin dropped on the world overview can route when the top-level map hit test is empty but the exact continent and outdoor zone can still be verified. The pin stays where you placed it.
