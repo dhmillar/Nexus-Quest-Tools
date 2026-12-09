@@ -440,6 +440,35 @@ end
 local function knownInterior()
     return safe(IsIndoors)==true or safe(IsInInstance)==true
 end
+-- Exact neutral arrival-dock pins may get a transport option even when
+-- the player is outside the departure zone. This is not a verified foot
+-- approach or a ranking claim; both ship stops must still round-trip.
+local function remoteNeutralFerry(origin,goal)
+    if not verifiedTransportBuild() or safe(IsIndoors)~=false or safe(IsInInstance)~=false
+        or safe(IsSwimming)==true or safe(IsFlying)==true then return end
+    local from,to
+    if goal.map==bootyDock.map then from,to=ratchetDock,bootyDock
+    elseif goal.map==ratchetDock.map then from,to=bootyDock,ratchetDock end
+    if not from or origin.map==from.map or not C_Map
+        or math.abs(goal.x-to.x)>.017 or math.abs(goal.y-to.y)>.017 then return end
+    local current=safe(C_Map.GetBestMapForUnit,"player")
+    local chart=safe(C_Map.GetMapInfo,origin.map)
+    if not positiveID(current) or current~=origin.map
+        or field(chart,"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then return end
+    local world,x,y=fromMap(origin.map,origin)
+    if world~=from.world then return end
+    local id,position=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),origin.map)
+    local u,v=coordinates(position)
+    if not positiveID(id) or id~=origin.map or not u then return end
+    local w,X,Y=fromMap(id,{x=u,y=v})
+    if w~=world or (X-x)^2+(Y-y)^2>2^2 then return end
+    local board,land=projectShipStop(from),projectShipStop(to)
+    if not board or not land or not dockMatch(goal,land) then return end
+    local area=from==ratchetDock and "The Barrens" or "Stranglethorn Vale"
+    return {mode="ferry_option",
+        instruction=("%s (%s %.1f, %.1f) to %s. Walking approach not verified."):format(
+            board.name,area,board.x*100,board.y*100,land.name)}
+end
 function AT.GetPinnedFerryRouteAdvice(origin,goal)
     if not transitEnabled() or knownInterior()
         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true
@@ -462,6 +491,8 @@ function AT.GetPinnedFerryRouteAdvice(origin,goal)
             end
         end
     end
+    local remote=remoteNeutralFerry(origin,goal)
+    if remote then return remote end
     local board,land,mode
     if origin.map==steam.map and goal.map==powder.map then board,land=steam,powder
     elseif origin.map==powder.map and goal.map==steam.map then board,land=powder,steam
@@ -583,7 +614,7 @@ function AT.UpdatePinnedFerryCard(status,quest)
         if not (CreateFrame and UIParent) then return end
         createPinCard()
     end
-    local heading=mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or isFerry and "Next step: Ferry" or "Flight option"
+    local heading=mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
     if pinCardTitleText~=heading then
         pinCardTitleText=heading;pinCardTitle:SetText(heading)
     end
