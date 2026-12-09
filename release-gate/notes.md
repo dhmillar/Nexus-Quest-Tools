@@ -1,1 +1,1 @@
-- Keep a verified zoomed-out map-pin route through a brief map refresh when only the pin chart and its scoped coordinates are readable.
+- Journey now points held Warlock robe and Orb introduction quests to Menara in Strahad's tower above Ratchet, with live objective text taking priority.

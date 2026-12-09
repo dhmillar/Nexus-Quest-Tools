@@ -4,20 +4,43 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1276
-+## Version: 1.5.1277
+-## Version: 1.5.1277
++## Version: 1.5.1278
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -377,7 +377,8 @@
-         if pin then return routingPin(pin,"native") end
-         local projection,overview=projectedNativeWaypoint(chart)
-         if projection then
--            local pathPoint=routingPin(projection)
-+            -- This scoped projection still belongs to the native pin.
-+            local pathPoint=routingPin(projection,"native")
-             -- An overview fallback is eligible only after exact native
-             -- conversion verifies the same outdoor point on a child chart.
-             if not overview or pathPoint.map~=projection.map then return pathPoint end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1005,6 +1005,10 @@
+ -- The client leaves these six class quest area fields unset. Restrict the
+ -- walkthrough placement to a verified held quest and the right class/faction.
+ local heldTrainingZones={
++    [4737]={1413,0,9},
++    [4739]={1413,0,9},
++    [4965]={1413,0,9},
++    [4967]={1413,0,9},
+     -- Menara's chain has a distinct outdoor cleansing in Dustwallow;
+     -- the four class mount lessons share Ratchet but not eligibility.
+     [4961]={1445,0,9},
+@@ -4011,6 +4015,10 @@
+     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
+ }
+ local exactColdGoals={
++    [4737]="Find Menara Voidrender in Strahad's tower above Ratchet.",
++    [4739]="Find Menara Voidrender in Strahad's tower above Ratchet.",
++    [4965]="Find Menara Voidrender in Strahad's tower above Ratchet.",
++    [4967]="Find Menara Voidrender in Strahad's tower above Ratchet.",
+     [4961]="Defeat the Demon of the Orb, then speak with Tabetha in Dustwallow Marsh.",
+     [4487]="Speak with Strahad Farsan in Ratchet.",
+     [4488]="Speak with Strahad Farsan in Ratchet.",
+@@ -4785,6 +4793,10 @@
+ 
+ -- Authored native recipient labels only; these cannot create Map or Track targets.
+ local exactColdHandoffs={
++    [4737]={1413,"Menara Voidrender in Ratchet",nil,9},
++    [4739]={1413,"Menara Voidrender in Ratchet",nil,9},
++    [4965]={1413,"Menara Voidrender in Ratchet",nil,9},
++    [4967]={1413,"Menara Voidrender in Ratchet",nil,9},
+     [4961]={1445,"Tabetha in Dustwallow Marsh",nil,9}, -- native #6546
+     [4487]={1413,"Strahad Farsan in Ratchet","Alliance",9}, -- native #6251
+     [4488]={1413,"Strahad Farsan in Ratchet","Alliance",9},
