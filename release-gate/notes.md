@@ -1,1 +1,1 @@
-- Alcaz guidance now covers A Little Payback, Blood Red Bandanas and No Orc Left Behind, and shows the correct outdoor turn-in for the two faction combat quests and Blood Red Bandanas.
+- Routes for native pins placed on the world or continent map now keep completed work during a brief position read gap. The line returns only after the original chart and exact destination are confirmed.
