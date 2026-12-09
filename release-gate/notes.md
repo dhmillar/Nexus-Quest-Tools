@@ -1,1 +1,1 @@
-- Journey restores seven Warrior lessons: the Alliance Bartleby chain and the Horde path through Uzzek, Thunder Ridge and Thun’grim Firegaze. Path of Defense now shows verified live Singed Scale progress and the right handoff.
+- Journey restores five Warrior trainer introductions in Ironforge, Darnassus, Lakeshire, and Fray Island for both factions where appropriate.
