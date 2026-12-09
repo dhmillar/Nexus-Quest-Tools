@@ -1,1 +1,1 @@
-- Both Druid Moonglade introductions now appear in Journey. The directions explain when to cast Teleport: Moonglade and switch to finding Dendrite Starblaze in Nighthaven once you arrive.
+- The minimap and world map now retire obsolete quest turn-in routes promptly if a native hand-in location changes during a brief loss of player position. Unchanged stops, manual pins and Guide routes are preserved.
