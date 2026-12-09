@@ -1,1 +1,1 @@
-- Waypoints placed inside an active outdoor town micro-map can route on both maps once Blizzard verifies their exact parent-zone location. Interior maps and automatic pin clearing are unchanged.
+- Journey now names the kittens still missing for Kits and Cats and guides Sweetpaw Jam, Shatter the Stonewatchers, and Wicked Wisdom using current native quest progress.

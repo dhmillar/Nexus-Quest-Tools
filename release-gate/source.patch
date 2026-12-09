@@ -4,92 +4,92 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1324
-+## Version: 1.5.1325
+-## Version: 1.5.1325
++## Version: 1.5.1326
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -135,6 +135,14 @@
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4102,6 +4102,10 @@
+     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
+ }
+ local exactColdGoals={
++    [93615]="Find and check on Shalla'kal's kittens Solstice, Whisperfur, and Brie in the wilds of Mount Hyjal.",
++    [93831]="Look for Bear Berries in the shade of trees in Mount Hyjal. Gather 30 for Osi Mistpaw.",
++    [93832]="Destroy 6 Eternal Sentry gargoyles at the destroyed Alliance base in upper Hyjal, then report to Elder Mistpaw.",
++    [93833]="Collect 5 owl bodies in Mount Hyjal and bring them to Elder Pinespeaker in Barkskin Burrow.",
+     [93407]="Gather 18 thorn seeds from thorn bushes in the forests at the summit of Mount Hyjal.",
+     [93759]="Gather 2 Hyjal Venison Cuts from untainted Hyjal Stags and 6 Scarlet Dart Tubers from the nearby green areas.",
+     [96321]="Bring the Faintly Glowing Staff to the Curious Crow in Mount Hyjal.",
+@@ -5008,6 +5012,10 @@
  
- -- Prefer a positively reported destination chart when native coordinates
- -- are unavailable. Keep the player-chart fallback only for an untyped pin.
-+local function liveWaypointMicroParent(id)
-+    local maps=C_Map
-+    local current=safe(maps and maps.GetBestMapForUnit,"player")
-+    -- A chart's name/type and a horizontal projection cannot determine
-+    -- whether a remote micro-map is a cave. Only the active outdoor map
-+    -- can provide this evidence.
-+    if finite(current) and current==id then return AT.GetOutdoorMicroRouteParent(id) end
-+end
- local function projectedNativeWaypoint(chart)
-     local map=C_Map
-     if not map or not nativePresent(rawNativeWaypoint()) or safe(IsInInstance)==true then return end
-@@ -146,7 +154,8 @@
-     local zone=info.mapType==(kinds and kinds.Zone or 3)
-     local overview=chart and (info.mapType==(kinds and kinds.World or 1)
-         or info.mapType==(kinds and kinds.Continent or 2))
--    if not zone and not overview then return end
-+    local outdoorMicro=chart and info.mapType==(kinds and kinds.Micro or 5) and liveWaypointMicroParent(id)
-+    if not zone and not overview and not outdoorMicro then return end
-     local v=safe(map.GetUserWaypointPositionForMap,id)
-     if not clean(v) or not v then return end
-     local x,y=safe(function() return v:GetXY() end)
-@@ -157,7 +166,7 @@
-     local current,currentChart=rawNativeWaypoint()
-     if current then return current end
-     if chart~=currentChart or not nativePresent(current,currentChart) then return end
--    if goodPlace(p) and (x~=0 or y~=0) then return p,overview end
-+    if goodPlace(p) and (x~=0 or y~=0) then return p,overview or outdoorMicro~=nil and outdoorMicro~=false end
+ -- Authored native recipient labels only; these cannot create Map or Track targets.
+ local exactColdHandoffs={
++    [93615]={2482,"Shalla'kal in Mount Hyjal"},
++    [93831]={2482,"Osi Mistpaw in Mount Hyjal"},
++    [93832]={2482,"Elder Mistpaw in Mount Hyjal"},
++    [93833]={2482,"Elder Pinespeaker in Mount Hyjal"},
+     [93407]={2482,"Tiala Whitemane in Mount Hyjal"},
+     [93759]={2482,"Ketharas in Mount Hyjal"},
+     [96321]={2482,"Curious Crow in Mount Hyjal"},
+@@ -5927,7 +5935,48 @@
  end
  
- -- OpenMap can draw its own manual waypoint even when Blizzard never
-@@ -254,8 +263,10 @@
-         if clean(v) and type(v)=="table" then return v end
-     end
-     local raw=info(point.map)
--    if not raw or not finite(raw.mapType) or (raw.mapType~=continent and raw.mapType~=worldOverview)
--        or type(CreateVector2D)~="function" then return point end
-+    if not raw or not finite(raw.mapType) or type(CreateVector2D)~="function" then return point end
-+    local micro=types and types.Micro or 5
-+    local parent=not arrival and raw.mapType==micro and liveWaypointMicroParent(point.map)
-+    if raw.mapType~=continent and raw.mapType~=worldOverview and not parent then return point end
-     local function world(p)
-         local vec=safe(CreateVector2D,p.x,p.y)
-         if not clean(vec) or not vec then return end
-@@ -286,6 +297,16 @@
-         local other,X,Y=world(p)
-         if other==w and (X-x)^2+(Y-y)^2<=.10^2 then return p end
-     end
-+    if parent then
-+        -- Route through the exact parent-zone projection, never move the
-+        -- pin or clear it on arrival from this less-specific chart.
-+        local id,projected=safe(maps.GetMapPosFromWorldPos,w,pos,parent)
-+        if not finite(id) or id~=parent then return point end
-+        local child=exactPoint(parent,projected)
-+        if child and liveWaypointMicroParent(point.map)==parent
-+            and safe(AT.IsBundledWaypointEndpointLayered,child)~=true then return child end
-+        return point
+ do
++local hyjalKittens={
++    {466998,255685,"Solstice"},
++    {467060,255771,"Whisperfur"},
++    {467061,255773,"Brie"},
++}
++local function remainingHyjalKittens(list)
++    local locale=safe(GetLocale)
++    if (locale~="enUS" and locale~="enGB") or not plain(list) or type(list)~="table" or #list~=3 then return end
++    local state={}
++    for _,o in ipairs(list) do
++        if not plain(o) or type(o)~="table" then return end
++        local kind=field(o,"type")
++        local done=field(o,"finished")
++        if (kind~="talk" and kind~="talkTo" and kind~="event") or type(done)~="boolean" then return end
++        local caption=field(o,"text")
++        if validName(caption) then caption=caption:gsub(":%s*%d+%s*/%s*%d+%s*$","") end
++        local resolved
++        for i,r in ipairs(hyjalKittens) do
++            local exact=validName(caption) and caption==r[3].." found"
++            local agrees=true
++            for _,key in ipairs({"objectiveID","objectiveId","npcID","creatureID","objectID","objectId"}) do
++                local v=o[key]
++                if not plain(v) then return end
++                local want=(key=="objectiveID" or key=="objectiveId") and r[1] or r[2]
++                if v~=nil then
++                    if v~=want then agrees=false;break end
++                    exact=true
++                end
++            end
++            if agrees and exact and (not validName(caption) or not caption:find("%S") or caption==r[3].." found") then
++                resolved=i;break
++            end
++        end
++        if not resolved or state[resolved]~=nil then return end
++        state[resolved]=done
 +    end
-     local function chartAt(p)
-         local ok,picked=pcall(maps.GetMapInfoAtPosition,p.map,p.x,p.y)
-         if not ok then return end
-@@ -418,13 +439,13 @@
-     -- Do not substitute an older service or OpenMap target for a new pin.
-     if present then
-         if pin then return routingPin(pin,"native") end
--        local projection,overview=projectedNativeWaypoint(chart)
-+        local projection,needsOutdoorResolution=projectedNativeWaypoint(chart)
-         if projection then
-             -- This scoped projection still belongs to the native pin.
-             local pathPoint=routingPin(projection,"native")
--            -- An overview fallback is eligible only after exact native
--            -- conversion verifies the same outdoor point on a child chart.
--            if not overview or pathPoint.map~=projection.map then return pathPoint end
-+            -- Overview and micro fallbacks are eligible only after exact
-+            -- conversion to a usable outdoor zone at the same position.
-+            if not needsOutdoorResolution or pathPoint.map~=projection.map then return pathPoint end
-             return
++    local pending={}
++    for i,r in ipairs(hyjalKittens) do if state[i]==false then pending[#pending+1]=r[3] end end
++    if #pending>0 then return ("Check on the remaining kittens in Mount Hyjal: %s (%d/3 found)."):format(table.concat(pending,", "),3-#pending) end
++end
+ local hyjalGather={
++    [93831]={"Gather Bear Berries in the shade of trees in Mount Hyjal", "Bear Berry", 262818, 470335, 30},
+     [97009]={"Collect Felhound Spikes from Defiling Hounds in Dae'gun", "Felhound Spike", 276100, 474726, 12},
+     [91754]={"Look for Untainted Soil in the uncorrupted foothills southeast of Hyacinth", "Untainted Soil", 247889, 463376, 6},
+     [91755]={"Collect Verdant Leaves from Tainted Shrubbery in the Hyjal foothills", "Verdant Leaf", 247892, 463378, 12},
+@@ -6020,6 +6069,10 @@
+             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
          end
-         local town=safe(AT.GetConfirmedTownServiceNativeWaypoint)
+         local list=safe(Q and Q.GetQuestObjectives,q.id)
++        if q.id==93615 then
++            local pending=remainingHyjalKittens(list)
++            if pending then return pending end
++        end
+         if q.id==93759 and type(list)=="table" and #list==2 then
+             local locale=safe(GetLocale)
+             if locale=="enUS" or locale=="enGB" then
