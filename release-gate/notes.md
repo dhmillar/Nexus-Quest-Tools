@@ -1,1 +1,1 @@
-- Journey now distinguishes the three Warlock versions of The Binding. It shows the right summoning item and trainer for Undercity, Orgrimmar, and Stormwind.
+- Journey now shows the Great Bear Spirit lesson in Moonglade for both factions and keeps the Darnassus and Thunder Bluff trainer returns separate.
