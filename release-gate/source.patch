@@ -4,105 +4,54 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1284
-+## Version: 1.5.1285
+-## Version: 1.5.1285
++## Version: 1.5.1286
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1005,6 +1005,7 @@
- -- The client leaves these six class quest area fields unset. Restrict the
- -- walkthrough placement to a verified held quest and the right class/faction.
- local heldTrainingZones={
-+    [1661]={1453,1,2}, [94971]={1420,2,2,5},
-     [94436]={1420,2,2,5}, [94438]={1420,2,2,5}, [94440]={1420,2,2,5},
-     [6121]={1450,1,11},
-     [6126]={1450,2,11},
-@@ -4023,6 +4024,8 @@
-     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
- }
- local exactColdGoals={
-+    [1661]="Speak with Duthorian Rall in Stormwind to learn Summon Warhorse.",
-+    [94971]="Speak with Danitha Morr at Bandarion Keep to learn to summon your Warhorse.",
-     [94436]="Speak with Deathguard Billmuth at Bandarion Keep.",
-     [94438]="Use the Symbol of Life to resurrect Deathguard Falgan in Venomweb Vale.",
-     [94440]="Recover the Scarlet Crusade Attack Plans from Scarlet Crusaders in Venomweb Vale, then return to Deathguard Billmuth at Bandarion Keep.",
-@@ -4810,6 +4813,8 @@
- 
- -- Authored native recipient labels only; these cannot create Map or Track targets.
- local exactColdHandoffs={
-+    [1661]={1453,"Duthorian Rall in Stormwind","Alliance",2},
-+    [94971]={1420,"Danitha Morr at Bandarion Keep","Horde",2,5},
-     [94436]={1420,"Deathguard Billmuth at Bandarion Keep","Horde",2},
-     [94440]={1420,"Deathguard Billmuth at Bandarion Keep","Horde",2},
-     [6121]={1450,"Dendrite Starblaze in Nighthaven","Alliance",11},
-@@ -5592,7 +5597,24 @@
-     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
-     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
-     if q.status=="Turn in" and q.held then
--        local function withRaidEntry(instruction)
-+        local function withTurnInTips(instruction)
-+            -- Blizzard's Dec 8 Forever fix is conditional, not a diagnosis.
-+            -- These three exact final lessons teach the level-40 class mount.
-+            if q.id==1661 or q.id==94971 or q.id==4490 then
-+                local locale=safe(GetLocale)
-+                local _,_,class=safe(UnitClass,"player")
-+                local faction=safe(UnitFactionGroup,"player")
-+                local _,_,race=safe(UnitRace,"player")
-+                if locale=="enUS" or locale=="enGB" then
-+                    local mount
-+                    if q.id==4490 and class==9 and (faction=="Alliance" or faction=="Horde") then mount="Felsteed"
-+                    elseif class==2 and (q.id==1661 and faction=="Alliance" or q.id==94971 and faction=="Horde" and race==5) then mount="Warhorse" end
-+                    if mount then
-+                        return instruction.." If Apprentice Riding is missing after the lesson, try summoning your "..mount.."."
-+                    end
-+                end
-+                return instruction
-+            end
-             if q.id~=6502 and q.id~=6602 then return instruction end
-             local locale=safe(GetLocale)
-             local faction=safe(UnitFactionGroup,"player")
-@@ -5602,14 +5624,14 @@
-             return instruction
+@@ -3870,6 +3870,23 @@
+             end
          end
-         local actor=q.journeyDialogActor or q.journeyTurnInActor
--        if validName(actor) then return withRaidEntry("Turn in to "..actor..".") end
-+        if validName(actor) then return withTurnInTips("Turn in to "..actor..".") end
-         -- This is a passive handoff label. A verified recipient/area is
-         -- useful even when there is no legal waypoint for the step.
-         local origin=outdoorForPlayer()
-         local destination,recipient=safe(AT.GetLevelGuideReadyHandoff,q,origin)
-         if positive(destination) and validName(recipient) then
-             local area=destination~=origin and field(mapInfo(destination),"name")
--            return withRaidEntry("Turn in to "..recipient..(validName(area) and (" in "..area) or "")..".")
-+            return withTurnInTips("Turn in to "..recipient..(validName(area) and (" in "..area) or "")..".")
-         end
-         local garments=heldPriestGarments[q.id]
-         local locale=safe(GetLocale)
-@@ -5628,13 +5650,13 @@
-             and (not positive(destination) or destination==handoff[1])
-             and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==handoff[1]) then
-             local locale=safe(GetLocale)
--            if locale=="enUS" or locale=="enGB" then return withRaidEntry("Turn in to "..handoff[2]..".") end
-+            if locale=="enUS" or locale=="enGB" then return withTurnInTips("Turn in to "..handoff[2]..".") end
-         end
-         if not handoff then
-             local caption=referenceHandoffCaption(q,origin,destination)
--            if caption then return withRaidEntry(caption) end
-+            if caption then return withTurnInTips(caption) end
-         end
--        return withRaidEntry("Turn in this quest.")
-+        return withTurnInTips("Turn in this quest.")
      end
-     if q.status=="In log" and q.held then
-         local scoped,_,legCaption=verifiedDungeonLeg(q)
-@@ -5785,7 +5807,7 @@
-         end
-         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
-         local training=heldTrainingZones[q.id]
--        if training and (training[3]==9 or training[3]==11 or training[4]) then
-+        if training and (training[3]==2 or training[3]==9 or training[3]==11 or training[4]) then
-             local _,_,class=safe(UnitClass,"player")
-             local faction=safe(UnitFactionGroup,"player")
-             if class~=training[3]
++    if q.held and q.status=="Turn in" and not q.journeyFailed and not q.journeyUnavailable then
++        local locale=safe(GetLocale)
++        if locale=="enUS" or locale=="enGB" then
++            local _,_,class=safe(UnitClass,"player")
++            local faction=safe(UnitFactionGroup,"player")
++            local _,_,race=safe(UnitRace,"player")
++            local dungeon=dungeonKey(p.name)
++            local epicMount=(dungeon==dungeonKey("Dire Maul") and q.id==7631 and class==9
++                and (faction=="Alliance" or faction=="Horde"))
++                or (dungeon==dungeonKey("Scholomance") and class==2 and
++                    (q.id==7647 and faction=="Alliance" and (race==1 or race==3)
++                    or q.id==97185 and faction=="Horde" and race==5))
++            -- Blizzard's Dec 4 Forever hotfix grants riding on these final
++            -- turn-ins. This is a reward note, not a riding-skill diagnosis.
++            if epicMount then step("Completing this mount quest also teaches Journeyman Riding.") end
++        end
++    end
+     return rows
+ end
+ local function nextDungeonStep(q,snapshot)
+@@ -4074,6 +4091,8 @@
+     [91548]="Use the Sin'dorei Tome of Summoning at the Altar of Storms in the Blasted Lands. Defeat Vek'zol and loot his heart.", -- exact native summon; no new pin
+     [95805]="Carry the Smoldering Incense to the shrine of An'she and Mu'sha in the southeastern hills within 10 minutes.", -- native quest limit, not a live countdown
+     [97169]="Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits, then Death Knight Darkreaver. Take his head to Eldrun Stormbreaker in Ironforge.",
++    [7631]="Read Mor'zul's Instructions and perform the ritual at Immol'thar's prison in Dire Maul. Summon the Xorothian Dreadsteed, defeat it, then bind its spirit.",
++    [7647]="Use the Divination Scryer in Scholomance's Great Ossuary basement. Judge the spirits and defeat Darkreaver, then bring the Charger's Redeemed Soul and Blessed Enchanted Barding to Darkreaver's Fallen Charger.",
+     [97185]="Use the Divination Scryer in the Great Ossuary basement in Scholomance. Judge and defeat the spirits, then defeat Darkreaver. Give the Spirit of Retribution and Blessed Enchanted Barding to Darkreaver's Fallen Charger.",
+     [6622]="Use the Triage Bandages to save 15 patients before 6 die. Treat Critically Injured first, then Badly Injured, then Injured.", -- native Horde Triage
+     [6624]="Use the Triage Bandages to save 15 patients before 6 die. Treat Critically Injured first, then Badly Injured, then Injured.", -- native Alliance Triage
+--- a/NQT/ForeverVerifiedEndpoints.lua
++++ b/NQT/ForeverVerifiedEndpoints.lua
+@@ -258,6 +258,8 @@
+ -- Only the actual recipient is listed, never the quest giver as a proxy.
+ -- Original source attribution above; cross-checks: https://www.wowhead.com/forever/
+ AT.ForeverTurnInAreaReferences={
++ [7647]={"Scholomance","Darkreaver's Fallen Charger",true,1}, -- exact native 71139 objectives text
++ [7631]={"Dire Maul","Dreadsteed Spirit",true,0}, -- native quest 7631; scripted hand-in, no coordinates
+  [97185]={"Scholomance","Darkreaver's Fallen Charger",true,2},
+  [97182]={"Dire Maul","Ancient Equine Spirit",true,2},
+  [7650]={"Dire Maul","Lorekeeper Lydros",true,0,"Dire Maul"},

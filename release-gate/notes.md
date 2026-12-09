@@ -1,1 +1,1 @@
-- Journey adds the Alliance and Forsaken Paladin Warhorse lessons and explains the optional class-mount recovery if Apprentice Riding is missing after the lesson.
+- Dungeon Guide adds the missing Dire Maul and Scholomance epic mount ritual directions and scripted hand-ins. All three relevant final mount turn-ins note the Journeyman Riding reward.
