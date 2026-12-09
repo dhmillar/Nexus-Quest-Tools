@@ -1790,6 +1790,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         local p,tag
         if d then tag=d[4] end
         local outdoors=safe(AT.IsForeverOutdoorQuest,q)==true
+        if h and d and d[3]==16941 and AT.GetLevelGuideCraftWritMap then
+            local map=AT.GetLevelGuideCraftWritMap(q)
+            if positive(map) then p,outdoors=zones[map],true end
+        end
         if h and AT.GetLevelGuideWritHotfixContext then
             local map=AT.GetLevelGuideWritHotfixContext(q,field(h,"title"))
             if positive(map) then p,outdoors=zones[map],true end
@@ -6070,6 +6074,18 @@ function AT.GetLevelGuideWritHotfixContext(id,title)
     return expected,hired
 end
 
+-- 16941 is the new Forever writ catalog, not the older Argent Dawn
+-- writ group. The hotfix exposes a live destination even when goods are
+-- missing. A native chart identifies an area, not an exact route or readiness.
+function AT.GetLevelGuideCraftWritMap(id)
+    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
+    if not d or d[3]~=16941 or not validName(d[9]) or not d[9]:find("Craftsman's Writ:",1,true)
+        or safe(Q and Q.IsOnQuest,id)~=true then return end
+    local map=safe(Q and Q.GetQuestUiMapID,id,false)
+    local zone,name=outdoor(map)
+    if positive(zone) and zone==map and validName(name) then return zone,name end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -6155,6 +6171,26 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        do
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local map,name=AT.GetLevelGuideCraftWritMap(q.id)
+                if map then
+                    local reminder="Delivery area: "..name..". Keep the writ with you."
+                    if list==nil or type(list)=="table" and next(list)==nil then
+                        return "Gather the requested goods. "..reminder
+                    end
+                    if type(list)=="table" then
+                        for _,o in ipairs(list) do
+                            local line=field(o,"text")
+                            if field(o,"finished")==false and validName(line) and line:find("%S") then
+                                return "Next objective: "..line..". "..reminder
+                            end
+                        end
+                    end
+                end
+            end
+        end
         -- Official Dec 8 hotfix: only post-change fulfilled writs carry
         -- into Special Deliveries. Never reconstruct that tally from items.
         do
