@@ -1,1 +1,1 @@
-- Journey distinguishes four Alliance quest stages at Nethergarde Keep and Serpent's Coil, including finding and escorting Danneth and reporting back to the right NPC.
+- The Dungeon guide distinguishes four Scarlet Monastery book quests, tracks exact collection progress, and directs players to the correct hand-in city.

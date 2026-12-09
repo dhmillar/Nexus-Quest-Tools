@@ -4,41 +4,57 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1331
-+## Version: 1.5.1332
+-## Version: 1.5.1332
++## Version: 1.5.1333
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4102,6 +4102,10 @@
-     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
- }
- local exactColdGoals={
-+    [96797]="Look for Sergeant Danneth at Nethergarde Keep in the Blasted Lands.",
-+    [96798]="Look for Sergeant Danneth inside Serpent's Coil, southeast of Nethergarde Keep.",
-+    [96799]="Speak with Sergeant Danneth at Nethergarde Keep.",
-+    [96811]="Escort Sergeant Danneth out of Serpent's Coil and back to Nethergarde Keep.",
-     [2902]="Look for the Woodpaw Battle Map in the gnoll camps south of Camp Mojache.",
-     [2903]="Bring the Woodpaw Battle Plans back to Hadoken Swiftstrider in Camp Mojache.",
-     [4281]="Take the Undelivered Parcel to Falfindel Waywarder in Thalanaar, in southeastern Feralas.",
-@@ -5022,6 +5026,10 @@
+@@ -5026,6 +5026,10 @@
  
  -- Authored native recipient labels only; these cannot create Map or Track targets.
  local exactColdHandoffs={
-+    [96797]={1419,"Lieutenant Connar at Nethergarde Keep","Alliance"},
-+    [96798]={1419,"Sergeant Danneth inside Serpent's Coil","Alliance"},
-+    [96799]={1419,"Sergeant Danneth at Nethergarde Keep","Alliance"},
-+    [96811]={1419,"Lieutenant Connar at Nethergarde Keep","Alliance"},
-     [1106]={1418,"Martek the Exiled in the Badlands"},
-     [1107]={1441,"Wizzle Brassbolts in the Shimmering Flats"},
-     [1108]={1418,"Martek the Exiled in the Badlands"},
-@@ -6498,6 +6506,8 @@
-             end
++    [1049]={1456,"Sage Truthseeker in Thunder Bluff","Horde"},
++    [1050]={1455,"Librarian Mae Paledust in Ironforge","Alliance"},
++    [1160]={1458,"Parqual Fintallas in the Undercity","Horde"},
++    [96800]={1416,"Magus Olvek in Dalaran","Alliance"},
+     [96797]={1419,"Lieutenant Connar at Nethergarde Keep","Alliance"},
+     [96798]={1419,"Sergeant Danneth inside Serpent's Coil","Alliance"},
+     [96799]={1419,"Sergeant Danneth at Nethergarde Keep","Alliance"},
+@@ -6109,6 +6113,35 @@
+             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
          end
-         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
-+        if (q.id>=96797 and q.id<=96799 or q.id==96811)
-+            and safe(UnitFactionGroup,"player")~="Alliance" then coldGoal=nil end
+         local list=safe(Q and Q.GetQuestObjectives,q.id)
++        -- Scarlet Monastery books belong to separate quests and turn-ins.
++        -- The general dungeon name doesn't establish a specific wing.
++        do
++            local id=q.id
++            local alliance=id==96800 or id==1050
++            if (alliance or id==1049 or id==1160)
++                and safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde") then
++                local locale=safe(GetLocale)
++                if locale=="enUS" or locale=="enGB" then
++                    local title,item,recipient
++                    if id==96800 then
++                        title,item,recipient="The Lost Magic of the Runemasters",273169,"Magus Olvek in Dalaran"
++                    elseif id==1049 then
++                        title,item,recipient="Compendium of the Fallen",5535,"Sage Truthseeker in Thunder Bluff"
++                    elseif id==1050 then
++                        title,item,recipient="Mythology of the Titans",5536,"Librarian Mae Paledust in Ironforge"
++                    else
++                        title,item,recipient="The Beginnings of the Undead Threat",5861,"Parqual Fintallas in the Undercity"
++                    end
++                    local collect="Retrieve "..title.." in Scarlet Monastery."
++                    if list==nil or type(list)=="table" and next(list)==nil then return collect end
++                    if type(list)=="table" and #list==1 then
++                        local phase=verifiedMixedItem(list,item,1,title)
++                        if phase=="pending" then return "0/1. "..collect end
++                        if phase=="done" then return "1/1 collected. Bring the book to "..recipient.."." end
++                    end
++                end
++            end
++        end
+         -- Use exact quest/item IDs from the neutral Shimmering Flats chain.
+         -- Explicit incompatible objective rows stay native.
          do
-             local delivery=feralasDeliveries[q.id]
-             local faction=delivery and delivery[1] or q.id==2902 and "Horde"
