@@ -1,1 +1,1 @@
-- Journey restores twelve Human and Dwarf Tome of Divinity chapters, including the correct trainer, Linen Cloth recipient, Symbol of Life and return stages for each race.
+- Journey restores seven Warrior lessons: the Alliance Bartleby chain and the Horde path through Uzzek, Thunder Ridge and Thun’grim Firegaze. Path of Defense now shows verified live Singed Scale progress and the right handoff.
