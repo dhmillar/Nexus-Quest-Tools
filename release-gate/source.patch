@@ -4,92 +4,40 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1358
-+## Version: 1.5.1359
+-## Version: 1.5.1359
++## Version: 1.5.1360
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1951,6 +1951,11 @@
-             if not p and h and q==96812 and area==16560 and side==1 then
-                 p,outdoors=zones[1416],true
-             end
-+            -- Timbermaw Hold's quest area ID is not an outdoor chart.
-+            -- The exact native-ready Sacred Cloth hand-in belongs to
-+            -- Meilosh in Felwood. Do not infer a new offer or position.
-+            if not p and h and q==6032 and area==1216 and nativeReady(q)
-+                and safe(Q and Q.IsOnQuest,q)==true then p,outdoors=zones[1448],true end
-             -- Native held Exorcising Terrordale lacks a zone ID. Its
-             -- objective names Eastern Plaguelands; the hand-in is in Tirisfal.
-             if not p and h and q==97176 and side==2 and area==0 then p,outdoors=zones[1423],true end
-@@ -5299,6 +5304,7 @@
-     [6502]={1452,"Haleh in Winterspring","Alliance"}, -- NPC #10929, Onyxia reward
-     [6602]={1443,"Rexxar in Desolace","Horde"}, -- NPC #10182, Onyxia reward
-     [96265]={1452,"Thera Duskwhisper in Winterspring"}, -- native item #277154 handoff; no entrance claim
-+    [6032]={1448,"Meilosh in Timbermaw Hold"}, -- exact neutral turn-in #11557, caption only
-     [96131]={2482,"Ketharas in Mount Hyjal"}, -- display only; no new path or floor claim
-     [2039]={1432,"Bingles Blastenheimer in Loch Modan"}, -- native quest text; display only
-     -- Display only: exact Forever assay recipient, no waypoint or eligibility change.
-@@ -6371,6 +6377,18 @@
-                 end
-                 return instruction
-             end
-+            if q.id==6032 then
-+                local locale=safe(GetLocale)
-+                if (locale=="enUS" or locale=="enGB")
-+                    and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1448)
-+                    and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Meilosh")
-+                    and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Meilosh") then
-+                    -- Blizzard's Dec 8 Forever hotfix: this is a recovery
-+                    -- threshold, not evidence a character lacks the recipe.
-+                    return instruction.." If you're missing Mooncloth Boots after turning this in, speak to Meilosh with Tailoring above 240."
-+                end
-+                return instruction
-+            end
-             if q.id~=6502 and q.id~=6602 then return instruction end
-             local locale=safe(GetLocale)
-             local faction=safe(UnitFactionGroup,"player")
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2433,7 +2433,7 @@
-         areaHint:SetText(areaNotice or showLeads and "Unconfirmed NPC offers. These do not count toward quest XP."
-             or recordedOnly and "No verified leveling steps. Check these NPCs to confirm their offers."
-             or top and not selected and not capped and #output>0 and
--            ("Level %d  |  Ranked by quest XP, available quests, effort, and level fit."):format(w.result.level)
-+            ("Level %d  |  Ranked by quest XP, verified steps, effort, and level fit."):format(w.result.level)
-             or availabilityHint(areas,selected,capped))
-         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
-         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP-AREA_ROW_HEIGHT
-@@ -2510,7 +2510,7 @@
-                     end
-                 else
-                     local detail={recordedOnly and ("%d recorded starts | Unconfirmed"):format(#item.recorded)
--                        or (ordinal and ("%d available quest%s"):format(#item.rows,#item.rows==1 and "" or "s") or ("%d steps"):format(#item.rows))}
-+                        or (ordinal and ("%d step%s"):format(#item.rows,#item.rows==1 and "" or "s") or ("%d steps"):format(#item.rows))}
-                     if ordinal and id(item.lo) and id(item.hi) then detail[#detail+1]=("Levels %d-%d"):format(item.lo,item.hi) end
-                     if item.confirmed>#item.rows then detail[#detail+1]=("%d waiting"):format(item.confirmed-#item.rows) end
-                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end
-@@ -2519,10 +2519,19 @@
-                     local deferred=(item.deferredDungeonXP or 0)+(item.deferredOutdoorXP or 0)
-                     if deferred>0 then detail[#detail+1]=("%d reward%s deferred"):format(deferred,deferred==1 and "" or "s") end
-                     local kinds={}
--                    for _,kind in ipairs({"kill","collect","mixed","other"}) do
--                        if item.mix[kind]>0 then kinds[#kinds+1]=item.mix[kind].." "..kind end
-+                    if ordinal then
-+                        -- Counts come from the same eligible rows as the XP.
-+                        -- A held objective or payout is not a new pickup.
-+                        local c=item.counts
-+                        if c.turn_in>0 then kinds[#kinds+1]=("%d turn-in%s"):format(c.turn_in,c.turn_in==1 and "" or "s") end
-+                        if c.objective>0 then kinds[#kinds+1]=c.objective.." in progress" end
-+                        if c.pick_up>0 then kinds[#kinds+1]=c.pick_up.." to pick up" end
-+                    else
-+                        for _,kind in ipairs({"kill","collect","mixed","other"}) do
-+                            if item.mix[kind]>0 then kinds[#kinds+1]=item.mix[kind].." "..kind end
-+                        end
-+                        if item.counts.turn_in>0 then kinds[#kinds+1]=item.counts.turn_in.." turn-in" end
-                     end
--                    if item.counts.turn_in>0 then kinds[#kinds+1]=item.counts.turn_in.." turn-in" end
-                     if #kinds>0 then detail[#detail+1]=table.concat(kinds," / ") end
-                     if not recordedOnly and item.leads>0 then detail[#detail+1]=item.leads.." recorded" end
-                     row.detail:SetText(table.concat(detail," | "))
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -194,12 +194,13 @@
+     if not clean(resolver) or type(resolver)~="function" then forgetOpenMapOwner();return end
+     local sameSource=rawequal(api,openMapAPISeen) and rawequal(addon,openMapAddonSeen)
+         and rawequal(resolver,openMapResolverSeen) and rawequal(AT.char,openMapCharacter)
+-        and finite(now) and finite(openMapSeenAt) and now>=openMapSeenAt and now-openMapSeenAt<=1.25
++    local withinReadGap=sameSource and finite(now) and finite(openMapSeenAt)
++        and now>=openMapSeenAt and now-openMapSeenAt<=1.25
+     local resolved,mod=pcall(resolver,addon,"worldmap",true)
+     if not resolved or not clean(mod) then
+         -- Resolver interruption is not a registered-module removal. Hold
+         -- priority only, with no module reference or coordinates to clear.
+-        if sameSource then return nil,nil,true end
++        if withinReadGap then return nil,nil,true end
+         forgetOpenMapOwner();return
+     end
+     if type(mod)~="table" or not clean(mod.WaypointPoint) or type(mod.WaypointPoint)~="function" then
+@@ -210,10 +211,12 @@
+     if not ok or not clean(own) then
+         -- A brief getter failure is not an explicit clear. Retain priority
+         -- only, never old coordinates, a route, or permission to clear it.
+-        if sameSource and rawequal(mod,openMapOwner) and rawequal(reader,openMapReader) then return nil,mod,true end
++        if withinReadGap and rawequal(mod,openMapOwner) and rawequal(reader,openMapReader) then return nil,mod,true end
+         forgetOpenMapOwner();return
+     end
+     if own~=true then forgetOpenMapOwner();return end
++    -- A fresh, positive read can still identify the exact original pin after
++    -- a slow cooperative solve. Only unreadable ownership has the time limit.
+     if not sameSource or not rawequal(mod,openMapOwner) or not rawequal(reader,openMapReader) then openMapWalkOwner=nil end
+     openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=mod,reader,AT.char,finite(now) and now or nil
+     openMapAPISeen,openMapAddonSeen,openMapResolverSeen=api,addon,resolver

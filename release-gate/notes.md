@@ -1,1 +1,1 @@
-- Top 10 Zones now separates turn-ins, in-progress quests, and new pickups rather than labeling all work as available quests. Restores the native-ready Sacred Cloth hand-in to the Guide with Blizzard’s conditional Mooncloth Boots recipe recovery note. No route changes.
+- Fix a timing bug that could discard a completed route to an unchanged OpenMap pin after a slow calculation. The same verified path now draws on the minimap and world map without changing the pin. Unreadable, moved, cleared, and replaced pins retain their existing safety checks. No new terrain data.
