@@ -1,1 +1,1 @@
-- Journey shows the two different Gizelton Caravan escort legs in Desolace and directs both to Smeed at Scrabblescrew's Camp when ready.
+- A map pin retries immediately if its first route failed while the player's floor data was loading. Both maps recover without clearing or moving the pin.
