@@ -1,1 +1,1 @@
-- Journey gives directions and the correct handoffs for six Hyjal travel quests, including both legs of the Everlook mail run and the timed shipment to Kaylaena Springwhisper.
+- Journey now tells you which Dae’gun bonfire still needs lighting, shows your Defiling Hound spike count, and gives clear steps for Yashiro’s Windwalk and Stemming the Demon Tide.

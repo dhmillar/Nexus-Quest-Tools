@@ -4,66 +4,86 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1321
-+## Version: 1.5.1322
+-## Version: 1.5.1322
++## Version: 1.5.1323
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4102,6 +4102,12 @@
+@@ -4102,6 +4102,10 @@
      [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
  }
  local exactColdGoals={
-+    [93197]="Carry Sebelia’s mail parcels down from the summit camp in Mount Hyjal to Innkeeper Vizzie in Everlook.",
-+    [93269]="Take the mail from Everlook back to Innkeeper Sebelia at the summit camp on Mount Hyjal.",
-+    [92009]="Carry the crate gently to Kaylaena Springwhisper in Mount Hyjal before the shipment expires. If riding, take it slowly.",
-+    [96796]="Take the Spare Part to Kaylaena Springwhisper’s workshop in the northern hills of lower Hyjal.",
-+    [92171]="Go to the Shrine of Aviana on Mount Hyjal and ask Skylord Omnuron for help.",
-+    [91952]="Leave Felwood and find the hermit Ketharas on Mount Hyjal to investigate the source of the corruption.",
-     [91754]="Look for Untainted Soil in the uncorrupted foothills southeast of Hyacinth.",
-     [91755]="Collect Verdant Leaves from Tainted Shrubbery in the Hyjal foothills.",
-     [95569]="Search abandoned nests at the base of trees north and east of Ketharas for Hyjal Owl Eggs.",
-@@ -4994,6 +5000,12 @@
++    [96959]="Light the south and southeast bonfires in Dae'gun, then report back to Yashiro.",
++    [96983]="Fight alongside Yashiro through the ruins of Dae'gun.",
++    [97009]="Collect 12 Felhound Spikes from Defiling Hounds in Dae'gun.",
++    [95793]="Defeat 12 Felguard Sentinels in the ruins of Dae'gun, east of Witherbeard.",
+     [93197]="Carry Sebelia’s mail parcels down from the summit camp in Mount Hyjal to Innkeeper Vizzie in Everlook.",
+     [93269]="Take the mail from Everlook back to Innkeeper Sebelia at the summit camp on Mount Hyjal.",
+     [92009]="Carry the crate gently to Kaylaena Springwhisper in Mount Hyjal before the shipment expires. If riding, take it slowly.",
+@@ -5000,6 +5004,10 @@
  
  -- Authored native recipient labels only; these cannot create Map or Track targets.
  local exactColdHandoffs={
-+    [93197]={1452,"Innkeeper Vizzie in Everlook"},
-+    [93269]={2482,"Sebelia in Mount Hyjal"},
-+    [92009]={2482,"Kaylaena Springwhisper in Mount Hyjal"},
-+    [96796]={2482,"Kaylaena Springwhisper in Mount Hyjal"},
-+    [92171]={2482,"Skylord Omnuron in Mount Hyjal"},
-+    [91952]={2482,"Ketharas in Mount Hyjal"},
-     [91754]={2482,"Hyacinth in Mount Hyjal"},
-     [91755]={2482,"Hyacinth in Mount Hyjal"},
-     [95569]={2482,"Ketharas in Mount Hyjal"},
-@@ -5991,6 +6003,29 @@
++    [96959]={2482,"Yashiro in Mount Hyjal"},
++    [96983]={2482,"Yashiro in Mount Hyjal"},
++    [97009]={2482,"Maerion Thaelemaches in Mount Hyjal"},
++    [95793]={2482,"Witherbeard in Mount Hyjal"},
+     [93197]={1452,"Innkeeper Vizzie in Everlook"},
+     [93269]={2482,"Sebelia in Mount Hyjal"},
+     [92009]={2482,"Kaylaena Springwhisper in Mount Hyjal"},
+@@ -5912,6 +5920,7 @@
+ 
+ do
+ local hyjalGather={
++    [97009]={"Collect Felhound Spikes from Defiling Hounds in Dae'gun", "Felhound Spike", 276100, 474726, 12},
+     [91754]={"Look for Untainted Soil in the uncorrupted foothills southeast of Hyacinth", "Untainted Soil", 247889, 463376, 6},
+     [91755]={"Collect Verdant Leaves from Tainted Shrubbery in the Hyjal foothills", "Verdant Leaf", 247892, 463378, 12},
+     [95569]={"Search abandoned nests at the base of trees north and east of Ketharas for Hyjal Owl Eggs", "Hyjal Owl Egg", 269920, 470950, 12},
+@@ -6003,6 +6012,45 @@
              return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
          end
          local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        if q.id==92009 and type(list)=="table" and #list==2 then
-+            -- The shipment, its timed arrival, and the NPC turn-in are not
-+            -- interchangeable. Don't override unreadable or conflicting rows.
++        if q.id==96959 and type(list)=="table" and #list==2 then
 +            local locale=safe(GetLocale)
 +            if locale=="enUS" or locale=="enGB" then
-+                local crate,arrival
-+                for _,o in ipairs(list) do
-+                    local id,alias=field(o,"objectiveID"),field(o,"objectiveId")
-+                    local label=field(o,"text")
++                -- These are object interactions, not creature targets. Use
++                -- both exact rows before suppressing a finished bonfire.
++                local south,southeast
++                local function matchBonfire(o,objective,object,caption)
++                    if not plain(o) or type(o)~="table" then return end
 +                    local kind=field(o,"type")
-+                    if (id==nil or id==464541) and (alias==nil or alias==464541)
-+                        and verifiedMixedItem({o},250725,1,"Crate of Parts and Baubles")=="done" then
-+                        crate=true
-+                    elseif (kind=="event" or kind=="areatrigger" or kind=="areaTriggerEnter")
-+                        and (id==nil or id==463923) and (alias==nil or alias==463923)
-+                        and (id==463923 or alias==463923 or label=="Shipment delivered to Mount Hyjal before it expires")
-+                        and field(o,"finished")==false then
-+                        arrival=true
++                    if kind~="object" and kind~="gameObject" then return end
++                    local found,hasID=false,false
++                    for _,key in ipairs({"objectiveID","objectiveId","objectID","objectId"}) do
++                        local v=o[key]
++                        if not plain(v) then return end
++                        if v~=nil then
++                            local want=(key=="objectiveID" or key=="objectiveId") and objective or object
++                            if v~=want then return end
++                            hasID=true
++                        end
 +                    end
++                    local raw=field(o,"text")
++                    if validName(raw) and raw:find("%S") then
++                        if raw:gsub(":%s*%d+%s*/%s*%d+%s*$","")~=caption then return end
++                        found=true
++                    end
++                    local done=field(o,"finished")
++                    if (hasID or found) and type(done)=="boolean" then return done end
 +                end
-+                if crate and arrival then return exactColdGoals[q.id] end
++                for _,o in ipairs(list) do
++                    local a=matchBonfire(o,474601,656668,"South Bonfire lit")
++                    local b=matchBonfire(o,474648,656669,"Southeast Bonfire lit")
++                    if a~=nil and south==nil then south=a
++                    elseif b~=nil and southeast==nil then southeast=b end
++                end
++                if south==false and southeast==true then return "Light the south bonfire in Dae'gun." end
++                if south==true and southeast==false then return "Light the southeast bonfire in Dae'gun." end
++                if south==false and southeast==false then return exactColdGoals[q.id] end
 +            end
 +        end
-         do
-             local guide=hyjalGather[q.id]
-             if guide and type(list)=="table" and #list==1 then
+         if q.id==92009 and type(list)=="table" and #list==2 then
+             -- The shipment, its timed arrival, and the NPC turn-in are not
+             -- interchangeable. Don't override unreadable or conflicting rows.
