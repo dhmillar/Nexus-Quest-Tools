@@ -4054,6 +4054,9 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [4881]="Warn Kanati Greycloud at Whitereach Post in Thousand Needles about the Centaur Assassins.",
+    [4966]="Defend Kanati Greycloud at Whitereach Post in Thousand Needles from the Centaur Assassins.",
+    [94969]="Escort Marcus Tilwell to safety. Stay with him until the escort completes.",
     [87491]="Escort the captive fire elemental out of Dun Modr in the Wetlands. Stay with it until it is safely out.",
     [91696]="Escort the Barkskin Matriarch and her pup out of Deadwood Den. Stay close and defend them until they return to Barkskin Burrow.",
     [93585]="Protect Father Tuttle as you escort him to the Harborage in Swamp of Sorrows. After the escort, report to Magtoor.",
@@ -5948,7 +5951,7 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
-        if (q.id==87491 or q.id==93585) and safe(UnitFactionGroup,"player")~="Alliance"
+        if (q.id==87491 or q.id==93585 or q.id==94969) and safe(UnitFactionGroup,"player")~="Alliance"
             or q.id==94556 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==4770 or q.id==898 or q.id==6523 or q.id==6641 or q.id==6482 or q.id==6544) and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==155 or q.id==219 or q.id==938) and safe(UnitFactionGroup,"player")~="Alliance"
