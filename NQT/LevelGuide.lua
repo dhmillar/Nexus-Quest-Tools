@@ -4102,6 +4102,10 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [92014]='Collect 9 Rustleaf Fox Tails from the foxes near the boulders by Johun "Punchy" Dillas in Hyjal.',
+    [96992]="Search the burned Alliance buildings around the Cradle of Tranquility for 30 Nails and 6 Metal Brackets.",
+    [92593]="Enter the ruined Horde base at Dae'gun and scout a high vantage point, then report back to Johun.",
+    [96676]='Deliver the Alliance Equipment to Johun "Punchy" Dillas at his base camp in Hyjal.',
     [96494]="Find the Blackthorne reinforcement point at the entrance to Hyjal Summit. This is a scouting objective, not a boss encounter.",
     [96529]="Deliver the Blackthorne Information to Master Mathias Shaw in Stormwind.",
     [91688]="Travel to the Summit of Eternity in Mount Hyjal and tell the druids that the survivors are still alive.",
@@ -4985,6 +4989,10 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [92014]={2482,'Johun "Punchy" Dillas in Hyjal',"Alliance"},
+    [96992]={2482,'Johun "Punchy" Dillas in Hyjal',"Alliance"},
+    [92593]={2482,'Johun "Punchy" Dillas in Hyjal',"Alliance"},
+    [96676]={2482,'Johun "Punchy" Dillas at his Hyjal base camp',"Alliance"},
     [96529]={1453,"Master Mathias Shaw in Stormwind","Alliance"},
     [95248]={2482,"Thisalee Crow at the Summit of Eternity","Horde"},
     [96025]={2482,"Thisalee Crow at the summit in Hyjal"},
@@ -5965,6 +5973,34 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if (q.id==92014 or q.id==96992) and type(list)=="table" and safe(UnitFactionGroup,"player")=="Alliance" then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                if q.id==92014 and #list==1 then
+                    local a,b=field(list[1],"objectiveID"),field(list[1],"objectiveId")
+                    local count=field(list[1],"numFulfilled")
+                    if (a==nil or a==473383) and (b==nil or b==473383) and number(count) and count>=0
+                        and verifiedMixedItem(list,274586,9,"Rustleaf Fox Tail")=="pending" then
+                        return ("Collect Rustleaf Fox Tails near Johun's camp in Hyjal: %d/9."):format(count)
+                    end
+                elseif q.id==96992 and #list==2 then
+                    local nails,brackets
+                    for _,o in ipairs(list) do
+                        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
+                        local count=field(o,"numFulfilled")
+                        if number(count) and count>=0 then
+                            if nails==nil and (a==nil or a==474668) and (b==nil or b==474668)
+                                and verifiedMixedItem({o},276087,30,"Nail") then nails=count
+                            elseif brackets==nil and (a==nil or a==474707) and (b==nil or b==474707)
+                                and verifiedMixedItem({o},276088,6,"Metal Bracket") then brackets=count end
+                        end
+                    end
+                    if nails~=nil and brackets~=nil and (nails<30 or brackets<6) then
+                        return ("Search the burned buildings at the Cradle of Tranquility. Nails: %d/30; Metal Brackets: %d/6."):format(nails,brackets)
+                    end
+                end
+            end
+        end
         if q.id==1498 and type(list)=="table" and #list==1 and safe(UnitFactionGroup,"player")=="Horde" then
             local _,_,class=safe(UnitClass,"player")
             local locale=safe(GetLocale)
@@ -6133,7 +6169,8 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
-        if (q.id==87491 or q.id==93585 or q.id==94969 or q.id==96494 or q.id==96529 or q.id==91688)
+        if (q.id==87491 or q.id==93585 or q.id==94969 or q.id==96494 or q.id==96529 or q.id==91688
+            or q.id==92014 or q.id==96992 or q.id==92593 or q.id==96676)
             and safe(UnitFactionGroup,"player")~="Alliance"
             or (q.id==94556 or q.id==95248) and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==4121 or q.id==4122 or q.id==4770 or q.id==898 or q.id==6523 or q.id==6641 or q.id==6482 or q.id==6544) and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
