@@ -1,1 +1,1 @@
-- Restores Level Guide XP and level forecasts on WoW Forever build 1.60.1.71346 in Best Areas and zone Browse, without changing quest rewards or eligibility.
+- Restores verified ferry, zeppelin, and skycutter directions on WoW Forever build 1.60.1.71346. Existing faction, destination, and right-click dismissal checks remain active.

@@ -4,24 +4,23 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1351
-+## Version: 1.5.1352
+-## Version: 1.5.1352
++## Version: 1.5.1353
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -7507,9 +7507,10 @@
-     local levels=AT.NQTDB and AT.NQTDB.GuideLevelXP
-     -- The current native bar is usable on its own. Future thresholds
-     -- require both the observed Forever build and a matching curve.
--    -- Both complete native LevelExperience curves agree; later builds
--    -- and any mismatch against the live XP bar are still unverified.
--    local matches=(nativeBuild==71139 or nativeBuild=="71139" or nativeBuild==71309 or nativeBuild=="71309")
-+    -- Native LevelExperience is identical through 71346 (all 59 steps).
-+    -- An unknown future build or mismatched live XP bar still stops at the current threshold.
-+    local matches=(nativeBuild==71139 or nativeBuild=="71139" or nativeBuild==71309 or nativeBuild=="71309"
-+        or nativeBuild==71346 or nativeBuild=="71346")
-         and levels and positive(threshold) and levels[level]==threshold
-     return AT.ProjectLevelGuideLevels(level,xp,progress,threshold,matches==true)
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -297,9 +297,10 @@
+ 
+ local skycutterTrips,projectShipStop
+ local function verifiedTransportBuild()
+-    -- Matching 71139 and 71309 TaxiPathNode exports, never future builds.
++    -- 71346 TaxiNodes, TaxiPath and TaxiPathNode match the previously
++    -- verified 71309 exports. Every stop still needs native chart proof.
+     local build=buildEpoch()
+-    return build=="71139" or build=="71309"
++    return build=="71139" or build=="71309" or build=="71346"
  end
+ local function activeTrip(origin,quest)
+     if not transitEnabled() then return end
