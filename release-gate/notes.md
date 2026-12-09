@@ -1,1 +1,1 @@
-- If the native map pin is briefly unreadable while a route finishes calculating, NQT keeps the finished work and shows it when the same pin comes back. A moved or cleared pin never draws the old route.
+- Best Areas quest previews now name the current quest giver when WoW confirms the name at that pickup location. Unnamed offers and quest-starting items stay distinct, and no tracking is changed.
