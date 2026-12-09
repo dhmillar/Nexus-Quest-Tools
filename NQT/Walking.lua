@@ -634,22 +634,31 @@ local function waypointDistance(pin)
     end
 end
 
+local function arrivalStateFalse(fn,...)
+    if type(fn)~="function" then return true end
+    local v=safe(fn,...)
+    return clean(v) and v==false
+end
+
 -- A cross-wall detour is not arrival, even if the pin is close in a straight
 -- line. Without a verified path, require the player to reach the pin itself.
 function AT.WaypointArrivalReached(point,yards,native)
-    if not finite(yards) or yards>8 or travelSuspension() then return false end
-    -- Indoors the map can show the same horizontal point on a different
-    -- floor. Preserve native manual pins; keep service arrival separate.
+    if not finite(yards) or yards>8 then return false end
     if native==true then
-        -- World transitions can temporarily hide indoor/instance state. A
-        -- missing answer from an available API is not evidence of arrival.
-        local indoors,instance=safe(IsIndoors),safe(IsInInstance)
-        if type(IsIndoors)=="function" and (not clean(indoors) or indoors~=false)
-            or type(IsInInstance)=="function" and (not clean(instance) or instance~=false) then return false end
+        -- Clearance changes the user's saved destination. Passing over the
+        -- same horizontal position in the air (or as a ghost) is not proof
+        -- of arrival. An unreadable present API also cannot prove safe footing.
+        if not arrivalStateFalse(IsIndoors) or not arrivalStateFalse(IsInInstance)
+            or not arrivalStateFalse(IsSwimming) or not arrivalStateFalse(IsFlying)
+            or not arrivalStateFalse(UnitOnTaxi,"player") or not arrivalStateFalse(IsFalling)
+            or not arrivalStateFalse(UnitIsDeadOrGhost,"player") then return false end
         -- Some cave entrances briefly report outdoor flags even when the
         -- selected pin belongs to an interior micro/dungeon chart. A close
         -- position, or a prior surface distance, cannot prove that floor.
         if not goodPlace(point) or not verifiedArrivalChart(C_Map,point.map) then return false end
+    elseif travelSuspension() then
+        -- Nearby Services retains its existing travel/arrival policy.
+        return false
     end
     local remaining=safe(AT.GetWaypointWalkingDistance,point)
     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
