@@ -377,7 +377,8 @@ function AT.GetSelectedUserWaypoint()
         if pin then return routingPin(pin,"native") end
         local projection,overview=projectedNativeWaypoint(chart)
         if projection then
-            local pathPoint=routingPin(projection)
+            -- This scoped projection still belongs to the native pin.
+            local pathPoint=routingPin(projection,"native")
             -- An overview fallback is eligible only after exact native
             -- conversion verifies the same outdoor point on a child chart.
             if not overview or pathPoint.map~=projection.map then return pathPoint end
