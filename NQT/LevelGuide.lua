@@ -1005,6 +1005,10 @@ local heldCrossChart={
 -- The client leaves these six class quest area fields unset. Restrict the
 -- walkthrough placement to a verified held quest and the right class/faction.
 local heldTrainingZones={
+    [1796]={1413,0,9},
+    [4781]={1434,0,9},
+    [4783]={1443,0,9,nil,1413},
+    [4786]={1413,0,9},
     [4737]={1413,0,9},
     [4739]={1413,0,9},
     [4965]={1413,0,9},
@@ -4015,6 +4019,9 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [1796]="Bring Robes of Arcana to Menara Voidrender in Ratchet. A tailor can make the robes, or you can buy them from another player.",
+    [4781]="Bring one Gold Bar to Xizk Goodstitch in Booty Bay so he can spin the gold thread.",
+    [4786]="Wait nearby while Menara Voidrender makes the robe, then speak to her again.",
     [4737]="Find Menara Voidrender in Strahad's tower above Ratchet.",
     [4739]="Find Menara Voidrender in Strahad's tower above Ratchet.",
     [4965]="Find Menara Voidrender in Strahad's tower above Ratchet.",
@@ -4793,6 +4800,10 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [1796]={1413,"Menara Voidrender in Ratchet",nil,9},
+    [4781]={1434,"Xizk Goodstitch in Booty Bay",nil,9},
+    [4783]={1413,"Menara Voidrender in Ratchet",nil,9},
+    [4786]={1413,"Menara Voidrender in Ratchet",nil,9},
     [4737]={1413,"Menara Voidrender in Ratchet",nil,9},
     [4739]={1413,"Menara Voidrender in Ratchet",nil,9},
     [4965]={1413,"Menara Voidrender in Ratchet",nil,9},
