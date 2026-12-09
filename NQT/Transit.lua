@@ -443,7 +443,8 @@ end
 -- Exact arrival-stop pins may get an option from another outdoor zone on
 -- the departure continent. This is not a dry approach or a ranking claim.
 local remoteStopArea={[1413]="The Barrens",[1434]="Stranglethorn Vale",
-    [1437]="Wetlands",[1445]="Dustwallow Marsh",[1411]="Durotar"}
+    [1437]="Wetlands",[1445]="Dustwallow Marsh",[1411]="Durotar",
+    [1420]="Tirisfal Glades",[1439]="Darkshore",[1453]="Stormwind City"}
 local function remoteTransport(origin,goal,side)
     if not verifiedTransportBuild() or safe(IsIndoors)~=false or safe(IsInInstance)~=false
         or safe(IsSwimming)==true or safe(IsFlying)==true then return end
@@ -455,7 +456,8 @@ local function remoteTransport(origin,goal,side)
         -- and directed circuit still need their own departure evidence.
         local audited=(from==ratchetDock and to==bootyDock)
             or (from.map==1437 and to.map==1445 and faction=="Alliance")
-            or (from.map==1411 and to.map==1434 and faction=="Horde" and mode=="zeppelin")
+            or (from.map==1411 and (to.map==1434 or to.map==1420) and faction=="Horde" and mode=="zeppelin")
+            or (from.map==1439 and to.map==1453 and faction=="Alliance" and not mode)
         if audited and (not faction or faction==side) then
             if goal.map==from.map then from,to=to,from end
             if goal.map==to.map and origin.map~=from.map
