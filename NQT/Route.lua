@@ -970,6 +970,12 @@ local function routeFloorCurrent(path,from)
     return true
 end
 
+local function heldObjectiveCompleted(quest,point)
+    -- Invalidate only a positively credited, exact native objective.
+    return ordinary(point) and type(point)=="table" and finite(point.map) and frac(point.x,point.y)
+        and call(AT.IsCompletedNativeQuestObjectivePoint,quest,point.map,point.x,point.y)==true
+end
+
 local function holdPainted(quest,from)
     if not painted or painted.snapshot.quest~=quest or painted.faction~=routeFaction()
         or not routeFloorCurrent(painted.snapshot.path,from) then return false end
@@ -990,13 +996,8 @@ local function holdPainted(quest,from)
         local p=painted.snapshot.selected
         if ordinary(p) and type(p)=="table" and finite(p.map) and frac(p.x,p.y)
             and call(AT.HasReplacedNativeQuestTurnInPoint,quest,p.map,p.x,p.y)==true then return false end
-    elseif not scopeGuide and not scopeTurnIn then
-        local p=painted.snapshot.selected
-        -- A position gap can coincide with objective credit. Only the
-        -- same exact, positively completed target used by route selection
-        -- can invalidate this held plan; never infer a general phase change.
-        if ordinary(p) and type(p)=="table" and finite(p.map) and frac(p.x,p.y)
-            and call(AT.IsCompletedNativeQuestObjectivePoint,quest,p.map,p.x,p.y)==true then return false end
+    elseif heldObjectiveCompleted(quest,painted.snapshot.selected) then
+        return false
     end
     mapRoute,travelDetail,routeStatus=painted.snapshot,painted.detail,painted.status
     -- The world route may outlive one position sample, but old minimap
@@ -1252,6 +1253,19 @@ local function routeDelay()
     return statusQuest and refreshPeriod or .9
 end
 
+local function holdFastMinimapWithoutPosition(p,cached,nav,now)
+    if not routeFloorCurrent(cached.path) or not heldMinimapProjectionMatches(p) then return false end
+    -- The fast redraw can run before the full route refresh when credit
+    -- arrives while map XY is unavailable. Keep ordinary gaps stable and
+    -- sample only this held objective at most once per quarter second.
+    if not scopeWaypoint and not scopeGuide and not scopeTurnIn
+        and now-(p.fastCreditCheckAt or lastRefreshAt)>=.25 then
+        p.fastCreditCheckAt=now
+        if heldObjectiveCompleted(nav,p.snapshot.selected) then return false end
+    end
+    return true
+end
+
 local function fastMinimap()
     local p,now=painted,call(GetTime)
     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
@@ -1279,9 +1293,9 @@ local function fastMinimap()
     -- published pin's floor sampler, including when map XY is unreadable.
     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
     local pos=call(maps.GetPlayerMapPosition,map,"player")
-    if not ordinary(pos) or not pos then return routeFloorCurrent(cached.path) and heldMinimapProjectionMatches(p) end
+    if not ordinary(pos) or not pos then return holdFastMinimapWithoutPosition(p,cached,nav,now) end
     local x,y=call(pos.GetXY,pos)
-    if not frac(x,y) or (x==0 and y==0) then return routeFloorCurrent(cached.path) and heldMinimapProjectionMatches(p) end
+    if not frac(x,y) or (x==0 and y==0) then return holdFastMinimapWithoutPosition(p,cached,nav,now) end
     if (cached.path.signedAlternative or cached.path.measuredFloorOrigin)
         and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
     local rotating=rotateEnabled()
