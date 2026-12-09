@@ -1,1 +1,1 @@
-- Journey now names the kittens still missing for Kits and Cats and guides Sweetpaw Jam, Shatter the Stonewatchers, and Wicked Wisdom using current native quest progress.
+- Journey guides five Thousand Needles Horde quests, including the Highperch ramp, Freewind’s stolen supplies, and how to summon Arikara at Darkcloud Pinnacle.

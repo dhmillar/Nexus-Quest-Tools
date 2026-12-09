@@ -4,92 +4,79 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1325
-+## Version: 1.5.1326
+-## Version: 1.5.1326
++## Version: 1.5.1327
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4102,6 +4102,10 @@
+@@ -4102,6 +4102,11 @@
      [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
  }
  local exactColdGoals={
-+    [93615]="Find and check on Shalla'kal's kittens Solstice, Whisperfur, and Brie in the wilds of Mount Hyjal.",
-+    [93831]="Look for Bear Berries in the shade of trees in Mount Hyjal. Gather 30 for Osi Mistpaw.",
-+    [93832]="Destroy 6 Eternal Sentry gargoyles at the destroyed Alliance base in upper Hyjal, then report to Elder Mistpaw.",
-+    [93833]="Collect 5 owl bodies in Mount Hyjal and bring them to Elder Pinespeaker in Barkskin Burrow.",
-     [93407]="Gather 18 thorn seeds from thorn bushes in the forests at the summit of Mount Hyjal.",
-     [93759]="Gather 2 Hyjal Venison Cuts from untainted Hyjal Stags and 6 Scarlet Dart Tubers from the nearby green areas.",
-     [96321]="Bring the Faintly Glowing Staff to the Curious Crow in Mount Hyjal.",
-@@ -5008,6 +5012,10 @@
++    [4542]="Take the Urgent Message southeast to Cliffwatcher Longhorn at Freewind Post. Avoid the nearby Grimtotem.",
++    [4767]="Follow the canyon walls northwest from Freewind Post to the ramp into Highperch. Gather 10 wyvern eggs for Elu.",
++    [98069]="Recover 8 Stolen Freewind Supplies from harpies west of Freewind Post, at the base of the cliffs or in the cave above.",
++    [98070]="In Screeching Canyon, defeat 5 Screeching Harpies, 5 Screeching Roguefeathers, and 5 Screeching Windcallers. Return to Jandia.",
++    [5088]="At Darkcloud Pinnacle, use the Incendia Powder on the sacred Fire of Life to summon Arikara. Defeat her and collect the Arikara Serpent Skin.",
+     [93615]="Find and check on Shalla'kal's kittens Solstice, Whisperfur, and Brie in the wilds of Mount Hyjal.",
+     [93831]="Look for Bear Berries in the shade of trees in Mount Hyjal. Gather 30 for Osi Mistpaw.",
+     [93832]="Destroy 6 Eternal Sentry gargoyles at the destroyed Alliance base in upper Hyjal, then report to Elder Mistpaw.",
+@@ -5012,6 +5017,11 @@
  
  -- Authored native recipient labels only; these cannot create Map or Track targets.
  local exactColdHandoffs={
-+    [93615]={2482,"Shalla'kal in Mount Hyjal"},
-+    [93831]={2482,"Osi Mistpaw in Mount Hyjal"},
-+    [93832]={2482,"Elder Mistpaw in Mount Hyjal"},
-+    [93833]={2482,"Elder Pinespeaker in Mount Hyjal"},
-     [93407]={2482,"Tiala Whitemane in Mount Hyjal"},
-     [93759]={2482,"Ketharas in Mount Hyjal"},
-     [96321]={2482,"Curious Crow in Mount Hyjal"},
-@@ -5927,7 +5935,48 @@
- end
- 
- do
-+local hyjalKittens={
-+    {466998,255685,"Solstice"},
-+    {467060,255771,"Whisperfur"},
-+    {467061,255773,"Brie"},
-+}
-+local function remainingHyjalKittens(list)
-+    local locale=safe(GetLocale)
-+    if (locale~="enUS" and locale~="enGB") or not plain(list) or type(list)~="table" or #list~=3 then return end
-+    local state={}
-+    for _,o in ipairs(list) do
-+        if not plain(o) or type(o)~="table" then return end
-+        local kind=field(o,"type")
-+        local done=field(o,"finished")
-+        if (kind~="talk" and kind~="talkTo" and kind~="event") or type(done)~="boolean" then return end
-+        local caption=field(o,"text")
-+        if validName(caption) then caption=caption:gsub(":%s*%d+%s*/%s*%d+%s*$","") end
-+        local resolved
-+        for i,r in ipairs(hyjalKittens) do
-+            local exact=validName(caption) and caption==r[3].." found"
-+            local agrees=true
-+            for _,key in ipairs({"objectiveID","objectiveId","npcID","creatureID","objectID","objectId"}) do
-+                local v=o[key]
-+                if not plain(v) then return end
-+                local want=(key=="objectiveID" or key=="objectiveId") and r[1] or r[2]
-+                if v~=nil then
-+                    if v~=want then agrees=false;break end
-+                    exact=true
-+                end
-+            end
-+            if agrees and exact and (not validName(caption) or not caption:find("%S") or caption==r[3].." found") then
-+                resolved=i;break
-+            end
-+        end
-+        if not resolved or state[resolved]~=nil then return end
-+        state[resolved]=done
-+    end
-+    local pending={}
-+    for i,r in ipairs(hyjalKittens) do if state[i]==false then pending[#pending+1]=r[3] end end
-+    if #pending>0 then return ("Check on the remaining kittens in Mount Hyjal: %s (%d/3 found)."):format(table.concat(pending,", "),3-#pending) end
-+end
- local hyjalGather={
-+    [93831]={"Gather Bear Berries in the shade of trees in Mount Hyjal", "Bear Berry", 262818, 470335, 30},
-     [97009]={"Collect Felhound Spikes from Defiling Hounds in Dae'gun", "Felhound Spike", 276100, 474726, 12},
-     [91754]={"Look for Untainted Soil in the uncorrupted foothills southeast of Hyacinth", "Untainted Soil", 247889, 463376, 6},
-     [91755]={"Collect Verdant Leaves from Tainted Shrubbery in the Hyjal foothills", "Verdant Leaf", 247892, 463378, 12},
-@@ -6020,6 +6069,10 @@
++    [4542]={1441,"Cliffwatcher Longhorn in Freewind Post","Horde"},
++    [4767]={1441,"Elu in Freewind Post","Horde"},
++    [98069]={1441,"Jandia in Freewind Post","Horde"},
++    [98070]={1441,"Jandia in Freewind Post","Horde"},
++    [5088]={1441,"Motega Firemane in Whitereach Post","Horde"},
+     [93615]={2482,"Shalla'kal in Mount Hyjal"},
+     [93831]={2482,"Osi Mistpaw in Mount Hyjal"},
+     [93832]={2482,"Elder Mistpaw in Mount Hyjal"},
+@@ -6069,6 +6079,35 @@
              return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
          end
          local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        if q.id==93615 then
-+            local pending=remainingHyjalKittens(list)
-+            if pending then return pending end
++        if (q.id==5088 or q.id==98069 or q.id==4767) and type(list)=="table" and safe(UnitFactionGroup,"player")=="Horde" then
++            local locale=safe(GetLocale)
++            if locale=="enUS" or locale=="enGB" then
++                if q.id==5088 and #list==2 then
++                    local powder,skin
++                    for _,o in ipairs(list) do
++                        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
++                        if (a==nil or a==382792) and (b==nil or b==382792) then
++                            powder=verifiedMixedItem({o},12785,1,"Incendia Powder") or powder
++                        end
++                        if (a==nil or a==382793) and (b==nil or b==382793) then
++                            skin=verifiedMixedItem({o},12925,1,"Arikara Serpent Skin") or skin
++                        end
++                    end
++                    if powder=="done" and skin=="pending" then return exactColdGoals[q.id] end
++                elseif (q.id==98069 or q.id==4767) and #list==1 then
++                    local supplies=q.id==98069
++                    local oid,item,need,label=supplies and 476828 or 383544,supplies and 279383 or 12356,
++                        supplies and 8 or 10,supplies and "Stolen Freewind Supplies" or "Highperch Wyvern Egg"
++                    local a,b=field(list[1],"objectiveID"),field(list[1],"objectiveId")
++                    local count=field(list[1],"numFulfilled")
++                    if (a==nil or a==oid) and (b==nil or b==oid) and number(count)
++                        and verifiedMixedItem(list,item,need,label)=="pending" then
++                        if supplies then return ("Recover supplies from harpies west of Freewind Post: %d/8."):format(count) end
++                        return ("Take the ramp northwest of Freewind Post into Highperch. Wyvern eggs: %d/10."):format(count)
++                    end
++                end
++            end
 +        end
-         if q.id==93759 and type(list)=="table" and #list==2 then
-             local locale=safe(GetLocale)
-             if locale=="enUS" or locale=="enGB" then
+         if q.id==93615 then
+             local pending=remainingHyjalKittens(list)
+             if pending then return pending end
+@@ -6368,6 +6407,8 @@
+             end
+         end
+         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
++        if (q.id==4542 or q.id==4767 or q.id==98069 or q.id==98070 or q.id==5088)
++            and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
+         if (q.id==87491 or q.id==93585 or q.id==94969 or q.id==96494 or q.id==96529 or q.id==91688
+             or q.id==92014 or q.id==96992 or q.id==92593 or q.id==96676)
+             and safe(UnitFactionGroup,"player")~="Alliance"
