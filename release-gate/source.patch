@@ -4,8 +4,8 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1274
-+## Version: 1.5.1275
+-## Version: 1.5.1275
++## Version: 1.5.1276
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
@@ -15,65 +15,34 @@
  -- The client leaves these six class quest area fields unset. Restrict the
  -- walkthrough placement to a verified held quest and the right class/faction.
  local heldTrainingZones={
-+    -- The Warlock Orb branches have no native catalog area. Keep the
-+    -- held objective and confirmed ready hand-in on their own charts.
-+    [1799]={1413,0,9,nil,1445}, [4962]={1443,0,9,nil,1413}, [4963]={1443,0,9,nil,1413},
-+    [4964]={1413,0,9}, [4975]={1413,0,9}, [4976]={1413,0,9},
-     -- Heartswood collection belongs to Ashenvale even though both
-     -- verified hand-ins, and the later summons, are in Stormwind.
-     [1738]={1440,1,9}, [1739]={1453,1,9},
-@@ -1747,7 +1751,7 @@
-             and (training[2]~=0 and training[2]==side or training[2]==0
-                 and (training[3]==9 and (side==1 or side==2)
-                     or training[3]==3 and (race==95 or race==96 or race==33 or race==34))) then
--            p,outdoors=zones[training[1]],true
-+            p,outdoors=zones[ready[q] and training[5] or training[1]],true
-         end
-         -- Native Triage records have area 0. The exact faction-specific
-         -- doctor endpoints identify the zone for held training quests only.
-@@ -4003,6 +4007,12 @@
++    -- Menara's chain has a distinct outdoor cleansing in Dustwallow;
++    -- the four class mount lessons share Ratchet but not eligibility.
++    [4961]={1445,0,9},
++    [4487]={1413,1,9}, [4488]={1413,1,9}, [4489]={1413,2,9}, [4490]={1413,0,9},
+     -- The Warlock Orb branches have no native catalog area. Keep the
+     -- held objective and confirmed ready hand-in on their own charts.
+     [1799]={1413,0,9,nil,1445}, [4962]={1443,0,9,nil,1413}, [4963]={1443,0,9,nil,1413},
+@@ -4007,6 +4011,11 @@
      [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
  }
  local exactColdGoals={
-+    [1799]="Speak to Menara's acolytes in the tower above Ratchet and choose one path. Then bring an Infernal Orb to Tabetha in Dustwallow Marsh.",
-+    [4962]="Use the Felhas Ruby on a Felhound in Desolace. Bring the ruby and its Imprisoned Felhound Spirit back to Menara Voidrender in the Barrens.",
-+    [4963]="Use the Infus Emerald on an Infernal in Desolace. Bring the emerald and its Imprisoned Infernal Spirit back to Menara Voidrender in the Barrens.",
-+    [4964]="Wait for Menara Voidrender to complete the Orb of Dar'Orahil, then speak to her again in the Barrens.",
-+    [4975]="Wait for Menara Voidrender to complete the Orb of Noh'Orahil, then speak to her again in the Barrens.",
-+    [4976]="Bring the Cleansed Infernal Orb to Menara Voidrender in the Barrens.",
-     [1738]="Retrieve the Heartswood in Ashenvale. Bring it to Gakin the Darkbinder in the Mage Quarter of Stormwind.",
-     [1739]="Use the Heartswood Core to summon and subdue a Succubus. Return the core to Gakin the Darkbinder in the Slaughtered Lamb.",
-     [1783]="Use the Symbol of Life to resurrect Narm Faulk in Dun Morogh.",
-@@ -4766,6 +4776,12 @@
++    [4961]="Defeat the Demon of the Orb, then speak with Tabetha in Dustwallow Marsh.",
++    [4487]="Speak with Strahad Farsan in Ratchet.",
++    [4488]="Speak with Strahad Farsan in Ratchet.",
++    [4489]="Speak with Strahad Farsan in Ratchet.",
++    [4490]="Speak with Strahad Farsan in Ratchet to learn Summon Felsteed.",
+     [1799]="Speak to Menara's acolytes in the tower above Ratchet and choose one path. Then bring an Infernal Orb to Tabetha in Dustwallow Marsh.",
+     [4962]="Use the Felhas Ruby on a Felhound in Desolace. Bring the ruby and its Imprisoned Felhound Spirit back to Menara Voidrender in the Barrens.",
+     [4963]="Use the Infus Emerald on an Infernal in Desolace. Bring the emerald and its Imprisoned Infernal Spirit back to Menara Voidrender in the Barrens.",
+@@ -4776,6 +4785,11 @@
  
  -- Authored native recipient labels only; these cannot create Map or Track targets.
  local exactColdHandoffs={
-+    [1799]={1445,"Tabetha in Dustwallow Marsh",nil,9}, -- native #6546
-+    [4962]={1413,"Menara Voidrender in the Barrens",nil,9}, -- native #6266
-+    [4963]={1413,"Menara Voidrender in the Barrens",nil,9},
-+    [4964]={1413,"Menara Voidrender in the Barrens",nil,9},
-+    [4975]={1413,"Menara Voidrender in the Barrens",nil,9},
-+    [4976]={1413,"Menara Voidrender in the Barrens",nil,9},
-     [1738]={1453,"Gakin the Darkbinder in the Mage Quarter of Stormwind","Alliance",9}, -- native #6122
-     [1739]={1453,"Gakin the Darkbinder in the Slaughtered Lamb","Alliance",9},
-     [1784]={1455,"Muiredon Battleforge in Ironforge","Alliance",2,3}, -- native #6178
-@@ -5706,6 +5722,19 @@
-                 or training[2]==0 and faction~="Alliance" and faction~="Horde"
-                 or training[2]~=0 and faction~=(training[2]==1 and "Alliance" or "Horde") then coldGoal=nil end
-         end
-+        if coldGoal and (q.id==4962 or q.id==4963) then
-+            local locale=safe(GetLocale)
-+            if locale=="enUS" or locale=="enGB" then
-+                local felhound=q.id==4962
-+                local spirit=felhound and "Imprisoned Felhound Spirit" or "Imprisoned Infernal Spirit"
-+                local phase=verifiedMixedItem(list,felhound and 12648 or 12649,1,spirit)
-+                if phase=="pending" then return coldGoal.." "..spirit..": 0/1." end
-+                if phase=="done" then
-+                    return spirit..": 1/1. Bring the "..(felhound and "Felhas Ruby" or "Infus Emerald")
-+                        .." and trapped spirit back to Menara Voidrender in the Barrens."
-+                end
-+            end
-+        end
-         if q.id==94013 or q.id==94978 or q.id==94979 then
-             local _,_,class=safe(UnitClass,"player")
-             local _,_,race=safe(UnitRace,"player")
++    [4961]={1445,"Tabetha in Dustwallow Marsh",nil,9}, -- native #6546
++    [4487]={1413,"Strahad Farsan in Ratchet","Alliance",9}, -- native #6251
++    [4488]={1413,"Strahad Farsan in Ratchet","Alliance",9},
++    [4489]={1413,"Strahad Farsan in Ratchet","Horde",9},
++    [4490]={1413,"Strahad Farsan in Ratchet",nil,9},
+     [1799]={1445,"Tabetha in Dustwallow Marsh",nil,9}, -- native #6546
+     [4962]={1413,"Menara Voidrender in the Barrens",nil,9}, -- native #6266
+     [4963]={1413,"Menara Voidrender in the Barrens",nil,9},

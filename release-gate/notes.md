@@ -1,1 +1,1 @@
-- Journey now covers six held Orb of Orahil quests for both factions. The Felhound and Infernal branches show which tool to use and switch to their return instructions once the spirit is captured.
+- Journey now includes the Orb of Orahil cleansing with Tabetha and the faction-appropriate Felsteed lessons with Strahad Farsan in Ratchet.
