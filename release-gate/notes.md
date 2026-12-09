@@ -1,1 +1,1 @@
-- Journey separates the remaining venison and tuber objectives for Ketharas and gives exact directions for A Thorn in the Paw, The Dying God, and Return to Jereman.
+- Waypoints placed inside an active outdoor town micro-map can route on both maps once Blizzard verifies their exact parent-zone location. Interior maps and automatic pin clearing are unchanged.
