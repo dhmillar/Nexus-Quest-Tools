@@ -1005,6 +1005,14 @@ local heldCrossChart={
 -- The client leaves these six class quest area fields unset. Restrict the
 -- walkthrough placement to a verified held quest and the right class/faction.
 local heldTrainingZones={
+    -- Exact held Warrior introductions and defense lessons.
+    [1638]={1453,1,1},
+    [1639]={1453,1,1},
+    [1640]={1453,1,1},
+    [1665]={1453,1,1},
+    [1505]={1413,2,1},
+    [1498]={1411,2,1,nil,1413},
+    [1502]={1413,2,1},
     -- Exact Human and Dwarf Tome of Divinity held steps; the shared title is not a racial or phase key.
     [1642]={1453,1,2,1},
     [1643]={1453,1,2,1},
@@ -4084,6 +4092,13 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [1638]="Speak with Harry Burlguard in the Pig and Whistle in Old Town, Stormwind.",
+    [1639]="Speak with Bartleby at the end of the Pig and Whistle bar in Stormwind.",
+    [1640]="Defeat Bartleby in the tavern brawl, then speak to him.",
+    [1665]="Bring Bartleby's Mug back to Harry Burlguard in the Pig and Whistle.",
+    [1505]="Speak with Uzzek south of Far Watch Post in the Barrens.",
+    [1498]="Hunt lightning hides and thunder lizards at Thunder Ridge in Durotar for 5 Singed Scales. Then return to Uzzek at Far Watch Post.",
+    [1502]="Head east from the Crossroads to find Thun'grim Firegaze at his hilltop camp in the Barrens.",
     [1642]="Speak to Duthorian Rall in Stormwind.",
     [1643]="Find Stephanie Turner in the Trade District of Stormwind.",
     [1644]="Bring 10 Linen Cloth to Stephanie Turner in Stormwind.",
@@ -4950,6 +4965,13 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [1638]={1453,"Harry Burlguard in Stormwind","Alliance",1},
+    [1639]={1453,"Bartleby in Stormwind","Alliance",1},
+    [1640]={1453,"Bartleby in Stormwind","Alliance",1},
+    [1665]={1453,"Harry Burlguard in Stormwind","Alliance",1},
+    [1505]={1413,"Uzzek at Far Watch Post","Horde",1},
+    [1498]={1413,"Uzzek at Far Watch Post","Horde",1},
+    [1502]={1413,"Thun'grim Firegaze in the Barrens","Horde",1},
     [1642]={1453,"Duthorian Rall in Stormwind","Alliance",2,1},
     [1643]={1453,"Stephanie Turner in Stormwind","Alliance",2,1},
     [1644]={1453,"Stephanie Turner in Stormwind","Alliance",2,1},
@@ -5915,6 +5937,18 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==1498 and type(list)=="table" and #list==1 and safe(UnitFactionGroup,"player")=="Horde" then
+            local _,_,class=safe(UnitClass,"player")
+            local locale=safe(GetLocale)
+            local item=list[1]
+            local a,b=field(item,"objectiveID"),field(item,"objectiveId")
+            local count=field(item,"numFulfilled")
+            if class==1 and (locale=="enUS" or locale=="enGB") and (a==nil or a==381578)
+                and (b==nil or b==381578) and number(count) and count>=0
+                and verifiedMixedItem(list,6486,5,"Singed Scale")=="pending" then
+                return ("Hunt lightning hides and thunder lizards at Thunder Ridge in Durotar. Singed Scales: %d/5."):format(count)
+            end
+        end
         -- Forever 71139 objectives and Blizzard's Dec 8 hotfix name
         -- Danitha for the replacement Symbol; only a readable empty bag
         -- and the exact Forsaken Paladin lesson warrant the detour.
@@ -6084,7 +6118,7 @@ function AT.GetLevelGuideActionText(q)
         if (q.id==2932 or q.id==2937 or q.id==2995 or q.id==7840)
             and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         local training=heldTrainingZones[q.id]
-        if training and (training[3]==2 or training[3]==9 or training[3]==11 or training[4]) then
+        if training and (training[3]==1 or training[3]==2 or training[3]==9 or training[3]==11 or training[4]) then
             local _,_,class=safe(UnitClass,"player")
             local faction=safe(UnitFactionGroup,"player")
             if class~=training[3]
