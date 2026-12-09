@@ -6167,6 +6167,80 @@ function AT.GetLevelGuideAlcazReport(id)
     if id==95483 and chart==1454 then return chart,"Thrall in Orgrimmar" end
 end
 
+-- Native Forever Alcaz objectives: the two investigation variants share
+-- a boss, but the other counter is the note interaction, never an NPC kill.
+function AT.GetAlcazDungeonObjectivesGuideText(q)
+    local id=q.id
+    if (id~=95262 and id~=95454 and id~=96381) or not q.held or safe(Q and Q.IsOnQuest,id)~=true then return end
+    local locale=safe(GetLocale)
+    if (locale~="enUS" and locale~="enGB")
+        or safe(UnitFactionGroup,"player")~=(id==95454 and "Horde" or "Alliance") then return end
+    local chart=safe(Q and Q.GetQuestUiMapID,id,false)
+    local info=positive(chart) and mapInfo(chart)
+    if field(info,"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
+        or field(info,"name")~="Alcaz Prison" then return end
+    if q.status=="Turn in" and id~=96381 and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==chart)
+        and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Perfumed Note") then
+        return "Turn in at the Perfumed Note in Alcaz Prison."
+    end
+    if q.status~="In log" then return end
+    local list=safe(Q and Q.GetQuestObjectives,id)
+    if type(list)~="table" or #list~=(id==96381 and 3 or 2) then return end
+    local function score(o,label,count,kind,npc,objective)
+        local k=field(o,"type")
+        if k~=kind and not (kind=="monster" and k=="kill")
+            and not (objective and (k=="gameObject" or k=="event")) then return end
+        local n,done=field(o,"numFulfilled"),field(o,"finished")
+        if field(o,"numRequired")~=count or not number(n) or n<0 or n>count or n~=floor(n)
+            or type(done)~="boolean" or done~=(n==count) then return end
+        local text=field(o,"text")
+        local named=text==label or text==label..": "..n.."/"..count
+        local identified=false
+        for _,k in ipairs({"npcID","creatureID","monsterID"}) do
+            local v=field(o,k)
+            if v~=nil then
+                if v~=npc then return end
+                identified=true
+            end
+        end
+        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
+        if a~=nil and b~=nil and a~=b
+            or objective and (a~=nil and a~=objective or b~=nil and b~=objective) then return end
+        if not named and not identified and not (objective and (a==objective or b==objective)) then return end
+        return n
+    end
+    if id==96381 then
+        local soldiers,enchantresses,head
+        for _,row in ipairs(list) do
+            local a=score(row,"Strashaz Soldier slain",15,"monster",255995)
+            local b=score(row,"Strashaz Enchantress slain",8,"monster",255373)
+            if a~=nil and soldiers==nil then soldiers=a
+            elseif b~=nil and enchantresses==nil then enchantresses=b
+            elseif head==nil then head=verifiedMixedItem({row},273883,1,"Ca'zass's Head")
+            else return end
+        end
+        if soldiers==nil or enchantresses==nil or not head then return end
+        local next={}
+        if soldiers<15 then next[#next+1]="Strashaz Soldiers "..soldiers.."/15" end
+        if enchantresses<8 then next[#next+1]="Strashaz Enchantresses "..enchantresses.."/8" end
+        if head=="pending" then next[#next+1]="Ca'zass's Head from Tidemistress Ca'zass 0/1" end
+        if #next>0 then return "Remaining in Alcaz Prison: "..table.concat(next,"; ").."." end
+        return "All objectives credited. Report to Sully McCleary in Dustwallow Marsh when the quest is ready."
+    end
+    local boss,note
+    for _,row in ipairs(list) do
+        local a=score(row,"Blazeroar slain",1,"monster",255702)
+        local b=score(row,id==95454 and "Read the note on the ground" or "Learn what became of Varian Wrynn",
+            1,"monster",264861,id==95454 and 472990 or 470213)
+        if a~=nil and boss==nil then boss=a
+        elseif b~=nil and note==nil then note=b
+        else return end
+    end
+    if boss==0 and note==0 then return "Defeat Blazeroar, then read the Perfumed Note in Alcaz Prison." end
+    if boss==0 and note==1 then return "Defeat Blazeroar in Alcaz Prison. The note is already credited." end
+    if boss==1 and note==0 then return "Read the Perfumed Note in Alcaz Prison. Blazeroar is already credited." end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -6177,6 +6251,8 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
     do
+        local dungeon=AT.GetAlcazDungeonObjectivesGuideText(q)
+        if dungeon then return dungeon end
         local alcaz=AT.GetAlcazChainsGuideText(q)
         if alcaz then return alcaz end
     end
