@@ -1,1 +1,1 @@
-- Preserve a solved native map-pin route through a brief coordinate gap when WoW still confirms the pin exists. Display it only after the same pin is verified again; a different chart, expired gap, or replaced pin requires a fresh route.
+- Best Areas now names the verified recipient for outdoor quest turn-ins, including rewards in a different zone from the objectives. Unverified recipients remain generic and map previews do not change tracking.

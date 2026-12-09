@@ -4,35 +4,26 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1304
-+## Version: 1.5.1305
+-## Version: 1.5.1305
++## Version: 1.5.1306
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -854,8 +854,14 @@
- -- still not proof of coordinates: neither renderer receives that path now.
- local function nativeWaypointReadGap(job)
-     if not job or job.quest~=WAYPOINT_ID or not job.nativeOwner then return false end
--    local _,_,_,held=nativeForRouting()
--    return held==true and rawequal(job.nativeOwner,nativeRoutingOwner)
-+    local point,chart,present=nativeForRouting()
-+    if not rawequal(job.nativeOwner,nativeRoutingOwner) then return false end
-+    -- Presence and coordinates are separate native signals. Positive
-+    -- presence alone cannot keep renewing permission to retain old work.
-+    -- Stop immediately when even the partial chart reports a different pin.
-+    local now,seen=safe(GetTime),job.nativeOwner.lastResolvedAt
-+    return present==true and point==nil and (chart==nil or job.best and chart==job.best.map)
-+        and finite(now) and finite(seen) and now>=seen and now-seen<=1.25
- end
- 
- local function acceptPath(job,path,why)
-@@ -1067,6 +1073,7 @@
-                 or kind==(types and types.Micro or 5) or kind==(types and types.Orphan or 6) then p=nil end
-         end
-         local key=p and ("W:"..p.map..":"..p.x..":"..p.y) or "W:"
-+        if p and nativeRoutingOwner then nativeRoutingOwner.lastResolvedAt=safe(GetTime) end
-         return {quest=quest,map=map,turnIn=false,points=p and {p} or {},backups={},key=key,
-             nativeOwner=p and nativeRoutingOwner or nil}
-     end
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2489,6 +2489,15 @@
+                             actor=safeTitle(q.journeyLiveOfferActor)
+                         end
+                         if actor and actor:find("%S") then stage="Accept from "..actor end
++                    elseif item.action=="turn_in" and item.actionable and record and selected.kind=="zone" then
++                        -- Best Areas may put the payout in a different area
++                        -- from the work. Read the verified hand-in, not the
++                        -- old objective or a similarly named NPC.
++                        local chart,actor=read(AT.GetLevelGuideReadyHandoff,record.quest,selected.map,w.result,true)
++                        actor=safeTitle(actor)
++                        if id(chart) and chart==selected.map and actor and actor:find("%S") then
++                            stage="Turn in to "..actor
++                        end
+                     end
+                     row.detail:SetText(item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
+                         or stage..source..reason..xp)
