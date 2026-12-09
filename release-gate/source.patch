@@ -4,39 +4,28 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1292
-+## Version: 1.5.1293
+-## Version: 1.5.1293
++## Version: 1.5.1294
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4041,6 +4041,9 @@
+@@ -4041,6 +4041,8 @@
      [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
  }
  local exactColdGoals={
-+    [1222]="Keep Stinky Ignatz safe while he looks for bogbean leaves in Dustwallow Marsh, then speak with Morgan Stern in Theramore.",
-+    [1270]="Keep Stinky Ignatz safe while he looks for bogbean leaves in Dustwallow Marsh, then speak with Mebok Mizzyrix in Ratchet.",
-+    [1393]="Escort Galen out of Fallow Sanctuary. Once he's safe, open the strongbox at his camp north of Stonard.",
-     [2742]="Escort Rin'ji out of Quel'Danil Lodge. Once he's safe, look for his hidden tablet at the Overlook Cliffs to the east.",
-     [2782]="Take Rin'ji's tablet to Oran Snakewrithe in the Magic Quarter of the Undercity.",
-     [648]="Escort OOX-17/TN to Steamwheedle Port in Tanaris. After the escort, report to Oglethorpe Obnoticus in Booty Bay.",
-@@ -4842,6 +4845,9 @@
++    [5821]="Protect the Gizelton Caravan past the Kolkar Centaur village in Desolace. Then visit Smeed at Scrabblescrew's Camp.",
++    [5943]="Protect the Gizelton Caravan through Mannoroc Coven in Desolace. Then visit Smeed at Scrabblescrew's Camp.",
+     [1222]="Keep Stinky Ignatz safe while he looks for bogbean leaves in Dustwallow Marsh, then speak with Morgan Stern in Theramore.",
+     [1270]="Keep Stinky Ignatz safe while he looks for bogbean leaves in Dustwallow Marsh, then speak with Mebok Mizzyrix in Ratchet.",
+     [1393]="Escort Galen out of Fallow Sanctuary. Once he's safe, open the strongbox at his camp north of Stonard.",
+@@ -4845,6 +4847,8 @@
  
  -- Authored native recipient labels only; these cannot create Map or Track targets.
  local exactColdHandoffs={
-+    [1222]={1445,"Morgan Stern in Theramore","Alliance"},
-+    [1270]={1413,"Mebok Mizzyrix in Ratchet","Horde"},
-+    [1393]={1435,"Galen's strongbox at his camp north of Stonard"},
-     [2742]={1425,"Rin'ji's hidden tablet at Overlook Cliffs"},
-     [2782]={1458,"Oran Snakewrithe in the Magic Quarter of the Undercity","Horde"},
-     [648]={1434,"Oglethorpe Obnoticus in Booty Bay"},
-@@ -5869,6 +5875,8 @@
-         end
-         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
-         if q.id==2782 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
-+        if q.id==1222 and safe(UnitFactionGroup,"player")~="Alliance"
-+            or q.id==1270 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
-         if (q.id==2932 or q.id==2937 or q.id==2995 or q.id==7840)
-             and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
-         local training=heldTrainingZones[q.id]
++    [5821]={1443,"Smeed Scrabblescrew at Scrabblescrew's Camp"},
++    [5943]={1443,"Smeed Scrabblescrew at Scrabblescrew's Camp"},
+     [1222]={1445,"Morgan Stern in Theramore","Alliance"},
+     [1270]={1413,"Mebok Mizzyrix in Ratchet","Horde"},
+     [1393]={1435,"Galen's strongbox at his camp north of Stonard"},

@@ -1,1 +1,1 @@
-- Journey shows the distinct Alliance and Horde hand-ins for Stinky's Escape and guides Galen's rescue and strongbox turn-in.
+- Journey shows the two different Gizelton Caravan escort legs in Desolace and directs both to Smeed at Scrabblescrew's Camp when ready.
