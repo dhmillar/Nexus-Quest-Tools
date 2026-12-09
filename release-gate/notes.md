@@ -1,1 +1,1 @@
-- Journey guides four Alliance Hyjal operations: Fox Hole, Resupply, scouting Dae’gun, and taking Shaw’s equipment back to Johun. Fox tails, nails, and metal brackets now show their verified live counts.
+- Journey shows gathering landmarks and verified live counts for five Hyjal quests: Rub Some Dirt In It, Leaves to Ligatures, Hope for Hatchlings, Ashes of the Legion Ascent, and A Bit of the Sky.
