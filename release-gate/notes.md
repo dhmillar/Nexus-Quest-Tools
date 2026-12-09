@@ -1,2 +1,2 @@
-- Journey now puts the held Aeonas the Vindicated conversation at the Cathedral of Light in Stormwind when WoW confirms the chart and objective, instead of treating it as Scarlet Monastery work.
-- Continue Your Training now points Forsaken paladins to Shari Stilwell in Brill when the held quest and native objective match. No coordinates or routes are guessed.
+- Native pins no longer clear automatically when the client shows a position but cannot confirm a normal outdoor zone map. Manual pin clearing remains available.
+- Journey now shows the held Elrick, Paladin of the Silver Hand step in Dustwallow Marsh as a conversation, not a kill.
