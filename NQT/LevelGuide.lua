@@ -1717,6 +1717,11 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- handoff. The native record has no stable area; surface a walkthrough,
         -- not a new pickup, mandatory instance claim, or guessed phase map.
         if h and q==1442 and side==1 and class==2 then p=dungeons[dungeonKey("Blackfathom Deeps")] end
+        -- Both faction quests name Moonglade, despite a zero static area
+        -- and incomplete starter evidence. Never infer a new pickup here.
+        if not p and h and area==0 and class==11 and (q==94913 and side==2 or q==94914 and side==1) then
+            p,outdoors=zones[1450],true
+        end
         local druidZone=heldDruidPoisonZones[q]
         if not p and h and area==0 and class==11 and druidZone and side==druidZone[2] then
             p,outdoors=zones[druidZone[1]],true
@@ -5634,6 +5639,20 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+        if q.id==94913 or q.id==94914 then
+            local faction=safe(UnitFactionGroup,"player")
+            local _,class=safe(UnitClass,"player")
+            if class=="DRUID" and faction==(q.id==94913 and "Horde" or "Alliance") then
+                -- Both native objectives explicitly direct Druids to use
+                -- Teleport: Moonglade and then speak to Dendrite (#11802).
+                -- A known arrival changes the instruction, not the pin.
+                local chart=safe(C_Map and C_Map.GetBestMapForUnit,"player")
+                local meet="Speak with Dendrite Starblaze in Nighthaven."
+                if chart==1450 then coldGoal=meet
+                elseif positive(chart) then coldGoal="Cast Teleport: Moonglade, then speak with Dendrite Starblaze in Nighthaven."
+                else coldGoal="If you are outside Moonglade, cast Teleport: Moonglade. "..meet end
+            end
+        end
         local owlPlacement=q.id==98067 and safe(UnitFactionGroup,"player")=="Alliance"
         local scriptedAction=q.id==95316 and "workstation" or q.id==95925 and "landmark"
         local phaseActions=scriptedJourneyActions[q.id]
