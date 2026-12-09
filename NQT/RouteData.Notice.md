@@ -15,3 +15,14 @@ The upstream files describe terrain baked from WoW Forever build 1.60.1.71139 wi
     node tools/build-nqtdb-landmark-pilot.cjs NQT NQT/NQTDBDryLandmarks.lua
 
 NQT retains reciprocal dry base steps. It excludes water, one-way edges, drops, unverified floor transitions and restricted clearance. Narrow edges require a dry centerline in both directions, two dry endpoints and a verified height change. Stacked cells are transit-only; narrow-only cells cannot be guessed as a destination. The stable-label step preserves the old identifier of a component when its unchanged cells still belong to one corresponding region. Actual splits keep distinct identifiers and are not reconnected. The component and landmark indexes derive from the converted grid: they contain no upstream routes or transport records. The continent files encode empty runs, direction masks and signed height deltas. NQT uses its own solver and does not require the Shortest Path Forever addon. The package contains no upstream runtime, transportation data, world textures, or Blizzard client files.
+
+## WoW Forever 1.60.1.71346 compatibility
+
+The routing build allowlist is exact. The verified 71346 client can reuse
+the already-verified 71309 outdoor collision atlas. The two Blizzard CASC
+roots (71309 aa6d137857a2daef1c796899b9267d40; 71346
+0ad1552b7299c829e1bd68f637857b0c) changed 76 file IDs; none classify as
+terrain, collision models, or tile placements. All three WDTs and their
+14,368 direct file identifiers remain unchanged, as do the map, liquid,
+display, and trigger table exports checked for routing. This does not
+allow an unknown client build or prove live gameplay coverage.

@@ -32,7 +32,9 @@ end
 local function geometryEvidenceBuild()
     local _,build=call(GetBuildInfo)
     if issecretvalue and issecretvalue(build) then return end
-    if build=="71309" then return "71139" end
+    -- 71346 has the same three world manifests, referenced terrain asset
+    -- content keys, and routing-related table rows as verified 71309.
+    if build=="71309" or build=="71346" then return "71139" end
     return build
 end
 local digits={}
