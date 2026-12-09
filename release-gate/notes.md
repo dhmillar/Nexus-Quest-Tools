@@ -1,2 +1,1 @@
-- Native pins no longer clear automatically when the client shows a position but cannot confirm a normal outdoor zone map. Manual pin clearing remains available.
-- Journey now shows the held Elrick, Paladin of the Silver Hand step in Dustwallow Marsh as a conversation, not a kill.
+- Journey now names the contacts you still need to speak to for Meet the Elders and Welcome to Shen’dar Village, with separate progress for each conversation. New native instructions still take precedence.
