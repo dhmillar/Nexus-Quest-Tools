@@ -1,1 +1,1 @@
-- Journey guides four Warlock Gold Bloodrobe stages: Robes of Arcana, gold thread in Booty Bay, Desolace reagents, and the finished robe in Ratchet.
+- Preserve verified routes to zoomed-out world pins when two native map lookups confirm the same zone but scoped coordinates are briefly delayed.
