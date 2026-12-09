@@ -1,1 +1,1 @@
-- Journey gives live collection and delivery steps for four Martek and Brassbolts quests between the Badlands and the Shimmering Flats.
+- Native map pins with a known chart can recover their exact position through the chart-specific API without a redundant retry. Actual clears and replacement pins still win.

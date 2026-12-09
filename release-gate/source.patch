@@ -4,60 +4,23 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1329
-+## Version: 1.5.1330
+-## Version: 1.5.1330
++## Version: 1.5.1331
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -5022,6 +5022,10 @@
- 
- -- Authored native recipient labels only; these cannot create Map or Track targets.
- local exactColdHandoffs={
-+    [1106]={1418,"Martek the Exiled in the Badlands"},
-+    [1107]={1441,"Wizzle Brassbolts in the Shimmering Flats"},
-+    [1108]={1418,"Martek the Exiled in the Badlands"},
-+    [1137]={1441,"Fizzle Brassbolts in the Shimmering Flats"},
-     [2203]={1418,"Jarkal Mossmeld in Kargath","Horde"},
-     [2501]={1432,"Ghak Healtouch in Thelsamar","Alliance"},
-     [2902]={1444,"Woodpaw Battle Map south of Camp Mojache","Horde"},
-@@ -6097,6 +6101,38 @@
-             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
-         end
-         local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        -- Use exact quest/item IDs from the neutral Shimmering Flats chain.
-+        -- Explicit incompatible objective rows stay native.
-+        do
-+            local id=q.id
-+            if id==1106 or id==1107 or id==1108 or id==1137 then
-+                local locale=safe(GetLocale)
-+                if locale=="enUS" or locale=="enGB" then
-+                    local letter="Take Fizzle's Letter to Martek the Exiled in the Badlands."
-+                    local fins=id==1107
-+                    local collect=fins and "Collect Encrusted Tail Fins, then return to Wizzle Brassbolts in the Shimmering Flats."
-+                        or "Collect Indurium Flakes from Stonevault Bonesnappers or Stonevault Shamans in the Badlands. Return to Martek the Exiled."
-+                    if list==nil or type(list)=="table" and next(list)==nil then
-+                        if id==1137 then return "Go to Fizzle Brassbolts in the Shimmering Flats to relay Martek's news." end
-+                        if id==1106 then return letter end
-+                        return collect
-+                    end
-+                    if id~=1137 and type(list)=="table" and #list==1 then
-+                        local need=id==1106 and 1 or 10
-+                        local item=id==1106 and 5827 or fins and 5796 or 5797
-+                        local name=id==1106 and "Fizzle's Letter" or fins and "Encrusted Tail Fin" or "Indurium Flake"
-+                        local phase=verifiedMixedItem(list,item,need,name)
-+                        if id==1106 then
-+                            if phase=="done" then return letter end
-+                        elseif phase=="pending" then
-+                            return ("%d/%d. "):format(field(list[1],"numFulfilled"),need)..collect
-+                        elseif phase=="done" then
-+                            return "10/10 collected. Return to "..(fins and "Wizzle Brassbolts in the Shimmering Flats." or "Martek the Exiled in the Badlands.")
-+                        end
-+                    end
-+                end
-+            end
-+        end
-         -- Badlands Reagent Run II is an item use, not a loot drop.
-         -- Scope the two native IDs to their own faction and turn-in.
-         do
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -145,7 +145,11 @@
+ end
+ local function projectedNativeWaypoint(chart)
+     local map=C_Map
+-    if not map or not nativePresent(rawNativeWaypoint()) or safe(IsInInstance)==true then return end
++    -- The caller just established native ownership. Some clients return
++    -- no pin until the chart-scoped getter warms the position. Validate
++    -- the current pin after that projection, not with a redundant read
++    -- before it; a real clear or a replacement still wins.
++    if not map or safe(IsInInstance)==true then return end
+     local id=chart or safe(map.GetBestMapForUnit,"player")
+     if not finite(id) then return end
+     local info=safe(map.GetMapInfo,id)
