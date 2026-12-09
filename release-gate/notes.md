@@ -1,1 +1,1 @@
-- Map pins now recheck the walking route when a floor change crosses zero elevation. Unavailable position readings still preserve the pin.
+- Journey now covers six held Orb of Orahil quests for both factions. The Felhound and Infernal branches show which tool to use and switch to their return instructions once the spirit is captured.
