@@ -1005,6 +1005,9 @@ local heldCrossChart={
 -- The client leaves these six class quest area fields unset. Restrict the
 -- walkthrough placement to a verified held quest and the right class/faction.
 local heldTrainingZones={
+    -- The shared Felhunter lesson and the two faction tome quests are
+    -- held Warlock work; Ratchet is the confirmed hand-in, not a generated pin.
+    [1795]={1413,0,9}, [1804]={1413,1,9}, [1805]={1413,2,9},
     -- Nature of the bear and the two separate capital hand-offs have
     -- no native catalog area; only associate already-held Druid work.
     [5929]={1450,1,11}, [5930]={1450,2,11}, [5931]={1457,1,11}, [5932]={1456,2,11},
@@ -1733,7 +1736,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         local training=heldTrainingZones[q]
         if not p and h and area==0 and training and class==(training[3] or 11)
-            and (training[2]~=0 and training[2]==side or training[2]==0 and (race==95 or race==96 or race==33 or race==34)) then
+            and (training[2]~=0 and training[2]==side or training[2]==0
+                and (training[3]==9 and (side==1 or side==2)
+                    or training[3]==3 and (race==95 or race==96 or race==33 or race==34))) then
             p,outdoors=zones[training[1]],true
         end
         -- Native Triage records have area 0. The exact faction-specific
@@ -3990,6 +3995,9 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [1795]="Use the Tome of the Cabal to summon and subdue a Felhunter. Return the tome to Strahad Farsan in Ratchet.",
+    [1804]="Bring the Reconstructed Tome and 3 Rods of Channeling to Strahad Farsan in Ratchet.",
+    [1805]="Bring the Reconstructed Tome and 3 Rods of Channeling to Strahad Farsan in Ratchet.",
     [5929]="Speak with the Great Bear Spirit in northwestern Moonglade about the nature of the bear. Return to Dendrite Starblaze in Nighthaven.",
     [5930]="Speak with the Great Bear Spirit in northwestern Moonglade about the nature of the bear. Return to Dendrite Starblaze in Nighthaven.",
     [5931]="Return to Mathrengyl Bearwalker in Darnassus.",
@@ -4744,6 +4752,9 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [1795]={1413,"Strahad Farsan in Ratchet",nil,9}, -- native NPC #6251
+    [1804]={1413,"Strahad Farsan in Ratchet","Alliance",9},
+    [1805]={1413,"Strahad Farsan in Ratchet","Horde",9},
     [5929]={1450,"Dendrite Starblaze in Nighthaven","Alliance"}, -- verified #11802
     [5930]={1450,"Dendrite Starblaze in Nighthaven","Horde"},
     [5931]={1457,"Mathrengyl Bearwalker in Darnassus","Alliance"}, -- #4217
@@ -5525,7 +5536,8 @@ function AT.GetLevelGuideActionText(q)
             return "Turn in to "..garments[6].."."
         end
         local handoff=exactColdHandoffs[q.id]
-        if handoff and (not handoff[3] or safe(UnitFactionGroup,"player")==handoff[3])
+        if handoff and (not handoff[4] or handoff[4]==class and (faction=="Alliance" or faction=="Horde"))
+            and (not handoff[3] or faction==handoff[3])
             and (not positive(destination) or destination==handoff[1])
             and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==handoff[1]) then
             local locale=safe(GetLocale)
@@ -5670,7 +5682,9 @@ function AT.GetLevelGuideActionText(q)
         if training and (training[3]==9 or training[3]==11) then
             local _,_,class=safe(UnitClass,"player")
             local faction=safe(UnitFactionGroup,"player")
-            if class~=training[3] or faction~=(training[2]==1 and "Alliance" or "Horde") then coldGoal=nil end
+            if class~=training[3]
+                or training[2]==0 and faction~="Alliance" and faction~="Horde"
+                or training[2]~=0 and faction~=(training[2]==1 and "Alliance" or "Horde") then coldGoal=nil end
         end
         if q.id==94013 or q.id==94978 or q.id==94979 then
             local _,_,class=safe(UnitClass,"player")
