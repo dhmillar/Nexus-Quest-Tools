@@ -1,1 +1,1 @@
-- Dungeon Guide adds the missing Dire Maul and Scholomance epic mount ritual directions and scripted hand-ins. All three relevant final mount turn-ins note the Journeyman Riding reward.
+- A verified map-pin route stays on the world map and minimap through a brief blank coordinate read when the native map still identifies the same destination zone. It never moves or clears the pin on that incomplete reading.
