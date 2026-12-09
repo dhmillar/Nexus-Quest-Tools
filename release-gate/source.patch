@@ -4,40 +4,38 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1349
-+## Version: 1.5.1350
+-## Version: 1.5.1350
++## Version: 1.5.1351
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/QuestMobData.lua
-+++ b/NQT/QuestMobData.lua
-@@ -10707,6 +10707,10 @@
- -- existing corpse lists. These are source associations, not confirmed rates.
- -- Native 71139 creature details and the typed party loot from Frosthowl.
- AT.QuestMobData.creatures[271587]={"Frosthowl",0,0,"normal",6767}
-+-- Exact Forever 71309 NPC 8442; use a representative of four equal-weight variants.
-+-- Efficient Games, CC BY 4.0: https://github.com/JIVESCORP/eg-link-output-wowf/commit/af8630288080eb3b65c1f131ed19fe21afec1a98
-+-- Retain the prior Classic reference level range; the new observation is art only.
-+AT.QuestMobData.creatures[8442]={"Shadowsilk Poacher",47,50,"",7810}
- AT.ObservedQuestCorpseSupplements={
-  [98326]={[280426]={271587}},
-     [6161]={[15878]={11563}}, -- native 71139 silver-key source; preserve Crawler and gold-key sources
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -1352,6 +1352,16 @@
-         local e=mob(exact)
-         return e and e[1],e and exact
-     end
-+    -- Generic kill objectives require the supplied live creature aliases
-+    -- to agree. Quest-scoped proxy and interaction handling above is separate.
-+    local identity
-+    for _,key in ipairs({"npcID","creatureID","monsterID"}) do
-+        local candidate=objective[key]
-+        if pos(candidate) then
-+            if identity and identity~=candidate then return end
-+            identity=candidate
-+        end
-+    end
-     for _,key in ipairs({"npcID","creatureID","monsterID"}) do
-         local candidate=objective[key]
-         if pos(candidate) then
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -32,7 +32,9 @@
+ local function geometryEvidenceBuild()
+     local _,build=call(GetBuildInfo)
+     if issecretvalue and issecretvalue(build) then return end
+-    if build=="71309" then return "71139" end
++    -- 71346 has the same three world manifests, referenced terrain asset
++    -- content keys, and routing-related table rows as verified 71309.
++    if build=="71309" or build=="71346" then return "71139" end
+     return build
+ end
+ local digits={}
+--- a/NQT/RouteData.Notice.md
++++ b/NQT/RouteData.Notice.md
+@@ -15,3 +15,14 @@
+     node tools/build-nqtdb-landmark-pilot.cjs NQT NQT/NQTDBDryLandmarks.lua
+ 
+ NQT retains reciprocal dry base steps. It excludes water, one-way edges, drops, unverified floor transitions and restricted clearance. Narrow edges require a dry centerline in both directions, two dry endpoints and a verified height change. Stacked cells are transit-only; narrow-only cells cannot be guessed as a destination. The stable-label step preserves the old identifier of a component when its unchanged cells still belong to one corresponding region. Actual splits keep distinct identifiers and are not reconnected. The component and landmark indexes derive from the converted grid: they contain no upstream routes or transport records. The continent files encode empty runs, direction masks and signed height deltas. NQT uses its own solver and does not require the Shortest Path Forever addon. The package contains no upstream runtime, transportation data, world textures, or Blizzard client files.
++
++## WoW Forever 1.60.1.71346 compatibility
++
++The routing build allowlist is exact. The verified 71346 client can reuse
++the already-verified 71309 outdoor collision atlas. The two Blizzard CASC
++roots (71309 aa6d137857a2daef1c796899b9267d40; 71346
++0ad1552b7299c829e1bd68f637857b0c) changed 76 file IDs; none classify as
++terrain, collision models, or tile placements. All three WDTs and their
++14,368 direct file identifiers remain unchanged, as do the map, liquid,
++display, and trigger table exports checked for routing. This does not
++allow an unknown client build or prove live gameplay coverage.

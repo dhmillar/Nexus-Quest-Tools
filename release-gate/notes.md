@@ -1,1 +1,1 @@
-- Rank Quest shows a verified Shadowsilk Poacher portrait for Shadoweaver. Conflicting live creature IDs no longer select a generic kill portrait or macro.
+- Restores verified walking routes on WoW Forever build 1.60.1.71346, including personal map pins and supported quest routes. Other unknown builds remain blocked.
