@@ -4041,6 +4041,11 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [660]="Protect Kinelory until she returns to Quae in Hillsbrad Foothills.",
+    [898]="Escort Gilthares Firebough to safety, then report to Captain Brightsun in Ratchet.",
+    [4261]="Escort Arei to safety out of Felwood, then speak with Kayneth Stillwind in Forest Song, in eastern Ashenvale.",
+    [4904]="Escort Lakota Windsong out of Darkcloud Pinnacle, then speak with Thalia Amberhide at Freewind Post.",
+    [6132]="Rescue Melizza Brimbuzzle from the Valley of Spears, then speak with Hornizz Brimbuzzle at the camp by the Kodo Graveyard.",
     [863]="Protect Wizzlecrank and his stolen goblin shredder on the way to Ratchet. Report to Sputtervalve after the escort.",
     [4245]="Escort A-Me 01 back to Karna Remtravel in Un'Goro Crater. Stay with A-Me until the escort finishes.",
     [4770]="Escort Pao'ka Swiftmountain safely out of Highperch, then report to Motega Firemane at Whitereach Post.",
@@ -4857,6 +4862,11 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [660]={1424,"Quae in Hillsbrad Foothills"},
+    [898]={1413,"Captain Brightsun in Ratchet","Horde"},
+    [4261]={1440,"Kayneth Stillwind in Forest Song"},
+    [4904]={1441,"Thalia Amberhide at Freewind Post"},
+    [6132]={1443,"Hornizz Brimbuzzle at the Kodo Graveyard"},
     [863]={1413,"Sputtervalve in Ratchet"},
     [4245]={1449,"Karna Remtravel in Un'Goro Crater"},
     [4770]={1441,"Motega Firemane at Whitereach Post","Horde"},
@@ -5898,7 +5908,7 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
-        if q.id==4770 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
+        if (q.id==4770 or q.id==898) and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==155 or q.id==219 or q.id==938) and safe(UnitFactionGroup,"player")~="Alliance"
             or q.id==435 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==994 or q.id==995 or q.id==5713)
