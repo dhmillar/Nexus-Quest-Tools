@@ -1807,6 +1807,12 @@ function AT.BuildLevelGuide(playerLevel,size)
             local map=AT.GetLevelGuideStateSecretsContact(q)
             if map then p,outdoors=zones[map],true end
         end
+        -- Completed reports leave Alcaz for the faction-specific contact.
+        -- Keep the dungeon pickup category and never move the indoor Folkar leg.
+        if h and (q==95263 or q==95483) and nativeReady(q) then
+            local chart=AT.GetLevelGuideAlcazReport(q)
+            if chart then p,outdoors=zones[chart],true end
+        end
         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
         local courier=outdoorCourierHandIns[q]
@@ -6145,6 +6151,22 @@ function AT.GetAlcazChainsGuideText(q)
     end
 end
 
+-- Native Forever 71139 report texts distinguish the two outdoor recipients.
+-- A current map name/type corroborates only the destination, not a route.
+function AT.GetLevelGuideAlcazReport(id)
+    if id~=95263 and id~=95483 then return end
+    if safe(Q and Q.IsOnQuest,id)~=true then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    if ready~=true and ready~=1 then return end
+    local faction=safe(UnitFactionGroup,"player")
+    if faction~=(id==95263 and "Alliance" or "Horde") then return end
+    local chart=safe(Q and Q.GetQuestUiMapID,id,false)
+    if not positive(chart) then return end
+    if outdoor(chart)~=chart then return end
+    if id==95263 and chart==1445 then return chart,"Sully McCleary in Dustwallow Marsh" end
+    if id==95483 and chart==1454 then return chart,"Thrall in Orgrimmar" end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -6159,6 +6181,14 @@ function AT.GetLevelGuideActionText(q)
         if alcaz then return alcaz end
     end
     if q.status=="Turn in" and q.held then
+        if q.id==95263 or q.id==95483 then
+            local locale=safe(GetLocale)
+            local chart,recipient=AT.GetLevelGuideAlcazReport(q.id)
+            if chart and (locale=="enUS" or locale=="enGB")
+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==chart) then
+                return "Deliver the report to "..recipient.."."
+            end
+        end
         local function withTurnInTips(instruction)
             -- Blizzard's Dec 8 Forever fix is conditional, not a diagnosis.
             -- These three exact final lessons teach the level-40 class mount.
