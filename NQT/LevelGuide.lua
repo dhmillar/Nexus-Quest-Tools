@@ -1005,6 +1005,9 @@ local heldCrossChart={
 -- The client leaves these six class quest area fields unset. Restrict the
 -- walkthrough placement to a verified held quest and the right class/faction.
 local heldTrainingZones={
+    -- The Binding shares a title but the three cities, reagents and
+    -- Warlock trainers differ. Native descriptions place held work only.
+    [1471]={1458,2,9}, [1504]={1454,2,9}, [1689]={1453,1,9},
     -- Exact native instructions and Quel'ana's hand-in place these three
     -- separate Hunter taming exercises on Zephras Isle, not a kill route.
     [94013]={2521,0,3}, [94978]={2521,0,3}, [94979]={2521,0,3},
@@ -3984,6 +3987,9 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [1471]="Use the Runes of Summoning to summon and subdue a Voidwalker. Return the runes to Carendin Halgar in the Magic Quarter of the Undercity.",
+    [1504]="Use the Glyphs of Summoning to summon and subdue a Voidwalker. Return the glyphs to Gan'rul Bloodeye in Orgrimmar.",
+    [1689]="Use the Bloodstone Choker to summon and subdue a Voidwalker. Return the choker to Gakin the Darkbinder in Stormwind.",
     [94013]="Use the Taming Rod on a Vuldren Alpha in the Gustberry Lowlands. Practice your skills, then return the rod to Quel'ana Quickgale in Valanaar.",
     [94978]="Use the Taming Rod on a Windsong Crawler near the water. Practice your skills, then return the rod to Quel'ana Quickgale in Valanaar.",
     [94979]="Use the Taming Rod on an Ornery Galestrider in the Gustberry Lowlands. Practice your skills, then return the rod to Quel'ana Quickgale in Valanaar.",
@@ -4731,6 +4737,9 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [1471]={1458,"Carendin Halgar in the Magic Quarter","Horde"}, -- native NPC #5675
+    [1504]={1454,"Gan'rul Bloodeye in Orgrimmar","Horde"}, -- native NPC #5875
+    [1689]={1453,"Gakin the Darkbinder in Stormwind","Alliance"}, -- native NPC #6122
     [91548]={1454,"Zevrost in Orgrimmar","Horde"}, -- native turn-in NPC #3326
     [79677]={1417,"Skonk in Arathi Highlands"}, -- neutral NPC #217300; text only
     [79678]={1417,"Skonk in Arathi Highlands"}, -- neutral NPC #217300; text only
@@ -5646,6 +5655,12 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+        local training=heldTrainingZones[q.id]
+        if training and training[3]==9 then
+            local _,_,class=safe(UnitClass,"player")
+            local faction=safe(UnitFactionGroup,"player")
+            if class~=9 or faction~=(training[2]==1 and "Alliance" or "Horde") then coldGoal=nil end
+        end
         if q.id==94013 or q.id==94978 or q.id==94979 then
             local _,_,class=safe(UnitClass,"player")
             local _,_,race=safe(UnitRace,"player")
