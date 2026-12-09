@@ -4041,6 +4041,8 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [5821]="Protect the Gizelton Caravan past the Kolkar Centaur village in Desolace. Then visit Smeed at Scrabblescrew's Camp.",
+    [5943]="Protect the Gizelton Caravan through Mannoroc Coven in Desolace. Then visit Smeed at Scrabblescrew's Camp.",
     [1222]="Keep Stinky Ignatz safe while he looks for bogbean leaves in Dustwallow Marsh, then speak with Morgan Stern in Theramore.",
     [1270]="Keep Stinky Ignatz safe while he looks for bogbean leaves in Dustwallow Marsh, then speak with Mebok Mizzyrix in Ratchet.",
     [1393]="Escort Galen out of Fallow Sanctuary. Once he's safe, open the strongbox at his camp north of Stonard.",
@@ -4845,6 +4847,8 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [5821]={1443,"Smeed Scrabblescrew at Scrabblescrew's Camp"},
+    [5943]={1443,"Smeed Scrabblescrew at Scrabblescrew's Camp"},
     [1222]={1445,"Morgan Stern in Theramore","Alliance"},
     [1270]={1413,"Mebok Mizzyrix in Ratchet","Horde"},
     [1393]={1435,"Galen's strongbox at his camp north of Stonard"},
