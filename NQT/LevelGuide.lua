@@ -3715,6 +3715,27 @@ end
 -- When one native objective has no text, recover it without replacing the
 -- other live rows or presenting dialogue credit as a kill. Require the exact
 -- authored row and credit, rather than guessing from its position or count.
+do
+local nativeDiscoverySteps={
+    [93065]={466031,253844,"Find Valennia on the Road",
+        "Speak with Valennia Stormfist on the road in the Gustberry Lowlands."},
+    [93836]={467567,252476,"Speak with Talaanis Shadowsong",
+        "Speak with Talaanis Shadowsong in Valanaar.","Horde"},
+    [93926]={467938,252155,"Check in on the Western Watchtower in the Shen'dar Highlands",
+        "Speak with Peacekeeper Vaaniel at the western watchtower in the Shen'dar Highlands."},
+    [94369]={468449,252476,"Speak with Talaanis Shadowsong",
+        "Speak with Talaanis Shadowsong in Valanaar.","Alliance"},
+    [94887]={469306,257250,"Marshal Ryan found",
+        "Find Marshal Ryan within the Twilight's Shroud. Keep his logbook with you.","Alliance"},
+    [95647]={471712,262681,"Learn what happened to Ardin Grassman",
+        "Find Ardin Grassman in the Excavation Site in the Wetlands and learn what happened to him.","Alliance"},
+}
+function AT.GetNativeDiscoveryStep(qid)
+    local step=nativeDiscoverySteps[qid]
+    if step and (not step[5] or safe(UnitFactionGroup,"player")==step[5]) then return step end
+end
+end
+
 function AT.GetHeldLevelGuideInteractionProgressText(qid,o)
     local facts=AT.NQTDB and AT.NQTDB.ExactInteractionObjectives
     local entries=facts and facts[qid]
@@ -3750,10 +3771,10 @@ function AT.GetHeldLevelGuideInteractionProgressText(qid,o)
     for _,row in ipairs(quest and quest[10] or {}) do
         -- These exact talks/escort are stored as generic events in the
         -- condensed catalog. The native table above binds each actor and row.
+        local discovery=kind=="talkTo" and AT.GetNativeDiscoveryStep(qid)
         local namedEvent=row[1]==3 and row[2]==0 and (
             qid==99435 and oid==480182 and credit==12580
-            or qid==93926 and oid==467938 and credit==252155
-            or qid==95647 and oid==471712 and credit==262681)
+            or discovery and oid==discovery[1] and credit==discovery[2])
         if (row[1]==1 and row[2]==credit or namedEvent) and row[3]==need and exactVisibleProgressHold(qid) then
             return ("%s: %d/%d"):format(hint[3],have,need)
         end
@@ -6634,17 +6655,15 @@ function AT.GetLevelGuideActionText(q)
             local action=AT.GetLevelGuideMementosAction(list)
             if action then return action end
         end
-        if (q.id==93926 or q.id==95647) and type(list)=="table" and #list==1
-            and (q.id~=95647 or safe(UnitFactionGroup,"player")=="Alliance") then
+        local discovery=AT.GetNativeDiscoveryStep(q.id)
+        if discovery and type(list)=="table" and #list==1 then
             local row=list[1]
-            local caption=q.id==93926 and "Check in on the Western Watchtower in the Shen'dar Highlands"
-                or "Learn what happened to Ardin Grassman"
+            local caption=discovery[3]
             local live=field(row,"text")
             if field(row,"finished")==false
                 and (not validName(live) or live==caption or live==caption..": 0/1")
                 and AT.GetHeldLevelGuideInteractionProgressText(q.id,row)==caption..": 0/1" then
-                if q.id==93926 then return "Speak with Peacekeeper Vaaniel at the western watchtower in the Shen'dar Highlands." end
-                return "Find Ardin Grassman in the Excavation Site in the Wetlands and learn what happened to him."
+                return discovery[4]
             end
         end
         do

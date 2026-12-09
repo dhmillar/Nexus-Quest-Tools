@@ -539,7 +539,7 @@ local function sameClearTarget(a,b)
         and a.id==b.id and rawequal(a.owner,b.owner)
 end
 
-local clearing,arrivalPin,arrivalSamples
+local clearing,arrivalPin,arrivalAt
 function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
     if clearing then return false end
     local native,_,hasNative,held=nativeForRouting()
@@ -585,7 +585,7 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
     end
     safe(AT.UntrackTownService,true)
     safe(AT.UntrackLevelGuideWaypoint)
-    arrivalPin,arrivalSamples,clearing=nil,nil,nil
+    arrivalPin,arrivalAt,clearing=nil,nil,nil
     safe(AT.RefreshQuests)
     safe(AT.RefreshQuestRoute)
     return true
@@ -669,7 +669,10 @@ function AT.WaypointArrivalReached(point,yards,native)
 end
 
 function AT.UpdateNativeWaypointArrival()
-    if not AT.db or AT.db.enabled==false or clearing then return end
+    if not AT.db or AT.db.enabled==false or clearing then
+        arrivalPin,arrivalAt=nil,nil
+        return
+    end
     local pin=AT.GetNativeUserWaypoint()
     -- An active service owns its arrival timer; do not race it or clear a
     -- coincident manual pin through the native watcher while it is active.
@@ -678,17 +681,18 @@ function AT.UpdateNativeWaypointArrival()
     -- way there must not run the extra inverse-chart lookup.
     if finite(yards) and yards<=8
         and AT.WaypointArrivalReached(routingPin(pin,"native",true),yards,true) then
-        if not arrivalPin or pin.map~=arrivalPin.map or pin.x~=arrivalPin.x or pin.y~=arrivalPin.y then
-            arrivalSamples=0
+        local now=safe(GetTime)
+        if finite(now) then
+            local recent=arrivalAt and now>=arrivalAt and now-arrivalAt<=1.25
+            if recent and arrivalPin and pin.map==arrivalPin.map and pin.x==arrivalPin.x and pin.y==arrivalPin.y then
+                arrivalPin,arrivalAt=nil,nil
+                return AT.ClearNavigationWaypoint(pin)
+            end
+            arrivalPin,arrivalAt=pin,now
+            return
         end
-        arrivalPin=pin;arrivalSamples=(arrivalSamples or 0)+1
-        if arrivalSamples>=2 then
-            arrivalSamples=0
-            return AT.ClearNavigationWaypoint(pin)
-        end
-        return
     end
-    arrivalPin,arrivalSamples=nil,nil
+    arrivalPin,arrivalAt=nil,nil
 end
 
 local function time()
