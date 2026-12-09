@@ -435,7 +435,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                             if originalPlace then row.exactXP,row.estimatedXP,row.potential=nil,nil,0 end
                             if pickup and source.id~=place.id and not q.journeyCarriedStartItem then row.offerPlaceName=safeTitle(source.name) end
                             quests[#quests+1]=row
-                            sources[q.id]={quest=q,offerMap=source and source.map,browsePlace=originalPlace}
+                            sources[q.id]={quest=q,offerMap=source and source.map,offerPlaceID=source and source.id,browsePlace=originalPlace}
                             signals[q.id]={eligible=observed.eligible,offer=source~=nil,completed=observed.turnedIn,
                                 proximity=held and observed.ready and nearbyTurnIn(q,place)
                                     or pickup and w.journeyStrategy=="quick" and place==localArea
@@ -2474,6 +2474,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local record=selected.sources and selected.sources[item.id]
                     local carried=record and record.quest.journeyCarriedStartItem
                     local source=carried and " | Starts from your bags" or item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""
+                    if item.action=="pick_up" and item.actionable and record and not carried then
+                        -- The pickup chart can differ from the work area.
+                        -- Name only the NPC witnessed on the selected
+                        -- live pickup, never a catalog or alternate giver.
+                        local q=record.quest
+                        local offers=q.journeyOffers
+                        local evidence=type(offers)=="table" and offers[record.offerPlaceID]
+                        local actor
+                        if evidence=="map_offer" then
+                            local actors=q.journeyNativeOfferActors
+                            if type(actors)=="table" then actor=safeTitle(actors[record.offerPlaceID]) end
+                        elseif evidence=="gossip" or evidence=="greeting" or evidence=="detail" then
+                            actor=safeTitle(q.journeyLiveOfferActor)
+                        end
+                        if actor and actor:find("%S") then stage="Accept from "..actor end
+                    end
                     row.detail:SetText(item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
                         or stage..source..reason..xp)
                     row.preview:Hide();row.browse:SetShown(record~=nil)

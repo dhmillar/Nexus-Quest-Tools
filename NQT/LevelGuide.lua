@@ -1252,7 +1252,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local dialogQuest,dialogActor
     if currentArea and currentArea.kind=="zone" then dialogQuest,dialogActor=nativeTurnInDialog() end
     local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
-    local offerEvidence={}
+    local offerEvidence,nativeOfferActors={},{}
     local db=AT.NQTDB or {}
     local strictChains=db.RecordedStartPrerequisites or {}
     local documentedChains=db.GuideChainPredecessors or {}
@@ -1355,6 +1355,18 @@ function AT.BuildLevelGuide(playerLevel,size)
                 pin(q,p,live,questLines and "quest_line" or "map_offer")
                 local x,y=field(v,"x"),field(v,"y")
                 local previous=positive(q) and nativeStarts[q]
+                if not admissionOnly and not questLines and positive(q) and positive(nativeMap)
+                    and p.map==nativeMap and validPoint(x,y) then
+                    -- Store only a name witnessed on this precise, live
+                    -- offer chart. A conflicting or unnamed duplicate
+                    -- cannot be resolved with a catalogue fallback.
+                    local actor=field(v,"questGiverName")
+                    local names=nativeOfferActors[q] or {}
+                    nativeOfferActors[q]=names
+                    local seen=names[p.id]
+                    local usable=validName(actor) and actor:find("%S") and actor
+                    names[p.id]=usable and (seen==nil or seen==usable) and usable or false
+                end
                 if not admissionOnly and positive(q) and positive(nativeMap) and validPoint(x,y)
                     and (not previous or nativeMap==currentMap and previous.map~=currentMap) then
                     -- Another city may also expose this quest. A verified
@@ -1974,6 +1986,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.journeyActiveRepeat=repeatHeld or nil
                     if score.journeySplitDungeonProgress~=nil then score.journeySplitDungeonID=p.id end
                     score.journeyOffers=liveOffer and offerEvidence[q] or nil
+                    score.journeyNativeOfferActors=liveOffer and not h and nativeOfferActors[q] or nil
                     score.journeyLiveOfferActor=liveOffer and gossipOffer and gossipOffer.name or nil
                     if liveOffer and gossipOffer then score.journeyLiveOfferEntity=gossipOffer.entity end
                     if score.held and p.kind=="zone" then
