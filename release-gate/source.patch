@@ -4,102 +4,69 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1346
-+## Version: 1.5.1347
+-## Version: 1.5.1347
++## Version: 1.5.1348
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -168,9 +168,9 @@
-     -- Recheck after the projection. A newly readable pin wins even if
-     -- the original sample was untyped or the replacement is on another chart.
-     local current,currentChart=rawNativeWaypoint()
--    if current then return current end
-+    if current then return current,nil,current.map end
-     if chart~=currentChart or not nativePresent(current,currentChart) then return end
--    if goodPlace(p) and (x~=0 or y~=0) then return p,overview or outdoorMicro~=nil and outdoorMicro~=false end
-+    if goodPlace(p) and (x~=0 or y~=0) then return p,overview or outdoorMicro~=nil and outdoorMicro~=false,chart end
- end
- 
- -- OpenMap can draw its own manual waypoint even when Blizzard never
-@@ -450,18 +450,18 @@
-     -- Do not substitute an older service or OpenMap target for a new pin.
-     if present then
-         openMapWalkOwner=nil
--        if pin then return routingPin(pin,"native") end
--        local projection,needsOutdoorResolution=projectedNativeWaypoint(chart)
-+        if pin then return routingPin(pin,"native"),nil,pin.map end
-+        local projection,needsOutdoorResolution,rawChart=projectedNativeWaypoint(chart)
-         if projection then
-             -- This scoped projection still belongs to the native pin.
-             local pathPoint=routingPin(projection,"native")
-             -- Overview and micro fallbacks are eligible only after exact
-             -- conversion to a usable outdoor zone at the same position.
--            if not needsOutdoorResolution or pathPoint.map~=projection.map then return pathPoint end
-+            if not needsOutdoorResolution or pathPoint.map~=projection.map then return pathPoint,nil,rawChart end
-             return
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1813,7 +1813,7 @@
+             local chart=AT.GetLevelGuideAlcazReport(q)
+             if chart then p,outdoors=zones[chart],true end
          end
-         local town=safe(AT.GetConfirmedTownServiceNativeWaypoint)
--        if goodPlace(town) and (town.x~=0 or town.y~=0) and (not chart or town.map==chart) then return town end
-+        if goodPlace(town) and (town.x~=0 or town.y~=0) and (not chart or town.map==chart) then return town,nil,chart end
+-        if h and (q==96381 or q==96332 or q==96334) and nativeReady(q) then
++        if h and (q==96381 or q==96332 or q==96334 or q==96772) and nativeReady(q) then
+             local chart=AT.GetLevelGuideAlcazRewards(q)
+             if chart then p,outdoors=zones[chart],true end
+         end
+@@ -6179,6 +6179,7 @@
+     if id==96381 and faction=="Alliance" then map,recipient=1445,"Sully McCleary in Dustwallow Marsh"
+     elseif id==96332 and faction=="Horde" then map,recipient=1445,"Sergeant Ulka in Dustwallow Marsh"
+     elseif id==96334 and faction=="Horde" then map,recipient=1454,"Eitrigg in Orgrimmar"
++    elseif id==96772 and faction=="Alliance" then map,recipient=1416,"Archmage Lan'dalock in Alterac Mountains"
+     else return end
+     local ready=safe(Q and Q.ReadyForTurnIn,id)
+     if (ready==true or ready==1) and safe(Q and Q.IsOnQuest,id)==true
+@@ -6189,13 +6190,13 @@
+ 
+ function AT.GetAlcazDungeonObjectivesGuideText(q)
+     local id=q.id
+-    if (id~=95262 and id~=95454 and id~=96381 and id~=96332 and id~=96334 and id~=95309)
++    if (id~=95262 and id~=95454 and id~=96381 and id~=96332 and id~=96334 and id~=95309 and id~=96772)
+         or not q.held or safe(Q and Q.IsOnQuest,id)~=true then return end
+     local mixed=id==96381 or id==96332
+     local locale=safe(GetLocale)
+     if (locale~="enUS" and locale~="enGB")
+-        or safe(UnitFactionGroup,"player")~=((id==95262 or id==96381) and "Alliance" or "Horde") then return end
+-    if q.status=="Turn in" and (mixed or id==96334) then
++        or safe(UnitFactionGroup,"player")~=((id==95262 or id==96381 or id==96772) and "Alliance" or "Horde") then return end
++    if q.status=="Turn in" and (mixed or id==96334 or id==96772) then
+         local map,recipient=AT.GetLevelGuideAlcazRewards(id)
+         if map and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map) then return "Turn in to "..recipient.."." end
          return
+@@ -6210,7 +6211,7 @@
      end
-     local own,_,owns=openMapWaypoint()
-@@ -903,7 +903,10 @@
-     -- presence alone cannot keep renewing permission to retain old work.
-     -- Stop immediately when even the partial chart reports a different pin.
-     local now,seen=safe(GetTime),job.nativeOwner.lastResolvedAt
--    return present==true and point==nil and (chart==nil or job.best and chart==job.best.map)
-+    -- The pin's actual placement chart can be an overview; job.best
-+    -- is its solved zone endpoint, not proof of where Blizzard stored it.
-+    local placement=job.nativeRawChart or job.best and job.best.map
-+    return present==true and point==nil and (chart==nil or chart==placement)
-         and finite(now) and finite(seen) and now>=seen and now-seen<=1.25
- end
- 
-@@ -930,7 +933,7 @@
-         local loadingPin=not why and type(path)=="table" and latest.key=="W:" and waypointReadGap(job)
-         if latest.key ~= job.key and not loadingPin then clear(); return end
-         if job.quest==WAYPOINT_ID and not loadingPin and (not rawequal(job.nativeOwner,latest.nativeOwner)
--            or not rawequal(job.openOwner,latest.openOwner)) then
-+            or not rawequal(job.openOwner,latest.openOwner) or job.nativeRawChart~=latest.nativeRawChart) then
-             clear()
-             return
-         end
-@@ -1117,7 +1120,7 @@
-     if quest==WAYPOINT_ID then
-         -- Read on every waypoint job validation so replacement/clear never
-         -- publishes geometry for the previous pin or reuses quest POIs.
--        local p,openOwner=AT.GetSelectedUserWaypoint()
-+        local p,openOwner,rawChart=AT.GetSelectedUserWaypoint()
-         if p and IsInInstance then
-             local ok,inInstance=pcall(IsInInstance)
-             if not ok or not clean(inInstance) or inInstance==true then p=nil end
-@@ -1133,7 +1136,7 @@
-         if p and nativeRoutingOwner then nativeRoutingOwner.lastResolvedAt=safe(GetTime) end
-         if p and openOwner then openOwner.lastResolvedAt=safe(GetTime) end
-         return {quest=quest,map=map,turnIn=false,points=p and {p} or {},backups={},key=key,
--            nativeOwner=p and nativeRoutingOwner or nil,openOwner=p and openOwner or nil}
-+            nativeOwner=p and nativeRoutingOwner or nil,openOwner=p and openOwner or nil,nativeRawChart=p and rawChart or nil}
+     if q.status~="In log" then return end
+     local list=safe(Q and Q.GetQuestObjectives,id)
+-    if type(list)~="table" or #list~=(mixed and 3 or (id==96334 or id==95309) and 1 or 2) then return end
++    if type(list)~="table" or #list~=(mixed and 3 or (id==96334 or id==95309 or id==96772) and 1 or 2) then return end
+     local function score(o,label,count,kind,npc,objective)
+         local k=field(o,"type")
+         if k~=kind and not (kind=="monster" and k=="kill")
+@@ -6234,6 +6235,15 @@
+         if not named and not identified and not (objective and (a==objective or b==objective)) then return end
+         return n
      end
-     local staging=AT.GetScrimshankStagingTarget and AT.GetScrimshankStagingTarget(quest,map)
-     if staging then
-@@ -1419,7 +1422,7 @@
-         if state.quest ~= quest or old.map ~= from.map or state.api ~= api or state.nav ~= nav
-             or state.key ~= cache.key or moved
-             or (quest==WAYPOINT_ID and (not rawequal(state.nativeOwner,cache.nativeOwner)
--                or not rawequal(state.openOwner,cache.openOwner)))
-+                or not rawequal(state.openOwner,cache.openOwner) or state.nativeRawChart~=cache.nativeRawChart))
-             -- Stop a silent job, not a long search still consuming bounded frames.
-             or (state.cancel and now - (state.lastWork or state.started) > 35)
-             or (state.retry and (now >= state.retry or not sameRetryFaction(state.backoff,state.api) or not sameFailedStart(state.backoff,from,cache.key))) then clear() end
-@@ -1430,7 +1433,7 @@
-         state = {quest=quest, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
-             started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
-             originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY,
--            nativeOwner=cache.nativeOwner,openOwner=cache.openOwner}
-+            nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart}
-         if #cache.points==1 and (turnIn or quest==WAYPOINT_ID) and (#cache.backups==0 or type(api.WalkBestPath)~="function") then
-             state.best=cache.points[1]
-             requestPath(state)
++    if id==96772 then
++        local progress=verifiedMixedItem(list,276890,1,"Zarla's Journal")
++        if progress=="pending" then
++            return "Loot Zarla's Journal from Blazeroar in Alcaz Prison."
++        elseif progress=="done" then
++            return "Zarla's Journal: 1/1. Return to Archmage Lan'dalock in Alterac Mountains when the quest is ready."
++        end
++        return
++    end
+     if id==96334 then
+         local progress=verifiedMixedItem(list,274028,8,"Blood Red Bandana")
+         if progress=="pending" then

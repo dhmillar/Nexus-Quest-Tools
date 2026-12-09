@@ -1,1 +1,1 @@
-- Routes for native pins placed on the world or continent map now keep completed work during a brief position read gap. The line returns only after the original chart and exact destination are confirmed.
+- The Dragon’s Journal now names Blazeroar as the journal source and shows Archmage Lan’dalock in Alterac Mountains when the quest is ready.
