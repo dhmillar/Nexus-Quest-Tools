@@ -1,1 +1,1 @@
-- Journey now includes the Orb of Orahil cleansing with Tabetha and the faction-appropriate Felsteed lessons with Strahad Farsan in Ratchet.
+- Keep a verified zoomed-out map-pin route through a brief map refresh when only the pin chart and its scoped coordinates are readable.
