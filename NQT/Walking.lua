@@ -691,11 +691,14 @@ local function sameFailedStart(failure,from,key)
     local dx=(from.x-failure.from.x)*failure.width
     local dy=(from.y-failure.from.y)*failure.height
     if dx*dx+dy*dy>24^2 then return false end
-    if floorSensitiveFailure[failure.reason] and failure.originZ~=nil then
+    if floorSensitiveFailure[failure.reason] and (failure.originZ~=nil or failure.quest==WAYPOINT_ID) then
         local z,world=currentFloorSample()
-        -- A materially different height invalidates this refusal, but is
-        -- never evidence that the new origin can be routed.
-        if z and (world~=failure.originWorld or math.abs(z-failure.originZ)>=RETRY_FLOOR_YARDS) then return false end
+        -- A refusal during loading used no known floor. Once the first
+        -- real position arrives, retry this pin rather than waiting 18s.
+        -- The new sample permits a fresh solve, not an unverified route.
+        if z~=nil and (failure.originZ==nil and failure.quest==WAYPOINT_ID
+            or failure.originZ~=nil and (world~=failure.originWorld
+                or math.abs(z-failure.originZ)>=RETRY_FLOOR_YARDS)) then return false end
     end
     return true
 end
