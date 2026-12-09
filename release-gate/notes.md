@@ -1,1 +1,1 @@
-- Journey guides five Thousand Needles Horde quests, including the Highperch ramp, Freewind’s stolen supplies, and how to summon Arikara at Darkcloud Pinnacle.
+- Journey gives exact directions to the Woodpaw Battle Map and the recipients of four Feralas deliveries, including distinct Orgrimmar destinations and Falfindel in Thalanaar.
