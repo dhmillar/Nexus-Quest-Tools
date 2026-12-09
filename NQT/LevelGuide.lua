@@ -4041,6 +4041,8 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [1144]="Escort Willix the Importer out of Razorfen Kraul. Stay with him until he reaches safety.",
+    [2904]="Escort Kernobee to the Clockwerk Run exit in Gnomeregan, then report to Scooty in Booty Bay.",
     [4901]="Defend Ranshalla while she reactivates the Altar of Elune in Winterspring. Then report to Erelas Ambersky in Rut'theran Village.",
     [5203]="Recover Lightforge and Arko'narin's equipment with her, then keep her safe as she escapes Shadow Hold. Report to Jessir Moonbow near the Ashenvale border in Felwood.",
     [6523]="Escort Kaya Flathoof to Camp Aparaje, then return to Makaba Flathoof near the southeastern edge of Stonetalon Mountains.",
@@ -4866,6 +4868,7 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [2904]={1434,"Scooty in Booty Bay"},
     [4901]={1438,"Erelas Ambersky in Rut'theran Village"},
     [5203]={1448,"Jessir Moonbow near the Ashenvale border in Felwood"},
     [6523]={1442,"Makaba Flathoof in southeastern Stonetalon Mountains","Horde"},
