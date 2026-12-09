@@ -1005,6 +1005,11 @@ local heldCrossChart={
 -- The client leaves these six class quest area fields unset. Restrict the
 -- walkthrough placement to a verified held quest and the right class/faction.
 local heldTrainingZones={
+    [1679]={1455,1,1},
+    [1680]={1455,1,1},
+    [1684]={1457,1,1},
+    [1698]={1433,1,1},
+    [1718]={1413,0,1},
     -- Exact held Warrior introductions and defense lessons.
     [1638]={1453,1,1},
     [1639]={1453,1,1},
@@ -1805,7 +1810,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         if not p and h and area==0 and training and class==(training[3] or 11)
             and (not training[4] or training[4]==race)
             and (training[2]~=0 and training[2]==side or training[2]==0
-                and (training[3]==9 and (side==1 or side==2)
+                and ((training[3]==1 or training[3]==9) and (side==1 or side==2)
                     or training[3]==3 and (race==95 or race==96 or race==33 or race==34))) then
             p,outdoors=zones[ready[q] and training[5] or training[1]],true
         end
@@ -4092,6 +4097,11 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [1679]="Speak to Muren Stormpike in the Hall of Arms in Ironforge's Military Ward.",
+    [1680]="Speak to Tormus Deepforge at the Great Forge in Ironforge.",
+    [1684]="Speak to Elanaria at the Warrior's Terrace in Darnassus.",
+    [1698]="Speak to Yorus Barleybrew at the Lakeshire Inn in Redridge Mountains.",
+    [1718]="Travel to Fray Island south of Ratchet in the Barrens and speak to Klannoc Macleod.",
     [1638]="Speak with Harry Burlguard in the Pig and Whistle in Old Town, Stormwind.",
     [1639]="Speak with Bartleby at the end of the Pig and Whistle bar in Stormwind.",
     [1640]="Defeat Bartleby in the tavern brawl, then speak to him.",
@@ -4965,6 +4975,11 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [1679]={1455,"Muren Stormpike in Ironforge","Alliance",1},
+    [1680]={1455,"Tormus Deepforge in Ironforge","Alliance",1},
+    [1684]={1457,"Elanaria in Darnassus","Alliance",1},
+    [1698]={1433,"Yorus Barleybrew in Lakeshire","Alliance",1},
+    [1718]={1413,"Klannoc Macleod on Fray Island",nil,1},
     [1638]={1453,"Harry Burlguard in Stormwind","Alliance",1},
     [1639]={1453,"Bartleby in Stormwind","Alliance",1},
     [1640]={1453,"Bartleby in Stormwind","Alliance",1},
