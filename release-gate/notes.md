@@ -1,1 +1,1 @@
-- A verified world-map pin route remains on both maps when the continent is still confirmed but both coordinate lookups briefly return no position. No pin is moved or cleared.
+- Journey adds precise objective and turn-in guidance for Grim Message, Summoning Shadra, Lines of Communication, and Lard Lost His Lunch. Open Highvale document objectives follow verified live progress.
