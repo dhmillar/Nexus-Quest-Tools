@@ -1,1 +1,1 @@
-- Journey restores five Alliance Paladin chapters through Tome of Valor and the introduction to The Test of Righteousness, including Daphne’s defense, the Stormwind return, and Jordan’s Ironforge handoff.
+- Journey restores both factions’ early Tome of the Cabal chapters and the Paladin weapon-forging finale in Ironforge.
