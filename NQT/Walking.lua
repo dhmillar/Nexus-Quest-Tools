@@ -650,10 +650,12 @@ local function currentFloorSample()
     end
 end
 local function pinChangedFloor(job)
-    if job.quest~=WAYPOINT_ID or job.originZ==nil then return false end
+    if job.quest~=WAYPOINT_ID then return false end
     local z,world,px,py=currentFloorSample()
     if z==nil then return false end
-    if world~=job.originWorld then return true end
+    -- A route calculated before any real world position was available
+    -- needs a fresh solve as soon as its floor can actually be checked.
+    if job.originZ==nil or world~=job.originWorld then return true end
     -- A short horizontal move with a large vertical jump is a floor
     -- transition, not the ordinary approach along an inclined route.
     return math.abs(z-job.originZ)>=RETRY_FLOOR_YARDS
@@ -671,6 +673,7 @@ local function publishedPinChangedFloor(saved,quest,map)
     saved.floorAt=now
     local z,world,px,py=currentFloorSample()
     if z==nil then return false end
+    if saved.startedWithoutFloor then return true end
     if saved.floorZ~=nil then
         if world~=saved.floorWorld then return true end
         -- A lift can move only a few yards per sample. Keep the signed
@@ -1231,8 +1234,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     -- before its next result. Retire the old-floor job as soon as the
     -- new floor is known instead of waiting for that callback or timeout.
     if not saved and quest==WAYPOINT_ID and state and state.cancel
-        and state.quest==quest and state.from.map==from.map and state.key==cache.key
-        and state.originZ~=nil then
+        and state.quest==quest and state.from.map==from.map and state.key==cache.key then
         local now=time()
         local checked=state.pendingFloorAt or state.started
         if finite(now) and (now<checked or now-checked>=.25) then
@@ -1361,7 +1363,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             AT.CancelQuestWalking()
             return nil,nil,"replan"
         end
-        lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction}
+        lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction,
+            startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil}
         publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
     end
     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
