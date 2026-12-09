@@ -1809,6 +1809,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         -- Completed reports leave Alcaz for the faction-specific contact.
         -- Keep the dungeon pickup category and never move the indoor Folkar leg.
+        if h and (q==95283 or q==95284 or q==95285) and nativeReady(q) then
+            local chart=AT.GetLevelGuideAlcazBriefing(q)
+            if chart then p,outdoors=zones[chart],true end
+        end
         if h and (q==95263 or q==95483) and nativeReady(q) then
             local chart=AT.GetLevelGuideAlcazReport(q)
             if chart then p,outdoors=zones[chart],true end
@@ -6171,6 +6175,20 @@ function AT.GetLevelGuideAlcazReport(id)
     if id==95483 and chart==1454 then return chart,"Thrall in Orgrimmar" end
 end
 
+-- Native 71139 hand-in references: #95283 ends with Nazeer in
+-- Brackenwall; #95284 and #95285 end with Ulka on Alcaz Isle.
+-- These dialogue/handoff stages are not Alcaz Prison kill objectives.
+function AT.GetLevelGuideAlcazBriefing(id)
+    if id~=95283 and id~=95284 and id~=95285 then return end
+    if safe(UnitFactionGroup,"player")~="Horde" or safe(Q and Q.IsOnQuest,id)~=true
+        or safe(Q and Q.IsFailed,id)==true then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    if (ready~=true and ready~=1) or safe(Q and Q.GetQuestUiMapID,id,false)~=1445
+        or outdoor(1445)~=1445 then return end
+    if id==95283 then return 1445,"Nazeer Bloodpike","Brackenwall Village" end
+    return 1445,"Sergeant Ulka","Alcaz Isle"
+end
+
 -- Native Forever Alcaz objectives: the two investigation variants share
 -- a boss, but the other counter is the note interaction, never an NPC kill.
 function AT.GetLevelGuideAlcazRewards(id)
@@ -6308,6 +6326,16 @@ function AT.GetLevelGuideActionText(q)
         if alcaz then return alcaz end
     end
     if q.status=="Turn in" and q.held then
+        if q.id==95283 or q.id==95284 or q.id==95285 then
+            local locale=safe(GetLocale)
+            local chart,recipient,place=AT.GetLevelGuideAlcazBriefing(q.id)
+            if chart and (locale=="enUS" or locale=="enGB")
+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==chart)
+                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==recipient)
+                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==recipient) then
+                return "Turn in to "..recipient..(q.id==95283 and " in " or " on ")..place.."."
+            end
+        end
         if q.id==95263 or q.id==95483 then
             local locale=safe(GetLocale)
             local chart,recipient=AT.GetLevelGuideAlcazReport(q.id)
