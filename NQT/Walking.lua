@@ -608,7 +608,10 @@ local floorSensitiveFailure={offmesh=true,unreachable=true,projection=true}
 local RETRY_FLOOR_YARDS=8
 local function currentFloorSample()
     local px,py,z,world=safe(UnitPosition,"player")
-    if finite(px) and finite(py) and finite(z) and z~=0 and finite(world) then
+    -- Zero is a real world elevation. Reject an entirely zero XYZ loading
+    -- placeholder, not a sea-level sample with known horizontal position.
+    if finite(px) and finite(py) and finite(z) and finite(world)
+        and (px~=0 or py~=0 or z~=0) then
         return z,world,px,py
     end
 end
