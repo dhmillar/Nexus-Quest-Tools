@@ -357,8 +357,18 @@ local function routingPin(point,source,arrival)
         if not picked or picked.mapType~=zone then return point end
         local childID=picked.mapID
         if leafHint and childID~=leafHint then return point end
-        id,projected=safe(maps.GetMapPosFromWorldPos,w,pos,childID)
-        if not finite(id) or id~=childID then return point end
+        local leafOK
+        leafOK,id,projected=pcall(maps.GetMapPosFromWorldPos,w,pos,childID)
+        -- Only a matching native zone ID plus exact, unchanged proof can
+        -- bridge a briefly incomplete scoped read. Refuse mismatches/errors.
+        local missingLeafPosition=leafOK and clean(id) and clean(projected) and projected==nil
+            and (id==nil or finite(id) and id==childID)
+        if leafHint==childID and missingLeafPosition and same and cached.child.map==childID
+            and preserveExactChild(branch) then
+            if arrival then return end
+            return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
+        end
+        if not leafOK or not finite(id) or id~=childID then return point end
         pickedAtPosition=true
     end
     -- Require exact ancestry, both through the validated intermediate
