@@ -1908,7 +1908,20 @@ function AT.BuildLevelGuide(playerLevel,size)
         raidOrPvP=raidOrPvP or excludedTag(liveTag)
         -- This tagged quest has four native NPC-kill objectives in the Hinterlands.
         -- A readable held Horde entry may receive help; do not propose it as a pickup.
-        if not raidOrPvP or q==7841 and h and side==2 and area==47 then
+        -- These exact raid-tagged Onyxia prerequisites happen in the city,
+        -- not in a raid instance. Show only already held, visible work.
+        local stormwindAttunement=(q==6402 or q==6403 or q==99435) and h and side==1
+            and area==1519 and tag==62 and currentMap==1453
+            and safe(IsInInstance)==false and safe(Q and Q.IsOnQuest,q)==true
+        if stormwindAttunement then
+            -- The general path skips live tags when the database already
+            -- says Raid. For this exact exception, check for contradiction.
+            local witness=safe(Q and Q.GetQuestTagInfo,q)
+            local witnessTag=field(witness,"tagID")
+            stormwindAttunement=not positive(witnessTag) or witnessTag==62
+            if stormwindAttunement then p,outdoors=zones[1453],true end
+        end
+        if not raidOrPvP or stormwindAttunement or q==7841 and h and side==2 and area==47 then
             if not p and not outdoors and h then
                 local map=field(h,"targetMap") or safe(Q and Q.GetQuestUiMapID,q,false)
                 p=positive(map) and dungeonMaps[map] or nil
@@ -3727,7 +3740,10 @@ function AT.GetHeldLevelGuideInteractionProgressText(qid,o)
         or have~=floor(have) or type(done)~="boolean" or done~=(have==need) then return end
     local quest=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
     for _,row in ipairs(quest and quest[10] or {}) do
-        if row[1]==1 and row[2]==credit and row[3]==need and exactVisibleProgressHold(qid) then
+        -- The alternate Stormwind escort is an event in the condensed
+        -- catalogue. Its exact actor and row come from the native record.
+        local escort=qid==99435 and oid==480182 and credit==12580 and row[1]==3 and row[2]==0
+        if (row[1]==1 and row[2]==credit or escort) and row[3]==need and exactVisibleProgressHold(qid) then
             return ("%s: %d/%d"):format(hint[3],have,need)
         end
     end
@@ -5999,6 +6015,18 @@ local function exactDialogueAction(id,list)
     local locale=safe(GetLocale)
     if (locale~="enUS" and locale~="enGB") or type(list)~="table" or safe(IsInInstance)~=false then return end
     local faction=safe(UnitFactionGroup,"player")
+    if (id==6402 or id==99435) and #list==1 and faction=="Alliance" then
+        local row=list[1]
+        if field(row,"finished")~=false then return end
+        local label=id==6402 and "Speak with Squire Rowe" or "Reginald's March"
+        local text=field(row,"text")
+        -- Don't replace new instructions from the client. These are
+        -- passive notes, not evidence that the scene or hand-in has started.
+        if validName(text) and text~=label and text~=label..": 0/1" then return end
+        if AT.GetHeldLevelGuideInteractionProgressText(id,row)~=label..": 0/1" then return end
+        if id==6402 then return "Speak with Squire Rowe at the gates of Stormwind so he can tell Reginald Windsor you've arrived." end
+        return "Follow and protect Reginald Windsor through Stormwind. If you lose him, speak to Squire Rowe."
+    end
     if id==96392 and #list==1 and faction=="Alliance" and exactDialogueCredit(list[1],473136,farsenStep)==false then
         return "Speak with Earthseer Farsen and ask to use his far sight to observe the Dark Iron threat."
     end
@@ -7069,7 +7097,7 @@ function AT.GetLevelGuideActionText(q)
             local step=incenseJourneyAction(list)
             if step then return step end
         end
-        if q.id==96622 or q.id==96392 then
+        if q.id==96622 or q.id==96392 or q.id==6402 or q.id==99435 then
             local step=exactDialogueAction(q.id,list)
             if step then return step end
         end

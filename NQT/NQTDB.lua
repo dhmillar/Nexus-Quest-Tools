@@ -6275,6 +6275,7 @@ db.ExactInteractionObjectives={
  [96622]={{473759,265862,"Poultice Delivered to Enho",265899},{473760,265895,"Poultice Delivered to Maruke",265900}},
  [96674]={{473857,265962,"Escaped Sheep",265988,"capture"}},
  [96997]={{474689,267357,"Red Skeletal Horse"},{474690,267364,"Brown Skeletal Horse"},{474691,267358,"Blue Skeletal Horse"},{474740,267354,"Black Skeletal Horse"}},
+ [6402]={{476346,17804,"Speak with Squire Rowe",17804,"exact"}},
  [99435]={{480182,12580,"Reginald's March"}},
 }
 -- END NQTDB exact interaction objectives
