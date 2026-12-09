@@ -1,1 +1,1 @@
-- Journey now shows the three Zephras Isle Hunter taming exercises, names each exact beast, and directs players back to Quel'ana Quickgale in Valanaar.
+- Journey now distinguishes the three Warlock versions of The Binding. It shows the right summoning item and trainer for Undercity, Orgrimmar, and Stormwind.

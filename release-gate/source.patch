@@ -4,58 +4,53 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1267
-+## Version: 1.5.1268
+-## Version: 1.5.1268
++## Version: 1.5.1269
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1004,7 +1004,10 @@
- -- and remain assigned to their original reward/turn-in chart.
+@@ -1005,6 +1005,9 @@
  -- The client leaves these six class quest area fields unset. Restrict the
  -- walkthrough placement to a verified held quest and the right class/faction.
--local heldDruidPoisonZones={
-+local heldTrainingZones={
-+    -- Exact native instructions and Quel'ana's hand-in place these three
-+    -- separate Hunter taming exercises on Zephras Isle, not a kill route.
-+    [94013]={2521,0,3}, [94978]={2521,0,3}, [94979]={2521,0,3},
-     [6123]={1439,1}, [6124]={1439,1}, [6125]={1457,1},
-     [6128]={1413,2}, [6129]={1413,2}, [6130]={1456,2},
- }
-@@ -1722,9 +1725,10 @@
-         if not p and h and area==0 and class==11 and (q==94913 and side==2 or q==94914 and side==1) then
-             p,outdoors=zones[1450],true
-         end
--        local druidZone=heldDruidPoisonZones[q]
--        if not p and h and area==0 and class==11 and druidZone and side==druidZone[2] then
--            p,outdoors=zones[druidZone[1]],true
-+        local training=heldTrainingZones[q]
-+        if not p and h and area==0 and training and class==(training[3] or 11)
-+            and (training[2]~=0 and training[2]==side or training[2]==0 and (race==95 or race==96 or race==33 or race==34)) then
-+            p,outdoors=zones[training[1]],true
-         end
-         -- Native Triage records have area 0. The exact faction-specific
-         -- doctor endpoints identify the zone for held training quests only.
-@@ -3980,6 +3984,9 @@
+ local heldTrainingZones={
++    -- The Binding shares a title but the three cities, reagents and
++    -- Warlock trainers differ. Native descriptions place held work only.
++    [1471]={1458,2,9}, [1504]={1454,2,9}, [1689]={1453,1,9},
+     -- Exact native instructions and Quel'ana's hand-in place these three
+     -- separate Hunter taming exercises on Zephras Isle, not a kill route.
+     [94013]={2521,0,3}, [94978]={2521,0,3}, [94979]={2521,0,3},
+@@ -3984,6 +3987,9 @@
      [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
  }
  local exactColdGoals={
-+    [94013]="Use the Taming Rod on a Vuldren Alpha in the Gustberry Lowlands. Practice your skills, then return the rod to Quel'ana Quickgale in Valanaar.",
-+    [94978]="Use the Taming Rod on a Windsong Crawler near the water. Practice your skills, then return the rod to Quel'ana Quickgale in Valanaar.",
-+    [94979]="Use the Taming Rod on an Ornery Galestrider in the Gustberry Lowlands. Practice your skills, then return the rod to Quel'ana Quickgale in Valanaar.",
-     [92102]="Use the Embroidered Scabbard at the broken cannon in Mourning's Rest, Mount Hyjal, to meet the Veteran of the Third War.", -- Praise; distinct from the later Elderwild overlook
-     [93551]="Use the Embroidered Scabbard at the broken cannon in Mourning's Rest, Mount Hyjal, to meet the Veteran of the Third War.",
-     [91548]="Use the Sin'dorei Tome of Summoning at the Altar of Storms in the Blasted Lands. Defeat Vek'zol and loot his heart.", -- exact native summon; no new pin
-@@ -5639,6 +5646,11 @@
++    [1471]="Use the Runes of Summoning to summon and subdue a Voidwalker. Return the runes to Carendin Halgar in the Magic Quarter of the Undercity.",
++    [1504]="Use the Glyphs of Summoning to summon and subdue a Voidwalker. Return the glyphs to Gan'rul Bloodeye in Orgrimmar.",
++    [1689]="Use the Bloodstone Choker to summon and subdue a Voidwalker. Return the choker to Gakin the Darkbinder in Stormwind.",
+     [94013]="Use the Taming Rod on a Vuldren Alpha in the Gustberry Lowlands. Practice your skills, then return the rod to Quel'ana Quickgale in Valanaar.",
+     [94978]="Use the Taming Rod on a Windsong Crawler near the water. Practice your skills, then return the rod to Quel'ana Quickgale in Valanaar.",
+     [94979]="Use the Taming Rod on an Ornery Galestrider in the Gustberry Lowlands. Practice your skills, then return the rod to Quel'ana Quickgale in Valanaar.",
+@@ -4731,6 +4737,9 @@
+ 
+ -- Authored native recipient labels only; these cannot create Map or Track targets.
+ local exactColdHandoffs={
++    [1471]={1458,"Carendin Halgar in the Magic Quarter","Horde"}, -- native NPC #5675
++    [1504]={1454,"Gan'rul Bloodeye in Orgrimmar","Horde"}, -- native NPC #5875
++    [1689]={1453,"Gakin the Darkbinder in Stormwind","Alliance"}, -- native NPC #6122
+     [91548]={1454,"Zevrost in Orgrimmar","Horde"}, -- native turn-in NPC #3326
+     [79677]={1417,"Skonk in Arathi Highlands"}, -- neutral NPC #217300; text only
+     [79678]={1417,"Skonk in Arathi Highlands"}, -- neutral NPC #217300; text only
+@@ -5646,6 +5655,12 @@
              end
          end
          local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
-+        if q.id==94013 or q.id==94978 or q.id==94979 then
++        local training=heldTrainingZones[q.id]
++        if training and training[3]==9 then
 +            local _,_,class=safe(UnitClass,"player")
-+            local _,_,race=safe(UnitRace,"player")
-+            if class~=3 or (race~=95 and race~=96 and race~=33 and race~=34) then coldGoal=nil end
++            local faction=safe(UnitFactionGroup,"player")
++            if class~=9 or faction~=(training[2]==1 and "Alliance" or "Horde") then coldGoal=nil end
 +        end
-         if q.id==94913 or q.id==94914 then
-             local faction=safe(UnitFactionGroup,"player")
-             local _,class=safe(UnitClass,"player")
+         if q.id==94013 or q.id==94978 or q.id==94979 then
+             local _,_,class=safe(UnitClass,"player")
+             local _,_,race=safe(UnitRace,"player")
