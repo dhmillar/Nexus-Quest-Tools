@@ -4,43 +4,69 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1277
-+## Version: 1.5.1278
+-## Version: 1.5.1278
++## Version: 1.5.1279
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1005,6 +1005,10 @@
- -- The client leaves these six class quest area fields unset. Restrict the
- -- walkthrough placement to a verified held quest and the right class/faction.
- local heldTrainingZones={
-+    [4737]={1413,0,9},
-+    [4739]={1413,0,9},
-+    [4965]={1413,0,9},
-+    [4967]={1413,0,9},
-     -- Menara's chain has a distinct outdoor cleansing in Dustwallow;
-     -- the four class mount lessons share Ratchet but not eligibility.
-     [4961]={1445,0,9},
-@@ -4011,6 +4015,10 @@
-     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
- }
- local exactColdGoals={
-+    [4737]="Find Menara Voidrender in Strahad's tower above Ratchet.",
-+    [4739]="Find Menara Voidrender in Strahad's tower above Ratchet.",
-+    [4965]="Find Menara Voidrender in Strahad's tower above Ratchet.",
-+    [4967]="Find Menara Voidrender in Strahad's tower above Ratchet.",
-     [4961]="Defeat the Demon of the Orb, then speak with Tabetha in Dustwallow Marsh.",
-     [4487]="Speak with Strahad Farsan in Ratchet.",
-     [4488]="Speak with Strahad Farsan in Ratchet.",
-@@ -4785,6 +4793,10 @@
- 
- -- Authored native recipient labels only; these cannot create Map or Track targets.
- local exactColdHandoffs={
-+    [4737]={1413,"Menara Voidrender in Ratchet",nil,9},
-+    [4739]={1413,"Menara Voidrender in Ratchet",nil,9},
-+    [4965]={1413,"Menara Voidrender in Ratchet",nil,9},
-+    [4967]={1413,"Menara Voidrender in Ratchet",nil,9},
-     [4961]={1445,"Tabetha in Dustwallow Marsh",nil,9}, -- native #6546
-     [4487]={1413,"Strahad Farsan in Ratchet","Alliance",9}, -- native #6251
-     [4488]={1413,"Strahad Farsan in Ratchet","Alliance",9},
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -296,6 +296,18 @@
+             if own and finite(own.mapType) and own.mapType==picked.mapType then return picked end
+         end
+     end
++    local function preserveExactChild(branch)
++        if (source~="native" and source~="openmap") or not same or now-cached.at>1.25 then return end
++        local leaf=info(cached.child.map)
++        local under,ancestry=below(cached.child.map,point.map)
++        local cw,cx,cy=world(cached.child)
++        if under and ancestry==cached.ancestry and leaf and finite(leaf.mapType) and leaf.mapType==zone
++            and (not branch or below(cached.child.map,branch))
++            and cw==w and (cx-x)^2+(cy-y)^2<=.10^2 then
++            lastRoutingPin=cached -- no renewal when intermediate data are unavailable
++            return true
++        end
++    end
+     local inverseOK,id,projected=pcall(maps.GetMapPosFromWorldPos,w,pos)
+     if not inverseOK then id,projected=nil,nil end
+     -- The unscoped inverse can be empty while the explicit zone
+@@ -318,23 +330,26 @@
+         -- With two explicitly empty lookups, keep the already witnessed
+         -- destination briefly, only if its chart ancestry and exact
+         -- physical point still round-trip. Never extend the proof clock.
+-        if (source=="native" or source=="openmap") and same and inverseOK and missingDefault and blank and now-cached.at<=1.25 then
+-            local leaf=info(cached.child.map)
+-            local under,ancestry=below(cached.child.map,point.map)
+-            local cw,cx,cy=world(cached.child)
+-            if under and ancestry==cached.ancestry and leaf and finite(leaf.mapType) and leaf.mapType==zone
+-                and cw==w and (cx-x)^2+(cy-y)^2<=.10^2 then
+-                lastRoutingPin=cached
+-                if arrival then return end -- incomplete readings never authorize clearing
+-                return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
+-            end
++        if inverseOK and missingDefault and blank and preserveExactChild() then
++            if arrival then return end -- incomplete readings never authorize clearing
++            return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
+         end
+         if raw.mapType==worldOverview and picked and picked.mapType==continent then
+             branch=picked.mapID
+             if (continentOnly and id~=branch) or not below(branch,point.map) then return point end
+-            local map,v=safe(maps.GetMapPosFromWorldPos,w,pos,branch)
+-            local intermediate=finite(map) and map==branch and exactPoint(map,v)
+-            if not intermediate then return point end
++            local branchOK,map,v=pcall(maps.GetMapPosFromWorldPos,w,pos,branch)
++            local intermediate=branchOK and finite(map) and map==branch and exactPoint(map,v)
++            if not intermediate then
++                -- The default inverse and hit test agree on this continent.
++                -- Accept temporarily absent scoped coordinates, never a contradiction.
++                local unresolved=branchOK and clean(map) and clean(v) and v==nil
++                    and (map==nil or finite(map) and map==branch)
++                if continentOnly and unresolved and preserveExactChild(branch) then
++                    if arrival then return end
++                    return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
++                end
++                return point
++            end
+             picked=chartAt(intermediate)
+         elseif continentOnly then
+             branch=id -- direct zone answer must agree with the default branch

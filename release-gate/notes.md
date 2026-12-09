@@ -1,1 +1,1 @@
-- Journey now points held Warlock robe and Orb introduction quests to Menara in Strahad's tower above Ratchet, with live objective text taking priority.
+- Keep the existing verified world map pin route when a brief refresh confirms the same continent but delays its coordinates.
