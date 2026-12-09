@@ -1,1 +1,1 @@
-- Journey now distinguishes the dwarf and human Paladin resurrection and follow-up script quests, showing the right target and trainer.
+- Journey now covers the Alliance Warlock Heartswood pickup in Ashenvale and the subsequent succubus summoning and turn-in in Stormwind.
