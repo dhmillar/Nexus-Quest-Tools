@@ -1793,6 +1793,11 @@ function AT.BuildLevelGuide(playerLevel,size)
         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
         local courier=outdoorCourierHandIns[q]
+        -- The held SI:7 report belongs to the Stormwind recipient only once
+        -- ready. Its native catalog's Hyjal area is the previous briefing.
+        if h and q==96529 and side==1 and safe(Q and Q.IsFailed,q)~=true and guidePhaseReady(q) then
+            p,outdoors=zones[1453],true
+        end
         if h and courier and q==dialogQuest and side==2 and currentMap==courier[1]
             and dialogActor==courier[2] and safe(IsInInstance)==false then
             p,outdoors=zones[currentMap],true
@@ -4097,6 +4102,11 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [96494]="Find the Blackthorne reinforcement point at the entrance to Hyjal Summit. This is a scouting objective, not a boss encounter.",
+    [96529]="Deliver the Blackthorne Information to Master Mathias Shaw in Stormwind.",
+    [91688]="Travel to the Summit of Eternity in Mount Hyjal and tell the druids that the survivors are still alive.",
+    [95248]="Travel to the Summit of Eternity in Mount Hyjal and tell the druids that the survivors are still alive.",
+    [96025]="Follow the road east up to the summit of Mount Hyjal to meet Elaena's friend, Thisalee Crow.",
     [1679]="Speak to Muren Stormpike in the Hall of Arms in Ironforge's Military Ward.",
     [1680]="Speak to Tormus Deepforge at the Great Forge in Ironforge.",
     [1684]="Speak to Elanaria at the Warrior's Terrace in Darnassus.",
@@ -4975,6 +4985,9 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [96529]={1453,"Master Mathias Shaw in Stormwind","Alliance"},
+    [95248]={2482,"Thisalee Crow at the Summit of Eternity","Horde"},
+    [96025]={2482,"Thisalee Crow at the summit in Hyjal"},
     [1679]={1455,"Muren Stormpike in Ironforge","Alliance",1},
     [1680]={1455,"Tormus Deepforge in Ironforge","Alliance",1},
     [1684]={1457,"Elanaria in Darnassus","Alliance",1},
@@ -6120,8 +6133,9 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
-        if (q.id==87491 or q.id==93585 or q.id==94969) and safe(UnitFactionGroup,"player")~="Alliance"
-            or q.id==94556 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
+        if (q.id==87491 or q.id==93585 or q.id==94969 or q.id==96494 or q.id==96529 or q.id==91688)
+            and safe(UnitFactionGroup,"player")~="Alliance"
+            or (q.id==94556 or q.id==95248) and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==4121 or q.id==4122 or q.id==4770 or q.id==898 or q.id==6523 or q.id==6641 or q.id==6482 or q.id==6544) and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==155 or q.id==219 or q.id==938) and safe(UnitFactionGroup,"player")~="Alliance"
             or q.id==435 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
