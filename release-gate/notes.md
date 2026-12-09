@@ -1,1 +1,1 @@
-- When a quest objective completes during a brief player-position interruption, the minimap and world map stop showing the finished route. Ordinary position interruptions still preserve an unfinished route.
+- Both Druid Moonglade introductions now appear in Journey. The directions explain when to cast Teleport: Moonglade and switch to finding Dendrite Starblaze in Nighthaven once you arrive.

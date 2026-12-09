@@ -4,71 +4,43 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1264
-+## Version: 1.5.1265
+-## Version: 1.5.1265
++## Version: 1.5.1266
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -970,6 +970,12 @@
-     return true
- end
- 
-+local function heldObjectiveCompleted(quest,point)
-+    -- Invalidate only a positively credited, exact native objective.
-+    return ordinary(point) and type(point)=="table" and finite(point.map) and frac(point.x,point.y)
-+        and call(AT.IsCompletedNativeQuestObjectivePoint,quest,point.map,point.x,point.y)==true
-+end
-+
- local function holdPainted(quest,from)
-     if not painted or painted.snapshot.quest~=quest or painted.faction~=routeFaction()
-         or not routeFloorCurrent(painted.snapshot.path,from) then return false end
-@@ -990,13 +996,8 @@
-         local p=painted.snapshot.selected
-         if ordinary(p) and type(p)=="table" and finite(p.map) and frac(p.x,p.y)
-             and call(AT.HasReplacedNativeQuestTurnInPoint,quest,p.map,p.x,p.y)==true then return false end
--    elseif not scopeGuide and not scopeTurnIn then
--        local p=painted.snapshot.selected
--        -- A position gap can coincide with objective credit. Only the
--        -- same exact, positively completed target used by route selection
--        -- can invalidate this held plan; never infer a general phase change.
--        if ordinary(p) and type(p)=="table" and finite(p.map) and frac(p.x,p.y)
--            and call(AT.IsCompletedNativeQuestObjectivePoint,quest,p.map,p.x,p.y)==true then return false end
-+    elseif heldObjectiveCompleted(quest,painted.snapshot.selected) then
-+        return false
-     end
-     mapRoute,travelDetail,routeStatus=painted.snapshot,painted.detail,painted.status
-     -- The world route may outlive one position sample, but old minimap
-@@ -1252,6 +1253,19 @@
-     return statusQuest and refreshPeriod or .9
- end
- 
-+local function holdFastMinimapWithoutPosition(p,cached,nav,now)
-+    if not routeFloorCurrent(cached.path) or not heldMinimapProjectionMatches(p) then return false end
-+    -- The fast redraw can run before the full route refresh when credit
-+    -- arrives while map XY is unavailable. Keep ordinary gaps stable and
-+    -- sample only this held objective at most once per quarter second.
-+    if not scopeWaypoint and not scopeGuide and not scopeTurnIn
-+        and now-(p.fastCreditCheckAt or lastRefreshAt)>=.25 then
-+        p.fastCreditCheckAt=now
-+        if heldObjectiveCompleted(nav,p.snapshot.selected) then return false end
-+    end
-+    return true
-+end
-+
- local function fastMinimap()
-     local p,now=painted,call(GetTime)
-     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
-@@ -1279,9 +1293,9 @@
-     -- published pin's floor sampler, including when map XY is unreadable.
-     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
-     local pos=call(maps.GetPlayerMapPosition,map,"player")
--    if not ordinary(pos) or not pos then return routeFloorCurrent(cached.path) and heldMinimapProjectionMatches(p) end
-+    if not ordinary(pos) or not pos then return holdFastMinimapWithoutPosition(p,cached,nav,now) end
-     local x,y=call(pos.GetXY,pos)
--    if not frac(x,y) or (x==0 and y==0) then return routeFloorCurrent(cached.path) and heldMinimapProjectionMatches(p) end
-+    if not frac(x,y) or (x==0 and y==0) then return holdFastMinimapWithoutPosition(p,cached,nav,now) end
-     if (cached.path.signedAlternative or cached.path.measuredFloorOrigin)
-         and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
-     local rotating=rotateEnabled()
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1717,6 +1717,11 @@
+         -- handoff. The native record has no stable area; surface a walkthrough,
+         -- not a new pickup, mandatory instance claim, or guessed phase map.
+         if h and q==1442 and side==1 and class==2 then p=dungeons[dungeonKey("Blackfathom Deeps")] end
++        -- Both faction quests name Moonglade, despite a zero static area
++        -- and incomplete starter evidence. Never infer a new pickup here.
++        if not p and h and area==0 and class==11 and (q==94913 and side==2 or q==94914 and side==1) then
++            p,outdoors=zones[1450],true
++        end
+         local druidZone=heldDruidPoisonZones[q]
+         if not p and h and area==0 and class==11 and druidZone and side==druidZone[2] then
+             p,outdoors=zones[druidZone[1]],true
+@@ -5634,6 +5639,20 @@
+             end
+         end
+         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
++        if q.id==94913 or q.id==94914 then
++            local faction=safe(UnitFactionGroup,"player")
++            local _,class=safe(UnitClass,"player")
++            if class=="DRUID" and faction==(q.id==94913 and "Horde" or "Alliance") then
++                -- Both native objectives explicitly direct Druids to use
++                -- Teleport: Moonglade and then speak to Dendrite (#11802).
++                -- A known arrival changes the instruction, not the pin.
++                local chart=safe(C_Map and C_Map.GetBestMapForUnit,"player")
++                local meet="Speak with Dendrite Starblaze in Nighthaven."
++                if chart==1450 then coldGoal=meet
++                elseif positive(chart) then coldGoal="Cast Teleport: Moonglade, then speak with Dendrite Starblaze in Nighthaven."
++                else coldGoal="If you are outside Moonglade, cast Teleport: Moonglade. "..meet end
++            end
++        end
+         local owlPlacement=q.id==98067 and safe(UnitFactionGroup,"player")=="Alliance"
+         local scriptedAction=q.id==95316 and "workstation" or q.id==95925 and "landmark"
+         local phaseActions=scriptedJourneyActions[q.id]
