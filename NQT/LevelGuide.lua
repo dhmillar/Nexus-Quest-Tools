@@ -4054,6 +4054,10 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [87491]="Escort the captive fire elemental out of Dun Modr in the Wetlands. Stay with it until it is safely out.",
+    [91696]="Escort the Barkskin Matriarch and her pup out of Deadwood Den. Stay close and defend them until they return to Barkskin Burrow.",
+    [93585]="Protect Father Tuttle as you escort him to the Harborage in Swamp of Sorrows. After the escort, report to Magtoor.",
+    [94556]="Escort Jom-jom safely back to Clugfist at Bolder'ok in Riverglades.",
     [665]="Defend Professor Phizzlethorpe on the way to the cave while he charges the goggles, then escort him back to Faldir's Cove.",
     [667]="Stay with Shakes O'Breen at Faldir's Cove and protect him from the Daggerspine attack. Use the cannon to drive the naga back.",
     [1440]="Escort Dalinda Malem to safety out of Thunder Axe Fortress, then return to Vahlarriel Demonslayer in Desolace.",
@@ -4886,6 +4890,8 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [93585]={1435,"Magtoor at the Harborage","Alliance"},
+    [94556]={2548,"Clugfist at Bolder'ok","Horde"},
     [665]={1417,"Doctor Draxlegauge at Faldir's Cove"},
     [667]={1417,"Shakes O'Breen at Faldir's Cove"},
     [1440]={1443,"Vahlarriel Demonslayer in Desolace","Alliance"},
@@ -5942,6 +5948,8 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+        if (q.id==87491 or q.id==93585) and safe(UnitFactionGroup,"player")~="Alliance"
+            or q.id==94556 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==4770 or q.id==898 or q.id==6523 or q.id==6641 or q.id==6482 or q.id==6544) and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==155 or q.id==219 or q.id==938) and safe(UnitFactionGroup,"player")~="Alliance"
             or q.id==435 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
