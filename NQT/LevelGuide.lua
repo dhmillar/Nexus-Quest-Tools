@@ -3975,6 +3975,8 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [92102]="Use the Embroidered Scabbard at the broken cannon in Mourning's Rest, Mount Hyjal, to meet the Veteran of the Third War.", -- Praise; distinct from the later Elderwild overlook
+    [93551]="Use the Embroidered Scabbard at the broken cannon in Mourning's Rest, Mount Hyjal, to meet the Veteran of the Third War.",
     [91548]="Use the Sin'dorei Tome of Summoning at the Altar of Storms in the Blasted Lands. Defeat Vek'zol and loot his heart.", -- exact native summon; no new pin
     [95805]="Carry the Smoldering Incense to the shrine of An'she and Mu'sha in the southeastern hills within 10 minutes.", -- native quest limit, not a live countdown
     [97169]="Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits, then Death Knight Darkreaver. Take his head to Eldrun Stormbreaker in Ironforge.",
