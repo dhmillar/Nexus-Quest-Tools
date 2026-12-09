@@ -1,1 +1,1 @@
-- Exact opposite-continent dock pins now suggest the Stormwind Harbor–Auberdine ferry or the Orgrimmar–Undercity zeppelin, in either direction for the appropriate faction. These are transport options, not verified walking approaches or travel-time estimates.
+- Once WoW confirms you collected the Orders from the Grand Crusader, Journey now directs you to Katherine the Pure in Stormwind. The item and conversation keep separate progress.
