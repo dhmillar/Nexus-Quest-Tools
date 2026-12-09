@@ -1961,6 +1961,12 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
             p=p or choose(liveStart) or unlistedBag and currentArea or area and categories[area] or choose(known[q]) or h and zones[h.destination]
                 or recordedStartZone(q,h~=nil)
+            -- The held orders have no static area; localize the handoff
+            -- only once the precise item, conversation and map agree.
+            if not p and h and q==79945 and area==0
+                and AT.GetHeldKatherineOrdersAction(safe(Q and Q.GetQuestObjectives,q)) then
+                p,outdoors=zones[1453],true
+            end
             -- Held Cuergo treasure can be localized by its exact native objective.
             -- With no confirmed waypoint, this is a zone label only, never a route or offer.
             if not p and h and q==2882 and area==0 then p,outdoors=zones[1446],true end
@@ -3815,6 +3821,9 @@ function AT.GetHeldLevelGuideInteractionProgressText(qid,o)
         -- These exact talks/escort are stored as generic events in the
         -- condensed catalog. The native table above binds each actor and row.
         local discovery=kind=="talkTo" and AT.GetNativeDiscoveryStep(qid)
+        local katherine=kind=="talkTo" and qid==79945 and oid==446867 and credit==5492
+            and safe(UnitFactionGroup,"player")=="Alliance"
+            and safe(Q and Q.GetQuestUiMapID,qid,false)==1453 and outdoor(1453)==1453
         local group=kind=="talkTo" and AT.GetNativeDiscoveryGroup(qid)
         local exactGroup
         if group then
@@ -3825,7 +3834,7 @@ function AT.GetHeldLevelGuideInteractionProgressText(qid,o)
         local namedEvent=row[1]==3 and row[2]==0 and (
             qid==99435 and oid==480182 and credit==12580
             or discovery and oid==discovery[1] and credit==discovery[2]
-            or exactGroup)
+            or exactGroup or katherine)
         if (row[1]==1 and row[2]==credit or namedEvent) and row[3]==need and exactVisibleProgressHold(qid) then
             return ("%s: %d/%d"):format(hint[3],have,need)
         end
@@ -3860,6 +3869,28 @@ function AT.GetHeldDiscoveryGroupAction(qid,list)
     if #pending>0 then
         return ("Speak with %s in %s (%d/%d)."):format(table.concat(pending," and "),group[3],#group[4]-#pending,#group[4])
     end
+end
+
+function AT.GetHeldKatherineOrdersAction(list)
+    local qid=79945
+    if not plain(list) or type(list)~="table" or #list~=2 or not exactVisibleProgressHold(qid)
+        or safe(Q and Q.IsFailed,qid)==true then return end
+    local item,talk
+    for _,o in ipairs(list) do
+        local kind=field(o,"type")
+        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
+        if a~=nil and b~=nil and a~=b then return end
+        local id=a or b
+        if kind=="item" and id==446927 and not item then item=o
+        elseif kind=="talkTo" and id==446867 and not talk then talk=o
+        else return end
+    end
+    if verifiedMixedItem({item},216610,1,"Orders from the Grand Crusader")~="done"
+        or AT.GetHeldLevelGuideInteractionProgressText(qid,talk)~="Report back to Katherine the Pure: 0/1" then return end
+    local native=field(talk,"text")
+    if validName(native) and native~="Report back to Katherine the Pure"
+        and native~="Report back to Katherine the Pure: 0/1" then return end
+    return "Bring the Orders from the Grand Crusader to Katherine the Pure in Stormwind."
 end
 
 function AT.GetHeldDiscoveryGuideMap(qid)
@@ -6748,6 +6779,10 @@ function AT.GetLevelGuideActionText(q)
         local list=safe(Q and Q.GetQuestObjectives,q.id)
         if q.id==94829 then
             local action=AT.GetLevelGuideMementosAction(list)
+            if action then return action end
+        end
+        if q.id==79945 then
+            local action=AT.GetHeldKatherineOrdersAction(list)
             if action then return action end
         end
         local groupAction=AT.GetHeldDiscoveryGroupAction(q.id,list)
