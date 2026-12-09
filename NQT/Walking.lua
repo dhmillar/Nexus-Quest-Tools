@@ -296,6 +296,18 @@ local function routingPin(point,source,arrival)
             if own and finite(own.mapType) and own.mapType==picked.mapType then return picked end
         end
     end
+    local function preserveExactChild(branch)
+        if (source~="native" and source~="openmap") or not same or now-cached.at>1.25 then return end
+        local leaf=info(cached.child.map)
+        local under,ancestry=below(cached.child.map,point.map)
+        local cw,cx,cy=world(cached.child)
+        if under and ancestry==cached.ancestry and leaf and finite(leaf.mapType) and leaf.mapType==zone
+            and (not branch or below(cached.child.map,branch))
+            and cw==w and (cx-x)^2+(cy-y)^2<=.10^2 then
+            lastRoutingPin=cached -- no renewal when intermediate data are unavailable
+            return true
+        end
+    end
     local inverseOK,id,projected=pcall(maps.GetMapPosFromWorldPos,w,pos)
     if not inverseOK then id,projected=nil,nil end
     -- The unscoped inverse can be empty while the explicit zone
@@ -318,23 +330,26 @@ local function routingPin(point,source,arrival)
         -- With two explicitly empty lookups, keep the already witnessed
         -- destination briefly, only if its chart ancestry and exact
         -- physical point still round-trip. Never extend the proof clock.
-        if (source=="native" or source=="openmap") and same and inverseOK and missingDefault and blank and now-cached.at<=1.25 then
-            local leaf=info(cached.child.map)
-            local under,ancestry=below(cached.child.map,point.map)
-            local cw,cx,cy=world(cached.child)
-            if under and ancestry==cached.ancestry and leaf and finite(leaf.mapType) and leaf.mapType==zone
-                and cw==w and (cx-x)^2+(cy-y)^2<=.10^2 then
-                lastRoutingPin=cached
-                if arrival then return end -- incomplete readings never authorize clearing
-                return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
-            end
+        if inverseOK and missingDefault and blank and preserveExactChild() then
+            if arrival then return end -- incomplete readings never authorize clearing
+            return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
         end
         if raw.mapType==worldOverview and picked and picked.mapType==continent then
             branch=picked.mapID
             if (continentOnly and id~=branch) or not below(branch,point.map) then return point end
-            local map,v=safe(maps.GetMapPosFromWorldPos,w,pos,branch)
-            local intermediate=finite(map) and map==branch and exactPoint(map,v)
-            if not intermediate then return point end
+            local branchOK,map,v=pcall(maps.GetMapPosFromWorldPos,w,pos,branch)
+            local intermediate=branchOK and finite(map) and map==branch and exactPoint(map,v)
+            if not intermediate then
+                -- The default inverse and hit test agree on this continent.
+                -- Accept temporarily absent scoped coordinates, never a contradiction.
+                local unresolved=branchOK and clean(map) and clean(v) and v==nil
+                    and (map==nil or finite(map) and map==branch)
+                if continentOnly and unresolved and preserveExactChild(branch) then
+                    if arrival then return end
+                    return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
+                end
+                return point
+            end
             picked=chartAt(intermediate)
         elseif continentOnly then
             branch=id -- direct zone answer must agree with the default branch
