@@ -1,1 +1,1 @@
-- Journey separates Volcor's force and stealth escapes and guides Sentinel Aynasha's defense and hand-in.
+- Journey now gives exact escort and turn-in steps for the Defias Traitor, Corporal Keeshan, Erland, and the timed Mist escort.
