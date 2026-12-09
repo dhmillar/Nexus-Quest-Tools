@@ -1005,6 +1005,10 @@ local heldCrossChart={
 -- The client leaves these six class quest area fields unset. Restrict the
 -- walkthrough placement to a verified held quest and the right class/faction.
 local heldTrainingZones={
+    -- Native Tome of Divinity tells each Paladin race where to resurrect
+    -- the target and where to gather the follow-up script. Held quests only.
+    [1783]={1426,1,2,3}, [1784]={1426,1,2,3},
+    [1786]={1429,1,2,1}, [1787]={1429,1,2,1},
     -- The shared Felhunter lesson and the two faction tome quests are
     -- held Warlock work; Ratchet is the confirmed hand-in, not a generated pin.
     [1795]={1413,0,9}, [1804]={1413,1,9}, [1805]={1413,2,9},
@@ -1736,6 +1740,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         local training=heldTrainingZones[q]
         if not p and h and area==0 and training and class==(training[3] or 11)
+            and (not training[4] or training[4]==race)
             and (training[2]~=0 and training[2]==side or training[2]==0
                 and (training[3]==9 and (side==1 or side==2)
                     or training[3]==3 and (race==95 or race==96 or race==33 or race==34))) then
@@ -3995,6 +4000,10 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [1783]="Use the Symbol of Life to resurrect Narm Faulk in Dun Morogh.",
+    [1784]="Retrieve a Dark Iron Script from the Dark Iron dwarves near Helm's Bed. Return it to Muiredon Battleforge in Ironforge.",
+    [1786]="Use the Symbol of Life to resurrect Henze Faulk in Elwynn Forest.",
+    [1787]="Retrieve a Defias Script from a Defias Rogue Wizard in Elwynn Forest. Return it to Gazin Tenorm in Stormwind.",
     [1795]="Use the Tome of the Cabal to summon and subdue a Felhunter. Return the tome to Strahad Farsan in Ratchet.",
     [1804]="Bring the Reconstructed Tome and 3 Rods of Channeling to Strahad Farsan in Ratchet.",
     [1805]="Bring the Reconstructed Tome and 3 Rods of Channeling to Strahad Farsan in Ratchet.",
@@ -4752,6 +4761,8 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [1784]={1455,"Muiredon Battleforge in Ironforge","Alliance",2,3}, -- native #6178
+    [1787]={1453,"Gazin Tenorm in Stormwind","Alliance",2,1}, -- native #6173
     [1795]={1413,"Strahad Farsan in Ratchet",nil,9}, -- native NPC #6251
     [1804]={1413,"Strahad Farsan in Ratchet","Alliance",9},
     [1805]={1413,"Strahad Farsan in Ratchet","Horde",9},
@@ -5538,6 +5549,7 @@ function AT.GetLevelGuideActionText(q)
         local handoff=exactColdHandoffs[q.id]
         if handoff and (not handoff[4] or handoff[4]==class and (faction=="Alliance" or faction=="Horde"))
             and (not handoff[3] or faction==handoff[3])
+            and (not handoff[5] or handoff[5]==select(3,safe(UnitRace,"player")))
             and (not positive(destination) or destination==handoff[1])
             and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==handoff[1]) then
             local locale=safe(GetLocale)
@@ -5679,10 +5691,11 @@ function AT.GetLevelGuideActionText(q)
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
         local training=heldTrainingZones[q.id]
-        if training and (training[3]==9 or training[3]==11) then
+        if training and (training[3]==9 or training[3]==11 or training[4]) then
             local _,_,class=safe(UnitClass,"player")
             local faction=safe(UnitFactionGroup,"player")
             if class~=training[3]
+                or training[4] and training[4]~=select(3,safe(UnitRace,"player"))
                 or training[2]==0 and faction~="Alliance" and faction~="Horde"
                 or training[2]~=0 and faction~=(training[2]==1 and "Alliance" or "Horde") then coldGoal=nil end
         end
