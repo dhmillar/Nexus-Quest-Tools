@@ -1,1 +1,1 @@
-- Restore Alliance Onyxia attunement’s held Stormwind steps in Journey. At the gate, it distinguishes speaking with Squire Rowe from following and protecting Reginald Windsor and keeps the current native objective and turn-in stages separate. No new quest pickups or map-pin changes.
+- Journey shows which Summit Sentries stone still needs reactivating and restores the Bloodsail Trunk action for Get the Goods when exact native object captions are missing. Keeps existing client text, completed-objective handling, and map pins intact. No new walking paths.
