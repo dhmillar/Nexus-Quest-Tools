@@ -1,1 +1,1 @@
-- Journey distinguishes warning Kanati Greycloud from defending him at Whitereach Post, and adds the verified Alliance Marcus Tilwell escort without borrowing text from the Horde quest.
+- Journey now guides The Sleeper Has Awakened: get the Horn of Awakening, wake Kerlonian if he falls asleep, and meet Liladris Moonriver at Maestra's Post when the escort is complete.

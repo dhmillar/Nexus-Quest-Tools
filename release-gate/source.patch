@@ -4,40 +4,67 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1309
-+## Version: 1.5.1310
+-## Version: 1.5.1310
++## Version: 1.5.1311
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4054,6 +4054,9 @@
-     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
- }
- local exactColdGoals={
-+    [4881]="Warn Kanati Greycloud at Whitereach Post in Thousand Needles about the Centaur Assassins.",
-+    [4966]="Defend Kanati Greycloud at Whitereach Post in Thousand Needles from the Centaur Assassins.",
-+    [94969]="Escort Marcus Tilwell to safety. Stay with him until the escort completes.",
-     [87491]="Escort the captive fire elemental out of Dun Modr in the Wetlands. Stay with it until it is safely out.",
-     [91696]="Escort the Barkskin Matriarch and her pup out of Deadwood Den. Stay close and defend them until they return to Barkskin Burrow.",
-     [93585]="Protect Father Tuttle as you escort him to the Harborage in Swamp of Sorrows. After the escort, report to Magtoor.",
-@@ -5948,7 +5951,7 @@
-             end
+@@ -4893,6 +4893,7 @@
+ 
+ -- Authored native recipient labels only; these cannot create Map or Track targets.
+ local exactColdHandoffs={
++    [5321]={1440,"Liladris Moonriver at Maestra's Post","Alliance"},
+     [93585]={1435,"Magtoor at the Harborage","Alliance"},
+     [94556]={2548,"Clugfist at Bolder'ok","Horde"},
+     [665]={1417,"Doctor Draxlegauge at Faldir's Cove"},
+@@ -5714,6 +5715,37 @@
+     return "Help Yashiro defeat Doomguard Xarkul in Dae'gun: 0/1. Healers who assist Yashiro during the fight can earn kill credit."
+ end
+ 
++-- The Sleeper Has Awakened: Horn #13536 and the scripted escort
++-- are separate native credits. The monster-shaped row is not a kill.
++function AT.GetKerlonianJourneyAction(list)
++    local locale=safe(GetLocale)
++    if (locale~="enUS" and locale~="enGB") or safe(UnitFactionGroup,"player")~="Alliance"
++        or safe(Q and Q.IsOnQuest,5321)~=true or type(list)~="table" or #list~=2 then return end
++    local horn,escort
++    for _,o in ipairs(list) do
++        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
++        local id=a or b
++        local kind=field(o,"type")
++        if a~=nil and b~=nil and a~=b then return end
++        local caption=field(o,"text")
++        local named=validName(caption) and caption:find("Kerlonian",1,true)
++        if (id==383260 or id==nil) and kind=="item" and not horn then
++            horn=o
++        elseif (id==476783 or id==nil and named) and (kind=="monster" or kind=="event" or kind=="kill") and not escort then
++            for _,key in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
++                local actor=field(o,key)
++                if actor~=nil and actor~=11218 then return end
++            end
++            escort=o
++        else return end
++    end
++    if not escort or not horn or field(escort,"finished")~=false or field(escort,"numFulfilled")~=0
++        or field(escort,"numRequired")~=1 then return end
++    local state=verifiedMixedItem({horn},13536,1,"Horn of Awakening")
++    if state=="pending" then return "Get the Horn of Awakening from the chest by Kerlonian. You'll need it if he falls asleep." end
++    if state=="done" then return "Stay with Kerlonian on the road south and use the Horn of Awakening if he falls asleep." end
++end
++
+ function AT.GetLevelGuideActionText(q)
+     if type(q)~="table" or not positive(q.id) then return end
+     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
+@@ -5880,6 +5912,10 @@
+             local step=exactDialogueAction(q.id,list)
+             if step then return step end
          end
-         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
--        if (q.id==87491 or q.id==93585) and safe(UnitFactionGroup,"player")~="Alliance"
-+        if (q.id==87491 or q.id==93585 or q.id==94969) and safe(UnitFactionGroup,"player")~="Alliance"
-             or q.id==94556 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
-         if (q.id==4770 or q.id==898 or q.id==6523 or q.id==6641 or q.id==6482 or q.id==6544) and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
-         if (q.id==155 or q.id==219 or q.id==938) and safe(UnitFactionGroup,"player")~="Alliance"
---- a/NQT/DungeonCatalog.lua
-+++ b/NQT/DungeonCatalog.lua
-@@ -30,7 +30,7 @@
-     [2998]={"Excavation Site: Wetlands",{95646,95647,95664,95682,95697,95772,95795,95809,98815,98823,98824}},
-     [2959]={"City of Dalaran",{92456,92457,92458,92489,96984,96986,96987,96988}},
-     [2970]={"The Drowned City",{95775,95776,95787,95788,95789,95791,95798,95799,96078,96774,97130}},
--    [3039]={"Krol'dok Stronghold",{94968,94972,94973,94974,94975,94980,94981,94982,94983,94984,94998,96771}},
-+    [3039]={"Krol'dok Stronghold",{94968,94969,94972,94973,94974,94975,94980,94981,94982,94983,94984,94998,96771}},
-     [2994]={"Alcaz Prison",{95262,95263,95309,95454,95483,96332,96334,96335,96337,96376,96377,96381,96772}},
-     [2974]={"Blackmaw Hold",{92065,92066,92067,92069,92070,92343,92344,96088,96246,97173,97198,97327,99187}},
-     [3001]={"Shaper's Terrace",{95790,95924,95925,95926,95928,96088,97049}},
++        if q.id==5321 then
++            local step=AT.GetKerlonianJourneyAction(list)
++            if step then return step end
++        end
+         if q.id==4282 then
+             local step=windsorInformationStep(list)
+             if step then return step end
