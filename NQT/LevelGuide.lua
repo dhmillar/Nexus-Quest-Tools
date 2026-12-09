@@ -5038,6 +5038,9 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [92457]={1421,"the Image of Archmage Modera outside Dalaran","Alliance"},
+    [92489]={1453,"High Sorcerer Andromath in Stormwind City","Alliance"},
+    [96986]={1424,"Melisara in Tarren Mill","Horde"},
     [92456]={1453,"Shylamiir in Stormwind City","Alliance"},
     [92458]={1421,"the Image of Archmage Modera outside Dalaran","Alliance"},
     [96984]={1424,"Magus Wordeen Voidglare in Tarren Mill","Horde"},
@@ -6132,6 +6135,65 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        -- Three exact Dalaran combat quests. Power Overwhelming's
+        -- generic “Mana Elemental” description means Arcanic Enigma,
+        -- not Mana Echoes or any other mana enemy.
+        do
+            local id=q.id
+            local alliance=id==92457 or id==92489
+            if (alliance or id==96986) and safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde") then
+                local locale=safe(GetLocale)
+                if locale=="enUS" or locale=="enGB" then
+                    local targets,action,recipient
+                    if id==92457 then
+                        targets={{247003,"Seeking Remnant",8},{247001,"Saturated Remnant",8},{246600,"Mana Echo",8}}
+                        action="Defeat 8 Seeking Remnants, 8 Saturated Remnants and 8 Mana Echoes"
+                        recipient="the Image of Archmage Modera outside Dalaran"
+                    elseif id==92489 then
+                        targets={{246016,"Arcanic Enigma",1}};action="Defeat Arcanic Enigma"
+                        recipient="High Sorcerer Andromath in Stormwind City"
+                    else
+                        targets={{247126,"Atrexis the Grave Knight",1}};action="Defeat Atrexis the Grave Knight"
+                        recipient="Melisara in Tarren Mill"
+                    end
+                    if list==nil or type(list)=="table" and next(list)==nil then
+                        return action.." in the City of Dalaran. Return to "..recipient.."."
+                    end
+                    if type(list)=="table" and #list==#targets then
+                        local seen,ok={},true
+                        for _,o in ipairs(list) do
+                            if not plain(o) or type(o)~="table" then ok=false;break end
+                            local kind,label=field(o,"type"),field(o,"text")
+                            local n,need,done=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
+                            if (kind~="monster" and kind~="kill") or not number(n) or n<0 or n~=floor(n)
+                                or not positive(need) or n>need or type(done)~="boolean" or done~=(n==need) then ok=false;break end
+                            local idx
+                            for j,s in ipairs(targets) do
+                                local name=s[2].." slain"
+                                if s[3]==need and (label==name or label==name..": "..n.."/"..need) then idx=j;break end
+                            end
+                            if not idx or seen[idx]~=nil then ok=false;break end
+                            for _,k in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
+                                local v=o[k]
+                                if not plain(v) or v~=nil and v~=targets[idx][1] then ok=false;break end
+                            end
+                            local a,b=o.objectiveID,o.objectiveId
+                            if not plain(a) or not plain(b) or a~=nil and b~=nil and a~=b then ok=false end
+                            if not ok then break end
+                            seen[idx]=n
+                        end
+                        if ok then
+                            local remaining={}
+                            for i,t in ipairs(targets) do
+                                if seen[i]<t[3] then remaining[#remaining+1]=("%s %d/%d"):format(t[2],seen[i],t[3]) end
+                            end
+                            if #remaining==0 then return "All objectives are credited. Return to "..recipient.." when the quest is ready." end
+                            return "Remaining: "..table.concat(remaining,"; ").." in the City of Dalaran."
+                        end
+                    end
+                end
+            end
+        end
         -- The same Arcane Mote is exchanged with different recipients.
         -- Quest ID owns the handoff. These verified item hints do not
         -- locate a Dalaran floor or establish a waypoint.
