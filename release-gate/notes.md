@@ -1,1 +1,1 @@
-- Native map pins with a known chart can recover their exact position through the chart-specific API without a redundant retry. Actual clears and replacement pins still win.
+- Journey distinguishes four Alliance quest stages at Nethergarde Keep and Serpent's Coil, including finding and escorting Danneth and reporting back to the right NPC.
