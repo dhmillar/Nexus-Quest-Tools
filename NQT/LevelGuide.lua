@@ -6120,6 +6120,31 @@ function AT.GetLevelGuideStateSecretsContact(id)
     end
 end
 
+-- Native Forever quest 96335 names the item/source and the player-facing
+-- handoff, but not a fixed indoor location for the moving prisoner.
+function AT.GetAlcazChainsGuideText(q)
+    if q.id~=96335 or not q.held or safe(Q and Q.IsOnQuest,q.id)~=true then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local chart=safe(Q and Q.GetQuestUiMapID,q.id,false)
+    local info=positive(chart) and mapInfo(chart)
+    if field(info,"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
+        or field(info,"name")~="Alcaz Prison" then return end
+    if q.status=="Turn in" then
+        if positive(q.journeyTurnInMap) and q.journeyTurnInMap~=chart
+            or validName(q.journeyDialogActor) and q.journeyDialogActor~="Mason Connery" then return end
+        return "Return the Ornate Shackle Key to Mason Connery in Alcaz Prison."
+    end
+    if q.status~="In log" then return end
+    local rows=safe(Q and Q.GetQuestObjectives,q.id)
+    local progress=verifiedMixedItem(rows,274029,1,"Ornate Shackle Key")
+    if progress=="pending" then
+        return "Loot the Ornate Shackle Key from The Questioner in Alcaz Prison, then return to Mason Connery."
+    elseif progress=="done" then
+        return "Ornate Shackle Key: 1/1. Return to Mason Connery in Alcaz Prison when the quest is ready."
+    end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -6129,6 +6154,10 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
+    do
+        local alcaz=AT.GetAlcazChainsGuideText(q)
+        if alcaz then return alcaz end
+    end
     if q.status=="Turn in" and q.held then
         local function withTurnInTips(instruction)
             -- Blizzard's Dec 8 Forever fix is conditional, not a diagnosis.
