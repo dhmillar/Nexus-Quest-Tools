@@ -1,1 +1,1 @@
-- The Dungeon guide now shows exact item progress and different hand-ins for five City of Dalaran quests, including both Arcane Mote versions and the six Sentry Cores.
+- The Dungeon guide names Arcanic Enigma for Power Overwhelming and now shows the remaining enemies and exact turn-ins for three City of Dalaran combat quests.
