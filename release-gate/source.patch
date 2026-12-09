@@ -4,101 +4,82 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1361
-+## Version: 1.5.1362
+-## Version: 1.5.1362
++## Version: 1.5.1363
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -440,34 +440,56 @@
- local function knownInterior()
-     return safe(IsIndoors)==true or safe(IsInInstance)==true
- end
---- Exact neutral arrival-dock pins may get a transport option even when
---- the player is outside the departure zone. This is not a verified foot
---- approach or a ranking claim; both ship stops must still round-trip.
--local function remoteNeutralFerry(origin,goal)
-+-- Exact arrival-stop pins may get an option from another outdoor zone on
-+-- the departure continent. This is not a dry approach or a ranking claim.
-+local remoteStopArea={[1413]="The Barrens",[1434]="Stranglethorn Vale",
-+    [1437]="Wetlands",[1445]="Dustwallow Marsh",[1411]="Durotar"}
-+local function remoteTransport(origin,goal,side)
-     if not verifiedTransportBuild() or safe(IsIndoors)~=false or safe(IsInInstance)~=false
-         or safe(IsSwimming)==true or safe(IsFlying)==true then return end
--    local from,to
--    if goal.map==bootyDock.map then from,to=ratchetDock,bootyDock
--    elseif goal.map==ratchetDock.map then from,to=bootyDock,ratchetDock end
--    if not from or origin.map==from.map or not C_Map
--        or math.abs(goal.x-to.x)>.017 or math.abs(goal.y-to.y)>.017 then return end
-+    if not C_Map or not remoteStopArea[goal.map] then return end
-+    local candidates={}
-+    for _,pair in ipairs(knownShipPairs) do
-+        local from,to,faction,mode=pair[1],pair[2],pair[3],pair[4]
-+        -- Audited, bidirectional trips only. The race-limited skycutters
-+        -- and directed circuit still need their own departure evidence.
-+        local audited=(from==ratchetDock and to==bootyDock)
-+            or (from.map==1437 and to.map==1445 and faction=="Alliance")
-+            or (from.map==1411 and to.map==1434 and faction=="Horde" and mode=="zeppelin")
-+        if audited and (not faction or faction==side) then
-+            if goal.map==from.map then from,to=to,from end
-+            if goal.map==to.map and origin.map~=from.map
-+                and math.abs(goal.x-to.x)<=.017 and math.abs(goal.y-to.y)<=.017 then
-+                candidates[#candidates+1]={from,to,mode}
-+            end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1908,7 +1908,20 @@
+         raidOrPvP=raidOrPvP or excludedTag(liveTag)
+         -- This tagged quest has four native NPC-kill objectives in the Hinterlands.
+         -- A readable held Horde entry may receive help; do not propose it as a pickup.
+-        if not raidOrPvP or q==7841 and h and side==2 and area==47 then
++        -- These exact raid-tagged Onyxia prerequisites happen in the city,
++        -- not in a raid instance. Show only already held, visible work.
++        local stormwindAttunement=(q==6402 or q==6403 or q==99435) and h and side==1
++            and area==1519 and tag==62 and currentMap==1453
++            and safe(IsInInstance)==false and safe(Q and Q.IsOnQuest,q)==true
++        if stormwindAttunement then
++            -- The general path skips live tags when the database already
++            -- says Raid. For this exact exception, check for contradiction.
++            local witness=safe(Q and Q.GetQuestTagInfo,q)
++            local witnessTag=field(witness,"tagID")
++            stormwindAttunement=not positive(witnessTag) or witnessTag==62
++            if stormwindAttunement then p,outdoors=zones[1453],true end
 +        end
-+    end
-+    if #candidates==0 then return end
-     local current=safe(C_Map.GetBestMapForUnit,"player")
-     local chart=safe(C_Map.GetMapInfo,origin.map)
-     if not positiveID(current) or current~=origin.map
-         or field(chart,"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then return end
-     local world,x,y=fromMap(origin.map,origin)
--    if world~=from.world then return end
-+    if not world then return end
-     local id,position=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),origin.map)
-     local u,v=coordinates(position)
-     if not positiveID(id) or id~=origin.map or not u then return end
-     local w,X,Y=fromMap(id,{x=u,y=v})
-     if w~=world or (X-x)^2+(Y-y)^2>2^2 then return end
--    local board,land=projectShipStop(from),projectShipStop(to)
--    if not board or not land or not dockMatch(goal,land) then return end
--    local area=from==ratchetDock and "The Barrens" or "Stranglethorn Vale"
--    return {mode="ferry_option",
--        instruction=("%s (%s %.1f, %.1f) to %s. Walking approach not verified."):format(
--            board.name,area,board.x*100,board.y*100,land.name)}
-+    local option
-+    for _,pair in ipairs(candidates) do
-+        local from,to,mode=pair[1],pair[2],pair[3]
-+        if world==from.world and world~=to.world then
-+            local board,land=projectShipStop(from),projectShipStop(to)
-+            if board and land and dockMatch(goal,land) then
-+                if option then return end -- overlapping stops do not pick a trip for the player
-+                option={mode=mode=="zeppelin" and "zeppelin_option" or "ferry_option",
-+                    instruction=("%s (%s %.1f, %.1f) to %s. Walking approach not verified."):format(
-+                        board.name,remoteStopArea[from.map],board.x*100,board.y*100,land.name)}
-+            end
-+        end
-+    end
-+    return option
- end
- function AT.GetPinnedFerryRouteAdvice(origin,goal)
-     if not transitEnabled() or knownInterior()
-@@ -491,7 +513,7 @@
-             end
++        if not raidOrPvP or stormwindAttunement or q==7841 and h and side==2 and area==47 then
+             if not p and not outdoors and h then
+                 local map=field(h,"targetMap") or safe(Q and Q.GetQuestUiMapID,q,false)
+                 p=positive(map) and dungeonMaps[map] or nil
+@@ -3727,7 +3740,10 @@
+         or have~=floor(have) or type(done)~="boolean" or done~=(have==need) then return end
+     local quest=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+     for _,row in ipairs(quest and quest[10] or {}) do
+-        if row[1]==1 and row[2]==credit and row[3]==need and exactVisibleProgressHold(qid) then
++        -- The alternate Stormwind escort is an event in the condensed
++        -- catalogue. Its exact actor and row come from the native record.
++        local escort=qid==99435 and oid==480182 and credit==12580 and row[1]==3 and row[2]==0
++        if (row[1]==1 and row[2]==credit or escort) and row[3]==need and exactVisibleProgressHold(qid) then
+             return ("%s: %d/%d"):format(hint[3],have,need)
          end
      end
--    local remote=remoteNeutralFerry(origin,goal)
-+    local remote=remoteTransport(origin,goal,side)
-     if remote then return remote end
-     local board,land,mode
-     if origin.map==steam.map and goal.map==powder.map then board,land=steam,powder
-@@ -614,7 +636,7 @@
-         if not (CreateFrame and UIParent) then return end
-         createPinCard()
+@@ -5999,6 +6015,18 @@
+     local locale=safe(GetLocale)
+     if (locale~="enUS" and locale~="enGB") or type(list)~="table" or safe(IsInInstance)~=false then return end
+     local faction=safe(UnitFactionGroup,"player")
++    if (id==6402 or id==99435) and #list==1 and faction=="Alliance" then
++        local row=list[1]
++        if field(row,"finished")~=false then return end
++        local label=id==6402 and "Speak with Squire Rowe" or "Reginald's March"
++        local text=field(row,"text")
++        -- Don't replace new instructions from the client. These are
++        -- passive notes, not evidence that the scene or hand-in has started.
++        if validName(text) and text~=label and text~=label..": 0/1" then return end
++        if AT.GetHeldLevelGuideInteractionProgressText(id,row)~=label..": 0/1" then return end
++        if id==6402 then return "Speak with Squire Rowe at the gates of Stormwind so he can tell Reginald Windsor you've arrived." end
++        return "Follow and protect Reginald Windsor through Stormwind. If you lose him, speak to Squire Rowe."
++    end
+     if id==96392 and #list==1 and faction=="Alliance" and exactDialogueCredit(list[1],473136,farsenStep)==false then
+         return "Speak with Earthseer Farsen and ask to use his far sight to observe the Dark Iron threat."
      end
--    local heading=mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
-+    local heading=mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="zeppelin_option" and "Zeppelin option" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
-     if pinCardTitleText~=heading then
-         pinCardTitleText=heading;pinCardTitle:SetText(heading)
-     end
+@@ -7069,7 +7097,7 @@
+             local step=incenseJourneyAction(list)
+             if step then return step end
+         end
+-        if q.id==96622 or q.id==96392 then
++        if q.id==96622 or q.id==96392 or q.id==6402 or q.id==99435 then
+             local step=exactDialogueAction(q.id,list)
+             if step then return step end
+         end
+--- a/NQT/NQTDB.lua
++++ b/NQT/NQTDB.lua
+@@ -6275,6 +6275,7 @@
+  [96622]={{473759,265862,"Poultice Delivered to Enho",265899},{473760,265895,"Poultice Delivered to Maruke",265900}},
+  [96674]={{473857,265962,"Escaped Sheep",265988,"capture"}},
+  [96997]={{474689,267357,"Red Skeletal Horse"},{474690,267364,"Brown Skeletal Horse"},{474691,267358,"Blue Skeletal Horse"},{474740,267354,"Black Skeletal Horse"}},
++ [6402]={{476346,17804,"Speak with Squire Rowe",17804,"exact"}},
+  [99435]={{480182,12580,"Reginald's March"}},
+ }
+ -- END NQTDB exact interaction objectives
