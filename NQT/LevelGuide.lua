@@ -1004,7 +1004,10 @@ local heldCrossChart={
 -- and remain assigned to their original reward/turn-in chart.
 -- The client leaves these six class quest area fields unset. Restrict the
 -- walkthrough placement to a verified held quest and the right class/faction.
-local heldDruidPoisonZones={
+local heldTrainingZones={
+    -- Exact native instructions and Quel'ana's hand-in place these three
+    -- separate Hunter taming exercises on Zephras Isle, not a kill route.
+    [94013]={2521,0,3}, [94978]={2521,0,3}, [94979]={2521,0,3},
     [6123]={1439,1}, [6124]={1439,1}, [6125]={1457,1},
     [6128]={1413,2}, [6129]={1413,2}, [6130]={1456,2},
 }
@@ -1722,9 +1725,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         if not p and h and area==0 and class==11 and (q==94913 and side==2 or q==94914 and side==1) then
             p,outdoors=zones[1450],true
         end
-        local druidZone=heldDruidPoisonZones[q]
-        if not p and h and area==0 and class==11 and druidZone and side==druidZone[2] then
-            p,outdoors=zones[druidZone[1]],true
+        local training=heldTrainingZones[q]
+        if not p and h and area==0 and training and class==(training[3] or 11)
+            and (training[2]~=0 and training[2]==side or training[2]==0 and (race==95 or race==96 or race==33 or race==34)) then
+            p,outdoors=zones[training[1]],true
         end
         -- Native Triage records have area 0. The exact faction-specific
         -- doctor endpoints identify the zone for held training quests only.
@@ -3980,6 +3984,9 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [94013]="Use the Taming Rod on a Vuldren Alpha in the Gustberry Lowlands. Practice your skills, then return the rod to Quel'ana Quickgale in Valanaar.",
+    [94978]="Use the Taming Rod on a Windsong Crawler near the water. Practice your skills, then return the rod to Quel'ana Quickgale in Valanaar.",
+    [94979]="Use the Taming Rod on an Ornery Galestrider in the Gustberry Lowlands. Practice your skills, then return the rod to Quel'ana Quickgale in Valanaar.",
     [92102]="Use the Embroidered Scabbard at the broken cannon in Mourning's Rest, Mount Hyjal, to meet the Veteran of the Third War.", -- Praise; distinct from the later Elderwild overlook
     [93551]="Use the Embroidered Scabbard at the broken cannon in Mourning's Rest, Mount Hyjal, to meet the Veteran of the Third War.",
     [91548]="Use the Sin'dorei Tome of Summoning at the Altar of Storms in the Blasted Lands. Defeat Vek'zol and loot his heart.", -- exact native summon; no new pin
@@ -5639,6 +5646,11 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+        if q.id==94013 or q.id==94978 or q.id==94979 then
+            local _,_,class=safe(UnitClass,"player")
+            local _,_,race=safe(UnitRace,"player")
+            if class~=3 or (race~=95 and race~=96 and race~=33 and race~=34) then coldGoal=nil end
+        end
         if q.id==94913 or q.id==94914 then
             local faction=safe(UnitFactionGroup,"player")
             local _,class=safe(UnitClass,"player")
