@@ -1,1 +1,1 @@
-- Journey explains Ranshalla's altar defense, Arko'narin's equipment recovery, Kaya's escort, and Muglash's brazier defense; each includes the verified place to report afterward.
+- The dungeon guide explains Willix's escort out of Razorfen Kraul and Kernobee's escape to the Clockwerk Run exit. It keeps the Gnomeregan escort separate from Scooty's hand-in in Booty Bay.
