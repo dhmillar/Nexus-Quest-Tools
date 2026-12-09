@@ -1,1 +1,1 @@
-- Journey now guides the defense of Captain Vanessa Beltis in Azshara, Rokren’s escape with Gelkis reputation preserved in Desolace, and Kum’isha’s refugee defense in the Blasted Lands.
+- Journey now shows the Horde Grark Lorkrub chain outdoors: shackle Grark in Burning Steppes, escort him toward Searing Gorge, and report to Lexlort in Badlands.
