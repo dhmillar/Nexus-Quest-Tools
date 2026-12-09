@@ -4,38 +4,24 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1350
-+## Version: 1.5.1351
+-## Version: 1.5.1351
++## Version: 1.5.1352
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -32,7 +32,9 @@
- local function geometryEvidenceBuild()
-     local _,build=call(GetBuildInfo)
-     if issecretvalue and issecretvalue(build) then return end
--    if build=="71309" then return "71139" end
-+    -- 71346 has the same three world manifests, referenced terrain asset
-+    -- content keys, and routing-related table rows as verified 71309.
-+    if build=="71309" or build=="71346" then return "71139" end
-     return build
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -7507,9 +7507,10 @@
+     local levels=AT.NQTDB and AT.NQTDB.GuideLevelXP
+     -- The current native bar is usable on its own. Future thresholds
+     -- require both the observed Forever build and a matching curve.
+-    -- Both complete native LevelExperience curves agree; later builds
+-    -- and any mismatch against the live XP bar are still unverified.
+-    local matches=(nativeBuild==71139 or nativeBuild=="71139" or nativeBuild==71309 or nativeBuild=="71309")
++    -- Native LevelExperience is identical through 71346 (all 59 steps).
++    -- An unknown future build or mismatched live XP bar still stops at the current threshold.
++    local matches=(nativeBuild==71139 or nativeBuild=="71139" or nativeBuild==71309 or nativeBuild=="71309"
++        or nativeBuild==71346 or nativeBuild=="71346")
+         and levels and positive(threshold) and levels[level]==threshold
+     return AT.ProjectLevelGuideLevels(level,xp,progress,threshold,matches==true)
  end
- local digits={}
---- a/NQT/RouteData.Notice.md
-+++ b/NQT/RouteData.Notice.md
-@@ -15,3 +15,14 @@
-     node tools/build-nqtdb-landmark-pilot.cjs NQT NQT/NQTDBDryLandmarks.lua
- 
- NQT retains reciprocal dry base steps. It excludes water, one-way edges, drops, unverified floor transitions and restricted clearance. Narrow edges require a dry centerline in both directions, two dry endpoints and a verified height change. Stacked cells are transit-only; narrow-only cells cannot be guessed as a destination. The stable-label step preserves the old identifier of a component when its unchanged cells still belong to one corresponding region. Actual splits keep distinct identifiers and are not reconnected. The component and landmark indexes derive from the converted grid: they contain no upstream routes or transport records. The continent files encode empty runs, direction masks and signed height deltas. NQT uses its own solver and does not require the Shortest Path Forever addon. The package contains no upstream runtime, transportation data, world textures, or Blizzard client files.
-+
-+## WoW Forever 1.60.1.71346 compatibility
-+
-+The routing build allowlist is exact. The verified 71346 client can reuse
-+the already-verified 71309 outdoor collision atlas. The two Blizzard CASC
-+roots (71309 aa6d137857a2daef1c796899b9267d40; 71346
-+0ad1552b7299c829e1bd68f637857b0c) changed 76 file IDs; none classify as
-+terrain, collision models, or tile placements. All three WDTs and their
-+14,368 direct file identifiers remain unchanged, as do the map, liquid,
-+display, and trigger table exports checked for routing. This does not
-+allow an unknown client build or prove live gameplay coverage.

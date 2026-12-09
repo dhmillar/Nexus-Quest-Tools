@@ -1,1 +1,1 @@
-- Restores verified walking routes on WoW Forever build 1.60.1.71346, including personal map pins and supported quest routes. Other unknown builds remain blocked.
+- Restores Level Guide XP and level forecasts on WoW Forever build 1.60.1.71346 in Best Areas and zone Browse, without changing quest rewards or eligibility.
