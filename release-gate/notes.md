@@ -1,1 +1,1 @@
-- Journey guides three Forsaken Paladin Divinity stages and names Danitha Morr when a required Symbol of Life is missing. Bag changes refresh the visible step without moving pins.
+- Journey adds the Alliance and Forsaken Paladin Warhorse lessons and explains the optional class-mount recovery if Apprentice Riding is missing after the lesson.
