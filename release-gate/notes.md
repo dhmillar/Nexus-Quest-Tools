@@ -1,1 +1,1 @@
-- A verified map-pin route stays on the world map and minimap through a brief blank coordinate read when the native map still identifies the same destination zone. It never moves or clears the pin on that incomplete reading.
+- Journey explains how to collect Encrypted Twilight Texts for Secret Communication in Silithus, preserves verified live progress, and names Bor Wildmane at Cenarion Hold when ready.
