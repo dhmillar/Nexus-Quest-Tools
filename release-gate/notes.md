@@ -1,1 +1,1 @@
-- Journey now explains where the Document Box comes from for State Secrets, then names the correct contact for the held Horde, Alliance, or neutral quest when it is ready.
+- Dungeon details for The Man in the Iron Chains now identify The Questioner as the key source, then switch to Mason Connery once that objective is complete.

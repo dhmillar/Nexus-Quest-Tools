@@ -4,74 +4,53 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1341
-+## Version: 1.5.1342
+-## Version: 1.5.1342
++## Version: 1.5.1343
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1803,6 +1803,10 @@
-         if h and q==96337 and AT.GetLevelGuideConneryMap() then
-             p,outdoors=zones[1436],true
-         end
-+        if h and (q==96376 or q==96377 or q==96379) then
-+            local map=AT.GetLevelGuideStateSecretsContact(q)
-+            if map then p,outdoors=zones[map],true end
-+        end
-         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
-         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
-         local courier=outdoorCourierHandIns[q]
-@@ -6100,6 +6104,22 @@
-         and outdoor(1436)==1436
+@@ -6120,6 +6120,31 @@
+     end
  end
  
-+-- These three Forever variants share the Document Box. The Alcaz
-+-- catalog category does not replace the exact live destination, nor
-+-- does possessing a box prove that any contact is offering a quest.
-+function AT.GetLevelGuideStateSecretsContact(id)
-+    local side=safe(UnitFactionGroup,"player")
-+    local chart,actor
-+    if id==96376 and side=="Horde" then chart,actor=1454,"Nazgrel in Orgrimmar"
-+    elseif id==96377 and side=="Alliance" then chart,actor=1453,'Renzik "The Shiv" in Stormwind City'
-+    elseif id==96379 and (side=="Alliance" or side=="Horde") then chart,actor=1434,"Rix Xizzix in Booty Bay"
-+    else return end
-+    if safe(Q and Q.IsOnQuest,id)==true
-+        and safe(Q and Q.GetQuestUiMapID,id,false)==chart and outdoor(chart)==chart then
-+        return chart,actor
++-- Native Forever quest 96335 names the item/source and the player-facing
++-- handoff, but not a fixed indoor location for the moving prisoner.
++function AT.GetAlcazChainsGuideText(q)
++    if q.id~=96335 or not q.held or safe(Q and Q.IsOnQuest,q.id)~=true then return end
++    local locale=safe(GetLocale)
++    if locale~="enUS" and locale~="enGB" then return end
++    local chart=safe(Q and Q.GetQuestUiMapID,q.id,false)
++    local info=positive(chart) and mapInfo(chart)
++    if field(info,"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
++        or field(info,"name")~="Alcaz Prison" then return end
++    if q.status=="Turn in" then
++        if positive(q.journeyTurnInMap) and q.journeyTurnInMap~=chart
++            or validName(q.journeyDialogActor) and q.journeyDialogActor~="Mason Connery" then return end
++        return "Return the Ornate Shackle Key to Mason Connery in Alcaz Prison."
++    end
++    if q.status~="In log" then return end
++    local rows=safe(Q and Q.GetQuestObjectives,q.id)
++    local progress=verifiedMixedItem(rows,274029,1,"Ornate Shackle Key")
++    if progress=="pending" then
++        return "Loot the Ornate Shackle Key from The Questioner in Alcaz Prison, then return to Mason Connery."
++    elseif progress=="done" then
++        return "Ornate Shackle Key: 1/1. Return to Mason Connery in Alcaz Prison when the quest is ready."
 +    end
 +end
 +
  function AT.GetLevelGuideActionText(q)
      if type(q)~="table" or not positive(q.id) then return end
      if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
-@@ -6143,6 +6163,14 @@
-                 return "Turn in at Connery's Trunk in Westfall."
-             end
-         end
-+        if q.id==96376 or q.id==96377 or q.id==96379 then
-+            local locale=safe(GetLocale)
-+            local map,contact=AT.GetLevelGuideStateSecretsContact(q.id)
-+            if map and (locale=="enUS" or locale=="enGB")
-+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map) then
-+                return "Turn in the Document Box to "..contact.."."
-+            end
-+        end
-         local actor=q.journeyDialogActor or q.journeyTurnInActor
-         if validName(actor) then return withTurnInTips("Turn in to "..actor..".") end
-         -- This is a passive handoff label. A verified recipient/area is
-@@ -6226,6 +6254,14 @@
-                 return "Follow Mason Connery's note to the Loose Floorboard in Westfall. Interact with the floorboard first."
-             end
-         end
-+        if q.id==96376 or q.id==96377 or q.id==96379 then
-+            local locale=safe(GetLocale)
-+            if (locale=="enUS" or locale=="enGB") and AT.GetLevelGuideStateSecretsContact(q.id)
-+                and verifiedMixedItem(list,274041,1,"Document Box")=="pending"
-+                and safe((C_Item and C_Item.GetItemCount) or GetItemCount,274041,false,false)==0 then
-+                return "The Document Box comes from Connery's Trunk in Westfall. If you already claimed it, check your bags or bank."
-+            end
-+        end
-         -- Official Dec 8 hotfix: only post-change fulfilled writs carry
-         -- into Special Deliveries. Never reconstruct that tally from items.
-         do
+@@ -6129,6 +6154,10 @@
+     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
+     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
+     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
++    do
++        local alcaz=AT.GetAlcazChainsGuideText(q)
++        if alcaz then return alcaz end
++    end
+     if q.status=="Turn in" and q.held then
+         local function withTurnInTips(instruction)
+             -- Blizzard's Dec 8 Forever fix is conditional, not a diagnosis.
