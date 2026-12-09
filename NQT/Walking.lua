@@ -177,8 +177,9 @@ end
 -- receives one. Read only that exact active destination, not its POI pins.
 local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
 local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
-local lastRoutingPin
+local lastRoutingPin,openMapWalkOwner
 local function forgetOpenMapOwner()
+    openMapWalkOwner=nil
     if lastRoutingPin and lastRoutingPin.source=="openmap" then lastRoutingPin=nil end
     openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=nil,nil,nil,nil
     openMapAPISeen,openMapAddonSeen,openMapResolverSeen=nil,nil,nil
@@ -213,12 +214,18 @@ local function openMapWaypoint()
         forgetOpenMapOwner();return
     end
     if own~=true then forgetOpenMapOwner();return end
+    if not sameSource or not rawequal(mod,openMapOwner) or not rawequal(reader,openMapReader) then openMapWalkOwner=nil end
     openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=mod,reader,AT.char,finite(now) and now or nil
     openMapAPISeen,openMapAddonSeen,openMapResolverSeen=api,addon,resolver
     local p={map=id,x=x,y=y}
-    if goodPlace(p) and (x~=0 or y~=0) then return p,mod,true end
+    if goodPlace(p) and (x~=0 or y~=0) then
+        if not openMapWalkOwner or openMapWalkOwner.map~=id or openMapWalkOwner.x~=x or openMapWalkOwner.y~=y then
+            openMapWalkOwner={map=id,x=x,y=y}
+        end
+        return p,mod,true
+    end
     -- Like a native pin, positively known ownership survives a position gap.
-    return nil,mod,true
+    return nil,mod,true,finite(id) and id or nil
 end
 
 local function openMapPresent()
@@ -442,6 +449,7 @@ function AT.GetSelectedUserWaypoint()
     -- Placement owns priority even while its coordinates cannot be read.
     -- Do not substitute an older service or OpenMap target for a new pin.
     if present then
+        openMapWalkOwner=nil
         if pin then return routingPin(pin,"native") end
         local projection,needsOutdoorResolution=projectedNativeWaypoint(chart)
         if projection then
@@ -457,7 +465,7 @@ function AT.GetSelectedUserWaypoint()
         return
     end
     local own,_,owns=openMapWaypoint()
-    if owns then return routingPin(own,"openmap") end
+    if owns then return routingPin(own,"openmap"),own and openMapWalkOwner or nil end
     return townWaypoint()
 end
 
@@ -899,6 +907,19 @@ local function nativeWaypointReadGap(job)
         and finite(now) and finite(seen) and now>=seen and now-seen<=1.25
 end
 
+-- Temporarily keep completed OpenMap work private, just as for a native
+-- pin. The module, reader and raw point must match before either map draws.
+local function waypointReadGap(job)
+    if not job.openOwner then return nativeWaypointReadGap(job) end
+    local _,_,native=nativeForRouting()
+    if native then openMapWalkOwner=nil;return false end
+    local point,_,owns,chart=openMapWaypoint()
+    local now,seen=safe(GetTime),job.openOwner.lastResolvedAt
+    return owns==true and point==nil and rawequal(job.openOwner,openMapWalkOwner)
+        and (chart==nil or chart==job.openOwner.map)
+        and finite(now) and finite(seen) and now>=seen and now-seen<=1.25
+end
+
 local function acceptPath(job,path,why)
         if not why and type(path)=="table" and pinChangedFloor(job) then
             clear()
@@ -906,9 +927,10 @@ local function acceptPath(job,path,why)
         end
         -- Quest progress can replace objective POIs without changing the quest ID.
         local latest = currentTargets(job.quest, job.from.map, true)
-        local loadingPin=not why and type(path)=="table" and latest.key=="W:" and nativeWaypointReadGap(job)
+        local loadingPin=not why and type(path)=="table" and latest.key=="W:" and waypointReadGap(job)
         if latest.key ~= job.key and not loadingPin then clear(); return end
-        if job.quest==WAYPOINT_ID and not loadingPin and not rawequal(job.nativeOwner,latest.nativeOwner) then
+        if job.quest==WAYPOINT_ID and not loadingPin and (not rawequal(job.nativeOwner,latest.nativeOwner)
+            or not rawequal(job.openOwner,latest.openOwner)) then
             clear()
             return
         end
@@ -1095,7 +1117,7 @@ currentTargets = function(quest, map, force)
     if quest==WAYPOINT_ID then
         -- Read on every waypoint job validation so replacement/clear never
         -- publishes geometry for the previous pin or reuses quest POIs.
-        local p=AT.GetSelectedUserWaypoint()
+        local p,openOwner=AT.GetSelectedUserWaypoint()
         if p and IsInInstance then
             local ok,inInstance=pcall(IsInInstance)
             if not ok or not clean(inInstance) or inInstance==true then p=nil end
@@ -1109,8 +1131,9 @@ currentTargets = function(quest, map, force)
         end
         local key=p and ("W:"..p.map..":"..p.x..":"..p.y) or "W:"
         if p and nativeRoutingOwner then nativeRoutingOwner.lastResolvedAt=safe(GetTime) end
+        if p and openOwner then openOwner.lastResolvedAt=safe(GetTime) end
         return {quest=quest,map=map,turnIn=false,points=p and {p} or {},backups={},key=key,
-            nativeOwner=p and nativeRoutingOwner or nil}
+            nativeOwner=p and nativeRoutingOwner or nil,openOwner=p and openOwner or nil}
     end
     local staging=AT.GetScrimshankStagingTarget and AT.GetScrimshankStagingTarget(quest,map)
     if staging then
@@ -1265,7 +1288,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     end
     local cache = currentTargets(quest, from.map)
     if quest==WAYPOINT_ID and cache.key=="W:" and state and state.from.map==from.map
-        and nativeWaypointReadGap(state) then
+        and waypointReadGap(state) then
         if pinChangedFloor(state) then AT.CancelQuestWalking() end
         return nil,nil,"loading"
     end
@@ -1395,7 +1418,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         end
         if state.quest ~= quest or old.map ~= from.map or state.api ~= api or state.nav ~= nav
             or state.key ~= cache.key or moved
-            or (quest==WAYPOINT_ID and not rawequal(state.nativeOwner,cache.nativeOwner))
+            or (quest==WAYPOINT_ID and (not rawequal(state.nativeOwner,cache.nativeOwner)
+                or not rawequal(state.openOwner,cache.openOwner)))
             -- Stop a silent job, not a long search still consuming bounded frames.
             or (state.cancel and now - (state.lastWork or state.started) > 35)
             or (state.retry and (now >= state.retry or not sameRetryFaction(state.backoff,state.api) or not sameFailedStart(state.backoff,from,cache.key))) then clear() end
@@ -1406,7 +1430,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         state = {quest=quest, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
             started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
             originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY,
-            nativeOwner=cache.nativeOwner}
+            nativeOwner=cache.nativeOwner,openOwner=cache.openOwner}
         if #cache.points==1 and (turnIn or quest==WAYPOINT_ID) and (#cache.backups==0 or type(api.WalkBestPath)~="function") then
             state.best=cache.points[1]
             requestPath(state)
