@@ -444,7 +444,13 @@ end
 -- the departure continent. This is not a dry approach or a ranking claim.
 local remoteStopArea={[1413]="The Barrens",[1434]="Stranglethorn Vale",
     [1437]="Wetlands",[1445]="Dustwallow Marsh",[1411]="Durotar",
-    [1420]="Tirisfal Glades",[1439]="Darkshore",[1453]="Stormwind City"}
+    [1420]="Tirisfal Glades",[1424]="Hillsbrad Foothills",[1439]="Darkshore",[1453]="Stormwind City"}
+-- Path 11167 is directional. From a different zone, prefer a direct ship
+-- leg when it exists; this makes no claim about the fastest land approach.
+local remoteCircuit={
+    {auberdineLoop,menethilLoop},{auberdineLoop,southshoreLoop,menethilLoop},
+    {southshoreLoop,auberdineLoop},
+}
 local function remoteTransport(origin,goal,side)
     if not verifiedTransportBuild() or safe(IsIndoors)~=false or safe(IsInInstance)~=false
         or safe(IsSwimming)==true or safe(IsFlying)==true then return end
@@ -466,6 +472,15 @@ local function remoteTransport(origin,goal,side)
             end
         end
     end
+    if side=="Alliance" and origin.map~=menethilLoop.map and origin.map~=southshoreLoop.map
+        and origin.map~=auberdineLoop.map then
+        for _,trip in ipairs(remoteCircuit) do
+            local from,to,via=trip[1],trip[2],trip[3]
+            if goal.map==to.map and math.abs(goal.x-to.x)<=.017 and math.abs(goal.y-to.y)<=.017 then
+                candidates[#candidates+1]={from,to,"ferry",via}
+            end
+        end
+    end
     if #candidates==0 then return end
     local current=safe(C_Map.GetBestMapForUnit,"player")
     local chart=safe(C_Map.GetMapInfo,origin.map)
@@ -480,14 +495,16 @@ local function remoteTransport(origin,goal,side)
     if w~=world or (X-x)^2+(Y-y)^2>2^2 then return end
     local option
     for _,pair in ipairs(candidates) do
-        local from,to,mode=pair[1],pair[2],pair[3]
+        local from,to,mode,via=pair[1],pair[2],pair[3],pair[4]
         if world==from.world and world~=to.world then
             local board,land=projectShipStop(from),projectShipStop(to)
-            if board and land and dockMatch(goal,land) then
+            local viaStop=via and projectShipStop(via)
+            if board and land and (not via or viaStop) and dockMatch(goal,land) then
                 if option then return end -- overlapping stops do not pick a trip for the player
                 option={mode=mode=="zeppelin" and "zeppelin_option" or "ferry_option",
-                    instruction=("%s (%s %.1f, %.1f) to %s. Walking approach not verified."):format(
-                        board.name,remoteStopArea[from.map],board.x*100,board.y*100,land.name)}
+                    instruction=("%s (%s %.1f, %.1f) to %s%s. Walking approach not verified."):format(
+                        board.name,remoteStopArea[from.map],board.x*100,board.y*100,land.name,
+                        viaStop and (" via "..viaStop.name.."; stay aboard there") or "")}
             end
         end
     end
