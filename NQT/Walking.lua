@@ -602,9 +602,9 @@ local function verifiedArrivalChart(maps,id)
     -- A raw map overview is enough to keep a pin visible, not to prove
     -- the floor beneath it. An overview pin must freshly resolve to its
     -- exact underlying zone before the native watcher can auto-clear it.
-    return finite(kind) and kind%1==0 and kind>0
-        and kind~=(types and types.World or 1) and kind~=(types and types.Continent or 2)
-        and kind~=(types and types.Micro or 5) and kind~=(types and types.Dungeon or 4)
+    -- Require a positively identified zone, not just a type outside
+    -- today's denylist. An orphan or new chart type may expose valid XY.
+    return finite(kind) and kind==(types and types.Zone or 3)
 end
 
 local function waypointDistance(pin)

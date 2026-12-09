@@ -1832,7 +1832,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         -- A held, exact native conversation can be outdoors even when
         -- the chain belongs to a dungeon. The live chart has to agree.
-        if not p and h and area==0 and (q==79970 or q==81764 or q==91209) then
+        if not p and h and area==0 and (q==79970 or q==81764 or q==81765 or q==91209) then
             local heldMap=AT.GetHeldDiscoveryGuideMap(q)
             if heldMap and zones[heldMap] then p,outdoors=zones[heldMap],true end
         end
@@ -3727,6 +3727,10 @@ local nativeDiscoverySteps={
         "Meet Aeonas at the Cathedral of Light in Stormwind.","Alliance",1453},
     [81764]={448779,221575,"Travel to Theramore and find the mysterious merchant.",
         "Find the mysterious merchant at the Theramore Inn in Dustwallow Marsh.","Alliance",1445},
+    -- The native monster-shaped credit is conversation, not combat.
+    [81765]={448780,221575,"Speak with Elrick and learn more",
+        "Speak with Elrick, Paladin of the Silver Hand, to learn what he knows about the merchant.",
+        "Alliance",1445,nil,nil,"monster"},
     [91209]={462329,246152,"Report to Shari Stilwell in Brill",
         "Follow the road east from Deathknell to Brill and report to Shari Stilwell.","Horde",1420,5,"PALADIN"},
     [93065]={466031,253844,"Find Valennia on the Road",
@@ -3803,7 +3807,7 @@ function AT.GetHeldDiscoveryGuideMap(qid)
     if not step or not step[6] then return end
     local list=safe(Q and Q.GetQuestObjectives,qid)
     local row=plain(list) and type(list)=="table" and #list==1 and list[1]
-    if field(row,"type")=="talkTo" and
+    if field(row,"type")== (step[9] or "talkTo") and
         AT.GetHeldLevelGuideInteractionProgressText(qid,row) then return step[6] end
 end
 
@@ -6690,7 +6694,7 @@ function AT.GetLevelGuideActionText(q)
             local row=list[1]
             local caption=discovery[3]
             local live=field(row,"text")
-            if field(row,"finished")==false
+            if field(row,"finished")==false and field(row,"type")== (discovery[9] or "talkTo")
                 and (not validName(live) or live==caption or live==caption..": 0/1")
                 and AT.GetHeldLevelGuideInteractionProgressText(q.id,row)==caption..": 0/1" then
                 return discovery[4]
