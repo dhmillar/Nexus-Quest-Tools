@@ -1,1 +1,1 @@
-- Journey separates Rin'ji's Quel'Danil escape from the hidden tablet hand-in at Overlook Cliffs and the follow-up delivery to Oran Snakewrithe.
+- Journey shows the distinct Alliance and Horde hand-ins for Stinky's Escape and guides Galen's rescue and strongbox turn-in.

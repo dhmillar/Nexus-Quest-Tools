@@ -4,36 +4,39 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1291
-+## Version: 1.5.1292
+-## Version: 1.5.1292
++## Version: 1.5.1293
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4041,6 +4041,8 @@
+@@ -4041,6 +4041,9 @@
      [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
  }
  local exactColdGoals={
-+    [2742]="Escort Rin'ji out of Quel'Danil Lodge. Once he's safe, look for his hidden tablet at the Overlook Cliffs to the east.",
-+    [2782]="Take Rin'ji's tablet to Oran Snakewrithe in the Magic Quarter of the Undercity.",
++    [1222]="Keep Stinky Ignatz safe while he looks for bogbean leaves in Dustwallow Marsh, then speak with Morgan Stern in Theramore.",
++    [1270]="Keep Stinky Ignatz safe while he looks for bogbean leaves in Dustwallow Marsh, then speak with Mebok Mizzyrix in Ratchet.",
++    [1393]="Escort Galen out of Fallow Sanctuary. Once he's safe, open the strongbox at his camp north of Stonard.",
+     [2742]="Escort Rin'ji out of Quel'Danil Lodge. Once he's safe, look for his hidden tablet at the Overlook Cliffs to the east.",
+     [2782]="Take Rin'ji's tablet to Oran Snakewrithe in the Magic Quarter of the Undercity.",
      [648]="Escort OOX-17/TN to Steamwheedle Port in Tanaris. After the escort, report to Oglethorpe Obnoticus in Booty Bay.",
-     [836]="Escort OOX-09/HL to the shoreline beyond Overlook Cliff in the Hinterlands. After the escort, report to Oglethorpe Obnoticus in Booty Bay.",
-     [2767]="Escort OOX-22/FE to the Forgotten Coast dock in Feralas. After the escort, report to Oglethorpe Obnoticus in Booty Bay.",
-@@ -4840,6 +4842,8 @@
+@@ -4842,6 +4845,9 @@
  
  -- Authored native recipient labels only; these cannot create Map or Track targets.
  local exactColdHandoffs={
-+    [2742]={1425,"Rin'ji's hidden tablet at Overlook Cliffs"},
-+    [2782]={1458,"Oran Snakewrithe in the Magic Quarter of the Undercity","Horde"},
++    [1222]={1445,"Morgan Stern in Theramore","Alliance"},
++    [1270]={1413,"Mebok Mizzyrix in Ratchet","Horde"},
++    [1393]={1435,"Galen's strongbox at his camp north of Stonard"},
+     [2742]={1425,"Rin'ji's hidden tablet at Overlook Cliffs"},
+     [2782]={1458,"Oran Snakewrithe in the Magic Quarter of the Undercity","Horde"},
      [648]={1434,"Oglethorpe Obnoticus in Booty Bay"},
-     [836]={1434,"Oglethorpe Obnoticus in Booty Bay"},
-     [2767]={1434,"Oglethorpe Obnoticus in Booty Bay"},
-@@ -5864,6 +5868,7 @@
-             end
+@@ -5869,6 +5875,8 @@
          end
          local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
-+        if q.id==2782 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
+         if q.id==2782 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
++        if q.id==1222 and safe(UnitFactionGroup,"player")~="Alliance"
++            or q.id==1270 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
          if (q.id==2932 or q.id==2937 or q.id==2995 or q.id==7840)
              and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
          local training=heldTrainingZones[q.id]
