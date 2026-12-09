@@ -1,1 +1,1 @@
-- Journey restores both factions’ early Tome of the Cabal chapters and the Paladin weapon-forging finale in Ironforge.
+- Journey restores twelve Human and Dwarf Tome of Divinity chapters, including the correct trainer, Linen Cloth recipient, Symbol of Life and return stages for each race.
