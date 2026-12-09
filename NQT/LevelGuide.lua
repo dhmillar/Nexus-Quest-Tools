@@ -3749,6 +3749,50 @@ function AT.GetHeldLevelGuideInteractionProgressText(qid,o)
     end
 end
 
+do
+    -- Exact 71139 game-object counters, independent of renderer position.
+    -- The catch-all "event" catalogue discards these native object IDs.
+    local verifiedObjects={
+        [93127]={
+            [472769]={651979,"Northern Sentinel Stone empowered","Reactivate the northern Sentinel Stone around the Blackthorne cultists in Mount Hyjal."},
+            [472770]={651987,"Western Sentinel Stone empowered","Reactivate the western Sentinel Stone around the Blackthorne cultists in Mount Hyjal."},
+            [472771]={651986,"Southern Sentinel Stone empowered","Reactivate the southern Sentinel Stone around the Blackthorne cultists in Mount Hyjal."},
+        },
+        [95322]={
+            [470256]={639870,"Bloodsail Trunk examined","Examine the Bloodsail Trunk outside Booty Bay in Stranglethorn Vale."},
+        },
+    }
+    function AT.GetLevelGuideVerifiedObjectCounter(qid,o)
+        local mapped=verifiedObjects[qid]
+        if not mapped then return end
+        local kind=field(o,"type")
+        if kind~="object" and kind~="gameObject" then return end
+        local locale=safe(GetLocale)
+        if locale~="enUS" and locale~="enGB" then return end
+        local id,alias=o.objectiveID,o.objectiveId
+        if not plain(id) or not plain(alias) or id~=nil and alias~=nil and id~=alias then return end
+        local oid=id or alias
+        local spec=positive(oid) and mapped[oid]
+        if not spec then return end
+        local x,y=o.objectID,o.objectId
+        if not plain(x) or not plain(y) or x==nil and y==nil
+            or x~=nil and x~=spec[1] or y~=nil and y~=spec[1] then return end
+        for _,fieldName in ipairs({"npcID","creatureID","monsterID","itemID","itemId"}) do
+            local extra=o[fieldName]
+            if not plain(extra) or extra~=nil then return end
+        end
+        local done,count=field(o,"finished"),field(o,"numFulfilled")
+        if field(o,"numRequired")~=1 or type(done)~="boolean" or count~=(done and 1 or 0)
+            or not exactVisibleProgressHold(qid) then return end
+        local label=("%s: %d/1"):format(spec[2],count)
+        -- Preserve a new native instruction if it doesn't match this row's
+        -- known caption, even when the object identity has not changed.
+        local native=field(o,"text")
+        if validName(native) and native:find("%S") and native~=spec[2] and native~=label then return end
+        return label,not done and spec[3] or nil
+    end
+end
+
 local function objectiveIcon(r,catalog,qid)
     local row=positive(r.npc) and catalog and catalog[r.npc]
     if r.kind=="kill" then
@@ -3797,6 +3841,10 @@ function AT.GetLevelGuideObjectiveRows(qid)
             if not validName(value) then value,exactKill,exactName,exactScript=heldMonsterProgressText(qid,o,catalog) end
             local interaction=AT.GetHeldLevelGuideInteractionProgressText(qid,o)
             if not validName(value) and interaction then value,exactScript=interaction,true end
+            if not validName(value) or not value:find("%S") then
+                local object=AT.GetLevelGuideVerifiedObjectCounter(qid,o)
+                if object then value,exactScript=object,true end
+            end
             if validName(value) then
                 local kind=field(o,"type")
                 local subject=value:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
@@ -7380,6 +7428,10 @@ function AT.GetLevelGuideActionText(q)
                     text=heldMonsterProgressText(q.id,objective,AT.QuestMobData and AT.QuestMobData.creatures)
                 end
                 if unfinished and not validName(text) then text=AT.GetHeldLevelGuideInteractionProgressText(q.id,objective) end
+                if unfinished then
+                    local _,objectAction=AT.GetLevelGuideVerifiedObjectCounter(q.id,objective)
+                    if objectAction then return objectAction end
+                end
                 if unfinished and validName(text) then
                     return "Next objective: "..text
                 end
