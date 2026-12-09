@@ -1798,6 +1798,11 @@ function AT.BuildLevelGuide(playerLevel,size)
             local map=AT.GetLevelGuideWritHotfixContext(q,field(h,"title"))
             if positive(map) then p,outdoors=zones[map],true end
         end
+        -- Alcaz is the pickup category. A held quest with a live Westfall
+        -- destination belongs to the outdoor adventure, never a cold offer.
+        if h and q==96337 and AT.GetLevelGuideConneryMap() then
+            p,outdoors=zones[1436],true
+        end
         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
         local courier=outdoorCourierHandIns[q]
@@ -6086,6 +6091,15 @@ function AT.GetLevelGuideCraftWritMap(id)
     if positive(zone) and zone==map and validName(name) then return zone,name end
 end
 
+-- Native 71139: exact Westfall handoff and the separately witnessed
+-- floorboard interaction. A live chart does not authorize an indoor path.
+function AT.GetLevelGuideConneryMap()
+    local q=96337
+    return safe(Q and Q.IsOnQuest,q)==true
+        and safe(Q and Q.GetQuestUiMapID,q,false)==1436
+        and outdoor(1436)==1436
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -6121,6 +6135,13 @@ function AT.GetLevelGuideActionText(q)
                 return instruction.." Keep the Drakefire Amulet reward in your bags to enter Onyxia's Lair; you don't need to equip it."
             end
             return instruction
+        end
+        if q.id==96337 and AT.GetLevelGuideConneryMap()
+            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1436) then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                return "Turn in at Connery's Trunk in Westfall."
+            end
         end
         local actor=q.journeyDialogActor or q.journeyTurnInActor
         if validName(actor) then return withTurnInTips("Turn in to "..actor..".") end
@@ -6189,6 +6210,20 @@ function AT.GetLevelGuideActionText(q)
                         end
                     end
                 end
+            end
+        end
+        if q.id==96337 and AT.GetLevelGuideConneryMap() and type(list)=="table" and #list==1 then
+            local locale=safe(GetLocale)
+            local row=list[1]
+            local id,alias=field(row,"objectiveID"),field(row,"objectiveId")
+            local object,other=field(row,"objectID"),field(row,"objectId")
+            local caption=field(row,"text")
+            if (locale=="enUS" or locale=="enGB") and (id==472910 or alias==472910)
+                and (id==nil or id==472910) and (alias==nil or alias==472910)
+                and (object==nil or object==653847) and (other==nil or other==653847)
+                and field(row,"type")=="gameObject" and field(row,"finished")==false
+                and (caption=="Find Mason Connery's Treasure" or caption=="Find Mason Connery's Treasure: 0/1") then
+                return "Follow Mason Connery's note to the Loose Floorboard in Westfall. Interact with the floorboard first."
             end
         end
         -- Official Dec 8 hotfix: only post-change fulfilled writs carry
