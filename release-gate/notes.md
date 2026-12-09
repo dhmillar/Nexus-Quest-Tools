@@ -1,1 +1,1 @@
-- Keep the existing verified world map pin route when a brief refresh confirms the same continent but delays its coordinates.
+- Journey guides four Warlock Gold Bloodrobe stages: Robes of Arcana, gold thread in Booty Bay, Desolace reagents, and the finished robe in Ratchet.
