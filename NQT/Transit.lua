@@ -437,8 +437,11 @@ end
 -- The verified neutral ferry can also advise a manual pin at the opposite
 -- dock. This does not infer any route onward from the dock or draw over water.
 -- Blizzard: https://news.blizzard.com/en-gb/article/24304071/world-of-warcraft-forever-found-photos-panel-recap
+local function knownInterior()
+    return safe(IsIndoors)==true or safe(IsInInstance)==true
+end
 function AT.GetPinnedFerryRouteAdvice(origin,goal)
-    if not transitEnabled()
+    if not transitEnabled() or knownInterior()
         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true
         or not checkedPoint(origin) or not checkedPoint(goal) then return end
     local side=safe(UnitFactionGroup,"player")
@@ -554,7 +557,7 @@ function AT.UpdatePinnedFerryCard(status,quest)
         AT.HidePinnedFerryCard(true)
         return
     end
-    if status=="interior" or status=="hostile_settlement" or status=="cave_staging" or status=="routed" or status=="road" or status=="not_walking" or status=="arrival"
+    if knownInterior() or status=="interior" or status=="hostile_settlement" or status=="cave_staging" or status=="routed" or status=="road" or status=="not_walking" or status=="arrival"
         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true then
         AT.HidePinnedFerryCard()
         return

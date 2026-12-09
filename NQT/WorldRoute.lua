@@ -435,9 +435,15 @@ end
 -- Travel advice is an optional step, not walking geometry. It never
 -- changes the selected quest, waypoint, native taxi selection, or route line.
 local lastFlight
+local function suspendPinnedTravelAdvice(kind)
+    if kind=="waypoint" and (call(IsIndoors)==true or call(IsInInstance)==true) then
+        lastFlight=nil
+        return true
+    end
+end
 function AT.InvalidateTravelAdvice() lastFlight=nil end
 function AT.GetTravelAdvicePoints(quest,kind,snapshot)
-    if not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
+    if suspendPinnedTravelAdvice(kind) or not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
     local playerMap=call(C_Map.GetBestMapForUnit,"player")
     if not finite(playerMap) then return end
@@ -498,7 +504,7 @@ end
 local pinAdviceSuppressed={routed=true,road=true,not_walking=true,arrival=true,disabled=true,
     no_quest=true,cave_staging=true,interior=true,hostile_settlement=true}
 local function flightInstruction(status,quest,kind,snapshot,origin,target)
-    if (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
+    if suspendPinnedTravelAdvice(kind) or (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
         or status=="interior" or status=="hostile_settlement" then return end
     if not origin or not target then origin,target=AT.GetTravelAdvicePoints(quest,kind,snapshot) end
     -- The card can supply explicit points rather than using the map
