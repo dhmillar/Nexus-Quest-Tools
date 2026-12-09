@@ -623,9 +623,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if ownUnavailable then suspendWorldProjection("OpenMap canvas unavailable");return end
     local parent=m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
     local sizeHost=m and m.canvas or parent
-    if not measurable(parent) or not measurable(sizeHost) then AT.HideWorldQuestRoute();return end
+    if not measurable(parent) or not measurable(sizeHost) then suspendWorldProjection("world-map canvas unavailable");return end
     local w,h=call(sizeHost.GetWidth,sizeHost),call(sizeHost.GetHeight,sizeHost)
-    if not finite(w) or not finite(h) or w<1 or h<1 then AT.HideWorldQuestRoute(); return end
+    if not finite(w) or not finite(h) or w<1 or h<1 then suspendWorldProjection("world-map dimensions unavailable");return end
     local changedSurface=parent~=canvas
     if not setup(parent) then AT.HideWorldQuestRoute();return end
     local nextKey=m and (tostring(parent)..":"..tostring(db.map)..":"..tostring(db.mode)..":"..tostring(m.active)
@@ -653,7 +653,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         elseif type(m.Viewport)=="function" then
             -- Active MapWise view is measurable only with a readable viewport;
             -- a transient or empty rectangle does not expose the full canvas.
-            AT.HideWorldQuestRoute()
+            suspendWorldProjection("MapWise viewport unavailable")
             return
         end
     else
@@ -664,7 +664,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         -- Gate the frame before looking up its geometry methods; an unsafe
         -- viewport is not permission to draw across the full map.
         if (not clean(port)) or (port~=nil and not measurable(port)) then
-            AT.HideWorldQuestRoute("world-map viewport unavailable")
+            suspendWorldProjection("world-map viewport unavailable")
             return
         end
         local hasRectAPI=port and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
@@ -690,8 +690,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                 artScale=math.max(1,cs/ps)
             else
                 -- An unreadable live viewport is not the whole canvas.
-                -- Keep the solved route and retry geometry next render.
-                AT.HideWorldQuestRoute()
+                -- Atlas geometry may have rebuilt without a new canvas or map ID.
+                -- Keep the solved route; reproject it when the viewport is ready.
+                suspendWorldProjection("world-map viewport geometry unavailable")
                 return
             end
         end
