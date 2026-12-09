@@ -1,1 +1,1 @@
-- Journey explains how to fill the three vessels for both Badlands Reagent Run II variants, shows live progress, and directs each faction to its own turn-in.
+- Journey gives live collection and delivery steps for four Martek and Brassbolts quests between the Badlands and the Shimmering Flats.

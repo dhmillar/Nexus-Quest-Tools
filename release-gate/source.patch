@@ -4,49 +4,60 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1328
-+## Version: 1.5.1329
+-## Version: 1.5.1329
++## Version: 1.5.1330
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -5022,6 +5022,8 @@
+@@ -5022,6 +5022,10 @@
  
  -- Authored native recipient labels only; these cannot create Map or Track targets.
  local exactColdHandoffs={
-+    [2203]={1418,"Jarkal Mossmeld in Kargath","Horde"},
-+    [2501]={1432,"Ghak Healtouch in Thelsamar","Alliance"},
++    [1106]={1418,"Martek the Exiled in the Badlands"},
++    [1107]={1441,"Wizzle Brassbolts in the Shimmering Flats"},
++    [1108]={1418,"Martek the Exiled in the Badlands"},
++    [1137]={1441,"Fizzle Brassbolts in the Shimmering Flats"},
+     [2203]={1418,"Jarkal Mossmeld in Kargath","Horde"},
+     [2501]={1432,"Ghak Healtouch in Thelsamar","Alliance"},
      [2902]={1444,"Woodpaw Battle Map south of Camp Mojache","Horde"},
-     [2903]={1444,"Hadoken Swiftstrider in Camp Mojache","Horde"},
-     [4281]={1444,"Falfindel Waywarder in Thalanaar","Alliance"},
-@@ -6095,6 +6097,29 @@
+@@ -6097,6 +6101,38 @@
              return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
          end
          local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        -- Badlands Reagent Run II is an item use, not a loot drop.
-+        -- Scope the two native IDs to their own faction and turn-in.
++        -- Use exact quest/item IDs from the neutral Shimmering Flats chain.
++        -- Explicit incompatible objective rows stay native.
 +        do
-+            local h=q.id==2203
-+            if (h or q.id==2501) and safe(UnitFactionGroup,"player")== (h and "Horde" or "Alliance") then
++            local id=q.id
++            if id==1106 or id==1107 or id==1108 or id==1137 then
 +                local locale=safe(GetLocale)
 +                if locale=="enUS" or locale=="enGB" then
-+                    local collect="Use an Empty Thaumaturgy Vessel on living Scorched Guardians in the Badlands. Let each channel finish."
-+                    local recipient=h and "Jarkal Mossmeld in Kargath" or "Ghak Healtouch in Thelsamar"
++                    local letter="Take Fizzle's Letter to Martek the Exiled in the Badlands."
++                    local fins=id==1107
++                    local collect=fins and "Collect Encrusted Tail Fins, then return to Wizzle Brassbolts in the Shimmering Flats."
++                        or "Collect Indurium Flakes from Stonevault Bonesnappers or Stonevault Shamans in the Badlands. Return to Martek the Exiled."
 +                    if list==nil or type(list)=="table" and next(list)==nil then
-+                        return "Open the Thaumaturgy Vessel Lockbox if you have not unpacked it. "..collect
++                        if id==1137 then return "Go to Fizzle Brassbolts in the Shimmering Flats to relay Martek's news." end
++                        if id==1106 then return letter end
++                        return collect
 +                    end
-+                    if type(list)=="table" and #list==1 then
-+                        local phase=verifiedMixedItem(list,7867,3,"Vessel of Dragon's Blood")
-+                        if phase=="pending" then
-+                            return ("Vessels of Dragon's Blood: %d/3. "):format(field(list[1],"numFulfilled"))..collect
++                    if id~=1137 and type(list)=="table" and #list==1 then
++                        local need=id==1106 and 1 or 10
++                        local item=id==1106 and 5827 or fins and 5796 or 5797
++                        local name=id==1106 and "Fizzle's Letter" or fins and "Encrusted Tail Fin" or "Indurium Flake"
++                        local phase=verifiedMixedItem(list,item,need,name)
++                        if id==1106 then
++                            if phase=="done" then return letter end
++                        elseif phase=="pending" then
++                            return ("%d/%d. "):format(field(list[1],"numFulfilled"),need)..collect
 +                        elseif phase=="done" then
-+                            return "Vessels of Dragon's Blood: 3/3. Bring the filled vessels to "..recipient.."."
++                            return "10/10 collected. Return to "..(fins and "Wizzle Brassbolts in the Shimmering Flats." or "Martek the Exiled in the Badlands.")
 +                        end
 +                    end
 +                end
 +            end
 +        end
+         -- Badlands Reagent Run II is an item use, not a loot drop.
+         -- Scope the two native IDs to their own faction and turn-in.
          do
-             local delivery=feralasDeliveries[q.id]
-             if delivery and type(list)=="table" and #list==1 and safe(UnitFactionGroup,"player")==delivery[1] then
