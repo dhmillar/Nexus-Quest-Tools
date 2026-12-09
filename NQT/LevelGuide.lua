@@ -4041,6 +4041,10 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [155]="Stay close to the Defias Traitor and escort him to the Defias hideout in Westfall. Then report to Gryan Stoutmantle.",
+    [219]="Protect Corporal Keeshan on the way out of the cave and back to town in Redridge Mountains. Then speak with Marshal Marris.",
+    [435]="Escort Erland past the wolves to Deathstalker Rane Yorick in Silverpine Forest.",
+    [938]="Escort Mist to Sentinel Arynia Cloudsbreak at the moonwell near the Oracle Tree. This escort has a 9-minute time limit.",
     [994]="Protect Volcor as you fight your way down to the road in Darkshore. Then report to Terenthis in Auberdine.",
     [995]="Sneak out of the furbolg cave in Darkshore. Volcor heads to Auberdine on his own; meet Terenthis there.",
     [5713]="Defend Sentinel Aynasha while she prepares and applies the antidote. Then speak with Sentinel Onaeya at Maestra's Post in Ashenvale.",
@@ -4850,6 +4854,10 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [155]={1436,"Gryan Stoutmantle in Westfall","Alliance"},
+    [219]={1433,"Marshal Marris in Redridge Mountains","Alliance"},
+    [435]={1421,"Deathstalker Rane Yorick in Silverpine Forest","Horde"},
+    [938]={1438,"Sentinel Arynia Cloudsbreak at the moonwell near the Oracle Tree","Alliance"},
     [994]={1439,"Terenthis in Auberdine","Alliance"},
     [995]={1439,"Terenthis in Auberdine","Alliance"},
     [5713]={1440,"Sentinel Onaeya at Maestra's Post in Ashenvale","Alliance"},
@@ -5884,6 +5892,8 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
+        if (q.id==155 or q.id==219 or q.id==938) and safe(UnitFactionGroup,"player")~="Alliance"
+            or q.id==435 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
         if (q.id==994 or q.id==995 or q.id==5713)
             and safe(UnitFactionGroup,"player")~="Alliance" then coldGoal=nil end
         if q.id==2782 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
