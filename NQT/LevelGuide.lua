@@ -1951,6 +1951,11 @@ function AT.BuildLevelGuide(playerLevel,size)
             if not p and h and q==96812 and area==16560 and side==1 then
                 p,outdoors=zones[1416],true
             end
+            -- Timbermaw Hold's quest area ID is not an outdoor chart.
+            -- The exact native-ready Sacred Cloth hand-in belongs to
+            -- Meilosh in Felwood. Do not infer a new offer or position.
+            if not p and h and q==6032 and area==1216 and nativeReady(q)
+                and safe(Q and Q.IsOnQuest,q)==true then p,outdoors=zones[1448],true end
             -- Native held Exorcising Terrordale lacks a zone ID. Its
             -- objective names Eastern Plaguelands; the hand-in is in Tirisfal.
             if not p and h and q==97176 and side==2 and area==0 then p,outdoors=zones[1423],true end
@@ -5299,6 +5304,7 @@ local exactColdHandoffs={
     [6502]={1452,"Haleh in Winterspring","Alliance"}, -- NPC #10929, Onyxia reward
     [6602]={1443,"Rexxar in Desolace","Horde"}, -- NPC #10182, Onyxia reward
     [96265]={1452,"Thera Duskwhisper in Winterspring"}, -- native item #277154 handoff; no entrance claim
+    [6032]={1448,"Meilosh in Timbermaw Hold"}, -- exact neutral turn-in #11557, caption only
     [96131]={2482,"Ketharas in Mount Hyjal"}, -- display only; no new path or floor claim
     [2039]={1432,"Bingles Blastenheimer in Loch Modan"}, -- native quest text; display only
     -- Display only: exact Forever assay recipient, no waypoint or eligibility change.
@@ -6368,6 +6374,18 @@ function AT.GetLevelGuideActionText(q)
                     if mount then
                         return instruction.." If Apprentice Riding is missing after the lesson, try summoning your "..mount.."."
                     end
+                end
+                return instruction
+            end
+            if q.id==6032 then
+                local locale=safe(GetLocale)
+                if (locale=="enUS" or locale=="enGB")
+                    and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1448)
+                    and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Meilosh")
+                    and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Meilosh") then
+                    -- Blizzard's Dec 8 Forever hotfix: this is a recovery
+                    -- threshold, not evidence a character lacks the recipe.
+                    return instruction.." If you're missing Mooncloth Boots after turning this in, speak to Meilosh with Tailoring above 240."
                 end
                 return instruction
             end

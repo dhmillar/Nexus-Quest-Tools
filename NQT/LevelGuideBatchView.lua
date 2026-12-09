@@ -2433,7 +2433,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaHint:SetText(areaNotice or showLeads and "Unconfirmed NPC offers. These do not count toward quest XP."
             or recordedOnly and "No verified leveling steps. Check these NPCs to confirm their offers."
             or top and not selected and not capped and #output>0 and
-            ("Level %d  |  Ranked by quest XP, available quests, effort, and level fit."):format(w.result.level)
+            ("Level %d  |  Ranked by quest XP, verified steps, effort, and level fit."):format(w.result.level)
             or availabilityHint(areas,selected,capped))
         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP-AREA_ROW_HEIGHT
@@ -2510,7 +2510,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     end
                 else
                     local detail={recordedOnly and ("%d recorded starts | Unconfirmed"):format(#item.recorded)
-                        or (ordinal and ("%d available quest%s"):format(#item.rows,#item.rows==1 and "" or "s") or ("%d steps"):format(#item.rows))}
+                        or (ordinal and ("%d step%s"):format(#item.rows,#item.rows==1 and "" or "s") or ("%d steps"):format(#item.rows))}
                     if ordinal and id(item.lo) and id(item.hi) then detail[#detail+1]=("Levels %d-%d"):format(item.lo,item.hi) end
                     if item.confirmed>#item.rows then detail[#detail+1]=("%d waiting"):format(item.confirmed-#item.rows) end
                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end
@@ -2519,10 +2519,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local deferred=(item.deferredDungeonXP or 0)+(item.deferredOutdoorXP or 0)
                     if deferred>0 then detail[#detail+1]=("%d reward%s deferred"):format(deferred,deferred==1 and "" or "s") end
                     local kinds={}
-                    for _,kind in ipairs({"kill","collect","mixed","other"}) do
-                        if item.mix[kind]>0 then kinds[#kinds+1]=item.mix[kind].." "..kind end
+                    if ordinal then
+                        -- Counts come from the same eligible rows as the XP.
+                        -- A held objective or payout is not a new pickup.
+                        local c=item.counts
+                        if c.turn_in>0 then kinds[#kinds+1]=("%d turn-in%s"):format(c.turn_in,c.turn_in==1 and "" or "s") end
+                        if c.objective>0 then kinds[#kinds+1]=c.objective.." in progress" end
+                        if c.pick_up>0 then kinds[#kinds+1]=c.pick_up.." to pick up" end
+                    else
+                        for _,kind in ipairs({"kill","collect","mixed","other"}) do
+                            if item.mix[kind]>0 then kinds[#kinds+1]=item.mix[kind].." "..kind end
+                        end
+                        if item.counts.turn_in>0 then kinds[#kinds+1]=item.counts.turn_in.." turn-in" end
                     end
-                    if item.counts.turn_in>0 then kinds[#kinds+1]=item.counts.turn_in.." turn-in" end
                     if #kinds>0 then detail[#detail+1]=table.concat(kinds," / ") end
                     if not recordedOnly and item.leads>0 then detail[#detail+1]=item.leads.." recorded" end
                     row.detail:SetText(table.concat(detail," | "))
