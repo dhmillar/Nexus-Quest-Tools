@@ -1,1 +1,1 @@
-- A map pin retries immediately if its first route failed while the player's floor data was loading. Both maps recover without clearing or moving the pin.
+- Journey separates Volcor's force and stealth escapes and guides Sentinel Aynasha's defense and hand-in.

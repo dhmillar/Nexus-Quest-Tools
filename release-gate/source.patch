@@ -4,29 +4,39 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1294
-+## Version: 1.5.1295
+-## Version: 1.5.1295
++## Version: 1.5.1296
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -691,11 +691,14 @@
-     local dx=(from.x-failure.from.x)*failure.width
-     local dy=(from.y-failure.from.y)*failure.height
-     if dx*dx+dy*dy>24^2 then return false end
--    if floorSensitiveFailure[failure.reason] and failure.originZ~=nil then
-+    if floorSensitiveFailure[failure.reason] and (failure.originZ~=nil or failure.quest==WAYPOINT_ID) then
-         local z,world=currentFloorSample()
--        -- A materially different height invalidates this refusal, but is
--        -- never evidence that the new origin can be routed.
--        if z and (world~=failure.originWorld or math.abs(z-failure.originZ)>=RETRY_FLOOR_YARDS) then return false end
-+        -- A refusal during loading used no known floor. Once the first
-+        -- real position arrives, retry this pin rather than waiting 18s.
-+        -- The new sample permits a fresh solve, not an unverified route.
-+        if z~=nil and (failure.originZ==nil and failure.quest==WAYPOINT_ID
-+            or failure.originZ~=nil and (world~=failure.originWorld
-+                or math.abs(z-failure.originZ)>=RETRY_FLOOR_YARDS)) then return false end
-     end
-     return true
- end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4041,6 +4041,9 @@
+     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
+ }
+ local exactColdGoals={
++    [994]="Protect Volcor as you fight your way down to the road in Darkshore. Then report to Terenthis in Auberdine.",
++    [995]="Sneak out of the furbolg cave in Darkshore. Volcor heads to Auberdine on his own; meet Terenthis there.",
++    [5713]="Defend Sentinel Aynasha while she prepares and applies the antidote. Then speak with Sentinel Onaeya at Maestra's Post in Ashenvale.",
+     [5821]="Protect the Gizelton Caravan past the Kolkar Centaur village in Desolace. Then visit Smeed at Scrabblescrew's Camp.",
+     [5943]="Protect the Gizelton Caravan through Mannoroc Coven in Desolace. Then visit Smeed at Scrabblescrew's Camp.",
+     [1222]="Keep Stinky Ignatz safe while he looks for bogbean leaves in Dustwallow Marsh, then speak with Morgan Stern in Theramore.",
+@@ -4847,6 +4850,9 @@
+ 
+ -- Authored native recipient labels only; these cannot create Map or Track targets.
+ local exactColdHandoffs={
++    [994]={1439,"Terenthis in Auberdine","Alliance"},
++    [995]={1439,"Terenthis in Auberdine","Alliance"},
++    [5713]={1440,"Sentinel Onaeya at Maestra's Post in Ashenvale","Alliance"},
+     [5821]={1443,"Smeed Scrabblescrew at Scrabblescrew's Camp"},
+     [5943]={1443,"Smeed Scrabblescrew at Scrabblescrew's Camp"},
+     [1222]={1445,"Morgan Stern in Theramore","Alliance"},
+@@ -5878,6 +5884,8 @@
+             end
+         end
+         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
++        if (q.id==994 or q.id==995 or q.id==5713)
++            and safe(UnitFactionGroup,"player")~="Alliance" then coldGoal=nil end
+         if q.id==2782 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
+         if q.id==1222 and safe(UnitFactionGroup,"player")~="Alliance"
+             or q.id==1270 and safe(UnitFactionGroup,"player")~="Horde" then coldGoal=nil end
