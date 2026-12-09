@@ -1,1 +1,2 @@
-- Dungeon maps no longer bring back an old boss landmark after the player changes floors with both maps closed. Same-floor events still retain valid sightings, and exact player coordinates retain priority.
+- Native pins require two recent grounded arrival readings; a stale reading from before a pause no longer clears one.
+- Journey gives exact next steps for Prepare for Battle, both faction versions of The Fate of Zephras, and Saving Marshal Ryan when the quest is in your log but its live objective text is blank.

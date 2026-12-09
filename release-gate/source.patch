@@ -4,45 +4,133 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1368
-+## Version: 1.5.1369
+-## Version: 1.5.1369
++## Version: 1.5.1370
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/DungeonPosition.lua
-+++ b/NQT/DungeonPosition.lua
-@@ -172,15 +172,19 @@
-     bossSighting={id=id,label=label,at=at,chart=currentPlayerMap(),close=usable(close,"boolean") and close==true}
- end
- 
-+-- Run on player chart events even when both map overlays are closed.
-+local function invalidateSightingOnChartChange()
-+    if bossSighting and bossSighting.chart and bossSighting.chart~=currentPlayerMap() then
-+        bossSighting=nil
-+    end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -3715,6 +3715,27 @@
+ -- When one native objective has no text, recover it without replacing the
+ -- other live rows or presenting dialogue credit as a kill. Require the exact
+ -- authored row and credit, rather than guessing from its position or count.
++do
++local nativeDiscoverySteps={
++    [93065]={466031,253844,"Find Valennia on the Road",
++        "Speak with Valennia Stormfist on the road in the Gustberry Lowlands."},
++    [93836]={467567,252476,"Speak with Talaanis Shadowsong",
++        "Speak with Talaanis Shadowsong in Valanaar.","Horde"},
++    [93926]={467938,252155,"Check in on the Western Watchtower in the Shen'dar Highlands",
++        "Speak with Peacekeeper Vaaniel at the western watchtower in the Shen'dar Highlands."},
++    [94369]={468449,252476,"Speak with Talaanis Shadowsong",
++        "Speak with Talaanis Shadowsong in Valanaar.","Alliance"},
++    [94887]={469306,257250,"Marshal Ryan found",
++        "Find Marshal Ryan within the Twilight's Shroud. Keep his logbook with you.","Alliance"},
++    [95647]={471712,262681,"Learn what happened to Ardin Grassman",
++        "Find Ardin Grassman in the Excavation Site in the Wetlands and learn what happened to him.","Alliance"},
++}
++function AT.GetNativeDiscoveryStep(qid)
++    local step=nativeDiscoverySteps[qid]
++    if step and (not step[5] or safe(UnitFactionGroup,"player")==step[5]) then return step end
++end
 +end
 +
- local function currentSighting(id)
-     if not (AT.db and AT.db.dungeonPositionEnabled~=false and AT.db.dungeonPositionShowSelf~=false) then return end
-     if not bossSighting or bossSighting.id~=id then return end
--    if bossSighting.chart and bossSighting.chart~=currentPlayerMap() then
--        -- Don't revive a stale observation after a floor change or after
--        -- losing a previously confirmed chart. A new sighting must earn it.
--        bossSighting=nil
--        return
--    end
-+    -- Also verify on reads in case a chart changed without a player event.
-+    invalidateSightingOnChartChange()
-+    if not bossSighting then return end
-     local t=safe(GetTime)
-     if num(t) and t>=bossSighting.at and t-bossSighting.at<=30 then return bossSighting end
+ function AT.GetHeldLevelGuideInteractionProgressText(qid,o)
+     local facts=AT.NQTDB and AT.NQTDB.ExactInteractionObjectives
+     local entries=facts and facts[qid]
+@@ -3750,10 +3771,10 @@
+     for _,row in ipairs(quest and quest[10] or {}) do
+         -- These exact talks/escort are stored as generic events in the
+         -- condensed catalog. The native table above binds each actor and row.
++        local discovery=kind=="talkTo" and AT.GetNativeDiscoveryStep(qid)
+         local namedEvent=row[1]==3 and row[2]==0 and (
+             qid==99435 and oid==480182 and credit==12580
+-            or qid==93926 and oid==467938 and credit==252155
+-            or qid==95647 and oid==471712 and credit==262681)
++            or discovery and oid==discovery[1] and credit==discovery[2])
+         if (row[1]==1 and row[2]==credit or namedEvent) and row[3]==need and exactVisibleProgressHold(qid) then
+             return ("%s: %d/%d"):format(hint[3],have,need)
+         end
+@@ -6634,17 +6655,15 @@
+             local action=AT.GetLevelGuideMementosAction(list)
+             if action then return action end
+         end
+-        if (q.id==93926 or q.id==95647) and type(list)=="table" and #list==1
+-            and (q.id~=95647 or safe(UnitFactionGroup,"player")=="Alliance") then
++        local discovery=AT.GetNativeDiscoveryStep(q.id)
++        if discovery and type(list)=="table" and #list==1 then
+             local row=list[1]
+-            local caption=q.id==93926 and "Check in on the Western Watchtower in the Shen'dar Highlands"
+-                or "Learn what happened to Ardin Grassman"
++            local caption=discovery[3]
+             local live=field(row,"text")
+             if field(row,"finished")==false
+                 and (not validName(live) or live==caption or live==caption..": 0/1")
+                 and AT.GetHeldLevelGuideInteractionProgressText(q.id,row)==caption..": 0/1" then
+-                if q.id==93926 then return "Speak with Peacekeeper Vaaniel at the western watchtower in the Shen'dar Highlands." end
+-                return "Find Ardin Grassman in the Excavation Site in the Wetlands and learn what happened to him."
++                return discovery[4]
+             end
+         end
+         do
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -539,7 +539,7 @@
+         and a.id==b.id and rawequal(a.owner,b.owner)
  end
-@@ -226,6 +230,8 @@
-     if event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" or
-         event=="PLAYER_DEAD" or event=="PLAYER_ALIVE" or event=="PLAYER_UNGHOST" then
-         bossSighting=nil
-+    elseif event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_INDOORS" or event=="ZONE_CHANGED" then
-+        invalidateSightingOnChartChange()
+ 
+-local clearing,arrivalPin,arrivalSamples
++local clearing,arrivalPin,arrivalAt
+ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
+     if clearing then return false end
+     local native,_,hasNative,held=nativeForRouting()
+@@ -585,7 +585,7 @@
      end
-     if event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
-         if id~=34 or kind~="party" then stockLandmark=nil end
+     safe(AT.UntrackTownService,true)
+     safe(AT.UntrackLevelGuideWaypoint)
+-    arrivalPin,arrivalSamples,clearing=nil,nil,nil
++    arrivalPin,arrivalAt,clearing=nil,nil,nil
+     safe(AT.RefreshQuests)
+     safe(AT.RefreshQuestRoute)
+     return true
+@@ -669,7 +669,10 @@
+ end
+ 
+ function AT.UpdateNativeWaypointArrival()
+-    if not AT.db or AT.db.enabled==false or clearing then return end
++    if not AT.db or AT.db.enabled==false or clearing then
++        arrivalPin,arrivalAt=nil,nil
++        return
++    end
+     local pin=AT.GetNativeUserWaypoint()
+     -- An active service owns its arrival timer; do not race it or clear a
+     -- coincident manual pin through the native watcher while it is active.
+@@ -678,17 +681,18 @@
+     -- way there must not run the extra inverse-chart lookup.
+     if finite(yards) and yards<=8
+         and AT.WaypointArrivalReached(routingPin(pin,"native",true),yards,true) then
+-        if not arrivalPin or pin.map~=arrivalPin.map or pin.x~=arrivalPin.x or pin.y~=arrivalPin.y then
+-            arrivalSamples=0
+-        end
+-        arrivalPin=pin;arrivalSamples=(arrivalSamples or 0)+1
+-        if arrivalSamples>=2 then
+-            arrivalSamples=0
+-            return AT.ClearNavigationWaypoint(pin)
++        local now=safe(GetTime)
++        if finite(now) then
++            local recent=arrivalAt and now>=arrivalAt and now-arrivalAt<=1.25
++            if recent and arrivalPin and pin.map==arrivalPin.map and pin.x==arrivalPin.x and pin.y==arrivalPin.y then
++                arrivalPin,arrivalAt=nil,nil
++                return AT.ClearNavigationWaypoint(pin)
++            end
++            arrivalPin,arrivalAt=pin,now
++            return
+         end
+-        return
+     end
+-    arrivalPin,arrivalSamples=nil,nil
++    arrivalPin,arrivalAt=nil,nil
+ end
+ 
+ local function time()
