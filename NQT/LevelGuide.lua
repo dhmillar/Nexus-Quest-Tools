@@ -1005,6 +1005,7 @@ local heldCrossChart={
 -- The client leaves these six class quest area fields unset. Restrict the
 -- walkthrough placement to a verified held quest and the right class/faction.
 local heldTrainingZones={
+    [1661]={1453,1,2}, [94971]={1420,2,2,5},
     [94436]={1420,2,2,5}, [94438]={1420,2,2,5}, [94440]={1420,2,2,5},
     [6121]={1450,1,11},
     [6126]={1450,2,11},
@@ -4023,6 +4024,8 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [1661]="Speak with Duthorian Rall in Stormwind to learn Summon Warhorse.",
+    [94971]="Speak with Danitha Morr at Bandarion Keep to learn to summon your Warhorse.",
     [94436]="Speak with Deathguard Billmuth at Bandarion Keep.",
     [94438]="Use the Symbol of Life to resurrect Deathguard Falgan in Venomweb Vale.",
     [94440]="Recover the Scarlet Crusade Attack Plans from Scarlet Crusaders in Venomweb Vale, then return to Deathguard Billmuth at Bandarion Keep.",
@@ -4810,6 +4813,8 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [1661]={1453,"Duthorian Rall in Stormwind","Alliance",2},
+    [94971]={1420,"Danitha Morr at Bandarion Keep","Horde",2,5},
     [94436]={1420,"Deathguard Billmuth at Bandarion Keep","Horde",2},
     [94440]={1420,"Deathguard Billmuth at Bandarion Keep","Horde",2},
     [6121]={1450,"Dendrite Starblaze in Nighthaven","Alliance",11},
@@ -5592,7 +5597,24 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
     if q.status=="Turn in" and q.held then
-        local function withRaidEntry(instruction)
+        local function withTurnInTips(instruction)
+            -- Blizzard's Dec 8 Forever fix is conditional, not a diagnosis.
+            -- These three exact final lessons teach the level-40 class mount.
+            if q.id==1661 or q.id==94971 or q.id==4490 then
+                local locale=safe(GetLocale)
+                local _,_,class=safe(UnitClass,"player")
+                local faction=safe(UnitFactionGroup,"player")
+                local _,_,race=safe(UnitRace,"player")
+                if locale=="enUS" or locale=="enGB" then
+                    local mount
+                    if q.id==4490 and class==9 and (faction=="Alliance" or faction=="Horde") then mount="Felsteed"
+                    elseif class==2 and (q.id==1661 and faction=="Alliance" or q.id==94971 and faction=="Horde" and race==5) then mount="Warhorse" end
+                    if mount then
+                        return instruction.." If Apprentice Riding is missing after the lesson, try summoning your "..mount.."."
+                    end
+                end
+                return instruction
+            end
             if q.id~=6502 and q.id~=6602 then return instruction end
             local locale=safe(GetLocale)
             local faction=safe(UnitFactionGroup,"player")
@@ -5602,14 +5624,14 @@ function AT.GetLevelGuideActionText(q)
             return instruction
         end
         local actor=q.journeyDialogActor or q.journeyTurnInActor
-        if validName(actor) then return withRaidEntry("Turn in to "..actor..".") end
+        if validName(actor) then return withTurnInTips("Turn in to "..actor..".") end
         -- This is a passive handoff label. A verified recipient/area is
         -- useful even when there is no legal waypoint for the step.
         local origin=outdoorForPlayer()
         local destination,recipient=safe(AT.GetLevelGuideReadyHandoff,q,origin)
         if positive(destination) and validName(recipient) then
             local area=destination~=origin and field(mapInfo(destination),"name")
-            return withRaidEntry("Turn in to "..recipient..(validName(area) and (" in "..area) or "")..".")
+            return withTurnInTips("Turn in to "..recipient..(validName(area) and (" in "..area) or "")..".")
         end
         local garments=heldPriestGarments[q.id]
         local locale=safe(GetLocale)
@@ -5628,13 +5650,13 @@ function AT.GetLevelGuideActionText(q)
             and (not positive(destination) or destination==handoff[1])
             and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==handoff[1]) then
             local locale=safe(GetLocale)
-            if locale=="enUS" or locale=="enGB" then return withRaidEntry("Turn in to "..handoff[2]..".") end
+            if locale=="enUS" or locale=="enGB" then return withTurnInTips("Turn in to "..handoff[2]..".") end
         end
         if not handoff then
             local caption=referenceHandoffCaption(q,origin,destination)
-            if caption then return withRaidEntry(caption) end
+            if caption then return withTurnInTips(caption) end
         end
-        return withRaidEntry("Turn in this quest.")
+        return withTurnInTips("Turn in this quest.")
     end
     if q.status=="In log" and q.held then
         local scoped,_,legCaption=verifiedDungeonLeg(q)
@@ -5785,7 +5807,7 @@ function AT.GetLevelGuideActionText(q)
         end
         local coldGoal=exactColdGoals[q.id] or outdoorDungeonLead(q.id)
         local training=heldTrainingZones[q.id]
-        if training and (training[3]==9 or training[3]==11 or training[4]) then
+        if training and (training[3]==2 or training[3]==9 or training[3]==11 or training[4]) then
             local _,_,class=safe(UnitClass,"player")
             local faction=safe(UnitFactionGroup,"player")
             if class~=training[3]
