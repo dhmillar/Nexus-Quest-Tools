@@ -1,1 +1,1 @@
-- Journey distinguishes the three OOX chicken escorts in Tanaris, the Hinterlands, and Feralas, and shows their shared Booty Bay hand-in after completion.
+- Journey separates Rin'ji's Quel'Danil escape from the hidden tablet hand-in at Overlook Cliffs and the follow-up delivery to Oran Snakewrithe.
