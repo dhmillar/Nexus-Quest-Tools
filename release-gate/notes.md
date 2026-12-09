@@ -1,1 +1,1 @@
-- A pin dropped on the world overview can route when the top-level map hit test is empty but the exact continent and outdoor zone can still be verified. The pin stays where you placed it.
+- Journey explains four Forever rescues: the captive elemental at Dun Modr, the Barkskin family, Father Tuttle at the Harborage, and Jom-jom in Riverglades.
