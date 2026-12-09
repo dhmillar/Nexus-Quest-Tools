@@ -1,1 +1,1 @@
-- The Dragon’s Journal now names Blazeroar as the journal source and shows Archmage Lan’dalock in Alterac Mountains when the quest is ready.
+- The Level Guide names Nazeer Bloodpike or Sergeant Ulka for three ready Horde Alcaz briefing quests, without changing the active map pin.

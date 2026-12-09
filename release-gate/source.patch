@@ -4,69 +4,59 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1347
-+## Version: 1.5.1348
+-## Version: 1.5.1348
++## Version: 1.5.1349
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1813,7 +1813,7 @@
+@@ -1809,6 +1809,10 @@
+         end
+         -- Completed reports leave Alcaz for the faction-specific contact.
+         -- Keep the dungeon pickup category and never move the indoor Folkar leg.
++        if h and (q==95283 or q==95284 or q==95285) and nativeReady(q) then
++            local chart=AT.GetLevelGuideAlcazBriefing(q)
++            if chart then p,outdoors=zones[chart],true end
++        end
+         if h and (q==95263 or q==95483) and nativeReady(q) then
              local chart=AT.GetLevelGuideAlcazReport(q)
              if chart then p,outdoors=zones[chart],true end
-         end
--        if h and (q==96381 or q==96332 or q==96334) and nativeReady(q) then
-+        if h and (q==96381 or q==96332 or q==96334 or q==96772) and nativeReady(q) then
-             local chart=AT.GetLevelGuideAlcazRewards(q)
-             if chart then p,outdoors=zones[chart],true end
-         end
-@@ -6179,6 +6179,7 @@
-     if id==96381 and faction=="Alliance" then map,recipient=1445,"Sully McCleary in Dustwallow Marsh"
-     elseif id==96332 and faction=="Horde" then map,recipient=1445,"Sergeant Ulka in Dustwallow Marsh"
-     elseif id==96334 and faction=="Horde" then map,recipient=1454,"Eitrigg in Orgrimmar"
-+    elseif id==96772 and faction=="Alliance" then map,recipient=1416,"Archmage Lan'dalock in Alterac Mountains"
-     else return end
-     local ready=safe(Q and Q.ReadyForTurnIn,id)
-     if (ready==true or ready==1) and safe(Q and Q.IsOnQuest,id)==true
-@@ -6189,13 +6190,13 @@
+@@ -6171,6 +6175,20 @@
+     if id==95483 and chart==1454 then return chart,"Thrall in Orgrimmar" end
+ end
  
- function AT.GetAlcazDungeonObjectivesGuideText(q)
-     local id=q.id
--    if (id~=95262 and id~=95454 and id~=96381 and id~=96332 and id~=96334 and id~=95309)
-+    if (id~=95262 and id~=95454 and id~=96381 and id~=96332 and id~=96334 and id~=95309 and id~=96772)
-         or not q.held or safe(Q and Q.IsOnQuest,id)~=true then return end
-     local mixed=id==96381 or id==96332
-     local locale=safe(GetLocale)
-     if (locale~="enUS" and locale~="enGB")
--        or safe(UnitFactionGroup,"player")~=((id==95262 or id==96381) and "Alliance" or "Horde") then return end
--    if q.status=="Turn in" and (mixed or id==96334) then
-+        or safe(UnitFactionGroup,"player")~=((id==95262 or id==96381 or id==96772) and "Alliance" or "Horde") then return end
-+    if q.status=="Turn in" and (mixed or id==96334 or id==96772) then
-         local map,recipient=AT.GetLevelGuideAlcazRewards(id)
-         if map and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map) then return "Turn in to "..recipient.."." end
-         return
-@@ -6210,7 +6211,7 @@
++-- Native 71139 hand-in references: #95283 ends with Nazeer in
++-- Brackenwall; #95284 and #95285 end with Ulka on Alcaz Isle.
++-- These dialogue/handoff stages are not Alcaz Prison kill objectives.
++function AT.GetLevelGuideAlcazBriefing(id)
++    if id~=95283 and id~=95284 and id~=95285 then return end
++    if safe(UnitFactionGroup,"player")~="Horde" or safe(Q and Q.IsOnQuest,id)~=true
++        or safe(Q and Q.IsFailed,id)==true then return end
++    local ready=safe(Q and Q.ReadyForTurnIn,id)
++    if (ready~=true and ready~=1) or safe(Q and Q.GetQuestUiMapID,id,false)~=1445
++        or outdoor(1445)~=1445 then return end
++    if id==95283 then return 1445,"Nazeer Bloodpike","Brackenwall Village" end
++    return 1445,"Sergeant Ulka","Alcaz Isle"
++end
++
+ -- Native Forever Alcaz objectives: the two investigation variants share
+ -- a boss, but the other counter is the note interaction, never an NPC kill.
+ function AT.GetLevelGuideAlcazRewards(id)
+@@ -6308,6 +6326,16 @@
+         if alcaz then return alcaz end
      end
-     if q.status~="In log" then return end
-     local list=safe(Q and Q.GetQuestObjectives,id)
--    if type(list)~="table" or #list~=(mixed and 3 or (id==96334 or id==95309) and 1 or 2) then return end
-+    if type(list)~="table" or #list~=(mixed and 3 or (id==96334 or id==95309 or id==96772) and 1 or 2) then return end
-     local function score(o,label,count,kind,npc,objective)
-         local k=field(o,"type")
-         if k~=kind and not (kind=="monster" and k=="kill")
-@@ -6234,6 +6235,15 @@
-         if not named and not identified and not (objective and (a==objective or b==objective)) then return end
-         return n
-     end
-+    if id==96772 then
-+        local progress=verifiedMixedItem(list,276890,1,"Zarla's Journal")
-+        if progress=="pending" then
-+            return "Loot Zarla's Journal from Blazeroar in Alcaz Prison."
-+        elseif progress=="done" then
-+            return "Zarla's Journal: 1/1. Return to Archmage Lan'dalock in Alterac Mountains when the quest is ready."
+     if q.status=="Turn in" and q.held then
++        if q.id==95283 or q.id==95284 or q.id==95285 then
++            local locale=safe(GetLocale)
++            local chart,recipient,place=AT.GetLevelGuideAlcazBriefing(q.id)
++            if chart and (locale=="enUS" or locale=="enGB")
++                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==chart)
++                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==recipient)
++                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==recipient) then
++                return "Turn in to "..recipient..(q.id==95283 and " in " or " on ")..place.."."
++            end
 +        end
-+        return
-+    end
-     if id==96334 then
-         local progress=verifiedMixedItem(list,274028,8,"Blood Red Bandana")
-         if progress=="pending" then
+         if q.id==95263 or q.id==95483 then
+             local locale=safe(GetLocale)
+             local chart,recipient=AT.GetLevelGuideAlcazReport(q.id)
