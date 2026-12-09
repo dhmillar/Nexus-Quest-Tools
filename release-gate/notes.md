@@ -1,1 +1,1 @@
-- Journey shows the new You're Hired! and Special Deliveries quests when the live log confirms them and uses the game's own three-step progress, including previously credited writs.
+- Held Craftsman’s Writs now show their live delivery area in Journey before you collect the requested goods. Native counts and readiness remain authoritative.
