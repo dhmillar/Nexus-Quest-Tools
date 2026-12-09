@@ -6223,6 +6223,7 @@ db.ExactInteractionObjectives={
  [79945]={{446867,5492,"Report back to Katherine the Pure"}},
  [79946]={{446962,5492,"Learn more about Aeonas from Katherine",218238},{446870,217996,"Find Aeonas in the Scarlet Monastery"}},
  [79963]={{446894,217996,"Heal Aeonas",218007,"heal"}},
+ [79970]={{446941,218160,"Meet Aeonas at the Cathedral of Light in Stormwind"}},
  -- Forever 71139 treats this actor with supplied bandages; combat is not required.
  [96082]={{472119,263614,"Wounded Soldier treated",263614,"heal"}},
  [81745]={{448737,221210,"Rescue Kroll Mountainshade"}},

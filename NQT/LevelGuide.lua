@@ -1830,6 +1830,12 @@ function AT.BuildLevelGuide(playerLevel,size)
             local chart=AT.GetLevelGuideAlcazRewards(q)
             if chart then p,outdoors=zones[chart],true end
         end
+        -- A held, exact native conversation can be outdoors even when
+        -- the chain belongs to a dungeon. The live chart has to agree.
+        if not p and h and area==0 and (q==79970 or q==81764 or q==91209) then
+            local heldMap=AT.GetHeldDiscoveryGuideMap(q)
+            if heldMap and zones[heldMap] then p,outdoors=zones[heldMap],true end
+        end
         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
         local courier=outdoorCourierHandIns[q]
@@ -1955,12 +1961,6 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
             p=p or choose(liveStart) or unlistedBag and currentArea or area and categories[area] or choose(known[q]) or h and zones[h.destination]
                 or recordedStartZone(q,h~=nil)
-            -- The Merchant has no static zone. Only the native, held talk
-            -- and matching Dustwallow chart may add this quest to Journey.
-            if not p and h and q==81764 and area==0 and side==1
-                and AT.GetHeldMerchantGuideMap(q)==1445 then
-                p,outdoors=zones[1445],true
-            end
             -- Held Cuergo treasure can be localized by its exact native objective.
             -- With no confirmed waypoint, this is a zone label only, never a route or offer.
             if not p and h and q==2882 and area==0 then p,outdoors=zones[1446],true end
@@ -3723,8 +3723,12 @@ end
 -- authored row and credit, rather than guessing from its position or count.
 do
 local nativeDiscoverySteps={
+    [79970]={446941,218160,"Meet Aeonas at the Cathedral of Light in Stormwind",
+        "Meet Aeonas at the Cathedral of Light in Stormwind.","Alliance",1453},
     [81764]={448779,221575,"Travel to Theramore and find the mysterious merchant.",
-        "Find the mysterious merchant at the Theramore Inn in Dustwallow Marsh.","Alliance"},
+        "Find the mysterious merchant at the Theramore Inn in Dustwallow Marsh.","Alliance",1445},
+    [91209]={462329,246152,"Report to Shari Stilwell in Brill",
+        "Follow the road east from Deathknell to Brill and report to Shari Stilwell.","Horde",1420,5,"PALADIN"},
     [93065]={466031,253844,"Find Valennia on the Road",
         "Speak with Valennia Stormfist on the road in the Gustberry Lowlands."},
     [93836]={467567,252476,"Speak with Talaanis Shadowsong",
@@ -3740,7 +3744,11 @@ local nativeDiscoverySteps={
 }
 function AT.GetNativeDiscoveryStep(qid)
     local step=nativeDiscoverySteps[qid]
-    if step and (not step[5] or safe(UnitFactionGroup,"player")==step[5]) then return step end
+    if not step or step[5] and safe(UnitFactionGroup,"player")~=step[5] then return end
+    if step[6] and (safe(Q and Q.GetQuestUiMapID,qid,false)~=step[6] or outdoor(step[6])~=step[6]) then return end
+    if step[7] and select(3,safe(UnitRace,"player"))~=step[7] then return end
+    if step[8] and select(2,safe(UnitClass,"player"))~=step[8] then return end
+    return step
 end
 end
 
@@ -3789,14 +3797,18 @@ function AT.GetHeldLevelGuideInteractionProgressText(qid,o)
     end
 end
 
-function AT.GetHeldMerchantGuideMap(qid)
-    if qid~=81764 or safe(UnitFactionGroup,"player")~="Alliance"
-        or safe(Q and Q.IsOnQuest,qid)~=true or safe(Q and Q.IsFailed,qid)==true
-        or safe(Q and Q.GetQuestUiMapID,qid,false)~=1445 or outdoor(1445)~=1445 then return end
+function AT.GetHeldDiscoveryGuideMap(qid)
+    if safe(Q and Q.IsOnQuest,qid)~=true or safe(Q and Q.IsFailed,qid)==true then return end
+    local step=AT.GetNativeDiscoveryStep(qid)
+    if not step or not step[6] then return end
     local list=safe(Q and Q.GetQuestObjectives,qid)
     local row=plain(list) and type(list)=="table" and #list==1 and list[1]
     if field(row,"type")=="talkTo" and
-        AT.GetHeldLevelGuideInteractionProgressText(qid,row) then return 1445 end
+        AT.GetHeldLevelGuideInteractionProgressText(qid,row) then return step[6] end
+end
+
+function AT.GetHeldMerchantGuideMap(qid)
+    if qid==81764 then return AT.GetHeldDiscoveryGuideMap(qid) end
 end
 
 do
