@@ -1955,6 +1955,12 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
             p=p or choose(liveStart) or unlistedBag and currentArea or area and categories[area] or choose(known[q]) or h and zones[h.destination]
                 or recordedStartZone(q,h~=nil)
+            -- The Merchant has no static zone. Only the native, held talk
+            -- and matching Dustwallow chart may add this quest to Journey.
+            if not p and h and q==81764 and area==0 and side==1
+                and AT.GetHeldMerchantGuideMap(q)==1445 then
+                p,outdoors=zones[1445],true
+            end
             -- Held Cuergo treasure can be localized by its exact native objective.
             -- With no confirmed waypoint, this is a zone label only, never a route or offer.
             if not p and h and q==2882 and area==0 then p,outdoors=zones[1446],true end
@@ -3717,6 +3723,8 @@ end
 -- authored row and credit, rather than guessing from its position or count.
 do
 local nativeDiscoverySteps={
+    [81764]={448779,221575,"Travel to Theramore and find the mysterious merchant.",
+        "Find the mysterious merchant at the Theramore Inn in Dustwallow Marsh.","Alliance"},
     [93065]={466031,253844,"Find Valennia on the Road",
         "Speak with Valennia Stormfist on the road in the Gustberry Lowlands."},
     [93836]={467567,252476,"Speak with Talaanis Shadowsong",
@@ -3779,6 +3787,16 @@ function AT.GetHeldLevelGuideInteractionProgressText(qid,o)
             return ("%s: %d/%d"):format(hint[3],have,need)
         end
     end
+end
+
+function AT.GetHeldMerchantGuideMap(qid)
+    if qid~=81764 or safe(UnitFactionGroup,"player")~="Alliance"
+        or safe(Q and Q.IsOnQuest,qid)~=true or safe(Q and Q.IsFailed,qid)==true
+        or safe(Q and Q.GetQuestUiMapID,qid,false)~=1445 or outdoor(1445)~=1445 then return end
+    local list=safe(Q and Q.GetQuestObjectives,qid)
+    local row=plain(list) and type(list)=="table" and #list==1 and list[1]
+    if field(row,"type")=="talkTo" and
+        AT.GetHeldLevelGuideInteractionProgressText(qid,row) then return 1445 end
 end
 
 do

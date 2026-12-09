@@ -1237,6 +1237,7 @@ local function wantRoute()
 end
 
 stopRoute=function()
+    if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
     if AT.CancelQuestWalking then AT.CancelQuestWalking() end
     if AT.ReleaseBundledWalkingCaches then AT.ReleaseBundledWalkingCaches() end
     currentPath,cursor,projected,currentProjectionMap=nil,nil,nil,nil
@@ -1484,6 +1485,9 @@ function AT.InitQuestRoute()
     ensureRouteArt()
     observer=CreateFrame("Frame")
     observer:SetScript("OnEvent",function(_,event)
+        -- A manual clear/re-pin at the same coordinates is still a new
+        -- destination. Invalidate synchronously, before coalescing paint.
+        if event=="USER_WAYPOINT_UPDATED" and AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
         if event=="PLAYER_REGEN_ENABLED" and not wantRoute() then
             pcall(updateStockQuestArrow);updateObserver();return
         end

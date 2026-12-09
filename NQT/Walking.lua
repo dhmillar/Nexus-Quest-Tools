@@ -540,6 +540,10 @@ local function sameClearTarget(a,b)
 end
 
 local clearing,arrivalPin,arrivalAt
+function AT.ResetNativeWaypointArrival()
+    arrivalPin,arrivalAt=nil,nil
+end
+
 function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
     if clearing then return false end
     local native,_,hasNative,held=nativeForRouting()
