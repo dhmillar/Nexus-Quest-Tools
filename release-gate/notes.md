@@ -1,1 +1,1 @@
-- Journey explains where to summon Vek'zol in the Blasted Lands and how to deliver the timed Smoldering Incense in Mulgore, without changing tracking or pins.
+- The minimap drops a map-pin route from the previous floor on the first verified floor change, even between full route refreshes. The pin stays in place and routing recalculates.
