@@ -4893,6 +4893,7 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [5321]={1440,"Liladris Moonriver at Maestra's Post","Alliance"},
     [93585]={1435,"Magtoor at the Harborage","Alliance"},
     [94556]={2548,"Clugfist at Bolder'ok","Horde"},
     [665]={1417,"Doctor Draxlegauge at Faldir's Cove"},
@@ -5714,6 +5715,37 @@ function AT.GetYashiroHealerCreditAction(list)
     return "Help Yashiro defeat Doomguard Xarkul in Dae'gun: 0/1. Healers who assist Yashiro during the fight can earn kill credit."
 end
 
+-- The Sleeper Has Awakened: Horn #13536 and the scripted escort
+-- are separate native credits. The monster-shaped row is not a kill.
+function AT.GetKerlonianJourneyAction(list)
+    local locale=safe(GetLocale)
+    if (locale~="enUS" and locale~="enGB") or safe(UnitFactionGroup,"player")~="Alliance"
+        or safe(Q and Q.IsOnQuest,5321)~=true or type(list)~="table" or #list~=2 then return end
+    local horn,escort
+    for _,o in ipairs(list) do
+        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
+        local id=a or b
+        local kind=field(o,"type")
+        if a~=nil and b~=nil and a~=b then return end
+        local caption=field(o,"text")
+        local named=validName(caption) and caption:find("Kerlonian",1,true)
+        if (id==383260 or id==nil) and kind=="item" and not horn then
+            horn=o
+        elseif (id==476783 or id==nil and named) and (kind=="monster" or kind=="event" or kind=="kill") and not escort then
+            for _,key in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
+                local actor=field(o,key)
+                if actor~=nil and actor~=11218 then return end
+            end
+            escort=o
+        else return end
+    end
+    if not escort or not horn or field(escort,"finished")~=false or field(escort,"numFulfilled")~=0
+        or field(escort,"numRequired")~=1 then return end
+    local state=verifiedMixedItem({horn},13536,1,"Horn of Awakening")
+    if state=="pending" then return "Get the Horn of Awakening from the chest by Kerlonian. You'll need it if he falls asleep." end
+    if state=="done" then return "Stay with Kerlonian on the road south and use the Horn of Awakening if he falls asleep." end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -5878,6 +5910,10 @@ function AT.GetLevelGuideActionText(q)
         end
         if q.id==96622 or q.id==96392 then
             local step=exactDialogueAction(q.id,list)
+            if step then return step end
+        end
+        if q.id==5321 then
+            local step=AT.GetKerlonianJourneyAction(list)
             if step then return step end
         end
         if q.id==4282 then
