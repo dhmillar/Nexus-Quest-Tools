@@ -1,1 +1,1 @@
-- Journey guides Alliance and Horde Druid Lessons Anew to Nighthaven and the Horde Principal Source sampler and hand-in.
+- The Old Fire-Eye Journey step now names Ott in Tarren Mill when the Moonsilver Blade is missing, following Blizzard's December 8 hotfix. Existing pin and ready turn-in behavior are unchanged.
