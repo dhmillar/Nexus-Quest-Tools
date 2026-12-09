@@ -194,12 +194,13 @@ local function openMapWaypoint()
     if not clean(resolver) or type(resolver)~="function" then forgetOpenMapOwner();return end
     local sameSource=rawequal(api,openMapAPISeen) and rawequal(addon,openMapAddonSeen)
         and rawequal(resolver,openMapResolverSeen) and rawequal(AT.char,openMapCharacter)
-        and finite(now) and finite(openMapSeenAt) and now>=openMapSeenAt and now-openMapSeenAt<=1.25
+    local withinReadGap=sameSource and finite(now) and finite(openMapSeenAt)
+        and now>=openMapSeenAt and now-openMapSeenAt<=1.25
     local resolved,mod=pcall(resolver,addon,"worldmap",true)
     if not resolved or not clean(mod) then
         -- Resolver interruption is not a registered-module removal. Hold
         -- priority only, with no module reference or coordinates to clear.
-        if sameSource then return nil,nil,true end
+        if withinReadGap then return nil,nil,true end
         forgetOpenMapOwner();return
     end
     if type(mod)~="table" or not clean(mod.WaypointPoint) or type(mod.WaypointPoint)~="function" then
@@ -210,10 +211,12 @@ local function openMapWaypoint()
     if not ok or not clean(own) then
         -- A brief getter failure is not an explicit clear. Retain priority
         -- only, never old coordinates, a route, or permission to clear it.
-        if sameSource and rawequal(mod,openMapOwner) and rawequal(reader,openMapReader) then return nil,mod,true end
+        if withinReadGap and rawequal(mod,openMapOwner) and rawequal(reader,openMapReader) then return nil,mod,true end
         forgetOpenMapOwner();return
     end
     if own~=true then forgetOpenMapOwner();return end
+    -- A fresh, positive read can still identify the exact original pin after
+    -- a slow cooperative solve. Only unreadable ownership has the time limit.
     if not sameSource or not rawequal(mod,openMapOwner) or not rawequal(reader,openMapReader) then openMapWalkOwner=nil end
     openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=mod,reader,AT.char,finite(now) and now or nil
     openMapAPISeen,openMapAddonSeen,openMapResolverSeen=api,addon,resolver
