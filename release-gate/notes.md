@@ -1,1 +1,1 @@
-- Journey now names the contacts you still need to speak to for Meet the Elders and Welcome to Shen’dar Village, with separate progress for each conversation. New native instructions still take precedence.
+- Ferry and zeppelin suggestions on map pins now refresh when the player’s faction, race or client build changes. They clear when swimming or flying starts instead of lingering from the previous reading.

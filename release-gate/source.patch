@@ -4,97 +4,46 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1373
-+## Version: 1.5.1374
+-## Version: 1.5.1374
++## Version: 1.5.1375
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -3746,6 +3746,22 @@
-     [95647]={471712,262681,"Learn what happened to Ardin Grassman",
-         "Find Ardin Grassman in the Excavation Site in the Wetlands and learn what happened to him.","Alliance"},
- }
-+local nativeDiscoveryGroups={
-+    [91697]={2482,nil,"Barkskin Burrow",{
-+        {470295,"Elder Mistpaw met","Elder Mistpaw"},
-+        {463240,"Elder Pinespeaker met","Elder Pinespeaker"},
-+    }},
-+    [92514]={2521,"Horde","Shen'dar Village",{
-+        {464991,"Speak with Illaya Amberwind","Illaya Amberwind"},
-+        {468024,"Speak with the Innkeeper","Coriella Calmbreeze"},
-+    }},
-+}
-+function AT.GetNativeDiscoveryGroup(qid)
-+    local group=nativeDiscoveryGroups[qid]
-+    if group and (not group[2] or safe(UnitFactionGroup,"player")==group[2])
-+        and safe(Q and Q.GetQuestUiMapID,qid,false)==group[1]
-+        and outdoor(group[1])==group[1] then return group end
-+end
- function AT.GetNativeDiscoveryStep(qid)
-     local step=nativeDiscoverySteps[qid]
-     if not step or step[5] and safe(UnitFactionGroup,"player")~=step[5] then return end
-@@ -3792,15 +3808,53 @@
-         -- These exact talks/escort are stored as generic events in the
-         -- condensed catalog. The native table above binds each actor and row.
-         local discovery=kind=="talkTo" and AT.GetNativeDiscoveryStep(qid)
-+        local group=kind=="talkTo" and AT.GetNativeDiscoveryGroup(qid)
-+        local exactGroup
-+        if group then
-+            for _,r in ipairs(group[4]) do
-+                if oid==r[1] and hint[3]==r[2] then exactGroup=true;break end
-+            end
-+        end
-         local namedEvent=row[1]==3 and row[2]==0 and (
-             qid==99435 and oid==480182 and credit==12580
--            or discovery and oid==discovery[1] and credit==discovery[2])
-+            or discovery and oid==discovery[1] and credit==discovery[2]
-+            or exactGroup)
-         if (row[1]==1 and row[2]==credit or namedEvent) and row[3]==need and exactVisibleProgressHold(qid) then
-             return ("%s: %d/%d"):format(hint[3],have,need)
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -436,7 +436,8 @@
+ -- changes the selected quest, waypoint, native taxi selection, or route line.
+ local lastFlight
+ local function suspendPinnedTravelAdvice(kind)
+-    if kind=="waypoint" and (call(IsIndoors)==true or call(IsInInstance)==true) then
++    if kind=="waypoint" and (call(IsIndoors)==true or call(IsInInstance)==true
++        or call(IsSwimming)==true or call(IsFlying)==true) then
+         lastFlight=nil
+         return true
+     end
+@@ -519,7 +520,14 @@
+     local ferryDeparture=kind=="waypoint" and call(AT.GetFeralasFerryDeparture,origin,target)
+     -- Taxi reachability comes from the active character, not the pin ID.
+     local character=AT.char
+-    if current and rawequal(current.character,character) and current.quest==quest and current.kind==kind and current.map==playerMap
++    local side,race,build
++    if kind=="waypoint" then
++        side=call(UnitFactionGroup,"player")
++        race=select(3,call(UnitRace,"player"))
++        build=select(2,call(GetBuildInfo))
++    end
++    if current and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
++        and current.quest==quest and current.kind==kind and current.map==playerMap
+         and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
+         and now>=current.at and now-current.at<.8 then
+         -- Keep sharing the cached lookup unless the player crossed the
+@@ -528,7 +536,8 @@
+             return current.text,current.ferry,current.mode
          end
      end
- end
- 
-+-- A complete set of exact rows is needed to summarize who remains; never
-+-- demote a newer native instruction to a generic route or inferred target.
-+function AT.GetHeldDiscoveryGroupAction(qid,list)
-+    local group=AT.GetNativeDiscoveryGroup(qid)
-+    if not group or not plain(list) or type(list)~="table" or #list~=#group[4] then return end
-+    local rows={}
-+    for _,o in ipairs(list) do
-+        local id=field(o,"objectiveID") or field(o,"objectiveId")
-+        local kind=field(o,"type")
-+        if not positive(id) or rows[id]~=nil or kind~="talkTo" then return end
-+        rows[id]=o
-+    end
-+    local pending={}
-+    for _,r in ipairs(group[4]) do
-+        local o=rows[r[1]]
-+        local done=field(o,"finished")
-+        if type(done)~="boolean" then return end
-+        local count=done and "1/1" or "0/1"
-+        if AT.GetHeldLevelGuideInteractionProgressText(qid,o)~=r[2]..": "..count then return end
-+        if not done then
-+            local caption=field(o,"text")
-+            if validName(caption) and caption~=r[2] and caption~=r[2]..": "..count then return end
-+            pending[#pending+1]=r[3]
-+        end
-+    end
-+    if #pending>0 then
-+        return ("Speak with %s in %s (%d/%d)."):format(table.concat(pending," and "),group[3],#group[4]-#pending,#group[4])
-+    end
-+end
-+
- function AT.GetHeldDiscoveryGuideMap(qid)
-     if safe(Q and Q.IsOnQuest,qid)~=true or safe(Q and Q.IsFailed,qid)==true then return end
-     local step=AT.GetNativeDiscoveryStep(qid)
-@@ -6689,6 +6743,8 @@
-             local action=AT.GetLevelGuideMementosAction(list)
-             if action then return action end
-         end
-+        local groupAction=AT.GetHeldDiscoveryGroupAction(q.id,list)
-+        if groupAction then return groupAction end
-         local discovery=AT.GetNativeDiscoveryStep(q.id)
-         if discovery and type(list)=="table" and #list==1 then
-             local row=list[1]
+-    lastFlight={character=character,quest=quest,kind=kind,map=playerMap,ferryDeparture=ferryDeparture,status=status,at=now,goalMap=target.map,x=target.x,y=target.y}
++    lastFlight={character=character,side=side,race=race,build=build,quest=quest,kind=kind,map=playerMap,
++        ferryDeparture=ferryDeparture,status=status,at=now,goalMap=target.map,x=target.x,y=target.y}
+     local advice
+     if kind=="waypoint" then
+         advice=call(AT.GetPinnedFerryRouteAdvice,origin,target)
