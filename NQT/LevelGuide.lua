@@ -1803,6 +1803,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         if h and q==96337 and AT.GetLevelGuideConneryMap() then
             p,outdoors=zones[1436],true
         end
+        if h and (q==96376 or q==96377 or q==96379) then
+            local map=AT.GetLevelGuideStateSecretsContact(q)
+            if map then p,outdoors=zones[map],true end
+        end
         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
         local courier=outdoorCourierHandIns[q]
@@ -6100,6 +6104,22 @@ function AT.GetLevelGuideConneryMap()
         and outdoor(1436)==1436
 end
 
+-- These three Forever variants share the Document Box. The Alcaz
+-- catalog category does not replace the exact live destination, nor
+-- does possessing a box prove that any contact is offering a quest.
+function AT.GetLevelGuideStateSecretsContact(id)
+    local side=safe(UnitFactionGroup,"player")
+    local chart,actor
+    if id==96376 and side=="Horde" then chart,actor=1454,"Nazgrel in Orgrimmar"
+    elseif id==96377 and side=="Alliance" then chart,actor=1453,'Renzik "The Shiv" in Stormwind City'
+    elseif id==96379 and (side=="Alliance" or side=="Horde") then chart,actor=1434,"Rix Xizzix in Booty Bay"
+    else return end
+    if safe(Q and Q.IsOnQuest,id)==true
+        and safe(Q and Q.GetQuestUiMapID,id,false)==chart and outdoor(chart)==chart then
+        return chart,actor
+    end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -6141,6 +6161,14 @@ function AT.GetLevelGuideActionText(q)
             local locale=safe(GetLocale)
             if locale=="enUS" or locale=="enGB" then
                 return "Turn in at Connery's Trunk in Westfall."
+            end
+        end
+        if q.id==96376 or q.id==96377 or q.id==96379 then
+            local locale=safe(GetLocale)
+            local map,contact=AT.GetLevelGuideStateSecretsContact(q.id)
+            if map and (locale=="enUS" or locale=="enGB")
+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map) then
+                return "Turn in the Document Box to "..contact.."."
             end
         end
         local actor=q.journeyDialogActor or q.journeyTurnInActor
@@ -6224,6 +6252,14 @@ function AT.GetLevelGuideActionText(q)
                 and field(row,"type")=="gameObject" and field(row,"finished")==false
                 and (caption=="Find Mason Connery's Treasure" or caption=="Find Mason Connery's Treasure: 0/1") then
                 return "Follow Mason Connery's note to the Loose Floorboard in Westfall. Interact with the floorboard first."
+            end
+        end
+        if q.id==96376 or q.id==96377 or q.id==96379 then
+            local locale=safe(GetLocale)
+            if (locale=="enUS" or locale=="enGB") and AT.GetLevelGuideStateSecretsContact(q.id)
+                and verifiedMixedItem(list,274041,1,"Document Box")=="pending"
+                and safe((C_Item and C_Item.GetItemCount) or GetItemCount,274041,false,false)==0 then
+                return "The Document Box comes from Connery's Trunk in Westfall. If you already claimed it, check your bags or bank."
             end
         end
         -- Official Dec 8 hotfix: only post-change fulfilled writs carry
