@@ -1,1 +1,1 @@
-- Restores the outdoor approach to the Scrimshank Gear cave in Tanaris on WoW Forever build 1.60.1.71346. The route ends outside and does not claim arrival inside the cave or move the selected waypoint.
+- Hides outdoor transport instructions for a manual pin when you enter a cave or instance before the map catches up. The pin stays in place; verified advice resumes outside unless dismissed.

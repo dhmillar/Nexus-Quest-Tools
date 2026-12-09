@@ -4,37 +4,60 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1353
-+## Version: 1.5.1354
+-## Version: 1.5.1354
++## Version: 1.5.1355
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -144,7 +144,11 @@
-     local Q=C_QuestLog
-     local held=Q and call(Q.IsOnQuest,10)
-     local instance,indoor=call(IsInInstance),call(IsIndoors)
--    if not ordinary(build) or (build~="71139" and build~="71309") or not ordinary(held) or held~=true
-+    if not ordinary(build) then return end
-+    -- Later verified terrain uses the same signed staging cell, but only
-+    -- the live native item/objective and native waypoint can select it.
-+    local requireNative=build=="71309" or build=="71346"
-+    if (build~="71139" and not requireNative) or not ordinary(held) or held~=true
-         or not ordinary(instance) or instance~=false or not ordinary(indoor) or indoor~=false
-         or call(AT.IsQuestTurnInNavigation,10)==true then return end
-     local id,source=call(AT.GetWalkingNavigationID)
-@@ -155,11 +159,11 @@
-     if not ordinary(row) or type(row)~="table" or not ordinary(row.finished) or row.finished~=false
-         or not ordinary(row.type) or row.type~="item"
-         or not ordinary(row.itemID) or row.itemID~=nil and row.itemID~=8593
--        or build=="71309" and
-+        or requireNative and
-             (not ordinary(row.objectiveID) or row.objectiveID~=nil and row.objectiveID~=380049
-               or row.itemID~=8593 and row.objectiveID~=380049)
-         or not finite(row.numFulfilled) or row.numFulfilled~=0 or not finite(row.numRequired) or row.numRequired~=1 then return end
--    if build=="71309" then
-+    if requireNative then
-         local x,y=call(Q.GetNextWaypointForMap,10,1446)
-         if not nearScrimshankTarget({map=1446,x=x,y=y},.003) then return end
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -437,8 +437,11 @@
+ -- The verified neutral ferry can also advise a manual pin at the opposite
+ -- dock. This does not infer any route onward from the dock or draw over water.
+ -- Blizzard: https://news.blizzard.com/en-gb/article/24304071/world-of-warcraft-forever-found-photos-panel-recap
++local function knownInterior()
++    return safe(IsIndoors)==true or safe(IsInInstance)==true
++end
+ function AT.GetPinnedFerryRouteAdvice(origin,goal)
+-    if not transitEnabled()
++    if not transitEnabled() or knownInterior()
+         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true
+         or not checkedPoint(origin) or not checkedPoint(goal) then return end
+     local side=safe(UnitFactionGroup,"player")
+@@ -554,7 +557,7 @@
+         AT.HidePinnedFerryCard(true)
+         return
      end
+-    if status=="interior" or status=="hostile_settlement" or status=="cave_staging" or status=="routed" or status=="road" or status=="not_walking" or status=="arrival"
++    if knownInterior() or status=="interior" or status=="hostile_settlement" or status=="cave_staging" or status=="routed" or status=="road" or status=="not_walking" or status=="arrival"
+         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true then
+         AT.HidePinnedFerryCard()
+         return
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -435,9 +435,15 @@
+ -- Travel advice is an optional step, not walking geometry. It never
+ -- changes the selected quest, waypoint, native taxi selection, or route line.
+ local lastFlight
++local function suspendPinnedTravelAdvice(kind)
++    if kind=="waypoint" and (call(IsIndoors)==true or call(IsInInstance)==true) then
++        lastFlight=nil
++        return true
++    end
++end
+ function AT.InvalidateTravelAdvice() lastFlight=nil end
+ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
+-    if not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
++    if suspendPinnedTravelAdvice(kind) or not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
+         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
+     local playerMap=call(C_Map.GetBestMapForUnit,"player")
+     if not finite(playerMap) then return end
+@@ -498,7 +504,7 @@
+ local pinAdviceSuppressed={routed=true,road=true,not_walking=true,arrival=true,disabled=true,
+     no_quest=true,cave_staging=true,interior=true,hostile_settlement=true}
+ local function flightInstruction(status,quest,kind,snapshot,origin,target)
+-    if (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
++    if suspendPinnedTravelAdvice(kind) or (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
+         or status=="interior" or status=="hostile_settlement" then return end
+     if not origin or not target then origin,target=AT.GetTravelAdvicePoints(quest,kind,snapshot) end
+     -- The card can supply explicit points rather than using the map
