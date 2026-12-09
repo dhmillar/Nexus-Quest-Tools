@@ -344,7 +344,11 @@ local function routingPin(point,source,arrival)
                 -- Accept temporarily absent scoped coordinates, never a contradiction.
                 local unresolved=branchOK and clean(map) and clean(v) and v==nil
                     and (map==nil or finite(map) and map==branch)
-                if continentOnly and unresolved and preserveExactChild(branch) then
+                -- Native hit-testing can name the continent while both
+                -- inverse reads are temporarily blank. Preserve only a
+                -- previously verified child of this exact branch.
+                if (continentOnly or inverseOK and missingDefault)
+                    and unresolved and preserveExactChild(branch) then
                     if arrival then return end
                     return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
                 end
