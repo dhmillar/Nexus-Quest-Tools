@@ -145,7 +145,11 @@ local function liveWaypointMicroParent(id)
 end
 local function projectedNativeWaypoint(chart)
     local map=C_Map
-    if not map or not nativePresent(rawNativeWaypoint()) or safe(IsInInstance)==true then return end
+    -- The caller just established native ownership. Some clients return
+    -- no pin until the chart-scoped getter warms the position. Validate
+    -- the current pin after that projection, not with a redundant read
+    -- before it; a real clear or a replacement still wins.
+    if not map or safe(IsInInstance)==true then return end
     local id=chart or safe(map.GetBestMapForUnit,"player")
     if not finite(id) then return end
     local info=safe(map.GetMapInfo,id)
