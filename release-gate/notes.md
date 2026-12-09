@@ -1,1 +1,1 @@
-- Journey gives exact directions to the Woodpaw Battle Map and the recipients of four Feralas deliveries, including distinct Orgrimmar destinations and Falfindel in Thalanaar.
+- Journey explains how to fill the three vessels for both Badlands Reagent Run II variants, shows live progress, and directs each faction to its own turn-in.
