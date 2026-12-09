@@ -4,40 +4,94 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1359
-+## Version: 1.5.1360
+-## Version: 1.5.1360
++## Version: 1.5.1361
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -194,12 +194,13 @@
-     if not clean(resolver) or type(resolver)~="function" then forgetOpenMapOwner();return end
-     local sameSource=rawequal(api,openMapAPISeen) and rawequal(addon,openMapAddonSeen)
-         and rawequal(resolver,openMapResolverSeen) and rawequal(AT.char,openMapCharacter)
--        and finite(now) and finite(openMapSeenAt) and now>=openMapSeenAt and now-openMapSeenAt<=1.25
-+    local withinReadGap=sameSource and finite(now) and finite(openMapSeenAt)
-+        and now>=openMapSeenAt and now-openMapSeenAt<=1.25
-     local resolved,mod=pcall(resolver,addon,"worldmap",true)
-     if not resolved or not clean(mod) then
-         -- Resolver interruption is not a registered-module removal. Hold
-         -- priority only, with no module reference or coordinates to clear.
--        if sameSource then return nil,nil,true end
-+        if withinReadGap then return nil,nil,true end
-         forgetOpenMapOwner();return
-     end
-     if type(mod)~="table" or not clean(mod.WaypointPoint) or type(mod.WaypointPoint)~="function" then
-@@ -210,10 +211,12 @@
-     if not ok or not clean(own) then
-         -- A brief getter failure is not an explicit clear. Retain priority
-         -- only, never old coordinates, a route, or permission to clear it.
--        if sameSource and rawequal(mod,openMapOwner) and rawequal(reader,openMapReader) then return nil,mod,true end
-+        if withinReadGap and rawequal(mod,openMapOwner) and rawequal(reader,openMapReader) then return nil,mod,true end
-         forgetOpenMapOwner();return
-     end
-     if own~=true then forgetOpenMapOwner();return end
-+    -- A fresh, positive read can still identify the exact original pin after
-+    -- a slow cooperative solve. Only unreadable ownership has the time limit.
-     if not sameSource or not rawequal(mod,openMapOwner) or not rawequal(reader,openMapReader) then openMapWalkOwner=nil end
-     openMapOwner,openMapReader,openMapCharacter,openMapSeenAt=mod,reader,AT.char,finite(now) and now or nil
-     openMapAPISeen,openMapAddonSeen,openMapResolverSeen=api,addon,resolver
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -3691,6 +3691,48 @@
+     if validName(name) then return ("%s: %d/%d"):format(name,have,need),npc,name end
+ end
+ 
++-- When one native objective has no text, recover it without replacing the
++-- other live rows or presenting dialogue credit as a kill. Require the exact
++-- authored row and credit, rather than guessing from its position or count.
++function AT.GetHeldLevelGuideInteractionProgressText(qid,o)
++    local facts=AT.NQTDB and AT.NQTDB.ExactInteractionObjectives
++    local entries=facts and facts[qid]
++    if not entries then return end
++    local kind=field(o,"type")
++    if kind~="monster" and kind~="kill" and kind~="talkTo" then return end
++    local locale=safe(GetLocale)
++    if locale~="enUS" and locale~="enGB" then return end
++    local oid,alias=o.objectiveID,o.objectiveId
++    if not plain(oid) or not plain(alias) or oid~=nil and alias~=nil and oid~=alias then return end
++    oid=oid or alias
++    if not positive(oid) or oid~=floor(oid) then return end
++    local hint
++    for _,entry in ipairs(entries) do
++        if entry[1]==oid then
++            if hint then return end
++            hint=entry
++        end
++    end
++    if not hint or not validName(hint[3]) then return end
++    local credit=hint[4] or hint[2]
++    local confirmed
++    for _,key in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
++        local value=o[key]
++        if not plain(value) or value~=nil and value~=credit then return end
++        if value~=nil then confirmed=true end
++    end
++    if not confirmed then return end
++    local need,have,done=field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
++    if not positive(need) or need~=floor(need) or not number(have) or have<0 or have>need
++        or have~=floor(have) or type(done)~="boolean" or done~=(have==need) then return end
++    local quest=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
++    for _,row in ipairs(quest and quest[10] or {}) do
++        if row[1]==1 and row[2]==credit and row[3]==need and exactVisibleProgressHold(qid) then
++            return ("%s: %d/%d"):format(hint[3],have,need)
++        end
++    end
++end
++
+ local function objectiveIcon(r,catalog,qid)
+     local row=positive(r.npc) and catalog and catalog[r.npc]
+     if r.kind=="kill" then
+@@ -3737,6 +3779,8 @@
+             if not validName(value) then value,exactItem=heldItemProgressText(qid,o) end
+             local exactKill,exactName,exactScript
+             if not validName(value) then value,exactKill,exactName,exactScript=heldMonsterProgressText(qid,o,catalog) end
++            local interaction=AT.GetHeldLevelGuideInteractionProgressText(qid,o)
++            if not validName(value) and interaction then value,exactScript=interaction,true end
+             if validName(value) then
+                 local kind=field(o,"type")
+                 local subject=value:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+@@ -3744,7 +3788,7 @@
+                 local nativeNPC=field(o,"npcID") or field(o,"creatureID") or field(o,"monsterID")
+                 local knownMob,resolved=exactName,exactKill
+                 local combatNames,combatIDs
+-                if not exactKill and not exactScript then
++                if not exactKill and not exactScript and not interaction then
+                     knownMob,resolved=safe(AT.GetQuestKillMobName,qid,o,value)
+                     combatNames,combatIDs=safe(AT.GetQuestCombatSources,qid,o,value)
+                 end
+@@ -3754,7 +3798,7 @@
+                     nativeNPC=nil -- never use the credit creature as portrait fallback
+                 end
+                 local scripted=exactScript or safe(AT.IsScriptedQuestObjective,qid,o,value)
+-                local isKill=not scripted and (exactKill or combatNames~=nil or kind=="kill" or kind=="monster" and (knownMob or
++                local isKill=not interaction and not scripted and (exactKill or combatNames~=nil or kind=="kill" or kind=="monster" and (knownMob or
+                     subject:lower():match("%s+slain$") or subject:lower():match("^kill%s") or subject:lower():match("^defeat%s")))
+                 local item=kind=="item" and (exactItem or safe(AT.ResolveRankQuestObjectiveItem,qid,o,value)
+                     or field(o,"itemID") or field(o,"itemId") or safe(AT.GetKnownQuestDropItem,qid,subject))
+@@ -7307,6 +7351,7 @@
+                 if not validName(text) then
+                     text=heldMonsterProgressText(q.id,objective,AT.QuestMobData and AT.QuestMobData.creatures)
+                 end
++                if unfinished and not validName(text) then text=AT.GetHeldLevelGuideInteractionProgressText(q.id,objective) end
+                 if unfinished and validName(text) then
+                     return "Next objective: "..text
+                 end
