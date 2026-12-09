@@ -976,6 +976,11 @@ local function heldObjectiveCompleted(quest,point)
         and call(AT.IsCompletedNativeQuestObjectivePoint,quest,point.map,point.x,point.y)==true
 end
 
+local function heldTurnInReplaced(quest,point)
+    return ordinary(point) and type(point)=="table" and finite(point.map) and frac(point.x,point.y)
+        and call(AT.HasReplacedNativeQuestTurnInPoint,quest,point.map,point.x,point.y)==true
+end
+
 local function holdPainted(quest,from)
     if not painted or painted.snapshot.quest~=quest or painted.faction~=routeFaction()
         or not routeFloorCurrent(painted.snapshot.path,from) then return false end
@@ -993,9 +998,7 @@ local function holdPainted(quest,from)
     elseif scopeGuide then
         if not sameGuideTarget(quest,painted.snapshot.selected) then return false end
     elseif scopeTurnIn then
-        local p=painted.snapshot.selected
-        if ordinary(p) and type(p)=="table" and finite(p.map) and frac(p.x,p.y)
-            and call(AT.HasReplacedNativeQuestTurnInPoint,quest,p.map,p.x,p.y)==true then return false end
+        if heldTurnInReplaced(quest,painted.snapshot.selected) then return false end
     elseif heldObjectiveCompleted(quest,painted.snapshot.selected) then
         return false
     end
@@ -1255,13 +1258,15 @@ end
 
 local function holdFastMinimapWithoutPosition(p,cached,nav,now)
     if not routeFloorCurrent(cached.path) or not heldMinimapProjectionMatches(p) then return false end
-    -- The fast redraw can run before the full route refresh when credit
-    -- arrives while map XY is unavailable. Keep ordinary gaps stable and
-    -- sample only this held objective at most once per quarter second.
-    if not scopeWaypoint and not scopeGuide and not scopeTurnIn
-        and now-(p.fastCreditCheckAt or lastRefreshAt)>=.25 then
-        p.fastCreditCheckAt=now
-        if heldObjectiveCompleted(nav,p.snapshot.selected) then return false end
+    -- A fast redraw can precede an objective credit or hand-in update
+    -- during a map XY gap. Sample only the held quest's exact destination
+    -- at most once per quarter second, never a guide target or map pin.
+    if not scopeWaypoint and not scopeGuide
+        and now-(p.fastQuestCheckAt or lastRefreshAt)>=.25 then
+        p.fastQuestCheckAt=now
+        if scopeTurnIn then
+            if heldTurnInReplaced(nav,p.snapshot.selected) then return false end
+        elseif heldObjectiveCompleted(nav,p.snapshot.selected) then return false end
     end
     return true
 end
