@@ -4,83 +4,99 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1363
-+## Version: 1.5.1364
+-## Version: 1.5.1364
++## Version: 1.5.1365
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -3749,6 +3749,50 @@
+@@ -1969,6 +1969,14 @@
+             -- Meilosh in Felwood. Do not infer a new offer or position.
+             if not p and h and q==6032 and area==1216 and nativeReady(q)
+                 and safe(Q and Q.IsOnQuest,q)==true then p,outdoors=zones[1448],true end
++            -- This quest's Riverglades AreaTable category is not a UI
++            -- chart. Require the held native chart plus the independent
++            -- Riverglades record; never advertise a new availability.
++            if not p and h and q==94829 and area==16591 and side==1
++                and currentMap==2548 and safe(IsInInstance)==false
++                and safe(Q and Q.IsOnQuest,q)==true and safe(Q and Q.GetQuestUiMapID,q,false)==2548 then
++                p,outdoors=zones[2548],true
++            end
+             -- Native held Exorcising Terrordale lacks a zone ID. Its
+             -- objective names Eastern Plaguelands; the hand-in is in Tirisfal.
+             if not p and h and q==97176 and side==2 and area==0 then p,outdoors=zones[1423],true end
+@@ -3761,6 +3769,9 @@
+         [95322]={
+             [470256]={639870,"Bloodsail Trunk examined","Examine the Bloodsail Trunk outside Booty Bay in Stranglethorn Vale."},
+         },
++        [94829]={
++            [469212]={621813,"Mementos buried",nil,5},
++        },
+     }
+     function AT.GetLevelGuideVerifiedObjectCounter(qid,o)
+         local mapped=verifiedObjects[qid]
+@@ -3782,14 +3793,49 @@
+             if not plain(extra) or extra~=nil then return end
+         end
+         local done,count=field(o,"finished"),field(o,"numFulfilled")
+-        if field(o,"numRequired")~=1 or type(done)~="boolean" or count~=(done and 1 or 0)
++        local total=spec[4] or 1
++        if field(o,"numRequired")~=total or not number(count) or count~=floor(count) or count>total
++            or type(done)~="boolean" or done~=(count==total)
+             or not exactVisibleProgressHold(qid) then return end
+-        local label=("%s: %d/1"):format(spec[2],count)
++        local label=("%s: %d/%d"):format(spec[2],count,total)
+         -- Preserve a new native instruction if it doesn't match this row's
+         -- known caption, even when the object identity has not changed.
+         local native=field(o,"text")
+         if validName(native) and native:find("%S") and native~=spec[2] and native~=label then return end
+-        return label,not done and spec[3] or nil
++        return label,not done and spec[3] or nil,count
++    end
++
++    function AT.GetLevelGuideMementosAction(list)
++        if type(list)~="table" or #list~=2 or safe(UnitFactionGroup,"player")~="Alliance"
++            or safe(IsInInstance)~=false then return end
++        local item,buried
++        for _,o in ipairs(list) do
++            if field(o,"type")=="item" then
++                if item or not plain(o.objectiveID) or not plain(o.objectiveId)
++                    or o.objectiveID~=nil and o.objectiveID~=476247
++                    or o.objectiveId~=nil and o.objectiveId~=476247
++                    or o.objectiveID==nil and o.objectiveId==nil then return end
++                for _,key in ipairs({"itemID","itemId","objectID","objectId"}) do
++                    local value=o[key]
++                    if not plain(value) or value~=nil and value~=266148 then return end
++                end
++                if not verifiedMixedItem({o},266148,5,"Farmers' Mementos") then return end
++                item=o
++            else
++                local _,_,credit=AT.GetLevelGuideVerifiedObjectCounter(94829,o)
++                if buried~=nil or credit==nil then return end
++                buried=credit
++            end
++        end
++        if not item or buried==nil or buried>=5 then return end
++        local bags=safe((C_Item and C_Item.GetItemCount) or GetItemCount,266148,false,false)
++        if not number(bags) or bags~=floor(bags) then return end
++        if bags>0 then
++            return ("Place a Farmer's Memento on a grave west of Elbrim's Farm. Mementos buried: %d/5."):format(buried)
++        end
++        if field(item,"numFulfilled")==0 then
++            return ("Collect Farmers' Mementos from Twilight Raiders. Mementos buried: %d/5."):format(buried)
++        end
      end
  end
  
-+do
-+    -- Exact 71139 game-object counters, independent of renderer position.
-+    -- The catch-all "event" catalogue discards these native object IDs.
-+    local verifiedObjects={
-+        [93127]={
-+            [472769]={651979,"Northern Sentinel Stone empowered","Reactivate the northern Sentinel Stone around the Blackthorne cultists in Mount Hyjal."},
-+            [472770]={651987,"Western Sentinel Stone empowered","Reactivate the western Sentinel Stone around the Blackthorne cultists in Mount Hyjal."},
-+            [472771]={651986,"Southern Sentinel Stone empowered","Reactivate the southern Sentinel Stone around the Blackthorne cultists in Mount Hyjal."},
-+        },
-+        [95322]={
-+            [470256]={639870,"Bloodsail Trunk examined","Examine the Bloodsail Trunk outside Booty Bay in Stranglethorn Vale."},
-+        },
-+    }
-+    function AT.GetLevelGuideVerifiedObjectCounter(qid,o)
-+        local mapped=verifiedObjects[qid]
-+        if not mapped then return end
-+        local kind=field(o,"type")
-+        if kind~="object" and kind~="gameObject" then return end
-+        local locale=safe(GetLocale)
-+        if locale~="enUS" and locale~="enGB" then return end
-+        local id,alias=o.objectiveID,o.objectiveId
-+        if not plain(id) or not plain(alias) or id~=nil and alias~=nil and id~=alias then return end
-+        local oid=id or alias
-+        local spec=positive(oid) and mapped[oid]
-+        if not spec then return end
-+        local x,y=o.objectID,o.objectId
-+        if not plain(x) or not plain(y) or x==nil and y==nil
-+            or x~=nil and x~=spec[1] or y~=nil and y~=spec[1] then return end
-+        for _,fieldName in ipairs({"npcID","creatureID","monsterID","itemID","itemId"}) do
-+            local extra=o[fieldName]
-+            if not plain(extra) or extra~=nil then return end
+@@ -6581,6 +6627,10 @@
+             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
+         end
+         local list=safe(Q and Q.GetQuestObjectives,q.id)
++        if q.id==94829 then
++            local action=AT.GetLevelGuideMementosAction(list)
++            if action then return action end
 +        end
-+        local done,count=field(o,"finished"),field(o,"numFulfilled")
-+        if field(o,"numRequired")~=1 or type(done)~="boolean" or count~=(done and 1 or 0)
-+            or not exactVisibleProgressHold(qid) then return end
-+        local label=("%s: %d/1"):format(spec[2],count)
-+        -- Preserve a new native instruction if it doesn't match this row's
-+        -- known caption, even when the object identity has not changed.
-+        local native=field(o,"text")
-+        if validName(native) and native:find("%S") and native~=spec[2] and native~=label then return end
-+        return label,not done and spec[3] or nil
-+    end
-+end
-+
- local function objectiveIcon(r,catalog,qid)
-     local row=positive(r.npc) and catalog and catalog[r.npc]
-     if r.kind=="kill" then
-@@ -3797,6 +3841,10 @@
-             if not validName(value) then value,exactKill,exactName,exactScript=heldMonsterProgressText(qid,o,catalog) end
-             local interaction=AT.GetHeldLevelGuideInteractionProgressText(qid,o)
-             if not validName(value) and interaction then value,exactScript=interaction,true end
-+            if not validName(value) or not value:find("%S") then
-+                local object=AT.GetLevelGuideVerifiedObjectCounter(qid,o)
-+                if object then value,exactScript=object,true end
-+            end
-             if validName(value) then
-                 local kind=field(o,"type")
-                 local subject=value:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
-@@ -7380,6 +7428,10 @@
-                     text=heldMonsterProgressText(q.id,objective,AT.QuestMobData and AT.QuestMobData.creatures)
-                 end
-                 if unfinished and not validName(text) then text=AT.GetHeldLevelGuideInteractionProgressText(q.id,objective) end
-+                if unfinished then
-+                    local _,objectAction=AT.GetLevelGuideVerifiedObjectCounter(q.id,objective)
-+                    if objectAction then return objectAction end
-+                end
-                 if unfinished and validName(text) then
-                     return "Next objective: "..text
-                 end
+         do
+             local locale=safe(GetLocale)
+             if locale=="enUS" or locale=="enGB" then
