@@ -1005,6 +1005,8 @@ local heldCrossChart={
 -- The client leaves these six class quest area fields unset. Restrict the
 -- walkthrough placement to a verified held quest and the right class/faction.
 local heldTrainingZones={
+    [1758]={1455,1,9}, [1801]={1458,2,9},
+    [1802]={1455,1,9}, [1803]={1458,2,9}, [1806]={1455,1,2},
     -- Native Paladin category 141; these five exact held chapters lack an
     -- area ID. Keep the defense in Westfall and the later trainer handoffs distinct.
     [1649]={1453,1,2}, [1650]={1436,1,2}, [1651]={1436,1,2},
@@ -4069,6 +4071,11 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [1758]="Speak with Krom Stoutarm at the library in Ironforge about the Tome of the Cabal.",
+    [1801]="Speak with Jorah Annison, the Undercity cartographer, about the Tome of the Cabal.",
+    [1802]="Find the Moldy Tome and Tattered Manuscript by checking the centaur in Thousand Needles and the coast west of Southshore. Bring both to Krom Stoutarm in Ironforge.",
+    [1803]="Find the Moldy Tome and Tattered Manuscript by checking the centaur in Thousand Needles and the coast west of Southshore. Bring both to Jorah Annison in the Undercity.",
+    [1806]="Stay with Jordan Stilwell at the forge in Ironforge and wait for him to finish your weapon.",
     [1649]="Speak to Duthorian Rall in Stormwind.",
     [1650]="Find Daphne Stilwell in Westfall.",
     [1651]="Defend Daphne Stilwell against the Defias at her house in Westfall. Both of you must survive. Speak to Daphne afterward.",
@@ -4918,6 +4925,11 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [1758]={1455,"Krom Stoutarm in Ironforge","Alliance",9},
+    [1801]={1458,"Jorah Annison in the Undercity","Horde",9},
+    [1802]={1455,"Krom Stoutarm in Ironforge","Alliance",9},
+    [1803]={1458,"Jorah Annison in the Undercity","Horde",9},
+    [1806]={1455,"Jordan Stilwell in Ironforge","Alliance",2},
     [1649]={1453,"Duthorian Rall in Stormwind","Alliance",2},
     [1650]={1436,"Daphne Stilwell in Westfall","Alliance",2},
     [1651]={1436,"Daphne Stilwell in Westfall","Alliance",2},
