@@ -514,6 +514,36 @@ local function remoteTransport(origin,goal,side)
     end
     return option
 end
+-- 71346 ADT tile 42,36 places Freewind's lift (WMO 112647, placement
+-- 399190) between these disconnected surveyed dry terrain components.
+-- These are replay endpoints, not lift boarding coordinates or mesh edges.
+function AT.GetFreewindLiftPinAdvice(origin,goal)
+    if not transitEnabled() or buildEpoch()~="71346" or not C_Map
+        or safe(UnitFactionGroup,"player")~="Horde" or safe(IsIndoors)~=false
+        or safe(IsInInstance)~=false or safe(IsSwimming)==true or safe(IsFlying)==true
+        or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true
+        or not checkedPoint(origin) or not checkedPoint(goal)
+        or origin.map~=1441 or goal.map~=1441 or safe(C_Map.GetBestMapForUnit,"player")~=1441
+        or field(safe(C_Map.GetMapInfo,1441),"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then return end
+    local function sideOfLift(p)
+        local world,x,y=fromMap(1441,p)
+        if world~=1 then return end
+        local upper=(x+5403.9)^2+(y+2411.5)^2<=8^2
+        local lower=(x+5170.2)^2+(y+2567.3)^2<=8^2
+        if not (upper or lower) then return end
+        local id,position=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),1441)
+        local u,v=coordinates(position)
+        if not ordinary(id) or id~=1441 or not u then return end
+        local w,X,Y=fromMap(1441,{x=u,y=v})
+        if w==world and (X-x)^2+(Y-y)^2<=2^2 then return upper and 1 or -1 end
+    end
+    local a,b=sideOfLift(origin),sideOfLift(goal)
+    if not a or b~=-a then return end
+    local instruction=a==1 and "If you're above the canyon, take the Freewind Post lift down."
+        or "If you're below the outpost, take the Freewind Post lift up."
+    return {mode="lift_option",instruction=instruction.." Walking approach not verified."}
+end
+
 function AT.GetPinnedFerryRouteAdvice(origin,goal)
     if not transitEnabled() or knownInterior()
         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true
@@ -676,7 +706,7 @@ function AT.UpdatePinnedFerryCard(status,quest)
         if not (CreateFrame and UIParent) then return end
         createPinCard()
     end
-    local heading=mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="zeppelin_option" and "Zeppelin option" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
+    local heading=mode=="lift_option" and "Lift option" or mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="zeppelin_option" and "Zeppelin option" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
     if pinCardTitleText~=heading then
         pinCardTitleText=heading;pinCardTitle:SetText(heading)
     end
