@@ -3228,17 +3228,19 @@ end
 -- The verified recipient supplies a chart preview, not GPS coordinates.
 function AT.GetLevelGuideLoreTravelChart(q)
     local id=field(q,"id")
-    if (id~=1152 and id~=6627 and id~=1159) or not q.held or q.status~="In log"
+    if (id~=1152 and id~=6627 and id~=1159 and id~=6628 and id~=1394) or not q.held or q.status~="In log"
         or characterAcceptances()[id]==false or not logIdentity(id,true)
         or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true
         or safe(UnitFactionGroup,"player")~="Horde" or safe(IsInInstance)~=false then return end
     local chart=safe(Q and Q.GetQuestUiMapID,id,false)
     local objectives=safe(Q and Q.GetQuestObjectives,id)
-    if (chart==1441 or chart==1442 or (id==1159 and chart==1458)) and plain(objectives) and type(objectives)=="table" and #objectives==0 then
+    if (chart==1441 or chart==1442 or ((id==1159 or id==6628 or id==1394) and chart==1458)) and plain(objectives) and type(objectives)=="table" and #objectives==0 then
         local state=safe(Q and Q.ReadyForTurnIn,id)
         if state~=true and state~=1 then
-            if id==1159 then
+            if id==1159 or id==6628 then
                 if field(mapInfo(1458),"mapType")==2 then return 1458 end
+            elseif id==1394 then
+                if outdoor(1441)==1441 then return 1441 end
             elseif outdoor(1442)==1442 then
                 return 1442
             end
@@ -3337,7 +3339,7 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor)
     local m,x,y,exact,name
     if not turnIn then
         local lore=AT.GetLevelGuideLoreTravelChart(q)
-        if lore then return lore,nil,lore==1458 and "Objective area: Undercity" or "Objective area: Stonetalon Mountains" end
+        if lore then return lore,nil,lore==1458 and "Objective area: Undercity" or lore==1441 and "Objective area: Thousand Needles" or "Objective area: Stonetalon Mountains" end
         local scoped,chart,caption=verifiedDungeonLeg(q)
         if scoped then return chart,nil,caption end
         if q.journeyWingMap~=nil then return positive(q.journeyWingMap) and q.journeyWingMap or nil end
@@ -3540,7 +3542,7 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
         if expectedPhase and expectedPhase~=status then return false,"phase_changed" end
         if expectedChart then
             if status=="objectives" and (((q.id==1152 or q.id==6627) and expectedChart==1442)
-                or (q.id==1159 and expectedChart==1458))
+                or ((q.id==1159 or q.id==6628) and expectedChart==1458) or (q.id==1394 and expectedChart==1441))
                 and AT.GetLevelGuideLoreTravelChart(q)~=expectedChart then return false end
             -- The chart on a rendered area card is not itself proof that a
             -- cross-chart objective is still available at the time of click.
@@ -5605,6 +5607,8 @@ local exactColdGoals={
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
     [4841]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- native quest 4841 and NPC #10537
+    [6628]={1458,"Parqual Fintallas in Undercity","Horde"}, -- native quiz and repeated conversation
+    [1394]={1441,"Dorn Plainstalker in Thousand Needles","Horde"}, -- verified native recipient #2986
     [1159]={1458,"Parqual Fintallas in Undercity","Horde"}, -- verified native recipient #4488
     [6627]={1442,"Braug Dimspirit in Stonetalon Mountains","Horde"}, -- the same NPC handles the native quiz and hand-in
     [1154]={1442,"Braug Dimspirit near Talondeep Path in Stonetalon Mountains"}, -- verified hand-in NPC #4489
@@ -7499,6 +7503,10 @@ function AT.GetLevelGuideActionText(q)
         if AT.GetLevelGuideLoreTravelChart(q) then
             if q.id==1159 then
                 return "Find Parqual Fintallas in Undercity."
+            elseif q.id==6628 then
+                return "Answer Parqual Fintallas's question about the Beginnings of the Undead Threat, then speak to him again in Undercity."
+            elseif q.id==1394 then
+                return "Speak to Dorn Plainstalker in Thousand Needles."
             elseif q.id==6627 then
                 return "Answer Braug Dimspirit's question about Legacy of the Aspects, then speak to him again in Stonetalon Mountains."
             end
