@@ -1,1 +1,1 @@
-- The Zul'Farrak dungeon guide now points to Hydromancer Velratha for Tiara of the Deep and updates to the Tabetha handoff in Dustwallow Marsh once the tiara is collected.
+- Blizzard and OpenMap pins get one immediate retry after their waypoint source changes if the last attempt failed to translate the map coordinates. Unreachable terrain and repeated failures keep their normal cooldown.
