@@ -5560,6 +5560,7 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [4841]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- native quest 4841 and NPC #10537
     [4821]={1441,"Hagar Lightninghoof at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10539
     [5064]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10537
     [92609]={2482,"Zet'gan in Mount Hyjal","Horde"}, -- native feather objective and matching hand-in record
@@ -7401,6 +7402,51 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        -- Three distinct Galak counters. Live counts beat the static full list.
+        if q.id==4841 and exactVisibleProgressHold(4841)
+            and safe(UnitFactionGroup,"player")=="Horde" and safe(IsInInstance)==false
+            and safe(Q and Q.IsFailed,4841)~=true
+            and safe(Q and Q.GetQuestUiMapID,4841,false)==1441 and outdoor(1441)==1441
+            and plain(list) and type(list)=="table" and #list==3 then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local function count(spec)
+                    local have
+                    for _,o in ipairs(list) do
+                        if plain(o) and type(o)=="table" then
+                            local t=field(o,"text")
+                            local label,n,goal
+                            if validName(t) then label,n,goal=t:match("^(.+) slain:%s*(%d+)%s*/%s*(%d+)%s*$") end
+                            local actual=field(o,"numFulfilled")
+                            local done=field(o,"finished")
+                            local kind=field(o,"type")
+                            if label==spec[2] then
+                                if have~=nil or (kind~="monster" and kind~="kill") or not number(actual)
+                                    or actual~=tonumber(n) or field(o,"numRequired")~=spec[3]
+                                    or tonumber(goal)~=spec[3] or actual>spec[3]
+                                    or type(done)~="boolean" or done~=(actual==spec[3]) then return end
+                                for _,key in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
+                                    local id=o[key]
+                                    if not plain(id) or id~=nil and id~=spec[1] then return end
+                                end
+                                have=actual
+                            end
+                        end
+                    end
+                    return have and spec[3]-have
+                end
+                local pending,valid={},true
+                for _,spec in ipairs({{4094,"Galak Scout",12},{4093,"Galak Wrangler",10},{4096,"Galak Windchaser",6}}) do
+                    local remaining=count(spec)
+                    if remaining==nil then valid=false;break end
+                    if remaining>0 then pending[#pending+1]=remaining.." "..spec[2]..(remaining==1 and "" or "s") end
+                end
+                if valid and #pending>0 then
+                    if #pending>1 then pending[#pending-1]=pending[#pending-1].." and "..table.remove(pending) end
+                    return "Remaining: "..table.concat(pending,", ").."."
+                end
+            end
+        end
         -- #4821 describes two possible search areas, not one exact egg spawn.
         if q.id==4821 and exactVisibleProgressHold(4821)
             and safe(UnitFactionGroup,"player")=="Horde" and safe(IsInInstance)==false
