@@ -27,6 +27,13 @@ local function safe(fn,...)
     if ok then return a,b,c,d end
 end
 
+local function isExactWorldOrigin(maps,world,pos,map,x,y)
+    local id,origin=safe(maps.GetMapPosFromWorldPos,world,pos,map)
+    if not finite(id) or id~=map or not clean(origin) or not origin then return false end
+    local u,v=safe(function()return origin:GetXY()end)
+    return goodPlace({map=id,x=u,y=v}) and math.abs(u-x)<=.000001 and math.abs(v-y)<=.000001
+end
+
 local function travelSuspension()
     local function yes(fn,...)
         local v=safe(fn,...)
@@ -301,13 +308,7 @@ local function routingPin(point,source,arrival)
     -- A zero forward World/continent vector may be a loading sentinel.
     -- Another zone can independently map actual world origin, so verifying
     -- only that zone's roundtrip is not proof of the original pin.
-    if x==0 and y==0 then
-        local id,origin=safe(maps.GetMapPosFromWorldPos,w,pos,point.map)
-        if not finite(id) or id~=point.map or not clean(origin) or not origin then return point end
-        local u,v=safe(function()return origin:GetXY()end)
-        if not goodPlace({map=id,x=u,y=v})
-            or math.abs(u-point.x)>.000001 or math.abs(v-point.y)>.000001 then return point end
-    end
+    if x==0 and y==0 and not isExactWorldOrigin(maps,w,pos,point.map,point.x,point.y) then return point end
     local function below(id,ancestor)
         local cursor,chain=id,""
         for _=1,5 do
@@ -673,7 +674,12 @@ local function waypointDistance(pin)
     local ax,ay=safe(p1 and clean(p1) and p1.GetXY,p1)
     local bx,by=safe(p2 and clean(p2) and p2.GetXY,p2)
     if finite(ax) and finite(ay) and finite(bx) and finite(by) then
-        return math.sqrt((ax-bx)^2+(ay-by)^2)
+        local yards=math.sqrt((ax-bx)^2+(ay-by)^2)
+        -- Two loading placeholders can look like a perfect arrival on
+        -- different charts. Only corroborate unusual samples near the pin.
+        if yards<=8 and (ax==0 and ay==0 and not isExactWorldOrigin(map,w1,p1,id,x,y)
+            or bx==0 and by==0 and not isExactWorldOrigin(map,w2,p2,pin.map,pin.x,pin.y)) then return end
+        return yards
     end
 end
 
