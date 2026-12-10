@@ -3357,7 +3357,7 @@ function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowD
         end
         return
     end
-    if q.id==79974 or q.id==79975 or q.id==79980 then
+    if q.id==79974 or q.id==79975 or q.id==79976 or q.id==79980 then
         local map,actor=AT.GetLevelGuideClueHandoff(q.id)
         if map and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
             and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then return map,actor end
@@ -3406,7 +3406,7 @@ end
 function AT.GetLevelGuideJourneyReadyPreviewMap(q,snapshot)
     if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in" then return end
     if validName(q.journeyDialogActor) and positive(q.journeyTurnInMap) then return q.journeyTurnInMap end
-    if q.id==79974 or q.id==79975 or q.id==79980 then return (AT.GetLevelGuideReadyHandoff(q,snapshot and snapshot.currentMap or q.journeyMap)) end
+    if q.id==79974 or q.id==79975 or q.id==79976 or q.id==79980 then return (AT.GetLevelGuideReadyHandoff(q,snapshot and snapshot.currentMap or q.journeyMap)) end
     local chart=readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
         snapshot and snapshot.capturedPOIs or noRankedPOIs) or namedReadyBrowseMap(q.id)
     if positive(chart) and positive(q.journeyTurnInMap) and chart~=q.journeyTurnInMap then return end
@@ -3717,12 +3717,13 @@ local function exactVisibleProgressHold(qid)
         and safe(Q and Q.IsOnQuest,qid)==true
 end
 
--- These chain hand-ins also start the next quest. Require both the
--- indexed object and the live ready chart; neither provides a walking approach.
+-- Verify a chain hand-in with an exact observed turn-in or the matching
+-- next offer, plus the live ready chart; neither provides a walking approach.
 function AT.GetLevelGuideClueHandoff(qid)
     local map,nextID,objectID,actor
     if qid==79974 then map,nextID,objectID,actor=1432,79975,424007,"Carved Figurine"
     elseif qid==79975 then map,nextID,objectID,actor=1417,79976,406918,"Messenger Bag"
+    elseif qid==79976 then map,objectID,actor=1417,424006,"Hastily Rolled-Up Satchel"
     elseif qid==79980 then map,nextID,objectID,actor=1442,79974,424012,"Mound of Dirt"
     else return end
     if not exactVisibleProgressHold(qid) or safe(Q and Q.IsFailed,qid)==true
@@ -3732,6 +3733,12 @@ function AT.GetLevelGuideClueHandoff(qid)
     if not plain(ready) or ready~=true and ready~=1 then return end
     local list=safe(Q and Q.GetQuestObjectives,qid)
     if not plain(list) or list~=nil and (type(list)~="table" or next(list)) then return end
+    if qid==79976 then
+        local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[qid]
+        local r=refs and #refs==1 and refs[1]
+        if r and r[1]==map and r[4]==2 and r[5]==objectID and r[6]==0 then return map,actor end
+        return
+    end
     local refs=AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[nextID]
     local r=refs and #refs==1 and refs[1]
     if r and r[1]==map and r[5]==objectID and r[6]==actor and r[7]==1 then
@@ -7117,7 +7124,7 @@ function AT.GetLevelGuideActionText(q)
         local alcaz=AT.GetAlcazChainsGuideText(q)
         if alcaz then return alcaz end
     end
-    if (q.id==79974 or q.id==79975 or q.id==79980) and q.status=="Turn in" and q.held then
+    if (q.id==79974 or q.id==79975 or q.id==79976 or q.id==79980) and q.status=="Turn in" and q.held then
         local locale=safe(GetLocale)
         local map,actor=AT.GetLevelGuideClueHandoff(q.id)
         if map and (locale=="enUS" or locale=="enGB")
@@ -7126,6 +7133,9 @@ function AT.GetLevelGuideActionText(q)
             and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then
             if q.id==79975 then
                 return "Interact with the Messenger Bag inside Thoradin's Wall to turn in Eagle's Fist. Approach from Hillsbrad Foothills and use the broken cart to climb up."
+            end
+            if q.id==79976 then
+                return "Interact with the Hastily Rolled-Up Satchel in the same room as the Messenger Bag inside Thoradin's Wall to finish This Must Be The Place."
             end
             if q.id==79980 then
                 return "Interact with the Mound of Dirt on the ledge north of the Pocket Litter campsite in Stonetalon Mountains to turn in Scramble. Watch your footing on the descent."
