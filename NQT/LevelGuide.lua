@@ -3103,7 +3103,7 @@ end
 -- and progress before showing either chart, never from its row position.
 local mixedDungeonQuests={[97179]=true,[84330]=true,[81790]=true,[1442]=true}
 function AT.IsLevelGuideMixedDungeonQuest(q) return plain(q) and mixedDungeonQuests[q]==true end
-local function verifiedMixedItem(live,item,required,englishName)
+local function verifiedMixedItem(live,item,required,englishName,verifiedAlias)
     if type(live)~="table" then return end
     -- Blizzard's documented rows do not expose item IDs on all clients.
     -- A nameless row is not evidence, nor is the position in the list.
@@ -3116,7 +3116,7 @@ local function verifiedMixedItem(live,item,required,englishName)
         if validName(line) then label,count,total=line:match("^(.+):%s*(%d+)%s*/%s*(%d+)%s*$") end
         if label and not checkedName then itemName=phaseItemName(item,englishName);checkedName=true end
         local exactID=id==item or alias==item
-        local exactName=validName(itemName) and label==itemName
+        local exactName=validName(itemName) and (label==itemName or verifiedAlias~=nil and label==verifiedAlias)
         if exactID or exactName then
             if seen or type(o)~="table" or not plain(o.itemID) or not plain(o.itemId)
                 or id~=nil and id~=item or alias~=nil and alias~=item
@@ -8055,13 +8055,20 @@ function AT.GetLevelGuideActionText(q)
                     elseif id==1050 then
                         title,item,recipient="Mythology of the Titans",5536,"Librarian Mae Paledust in Ironforge"
                     else
-                        title,item,recipient="The Beginnings of the Undead Threat",5861,"Parqual Fintallas in the Undercity"
+                        title,item,recipient="Beginnings of the Undead Threat",5861,"Parqual Fintallas in the Undercity"
                     end
                     local collect="Retrieve "..title.." in Scarlet Monastery."
                     if list==nil or type(list)=="table" and next(list)==nil then return collect end
                     if type(list)=="table" and #list==1 then
-                        local phase=verifiedMixedItem(list,item,1,title)
-                        if phase=="pending" then return "0/1. "..collect end
+                        local phase=verifiedMixedItem(list,item,1,title,id==1160 and "The Beginnings of the Undead Threat" or nil)
+                        if phase=="pending" then
+                            -- These two native quest descriptions explicitly
+                            -- name the library. Do not infer an interior pin.
+                            if id==1160 or id==1050 then
+                                return "0/1. Retrieve "..title.." in the Scarlet Monastery Library."
+                            end
+                            return "0/1. "..collect
+                        end
                         if phase=="done" then return "1/1 collected. Bring the book to "..recipient.."." end
                     end
                 end
