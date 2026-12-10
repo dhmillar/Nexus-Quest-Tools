@@ -4,28 +4,48 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1412
-+## Version: 1.5.1413
+-## Version: 1.5.1413
++## Version: 1.5.1414
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1838,7 +1838,7 @@
-         end
-         -- These exact ready dungeon quests turn in outside the instance.
-         -- Never move an unfinished objective.
--        if h and (q==7067 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521) then
-+        if h and (q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521) then
-             local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
-             if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
-         end
-@@ -6863,6 +6863,8 @@
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -125,6 +125,19 @@
+     local kind=mapKind(id)
+     return kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
  end
- 
- local dungeonExteriorHandoffs={
-+    [7068]={1454,"Horde","Uthel'nay",384055,17756,10,"Bring the 10 Shadowshard Fragments to Uthel'nay in Orgrimmar."},
-+    [7070]={1445,"Alliance","Archmage Tervosh",384275,17756,10,"Bring the 10 Shadowshard Fragments to Archmage Tervosh in Theramore."},
-     [7067]={1443,false,"Centaur Pariah",383776,17758,1,"Bring the Amulet of Union to the Centaur Pariah in southern Desolace."},
-     [3636]={1453,"Alliance","Archbishop Benedictus",382445,7358,1,"Report Amnennar's defeat to Archbishop Benedictus at the Cathedral of Light in Stormwind.","monster"},
-     [6521]={1458,"Horde","Varimathras",383467,17009,1,"Bring Ambassador Malcin's head to Varimathras in Undercity."},
++-- A native forward (0,0) may be a loading sentinel rather than world
++-- origin. On third-party canvases it can project into a plausible interior
++-- pixel. Keep a genuine world origin only with a matching source inverse.
++local function trustedAddonWorldPoint(src,x,y,world,vec,wx,wy)
++    if not finite(wx) or not finite(wy) then return false end
++    if wx~=0 or wy~=0 then return true end
++    if not fraction(x,y) or not C_Map.GetMapPosFromWorldPos then return false end
++    local chart,pos=call(C_Map.GetMapPosFromWorldPos,world,vec,src)
++    if not finite(chart) or chart~=src or not clean(pos) or not pos then return false end
++    local a,b=call(pos.GetXY,pos)
++    return fraction(a,b) and math.abs(a-x)<=.000001 and math.abs(b-y)<=.000001
++end
++
+ local function project(src,x,y,dst,allowSibling,chart)
+     if not finite(src) or not finite(x) or not finite(y) then return end
+     if src==dst and not stitch and not mapWise then return x,y end
+@@ -133,7 +146,7 @@
+         local world,vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
+         if not finite(world) or not clean(vec) or not vec then return end
+         local wx,wy=call(vec.GetXY,vec)
+-        if not finite(wx) or not finite(wy) then return end
++        if not trustedAddonWorldPoint(src,x,y,world,vec,wx,wy) then return end
+         local a,b=call(mapWise.Projection,mapWise,{c=world,x=wx,y=wy})
+         if finite(a) and finite(b) then return a,b end
+         return
+@@ -142,7 +155,7 @@
+         local world,vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
+         if not finite(world) or not clean(vec) or not vec then return end
+         local wx,wy=call(vec.GetXY,vec)
+-        if not finite(wx) or not finite(wy) then return end
++        if not trustedAddonWorldPoint(src,x,y,world,vec,wx,wy) then return end
+         local a,b=call(stitch.CanvasFromWorldPos,world,wx,wy)
+         if finite(a) and finite(b) then return a,b end
+         return

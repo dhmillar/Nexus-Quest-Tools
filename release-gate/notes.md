@@ -1,1 +1,1 @@
-- The Level Guide now sends Horde players to Uthel'nay in Orgrimmar and Alliance players to Archmage Tervosh in Theramore once Shadowshard Fragments is ready. Incomplete quests stay in Maraudon, and your map pin is unchanged.
+- Fixed a false route segment on OpenMap when WoW supplies placeholder world coordinates. The map retries as the coordinates load, without replacing the solved route or changing the minimap.
