@@ -1,1 +1,1 @@
-- For Warlord’s Command, the dungeon guide now lists only the bosses or documents you still need in Lower Blackrock Spire. Credited objectives are omitted from the next-step directions.
+- NQT now keeps your current map pin ahead of older pins when WoW briefly returns an unreadable map or position for it. A confirmed clear still releases the pin immediately.
