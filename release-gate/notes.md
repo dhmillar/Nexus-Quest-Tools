@@ -1,1 +1,1 @@
-- Fixed a minimap route line that could bend toward the wrong corner while a cross-zone coordinate loaded. The minimap uses verified route geometry only and recovers the line when the coordinate is readable.
+- Vyletongue Corruption in Maraudon now shows the next step for both factions: fill the vial, heal the remaining vines, or check the turn-in once all eight are credited. The guide follows verified quest progress and leaves your map pin untouched.
