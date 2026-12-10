@@ -6574,6 +6574,16 @@ function AT.GetAlcazChainsGuideText(q)
     if q.status=="Turn in" then
         if positive(q.journeyTurnInMap) and q.journeyTurnInMap~=chart
             or validName(q.journeyDialogActor) and q.journeyDialogActor~="Mason Connery" then return end
+        local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+        local rows=safe(Q and Q.GetQuestObjectives,q.id)
+        if plain(ready) and (ready==true or ready==1)
+            and safe(Q and Q.IsFailed,q.id)~=true
+            and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Mason Connery")
+            and verifiedMixedItem(rows,274029,1,"Ornate Shackle Key")=="done" then
+            -- Dec 9 Blizzard hotfix: the entrance hand-in is only available
+            -- after the prisoner is freed, not upon acquiring the key alone.
+            return "After you free Mason Connery from his cell near the final boss, turn in to him at the Alcaz Prison entrance."
+        end
         return "Return the Ornate Shackle Key to Mason Connery in Alcaz Prison."
     end
     if q.status~="In log" then return end
