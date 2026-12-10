@@ -1,1 +1,1 @@
-- Alliance map pins on the verified Stormwind Harbor and Auberdine ferry docks now show the right-click-dismissible ferry card in both directions, even when WoW classifies Stormwind as a city. This does not change walking geometry or move the pins.
+- Ferocitas the Dream Eater now explains when to loot or open the Gnarlpine Necklace. The Level Guide tracks the Gnarlpine Mystic kills separately, then points to Tallonkai Swiftroot when the quest is ready.
