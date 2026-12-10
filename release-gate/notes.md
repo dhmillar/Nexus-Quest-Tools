@@ -1,1 +1,1 @@
-- The Uldaman guide for Power Stones now shows separate 8-item progress for Dentrium and An’Alleum, names Shadowforge Surveyors as a Dentrium source, and switches to Rigglefuzz in the Badlands when ready.
+- Reclaimed Treasures now shows the correct Uldaman chest and collection progress for each faction, then directs Alliance to Krom Stoutarm and Horde to Patrick Garrett.
