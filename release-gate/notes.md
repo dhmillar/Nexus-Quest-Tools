@@ -1,1 +1,1 @@
-- Eagle’s Fist follows the ready turn-in to the Messenger Bag inside Thoradin’s Wall, explains the broken-cart approach from Hillsbrad Foothills, and does not invent a walking route or waypoint to the elevated room.
+- The Level Guide names the Hastily Rolled-Up Satchel for the final Cozy Sleeping Bag quest, This Must Be The Place. It distinguishes the Satchel from the nearby Messenger Bag and does not create a guessed route.
