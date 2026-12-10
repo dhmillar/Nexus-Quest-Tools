@@ -1,1 +1,1 @@
-- For A Lost Brother, Journey now directs Alliance Paladins to speak with Katherine the Pure at the Cathedral of Light in Stormwind. The conversation is not shown as a kill.
+- If you dismiss the transport directions, then clear a native map pin and drop it in the same spot, the directions can appear for the new pin. The card stays dismissed through brief map-read interruptions and normal travel.

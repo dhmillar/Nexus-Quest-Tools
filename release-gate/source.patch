@@ -4,29 +4,66 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1381
-+## Version: 1.5.1382
+-## Version: 1.5.1382
++## Version: 1.5.1383
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1832,7 +1832,7 @@
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -1487,7 +1487,10 @@
+     observer:SetScript("OnEvent",function(_,event)
+         -- A manual clear/re-pin at the same coordinates is still a new
+         -- destination. Invalidate synchronously, before coalescing paint.
+-        if event=="USER_WAYPOINT_UPDATED" and AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
++        if event=="USER_WAYPOINT_UPDATED" then
++            if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
++            call(AT.OnPinnedTravelNativeWaypointChanged)
++        end
+         if event=="PLAYER_REGEN_ENABLED" and not wantRoute() then
+             pcall(updateStockQuestArrow);updateObserver();return
          end
-         -- A held, exact native conversation can be outdoors even when
-         -- the chain belongs to a dungeon. The live chart has to agree.
--        if not p and h and area==0 and (q==79970 or q==81764 or q==81765 or q==91209) then
-+        if not p and h and area==0 and (q==79940 or q==79970 or q==81764 or q==81765 or q==91209) then
-             local heldMap=AT.GetHeldDiscoveryGuideMap(q)
-             if heldMap and zones[heldMap] then p,outdoors=zones[heldMap],true end
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -597,9 +597,22 @@
+ 
+ local pinCard,pinCardText,pinCardKey,pinCardDismissed,pinCardInstruction,pinCardVisible
+ local pinCardTitle,pinCardTitleText,pinCardCharacter
++local pinCardDismissedNative
+ function AT.HidePinnedFerryCard(reset)
+     if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
+-    if reset then pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil end
++    if reset then
++        pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil
++        pinCardDismissedNative=nil
++    end
++end
++function AT.OnPinnedTravelNativeWaypointChanged()
++    if not pinCardDismissedNative or not C_Map then return end
++    local has,get=C_Map.HasUserWaypoint,C_Map.GetUserWaypoint
++    if type(has)~="function" or type(get)~="function" then return end
++    local ok,present=pcall(has)
++    if not ok or not ordinary(present) or present~=false then return end
++    local readable,native=pcall(get)
++    if readable and ordinary(native) and native==nil then AT.HidePinnedFerryCard(true) end
+ end
+ local function createPinCard()
+     local card=CreateFrame("Button",nil,UIParent,"BackdropTemplate")
+@@ -614,6 +627,9 @@
+     card:SetScript("OnClick",function(_,button)
+         if button=="RightButton" then
+             pinCardDismissed=pinCardKey
++            local native=safe(AT.GetNativeUserWaypoint)
++            pinCardDismissedNative=checkedPoint(native)
++                and ("%d:%.9f:%.9f"):format(native.map,native.x,native.y)==pinCardKey or nil
+             AT.HidePinnedFerryCard()
          end
-@@ -3733,6 +3733,9 @@
- -- authored row and credit, rather than guessing from its position or count.
- do
- local nativeDiscoverySteps={
-+    [79940]={446848,11080,"Speak with Katherine and Learn More",
-+        "Speak with Katherine the Pure at the Cathedral of Light in Stormwind about the broken hammer.",
-+        "Alliance",1453,nil,"PALADIN","monster"},
-     [79970]={446941,218160,"Meet Aeonas at the Cathedral of Light in Stormwind",
-         "Meet Aeonas at the Cathedral of Light in Stormwind.","Alliance",1453},
-     [81764]={448779,221575,"Travel to Theramore and find the mysterious merchant.",
+     end)
+@@ -644,6 +660,7 @@
+     local character=AT.char
+     if pinCardKey~=key or not rawequal(pinCardCharacter,character) then
+         pinCardKey,pinCardDismissed,pinCardCharacter=key,nil,character
++        pinCardDismissedNative=nil
+     end
+     if pinCardDismissed==key then return end
+     if not checkedPoint(origin) then AT.HidePinnedFerryCard();return end
