@@ -1,8 +1,8 @@
 local _,AT=...
 local frame,window,shortcut,scroll,body,summary,hooked
 local active,ownRequest=false,false
-local ordered,roster,cache,attempted,rows={},{},{},{},{}
-local pending,timer,hover,nextInspect
+local ordered,roster,cache,attempted,rows,retries={},{},{},{},{},{}
+local pending,timer,hover,nextInspect,rangeUntil
 local generation=0
 local interval,timeout,ttl=2.25,4,120
 local worker
@@ -75,6 +75,7 @@ local function rebuild(reset)
     end
     for k in pairs(cache) do if reset or not roster[k] then cache[k]=nil end end
     for k in pairs(attempted) do if reset or not roster[k] then attempted[k]=nil end end
+    for k in pairs(retries) do if reset or not roster[k] then retries[k]=nil end end
 end
 local function fill(f,r,g,b,a)
     local art="Interface/Buttons/WHITE8X8"
@@ -123,6 +124,7 @@ local function status(r)
     if combat() then return "After combat" end
     if inspectBusy() then return "Inspect in use" end
     if tried(r) then return "Unavailable" end
+    if (retries[r.guid] or 0)>=2 then return "Unavailable" end
     return "Waiting..."
 end
 local function paint()
@@ -193,18 +195,41 @@ worker=function()
         if t<pending.deadline then schedule(pending.deadline-t);return end
         pending=nil
     end
-    if not canRead() or combat() or inspectBusy() then paint();return end
+    if not canRead() or combat() then paint();return end
+    if inspectBusy() then
+        paint()
+        if shown(window) and t<(rangeUntil or 0) then schedule(4) end
+        return
+    end
     local function eligible(r)
-        return r and r.unit~="player" and not current(r) and not tried(r) and available(r)
+        return r and r.unit~="player" and not current(r) and not tried(r)
+            and (retries[r.guid] or 0)<2 and available(r)
     end
     local r=hover and shown(GameTooltip) and tooltipUnit(GameTooltip)==hover.guid and roster[hover.guid]
     if not eligible(r) then
         r=nil
         if shown(window) then for _,p in ipairs(ordered) do if eligible(p) then r=p;break end end end
     end
-    if not r then paint();return end
+    if not r then
+        paint()
+        -- Range updates only hint that eligibility may have changed;
+        -- independently recheck briefly while the list is actually visible.
+        if shown(window) and t<(rangeUntil or 0) then
+            local future
+            for _,p in ipairs(ordered) do
+                if p.unit~="player" and not current(p) and safe(UnitIsConnected,p.unit)~=false
+                    and (retries[p.guid] or 0)<2 then
+                    local due=tried(p) and math.max(.1,attempted[p.guid]-t) or 4
+                    future=future and math.min(future,due) or due
+                end
+            end
+            if future then schedule(math.min(future,rangeUntil-t)) end
+        end
+        return
+    end
     if t<(nextInspect or 0) then schedule(nextInspect-t);return end
     attempted[r.guid]=t+15
+    retries[r.guid]=(retries[r.guid] or 0)+1
     pending={guid=r.guid,deadline=t+timeout}
     nextInspect=t+interval
     ownRequest=true;local ok=pcall(NotifyInspect,r.unit);ownRequest=false
@@ -214,13 +239,17 @@ worker=function()
 end
 local function event(_,e,guid)
     if not active then return end
+    if e=="UNIT_IN_RANGE_UPDATE" then
+        if shown(window) then rangeUntil=now()+60;schedule() end
+        return
+    end
     if e=="INSPECT_READY" then
         if not plain(guid) or not pending or guid~=pending.guid then return end
         local r=roster[guid]
         pending=nil;clearTimer()
         if r and id(r.unit)==guid and not inspectBusy() and not combat() then
             local value=level(safe(C_PaperDollInfo and C_PaperDollInfo.GetInspectItemLevel,r.unit))
-            if value then cache[guid]={value=value,untilTime=now()+ttl} end
+            if value then cache[guid]={value=value,untilTime=now()+ttl};retries[guid]=nil end
         end
         paintHover();paint();schedule()
         return
@@ -248,8 +277,8 @@ local function makeWindow()
     refresh:SetScript("OnClick",function()
         -- Keep any in-flight request so a stale reply cannot satisfy a new one.
         rebuild(true)
-        if pending and roster[pending.guid] then attempted[pending.guid]=now()+15 end
-        paint();schedule()
+        if pending and roster[pending.guid] then attempted[pending.guid]=now()+15;retries[pending.guid]=1 end
+        rangeUntil=now()+60;paint();schedule()
     end)
     local name=label(window,"GameFontNormal");name:SetPoint("TOPLEFT",21,-68);name:SetText("Player")
     local column=label(window,"GameFontNormal");column:SetPoint("TOPRIGHT",-36,-68);column:SetText("Item level")
@@ -258,7 +287,11 @@ local function makeWindow()
     body=CreateFrame("Frame",nil,scroll);body:SetSize(314,1);scroll:SetScrollChild(body)
     local hint=label(window);hint:SetPoint("BOTTOMLEFT",16,12);hint:SetTextColor(.72,.65,.54)
     hint:SetText("Nearby group members only. Inspects pause in combat.")
-    window:SetScript("OnHide",function() if not interest() then clearTimer() end end)
+    window:SetScript("OnHide",function()
+        rangeUntil=nil
+        if frame.UnregisterEvent then frame:UnregisterEvent("UNIT_IN_RANGE_UPDATE") end
+        if not interest() then clearTimer() end
+    end)
     if UISpecialFrames then UISpecialFrames[#UISpecialFrames+1]="NQTPlayerILVLWindow" end
     window:Hide()
 end
@@ -267,7 +300,11 @@ function AT.TogglePlayerILVL()
     if not window then makeWindow() end
     if shown(window) then window:Hide();return end
     rebuild(false)
-    for k in pairs(attempted) do if not pending or pending.guid~=k then attempted[k]=nil end end
+    for k in pairs(attempted) do
+        if not pending or pending.guid~=k then attempted[k]=nil;retries[k]=nil end
+    end
+    rangeUntil=now()+60
+    pcall(frame.RegisterEvent,frame,"UNIT_IN_RANGE_UPDATE")
     window:Show();paint();schedule()
 end
 local function hook()
@@ -299,7 +336,7 @@ function AT.RefreshPlayerILVL()
         frame:UnregisterAllEvents()
         if window then window:Hide() end
         if shortcut then shortcut:Hide() end
-        ordered,roster,cache,attempted={},{},{},{}
+        ordered,roster,cache,attempted,retries={},{},{},{},{}
         return
     end
     if not active then
