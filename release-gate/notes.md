@@ -1,1 +1,1 @@
-- Fixed a false route segment on OpenMap when WoW supplies placeholder world coordinates. The map retries as the coordinates load, without replacing the solved route or changing the minimap.
+- Legends of Maraudon now tells you which boss still holds each missing scepter piece. Once you have both, the Level Guide points you to Celebras the Redeemed without setting a map pin.
