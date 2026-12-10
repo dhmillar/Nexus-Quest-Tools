@@ -1,49 +1,74 @@
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -5652,6 +5652,8 @@
-     [2768]={1446,"Chief Engineer Bilgewhizzle in Gadgetzan"}, -- native quest #2768, NPC #7407
-     [2770]={1441,"Wizzle Brassbolts at the Shimmering Flats"}, -- native quest #2770, NPC #4453
-     [2846]={1445,"Tabetha in Dustwallow Marsh"}, -- native quest #2846, NPC #6546
-+    [2865]={1446,"Tran'rek in Gadgetzan"}, -- native quest #2865, NPC #7876
-+    [3042]={1446,"Trenton Lighthammer in Gadgetzan"}, -- native quest #3042, NPC #7804
-     [1109]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
-     [1113]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
-     [1951]={1445,"Tabetha in Dustwallow Marsh"},
-@@ -8089,6 +8091,26 @@
-                 end
-             end
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -916,6 +916,15 @@
+     if state and state.path==path then clear() end
+ end
+ 
++-- Renderers already resolved the selected pin this paint. Match the
++-- same owner as well as coordinates without a second native waypoint read.
++function AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)
++    local saved=lastPublished
++    return saved~=nil and saved.path==path and saved.quest==WAYPOINT_ID
++        and rawequal(saved.nativeOwner,nativeRoutingOwner)
++        and rawequal(saved.openOwner,openOwner) and saved.nativeRawChart==rawChart
++end
++
+ -- A held paint can outlive map coordinates briefly, but not positive
+ -- evidence that its current pin path belongs to a different floor.
+ function AT.IsPublishedWaypointFloorCurrent(path,map)
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -1007,9 +1007,10 @@
+         and call(AT.GetOutdoorMicroRouteParent,map)~=painted.map then return false end
+     if call(IsIndoors)==true or call(IsInInstance)==true then return false end
+     if scopeWaypoint then
+-        local goal=call(AT.GetSelectedUserWaypoint)
++        local goal,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
+         local prior=painted.snapshot.selected
+         if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y
++            or call(AT.DoesPublishedWaypointMatch,painted.snapshot.path,openOwner,rawChart)==false
+             or call(AT.IsPublishedWaypointFloorCurrent,painted.snapshot.path,map)==false then return false end
+     elseif scopeGuide then
+         if not sameGuideTarget(quest,painted.snapshot.selected) then return false end
+@@ -1301,8 +1302,10 @@
+     local turnIn=not scopeWaypoint and AT.IsQuestTurnInNavigation and call(AT.IsQuestTurnInNavigation,nav) or false
+     if not ordinary(turnIn) or turnIn~=scopeTurnIn then return false end
+     if scopeWaypoint then
+-        local target,old=call(AT.GetSelectedUserWaypoint),p.snapshot.selected
+-        if not target or not old or target.map~=old.map or target.x~=old.x or target.y~=old.y then return false end
++        local target,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
++        local old=p.snapshot.selected
++        if not target or not old or target.map~=old.map or target.x~=old.x or target.y~=old.y
++            or call(AT.DoesPublishedWaypointMatch,cached.path,openOwner,rawChart)==false then return false end
+     elseif scopeGuide and not sameGuideTarget(nav,p.snapshot.selected) then
+         return false
+     end
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -645,12 +645,13 @@
+         -- move between the walking update and world painting; require the
+         -- same resolved destination before reusing its geometry.
+         local selected=snapshot.selected
+-        local current=call(AT.GetSelectedUserWaypoint)
++        local current,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
+         if not clean(selected) or type(selected)~="table" or not finite(selected.map)
+             or not fraction(selected.x,selected.y)
+             or not clean(current) or type(current)~="table" or not finite(current.map)
+             or not fraction(current.x,current.y)
+-            or selected.map~=current.map or selected.x~=current.x or selected.y~=current.y then
++            or selected.map~=current.map or selected.x~=current.x or selected.y~=current.y
++            or call(AT.DoesPublishedWaypointMatch,snapshot.path,openOwner,rawChart)==false then
+             AT.HideWorldQuestRoute("waypoint changed or loading")
+             return
          end
-+        if q.id==2865 or q.id==3042 then
-+            local locale=safe(GetLocale)
-+            if locale=="enUS" or locale=="enGB" then
-+                local scarabs=q.id==2865
-+                local item,needed=scarabs and 9238 or 9523,scarabs and 5 or 20
-+                local label=scarabs and "Uncracked Scarab Shell" or "Troll Temper"
-+                local alias=scarabs and "Uncracked Scarab Shells" or "Vials of Troll Temper"
-+                local collect=scarabs and "Loot Uncracked Scarab Shells from Scarabs in Zul'Farrak."
-+                    or "Loot Troll Temper from Zul'Farrak trolls, including Sandfury Blood Drinkers, Shadowcasters and Witch Doctors."
-+                local recipient=scarabs and "Tran'rek" or "Trenton Lighthammer"
-+                if list==nil or type(list)=="table" and next(list)==nil then
-+                    return ("Collect %d. %s"):format(needed,collect)
-+                end
-+                if type(list)=="table" and #list==1 then
-+                    local phase=verifiedMixedItem(list,item,needed,label,alias)
-+                    if phase=="pending" then return ("%d/%d. %s"):format(field(list[1],"numFulfilled"),needed,collect) end
-+                    if phase=="done" then return ("%d/%d collected. Return to %s in Gadgetzan."):format(needed,needed,recipient) end
-+                end
-+            end
-+        end
-         -- Zul'Farrak's Tiara and Mosh'aru's second tablet can come
-         -- from the same boss, but they are different quest items.
-         if q.id==2846 then
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1474
-+## Version: 1.5.1475
+-## Version: 1.5.1475
++## Version: 1.5.1476
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

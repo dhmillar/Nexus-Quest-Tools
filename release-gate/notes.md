@@ -1,1 +1,1 @@
-- Zul’Farrak’s Scarab Shells and Troll Temper walkthroughs now identify where to loot their items, display live collection counts, and switch to the correct Gadgetzan handoff.
+- The world map and minimap no longer keep a route from a replaced waypoint source when the game briefly loses your position. Normal position gaps with the same pin still hold the line.
