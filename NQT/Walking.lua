@@ -288,7 +288,10 @@ local function routingPin(point,source,arrival)
     local continent,zone=types and types.Continent or 2,types and types.Zone or 3
     local function info(id)
         local v=safe(maps and maps.GetMapInfo,id)
-        if clean(v) and type(v)=="table" then return v end
+        if clean(v) and type(v)=="table" then
+            if getmetatable(v)==nil then return v end
+            return {mapType=rawget(v,"mapType"),parentMapID=rawget(v,"parentMapID")}
+        end
     end
     local raw=info(point.map)
     if not raw or not finite(raw.mapType) or type(CreateVector2D)~="function" then return point end
@@ -1199,7 +1202,10 @@ currentTargets = function(quest, map, force)
         end
         if p and C_Map.GetMapInfo then
             local ok,info=pcall(C_Map.GetMapInfo,p.map)
-            local kind=ok and clean(info) and info and info.mapType
+            -- A map provider can briefly return a non-record or a table with
+            -- an unavailable property during chart swaps. Do not run arbitrary
+            -- field access and leave the previous line stranded on either map.
+            local kind=ok and clean(info) and type(info)=="table" and rawget(info,"mapType")
             local types=Enum and Enum.UIMapType
             if not finite(kind) or kind==(types and types.Dungeon or 4)
                 or kind==(types and types.Micro or 5) or kind==(types and types.Orphan or 6) then p=nil end
