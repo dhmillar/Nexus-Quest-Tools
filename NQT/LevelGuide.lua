@@ -1852,7 +1852,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         -- These exact ready dungeon quests turn in outside the instance.
         -- Never move an unfinished objective.
-        if h and (q==4123 or q==4132 or q==4134 or q==4136 or q==7201
+        if h and (q==4123 or q==4132 or q==4134 or q==4136 or q==7201 or q==5214
             or q==7064 or q==7065 or q==7066 or q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521) then
             local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
             if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
@@ -6896,6 +6896,7 @@ function AT.GetHeldOnyxiaAttunementHandoff(qid,list)
 end
 
 local dungeonExteriorHandoffs={
+    [5214]={1423,false,"Smokey LaRue",nil,13172,1,"Bring Grimm's Premium Tobacco to Smokey LaRue in Eastern Plaguelands."},
     [4123]={1428,false,"Maxwort Uberglint",383232,11309,1,"Bring the Heart of the Mountain to Maxwort Uberglint in the Burning Steppes."},
     [4132]={1418,"Horde","Warlord Goretooth",383598,9033,1,"Report General Angerforge's defeat to Warlord Goretooth in Kargath.","monster"},
     [4134]={1418,"Horde","Shadowmage Vivian Lagrave",383315,11312,1,"Bring the Lost Thunderbrew Recipe to Shadowmage Vivian Lagrave in Kargath."},
@@ -6933,6 +6934,14 @@ function AT.GetHeldDungeonExteriorHandoff(qid)
     if not plain(ready) or ready~=true and ready~=1 then return end
     local list=safe(Q and Q.GetQuestObjectives,qid)
     if not plain(list) or type(list)~="table" then return end
+    if qid==5214 then
+        -- This objective is verified by the typed quest item, not an
+        -- assumed private objective record ID. Require the whole row.
+        if #list~=1 then return end
+        local item,have,need=heldItemProgressIdentity(qid,list[1])
+        if item==spec[5] and have==spec[6] and need==spec[6] then return spec[1],spec[3],spec[7] end
+        return
+    end
     if qid==6626 then
         if #list~=3 then return end
         local seen={}
@@ -7001,6 +7010,25 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
     do
+        if q.id==5214 and q.held and q.status~="Turn in" and exactVisibleProgressHold(q.id)
+            and safe(Q and Q.IsFailed,q.id)~=true and safe(IsInInstance)==true then
+            local locale=safe(GetLocale)
+            local chart=safe(Q and Q.GetQuestUiMapID,q.id,false)
+            local info=positive(chart) and mapInfo(chart)
+            local name=field(info,"name")
+            if (locale=="enUS" or locale=="enGB")
+                and chart==safe(M and M.GetBestMapForUnit,"player")
+                and field(info,"mapType")==(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
+                and validName(name) and dungeonKey(name)=="stratholme" then
+                local list=safe(Q and Q.GetQuestObjectives,q.id)
+                if plain(list) and type(list)=="table" and #list==1 then
+                    local item,have,need=heldItemProgressIdentity(q.id,list[1])
+                    if item==13172 and have==0 and need==1 then
+                        return "Interact with the tobacco at Ezra Grimm's smoke shop to summon him. Defeat Ezra Grimm and loot Grimm's Premium Tobacco."
+                    end
+                end
+            end
+        end
         local dungeon=AT.GetAlcazDungeonObjectivesGuideText(q)
         if dungeon then return dungeon end
         local alcaz=AT.GetAlcazChainsGuideText(q)
