@@ -5401,7 +5401,7 @@ local exactColdGoals={
     [2994]="Climb to the top of Jintha'Alor, defeat Vile Priestess Hexx for the cage key, then free Sharpbeak from the cage.", -- native Forever 71139 quest 2994
     [7828]="Find the Silvermane wolves in the Hinterlands. Defeat 15 Silvermane Stalkers and 15 Silvermane Howlers, then return to Huntsman Markhor in Revantusk Village.", -- native Forever 71139 quest 7828
     [7844]="Search around Shaol'watha and Agol'watha for 30 Vilebranch Scalpers and 15 Vilebranch Soothsayers. Return to Mystic Yayo'jin in Revantusk Village.", -- native Forever 71139 quest 7844
-    [7849]="Recover both Huntsman Malkhor's skull and his bones from the oozes and wolves of Vilebranch territory. Bring both remains to Huntsman Markhor.", -- native Forever 71139 quest 7849
+    [7849]="Recover Huntsman Malkhor's skull from the Pile of Skulls and his bones from the Pile of Bones at Jintha'Alor. Bring both remains to Huntsman Markhor.", -- native Forever 71139 quest 7849
     [7861]="At the top of Jintha'Alor, defeat Vile Priestess Hexx and 20 Vilebranch Aman'zasi Guards. Return to Primal Torntusk in Revantusk Village.", -- native Forever 71139 quest 7861
     [81788]="Take the Emerald Dream portal in Seradane to the Agol'watha Nightmare Incursion. Defeat 10 Wrath Whelps and 3 Wyrmkin Starhunters, then return to Field Captain Korlian.", -- native Forever 71139 quest 81788
     [485]="Take the distress beacon to Oglethorpe's homing robot near Skulk Rock at the head of the Hinterlands river. This stage is finding the robot, not the escort.", -- native Forever 71139 quest 485
@@ -7204,6 +7204,40 @@ function AT.GetLevelGuideActionText(q)
         local chart,have=AT.GetHeldAgmondExteriorPhase()
         if chart and (locale=="enUS" or locale=="enGB") then
             return ("Collect Carved Stone Urns at the dig site outside Uldaman in the Badlands (%d/4)."):format(have)
+        end
+    end
+    -- Native item objectives #383844/#383845 are distinct object pickups,
+    -- not corpse drops. The signed approaches and object IDs are already
+    -- recorded in NQTDB; do not invent a new route or NPC target here.
+    if q.id==7849 and q.held and exactVisibleProgressHold(q.id)
+        and safe(UnitFactionGroup,"player")=="Horde" and safe(Q and Q.IsFailed,q.id)~=true
+        and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
+        and safe(Q and Q.GetQuestUiMapID,q.id,false)==1425 and outdoor(1425)==1425 then
+        local locale=safe(GetLocale)
+        local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+        local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if (locale=="enUS" or locale=="enGB") and plain(list) and type(list)=="table" and #list==2 then
+            local skull,bones
+            for _,row in ipairs(list) do
+                local item,have,need=heldItemProgressIdentity(q.id,row)
+                local objective=field(row,"objectiveID")
+                if need~=1 or (have~=0 and have~=1) then break end
+                if item==19069 and skull==nil and (objective==nil or objective==383844) then skull=have
+                elseif item==19070 and bones==nil and (objective==nil or objective==383845) then bones=have
+                else break end
+            end
+            if skull~=nil and bones~=nil then
+                if q.status=="In log" and (ready==false or ready==0) then
+                    if skull==0 and bones==0 then return "At Jintha'Alor, search the Pile of Skulls for the skull (0/1) and the Pile of Bones for the bones (0/1)." end
+                    if skull==0 then return "Recover the remaining skull from the Pile of Skulls at Jintha'Alor (0/1)." end
+                    if bones==0 then return "Recover the remaining bones from the Pile of Bones at Jintha'Alor (0/1)." end
+                elseif q.status=="Turn in" and (ready==true or ready==1) and skull==1 and bones==1
+                    and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1425)
+                    and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Huntsman Markhor")
+                    and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Huntsman Markhor") then
+                    return "Bring both of Malkhor's remains to Huntsman Markhor in Revantusk Village."
+                end
+            end
         end
     end
     -- Three separate Horde entries: locate Elder Torntusk, recover his
