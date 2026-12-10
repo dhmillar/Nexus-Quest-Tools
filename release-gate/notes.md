@@ -1,1 +1,1 @@
-- Alliance players in outdoor Kalimdor zones can now see the verified Auberdine ferry option for an exact Stormwind Harbor pin before reaching Darkshore. The card marks the walking approach as unverified and does not change the destination pin.
+- The Level Guide now shows held Feathers in Flight for both factions in Mount Hyjal and directs players to loot Hyjal Owl Nests with a live feather count. The Horde version names Zet'gan at turn-in. Existing pins are unchanged.
