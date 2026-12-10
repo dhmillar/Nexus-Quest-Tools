@@ -1,1 +1,1 @@
-- The Great Ezra Grimm now tells you how to summon Ezra in Stratholme. Once you have the tobacco and the quest is ready, Level Guide directs both factions to Smokey LaRue in Eastern Plaguelands instead of back into the dungeon.
+- Fixed a stray minimap route segment that could appear when crossing zone boundaries. Quest and map-pin routes keep drawing verified sections while a temporary coordinate gap clears.
