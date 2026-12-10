@@ -1,1 +1,1 @@
-- Wet Job now follows the confirmed turn-in to the Carved Figurine in Loch Modan instead of leaving the ready quest in its Stonetalon pickup zone. Level Guide shows the destination area without guessing an approach route.
+- Scramble now points to the Mound of Dirt on the ledge north of the Stonetalon campsite. The Level Guide distinguishes the turn-in from the pickup and does not guess a walking route down the cliff.
