@@ -1,1 +1,1 @@
-- The Level Guide now walks Horde players through Elder Torntusk’s rescue: find him at Jintha’Alor, get the Shackle Key from Hitah’ya, and report back to Primal Torntusk in Revantusk Village.
+- Horde players pinning the Orgrimmar zeppelin tower from verified outdoor Eastern Kingdoms zones now get the Grom’gol travel option, including Blizzard and OpenMap pins. No unverified walking route is drawn.

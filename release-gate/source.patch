@@ -4,49 +4,63 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1497
-+## Version: 1.5.1498
+-## Version: 1.5.1498
++## Version: 1.5.1499
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -7206,6 +7206,38 @@
-             return ("Collect Carved Stone Urns at the dig site outside Uldaman in the Badlands (%d/4)."):format(have)
-         end
-     end
-+    -- Three separate Horde entries: locate Elder Torntusk, recover his
-+    -- key, then report the rescue to Primal Torntusk. No inferred pickup.
-+    if q.id>=7845 and q.id<=7847 and q.id==floor(q.id) and q.held
-+        and exactVisibleProgressHold(q.id) and safe(UnitFactionGroup,"player")=="Horde"
-+        and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
-+        and safe(Q and Q.GetQuestUiMapID,q.id,false)==1425 and outdoor(1425)==1425 then
-+        local locale=safe(GetLocale)
-+        local ready=safe(Q and Q.ReadyForTurnIn,q.id)
-+        if locale=="enUS" or locale=="enGB" then
-+            local actor=q.id==7847 and "Primal Torntusk" or "Elder Torntusk"
-+            local handoff=q.status=="Turn in" and (ready==true or ready==1)
-+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1425)
-+                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
-+                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
-+            if handoff and q.id==7845 then
-+                return "Find Elder Torntusk at the top of Jintha'Alor in the southern Hinterlands."
-+            elseif handoff and q.id==7847 then
-+                return "Tell Primal Torntusk in Revantusk Village that Elder Torntusk was rescued."
-+            elseif q.id==7846 then
-+                local list=safe(Q and Q.GetQuestObjectives,q.id)
-+                if plain(list) and type(list)=="table" and #list==1 then
-+                    local item,have,need=heldItemProgressIdentity(q.id,list[1])
-+                    if item==19064 and need==1 then
-+                        if handoff and have==1 then return "Bring the Shackle Key to Elder Torntusk at Jintha'Alor." end
-+                        if q.status=="In log" and (ready==false or ready==0) and have==0 then
-+                            return "Defeat Hitah'ya the Keeper near the captive Elder Torntusk and loot the Shackle Key (0/1)."
-+                        end
-+                    end
-+                end
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -650,8 +650,9 @@
+     if not ordinary(side) or side~="Alliance" and side~="Horde" then return end
+     if goal.map==1454 then
+         local localDeparture=origin.map==1434
+-        if side~="Horde" or not (localDeparture or origin.map==1436 or origin.map==1431)
+-            or safe(IsIndoors)~=false or safe(IsInInstance)~=false
++        -- Tirisfal boards at the separate Undercity tower. Do not
++        -- send this origin to Grom'gol for the other arrival platform.
++        if side~="Horde" or origin.map==1420 or safe(IsIndoors)~=false or safe(IsInInstance)~=false
+             or not verifiedTransportBuild() then return end
+         local to=orgrimmarFromGromgol
+         local world,wx,wy=fromMap(goal.map,goal)
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -500,11 +500,23 @@
+     -- The client can return (0,0) while the new map position loads.
+     if not fraction(px,py) or (px==0 and py==0) then return end
+     local target
+-    local gromgolRegion=playerMap==1434 or playerMap==1436 or playerMap==1431
++    local zeppelinScope
+     if kind=="waypoint" then
+-        local zeppelinArrival=gromgolRegion and call(UnitFactionGroup,"player")=="Horde"
+-            and call(IsIndoors)==false and call(IsInInstance)==false
+-        target=call(AT.GetSelectedUserWaypoint,zeppelinArrival)
++        -- A city-chart arrival uses the same exact Grom'gol platform
++        -- from any witnessed outdoor Eastern Kingdoms zone. This is
++        -- advice-only: Transit still validates the live origin inverse
++        -- and both exact stops before naming a transport option.
++        if playerMap~=1420 and outdoor(playerMap) and call(UnitFactionGroup,"player")=="Horde"
++            and call(IsIndoors)==false and call(IsInInstance)==false then
++            local point=call(CreateVector2D,px,py)
++            local world,position
++            if clean(point) and point then world,position=call(C_Map.GetWorldPosFromMapPos,playerMap,point) end
++            if finite(world) and world==0 and clean(position) and position then
++                local x,y=call(position.GetXY,position)
++                zeppelinScope=finite(x) and finite(y) and (x~=0 or y~=0)
 +            end
 +        end
-+    end
-     -- The Hinterlands catalog separates the Snapjaw kills from the lure.
-     -- Keep the lure's live counter and never infer a follow-up offer or pin
-     -- from the turtle kills, bag contents, or an unverified NPC.
++        target=call(AT.GetSelectedUserWaypoint,zeppelinScope)
+         if not target then return end
+     elseif clean(snapshot) and type(snapshot)=="table" and snapshot.quest==quest then
+         target=snapshot.selected or snapshot.target
+@@ -535,9 +547,7 @@
+     local harborArrival=kind=="waypoint" and outdoor(playerMap) and stormwindHarborCity(target.map)
+         and call(UnitFactionGroup,"player")=="Alliance"
+         and call(IsIndoors)==false and call(IsInInstance)==false
+-    local zeppelinArrival=kind=="waypoint" and gromgolRegion and outdoor(playerMap) and target.map==1454
+-        and mapKind(target.map)==cityMap and call(UnitFactionGroup,"player")=="Horde"
+-        and call(IsIndoors)==false and call(IsInInstance)==false
++    local zeppelinArrival=zeppelinScope and target.map==1454 and mapKind(target.map)==cityMap
+     if (harborPin and target.map~=1439) or (not outdoor(target.map) and not harborArrival and not zeppelinArrival) then return end
+     return origin,target
+ end
