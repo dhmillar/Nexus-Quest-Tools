@@ -1,1 +1,1 @@
-- Inside Razorfen Downs, the Level Guide distinguishes returning Belnistrasz’s Oathstone to him from interacting with his brazier after Extinguishing the Idol. Instructions appear only when the matching quest is ready on the confirmed dungeon chart; no map pin is added.
+- Journey now directs ready Bring the Light to Archbishop Benedictus in Stormwind and the Malcin-head chapter of An Unholy Alliance to Varimathras in Undercity. Incomplete objectives stay separate, and existing pins are unchanged.
