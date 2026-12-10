@@ -1,1 +1,1 @@
-- The Level Guide now shows The Final Message to the Wildhammer once it’s in the Horde quest log: use the supplied spear beside the Aerie Peak well, then return to Otho in Revantusk Village when the game marks it ready.
+- The Level Guide now shows Another Message to the Wildhammer once it’s held, with the live Long Elegant Feather count from Hinterlands gryphons and the ready hand-in to Otho at Revantusk Village.
