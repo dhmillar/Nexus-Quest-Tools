@@ -5834,6 +5834,7 @@ local exactColdHandoffs={
     [974]={1449,"Krakle in Un'Goro Crater"}, -- NPC #10302
     [2681]={1435,"the Fallen Hero of the Horde in the Blasted Lands"}, -- NPC #7572
     [3520]={1446,"Yeh'kinya at Steamwheedle Port"}, -- NPC #8579
+    [3527]={1446,"Yeh'kinya at Steamwheedle Port"}, -- NPC #8579; native two-tablet quest
     [5163]={1452,"Umi Rumplesnicker in Everlook"}, -- NPC #10305
     [5097]={1422,"Commander Ashlam Valorfist at Chillwind Camp","Alliance"}, -- NPC #10838
     [5098]={1420,"High Executor Derrington at the Bulwark","Horde"}, -- NPC #10837
@@ -8053,6 +8054,25 @@ function AT.GetLevelGuideActionText(q)
                             if #pending==0 then return "All four bosses are credited. Report to "..recipient.." when the quest is ready." end
                             return "Remaining: "..table.concat(pending,"; ").."."
                         end
+                    end
+                end
+            end
+        end
+        if q.id==3527 then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local first,second="First Mosh'aru Tablet","Second Mosh'aru Tablet"
+                local theka="Loot the "..first.." from Theka the Martyr."
+                local velratha="Loot the "..second.." from Hydromancer Velratha near Gahz'rilla's pool."
+                if list==nil or type(list)=="table" and next(list)==nil then return theka.." "..velratha end
+                if type(list)=="table" and #list==2 then
+                    local a=verifiedMixedItem(list,10660,1,first)
+                    local b=verifiedMixedItem(list,10661,1,second)
+                    if a and b then
+                        if a=="done" and b=="done" then return "Both tablets collected. Return to Yeh'kinya at Steamwheedle Port." end
+                        if a=="done" then return "Still needed: "..velratha end
+                        if b=="done" then return "Still needed: "..theka end
+                        return theka.." "..velratha
                     end
                 end
             end
