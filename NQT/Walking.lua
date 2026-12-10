@@ -72,8 +72,12 @@ local function rawNativeWaypoint()
         if not pin then return end
         chart=pin.uiMapID
         local pos=pin.position
-        if not clean(pos) or not pos then return end
+        -- A returned waypoint object is not the same as a readable nil.
+        -- Scoped projection still gets first refusal when its chart is known.
+        if not clean(pos) or not pos then hidden=true;return end
         local x,y=pos:GetXY()
+        if not finite(chart) or chart<=0 or chart%1~=0
+            or not finite(x) or not finite(y) then hidden=true end
         return chart,x,y
     end)
     local point={map=id,x=x,y=y}
