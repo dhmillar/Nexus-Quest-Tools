@@ -1,1 +1,1 @@
-- Test of Lore now points Horde players to Parqual Fintallas in Undercity after the Stonetalon step. The Map button previews Undercity without changing your pin or starting an unverified route.
+- The Level Guide now tells you when to answer Parqual’s question and speak to him again, and when Final Passage sends you back to Dorn. Map opens Undercity or Thousand Needles for the relevant step without changing your pin.
