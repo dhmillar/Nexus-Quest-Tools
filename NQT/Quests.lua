@@ -424,11 +424,24 @@ local function turnInPin(p)
 end
 
 local darkmoonVouchers={[7905]="Alliance",[7926]="Horde"}
-local function darkmoonVoucherSide(id)
-    return darkmoonVouchers[id] and call(UnitFactionGroup,"player")==darkmoonVouchers[id]
+local darkmoonDecks={[7907]=true,[7927]=true,[7928]=true,[7929]=true}
+local function seasonalDarkmoon(id) return darkmoonVouchers[id] or darkmoonDecks[id] end
+local function darkmoonSideAllowed(id)
+    local side=call(UnitFactionGroup,"player")
+    if darkmoonVouchers[id] then return side==darkmoonVouchers[id] end
+    return darkmoonDecks[id] and (side=="Alliance" or side=="Horde")
+        and call(Q.IsFailed,id)~=true and call(Q.IsQuestDisabledForSession,id)~=true
 end
 local function matchesTurnInReference(id,map,x,y)
-    if darkmoonVouchers[id] then return darkmoonVoucherSide(id) and (map==1412 or map==1429) end
+    if seasonalDarkmoon(id) then
+        if not darkmoonSideAllowed(id) or (map~=1412 and map~=1429) then return false end
+        if not darkmoonDecks[id] then return true end
+        -- Use the native POI position, never the historical reference itself.
+        -- The reference only excludes stale or unrelated points on the host chart.
+        local u,v=.375,.449
+        if map==1429 then u,v=.413,.700 end
+        return xyValid(x,y) and math.abs(x-u)<=.025 and math.abs(y-v)<=.025
+    end
     local refs=(AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id])
         or (AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id])
     if not refs then return true end
@@ -478,7 +491,7 @@ local function turnInDistance(id,ctx,poi,parent,blocked,lookup,onlyZone)
             end
         end
     end
-    if darkmoonVouchers[id] then
+    if seasonalDarkmoon(id) then
         local map,x,y=darkmoonTurnIn(id,lookup)
         if map then return pointDistance(map,x,y,ctx and map==ctx.id and ctx or parent and map==parent.id and parent or nil) end
         return
@@ -947,7 +960,7 @@ end
 
 
 darkmoonTurnIn=function(id,lookup)
-    if not darkmoonVoucherSide(id) or call(Q.IsOnQuest,id)~=true or not completed(id) then return end
+    if not darkmoonSideAllowed(id) or call(Q.IsOnQuest,id)~=true or not completed(id) then return end
     local found,x,y
     -- The event moves. Query live quest pins in both valid host zones, not
     -- a recorded vendor location, an old objective, or a calendar guess.
@@ -960,7 +973,8 @@ darkmoonTurnIn=function(id,lookup)
                     local ok,hidden,start,transition=pcall(function()return p.isHidden,p.isQuestStart,p.isMapTransition end)
                     local px,py=field(p,"x"),field(p,"y")
                     if ok and ordinary(hidden) and ordinary(start) and ordinary(transition)
-                        and not hidden and not start and not transition and xyValid(px,py) then
+                        and not hidden and not start and not transition and xyValid(px,py)
+                        and (not darkmoonDecks[id] or matchesTurnInReference(id,map,px,py)) then
                         if found and (found~=map or math.abs(x-px)>1e-6 or math.abs(y-py)>1e-6) then return end
                         found,x,y=map,px,py
                     end
@@ -970,7 +984,10 @@ darkmoonTurnIn=function(id,lookup)
     end
     if found then
         local locale=call(GetLocale)
-        if locale=="enUS" or locale=="enGB" then return found,x,y,"Gelvas Grimegate",true end
+        if locale=="enUS" or locale=="enGB" then
+            if darkmoonVouchers[id] then return found,x,y,"Gelvas Grimegate",true end
+            if id~=7927 then return found,x,y,"Professor Thaddeus Paleo",true end
+        end
         return found,x,y
     end
 end
@@ -993,7 +1010,7 @@ end
 -- displace a published ready route. An empty/uncertain read or a reordered
 -- list that still contains the same hand-in does not invalidate it.
 function AT.HasReplacedNativeQuestTurnInPoint(id,map,x,y)
-    if darkmoonVouchers[id] then
+    if seasonalDarkmoon(id) then
         if not validID(map) or not xyValid(x,y) or not AT.IsQuestTurnInNavigation(id) then return false end
         local m,px,py=darkmoonTurnIn(id)
         return m~=map or math.abs(px-x)>1e-6 or math.abs(py-y)>1e-6
@@ -1059,7 +1076,7 @@ local referenceTurnIns={
     [623]={{1445,.688,.532,1,2616,1,"Privateer Groy"}},
 }
 observedTurnIn=function(id,map,x,y,reference,skipName)
-    if darkmoonVouchers[id] then return end
+    if seasonalDarkmoon(id) then return end
     local source
     local verifiedCompletion=AT.NQTDB and AT.NQTDB.VerifiedCompletionTurnIns
     local fresh=verifiedCompletion and verifiedCompletion[id]
@@ -1152,7 +1169,7 @@ local function roamingLabel(id,row)
 end
 
 resolveTurnInPoint=function(id,viewMap,wantName,lookup)
-    if darkmoonVouchers[id] then return darkmoonTurnIn(id,lookup) end
+    if seasonalDarkmoon(id) then return darkmoonTurnIn(id,lookup) end
     local visited={}
     local function chain(map)
         for _=1,4 do
@@ -1226,7 +1243,7 @@ end
 recordedTurnInPoint=function(id)
     -- Never paper over a conflicting observation, or route to a
     -- floor placeholder, a quest giver, or a previous objective.
-    if darkmoonVouchers[id] or roamingTurnIn(id) or call(Q.IsOnQuest,id)~=true then return end
+    if seasonalDarkmoon(id) or roamingTurnIn(id) or call(Q.IsOnQuest,id)~=true then return end
     local inside,kind=call(IsInInstance)
     if inside==true and kind~="none" then return end
     local raw=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
@@ -1268,7 +1285,7 @@ end
 
 function AT.GetQuestTurnInPoint(id,viewMap)
     if not AT.IsQuestTurnInNavigation(id) then return end
-    if darkmoonVouchers[id] then return darkmoonTurnIn(id) end
+    if seasonalDarkmoon(id) then return darkmoonTurnIn(id) end
     if focus==id and focusTurnIn and focusTurnIn[1] and not AT.GetQuestHUDManualFocus() then return unpack(focusTurnIn) end
     local m,x,y=resolveTurnInPoint(id,viewMap,false)
     if m then return m,x,y end
