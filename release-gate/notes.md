@@ -1,1 +1,1 @@
-- The first Test of Lore step names Braug Dimspirit near Talondeep Path and opens Stonetalon Mountains, not Thousand Needles. The preview leaves your pin and tracking unchanged.
+- For the audited Freewind Post map pins, the lift card now stays visible along either surveyed approach and switches to boarding instructions at the landing. It uses the actual floor, leaves your pin alone, and does not draw an unverified walking route.
