@@ -282,6 +282,7 @@ local function routingPin(point,source,arrival)
         and rawequal(cached.openReader,openMapReader) and rawequal(cached.openAPI,openMapAPISeen)
         and rawequal(cached.openAddon,openMapAddonSeen) and rawequal(cached.openResolver,openMapResolverSeen)
     local same=sameOpenMap and cached and rawequal(cached.maps,maps) and rawequal(cached.character,AT.char)
+        and (source~="native" or nativeRoutingOwner~=nil and rawequal(cached.nativeOwner,nativeRoutingOwner))
         and cached.source==source and rawequal(cached.inverse,maps and maps.GetMapPosFromWorldPos)
         and rawequal(cached.hit,maps and maps.GetMapInfoAtPosition)
         and rawequal(cached.forward,maps and maps.GetWorldPosFromMapPos)
@@ -489,7 +490,7 @@ local function routingPin(point,source,arrival)
         lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
             child=child,positionZone=pickedAtPosition,source=source,character=AT.char,ancestry=ancestry,
             inverse=maps.GetMapPosFromWorldPos,hit=maps.GetMapInfoAtPosition,forward=maps.GetWorldPosFromMapPos,
-            info=maps.GetMapInfo,get=maps.GetUserWaypoint,
+            info=maps.GetMapInfo,get=maps.GetUserWaypoint,nativeOwner=source=="native" and nativeRoutingOwner or nil,
             openOwner=source=="openmap" and openMapOwner or nil,openReader=source=="openmap" and openMapReader or nil,
             openAPI=source=="openmap" and openMapAPISeen or nil,openAddon=source=="openmap" and openMapAddonSeen or nil,
             openResolver=source=="openmap" and openMapResolverSeen or nil}
@@ -1012,6 +1013,11 @@ local function waypointReadGap(job)
         and finite(now) and finite(seen) and now>=seen and now-seen<=1.25
 end
 
+local function sameWaypointOwner(a,b)
+    return rawequal(a.nativeOwner,b.nativeOwner) and rawequal(a.openOwner,b.openOwner)
+        and a.nativeRawChart==b.nativeRawChart
+end
+
 local function acceptPath(job,path,why)
         if not why and type(path)=="table" and pinChangedFloor(job) then
             clear()
@@ -1021,8 +1027,7 @@ local function acceptPath(job,path,why)
         local latest = currentTargets(job.quest, job.from.map, true)
         local loadingPin=not why and type(path)=="table" and latest.key=="W:" and waypointReadGap(job)
         if latest.key ~= job.key and not loadingPin then clear(); return end
-        if job.quest==WAYPOINT_ID and not loadingPin and (not rawequal(job.nativeOwner,latest.nativeOwner)
-            or not rawequal(job.openOwner,latest.openOwner) or job.nativeRawChart~=latest.nativeRawChart) then
+        if job.quest==WAYPOINT_ID and not loadingPin and not sameWaypointOwner(job,latest) then
             clear()
             return
         end
@@ -1278,7 +1283,7 @@ local function carryCenterline(quest,from,width,height)
     if not saved or saved.quest~=quest or saved.map~=from.map
         or not AT.CanCarryBundledCenterline or not AT.CanCarryBundledCenterline(from) then return end
     local c=currentTargets(quest,from.map)
-    if c.stale or c.key~=saved.key then return end
+    if c.stale or c.key~=saved.key or (quest==WAYPOINT_ID and not sameWaypointOwner(saved,c)) then return end
     local points=saved.path.waypoints
     local function nearby(first,last)
         for i=first,last do
@@ -1386,6 +1391,13 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         and waypointReadGap(state) then
         if pinChangedFloor(state) then AT.CancelQuestWalking() end
         return nil,nil,"loading"
+    end
+    -- A newly readable pin can coincide with the old destination even
+    -- though the native/OpenMap reader was replaced. Do not reuse a path
+    -- across that ownership boundary; transient gaps above are separate.
+    if quest==WAYPOINT_ID and #cache.points>0 and saved and saved.quest==WAYPOINT_ID
+        and not sameWaypointOwner(saved,cache) then
+        lastPublished,lastRouteProgress,saved=nil,nil,nil
     end
     -- Native objective credit can land inside the sampling interval even
     -- with a healthy player position. Drop only a proven completed target,
@@ -1513,8 +1525,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         end
         if state.quest ~= quest or old.map ~= from.map or state.api ~= api or state.nav ~= nav
             or state.key ~= cache.key or moved
-            or (quest==WAYPOINT_ID and (not rawequal(state.nativeOwner,cache.nativeOwner)
-                or not rawequal(state.openOwner,cache.openOwner) or state.nativeRawChart~=cache.nativeRawChart))
+            or (quest==WAYPOINT_ID and not sameWaypointOwner(state,cache))
             -- Stop a silent job, not a long search still consuming bounded frames.
             or (state.cancel and now - (state.lastWork or state.started) > 35)
             or (state.retry and (now >= state.retry or not sameRetryFaction(state.backoff,state.api) or not sameFailedStart(state.backoff,from,cache.key))) then clear() end
@@ -1546,7 +1557,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             return nil,nil,"replan"
         end
         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction,
-            startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil}
+            startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil,
+            nativeOwner=state.nativeOwner,openOwner=state.openOwner,nativeRawChart=state.nativeRawChart}
         publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
     end
     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
