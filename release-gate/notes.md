@@ -1,1 +1,1 @@
-- Map pin routes are recalculated when the active Blizzard or OpenMap waypoint source changes, even if the destination coordinates are identical. The pin stays in place and both map views resume after the new route is verified.
+- The Zul'Farrak dungeon guide now points to Hydromancer Velratha for Tiara of the Deep and updates to the Tabetha handoff in Dustwallow Marsh once the tiara is collected.
