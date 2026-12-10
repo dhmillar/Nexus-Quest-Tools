@@ -7460,6 +7460,13 @@ function AT.GetLevelGuideActionText(q)
             and (not q.journeyTurnInMap or q.journeyTurnInMap==garments[1]) then
             return "Turn in to "..garments[6].."."
         end
+        if q.id==2991 and faction=="Alliance" and (locale=="enUS" or locale=="enGB")
+            and (not positive(destination) or destination==1419)
+            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1419)
+            and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Thadius Grimshade")
+            and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Thadius Grimshade") then
+            return "Turn in to Thadius Grimshade in the Blasted Lands."
+        end
         local handoff=exactColdHandoffs[q.id]
         if handoff and (not handoff[4] or handoff[4]==class and (faction=="Alliance" or faction=="Horde"))
             and (not handoff[3] or faction==handoff[3])
@@ -8108,6 +8115,22 @@ function AT.GetLevelGuideActionText(q)
                     local phase=verifiedMixedItem(list,item,needed,label,alias)
                     if phase=="pending" then return ("%d/%d. %s"):format(field(list[1],"numFulfilled"),needed,collect) end
                     if phase=="done" then return ("%d/%d collected. Return to %s in Gadgetzan."):format(needed,needed,recipient) end
+                end
+            end
+        end
+        -- The Alliance rescue chain's Medallion is a loot objective,
+        -- not credit for any one of the other pyramid-event trolls.
+        if q.id==2991 and safe(UnitFactionGroup,"player")=="Alliance" then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local collect="Defeat Nekrum Gutchewer in Zul'Farrak and loot Nekrum's Medallion."
+                if list==nil or type(list)=="table" and next(list)==nil then return collect end
+                if type(list)=="table" and #list==1 then
+                    local phase=verifiedMixedItem(list,9471,1,"Nekrum's Medallion")
+                    if phase=="pending" then return "0/1. "..collect end
+                    if phase=="done" then
+                        return "Medallion collected. When the quest is ready, return to Thadius Grimshade in the Blasted Lands."
+                    end
                 end
             end
         end
