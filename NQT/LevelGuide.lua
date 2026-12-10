@@ -7206,6 +7206,38 @@ function AT.GetLevelGuideActionText(q)
             return ("Collect Carved Stone Urns at the dig site outside Uldaman in the Badlands (%d/4)."):format(have)
         end
     end
+    -- Three separate Horde entries: locate Elder Torntusk, recover his
+    -- key, then report the rescue to Primal Torntusk. No inferred pickup.
+    if q.id>=7845 and q.id<=7847 and q.id==floor(q.id) and q.held
+        and exactVisibleProgressHold(q.id) and safe(UnitFactionGroup,"player")=="Horde"
+        and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
+        and safe(Q and Q.GetQuestUiMapID,q.id,false)==1425 and outdoor(1425)==1425 then
+        local locale=safe(GetLocale)
+        local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+        if locale=="enUS" or locale=="enGB" then
+            local actor=q.id==7847 and "Primal Torntusk" or "Elder Torntusk"
+            local handoff=q.status=="Turn in" and (ready==true or ready==1)
+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1425)
+                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
+                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
+            if handoff and q.id==7845 then
+                return "Find Elder Torntusk at the top of Jintha'Alor in the southern Hinterlands."
+            elseif handoff and q.id==7847 then
+                return "Tell Primal Torntusk in Revantusk Village that Elder Torntusk was rescued."
+            elseif q.id==7846 then
+                local list=safe(Q and Q.GetQuestObjectives,q.id)
+                if plain(list) and type(list)=="table" and #list==1 then
+                    local item,have,need=heldItemProgressIdentity(q.id,list[1])
+                    if item==19064 and need==1 then
+                        if handoff and have==1 then return "Bring the Shackle Key to Elder Torntusk at Jintha'Alor." end
+                        if q.status=="In log" and (ready==false or ready==0) and have==0 then
+                            return "Defeat Hitah'ya the Keeper near the captive Elder Torntusk and loot the Shackle Key (0/1)."
+                        end
+                    end
+                end
+            end
+        end
+    end
     -- The Hinterlands catalog separates the Snapjaw kills from the lure.
     -- Keep the lure's live counter and never infer a follow-up offer or pin
     -- from the turtle kills, bag contents, or an unverified NPC.
