@@ -1,1 +1,1 @@
-- The Level Guide names the Hastily Rolled-Up Satchel for the final Cozy Sleeping Bag quest, This Must Be The Place. It distinguishes the Satchel from the nearby Messenger Bag and does not create a guessed route.
+- The opening Cozy Sleeping Bag clues now guide Alliance and Horde to the correct opposite-continent Burned-Out Remains and send Stepping Stones to the Pocket Litter in Stonetalon. The guide does not replace a player’s pin or infer walking routes.
