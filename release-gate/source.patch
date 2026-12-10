@@ -1,95 +1,49 @@
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -847,7 +847,21 @@
-     return failure.faction==walkingFaction(api)
- end
- 
--local function apiForWalking(from, quest, snapshot, key, targets)
-+local function sameWaypointOwner(a,b)
-+    return rawequal(a.nativeOwner,b.nativeOwner) and rawequal(a.openOwner,b.openOwner)
-+        and a.nativeRawChart==b.nativeRawChart
-+end
-+
-+-- A positively identified new waypoint source can recover from a stale
-+-- coordinate projection once. It is not evidence of a new walking surface
-+-- and does not bypass refusals such as unreachable, offmesh or budget.
-+local function retriesProjection(failure,owner)
-+    return failure.quest==WAYPOINT_ID and failure.reason=="projection" and not failure.retriedProjection
-+        and owner and (owner.nativeOwner or owner.openOwner) and (failure.nativeOwner or failure.openOwner)
-+        and (not rawequal(owner.nativeOwner,failure.nativeOwner) or not rawequal(owner.openOwner,failure.openOwner))
-+end
-+
-+local function apiForWalking(from, quest, snapshot, key, targets, owner)
-     local now=time()
-     local lastFailure
-     local function checked(api, road)
-@@ -855,7 +869,8 @@
-             or type(api.EstimateWalks) ~= "function" or type(api.WalkPath) ~= "function"
-             or type(api.NavVersion) ~= "function" then return end
-         local failure=providerBackoff[api]
--        if failure and failure.quest==quest and failure.map==from.map and failure.turnIn==isTurnIn(quest) and now<failure.untilTime and sameRetryFaction(failure,api) and sameFailedStart(failure,from,key) then
-+        if failure and failure.quest==quest and failure.map==from.map and failure.turnIn==isTurnIn(quest) and now<failure.untilTime and sameRetryFaction(failure,api) and sameFailedStart(failure,from,key)
-+            and not retriesProjection(failure,owner) then
-             lastFailure=lastFailure or failure.reason
-             return
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -5652,6 +5652,8 @@
+     [2768]={1446,"Chief Engineer Bilgewhizzle in Gadgetzan"}, -- native quest #2768, NPC #7407
+     [2770]={1441,"Wizzle Brassbolts at the Shimmering Flats"}, -- native quest #2770, NPC #4453
+     [2846]={1445,"Tabetha in Dustwallow Marsh"}, -- native quest #2846, NPC #6546
++    [2865]={1446,"Tran'rek in Gadgetzan"}, -- native quest #2865, NPC #7876
++    [3042]={1446,"Trenton Lighthammer in Gadgetzan"}, -- native quest #3042, NPC #7804
+     [1109]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
+     [1113]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
+     [1951]={1445,"Tabetha in Dustwallow Marsh"},
+@@ -8089,6 +8091,26 @@
+                 end
+             end
          end
-@@ -915,7 +930,7 @@
- 
- local function valid(job)
-     if state ~= job or not active(job.quest) or isTurnIn(job.quest)~=job.turnIn or travelSuspension() then return false end
--    local api, nav = apiForWalking(job.from, job.quest,true,job.key,job.targets)
-+    local api, nav = apiForWalking(job.from, job.quest,true,job.key,job.targets,job)
-     if api ~= job.api or nav ~= job.nav or job.faction~=walkingFaction(api) then return false end
-     if C_Map and C_Map.GetBestMapForUnit then
-         local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
-@@ -927,9 +942,17 @@
- local function fail(job, reason)
-     job.cancel = nil
-     job.failure = type(reason) == "string" and reason or "unavailable"
--    job.retry = time() + ((reason == "loading" or reason == "combat") and 3 or 18)
-+    local now=time()
-+    job.retry = now + ((reason == "loading" or reason == "combat") and 3 or 18)
-+    local prior=providerBackoff[job.api]
-+    -- Repeated replacements cannot keep forcing failed projections. The
-+    -- second refusal for the same start/goal keeps the regular cooldown.
-+    local retriedProjection=reason=="projection" and job.quest==WAYPOINT_ID and prior
-+        and prior.map==job.from.map and now<prior.untilTime and sameRetryFaction(prior,job.api)
-+        and sameFailedStart(prior,job.from,job.key) and retriesProjection(prior,job) or nil
-     job.backoff={quest=job.quest,map=job.from.map,turnIn=job.turnIn,untilTime=job.retry,reason=job.failure,
-         from=job.from,width=job.width,height=job.height,key=job.key,
-+        nativeOwner=job.nativeOwner,openOwner=job.openOwner,retriedProjection=retriedProjection,
-         -- A provider refusal is evidence only for the settlement rules
-         -- that were known when that solve began.
-         faction=job.faction,originZ=job.originZ,originWorld=job.originWorld,
-@@ -1013,11 +1036,6 @@
-         and finite(now) and finite(seen) and now>=seen and now-seen<=1.25
- end
- 
--local function sameWaypointOwner(a,b)
--    return rawequal(a.nativeOwner,b.nativeOwner) and rawequal(a.openOwner,b.openOwner)
--        and a.nativeRawChart==b.nativeRawChart
--end
--
- local function acceptPath(job,path,why)
-         if not why and type(path)=="table" and pinChangedFloor(job) then
-             clear()
-@@ -1445,7 +1463,7 @@
-         and #cache.points>0 and (saved.key==cache.key or includesTarget(cache,saved.target)) then
-         return saved.path,saved.target,"routed"
-     end
--    local api, nav, road, why = apiForWalking(from, quest,nil,cache.key,cache.points)
-+    local api, nav, road, why = apiForWalking(from, quest,nil,cache.key,cache.points,cache)
-     if not api then
-         local carried,target,status=carryCenterline(quest,from,width,height)
-         if carried then return carried,target,status end
++        if q.id==2865 or q.id==3042 then
++            local locale=safe(GetLocale)
++            if locale=="enUS" or locale=="enGB" then
++                local scarabs=q.id==2865
++                local item,needed=scarabs and 9238 or 9523,scarabs and 5 or 20
++                local label=scarabs and "Uncracked Scarab Shell" or "Troll Temper"
++                local alias=scarabs and "Uncracked Scarab Shells" or "Vials of Troll Temper"
++                local collect=scarabs and "Loot Uncracked Scarab Shells from Scarabs in Zul'Farrak."
++                    or "Loot Troll Temper from Zul'Farrak trolls, including Sandfury Blood Drinkers, Shadowcasters and Witch Doctors."
++                local recipient=scarabs and "Tran'rek" or "Trenton Lighthammer"
++                if list==nil or type(list)=="table" and next(list)==nil then
++                    return ("Collect %d. %s"):format(needed,collect)
++                end
++                if type(list)=="table" and #list==1 then
++                    local phase=verifiedMixedItem(list,item,needed,label,alias)
++                    if phase=="pending" then return ("%d/%d. %s"):format(field(list[1],"numFulfilled"),needed,collect) end
++                    if phase=="done" then return ("%d/%d collected. Return to %s in Gadgetzan."):format(needed,needed,recipient) end
++                end
++            end
++        end
+         -- Zul'Farrak's Tiara and Mosh'aru's second tablet can come
+         -- from the same boss, but they are different quest items.
+         if q.id==2846 then
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1473
-+## Version: 1.5.1474
+-## Version: 1.5.1474
++## Version: 1.5.1475
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

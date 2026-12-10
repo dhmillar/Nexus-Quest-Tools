@@ -1,1 +1,1 @@
-- Blizzard and OpenMap pins get one immediate retry after their waypoint source changes if the last attempt failed to translate the map coordinates. Unreachable terrain and repeated failures keep their normal cooldown.
+- Zul’Farrak’s Scarab Shells and Troll Temper walkthroughs now identify where to loot their items, display live collection counts, and switch to the correct Gadgetzan handoff.
