@@ -1879,7 +1879,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- These exact ready dungeon quests turn in outside the instance.
         -- Never move an unfinished objective.
         if h and (q==4123 or q==4132 or q==4134 or q==4136 or q==7201 or q==5214
-            or q==7064 or q==7065 or q==7066 or q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521 or q==2318 or q==2338 or q==2340 or q==2341) then
+            or q==7064 or q==7065 or q==7066 or q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521 or q==2198 or q==2199 or q==2283 or q==2318 or q==2338 or q==2340 or q==2341) then
             local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
             if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
         end
@@ -7045,6 +7045,9 @@ function AT.GetHeldOnyxiaAttunementHandoff(qid,list)
 end
 
 local dungeonExteriorHandoffs={
+    [2198]={1455,"Alliance","Talvash del Kissel",nil,7666,1,"Bring the Shattered Necklace to Talvash del Kissel in Ironforge."},
+    [2199]={1455,"Alliance","Talvash del Kissel",nil,2842,5,"Bring five Silver Bars to Talvash del Kissel in Ironforge."},
+    [2283]={1454,"Horde","Dran Droffers",nil,7666,1,"Bring the Shattered Necklace to Dran Droffers in Orgrimmar."},
     -- These exact Horde Journal and courier hand-ins end outdoors.
     [2318]={1418,"Horde","Jarkal Mossmeld",nil,nil,nil,"Find Jarkal Mossmeld in Kargath to translate the paladin's journal."},
     [2338]={1418,"Horde","Jarkal Mossmeld",nil,7886,1,"Bring the Untranslated Journal to Jarkal Mossmeld in Kargath."},
@@ -7093,7 +7096,7 @@ function AT.GetHeldDungeonExteriorHandoff(qid)
         if next(list)==nil then return spec[1],spec[3],spec[7] end
         return
     end
-    if qid==5214 or qid==2338 or qid==2340 then
+    if qid==5214 or qid==2198 or qid==2199 or qid==2283 or qid==2338 or qid==2340 then
         -- This objective is verified by the typed quest item, not an
         -- assumed private objective record ID. Require the whole row.
         if #list~=1 then return end
