@@ -7010,6 +7010,34 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
     do
+        if q.id==722 and q.held and exactVisibleProgressHold(q.id)
+            and safe(Q and Q.IsFailed,q.id)~=true then
+            local locale=safe(GetLocale)
+            local chart=safe(Q and Q.GetQuestUiMapID,q.id,false)
+            local info=positive(chart) and mapInfo(chart)
+            local name=field(info,"name")
+            local uldaman=field(info,"mapType")==(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
+                and validName(name) and dungeonKey(name)=="uldaman"
+            local objectives=safe(Q and Q.GetQuestObjectives,q.id)
+            if (locale=="enUS" or locale=="enGB")
+                and (uldaman or chart==1418 and outdoor(chart)==chart)
+                and plain(objectives) and type(objectives)=="table" and #objectives==1 then
+                local row=objectives[1]
+                if field(row,"type")=="item" and field(row,"numRequired")==1
+                    and exactWorkCredit(row,{380435,4635,"Hammertoe's Amulet"},yetiItemFields,false,1) then
+                    local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+                    local have,done=field(row,"numFulfilled"),field(row,"finished")
+                    if q.status=="Turn in" and (ready==true or ready==1) and have==1 and done==true
+                        and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==chart or q.journeyTurnInMap==1418)
+                        and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Hammertoe Grez")
+                        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Hammertoe Grez") then
+                        return "Return Hammertoe's Amulet to Hammertoe Grez in Uldaman."
+                    elseif q.status~="Turn in" and (ready==false or ready==0) and have==0 and done==false then
+                        return "Defeat Magregan Deepshadow in the Uldaman ruins and loot Hammertoe's Amulet."
+                    end
+                end
+            end
+        end
         if q.id==3372 and q.held and exactVisibleProgressHold(q.id)
             and safe(Q and Q.IsFailed,q.id)~=true and safe(IsInInstance)==false
             and safe(Q and Q.GetQuestUiMapID,q.id,false)==1427 and outdoor(1427)==1427 then
