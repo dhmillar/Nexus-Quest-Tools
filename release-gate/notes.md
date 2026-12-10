@@ -1,1 +1,1 @@
-- Dunston Checks Out now appears in the Level Guide while held in Riverglades. The guide tells you to stay with Dunston and keep following when he starts running, then shows Watcher Cornelius once the quest is ready to turn in.
+- Witch Doctor Ti'ik now points to the cave west of Hiri'watha, explains group loot, and shows Qujo when the quest is ready. No cave route or waypoint is inferred.
