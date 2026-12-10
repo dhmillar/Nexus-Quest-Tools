@@ -5651,6 +5651,7 @@ local exactColdHandoffs={
     [7734]={1444,"Jangdor Swiftstrider in Camp Mojache","Horde"},
     [2768]={1446,"Chief Engineer Bilgewhizzle in Gadgetzan"}, -- native quest #2768, NPC #7407
     [2770]={1441,"Wizzle Brassbolts at the Shimmering Flats"}, -- native quest #2770, NPC #4453
+    [2846]={1445,"Tabetha in Dustwallow Marsh"}, -- native quest #2846, NPC #6546
     [1109]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
     [1113]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
     [1951]={1445,"Tabetha in Dustwallow Marsh"},
@@ -8085,6 +8086,21 @@ function AT.GetLevelGuideActionText(q)
                         if b=="done" then return "Still needed: "..theka end
                         return theka.." "..velratha
                     end
+                end
+            end
+        end
+        -- Zul'Farrak's Tiara and Mosh'aru's second tablet can come
+        -- from the same boss, but they are different quest items.
+        if q.id==2846 then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local tiara="Tiara of the Deep"
+                local collect="Defeat Hydromancer Velratha near Gahz'rilla's pool in Zul'Farrak and loot the Tiara of the Deep."
+                if list==nil or type(list)=="table" and next(list)==nil then return collect end
+                if type(list)=="table" and #list==1 then
+                    local state=verifiedMixedItem(list,9234,1,tiara)
+                    if state=="pending" then return "0/1. "..collect end
+                    if state=="done" then return "Tiara collected. Return to Tabetha in Dustwallow Marsh." end
                 end
             end
         end
