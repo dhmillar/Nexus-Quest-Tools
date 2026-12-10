@@ -5652,6 +5652,8 @@ local exactColdHandoffs={
     [2768]={1446,"Chief Engineer Bilgewhizzle in Gadgetzan"}, -- native quest #2768, NPC #7407
     [2770]={1441,"Wizzle Brassbolts at the Shimmering Flats"}, -- native quest #2770, NPC #4453
     [2846]={1445,"Tabetha in Dustwallow Marsh"}, -- native quest #2846, NPC #6546
+    [2865]={1446,"Tran'rek in Gadgetzan"}, -- native quest #2865, NPC #7876
+    [3042]={1446,"Trenton Lighthammer in Gadgetzan"}, -- native quest #3042, NPC #7804
     [1109]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
     [1113]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
     [1951]={1445,"Tabetha in Dustwallow Marsh"},
@@ -8086,6 +8088,26 @@ function AT.GetLevelGuideActionText(q)
                         if b=="done" then return "Still needed: "..theka end
                         return theka.." "..velratha
                     end
+                end
+            end
+        end
+        if q.id==2865 or q.id==3042 then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local scarabs=q.id==2865
+                local item,needed=scarabs and 9238 or 9523,scarabs and 5 or 20
+                local label=scarabs and "Uncracked Scarab Shell" or "Troll Temper"
+                local alias=scarabs and "Uncracked Scarab Shells" or "Vials of Troll Temper"
+                local collect=scarabs and "Loot Uncracked Scarab Shells from Scarabs in Zul'Farrak."
+                    or "Loot Troll Temper from Zul'Farrak trolls, including Sandfury Blood Drinkers, Shadowcasters and Witch Doctors."
+                local recipient=scarabs and "Tran'rek" or "Trenton Lighthammer"
+                if list==nil or type(list)=="table" and next(list)==nil then
+                    return ("Collect %d. %s"):format(needed,collect)
+                end
+                if type(list)=="table" and #list==1 then
+                    local phase=verifiedMixedItem(list,item,needed,label,alias)
+                    if phase=="pending" then return ("%d/%d. %s"):format(field(list[1],"numFulfilled"),needed,collect) end
+                    if phase=="done" then return ("%d/%d collected. Return to %s in Gadgetzan."):format(needed,needed,recipient) end
                 end
             end
         end
