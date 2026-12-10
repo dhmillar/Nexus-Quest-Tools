@@ -3224,6 +3224,21 @@ local function outdoorForPlayer()
     local normalized=outdoor(raw)
     if normalized and safe(IsIndoors)~=true and safe(IsInInstance)~=true then return normalized end
 end
+-- An exact held courier step may have no objective row or native waypoint.
+-- The verified recipient supplies a chart preview, not GPS coordinates.
+function AT.GetLevelGuideLoreTravelChart(q)
+    if type(q)~="table" or q.id~=1152 or not q.held or q.status~="In log"
+        or characterAcceptances()[1152]==false or not logIdentity(1152,true)
+        or safe(Q and Q.IsFailed,1152)==true or safe(Q and Q.IsQuestDisabledForSession,1152)==true
+        or safe(UnitFactionGroup,"player")~="Horde" or safe(IsInInstance)~=false
+        or outdoor(1442)~=1442 then return end
+    local chart=safe(Q and Q.GetQuestUiMapID,1152,false)
+    local objectives=safe(Q and Q.GetQuestObjectives,1152)
+    if (chart==1441 or chart==1442) and plain(objectives) and type(objectives)=="table" and #objectives==0 then
+        local state=safe(Q and Q.ReadyForTurnIn,1152)
+        if state~=true and state~=1 then return 1442 end
+    end
+end
 readyJourneyReference=function(id,viewMap,lookup)
     local fn=AT.GetReadyQuestTurnInPoint
     if type(fn)~="function" then return end
@@ -3315,6 +3330,8 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor)
     local turnIn=status=="turn_in" or status==nil and q.status=="Turn in"
     local m,x,y,exact,name
     if not turnIn then
+        local lore=AT.GetLevelGuideLoreTravelChart(q)
+        if lore then return lore,nil,"Objective area: Stonetalon Mountains" end
         local scoped,chart,caption=verifiedDungeonLeg(q)
         if scoped then return chart,nil,caption end
         if q.journeyWingMap~=nil then return positive(q.journeyWingMap) and q.journeyWingMap or nil end
@@ -3446,6 +3463,8 @@ function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot,placeKind)
         return readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
             snapshot and snapshot.capturedPOIs or noRankedPOIs) or namedReadyBrowseMap(q.id)
     elseif q.held and status=="objectives" then
+        local lore=AT.GetLevelGuideLoreTravelChart(q)
+        if lore then return lore end
         if q.id==1654 then
             local scoped,chart=verifiedDungeonLeg(q)
             if scoped then return chart end
@@ -3514,6 +3533,7 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
         if not status then return false end
         if expectedPhase and expectedPhase~=status then return false,"phase_changed" end
         if expectedChart then
+            if status=="objectives" and q.id==1152 and expectedChart==1442 and not AT.GetLevelGuideLoreTravelChart(q) then return false end
             -- The chart on a rendered area card is not itself proof that a
             -- cross-chart objective is still available at the time of click.
             if status=="objectives" and q.journeyLocalObjectiveMap then
@@ -7465,6 +7485,9 @@ function AT.GetLevelGuideActionText(q)
                     return "Remaining: "..table.concat(pending,", ").."."
                 end
             end
+        end
+        if AT.GetLevelGuideLoreTravelChart(q) then
+            return "Find Braug Dimspirit near Talondeep Path on the Stonetalon Mountains side of the tunnel to Ashenvale."
         end
         -- The catalog area and hand-in are not where the book is found.
         if q.id==1154 and exactVisibleProgressHold(1154)
