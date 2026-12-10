@@ -1,1 +1,1 @@
-- Journey names the quest and tells you whether to pick it up or continue it when the next verified step is in another area. Its preview rechecks the exact step and leaves your map pin alone.
+- World-map pins can route while a continent coordinate is still loading, when the game independently confirms the same continent and destination zone. Brief read gaps keep a verified route without moving or clearing the pin.
