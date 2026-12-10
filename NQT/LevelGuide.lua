@@ -7460,6 +7460,11 @@ function AT.GetLevelGuideActionText(q)
             and (not q.journeyTurnInMap or q.journeyTurnInMap==garments[1]) then
             return "Turn in to "..garments[6].."."
         end
+        if q.id==2240 and faction=="Alliance" and (locale=="enUS" or locale=="enGB")
+            and (not positive(destination) or destination==1455)
+            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1455) then
+            return "Turn in to Prospector Stormpike in Ironforge."
+        end
         if (q.id==1360 and faction=="Alliance" or q.id==2342 and faction=="Horde")
             and (locale=="enUS" or locale=="enGB") then
             local map=q.id==1360 and 1455 or 1458
@@ -8089,6 +8094,28 @@ function AT.GetLevelGuideActionText(q)
                             if #pending==0 then return "All four bosses are credited. Report to "..recipient.." when the quest is ready." end
                             return "Remaining: "..table.concat(pending,"; ").."."
                         end
+                    end
+                end
+            end
+        end
+        -- The native quest gives a journal and exploration sequence but
+        -- only credits exploration; do not invent separate journal progress.
+        if q.id==2240 and safe(UnitFactionGroup,"player")=="Alliance" then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local action="Read Baelog's Journal in Uldaman. Then explore the hidden chamber."
+                if list==nil or type(list)=="table" and next(list)==nil then return action end
+                if type(list)=="table" and #list==1 then
+                    local o=list[1]
+                    local kind,label=field(o,"type"),field(o,"text")
+                    local n,need,done=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
+                    local exact="Explore the hidden chamber"
+                    if (kind=="event" or kind=="object") and need==1 and (n==0 or n==1)
+                        and done==(n==1) and (label==exact or label==(exact..": "..n.."/1")) then
+                        if done then
+                            return "Exploration credited. Return to Prospector Stormpike in Ironforge when the quest is ready."
+                        end
+                        return action
                     end
                 end
             end
