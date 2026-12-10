@@ -1,1 +1,1 @@
-- World and continent map pins no longer send you toward the wrong spot when WoW returns placeholder coordinates. Your pin stays put and routing retries when the correct location is available.
+- When Corruption of Earth and Seed or Seed of Life is ready to turn in, the Level Guide names the right recipient in Desolace or Moonglade instead of sending you back into Maraudon. Unfinished objectives stay in the dungeon.
