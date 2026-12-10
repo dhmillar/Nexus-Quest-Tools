@@ -4,51 +4,77 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1481
-+## Version: 1.5.1482
+-## Version: 1.5.1482
++## Version: 1.5.1483
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -7460,6 +7460,11 @@
-             and (not q.journeyTurnInMap or q.journeyTurnInMap==garments[1]) then
-             return "Turn in to "..garments[6].."."
-         end
-+        if q.id==2240 and faction=="Alliance" and (locale=="enUS" or locale=="enGB")
-+            and (not positive(destination) or destination==1455)
-+            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1455) then
-+            return "Turn in to Prospector Stormpike in Ironforge."
-+        end
-         if (q.id==1360 and faction=="Alliance" or q.id==2342 and faction=="Horde")
-             and (locale=="enUS" or locale=="enGB") then
-             local map=q.id==1360 and 1455 or 1458
-@@ -8092,6 +8097,28 @@
-                     end
-                 end
-             end
-+        end
-+        -- The native quest gives a journal and exploration sequence but
-+        -- only credits exploration; do not invent separate journal progress.
-+        if q.id==2240 and safe(UnitFactionGroup,"player")=="Alliance" then
-+            local locale=safe(GetLocale)
-+            if locale=="enUS" or locale=="enGB" then
-+                local action="Read Baelog's Journal in Uldaman. Then explore the hidden chamber."
-+                if list==nil or type(list)=="table" and next(list)==nil then return action end
-+                if type(list)=="table" and #list==1 then
-+                    local o=list[1]
-+                    local kind,label=field(o,"type"),field(o,"text")
-+                    local n,need,done=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
-+                    local exact="Explore the hidden chamber"
-+                    if (kind=="event" or kind=="object") and need==1 and (n==0 or n==1)
-+                        and done==(n==1) and (label==exact or label==(exact..": "..n.."/1")) then
-+                        if done then
-+                            return "Exploration credited. Return to Prospector Stormpike in Ironforge when the quest is ready."
+@@ -7167,6 +7167,40 @@
+     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
+     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
+     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
++    -- The same quest title covers two items and four separate contacts.
++    if q.held and (q.id==2279 or q.id==2280 or q.id==2439 or q.id==2440) then
++        local alliance=q.id==2279 or q.id==2439
++        local voucher=q.id==2439 or q.id==2440
++        local locale=safe(GetLocale)
++        if safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde")
++            and (locale=="enUS" or locale=="enGB") then
++            local item=voucher and 8070 or 6064
++            local label=voucher and "Reward Voucher" or "Miniature Platinum Discs"
++            local actor=alliance and (voucher and "Dinita Stonemantle" or "High Explorer Magellas")
++                or (voucher and "Bena Winterhoof" or "Sage Truthseeker")
++            local map=alliance and 1455 or 1456
++            local place=alliance and (voucher and "the Vault of Ironforge" or "Ironforge") or "Thunder Bluff"
++            local action="Bring the "..label.." to "..actor.." in "..place
++            if (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
++                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
++                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then
++                if q.status=="Turn in" then
++                    local ready=safe(Q and Q.ReadyForTurnIn,q.id)
++                    if plain(ready) and (ready==true or ready==1) then return action.."." end
++                elseif q.status=="In log" then
++                    local list=safe(Q and Q.GetQuestObjectives,q.id)
++                    if type(list)=="table" and #list==1 then
++                        local phase=verifiedMixedItem(list,item,1,label)
++                        if phase=="pending" and field(list[1],"numFulfilled")==0 then
++                            return "0/1. "..action.."."
++                        elseif phase=="done" then
++                            return action.." when the quest is ready."
 +                        end
-+                        return action
 +                    end
 +                end
 +            end
++        end
++    end
+     if q.id==5862 and q.held and q.status=="In log" and exactVisibleProgressHold(5862)
+         and safe(Q and Q.IsFailed,5862)~=true then
+         local locale=safe(GetLocale)
+@@ -7278,6 +7312,12 @@
          end
-         -- Same quest title, different faction, chest, item and contact.
-         if q.id==1360 or q.id==2342 then
+     end
+     if q.status=="Turn in" and q.held then
++        if q.id==2278 then
++            local ready,locale=safe(Q and Q.ReadyForTurnIn,2278),safe(GetLocale)
++            if plain(ready) and (ready==true or ready==1) and (locale=="enUS" or locale=="enGB") then
++                return "Activate the same Discs of Norgannon to turn this in. Check the Discs for the follow-up before leaving Uldaman."
++            end
++        end
+         if (q.id==3523 or q.id==3525) and exactVisibleProgressHold(q.id)
+             and safe(Q and Q.IsFailed,q.id)~=true and safe(IsInInstance)==true then
+             local locale=safe(GetLocale)
+@@ -7502,6 +7542,12 @@
+         return withTurnInTips("Turn in this quest.")
+     end
+     if q.status=="In log" and q.held then
++        if q.id==2278 then
++            local locale=safe(GetLocale)
++            if locale=="enUS" or locale=="enGB" then
++                return "Speak with the Lore Keeper of Norgannon and finish the dialogue in Uldaman."
++            end
++        end
+         local scoped,_,legCaption=verifiedDungeonLeg(q)
+         if scoped then return legCaption end
+         if mixedDungeonQuests[q.id] then local _,caption=mixedDungeonObjective(q);return caption end

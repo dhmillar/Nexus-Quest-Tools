@@ -1,1 +1,1 @@
-- The Alliance guide for The Hidden Chamber keeps Baelog’s Journal visible while exploration is pending, then points to Prospector Stormpike in Ironforge when the quest is ready.
+- The Platinum Discs guide now tells players to finish the Lore Keeper’s dialogue, return to the same Discs before leaving Uldaman, and take the correct item to each faction’s contact.
