@@ -7217,6 +7217,61 @@ function AT.GetHeldWildhammerMessagePhase(id)
     if ready==false or ready==0 then return "pending",count end
 end
 
+-- Native #7844 has two different Vilebranch kill credits. Match every
+-- row to its catalog identity before promoting it into Journey guidance.
+function AT.GetHeldCannibalisticCousinsAction(q)
+    local id=7844
+    if safe(UnitFactionGroup,"player")~="Horde" or not exactVisibleProgressHold(id)
+        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true
+        or safe(Q and Q.GetQuestUiMapID,id,false)~=1425 or outdoor(1425)~=1425 then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local list=safe(Q and Q.GetQuestObjectives,id)
+    if not plain(list) or type(list)~="table" or #list~=2 then return end
+    local counts,seen={},{}
+    for _,row in ipairs(list) do
+        if not plain(row) or type(row)~="table" or field(row,"type")~="monster" then return end
+        local needed,have=field(row,"numRequired"),field(row,"numFulfilled")
+        local mob,caption
+        if needed==30 then mob,caption=4466,"Vilebranch Scalper"
+        elseif needed==15 then mob,caption=4467,"Vilebranch Soothsayer"
+        else return end
+        if counts[mob]~=nil or not number(have) or have~=floor(have) or have<0 or have>needed
+            or field(row,"finished")~=(have==needed) then return end
+        local exact=false
+        for _,k in ipairs(yetiActorFields) do
+            local v=row[k]
+            if not plain(v) or v~=nil and v~=mob then return end
+            exact=exact or v==mob
+        end
+        local a,b=row.objectiveID,row.objectiveId
+        if not plain(a) or not plain(b) or a~=nil and b~=nil and a~=b then return end
+        local credit=a or b
+        if credit~=nil then
+            if not positive(credit) or credit~=floor(credit) or seen[credit] then return end
+            seen[credit]=true
+        end
+        local text=field(row,"text")
+        local prefix=caption.." slain"
+        if not exact and text~=prefix and text~=(prefix..": "..have.."/"..needed) then return end
+        counts[mob]=have
+    end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    if q.status=="In log" and (ready==false or ready==0) then
+        local remaining={}
+        if counts[4466]<30 then remaining[#remaining+1]=("Vilebranch Scalpers (%d/30)"):format(counts[4466]) end
+        if counts[4467]<15 then remaining[#remaining+1]=("Vilebranch Soothsayers (%d/15)"):format(counts[4467]) end
+        if #remaining>0 then
+            return "Around Shaol'watha and Agol'watha, defeat "..table.concat(remaining," and ").."."
+        end
+    elseif q.status=="Turn in" and (ready==true or ready==1) and counts[4466]==30 and counts[4467]==15
+        and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1425)
+        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Mystic Yayo'jin")
+        and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Mystic Yayo'jin") then
+        return "Report the Vilebranch kills to Mystic Yayo'jin in Revantusk Village."
+    end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -7289,6 +7344,10 @@ function AT.GetLevelGuideActionText(q)
                 end
             end
         end
+    end
+    if q.id==7844 and q.held then
+        local guidance=AT.GetHeldCannibalisticCousinsAction(q)
+        if guidance then return guidance end
     end
     -- Dark Vessels credits world object #179922, not a Vilebranch mob.
     if q.id==7850 and q.held and exactVisibleProgressHold(q.id)
