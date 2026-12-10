@@ -1,1 +1,1 @@
-- Journey now shows both ready Horde Translating the Journal quests in Kargath. It distinguishes finding Jarkal from bringing him the Untranslated Journal and leaves existing map pins alone.
+- Journey now shows three missing ready hand-ins from the early Uldaman necklace chain. Alliance sees the Shattered Necklace and five Silver Bars deliveries to Talvash in Ironforge; Horde sees the necklace hand-in to Dran in Orgrimmar.
