@@ -3101,7 +3101,7 @@ local function logIdentity(q,inspectRow)
 end
 -- Dungeon and outdoor objectives may share one quest. Confirm the exact item
 -- and progress before showing either chart, never from its row position.
-local mixedDungeonQuests={[97179]=true,[84330]=true,[81790]=true,[1442]=true}
+local mixedDungeonQuests={[1051]=true,[97179]=true,[84330]=true,[81790]=true,[1442]=true}
 function AT.IsLevelGuideMixedDungeonQuest(q) return plain(q) and mixedDungeonQuests[q]==true end
 local function verifiedMixedItem(live,item,required,englishName,verifiedAlias)
     if type(live)~="table" then return end
@@ -3159,6 +3159,16 @@ function AT.IsLevelGuideDungeonLegDone(q)
     return progress=="done"
 end
 local function mixedDungeonObjective(q)
+    if q.id==1051 then
+        local live=safe(Q and Q.GetQuestObjectives,q.id)
+        local state=verifiedMixedItem(live,5538,1,"Vorrel's Wedding Ring")
+        if state=="pending" and safe(UnitFactionGroup,"player")=="Horde" then
+            -- Nancy Vishas #3984 is outdoors; her loot does not come from the dungeon.
+            return outdoor(1416)==1416 and 1416 or nil,"Get Vorrel's Wedding Ring from Nancy Vishas in Alterac Mountains."
+        end
+        if state=="done" then return nil,"Ring collected. Return it to Monika Sengutz in Tarren Mill." end
+        return nil,"Check your wedding ring objective in the quest log."
+    end
     if q.id==1442 then
         local live=safe(Q and Q.GetQuestObjectives,q.id)
         local state=verifiedMixedItem(live,6995,1,"Corrupted Kor Gem")
@@ -5625,6 +5635,7 @@ local exactColdHandoffs={
     [96984]={1424,"Magus Wordeen Voidglare in Tarren Mill","Horde"},
     [96988]={1458,"Doctor Martin Felben in the Undercity","Horde"},
     [96812]={1416,"Orphan Matron Aria in Dalaran","Alliance"},
+    [1051]={1424,"Monika Sengutz in Tarren Mill","Horde"}, -- native recipient #3982
     [1048]={1458,"Varimathras in the Undercity","Horde"},
     [1053]={1424,"Raleigh the Devout in Southshore","Alliance"},
     [1049]={1456,"Sage Truthseeker in Thunder Bluff","Horde"},
