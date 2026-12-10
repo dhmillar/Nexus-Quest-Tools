@@ -1,1 +1,1 @@
-- When Corruption of Earth and Seed or Seed of Life is ready to turn in, the Level Guide names the right recipient in Desolace or Moonglade instead of sending you back into Maraudon. Unfinished objectives stay in the dungeon.
+- Manual waypoints no longer disappear before arrival when crossing zones and WoW temporarily returns placeholder coordinates. Normal clearing on arrival is unchanged.

@@ -4,29 +4,53 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1416
-+## Version: 1.5.1417
+-## Version: 1.5.1417
++## Version: 1.5.1418
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1838,7 +1838,7 @@
-         end
-         -- These exact ready dungeon quests turn in outside the instance.
-         -- Never move an unfinished objective.
--        if h and (q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521) then
-+        if h and (q==7064 or q==7065 or q==7066 or q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521) then
-             local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
-             if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
-         end
-@@ -6863,6 +6863,9 @@
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -27,6 +27,13 @@
+     if ok then return a,b,c,d end
  end
  
- local dungeonExteriorHandoffs={
-+    [7064]={1443,"Horde","Selendra",383875,12201,1,"Report Princess Theradras's defeat to Selendra at Shadowprey Village.","monster"},
-+    [7065]={1443,"Alliance","Keeper Marandis",383876,12201,1,"Report Princess Theradras's defeat to Keeper Marandis at Nijel's Point.","monster"},
-+    [7066]={1450,false,"Keeper Remulos",383932,17760,1,"Bring the Seed of Life to Keeper Remulos in Moonglade."},
-     [7068]={1454,"Horde","Uthel'nay",384055,17756,10,"Bring the 10 Shadowshard Fragments to Uthel'nay in Orgrimmar."},
-     [7070]={1445,"Alliance","Archmage Tervosh",384275,17756,10,"Bring the 10 Shadowshard Fragments to Archmage Tervosh in Theramore."},
-     [7067]={1443,false,"Centaur Pariah",383776,17758,1,"Bring the Amulet of Union to the Centaur Pariah in southern Desolace."},
++local function isExactWorldOrigin(maps,world,pos,map,x,y)
++    local id,origin=safe(maps.GetMapPosFromWorldPos,world,pos,map)
++    if not finite(id) or id~=map or not clean(origin) or not origin then return false end
++    local u,v=safe(function()return origin:GetXY()end)
++    return goodPlace({map=id,x=u,y=v}) and math.abs(u-x)<=.000001 and math.abs(v-y)<=.000001
++end
++
+ local function travelSuspension()
+     local function yes(fn,...)
+         local v=safe(fn,...)
+@@ -301,13 +308,7 @@
+     -- A zero forward World/continent vector may be a loading sentinel.
+     -- Another zone can independently map actual world origin, so verifying
+     -- only that zone's roundtrip is not proof of the original pin.
+-    if x==0 and y==0 then
+-        local id,origin=safe(maps.GetMapPosFromWorldPos,w,pos,point.map)
+-        if not finite(id) or id~=point.map or not clean(origin) or not origin then return point end
+-        local u,v=safe(function()return origin:GetXY()end)
+-        if not goodPlace({map=id,x=u,y=v})
+-            or math.abs(u-point.x)>.000001 or math.abs(v-point.y)>.000001 then return point end
+-    end
++    if x==0 and y==0 and not isExactWorldOrigin(maps,w,pos,point.map,point.x,point.y) then return point end
+     local function below(id,ancestor)
+         local cursor,chain=id,""
+         for _=1,5 do
+@@ -673,7 +674,12 @@
+     local ax,ay=safe(p1 and clean(p1) and p1.GetXY,p1)
+     local bx,by=safe(p2 and clean(p2) and p2.GetXY,p2)
+     if finite(ax) and finite(ay) and finite(bx) and finite(by) then
+-        return math.sqrt((ax-bx)^2+(ay-by)^2)
++        local yards=math.sqrt((ax-bx)^2+(ay-by)^2)
++        -- Two loading placeholders can look like a perfect arrival on
++        -- different charts. Only corroborate unusual samples near the pin.
++        if yards<=8 and (ax==0 and ay==0 and not isExactWorldOrigin(map,w1,p1,id,x,y)
++            or bx==0 and by==0 and not isExactWorldOrigin(map,w2,p2,pin.map,pin.x,pin.y)) then return end
++        return yards
+     end
+ end
+ 
