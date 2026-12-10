@@ -2029,7 +2029,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             -- This quest's Riverglades AreaTable category is not a UI
             -- chart. Require the held native chart plus the independent
             -- Riverglades record; never advertise a new availability.
-            if not p and h and q==94829 and area==16591 and side==1
+            if not p and h and (q==94829 or q==94927) and area==16591 and side==1
                 and currentMap==2548 and safe(IsInInstance)==false
                 and safe(Q and Q.IsOnQuest,q)==true and safe(Q and Q.GetQuestUiMapID,q,false)==2548 then
                 p,outdoors=zones[2548],true
@@ -5778,6 +5778,7 @@ local exactColdHandoffs={
     [6032]={1448,"Meilosh in Timbermaw Hold"}, -- exact neutral turn-in #11557, caption only
     [96131]={2482,"Ketharas in Mount Hyjal"}, -- display only; no new path or floor claim
     [2039]={1432,"Bingles Blastenheimer in Loch Modan"}, -- native quest text; display only
+    [94927]={2548,"Watcher Cornelius in Riverglades","Alliance"}, -- verified NPC #259352; no escort endpoint
     -- Display only: exact Forever assay recipient, no waypoint or eligibility change.
     [2581]={1419,"Bloodmage Drazial in the Blasted Lands"},
     [2582]={1419,"Bloodmage Drazial in the Blasted Lands"},
@@ -7389,6 +7390,23 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        -- Only the current, held Alliance escort can get this hint.
+        if q.id==94927 and exactVisibleProgressHold(94927)
+            and safe(UnitFactionGroup,"player")=="Alliance"
+            and safe(Q and Q.IsFailed,94927)~=true
+            and safe(Q and Q.GetQuestUiMapID,94927,false)==2548 and outdoor(2548)==2548
+            and type(list)=="table" and #list==1 then
+            local locale=safe(GetLocale)
+            local row=list[1]
+            local text=field(row,"text")
+            local suffix="Help Dunston break out of Bolder'ok"
+            local kind=field(row,"type")
+            if (locale=="enUS" or locale=="enGB") and (kind=="event" or kind=="monster")
+                and (text==suffix or text==suffix..": 0/1")
+                and field(row,"numFulfilled")==0 and field(row,"numRequired")==1 and field(row,"finished")==false then
+                return "Stay with Dunston as he escapes Bolder'ok. Keep following when he runs near the end."
+            end
+        end
         -- Native quest 95267: the bait is a provided tool, not the drop.
         -- The official party-loot hotfix does not change objective completion.
         if q.id==95267 and exactVisibleProgressHold(95267) and safe(Q and Q.IsFailed,95267)~=true then
