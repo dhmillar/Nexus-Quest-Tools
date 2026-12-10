@@ -1,1 +1,1 @@
-- The Lost Tablets of Will now points to the tablet near Galgann Firehammer and back to Advisor Belgrum. Power in Uldaman guides mages to the Obsidian Sentinel and then Tabetha. Both honor live item progress without inventing an indoor waypoint.
+- Uldaman Reagent Run now calls out Magenta Cap Clusters, shows the live count out of 12, and switches to Ghak Healtouch or Jarkal Mossmeld as appropriate.
