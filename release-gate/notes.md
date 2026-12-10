@@ -1,1 +1,1 @@
-- Manual waypoints no longer disappear before arrival when crossing zones and WoW temporarily returns placeholder coordinates. Normal clearing on arrival is unchanged.
+- The Level Guide now distinguishes unfinished Blackrock Depths objectives from five ready turn-ins in Burning Steppes and Kargath, with faction-specific guidance for the Horde turn-ins.
