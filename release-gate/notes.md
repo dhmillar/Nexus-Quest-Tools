@@ -1,1 +1,1 @@
-- Going, Going, Guano! now names both Kraul Bat sources in Razorfen Kraul and switches to Faranell in the Undercity once the guano is collected.
+- Added a verified two-way Alliance map-pin detour around Camp Mojache for a previously unroutable Feralas crossing. Keeps the existing Horde route and does not reuse the detour for other pins or floors.
