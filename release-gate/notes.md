@@ -1,1 +1,1 @@
-- The Uldaman necklace guide now points both factions to the paladin near the entrance. Alliance Restoring the Necklace names Archaedas as the source and Talvash in Ironforge as the hand-in.
+- Prospect of Faith now distinguishes the two same-title amulet hand-ins in Journey: first Prospector Ryedol in the Badlands, then Historian Karnik in Ironforge. Carrying the amulet alone does not advance either quest.
