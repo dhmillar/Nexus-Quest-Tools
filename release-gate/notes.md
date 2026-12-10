@@ -1,1 +1,1 @@
-- Ferocitas the Dream Eater now explains when to loot or open the Gnarlpine Necklace. The Level Guide tracks the Gnarlpine Mystic kills separately, then points to Tallonkai Swiftroot when the quest is ready.
+- Alliance players in outdoor Kalimdor zones can now see the verified Auberdine ferry option for an exact Stormwind Harbor pin before reaching Darkshore. The card marks the walking approach as unverified and does not change the destination pin.
