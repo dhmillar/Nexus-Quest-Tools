@@ -4,58 +4,68 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1395
-+## Version: 1.5.1396
+-## Version: 1.5.1396
++## Version: 1.5.1397
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1836,10 +1836,10 @@
-             local heldMap=AT.GetHeldDiscoveryGuideMap(q)
-             if heldMap and zones[heldMap] then p,outdoors=zones[heldMap],true end
+@@ -1838,7 +1838,7 @@
          end
--        -- Ready Blackfathom objectives can finish outside the dungeon.
-+        -- These exact ready dungeon quests turn in outside the instance.
+         -- These exact ready dungeon quests turn in outside the instance.
          -- Never move an unfinished objective.
--        if h and (q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921) then
--            local handoffMap=AT.GetHeldBlackfathomHandoff(q)
-+        if h and (q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196) then
-+            local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
+-        if h and (q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196) then
++        if h and (q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626) then
+             local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
              if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
          end
-         -- Verified ready hand-ins leave their earlier hunt/dungeon; pending
-@@ -6862,7 +6862,10 @@
-     if matched then return map,actor end
+@@ -6863,6 +6863,7 @@
  end
  
--local blackfathomHandoffs={
-+local dungeonExteriorHandoffs={
-+    [3341]={1458,"Horde","Andrew Brownell",382762,10420,1,"Bring Amnennar's skull to Andrew Brownell in Undercity."},
-+    [96773]={1416,"Alliance","Archmage Lan'dalock",475419,276916,1,"Bring the Coldbringer's Eye to Archmage Lan'dalock in Alterac Mountains."},
-+    [97196]={1412,"Horde","Sutara Plainstalker",475472,276916,1,"Bring the Coldbringer's Eye to Sutara Plainstalker in Mulgore."},
-     [6565]={1440,"Horde","Je'neu Sancrea",382180,12902,1,"Report Lorgus Jett's defeat to Je'neu Sancrea at Zoram'gar Outpost in Ashenvale.","monster"},
-     [6563]={1440,"Horde","Je'neu Sancrea",382201,16784,20,"Bring the 20 Sapphires of Aku'Mai to Je'neu Sancrea at Zoram'gar Outpost in Ashenvale."},
-     [6564]={1440,"Horde","Je'neu Sancrea",382489,16790,1,"Bring the Damp Note to Je'neu Sancrea at Zoram'gar Outpost in Ashenvale. Lorgus Jett is a separate follow-up."},
-@@ -6871,8 +6874,8 @@
+ local dungeonExteriorHandoffs={
++    [6626]={1413,false,"Myriam Moonsinger",nil,nil,8,"Return to Myriam Moonsinger near the Razorfen Downs entrance in the Barrens.","monster"},
+     [3341]={1458,"Horde","Andrew Brownell",382762,10420,1,"Bring Amnennar's skull to Andrew Brownell in Undercity."},
+     [96773]={1416,"Alliance","Archmage Lan'dalock",475419,276916,1,"Bring the Coldbringer's Eye to Archmage Lan'dalock in Alterac Mountains."},
+     [97196]={1412,"Horde","Sutara Plainstalker",475472,276916,1,"Bring the Coldbringer's Eye to Sutara Plainstalker in Mulgore."},
+@@ -6874,15 +6875,38 @@
      [1200]={1457,"Alliance","Dawnwatcher Selgorm",380963,5881,1,"Bring Twilight Lord Kelris's head to Dawnwatcher Selgorm in Darnassus."},
      [6561]={1456,"Horde","Bashana Runetotem",383222,5881,1,"Bring Twilight Lord Kelris's head to Bashana Runetotem in Thunder Bluff."},
  }
--function AT.GetHeldBlackfathomHandoff(qid)
--    local spec=blackfathomHandoffs[qid]
-+function AT.GetHeldDungeonExteriorHandoff(qid)
-+    local spec=dungeonExteriorHandoffs[qid]
-     if not spec or not exactVisibleProgressHold(qid) or safe(UnitFactionGroup,"player")~=spec[2]
++local razorfenHostCredits={[382347]=7873,[382348]=7874,[382349]=7872}
+ function AT.GetHeldDungeonExteriorHandoff(qid)
+     local spec=dungeonExteriorHandoffs[qid]
+-    if not spec or not exactVisibleProgressHold(qid) or safe(UnitFactionGroup,"player")~=spec[2]
++    if not spec or not exactVisibleProgressHold(qid) then return end
++    local faction=safe(UnitFactionGroup,"player")
++    if (faction~="Alliance" and faction~="Horde") or spec[2] and faction~=spec[2]
          or safe(Q and Q.IsFailed,qid)==true or safe(Q and Q.GetQuestUiMapID,qid,false)~=spec[1]
          or outdoor(spec[1])~=spec[1] then return end
-@@ -6913,8 +6916,8 @@
-         if alcaz then return alcaz end
-     end
-     if q.status=="Turn in" and q.held then
--        if blackfathomHandoffs[q.id] then
--            local map,actor,message=AT.GetHeldBlackfathomHandoff(q.id)
-+        if dungeonExteriorHandoffs[q.id] then
-+            local map,actor,message=AT.GetHeldDungeonExteriorHandoff(q.id)
-             local locale=safe(GetLocale)
-             if map and (locale=="enUS" or locale=="enGB")
-                 and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
+     local ready=safe(Q and Q.ReadyForTurnIn,qid)
+     if not plain(ready) or ready~=true and ready~=1 then return end
+     local list=safe(Q and Q.GetQuestObjectives,qid)
+-    if not plain(list) or type(list)~="table" or #list~=1 then return end
++    if not plain(list) or type(list)~="table" then return end
++    if qid==6626 then
++        if #list~=3 then return end
++        local seen={}
++        for _,row in ipairs(list) do
++            if not plain(row) or type(row)~="table" or field(row,"type")~="monster"
++                or field(row,"finished")~=true or field(row,"numFulfilled")~=8
++                or field(row,"numRequired")~=8 then return end
++            local a,b=row.objectiveID,row.objectiveId
++            if not plain(a) or not plain(b) or a~=nil and b~=nil and a~=b then return end
++            local credit=a or b
++            if not positive(credit) or not razorfenHostCredits[credit] or seen[credit] then return end
++            for _,key in ipairs(yetiActorFields) do
++                local id=row[key]
++                if not plain(id) or id~=nil and id~=razorfenHostCredits[credit] then return end
++            end
++            seen[credit]=true
++        end
++        return spec[1],spec[3],spec[7]
++    end
++    if #list~=1 then return end
+     local row=list[1]
+     local kind=spec[8] or "item"
+     if not plain(row) or type(row)~="table" or field(row,"type")~=kind or field(row,"finished")~=true

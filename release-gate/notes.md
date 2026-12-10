@@ -1,1 +1,1 @@
-- Journey sends ready Razorfen Downs turn-ins for Bring the End and both faction versions of The Coldbringer's Eye to the correct NPC. Pending objectives stay in Razorfen Downs; the skull and orb are not interchangeable.
+- Journey keeps A Host of Evil in Razorfen Downs until all three kill objectives are complete. Once ready, both factions are directed to Myriam Moonsinger near the entrance in the Barrens. Existing map pins are unchanged.
