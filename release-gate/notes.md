@@ -1,1 +1,1 @@
-- Legends of Maraudon now tells you which boss still holds each missing scepter piece. Once you have both, the Level Guide points you to Celebras the Redeemed without setting a map pin.
+- World and continent map pins no longer send you toward the wrong spot when WoW returns placeholder coordinates. Your pin stays put and routing retries when the correct location is available.

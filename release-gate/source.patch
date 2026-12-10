@@ -4,46 +4,27 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1414
-+## Version: 1.5.1415
+-## Version: 1.5.1415
++## Version: 1.5.1416
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -7164,6 +7164,35 @@
-             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
-         end
-         local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        if q.id==7044 and exactVisibleProgressHold(7044) and safe(Q and Q.IsFailed,7044)~=true then
-+            local locale=safe(GetLocale)
-+            local ready=safe(Q and Q.ReadyForTurnIn,7044)
-+            if (locale=="enUS" or locale=="enGB") and plain(ready) and ready~=true and ready~=1
-+                and type(list)=="table" and #list==2 then
-+                local diamond=verifiedMixedItem(list,17703,1,"Celebrian Diamond")
-+                local rod=verifiedMixedItem(list,17702,1,"Celebrian Rod")
-+                local function component(o)
-+                    if not plain(o) or type(o)~="table" then return end
-+                    local a,b=o.objectiveID,o.objectiveId
-+                    if not plain(a) or not plain(b) or a~=nil and b~=nil and a~=b then return end
-+                    local id=a or b
-+                    if id~=383743 and id~=383744 then return end
-+                    if exactWorkCredit(o,{id,17703,"Celebrian Diamond"},yetiItemFields,true,1)
-+                        or exactWorkCredit(o,{id,17702,"Celebrian Rod"},yetiItemFields,true,1) then return id end
-+                end
-+                local a,b=component(list[1]),component(list[2])
-+                if diamond and rod and a and b and a~=b then
-+                    if diamond=="pending" and rod=="pending" then
-+                        return "Loot the Celebrian Diamond from Lord Vyletongue and the Celebrian Rod from Noxxion."
-+                    elseif diamond=="pending" then
-+                        return "Loot the remaining Celebrian Diamond from Lord Vyletongue."
-+                    elseif rod=="pending" then
-+                        return "Loot the remaining Celebrian Rod from Noxxion."
-+                    end
-+                    return "Both scepter pieces are collected. Check that the quest is ready, then speak to Celebras the Redeemed."
-+                end
-+            end
-+        end
-         if (q.id==7029 or q.id==7041) and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
-             and safe(UnitFactionGroup,"player")== (q.id==7029 and "Horde" or "Alliance") then
-             local locale=safe(GetLocale)
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -298,6 +298,16 @@
+     end
+     local w,x,y,pos=world(point)
+     if not pos then return point end
++    -- A zero forward World/continent vector may be a loading sentinel.
++    -- Another zone can independently map actual world origin, so verifying
++    -- only that zone's roundtrip is not proof of the original pin.
++    if x==0 and y==0 then
++        local id,origin=safe(maps.GetMapPosFromWorldPos,w,pos,point.map)
++        if not finite(id) or id~=point.map or not clean(origin) or not origin then return point end
++        local u,v=safe(function()return origin:GetXY()end)
++        if not goodPlace({map=id,x=u,y=v})
++            or math.abs(u-point.x)>.000001 or math.abs(v-point.y)>.000001 then return point end
++    end
+     local function below(id,ancestor)
+         local cursor,chain=id,""
+         for _=1,5 do
