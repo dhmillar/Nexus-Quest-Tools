@@ -4,36 +4,40 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1446
-+## Version: 1.5.1447
+-## Version: 1.5.1447
++## Version: 1.5.1448
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -5561,6 +5561,7 @@
- -- Authored native recipient labels only; these cannot create Map or Track targets.
- local exactColdHandoffs={
-     [4841]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- native quest 4841 and NPC #10537
-+    [1154]={1442,"Braug Dimspirit near Talondeep Path in Stonetalon Mountains"}, -- verified hand-in NPC #4489
-     [1151]={1441,"Dorn Plainstalker"}, -- verified shared hand-in NPC #2986
-     [1150]={1441,"Dorn Plainstalker","Horde"}, -- matching quest giver and turn-in NPC #2986
-     [4821]={1441,"Hagar Lightninghoof at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10539
-@@ -7449,6 +7450,17 @@
-                 end
-             end
-         end
-+        -- The catalog area and hand-in are not where the book is found.
-+        if q.id==1154 and exactVisibleProgressHold(1154)
-+            and safe(IsInInstance)==false and safe(Q and Q.IsFailed,1154)~=true
-+            and type(list)=="table" and #list==1 then
-+            local locale=safe(GetLocale)
-+            local chart=safe(Q and Q.GetQuestUiMapID,1154,false)
-+            if (chart==1440 or chart==1441 or chart==1442) and outdoor(chart)==chart
-+                and (locale=="enUS" or locale=="enGB") and verifiedMixedItem(list,5860,1,"Legacy of the Aspects")=="pending" then
-+                return "Find Legacy of the Aspects deep inside Dor'danil Barrow Den in southern Ashenvale."
-+            end
-+        end
-         -- Quest #1151 needs the fragments from creature #4499, not a kill counter.
-         if q.id==1151 and exactVisibleProgressHold(1151)
-             and safe(IsInInstance)==false and safe(Q and Q.IsFailed,1151)~=true
+@@ -1008,6 +1008,7 @@
+     [633]={1437,1417}, [3761]={1456,1449}, [3764]={1457,1449},
+     [970]={1439,1440}, [973]={1439,1440},
+     [580]={1434,1425}, [4504]={1446,1449}, [3444]={1446,1413}, [3123]={1444,1425},
++    [1154]={1441,1440}, -- held book objective is across the catalog boundary
+ }
+ -- Exact 71139 item objectives. These must be served by a current native point
+ -- and remain assigned to their original reward/turn-in chart.
+@@ -1133,6 +1134,21 @@
+ local function exactLocalHeldObjective(quest,map)
+     local pair=heldCrossChart[quest]
+     if not pair or map~=pair[2] or safe(IsInInstance)~=false or safe(IsIndoors)==true then return end
++    if quest==1154 then
++        -- Only the exact unfinished book and its current native marker near
++        -- verified object #20725 can move the Journey step, not the atlas row.
++        if safe(Q and Q.IsFailed,quest)==true
++            or safe(Q and Q.IsQuestDisabledForSession,quest)==true then return end
++        local objectives=safe(Q and Q.GetQuestObjectives,quest)
++        if not plain(objectives) or type(objectives)~="table" or #objectives~=1 then return end
++        local o=objectives[1]
++        if field(o,"type")~="item" or field(o,"itemID")~=5860 or field(o,"numRequired")~=1
++            or field(o,"numFulfilled")~=0 or field(o,"finished")~=false then return end
++        local x,y=safe(Q and Q.GetNextWaypointForMap,quest,map)
++        if validPoint(x,y) and (x-.7551)^2+(y-.7445)^2<=.012^2
++            and safe(AT.IsCompletedNativeQuestObjectivePoint,quest,map,x,y)~=true then return map,x,y end
++        return
++    end
+     local item=heldCrossChartItems[quest]
+     if item then
+         if item[4] and item[4]~=safe(UnitFactionGroup,"player") then return end

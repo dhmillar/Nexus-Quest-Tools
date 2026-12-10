@@ -1,1 +1,1 @@
-- Test of Lore now distinguishes finding Legacy of the Aspects in Ashenvale from taking the book back to Braug Dimspirit in Stonetalon. No pin is moved or guessed.
+- Test of Lore now remains actionable in Ashenvale when WoW confirms the unfinished book and its Dor’danil marker. Map opens the verified Ashenvale chart without replacing your existing pin.
