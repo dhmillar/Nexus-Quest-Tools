@@ -1,1 +1,1 @@
-- The Level Guide names the Dark Iron Steamsmith for the Smithing Tuyere and the Dark Iron Lookout for the Lookout’s Spyglass in Searing Gorge, and stops listing each target when you loot its quest item.
+- Scarlet Subterfuge now advances its Level Guide instructions when the Scarlet Illusion is active, and returns to Myranda’s setup step when it fades. It does not change tracking or map pins.
