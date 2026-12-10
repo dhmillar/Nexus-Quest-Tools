@@ -7049,6 +7049,15 @@ function AT.GetHeldDungeonExteriorHandoff(qid)
     if matched then return spec[1],spec[3],spec[7] end
 end
 
+-- Scarlet Subterfuge uses the Hearthglen Scarlet Illusion (17961),
+-- not the similarly named Tyr's Hand disguise. Only live aura evidence
+-- changes the instruction; this does not change quest or route state.
+function AT.LevelGuideHasScarletIllusion()
+    if safe(Q and Q.IsOnQuest,5862)~=true or not exactVisibleProgressHold(5862) then return end
+    local aura=safe(C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID,17961)
+    return field(aura,"spellId")==17961
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -7058,6 +7067,13 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
+    if q.id==5862 and q.held and q.status=="In log" and exactVisibleProgressHold(5862)
+        and safe(Q and Q.IsFailed,5862)~=true then
+        local locale=safe(GetLocale)
+        if (locale=="enUS" or locale=="enGB") and AT.LevelGuideHasScarletIllusion() then
+            return "Scarlet Illusion is active. Take Tirion's Gift to Highlord Taelan Fordring inside Mardenholde Keep in Hearthglen."
+        end
+    end
     do
         if q.id==722 and q.held and exactVisibleProgressHold(q.id)
             and safe(Q and Q.IsFailed,q.id)~=true then
@@ -8634,6 +8650,7 @@ end
 render=function()
     local w=guide
     if not w or not w:IsShown() or not w.result then return end
+    w.scarletIllusionActive=AT.LevelGuideHasScarletIllusion()
     local result=w.result
     local journey=w.batchView and w.batchView:IsShown()
     local ranking=journey and w.batchView.IsTopZonesShown and w.batchView:IsTopZonesShown()
@@ -10058,6 +10075,16 @@ local function buildWindow()
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
+        if event=="UNIT_AURA" then
+            if qid=="player" and w:IsShown() and w.result then
+                local active=AT.LevelGuideHasScarletIllusion()
+                if active~=nil and w.scarletIllusionActive~=active then
+                    w.scarletIllusionActive=active
+                    render() -- update text only; never recensus offers for an aura
+                end
+            end
+            return
+        end
         if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" then
             if fitViewport(true) and w:IsShown() then refreshLayout() end
             return
@@ -10193,7 +10220,7 @@ local function buildWindow()
         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
     end)
     layout()
-    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","PLAYER_XP_UPDATE","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
+    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","PLAYER_XP_UPDATE","UNIT_AURA","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
         "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED"}) do
         pcall(w.RegisterEvent,w,e)
     end
