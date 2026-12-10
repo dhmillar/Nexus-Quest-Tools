@@ -1247,6 +1247,20 @@ local function coherentIncompleteObjective(q,requireExactSingleItem)
             and n<needed and field(o,"finished")==false then return true end
     end
 end
+-- Blizzard Dec 9: a completed Elrick step permits a replacement item
+-- at the inn. This is a recorded vendor lead, never a native quest offer.
+function AT.IsLevelGuideBloodyMissiveRecovery()
+    local locale=safe(GetLocale)
+    local _,class,classID=safe(UnitClass,"player")
+    if (locale~="enUS" and locale~="enGB") or class~="PALADIN" or classID~=2
+        or safe(UnitFactionGroup,"player")~="Alliance" or safe(IsInInstance)~=false
+        or outdoor(1445)~=1445 or safe(Q and Q.IsQuestFlaggedCompleted,81765)~=true
+        or safe(Q and Q.IsQuestFlaggedCompleted,81766)~=false
+        or safe(Q and Q.IsOnQuest,81766)~=false or safe(Q and Q.IsQuestDisabledForSession,81766)==true then return false end
+    local count=safe((C_Item and C_Item.GetItemCount) or GetItemCount,219929,false,false,false)
+    return number(count) and count==0
+end
+
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -1853,6 +1867,9 @@ function AT.BuildLevelGuide(playerLevel,size)
             local _,phase=AT.GetHeldAeonasBriefingAction(safe(Q and Q.GetQuestObjectives,q))
             if phase=="briefing" then p,outdoors=zones[1453],true end
         end
+        local missiveLead=q==81766 and level==reported and not h and not liveStart and not carried
+            and not blockedStarts[q] and AT.IsLevelGuideBloodyMissiveRecovery()
+        if missiveLead then p,outdoors=zones[1445],true end
         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
         local courier=outdoorCourierHandIns[q]
@@ -2091,6 +2108,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                     end
                 end
                 local carriedLead
+                if missiveLead and not (h or liveOffer or recordedGiver or blockedStarts[q])
+                    and canConsider and isDone==false then
+                    carriedLead={pickup=true,item=219929,sourceKind=3,sourceName="Bartender Lillian",
+                        sourceArea="Theramore Inn",displayOnly=true,missiveReplacement=true,areas={}}
+                end
                 if q==4264 and p.kind=="dungeon" and key(p.name)=="blackrock depths" and side==1
                     and isDone==false and not (h or liveOffer or recordedGiver or blockedStarts[q])
                     and plausible and canOffer and done(4242)==true and safe(Q and Q.IsOnQuest,q)==false then
@@ -8207,7 +8229,12 @@ function AT.GetLevelGuideActionText(q)
         end
         return "Accept this quest from its quest giver."
     end
-    if not q.confirmed then return "Recorded lead: confirm availability in game." end
+    if not q.confirmed then
+        if q.id==81766 and field(q.giver,"missiveReplacement")==true and AT.IsLevelGuideBloodyMissiveRecovery() then
+            return "If you need a replacement Bloody Missive, buy one from Bartender Lillian at the Theramore Inn."
+        end
+        return "Recorded lead: confirm availability in game."
+    end
 end
 end
 

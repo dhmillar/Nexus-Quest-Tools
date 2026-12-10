@@ -448,7 +448,12 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                             and read(C_QuestLog and C_QuestLog.IsQuestTrivial,q.id)~=true then
                             lead=lead+1
                             local giver=q.giver
-                            if place.kind=="zone" and type(giver)=="table" and id(giver.entity)
+                            local recovery=q.id==81766 and place.map==1445 and type(giver)=="table"
+                                and giver.missiveReplacement==true and read(AT.GetLevelGuideActionText,q)
+                            if type(recovery)=="string" and recovery:find("Bartender Lillian",1,true) then
+                                recorded[#recorded+1]={id=q.id,name=safeTitle(q.name),action="investigate",
+                                    giver="Bartender Lillian",recordedDetail=recovery,actionable=false}
+                            elseif place.kind=="zone" and type(giver)=="table" and id(giver.entity)
                                 and giver.map==place.map and safeTitle(giver.name) and not giver.displayOnly then
                                 recorded[#recorded+1]={id=q.id,name=safeTitle(q.name),action="investigate",
                                     giver=safeTitle(giver.name),actionable=false}
@@ -2536,7 +2541,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             stage="Turn in to "..actor
                         end
                     end
-                    row.detail:SetText(item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
+                    row.detail:SetText(item.recordedDetail or item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
                         or stage..source..reason..xp)
                     row.preview:Hide();row.browse:SetShown(record~=nil)
                     if record then row.browseOwner,row.browseCharacter=AT.char,characterKey() end
