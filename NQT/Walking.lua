@@ -104,7 +104,10 @@ local function nativeForRouting()
     if pin or chart then present=true
     elseif clean(has) and type(has)=="function" then
         local ok,value=pcall(has)
-        if ok and clean(value) and type(value)=="boolean" then present=value
+        if ok and clean(value) and type(value)=="boolean" then
+            -- A temporary false presence flag cannot confirm a clear when
+            -- the raw getter itself threw or returned a restricted value.
+            if value==false and getterFault then unknown=true else present=value end
         else unknown=true end
     elseif getterFault then
         -- Some integrations expose GetUserWaypoint without a presence
