@@ -298,6 +298,16 @@ local function routingPin(point,source,arrival)
     end
     local w,x,y,pos=world(point)
     if not pos then return point end
+    -- A zero forward World/continent vector may be a loading sentinel.
+    -- Another zone can independently map actual world origin, so verifying
+    -- only that zone's roundtrip is not proof of the original pin.
+    if x==0 and y==0 then
+        local id,origin=safe(maps.GetMapPosFromWorldPos,w,pos,point.map)
+        if not finite(id) or id~=point.map or not clean(origin) or not origin then return point end
+        local u,v=safe(function()return origin:GetXY()end)
+        if not goodPlace({map=id,x=u,y=v})
+            or math.abs(u-point.x)>.000001 or math.abs(v-point.y)>.000001 then return point end
+    end
     local function below(id,ancestor)
         local cursor,chain=id,""
         for _=1,5 do
