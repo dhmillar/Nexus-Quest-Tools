@@ -7167,6 +7167,26 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
+    -- The live clue quest uses the same interactable for both factions.
+    if (q.id==2200 or q.id==2284) and q.held and exactVisibleProgressHold(q.id)
+        and safe(Q and Q.IsFailed,q.id)~=true then
+        local locale=safe(GetLocale)
+        local actor="Remains of a Paladin"
+        local map=q.journeyTurnInMap
+        local place=positive(map) and field(mapInfo(map),"name")
+        if safe(UnitFactionGroup,"player")== (q.id==2200 and "Alliance" or "Horde")
+            and (locale=="enUS" or locale=="enGB")
+            and (not positive(map) or validName(place) and dungeonKey(place)=="uldaman")
+            and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
+            and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then
+            local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+            if q.status=="Turn in" and (ready==true or ready==1) then
+                return "Inspect the Remains of a Paladin inside Uldaman to turn in the clue quest."
+            elseif q.status=="In log" and ready~=true and ready~=1 then
+                return "Find the Remains of a Paladin inside Uldaman, near the main entrance."
+            end
+        end
+    end
     -- The two necklace quests share three gems, but only the Horde
     -- version needs the power source on this step.
     if (q.id==2201 or q.id==2339) and q.held and exactVisibleProgressHold(q.id)
@@ -7209,13 +7229,13 @@ function AT.GetLevelGuideActionText(q)
     end
     -- These Uldaman quests use different sources despite sharing a
     -- dungeon. Use exact live item credit; never infer an indoor pin.
-    if (q.id==709 or q.id==1139 or q.id==1956 or q.id==17 or q.id==2202) and q.held
+    if (q.id==709 or q.id==1139 or q.id==1956 or q.id==17 or q.id==2202 or q.id==2204) and q.held
         and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true then
         local locale=safe(GetLocale)
         local faction=safe(UnitFactionGroup,"player")
         local _,_,class=safe(UnitClass,"player")
         if (locale=="enUS" or locale=="enGB")
-            and (q.id~=1139 and q.id~=17 or faction=="Alliance")
+            and (q.id~=1139 and q.id~=17 and q.id~=2204 or faction=="Alliance")
             and (q.id~=2202 or faction=="Horde") and (q.id~=1956 or class==8) then
             local item,label,actor,map,area,collect
             local required,alias=1,nil
@@ -7228,6 +7248,9 @@ function AT.GetLevelGuideActionText(q)
             elseif q.id==1956 then
                 item,label,actor,map,area=8053,"Obsidian Power Source","Tabetha",1445,"Dustwallow Marsh"
                 collect="Defeat the Obsidian Sentinel in Uldaman and loot its Obsidian Power Source."
+            elseif q.id==2204 then
+                item,label,actor,map,area=7672,"Shattered Necklace Power Source","Talvash del Kissel",1455,"Ironforge"
+                collect="Defeat Archaedas in Uldaman and loot the Shattered Necklace Power Source."
             else
                 local alliance=q.id==17
                 item,label,required,alias=8047,"Magenta Fungus Cap",12,"Magenta Fungus Caps"
