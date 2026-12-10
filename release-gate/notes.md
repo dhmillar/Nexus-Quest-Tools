@@ -1,1 +1,1 @@
-- For the audited Freewind Post map pins, the lift card now stays visible along either surveyed approach and switches to boarding instructions at the landing. It uses the actual floor, leaves your pin alone, and does not draw an unverified walking route.
+- Test of Lore now distinguishes answering Braug Dimspirit’s question from turning the quest in. It opens the Stonetalon map without answering for you or moving your existing pin.
