@@ -1,1 +1,1 @@
-- The Level Guide now distinguishes unfinished Blackrock Depths objectives from five ready turn-ins in Burning Steppes and Kargath, with faction-specific guidance for the Horde turn-ins.
+- Updated The Man in the Iron Chains for the December 9 hotfix. After freeing Mason Connery from his cell, you can turn in to him at the Alcaz Prison entrance. The guide still points to The Questioner when the key is missing.
