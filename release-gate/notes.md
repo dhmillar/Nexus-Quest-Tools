@@ -1,1 +1,1 @@
-- Vyletongue Corruption in Maraudon now shows the next step for both factions: fill the vial, heal the remaining vines, or check the turn-in once all eight are credited. The guide follows verified quest progress and leaves your map pin untouched.
+- The Level Guide now sends Horde players to Uthel'nay in Orgrimmar and Alliance players to Archmage Tervosh in Theramore once Shadowshard Fragments is ready. Incomplete quests stay in Maraudon, and your map pin is unchanged.
