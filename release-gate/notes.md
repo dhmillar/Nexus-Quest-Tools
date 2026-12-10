@@ -1,1 +1,1 @@
-- Fixed Journey for the Horde Onyxia attunement step Ascension: when the amulet is ready and the game confirms Desolace, follow the hand-in to roaming Rexxar rather than the old Dustwallow starter zone. No fixed pin is placed for Rexxar.
+- Journey now switches the held Horde Blood of the Black Dragon Champion quest from the Upper Blackrock Spire objective to Rexxar in Desolace once the game confirms it is ready to turn in. The guide reminds you to keep the rewarded Drakefire Amulet in your bags for Onyxia. It does not place a fixed pin for the roaming NPC.
