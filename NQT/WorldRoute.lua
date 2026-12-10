@@ -523,7 +523,10 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     end
     if not clean(target) or type(target)~="table" or not finite(target.map)
         or not fraction(target.x,target.y) then return end
-    local harborArrival=kind=="waypoint" and playerMap==1439 and stormwindHarborCity(target.map)
+    -- A remote outdoor origin can use the same harbor advice. The
+    -- transport resolver must still prove opposite continent and the
+    -- exact arrival dock; this does not relax walking or city routing.
+    local harborArrival=kind=="waypoint" and outdoor(playerMap) and stormwindHarborCity(target.map)
         and call(UnitFactionGroup,"player")=="Alliance"
         and call(IsIndoors)==false and call(IsInInstance)==false
     if (harborPin and target.map~=1439) or (not outdoor(target.map) and not harborArrival) then return end
