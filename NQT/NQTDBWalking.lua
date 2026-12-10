@@ -4697,9 +4697,23 @@ local function matchesPinWitness(r,D,from,to,side)
     for _,pair in ipairs(scope[2]) do
         if type(pair)=="table" then
             local u,v,U,V=unpack(pair)
-            if finite(u) and finite(v) and finite(U) and finite(V)
-                and ((forward and exact(x,y,u,v) and exact(X,Y,U,V))
-                or (reverse and exact(x,y,U,V) and exact(X,Y,u,v))) then return true end
+            if finite(u) and finite(v) and finite(U) and finite(V) then
+                local f=forward and exact(x,y,u,v) and exact(X,Y,U,V)
+                local b=reverse and exact(x,y,U,V) and exact(X,Y,u,v)
+                if f or b then
+                    -- Optional live-floor witnesses bind a surveyed two-leg
+                    -- composition to the exact outdoor origin in either direction.
+                    local floors=pair.originFloors
+                    if floors~=nil then
+                        local z=type(floors)=="table" and floors[f and 1 or 2]
+                        local px,py,pz,pw=call(UnitPosition,"player")
+                        if not finite(z) or not finite(px) or not finite(py) or not finite(pz)
+                            or not finite(pw) or pw~=w or not exact(px,py,x,y) or abs(pz-z)>.8
+                            or call(IsIndoors)~=false or call(IsInInstance)~=false then return false end
+                    end
+                    return true
+                end
+            end
         end
     end
     return false
