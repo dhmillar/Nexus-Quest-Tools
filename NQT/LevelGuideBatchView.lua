@@ -2349,6 +2349,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             if chart==a.map or dynamic and pickupName or exactInstance then
                                 if pickupName then a.pickupMap,a.pickupName,a.pickupQuest=chart,pickupName,step.id end
                                 if exactInstance then a.objectiveMap,a.objectiveQuest=chart,step.id end
+                                if dynamic then a.nextStep={id=step.id,action=step.action,name=safeTitle(step.name),map=chart} end
                                 nextAreaCandidate=a
                                 return a
                             end
@@ -2373,6 +2374,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or target.pickupMap~=expected.pickupMap or target.pickupQuest~=expected.pickupQuest
             or target.objectiveMap~=expected.objectiveMap or target.objectiveQuest~=expected.objectiveQuest
             or updated.owner~=consent.owner or updated.record~=consent.record or updated.origin~=consent.origin then return end
+        local shownStep,freshStep=expected.nextStep,target.nextStep
+        if shownStep and (not freshStep or freshStep.id~=shownStep.id or freshStep.action~=shownStep.action
+            or freshStep.map~=shownStep.map) then return end
         nextAreaPreviewRecord,nextAreaPreviewSteps=current and current.record,{}
         for _,step in ipairs(target.rows) do
             local chart=step.action~="turn_in" and rankedMap(target,step,w.result)
@@ -2836,6 +2840,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         frame.nextAreaContext=frame.nextAreaCandidate and {owner=key,record=current and current.record,origin=map} or nil
         frame.previewNextArea:SetShown(frame.nextAreaCandidate~=nil)
+        local area=frame.nextAreaCandidate
+        local step=dynamic and area and area.nextStep
+        local destination=area and safeTitle(area.pickupName or area.name)
+        if step and step.name and destination then
+            local verb=step.action=="pick_up" and "Pick up" or "Continue"
+            nextDetail=("%s %s in %s."):format(verb,step.name,destination)
+        end
         local prefix=frame.heldHandoff and (frame.heldHandoff.map==map and "Here now: " or "Next area: ")
             or (frame.localOfferPreview or frame.localHeldPreview) and "Here now: " or "Next Action: "
         nextLine:SetText(nextTitle and prefix..(nextStatus or "Review").." - "..nextTitle
