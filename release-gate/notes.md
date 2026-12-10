@@ -1,1 +1,1 @@
-- Journey now guides Agmond's Fate to the dig site outside Uldaman, shows the live Carved Stone Urn count, and sends the ready hand-in to Prospector Ironband in Loch Modan.
+- The Lost Dwarves now directs you to Baelog at Dig Two inside Uldaman and updates the instruction when ready to turn in, without inventing a pin or promising a follow-up.
