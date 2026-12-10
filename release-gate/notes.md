@@ -1,1 +1,1 @@
-- The Lost Dwarves now directs you to Baelog at Dig Two inside Uldaman and updates the instruction when ready to turn in, without inventing a pin or promising a follow-up.
+- The Ironband chain now shows the exact Loch Modan referral, Agmond’s skeleton in the Badlands, and the Loch Modan hand-in after Murdaloc. Unfinished kills keep their live counts.
