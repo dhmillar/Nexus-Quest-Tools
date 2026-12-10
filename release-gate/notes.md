@@ -1,1 +1,1 @@
-- Journey now keeps the Lorgus Jett objective in Blackfathom Deeps until the game confirms the kill. Then it directs Horde players to report to Je'neu Sancrea at Zoram'gar Outpost in Ashenvale. The earlier Damp Note chapter and existing map pins are unchanged.
+- Journey sends ready Razorfen Downs turn-ins for Bring the End and both faction versions of The Coldbringer's Eye to the correct NPC. Pending objectives stay in Razorfen Downs; the skull and orb are not interchangeable.
