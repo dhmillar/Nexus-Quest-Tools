@@ -5635,6 +5635,7 @@ local exactColdHandoffs={
     [96984]={1424,"Magus Wordeen Voidglare in Tarren Mill","Horde"},
     [96988]={1458,"Doctor Martin Felben in the Undercity","Horde"},
     [96812]={1416,"Orphan Matron Aria in Dalaran","Alliance"},
+    [1113]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
     [1951]={1445,"Tabetha in Dustwallow Marsh"},
     [1051]={1424,"Monika Sengutz in Tarren Mill","Horde"}, -- native recipient #3982
     [1048]={1458,"Varimathras in the Undercity","Horde"},
@@ -8047,6 +8048,24 @@ function AT.GetLevelGuideActionText(q)
                             return "Remaining: "..table.concat(pending,"; ").."."
                         end
                     end
+                end
+            end
+        end
+        -- Heart of Zeal is a loot objective, not a kill counter. Preserve
+        -- the native count and fall back for incompatible objective shapes.
+        if q.id==1113 then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local collect="Collect Hearts of Zeal from Scarlet Crusaders near or inside Scarlet Monastery. Try Scarlet Magicians, Scouts, or Preservers."
+                if list==nil or type(list)=="table" and next(list)==nil then
+                    return (collect:gsub("^Collect Hearts","Collect 20 Hearts"))
+                end
+                if type(list)=="table" and #list==1 then
+                    local phase=verifiedMixedItem(list,5805,20,"Heart of Zeal","Hearts of Zeal")
+                    if phase=="pending" then
+                        return ("%d/20. "):format(field(list[1],"numFulfilled"))..collect
+                    end
+                    if phase=="done" then return "20/20 collected. Return to Master Apothecary Faranell in the Undercity." end
                 end
             end
         end
