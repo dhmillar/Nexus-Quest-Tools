@@ -1878,7 +1878,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         -- These exact ready dungeon quests turn in outside the instance.
         -- Never move an unfinished objective.
-        if h and (q==4123 or q==4132 or q==4134 or q==4136 or q==7201 or q==5214
+        if h and q==704 and AT.GetHeldAgmondExteriorPhase()==1418 and zones[1418] then
+            p,outdoors=zones[1418],true
+        end
+        if h and (q==704 or q==4123 or q==4132 or q==4134 or q==4136 or q==7201 or q==5214
             or q==7064 or q==7065 or q==7066 or q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521 or q==2198 or q==2199 or q==2283 or q==2318 or q==2338 or q==2340 or q==2341) then
             local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
             if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
@@ -7045,6 +7048,7 @@ function AT.GetHeldOnyxiaAttunementHandoff(qid,list)
 end
 
 local dungeonExteriorHandoffs={
+    [704]={1432,"Alliance","Prospector Ironband",nil,4610,4,"Bring the four Carved Stone Urns to Prospector Ironband in Loch Modan."},
     [2198]={1455,"Alliance","Talvash del Kissel",nil,7666,1,"Bring the Shattered Necklace to Talvash del Kissel in Ironforge."},
     [2199]={1455,"Alliance","Talvash del Kissel",nil,2842,5,"Bring five Silver Bars to Talvash del Kissel in Ironforge."},
     [2283]={1454,"Horde","Dran Droffers",nil,7666,1,"Bring the Shattered Necklace to Dran Droffers in Orgrimmar."},
@@ -7080,6 +7084,21 @@ local dungeonExteriorHandoffs={
     [6561]={1456,"Horde","Bashana Runetotem",383222,5881,1,"Bring Twilight Lord Kelris's head to Bashana Runetotem in Thunder Bluff."},
 }
 local razorfenHostCredits={[382347]=7873,[382348]=7874,[382349]=7872}
+-- Native Forever #704 describes the dig site outside Uldaman. Let
+-- the held quest chart and exact incomplete item row prove this phase.
+function AT.GetHeldAgmondExteriorPhase()
+    local id=704
+    if safe(UnitFactionGroup,"player")~="Alliance" or not exactVisibleProgressHold(id)
+        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true
+        or safe(Q and Q.GetQuestUiMapID,id,false)~=1418 or outdoor(1418)~=1418 then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    if ready~=false and ready~=0 then return end
+    local live=safe(Q and Q.GetQuestObjectives,id)
+    if type(live)~="table" or #live~=1 then return end
+    local item,have,need=heldItemProgressIdentity(id,live[1])
+    if item==4610 and need==4 and have>=0 and have<4 then return 1418,have end
+end
+
 function AT.GetHeldDungeonExteriorHandoff(qid)
     local spec=dungeonExteriorHandoffs[qid]
     if not spec or not exactVisibleProgressHold(qid) then return end
@@ -7096,7 +7115,7 @@ function AT.GetHeldDungeonExteriorHandoff(qid)
         if next(list)==nil then return spec[1],spec[3],spec[7] end
         return
     end
-    if qid==5214 or qid==2198 or qid==2199 or qid==2283 or qid==2338 or qid==2340 then
+    if qid==704 or qid==5214 or qid==2198 or qid==2199 or qid==2283 or qid==2338 or qid==2340 then
         -- This objective is verified by the typed quest item, not an
         -- assumed private objective record ID. Require the whole row.
         if #list~=1 then return end
@@ -7180,6 +7199,13 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
+    if q.id==704 and q.held and q.status=="In log" then
+        local locale=safe(GetLocale)
+        local chart,have=AT.GetHeldAgmondExteriorPhase()
+        if chart and (locale=="enUS" or locale=="enGB") then
+            return ("Collect Carved Stone Urns at the dig site outside Uldaman in the Badlands (%d/4)."):format(have)
+        end
+    end
     -- Prospect of Faith reuses Hammertoe's Amulet across two separate
     -- deliveries. This text never treats bag possession as a quest offer.
     if (q.id==723 or q.id==724) and q.held and exactVisibleProgressHold(q.id)
