@@ -1,1 +1,1 @@
-- Test of Strength now points to Rok’Alim the Pounder for the fragments and switches to Dorn Plainstalker when the quest is ready. It does not move your pin or guess the mob’s current location.
+- Test of Lore now distinguishes finding Legacy of the Aspects in Ashenvale from taking the book back to Braug Dimspirit in Stonetalon. No pin is moved or guessed.

@@ -4,8 +4,8 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1445
-+## Version: 1.5.1446
+-## Version: 1.5.1446
++## Version: 1.5.1447
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
@@ -15,24 +15,25 @@
  -- Authored native recipient labels only; these cannot create Map or Track targets.
  local exactColdHandoffs={
      [4841]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- native quest 4841 and NPC #10537
-+    [1151]={1441,"Dorn Plainstalker"}, -- verified shared hand-in NPC #2986
++    [1154]={1442,"Braug Dimspirit near Talondeep Path in Stonetalon Mountains"}, -- verified hand-in NPC #4489
+     [1151]={1441,"Dorn Plainstalker"}, -- verified shared hand-in NPC #2986
      [1150]={1441,"Dorn Plainstalker","Horde"}, -- matching quest giver and turn-in NPC #2986
      [4821]={1441,"Hagar Lightninghoof at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10539
-     [5064]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10537
-@@ -7448,6 +7449,16 @@
+@@ -7449,6 +7450,17 @@
                  end
              end
          end
-+        -- Quest #1151 needs the fragments from creature #4499, not a kill counter.
-+        if q.id==1151 and exactVisibleProgressHold(1151)
-+            and safe(IsInInstance)==false and safe(Q and Q.IsFailed,1151)~=true
-+            and safe(Q and Q.GetQuestUiMapID,1151,false)==1441 and outdoor(1441)==1441
++        -- The catalog area and hand-in are not where the book is found.
++        if q.id==1154 and exactVisibleProgressHold(1154)
++            and safe(IsInInstance)==false and safe(Q and Q.IsFailed,1154)~=true
 +            and type(list)=="table" and #list==1 then
 +            local locale=safe(GetLocale)
-+            if (locale=="enUS" or locale=="enGB") and verifiedMixedItem(list,5844,1,"Fragments of Rok'Alim")=="pending" then
-+                return "Defeat Rok'Alim the Pounder in Thousand Needles and loot the Fragments of Rok'Alim."
++            local chart=safe(Q and Q.GetQuestUiMapID,1154,false)
++            if (chart==1440 or chart==1441 or chart==1442) and outdoor(chart)==chart
++                and (locale=="enUS" or locale=="enGB") and verifiedMixedItem(list,5860,1,"Legacy of the Aspects")=="pending" then
++                return "Find Legacy of the Aspects deep inside Dor'danil Barrow Den in southern Ashenvale."
 +            end
 +        end
-         -- Grenka is summoned by the food interaction; the item count alone does not explain it.
-         if q.id==1150 and exactVisibleProgressHold(1150)
-             and safe(UnitFactionGroup,"player")=="Horde" and safe(IsInInstance)==false
+         -- Quest #1151 needs the fragments from creature #4499, not a kill counter.
+         if q.id==1151 and exactVisibleProgressHold(1151)
+             and safe(IsInInstance)==false and safe(Q and Q.IsFailed,1151)~=true
