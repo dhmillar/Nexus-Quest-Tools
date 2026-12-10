@@ -1836,10 +1836,10 @@ function AT.BuildLevelGuide(playerLevel,size)
             local heldMap=AT.GetHeldDiscoveryGuideMap(q)
             if heldMap and zones[heldMap] then p,outdoors=zones[heldMap],true end
         end
-        -- The two same-title Blackfathom turn-ins have different capital
-        -- recipients. Never move an unfinished dungeon objective.
-        if h and (q==1199 or q==1200 or q==6561) then
-            local handoffMap=AT.GetHeldBlackfathomCapitalHandoff(q)
+        -- Ready Blackfathom objectives can finish outside the dungeon.
+        -- Never move an unfinished objective.
+        if h and (q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6921) then
+            local handoffMap=AT.GetHeldBlackfathomHandoff(q)
             if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
         end
         -- Verified ready hand-ins leave their earlier hunt/dungeon; pending
@@ -6862,13 +6862,16 @@ function AT.GetHeldOnyxiaAttunementHandoff(qid,list)
     if matched then return map,actor end
 end
 
-local blackfathomCapitalHandoffs={
+local blackfathomHandoffs={
+    [6563]={1440,"Horde","Je'neu Sancrea",382201,16784,20,"Bring the 20 Sapphires of Aku'Mai to Je'neu Sancrea at Zoram'gar Outpost in Ashenvale."},
+    [6564]={1440,"Horde","Je'neu Sancrea",382489,16790,1,"Bring the Damp Note to Je'neu Sancrea at Zoram'gar Outpost in Ashenvale. Lorgus Jett is a separate follow-up."},
+    [6921]={1440,"Horde","Je'neu Sancrea",383873,16762,1,"Bring the Fathom Core to Je'neu Sancrea at Zoram'gar Outpost in Ashenvale."},
     [1199]={1457,"Alliance","Argent Guard Manados",381279,5879,10,"Bring the 10 Twilight Pendants to Argent Guard Manados in Darnassus."},
     [1200]={1457,"Alliance","Dawnwatcher Selgorm",380963,5881,1,"Bring Twilight Lord Kelris's head to Dawnwatcher Selgorm in Darnassus."},
     [6561]={1456,"Horde","Bashana Runetotem",383222,5881,1,"Bring Twilight Lord Kelris's head to Bashana Runetotem in Thunder Bluff."},
 }
-function AT.GetHeldBlackfathomCapitalHandoff(qid)
-    local spec=blackfathomCapitalHandoffs[qid]
+function AT.GetHeldBlackfathomHandoff(qid)
+    local spec=blackfathomHandoffs[qid]
     if not spec or not exactVisibleProgressHold(qid) or safe(UnitFactionGroup,"player")~=spec[2]
         or safe(Q and Q.IsFailed,qid)==true or safe(Q and Q.GetQuestUiMapID,qid,false)~=spec[1]
         or outdoor(spec[1])~=spec[1] then return end
@@ -6906,8 +6909,8 @@ function AT.GetLevelGuideActionText(q)
         if alcaz then return alcaz end
     end
     if q.status=="Turn in" and q.held then
-        if blackfathomCapitalHandoffs[q.id] then
-            local map,actor,message=AT.GetHeldBlackfathomCapitalHandoff(q.id)
+        if blackfathomHandoffs[q.id] then
+            local map,actor,message=AT.GetHeldBlackfathomHandoff(q.id)
             local locale=safe(GetLocale)
             if map and (locale=="enUS" or locale=="enGB")
                 and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
