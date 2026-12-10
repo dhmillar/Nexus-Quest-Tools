@@ -3227,15 +3227,16 @@ end
 -- An exact held courier step may have no objective row or native waypoint.
 -- The verified recipient supplies a chart preview, not GPS coordinates.
 function AT.GetLevelGuideLoreTravelChart(q)
-    if type(q)~="table" or q.id~=1152 or not q.held or q.status~="In log"
-        or characterAcceptances()[1152]==false or not logIdentity(1152,true)
-        or safe(Q and Q.IsFailed,1152)==true or safe(Q and Q.IsQuestDisabledForSession,1152)==true
+    local id=field(q,"id")
+    if (id~=1152 and id~=6627) or not q.held or q.status~="In log"
+        or characterAcceptances()[id]==false or not logIdentity(id,true)
+        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true
         or safe(UnitFactionGroup,"player")~="Horde" or safe(IsInInstance)~=false
         or outdoor(1442)~=1442 then return end
-    local chart=safe(Q and Q.GetQuestUiMapID,1152,false)
-    local objectives=safe(Q and Q.GetQuestObjectives,1152)
+    local chart=safe(Q and Q.GetQuestUiMapID,id,false)
+    local objectives=safe(Q and Q.GetQuestObjectives,id)
     if (chart==1441 or chart==1442) and plain(objectives) and type(objectives)=="table" and #objectives==0 then
-        local state=safe(Q and Q.ReadyForTurnIn,1152)
+        local state=safe(Q and Q.ReadyForTurnIn,id)
         if state~=true and state~=1 then return 1442 end
     end
 end
@@ -3533,7 +3534,7 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
         if not status then return false end
         if expectedPhase and expectedPhase~=status then return false,"phase_changed" end
         if expectedChart then
-            if status=="objectives" and q.id==1152 and expectedChart==1442 and not AT.GetLevelGuideLoreTravelChart(q) then return false end
+            if status=="objectives" and (q.id==1152 or q.id==6627) and expectedChart==1442 and not AT.GetLevelGuideLoreTravelChart(q) then return false end
             -- The chart on a rendered area card is not itself proof that a
             -- cross-chart objective is still available at the time of click.
             if status=="objectives" and q.journeyLocalObjectiveMap then
@@ -5597,6 +5598,7 @@ local exactColdGoals={
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
     [4841]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- native quest 4841 and NPC #10537
+    [6627]={1442,"Braug Dimspirit in Stonetalon Mountains","Horde"}, -- the same NPC handles the native quiz and hand-in
     [1154]={1442,"Braug Dimspirit near Talondeep Path in Stonetalon Mountains"}, -- verified hand-in NPC #4489
     [1151]={1441,"Dorn Plainstalker"}, -- verified shared hand-in NPC #2986
     [1150]={1441,"Dorn Plainstalker","Horde"}, -- matching quest giver and turn-in NPC #2986
@@ -7487,6 +7489,9 @@ function AT.GetLevelGuideActionText(q)
             end
         end
         if AT.GetLevelGuideLoreTravelChart(q) then
+            if q.id==6627 then
+                return "Answer Braug Dimspirit's question about Legacy of the Aspects, then speak to him again in Stonetalon Mountains."
+            end
             return "Find Braug Dimspirit near Talondeep Path on the Stonetalon Mountains side of the tunnel to Ashenvale."
         end
         -- The catalog area and hand-in are not where the book is found.
