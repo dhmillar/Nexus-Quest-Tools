@@ -14,6 +14,8 @@ end
 local defaults = {
     enabled = true,
     companionEnabled = false,
+    playerILVLEnabled = false,
+    playerILVLFloating = false,
     playerXPPercent = false,
     playerXPPercentSize = 12,
     autoFocus = true,
@@ -215,6 +217,7 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
         safeInit("Smart Buff", AT.InitSmartBuff)
         safeInit("Companion", AT.RefreshCompanion)
+        safeInit("Player ILVL", AT.RefreshPlayerILVL)
         safeInit("Settings", AT.InitOptions)
     end
 end)

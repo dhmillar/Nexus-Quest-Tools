@@ -1,6 +1,7 @@
 local _, AT = ...
 local panel, minimapButton, checks, status, targetStatus, primaryChoice, markerStatus
 local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
+local playerILVLOpen
 local homeTabButton,homeCategoryButton,companionStatus,ammoPreviewButton
 local finderTabs={{"browser","Group Browser"},{"listing","Create Listing"},{"who","Who List"}}
 local finderCategories={{"dungeons","Dungeons"},{"quests","Quests & Zones"},{"battlegrounds","Battlegrounds"},{"custom","Custom"}}
@@ -30,6 +31,11 @@ local function refreshPanel()
         local subDungeon = key == "dungeonMapMinimap" or key == "dungeonPositionAutoOpen" or key == "dungeonPositionShowSelf" or key == "dungeonPositionShowParty"
         check:SetEnabled(key == "enabled" or AT.db.enabled and (not subDungeon or AT.db.dungeonPositionEnabled == true)
             and (key ~= "bossMarkPing" or AT.db.bossAutoMark == true))
+    end
+    if checks.playerILVLFloating then
+        local active=AT.db.enabled and AT.db.playerILVLEnabled
+        checks.playerILVLFloating:SetEnabled(not not active)
+        playerILVLOpen:SetEnabled(not not active)
     end
     if companionStatus and AT.GetCompanionStatus then companionStatus:SetText(AT.GetCompanionStatus()) end
     if homeTabButton then
@@ -97,6 +103,7 @@ local function updateState()
     if AT.HunterAmmo then AT.HunterAmmo.Refresh() end
     if AT.RefreshHunterAmmoVendor then AT.RefreshHunterAmmoVendor() end
     if AT.RefreshPetBar then AT.RefreshPetBar() end
+    if AT.RefreshPlayerILVL then AT.RefreshPlayerILVL() end
     if AT.RefreshPlayerXPBar then AT.RefreshPlayerXPBar() end
     if AT.RefreshVendorIcons then AT.RefreshVendorIcons() end
     if AT.RefreshBagItemLocks then AT.RefreshBagItemLocks() end
@@ -650,6 +657,13 @@ local function buildPanel()
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and faction badges require an editable player nameplate. Enemy mobs are unchanged.")
     option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-308,
         "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. NQT replaces the game’s tracked and interactive NPC captions while this is enabled. Leave it off to preserve WoW’s stock caption settings. Friendly nameplates must also be enabled in WoW.")
+    option(general,"playerILVLEnabled","Player ILVL",-3,
+        "Show equipped item levels for your party or raid in a popup and on player character or nameplate tooltips. WoW must allow inspecting the player. Off by default.",310,212)
+    option(general,"playerILVLFloating","Show floating ILVL button",-36,
+        "Add a movable ILVL shortcut. Drag to position it; click to open the group list.",310,220)
+    playerILVLOpen=setupButton(general,"Open Player ILVL",196,314,-73,function()
+        if AT.TogglePlayerILVL then AT.TogglePlayerILVL() end
+    end,false,"View equipped item levels for your party or raid.")
     option(general,"playerXPPercent","Show XP Bar Percentage",-219,
         "Replace the player's default XP numbers with the current level's percentage. Turning this off restores the original text behavior. Off by default.")
     sizeSlider("playerXPPercentSize","XP percentage text size",-257,8,28,1,12," pt",
