@@ -1,1 +1,1 @@
-- The Level Guide now tracks both Cannibalistic Cousins objectives, drops finished objectives from the instructions, and names Mystic Yayo’jin in Revantusk when ready to turn in.
+- The Player ILVL window now rechecks teammates who move into inspect range while it is open and retries an unanswered inspect once. Closing the window stops range checks.
