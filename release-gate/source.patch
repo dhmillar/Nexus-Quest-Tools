@@ -4,37 +4,43 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1488
-+## Version: 1.5.1489
+-## Version: 1.5.1489
++## Version: 1.5.1490
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -7167,6 +7167,26 @@
-     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
-     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
-     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
-+    -- Prospect of Faith reuses Hammertoe's Amulet across two separate
-+    -- deliveries. This text never treats bag possession as a quest offer.
-+    if (q.id==723 or q.id==724) and q.held and exactVisibleProgressHold(q.id)
-+        and safe(Q and Q.IsFailed,q.id)~=true then
-+        local locale=safe(GetLocale)
-+        local first=q.id==723
-+        local map,actor,area=first and 1418 or 1455,
-+            first and "Prospector Ryedol" or "Historian Karnik",first and "the Badlands" or "Ironforge"
-+        if safe(UnitFactionGroup,"player")=="Alliance" and (locale=="enUS" or locale=="enGB")
-+            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
-+            and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
-+            and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then
-+            local ready=safe(Q and Q.ReadyForTurnIn,q.id)
-+            local live=safe(Q and Q.GetQuestObjectives,q.id)
-+            local phase=type(live)=="table" and #live==1 and verifiedMixedItem(live,4635,1,"Hammertoe's Amulet")
-+            local action="Deliver Hammertoe's Amulet to "..actor.." in "..area
-+            if q.status=="Turn in" and phase=="done" and (ready==true or ready==1) then return action.."." end
-+            if q.status=="In log" and phase=="done" then return action.." when the quest is ready." end
-+        end
+@@ -1879,7 +1879,7 @@
+         -- These exact ready dungeon quests turn in outside the instance.
+         -- Never move an unfinished objective.
+         if h and (q==4123 or q==4132 or q==4134 or q==4136 or q==7201 or q==5214
+-            or q==7064 or q==7065 or q==7066 or q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521) then
++            or q==7064 or q==7065 or q==7066 or q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521 or q==2340 or q==2341) then
+             local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
+             if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
+         end
+@@ -7045,6 +7045,9 @@
+ end
+ 
+ local dungeonExteriorHandoffs={
++    -- Uldaman's final Horde courier legs end outdoors, not in the instance.
++    [2340]={1454,"Horde","Dran Droffers",nil,7887,1,"Deliver the Necklace and Gem Salvage to Dran Droffers in Orgrimmar."},
++    [2341]={1418,"Horde","Jarkal Mossmeld",nil,nil,nil,"Speak to Jarkal Mossmeld in Kargath to finish Necklace Recovery."},
+     [5214]={1423,false,"Smokey LaRue",nil,13172,1,"Bring Grimm's Premium Tobacco to Smokey LaRue in Eastern Plaguelands."},
+     [4123]={1428,false,"Maxwort Uberglint",383232,11309,1,"Bring the Heart of the Mountain to Maxwort Uberglint in the Burning Steppes."},
+     [4132]={1418,"Horde","Warlord Goretooth",383598,9033,1,"Report General Angerforge's defeat to Warlord Goretooth in Kargath.","monster"},
+@@ -7083,7 +7086,12 @@
+     if not plain(ready) or ready~=true and ready~=1 then return end
+     local list=safe(Q and Q.GetQuestObjectives,qid)
+     if not plain(list) or type(list)~="table" then return end
+-    if qid==5214 then
++    if qid==2341 then
++        -- Native quest #2341 has a conversation and no collection counter.
++        if next(list)==nil then return spec[1],spec[3],spec[7] end
++        return
 +    end
-     -- The live clue quest uses the same interactable for both factions.
-     if (q.id==2200 or q.id==2284) and q.held and exactVisibleProgressHold(q.id)
-         and safe(Q and Q.IsFailed,q.id)~=true then
++    if qid==5214 or qid==2340 then
+         -- This objective is verified by the typed quest item, not an
+         -- assumed private objective record ID. Require the whole row.
+         if #list~=1 then return end

@@ -1,1 +1,1 @@
-- Prospect of Faith now distinguishes the two same-title amulet hand-ins in Journey: first Prospector Ryedol in the Badlands, then Historian Karnik in Ironforge. Carrying the amulet alone does not advance either quest.
+- Journey now shows the two ready Horde Uldaman necklace deliveries in their actual turn-in zones: Dran Droffers in Orgrimmar, then Jarkal Mossmeld in Kargath. The guide checks the current quest and leaves existing map pins untouched.
