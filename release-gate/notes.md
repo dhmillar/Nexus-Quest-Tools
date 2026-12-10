@@ -1,1 +1,1 @@
-- The Alliance guide for Nekrum’s Medallion now names Nekrum Gutchewer as the loot source in Zul’Farrak, tracks the exact medallion, and points to Thadius Grimshade in the Blasted Lands for turn-in.
+- The Grom’gol zeppelin instruction now appears for verified pins dropped directly on its Orgrimmar arrival tower on the city map, including while native pin coordinates are loading. It does not add a walking route or move the pin.
