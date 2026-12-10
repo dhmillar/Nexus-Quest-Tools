@@ -1,1 +1,1 @@
-- Added optional **Settings → General → Player ILVL**. Open a class-colored party or raid list from Settings or the optional draggable ILVL button. Character and nameplate tooltips show equipped item level for group members where WoW permits inspection. Off by default; inspections pause in combat.
+- The Level Guide now tracks both Cannibalistic Cousins objectives, drops finished objectives from the instructions, and names Mystic Yayo’jin in Revantusk when ready to turn in.
