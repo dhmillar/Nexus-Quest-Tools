@@ -2330,17 +2330,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end)
             end
             for _,a in ipairs(candidates) do
-                if a.map~=map then
-                    for _,step in ipairs(a.rows) do
-                        if (not skipped or not skipped[step.id]) and step.action~="turn_in" and (not onlyObjectives or step.action=="objective") and rankedMap(a,step,w.result)==a.map then
-                            if a.kind=="dungeon" and step.action=="pick_up" and safeTitle(step.offerPlaceName) then
-                                local source=a.sources and a.sources[step.id]
-                                if source and source.offerMap==a.map then
-                                    a.pickupMap,a.pickupName,a.pickupQuest=a.map,step.offerPlaceName,step.id
-                                end
+                for _,step in ipairs(a.rows) do
+                    if (not skipped or not skipped[step.id]) and step.action~="turn_in"
+                        and (not onlyObjectives or step.action=="objective") then
+                        local chart=rankedMap(a,step,w.result)
+                        if id(chart) and chart~=map then
+                            local source=a.sources and a.sources[step.id]
+                            local pickupName=a.kind=="dungeon" and step.action=="pick_up" and source
+                                and source.offerMap==chart and safeTitle(step.offerPlaceName)
+                            -- A ready dungeon quest can start out of zone. Use
+                            -- the verified pickup chart, not the instance or
+                            -- its entrance. Never substitute another starter.
+                            if chart==a.map or dynamic and pickupName then
+                                if pickupName then a.pickupMap,a.pickupName,a.pickupQuest=chart,pickupName,step.id end
+                                nextAreaCandidate=a
+                                return a
                             end
-                            nextAreaCandidate=a
-                            return a
                         end
                     end
                 end
@@ -2363,7 +2368,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or updated.owner~=consent.owner or updated.record~=consent.record or updated.origin~=consent.origin then return end
         nextAreaPreviewRecord,nextAreaPreviewSteps=current and current.record,{}
         for _,step in ipairs(target.rows) do
-            if step.action~="turn_in" and rankedMap(target,step,w.result)==target.map then nextAreaPreviewSteps[step.id]=true end
+            local chart=step.action~="turn_in" and rankedMap(target,step,w.result)
+            if id(chart) and (chart==target.map or step.id==target.pickupQuest and chart==target.pickupMap) then
+                nextAreaPreviewSteps[step.id]=true
+            end
         end
         frame.areaMode=nil
         areaChoice,areaPage,areaNotice=target,1,nil
