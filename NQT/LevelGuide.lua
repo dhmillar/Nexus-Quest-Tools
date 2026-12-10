@@ -1836,6 +1836,10 @@ function AT.BuildLevelGuide(playerLevel,size)
             local heldMap=AT.GetHeldDiscoveryGuideMap(q)
             if heldMap and zones[heldMap] then p,outdoors=zones[heldMap],true end
         end
+        if h and q==79946 and side==1 and tag==81 then
+            local _,phase=AT.GetHeldAeonasBriefingAction(safe(Q and Q.GetQuestObjectives,q))
+            if phase=="briefing" then p,outdoors=zones[1453],true end
+        end
         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
         local courier=outdoorCourierHandIns[q]
@@ -3821,6 +3825,8 @@ function AT.GetHeldLevelGuideInteractionProgressText(qid,o)
         -- These exact talks/escort are stored as generic events in the
         -- condensed catalog. The native table above binds each actor and row.
         local discovery=kind=="talkTo" and AT.GetNativeDiscoveryStep(qid)
+        local aeonas=kind=="talkTo" and qid==79946 and oid==446870 and credit==217996
+            and safe(UnitFactionGroup,"player")=="Alliance"
         local katherine=kind=="talkTo" and qid==79945 and oid==446867 and credit==5492
             and safe(UnitFactionGroup,"player")=="Alliance"
             and safe(Q and Q.GetQuestUiMapID,qid,false)==1453 and outdoor(1453)==1453
@@ -3834,7 +3840,7 @@ function AT.GetHeldLevelGuideInteractionProgressText(qid,o)
         local namedEvent=row[1]==3 and row[2]==0 and (
             qid==99435 and oid==480182 and credit==12580
             or discovery and oid==discovery[1] and credit==discovery[2]
-            or exactGroup or katherine)
+            or exactGroup or katherine or aeonas)
         if (row[1]==1 and row[2]==credit or namedEvent) and row[3]==need and exactVisibleProgressHold(qid) then
             return ("%s: %d/%d"):format(hint[3],have,need)
         end
@@ -3891,6 +3897,45 @@ function AT.GetHeldKatherineOrdersAction(list)
     if validName(native) and native~="Report back to Katherine the Pure"
         and native~="Report back to Katherine the Pure: 0/1" then return end
     return "Bring the Orders from the Grand Crusader to Katherine the Pure in Stormwind."
+end
+
+function AT.GetHeldAeonasBriefingAction(list)
+    local qid=79946
+    if not plain(list) or type(list)~="table" or #list~=2 or not exactVisibleProgressHold(qid)
+        or safe(UnitFactionGroup,"player")~="Alliance" or safe(Q and Q.IsFailed,qid)==true then return end
+    local learn,find
+    for _,o in ipairs(list) do
+        local kind=field(o,"type")
+        local a,b=field(o,"objectiveID"),field(o,"objectiveId")
+        if a~=nil and b~=nil and a~=b then return end
+        local id=a or b
+        if kind=="monster" and id==446962 and not learn then learn=o
+        elseif kind=="talkTo" and id==446870 and not find then find=o
+        else return end
+    end
+    local learned,found=field(learn,"finished"),field(find,"finished")
+    if type(learned)~="boolean" or found~=false then return end
+    if AT.GetHeldLevelGuideInteractionProgressText(qid,learn)~=("Learn more about Aeonas from Katherine: "..(learned and "1/1" or "0/1"))
+        or AT.GetHeldLevelGuideInteractionProgressText(qid,find)~="Find Aeonas in the Scarlet Monastery: 0/1" then return end
+    local chart=safe(Q and Q.GetQuestUiMapID,qid,false)
+    local live=field(learned and find or learn,"text")
+    local caption=learned and "Find Aeonas in the Scarlet Monastery" or "Learn more about Aeonas from Katherine"
+    local action
+    if not learned and chart==1453 and outdoor(1453)==1453 then
+        action="Speak with Katherine the Pure in Stormwind to learn more about Aeonas."
+    elseif learned then
+        local info=mapInfo(chart)
+        local name=field(info,"name")
+        if field(info,"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
+            or not validName(name) or dungeonKey(name)~="scarlet monastery" then return end
+        action="Find Aeonas inside Scarlet Monastery."
+    end
+    if action then
+        if validName(live) and live:find("%S") and live~=caption and live~=caption..": 0/1" then
+            action="Next objective: "..live
+        end
+        return action,learned and "monastery" or "briefing"
+    end
 end
 
 function AT.GetHeldDiscoveryGuideMap(qid)
@@ -6779,6 +6824,10 @@ function AT.GetLevelGuideActionText(q)
         local list=safe(Q and Q.GetQuestObjectives,q.id)
         if q.id==94829 then
             local action=AT.GetLevelGuideMementosAction(list)
+            if action then return action end
+        end
+        if q.id==79946 then
+            local action=AT.GetHeldAeonasBriefingAction(list)
             if action then return action end
         end
         if q.id==79945 then
