@@ -5639,6 +5639,7 @@ local exactColdHandoffs={
     [2822]={1444,"Jangdor Swiftstrider in Camp Mojache","Horde"},
     [7733]={1444,"Pratt McGrubben at Feathermoon Stronghold","Alliance"},
     [7734]={1444,"Jangdor Swiftstrider in Camp Mojache","Horde"},
+    [2768]={1446,"Chief Engineer Bilgewhizzle in Gadgetzan"}, -- native quest #2768, NPC #7407
     [1109]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
     [1113]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
     [1951]={1445,"Tabetha in Dustwallow Marsh"},
@@ -8053,6 +8054,18 @@ function AT.GetLevelGuideActionText(q)
                             return "Remaining: "..table.concat(pending,"; ").."."
                         end
                     end
+                end
+            end
+        end
+        if q.id==2768 then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local collect="Finish the pyramid event in Zul'Farrak, then confront Sergeant Bly and loot the Divino-matic Rod."
+                if list==nil or type(list)=="table" and next(list)==nil then return collect end
+                if type(list)=="table" and #list==1 then
+                    local state=verifiedMixedItem(list,8548,1,"Divino-matic Rod")
+                    if state=="pending" then return "0/1. "..collect end
+                    if state=="done" then return "1/1 collected. Return to Chief Engineer Bilgewhizzle in Gadgetzan." end
                 end
             end
         end
