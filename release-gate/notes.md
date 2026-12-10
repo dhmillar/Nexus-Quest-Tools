@@ -1,1 +1,1 @@
-- Journey now moves both faction versions of Blackfathom Villainy, and Twilight Falls, to the correct capital hand-in after the game verifies they are ready. Unfinished objectives remain in Blackfathom Deeps. Existing map pins are left alone.
+- Journey now directs Horde players to Je’neu Sancrea at Zoram’gar Outpost when the Sapphires of Aku’Mai, Damp Note, or Fathom Core are ready to turn in. Incomplete objectives stay in Blackfathom Deeps, and the Damp Note hand-in is kept distinct from the Lorgus Jett follow-up.
