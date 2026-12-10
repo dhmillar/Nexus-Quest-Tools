@@ -1,1 +1,1 @@
-- Vorrel’s Revenge now sends you outdoors to Nancy Vishas in Alterac Mountains for the ring, then to Monika Sengutz in Tarren Mill when ready. Map previews the relevant zone without moving your pin.
+- Rituals of Power now tells both Mage factions to collect the book from its object in the Scarlet Monastery Library and bring it to Tabetha in Dustwallow Marsh. The book no longer gets a creature-loot hint.
