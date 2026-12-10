@@ -7167,6 +7167,26 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
+    -- Prospect of Faith reuses Hammertoe's Amulet across two separate
+    -- deliveries. This text never treats bag possession as a quest offer.
+    if (q.id==723 or q.id==724) and q.held and exactVisibleProgressHold(q.id)
+        and safe(Q and Q.IsFailed,q.id)~=true then
+        local locale=safe(GetLocale)
+        local first=q.id==723
+        local map,actor,area=first and 1418 or 1455,
+            first and "Prospector Ryedol" or "Historian Karnik",first and "the Badlands" or "Ironforge"
+        if safe(UnitFactionGroup,"player")=="Alliance" and (locale=="enUS" or locale=="enGB")
+            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
+            and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
+            and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then
+            local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+            local live=safe(Q and Q.GetQuestObjectives,q.id)
+            local phase=type(live)=="table" and #live==1 and verifiedMixedItem(live,4635,1,"Hammertoe's Amulet")
+            local action="Deliver Hammertoe's Amulet to "..actor.." in "..area
+            if q.status=="Turn in" and phase=="done" and (ready==true or ready==1) then return action.."." end
+            if q.status=="In log" and phase=="done" then return action.." when the quest is ready." end
+        end
+    end
     -- The live clue quest uses the same interactable for both factions.
     if (q.id==2200 or q.id==2284) and q.held and exactVisibleProgressHold(q.id)
         and safe(Q and Q.IsFailed,q.id)~=true then
