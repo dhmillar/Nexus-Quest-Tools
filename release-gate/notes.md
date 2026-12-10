@@ -1,1 +1,1 @@
-- Uldaman necklace quests now list only the missing gems and their sources. The Alliance hand-in uses the Phial of Scrying; Horde also collects Archaedas’s power source before returning to Jarkal.
+- The Uldaman necklace guide now points both factions to the paladin near the entrance. Alliance Restoring the Necklace names Archaedas as the source and Talvash in Ironforge as the hand-in.
