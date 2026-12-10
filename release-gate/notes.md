@@ -1,1 +1,1 @@
-- Scramble now points to the Mound of Dirt on the ledge north of the Stonetalon campsite. The Level Guide distinguishes the turn-in from the pickup and does not guess a walking route down the cliff.
+- Eagle’s Fist follows the ready turn-in to the Messenger Bag inside Thoradin’s Wall, explains the broken-cart approach from Hillsbrad Foothills, and does not invent a walking route or waypoint to the elevated room.
