@@ -332,9 +332,10 @@ local function projectedPoint(d, i)
             if finite(dstMap) and dstMap==map and ordinary(dst) and dst then
                 x,y=call(dst.GetXY,dst)
             end
-            -- The native inverse can identify the zone before its vector
-            -- becomes readable. Recover only with the guarded chart proof.
-            if not finite(x) or not finite(y) then
+            -- A cross-chart (0,0) can be a loading sentinel rather than
+            -- a position. Use only the checked, same-world chart transform
+            -- to recover it; never cache the sentinel as a route vertex.
+            if not finite(x) or not finite(y) or (x==0 and y==0) then
                 x,y=AT.ProjectRouteZoneBoundary(world,pos,map,projected)
             end
         else
