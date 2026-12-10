@@ -336,11 +336,15 @@ end
 local function describeFerry(origin,board,land,mode)
     mode=mode or "ferry"
     local atDock=AT.IsAtFerryAdviceDock(origin,board)
+    -- Proximity is a map-plane check only. Even over the exact tower
+    -- coordinates, this does not establish the upper boarding platform.
+    local platform=(mode=="zeppelin" or mode=="skycutter") and
+        (" from the boarding platform at "..board.name..".") or ""
     local suffix="take the "..mode.." to "..land.name
     local coords=origin.map==1454 and board.map==1411 and mode=="zeppelin"
         and string.format(" (Durotar %.1f, %.1f)",board.x*100,board.y*100)
         or string.format(" (%.1f, %.1f)",board.x*100,board.y*100)
-    return {mode=mode,instruction=atDock and ("Take the "..mode.." to "..land.name)
+    return {mode=mode,instruction=atDock and ("Take the "..mode.." to "..land.name..platform)
         or ("Go to "..board.name..coords..", then "..suffix),
         board={map=board.map,x=board.x,y=board.y},land={map=land.map,x=land.x,y=land.y}}
 end
