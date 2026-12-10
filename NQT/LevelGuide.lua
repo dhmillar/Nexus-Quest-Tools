@@ -7140,6 +7140,46 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==7067 and exactVisibleProgressHold(7067) and safe(Q and Q.IsFailed,7067)~=true then
+            local locale=safe(GetLocale)
+            local ready=safe(Q and Q.ReadyForTurnIn,7067)
+            if (locale=="enUS" or locale=="enGB") and plain(ready) and ready~=true and ready~=1
+                and type(list)=="table" and (#list==1 or #list==2)
+                and verifiedMixedItem(list,17758,1,"Amulet of Union")=="pending"
+                and (#list==1 or verifiedMixedItem(list,17757,1,"Amulet of Spirits")) then
+                for _,row in ipairs(list) do
+                    if exactWorkCredit(row,{383776,17758,"Amulet of Union"},yetiItemFields,true,1) then
+                        -- Client spell 21957 combines all five distinct gems
+                        -- with the Amulet of Spirits. Bags are not quest credit.
+                        local count=(C_Item and C_Item.GetItemCount) or GetItemCount
+                        local union=safe(count,17758,false,false,false)
+                        if positive(union) then
+                            return "Amulet of Union is in your bags. Check that the quest is ready before returning to the Centaur Pariah."
+                        end
+                        local spirit=safe(count,17757,false,false,false)
+                        if spirit==0 then
+                            return "Loot the Amulet of Spirits from the Nameless Prophet near the Maraudon entrance."
+                        end
+                        if positive(spirit) then
+                            local names={"Kolk","Gelk","Magra","Maraudos","Veng"}
+                            local missing,readable={},true
+                            for i,name in ipairs(names) do
+                                local n=safe(count,17760+i,false,false,false)
+                                if n==0 then missing[#missing+1]=name
+                                elseif not positive(n) then readable=false;break end
+                            end
+                            if readable then
+                                if #missing==0 then return "Use any Khan gem to make the Amulet of Union." end
+                                local last=table.remove(missing)
+                                local remainder=#missing==0 and last or table.concat(missing,", ").." and "..last
+                                return ("%d/5 Khan gems. Use the Amulet of Spirits on the spirits of %s."):format(4-#missing,remainder)
+                            end
+                        end
+                        return "Use the Amulet of Spirits on the five Khan spirits, then use one of their gems once you have all five."
+                    end
+                end
+            end
+        end
         if q.id==94829 then
             local action=AT.GetLevelGuideMementosAction(list)
             if action then return action end
@@ -9758,6 +9798,11 @@ local function buildWindow()
                 end
                 if changed or result.woolTier~=nil and result.woolTier~=woolPaymentTier()
                     or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh()
+                elseif (w.batchView and w.batchView:IsShown() and w.batchView.nextQuest==7067
+                    or w.mode=="dungeons" and w.selectedQuest==7067
+                        and not (w.batchView and w.batchView:IsShown()))
+                    and safe(Q and Q.IsOnQuest,7067)==true then
+                    queueRefresh(false,true)
                 elseif w.batchView and w.batchView:IsShown()
                     and (safe(Q and Q.IsOnQuest,97485)==true
                         or safe(Q and Q.IsOnQuest,94436)==true
