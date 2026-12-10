@@ -4,52 +4,56 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1479
-+## Version: 1.5.1480
+-## Version: 1.5.1480
++## Version: 1.5.1481
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -7460,6 +7460,15 @@
-             and (not q.journeyTurnInMap or q.journeyTurnInMap==garments[1]) then
-             return "Turn in to "..garments[6].."."
-         end
-+        if (q.id==1360 and faction=="Alliance" or q.id==2342 and faction=="Horde")
-+            and (locale=="enUS" or locale=="enGB") then
-+            local map=q.id==1360 and 1455 or 1458
-+            if (not positive(destination) or destination==map)
-+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map) then
-+                return q.id==1360 and "Turn in to Krom Stoutarm in Ironforge."
-+                    or "Turn in to Patrick Garrett in the Undercity."
-+            end
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -649,7 +649,8 @@
+     local side=safe(UnitFactionGroup,"player")
+     if not ordinary(side) or side~="Alliance" and side~="Horde" then return end
+     if goal.map==1454 then
+-        if side~="Horde" or origin.map~=1434
++        local localDeparture=origin.map==1434
++        if side~="Horde" or not (localDeparture or origin.map==1436 or origin.map==1431)
+             or safe(IsIndoors)~=false or safe(IsInInstance)~=false
+             or not verifiedTransportBuild() then return end
+         local to=orgrimmarFromGromgol
+@@ -662,7 +663,12 @@
+         local w,u,v=fromMap(map,{x=x,y=y})
+         if w~=to.world or (u-to.wx)^2+(v-to.wy)^2>2^2 then return end
+         local board,land=projectShipStop(gromgolToOrgrimmar),projectShipStop(to)
+-        if board and land then return describeFerry(origin,board,land,"zeppelin") end
++        if board and land then
++            if localDeparture then return describeFerry(origin,board,land,"zeppelin") end
++            -- The audited Durotar alias is for advice only. The ordinary
++            -- remote resolver must still verify the player's live chart.
++            return remoteTransport(origin,land,side)
 +        end
-         if q.id==2418 and (locale=="enUS" or locale=="enGB")
-             and (not positive(destination) or destination==1418)
-             and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1418) then
-@@ -8084,6 +8093,25 @@
-                 end
-             end
-         end
-+        -- Same quest title, different faction, chest, item and contact.
-+        if q.id==1360 or q.id==2342 then
-+            local alliance=q.id==1360
-+            local locale=safe(GetLocale)
-+            if safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde")
-+                and (locale=="enUS" or locale=="enGB") then
-+                local item=alliance and 8027 or 8026
-+                local label=alliance and "Krom Stoutarm's Treasure" or "Garrett Family Treasure"
-+                local collect=alliance and "Open Krom Stoutarm's chest in the North Common Hall of Uldaman."
-+                    or "Open the Garrett family chest in the South Common Hall of Uldaman."
-+                local handoff=alliance and "Krom Stoutarm in Ironforge" or "Patrick Garrett in the Undercity"
-+                if list==nil or type(list)=="table" and next(list)==nil then return collect end
-+                if type(list)=="table" and #list==1 then
-+                    local phase=verifiedMixedItem(list,item,1,label)
-+                    if phase=="pending" and field(list[1],"numFulfilled")==0 then return "0/1. "..collect end
-+                    if phase=="done" then return "Treasure collected. When the quest is ready, return to "..handoff.."." end
-+                end
-+            end
-+        end
-         -- Power Stones uses two independent item counters. Forever
-         -- observations confirm Surveyors for Dentrium only.
-         if q.id==2418 then
+         return
+     end
+     -- Orgrimmar and Durotar's native chart bounds overlap near the
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -500,8 +500,9 @@
+     -- The client can return (0,0) while the new map position loads.
+     if not fraction(px,py) or (px==0 and py==0) then return end
+     local target
++    local gromgolRegion=playerMap==1434 or playerMap==1436 or playerMap==1431
+     if kind=="waypoint" then
+-        local zeppelinArrival=playerMap==1434 and call(UnitFactionGroup,"player")=="Horde"
++        local zeppelinArrival=gromgolRegion and call(UnitFactionGroup,"player")=="Horde"
+             and call(IsIndoors)==false and call(IsInInstance)==false
+         target=call(AT.GetSelectedUserWaypoint,zeppelinArrival)
+         if not target then return end
+@@ -534,7 +535,7 @@
+     local harborArrival=kind=="waypoint" and outdoor(playerMap) and stormwindHarborCity(target.map)
+         and call(UnitFactionGroup,"player")=="Alliance"
+         and call(IsIndoors)==false and call(IsInInstance)==false
+-    local zeppelinArrival=kind=="waypoint" and playerMap==1434 and target.map==1454
++    local zeppelinArrival=kind=="waypoint" and gromgolRegion and outdoor(playerMap) and target.map==1454
+         and mapKind(target.map)==cityMap and call(UnitFactionGroup,"player")=="Horde"
+         and call(IsIndoors)==false and call(IsInInstance)==false
+     if (harborPin and target.map~=1439) or (not outdoor(target.map) and not harborArrival and not zeppelinArrival) then return end

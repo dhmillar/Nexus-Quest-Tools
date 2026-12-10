@@ -1,1 +1,1 @@
-- Reclaimed Treasures now shows the correct Uldaman chest and collection progress for each faction, then directs Alliance to Krom Stoutarm and Horde to Patrick Garrett.
+- Horde players in Westfall or Duskwood now see the Grom’gol zeppelin option when pinning its exact arrival tower on the Orgrimmar city map. The walking approach is not verified, and the original pin does not move.
