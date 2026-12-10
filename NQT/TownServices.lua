@@ -619,7 +619,8 @@ function AT.GetTownServiceWaypoint()
     if same(tracked,tracked.stock) then
         local live=nativeWaypoint()
         if live and not same(tracked,live) then return end
-        if not live and call(C_Map and C_Map.HasUserWaypoint)~=true then return end
+        if live then tracked.nativeUpdatePending=nil end
+        if not live and (tracked.nativeUpdatePending or call(C_Map and C_Map.HasUserWaypoint)~=true) then return end
     end
     return tracked
 end
@@ -717,8 +718,9 @@ local function watchArrival(w)
         if tracked~=w then return end
         if AT.db and AT.db.enabled==false then stopTrack(false);return end
         if call(IsInInstance)==true then stopTrack(false);return end
-        local distance=townDistance(w)
-        if AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance) then
+        if w.nativeUpdatePending then AT.GetTownServiceWaypoint() end
+        local distance=not w.nativeUpdatePending and townDistance(w) or nil
+        if not w.nativeUpdatePending and AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance) then
             w.arrivalSamples=(w.arrivalSamples or 0)+1
             if w.arrivalSamples>=2 then stopTrack(true);return end
         else
@@ -1335,6 +1337,14 @@ local function setup()
             local marker=nativeWaypoint()
             local hasUnreadable=not marker and call(C_Map and C_Map.HasUserWaypoint)==true
             if not hasUnreadable then ownedPin(marker) end
+            -- A native replacement event can arrive before its coordinates.
+            -- A presence flag does not prove it is still our service pin.
+            if tracked and same(tracked,tracked.stock) and e=="USER_WAYPOINT_UPDATED" and hasUnreadable then
+                tracked.nativeUpdatePending=true
+                tracked.arrivalSamples=nil
+            elseif tracked and marker and same(tracked,marker) then
+                tracked.nativeUpdatePending=nil
+            end
             if tracked and e=="USER_WAYPOINT_UPDATED" and not hasUnreadable
                 and ((marker or tracked.stock) and not same(marker,tracked.stock)) then stopTrack(false)
             elseif window:IsShown() then topControls() end
