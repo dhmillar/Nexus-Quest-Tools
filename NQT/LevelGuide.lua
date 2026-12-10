@@ -7167,6 +7167,40 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
+    -- The same quest title covers two items and four separate contacts.
+    if q.held and (q.id==2279 or q.id==2280 or q.id==2439 or q.id==2440) then
+        local alliance=q.id==2279 or q.id==2439
+        local voucher=q.id==2439 or q.id==2440
+        local locale=safe(GetLocale)
+        if safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde")
+            and (locale=="enUS" or locale=="enGB") then
+            local item=voucher and 8070 or 6064
+            local label=voucher and "Reward Voucher" or "Miniature Platinum Discs"
+            local actor=alliance and (voucher and "Dinita Stonemantle" or "High Explorer Magellas")
+                or (voucher and "Bena Winterhoof" or "Sage Truthseeker")
+            local map=alliance and 1455 or 1456
+            local place=alliance and (voucher and "the Vault of Ironforge" or "Ironforge") or "Thunder Bluff"
+            local action="Bring the "..label.." to "..actor.." in "..place
+            if (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
+                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
+                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then
+                if q.status=="Turn in" then
+                    local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+                    if plain(ready) and (ready==true or ready==1) then return action.."." end
+                elseif q.status=="In log" then
+                    local list=safe(Q and Q.GetQuestObjectives,q.id)
+                    if type(list)=="table" and #list==1 then
+                        local phase=verifiedMixedItem(list,item,1,label)
+                        if phase=="pending" and field(list[1],"numFulfilled")==0 then
+                            return "0/1. "..action.."."
+                        elseif phase=="done" then
+                            return action.." when the quest is ready."
+                        end
+                    end
+                end
+            end
+        end
+    end
     if q.id==5862 and q.held and q.status=="In log" and exactVisibleProgressHold(5862)
         and safe(Q and Q.IsFailed,5862)~=true then
         local locale=safe(GetLocale)
@@ -7278,6 +7312,12 @@ function AT.GetLevelGuideActionText(q)
         end
     end
     if q.status=="Turn in" and q.held then
+        if q.id==2278 then
+            local ready,locale=safe(Q and Q.ReadyForTurnIn,2278),safe(GetLocale)
+            if plain(ready) and (ready==true or ready==1) and (locale=="enUS" or locale=="enGB") then
+                return "Activate the same Discs of Norgannon to turn this in. Check the Discs for the follow-up before leaving Uldaman."
+            end
+        end
         if (q.id==3523 or q.id==3525) and exactVisibleProgressHold(q.id)
             and safe(Q and Q.IsFailed,q.id)~=true and safe(IsInInstance)==true then
             local locale=safe(GetLocale)
@@ -7502,6 +7542,12 @@ function AT.GetLevelGuideActionText(q)
         return withTurnInTips("Turn in this quest.")
     end
     if q.status=="In log" and q.held then
+        if q.id==2278 then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                return "Speak with the Lore Keeper of Norgannon and finish the dialogue in Uldaman."
+            end
+        end
         local scoped,_,legCaption=verifiedDungeonLeg(q)
         if scoped then return legCaption end
         if mixedDungeonQuests[q.id] then local _,caption=mixedDungeonObjective(q);return caption end
