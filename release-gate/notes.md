@@ -1,1 +1,1 @@
-- Journey now distinguishes the 15 Saltwater Snapjaw kills from Gammerita’s lure on the Hinterlands coast and identifies both ready hand-ins at Katoom in Revantusk Village.
+- The Level Guide now walks Horde players through Elder Torntusk’s rescue: find him at Jintha’Alor, get the Shackle Key from Hitah’ya, and report back to Primal Torntusk in Revantusk Village.
