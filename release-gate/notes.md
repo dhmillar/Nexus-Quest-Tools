@@ -1,1 +1,1 @@
-- For the held Horde Message to Freewind Post quest, Journey now identifies the lift from below the outpost when the turn-in is confirmed. It does not guess the player’s floor, create a boarding pin, or draw a walking route across the cliff.
+- Journey now moves both faction versions of Blackfathom Villainy, and Twilight Falls, to the correct capital hand-in after the game verifies they are ready. Unfinished objectives remain in Blackfathom Deeps. Existing map pins are left alone.
