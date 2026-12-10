@@ -1,1 +1,1 @@
-- Test of Lore now distinguishes answering Braug Dimspirit’s question from turning the quest in. It opens the Stonetalon map without answering for you or moving your existing pin.
+- Test of Lore now points Horde players to Parqual Fintallas in Undercity after the Stonetalon step. The Map button previews Undercity without changing your pin or starting an unverified route.
