@@ -7206,6 +7206,33 @@ function AT.GetLevelGuideActionText(q)
             return ("Collect Carved Stone Urns at the dig site outside Uldaman in the Badlands (%d/4)."):format(have)
         end
     end
+    -- The Hinterlands catalog separates the Snapjaw kills from the lure.
+    -- Keep the lure's live counter and never infer a follow-up offer or pin
+    -- from the turtle kills, bag contents, or an unverified NPC.
+    if (q.id==7815 or q.id==7816) and q.held and exactVisibleProgressHold(q.id)
+        and safe(UnitFactionGroup,"player")=="Horde" and safe(Q and Q.IsFailed,q.id)~=true
+        and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
+        and safe(Q and Q.GetQuestUiMapID,q.id,false)==1425 and outdoor(1425)==1425 then
+        local locale=safe(GetLocale)
+        if locale=="enUS" or locale=="enGB" then
+            local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+            if q.status=="Turn in" and (ready==true or ready==1)
+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1425)
+                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Katoom the Angler")
+                and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Katoom the Angler") then
+                if q.id==7815 then return "Report the 15 Saltwater Snapjaw kills to Katoom the Angler in Revantusk Village." end
+                return "Bring Katoom's Best Lure to Katoom the Angler in Revantusk Village."
+            elseif q.id==7816 and q.status=="In log" and (ready==false or ready==0) then
+                local list=safe(Q and Q.GetQuestObjectives,q.id)
+                if plain(list) and type(list)=="table" and #list==1 then
+                    local item,have,need=heldItemProgressIdentity(q.id,list[1])
+                    if item==19023 and have==0 and need==1 then
+                        return "Defeat Gammerita among the turtles on the Hinterlands coast and loot Katoom's Best Lure (0/1)."
+                    end
+                end
+            end
+        end
+    end
     -- Exact Forever Ironband contacts; do not redirect the active
     -- Murdaloc kill to Loch Modan while an objective is still pending.
     if (q.id==707 or q.id==738 or q.id==739) and q.held and q.status=="Turn in"
