@@ -4,66 +4,56 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1382
-+## Version: 1.5.1383
+-## Version: 1.5.1383
++## Version: 1.5.1384
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -1487,7 +1487,10 @@
-     observer:SetScript("OnEvent",function(_,event)
-         -- A manual clear/re-pin at the same coordinates is still a new
-         -- destination. Invalidate synchronously, before coalescing paint.
--        if event=="USER_WAYPOINT_UPDATED" and AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
-+        if event=="USER_WAYPOINT_UPDATED" then
-+            if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
-+            call(AT.OnPinnedTravelNativeWaypointChanged)
-+        end
-         if event=="PLAYER_REGEN_ENABLED" and not wantRoute() then
-             pcall(updateStockQuestArrow);updateObserver();return
-         end
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -597,9 +597,22 @@
- 
- local pinCard,pinCardText,pinCardKey,pinCardDismissed,pinCardInstruction,pinCardVisible
- local pinCardTitle,pinCardTitleText,pinCardCharacter
-+local pinCardDismissedNative
- function AT.HidePinnedFerryCard(reset)
-     if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
--    if reset then pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil end
-+    if reset then
-+        pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil
-+        pinCardDismissedNative=nil
-+    end
-+end
-+function AT.OnPinnedTravelNativeWaypointChanged()
-+    if not pinCardDismissedNative or not C_Map then return end
-+    local has,get=C_Map.HasUserWaypoint,C_Map.GetUserWaypoint
-+    if type(has)~="function" or type(get)~="function" then return end
-+    local ok,present=pcall(has)
-+    if not ok or not ordinary(present) or present~=false then return end
-+    local readable,native=pcall(get)
-+    if readable and ordinary(native) and native==nil then AT.HidePinnedFerryCard(true) end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -3902,6 +3902,34 @@
+     return "Bring the Orders from the Grand Crusader to Katherine the Pure in Stormwind."
  end
- local function createPinCard()
-     local card=CreateFrame("Button",nil,UIParent,"BackdropTemplate")
-@@ -614,6 +627,9 @@
-     card:SetScript("OnClick",function(_,button)
-         if button=="RightButton" then
-             pinCardDismissed=pinCardKey
-+            local native=safe(AT.GetNativeUserWaypoint)
-+            pinCardDismissedNative=checkedPoint(native)
-+                and ("%d:%.9f:%.9f"):format(native.map,native.x,native.y)==pinCardKey or nil
-             AT.HidePinnedFerryCard()
+ 
++function AT.GetHeldAeonasHealingAction(list)
++    local qid=79963
++    if not plain(list) or type(list)~="table" or #list~=1 or not exactVisibleProgressHold(qid)
++        or safe(Q and Q.IsFailed,qid)==true or safe(UnitFactionGroup,"player")~="Alliance"
++        or select(2,safe(UnitClass,"player"))~="PALADIN" then return end
++    local row=list[1]
++    if not plain(row) or type(row)~="table" or field(row,"type")~="monster" or field(row,"finished")~=false
++        or field(row,"numFulfilled")~=0 or field(row,"numRequired")~=1 then return end
++    local locale=safe(GetLocale)
++    if locale~="enUS" and locale~="enGB" then return end
++    local a,b=row.objectiveID,row.objectiveId
++    if not plain(a) or not plain(b) or a~=nil and a~=446894 or b~=nil and b~=446894 or not (a or b) then return end
++    local matched
++    for _,key in ipairs(yetiActorFields) do
++        local value=row[key]
++        if not plain(value) or value~=nil and value~=218007 then return end
++        matched=matched or value~=nil
++    end
++    local caption=field(row,"text")
++    if not matched or not plain(row.text)
++        or validName(caption) and caption~="Heal Aeonas" and caption~="Heal Aeonas: 0/1" then return end
++    local info=mapInfo(safe(Q and Q.GetQuestUiMapID,qid,false))
++    local name=field(info,"name")
++    if field(info,"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
++        or not validName(name) or dungeonKey(name)~="scarlet monastery" then return end
++    return "Cast a healing spell on Aeonas inside Scarlet Monastery."
++end
++
+ function AT.GetHeldAeonasBriefingAction(list)
+     local qid=79946
+     if not plain(list) or type(list)~="table" or #list~=2 or not exactVisibleProgressHold(qid)
+@@ -6829,6 +6857,10 @@
+             local action=AT.GetLevelGuideMementosAction(list)
+             if action then return action end
          end
-     end)
-@@ -644,6 +660,7 @@
-     local character=AT.char
-     if pinCardKey~=key or not rawequal(pinCardCharacter,character) then
-         pinCardKey,pinCardDismissed,pinCardCharacter=key,nil,character
-+        pinCardDismissedNative=nil
-     end
-     if pinCardDismissed==key then return end
-     if not checkedPoint(origin) then AT.HidePinnedFerryCard();return end
++        if q.id==79963 then
++            local action=AT.GetHeldAeonasHealingAction(list)
++            if action then return action end
++        end
+         if q.id==79946 then
+             local action=AT.GetHeldAeonasBriefingAction(list)
+             if action then return action end

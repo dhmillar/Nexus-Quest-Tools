@@ -1,1 +1,1 @@
-- If you dismiss the transport directions, then clear a native map pin and drop it in the same spot, the directions can appear for the new pin. The card stays dismissed through brief map-read interruptions and normal travel.
+- For By The Light’s Grace, the Scarlet Monastery dungeon guide now tells Alliance Paladins to cast a healing spell on Aeonas. The objective is not a kill and the guide does not guess a wing or floor.
