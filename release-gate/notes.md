@@ -1,1 +1,1 @@
-- NQT now keeps your current map pin ahead of older pins when WoW briefly returns an unreadable map or position for it. A confirmed clear still releases the pin immediately.
+- Journey now shows the four active Horde Test of Skulls quests in their respective hunt zones. Once the quest is ready and the game confirms the hand-in location, Journey points back to Emberstrife in Dustwallow Marsh.
