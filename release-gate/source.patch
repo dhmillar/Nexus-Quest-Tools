@@ -4,22 +4,82 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1384
-+## Version: 1.5.1385
+-## Version: 1.5.1385
++## Version: 1.5.1386
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -104,7 +104,10 @@
-     if pin or chart then present=true
-     elseif clean(has) and type(has)=="function" then
-         local ok,value=pcall(has)
--        if ok and clean(value) and type(value)=="boolean" then present=value
-+        if ok and clean(value) and type(value)=="boolean" then
-+            -- A temporary false presence flag cannot confirm a clear when
-+            -- the raw getter itself threw or returned a restricted value.
-+            if value==false and getterFault then unknown=true else present=value end
-         else unknown=true end
-     elseif getterFault then
-         -- Some integrations expose GetUserWaypoint without a presence
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -6717,6 +6717,60 @@
+     if boss==1 and note==0 then return "Read the Perfumed Note in Alcaz Prison. Blazeroar is already credited." end
+ end
+ 
++do
++local warlordObjectives={
++    {383256,9568,"Highlord Omokk"},
++    {383257,9196,"War Master Voone"},
++    {383258,9237,"Overlord Wyrmthalak"},
++    {383259,12562,"Important Blackrock Documents"},
++}
++function AT.GetHeldWarlordsCommandAction(list)
++    local qid=4903
++    local locale=safe(GetLocale)
++    if (locale~="enUS" and locale~="enGB") or safe(UnitFactionGroup,"player")~="Horde"
++        or not exactVisibleProgressHold(qid) or safe(Q and Q.IsFailed,qid)==true
++        or not plain(list) or type(list)~="table" or #list~=#warlordObjectives then return end
++    local info=mapInfo(safe(Q and Q.GetQuestUiMapID,qid,false))
++    local name=field(info,"name")
++    if field(info,"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
++        or not validName(name) or (dungeonKey(name)~="blackrock spire" and dungeonKey(name)~="lower blackrock spire") then return end
++    local seen={}
++    for _,row in ipairs(list) do
++        if not plain(row) or type(row)~="table" then return end
++        local a,b=row.objectiveID,row.objectiveId
++        if not plain(a) or not plain(b) or a~=nil and b~=nil and a~=b then return end
++        local id=a or b
++        local j
++        for i,spec in ipairs(warlordObjectives) do if spec[1]==id then j=i;break end end
++        if not j or seen[j]~=nil then return end
++        local typ,done,count=field(row,"type"),field(row,"finished"),field(row,"numFulfilled")
++        if (j==4 and typ~="item" or j~=4 and typ~="monster" and typ~="kill") or type(done)~="boolean"
++            or field(row,"numRequired")~=1 or count~=(done and 1 or 0) then return end
++        local matched
++        for _,k in ipairs(j==4 and yetiItemFields or yetiActorFields) do
++            local v=row[k]
++            if not plain(v) or v~=nil and v~=warlordObjectives[j][2] then return end
++            matched=matched or v~=nil
++        end
++        if not matched or not plain(row.text) then return end
++        local text=field(row,"text")
++        if validName(text) then
++            local cleanText=text:gsub(":%s*[01]/1$",""):gsub(" slain$","")
++            if cleanText~=warlordObjectives[j][3] then return end
++        end
++        seen[j]=done
++    end
++    local remain={}
++    for j=1,3 do if seen[j]==false then remain[#remain+1]=warlordObjectives[j][3] end end
++    if #remain==0 then
++        if seen[4]==false then return "Recover the Important Blackrock Documents in Lower Blackrock Spire. All three bosses are already credited." end
++    else
++        if seen[4]==false then remain[#remain+1]=warlordObjectives[4][3] end
++        return "Still needed in Lower Blackrock Spire: "..table.concat(remain,"; ").."."
++    end
++end
++end
++
+ function AT.GetLevelGuideActionText(q)
+     if type(q)~="table" or not positive(q.id) then return end
+     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
+@@ -6857,6 +6911,10 @@
+             local action=AT.GetLevelGuideMementosAction(list)
+             if action then return action end
+         end
++        if q.id==4903 then
++            local action=AT.GetHeldWarlordsCommandAction(list)
++            if action then return action end
++        end
+         if q.id==79963 then
+             local action=AT.GetHeldAeonasHealingAction(list)
+             if action then return action end

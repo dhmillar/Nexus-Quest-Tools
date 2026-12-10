@@ -1,1 +1,1 @@
-- An unreadable native map pin no longer immediately sends you toward an older OpenMap pin when the client briefly reports no waypoint. NQT waits for the current pin to become readable or for a confirmed clear.
+- For Warlord’s Command, the dungeon guide now lists only the bosses or documents you still need in Lower Blackrock Spire. Credited objectives are omitted from the next-step directions.
