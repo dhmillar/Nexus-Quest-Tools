@@ -3102,6 +3102,16 @@ end
 -- Dungeon and outdoor objectives may share one quest. Confirm the exact item
 -- and progress before showing either chart, never from its row position.
 local mixedDungeonQuests={[1051]=true,[97179]=true,[84330]=true,[81790]=true,[1442]=true}
+function AT.GetGahzrillaMalletStage()
+    local read=(C_Item and C_Item.GetItemCount) or GetItemCount
+    local finished=safe(read,9240,false,false,false)
+    if number(finished) and finished==floor(finished) and finished>0 then return "finished" end
+    if not plain(finished) or finished~=0 then return "unknown" end
+    local sacred=safe(read,9241,false,false,false)
+    if not number(sacred) or sacred~=floor(sacred) then return "unknown" end
+    if sacred>0 then return "sacred" end
+    return "missing"
+end
 function AT.IsLevelGuideMixedDungeonQuest(q) return plain(q) and mixedDungeonQuests[q]==true end
 local function verifiedMixedItem(live,item,required,englishName,verifiedAlias)
     if type(live)~="table" then return end
@@ -5640,6 +5650,7 @@ local exactColdHandoffs={
     [7733]={1444,"Pratt McGrubben at Feathermoon Stronghold","Alliance"},
     [7734]={1444,"Jangdor Swiftstrider in Camp Mojache","Horde"},
     [2768]={1446,"Chief Engineer Bilgewhizzle in Gadgetzan"}, -- native quest #2768, NPC #7407
+    [2770]={1441,"Wizzle Brassbolts at the Shimmering Flats"}, -- native quest #2770, NPC #4453
     [1109]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
     [1113]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
     [1951]={1445,"Tabetha in Dustwallow Marsh"},
@@ -8074,6 +8085,26 @@ function AT.GetLevelGuideActionText(q)
                         if b=="done" then return "Still needed: "..theka end
                         return theka.." "..velratha
                     end
+                end
+            end
+        end
+        if q.id==2770 then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local scale="Gahz'rilla's Electrified Scale"
+                local state=type(list)=="table" and #list==1 and verifiedMixedItem(list,8707,1,scale)
+                if state=="done" then return "Scale collected. Return to Wizzle Brassbolts at the Shimmering Flats." end
+                if state=="pending" or list==nil or type(list)=="table" and next(list)==nil then
+                    local step="Have someone in your party bring the Mallet of Zul'Farrak."
+                    local stage=AT.GetGahzrillaMalletStage()
+                    if stage=="sacred" then
+                        step="Unless a party member already has the finished mallet, use your Sacred Mallet at the altar atop Jintha'Alor in the Hinterlands to make the Mallet of Zul'Farrak."
+                    elseif stage=="missing" then
+                        step="If no one in your party has the Mallet of Zul'Farrak, loot a Sacred Mallet from Qiaga the Keeper at the Altar of Zul, then use it at the altar atop Jintha'Alor in the Hinterlands."
+                    elseif stage=="finished" then
+                        step="Bring your Mallet of Zul'Farrak to the sacred pool."
+                    end
+                    return step.." Ring the gong at the pool in Zul'Farrak, defeat Gahz'rilla, and loot the scale."
                 end
             end
         end
@@ -10538,6 +10569,16 @@ local function buildWindow()
                 end
                 if changed or result.woolTier~=nil and result.woolTier~=woolPaymentTier()
                     or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh()
+                elseif (w.batchView and w.batchView:IsShown()
+                    and (w.batchView.nextQuest==2770 or w.selectedQuest==2770)
+                    or w.mode=="dungeons" and (w.renderedPlaceID=="dungeon:zul'farrak" or w.selectedQuest==2770)
+                        and not (w.batchView and w.batchView:IsShown()))
+                    and safe(Q and Q.IsOnQuest,2770)==true then
+                    local stage=AT.GetGahzrillaMalletStage()
+                    if stage~=w.gahzrillaMalletStage then
+                        w.gahzrillaMalletStage=stage
+                        queueRefresh(false,true)
+                    end
                 elseif (w.batchView and w.batchView:IsShown() and w.batchView.nextQuest==7067
                     or w.mode=="dungeons" and w.selectedQuest==7067
                         and not (w.batchView and w.batchView:IsShown()))
