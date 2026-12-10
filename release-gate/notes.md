@@ -1,1 +1,1 @@
-- Journey now sends Alliance players to Haleh in Winterspring after the game verifies their Drakefire Amulet quest is ready. While the blood is still needed, Journey keeps the Upper Blackrock Spire objective. The Horde hand-ins and manually placed pins are unchanged.
+- For the held Horde Message to Freewind Post quest, Journey now identifies the lift from below the outpost when the turn-in is confirmed. It does not guess the player’s floor, create a boarding pin, or draw a walking route across the cliff.
