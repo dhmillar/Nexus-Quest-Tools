@@ -1,1 +1,1 @@
-- Solution to Doom now points to the Ancient Chest before the Uldaman instance portal and switches to Theldurin in the Badlands as the live tablet objective progresses.
+- The Lost Tablets of Will now points to the tablet near Galgann Firehammer and back to Advisor Belgrum. Power in Uldaman guides mages to the Obsidian Sentinel and then Tabetha. Both honor live item progress without inventing an indoor waypoint.
