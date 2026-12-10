@@ -2338,11 +2338,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             local source=a.sources and a.sources[step.id]
                             local pickupName=a.kind=="dungeon" and step.action=="pick_up" and source
                                 and source.offerMap==chart and safeTitle(step.offerPlaceName)
+                            local objective=a.kind=="dungeon" and step.action=="objective" and source
+                                and source.quest.held and source.quest.journeyBrowseMap==chart
+                                and read(C_Map and C_Map.GetMapInfo,chart)
+                            local exactInstance=dynamic and type(objective)=="table" and ordinary(objective.mapType)
+                                and objective.mapType==(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
                             -- A ready dungeon quest can start out of zone. Use
                             -- the verified pickup chart, not the instance or
                             -- its entrance. Never substitute another starter.
-                            if chart==a.map or dynamic and pickupName then
+                            if chart==a.map or dynamic and pickupName or exactInstance then
                                 if pickupName then a.pickupMap,a.pickupName,a.pickupQuest=chart,pickupName,step.id end
+                                if exactInstance then a.objectiveMap,a.objectiveQuest=chart,step.id end
                                 nextAreaCandidate=a
                                 return a
                             end
@@ -2365,11 +2371,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- to replace the area named on the old button.
         if not target or not updated or target.id~=expected.id or target.map~=expected.map or target.kind~=expected.kind
             or target.pickupMap~=expected.pickupMap or target.pickupQuest~=expected.pickupQuest
+            or target.objectiveMap~=expected.objectiveMap or target.objectiveQuest~=expected.objectiveQuest
             or updated.owner~=consent.owner or updated.record~=consent.record or updated.origin~=consent.origin then return end
         nextAreaPreviewRecord,nextAreaPreviewSteps=current and current.record,{}
         for _,step in ipairs(target.rows) do
             local chart=step.action~="turn_in" and rankedMap(target,step,w.result)
-            if id(chart) and (chart==target.map or step.id==target.pickupQuest and chart==target.pickupMap) then
+            if id(chart) and (chart==target.map or step.id==target.pickupQuest and chart==target.pickupMap
+                or step.id==target.objectiveQuest and chart==target.objectiveMap) then
                 nextAreaPreviewSteps[step.id]=true
             end
         end
