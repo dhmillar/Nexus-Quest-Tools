@@ -1,1 +1,1 @@
-- The Monster Surfaces now tells players where to use the bait, notes the party loot rule, and points to Argo Brinewhistle in Powderfuse Port once WoW confirms the quest is ready. No change to map pins or tracking.
+- Dunston Checks Out now appears in the Level Guide while held in Riverglades. The guide tells you to stay with Dunston and keep following when he starts running, then shows Watcher Cornelius once the quest is ready to turn in.
