@@ -597,9 +597,22 @@ end
 
 local pinCard,pinCardText,pinCardKey,pinCardDismissed,pinCardInstruction,pinCardVisible
 local pinCardTitle,pinCardTitleText,pinCardCharacter
+local pinCardDismissedNative
 function AT.HidePinnedFerryCard(reset)
     if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
-    if reset then pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil end
+    if reset then
+        pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil
+        pinCardDismissedNative=nil
+    end
+end
+function AT.OnPinnedTravelNativeWaypointChanged()
+    if not pinCardDismissedNative or not C_Map then return end
+    local has,get=C_Map.HasUserWaypoint,C_Map.GetUserWaypoint
+    if type(has)~="function" or type(get)~="function" then return end
+    local ok,present=pcall(has)
+    if not ok or not ordinary(present) or present~=false then return end
+    local readable,native=pcall(get)
+    if readable and ordinary(native) and native==nil then AT.HidePinnedFerryCard(true) end
 end
 local function createPinCard()
     local card=CreateFrame("Button",nil,UIParent,"BackdropTemplate")
@@ -614,6 +627,9 @@ local function createPinCard()
     card:SetScript("OnClick",function(_,button)
         if button=="RightButton" then
             pinCardDismissed=pinCardKey
+            local native=safe(AT.GetNativeUserWaypoint)
+            pinCardDismissedNative=checkedPoint(native)
+                and ("%d:%.9f:%.9f"):format(native.map,native.x,native.y)==pinCardKey or nil
             AT.HidePinnedFerryCard()
         end
     end)
@@ -644,6 +660,7 @@ function AT.UpdatePinnedFerryCard(status,quest)
     local character=AT.char
     if pinCardKey~=key or not rawequal(pinCardCharacter,character) then
         pinCardKey,pinCardDismissed,pinCardCharacter=key,nil,character
+        pinCardDismissedNative=nil
     end
     if pinCardDismissed==key then return end
     if not checkedPoint(origin) then AT.HidePinnedFerryCard();return end

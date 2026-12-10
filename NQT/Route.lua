@@ -1487,7 +1487,10 @@ function AT.InitQuestRoute()
     observer:SetScript("OnEvent",function(_,event)
         -- A manual clear/re-pin at the same coordinates is still a new
         -- destination. Invalidate synchronously, before coalescing paint.
-        if event=="USER_WAYPOINT_UPDATED" and AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
+        if event=="USER_WAYPOINT_UPDATED" then
+            if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
+            call(AT.OnPinnedTravelNativeWaypointChanged)
+        end
         if event=="PLAYER_REGEN_ENABLED" and not wantRoute() then
             pcall(updateStockQuestArrow);updateObserver();return
         end
