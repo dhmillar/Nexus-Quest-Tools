@@ -5635,6 +5635,7 @@ local exactColdHandoffs={
     [96984]={1424,"Magus Wordeen Voidglare in Tarren Mill","Horde"},
     [96988]={1458,"Doctor Martin Felben in the Undercity","Horde"},
     [96812]={1416,"Orphan Matron Aria in Dalaran","Alliance"},
+    [1109]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
     [1113]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
     [1951]={1445,"Tabetha in Dustwallow Marsh"},
     [1051]={1424,"Monika Sengutz in Tarren Mill","Horde"}, -- native recipient #3982
@@ -8048,6 +8049,18 @@ function AT.GetLevelGuideActionText(q)
                             return "Remaining: "..table.concat(pending,"; ").."."
                         end
                     end
+                end
+            end
+        end
+        if q.id==1109 then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local collect="Loot Kraul Guano from Kraul Bats or Greater Kraul Bats in Razorfen Kraul."
+                if list==nil or type(list)=="table" and next(list)==nil then return collect end
+                if type(list)=="table" and #list==1 then
+                    local phase=verifiedMixedItem(list,5801,1,"Kraul Guano")
+                    if phase=="pending" then return "0/1. "..collect end
+                    if phase=="done" then return "1/1 collected. Return to Master Apothecary Faranell in the Undercity." end
                 end
             end
         end
