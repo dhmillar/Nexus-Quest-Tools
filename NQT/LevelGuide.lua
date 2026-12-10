@@ -1838,7 +1838,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         -- These exact ready dungeon quests turn in outside the instance.
         -- Never move an unfinished objective.
-        if h and (q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196) then
+        if h and (q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626) then
             local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
             if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
         end
@@ -6863,6 +6863,7 @@ function AT.GetHeldOnyxiaAttunementHandoff(qid,list)
 end
 
 local dungeonExteriorHandoffs={
+    [6626]={1413,false,"Myriam Moonsinger",nil,nil,8,"Return to Myriam Moonsinger near the Razorfen Downs entrance in the Barrens.","monster"},
     [3341]={1458,"Horde","Andrew Brownell",382762,10420,1,"Bring Amnennar's skull to Andrew Brownell in Undercity."},
     [96773]={1416,"Alliance","Archmage Lan'dalock",475419,276916,1,"Bring the Coldbringer's Eye to Archmage Lan'dalock in Alterac Mountains."},
     [97196]={1412,"Horde","Sutara Plainstalker",475472,276916,1,"Bring the Coldbringer's Eye to Sutara Plainstalker in Mulgore."},
@@ -6874,15 +6875,38 @@ local dungeonExteriorHandoffs={
     [1200]={1457,"Alliance","Dawnwatcher Selgorm",380963,5881,1,"Bring Twilight Lord Kelris's head to Dawnwatcher Selgorm in Darnassus."},
     [6561]={1456,"Horde","Bashana Runetotem",383222,5881,1,"Bring Twilight Lord Kelris's head to Bashana Runetotem in Thunder Bluff."},
 }
+local razorfenHostCredits={[382347]=7873,[382348]=7874,[382349]=7872}
 function AT.GetHeldDungeonExteriorHandoff(qid)
     local spec=dungeonExteriorHandoffs[qid]
-    if not spec or not exactVisibleProgressHold(qid) or safe(UnitFactionGroup,"player")~=spec[2]
+    if not spec or not exactVisibleProgressHold(qid) then return end
+    local faction=safe(UnitFactionGroup,"player")
+    if (faction~="Alliance" and faction~="Horde") or spec[2] and faction~=spec[2]
         or safe(Q and Q.IsFailed,qid)==true or safe(Q and Q.GetQuestUiMapID,qid,false)~=spec[1]
         or outdoor(spec[1])~=spec[1] then return end
     local ready=safe(Q and Q.ReadyForTurnIn,qid)
     if not plain(ready) or ready~=true and ready~=1 then return end
     local list=safe(Q and Q.GetQuestObjectives,qid)
-    if not plain(list) or type(list)~="table" or #list~=1 then return end
+    if not plain(list) or type(list)~="table" then return end
+    if qid==6626 then
+        if #list~=3 then return end
+        local seen={}
+        for _,row in ipairs(list) do
+            if not plain(row) or type(row)~="table" or field(row,"type")~="monster"
+                or field(row,"finished")~=true or field(row,"numFulfilled")~=8
+                or field(row,"numRequired")~=8 then return end
+            local a,b=row.objectiveID,row.objectiveId
+            if not plain(a) or not plain(b) or a~=nil and b~=nil and a~=b then return end
+            local credit=a or b
+            if not positive(credit) or not razorfenHostCredits[credit] or seen[credit] then return end
+            for _,key in ipairs(yetiActorFields) do
+                local id=row[key]
+                if not plain(id) or id~=nil and id~=razorfenHostCredits[credit] then return end
+            end
+            seen[credit]=true
+        end
+        return spec[1],spec[3],spec[7]
+    end
+    if #list~=1 then return end
     local row=list[1]
     local kind=spec[8] or "item"
     if not plain(row) or type(row)~="table" or field(row,"type")~=kind or field(row,"finished")~=true
