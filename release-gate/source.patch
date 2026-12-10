@@ -4,79 +4,47 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1439
-+## Version: 1.5.1440
+-## Version: 1.5.1440
++## Version: 1.5.1441
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -514,6 +514,36 @@
-     end
-     return option
- end
-+-- 71346 ADT tile 42,36 places Freewind's lift (WMO 112647, placement
-+-- 399190) between these disconnected surveyed dry terrain components.
-+-- These are replay endpoints, not lift boarding coordinates or mesh edges.
-+function AT.GetFreewindLiftPinAdvice(origin,goal)
-+    if not transitEnabled() or buildEpoch()~="71346" or not C_Map
-+        or safe(UnitFactionGroup,"player")~="Horde" or safe(IsIndoors)~=false
-+        or safe(IsInInstance)~=false or safe(IsSwimming)==true or safe(IsFlying)==true
-+        or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true
-+        or not checkedPoint(origin) or not checkedPoint(goal)
-+        or origin.map~=1441 or goal.map~=1441 or safe(C_Map.GetBestMapForUnit,"player")~=1441
-+        or field(safe(C_Map.GetMapInfo,1441),"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then return end
-+    local function sideOfLift(p)
-+        local world,x,y=fromMap(1441,p)
-+        if world~=1 then return end
-+        local upper=(x+5403.9)^2+(y+2411.5)^2<=8^2
-+        local lower=(x+5170.2)^2+(y+2567.3)^2<=8^2
-+        if not (upper or lower) then return end
-+        local id,position=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),1441)
-+        local u,v=coordinates(position)
-+        if not ordinary(id) or id~=1441 or not u then return end
-+        local w,X,Y=fromMap(1441,{x=u,y=v})
-+        if w==world and (X-x)^2+(Y-y)^2<=2^2 then return upper and 1 or -1 end
-+    end
-+    local a,b=sideOfLift(origin),sideOfLift(goal)
-+    if not a or b~=-a then return end
-+    local instruction=a==1 and "If you're above the canyon, take the Freewind Post lift down."
-+        or "If you're below the outpost, take the Freewind Post lift up."
-+    return {mode="lift_option",instruction=instruction.." Walking approach not verified."}
-+end
-+
- function AT.GetPinnedFerryRouteAdvice(origin,goal)
-     if not transitEnabled() or knownInterior()
-         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true
-@@ -676,7 +706,7 @@
-         if not (CreateFrame and UIParent) then return end
-         createPinCard()
-     end
--    local heading=mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="zeppelin_option" and "Zeppelin option" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
-+    local heading=mode=="lift_option" and "Lift option" or mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="zeppelin_option" and "Zeppelin option" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
-     if pinCardTitleText~=heading then
-         pinCardTitleText=heading;pinCardTitle:SetText(heading)
-     end
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -563,15 +563,18 @@
-         and now>=current.at and now-current.at<.8 then
-         -- Keep sharing the cached lookup unless the player crossed the
-         -- verified ferry's approach/boarding threshold on the same chart.
--        if not current.dock or call(AT.IsAtFerryAdviceDock,origin,current.dock)==current.atDock then
-+        if (current.mode~="lift_option" or current.originX==origin.x and current.originY==origin.y)
-+            and (not current.dock or call(AT.IsAtFerryAdviceDock,origin,current.dock)==current.atDock) then
-             return current.text,current.ferry,current.mode
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -5560,6 +5560,7 @@
+ 
+ -- Authored native recipient labels only; these cannot create Map or Track targets.
+ local exactColdHandoffs={
++    [5064]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10537
+     [92609]={2482,"Zet'gan in Mount Hyjal","Horde"}, -- native feather objective and matching hand-in record
+     [92457]={1421,"the Image of Archmage Modera outside Dalaran","Alliance"},
+     [92489]={1453,"High Sorcerer Andromath in Stormwind City","Alliance"},
+@@ -7399,6 +7400,28 @@
+             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
          end
-     end
-     lastFlight={character=character,side=side,race=race,build=build,quest=quest,kind=kind,map=playerMap,
--        ferryDeparture=ferryDeparture,status=status,at=now,goalMap=target.map,x=target.x,y=target.y}
-+        ferryDeparture=ferryDeparture,status=status,at=now,goalMap=target.map,x=target.x,y=target.y,
-+        originX=origin.x,originY=origin.y}
-     local advice
-     if kind=="waypoint" then
-         advice=call(AT.GetPinnedFerryRouteAdvice,origin,target)
-+        if not advice and status=="unreachable" then advice=call(AT.GetFreewindLiftPinAdvice,origin,target) end
-     elseif kind~="guide" then
-         advice=call(AT.GetFerryRouteAdvice,origin,target,quest)
-     end
+         local list=safe(Q and Q.GetQuestObjectives,q.id)
++        -- #5064 is three distinct items, not an ordered sequence or a kill.
++        if q.id==5064 and exactVisibleProgressHold(5064)
++            and safe(UnitFactionGroup,"player")=="Horde" and safe(IsInInstance)==false
++            and safe(Q and Q.IsFailed,5064)~=true
++            and safe(Q and Q.GetQuestUiMapID,5064,false)==1441 and outdoor(1441)==1441
++            and type(list)=="table" and #list==3 then
++            local locale=safe(GetLocale)
++            if locale=="enUS" or locale=="enGB" then
++                local one=verifiedMixedItem(list,12765,1,"Secret Note #1")
++                local two=verifiedMixedItem(list,12766,1,"Secret Note #2")
++                local three=verifiedMixedItem(list,12768,1,"Secret Note #3")
++                if one and two and three then
++                    local pending={}
++                    if one=="pending" then pending[#pending+1]="#1" end
++                    if two=="pending" then pending[#pending+1]="#2" end
++                    if three=="pending" then pending[#pending+1]="#3" end
++                    if #pending==3 then return "Look for all three Secret Notes in Darkcloud Pinnacle." end
++                    if #pending==2 then return "Look for Secret Notes "..table.concat(pending," and ").." in Darkcloud Pinnacle." end
++                    if #pending==1 then return "Look for Secret Note "..pending[1].." in Darkcloud Pinnacle." end
++                end
++            end
++        end
+         -- Blizzard's Forever hotfix confirms the nest interaction at sub-60.
+         -- Use the actual feather objective; do not substitute a kill or guessed nest pin.
+         if (q.id==92609 or q.id==95027) and exactVisibleProgressHold(q.id)

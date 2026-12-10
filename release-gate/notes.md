@@ -1,1 +1,1 @@
-- A map pin across the audited Freewind Post cliff gap now shows Horde players a lift option in either direction when no walking route exists. The original pin is kept; the card does not draw a route across the cliff or claim a verified walking approach.
+- Journey now tells you which Secret Notes you still need for Grimtotem Spying at Darkcloud Pinnacle, and shows the hand-in to Cliffwatcher Longhorn at Freewind Post once the quest is ready. It leaves your map pin and quest tracking alone.
