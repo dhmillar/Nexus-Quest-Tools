@@ -7226,6 +7226,27 @@ function AT.GetLevelGuideActionText(q)
             if q.status=="In log" and phase=="done" then return action.." when the quest is ready." end
         end
     end
+    -- Forever #2398 is a conversation with Baelog at Dig Two, not
+    -- the neighboring chest, journal, or a boss-kill objective.
+    if q.id==2398 and q.held and exactVisibleProgressHold(q.id)
+        and safe(UnitFactionGroup,"player")=="Alliance" and safe(Q and Q.IsFailed,q.id)~=true then
+        local locale=safe(GetLocale)
+        local m=safe(Q and Q.GetQuestUiMapID,q.id,false)
+        local map=positive(m) and field(mapInfo(m),"name")
+        local turnout=q.journeyTurnInMap
+        if (locale=="enUS" or locale=="enGB")
+            and validName(map) and dungeonKey(map)=="uldaman"
+            and (not positive(turnout) or dungeonKey(field(mapInfo(turnout),"name"))=="uldaman")
+            and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Baelog")
+            and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Baelog") then
+            local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+            if q.status=="Turn in" and (ready==true or ready==1) then
+                return "Turn in to Baelog at Dig Two inside Uldaman."
+            elseif q.status=="In log" and (ready==false or ready==0) then
+                return "Find and speak to Baelog at Dig Two inside Uldaman."
+            end
+        end
+    end
     -- The live clue quest uses the same interactable for both factions.
     if (q.id==2200 or q.id==2284) and q.held and exactVisibleProgressHold(q.id)
         and safe(Q and Q.IsFailed,q.id)~=true then
