@@ -6872,6 +6872,21 @@ function AT.GetLevelGuideActionText(q)
         if alcaz then return alcaz end
     end
     if q.status=="Turn in" and q.held then
+        -- The lift is a landmark, not a known boarding point or a path
+        -- through the cliff. Don't infer whether the player is on top.
+        if q.id==4542 and safe(UnitFactionGroup,"player")=="Horde"
+            and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
+            and safe(IsInInstance)==false and outdoor(safe(M and M.GetBestMapForUnit,"player"))==1441
+            and safe(Q and Q.GetQuestUiMapID,q.id,false)==1441
+            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1441)
+            and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Cliffwatcher Longhorn")
+            and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Cliffwatcher Longhorn") then
+            local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+            local locale=safe(GetLocale)
+            if plain(ready) and (ready==true or ready==1) and (locale=="enUS" or locale=="enGB") then
+                return "Bring the Urgent Message to Cliffwatcher Longhorn at Freewind Post. If you're below the outpost, take the Freewind Post lift up."
+            end
+        end
         local onyxiaMap,onyxiaActor
         if q.id==6502 or q.id==6601 or q.id==6602 then
             onyxiaMap,onyxiaActor=AT.GetHeldOnyxiaAttunementHandoff(q.id,safe(Q and Q.GetQuestObjectives,q.id))
