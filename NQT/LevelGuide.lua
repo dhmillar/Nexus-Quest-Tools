@@ -7460,6 +7460,11 @@ function AT.GetLevelGuideActionText(q)
             and (not q.journeyTurnInMap or q.journeyTurnInMap==garments[1]) then
             return "Turn in to "..garments[6].."."
         end
+        if q.id==2418 and (locale=="enUS" or locale=="enGB")
+            and (not positive(destination) or destination==1418)
+            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1418) then
+            return "Turn in to Rigglefuzz in the Badlands."
+        end
         if q.id==2991 and faction=="Alliance" and (locale=="enUS" or locale=="enGB")
             and (not positive(destination) or destination==1419)
             and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1419)
@@ -8075,6 +8080,38 @@ function AT.GetLevelGuideActionText(q)
                             if #pending==0 then return "All four bosses are credited. Report to "..recipient.." when the quest is ready." end
                             return "Remaining: "..table.concat(pending,"; ").."."
                         end
+                    end
+                end
+            end
+        end
+        -- Power Stones uses two independent item counters. Forever
+        -- observations confirm Surveyors for Dentrium only.
+        if q.id==2418 then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then
+                local dent,alle="Dentrium Power Stone","An'Alleum Power Stone"
+                local source="Shadowforge Surveyors in Uldaman can drop Dentrium Power Stones."
+                if list==nil or type(list)=="table" and next(list)==nil then
+                    return "Collect 8 Dentrium and 8 An'Alleum Power Stones in Uldaman. "..source
+                end
+                if type(list)=="table" and #list==2 then
+                    local a=verifiedMixedItem(list,8009,8,dent,"Dentrium Power Stones")
+                    local b=verifiedMixedItem(list,8052,8,alle,"An'Alleum Power Stones")
+                    local n,m=field(list[1],"numFulfilled"),field(list[2],"numFulfilled")
+                    if a and b and number(n) and n>=0 and number(m) and m>=0 then
+                        if a=="done" and b=="done" then
+                            return "Both stone types collected. Return to Rigglefuzz in the Badlands when the quest is ready."
+                        end
+                        local pending={}
+                        for i,item in ipairs({8009,8052}) do
+                            local name=i==1 and dent or alle
+                            for _,o in ipairs(list) do
+                                if verifiedMixedItem({o},item,8,name,name.."s")=="pending" then
+                                    pending[#pending+1]=("%s %d/8"):format(name,field(o,"numFulfilled"))
+                                end
+                            end
+                        end
+                        return "Still needed in Uldaman: "..table.concat(pending,"; ").."."..(a=="pending" and " "..source or "")
                     end
                 end
             end
