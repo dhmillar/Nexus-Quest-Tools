@@ -7167,29 +7167,40 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
-    -- Solution to Doom is in the dig-site ruins, not behind the portal.
-    -- This is a caption only: no underground endpoint is inferred.
-    if q.id==709 and q.held and exactVisibleProgressHold(q.id)
-        and safe(Q and Q.IsFailed,q.id)~=true then
+    -- These Uldaman quests use different sources despite sharing a
+    -- dungeon. Use exact live item credit; never infer an indoor pin.
+    if (q.id==709 or q.id==1139 or q.id==1956) and q.held
+        and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true then
         local locale=safe(GetLocale)
-        local live=safe(Q and Q.GetQuestObjectives,q.id)
-        if (locale=="enUS" or locale=="enGB") and plain(live)
-            and type(live)=="table" and #live==1 then
-            local label="Tablet of Ryun'eh"
-            local phase=verifiedMixedItem(live,4631,1,label)
-            local ready=safe(Q and Q.ReadyForTurnIn,q.id)
-            if q.status=="In log" and phase=="pending" and field(live[1],"numFulfilled")==0
-                and ready~=true and ready~=1 then
-                return "Loot the "..label.." from the Ancient Chest in the Sealed Hall, before the instance portal."
+        local faction=safe(UnitFactionGroup,"player")
+        local _,_,class=safe(UnitClass,"player")
+        if (locale=="enUS" or locale=="enGB")
+            and (q.id~=1139 or faction=="Alliance") and (q.id~=1956 or class==8) then
+            local item,label,actor,map,area,collect
+            if q.id==709 then
+                item,label,actor,map,area=4631,"Tablet of Ryun'eh","Theldurin the Lost",1418,"the Badlands"
+                collect="Loot the "..label.." from the Ancient Chest in the Sealed Hall, before the instance portal."
+            elseif q.id==1139 then
+                item,label,actor,map,area=5824,"Tablet of Will","Advisor Belgrum",1455,"Ironforge"
+                collect="Loot the Tablet of Will near Galgann Firehammer inside the Uldaman instance."
+            else
+                item,label,actor,map,area=8053,"Obsidian Power Source","Tabetha",1445,"Dustwallow Marsh"
+                collect="Defeat the Obsidian Sentinel in Uldaman and loot its Obsidian Power Source."
             end
-            local actor="Theldurin the Lost"
-            if phase=="done"
-                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1418)
-                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
-                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then
-                local action="Bring the "..label.." to "..actor.." in the Badlands"
-                if q.status=="Turn in" and (ready==true or ready==1) then return action.."." end
-                if q.status=="In log" then return action.." when the quest is ready." end
+            local live=safe(Q and Q.GetQuestObjectives,q.id)
+            if plain(live) and type(live)=="table" and #live==1 then
+                local phase=verifiedMixedItem(live,item,1,label)
+                local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+                if q.status=="In log" and phase=="pending" and field(live[1],"numFulfilled")==0
+                    and ready~=true and ready~=1 then return collect end
+                if phase=="done"
+                    and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
+                    and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
+                    and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then
+                    local action="Bring the "..label.." to "..actor.." in "..area
+                    if q.status=="Turn in" and (ready==true or ready==1) then return action.."." end
+                    if q.status=="In log" then return action.." when the quest is ready." end
+                end
             end
         end
     end
