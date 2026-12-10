@@ -1,1 +1,1 @@
-- Close-range zeppelin and skycutter directions tell you to use the boarding platform. Standing underneath the tower does not mean you are on the platform. Ferry directions and the original map pin are unchanged.
+- For A Lost Brother, Journey now directs Alliance Paladins to speak with Katherine the Pure at the Cathedral of Light in Stormwind. The conversation is not shown as a kill.
