@@ -384,6 +384,10 @@ skycutterTrips={
     [94946]={board=allianceSkyBoard,land=allianceSkyLand,goal={map=1416,x=.123,y=.563},ready=true,mode="skycutter",side="Alliance",race=95},
     [95349]={board=hordeSkyBoard,land=hordeSkyLand,goal={map=1412,x=.3342,y=.2246},ready=true,mode="skycutter",side="Horde",race=96},
 }
+-- Path 285's Orgrimmar arrival is inside the city chart. The separate
+-- Undercity tower sits outside that chart and must not use this alias.
+local orgrimmarFromGromgol={map=1411,world=1,wx=1360.9,wy=-4631.3,x=.505,y=.127,name="Orgrimmar zeppelin tower"}
+local gromgolToOrgrimmar={map=1434,world=0,wx=-12464,wy=231.6,x=.312,y=.304,name="Grom'gol zeppelin tower"}
 local knownShipPairs={
     {menethilLoop,southshoreLoop,"Alliance","ferry",true},
     {southshoreLoop,auberdineLoop,"Alliance","ferry",true},
@@ -404,8 +408,7 @@ local knownShipPairs={
      {map=1453,world=0,wx=-8654.5,wy=1344.4,x=.218,y=.569,name="Stormwind Harbor"},"Alliance"},
     -- Horde zeppelin paths 285, 302 and 301. Town labels are distinct
     -- from the two adjacent platform positions for each taxi path.
-    {{map=1411,world=1,wx=1360.9,wy=-4631.3,x=.505,y=.127,name="Orgrimmar zeppelin tower"},
-     {map=1434,world=0,wx=-12464,wy=231.6,x=.312,y=.304,name="Grom'gol zeppelin tower"},"Horde","zeppelin"},
+    {orgrimmarFromGromgol,gromgolToOrgrimmar,"Horde","zeppelin"},
     {{map=1411,world=1,wx=1318.1,wy=-4658,x=.510,y=.139,name="Orgrimmar zeppelin tower"},
      {map=1420,world=0,wx=2062.4,wy=293,x=.606,y=.589,name="Undercity zeppelin tower"},"Horde","zeppelin"},
     {{map=1434,world=0,wx=-12406.9,wy=211.8,x=.315,y=.291,name="Grom'gol zeppelin tower"},
@@ -645,6 +648,23 @@ function AT.GetPinnedFerryRouteAdvice(origin,goal)
         or not checkedPoint(origin) or not checkedPoint(goal) then return end
     local side=safe(UnitFactionGroup,"player")
     if not ordinary(side) or side~="Alliance" and side~="Horde" then return end
+    if goal.map==1454 then
+        if side~="Horde" or origin.map~=1434
+            or safe(IsIndoors)~=false or safe(IsInInstance)~=false
+            or not verifiedTransportBuild() then return end
+        local to=orgrimmarFromGromgol
+        local world,wx,wy=fromMap(goal.map,goal)
+        if world~=to.world or (wx-to.wx)^2+(wy-to.wy)^2>2^2 then return end
+        -- Validate the exact city coordinate as well as both native stops.
+        local map,point=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,to.wx,to.wy),1454)
+        local x,y=coordinates(point)
+        if not ordinary(map) or map~=1454 or not x or not dockMatch(goal,{x=x,y=y}) then return end
+        local w,u,v=fromMap(map,{x=x,y=y})
+        if w~=to.world or (u-to.wx)^2+(v-to.wy)^2>2^2 then return end
+        local board,land=projectShipStop(gromgolToOrgrimmar),projectShipStop(to)
+        if board and land then return describeFerry(origin,board,land,"zeppelin") end
+        return
+    end
     -- Orgrimmar and Durotar's native chart bounds overlap near the
     -- zeppelin towers. Require the current outdoor point to genuinely
     -- round-trip through Durotar before offering an approach from the city.

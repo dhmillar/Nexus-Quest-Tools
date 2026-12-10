@@ -158,7 +158,7 @@ local function liveWaypointMicroParent(id)
     -- can provide this evidence.
     if finite(current) and current==id then return AT.GetOutdoorMicroRouteParent(id) end
 end
-local function projectedNativeWaypoint(chart)
+local function projectedNativeWaypoint(chart,zeppelinArrival)
     local map=C_Map
     -- The caller just established native ownership. Some clients return
     -- no pin until the chart-scoped getter warms the position. Validate
@@ -175,11 +175,11 @@ local function projectedNativeWaypoint(chart)
     local overview=chart and (kind==(kinds and kinds.World or 1)
         or kind==(kinds and kinds.Continent or 2))
     local outdoorMicro=chart and kind==(kinds and kinds.Micro or 5) and liveWaypointMicroParent(id)
-    -- Stormwind can report City with the same numeric kind as an overview.
+    -- Stormwind and Orgrimmar City can share an overview's numeric kind.
     -- Its scoped native waypoint is in city coordinates, not a continent
     -- footprint. The ferry resolver still requires the exact dock and a
     -- native cross-world round trip; do not reinterpret this City as a zone.
-    local harborCity=chart==1453 and kind==(kinds and kinds.City or 2)
+    local harborCity=(chart==1453 or zeppelinArrival and chart==1454) and kind==(kinds and kinds.City or 2)
     if not zone and not overview and not outdoorMicro and not harborCity then return end
     local v=safe(map.GetUserWaypointPositionForMap,id)
     if not clean(v) or not v then return end
@@ -499,15 +499,24 @@ local function routingPin(point,source,arrival)
     return child
 end
 
-function AT.GetSelectedUserWaypoint()
+function AT.GetSelectedUserWaypoint(zeppelinArrival)
     local pin,chart,present,held=nativeForRouting()
     if held then return end
     -- Placement owns priority even while its coordinates cannot be read.
     -- Do not substitute an older service or OpenMap target for a new pin.
     if present then
         openMapWalkOwner=nil
-        if pin then return routingPin(pin,"native"),nil,pin.map end
-        local projection,needsOutdoorResolution,rawChart,harborCity=projectedNativeWaypoint(chart)
+        if pin then
+            if zeppelinArrival and pin.map==1454 then
+                local types=Enum and Enum.UIMapType
+                local info=safe(C_Map and C_Map.GetMapInfo,pin.map)
+                if clean(info) and type(info)=="table" and rawget(info,"mapType")== (types and types.City or 2) then
+                    return pin,nil,pin.map
+                end
+            end
+            return routingPin(pin,"native"),nil,pin.map
+        end
+        local projection,needsOutdoorResolution,rawChart,harborCity=projectedNativeWaypoint(chart,zeppelinArrival)
         if projection then
             if harborCity then return projection,nil,rawChart end
             -- This scoped projection still belongs to the native pin.

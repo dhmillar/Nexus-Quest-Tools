@@ -501,7 +501,9 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     if not fraction(px,py) or (px==0 and py==0) then return end
     local target
     if kind=="waypoint" then
-        target=call(AT.GetSelectedUserWaypoint)
+        local zeppelinArrival=playerMap==1434 and call(UnitFactionGroup,"player")=="Horde"
+            and call(IsIndoors)==false and call(IsInInstance)==false
+        target=call(AT.GetSelectedUserWaypoint,zeppelinArrival)
         if not target then return end
     elseif clean(snapshot) and type(snapshot)=="table" and snapshot.quest==quest then
         target=snapshot.selected or snapshot.target
@@ -532,7 +534,10 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     local harborArrival=kind=="waypoint" and outdoor(playerMap) and stormwindHarborCity(target.map)
         and call(UnitFactionGroup,"player")=="Alliance"
         and call(IsIndoors)==false and call(IsInInstance)==false
-    if (harborPin and target.map~=1439) or (not outdoor(target.map) and not harborArrival) then return end
+    local zeppelinArrival=kind=="waypoint" and playerMap==1434 and target.map==1454
+        and mapKind(target.map)==cityMap and call(UnitFactionGroup,"player")=="Horde"
+        and call(IsIndoors)==false and call(IsInInstance)==false
+    if (harborPin and target.map~=1439) or (not outdoor(target.map) and not harborArrival and not zeppelinArrival) then return end
     return origin,target
 end
 
@@ -585,6 +590,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
         advice=call(AT.GetFerryRouteAdvice,origin,target,quest)
     end
     if not advice and not (kind=="waypoint" and (origin.map==1454 and not outdoor(playerMap)
+        or target.map==1454 and not outdoor(target.map)
         or stormwindHarborCity(origin.map) or stormwindHarborCity(target.map))) then
         advice=call(AT.GetFlightRouteAdvice,origin,target)
     end
