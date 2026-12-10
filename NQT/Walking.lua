@@ -400,17 +400,22 @@ local function routingPin(point,source,arrival)
             if not intermediate then
                 -- The default inverse and hit test agree on this continent.
                 -- Accept temporarily absent scoped coordinates, never a contradiction.
-                local unresolved=branchOK and clean(map) and clean(v) and v==nil
-                    and (map==nil or finite(map) and map==branch)
-                -- Native hit-testing can name the continent while both
-                -- inverse reads are temporarily blank. Preserve only a
-                -- previously verified child of this exact branch.
-                if (continentOnly or inverseOK and missingDefault)
-                    and unresolved and preserveExactChild(branch) then
-                    if arrival then return end
-                    return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
+                local unresolved=branchOK and clean(map) and loadingProjection(v)
+                    and (finite(map) and map==branch or map==nil and v==nil)
+                if unresolved and not arrival and continentOnly then
+                    -- The default inverse already supplied this exact continent
+                    -- coordinate. A matching, still-loading scoped read cannot
+                    -- disprove it; confirm the zone by independent hit testing.
+                    intermediate=exactPoint(branch,projected)
                 end
-                return point
+                if not intermediate then
+                    if (continentOnly or inverseOK and missingDefault)
+                        and unresolved and preserveExactChild(branch) then
+                        if arrival then return end
+                        return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
+                    end
+                    return point
+                end
             end
             picked=chartAt(intermediate)
         elseif continentOnly then
