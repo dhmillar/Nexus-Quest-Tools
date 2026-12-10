@@ -7010,6 +7010,28 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
     do
+        if q.id==3372 and q.held and exactVisibleProgressHold(q.id)
+            and safe(Q and Q.IsFailed,q.id)~=true and safe(IsInInstance)==false
+            and safe(Q and Q.GetQuestUiMapID,q.id,false)==1427 and outdoor(1427)==1427 then
+            local locale=safe(GetLocale)
+            local objectives=safe(Q and Q.GetQuestObjectives,q.id)
+            if (locale=="enUS" or locale=="enGB") and plain(objectives) and type(objectives)=="table" and #objectives==1 then
+                local row=objectives[1]
+                if field(row,"type")=="item" and field(row,"numRequired")==1
+                    and exactWorkCredit(row,{382354,10442,"Mysterious Artifact"},yetiItemFields,false,1) then
+                    local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+                    local have,done=field(row,"numFulfilled"),field(row,"finished")
+                    if q.status=="Turn in" and (ready==true or ready==1) and have==1 and done==true
+                        and (not q.journeyTurnInMap or q.journeyTurnInMap==1427)
+                        and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Altar of Suntara")
+                        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Altar of Suntara") then
+                        return "Place the Mysterious Artifact on the Altar of Suntara in Searing Gorge."
+                    elseif q.status~="Turn in" and (ready==false or ready==0) and have==0 and done==false then
+                        return "Loot the Twilight Artifact in the northwest hills above the cave in Searing Gorge. The Idolaters guard it; the artifact itself is the objective."
+                    end
+                end
+            end
+        end
         if q.id==5214 and q.held and q.status~="Turn in" and exactVisibleProgressHold(q.id)
             and safe(Q and Q.IsFailed,q.id)~=true and safe(IsInInstance)==true then
             local locale=safe(GetLocale)
