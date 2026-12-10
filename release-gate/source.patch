@@ -4,30 +4,39 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1422
-+## Version: 1.5.1423
+-## Version: 1.5.1423
++## Version: 1.5.1424
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -326,7 +326,18 @@
-         local m = C_Map
-         if not (CreateVector2D and m.GetWorldPosFromMapPos and m.GetMapPosFromWorldPos) then return end
-         local world,pos=call(m.GetWorldPosFromMapPos,pt.map,CreateVector2D(x,y))
--        if finite(world) and ordinary(pos) and pos then
-+        local wx,wy
-+        if finite(world) and ordinary(pos) and pos then wx,wy=call(pos.GetXY,pos) end
-+        local valid=finite(wx) and finite(wy)
-+        -- The source can return a world-origin loading sentinel that
-+        -- the destination inverse maps to a plausible interior pixel.
-+        if valid and wx==0 and wy==0 then
-+            local source,back=call(m.GetMapPosFromWorldPos,world,pos,pt.map)
-+            local a,b
-+            if finite(source) and source==pt.map and ordinary(back) and back then a,b=call(back.GetXY,back) end
-+            valid=frac(a,b) and frac(x,y) and math.abs(a-x)<=.000001 and math.abs(b-y)<=.000001
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -7010,6 +7010,28 @@
+     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
+     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
+     do
++        if q.id==3372 and q.held and exactVisibleProgressHold(q.id)
++            and safe(Q and Q.IsFailed,q.id)~=true and safe(IsInInstance)==false
++            and safe(Q and Q.GetQuestUiMapID,q.id,false)==1427 and outdoor(1427)==1427 then
++            local locale=safe(GetLocale)
++            local objectives=safe(Q and Q.GetQuestObjectives,q.id)
++            if (locale=="enUS" or locale=="enGB") and plain(objectives) and type(objectives)=="table" and #objectives==1 then
++                local row=objectives[1]
++                if field(row,"type")=="item" and field(row,"numRequired")==1
++                    and exactWorkCredit(row,{382354,10442,"Mysterious Artifact"},yetiItemFields,false,1) then
++                    local ready=safe(Q and Q.ReadyForTurnIn,q.id)
++                    local have,done=field(row,"numFulfilled"),field(row,"finished")
++                    if q.status=="Turn in" and (ready==true or ready==1) and have==1 and done==true
++                        and (not q.journeyTurnInMap or q.journeyTurnInMap==1427)
++                        and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Altar of Suntara")
++                        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Altar of Suntara") then
++                        return "Place the Mysterious Artifact on the Altar of Suntara in Searing Gorge."
++                    elseif q.status~="Turn in" and (ready==false or ready==0) and have==0 and done==false then
++                        return "Loot the Twilight Artifact in the northwest hills above the cave in Searing Gorge. The Idolaters guard it; the artifact itself is the objective."
++                    end
++                end
++            end
 +        end
-+        if valid then
-             local dstMap,dst=call(m.GetMapPosFromWorldPos,world,pos,map)
-             x,y=nil,nil
-             if finite(dstMap) and dstMap==map and ordinary(dst) and dst then
+         if q.id==5214 and q.held and q.status~="Turn in" and exactVisibleProgressHold(q.id)
+             and safe(Q and Q.IsFailed,q.id)~=true and safe(IsInInstance)==true then
+             local locale=safe(GetLocale)

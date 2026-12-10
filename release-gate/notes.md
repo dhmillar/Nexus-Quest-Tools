@@ -1,1 +1,1 @@
-- Fixed a stray minimap route segment that could appear when crossing zone boundaries. Quest and map-pin routes keep drawing verified sections while a temporary coordinate gap clears.
+- Release Them now explains how to loot the Twilight Artifact in Searing Gorge and, once the quest is ready, place the recovered artifact on the Altar of Suntara.
