@@ -1,1 +1,1 @@
-- Native and OpenMap pins no longer wait out the previous floor’s search cooldown after a confirmed vertical transition. The original pin is kept, and a route is drawn only after a new search succeeds.
+- Improved Quality shows live Rage Scar Yeti Hide progress, names the four confirmed sources in Rage Scar Hold, and directs each faction to its correct turn-in.

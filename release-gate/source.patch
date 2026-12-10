@@ -4,30 +4,50 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1465
-+## Version: 1.5.1466
+-## Version: 1.5.1466
++## Version: 1.5.1467
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -814,6 +814,9 @@
-     local dx=(from.x-failure.from.x)*failure.width
-     local dy=(from.y-failure.from.y)*failure.height
-     if dx*dx+dy*dy>24^2 then return false end
-+    -- Search budget is tied to the old start surface for a manual pin.
-+    -- Keep the cooldown on the same floor, but retry a verified new floor.
-+    if failure.reason=="budget" and pinChangedFloor(failure) then return false end
-     if floorSensitiveFailure[failure.reason] and (failure.originZ~=nil or failure.quest==WAYPOINT_ID) then
-         local z,world=currentFloorSample()
-         -- A refusal during loading used no known floor. Once the first
-@@ -920,7 +923,8 @@
-         from=job.from,width=job.width,height=job.height,key=job.key,
-         -- A provider refusal is evidence only for the settlement rules
-         -- that were known when that solve began.
--        faction=job.faction,originZ=job.originZ,originWorld=job.originWorld}
-+        faction=job.faction,originZ=job.originZ,originWorld=job.originWorld,
-+        originWorldX=job.originWorldX,originWorldY=job.originWorldY}
-     providerBackoff[job.api] = job.backoff
- end
- 
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -5637,6 +5637,8 @@
+     [96812]={1416,"Orphan Matron Aria in Dalaran","Alliance"},
+     [2821]={1444,"Pratt McGrubben at Feathermoon Stronghold","Alliance"},
+     [2822]={1444,"Jangdor Swiftstrider in Camp Mojache","Horde"},
++    [7733]={1444,"Pratt McGrubben at Feathermoon Stronghold","Alliance"},
++    [7734]={1444,"Jangdor Swiftstrider in Camp Mojache","Horde"},
+     [1109]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
+     [1113]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
+     [1951]={1445,"Tabetha in Dustwallow Marsh"},
+@@ -8066,19 +8068,24 @@
+                 end
+             end
+         end
+-        if q.id==2821 or q.id==2822 then
+-            local alliance=q.id==2821
++        if q.id==2821 or q.id==2822 or q.id==7733 or q.id==7734 then
++            local improved=q.id==7733 or q.id==7734
++            local alliance=q.id==2821 or q.id==7733
+             local locale=safe(GetLocale)
+             if (locale=="enUS" or locale=="enGB")
+                 and safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde") then
+                 local recipient=alliance and "Pratt McGrubben at Feathermoon Stronghold"
+-                    or "Jangdor Swiftstrider at Camp Mojache"
+-                local collect="Loot Thick Yeti Hides from Feral Scar Yetis, Hulking Feral Scars, or Enraged Feral Scars in Feral Scar Vale."
++                    or "Jangdor Swiftstrider in Camp Mojache"
++                local itemID=improved and 18947 or 8973
++                local item=improved and "Rage Scar Yeti Hide" or "Thick Yeti Hide"
++                local sources=improved and "Rage Scar Yetis, Elder Rage Scars, Ferocious Rage Scars, or Lurking Feral Scars in Rage Scar Hold."
++                    or "Feral Scar Yetis, Hulking Feral Scars, or Enraged Feral Scars in Feral Scar Vale."
++                local collect="Loot "..item.."s from "..sources
+                 if list==nil or type(list)=="table" and next(list)==nil then
+-                    return (collect:gsub("^Loot Thick","Loot 10 Thick"))
++                    return "Loot 10 "..item.."s from "..sources
+                 end
+                 if type(list)=="table" and #list==1 then
+-                    local state=verifiedMixedItem(list,8973,10,"Thick Yeti Hide","Thick Yeti Hides")
++                    local state=verifiedMixedItem(list,itemID,10,item,item.."s")
+                     if state=="pending" then return ("%d/10. "):format(field(list[1],"numFulfilled"))..collect end
+                     if state=="done" then return "10/10 collected. Return to "..recipient.."." end
+                 end
