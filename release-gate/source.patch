@@ -4,50 +4,37 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1466
-+## Version: 1.5.1467
+-## Version: 1.5.1467
++## Version: 1.5.1468
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -5637,6 +5637,8 @@
-     [96812]={1416,"Orphan Matron Aria in Dalaran","Alliance"},
-     [2821]={1444,"Pratt McGrubben at Feathermoon Stronghold","Alliance"},
+@@ -5639,6 +5639,7 @@
      [2822]={1444,"Jangdor Swiftstrider in Camp Mojache","Horde"},
-+    [7733]={1444,"Pratt McGrubben at Feathermoon Stronghold","Alliance"},
-+    [7734]={1444,"Jangdor Swiftstrider in Camp Mojache","Horde"},
+     [7733]={1444,"Pratt McGrubben at Feathermoon Stronghold","Alliance"},
+     [7734]={1444,"Jangdor Swiftstrider in Camp Mojache","Horde"},
++    [2768]={1446,"Chief Engineer Bilgewhizzle in Gadgetzan"}, -- native quest #2768, NPC #7407
      [1109]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
      [1113]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
      [1951]={1445,"Tabetha in Dustwallow Marsh"},
-@@ -8066,19 +8068,24 @@
+@@ -8056,6 +8057,18 @@
                  end
              end
          end
--        if q.id==2821 or q.id==2822 then
--            local alliance=q.id==2821
-+        if q.id==2821 or q.id==2822 or q.id==7733 or q.id==7734 then
-+            local improved=q.id==7733 or q.id==7734
-+            local alliance=q.id==2821 or q.id==7733
++        if q.id==2768 then
++            local locale=safe(GetLocale)
++            if locale=="enUS" or locale=="enGB" then
++                local collect="Finish the pyramid event in Zul'Farrak, then confront Sergeant Bly and loot the Divino-matic Rod."
++                if list==nil or type(list)=="table" and next(list)==nil then return collect end
++                if type(list)=="table" and #list==1 then
++                    local state=verifiedMixedItem(list,8548,1,"Divino-matic Rod")
++                    if state=="pending" then return "0/1. "..collect end
++                    if state=="done" then return "1/1 collected. Return to Chief Engineer Bilgewhizzle in Gadgetzan." end
++                end
++            end
++        end
+         if q.id==1109 then
              local locale=safe(GetLocale)
-             if (locale=="enUS" or locale=="enGB")
-                 and safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde") then
-                 local recipient=alliance and "Pratt McGrubben at Feathermoon Stronghold"
--                    or "Jangdor Swiftstrider at Camp Mojache"
--                local collect="Loot Thick Yeti Hides from Feral Scar Yetis, Hulking Feral Scars, or Enraged Feral Scars in Feral Scar Vale."
-+                    or "Jangdor Swiftstrider in Camp Mojache"
-+                local itemID=improved and 18947 or 8973
-+                local item=improved and "Rage Scar Yeti Hide" or "Thick Yeti Hide"
-+                local sources=improved and "Rage Scar Yetis, Elder Rage Scars, Ferocious Rage Scars, or Lurking Feral Scars in Rage Scar Hold."
-+                    or "Feral Scar Yetis, Hulking Feral Scars, or Enraged Feral Scars in Feral Scar Vale."
-+                local collect="Loot "..item.."s from "..sources
-                 if list==nil or type(list)=="table" and next(list)==nil then
--                    return (collect:gsub("^Loot Thick","Loot 10 Thick"))
-+                    return "Loot 10 "..item.."s from "..sources
-                 end
-                 if type(list)=="table" and #list==1 then
--                    local state=verifiedMixedItem(list,8973,10,"Thick Yeti Hide","Thick Yeti Hides")
-+                    local state=verifiedMixedItem(list,itemID,10,item,item.."s")
-                     if state=="pending" then return ("%d/10. "):format(field(list[1],"numFulfilled"))..collect end
-                     if state=="done" then return "10/10 collected. Return to "..recipient.."." end
-                 end
+             if locale=="enUS" or locale=="enGB" then

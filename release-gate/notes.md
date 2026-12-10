@@ -1,1 +1,1 @@
-- Improved Quality shows live Rage Scar Yeti Hide progress, names the four confirmed sources in Rage Scar Hold, and directs each faction to its correct turn-in.
+- Divino-matic Rod now guides both factions through the Zul'Farrak pyramid encounter, identifies Sergeant Bly as the rod source, and switches to the Gadgetzan hand-in once collected.
