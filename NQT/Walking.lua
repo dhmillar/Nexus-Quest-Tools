@@ -814,6 +814,9 @@ local function sameFailedStart(failure,from,key)
     local dx=(from.x-failure.from.x)*failure.width
     local dy=(from.y-failure.from.y)*failure.height
     if dx*dx+dy*dy>24^2 then return false end
+    -- Search budget is tied to the old start surface for a manual pin.
+    -- Keep the cooldown on the same floor, but retry a verified new floor.
+    if failure.reason=="budget" and pinChangedFloor(failure) then return false end
     if floorSensitiveFailure[failure.reason] and (failure.originZ~=nil or failure.quest==WAYPOINT_ID) then
         local z,world=currentFloorSample()
         -- A refusal during loading used no known floor. Once the first
@@ -920,7 +923,8 @@ local function fail(job, reason)
         from=job.from,width=job.width,height=job.height,key=job.key,
         -- A provider refusal is evidence only for the settlement rules
         -- that were known when that solve began.
-        faction=job.faction,originZ=job.originZ,originWorld=job.originWorld}
+        faction=job.faction,originZ=job.originZ,originWorld=job.originWorld,
+        originWorldX=job.originWorldX,originWorldY=job.originWorldY}
     providerBackoff[job.api] = job.backoff
 end
 
