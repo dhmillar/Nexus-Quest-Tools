@@ -1,1 +1,1 @@
-- World-map pins can route while a continent coordinate is still loading, when the game independently confirms the same continent and destination zone. Brief read gaps keep a verified route without moving or clearing the pin.
+- World-map pins recover when the first continent lookup has no coordinates but a second lookup verifies the same continent and destination zone. This does not move or clear the pin.

@@ -4,43 +4,28 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1406
-+## Version: 1.5.1407
+-## Version: 1.5.1407
++## Version: 1.5.1408
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/Walking.lua
 +++ b/NQT/Walking.lua
-@@ -400,17 +400,22 @@
-             if not intermediate then
-                 -- The default inverse and hit test agree on this continent.
-                 -- Accept temporarily absent scoped coordinates, never a contradiction.
--                local unresolved=branchOK and clean(map) and clean(v) and v==nil
--                    and (map==nil or finite(map) and map==branch)
--                -- Native hit-testing can name the continent while both
--                -- inverse reads are temporarily blank. Preserve only a
--                -- previously verified child of this exact branch.
--                if (continentOnly or inverseOK and missingDefault)
--                    and unresolved and preserveExactChild(branch) then
--                    if arrival then return end
--                    return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
-+                local unresolved=branchOK and clean(map) and loadingProjection(v)
-+                    and (finite(map) and map==branch or map==nil and v==nil)
-+                if unresolved and not arrival and continentOnly then
-+                    -- The default inverse already supplied this exact continent
-+                    -- coordinate. A matching, still-loading scoped read cannot
-+                    -- disprove it; confirm the zone by independent hit testing.
-+                    intermediate=exactPoint(branch,projected)
+@@ -389,6 +389,17 @@
+             -- Exceptions and contradictory chart responses aren't blanks.
+             if not inverseOK or not below(id,point.map) then return point end
+             local intermediate=exactPoint(id,projected)
++            if not intermediate and not arrival and loadingProjection(projected) then
++                local scopeOK,map,v=pcall(maps.GetMapPosFromWorldPos,w,pos,id)
++                if scopeOK and finite(map) and map==id then
++                    intermediate=exactPoint(id,v)
 +                end
-+                if not intermediate then
-+                    if (continentOnly or inverseOK and missingDefault)
-+                        and unresolved and preserveExactChild(branch) then
-+                        if arrival then return end
-+                        return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
-+                    end
-+                    return point
-                 end
--                return point
-             end
++                if not intermediate and scopeOK and clean(map) and loadingProjection(v)
++                    and (finite(map) and map==id or map==nil and v==nil)
++                    and preserveExactChild(id) then
++                    return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
++                end
++            end
+             if not intermediate then return point end
+             branch=id
              picked=chartAt(intermediate)
-         elseif continentOnly then
