@@ -1,1 +1,1 @@
-- For Alien Egg, Journey now points to the serpent dens south or northeast of Freewind Post while the egg is missing. It changes to the Hagar Lightninghoof hand-in when the quest is ready, without adding a guessed egg pin.
+- Journey now shows only the Galak scouts, wranglers or windchasers you still need for Pacify the Centaur. Once it is ready, the guide directs you to Cliffwatcher Longhorn at Freewind Post.
