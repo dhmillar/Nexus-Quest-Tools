@@ -4,8 +4,8 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1440
-+## Version: 1.5.1441
+-## Version: 1.5.1441
++## Version: 1.5.1442
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
@@ -15,36 +15,25 @@
  
  -- Authored native recipient labels only; these cannot create Map or Track targets.
  local exactColdHandoffs={
-+    [5064]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10537
++    [4821]={1441,"Hagar Lightninghoof at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10539
+     [5064]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10537
      [92609]={2482,"Zet'gan in Mount Hyjal","Horde"}, -- native feather objective and matching hand-in record
      [92457]={1421,"the Image of Archmage Modera outside Dalaran","Alliance"},
-     [92489]={1453,"High Sorcerer Andromath in Stormwind City","Alliance"},
-@@ -7399,6 +7400,28 @@
+@@ -7400,6 +7401,17 @@
              return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
          end
          local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        -- #5064 is three distinct items, not an ordered sequence or a kill.
-+        if q.id==5064 and exactVisibleProgressHold(5064)
++        -- #4821 describes two possible search areas, not one exact egg spawn.
++        if q.id==4821 and exactVisibleProgressHold(4821)
 +            and safe(UnitFactionGroup,"player")=="Horde" and safe(IsInInstance)==false
-+            and safe(Q and Q.IsFailed,5064)~=true
-+            and safe(Q and Q.GetQuestUiMapID,5064,false)==1441 and outdoor(1441)==1441
-+            and type(list)=="table" and #list==3 then
++            and safe(Q and Q.IsFailed,4821)~=true
++            and safe(Q and Q.GetQuestUiMapID,4821,false)==1441 and outdoor(1441)==1441
++            and type(list)=="table" and #list==1 then
 +            local locale=safe(GetLocale)
-+            if locale=="enUS" or locale=="enGB" then
-+                local one=verifiedMixedItem(list,12765,1,"Secret Note #1")
-+                local two=verifiedMixedItem(list,12766,1,"Secret Note #2")
-+                local three=verifiedMixedItem(list,12768,1,"Secret Note #3")
-+                if one and two and three then
-+                    local pending={}
-+                    if one=="pending" then pending[#pending+1]="#1" end
-+                    if two=="pending" then pending[#pending+1]="#2" end
-+                    if three=="pending" then pending[#pending+1]="#3" end
-+                    if #pending==3 then return "Look for all three Secret Notes in Darkcloud Pinnacle." end
-+                    if #pending==2 then return "Look for Secret Notes "..table.concat(pending," and ").." in Darkcloud Pinnacle." end
-+                    if #pending==1 then return "Look for Secret Note "..pending[1].." in Darkcloud Pinnacle." end
-+                end
++            if (locale=="enUS" or locale=="enGB") and verifiedMixedItem(list,12467,1,"Alien Egg")=="pending" then
++                return "Search the serpent dens south or northeast of Freewind Post for the Alien Egg."
 +            end
 +        end
-         -- Blizzard's Forever hotfix confirms the nest interaction at sub-60.
-         -- Use the actual feather objective; do not substitute a kill or guessed nest pin.
-         if (q.id==92609 or q.id==95027) and exactVisibleProgressHold(q.id)
+         -- #5064 is three distinct items, not an ordered sequence or a kill.
+         if q.id==5064 and exactVisibleProgressHold(5064)
+             and safe(UnitFactionGroup,"player")=="Horde" and safe(IsInInstance)==false

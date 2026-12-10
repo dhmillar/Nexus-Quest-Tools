@@ -1,1 +1,1 @@
-- Journey now tells you which Secret Notes you still need for Grimtotem Spying at Darkcloud Pinnacle, and shows the hand-in to Cliffwatcher Longhorn at Freewind Post once the quest is ready. It leaves your map pin and quest tracking alone.
+- For Alien Egg, Journey now points to the serpent dens south or northeast of Freewind Post while the egg is missing. It changes to the Hagar Lightninghoof hand-in when the quest is ready, without adding a guessed egg pin.
