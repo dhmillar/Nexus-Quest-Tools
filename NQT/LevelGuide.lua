@@ -1931,7 +1931,14 @@ function AT.BuildLevelGuide(playerLevel,size)
             stormwindAttunement=not positive(witnessTag) or witnessTag==62
             if stormwindAttunement then p,outdoors=zones[1453],true end
         end
-        if not raidOrPvP or stormwindAttunement or q==7841 and h and side==2 and area==47 then
+        -- The four skull hunts are raid-tagged outdoor prerequisites,
+        -- not open raid suggestions. Admit only the exact live held phase.
+        local skullMap
+        if h and side==2 and tag==62 and q>=6582 and q<=6585 then
+            skullMap=AT.GetHeldOnyxiaSkullPhase(q,safe(Q and Q.GetQuestObjectives,q))
+            if skullMap and zones[skullMap] then p,outdoors=zones[skullMap],true end
+        end
+        if not raidOrPvP or stormwindAttunement or skullMap or q==7841 and h and side==2 and area==47 then
             if not p and not outdoors and h then
                 local map=field(h,"targetMap") or safe(Q and Q.GetQuestUiMapID,q,false)
                 p=positive(map) and dungeonMaps[map] or nil
@@ -6771,6 +6778,54 @@ function AT.GetHeldWarlordsCommandAction(list)
 end
 end
 
+do
+local onyxiaSkullPhases={
+    [6582]={382560,16869,1452,"Scryer","in Winterspring"},
+    [6583]={382353,16870,1435,"Somnus","in the Swamp of Sorrows"},
+    [6584]={382437,16871,1446,"Chronalis","at the Caverns of Time in Tanaris"},
+    [6585]={383082,16872,1437,"Axtroz","at Grim Batol in the Wetlands"},
+}
+function AT.GetHeldOnyxiaSkullPhase(qid,list)
+    local sp=onyxiaSkullPhases[qid]
+    if not sp or not exactVisibleProgressHold(qid) or safe(Q and Q.IsFailed,qid)==true
+        or safe(UnitFactionGroup,"player")~="Horde" or not plain(list) or type(list)~="table" or #list~=1 then return end
+    local row=list[1]
+    if not plain(row) or type(row)~="table" or field(row,"type")~="item" then return end
+    local a,b=row.objectiveID,row.objectiveId
+    if not plain(a) or not plain(b) or a~=nil and a~=sp[1] or b~=nil and b~=sp[1] or not (a or b) then return end
+    local matched
+    for _,k in ipairs(yetiItemFields) do
+        local v=row[k]
+        if not plain(v) or v~=nil and v~=sp[2] then return end
+        matched=matched or v~=nil
+    end
+    local done,count=field(row,"finished"),field(row,"numFulfilled")
+    if not matched or field(row,"numRequired")~=1 or type(done)~="boolean" or count~=(done and 1 or 0) then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,qid)
+    local nativeTag=field(safe(Q and Q.GetQuestTagInfo,qid),"tagID")
+    local map=done and 1445 or sp[3]
+    if not plain(ready) or positive(nativeTag) and nativeTag~=62
+        or done and ready~=true and ready~=1 or not done and ready~=false and ready~=0
+        or safe(Q and Q.GetQuestUiMapID,qid,false)~=map or outdoor(map)~=map then return end
+    local locale=safe(GetLocale)
+    local action
+    if not done then
+        if not plain(row.text) then return map end
+        local caption=field(row,"text")
+        if validName(caption) and caption:find("%S") then
+            local label=caption:gsub(":%s*0/1$","")
+            if label~="The Skull of "..sp[4] and label~="Skull of "..sp[4]
+                and label~=objectiveItemName(sp[2]) then return map end
+        end
+    end
+    if locale=="enUS" or locale=="enGB" then
+        action=done and "Return the skull to Emberstrife in Dustwallow Marsh."
+            or "Find "..sp[4].." "..sp[5].." and collect the skull."
+    end
+    return map,action
+end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -6787,6 +6842,12 @@ function AT.GetLevelGuideActionText(q)
         if alcaz then return alcaz end
     end
     if q.status=="Turn in" and q.held then
+        if q.id>=6582 and q.id<=6585 then
+            local map,action=AT.GetHeldOnyxiaSkullPhase(q.id,safe(Q and Q.GetQuestObjectives,q.id))
+            if action and map==1445 and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
+                and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Emberstrife")
+                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Emberstrife") then return action end
+        end
         if q.id==95283 or q.id==95284 or q.id==95285 then
             local locale=safe(GetLocale)
             local chart,recipient,place=AT.GetLevelGuideAlcazBriefing(q.id)
@@ -6910,6 +6971,10 @@ function AT.GetLevelGuideActionText(q)
         if q.id==94829 then
             local action=AT.GetLevelGuideMementosAction(list)
             if action then return action end
+        end
+        if q.id>=6582 and q.id<=6585 then
+            local map,action=AT.GetHeldOnyxiaSkullPhase(q.id,list)
+            if action and map~=1445 then return action end
         end
         if q.id==4903 then
             local action=AT.GetHeldWarlordsCommandAction(list)
