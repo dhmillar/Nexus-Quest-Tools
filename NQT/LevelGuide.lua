@@ -7162,6 +7162,37 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if (q.id==7029 or q.id==7041) and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
+            and safe(UnitFactionGroup,"player")== (q.id==7029 and "Horde" or "Alliance") then
+            local locale=safe(GetLocale)
+            local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+            if (locale=="enUS" or locale=="enGB") and plain(ready) and ready~=true and ready~=1
+                and type(list)=="table" and #list==2 then
+                local credit=q.id==7029 and 383835 or 383899
+                local vines,vial
+                for _,o in ipairs(list) do
+                    if field(o,"type")=="monster" and exactWorkCredit(o,{credit,13696,"Vylestem Vines healed"},yetiActorFields,true,8) then
+                        vines=o
+                    elseif field(o,"type")=="item" and exactWorkCredit(o,{credit+1,17696,"Filled Cerulean Vial"},yetiItemFields,true,1) then
+                        vial=o
+                    end
+                end
+                local phase=vial and verifiedMixedItem(list,17696,1,"Filled Cerulean Vial")
+                local n,done=field(vines,"numFulfilled"),field(vines,"finished")
+                local text=field(vines,"text")
+                if phase and number(n) and n==floor(n) and n>=0 and n<=8
+                    and done==(n==8) and field(vines,"numRequired")==8
+                    and (not text or text=="Vylestem Vines healed" or text==("Vylestem Vines healed: %d/8"):format(n)) then
+                    if phase=="pending" then
+                        return "Use the Coated Cerulean Vial at Maraudon's orange crystal pool."
+                    elseif n<8 then
+                        return ("%d/8 vines healed. Use the Filled Cerulean Vial on Vylestem Vines, then defeat each Noxxious Scion."):format(n)
+                    end
+                    return "8/8 vines healed. Check that the quest is ready before returning to "
+                        ..(q.id==7029 and "Vark Battlescar in Shadowprey Village." or "Talendria in Nijel's Point.")
+                end
+            end
+        end
         if q.id==7067 and exactVisibleProgressHold(7067) and safe(Q and Q.IsFailed,7067)~=true then
             local locale=safe(GetLocale)
             local ready=safe(Q and Q.ReadyForTurnIn,7067)
