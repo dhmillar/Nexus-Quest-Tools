@@ -1,1 +1,1 @@
-- Journey now shows three missing ready hand-ins from the early Uldaman necklace chain. Alliance sees the Shattered Necklace and five Silver Bars deliveries to Talvash in Ironforge; Horde sees the necklace hand-in to Dran in Orgrimmar.
+- Journey now guides Agmond's Fate to the dig site outside Uldaman, shows the live Carved Stone Urn count, and sends the ready hand-in to Prospector Ironband in Loch Modan.
