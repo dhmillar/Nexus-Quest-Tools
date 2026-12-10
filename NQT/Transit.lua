@@ -649,7 +649,8 @@ function AT.GetPinnedFerryRouteAdvice(origin,goal)
     local side=safe(UnitFactionGroup,"player")
     if not ordinary(side) or side~="Alliance" and side~="Horde" then return end
     if goal.map==1454 then
-        if side~="Horde" or origin.map~=1434
+        local localDeparture=origin.map==1434
+        if side~="Horde" or not (localDeparture or origin.map==1436 or origin.map==1431)
             or safe(IsIndoors)~=false or safe(IsInInstance)~=false
             or not verifiedTransportBuild() then return end
         local to=orgrimmarFromGromgol
@@ -662,7 +663,12 @@ function AT.GetPinnedFerryRouteAdvice(origin,goal)
         local w,u,v=fromMap(map,{x=x,y=y})
         if w~=to.world or (u-to.wx)^2+(v-to.wy)^2>2^2 then return end
         local board,land=projectShipStop(gromgolToOrgrimmar),projectShipStop(to)
-        if board and land then return describeFerry(origin,board,land,"zeppelin") end
+        if board and land then
+            if localDeparture then return describeFerry(origin,board,land,"zeppelin") end
+            -- The audited Durotar alias is for advice only. The ordinary
+            -- remote resolver must still verify the player's live chart.
+            return remoteTransport(origin,land,side)
+        end
         return
     end
     -- Orgrimmar and Durotar's native chart bounds overlap near the

@@ -500,8 +500,9 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     -- The client can return (0,0) while the new map position loads.
     if not fraction(px,py) or (px==0 and py==0) then return end
     local target
+    local gromgolRegion=playerMap==1434 or playerMap==1436 or playerMap==1431
     if kind=="waypoint" then
-        local zeppelinArrival=playerMap==1434 and call(UnitFactionGroup,"player")=="Horde"
+        local zeppelinArrival=gromgolRegion and call(UnitFactionGroup,"player")=="Horde"
             and call(IsIndoors)==false and call(IsInInstance)==false
         target=call(AT.GetSelectedUserWaypoint,zeppelinArrival)
         if not target then return end
@@ -534,7 +535,7 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     local harborArrival=kind=="waypoint" and outdoor(playerMap) and stormwindHarborCity(target.map)
         and call(UnitFactionGroup,"player")=="Alliance"
         and call(IsIndoors)==false and call(IsInInstance)==false
-    local zeppelinArrival=kind=="waypoint" and playerMap==1434 and target.map==1454
+    local zeppelinArrival=kind=="waypoint" and gromgolRegion and outdoor(playerMap) and target.map==1454
         and mapKind(target.map)==cityMap and call(UnitFactionGroup,"player")=="Horde"
         and call(IsIndoors)==false and call(IsInInstance)==false
     if (harborPin and target.map~=1439) or (not outdoor(target.map) and not harborArrival and not zeppelinArrival) then return end
