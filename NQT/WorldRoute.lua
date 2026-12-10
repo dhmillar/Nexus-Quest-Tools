@@ -125,6 +125,19 @@ local function outdoor(id)
     local kind=mapKind(id)
     return kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
 end
+-- A native forward (0,0) may be a loading sentinel rather than world
+-- origin. On third-party canvases it can project into a plausible interior
+-- pixel. Keep a genuine world origin only with a matching source inverse.
+local function trustedAddonWorldPoint(src,x,y,world,vec,wx,wy)
+    if not finite(wx) or not finite(wy) then return false end
+    if wx~=0 or wy~=0 then return true end
+    if not fraction(x,y) or not C_Map.GetMapPosFromWorldPos then return false end
+    local chart,pos=call(C_Map.GetMapPosFromWorldPos,world,vec,src)
+    if not finite(chart) or chart~=src or not clean(pos) or not pos then return false end
+    local a,b=call(pos.GetXY,pos)
+    return fraction(a,b) and math.abs(a-x)<=.000001 and math.abs(b-y)<=.000001
+end
+
 local function project(src,x,y,dst,allowSibling,chart)
     if not finite(src) or not finite(x) or not finite(y) then return end
     if src==dst and not stitch and not mapWise then return x,y end
@@ -133,7 +146,7 @@ local function project(src,x,y,dst,allowSibling,chart)
         local world,vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
         if not finite(world) or not clean(vec) or not vec then return end
         local wx,wy=call(vec.GetXY,vec)
-        if not finite(wx) or not finite(wy) then return end
+        if not trustedAddonWorldPoint(src,x,y,world,vec,wx,wy) then return end
         local a,b=call(mapWise.Projection,mapWise,{c=world,x=wx,y=wy})
         if finite(a) and finite(b) then return a,b end
         return
@@ -142,7 +155,7 @@ local function project(src,x,y,dst,allowSibling,chart)
         local world,vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
         if not finite(world) or not clean(vec) or not vec then return end
         local wx,wy=call(vec.GetXY,vec)
-        if not finite(wx) or not finite(wy) then return end
+        if not trustedAddonWorldPoint(src,x,y,world,vec,wx,wy) then return end
         local a,b=call(stitch.CanvasFromWorldPos,world,wx,wy)
         if finite(a) and finite(b) then return a,b end
         return
