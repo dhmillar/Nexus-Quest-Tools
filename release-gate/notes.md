@@ -1,1 +1,1 @@
-- Updated The Man in the Iron Chains for the December 9 hotfix. After freeing Mason Connery from his cell, you can turn in to him at the Alcaz Prison entrance. The guide still points to The Questioner when the key is missing.
+- Level Guide shows a recorded replacement lead for Alliance Paladins in Theramore who finished Elrick’s step and are missing the Bloody Missive. Bartender Lillian sells the replacement at the inn. This lead is not ranked as available quest XP and does not create a pin.
