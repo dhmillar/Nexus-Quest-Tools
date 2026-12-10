@@ -1,1 +1,1 @@
-- The Level Guide now shows Another Message to the Wildhammer once it’s held, with the live Long Elegant Feather count from Hinterlands gryphons and the ready hand-in to Otho at Revantusk Village.
+- The Level Guide now points Dark Vessels players to the vessel objects at Jintha’Alor, tracks the live count, and directs ready turn-ins to Primal Torntusk at Revantusk Village.
