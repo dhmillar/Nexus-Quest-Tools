@@ -1813,6 +1813,12 @@ function AT.BuildLevelGuide(playerLevel,size)
         local p,tag
         if d then tag=d[4] end
         local outdoors=safe(AT.IsForeverOutdoorQuest,q)==true
+        -- Mount Hyjal's quest area 616 is not its Forever UI chart.
+        -- Match the exact held faction variant and live chart, not an inferred offer or pin.
+        if h and area==616 and (q==92609 and side==2 or q==95027 and side==1)
+            and safe(IsInInstance)==false and safe(Q and Q.IsOnQuest,q)==true
+            and safe(Q and Q.GetQuestUiMapID,q,false)==2482 and outdoor(2482)==2482
+            and zones[2482] then p,outdoors=zones[2482],true end
         if h and d and d[3]==16941 and AT.GetLevelGuideCraftWritMap then
             local map=AT.GetLevelGuideCraftWritMap(q)
             if positive(map) then p,outdoors=zones[map],true end
@@ -5554,6 +5560,7 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [92609]={2482,"Zet'gan in Mount Hyjal","Horde"}, -- native feather objective and matching hand-in record
     [92457]={1421,"the Image of Archmage Modera outside Dalaran","Alliance"},
     [92489]={1453,"High Sorcerer Andromath in Stormwind City","Alliance"},
     [96986]={1424,"Melisara in Tarren Mill","Horde"},
@@ -7392,6 +7399,20 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        -- Blizzard's Forever hotfix confirms the nest interaction at sub-60.
+        -- Use the actual feather objective; do not substitute a kill or guessed nest pin.
+        if (q.id==92609 or q.id==95027) and exactVisibleProgressHold(q.id)
+            and safe(UnitFactionGroup,"player")== (q.id==92609 and "Horde" or "Alliance")
+            and safe(IsInInstance)==false and safe(Q and Q.IsFailed,q.id)~=true
+            and safe(Q and Q.GetQuestUiMapID,q.id,false)==2482 and outdoor(2482)==2482
+            and type(list)=="table" and #list==1 then
+            local locale=safe(GetLocale)
+            if (locale=="enUS" or locale=="enGB")
+                and verifiedMixedItem(list,253341,9,"Hyjal Owl Feather")=="pending" then
+                local where=q.id==95027 and " south into the valley" or " in Mount Hyjal"
+                return ("Loot Hyjal Owl Nests%s for Hyjal Owl Feathers: %d/9."):format(where,field(list[1],"numFulfilled"))
+            end
+        end
         if q.id==2459 and exactVisibleProgressHold(2459)
             and safe(UnitFactionGroup,"player")=="Alliance"
             and safe(Q and Q.IsFailed,2459)~=true
