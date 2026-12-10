@@ -3902,6 +3902,34 @@ function AT.GetHeldKatherineOrdersAction(list)
     return "Bring the Orders from the Grand Crusader to Katherine the Pure in Stormwind."
 end
 
+function AT.GetHeldAeonasHealingAction(list)
+    local qid=79963
+    if not plain(list) or type(list)~="table" or #list~=1 or not exactVisibleProgressHold(qid)
+        or safe(Q and Q.IsFailed,qid)==true or safe(UnitFactionGroup,"player")~="Alliance"
+        or select(2,safe(UnitClass,"player"))~="PALADIN" then return end
+    local row=list[1]
+    if not plain(row) or type(row)~="table" or field(row,"type")~="monster" or field(row,"finished")~=false
+        or field(row,"numFulfilled")~=0 or field(row,"numRequired")~=1 then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local a,b=row.objectiveID,row.objectiveId
+    if not plain(a) or not plain(b) or a~=nil and a~=446894 or b~=nil and b~=446894 or not (a or b) then return end
+    local matched
+    for _,key in ipairs(yetiActorFields) do
+        local value=row[key]
+        if not plain(value) or value~=nil and value~=218007 then return end
+        matched=matched or value~=nil
+    end
+    local caption=field(row,"text")
+    if not matched or not plain(row.text)
+        or validName(caption) and caption~="Heal Aeonas" and caption~="Heal Aeonas: 0/1" then return end
+    local info=mapInfo(safe(Q and Q.GetQuestUiMapID,qid,false))
+    local name=field(info,"name")
+    if field(info,"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
+        or not validName(name) or dungeonKey(name)~="scarlet monastery" then return end
+    return "Cast a healing spell on Aeonas inside Scarlet Monastery."
+end
+
 function AT.GetHeldAeonasBriefingAction(list)
     local qid=79946
     if not plain(list) or type(list)~="table" or #list~=2 or not exactVisibleProgressHold(qid)
@@ -6827,6 +6855,10 @@ function AT.GetLevelGuideActionText(q)
         local list=safe(Q and Q.GetQuestObjectives,q.id)
         if q.id==94829 then
             local action=AT.GetLevelGuideMementosAction(list)
+            if action then return action end
+        end
+        if q.id==79963 then
+            local action=AT.GetHeldAeonasHealingAction(list)
             if action then return action end
         end
         if q.id==79946 then
