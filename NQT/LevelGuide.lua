@@ -6940,6 +6940,37 @@ function AT.GetLevelGuideActionText(q)
         if alcaz then return alcaz end
     end
     if q.status=="Turn in" and q.held then
+        if (q.id==3523 or q.id==3525) and exactVisibleProgressHold(q.id)
+            and safe(Q and Q.IsFailed,q.id)~=true and safe(IsInInstance)==true then
+            local locale=safe(GetLocale)
+            local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+            local map=safe(M and M.GetBestMapForUnit,"player")
+            local chart=safe(Q and Q.GetQuestUiMapID,q.id,false)
+            local info=positive(map) and mapInfo(map)
+            local name=field(info,"name")
+            local actor=q.id==3523 and "Belnistrasz" or "Belnistrasz's Brazier"
+            if (locale=="enUS" or locale=="enGB") and plain(ready) and (ready==true or ready==1)
+                and positive(map) and chart==map and field(info,"mapType")==(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
+                and validName(name) and dungeonKey(name)=="razorfen downs"
+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
+                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
+                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then
+                if q.id==3525 then
+                    -- The scripted escort has no consistently indexed objective.
+                    -- Native readiness authorizes guidance, never a room pin.
+                    return "Interact with Belnistrasz's Brazier in Razorfen Downs to turn in Extinguishing the Idol."
+                end
+                local list=safe(Q and Q.GetQuestObjectives,q.id)
+                if plain(list) and type(list)=="table" and #list==1 then
+                    local row=list[1]
+                    if plain(row) and type(row)=="table" and field(row,"type")=="item"
+                        and field(row,"finished")==true and field(row,"numFulfilled")==1
+                        and exactWorkCredit(row,{382583,10682,"Belnistrasz's Oathstone"},yetiItemFields,false,1) then
+                        return "Give Belnistrasz his Oathstone to unlock Extinguishing the Idol."
+                    end
+                end
+            end
+        end
         if dungeonExteriorHandoffs[q.id] then
             local map,actor,message=AT.GetHeldDungeonExteriorHandoff(q.id)
             local locale=safe(GetLocale)
