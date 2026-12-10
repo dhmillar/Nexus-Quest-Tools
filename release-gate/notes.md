@@ -1,1 +1,1 @@
-- Journey now shows the two ready Horde Uldaman necklace deliveries in their actual turn-in zones: Dran Droffers in Orgrimmar, then Jarkal Mossmeld in Kargath. The guide checks the current quest and leaves existing map pins untouched.
+- Journey now shows both ready Horde Translating the Journal quests in Kargath. It distinguishes finding Jarkal from bringing him the Untranslated Journal and leaves existing map pins alone.
