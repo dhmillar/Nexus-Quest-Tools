@@ -500,11 +500,23 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     -- The client can return (0,0) while the new map position loads.
     if not fraction(px,py) or (px==0 and py==0) then return end
     local target
-    local gromgolRegion=playerMap==1434 or playerMap==1436 or playerMap==1431
+    local zeppelinScope
     if kind=="waypoint" then
-        local zeppelinArrival=gromgolRegion and call(UnitFactionGroup,"player")=="Horde"
-            and call(IsIndoors)==false and call(IsInInstance)==false
-        target=call(AT.GetSelectedUserWaypoint,zeppelinArrival)
+        -- A city-chart arrival uses the same exact Grom'gol platform
+        -- from any witnessed outdoor Eastern Kingdoms zone. This is
+        -- advice-only: Transit still validates the live origin inverse
+        -- and both exact stops before naming a transport option.
+        if playerMap~=1420 and outdoor(playerMap) and call(UnitFactionGroup,"player")=="Horde"
+            and call(IsIndoors)==false and call(IsInInstance)==false then
+            local point=call(CreateVector2D,px,py)
+            local world,position
+            if clean(point) and point then world,position=call(C_Map.GetWorldPosFromMapPos,playerMap,point) end
+            if finite(world) and world==0 and clean(position) and position then
+                local x,y=call(position.GetXY,position)
+                zeppelinScope=finite(x) and finite(y) and (x~=0 or y~=0)
+            end
+        end
+        target=call(AT.GetSelectedUserWaypoint,zeppelinScope)
         if not target then return end
     elseif clean(snapshot) and type(snapshot)=="table" and snapshot.quest==quest then
         target=snapshot.selected or snapshot.target
@@ -535,9 +547,7 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     local harborArrival=kind=="waypoint" and outdoor(playerMap) and stormwindHarborCity(target.map)
         and call(UnitFactionGroup,"player")=="Alliance"
         and call(IsIndoors)==false and call(IsInInstance)==false
-    local zeppelinArrival=kind=="waypoint" and gromgolRegion and outdoor(playerMap) and target.map==1454
-        and mapKind(target.map)==cityMap and call(UnitFactionGroup,"player")=="Horde"
-        and call(IsIndoors)==false and call(IsInInstance)==false
+    local zeppelinArrival=zeppelinScope and target.map==1454 and mapKind(target.map)==cityMap
     if (harborPin and target.map~=1439) or (not outdoor(target.map) and not harborArrival and not zeppelinArrival) then return end
     return origin,target
 end

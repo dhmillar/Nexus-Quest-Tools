@@ -650,8 +650,9 @@ function AT.GetPinnedFerryRouteAdvice(origin,goal)
     if not ordinary(side) or side~="Alliance" and side~="Horde" then return end
     if goal.map==1454 then
         local localDeparture=origin.map==1434
-        if side~="Horde" or not (localDeparture or origin.map==1436 or origin.map==1431)
-            or safe(IsIndoors)~=false or safe(IsInInstance)~=false
+        -- Tirisfal boards at the separate Undercity tower. Do not
+        -- send this origin to Grom'gol for the other arrival platform.
+        if side~="Horde" or origin.map==1420 or safe(IsIndoors)~=false or safe(IsInInstance)~=false
             or not verifiedTransportBuild() then return end
         local to=orgrimmarFromGromgol
         local world,wx,wy=fromMap(goal.map,goal)
