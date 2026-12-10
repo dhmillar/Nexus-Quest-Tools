@@ -1,74 +1,50 @@
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -916,6 +916,15 @@
-     if state and state.path==path then clear() end
- end
- 
-+-- Renderers already resolved the selected pin this paint. Match the
-+-- same owner as well as coordinates without a second native waypoint read.
-+function AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)
-+    local saved=lastPublished
-+    return saved~=nil and saved.path==path and saved.quest==WAYPOINT_ID
-+        and rawequal(saved.nativeOwner,nativeRoutingOwner)
-+        and rawequal(saved.openOwner,openOwner) and saved.nativeRawChart==rawChart
-+end
-+
- -- A held paint can outlive map coordinates briefly, but not positive
- -- evidence that its current pin path belongs to a different floor.
- function AT.IsPublishedWaypointFloorCurrent(path,map)
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -1007,9 +1007,10 @@
-         and call(AT.GetOutdoorMicroRouteParent,map)~=painted.map then return false end
-     if call(IsIndoors)==true or call(IsInInstance)==true then return false end
-     if scopeWaypoint then
--        local goal=call(AT.GetSelectedUserWaypoint)
-+        local goal,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
-         local prior=painted.snapshot.selected
-         if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y
-+            or call(AT.DoesPublishedWaypointMatch,painted.snapshot.path,openOwner,rawChart)==false
-             or call(AT.IsPublishedWaypointFloorCurrent,painted.snapshot.path,map)==false then return false end
-     elseif scopeGuide then
-         if not sameGuideTarget(quest,painted.snapshot.selected) then return false end
-@@ -1301,8 +1302,10 @@
-     local turnIn=not scopeWaypoint and AT.IsQuestTurnInNavigation and call(AT.IsQuestTurnInNavigation,nav) or false
-     if not ordinary(turnIn) or turnIn~=scopeTurnIn then return false end
-     if scopeWaypoint then
--        local target,old=call(AT.GetSelectedUserWaypoint),p.snapshot.selected
--        if not target or not old or target.map~=old.map or target.x~=old.x or target.y~=old.y then return false end
-+        local target,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
-+        local old=p.snapshot.selected
-+        if not target or not old or target.map~=old.map or target.x~=old.x or target.y~=old.y
-+            or call(AT.DoesPublishedWaypointMatch,cached.path,openOwner,rawChart)==false then return false end
-     elseif scopeGuide and not sameGuideTarget(nav,p.snapshot.selected) then
-         return false
-     end
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -645,12 +645,13 @@
-         -- move between the walking update and world painting; require the
-         -- same resolved destination before reusing its geometry.
-         local selected=snapshot.selected
--        local current=call(AT.GetSelectedUserWaypoint)
-+        local current,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
-         if not clean(selected) or type(selected)~="table" or not finite(selected.map)
-             or not fraction(selected.x,selected.y)
-             or not clean(current) or type(current)~="table" or not finite(current.map)
-             or not fraction(current.x,current.y)
--            or selected.map~=current.map or selected.x~=current.x or selected.y~=current.y then
-+            or selected.map~=current.map or selected.x~=current.x or selected.y~=current.y
-+            or call(AT.DoesPublishedWaypointMatch,snapshot.path,openOwner,rawChart)==false then
-             AT.HideWorldQuestRoute("waypoint changed or loading")
-             return
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -7460,6 +7460,13 @@
+             and (not q.journeyTurnInMap or q.journeyTurnInMap==garments[1]) then
+             return "Turn in to "..garments[6].."."
          end
++        if q.id==2991 and faction=="Alliance" and (locale=="enUS" or locale=="enGB")
++            and (not positive(destination) or destination==1419)
++            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1419)
++            and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Thadius Grimshade")
++            and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Thadius Grimshade") then
++            return "Turn in to Thadius Grimshade in the Blasted Lands."
++        end
+         local handoff=exactColdHandoffs[q.id]
+         if handoff and (not handoff[4] or handoff[4]==class and (faction=="Alliance" or faction=="Horde"))
+             and (not handoff[3] or faction==handoff[3])
+@@ -8111,6 +8118,22 @@
+                 end
+             end
+         end
++        -- The Alliance rescue chain's Medallion is a loot objective,
++        -- not credit for any one of the other pyramid-event trolls.
++        if q.id==2991 and safe(UnitFactionGroup,"player")=="Alliance" then
++            local locale=safe(GetLocale)
++            if locale=="enUS" or locale=="enGB" then
++                local collect="Defeat Nekrum Gutchewer in Zul'Farrak and loot Nekrum's Medallion."
++                if list==nil or type(list)=="table" and next(list)==nil then return collect end
++                if type(list)=="table" and #list==1 then
++                    local phase=verifiedMixedItem(list,9471,1,"Nekrum's Medallion")
++                    if phase=="pending" then return "0/1. "..collect end
++                    if phase=="done" then
++                        return "Medallion collected. When the quest is ready, return to Thadius Grimshade in the Blasted Lands."
++                    end
++                end
++            end
++        end
+         -- Zul'Farrak's Tiara and Mosh'aru's second tablet can come
+         -- from the same boss, but they are different quest items.
+         if q.id==2846 then
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1475
-+## Version: 1.5.1476
+-## Version: 1.5.1476
++## Version: 1.5.1477
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

@@ -1,1 +1,1 @@
-- The world map and minimap no longer keep a route from a replaced waypoint source when the game briefly loses your position. Normal position gaps with the same pin still hold the line.
+- The Alliance guide for Nekrum’s Medallion now names Nekrum Gutchewer as the loot source in Zul’Farrak, tracks the exact medallion, and points to Thadius Grimshade in the Blasted Lands for turn-in.
