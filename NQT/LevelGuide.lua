@@ -1836,6 +1836,11 @@ function AT.BuildLevelGuide(playerLevel,size)
             local heldMap=AT.GetHeldDiscoveryGuideMap(q)
             if heldMap and zones[heldMap] then p,outdoors=zones[heldMap],true end
         end
+        -- Ascension's catalog area is Emberstrife's pickup in Dustwallow.
+        -- A ready Horde hand-in witnessed in Desolace names a roaming NPC.
+        if h and q==6601 and side==2 and AT.GetHeldOnyxiaAscensionHandoff(safe(Q and Q.GetQuestObjectives,q)) then
+            p,outdoors=zones[1443],true
+        end
         if h and q==79946 and side==1 and tag==81 then
             local _,phase=AT.GetHeldAeonasBriefingAction(safe(Q and Q.GetQuestObjectives,q))
             if phase=="briefing" then p,outdoors=zones[1453],true end
@@ -6826,6 +6831,27 @@ function AT.GetHeldOnyxiaSkullPhase(qid,list)
 end
 end
 
+function AT.GetHeldOnyxiaAscensionHandoff(list)
+    local qid=6601
+    if not exactVisibleProgressHold(qid) or safe(UnitFactionGroup,"player")~="Horde"
+        or safe(Q and Q.IsFailed,qid)==true or not plain(list) or type(list)~="table" or #list~=1 then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,qid)
+    if not plain(ready) or ready~=true and ready~=1
+        or safe(Q and Q.GetQuestUiMapID,qid,false)~=1443 or outdoor(1443)~=1443 then return end
+    local row=list[1]
+    if not plain(row) or type(row)~="table" or field(row,"type")~="item" or field(row,"finished")~=true
+        or field(row,"numFulfilled")~=1 or field(row,"numRequired")~=1 then return end
+    local a,b=row.objectiveID,row.objectiveId
+    if not plain(a) or not plain(b) or a~=nil and a~=382356 or b~=nil and b~=382356 or not (a or b) then return end
+    local matched
+    for _,k in ipairs(yetiItemFields) do
+        local value=row[k]
+        if not plain(value) or value~=nil and value~=16888 then return end
+        matched=matched or value~=nil
+    end
+    return matched and true or nil
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -6842,6 +6868,13 @@ function AT.GetLevelGuideActionText(q)
         if alcaz then return alcaz end
     end
     if q.status=="Turn in" and q.held then
+        if q.id==6601 and AT.GetHeldOnyxiaAscensionHandoff(safe(Q and Q.GetQuestObjectives,q.id))
+            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1443)
+            and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Rexxar")
+            and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Rexxar") then
+            local locale=safe(GetLocale)
+            if locale=="enUS" or locale=="enGB" then return "Find Rexxar on the roads of Desolace and show him the Dull Drakefire Amulet." end
+        end
         if q.id>=6582 and q.id<=6585 then
             local map,action=AT.GetHeldOnyxiaSkullPhase(q.id,safe(Q and Q.GetQuestObjectives,q.id))
             if action and map==1445 and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
