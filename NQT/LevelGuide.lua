@@ -1821,6 +1821,9 @@ function AT.BuildLevelGuide(playerLevel,size)
             local map=AT.GetLevelGuideWritHotfixContext(q,field(h,"title"))
             if positive(map) then p,outdoors=zones[map],true end
         end
+        if h and q==79974 and AT.GetLevelGuideWetJobHandoff() then
+            p,outdoors=zones[1432],true
+        end
         -- Alcaz is the pickup category. A held quest with a live Westfall
         -- destination belongs to the outdoor adventure, never a cold offer.
         if h and q==96337 and AT.GetLevelGuideConneryMap() then
@@ -3353,6 +3356,12 @@ function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowD
         end
         return
     end
+    if q.id==79974 then
+        local map,actor=AT.GetLevelGuideWetJobHandoff()
+        if map and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
+            and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then return map,actor end
+        return
+    end
     -- A handoff needs a verified recipient and outdoor chart, never the
     -- previous objective zone or a generic waypoint. Consume only POIs
     -- already read by the census, not another map or walking search.
@@ -3396,6 +3405,7 @@ end
 function AT.GetLevelGuideJourneyReadyPreviewMap(q,snapshot)
     if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in" then return end
     if validName(q.journeyDialogActor) and positive(q.journeyTurnInMap) then return q.journeyTurnInMap end
+    if q.id==79974 then return (AT.GetLevelGuideReadyHandoff(q,snapshot and snapshot.currentMap or q.journeyMap)) end
     local chart=readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
         snapshot and snapshot.capturedPOIs or noRankedPOIs) or namedReadyBrowseMap(q.id)
     if positive(chart) and positive(q.journeyTurnInMap) and chart~=q.journeyTurnInMap then return end
@@ -3704,6 +3714,24 @@ local function exactVisibleProgressHold(qid)
         and plain(row.isHeader) and row.isHeader~=true
         and plain(row.isHidden) and row.isHidden~=true
         and safe(Q and Q.IsOnQuest,qid)==true
+end
+
+-- The same native object that starts Eagle's Fist ends Wet Job.
+-- Native readiness and the live chart corroborate the object handoff.
+-- This deliberately exposes an area, not an inferred approach point.
+function AT.GetLevelGuideWetJobHandoff()
+    if not exactVisibleProgressHold(79974) or safe(Q and Q.IsFailed,79974)==true
+        or safe(IsInInstance)~=false or safe(Q and Q.GetQuestUiMapID,79974,false)~=1432
+        or outdoor(1432)~=1432 then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,79974)
+    if not plain(ready) or ready~=true and ready~=1 then return end
+    local list=safe(Q and Q.GetQuestObjectives,79974)
+    if not plain(list) or list~=nil and (type(list)~="table" or next(list)) then return end
+    local refs=AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[79975]
+    local r=refs and #refs==1 and refs[1]
+    if r and r[1]==1432 and r[5]==424007 and r[6]=="Carved Figurine" and r[7]==1 then
+        return 1432,r[6]
+    end
 end
 
 local function heldItemProgressText(qid,o)
@@ -7083,6 +7111,16 @@ function AT.GetLevelGuideActionText(q)
         if dungeon then return dungeon end
         local alcaz=AT.GetAlcazChainsGuideText(q)
         if alcaz then return alcaz end
+    end
+    if q.id==79974 and q.status=="Turn in" and q.held then
+        local locale=safe(GetLocale)
+        local map,actor=AT.GetLevelGuideWetJobHandoff()
+        if map and (locale=="enUS" or locale=="enGB")
+            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
+            and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
+            and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then
+            return "Interact with the Carved Figurine in Loch Modan to turn in Wet Job."
+        end
     end
     if q.status=="Turn in" and q.held then
         if (q.id==3523 or q.id==3525) and exactVisibleProgressHold(q.id)
