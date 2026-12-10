@@ -1,1 +1,1 @@
-- Horde players in Westfall or Duskwood now see the Grom’gol zeppelin option when pinning its exact arrival tower on the Orgrimmar city map. The walking approach is not verified, and the original pin does not move.
+- The Alliance guide for The Hidden Chamber keeps Baelog’s Journal visible while exploration is pending, then points to Prospector Stormpike in Ironforge when the quest is ready.
