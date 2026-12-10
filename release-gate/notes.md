@@ -1,1 +1,1 @@
-- Once The Pariah's Instructions is ready to turn in, the Level Guide points both factions to the Centaur Pariah in southern Desolace instead of keeping the quest in Maraudon. It waits for the game's ready state and does not move your pin.
+- Fixed a minimap route line that could bend toward the wrong corner while a cross-zone coordinate loaded. The minimap uses verified route geometry only and recovers the line when the coordinate is readable.

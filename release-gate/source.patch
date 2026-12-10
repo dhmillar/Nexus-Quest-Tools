@@ -4,58 +4,24 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1409
-+## Version: 1.5.1410
+-## Version: 1.5.1410
++## Version: 1.5.1411
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1838,7 +1838,7 @@
-         end
-         -- These exact ready dungeon quests turn in outside the instance.
-         -- Never move an unfinished objective.
--        if h and (q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521) then
-+        if h and (q==7067 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521) then
-             local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
-             if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
-         end
-@@ -6863,6 +6863,7 @@
- end
- 
- local dungeonExteriorHandoffs={
-+    [7067]={1443,false,"Centaur Pariah",383776,17758,1,"Bring the Amulet of Union to the Centaur Pariah in southern Desolace."},
-     [3636]={1453,"Alliance","Archbishop Benedictus",382445,7358,1,"Report Amnennar's defeat to Archbishop Benedictus at the Cathedral of Light in Stormwind.","monster"},
-     [6521]={1458,"Horde","Varimathras",383467,17009,1,"Bring Ambassador Malcin's head to Varimathras in Undercity."},
-     [6626]={1413,false,"Myriam Moonsinger",nil,nil,8,"Return to Myriam Moonsinger near the Razorfen Downs entrance in the Barrens.","monster"},
-@@ -6908,8 +6909,29 @@
-         end
-         return spec[1],spec[3],spec[7]
-     end
--    if #list~=1 then return end
-     local row=list[1]
-+    if qid==7067 and #list==2 then
-+        -- Some clients list the Spirit amulet separately. Treat either
-+        -- order as valid only when that exact typed row is complete.
-+        local function spirit(o)
-+            if not plain(o) or type(o)~="table" or field(o,"type")~="item"
-+                or field(o,"finished")~=true or field(o,"numFulfilled")~=1
-+                or field(o,"numRequired")~=1 then return false end
-+            local exact=false
-+            for _,key in ipairs(yetiItemFields) do
-+                local id=o[key]
-+                if not plain(id) or id~=nil and id~=17757 then return false end
-+                exact=exact or id==17757
-+            end
-+            local a,b=o.objectiveID,o.objectiveId
-+            return exact and plain(a) and plain(b)
-+                and (a==nil or positive(a) and a==floor(a) and a~=spec[4])
-+                and (b==nil or positive(b) and b==floor(b) and b~=spec[4])
-+                and (a==nil or b==nil or a==b)
-+        end
-+        if spirit(list[1]) then row=list[2]
-+        elseif not spirit(list[2]) then return end
-+    elseif #list~=1 then return end
-     local kind=spec[8] or "item"
-     if not plain(row) or type(row)~="table" or field(row,"type")~=kind or field(row,"finished")~=true
-         or field(row,"numFulfilled")~=spec[6] or field(row,"numRequired")~=spec[6] then return end
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -332,9 +332,10 @@
+             if finite(dstMap) and dstMap==map and ordinary(dst) and dst then
+                 x,y=call(dst.GetXY,dst)
+             end
+-            -- The native inverse can identify the zone before its vector
+-            -- becomes readable. Recover only with the guarded chart proof.
+-            if not finite(x) or not finite(y) then
++            -- A cross-chart (0,0) can be a loading sentinel rather than
++            -- a position. Use only the checked, same-world chart transform
++            -- to recover it; never cache the sentinel as a route vertex.
++            if not finite(x) or not finite(y) or (x==0 and y==0) then
+                 x,y=AT.ProjectRouteZoneBoundary(world,pos,map,projected)
+             end
+         else
