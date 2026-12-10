@@ -1,1 +1,1 @@
-- Zoomed-out map-pin routes no longer draw a false line to the corner when the game briefly returns an empty projected point. The affected section retries without moving the pin or discarding the minimap route.
+- With Dungeons enabled, Journey can direct you to an available quest giver in another zone before sending you to the dungeon. For Bring the Light, it previews the Stormwind pickup rather than the Razorfen Downs entrance. Existing map pins are unchanged.
