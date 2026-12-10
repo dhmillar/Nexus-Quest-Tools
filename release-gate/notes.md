@@ -1,1 +1,1 @@
-- For By The Light’s Grace, the Scarlet Monastery dungeon guide now tells Alliance Paladins to cast a healing spell on Aeonas. The objective is not a kill and the guide does not guess a wing or floor.
+- An unreadable native map pin no longer immediately sends you toward an older OpenMap pin when the client briefly reports no waypoint. NQT waits for the current pin to become readable or for a confirmed clear.
