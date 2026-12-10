@@ -1,1 +1,1 @@
-- Separation Anxiety names the Pile of Skulls and Pile of Bones at Jintha’Alor, hides the completed objective from the next step, and directs the ready hand-in to Huntsman Markhor in Revantusk Village.
+- The Level Guide now shows The Final Message to the Wildhammer once it’s in the Horde quest log: use the supplied spear beside the Aerie Peak well, then return to Otho in Revantusk Village when the game marks it ready.
