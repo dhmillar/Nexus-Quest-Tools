@@ -847,7 +847,21 @@ local function sameRetryFaction(failure,api)
     return failure.faction==walkingFaction(api)
 end
 
-local function apiForWalking(from, quest, snapshot, key, targets)
+local function sameWaypointOwner(a,b)
+    return rawequal(a.nativeOwner,b.nativeOwner) and rawequal(a.openOwner,b.openOwner)
+        and a.nativeRawChart==b.nativeRawChart
+end
+
+-- A positively identified new waypoint source can recover from a stale
+-- coordinate projection once. It is not evidence of a new walking surface
+-- and does not bypass refusals such as unreachable, offmesh or budget.
+local function retriesProjection(failure,owner)
+    return failure.quest==WAYPOINT_ID and failure.reason=="projection" and not failure.retriedProjection
+        and owner and (owner.nativeOwner or owner.openOwner) and (failure.nativeOwner or failure.openOwner)
+        and (not rawequal(owner.nativeOwner,failure.nativeOwner) or not rawequal(owner.openOwner,failure.openOwner))
+end
+
+local function apiForWalking(from, quest, snapshot, key, targets, owner)
     local now=time()
     local lastFailure
     local function checked(api, road)
@@ -855,7 +869,8 @@ local function apiForWalking(from, quest, snapshot, key, targets)
             or type(api.EstimateWalks) ~= "function" or type(api.WalkPath) ~= "function"
             or type(api.NavVersion) ~= "function" then return end
         local failure=providerBackoff[api]
-        if failure and failure.quest==quest and failure.map==from.map and failure.turnIn==isTurnIn(quest) and now<failure.untilTime and sameRetryFaction(failure,api) and sameFailedStart(failure,from,key) then
+        if failure and failure.quest==quest and failure.map==from.map and failure.turnIn==isTurnIn(quest) and now<failure.untilTime and sameRetryFaction(failure,api) and sameFailedStart(failure,from,key)
+            and not retriesProjection(failure,owner) then
             lastFailure=lastFailure or failure.reason
             return
         end
@@ -915,7 +930,7 @@ end
 
 local function valid(job)
     if state ~= job or not active(job.quest) or isTurnIn(job.quest)~=job.turnIn or travelSuspension() then return false end
-    local api, nav = apiForWalking(job.from, job.quest,true,job.key,job.targets)
+    local api, nav = apiForWalking(job.from, job.quest,true,job.key,job.targets,job)
     if api ~= job.api or nav ~= job.nav or job.faction~=walkingFaction(api) then return false end
     if C_Map and C_Map.GetBestMapForUnit then
         local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
@@ -927,9 +942,17 @@ end
 local function fail(job, reason)
     job.cancel = nil
     job.failure = type(reason) == "string" and reason or "unavailable"
-    job.retry = time() + ((reason == "loading" or reason == "combat") and 3 or 18)
+    local now=time()
+    job.retry = now + ((reason == "loading" or reason == "combat") and 3 or 18)
+    local prior=providerBackoff[job.api]
+    -- Repeated replacements cannot keep forcing failed projections. The
+    -- second refusal for the same start/goal keeps the regular cooldown.
+    local retriedProjection=reason=="projection" and job.quest==WAYPOINT_ID and prior
+        and prior.map==job.from.map and now<prior.untilTime and sameRetryFaction(prior,job.api)
+        and sameFailedStart(prior,job.from,job.key) and retriesProjection(prior,job) or nil
     job.backoff={quest=job.quest,map=job.from.map,turnIn=job.turnIn,untilTime=job.retry,reason=job.failure,
         from=job.from,width=job.width,height=job.height,key=job.key,
+        nativeOwner=job.nativeOwner,openOwner=job.openOwner,retriedProjection=retriedProjection,
         -- A provider refusal is evidence only for the settlement rules
         -- that were known when that solve began.
         faction=job.faction,originZ=job.originZ,originWorld=job.originWorld,
@@ -1011,11 +1034,6 @@ local function waypointReadGap(job)
     return owns==true and point==nil and rawequal(job.openOwner,openMapWalkOwner)
         and (chart==nil or chart==job.openOwner.map)
         and finite(now) and finite(seen) and now>=seen and now-seen<=1.25
-end
-
-local function sameWaypointOwner(a,b)
-    return rawequal(a.nativeOwner,b.nativeOwner) and rawequal(a.openOwner,b.openOwner)
-        and a.nativeRawChart==b.nativeRawChart
 end
 
 local function acceptPath(job,path,why)
@@ -1445,7 +1463,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         and #cache.points>0 and (saved.key==cache.key or includesTarget(cache,saved.target)) then
         return saved.path,saved.target,"routed"
     end
-    local api, nav, road, why = apiForWalking(from, quest,nil,cache.key,cache.points)
+    local api, nav, road, why = apiForWalking(from, quest,nil,cache.key,cache.points,cache)
     if not api then
         local carried,target,status=carryCenterline(quest,from,width,height)
         if carried then return carried,target,status end
