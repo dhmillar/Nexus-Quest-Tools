@@ -1,1 +1,1 @@
-- Level Guide Next Action now puts available XP-earning steps ahead of gray quests. If no XP-earning step is actionable, a gray hand-in remains available, including when the quest log is full.
+- Zoomed-out map-pin routes no longer draw a false line to the corner when the game briefly returns an empty projected point. The affected section retries without moving the pin or discarding the minimap route.

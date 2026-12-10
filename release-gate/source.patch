@@ -4,43 +4,21 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1400
-+## Version: 1.5.1401
+-## Version: 1.5.1401
++## Version: 1.5.1402
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -839,7 +839,23 @@
-             })
-             if r then
-                 local order,added={},{}
--                local function append(q)
-+                local levelingAction
-+                if dynamic and not plan and id(w.result.level) and w.result.level<60 then
-+                    for _,row in ipairs(r.actions or {}) do
-+                        local source=b[row.id]
-+                        if wanted[row.id] and source and not source.q.lowXP and row.xp>0 then
-+                            levelingAction=true;break
-+                        end
-+                    end
-+                end
-+                local deferred={}
-+                local function append(q,includeGray)
-+                    -- Keep zero-XP work visible, but put actionable leveling
-+                    -- work first. A gray hand-in can still free a full log.
-+                    local source=b[q]
-+                    if levelingAction and source and source.q.lowXP and not includeGray then
-+                        deferred[#deferred+1]=q;return
-+                    end
-                     if id(q) and not added[q] and #order<CAP then
-                         order[#order+1]=q;added[q]=true
-                     end
-@@ -851,6 +867,7 @@
-                     if step.previewOnly and id(step.id) and not added[step.id]
-                         and (not within or within[step.id]) then append(step.id) end
-                 end
-+                for _,q in ipairs(deferred) do append(q,true) end
-                 ids=order
-             end
-         end
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -171,7 +171,9 @@
+     if finite(id) and id==dst and clean(dstVec) and dstVec then
+         a,b=call(dstVec.GetXY,dstVec)
+     end
+-    if not (finite(a) and finite(b)) then
++    if not (finite(a) and finite(b)) or (a==0 and b==0) then
++        -- A client loading sentinel must not paint a long false stroke to
++        -- the corner or be cached as a successfully projected vertex.
+         -- A readable chart ID alone is not a usable projection. Reuse the
+         -- boundary proof only for already-verified outdoor walk vertices.
+         if chart and dstKind==3 and AT.ProjectRouteZoneBoundary then return AT.ProjectRouteZoneBoundary(world,vec,dst,chart) end
