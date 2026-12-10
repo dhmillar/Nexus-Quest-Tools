@@ -1997,11 +1997,11 @@ function AT.BuildLevelGuide(playerLevel,size)
             skullMap=AT.GetHeldOnyxiaSkullPhase(q,safe(Q and Q.GetQuestObjectives,q))
             if skullMap and zones[skullMap] then p,outdoors=zones[skullMap],true end
         end
-        -- The final Wildhammer message is tagged, but its already-held
-        -- outdoor item-use step is valid Journey work. Never propose it
-        -- as a fresh pickup or exempt other tagged quests.
-        local wildhammer=q==7843 and h and side==2 and area==47 and tag==41
-            and AT.GetHeldWildhammerMessagePhase()
+        -- The tagged Wildhammer feather and item-use steps are valid
+        -- outdoor Journey work only when already held and verified.
+        -- Never propose them as new pickups or exempt other tagged quests.
+        local wildhammer=(q==7842 or q==7843) and h and side==2 and area==47 and tag==41
+            and AT.GetHeldWildhammerMessagePhase(q)
         if wildhammer and zones[1425] then p,outdoors=zones[1425],true end
         if not raidOrPvP or stormwindAttunement or skullMap or wildhammer or q==7841 and h and side==2 and area==47 then
             if not p and not outdoors and h then
@@ -7198,14 +7198,23 @@ end
 
 -- Forever #7843: item #19036 uses spell #23514 to credit this quest.
 -- The spawned object is the result, not the target of an interaction.
-function AT.GetHeldWildhammerMessagePhase()
-    local id=7843
-    if safe(UnitFactionGroup,"player")~="Horde" or not exactVisibleProgressHold(id)
+function AT.GetHeldWildhammerMessagePhase(id)
+    id=id or 7843
+    if (id~=7842 and id~=7843) or safe(UnitFactionGroup,"player")~="Horde" or not exactVisibleProgressHold(id)
         or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true
         or safe(Q and Q.GetQuestUiMapID,id,false)~=1425 or outdoor(1425)~=1425 then return end
     local ready=safe(Q and Q.ReadyForTurnIn,id)
-    if ready==true or ready==1 then return "ready" end
-    if ready==false or ready==0 then return "pending" end
+    local count
+    if id==7842 then
+        local list=safe(Q and Q.GetQuestObjectives,id)
+        if not plain(list) or type(list)~="table" or #list~=1 then return end
+        local item,have,need=heldItemProgressIdentity(id,list[1])
+        if item~=4589 or need~=10 or not number(have) or have<0 or have>10 then return end
+        if (ready==true or ready==1) and have~=10 then return end
+        count=have
+    end
+    if ready==true or ready==1 then return "ready",count end
+    if ready==false or ready==0 then return "pending",count end
 end
 
 function AT.GetLevelGuideActionText(q)
@@ -7224,16 +7233,21 @@ function AT.GetLevelGuideActionText(q)
             return ("Collect Carved Stone Urns at the dig site outside Uldaman in the Badlands (%d/4)."):format(have)
         end
     end
-    if q.id==7843 and q.held then
+    if (q.id==7842 or q.id==7843) and q.held then
         local locale=safe(GetLocale)
-        local phase=AT.GetHeldWildhammerMessagePhase()
+        local phase,feathers=AT.GetHeldWildhammerMessagePhase(q.id)
         if (locale=="enUS" or locale=="enGB") and phase then
             if phase=="ready" and q.status=="Turn in"
                 and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1425)
                 and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Otho Moji'ko")
                 and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Otho Moji'ko") then
+                if q.id==7842 then return "Bring the ten Long Elegant Feathers to Otho Moji'ko in Revantusk Village." end
                 return "Report the message placement to Otho Moji'ko in Revantusk Village."
             elseif phase=="pending" and q.status=="In log" then
+                if q.id==7842 then
+                    if feathers==10 then return "Ten feathers collected. Wait for this quest to be ready before returning to Otho." end
+                    return ("Collect Long Elegant Feathers from gryphons in the Hinterlands (%d/10)."):format(feathers)
+                end
                 local count=safe((C_Item and C_Item.GetItemCount) or GetItemCount,19036,false,false)
                 if number(count) and count>0 then
                     return "Use the supplied spear beside the well at Aerie Peak to place the Final Message to the Wildhammer."
