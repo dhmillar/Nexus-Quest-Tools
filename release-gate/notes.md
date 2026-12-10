@@ -1,1 +1,1 @@
-- Replacing a Nearby Services waypoint with a manual map pin no longer briefly routes to the old service if the new pin's coordinates haven't loaded. The manual pin keeps priority and is never cleared by the old service's arrival check.
+- Inside Razorfen Downs, the Level Guide distinguishes returning Belnistrasz’s Oathstone to him from interacting with his brazier after Extinguishing the Idol. Instructions appear only when the matching quest is ready on the confirmed dungeon chart; no map pin is added.

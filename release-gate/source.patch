@@ -4,47 +4,48 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1397
-+## Version: 1.5.1398
+-## Version: 1.5.1398
++## Version: 1.5.1399
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/TownServices.lua
-+++ b/NQT/TownServices.lua
-@@ -619,7 +619,8 @@
-     if same(tracked,tracked.stock) then
-         local live=nativeWaypoint()
-         if live and not same(tracked,live) then return end
--        if not live and call(C_Map and C_Map.HasUserWaypoint)~=true then return end
-+        if live then tracked.nativeUpdatePending=nil end
-+        if not live and (tracked.nativeUpdatePending or call(C_Map and C_Map.HasUserWaypoint)~=true) then return end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -6940,6 +6940,37 @@
+         if alcaz then return alcaz end
      end
-     return tracked
- end
-@@ -717,8 +718,9 @@
-         if tracked~=w then return end
-         if AT.db and AT.db.enabled==false then stopTrack(false);return end
-         if call(IsInInstance)==true then stopTrack(false);return end
--        local distance=townDistance(w)
--        if AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance) then
-+        if w.nativeUpdatePending then AT.GetTownServiceWaypoint() end
-+        local distance=not w.nativeUpdatePending and townDistance(w) or nil
-+        if not w.nativeUpdatePending and AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance) then
-             w.arrivalSamples=(w.arrivalSamples or 0)+1
-             if w.arrivalSamples>=2 then stopTrack(true);return end
-         else
-@@ -1335,6 +1337,14 @@
-             local marker=nativeWaypoint()
-             local hasUnreadable=not marker and call(C_Map and C_Map.HasUserWaypoint)==true
-             if not hasUnreadable then ownedPin(marker) end
-+            -- A native replacement event can arrive before its coordinates.
-+            -- A presence flag does not prove it is still our service pin.
-+            if tracked and same(tracked,tracked.stock) and e=="USER_WAYPOINT_UPDATED" and hasUnreadable then
-+                tracked.nativeUpdatePending=true
-+                tracked.arrivalSamples=nil
-+            elseif tracked and marker and same(tracked,marker) then
-+                tracked.nativeUpdatePending=nil
+     if q.status=="Turn in" and q.held then
++        if (q.id==3523 or q.id==3525) and exactVisibleProgressHold(q.id)
++            and safe(Q and Q.IsFailed,q.id)~=true and safe(IsInInstance)==true then
++            local locale=safe(GetLocale)
++            local ready=safe(Q and Q.ReadyForTurnIn,q.id)
++            local map=safe(M and M.GetBestMapForUnit,"player")
++            local chart=safe(Q and Q.GetQuestUiMapID,q.id,false)
++            local info=positive(map) and mapInfo(map)
++            local name=field(info,"name")
++            local actor=q.id==3523 and "Belnistrasz" or "Belnistrasz's Brazier"
++            if (locale=="enUS" or locale=="enGB") and plain(ready) and (ready==true or ready==1)
++                and positive(map) and chart==map and field(info,"mapType")==(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
++                and validName(name) and dungeonKey(name)=="razorfen downs"
++                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
++                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
++                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then
++                if q.id==3525 then
++                    -- The scripted escort has no consistently indexed objective.
++                    -- Native readiness authorizes guidance, never a room pin.
++                    return "Interact with Belnistrasz's Brazier in Razorfen Downs to turn in Extinguishing the Idol."
++                end
++                local list=safe(Q and Q.GetQuestObjectives,q.id)
++                if plain(list) and type(list)=="table" and #list==1 then
++                    local row=list[1]
++                    if plain(row) and type(row)=="table" and field(row,"type")=="item"
++                        and field(row,"finished")==true and field(row,"numFulfilled")==1
++                        and exactWorkCredit(row,{382583,10682,"Belnistrasz's Oathstone"},yetiItemFields,false,1) then
++                        return "Give Belnistrasz his Oathstone to unlock Extinguishing the Idol."
++                    end
++                end
 +            end
-             if tracked and e=="USER_WAYPOINT_UPDATED" and not hasUnreadable
-                 and ((marker or tracked.stock) and not same(marker,tracked.stock)) then stopTrack(false)
-             elseif window:IsShown() then topControls() end
++        end
+         if dungeonExteriorHandoffs[q.id] then
+             local map,actor,message=AT.GetHeldDungeonExteriorHandoff(q.id)
+             local locale=safe(GetLocale)
