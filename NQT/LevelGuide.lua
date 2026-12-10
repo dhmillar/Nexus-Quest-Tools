@@ -5561,6 +5561,7 @@ local exactColdGoals={
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
     [4841]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- native quest 4841 and NPC #10537
+    [1154]={1442,"Braug Dimspirit near Talondeep Path in Stonetalon Mountains"}, -- verified hand-in NPC #4489
     [1151]={1441,"Dorn Plainstalker"}, -- verified shared hand-in NPC #2986
     [1150]={1441,"Dorn Plainstalker","Horde"}, -- matching quest giver and turn-in NPC #2986
     [4821]={1441,"Hagar Lightninghoof at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10539
@@ -7447,6 +7448,17 @@ function AT.GetLevelGuideActionText(q)
                     if #pending>1 then pending[#pending-1]=pending[#pending-1].." and "..table.remove(pending) end
                     return "Remaining: "..table.concat(pending,", ").."."
                 end
+            end
+        end
+        -- The catalog area and hand-in are not where the book is found.
+        if q.id==1154 and exactVisibleProgressHold(1154)
+            and safe(IsInInstance)==false and safe(Q and Q.IsFailed,1154)~=true
+            and type(list)=="table" and #list==1 then
+            local locale=safe(GetLocale)
+            local chart=safe(Q and Q.GetQuestUiMapID,1154,false)
+            if (chart==1440 or chart==1441 or chart==1442) and outdoor(chart)==chart
+                and (locale=="enUS" or locale=="enGB") and verifiedMixedItem(list,5860,1,"Legacy of the Aspects")=="pending" then
+                return "Find Legacy of the Aspects deep inside Dor'danil Barrow Den in southern Ashenvale."
             end
         end
         -- Quest #1151 needs the fragments from creature #4499, not a kill counter.
