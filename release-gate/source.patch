@@ -1,141 +1,47 @@
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -424,11 +424,24 @@
- end
- 
- local darkmoonVouchers={[7905]="Alliance",[7926]="Horde"}
--local function darkmoonVoucherSide(id)
--    return darkmoonVouchers[id] and call(UnitFactionGroup,"player")==darkmoonVouchers[id]
-+local darkmoonDecks={[7907]=true,[7927]=true,[7928]=true,[7929]=true}
-+local function seasonalDarkmoon(id) return darkmoonVouchers[id] or darkmoonDecks[id] end
-+local function darkmoonSideAllowed(id)
-+    local side=call(UnitFactionGroup,"player")
-+    if darkmoonVouchers[id] then return side==darkmoonVouchers[id] end
-+    return darkmoonDecks[id] and (side=="Alliance" or side=="Horde")
-+        and call(Q.IsFailed,id)~=true and call(Q.IsQuestDisabledForSession,id)~=true
- end
- local function matchesTurnInReference(id,map,x,y)
--    if darkmoonVouchers[id] then return darkmoonVoucherSide(id) and (map==1412 or map==1429) end
-+    if seasonalDarkmoon(id) then
-+        if not darkmoonSideAllowed(id) or (map~=1412 and map~=1429) then return false end
-+        if not darkmoonDecks[id] then return true end
-+        -- Use the native POI position, never the historical reference itself.
-+        -- The reference only excludes stale or unrelated points on the host chart.
-+        local u,v=.375,.449
-+        if map==1429 then u,v=.413,.700 end
-+        return xyValid(x,y) and math.abs(x-u)<=.025 and math.abs(y-v)<=.025
-+    end
-     local refs=(AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id])
-         or (AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id])
-     if not refs then return true end
-@@ -478,7 +491,7 @@
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -5635,6 +5635,8 @@
+     [96984]={1424,"Magus Wordeen Voidglare in Tarren Mill","Horde"},
+     [96988]={1458,"Doctor Martin Felben in the Undercity","Horde"},
+     [96812]={1416,"Orphan Matron Aria in Dalaran","Alliance"},
++    [2821]={1444,"Pratt McGrubben at Feathermoon Stronghold","Alliance"},
++    [2822]={1444,"Jangdor Swiftstrider in Camp Mojache","Horde"},
+     [1109]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
+     [1113]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
+     [1951]={1445,"Tabetha in Dustwallow Marsh"},
+@@ -8064,6 +8066,24 @@
+                 end
              end
          end
-     end
--    if darkmoonVouchers[id] then
-+    if seasonalDarkmoon(id) then
-         local map,x,y=darkmoonTurnIn(id,lookup)
-         if map then return pointDistance(map,x,y,ctx and map==ctx.id and ctx or parent and map==parent.id and parent or nil) end
-         return
-@@ -947,7 +960,7 @@
- 
- 
- darkmoonTurnIn=function(id,lookup)
--    if not darkmoonVoucherSide(id) or call(Q.IsOnQuest,id)~=true or not completed(id) then return end
-+    if not darkmoonSideAllowed(id) or call(Q.IsOnQuest,id)~=true or not completed(id) then return end
-     local found,x,y
-     -- The event moves. Query live quest pins in both valid host zones, not
-     -- a recorded vendor location, an old objective, or a calendar guess.
-@@ -960,7 +973,8 @@
-                     local ok,hidden,start,transition=pcall(function()return p.isHidden,p.isQuestStart,p.isMapTransition end)
-                     local px,py=field(p,"x"),field(p,"y")
-                     if ok and ordinary(hidden) and ordinary(start) and ordinary(transition)
--                        and not hidden and not start and not transition and xyValid(px,py) then
-+                        and not hidden and not start and not transition and xyValid(px,py)
-+                        and (not darkmoonDecks[id] or matchesTurnInReference(id,map,px,py)) then
-                         if found and (found~=map or math.abs(x-px)>1e-6 or math.abs(y-py)>1e-6) then return end
-                         found,x,y=map,px,py
-                     end
-@@ -970,7 +984,10 @@
-     end
-     if found then
-         local locale=call(GetLocale)
--        if locale=="enUS" or locale=="enGB" then return found,x,y,"Gelvas Grimegate",true end
-+        if locale=="enUS" or locale=="enGB" then
-+            if darkmoonVouchers[id] then return found,x,y,"Gelvas Grimegate",true end
-+            if id~=7927 then return found,x,y,"Professor Thaddeus Paleo",true end
++        if q.id==2821 or q.id==2822 then
++            local alliance=q.id==2821
++            local locale=safe(GetLocale)
++            if (locale=="enUS" or locale=="enGB")
++                and safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde") then
++                local recipient=alliance and "Pratt McGrubben at Feathermoon Stronghold"
++                    or "Jangdor Swiftstrider at Camp Mojache"
++                local collect="Loot Thick Yeti Hides from Feral Scar Yetis, Hulking Feral Scars, or Enraged Feral Scars in Feral Scar Vale."
++                if list==nil or type(list)=="table" and next(list)==nil then
++                    return (collect:gsub("^Loot Thick","Loot 10 Thick"))
++                end
++                if type(list)=="table" and #list==1 then
++                    local state=verifiedMixedItem(list,8973,10,"Thick Yeti Hide","Thick Yeti Hides")
++                    if state=="pending" then return ("%d/10. "):format(field(list[1],"numFulfilled"))..collect end
++                    if state=="done" then return "10/10 collected. Return to "..recipient.."." end
++                end
++            end
 +        end
-         return found,x,y
-     end
- end
-@@ -993,7 +1010,7 @@
- -- displace a published ready route. An empty/uncertain read or a reordered
- -- list that still contains the same hand-in does not invalidate it.
- function AT.HasReplacedNativeQuestTurnInPoint(id,map,x,y)
--    if darkmoonVouchers[id] then
-+    if seasonalDarkmoon(id) then
-         if not validID(map) or not xyValid(x,y) or not AT.IsQuestTurnInNavigation(id) then return false end
-         local m,px,py=darkmoonTurnIn(id)
-         return m~=map or math.abs(px-x)>1e-6 or math.abs(py-y)>1e-6
-@@ -1059,7 +1076,7 @@
-     [623]={{1445,.688,.532,1,2616,1,"Privateer Groy"}},
- }
- observedTurnIn=function(id,map,x,y,reference,skipName)
--    if darkmoonVouchers[id] then return end
-+    if seasonalDarkmoon(id) then return end
-     local source
-     local verifiedCompletion=AT.NQTDB and AT.NQTDB.VerifiedCompletionTurnIns
-     local fresh=verifiedCompletion and verifiedCompletion[id]
-@@ -1152,7 +1169,7 @@
- end
- 
- resolveTurnInPoint=function(id,viewMap,wantName,lookup)
--    if darkmoonVouchers[id] then return darkmoonTurnIn(id,lookup) end
-+    if seasonalDarkmoon(id) then return darkmoonTurnIn(id,lookup) end
-     local visited={}
-     local function chain(map)
-         for _=1,4 do
-@@ -1226,7 +1243,7 @@
- recordedTurnInPoint=function(id)
-     -- Never paper over a conflicting observation, or route to a
-     -- floor placeholder, a quest giver, or a previous objective.
--    if darkmoonVouchers[id] or roamingTurnIn(id) or call(Q.IsOnQuest,id)~=true then return end
-+    if seasonalDarkmoon(id) or roamingTurnIn(id) or call(Q.IsOnQuest,id)~=true then return end
-     local inside,kind=call(IsInInstance)
-     if inside==true and kind~="none" then return end
-     local raw=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
-@@ -1268,7 +1285,7 @@
- 
- function AT.GetQuestTurnInPoint(id,viewMap)
-     if not AT.IsQuestTurnInNavigation(id) then return end
--    if darkmoonVouchers[id] then return darkmoonTurnIn(id) end
-+    if seasonalDarkmoon(id) then return darkmoonTurnIn(id) end
-     if focus==id and focusTurnIn and focusTurnIn[1] and not AT.GetQuestHUDManualFocus() then return unpack(focusTurnIn) end
-     local m,x,y=resolveTurnInPoint(id,viewMap,false)
-     if m then return m,x,y end
---- a/NQT/LevelGuideData.lua
-+++ b/NQT/LevelGuideData.lua
-@@ -3174,8 +3174,12 @@
-  [7903]={40,60,0,0,"ffffffffffffffff",0,1,0,"Evil Bat Eyes",{{2,11404,10}}},
-  [7904]={6,60,0,0,"ffffffffffffffff",0,1,0,"<UNUSED>",{{2,19182,1}}},
-  [7905]={6,60,1537,0,"ffffffffffffffff",1,1,0,"The Darkmoon Faire",{{2,19338,1}}},
-+ [7907]={1,55,0,0,"ffffffffffffffff",5,1,0,"Darkmoon Beast Deck",{{2,19228,1}}},
-  [7908]={1,55,33,41,"ffffffffffffffff",1,1,0,"Arena Master",{}},
-  [7926]={6,60,1637,0,"ffffffffffffffff",1,1,0,"The Darkmoon Faire",{{2,19338,1}}},
-+ [7927]={1,55,0,0,"ffffffffffffffff",5,1,0,"Darkmoon Portals Deck",{{2,19277,1}}},
-+ [7928]={1,55,0,0,"ffffffffffffffff",5,1,0,"Darkmoon Warlords Deck",{{2,19257,1}}},
-+ [7929]={1,55,0,0,"ffffffffffffffff",5,1,0,"Darkmoon Elementals Deck",{{2,19267,1}}},
-  [7939]={40,60,0,0,"ffffffffffffffff",0,1,0,"More Dense Grinding Stones",{{2,12644,8}}},
-  [7941]={40,60,0,0,"ffffffffffffffff",0,1,0,"More Armor Kits",{{2,15564,8}}},
-  [7942]={40,60,0,0,"ffffffffffffffff",0,1,0,"More Thorium Widgets",{{2,15994,6}}},
+         -- Heart of Zeal is a loot objective, not a kill counter. Preserve
+         -- the native count and fall back for incompatible objective shapes.
+         if q.id==1113 then
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1463
-+## Version: 1.5.1464
+-## Version: 1.5.1464
++## Version: 1.5.1465
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

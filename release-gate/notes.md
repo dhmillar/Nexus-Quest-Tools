@@ -1,1 +1,1 @@
-- The Level Guide now recognizes the four original Darkmoon Faire deck quests and uses the live turn-in marker for the current Faire. Closed, conflicting, stale or ineligible markers do not route to a past site or change your manual pin.
+- The Mark of Quality shows live Thick Yeti Hide progress, names the Feral Scar Vale mobs, and sends each faction to the correct turn-in once the hides are collected.
