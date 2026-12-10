@@ -1,1 +1,1 @@
-- Gahz'rilla's dungeon guide now adapts to which mallet you have, explains the party summon at the gong, and switches to Wizzle Brassbolts after collecting the scale.
+- Map pin routes are recalculated when the active Blizzard or OpenMap waypoint source changes, even if the destination coordinates are identical. The pin stays in place and both map views resume after the new route is verified.
