@@ -4,92 +4,68 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1420
-+## Version: 1.5.1421
+-## Version: 1.5.1421
++## Version: 1.5.1422
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1247,6 +1247,20 @@
-             and n<needed and field(o,"finished")==false then return true end
-     end
- end
-+-- Blizzard Dec 9: a completed Elrick step permits a replacement item
-+-- at the inn. This is a recorded vendor lead, never a native quest offer.
-+function AT.IsLevelGuideBloodyMissiveRecovery()
-+    local locale=safe(GetLocale)
-+    local _,class,classID=safe(UnitClass,"player")
-+    if (locale~="enUS" and locale~="enGB") or class~="PALADIN" or classID~=2
-+        or safe(UnitFactionGroup,"player")~="Alliance" or safe(IsInInstance)~=false
-+        or outdoor(1445)~=1445 or safe(Q and Q.IsQuestFlaggedCompleted,81765)~=true
-+        or safe(Q and Q.IsQuestFlaggedCompleted,81766)~=false
-+        or safe(Q and Q.IsOnQuest,81766)~=false or safe(Q and Q.IsQuestDisabledForSession,81766)==true then return false end
-+    local count=safe((C_Item and C_Item.GetItemCount) or GetItemCount,219929,false,false,false)
-+    return number(count) and count==0
-+end
-+
- function AT.BuildLevelGuide(playerLevel,size)
-     local function knownLevel(v)
-         if positive(v) and v==floor(v) then return v end
-@@ -1853,6 +1867,9 @@
-             local _,phase=AT.GetHeldAeonasBriefingAction(safe(Q and Q.GetQuestObjectives,q))
-             if phase=="briefing" then p,outdoors=zones[1453],true end
+@@ -1852,7 +1852,7 @@
          end
-+        local missiveLead=q==81766 and level==reported and not h and not liveStart and not carried
-+            and not blockedStarts[q] and AT.IsLevelGuideBloodyMissiveRecovery()
-+        if missiveLead then p,outdoors=zones[1445],true end
-         local dungeon=not outdoors and safe(AT.ForeverDungeonForQuest,q)
-         if validName(dungeon) then p=dungeons[dungeonKey(dungeon)] end
-         local courier=outdoorCourierHandIns[q]
-@@ -2091,6 +2108,11 @@
-                     end
-                 end
-                 local carriedLead
-+                if missiveLead and not (h or liveOffer or recordedGiver or blockedStarts[q])
-+                    and canConsider and isDone==false then
-+                    carriedLead={pickup=true,item=219929,sourceKind=3,sourceName="Bartender Lillian",
-+                        sourceArea="Theramore Inn",displayOnly=true,missiveReplacement=true,areas={}}
-+                end
-                 if q==4264 and p.kind=="dungeon" and key(p.name)=="blackrock depths" and side==1
-                     and isDone==false and not (h or liveOffer or recordedGiver or blockedStarts[q])
-                     and plausible and canOffer and done(4242)==true and safe(Q and Q.IsOnQuest,q)==false then
-@@ -8207,7 +8229,12 @@
-         end
-         return "Accept this quest from its quest giver."
-     end
--    if not q.confirmed then return "Recorded lead: confirm availability in game." end
-+    if not q.confirmed then
-+        if q.id==81766 and field(q.giver,"missiveReplacement")==true and AT.IsLevelGuideBloodyMissiveRecovery() then
-+            return "If you need a replacement Bloody Missive, buy one from Bartender Lillian at the Theramore Inn."
-+        end
-+        return "Recorded lead: confirm availability in game."
-+    end
- end
+         -- These exact ready dungeon quests turn in outside the instance.
+         -- Never move an unfinished objective.
+-        if h and (q==4123 or q==4132 or q==4134 or q==4136 or q==7201
++        if h and (q==4123 or q==4132 or q==4134 or q==4136 or q==7201 or q==5214
+             or q==7064 or q==7065 or q==7066 or q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521) then
+             local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
+             if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
+@@ -6896,6 +6896,7 @@
  end
  
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -448,7 +448,12 @@
-                             and read(C_QuestLog and C_QuestLog.IsQuestTrivial,q.id)~=true then
-                             lead=lead+1
-                             local giver=q.giver
--                            if place.kind=="zone" and type(giver)=="table" and id(giver.entity)
-+                            local recovery=q.id==81766 and place.map==1445 and type(giver)=="table"
-+                                and giver.missiveReplacement==true and read(AT.GetLevelGuideActionText,q)
-+                            if type(recovery)=="string" and recovery:find("Bartender Lillian",1,true) then
-+                                recorded[#recorded+1]={id=q.id,name=safeTitle(q.name),action="investigate",
-+                                    giver="Bartender Lillian",recordedDetail=recovery,actionable=false}
-+                            elseif place.kind=="zone" and type(giver)=="table" and id(giver.entity)
-                                 and giver.map==place.map and safeTitle(giver.name) and not giver.displayOnly then
-                                 recorded[#recorded+1]={id=q.id,name=safeTitle(q.name),action="investigate",
-                                     giver=safeTitle(giver.name),actionable=false}
-@@ -2536,7 +2541,7 @@
-                             stage="Turn in to "..actor
-                         end
-                     end
--                    row.detail:SetText(item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
-+                    row.detail:SetText(item.recordedDetail or item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
-                         or stage..source..reason..xp)
-                     row.preview:Hide();row.browse:SetShown(record~=nil)
-                     if record then row.browseOwner,row.browseCharacter=AT.char,characterKey() end
+ local dungeonExteriorHandoffs={
++    [5214]={1423,false,"Smokey LaRue",nil,13172,1,"Bring Grimm's Premium Tobacco to Smokey LaRue in Eastern Plaguelands."},
+     [4123]={1428,false,"Maxwort Uberglint",383232,11309,1,"Bring the Heart of the Mountain to Maxwort Uberglint in the Burning Steppes."},
+     [4132]={1418,"Horde","Warlord Goretooth",383598,9033,1,"Report General Angerforge's defeat to Warlord Goretooth in Kargath.","monster"},
+     [4134]={1418,"Horde","Shadowmage Vivian Lagrave",383315,11312,1,"Bring the Lost Thunderbrew Recipe to Shadowmage Vivian Lagrave in Kargath."},
+@@ -6933,6 +6934,14 @@
+     if not plain(ready) or ready~=true and ready~=1 then return end
+     local list=safe(Q and Q.GetQuestObjectives,qid)
+     if not plain(list) or type(list)~="table" then return end
++    if qid==5214 then
++        -- This objective is verified by the typed quest item, not an
++        -- assumed private objective record ID. Require the whole row.
++        if #list~=1 then return end
++        local item,have,need=heldItemProgressIdentity(qid,list[1])
++        if item==spec[5] and have==spec[6] and need==spec[6] then return spec[1],spec[3],spec[7] end
++        return
++    end
+     if qid==6626 then
+         if #list~=3 then return end
+         local seen={}
+@@ -7001,6 +7010,25 @@
+     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
+     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
+     do
++        if q.id==5214 and q.held and q.status~="Turn in" and exactVisibleProgressHold(q.id)
++            and safe(Q and Q.IsFailed,q.id)~=true and safe(IsInInstance)==true then
++            local locale=safe(GetLocale)
++            local chart=safe(Q and Q.GetQuestUiMapID,q.id,false)
++            local info=positive(chart) and mapInfo(chart)
++            local name=field(info,"name")
++            if (locale=="enUS" or locale=="enGB")
++                and chart==safe(M and M.GetBestMapForUnit,"player")
++                and field(info,"mapType")==(Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4)
++                and validName(name) and dungeonKey(name)=="stratholme" then
++                local list=safe(Q and Q.GetQuestObjectives,q.id)
++                if plain(list) and type(list)=="table" and #list==1 then
++                    local item,have,need=heldItemProgressIdentity(q.id,list[1])
++                    if item==13172 and have==0 and need==1 then
++                        return "Interact with the tobacco at Ezra Grimm's smoke shop to summon him. Defeat Ezra Grimm and loot Grimm's Premium Tobacco."
++                    end
++                end
++            end
++        end
+         local dungeon=AT.GetAlcazDungeonObjectivesGuideText(q)
+         if dungeon then return dungeon end
+         local alcaz=AT.GetAlcazChainsGuideText(q)

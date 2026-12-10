@@ -1,1 +1,1 @@
-- Level Guide shows a recorded replacement lead for Alliance Paladins in Theramore who finished Elrick’s step and are missing the Bloody Missive. Bartender Lillian sells the replacement at the inn. This lead is not ranked as available quest XP and does not create a pin.
+- The Great Ezra Grimm now tells you how to summon Ezra in Stratholme. Once you have the tobacco and the quest is ready, Level Guide directs both factions to Smokey LaRue in Eastern Plaguelands instead of back into the dungeon.
