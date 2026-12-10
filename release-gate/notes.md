@@ -1,1 +1,1 @@
-- With Dungeons enabled, Journey can direct you to an available quest giver in another zone before sending you to the dungeon. For Bring the Light, it previews the Stormwind pickup rather than the Razorfen Downs entrance. Existing map pins are unchanged.
+- Native pins placed on a continent map now retry empty loading coordinates through the independently confirmed destination zone. A brief loading interruption can retain an exact existing route; contradictory zone data still do not get a guessed path.

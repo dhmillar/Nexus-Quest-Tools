@@ -4,55 +4,37 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1402
-+## Version: 1.5.1403
+-## Version: 1.5.1403
++## Version: 1.5.1404
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2330,17 +2330,22 @@
-                 end)
-             end
-             for _,a in ipairs(candidates) do
--                if a.map~=map then
--                    for _,step in ipairs(a.rows) do
--                        if (not skipped or not skipped[step.id]) and step.action~="turn_in" and (not onlyObjectives or step.action=="objective") and rankedMap(a,step,w.result)==a.map then
--                            if a.kind=="dungeon" and step.action=="pick_up" and safeTitle(step.offerPlaceName) then
--                                local source=a.sources and a.sources[step.id]
--                                if source and source.offerMap==a.map then
--                                    a.pickupMap,a.pickupName,a.pickupQuest=a.map,step.offerPlaceName,step.id
--                                end
-+                for _,step in ipairs(a.rows) do
-+                    if (not skipped or not skipped[step.id]) and step.action~="turn_in"
-+                        and (not onlyObjectives or step.action=="objective") then
-+                        local chart=rankedMap(a,step,w.result)
-+                        if id(chart) and chart~=map then
-+                            local source=a.sources and a.sources[step.id]
-+                            local pickupName=a.kind=="dungeon" and step.action=="pick_up" and source
-+                                and source.offerMap==chart and safeTitle(step.offerPlaceName)
-+                            -- A ready dungeon quest can start out of zone. Use
-+                            -- the verified pickup chart, not the instance or
-+                            -- its entrance. Never substitute another starter.
-+                            if chart==a.map or dynamic and pickupName then
-+                                if pickupName then a.pickupMap,a.pickupName,a.pickupQuest=chart,pickupName,step.id end
-+                                nextAreaCandidate=a
-+                                return a
-                             end
--                            nextAreaCandidate=a
--                            return a
-                         end
-                     end
-                 end
-@@ -2363,7 +2368,10 @@
-             or updated.owner~=consent.owner or updated.record~=consent.record or updated.origin~=consent.origin then return end
-         nextAreaPreviewRecord,nextAreaPreviewSteps=current and current.record,{}
-         for _,step in ipairs(target.rows) do
--            if step.action~="turn_in" and rankedMap(target,step,w.result)==target.map then nextAreaPreviewSteps[step.id]=true end
-+            local chart=step.action~="turn_in" and rankedMap(target,step,w.result)
-+            if id(chart) and (chart==target.map or step.id==target.pickupQuest and chart==target.pickupMap) then
-+                nextAreaPreviewSteps[step.id]=true
-+            end
-         end
-         frame.areaMode=nil
-         areaChoice,areaPage,areaNotice=target,1,nil
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -361,8 +361,14 @@
+     -- Some refreshes return the zone ID before its position. Retry the
+     -- scoped projection only if native hit-testing independently names
+     -- that same zone; an opaque or conflicting zone is not missing data.
++    local function loadingProjection(v)
++        if not clean(v) then return false end
++        if v==nil then return true end
++        local u,w=safe(function() return v:GetXY() end)
++        return finite(u) and finite(w) and u==0 and w==0
++    end
+     local leafHint=defaultInfo and finite(defaultInfo.mapType) and defaultInfo.mapType==zone
+-        and clean(projected) and projected==nil and id or nil
++        and loadingProjection(projected) and id or nil
+     local continentOnly=raw.mapType==worldOverview and defaultInfo
+         and finite(defaultInfo.mapType) and defaultInfo.mapType==continent
+     if (missingDefault or id==point.map or continentOnly or leafHint) and verifiedOutdoors() then
+@@ -417,8 +423,8 @@
+         leafOK,id,projected=pcall(maps.GetMapPosFromWorldPos,w,pos,childID)
+         -- Only a matching native zone ID plus exact, unchanged proof can
+         -- bridge a briefly incomplete scoped read. Refuse mismatches/errors.
+-        local missingLeafPosition=leafOK and clean(id) and clean(projected) and projected==nil
+-            and (id==nil or finite(id) and id==childID)
++        local missingLeafPosition=leafOK and clean(id) and loadingProjection(projected)
++            and (finite(id) and id==childID or id==nil and projected==nil)
+         -- The unscoped inverse may be entirely empty although native hit-testing
+         -- still independently identifies the same cached zone. This is retention
+         -- only; never grant a new pin location or renew the proof window.
