@@ -517,7 +517,7 @@ end
 -- 71346 ADT tile 42,36 places Freewind's lift (WMO 112647, placement
 -- 399190) between these disconnected surveyed dry terrain components.
 -- These are replay endpoints, not lift boarding coordinates or mesh edges.
-function AT.GetFreewindLiftPinAdvice(origin,goal)
+function AT.GetFreewindLiftPinAdvice(origin,goal,status)
     if not transitEnabled() or buildEpoch()~="71346" or not C_Map
         or safe(UnitFactionGroup,"player")~="Horde" or safe(IsIndoors)~=false
         or safe(IsInInstance)~=false or safe(IsSwimming)==true or safe(IsFlying)==true
@@ -525,20 +525,38 @@ function AT.GetFreewindLiftPinAdvice(origin,goal)
         or not checkedPoint(origin) or not checkedPoint(goal)
         or origin.map~=1441 or goal.map~=1441 or safe(C_Map.GetBestMapForUnit,"player")~=1441
         or field(safe(C_Map.GetMapInfo,1441),"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then return end
-    local function sideOfLift(p)
+    local function worldPoint(p)
         local world,x,y=fromMap(1441,p)
         if world~=1 then return end
-        local upper=(x+5403.9)^2+(y+2411.5)^2<=8^2
-        local lower=(x+5170.2)^2+(y+2567.3)^2<=8^2
-        if not (upper or lower) then return end
         local id,position=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),1441)
         local u,v=coordinates(position)
         if not ordinary(id) or id~=1441 or not u then return end
         local w,X,Y=fromMap(1441,{x=u,y=v})
-        if w==world and (X-x)^2+(Y-y)^2<=2^2 then return upper and 1 or -1 end
+        if w==world and (X-x)^2+(Y-y)^2<=2^2 then return x,y end
     end
-    local a,b=sideOfLift(origin),sideOfLift(goal)
-    if not a or b~=-a then return end
+    local function replaySide(x,y)
+        if (x+5403.9)^2+(y+2411.5)^2<=8^2 then return 1 end
+        if (x+5170.2)^2+(y+2567.3)^2<=8^2 then return -1 end
+    end
+    local tx,ty=worldPoint(goal)
+    local b=tx and replaySide(tx,ty)
+    if not b then return end
+    local x,y=worldPoint(origin)
+    if not x then return end
+    -- Separate verified static standing points at car 11898, not the
+    -- moving platform. XY alone cannot distinguish elevated cliff floors.
+    local ax,ay,az
+    if b==1 then ax,ay,az=-5402,-2514,-40.562396 else ax,ay,az=-5404,-2496,88.935265 end
+    if (x-ax)^2+(y-ay)^2<=2^2 and safe(IsFalling)==false then
+        local px,py,z,w=safe(UnitPosition,"player")
+        if num(px) and num(py) and num(z) and num(w) and w==1
+            and (px-x)^2+(py-y)^2<=1^2 and math.abs(z-az)<=1.25 then
+            return {mode="lift_board",instruction="Wait for the Freewind Post lift. Step on when it is level with you, then ride "
+                ..(b==1 and "up." or "down.")}
+        end
+    end
+    local a=replaySide(x,y)
+    if status~="unreachable" or not a or b~=-a then return end
     local instruction=a==1 and "If you're above the canyon, take the Freewind Post lift down."
         or "If you're below the outpost, take the Freewind Post lift up."
     return {mode="lift_option",instruction=instruction.." Walking approach not verified."}
@@ -706,7 +724,7 @@ function AT.UpdatePinnedFerryCard(status,quest)
         if not (CreateFrame and UIParent) then return end
         createPinCard()
     end
-    local heading=mode=="lift_option" and "Lift option" or mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="zeppelin_option" and "Zeppelin option" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
+    local heading=mode=="lift_board" and "Next step: Lift" or mode=="lift_option" and "Lift option" or mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="zeppelin_option" and "Zeppelin option" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
     if pinCardTitleText~=heading then
         pinCardTitleText=heading;pinCardTitle:SetText(heading)
     end

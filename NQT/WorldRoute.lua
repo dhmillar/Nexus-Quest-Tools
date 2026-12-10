@@ -563,7 +563,8 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
         and now>=current.at and now-current.at<.8 then
         -- Keep sharing the cached lookup unless the player crossed the
         -- verified ferry's approach/boarding threshold on the same chart.
-        if (current.mode~="lift_option" or current.originX==origin.x and current.originY==origin.y)
+        if current.mode~="lift_board"
+            and (current.mode~="lift_option" or current.originX==origin.x and current.originY==origin.y)
             and (not current.dock or call(AT.IsAtFerryAdviceDock,origin,current.dock)==current.atDock) then
             return current.text,current.ferry,current.mode
         end
@@ -574,7 +575,9 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
     local advice
     if kind=="waypoint" then
         advice=call(AT.GetPinnedFerryRouteAdvice,origin,target)
-        if not advice and status=="unreachable" then advice=call(AT.GetFreewindLiftPinAdvice,origin,target) end
+        if not advice and (status=="unreachable" or status=="offmesh" or status=="projection") then
+            advice=call(AT.GetFreewindLiftPinAdvice,origin,target,status)
+        end
     elseif kind~="guide" then
         advice=call(AT.GetFerryRouteAdvice,origin,target,quest)
     end
