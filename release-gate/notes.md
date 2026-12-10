@@ -1,1 +1,1 @@
-- Journey keeps A Host of Evil in Razorfen Downs until all three kill objectives are complete. Once ready, both factions are directed to Myriam Moonsinger near the entrance in the Barrens. Existing map pins are unchanged.
+- Replacing a Nearby Services waypoint with a manual map pin no longer briefly routes to the old service if the new pin's coordinates haven't loaded. The manual pin keeps priority and is never cleared by the old service's arrival check.
