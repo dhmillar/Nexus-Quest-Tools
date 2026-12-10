@@ -563,7 +563,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
         and now>=current.at and now-current.at<.8 then
         -- Keep sharing the cached lookup unless the player crossed the
         -- verified ferry's approach/boarding threshold on the same chart.
-        if current.mode~="lift_board"
+        if current.mode~="lift_board" and current.mode~="lift_approach"
             and (current.mode~="lift_option" or current.originX==origin.x and current.originY==origin.y)
             and (not current.dock or call(AT.IsAtFerryAdviceDock,origin,current.dock)==current.atDock) then
             return current.text,current.ferry,current.mode
