@@ -1838,7 +1838,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         -- These exact ready dungeon quests turn in outside the instance.
         -- Never move an unfinished objective.
-        if h and (q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626) then
+        if h and (q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521) then
             local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
             if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
         end
@@ -6863,6 +6863,8 @@ function AT.GetHeldOnyxiaAttunementHandoff(qid,list)
 end
 
 local dungeonExteriorHandoffs={
+    [3636]={1453,"Alliance","Archbishop Benedictus",382445,7358,1,"Report Amnennar's defeat to Archbishop Benedictus at the Cathedral of Light in Stormwind.","monster"},
+    [6521]={1458,"Horde","Varimathras",383467,17009,1,"Bring Ambassador Malcin's head to Varimathras in Undercity."},
     [6626]={1413,false,"Myriam Moonsinger",nil,nil,8,"Return to Myriam Moonsinger near the Razorfen Downs entrance in the Barrens.","monster"},
     [3341]={1458,"Horde","Andrew Brownell",382762,10420,1,"Bring Amnennar's skull to Andrew Brownell in Undercity."},
     [96773]={1416,"Alliance","Archmage Lan'dalock",475419,276916,1,"Bring the Coldbringer's Eye to Archmage Lan'dalock in Alterac Mountains."},
