@@ -1,1 +1,1 @@
-- Test of Endurance now guides the player to trigger the harpy encounter in Roguefeather Den, collect Grenka’s Claw, then return to Dorn Plainstalker. It respects native quest progress without changing the tracked quest or map pin.
+- Test of Strength now points to Rok’Alim the Pounder for the fragments and switches to Dorn Plainstalker when the quest is ready. It does not move your pin or guess the mob’s current location.
