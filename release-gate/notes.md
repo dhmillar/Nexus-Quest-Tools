@@ -1,1 +1,1 @@
-- Rituals of Power now tells both Mage factions to collect the book from its object in the Scarlet Monastery Library and bring it to Tabetha in Dustwallow Marsh. The book no longer gets a creature-loot hint.
+- Hearts of Zeal shows the live count out of 20, names Scarlet Magicians, Scouts and Preservers as possible sources near Scarlet Monastery, and switches to Master Apothecary Faranell in the Undercity when the hearts are collected.
