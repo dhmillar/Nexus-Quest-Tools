@@ -6442,6 +6442,9 @@ db.ObservedTurnInNames={
 -- An exact chest pickup with a separate required combat objective; the
 -- optional Classic aggregate incorrectly suggests a kill-drop percentage.
 db.ContainerOnlyQuestItems={
+ -- Game-derived object/item witnesses: no NPC drop or chance.
+ [96800]={[273169]=true},
+ [1049]={[5535]=true},
  [79097]={[208800]=true},
  [79535]={[213165]=true},
  [84398]={[228135]=true},
@@ -6479,6 +6482,8 @@ db.ContainerOnlyQuestItems={
  [3962]={[11179]=true},
 }
 db.WitnessedObjectPickups={
+ -- https://db.icy-veins.com/wow-forever/items/273169
+ [96800]={[273169]={650929,"The Lost Magic of the Runemasters"}},
  -- Actual pickup before the delivery; Ealaane remains the turn-in, not a combat source.
  -- https://www.wowhead.com/forever/object=618822/ancient-sword
  [97029]={[264501]={618822,"Ancient Sword"}},

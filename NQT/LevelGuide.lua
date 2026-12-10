@@ -8067,6 +8067,12 @@ function AT.GetLevelGuideActionText(q)
                             if id==1160 or id==1050 then
                                 return "0/1. Retrieve "..title.." in the Scarlet Monastery Library."
                             end
+                            if id==96800 then
+                                return "0/1. Find Arcanist Doan in Scarlet Monastery and interact with the book, "..title..". It is not a corpse drop."
+                            end
+                            if id==1049 then
+                                return "0/1. Interact with the "..title.." deep in Scarlet Monastery."
+                            end
                             return "0/1. "..collect
                         end
                         if phase=="done" then return "1/1 collected. Bring the book to "..recipient.."." end
