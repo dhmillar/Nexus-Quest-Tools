@@ -7206,6 +7206,26 @@ function AT.GetLevelGuideActionText(q)
             return ("Collect Carved Stone Urns at the dig site outside Uldaman in the Badlands (%d/4)."):format(have)
         end
     end
+    -- Exact Forever Ironband contacts; do not redirect the active
+    -- Murdaloc kill to Loch Modan while an objective is still pending.
+    if (q.id==707 or q.id==738 or q.id==739) and q.held and q.status=="Turn in"
+        and exactVisibleProgressHold(q.id) and safe(UnitFactionGroup,"player")=="Alliance"
+        and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
+        local locale=safe(GetLocale)
+        local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+        local skeleton=q.id==738
+        local chart,actor=skeleton and 1418 or 1432,skeleton and "Battered Dwarven Skeleton" or "Prospector Ironband"
+        local observed=safe(Q and Q.GetQuestUiMapID,q.id,false)
+        if (locale=="enUS" or locale=="enGB") and (ready==true or ready==1)
+            and (observed==chart or q.journeyTurnInMap==chart and q.journeyTurnInActor==actor)
+            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==chart)
+            and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
+            and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then
+            if skeleton then return "Inspect Agmond's Battered Dwarven Skeleton at the dig site in the Badlands." end
+            if q.id==707 then return "Speak to Prospector Ironband at his excavation site in Loch Modan." end
+            return "Report Murdaloc's defeat and the twelve Stonevault Bonesnappers to Prospector Ironband in Loch Modan."
+        end
+    end
     -- Prospect of Faith reuses Hammertoe's Amulet across two separate
     -- deliveries. This text never treats bag possession as a quest offer.
     if (q.id==723 or q.id==724) and q.held and exactVisibleProgressHold(q.id)
