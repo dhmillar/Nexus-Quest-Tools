@@ -1,1 +1,1 @@
-- Test of Lore now remains actionable in Ashenvale when WoW confirms the unfinished book and its Dor’danil marker. Map opens the verified Ashenvale chart without replacing your existing pin.
+- The first Test of Lore step names Braug Dimspirit near Talondeep Path and opens Stonetalon Mountains, not Thousand Needles. The preview leaves your pin and tracking unchanged.
