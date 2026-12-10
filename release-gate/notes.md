@@ -1,1 +1,1 @@
-- Journey now shows only the Galak scouts, wranglers or windchasers you still need for Pacify the Centaur. Once it is ready, the guide directs you to Cliffwatcher Longhorn at Freewind Post.
+- For the audited Freewind Post map-pin pair, the lift card now stays useful at the upper and lower landings. It checks your actual elevation before prompting you to wait and board when the platform is level. No guessed approach path, live countdown, or pin change.

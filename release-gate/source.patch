@@ -4,70 +4,97 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1442
-+## Version: 1.5.1443
+-## Version: 1.5.1443
++## Version: 1.5.1444
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -5560,6 +5560,7 @@
- 
- -- Authored native recipient labels only; these cannot create Map or Track targets.
- local exactColdHandoffs={
-+    [4841]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- native quest 4841 and NPC #10537
-     [4821]={1441,"Hagar Lightninghoof at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10539
-     [5064]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10537
-     [92609]={2482,"Zet'gan in Mount Hyjal","Horde"}, -- native feather objective and matching hand-in record
-@@ -7401,6 +7402,51 @@
-             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
-         end
-         local list=safe(Q and Q.GetQuestObjectives,q.id)
-+        -- Three distinct Galak counters. Live counts beat the static full list.
-+        if q.id==4841 and exactVisibleProgressHold(4841)
-+            and safe(UnitFactionGroup,"player")=="Horde" and safe(IsInInstance)==false
-+            and safe(Q and Q.IsFailed,4841)~=true
-+            and safe(Q and Q.GetQuestUiMapID,4841,false)==1441 and outdoor(1441)==1441
-+            and plain(list) and type(list)=="table" and #list==3 then
-+            local locale=safe(GetLocale)
-+            if locale=="enUS" or locale=="enGB" then
-+                local function count(spec)
-+                    local have
-+                    for _,o in ipairs(list) do
-+                        if plain(o) and type(o)=="table" then
-+                            local t=field(o,"text")
-+                            local label,n,goal
-+                            if validName(t) then label,n,goal=t:match("^(.+) slain:%s*(%d+)%s*/%s*(%d+)%s*$") end
-+                            local actual=field(o,"numFulfilled")
-+                            local done=field(o,"finished")
-+                            local kind=field(o,"type")
-+                            if label==spec[2] then
-+                                if have~=nil or (kind~="monster" and kind~="kill") or not number(actual)
-+                                    or actual~=tonumber(n) or field(o,"numRequired")~=spec[3]
-+                                    or tonumber(goal)~=spec[3] or actual>spec[3]
-+                                    or type(done)~="boolean" or done~=(actual==spec[3]) then return end
-+                                for _,key in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
-+                                    local id=o[key]
-+                                    if not plain(id) or id~=nil and id~=spec[1] then return end
-+                                end
-+                                have=actual
-+                            end
-+                        end
-+                    end
-+                    return have and spec[3]-have
-+                end
-+                local pending,valid={},true
-+                for _,spec in ipairs({{4094,"Galak Scout",12},{4093,"Galak Wrangler",10},{4096,"Galak Windchaser",6}}) do
-+                    local remaining=count(spec)
-+                    if remaining==nil then valid=false;break end
-+                    if remaining>0 then pending[#pending+1]=remaining.." "..spec[2]..(remaining==1 and "" or "s") end
-+                end
-+                if valid and #pending>0 then
-+                    if #pending>1 then pending[#pending-1]=pending[#pending-1].." and "..table.remove(pending) end
-+                    return "Remaining: "..table.concat(pending,", ").."."
-+                end
-+            end
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -517,7 +517,7 @@
+ -- 71346 ADT tile 42,36 places Freewind's lift (WMO 112647, placement
+ -- 399190) between these disconnected surveyed dry terrain components.
+ -- These are replay endpoints, not lift boarding coordinates or mesh edges.
+-function AT.GetFreewindLiftPinAdvice(origin,goal)
++function AT.GetFreewindLiftPinAdvice(origin,goal,status)
+     if not transitEnabled() or buildEpoch()~="71346" or not C_Map
+         or safe(UnitFactionGroup,"player")~="Horde" or safe(IsIndoors)~=false
+         or safe(IsInInstance)~=false or safe(IsSwimming)==true or safe(IsFlying)==true
+@@ -525,20 +525,38 @@
+         or not checkedPoint(origin) or not checkedPoint(goal)
+         or origin.map~=1441 or goal.map~=1441 or safe(C_Map.GetBestMapForUnit,"player")~=1441
+         or field(safe(C_Map.GetMapInfo,1441),"mapType")~=(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then return end
+-    local function sideOfLift(p)
++    local function worldPoint(p)
+         local world,x,y=fromMap(1441,p)
+         if world~=1 then return end
+-        local upper=(x+5403.9)^2+(y+2411.5)^2<=8^2
+-        local lower=(x+5170.2)^2+(y+2567.3)^2<=8^2
+-        if not (upper or lower) then return end
+         local id,position=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),1441)
+         local u,v=coordinates(position)
+         if not ordinary(id) or id~=1441 or not u then return end
+         local w,X,Y=fromMap(1441,{x=u,y=v})
+-        if w==world and (X-x)^2+(Y-y)^2<=2^2 then return upper and 1 or -1 end
++        if w==world and (X-x)^2+(Y-y)^2<=2^2 then return x,y end
+     end
+-    local a,b=sideOfLift(origin),sideOfLift(goal)
+-    if not a or b~=-a then return end
++    local function replaySide(x,y)
++        if (x+5403.9)^2+(y+2411.5)^2<=8^2 then return 1 end
++        if (x+5170.2)^2+(y+2567.3)^2<=8^2 then return -1 end
++    end
++    local tx,ty=worldPoint(goal)
++    local b=tx and replaySide(tx,ty)
++    if not b then return end
++    local x,y=worldPoint(origin)
++    if not x then return end
++    -- Separate verified static standing points at car 11898, not the
++    -- moving platform. XY alone cannot distinguish elevated cliff floors.
++    local ax,ay,az
++    if b==1 then ax,ay,az=-5402,-2514,-40.562396 else ax,ay,az=-5404,-2496,88.935265 end
++    if (x-ax)^2+(y-ay)^2<=2^2 and safe(IsFalling)==false then
++        local px,py,z,w=safe(UnitPosition,"player")
++        if num(px) and num(py) and num(z) and num(w) and w==1
++            and (px-x)^2+(py-y)^2<=1^2 and math.abs(z-az)<=1.25 then
++            return {mode="lift_board",instruction="Wait for the Freewind Post lift. Step on when it is level with you, then ride "
++                ..(b==1 and "up." or "down.")}
 +        end
-         -- #4821 describes two possible search areas, not one exact egg spawn.
-         if q.id==4821 and exactVisibleProgressHold(4821)
-             and safe(UnitFactionGroup,"player")=="Horde" and safe(IsInInstance)==false
++    end
++    local a=replaySide(x,y)
++    if status~="unreachable" or not a or b~=-a then return end
+     local instruction=a==1 and "If you're above the canyon, take the Freewind Post lift down."
+         or "If you're below the outpost, take the Freewind Post lift up."
+     return {mode="lift_option",instruction=instruction.." Walking approach not verified."}
+@@ -706,7 +724,7 @@
+         if not (CreateFrame and UIParent) then return end
+         createPinCard()
+     end
+-    local heading=mode=="lift_option" and "Lift option" or mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="zeppelin_option" and "Zeppelin option" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
++    local heading=mode=="lift_board" and "Next step: Lift" or mode=="lift_option" and "Lift option" or mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="zeppelin_option" and "Zeppelin option" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
+     if pinCardTitleText~=heading then
+         pinCardTitleText=heading;pinCardTitle:SetText(heading)
+     end
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -563,7 +563,8 @@
+         and now>=current.at and now-current.at<.8 then
+         -- Keep sharing the cached lookup unless the player crossed the
+         -- verified ferry's approach/boarding threshold on the same chart.
+-        if (current.mode~="lift_option" or current.originX==origin.x and current.originY==origin.y)
++        if current.mode~="lift_board"
++            and (current.mode~="lift_option" or current.originX==origin.x and current.originY==origin.y)
+             and (not current.dock or call(AT.IsAtFerryAdviceDock,origin,current.dock)==current.atDock) then
+             return current.text,current.ferry,current.mode
+         end
+@@ -574,7 +575,9 @@
+     local advice
+     if kind=="waypoint" then
+         advice=call(AT.GetPinnedFerryRouteAdvice,origin,target)
+-        if not advice and status=="unreachable" then advice=call(AT.GetFreewindLiftPinAdvice,origin,target) end
++        if not advice and (status=="unreachable" or status=="offmesh" or status=="projection") then
++            advice=call(AT.GetFreewindLiftPinAdvice,origin,target,status)
++        end
+     elseif kind~="guide" then
+         advice=call(AT.GetFerryRouteAdvice,origin,target,quest)
+     end
