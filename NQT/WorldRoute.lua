@@ -458,6 +458,12 @@ local function suspendPinnedTravelAdvice(kind)
     end
 end
 function AT.InvalidateTravelAdvice() lastFlight=nil end
+-- Some Forever client states report Stormwind as City, not Zone.
+-- Admit only this existing harbor ferry chart for the exact pin pair;
+-- Transit still checks faction, build, round-trip coordinates and dock.
+local function stormwindHarborCity(id)
+    return id==1453 and mapKind(id)==(Enum and Enum.UIMapType and Enum.UIMapType.City or 2)
+end
 function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     if suspendPinnedTravelAdvice(kind) or not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
@@ -466,7 +472,10 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     local cityMap=Enum and Enum.UIMapType and Enum.UIMapType.City or 2
     local orgrimmarPin=kind=="waypoint" and playerMap==1454 and (mapKind(playerMap)==cityMap or outdoor(playerMap))
         and call(IsIndoors)==false and call(IsInInstance)==false
-    if not outdoor(playerMap) and not orgrimmarPin then
+    local harborPin=kind=="waypoint" and stormwindHarborCity(playerMap)
+        and call(UnitFactionGroup,"player")=="Alliance"
+        and call(IsIndoors)==false and call(IsInInstance)==false
+    if not outdoor(playerMap) and not orgrimmarPin and not harborPin then
         -- Outdoor town micro-maps can briefly report themselves as the
         -- current chart. Read the actual player position on their native
         -- outdoor parent, never reinterpret micro-map fractions.
@@ -513,7 +522,11 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
         target=call(AT.GetFerryRouteAdviceGoal,origin,quest) or target
     end
     if not clean(target) or type(target)~="table" or not finite(target.map)
-        or not fraction(target.x,target.y) or not outdoor(target.map) then return end
+        or not fraction(target.x,target.y) then return end
+    local harborArrival=kind=="waypoint" and playerMap==1439 and stormwindHarborCity(target.map)
+        and call(UnitFactionGroup,"player")=="Alliance"
+        and call(IsIndoors)==false and call(IsInInstance)==false
+    if (harborPin and target.map~=1439) or (not outdoor(target.map) and not harborArrival) then return end
     return origin,target
 end
 
@@ -559,7 +572,8 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
     elseif kind~="guide" then
         advice=call(AT.GetFerryRouteAdvice,origin,target,quest)
     end
-    if not advice and not (kind=="waypoint" and origin.map==1454 and not outdoor(playerMap)) then
+    if not advice and not (kind=="waypoint" and (origin.map==1454 and not outdoor(playerMap)
+        or stormwindHarborCity(origin.map) or stormwindHarborCity(target.map))) then
         advice=call(AT.GetFlightRouteAdvice,origin,target)
     end
     if clean(advice) and type(advice)=="table" and clean(advice.instruction)
