@@ -60,10 +60,11 @@ function AT.GetOutdoorMicroRouteParent(id)
     local seen={}
     for i=1,7 do
         local info=safe(maps.GetMapInfo,id)
-        if not clean(info) or type(info)~="table" or not finite(info.mapType) then return end
-        if info.mapType==zone then return i>1 and id or nil end
-        local parent=info.parentMapID
-        if info.mapType~=micro or not finite(parent) or parent<=0 or parent%1~=0 or parent==id or seen[parent] then return end
+        local kind=clean(info) and type(info)=="table" and rawget(info,"mapType")
+        if not finite(kind) then return end
+        if kind==zone then return i>1 and id or nil end
+        local parent=rawget(info,"parentMapID")
+        if kind~=micro or not finite(parent) or parent<=0 or parent%1~=0 or parent==id or seen[parent] then return end
         seen[id]=true
         id=parent
     end
@@ -168,11 +169,12 @@ local function projectedNativeWaypoint(chart)
     if not finite(id) then return end
     local info=safe(map.GetMapInfo,id)
     local kinds=Enum and Enum.UIMapType
-    if not clean(info) or type(info)~="table" or not finite(info.mapType) then return end
-    local zone=info.mapType==(kinds and kinds.Zone or 3)
-    local overview=chart and (info.mapType==(kinds and kinds.World or 1)
-        or info.mapType==(kinds and kinds.Continent or 2))
-    local outdoorMicro=chart and info.mapType==(kinds and kinds.Micro or 5) and liveWaypointMicroParent(id)
+    local kind=clean(info) and type(info)=="table" and rawget(info,"mapType")
+    if not finite(kind) then return end
+    local zone=kind==(kinds and kinds.Zone or 3)
+    local overview=chart and (kind==(kinds and kinds.World or 1)
+        or kind==(kinds and kinds.Continent or 2))
+    local outdoorMicro=chart and kind==(kinds and kinds.Micro or 5) and liveWaypointMicroParent(id)
     if not zone and not overview and not outdoorMicro then return end
     local v=safe(map.GetUserWaypointPositionForMap,id)
     if not clean(v) or not v then return end
@@ -640,7 +642,7 @@ end
 
 local function verifiedArrivalChart(maps,id)
     local info=safe(maps and maps.GetMapInfo,id)
-    local kind=clean(info) and type(info)=="table" and info.mapType
+    local kind=clean(info) and type(info)=="table" and rawget(info,"mapType")
     local types=Enum and Enum.UIMapType
     -- A raw map overview is enough to keep a pin visible, not to prove
     -- the floor beneath it. An overview pin must freshly resolve to its
