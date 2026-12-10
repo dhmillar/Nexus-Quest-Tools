@@ -1,1 +1,1 @@
-- The Ironband chain now shows the exact Loch Modan referral, Agmond’s skeleton in the Badlands, and the Loch Modan hand-in after Murdaloc. Unfinished kills keep their live counts.
+- A confirmed world-map pin route no longer flashes off when the continent and zone still agree but the zone coordinates briefly load. This applies to Blizzard and OpenMap pins without moving or clearing either pin.
