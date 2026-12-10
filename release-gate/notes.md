@@ -1,1 +1,1 @@
-- Native pins placed on a continent map now retry empty loading coordinates through the independently confirmed destination zone. A brief loading interruption can retain an exact existing route; contradictory zone data still do not get a guessed path.
+- With Dungeons enabled, Journey can recommend a quest you already have for an instance even when you are outside. The preview opens the verified dungeon map instead of guessing an entrance pin.
