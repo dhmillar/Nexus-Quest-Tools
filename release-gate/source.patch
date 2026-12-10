@@ -4,44 +4,44 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1456
-+## Version: 1.5.1457
+-## Version: 1.5.1457
++## Version: 1.5.1458
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -8067,6 +8067,12 @@
-                             if id==1160 or id==1050 then
-                                 return "0/1. Retrieve "..title.." in the Scarlet Monastery Library."
-                             end
-+                            if id==96800 then
-+                                return "0/1. Find Arcanist Doan in Scarlet Monastery and interact with the book, "..title..". It is not a corpse drop."
-+                            end
-+                            if id==1049 then
-+                                return "0/1. Interact with the "..title.." deep in Scarlet Monastery."
-+                            end
-                             return "0/1. "..collect
-                         end
-                         if phase=="done" then return "1/1 collected. Bring the book to "..recipient.."." end
---- a/NQT/NQTDB.lua
-+++ b/NQT/NQTDB.lua
-@@ -6442,6 +6442,9 @@
- -- An exact chest pickup with a separate required combat objective; the
- -- optional Classic aggregate incorrectly suggests a kill-drop percentage.
- db.ContainerOnlyQuestItems={
-+ -- Game-derived object/item witnesses: no NPC drop or chance.
-+ [96800]={[273169]=true},
-+ [1049]={[5535]=true},
-  [79097]={[208800]=true},
-  [79535]={[213165]=true},
-  [84398]={[228135]=true},
-@@ -6479,6 +6482,8 @@
-  [3962]={[11179]=true},
- }
- db.WitnessedObjectPickups={
-+ -- https://db.icy-veins.com/wow-forever/items/273169
-+ [96800]={[273169]={650929,"The Lost Magic of the Runemasters"}},
-  -- Actual pickup before the delivery; Ealaane remains the turn-in, not a combat source.
-  -- https://www.wowhead.com/forever/object=618822/ancient-sword
-  [97029]={[264501]={618822,"Ancient Sword"}},
+@@ -3101,7 +3101,7 @@
+ end
+ -- Dungeon and outdoor objectives may share one quest. Confirm the exact item
+ -- and progress before showing either chart, never from its row position.
+-local mixedDungeonQuests={[97179]=true,[84330]=true,[81790]=true,[1442]=true}
++local mixedDungeonQuests={[1051]=true,[97179]=true,[84330]=true,[81790]=true,[1442]=true}
+ function AT.IsLevelGuideMixedDungeonQuest(q) return plain(q) and mixedDungeonQuests[q]==true end
+ local function verifiedMixedItem(live,item,required,englishName,verifiedAlias)
+     if type(live)~="table" then return end
+@@ -3159,6 +3159,16 @@
+     return progress=="done"
+ end
+ local function mixedDungeonObjective(q)
++    if q.id==1051 then
++        local live=safe(Q and Q.GetQuestObjectives,q.id)
++        local state=verifiedMixedItem(live,5538,1,"Vorrel's Wedding Ring")
++        if state=="pending" and safe(UnitFactionGroup,"player")=="Horde" then
++            -- Nancy Vishas #3984 is outdoors; her loot does not come from the dungeon.
++            return outdoor(1416)==1416 and 1416 or nil,"Get Vorrel's Wedding Ring from Nancy Vishas in Alterac Mountains."
++        end
++        if state=="done" then return nil,"Ring collected. Return it to Monika Sengutz in Tarren Mill." end
++        return nil,"Check your wedding ring objective in the quest log."
++    end
+     if q.id==1442 then
+         local live=safe(Q and Q.GetQuestObjectives,q.id)
+         local state=verifiedMixedItem(live,6995,1,"Corrupted Kor Gem")
+@@ -5625,6 +5635,7 @@
+     [96984]={1424,"Magus Wordeen Voidglare in Tarren Mill","Horde"},
+     [96988]={1458,"Doctor Martin Felben in the Undercity","Horde"},
+     [96812]={1416,"Orphan Matron Aria in Dalaran","Alliance"},
++    [1051]={1424,"Monika Sengutz in Tarren Mill","Horde"}, -- native recipient #3982
+     [1048]={1458,"Varimathras in the Undercity","Horde"},
+     [1053]={1424,"Raleigh the Devout in Southshore","Alliance"},
+     [1049]={1456,"Sage Truthseeker in Thunder Bluff","Horde"},

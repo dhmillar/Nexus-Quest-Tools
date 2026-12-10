@@ -1,1 +1,1 @@
-- Past Due and Compendium of the Fallen now identify the books as interactable objects, not corpse drops. Past Due names Arcanist Doan as a landmark without guessing a dungeon pin.
+- Vorrel’s Revenge now sends you outdoors to Nancy Vishas in Alterac Mountains for the ring, then to Monika Sengutz in Tarren Mill when ready. Map previews the relevant zone without moving your pin.
