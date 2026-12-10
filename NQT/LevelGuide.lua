@@ -1832,7 +1832,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         -- A held, exact native conversation can be outdoors even when
         -- the chain belongs to a dungeon. The live chart has to agree.
-        if not p and h and area==0 and (q==79970 or q==81764 or q==81765 or q==91209) then
+        if not p and h and area==0 and (q==79940 or q==79970 or q==81764 or q==81765 or q==91209) then
             local heldMap=AT.GetHeldDiscoveryGuideMap(q)
             if heldMap and zones[heldMap] then p,outdoors=zones[heldMap],true end
         end
@@ -3733,6 +3733,9 @@ end
 -- authored row and credit, rather than guessing from its position or count.
 do
 local nativeDiscoverySteps={
+    [79940]={446848,11080,"Speak with Katherine and Learn More",
+        "Speak with Katherine the Pure at the Cathedral of Light in Stormwind about the broken hammer.",
+        "Alliance",1453,nil,"PALADIN","monster"},
     [79970]={446941,218160,"Meet Aeonas at the Cathedral of Light in Stormwind",
         "Meet Aeonas at the Cathedral of Light in Stormwind.","Alliance",1453},
     [81764]={448779,221575,"Travel to Theramore and find the mysterious merchant.",
