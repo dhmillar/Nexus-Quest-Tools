@@ -6442,6 +6442,7 @@ db.ObservedTurnInNames={
 -- An exact chest pickup with a separate required combat objective; the
 -- optional Classic aggregate incorrectly suggests a kill-drop percentage.
 db.ContainerOnlyQuestItems={
+ [1951]={[7274]=true},
  -- Game-derived object/item witnesses: no NPC drop or chance.
  [96800]={[273169]=true},
  [1049]={[5535]=true},
@@ -6482,6 +6483,8 @@ db.ContainerOnlyQuestItems={
  [3962]={[11179]=true},
 }
 db.WitnessedObjectPickups={
+ -- Native Forever item/object relationship: item #7274, object #103664.
+ [1951]={[7274]={103664,"Rituals of Power"}},
  -- https://db.icy-veins.com/wow-forever/items/273169
  [96800]={[273169]={650929,"The Lost Magic of the Runemasters"}},
  -- Actual pickup before the delivery; Ealaane remains the turn-in, not a combat source.

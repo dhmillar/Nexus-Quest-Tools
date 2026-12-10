@@ -5635,6 +5635,7 @@ local exactColdHandoffs={
     [96984]={1424,"Magus Wordeen Voidglare in Tarren Mill","Horde"},
     [96988]={1458,"Doctor Martin Felben in the Undercity","Horde"},
     [96812]={1416,"Orphan Matron Aria in Dalaran","Alliance"},
+    [1951]={1445,"Tabetha in Dustwallow Marsh"},
     [1051]={1424,"Monika Sengutz in Tarren Mill","Horde"}, -- native recipient #3982
     [1048]={1458,"Varimathras in the Undercity","Horde"},
     [1053]={1424,"Raleigh the Devout in Southshore","Alliance"},
@@ -8054,12 +8055,14 @@ function AT.GetLevelGuideActionText(q)
         do
             local id=q.id
             local alliance=id==96800 or id==1050
-            if (alliance or id==1049 or id==1160)
+            if id==1951 or (alliance or id==1049 or id==1160)
                 and safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde") then
                 local locale=safe(GetLocale)
                 if locale=="enUS" or locale=="enGB" then
                     local title,item,recipient
-                    if id==96800 then
+                    if id==1951 then
+                        title,item,recipient="Rituals of Power",7274,"Tabetha in Dustwallow Marsh"
+                    elseif id==96800 then
                         title,item,recipient="The Lost Magic of the Runemasters",273169,"Magus Olvek in Dalaran"
                     elseif id==1049 then
                         title,item,recipient="Compendium of the Fallen",5535,"Sage Truthseeker in Thunder Bluff"
@@ -8068,7 +8071,8 @@ function AT.GetLevelGuideActionText(q)
                     else
                         title,item,recipient="Beginnings of the Undead Threat",5861,"Parqual Fintallas in the Undercity"
                     end
-                    local collect="Retrieve "..title.." in Scarlet Monastery."
+                    local collect=id==1951 and "Interact with Rituals of Power in the Scarlet Monastery Library. It is not a corpse drop."
+                        or "Retrieve "..title.." in Scarlet Monastery."
                     if list==nil or type(list)=="table" and next(list)==nil then return collect end
                     if type(list)=="table" and #list==1 then
                         local phase=verifiedMixedItem(list,item,1,title,id==1160 and "The Beginnings of the Undead Threat" or nil)
