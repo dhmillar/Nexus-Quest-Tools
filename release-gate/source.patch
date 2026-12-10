@@ -4,91 +4,30 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1429
-+## Version: 1.5.1430
+-## Version: 1.5.1430
++## Version: 1.5.1431
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1821,7 +1821,7 @@
-             local map=AT.GetLevelGuideWritHotfixContext(q,field(h,"title"))
-             if positive(map) then p,outdoors=zones[map],true end
+@@ -7360,6 +7360,19 @@
+             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
          end
--        if h and (q==79974 or q==79975) then
-+        if h then
-             local map=AT.GetLevelGuideClueHandoff(q)
-             if map then p,outdoors=zones[map],true end
-         end
-@@ -3357,7 +3357,7 @@
-         end
-         return
-     end
--    if q.id==79974 or q.id==79975 or q.id==79976 or q.id==79980 then
-+    if AT.IsLevelGuideClueQuest(q.id) then
-         local map,actor=AT.GetLevelGuideClueHandoff(q.id)
-         if map and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
-             and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then return map,actor end
-@@ -3406,7 +3406,7 @@
- function AT.GetLevelGuideJourneyReadyPreviewMap(q,snapshot)
-     if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in" then return end
-     if validName(q.journeyDialogActor) and positive(q.journeyTurnInMap) then return q.journeyTurnInMap end
--    if q.id==79974 or q.id==79975 or q.id==79976 or q.id==79980 then return (AT.GetLevelGuideReadyHandoff(q,snapshot and snapshot.currentMap or q.journeyMap)) end
-+    if AT.IsLevelGuideClueQuest(q.id) then return (AT.GetLevelGuideReadyHandoff(q,snapshot and snapshot.currentMap or q.journeyMap)) end
-     local chart=readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
-         snapshot and snapshot.capturedPOIs or noRankedPOIs) or namedReadyBrowseMap(q.id)
-     if positive(chart) and positive(q.journeyTurnInMap) and chart~=q.journeyTurnInMap then return end
-@@ -3719,9 +3719,17 @@
- 
- -- Verify a chain hand-in with an exact observed turn-in or the matching
- -- next offer, plus the live ready chart; neither provides a walking approach.
-+function AT.IsLevelGuideClueQuest(qid)
-+    return qid==79974 or qid==79975 or qid==79976 or qid==79980
-+        or qid==79007 or qid==79008 or qid==79192
-+end
-+
- function AT.GetLevelGuideClueHandoff(qid)
--    local map,nextID,objectID,actor
--    if qid==79974 then map,nextID,objectID,actor=1432,79975,424007,"Carved Figurine"
-+    local map,nextID,objectID,actor,requiredSide
-+    if qid==79007 then map,objectID,actor,requiredSide=1436,415107,"Burned-Out Remains","Horde"
-+    elseif qid==79008 then map,objectID,actor,requiredSide=1413,415106,"Burned-Out Remains","Alliance"
-+    elseif qid==79192 then map,objectID,actor=1442,424005,"Pocket Litter"
-+    elseif qid==79974 then map,nextID,objectID,actor=1432,79975,424007,"Carved Figurine"
-     elseif qid==79975 then map,nextID,objectID,actor=1417,79976,406918,"Messenger Bag"
-     elseif qid==79976 then map,objectID,actor=1417,424006,"Hastily Rolled-Up Satchel"
-     elseif qid==79980 then map,nextID,objectID,actor=1442,79974,424012,"Mound of Dirt"
-@@ -3733,7 +3741,8 @@
-     if not plain(ready) or ready~=true and ready~=1 then return end
-     local list=safe(Q and Q.GetQuestObjectives,qid)
-     if not plain(list) or list~=nil and (type(list)~="table" or next(list)) then return end
--    if qid==79976 then
-+    if not nextID then
-+        if requiredSide and safe(UnitFactionGroup,"player")~=requiredSide then return end
-         local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[qid]
-         local r=refs and #refs==1 and refs[1]
-         if r and r[1]==map and r[4]==2 and r[5]==objectID and r[6]==0 then return map,actor end
-@@ -7124,13 +7133,22 @@
-         local alcaz=AT.GetAlcazChainsGuideText(q)
-         if alcaz then return alcaz end
-     end
--    if (q.id==79974 or q.id==79975 or q.id==79976 or q.id==79980) and q.status=="Turn in" and q.held then
-+    if AT.IsLevelGuideClueQuest(q.id) and q.status=="Turn in" and q.held then
-         local locale=safe(GetLocale)
-         local map,actor=AT.GetLevelGuideClueHandoff(q.id)
-         if map and (locale=="enUS" or locale=="enGB")
-             and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
-             and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
-             and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then
-+            if q.id==79007 then
-+                return "Interact with the Burned-Out Remains in Westfall to turn in the note. Look for the Nailed Plank nearby to start Stepping Stones."
+         local list=safe(Q and Q.GetQuestObjectives,q.id)
++        if q.id==7728 and exactVisibleProgressHold(7728) and safe(Q and Q.IsFailed,7728)~=true then
++            local locale=safe(GetLocale)
++            if (locale=="enUS" or locale=="enGB") and type(list)=="table" and #list==2 then
++                local tuyere=verifiedMixedItem(list,18959,1,"Smithing Tuyere")
++                local spyglass=verifiedMixedItem(list,18960,1,"Lookout's Spyglass")
++                if tuyere and spyglass then
++                    local tools={}
++                    if tuyere=="pending" then tools[#tools+1]="Loot the Smithing Tuyere from a Dark Iron Steamsmith." end
++                    if spyglass=="pending" then tools[#tools+1]="Loot the Lookout's Spyglass from a Dark Iron Lookout." end
++                    if #tools>0 then return table.concat(tools," ") end
++                end
 +            end
-+            if q.id==79008 then
-+                return "Interact with the Burned-Out Remains in The Barrens to turn in the note. Look for the Nailed Plank nearby to start Stepping Stones."
-+            end
-+            if q.id==79192 then
-+                return "Interact with the Pocket Litter at the mountainside campsite in Stonetalon Mountains to turn in Stepping Stones."
-+            end
-             if q.id==79975 then
-                 return "Interact with the Messenger Bag inside Thoradin's Wall to turn in Eagle's Fist. Approach from Hillsbrad Foothills and use the broken cart to climb up."
-             end
++        end
+         if q.id==7044 and exactVisibleProgressHold(7044) and safe(Q and Q.IsFailed,7044)~=true then
+             local locale=safe(GetLocale)
+             local ready=safe(Q and Q.ReadyForTurnIn,7044)

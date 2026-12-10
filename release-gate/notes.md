@@ -1,1 +1,1 @@
-- The opening Cozy Sleeping Bag clues now guide Alliance and Horde to the correct opposite-continent Burned-Out Remains and send Stepping Stones to the Pocket Litter in Stonetalon. The guide does not replace a player’s pin or infer walking routes.
+- The Level Guide names the Dark Iron Steamsmith for the Smithing Tuyere and the Dark Iron Lookout for the Lookout’s Spyglass in Searing Gorge, and stops listing each target when you loot its quest item.
