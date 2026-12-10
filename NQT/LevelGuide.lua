@@ -7290,6 +7290,30 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
+    -- Dark Vessels credits world object #179922, not a Vilebranch mob.
+    if q.id==7850 and q.held and exactVisibleProgressHold(q.id)
+        and safe(UnitFactionGroup,"player")=="Horde" and safe(Q and Q.IsFailed,q.id)~=true
+        and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
+        and safe(Q and Q.GetQuestUiMapID,q.id,false)==1425 and outdoor(1425)==1425 then
+        local locale=safe(GetLocale)
+        local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+        local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if (locale=="enUS" or locale=="enGB") and plain(list) and type(list)=="table" and #list==1 then
+            local item,have,need=heldItemProgressIdentity(q.id,list[1])
+            local objective=field(list[1],"objectiveID")
+            if item==19071 and need==10 and number(have) and have>=0 and have<=10
+                and (objective==nil or objective==383874) then
+                if q.status=="In log" and (ready==false or ready==0) and have<10 then
+                    return ("Collect Vessels of Tainted Blood from the vessel objects at Jintha'Alor (%d/10)."):format(have)
+                elseif q.status=="Turn in" and (ready==true or ready==1) and have==10
+                    and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1425)
+                    and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Primal Torntusk")
+                    and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Primal Torntusk") then
+                    return "Bring all ten Vessels of Tainted Blood to Primal Torntusk in Revantusk Village."
+                end
+            end
+        end
+    end
     -- Three separate Horde entries: locate Elder Torntusk, recover his
     -- key, then report the rescue to Primal Torntusk. No inferred pickup.
     if q.id>=7845 and q.id<=7847 and q.id==floor(q.id) and q.held
