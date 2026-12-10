@@ -1,1 +1,1 @@
-- Witch Doctor Ti'ik now points to the cave west of Hiri'watha, explains group loot, and shows Qujo when the quest is ready. No cave route or waypoint is inferred.
+- Alliance map pins on the verified Stormwind Harbor and Auberdine ferry docks now show the right-click-dismissible ferry card in both directions, even when WoW classifies Stormwind as a city. This does not change walking geometry or move the pins.
