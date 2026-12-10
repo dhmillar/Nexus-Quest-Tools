@@ -1,57 +1,141 @@
---- a/NQT/NQTDB.lua
-+++ b/NQT/NQTDB.lua
-@@ -10021,6 +10021,14 @@
-   end
-  end
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -424,11 +424,24 @@
  end
-+-- Alliance Feralas exact pin pair. Concatenates reciprocal 71346 dry
-+-- replay legs at the identical signed ground vertex; no inferred shortcut.
-+do
-+ local r=db.MapPinDryLinks and db.MapPinDryLinks[1]
-+ if r and r.build=="71139" and r.charts[1444] then
-+  r.rows[#r.rows+1]={-601,171,-499,21,{{-4780.099502,1357.213930},{-4780.099502,1349.253731},{-4780.099502,1341.293532},{-4788.059701,1333.333333},{-4796.019900,1325.373134},{-4796.019900,1317.412935},{-4796.019900,1309.452736},{-4796.019900,1301.492537},{-4796.019900,1293.532338},{-4796.019900,1285.572139},{-4796.019900,1277.611940},{-4796.019900,1269.651741},{-4803.980100,1261.691542},{-4811.940299,1253.731343},{-4819.900498,1253.731343},{-4827.860697,1245.771144},{-4827.860697,1237.810945},{-4827.860697,1229.850746},{-4827.860697,1221.890547},{-4827.860697,1213.930348},{-4827.860697,1205.970149},{-4827.860697,1198.009950},{-4827.860697,1190.049751},{-4827.860697,1182.089552},{-4827.860697,1174.129353},{-4827.860697,1166.169154},{-4827.860697,1158.208955},{-4827.860697,1150.248756},{-4827.860697,1142.288557},{-4827.860697,1134.328358},{-4827.860697,1126.368159},{-4827.860697,1118.407960},{-4827.860697,1110.447761},{-4827.860697,1102.487562},{-4827.860697,1094.527363},{-4827.860697,1086.567164},{-4835.820896,1078.606965},{-4835.820896,1070.646766},{-4835.820896,1062.686567},{-4827.860697,1054.726368},{-4819.900498,1054.726368},{-4811.940299,1054.726368},{-4811.458333,1055.208333},{-4807.291667,1055.208333},{-4807.291667,1044.791667},{-4798.958333,1044.791667},{-4798.958333,1036.458333},{-4794.791667,1036.458333},{-4794.791667,1034.375000},{-4784.375000,1034.375000},{-4784.375000,1032.291667},{-4780.208333,1032.291667},{-4780.208333,1030.208333},{-4773.958333,1030.208333},{-4773.958333,1028.125000},{-4769.791667,1028.125000},{-4769.791667,1026.041667},{-4763.541667,1026.041667},{-4763.541667,1023.958333},{-4757.291667,1023.958333},{-4757.291667,1021.875000},{-4742.708333,1021.875000},{-4742.708333,1017.708333},{-4738.541667,1017.708333},{-4738.541667,1007.291667},{-4734.375000,1007.291667},{-4734.375000,996.875000},{-4728.125000,996.875000},{-4728.125000,994.791667},{-4721.875000,994.791667},{-4721.875000,986.458333},{-4717.708333,986.458333},{-4717.708333,984.375000},{-4713.541667,984.375000},{-4713.541667,978.125000},{-4709.375000,978.125000},{-4709.375000,961.458333},{-4692.708333,961.458333},{-4692.708333,955.208333},{-4690.625000,955.208333},{-4690.625000,948.958333},{-4692.708333,948.958333},{-4692.708333,909.375000},{-4690.625000,909.375000},{-4690.625000,907.291667},{-4688.541667,907.291667},{-4688.541667,905.208333},{-4686.458333,905.208333},{-4686.458333,903.125000},{-4684.375000,903.125000},{-4684.375000,901.041667},{-4669.791667,901.041667},{-4669.791667,898.958333},{-4667.708333,898.958333},{-4667.708333,880.208333},{-4665.625000,880.208333},{-4665.625000,878.125000},{-4661.458333,878.125000},{-4661.458333,873.958333},{-4657.291667,873.958333},{-4657.291667,871.875000},{-4655.208333,871.875000},{-4655.208333,869.791667},{-4653.125000,869.791667},{-4653.125000,867.708333},{-4651.041667,867.708333},{-4651.041667,865.625000},{-4648.958333,865.625000},{-4648.958333,863.541667},{-4646.875000,863.541667},{-4646.875000,848.958333},{-4648.958333,848.958333},{-4648.958333,846.875000},{-4651.041667,846.875000},{-4651.041667,844.791667},{-4655.208333,844.791667},{-4655.208333,842.708333},{-4657.291667,842.708333},{-4657.291667,840.625000},{-4659.375000,840.625000},{-4659.375000,832.291667},{-4661.458333,832.291667},{-4661.458333,815.625000},{-4660.696517,815.920398},{-4660.696517,807.960199},{-4660.696517,800.000000},{-4660.696517,792.039801},{-4660.696517,784.079602},{-4660.696517,776.119403},{-4660.696517,768.159204},{-4660.696517,760.199005},{-4660.696517,752.238806},{-4668.656716,744.278607},{-4668.656716,736.318408},{-4668.656716,728.358209},{-4668.656716,720.398010},{-4668.656716,712.437811},{-4668.656716,704.477612},{-4668.656716,696.517413},{-4668.656716,688.557214},{-4660.696517,680.597015},{-4660.696517,672.636816},{-4660.696517,664.676617},{-4660.696517,656.716418},{-4660.696517,648.756219},{-4660.696517,640.796020},{-4652.736318,632.835821},{-4644.776119,632.835821},{-4636.815920,632.835821},{-4628.855721,632.835821},{-4620.895522,632.835821},{-4612.935323,640.796020},{-4604.975124,640.796020},{-4597.014925,632.835821},{-4589.054726,624.875622},{-4581.094527,616.915423},{-4573.134328,608.955224},{-4565.174129,608.955224},{-4557.213930,608.955224},{-4549.253731,608.955224},{-4541.293532,608.955224},{-4533.333333,608.955224},{-4525.373134,608.955224},{-4517.412935,600.995025},{-4509.452736,600.995025},{-4501.492537,600.995025},{-4493.532338,600.995025},{-4485.572139,600.995025},{-4477.611940,593.034826},{-4469.651741,585.074627},{-4461.691542,577.114428},{-4453.731343,569.154229},{-4445.771144,561.194030},{-4437.810945,553.233831},{-4429.850746,545.273632},{-4421.890547,537.313433},{-4413.930348,529.353234},{-4405.970149,521.393035},{-4398.009950,513.432836},{-4390.049751,505.472637},{-4382.089552,497.512438},{-4374.129353,489.552239},{-4366.169154,481.592040},{-4358.208955,473.631841},{-4350.248756,465.671642},{-4342.288557,457.711443},{-4334.328358,449.751244},{-4326.368159,441.791045},{-4318.407960,433.830846},{-4310.447761,425.870647},{-4302.487562,417.910448},{-4294.527363,409.950249},{-4286.567164,401.990050},{-4278.606965,394.029851},{-4270.646766,386.069652},{-4262.686567,378.109453},{-4254.726368,370.149254},{-4246.766169,370.149254},{-4238.805970,370.149254},{-4230.845771,370.149254},{-4222.885572,370.149254},{-4214.925373,370.149254},{-4206.965174,370.149254},{-4199.004975,370.149254},{-4191.044776,370.149254},{-4183.084577,370.149254},{-4175.124378,370.149254},{-4167.164179,370.149254},{-4159.203980,370.149254},{-4151.243781,370.149254},{-4143.283582,370.149254},{-4135.323383,370.149254},{-4127.363184,370.149254},{-4119.402985,370.149254},{-4111.442786,362.189055},{-4103.482587,362.189055},{-4095.522388,362.189055},{-4087.562189,362.189055},{-4079.601990,362.189055},{-4071.641791,362.189055},{-4071.875000,361.458333},{-4111.458333,361.458333},{-4113.541667,363.541667},{-4115.625000,363.541667},{-4117.708333,365.625000},{-4159.375000,365.625000},{-4161.458333,363.541667},{-4163.541667,363.541667},{-4165.625000,361.458333},{-4290.625000,361.458333},{-4321.875000,330.208333},{-4394.791667,330.208333},{-4394.791667,332.291667},{-4405.208333,342.708333},{-4455.208333,342.708333},{-4457.291667,340.625000},{-4513.541667,340.625000},{-4515.625000,338.541667},{-4534.375000,338.541667},{-4548.958333,323.958333},{-4551.041667,323.958333},{-4553.125000,321.875000},{-4582.291667,321.875000},{-4590.625000,330.208333},{-4665.625000,330.208333},{-4671.875000,323.958333},{-4671.875000,319.791667},{-4680.208333,311.458333},{-4680.208333,282.291667},{-4698.958333,263.541667},{-4698.958333,257.291667},{-4694.791667,253.125000},{-4694.791667,238.541667},{-4692.708333,238.541667},{-4690.625000,236.458333},{-4653.125000,236.458333},{-4640.625000,223.958333},{-4634.375000,223.958333},{-4626.041667,215.625000},{-4626.041667,194.791667},{-4628.125000,194.791667},{-4628.125000,190.625000},{-4626.041667,188.541667},{-4626.041667,184.375000},{-4623.958333,182.291667},{-4623.958333,130.208333},{-4596.875000,103.125000},{-4596.875000,55.208333},{-4594.791667,53.125000},{-4594.791667,51.041667},{-4592.708333,48.958333},{-4592.708333,46.875000},{-4590.625000,44.791667},{-4590.625000,30.208333},{-4578.125000,17.708333},{-4578.125000,13.541667},{-4576.041667,11.458333},{-4576.041667,3.125000},{-4573.958333,1.041667},{-4573.958333,-5.208333},{-4567.708333,-5.208333},{-4565.625000,-7.291667},{-4557.291667,-7.291667},{-4534.375000,-30.208333},{-4532.291667,-30.208333},{-4530.208333,-32.291667},{-4415.625000,-32.291667},{-4413.541667,-30.208333},{-4411.458333,-30.208333},{-4409.375000,-28.125000},{-4405.208333,-28.125000},{-4403.125000,-26.041667},{-4401.041667,-26.041667},{-4398.958333,-23.958333},{-4396.875000,-23.958333},{-4394.791667,-21.875000},{-4392.708333,-21.875000},{-4390.625000,-19.791667},{-4388.541667,-19.791667},{-4386.458333,-17.708333},{-4382.291667,-17.708333},{-4380.208333,-15.625000},{-4378.125000,-15.625000},{-4376.041667,-13.541667},{-4373.958333,-13.541667},{-4371.875000,-11.458333},{-4369.791667,-11.458333},{-4367.708333,-9.375000},{-4365.625000,-9.375000},{-4363.541667,-7.291667},{-4359.375000,-7.291667},{-4357.291667,-5.208333},{-4313.541667,-5.208333},{-4276.041667,32.291667},{-4273.958333,32.291667},{-4271.875000,34.375000},{-4267.708333,34.375000},{-4265.625000,36.458333},{-4263.541667,36.458333},{-4261.458333,38.541667},{-4259.375000,38.541667},{-4257.291667,40.625000},{-4255.208333,40.625000},{-4253.125000,42.708333},{-4251.041667,42.708333},{-4244.791667,48.958333},{-4242.708333,48.958333},{-4240.625000,51.041667},{-4232.291667,51.041667},{-4230.208333,53.125000},{-4228.125000,53.125000},{-4226.041667,55.208333},{-4223.958333,55.208333},{-4123.958333,155.208333},{-4090.625000,155.208333},{-4009.375000,236.458333},{-4007.291667,236.458333},{-3998.958333,228.125000},{-3996.875000,228.125000},{-3994.791667,226.041667},{-3990.625000,226.041667},{-3984.375000,219.791667},{-3971.875000,219.791667},{-3971.875000,217.708333},{-3963.541667,209.375000},{-3963.541667,198.958333},{-3965.625000,196.875000},{-3965.625000,182.291667},{-3967.708333,180.208333},{-3967.708333,171.875000}},1,{5422,8123},nil,"exact-pair",nil,{1444,{{-4780.4,1366.0,-3967.7,172.1,originFloors={105.56842803955078,102.53587341308594}}}}}
-+ end
-+end
- -- Exact Forever objective target credits, Efficient Games CC BY 4.0.
- -- 90902 is healing credit (70938 witnessed); 95006 is an event witnessed in 71091.
- -- Engine match requires actual live slot, entity, record and quantity. Not kill targets.
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -4697,9 +4697,23 @@
-     for _,pair in ipairs(scope[2]) do
-         if type(pair)=="table" then
-             local u,v,U,V=unpack(pair)
--            if finite(u) and finite(v) and finite(U) and finite(V)
--                and ((forward and exact(x,y,u,v) and exact(X,Y,U,V))
--                or (reverse and exact(x,y,U,V) and exact(X,Y,u,v))) then return true end
-+            if finite(u) and finite(v) and finite(U) and finite(V) then
-+                local f=forward and exact(x,y,u,v) and exact(X,Y,U,V)
-+                local b=reverse and exact(x,y,U,V) and exact(X,Y,u,v)
-+                if f or b then
-+                    -- Optional live-floor witnesses bind a surveyed two-leg
-+                    -- composition to the exact outdoor origin in either direction.
-+                    local floors=pair.originFloors
-+                    if floors~=nil then
-+                        local z=type(floors)=="table" and floors[f and 1 or 2]
-+                        local px,py,pz,pw=call(UnitPosition,"player")
-+                        if not finite(z) or not finite(px) or not finite(py) or not finite(pz)
-+                            or not finite(pw) or pw~=w or not exact(px,py,x,y) or abs(pz-z)>.8
-+                            or call(IsIndoors)~=false or call(IsInInstance)~=false then return false end
-+                    end
-+                    return true
-+                end
-+            end
+ 
+ local darkmoonVouchers={[7905]="Alliance",[7926]="Horde"}
+-local function darkmoonVoucherSide(id)
+-    return darkmoonVouchers[id] and call(UnitFactionGroup,"player")==darkmoonVouchers[id]
++local darkmoonDecks={[7907]=true,[7927]=true,[7928]=true,[7929]=true}
++local function seasonalDarkmoon(id) return darkmoonVouchers[id] or darkmoonDecks[id] end
++local function darkmoonSideAllowed(id)
++    local side=call(UnitFactionGroup,"player")
++    if darkmoonVouchers[id] then return side==darkmoonVouchers[id] end
++    return darkmoonDecks[id] and (side=="Alliance" or side=="Horde")
++        and call(Q.IsFailed,id)~=true and call(Q.IsQuestDisabledForSession,id)~=true
+ end
+ local function matchesTurnInReference(id,map,x,y)
+-    if darkmoonVouchers[id] then return darkmoonVoucherSide(id) and (map==1412 or map==1429) end
++    if seasonalDarkmoon(id) then
++        if not darkmoonSideAllowed(id) or (map~=1412 and map~=1429) then return false end
++        if not darkmoonDecks[id] then return true end
++        -- Use the native POI position, never the historical reference itself.
++        -- The reference only excludes stale or unrelated points on the host chart.
++        local u,v=.375,.449
++        if map==1429 then u,v=.413,.700 end
++        return xyValid(x,y) and math.abs(x-u)<=.025 and math.abs(y-v)<=.025
++    end
+     local refs=(AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id])
+         or (AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id])
+     if not refs then return true end
+@@ -478,7 +491,7 @@
+             end
          end
      end
-     return false
+-    if darkmoonVouchers[id] then
++    if seasonalDarkmoon(id) then
+         local map,x,y=darkmoonTurnIn(id,lookup)
+         if map then return pointDistance(map,x,y,ctx and map==ctx.id and ctx or parent and map==parent.id and parent or nil) end
+         return
+@@ -947,7 +960,7 @@
+ 
+ 
+ darkmoonTurnIn=function(id,lookup)
+-    if not darkmoonVoucherSide(id) or call(Q.IsOnQuest,id)~=true or not completed(id) then return end
++    if not darkmoonSideAllowed(id) or call(Q.IsOnQuest,id)~=true or not completed(id) then return end
+     local found,x,y
+     -- The event moves. Query live quest pins in both valid host zones, not
+     -- a recorded vendor location, an old objective, or a calendar guess.
+@@ -960,7 +973,8 @@
+                     local ok,hidden,start,transition=pcall(function()return p.isHidden,p.isQuestStart,p.isMapTransition end)
+                     local px,py=field(p,"x"),field(p,"y")
+                     if ok and ordinary(hidden) and ordinary(start) and ordinary(transition)
+-                        and not hidden and not start and not transition and xyValid(px,py) then
++                        and not hidden and not start and not transition and xyValid(px,py)
++                        and (not darkmoonDecks[id] or matchesTurnInReference(id,map,px,py)) then
+                         if found and (found~=map or math.abs(x-px)>1e-6 or math.abs(y-py)>1e-6) then return end
+                         found,x,y=map,px,py
+                     end
+@@ -970,7 +984,10 @@
+     end
+     if found then
+         local locale=call(GetLocale)
+-        if locale=="enUS" or locale=="enGB" then return found,x,y,"Gelvas Grimegate",true end
++        if locale=="enUS" or locale=="enGB" then
++            if darkmoonVouchers[id] then return found,x,y,"Gelvas Grimegate",true end
++            if id~=7927 then return found,x,y,"Professor Thaddeus Paleo",true end
++        end
+         return found,x,y
+     end
+ end
+@@ -993,7 +1010,7 @@
+ -- displace a published ready route. An empty/uncertain read or a reordered
+ -- list that still contains the same hand-in does not invalidate it.
+ function AT.HasReplacedNativeQuestTurnInPoint(id,map,x,y)
+-    if darkmoonVouchers[id] then
++    if seasonalDarkmoon(id) then
+         if not validID(map) or not xyValid(x,y) or not AT.IsQuestTurnInNavigation(id) then return false end
+         local m,px,py=darkmoonTurnIn(id)
+         return m~=map or math.abs(px-x)>1e-6 or math.abs(py-y)>1e-6
+@@ -1059,7 +1076,7 @@
+     [623]={{1445,.688,.532,1,2616,1,"Privateer Groy"}},
+ }
+ observedTurnIn=function(id,map,x,y,reference,skipName)
+-    if darkmoonVouchers[id] then return end
++    if seasonalDarkmoon(id) then return end
+     local source
+     local verifiedCompletion=AT.NQTDB and AT.NQTDB.VerifiedCompletionTurnIns
+     local fresh=verifiedCompletion and verifiedCompletion[id]
+@@ -1152,7 +1169,7 @@
+ end
+ 
+ resolveTurnInPoint=function(id,viewMap,wantName,lookup)
+-    if darkmoonVouchers[id] then return darkmoonTurnIn(id,lookup) end
++    if seasonalDarkmoon(id) then return darkmoonTurnIn(id,lookup) end
+     local visited={}
+     local function chain(map)
+         for _=1,4 do
+@@ -1226,7 +1243,7 @@
+ recordedTurnInPoint=function(id)
+     -- Never paper over a conflicting observation, or route to a
+     -- floor placeholder, a quest giver, or a previous objective.
+-    if darkmoonVouchers[id] or roamingTurnIn(id) or call(Q.IsOnQuest,id)~=true then return end
++    if seasonalDarkmoon(id) or roamingTurnIn(id) or call(Q.IsOnQuest,id)~=true then return end
+     local inside,kind=call(IsInInstance)
+     if inside==true and kind~="none" then return end
+     local raw=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+@@ -1268,7 +1285,7 @@
+ 
+ function AT.GetQuestTurnInPoint(id,viewMap)
+     if not AT.IsQuestTurnInNavigation(id) then return end
+-    if darkmoonVouchers[id] then return darkmoonTurnIn(id) end
++    if seasonalDarkmoon(id) then return darkmoonTurnIn(id) end
+     if focus==id and focusTurnIn and focusTurnIn[1] and not AT.GetQuestHUDManualFocus() then return unpack(focusTurnIn) end
+     local m,x,y=resolveTurnInPoint(id,viewMap,false)
+     if m then return m,x,y end
+--- a/NQT/LevelGuideData.lua
++++ b/NQT/LevelGuideData.lua
+@@ -3174,8 +3174,12 @@
+  [7903]={40,60,0,0,"ffffffffffffffff",0,1,0,"Evil Bat Eyes",{{2,11404,10}}},
+  [7904]={6,60,0,0,"ffffffffffffffff",0,1,0,"<UNUSED>",{{2,19182,1}}},
+  [7905]={6,60,1537,0,"ffffffffffffffff",1,1,0,"The Darkmoon Faire",{{2,19338,1}}},
++ [7907]={1,55,0,0,"ffffffffffffffff",5,1,0,"Darkmoon Beast Deck",{{2,19228,1}}},
+  [7908]={1,55,33,41,"ffffffffffffffff",1,1,0,"Arena Master",{}},
+  [7926]={6,60,1637,0,"ffffffffffffffff",1,1,0,"The Darkmoon Faire",{{2,19338,1}}},
++ [7927]={1,55,0,0,"ffffffffffffffff",5,1,0,"Darkmoon Portals Deck",{{2,19277,1}}},
++ [7928]={1,55,0,0,"ffffffffffffffff",5,1,0,"Darkmoon Warlords Deck",{{2,19257,1}}},
++ [7929]={1,55,0,0,"ffffffffffffffff",5,1,0,"Darkmoon Elementals Deck",{{2,19267,1}}},
+  [7939]={40,60,0,0,"ffffffffffffffff",0,1,0,"More Dense Grinding Stones",{{2,12644,8}}},
+  [7941]={40,60,0,0,"ffffffffffffffff",0,1,0,"More Armor Kits",{{2,15564,8}}},
+  [7942]={40,60,0,0,"ffffffffffffffff",0,1,0,"More Thorium Widgets",{{2,15994,6}}},
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1462
-+## Version: 1.5.1463
+-## Version: 1.5.1463
++## Version: 1.5.1464
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

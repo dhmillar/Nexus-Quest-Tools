@@ -1,1 +1,1 @@
-- Added a verified two-way Alliance map-pin detour around Camp Mojache for a previously unroutable Feralas crossing. Keeps the existing Horde route and does not reuse the detour for other pins or floors.
+- The Level Guide now recognizes the four original Darkmoon Faire deck quests and uses the live turn-in marker for the current Faire. Closed, conflicting, stale or ineligible markers do not route to a past site or change your manual pin.
