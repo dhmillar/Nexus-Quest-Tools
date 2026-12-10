@@ -1997,7 +1997,13 @@ function AT.BuildLevelGuide(playerLevel,size)
             skullMap=AT.GetHeldOnyxiaSkullPhase(q,safe(Q and Q.GetQuestObjectives,q))
             if skullMap and zones[skullMap] then p,outdoors=zones[skullMap],true end
         end
-        if not raidOrPvP or stormwindAttunement or skullMap or q==7841 and h and side==2 and area==47 then
+        -- The final Wildhammer message is tagged, but its already-held
+        -- outdoor item-use step is valid Journey work. Never propose it
+        -- as a fresh pickup or exempt other tagged quests.
+        local wildhammer=q==7843 and h and side==2 and area==47 and tag==41
+            and AT.GetHeldWildhammerMessagePhase()
+        if wildhammer and zones[1425] then p,outdoors=zones[1425],true end
+        if not raidOrPvP or stormwindAttunement or skullMap or wildhammer or q==7841 and h and side==2 and area==47 then
             if not p and not outdoors and h then
                 local map=field(h,"targetMap") or safe(Q and Q.GetQuestUiMapID,q,false)
                 p=positive(map) and dungeonMaps[map] or nil
@@ -7190,6 +7196,18 @@ function AT.LevelGuideHasScarletIllusion()
     return field(aura,"spellId")==17961
 end
 
+-- Forever #7843: item #19036 uses spell #23514 to credit this quest.
+-- The spawned object is the result, not the target of an interaction.
+function AT.GetHeldWildhammerMessagePhase()
+    local id=7843
+    if safe(UnitFactionGroup,"player")~="Horde" or not exactVisibleProgressHold(id)
+        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true
+        or safe(Q and Q.GetQuestUiMapID,id,false)~=1425 or outdoor(1425)~=1425 then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    if ready==true or ready==1 then return "ready" end
+    if ready==false or ready==0 then return "pending" end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -7204,6 +7222,24 @@ function AT.GetLevelGuideActionText(q)
         local chart,have=AT.GetHeldAgmondExteriorPhase()
         if chart and (locale=="enUS" or locale=="enGB") then
             return ("Collect Carved Stone Urns at the dig site outside Uldaman in the Badlands (%d/4)."):format(have)
+        end
+    end
+    if q.id==7843 and q.held then
+        local locale=safe(GetLocale)
+        local phase=AT.GetHeldWildhammerMessagePhase()
+        if (locale=="enUS" or locale=="enGB") and phase then
+            if phase=="ready" and q.status=="Turn in"
+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1425)
+                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Otho Moji'ko")
+                and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Otho Moji'ko") then
+                return "Report the message placement to Otho Moji'ko in Revantusk Village."
+            elseif phase=="pending" and q.status=="In log" then
+                local count=safe((C_Item and C_Item.GetItemCount) or GetItemCount,19036,false,false)
+                if number(count) and count>0 then
+                    return "Use the supplied spear beside the well at Aerie Peak to place the Final Message to the Wildhammer."
+                end
+                return "Check your bags for the supplied spear. Use it beside the well at Aerie Peak."
+            end
         end
     end
     -- Native item objectives #383844/#383845 are distinct object pickups,
