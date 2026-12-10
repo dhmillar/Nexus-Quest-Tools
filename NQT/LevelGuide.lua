@@ -1838,7 +1838,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         -- Ready Blackfathom objectives can finish outside the dungeon.
         -- Never move an unfinished objective.
-        if h and (q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6921) then
+        if h and (q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921) then
             local handoffMap=AT.GetHeldBlackfathomHandoff(q)
             if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
         end
@@ -6863,6 +6863,7 @@ function AT.GetHeldOnyxiaAttunementHandoff(qid,list)
 end
 
 local blackfathomHandoffs={
+    [6565]={1440,"Horde","Je'neu Sancrea",382180,12902,1,"Report Lorgus Jett's defeat to Je'neu Sancrea at Zoram'gar Outpost in Ashenvale.","monster"},
     [6563]={1440,"Horde","Je'neu Sancrea",382201,16784,20,"Bring the 20 Sapphires of Aku'Mai to Je'neu Sancrea at Zoram'gar Outpost in Ashenvale."},
     [6564]={1440,"Horde","Je'neu Sancrea",382489,16790,1,"Bring the Damp Note to Je'neu Sancrea at Zoram'gar Outpost in Ashenvale. Lorgus Jett is a separate follow-up."},
     [6921]={1440,"Horde","Je'neu Sancrea",383873,16762,1,"Bring the Fathom Core to Je'neu Sancrea at Zoram'gar Outpost in Ashenvale."},
@@ -6880,12 +6881,15 @@ function AT.GetHeldBlackfathomHandoff(qid)
     local list=safe(Q and Q.GetQuestObjectives,qid)
     if not plain(list) or type(list)~="table" or #list~=1 then return end
     local row=list[1]
-    if not plain(row) or type(row)~="table" or field(row,"type")~="item" or field(row,"finished")~=true
+    local kind=spec[8] or "item"
+    if not plain(row) or type(row)~="table" or field(row,"type")~=kind or field(row,"finished")~=true
         or field(row,"numFulfilled")~=spec[6] or field(row,"numRequired")~=spec[6] then return end
     local a,b=row.objectiveID,row.objectiveId
     if not plain(a) or not plain(b) or a~=nil and a~=spec[4] or b~=nil and b~=spec[4] or not (a or b) then return end
-    local matched
-    for _,key in ipairs(yetiItemFields) do
+    -- A single exact monster credit already identifies this kill even on
+    -- clients without a creature field; reject any contradictory typed ID.
+    local matched=kind=="monster"
+    for _,key in ipairs(kind=="monster" and yetiActorFields or yetiItemFields) do
         local id=row[key]
         if not plain(id) or id~=nil and id~=spec[5] then return end
         matched=matched or id~=nil
