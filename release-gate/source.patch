@@ -1,40 +1,40 @@
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -119,7 +119,10 @@
- end
- local function mapKind(id)
-     local info=C_Map and call(C_Map.GetMapInfo,id)
--    if clean(info) and type(info)=="table" and finite(info.mapType) then return info.mapType,info.parentMapID end
-+    if clean(info) and type(info)=="table" then
-+        local kind=call(frameMember,info,"mapType")
-+        if finite(kind) then return kind,call(frameMember,info,"parentMapID") end
-+    end
- end
- local function outdoor(id)
-     local kind=mapKind(id)
-@@ -668,6 +671,14 @@
-     if not finite(id) then AT.HideWorldQuestRoute();return end
-     local kinds=Enum and Enum.UIMapType
-     local kindOnMap=mapKind(id)
-+    -- A visible map can publish its numeric ID before its chart metadata.
-+    -- No world-map drawing until we can rule out an instance/cave surface.
-+    -- The minimap and walking snapshot do not depend on the displayed chart.
-+    if type(C_Map.GetMapInfo)=="function" and (not finite(kindOnMap) or kindOnMap%1~=0
-+        or kindOnMap<0 or kindOnMap>(kinds and kinds.Micro or 5)) then
-+        suspendWorldProjection("world-map chart loading")
-+        return
-+    end
-     if kindOnMap==(kinds and kinds.Dungeon or 4) or kindOnMap==(kinds and kinds.Micro or 5) then
-         AT.HideWorldQuestRoute()
-         return
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -5635,6 +5635,7 @@
+     [96984]={1424,"Magus Wordeen Voidglare in Tarren Mill","Horde"},
+     [96988]={1458,"Doctor Martin Felben in the Undercity","Horde"},
+     [96812]={1416,"Orphan Matron Aria in Dalaran","Alliance"},
++    [1109]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
+     [1113]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
+     [1951]={1445,"Tabetha in Dustwallow Marsh"},
+     [1051]={1424,"Monika Sengutz in Tarren Mill","Horde"}, -- native recipient #3982
+@@ -8051,6 +8052,18 @@
+                 end
+             end
+         end
++        if q.id==1109 then
++            local locale=safe(GetLocale)
++            if locale=="enUS" or locale=="enGB" then
++                local collect="Loot Kraul Guano from Kraul Bats or Greater Kraul Bats in Razorfen Kraul."
++                if list==nil or type(list)=="table" and next(list)==nil then return collect end
++                if type(list)=="table" and #list==1 then
++                    local phase=verifiedMixedItem(list,5801,1,"Kraul Guano")
++                    if phase=="pending" then return "0/1. "..collect end
++                    if phase=="done" then return "1/1 collected. Return to Master Apothecary Faranell in the Undercity." end
++                end
++            end
++        end
+         -- Heart of Zeal is a loot objective, not a kill counter. Preserve
+         -- the native count and fall back for incompatible objective shapes.
+         if q.id==1113 then
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1460
-+## Version: 1.5.1461
+-## Version: 1.5.1461
++## Version: 1.5.1462
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

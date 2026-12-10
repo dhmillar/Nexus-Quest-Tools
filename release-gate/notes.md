@@ -1,1 +1,1 @@
-- Opening a map whose chart is still loading now leaves the minimap route running and waits before drawing on the world map. Once the chart is readable, the same route returns without moving your pin.
+- Going, Going, Guano! now names both Kraul Bat sources in Razorfen Kraul and switches to Faranell in the Undercity once the guano is collected.
