@@ -1,1 +1,1 @@
-- Hearts of Zeal shows the live count out of 20, names Scarlet Magicians, Scouts and Preservers as possible sources near Scarlet Monastery, and switches to Master Apothecary Faranell in the Undercity when the hearts are collected.
+- Opening a map whose chart is still loading now leaves the minimap route running and waits before drawing on the world map. Once the chart is readable, the same route returns without moving your pin.
