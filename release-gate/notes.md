@@ -1,1 +1,1 @@
-- Divino-matic Rod now guides both factions through the Zul'Farrak pyramid encounter, identifies Sergeant Bly as the rod source, and switches to the Gadgetzan hand-in once collected.
+- The Prophecy of Mosh'aru now shows which tablet is still missing, points to its exact boss, and switches to Yeh'kinya once both are collected.
