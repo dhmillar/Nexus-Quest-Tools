@@ -1,1 +1,1 @@
-- Manual pins now wait if their destination chart is unreadable during a map transition. Old lines disappear from both maps; the route returns when the chart is readable again, without clearing or moving the pin.
+- The Level Guide now names Scarlet Monastery Library for the missing books in Test of Lore and Mythology of the Titans, then shows the right turn-in after you collect each book. No dungeon waypoint is guessed.
