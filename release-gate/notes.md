@@ -1,1 +1,1 @@
-- With Dungeons enabled, Journey can recommend a quest you already have for an instance even when you are outside. The preview opens the verified dungeon map instead of guessing an entrance pin.
+- Journey names the quest and tells you whether to pick it up or continue it when the next verified step is in another area. Its preview rechecks the exact step and leaves your map pin alone.
