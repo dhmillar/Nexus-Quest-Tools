@@ -1,1 +1,1 @@
-- Journey now directs ready Bring the Light to Archbishop Benedictus in Stormwind and the Malcin-head chapter of An Unholy Alliance to Varimathras in Undercity. Incomplete objectives stay separate, and existing pins are unchanged.
+- Level Guide Next Action now puts available XP-earning steps ahead of gray quests. If no XP-earning step is actionable, a gray hand-in remains available, including when the quest log is full.

@@ -4,28 +4,43 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1399
-+## Version: 1.5.1400
+-## Version: 1.5.1400
++## Version: 1.5.1401
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1838,7 +1838,7 @@
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -839,7 +839,23 @@
+             })
+             if r then
+                 local order,added={},{}
+-                local function append(q)
++                local levelingAction
++                if dynamic and not plan and id(w.result.level) and w.result.level<60 then
++                    for _,row in ipairs(r.actions or {}) do
++                        local source=b[row.id]
++                        if wanted[row.id] and source and not source.q.lowXP and row.xp>0 then
++                            levelingAction=true;break
++                        end
++                    end
++                end
++                local deferred={}
++                local function append(q,includeGray)
++                    -- Keep zero-XP work visible, but put actionable leveling
++                    -- work first. A gray hand-in can still free a full log.
++                    local source=b[q]
++                    if levelingAction and source and source.q.lowXP and not includeGray then
++                        deferred[#deferred+1]=q;return
++                    end
+                     if id(q) and not added[q] and #order<CAP then
+                         order[#order+1]=q;added[q]=true
+                     end
+@@ -851,6 +867,7 @@
+                     if step.previewOnly and id(step.id) and not added[step.id]
+                         and (not within or within[step.id]) then append(step.id) end
+                 end
++                for _,q in ipairs(deferred) do append(q,true) end
+                 ids=order
+             end
          end
-         -- These exact ready dungeon quests turn in outside the instance.
-         -- Never move an unfinished objective.
--        if h and (q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626) then
-+        if h and (q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521) then
-             local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
-             if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
-         end
-@@ -6863,6 +6863,8 @@
- end
- 
- local dungeonExteriorHandoffs={
-+    [3636]={1453,"Alliance","Archbishop Benedictus",382445,7358,1,"Report Amnennar's defeat to Archbishop Benedictus at the Cathedral of Light in Stormwind.","monster"},
-+    [6521]={1458,"Horde","Varimathras",383467,17009,1,"Bring Ambassador Malcin's head to Varimathras in Undercity."},
-     [6626]={1413,false,"Myriam Moonsinger",nil,nil,8,"Return to Myriam Moonsinger near the Razorfen Downs entrance in the Barrens.","monster"},
-     [3341]={1458,"Horde","Andrew Brownell",382762,10420,1,"Bring Amnennar's skull to Andrew Brownell in Undercity."},
-     [96773]={1416,"Alliance","Archmage Lan'dalock",475419,276916,1,"Bring the Coldbringer's Eye to Archmage Lan'dalock in Alterac Mountains."},
