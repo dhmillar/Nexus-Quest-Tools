@@ -1,1 +1,1 @@
-- For the audited Freewind Post map-pin pair, the lift card now stays useful at the upper and lower landings. It checks your actual elevation before prompting you to wait and board when the platform is level. No guessed approach path, live countdown, or pin change.
+- Test of Endurance now guides the player to trigger the harpy encounter in Roguefeather Den, collect Grenka’s Claw, then return to Dorn Plainstalker. It respects native quest progress without changing the tracked quest or map pin.
