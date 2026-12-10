@@ -1,1 +1,1 @@
-- The Level Guide now names Scarlet Monastery Library for the missing books in Test of Lore and Mythology of the Titans, then shows the right turn-in after you collect each book. No dungeon waypoint is guessed.
+- Map pins no longer error or clear early if the map is still loading near the destination. Pin recovery and automatic arrival resume only after the game confirms the destination chart.
