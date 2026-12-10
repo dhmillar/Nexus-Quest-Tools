@@ -1836,9 +1836,10 @@ function AT.BuildLevelGuide(playerLevel,size)
             local heldMap=AT.GetHeldDiscoveryGuideMap(q)
             if heldMap and zones[heldMap] then p,outdoors=zones[heldMap],true end
         end
-        -- Ascension's catalog area is Emberstrife's pickup in Dustwallow.
-        -- A ready Horde hand-in witnessed in Desolace names a roaming NPC.
-        if h and q==6601 and side==2 and AT.GetHeldOnyxiaAscensionHandoff(safe(Q and Q.GetQuestObjectives,q)) then
+        -- These two held chapters move to the same roaming hand-in only
+        -- after exact native turn-in proof; the unfinished blood remains UBRS.
+        if h and (q==6601 or q==6602) and side==2
+            and AT.GetHeldOnyxiaRexxarHandoff(q,safe(Q and Q.GetQuestObjectives,q)) then
             p,outdoors=zones[1443],true
         end
         if h and q==79946 and side==1 and tag==81 then
@@ -6831,8 +6832,10 @@ function AT.GetHeldOnyxiaSkullPhase(qid,list)
 end
 end
 
-function AT.GetHeldOnyxiaAscensionHandoff(list)
-    local qid=6601
+function AT.GetHeldOnyxiaRexxarHandoff(qid,list)
+    if qid~=6601 and qid~=6602 then return end
+    local credit,item=382356,16888
+    if qid==6602 then credit,item=382571,16663 end
     if not exactVisibleProgressHold(qid) or safe(UnitFactionGroup,"player")~="Horde"
         or safe(Q and Q.IsFailed,qid)==true or not plain(list) or type(list)~="table" or #list~=1 then return end
     local ready=safe(Q and Q.ReadyForTurnIn,qid)
@@ -6842,11 +6845,11 @@ function AT.GetHeldOnyxiaAscensionHandoff(list)
     if not plain(row) or type(row)~="table" or field(row,"type")~="item" or field(row,"finished")~=true
         or field(row,"numFulfilled")~=1 or field(row,"numRequired")~=1 then return end
     local a,b=row.objectiveID,row.objectiveId
-    if not plain(a) or not plain(b) or a~=nil and a~=382356 or b~=nil and b~=382356 or not (a or b) then return end
+    if not plain(a) or not plain(b) or a~=nil and a~=credit or b~=nil and b~=credit or not (a or b) then return end
     local matched
     for _,k in ipairs(yetiItemFields) do
         local value=row[k]
-        if not plain(value) or value~=nil and value~=16888 then return end
+        if not plain(value) or value~=nil and value~=item then return end
         matched=matched or value~=nil
     end
     return matched and true or nil
@@ -6868,12 +6871,17 @@ function AT.GetLevelGuideActionText(q)
         if alcaz then return alcaz end
     end
     if q.status=="Turn in" and q.held then
-        if q.id==6601 and AT.GetHeldOnyxiaAscensionHandoff(safe(Q and Q.GetQuestObjectives,q.id))
+        if (q.id==6601 or q.id==6602) and AT.GetHeldOnyxiaRexxarHandoff(q.id,safe(Q and Q.GetQuestObjectives,q.id))
             and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1443)
             and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Rexxar")
             and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Rexxar") then
             local locale=safe(GetLocale)
-            if locale=="enUS" or locale=="enGB" then return "Find Rexxar on the roads of Desolace and show him the Dull Drakefire Amulet." end
+            if locale=="enUS" or locale=="enGB" then
+                if q.id==6602 then
+                    return "Find Rexxar on the roads of Desolace and give him the Blood of the Black Dragon Champion. Keep the Drakefire Amulet reward in your bags for Onyxia's Lair."
+                end
+                return "Find Rexxar on the roads of Desolace and show him the Dull Drakefire Amulet."
+            end
         end
         if q.id>=6582 and q.id<=6585 then
             local map,action=AT.GetHeldOnyxiaSkullPhase(q.id,safe(Q and Q.GetQuestObjectives,q.id))
