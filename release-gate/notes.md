@@ -1,1 +1,1 @@
-- The Level Guide now tells you when to answer Parqual’s question and speak to him again, and when Final Passage sends you back to Dorn. Map opens Undercity or Thousand Needles for the relevant step without changing your pin.
+- Manual pins now wait if their destination chart is unreadable during a map transition. Old lines disappear from both maps; the route returns when the chart is readable again, without clearing or moving the pin.
