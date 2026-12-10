@@ -1008,6 +1008,7 @@ local heldCrossChart={
     [633]={1437,1417}, [3761]={1456,1449}, [3764]={1457,1449},
     [970]={1439,1440}, [973]={1439,1440},
     [580]={1434,1425}, [4504]={1446,1449}, [3444]={1446,1413}, [3123]={1444,1425},
+    [1154]={1441,1440}, -- held book objective is across the catalog boundary
 }
 -- Exact 71139 item objectives. These must be served by a current native point
 -- and remain assigned to their original reward/turn-in chart.
@@ -1133,6 +1134,21 @@ local heldCrossChartItems={
 local function exactLocalHeldObjective(quest,map)
     local pair=heldCrossChart[quest]
     if not pair or map~=pair[2] or safe(IsInInstance)~=false or safe(IsIndoors)==true then return end
+    if quest==1154 then
+        -- Only the exact unfinished book and its current native marker near
+        -- verified object #20725 can move the Journey step, not the atlas row.
+        if safe(Q and Q.IsFailed,quest)==true
+            or safe(Q and Q.IsQuestDisabledForSession,quest)==true then return end
+        local objectives=safe(Q and Q.GetQuestObjectives,quest)
+        if not plain(objectives) or type(objectives)~="table" or #objectives~=1 then return end
+        local o=objectives[1]
+        if field(o,"type")~="item" or field(o,"itemID")~=5860 or field(o,"numRequired")~=1
+            or field(o,"numFulfilled")~=0 or field(o,"finished")~=false then return end
+        local x,y=safe(Q and Q.GetNextWaypointForMap,quest,map)
+        if validPoint(x,y) and (x-.7551)^2+(y-.7445)^2<=.012^2
+            and safe(AT.IsCompletedNativeQuestObjectivePoint,quest,map,x,y)~=true then return map,x,y end
+        return
+    end
     local item=heldCrossChartItems[quest]
     if item then
         if item[4] and item[4]~=safe(UnitFactionGroup,"player") then return end
