@@ -1838,7 +1838,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         -- These exact ready dungeon quests turn in outside the instance.
         -- Never move an unfinished objective.
-        if h and (q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521) then
+        if h and (q==7064 or q==7065 or q==7066 or q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521) then
             local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
             if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
         end
@@ -6863,6 +6863,9 @@ function AT.GetHeldOnyxiaAttunementHandoff(qid,list)
 end
 
 local dungeonExteriorHandoffs={
+    [7064]={1443,"Horde","Selendra",383875,12201,1,"Report Princess Theradras's defeat to Selendra at Shadowprey Village.","monster"},
+    [7065]={1443,"Alliance","Keeper Marandis",383876,12201,1,"Report Princess Theradras's defeat to Keeper Marandis at Nijel's Point.","monster"},
+    [7066]={1450,false,"Keeper Remulos",383932,17760,1,"Bring the Seed of Life to Keeper Remulos in Moonglade."},
     [7068]={1454,"Horde","Uthel'nay",384055,17756,10,"Bring the 10 Shadowshard Fragments to Uthel'nay in Orgrimmar."},
     [7070]={1445,"Alliance","Archmage Tervosh",384275,17756,10,"Bring the 10 Shadowshard Fragments to Archmage Tervosh in Theramore."},
     [7067]={1443,false,"Centaur Pariah",383776,17758,1,"Bring the Amulet of Union to the Centaur Pariah in southern Desolace."},
