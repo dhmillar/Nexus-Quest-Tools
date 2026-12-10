@@ -1,1 +1,1 @@
-- The Level Guide now points Dark Vessels players to the vessel objects at Jintha’Alor, tracks the live count, and directs ready turn-ins to Primal Torntusk at Revantusk Village.
+- Added optional **Settings → General → Player ILVL**. Open a class-colored party or raid list from Settings or the optional draggable ILVL button. Character and nameplate tooltips show equipped item level for group members where WoW permits inspection. Off by default; inspections pause in combat.
