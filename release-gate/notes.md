@@ -1,1 +1,1 @@
-- Journey now shows the four active Horde Test of Skulls quests in their respective hunt zones. Once the quest is ready and the game confirms the hand-in location, Journey points back to Emberstrife in Dustwallow Marsh.
+- Fixed Journey for the Horde Onyxia attunement step Ascension: when the amulet is ready and the game confirms Desolace, follow the hand-in to roaming Rexxar rather than the old Dustwallow starter zone. No fixed pin is placed for Rexxar.
