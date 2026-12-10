@@ -7274,6 +7274,19 @@ function AT.GetLevelGuideActionText(q)
                 return "Deliver the report to "..recipient.."."
             end
         end
+        if q.id==95267 and q.held and exactVisibleProgressHold(95267)
+            and safe(Q and Q.IsFailed,95267)~=true then
+            local locale=safe(GetLocale)
+            local ready=safe(Q and Q.ReadyForTurnIn,95267)
+            if (locale=="enUS" or locale=="enGB") and (ready==true or ready==1)
+                and safe(Q and Q.GetQuestUiMapID,95267,false)==2548 and outdoor(2548)==2548
+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==2548)
+                and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Argo Brinewhistle")
+                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Argo Brinewhistle")
+                and verifiedMixedItem(safe(Q and Q.GetQuestObjectives,95267),268633,1,"Sea Monster's Head")=="done" then
+                return "Bring the Sea Monster's Head to Argo Brinewhistle in Powderfuse Port."
+            end
+        end
         local function withTurnInTips(instruction)
             -- Blizzard's Dec 8 Forever fix is conditional, not a diagnosis.
             -- These three exact final lessons teach the level-40 class mount.
@@ -7376,6 +7389,17 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        -- Native quest 95267: the bait is a provided tool, not the drop.
+        -- The official party-loot hotfix does not change objective completion.
+        if q.id==95267 and exactVisibleProgressHold(95267) and safe(Q and Q.IsFailed,95267)~=true then
+            local locale=safe(GetLocale)
+            local ready=safe(Q and Q.ReadyForTurnIn,95267)
+            if (locale=="enUS" or locale=="enGB") and (ready==false or ready==0)
+                and plain(list) and type(list)=="table" and (#list==1 or #list==2)
+                and verifiedMixedItem(list,268633,1,"Sea Monster's Head")=="pending" then
+                return "Use the Big Ball o' Bait at the fresh wreckage by the murloc islands. Defeat the sea monster and loot its head. Party members can each loot the quest item."
+            end
+        end
         if q.id==7728 and exactVisibleProgressHold(7728) and safe(Q and Q.IsFailed,7728)~=true then
             local locale=safe(GetLocale)
             if (locale=="enUS" or locale=="enGB") and type(list)=="table" and #list==2 then
