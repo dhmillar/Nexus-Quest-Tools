@@ -7360,6 +7360,19 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==7728 and exactVisibleProgressHold(7728) and safe(Q and Q.IsFailed,7728)~=true then
+            local locale=safe(GetLocale)
+            if (locale=="enUS" or locale=="enGB") and type(list)=="table" and #list==2 then
+                local tuyere=verifiedMixedItem(list,18959,1,"Smithing Tuyere")
+                local spyglass=verifiedMixedItem(list,18960,1,"Lookout's Spyglass")
+                if tuyere and spyglass then
+                    local tools={}
+                    if tuyere=="pending" then tools[#tools+1]="Loot the Smithing Tuyere from a Dark Iron Steamsmith." end
+                    if spyglass=="pending" then tools[#tools+1]="Loot the Lookout's Spyglass from a Dark Iron Lookout." end
+                    if #tools>0 then return table.concat(tools," ") end
+                end
+            end
+        end
         if q.id==7044 and exactVisibleProgressHold(7044) and safe(Q and Q.IsFailed,7044)~=true then
             local locale=safe(GetLocale)
             local ready=safe(Q and Q.ReadyForTurnIn,7044)
