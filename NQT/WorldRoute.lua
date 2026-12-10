@@ -171,7 +171,9 @@ local function project(src,x,y,dst,allowSibling,chart)
     if finite(id) and id==dst and clean(dstVec) and dstVec then
         a,b=call(dstVec.GetXY,dstVec)
     end
-    if not (finite(a) and finite(b)) then
+    if not (finite(a) and finite(b)) or (a==0 and b==0) then
+        -- A client loading sentinel must not paint a long false stroke to
+        -- the corner or be cached as a successfully projected vertex.
         -- A readable chart ID alone is not a usable projection. Reuse the
         -- boundary proof only for already-verified outdoor walk vertices.
         if chart and dstKind==3 and AT.ProjectRouteZoneBoundary then return AT.ProjectRouteZoneBoundary(world,vec,dst,chart) end
