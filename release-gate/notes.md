@@ -1,1 +1,1 @@
-- The Mark of Quality shows live Thick Yeti Hide progress, names the Feral Scar Vale mobs, and sends each faction to the correct turn-in once the hides are collected.
+- Native and OpenMap pins no longer wait out the previous floor’s search cooldown after a confirmed vertical transition. The original pin is kept, and a route is drawn only after a new search succeeds.
