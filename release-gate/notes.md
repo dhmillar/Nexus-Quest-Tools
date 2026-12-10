@@ -1,1 +1,1 @@
-- Exact Alliance dock pins now show ferry options for the Auberdine–Menethil–Southshore circuit, including when to stay aboard at Menethil. Walking approaches and travel times are not assumed.
+- For A Brother In Need, Journey now shows Katherine’s Stormwind briefing before the search for Aeonas in Scarlet Monastery. Both steps are tracked separately, with neither treated as a kill.
