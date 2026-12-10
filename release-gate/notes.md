@@ -1,1 +1,1 @@
-- Release Them now explains how to loot the Twilight Artifact in Searing Gorge and, once the quest is ready, place the recovered artifact on the Altar of Suntara.
+- Amulet of Secrets now names Magregan Deepshadow as the source of Hammertoe’s Amulet. Once you have the amulet, Level Guide directs you back to Hammertoe Grez in Uldaman.
