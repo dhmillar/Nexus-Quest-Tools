@@ -1,1 +1,1 @@
-- The Grom’gol zeppelin instruction now appears for verified pins dropped directly on its Orgrimmar arrival tower on the city map, including while native pin coordinates are loading. It does not add a walking route or move the pin.
+- The Uldaman guide for Power Stones now shows separate 8-item progress for Dentrium and An’Alleum, names Shadowforge Surveyors as a Dentrium source, and switches to Rigglefuzz in the Badlands when ready.
