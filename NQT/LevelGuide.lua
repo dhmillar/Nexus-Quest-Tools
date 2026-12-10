@@ -7164,6 +7164,35 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==7044 and exactVisibleProgressHold(7044) and safe(Q and Q.IsFailed,7044)~=true then
+            local locale=safe(GetLocale)
+            local ready=safe(Q and Q.ReadyForTurnIn,7044)
+            if (locale=="enUS" or locale=="enGB") and plain(ready) and ready~=true and ready~=1
+                and type(list)=="table" and #list==2 then
+                local diamond=verifiedMixedItem(list,17703,1,"Celebrian Diamond")
+                local rod=verifiedMixedItem(list,17702,1,"Celebrian Rod")
+                local function component(o)
+                    if not plain(o) or type(o)~="table" then return end
+                    local a,b=o.objectiveID,o.objectiveId
+                    if not plain(a) or not plain(b) or a~=nil and b~=nil and a~=b then return end
+                    local id=a or b
+                    if id~=383743 and id~=383744 then return end
+                    if exactWorkCredit(o,{id,17703,"Celebrian Diamond"},yetiItemFields,true,1)
+                        or exactWorkCredit(o,{id,17702,"Celebrian Rod"},yetiItemFields,true,1) then return id end
+                end
+                local a,b=component(list[1]),component(list[2])
+                if diamond and rod and a and b and a~=b then
+                    if diamond=="pending" and rod=="pending" then
+                        return "Loot the Celebrian Diamond from Lord Vyletongue and the Celebrian Rod from Noxxion."
+                    elseif diamond=="pending" then
+                        return "Loot the remaining Celebrian Diamond from Lord Vyletongue."
+                    elseif rod=="pending" then
+                        return "Loot the remaining Celebrian Rod from Noxxion."
+                    end
+                    return "Both scepter pieces are collected. Check that the quest is ready, then speak to Celebras the Redeemed."
+                end
+            end
+        end
         if (q.id==7029 or q.id==7041) and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
             and safe(UnitFactionGroup,"player")== (q.id==7029 and "Horde" or "Alliance") then
             local locale=safe(GetLocale)
