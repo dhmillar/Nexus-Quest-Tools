@@ -5635,6 +5635,8 @@ local exactColdHandoffs={
     [96984]={1424,"Magus Wordeen Voidglare in Tarren Mill","Horde"},
     [96988]={1458,"Doctor Martin Felben in the Undercity","Horde"},
     [96812]={1416,"Orphan Matron Aria in Dalaran","Alliance"},
+    [2821]={1444,"Pratt McGrubben at Feathermoon Stronghold","Alliance"},
+    [2822]={1444,"Jangdor Swiftstrider in Camp Mojache","Horde"},
     [1109]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
     [1113]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
     [1951]={1445,"Tabetha in Dustwallow Marsh"},
@@ -8061,6 +8063,24 @@ function AT.GetLevelGuideActionText(q)
                     local phase=verifiedMixedItem(list,5801,1,"Kraul Guano")
                     if phase=="pending" then return "0/1. "..collect end
                     if phase=="done" then return "1/1 collected. Return to Master Apothecary Faranell in the Undercity." end
+                end
+            end
+        end
+        if q.id==2821 or q.id==2822 then
+            local alliance=q.id==2821
+            local locale=safe(GetLocale)
+            if (locale=="enUS" or locale=="enGB")
+                and safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde") then
+                local recipient=alliance and "Pratt McGrubben at Feathermoon Stronghold"
+                    or "Jangdor Swiftstrider at Camp Mojache"
+                local collect="Loot Thick Yeti Hides from Feral Scar Yetis, Hulking Feral Scars, or Enraged Feral Scars in Feral Scar Vale."
+                if list==nil or type(list)=="table" and next(list)==nil then
+                    return (collect:gsub("^Loot Thick","Loot 10 Thick"))
+                end
+                if type(list)=="table" and #list==1 then
+                    local state=verifiedMixedItem(list,8973,10,"Thick Yeti Hide","Thick Yeti Hides")
+                    if state=="pending" then return ("%d/10. "):format(field(list[1],"numFulfilled"))..collect end
+                    if state=="done" then return "10/10 collected. Return to "..recipient.."." end
                 end
             end
         end
