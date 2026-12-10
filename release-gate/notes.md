@@ -1,1 +1,1 @@
-- Journey now directs Horde players to Je’neu Sancrea at Zoram’gar Outpost when the Sapphires of Aku’Mai, Damp Note, or Fathom Core are ready to turn in. Incomplete objectives stay in Blackfathom Deeps, and the Damp Note hand-in is kept distinct from the Lorgus Jett follow-up.
+- Journey now keeps the Lorgus Jett objective in Blackfathom Deeps until the game confirms the kill. Then it directs Horde players to report to Je'neu Sancrea at Zoram'gar Outpost in Ashenvale. The earlier Damp Note chapter and existing map pins are unchanged.
