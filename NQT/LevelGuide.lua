@@ -7167,6 +7167,32 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
+    -- Solution to Doom is in the dig-site ruins, not behind the portal.
+    -- This is a caption only: no underground endpoint is inferred.
+    if q.id==709 and q.held and exactVisibleProgressHold(q.id)
+        and safe(Q and Q.IsFailed,q.id)~=true then
+        local locale=safe(GetLocale)
+        local live=safe(Q and Q.GetQuestObjectives,q.id)
+        if (locale=="enUS" or locale=="enGB") and plain(live)
+            and type(live)=="table" and #live==1 then
+            local label="Tablet of Ryun'eh"
+            local phase=verifiedMixedItem(live,4631,1,label)
+            local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+            if q.status=="In log" and phase=="pending" and field(live[1],"numFulfilled")==0
+                and ready~=true and ready~=1 then
+                return "Loot the "..label.." from the Ancient Chest in the Sealed Hall, before the instance portal."
+            end
+            local actor="Theldurin the Lost"
+            if phase=="done"
+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1418)
+                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
+                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then
+                local action="Bring the "..label.." to "..actor.." in the Badlands"
+                if q.status=="Turn in" and (ready==true or ready==1) then return action.."." end
+                if q.status=="In log" then return action.." when the quest is ready." end
+            end
+        end
+    end
     -- The same quest title covers two items and four separate contacts.
     if q.held and (q.id==2279 or q.id==2280 or q.id==2439 or q.id==2440) then
         local alliance=q.id==2279 or q.id==2439
