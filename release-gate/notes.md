@@ -1,1 +1,1 @@
-- The Platinum Discs guide now tells players to finish the Lore Keeper’s dialogue, return to the same Discs before leaving Uldaman, and take the correct item to each faction’s contact.
+- Solution to Doom now points to the Ancient Chest before the Uldaman instance portal and switches to Theldurin in the Badlands as the live tablet objective progresses.
