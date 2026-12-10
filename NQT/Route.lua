@@ -326,7 +326,18 @@ local function projectedPoint(d, i)
         local m = C_Map
         if not (CreateVector2D and m.GetWorldPosFromMapPos and m.GetMapPosFromWorldPos) then return end
         local world,pos=call(m.GetWorldPosFromMapPos,pt.map,CreateVector2D(x,y))
-        if finite(world) and ordinary(pos) and pos then
+        local wx,wy
+        if finite(world) and ordinary(pos) and pos then wx,wy=call(pos.GetXY,pos) end
+        local valid=finite(wx) and finite(wy)
+        -- The source can return a world-origin loading sentinel that
+        -- the destination inverse maps to a plausible interior pixel.
+        if valid and wx==0 and wy==0 then
+            local source,back=call(m.GetMapPosFromWorldPos,world,pos,pt.map)
+            local a,b
+            if finite(source) and source==pt.map and ordinary(back) and back then a,b=call(back.GetXY,back) end
+            valid=frac(a,b) and frac(x,y) and math.abs(a-x)<=.000001 and math.abs(b-y)<=.000001
+        end
+        if valid then
             local dstMap,dst=call(m.GetMapPosFromWorldPos,world,pos,map)
             x,y=nil,nil
             if finite(dstMap) and dstMap==map and ordinary(dst) and dst then
