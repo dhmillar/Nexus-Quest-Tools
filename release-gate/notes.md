@@ -1,1 +1,1 @@
-- Map pins no longer error or clear early if the map is still loading near the destination. Pin recovery and automatic arrival resume only after the game confirms the destination chart.
+- Past Due and Compendium of the Fallen now identify the books as interactable objects, not corpse drops. Past Due names Arcanist Doan as a landmark without guessing a dungeon pin.

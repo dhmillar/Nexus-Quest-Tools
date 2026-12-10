@@ -4,53 +4,44 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1455
-+## Version: 1.5.1456
+-## Version: 1.5.1456
++## Version: 1.5.1457
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -60,10 +60,11 @@
-     local seen={}
-     for i=1,7 do
-         local info=safe(maps.GetMapInfo,id)
--        if not clean(info) or type(info)~="table" or not finite(info.mapType) then return end
--        if info.mapType==zone then return i>1 and id or nil end
--        local parent=info.parentMapID
--        if info.mapType~=micro or not finite(parent) or parent<=0 or parent%1~=0 or parent==id or seen[parent] then return end
-+        local kind=clean(info) and type(info)=="table" and rawget(info,"mapType")
-+        if not finite(kind) then return end
-+        if kind==zone then return i>1 and id or nil end
-+        local parent=rawget(info,"parentMapID")
-+        if kind~=micro or not finite(parent) or parent<=0 or parent%1~=0 or parent==id or seen[parent] then return end
-         seen[id]=true
-         id=parent
-     end
-@@ -168,11 +169,12 @@
-     if not finite(id) then return end
-     local info=safe(map.GetMapInfo,id)
-     local kinds=Enum and Enum.UIMapType
--    if not clean(info) or type(info)~="table" or not finite(info.mapType) then return end
--    local zone=info.mapType==(kinds and kinds.Zone or 3)
--    local overview=chart and (info.mapType==(kinds and kinds.World or 1)
--        or info.mapType==(kinds and kinds.Continent or 2))
--    local outdoorMicro=chart and info.mapType==(kinds and kinds.Micro or 5) and liveWaypointMicroParent(id)
-+    local kind=clean(info) and type(info)=="table" and rawget(info,"mapType")
-+    if not finite(kind) then return end
-+    local zone=kind==(kinds and kinds.Zone or 3)
-+    local overview=chart and (kind==(kinds and kinds.World or 1)
-+        or kind==(kinds and kinds.Continent or 2))
-+    local outdoorMicro=chart and kind==(kinds and kinds.Micro or 5) and liveWaypointMicroParent(id)
-     if not zone and not overview and not outdoorMicro then return end
-     local v=safe(map.GetUserWaypointPositionForMap,id)
-     if not clean(v) or not v then return end
-@@ -640,7 +642,7 @@
- 
- local function verifiedArrivalChart(maps,id)
-     local info=safe(maps and maps.GetMapInfo,id)
--    local kind=clean(info) and type(info)=="table" and info.mapType
-+    local kind=clean(info) and type(info)=="table" and rawget(info,"mapType")
-     local types=Enum and Enum.UIMapType
-     -- A raw map overview is enough to keep a pin visible, not to prove
-     -- the floor beneath it. An overview pin must freshly resolve to its
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -8067,6 +8067,12 @@
+                             if id==1160 or id==1050 then
+                                 return "0/1. Retrieve "..title.." in the Scarlet Monastery Library."
+                             end
++                            if id==96800 then
++                                return "0/1. Find Arcanist Doan in Scarlet Monastery and interact with the book, "..title..". It is not a corpse drop."
++                            end
++                            if id==1049 then
++                                return "0/1. Interact with the "..title.." deep in Scarlet Monastery."
++                            end
+                             return "0/1. "..collect
+                         end
+                         if phase=="done" then return "1/1 collected. Bring the book to "..recipient.."." end
+--- a/NQT/NQTDB.lua
++++ b/NQT/NQTDB.lua
+@@ -6442,6 +6442,9 @@
+ -- An exact chest pickup with a separate required combat objective; the
+ -- optional Classic aggregate incorrectly suggests a kill-drop percentage.
+ db.ContainerOnlyQuestItems={
++ -- Game-derived object/item witnesses: no NPC drop or chance.
++ [96800]={[273169]=true},
++ [1049]={[5535]=true},
+  [79097]={[208800]=true},
+  [79535]={[213165]=true},
+  [84398]={[228135]=true},
+@@ -6479,6 +6482,8 @@
+  [3962]={[11179]=true},
+ }
+ db.WitnessedObjectPickups={
++ -- https://db.icy-veins.com/wow-forever/items/273169
++ [96800]={[273169]={650929,"The Lost Magic of the Runemasters"}},
+  -- Actual pickup before the delivery; Ealaane remains the turn-in, not a combat source.
+  -- https://www.wowhead.com/forever/object=618822/ancient-sword
+  [97029]={[264501]={618822,"Ancient Sword"}},
