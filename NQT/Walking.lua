@@ -175,7 +175,12 @@ local function projectedNativeWaypoint(chart)
     local overview=chart and (kind==(kinds and kinds.World or 1)
         or kind==(kinds and kinds.Continent or 2))
     local outdoorMicro=chart and kind==(kinds and kinds.Micro or 5) and liveWaypointMicroParent(id)
-    if not zone and not overview and not outdoorMicro then return end
+    -- Stormwind can report City with the same numeric kind as an overview.
+    -- Its scoped native waypoint is in city coordinates, not a continent
+    -- footprint. The ferry resolver still requires the exact dock and a
+    -- native cross-world round trip; do not reinterpret this City as a zone.
+    local harborCity=chart==1453 and kind==(kinds and kinds.City or 2)
+    if not zone and not overview and not outdoorMicro and not harborCity then return end
     local v=safe(map.GetUserWaypointPositionForMap,id)
     if not clean(v) or not v then return end
     local x,y=safe(function() return v:GetXY() end)
@@ -186,7 +191,9 @@ local function projectedNativeWaypoint(chart)
     local current,currentChart=rawNativeWaypoint()
     if current then return current,nil,current.map end
     if chart~=currentChart or not nativePresent(current,currentChart) then return end
-    if goodPlace(p) and (x~=0 or y~=0) then return p,overview or outdoorMicro~=nil and outdoorMicro~=false,chart end
+    if goodPlace(p) and (x~=0 or y~=0) then
+        return p,not harborCity and (overview or outdoorMicro~=nil and outdoorMicro~=false),chart,harborCity
+    end
 end
 
 -- OpenMap can draw its own manual waypoint even when Blizzard never
@@ -499,8 +506,9 @@ function AT.GetSelectedUserWaypoint()
     if present then
         openMapWalkOwner=nil
         if pin then return routingPin(pin,"native"),nil,pin.map end
-        local projection,needsOutdoorResolution,rawChart=projectedNativeWaypoint(chart)
+        local projection,needsOutdoorResolution,rawChart,harborCity=projectedNativeWaypoint(chart)
         if projection then
+            if harborCity then return projection,nil,rawChart end
             -- This scoped projection still belongs to the native pin.
             local pathPoint=routingPin(projection,"native")
             -- Overview and micro fallbacks are eligible only after exact
