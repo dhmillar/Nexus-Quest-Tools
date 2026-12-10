@@ -1,1 +1,1 @@
-- A confirmed world-map pin route no longer flashes off when the continent and zone still agree but the zone coordinates briefly load. This applies to Blizzard and OpenMap pins without moving or clearing either pin.
+- Journey now distinguishes the 15 Saltwater Snapjaw kills from Gammerita’s lure on the Hinterlands coast and identifies both ready hand-ins at Katoom in Revantusk Village.
