@@ -1,1 +1,1 @@
-- World-map pins recover when the first continent lookup has no coordinates but a second lookup verifies the same continent and destination zone. This does not move or clear the pin.
+- The Level Guide now walks you through The Pariah's Instructions in Maraudon. It shows where to get the Amulet of Spirits, which Khan gems are missing, and when to combine them. Bag changes update the visible guidance without changing your pin.
