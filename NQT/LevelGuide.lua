@@ -5779,6 +5779,7 @@ local exactColdHandoffs={
     [96131]={2482,"Ketharas in Mount Hyjal"}, -- display only; no new path or floor claim
     [2039]={1432,"Bingles Blastenheimer in Loch Modan"}, -- native quest text; display only
     [94927]={2548,"Watcher Cornelius in Riverglades","Alliance"}, -- verified NPC #259352; no escort endpoint
+    [2459]={1438,"Tallonkai Swiftroot in Dolanaar","Alliance"}, -- NPC #3567; text only
     [98203]={1425,"Qujo in the Hinterlands","Horde"}, -- NPC #270780; text only
     -- Display only: exact Forever assay recipient, no waypoint or eligibility change.
     [2581]={1419,"Bloodmage Drazial in the Blasted Lands"},
@@ -7391,6 +7392,44 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        if q.id==2459 and exactVisibleProgressHold(2459)
+            and safe(UnitFactionGroup,"player")=="Alliance"
+            and safe(Q and Q.IsFailed,2459)~=true
+            and safe(Q and Q.GetQuestUiMapID,2459,false)==1438 and outdoor(1438)==1438
+            and type(list)=="table" and #list==2 then
+            local locale=safe(GetLocale)
+            local jewel=verifiedMixedItem(list,8050,1,"Tallonkai's Jewel")
+            if (locale=="enUS" or locale=="enGB") and jewel then
+                local kills
+                for _,o in ipairs(list) do
+                    local caption=field(o,"text")
+                    local n,need=field(o,"numFulfilled"),field(o,"numRequired")
+                    local kind,done=field(o,"type"),field(o,"finished")
+                    local label="Gnarlpine Mystic slain"
+                    if (kind=="monster" or kind=="kill") and number(n) and n==floor(n)
+                        and n<=7 and need==7 and done==(n==7)
+                        and (caption==label or caption==label..": "..n.."/7") then
+                        local exact=true
+                        for _,k in ipairs(yetiActorFields) do
+                            local v=o[k]
+                            if not plain(v) or v~=nil and v~=7235 then exact=false;break end
+                        end
+                        if exact then kills=n end
+                    end
+                end
+                if kills then
+                    local progress=kills<7 and (" Gnarlpine Mystics: %d/7."):format(kills) or ""
+                    if jewel=="pending" then
+                        local count=safe((C_Item and C_Item.GetItemCount) or GetItemCount,8049,false,false,false)
+                        if positive(count) then return "Open the Gnarlpine Necklace in your bags to get Tallonkai's Jewel."..progress end
+                        if count==0 then return "Defeat Ferocitas and loot the Gnarlpine Necklace. Open it for Tallonkai's Jewel."..progress end
+                        return "Get Tallonkai's Jewel by opening the Gnarlpine Necklace dropped by Ferocitas."..progress
+                    elseif kills<7 then
+                        return ("Finish defeating Gnarlpine Mystics: %d/7. Tallonkai's Jewel is already collected."):format(kills)
+                    end
+                end
+            end
+        end
         -- Ti'ik's head is party loot for players with this exact quest.
         -- Do not promote one of the scripted actors into a cave waypoint.
         if q.id==98203 and exactVisibleProgressHold(98203)
@@ -10193,6 +10232,8 @@ local function buildWindow()
                             or w.selectedQuest==98216 or w.selectedQuest==98310)
                             and safe(Q and Q.IsOnQuest,(w.selectedQuest==98216 or w.selectedQuest==98310)
                                 and w.selectedQuest or w.batchView.nextQuest)==true
+                        or (w.batchView.nextQuest==2459 or w.selectedQuest==2459)
+                            and safe(Q and Q.IsOnQuest,2459)==true
                         or (w.batchView.nextQuest==3912 or w.batchView.nextQuest==2078)
                         and safe(Q and Q.IsOnQuest,w.batchView.nextQuest)==true) then
                     -- Visible quest tools can change before quest-log objectives.
