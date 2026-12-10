@@ -645,12 +645,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         -- move between the walking update and world painting; require the
         -- same resolved destination before reusing its geometry.
         local selected=snapshot.selected
-        local current=call(AT.GetSelectedUserWaypoint)
+        local current,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
         if not clean(selected) or type(selected)~="table" or not finite(selected.map)
             or not fraction(selected.x,selected.y)
             or not clean(current) or type(current)~="table" or not finite(current.map)
             or not fraction(current.x,current.y)
-            or selected.map~=current.map or selected.x~=current.x or selected.y~=current.y then
+            or selected.map~=current.map or selected.x~=current.x or selected.y~=current.y
+            or call(AT.DoesPublishedWaypointMatch,snapshot.path,openOwner,rawChart)==false then
             AT.HideWorldQuestRoute("waypoint changed or loading")
             return
         end

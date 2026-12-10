@@ -916,6 +916,15 @@ function AT.ReplanQuestWalking(path)
     if state and state.path==path then clear() end
 end
 
+-- Renderers already resolved the selected pin this paint. Match the
+-- same owner as well as coordinates without a second native waypoint read.
+function AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)
+    local saved=lastPublished
+    return saved~=nil and saved.path==path and saved.quest==WAYPOINT_ID
+        and rawequal(saved.nativeOwner,nativeRoutingOwner)
+        and rawequal(saved.openOwner,openOwner) and saved.nativeRawChart==rawChart
+end
+
 -- A held paint can outlive map coordinates briefly, but not positive
 -- evidence that its current pin path belongs to a different floor.
 function AT.IsPublishedWaypointFloorCurrent(path,map)

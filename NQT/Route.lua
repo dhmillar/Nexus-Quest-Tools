@@ -1007,9 +1007,10 @@ local function holdPainted(quest,from)
         and call(AT.GetOutdoorMicroRouteParent,map)~=painted.map then return false end
     if call(IsIndoors)==true or call(IsInInstance)==true then return false end
     if scopeWaypoint then
-        local goal=call(AT.GetSelectedUserWaypoint)
+        local goal,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
         local prior=painted.snapshot.selected
         if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y
+            or call(AT.DoesPublishedWaypointMatch,painted.snapshot.path,openOwner,rawChart)==false
             or call(AT.IsPublishedWaypointFloorCurrent,painted.snapshot.path,map)==false then return false end
     elseif scopeGuide then
         if not sameGuideTarget(quest,painted.snapshot.selected) then return false end
@@ -1301,8 +1302,10 @@ local function fastMinimap()
     local turnIn=not scopeWaypoint and AT.IsQuestTurnInNavigation and call(AT.IsQuestTurnInNavigation,nav) or false
     if not ordinary(turnIn) or turnIn~=scopeTurnIn then return false end
     if scopeWaypoint then
-        local target,old=call(AT.GetSelectedUserWaypoint),p.snapshot.selected
-        if not target or not old or target.map~=old.map or target.x~=old.x or target.y~=old.y then return false end
+        local target,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
+        local old=p.snapshot.selected
+        if not target or not old or target.map~=old.map or target.x~=old.x or target.y~=old.y
+            or call(AT.DoesPublishedWaypointMatch,cached.path,openOwner,rawChart)==false then return false end
     elseif scopeGuide and not sameGuideTarget(nav,p.snapshot.selected) then
         return false
     end
