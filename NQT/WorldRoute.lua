@@ -119,7 +119,10 @@ local function fraction(x,y)
 end
 local function mapKind(id)
     local info=C_Map and call(C_Map.GetMapInfo,id)
-    if clean(info) and type(info)=="table" and finite(info.mapType) then return info.mapType,info.parentMapID end
+    if clean(info) and type(info)=="table" then
+        local kind=call(frameMember,info,"mapType")
+        if finite(kind) then return kind,call(frameMember,info,"parentMapID") end
+    end
 end
 local function outdoor(id)
     local kind=mapKind(id)
@@ -668,6 +671,14 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if not finite(id) then AT.HideWorldQuestRoute();return end
     local kinds=Enum and Enum.UIMapType
     local kindOnMap=mapKind(id)
+    -- A visible map can publish its numeric ID before its chart metadata.
+    -- No world-map drawing until we can rule out an instance/cave surface.
+    -- The minimap and walking snapshot do not depend on the displayed chart.
+    if type(C_Map.GetMapInfo)=="function" and (not finite(kindOnMap) or kindOnMap%1~=0
+        or kindOnMap<0 or kindOnMap>(kinds and kinds.Micro or 5)) then
+        suspendWorldProjection("world-map chart loading")
+        return
+    end
     if kindOnMap==(kinds and kinds.Dungeon or 4) or kindOnMap==(kinds and kinds.Micro or 5) then
         AT.HideWorldQuestRoute()
         return
