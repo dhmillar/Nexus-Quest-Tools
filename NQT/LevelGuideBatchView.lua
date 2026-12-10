@@ -839,7 +839,23 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             })
             if r then
                 local order,added={},{}
-                local function append(q)
+                local levelingAction
+                if dynamic and not plan and id(w.result.level) and w.result.level<60 then
+                    for _,row in ipairs(r.actions or {}) do
+                        local source=b[row.id]
+                        if wanted[row.id] and source and not source.q.lowXP and row.xp>0 then
+                            levelingAction=true;break
+                        end
+                    end
+                end
+                local deferred={}
+                local function append(q,includeGray)
+                    -- Keep zero-XP work visible, but put actionable leveling
+                    -- work first. A gray hand-in can still free a full log.
+                    local source=b[q]
+                    if levelingAction and source and source.q.lowXP and not includeGray then
+                        deferred[#deferred+1]=q;return
+                    end
                     if id(q) and not added[q] and #order<CAP then
                         order[#order+1]=q;added[q]=true
                     end
@@ -851,6 +867,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if step.previewOnly and id(step.id) and not added[step.id]
                         and (not within or within[step.id]) then append(step.id) end
                 end
+                for _,q in ipairs(deferred) do append(q,true) end
                 ids=order
             end
         end
