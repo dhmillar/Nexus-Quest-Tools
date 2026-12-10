@@ -1,1 +1,1 @@
-- Horde players pinning the Orgrimmar zeppelin tower from verified outdoor Eastern Kingdoms zones now get the Grom’gol travel option, including Blizzard and OpenMap pins. No unverified walking route is drawn.
+- Separation Anxiety names the Pile of Skulls and Pile of Bones at Jintha’Alor, hides the completed objective from the next step, and directs the ready hand-in to Huntsman Markhor in Revantusk Village.
