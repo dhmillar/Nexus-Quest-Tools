@@ -1,1 +1,1 @@
-- A Stormwind Harbor pin can now keep its verified ferry option while the game supplies only the exact city-scoped position. This does not move the pin or invent a walking approach.
+- Gahz'rilla's dungeon guide now adapts to which mallet you have, explains the party summon at the gong, and switches to Wizzle Brassbolts after collecting the scale.

@@ -4,46 +4,79 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1469
-+## Version: 1.5.1470
+-## Version: 1.5.1470
++## Version: 1.5.1471
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -175,7 +175,12 @@
-     local overview=chart and (kind==(kinds and kinds.World or 1)
-         or kind==(kinds and kinds.Continent or 2))
-     local outdoorMicro=chart and kind==(kinds and kinds.Micro or 5) and liveWaypointMicroParent(id)
--    if not zone and not overview and not outdoorMicro then return end
-+    -- Stormwind can report City with the same numeric kind as an overview.
-+    -- Its scoped native waypoint is in city coordinates, not a continent
-+    -- footprint. The ferry resolver still requires the exact dock and a
-+    -- native cross-world round trip; do not reinterpret this City as a zone.
-+    local harborCity=chart==1453 and kind==(kinds and kinds.City or 2)
-+    if not zone and not overview and not outdoorMicro and not harborCity then return end
-     local v=safe(map.GetUserWaypointPositionForMap,id)
-     if not clean(v) or not v then return end
-     local x,y=safe(function() return v:GetXY() end)
-@@ -186,7 +191,9 @@
-     local current,currentChart=rawNativeWaypoint()
-     if current then return current,nil,current.map end
-     if chart~=currentChart or not nativePresent(current,currentChart) then return end
--    if goodPlace(p) and (x~=0 or y~=0) then return p,overview or outdoorMicro~=nil and outdoorMicro~=false,chart end
-+    if goodPlace(p) and (x~=0 or y~=0) then
-+        return p,not harborCity and (overview or outdoorMicro~=nil and outdoorMicro~=false),chart,harborCity
-+    end
- end
- 
- -- OpenMap can draw its own manual waypoint even when Blizzard never
-@@ -499,8 +506,9 @@
-     if present then
-         openMapWalkOwner=nil
-         if pin then return routingPin(pin,"native"),nil,pin.map end
--        local projection,needsOutdoorResolution,rawChart=projectedNativeWaypoint(chart)
-+        local projection,needsOutdoorResolution,rawChart,harborCity=projectedNativeWaypoint(chart)
-         if projection then
-+            if harborCity then return projection,nil,rawChart end
-             -- This scoped projection still belongs to the native pin.
-             local pathPoint=routingPin(projection,"native")
-             -- Overview and micro fallbacks are eligible only after exact
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -3102,6 +3102,16 @@
+ -- Dungeon and outdoor objectives may share one quest. Confirm the exact item
+ -- and progress before showing either chart, never from its row position.
+ local mixedDungeonQuests={[1051]=true,[97179]=true,[84330]=true,[81790]=true,[1442]=true}
++function AT.GetGahzrillaMalletStage()
++    local read=(C_Item and C_Item.GetItemCount) or GetItemCount
++    local finished=safe(read,9240,false,false,false)
++    if number(finished) and finished==floor(finished) and finished>0 then return "finished" end
++    if not plain(finished) or finished~=0 then return "unknown" end
++    local sacred=safe(read,9241,false,false,false)
++    if not number(sacred) or sacred~=floor(sacred) then return "unknown" end
++    if sacred>0 then return "sacred" end
++    return "missing"
++end
+ function AT.IsLevelGuideMixedDungeonQuest(q) return plain(q) and mixedDungeonQuests[q]==true end
+ local function verifiedMixedItem(live,item,required,englishName,verifiedAlias)
+     if type(live)~="table" then return end
+@@ -5640,6 +5650,7 @@
+     [7733]={1444,"Pratt McGrubben at Feathermoon Stronghold","Alliance"},
+     [7734]={1444,"Jangdor Swiftstrider in Camp Mojache","Horde"},
+     [2768]={1446,"Chief Engineer Bilgewhizzle in Gadgetzan"}, -- native quest #2768, NPC #7407
++    [2770]={1441,"Wizzle Brassbolts at the Shimmering Flats"}, -- native quest #2770, NPC #4453
+     [1109]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
+     [1113]={1458,"Master Apothecary Faranell in the Undercity","Horde"},
+     [1951]={1445,"Tabetha in Dustwallow Marsh"},
+@@ -8077,6 +8088,26 @@
+                 end
+             end
+         end
++        if q.id==2770 then
++            local locale=safe(GetLocale)
++            if locale=="enUS" or locale=="enGB" then
++                local scale="Gahz'rilla's Electrified Scale"
++                local state=type(list)=="table" and #list==1 and verifiedMixedItem(list,8707,1,scale)
++                if state=="done" then return "Scale collected. Return to Wizzle Brassbolts at the Shimmering Flats." end
++                if state=="pending" or list==nil or type(list)=="table" and next(list)==nil then
++                    local step="Have someone in your party bring the Mallet of Zul'Farrak."
++                    local stage=AT.GetGahzrillaMalletStage()
++                    if stage=="sacred" then
++                        step="Unless a party member already has the finished mallet, use your Sacred Mallet at the altar atop Jintha'Alor in the Hinterlands to make the Mallet of Zul'Farrak."
++                    elseif stage=="missing" then
++                        step="If no one in your party has the Mallet of Zul'Farrak, loot a Sacred Mallet from Qiaga the Keeper at the Altar of Zul, then use it at the altar atop Jintha'Alor in the Hinterlands."
++                    elseif stage=="finished" then
++                        step="Bring your Mallet of Zul'Farrak to the sacred pool."
++                    end
++                    return step.." Ring the gong at the pool in Zul'Farrak, defeat Gahz'rilla, and loot the scale."
++                end
++            end
++        end
+         if q.id==2768 then
+             local locale=safe(GetLocale)
+             if locale=="enUS" or locale=="enGB" then
+@@ -10538,6 +10569,16 @@
+                 end
+                 if changed or result.woolTier~=nil and result.woolTier~=woolPaymentTier()
+                     or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh()
++                elseif (w.batchView and w.batchView:IsShown()
++                    and (w.batchView.nextQuest==2770 or w.selectedQuest==2770)
++                    or w.mode=="dungeons" and (w.renderedPlaceID=="dungeon:zul'farrak" or w.selectedQuest==2770)
++                        and not (w.batchView and w.batchView:IsShown()))
++                    and safe(Q and Q.IsOnQuest,2770)==true then
++                    local stage=AT.GetGahzrillaMalletStage()
++                    if stage~=w.gahzrillaMalletStage then
++                        w.gahzrillaMalletStage=stage
++                        queueRefresh(false,true)
++                    end
+                 elseif (w.batchView and w.batchView:IsShown() and w.batchView.nextQuest==7067
+                     or w.mode=="dungeons" and w.selectedQuest==7067
+                         and not (w.batchView and w.batchView:IsShown()))
