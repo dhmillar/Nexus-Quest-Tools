@@ -1,1 +1,1 @@
-- For A Brother In Need, Journey now shows Katherine’s Stormwind briefing before the search for Aeonas in Scarlet Monastery. Both steps are tracked separately, with neither treated as a kill.
+- Close-range zeppelin and skycutter directions tell you to use the boarding platform. Standing underneath the tower does not mean you are on the platform. Ferry directions and the original map pin are unchanged.
