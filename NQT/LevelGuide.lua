@@ -5779,6 +5779,7 @@ local exactColdHandoffs={
     [96131]={2482,"Ketharas in Mount Hyjal"}, -- display only; no new path or floor claim
     [2039]={1432,"Bingles Blastenheimer in Loch Modan"}, -- native quest text; display only
     [94927]={2548,"Watcher Cornelius in Riverglades","Alliance"}, -- verified NPC #259352; no escort endpoint
+    [98203]={1425,"Qujo in the Hinterlands","Horde"}, -- NPC #270780; text only
     -- Display only: exact Forever assay recipient, no waypoint or eligibility change.
     [2581]={1419,"Bloodmage Drazial in the Blasted Lands"},
     [2582]={1419,"Bloodmage Drazial in the Blasted Lands"},
@@ -7390,6 +7391,20 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        -- Ti'ik's head is party loot for players with this exact quest.
+        -- Do not promote one of the scripted actors into a cave waypoint.
+        if q.id==98203 and exactVisibleProgressHold(98203)
+            and safe(UnitFactionGroup,"player")=="Horde"
+            and safe(Q and Q.IsFailed,98203)~=true
+            and safe(Q and Q.GetQuestUiMapID,98203,false)==1425 and outdoor(1425)==1425
+            and type(list)=="table" and #list==1 then
+            local locale=safe(GetLocale)
+            local ready=safe(Q and Q.ReadyForTurnIn,98203)
+            if (locale=="enUS" or locale=="enGB") and (ready==false or ready==0)
+                and verifiedMixedItem(list,279913,1,"Ti'ik's Head")=="pending" then
+                return "Defeat Witch Doctor Ti'ik in the cave west of Hiri'watha. Group members on this quest can each loot his head."
+            end
+        end
         -- Only the current, held Alliance escort can get this hint.
         if q.id==94927 and exactVisibleProgressHold(94927)
             and safe(UnitFactionGroup,"player")=="Alliance"
