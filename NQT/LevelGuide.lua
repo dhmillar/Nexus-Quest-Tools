@@ -7460,6 +7460,15 @@ function AT.GetLevelGuideActionText(q)
             and (not q.journeyTurnInMap or q.journeyTurnInMap==garments[1]) then
             return "Turn in to "..garments[6].."."
         end
+        if (q.id==1360 and faction=="Alliance" or q.id==2342 and faction=="Horde")
+            and (locale=="enUS" or locale=="enGB") then
+            local map=q.id==1360 and 1455 or 1458
+            if (not positive(destination) or destination==map)
+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map) then
+                return q.id==1360 and "Turn in to Krom Stoutarm in Ironforge."
+                    or "Turn in to Patrick Garrett in the Undercity."
+            end
+        end
         if q.id==2418 and (locale=="enUS" or locale=="enGB")
             and (not positive(destination) or destination==1418)
             and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1418) then
@@ -8081,6 +8090,25 @@ function AT.GetLevelGuideActionText(q)
                             return "Remaining: "..table.concat(pending,"; ").."."
                         end
                     end
+                end
+            end
+        end
+        -- Same quest title, different faction, chest, item and contact.
+        if q.id==1360 or q.id==2342 then
+            local alliance=q.id==1360
+            local locale=safe(GetLocale)
+            if safe(UnitFactionGroup,"player")== (alliance and "Alliance" or "Horde")
+                and (locale=="enUS" or locale=="enGB") then
+                local item=alliance and 8027 or 8026
+                local label=alliance and "Krom Stoutarm's Treasure" or "Garrett Family Treasure"
+                local collect=alliance and "Open Krom Stoutarm's chest in the North Common Hall of Uldaman."
+                    or "Open the Garrett family chest in the South Common Hall of Uldaman."
+                local handoff=alliance and "Krom Stoutarm in Ironforge" or "Patrick Garrett in the Undercity"
+                if list==nil or type(list)=="table" and next(list)==nil then return collect end
+                if type(list)=="table" and #list==1 then
+                    local phase=verifiedMixedItem(list,item,1,label)
+                    if phase=="pending" and field(list[1],"numFulfilled")==0 then return "0/1. "..collect end
+                    if phase=="done" then return "Treasure collected. When the quest is ready, return to "..handoff.."." end
                 end
             end
         end
