@@ -1836,6 +1836,12 @@ function AT.BuildLevelGuide(playerLevel,size)
             local heldMap=AT.GetHeldDiscoveryGuideMap(q)
             if heldMap and zones[heldMap] then p,outdoors=zones[heldMap],true end
         end
+        -- The two same-title Blackfathom turn-ins have different capital
+        -- recipients. Never move an unfinished dungeon objective.
+        if h and (q==1199 or q==1200 or q==6561) then
+            local handoffMap=AT.GetHeldBlackfathomCapitalHandoff(q)
+            if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
+        end
         -- Verified ready hand-ins leave their earlier hunt/dungeon; pending
         -- blood remains Upper Blackrock Spire for either faction.
         if h and (q==6502 and side==1 or (q==6601 or q==6602) and side==2) then
@@ -6856,6 +6862,34 @@ function AT.GetHeldOnyxiaAttunementHandoff(qid,list)
     if matched then return map,actor end
 end
 
+local blackfathomCapitalHandoffs={
+    [1199]={1457,"Alliance","Argent Guard Manados",381279,5879,10,"Bring the 10 Twilight Pendants to Argent Guard Manados in Darnassus."},
+    [1200]={1457,"Alliance","Dawnwatcher Selgorm",380963,5881,1,"Bring Twilight Lord Kelris's head to Dawnwatcher Selgorm in Darnassus."},
+    [6561]={1456,"Horde","Bashana Runetotem",383222,5881,1,"Bring Twilight Lord Kelris's head to Bashana Runetotem in Thunder Bluff."},
+}
+function AT.GetHeldBlackfathomCapitalHandoff(qid)
+    local spec=blackfathomCapitalHandoffs[qid]
+    if not spec or not exactVisibleProgressHold(qid) or safe(UnitFactionGroup,"player")~=spec[2]
+        or safe(Q and Q.IsFailed,qid)==true or safe(Q and Q.GetQuestUiMapID,qid,false)~=spec[1]
+        or outdoor(spec[1])~=spec[1] then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,qid)
+    if not plain(ready) or ready~=true and ready~=1 then return end
+    local list=safe(Q and Q.GetQuestObjectives,qid)
+    if not plain(list) or type(list)~="table" or #list~=1 then return end
+    local row=list[1]
+    if not plain(row) or type(row)~="table" or field(row,"type")~="item" or field(row,"finished")~=true
+        or field(row,"numFulfilled")~=spec[6] or field(row,"numRequired")~=spec[6] then return end
+    local a,b=row.objectiveID,row.objectiveId
+    if not plain(a) or not plain(b) or a~=nil and a~=spec[4] or b~=nil and b~=spec[4] or not (a or b) then return end
+    local matched
+    for _,key in ipairs(yetiItemFields) do
+        local id=row[key]
+        if not plain(id) or id~=nil and id~=spec[5] then return end
+        matched=matched or id~=nil
+    end
+    if matched then return spec[1],spec[3],spec[7] end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -6872,6 +6906,14 @@ function AT.GetLevelGuideActionText(q)
         if alcaz then return alcaz end
     end
     if q.status=="Turn in" and q.held then
+        if blackfathomCapitalHandoffs[q.id] then
+            local map,actor,message=AT.GetHeldBlackfathomCapitalHandoff(q.id)
+            local locale=safe(GetLocale)
+            if map and (locale=="enUS" or locale=="enGB")
+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
+                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
+                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor) then return message end
+        end
         -- The lift is a landmark, not a known boarding point or a path
         -- through the cliff. Don't infer whether the player is on top.
         if q.id==4542 and safe(UnitFactionGroup,"player")=="Horde"
