@@ -1,1 +1,1 @@
-- The Level Guide now shows held Feathers in Flight for both factions in Mount Hyjal and directs players to loot Hyjal Owl Nests with a live feather count. The Horde version names Zet'gan at turn-in. Existing pins are unchanged.
+- A map pin across the audited Freewind Post cliff gap now shows Horde players a lift option in either direction when no walking route exists. The original pin is kept; the card does not draw a route across the cliff or claim a verified walking approach.
