@@ -5560,6 +5560,7 @@ local exactColdGoals={
 
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
+    [4821]={1441,"Hagar Lightninghoof at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10539
     [5064]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10537
     [92609]={2482,"Zet'gan in Mount Hyjal","Horde"}, -- native feather objective and matching hand-in record
     [92457]={1421,"the Image of Archmage Modera outside Dalaran","Alliance"},
@@ -7400,6 +7401,17 @@ function AT.GetLevelGuideActionText(q)
             return validName(text) and ("Next objective: "..text) or "Open the quest log to check remaining objectives."
         end
         local list=safe(Q and Q.GetQuestObjectives,q.id)
+        -- #4821 describes two possible search areas, not one exact egg spawn.
+        if q.id==4821 and exactVisibleProgressHold(4821)
+            and safe(UnitFactionGroup,"player")=="Horde" and safe(IsInInstance)==false
+            and safe(Q and Q.IsFailed,4821)~=true
+            and safe(Q and Q.GetQuestUiMapID,4821,false)==1441 and outdoor(1441)==1441
+            and type(list)=="table" and #list==1 then
+            local locale=safe(GetLocale)
+            if (locale=="enUS" or locale=="enGB") and verifiedMixedItem(list,12467,1,"Alien Egg")=="pending" then
+                return "Search the serpent dens south or northeast of Freewind Post for the Alien Egg."
+            end
+        end
         -- #5064 is three distinct items, not an ordered sequence or a kill.
         if q.id==5064 and exactVisibleProgressHold(5064)
             and safe(UnitFactionGroup,"player")=="Horde" and safe(IsInInstance)==false
