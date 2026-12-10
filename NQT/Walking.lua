@@ -361,8 +361,14 @@ local function routingPin(point,source,arrival)
     -- Some refreshes return the zone ID before its position. Retry the
     -- scoped projection only if native hit-testing independently names
     -- that same zone; an opaque or conflicting zone is not missing data.
+    local function loadingProjection(v)
+        if not clean(v) then return false end
+        if v==nil then return true end
+        local u,w=safe(function() return v:GetXY() end)
+        return finite(u) and finite(w) and u==0 and w==0
+    end
     local leafHint=defaultInfo and finite(defaultInfo.mapType) and defaultInfo.mapType==zone
-        and clean(projected) and projected==nil and id or nil
+        and loadingProjection(projected) and id or nil
     local continentOnly=raw.mapType==worldOverview and defaultInfo
         and finite(defaultInfo.mapType) and defaultInfo.mapType==continent
     if (missingDefault or id==point.map or continentOnly or leafHint) and verifiedOutdoors() then
@@ -417,8 +423,8 @@ local function routingPin(point,source,arrival)
         leafOK,id,projected=pcall(maps.GetMapPosFromWorldPos,w,pos,childID)
         -- Only a matching native zone ID plus exact, unchanged proof can
         -- bridge a briefly incomplete scoped read. Refuse mismatches/errors.
-        local missingLeafPosition=leafOK and clean(id) and clean(projected) and projected==nil
-            and (id==nil or finite(id) and id==childID)
+        local missingLeafPosition=leafOK and clean(id) and loadingProjection(projected)
+            and (finite(id) and id==childID or id==nil and projected==nil)
         -- The unscoped inverse may be entirely empty although native hit-testing
         -- still independently identifies the same cached zone. This is retention
         -- only; never grant a new pin location or renew the proof window.
