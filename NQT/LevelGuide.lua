@@ -5561,6 +5561,7 @@ local exactColdGoals={
 -- Authored native recipient labels only; these cannot create Map or Track targets.
 local exactColdHandoffs={
     [4841]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- native quest 4841 and NPC #10537
+    [1150]={1441,"Dorn Plainstalker","Horde"}, -- matching quest giver and turn-in NPC #2986
     [4821]={1441,"Hagar Lightninghoof at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10539
     [5064]={1441,"Cliffwatcher Longhorn at Freewind Post","Horde"}, -- matching native giver and turn-in NPC #10537
     [92609]={2482,"Zet'gan in Mount Hyjal","Horde"}, -- native feather objective and matching hand-in record
@@ -7445,6 +7446,17 @@ function AT.GetLevelGuideActionText(q)
                     if #pending>1 then pending[#pending-1]=pending[#pending-1].." and "..table.remove(pending) end
                     return "Remaining: "..table.concat(pending,", ").."."
                 end
+            end
+        end
+        -- Grenka is summoned by the food interaction; the item count alone does not explain it.
+        if q.id==1150 and exactVisibleProgressHold(1150)
+            and safe(UnitFactionGroup,"player")=="Horde" and safe(IsInInstance)==false
+            and safe(Q and Q.IsFailed,1150)~=true
+            and safe(Q and Q.GetQuestUiMapID,1150,false)==1441 and outdoor(1441)==1441
+            and type(list)=="table" and #list==1 then
+            local locale=safe(GetLocale)
+            if (locale=="enUS" or locale=="enGB") and verifiedMixedItem(list,5843,1,"Grenka's Claw")=="pending" then
+                return "Enter Roguefeather Den west of Freewind Post and destroy the harpies' food. Survive the attack, defeat Grenka Bloodscreech, and loot her claw."
             end
         end
         -- #4821 describes two possible search areas, not one exact egg spawn.
