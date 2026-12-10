@@ -1,1 +1,1 @@
-- Scarlet Subterfuge now advances its Level Guide instructions when the Scarlet Illusion is active, and returns to Myranda’s setup step when it fades. It does not change tracking or map pins.
+- The Monster Surfaces now tells players where to use the bait, notes the party loot rule, and points to Argo Brinewhistle in Powderfuse Port once WoW confirms the quest is ready. No change to map pins or tracking.
