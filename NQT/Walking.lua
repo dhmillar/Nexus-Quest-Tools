@@ -459,6 +459,10 @@ local function routingPin(point,source,arrival)
         if not picked or picked.mapType~=zone then return point end
         local childID=picked.mapID
         if leafHint and childID~=leafHint then return point end
+        -- A world chart can return a precise continent from the default inverse
+        -- while hit-testing already identifies its zone. Preserve only the
+        -- previously verified child when all of that evidence still agrees.
+        local agreeingContinent=continentOnly and branch==id and exactPoint(id,projected)
         local leafOK
         leafOK,id,projected=pcall(maps.GetMapPosFromWorldPos,w,pos,childID)
         -- Only a matching native zone ID plus exact, unchanged proof can
@@ -468,7 +472,7 @@ local function routingPin(point,source,arrival)
         -- The unscoped inverse may be entirely empty although native hit-testing
         -- still independently identifies the same cached zone. This is retention
         -- only; never grant a new pin location or renew the proof window.
-        if (leafHint==childID or inverseOK and missingDefault) and missingLeafPosition
+        if (leafHint==childID or inverseOK and missingDefault or agreeingContinent) and missingLeafPosition
             and same and cached.child.map==childID
             and preserveExactChild(branch) then
             if arrival then return end
