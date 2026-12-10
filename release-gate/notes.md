@@ -1,1 +1,1 @@
-- The Prophecy of Mosh'aru now shows which tablet is still missing, points to its exact boss, and switches to Yeh'kinya once both are collected.
+- A Stormwind Harbor pin can now keep its verified ferry option while the game supplies only the exact city-scoped position. This does not move the pin or invent a walking approach.
