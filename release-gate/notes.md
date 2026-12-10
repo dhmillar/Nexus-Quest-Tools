@@ -1,1 +1,1 @@
-- Uldaman Reagent Run now calls out Magenta Cap Clusters, shows the live count out of 12, and switches to Ghak Healtouch or Jarkal Mossmeld as appropriate.
+- Uldaman necklace quests now list only the missing gems and their sources. The Alliance hand-in uses the Phial of Scrying; Horde also collects Archaedas’s power source before returning to Jarkal.
