@@ -389,6 +389,17 @@ local function routingPin(point,source,arrival)
             -- Exceptions and contradictory chart responses aren't blanks.
             if not inverseOK or not below(id,point.map) then return point end
             local intermediate=exactPoint(id,projected)
+            if not intermediate and not arrival and loadingProjection(projected) then
+                local scopeOK,map,v=pcall(maps.GetMapPosFromWorldPos,w,pos,id)
+                if scopeOK and finite(map) and map==id then
+                    intermediate=exactPoint(id,v)
+                end
+                if not intermediate and scopeOK and clean(map) and loadingProjection(v)
+                    and (finite(map) and map==id or map==nil and v==nil)
+                    and preserveExactChild(id) then
+                    return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
+                end
+            end
             if not intermediate then return point end
             branch=id
             picked=chartAt(intermediate)
