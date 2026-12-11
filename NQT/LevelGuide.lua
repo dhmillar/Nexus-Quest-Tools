@@ -7341,6 +7341,9 @@ end
 -- Feralas handoffs can reuse an item across different quests and NPCs.
 -- Match the held quest and completed native row, not the bag.
 local feralasItemHandoffs={
+    [2941]={9329,"A Short Note",1446,"Curgle Cranklehop","Tanaris","Alliance",382236},
+    [2943]={9331,"Feralas: A History",1444,"Troyas Moonbreeze","Feathermoon Stronghold","Alliance",382145},
+    [3122]={9628,"Neeru's Herb Pouch",1444,"Witch Doctor Uzer'i","Feralas","Horde",382317},
     [2978]={9370,"the Gordunni Scroll",1444,"Rok Orhan","Camp Mojache","Horde",382289},
     [3002]={9371,"the Gordunni Orb",1454,"Uthel'nay","Orgrimmar","Horde",382397},
     [4127]={11462,"the Discarded Knife",1444,"Ginro Hearthkindle","Feathermoon Stronghold"},
