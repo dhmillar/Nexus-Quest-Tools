@@ -1,1 +1,1 @@
-- The Level Guide distinguishes the Highperch Venom hunt and Darkshore Grouper fishing, with live counts and verified Alliance turn-ins.
+- The Level Guide tracks A New Ore Sample and Hungry!, with verified source mobs, live collection counts and distinct turn-ins.

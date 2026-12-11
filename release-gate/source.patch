@@ -1,41 +1,28 @@
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -7936,6 +7936,14 @@
-         readyText="Bring the Dream Dust to Krazek in Booty Bay.",rows={
-         {5803,"Speck of Dream Dust","Adolescent Whelps or Dreaming Whelps in the Swamp of Sorrows",nil,10},
+@@ -7950,6 +7950,14 @@
+         {5854,"Silithid Talon","Silithids in southeastern Thousand Needles",nil,5},
+         {5853,"Intact Silithid Carapace","Silithids in southeastern Thousand Needles",nil,3},
      }},
-+    [1135]={map=1445,alliance=true,actor="Fiora Longears",npc=4456,observedTurnInFaction=1,nativeReference=true,
-+        readyText="Bring the venom sacs to Fiora Longears in Theramore.",rows={
-+        {5809,"Highperch Venom Sac","Highperch Patriarchs in Thousand Needles",nil,10},
++    [1153]={map=1413,horde=true,actor="Tatternack Steelforge",npc=3433,observedTurnInFaction=2,
++        readyText="Bring the ore sample to Tatternack Steelforge at Camp Taurajo.",rows={
++        {5842,"Unrefined Ore Sample","Gravelsnout Diggers or Surveyors in Thousand Needles",nil,1},
 +    }},
-+    [1141]={map=1439,alliance=true,actor="Gubber Blump",npc=10216,observedTurnInFaction=1,
-+        readyText="Bring the grouper to Gubber Blump in Auberdine.",rows={
-+        {12238,"Darkshore Grouper","fish off Auberdine in Darkshore",nil,6},
++    [1177]={map=1445,actor="Mudcrush Durtfeet",npc=4503,observedTurnInFaction=0,
++        readyText="Bring the heads to Mudcrush Durtfeet in northern Dustwallow Marsh.",rows={
++        {5847,"Mirefin Head","Mirefin murlocs in Dustwallow Marsh",nil,12},
 +    }},
-     [1148]={map=1413,horde=true,actor="Korran",npc=3428,observedTurnInFaction=2,
-         readyText="Bring the silithid parts to Korran at the Crossroads in the Barrens.",rows={
-         {5855,"Silithid Heart","Silithid Searcher or Silithid Hive Drone in southeastern Thousand Needles",nil,1},
-@@ -7971,8 +7979,10 @@
- }
- for i,r in ipairs(wildRecipes) do facts[2847+i]=wildLeather(true,r);facts[2854+i]=wildLeather(false,r) end
- local function recordedCollectionHandoff(id,f)
--    local source=f.supplemental and AT.ForeverSupplementalTurnInReferences
--        or not f.supplemental and AT.ObservedQuestTurnIns
-+    local source
-+    if f.supplemental then source=AT.ForeverSupplementalTurnInReferences
-+    elseif f.nativeReference then source=AT.ForeverATTQuestNPCReferences
-+    else source=AT.ObservedQuestTurnIns end
-     local refs=source and source[id]
-     local r=refs and #refs==1 and refs[1]
-     return r and r[1]==f.map and r[4]==1 and r[5]==f.npc
+     [6161]={map=1443,actor="Rackmore's Chest",objectHandoff=177786,
+         readyText="Use both keys to open Rackmore's Chest in Desolace.",rows={
+         {15878,"Rackmore's Silver Key","Drysnap Pincer or Drysnap Crawler",nil,1},
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1560
-+## Version: 1.5.1561
+-## Version: 1.5.1561
++## Version: 1.5.1562
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
