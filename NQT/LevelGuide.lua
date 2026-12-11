@@ -8822,6 +8822,90 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
+    if q.held and (q.id==843 or q.id==846) and safe(UnitFactionGroup,"player")=="Horde"
+        and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
+        and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413
+        and outdoor(1413)==1413 then
+        local id=q.id
+        local locale=safe(GetLocale)
+        local live=safe(Q and Q.GetQuestObjectives,id)
+        if (locale=="enUS" or locale=="enGB") and plain(live) and type(live)=="table" and #live==3 then
+            local specs=id==843 and {
+                {"monster",3374,15,"Bael'dun Excavator","Bael'dun Excavators"},
+                {"monster",3375,5,"Bael'dun Foreman","Bael'dun Foremen"},
+                {"item",5006,1,"Khazgorm's Journal","Khazgorm's Journal"},
+            } or {
+                {"item",5017,6,"Nitroglycerin","Nitroglycerin"},
+                {"item",5018,6,"Wood Pulp","Wood Pulp"},
+                {"item",5019,6,"Sodium Nitrate","Sodium Nitrate"},
+            }
+            local values,ok={},true
+            for _,rr in ipairs(live) do
+                if not plain(rr) or type(rr)~="table" then ok=false;break end
+                local kind,have,want=field(rr,"type"),field(rr,"numFulfilled"),field(rr,"numRequired")
+                if not number(have) or have~=floor(have) or have<0 or not positive(want)
+                    or have>want or field(rr,"finished")~=(have==want) then ok=false;break end
+                local npc
+                if kind=="monster" then
+                    for _,k in ipairs(yetiActorFields) do
+                        local v=rr[k]
+                        if not plain(v) or v~=nil and (not positive(v) or v~=floor(v) or npc and npc~=v) then ok=false;break end
+                        npc=v or npc
+                    end
+                end
+                if not ok then break end
+                local matched
+                for j,e in ipairs(specs) do
+                    if kind==e[1] and want==e[3] then
+                        if kind=="item" and verifiedMixedItem({rr},e[2],e[3],e[4],e[5]) then matched=j
+                        elseif kind=="monster" then
+                            local text=field(rr,"text")
+                            local caption=e[4].." slain"
+                            local exactText=text==caption or text==("%s: %d/%d"):format(caption,have,want)
+                            if npc==e[2] or not npc and exactText then matched=j end
+                        end
+                    end
+                end
+                -- Repeated or conflicting rows are not evidence of the remaining work.
+                if not matched or values[matched]~=nil then ok=false;break end
+                values[matched]=have
+            end
+            if ok then
+                local remaining={}
+                for j,e in ipairs(specs) do
+                    if values[j]<e[3] then
+                        local label=("%s (%d/%d)"):format(e[5],values[j],e[3])
+                        remaining[#remaining+1]=id==843 and (j==3 and "loot "..label.." from Prospector Khazgorm" or "defeat "..label) or label
+                    end
+                end
+                local ready=safe(Q and Q.ReadyForTurnIn,id)
+                if q.status=="In log" and (ready==false or ready==0) and #remaining>0 then
+                    local plan=table.concat(remaining,"; ")
+                    if id==843 then return "At the Bael Modan excavation: "..plan.."." end
+                    return "Collect from dwarves at Bael Modan: "..plan.."."
+                end
+                if #remaining==0 then
+                    local actor="Gann Stonespire"
+                    local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+                    local exact=type(refs)=="table" and #refs>0
+                    if exact then for _,r in ipairs(refs) do
+                        if r[1]~=1413 or r[4]~=1 or r[5]~=3341 or r[6]~=2 or r[7]~=actor then exact=false;break end
+                    end end
+                    if exact and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1413)
+                        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
+                        and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
+                        local goods=id==843 and "the journal" or "the supplies"
+                        if q.status=="Turn in" and (ready==true or ready==1) then
+                            return "Bring "..goods.." to Gann Stonespire in the southern Barrens."
+                        end
+                        if q.status=="In log" and (ready==false or ready==0) then
+                            return "When the quest is ready, bring "..goods.." to Gann Stonespire in the southern Barrens."
+                        end
+                    end
+                end
+            end
+        end
+    end
     if q.held and (q.id==867 or q.id==875 or q.id==876)
         and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
         and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
