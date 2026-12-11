@@ -1,1 +1,1 @@
-- Blueleaf Tubers now shows which supplies are missing, how to use the gopher, the live tuber count, and the verified ready return to Mebok in Ratchet.
+- The Crone of the Kraul, A Vengeful Fate, and Mortality Wanes now distinguish collection in Razorfen Kraul from each faction-specific handoff once the quest is ready. No changes to walking routes.
