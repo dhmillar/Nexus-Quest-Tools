@@ -1,1 +1,1 @@
-- Journey names Quintis Jonespyre for both versions of Jonespyre’s Request and restores the previously missing ready hand-in for the Feralas version. Delivering the Relic now sends you to Vestia Moonspear, distinct from the earlier hand-in to Latronicus.
+- Journey now walks you through the four flame essences and Monolith for The Stave of Equinex. Freed from the Hive tells you to rescue Raschal first, then report to Ginro once the quest is ready.
