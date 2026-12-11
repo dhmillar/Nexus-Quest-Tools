@@ -199,6 +199,9 @@ local function project(src,x,y,dst,allowSibling,chart)
         if chart and dstKind==3 and AT.ProjectRouteZoneBoundary then return AT.ProjectRouteZoneBoundary(world,vec,dst,chart) end
         return
     end
+    if chart and allowSibling and dstKind==3 and srcKind==3 and AT.RepairRouteZoneInverse then
+        a,b=AT.RepairRouteZoneInverse(world,vec,dst,chart,a,b)
+    end
     if parentVertex then
         -- The native inverse can return a chart that doesn't describe the
         -- requested world at this point. Check its round trip before use.

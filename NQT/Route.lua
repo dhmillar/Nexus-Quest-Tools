@@ -81,6 +81,24 @@ function AT.ProjectRouteZoneBoundary(world,pos,map,cache)
     if ox*ox+oy*oy<=650^2 then return u,v end
 end
 
+-- A native inverse can return a plausible point on the requested map
+-- but at the wrong location. Repair only when the independently sampled
+-- affine zone agrees with the world, and the delta exceeds rounding.
+function AT.RepairRouteZoneInverse(world,pos,map,cache,x,y)
+    if not finite(x) or not finite(y) or not ordinary(pos) or not pos then return x,y end
+    local px,py=call(pos.GetXY,pos)
+    -- A corroborated real world origin has a stricter source round trip;
+    -- leave its separately validated inverse alone.
+    if not finite(px) or not finite(py) or (px==0 and py==0) then return x,y end
+    local u,v=AT.ProjectRouteZoneBoundary(world,pos,map,cache)
+    if not finite(u) or not finite(v) then return x,y end
+    local a=cache.chart
+    local dx,dy=x-u,y-v
+    local wx,wy=dx*a[3]+dy*a[5],dx*a[4]+dy*a[6]
+    if wx*wx+wy*wy>1.25^2 then return u,v end
+    return x,y
+end
+
 local function frac(x, y)
     return finite(x) and finite(y) and x >= 0 and x <= 1 and y >= 0 and y <= 1
 end
@@ -373,6 +391,8 @@ local function projectedPoint(d, i)
             -- to recover it; never cache the sentinel as a route vertex.
             if not finite(x) or not finite(y) or (x==0 and y==0) then
                 x,y=AT.ProjectRouteZoneBoundary(world,pos,map,projected)
+            else
+                x,y=AT.RepairRouteZoneInverse(world,pos,map,projected,x,y)
             end
         else
             x,y=nil,nil
