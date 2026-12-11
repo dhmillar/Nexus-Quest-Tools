@@ -1,1 +1,1 @@
-- The Level Guide now shows six held Dragonscale, Elemental and Tribal Leatherworking specialization quests in their correct zones, with remaining materials, faction-specific trainers and the specialization choice before turn-in.
+- The Level Guide keeps unfinished multi-item quests on their collection steps instead of sending players to turn in early when an outdated quest-log flag conflicts with exact live progress.
