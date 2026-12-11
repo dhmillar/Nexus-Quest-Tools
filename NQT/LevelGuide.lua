@@ -7487,6 +7487,46 @@ function AT.GetLevelGuideActionText(q)
     if dialogue then return dialogue end
     local feralasPhase=heldFeralasPhase(q)
     if feralasPhase then return feralasPhase end
+    if (q.id==2862 or q.id==2863) and q.held and exactVisibleProgressHold(q.id)
+        and safe(UnitFactionGroup,"player")=="Horde" and safe(Q and Q.IsFailed,q.id)~=true
+        and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
+        and safe(Q and Q.GetQuestUiMapID,q.id,false)==1444 and outdoor(1444)==1444
+        and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1444)
+        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Hadoken Swiftstrider")
+        and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Hadoken Swiftstrider") then
+        local locale=safe(GetLocale)
+        local rows=safe(Q and Q.GetQuestObjectives,q.id)
+        local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+        if (locale=="enUS" or locale=="enGB") and plain(rows) and type(rows)=="table" and #rows==1 then
+            local alpha=q.id==2863
+            local o=rows[1]
+            local credit,object,need,kind=382057,9237,10,"item"
+            if alpha then credit,object,need,kind=382209,5258,5,"monster" end
+            if plain(o) and type(o)=="table" and (field(o,"type")==kind or alpha and field(o,"type")=="kill") then
+                local a,b=o.objectiveID,o.objectiveId
+                local consistent=plain(a) and plain(b) and (a==nil or a==credit) and (b==nil or b==credit)
+                local witnessed=consistent and (a~=nil or b~=nil)
+                for _,key in ipairs(alpha and yetiActorFields or yetiItemFields) do
+                    if not consistent then break end
+                    local v=o[key]
+                    consistent=plain(v) and (v==nil or v==object)
+                    witnessed=witnessed or consistent and v~=nil
+                end
+                if consistent and witnessed then
+                    local n,have,done=field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
+                    if n==need and number(have) and have==floor(have) and have>=0 and have<=need and done==(have==need) then
+                        if q.status=="Turn in" and (ready==true or ready==1) and have==need then
+                            return alpha and "Report the Woodpaw Alpha kills to Hadoken Swiftstrider in Camp Mojache before the quest timer expires."
+                                or "Bring 10 Woodpaw Gnoll Manes to Hadoken Swiftstrider in Camp Mojache."
+                        elseif q.status=="In log" and (ready==false or ready==0) and have<need then
+                            return (alpha and "Defeat Woodpaw Alphas in Feralas (%d/5). Return to Hadoken Swiftstrider before the quest timer expires."
+                                or "Collect Woodpaw Gnoll Manes from Woodpaw gnolls in Feralas (%d/10)."):format(have)
+                        end
+                    end
+                end
+            end
+        end
+    end
     -- Zorbin's two original quests are neutral, with different exact
     -- native item counters. Do not apply their totals to repeatables.
     if (q.id==7003 or q.id==7721) and q.held and exactVisibleProgressHold(q.id)
