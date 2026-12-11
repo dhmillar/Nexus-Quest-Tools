@@ -7967,6 +7967,14 @@ local facts={
         readyText="Bring Deadmire's Tooth to Melor Stonehoof in Thunder Bluff.",rows={
         {5945,"Deadmire's Tooth","Deadmire in Dustwallow Marsh",nil,1},
     }},
+    [1206]={map=1445,actor='"Swamp Eye" Jarl',npc=4792,observedTurnInFaction=0,
+        readyText="Bring the eyes to Swamp Eye Jarl at Swamplight Manor.",rows={
+        {5884,"Unpopped Darkmist Eye","Darkmist spiders in northern Dustwallow Marsh",nil,40},
+    }},
+    [1218]={map=1445,actor='"Swamp Eye" Jarl',npc=4792,observedTurnInFaction=0,
+        readyText="Bring the spices to Swamp Eye Jarl at Swamplight Manor.",rows={
+        {3713,"Soothing Spices","bring spices, not frog legs",nil,3},
+    }},
     [6161]={map=1443,actor="Rackmore's Chest",objectHandoff=177786,
         readyText="Use both keys to open Rackmore's Chest in Desolace.",rows={
         {15878,"Rackmore's Silver Key","Drysnap Pincer or Drysnap Crawler",nil,1},
