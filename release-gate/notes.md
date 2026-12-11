@@ -1,1 +1,1 @@
-- The Level Guide tracks A New Ore Sample and Hungry!, with verified source mobs, live collection counts and distinct turn-ins.
+- The flight-map suggestion now switches to another reachable landing when the first choice becomes unavailable, instead of disappearing. It never takes a flight automatically.
