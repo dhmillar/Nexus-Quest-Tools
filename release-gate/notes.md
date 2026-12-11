@@ -1,1 +1,1 @@
-- The Level Guide displays all outstanding items and exact sources for The Star, the Hand and the Heart and To Steal From Thieves, then names the correct Undercity handoff.
+- The Level Guide restores five held Alliance Wild Leather quests to Feralas and shows remaining materials and correct handoffs for all ten Alliance and Horde variants.
