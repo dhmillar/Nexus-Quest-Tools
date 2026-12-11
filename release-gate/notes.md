@@ -1,1 +1,1 @@
-- Pins placed on the zoomed-out map keep their route calculation through a brief lost map-position read. Both maps restore the line once that exact pin is verified again.
+- Rank Quest shows the two verified Resilient Sinew sources for Natural Materials: Vicious Owlbeast and Primitive Owlbeast. Both portraits select the corresponding macro target. No new drop percentage is projected.

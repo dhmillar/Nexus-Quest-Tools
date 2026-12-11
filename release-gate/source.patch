@@ -4,93 +4,40 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1531
-+## Version: 1.5.1532
+-## Version: 1.5.1532
++## Version: 1.5.1533
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -311,13 +311,28 @@
-     local function world(p)
-         local vec=safe(CreateVector2D,p.x,p.y)
-         if not clean(vec) or not vec then return end
--        local w,pos=safe(maps.GetWorldPosFromMapPos,p.map,vec)
--        if not finite(w) or not clean(pos) or not pos then return end
-+        local ok,w,pos=pcall(maps.GetWorldPosFromMapPos,p.map,vec)
-+        if ok and clean(w) and (w==nil or finite(w)) and clean(pos) and pos==nil then
-+            return w,nil,nil,nil,true
-+        end
-+        if not ok or not finite(w) or not clean(pos) or not pos then return end
-         local x,y=safe(function() return pos:GetXY() end)
-         if finite(x) and finite(y) then return w,x,y,pos end
-     end
--    local w,x,y,pos=world(point)
--    if not pos then return point end
-+    local w,x,y,pos,forwardPending=world(point)
-+    if not pos then
-+        -- The unchanged overview pin still belongs to its reader, but
-+        -- its missing forward vector cannot prove a destination. Retain
-+        -- only the previous child as a scheduler hint, not a drawable point.
-+        if forwardPending and not arrival and same
-+            and (source=="native" or source=="openmap") and now-cached.at<=1.25
-+            and raw.mapType==cached.rawType and (w==nil or w==cached.world)
-+            and verifiedOutdoors() then
-+            lastRoutingPin=cached
-+            return point,cached.child
-+        end
-+        return point
-+    end
-     -- A zero forward World/continent vector may be a loading sentinel.
-     -- Another zone can independently map actual world origin, so verifying
-     -- only that zone's roundtrip is not proof of the original pin.
-@@ -492,7 +507,7 @@
-     if not child then return point end
-     if not arrival and finite(now) then
-         lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
--            child=child,positionZone=pickedAtPosition,source=source,character=AT.char,ancestry=ancestry,
-+            child=child,rawType=raw.mapType,world=w,positionZone=pickedAtPosition,source=source,character=AT.char,ancestry=ancestry,
-             inverse=maps.GetMapPosFromWorldPos,hit=maps.GetMapInfoAtPosition,forward=maps.GetWorldPosFromMapPos,
-             info=maps.GetMapInfo,get=maps.GetUserWaypoint,nativeOwner=source=="native" and nativeRoutingOwner or nil,
-             openOwner=source=="openmap" and openMapOwner or nil,openReader=source=="openmap" and openMapReader or nil,
-@@ -518,7 +533,8 @@
-                     return pin,nil,pin.map
-                 end
-             end
--            return routingPin(pin,"native"),nil,pin.map
-+            local resolved,gapTarget=routingPin(pin,"native")
-+            return resolved,nil,pin.map,gapTarget
-         end
-         local projection,needsOutdoorResolution,rawChart,harborCity=projectedNativeWaypoint(chart,zeppelinArrival)
-         if projection then
-@@ -535,7 +551,10 @@
-         return
-     end
-     local own,_,owns=openMapWaypoint()
--    if owns then return routingPin(own,"openmap"),own and openMapWalkOwner or nil end
-+    if owns then
-+        local resolved,gapTarget=routingPin(own,"openmap")
-+        return resolved,own and openMapWalkOwner or nil,nil,gapTarget
-+    end
-     return townWaypoint()
- end
- 
-@@ -1264,12 +1283,17 @@
-     if quest==WAYPOINT_ID then
-         -- Read on every waypoint job validation so replacement/clear never
-         -- publishes geometry for the previous pin or reuses quest POIs.
--        local p,openOwner,rawChart=AT.GetSelectedUserWaypoint()
-+        local p,openOwner,rawChart,gapTarget=AT.GetSelectedUserWaypoint()
-         local metadataGap
-         if p and IsInInstance then
-             local ok,inInstance=pcall(IsInInstance)
-             if not ok or not clean(inInstance) or inInstance==true then p=nil end
-         end
-+        if p and gapTarget then
-+            metadataGap={key="W:"..gapTarget.map..":"..gapTarget.x..":"..gapTarget.y,
-+                nativeOwner=nativeRoutingOwner,openOwner=openOwner,nativeRawChart=rawChart}
-+            p=nil
-+        end
-         if p and C_Map.GetMapInfo then
-             local ok,info=pcall(C_Map.GetMapInfo,p.map)
-             -- A map provider can briefly return a non-record or a table with
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -1508,6 +1508,7 @@
+ -- quest-log position or quantity alone (both Windsor items share a name).
+ -- Source: Efficient Games observed Forever cache (CC BY 4.0), pinned build 71139.
+ local coldCollectionCaptions={
++    [3128]={["Resilient Sinew"]={382282,9591,20}},
+     [4282]={
+         ["Marshal Windsor's Lost Information from General Angerforge"]={383461,11464,1},
+         ["Marshal Windsor's Lost Information from Golem Lord Argelmach"]={383462,11465,1},
+--- a/NQT/QuestMobData.lua
++++ b/NQT/QuestMobData.lua
+@@ -10205,7 +10205,7 @@
+     [2979]={9371},
+     [3002]={9371},
+     [3042]={9523},
+-    [3128]={9589,9590,9592},
++    [3128]={9589,9590,9591,9592},
+     [3341]={10420},
+     [3366]={10441},
+     [3373]={10454},
+@@ -11279,7 +11279,9 @@
+  [2974]={[9460]={7725,7726,7727}},
+  [2979]={[9371]={5239}},
+  -- 71139 Fragments links verified against native Feralas/Hinterlands loot-window positions.
+- [3128]={[9589]={5276,5278},[9590]={7584},[9592]={7584,2927,2928,2929,5300,5304,5305,7808}},
++ -- Forever 71139: 2 Vicious and 5 Primitive Owlbeast quest-tagged Sinew windows.
++ -- One contributor is evidence of the corpse identities, not a published drop probability.
++ [3128]={[9589]={5276,5278},[9590]={7584},[9591]={2927,2928},[9592]={7584,2927,2928,2929,5300,5304,5305,7808}},
+  [3376]={[10459]={8554}},
+  [3521]={[10639]={1988,1989},[10640]={1986}}, -- native Hyacinth Mushroom also obtainable through Grell
+  [3783]={[12366]={7458}},
