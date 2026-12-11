@@ -320,11 +320,16 @@ local function routingPin(point,source,arrival)
         if finite(x) and finite(y) then return w,x,y,pos end
     end
     local w,x,y,pos,forwardPending=world(point)
-    if not pos then
+    -- Some client chart swaps return a zero vector rather than nil.
+    -- A proven world origin remains a real coordinate. An unproven
+    -- zero pair can retain exact private work, but cannot render it.
+    local zeroPending=pos and x==0 and y==0
+        and not isExactWorldOrigin(maps,w,pos,point.map,point.x,point.y)
+    if not pos or zeroPending then
         -- The unchanged overview pin still belongs to its reader, but
         -- its missing forward vector cannot prove a destination. Retain
         -- only the previous child as a scheduler hint, not a drawable point.
-        if forwardPending and not arrival and same
+        if (forwardPending or zeroPending) and not arrival and same
             and (source=="native" or source=="openmap") and now-cached.at<=1.25
             and raw.mapType==cached.rawType and (w==nil or w==cached.world)
             and verifiedOutdoors() then
@@ -333,10 +338,6 @@ local function routingPin(point,source,arrival)
         end
         return point
     end
-    -- A zero forward World/continent vector may be a loading sentinel.
-    -- Another zone can independently map actual world origin, so verifying
-    -- only that zone's roundtrip is not proof of the original pin.
-    if x==0 and y==0 and not isExactWorldOrigin(maps,w,pos,point.map,point.x,point.y) then return point end
     local function below(id,ancestor)
         local cursor,chain=id,""
         for _=1,5 do
