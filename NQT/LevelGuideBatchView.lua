@@ -161,9 +161,12 @@ local function gather(w,map,placeID,dungeons,within,dynamic)
     local ids,seen={},{}
     -- Keep hand-ins and current objectives in the plan even if the
     -- separate Browse tabs default to hiding held quests.
+    -- The automatic guide must rank the full local offer set before limiting
+    -- the visible list. Saved plans still retain their original 30-step cap.
+    local scanAll=dynamic and not within and id(map) and type(AT.BuildJourneyRecommendations)=="function"
     local function add(priority)
         for _,q in ipairs(candidates) do
-            if not seen[q] and #ids<CAP and byID[q].q.status==priority then ids[#ids+1]=q;seen[q]=true end
+            if not seen[q] and (scanAll or #ids<CAP) and byID[q].q.status==priority then ids[#ids+1]=q;seen[q]=true end
         end
     end
     add("Turn in");add("In log");add("Pick up")
@@ -876,6 +879,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 ids=order
             end
         end
+        -- Also enforce the visible limit if recommendation evaluation failed.
+        for i=#ids,CAP+1,-1 do ids[i]=nil end
         return map,b,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified,outsideObjective
     end
     local function live(map,by,session,order)
