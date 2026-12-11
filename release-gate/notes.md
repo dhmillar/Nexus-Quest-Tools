@@ -1,1 +1,1 @@
-- A momentarily unreadable destination map no longer forces a second route search for the same exact Blizzard or OpenMap pin. Old geometry stays hidden until the chart is verified again.
+- Map loading no longer makes the Level Guide guess which hand-in is closest or show a false nearby level-up. Verified turn-in choices remain selectable until your position returns.

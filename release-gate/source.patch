@@ -4,79 +4,41 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1528
-+## Version: 1.5.1529
+-## Version: 1.5.1529
++## Version: 1.5.1530
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -1058,6 +1058,15 @@
-         and finite(now) and finite(seen) and now>=seen and now-seen<=1.25
- end
- 
-+local function waypointMetadataGap(job,cache)
-+    if not job or job.quest~=WAYPOINT_ID or not cache.metadataGap then return false end
-+    local gap=cache.metadataGap
-+    local owner=gap.openOwner or gap.nativeOwner
-+    if not owner or job.key~=gap.key or not sameWaypointOwner(job,gap) then return false end
-+    local now,seen=safe(GetTime),owner.lastResolvedAt
-+    return finite(now) and finite(seen) and now>=seen and now-seen<=1.25
-+end
-+
- local function acceptPath(job,path,why)
-         if not why and type(path)=="table" and pinChangedFloor(job) then
-             clear()
-@@ -1065,7 +1074,8 @@
-         end
-         -- Quest progress can replace objective POIs without changing the quest ID.
-         local latest = currentTargets(job.quest, job.from.map, true)
--        local loadingPin=not why and type(path)=="table" and latest.key=="W:" and waypointReadGap(job)
-+        local loadingPin=not why and type(path)=="table" and latest.key=="W:"
-+            and (waypointMetadataGap(job,latest) or waypointReadGap(job))
-         if latest.key ~= job.key and not loadingPin then clear(); return end
-         if job.quest==WAYPOINT_ID and not loadingPin and not sameWaypointOwner(job,latest) then
-             clear()
-@@ -1255,6 +1265,7 @@
-         -- Read on every waypoint job validation so replacement/clear never
-         -- publishes geometry for the previous pin or reuses quest POIs.
-         local p,openOwner,rawChart=AT.GetSelectedUserWaypoint()
-+        local metadataGap
-         if p and IsInInstance then
-             local ok,inInstance=pcall(IsInInstance)
-             if not ok or not clean(inInstance) or inInstance==true then p=nil end
-@@ -1266,14 +1277,22 @@
-             -- field access and leave the previous line stranded on either map.
-             local kind=ok and clean(info) and type(info)=="table" and rawget(info,"mapType")
-             local types=Enum and Enum.UIMapType
--            if not finite(kind) or kind==(types and types.Dungeon or 4)
--                or kind==(types and types.Micro or 5) or kind==(types and types.Orphan or 6) then p=nil end
-+            if not finite(kind) then
-+                -- An identified destination is not a routeable chart until
-+                -- its metadata can be read. Retain only same-pin work,
-+                -- privately and without extending the last good read.
-+                metadataGap={key="W:"..p.map..":"..p.x..":"..p.y,
-+                    nativeOwner=nativeRoutingOwner,openOwner=openOwner,nativeRawChart=rawChart}
-+                p=nil
-+            elseif kind==(types and types.Dungeon or 4) or kind==(types and types.Micro or 5)
-+                or kind==(types and types.Orphan or 6) then p=nil end
-         end
-         local key=p and ("W:"..p.map..":"..p.x..":"..p.y) or "W:"
-         if p and nativeRoutingOwner then nativeRoutingOwner.lastResolvedAt=safe(GetTime) end
-         if p and openOwner then openOwner.lastResolvedAt=safe(GetTime) end
-         return {quest=quest,map=map,turnIn=false,points=p and {p} or {},backups={},key=key,
--            nativeOwner=p and nativeRoutingOwner or nil,openOwner=p and openOwner or nil,nativeRawChart=p and rawChart or nil}
-+            nativeOwner=p and nativeRoutingOwner or nil,openOwner=p and openOwner or nil,nativeRawChart=p and rawChart or nil,
-+            metadataGap=metadataGap}
-     end
-     local staging=AT.GetScrimshankStagingTarget and AT.GetScrimshankStagingTarget(quest,map)
-     if staging then
-@@ -1428,7 +1447,7 @@
-     end
-     local cache = currentTargets(quest, from.map)
-     if quest==WAYPOINT_ID and cache.key=="W:" and state and state.from.map==from.map
--        and waypointReadGap(state) then
-+        and (waypointMetadataGap(state,cache) or waypointReadGap(state)) then
-         if pinChangedFloor(state) then AT.CancelQuestWalking() end
-         return nil,nil,"loading"
-     end
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -1170,11 +1170,9 @@
+         -- Same chart and observed coordinates only; this ranks proximity,
+         -- not the length or availability of a walking path.
+         local function coord(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=1 end
+-        local pos=read(C_Map and C_Map.GetPlayerMapPosition,map,"player")
+-        local px,py=read(function()if pos then return pos:GetXY() end end)
+-        local width,height=read(C_Map and C_Map.GetMapWorldSize,map)
+-        if not (coord(px) and coord(py) and type(width)=="number" and width>0 and width<1e7
+-            and type(height)=="number" and height>0 and height<1e7) then return end
++        local from=currentRankingPosition(map)
++        if not from then return end
++        local px,py,width,height=from.x,from.y,from.w,from.h
+         local best,distance,runner
+         for _,item in ipairs(localItems) do
+             if not (coord(item.x) and coord(item.y)) then return end
+@@ -2282,12 +2280,9 @@
+         if current and #(localPayouts or {})>0 then xp,cap=read(UnitXP,"player"),read(UnitXPMax,"player") end
+         if current and id(cap) and type(xp)=="number" and xp>=0 and xp<cap and xp%1==0 and id(map)
+             and read(IsInInstance)==false then
+-            local function xy(v)return type(v)=="number" and v>=0 and v<=1 end
+-            local p=#(localPayouts or {})>0 and read(C_Map and C_Map.GetPlayerMapPosition,map,"player")
+-            local x,y=read(function() if p then return p:GetXY() end end)
+-            local width,height
+-            if xy(x) and xy(y) then width,height=read(C_Map and C_Map.GetMapWorldSize,map) end
+-            if type(width)=="number" and width>0 and width<1000000 and type(height)=="number" and height>0 and height<1000000 then
++            local from=#(localPayouts or {})>0 and currentRankingPosition(map)
++            if from then
++                local x,y,width,height=from.x,from.y,from.w,from.h
+                 for _,item in ipairs(localPayouts or {}) do
+                     local step=item.step
+                     local proof=step.verifiedNearby
