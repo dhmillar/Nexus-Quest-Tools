@@ -431,7 +431,7 @@ local function splitDungeonProgress(q,catalog,live)
         local part=ids[item]
         if not part or seen[item] or need~=part[1] or not number(count) or count<0 or count%1~=0
             or type(done)~="boolean" or done~=(count>=need) then return false end
-        seen[item]=true
+        seen[item]=done and 1 or 2
         local key="dungeon:"..dungeonKey(part[2])
         if not done then
             if byDungeon[key]~=true then
@@ -456,6 +456,20 @@ local function splitDungeonProgress(q,catalog,live)
     if pending~=1 then byDungeon.remainingDungeon=nil end
     byDungeon.pending=pending
     byDungeon.pendingText=pendingText
+    -- Map only exact still-unfinished records to their authored sources.
+    -- No floor pin or change to the verified dungeon chart.
+    if q==96075 then
+        local upper,lower,depths=seen[272017]==2,seen[272018]==2,seen[272019]==2
+        local spire
+        if upper and lower then spire="Upper: General Drakkisath; Lower: Overlord Wyrmthalak."
+        elseif upper then spire="Get the remit from General Drakkisath in Upper Blackrock Spire."
+        elseif lower then spire="Get the license from Overlord Wyrmthalak in Lower Blackrock Spire." end
+        byDungeon.blackrockLegalSources={
+            ["dungeon:"..dungeonKey("Blackrock Spire")]=spire,
+            ["dungeon:"..dungeonKey("Blackrock Depths")]=depths and
+                "Get the wedding contract from Emperor Thaurissan in Blackrock Depths." or nil,
+        }
+    end
     return byDungeon
 end
 local tierWeight={[0]=.15,.30,.48,.65,.82,1,1.12,1.25,1.40,1.55,1.7}
@@ -8283,6 +8297,18 @@ function AT.GetLevelGuideActionText(q)
         if mixedDungeonQuests[q.id] then local _,caption=mixedDungeonObjective(q);return caption end
         local split=q.journeySplitDungeonProgress
         if split~=nil then
+            if q.id==96075 and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
+                and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
+                local locale=safe(GetLocale)
+                local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+                if (locale=="enUS" or locale=="enGB") and ready~=true and ready~=1 then
+                    local fresh=splitDungeonProgress(q.id,AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id],
+                        safe(Q and Q.GetQuestObjectives,q.id))
+                    local map=fresh and fresh.blackrockLegalSources
+                    local exact=map and map[q.journeySplitDungeonID]
+                    if validName(exact) then return exact end
+                end
+            end
             local text=type(split)=="table" and type(split.pendingText)=="table" and split.pendingText[q.journeySplitDungeonID]
             if type(split)=="table" and split[q.journeySplitDungeonID]==false
                 and split.pending==1 and validName(split.remainingDungeon) then
