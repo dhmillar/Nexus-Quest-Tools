@@ -4,77 +4,93 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1530
-+## Version: 1.5.1531
+-## Version: 1.5.1531
++## Version: 1.5.1532
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -7536,6 +7536,57 @@
-     return "Free Raschal from his pod in the Zukk'ash hive in Feralas."
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -311,13 +311,28 @@
+     local function world(p)
+         local vec=safe(CreateVector2D,p.x,p.y)
+         if not clean(vec) or not vec then return end
+-        local w,pos=safe(maps.GetWorldPosFromMapPos,p.map,vec)
+-        if not finite(w) or not clean(pos) or not pos then return end
++        local ok,w,pos=pcall(maps.GetWorldPosFromMapPos,p.map,vec)
++        if ok and clean(w) and (w==nil or finite(w)) and clean(pos) and pos==nil then
++            return w,nil,nil,nil,true
++        end
++        if not ok or not finite(w) or not clean(pos) or not pos then return end
+         local x,y=safe(function() return pos:GetXY() end)
+         if finite(x) and finite(y) then return w,x,y,pos end
+     end
+-    local w,x,y,pos=world(point)
+-    if not pos then return point end
++    local w,x,y,pos,forwardPending=world(point)
++    if not pos then
++        -- The unchanged overview pin still belongs to its reader, but
++        -- its missing forward vector cannot prove a destination. Retain
++        -- only the previous child as a scheduler hint, not a drawable point.
++        if forwardPending and not arrival and same
++            and (source=="native" or source=="openmap") and now-cached.at<=1.25
++            and raw.mapType==cached.rawType and (w==nil or w==cached.world)
++            and verifiedOutdoors() then
++            lastRoutingPin=cached
++            return point,cached.child
++        end
++        return point
++    end
+     -- A zero forward World/continent vector may be a loading sentinel.
+     -- Another zone can independently map actual world origin, so verifying
+     -- only that zone's roundtrip is not proof of the original pin.
+@@ -492,7 +507,7 @@
+     if not child then return point end
+     if not arrival and finite(now) then
+         lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
+-            child=child,positionZone=pickedAtPosition,source=source,character=AT.char,ancestry=ancestry,
++            child=child,rawType=raw.mapType,world=w,positionZone=pickedAtPosition,source=source,character=AT.char,ancestry=ancestry,
+             inverse=maps.GetMapPosFromWorldPos,hit=maps.GetMapInfoAtPosition,forward=maps.GetWorldPosFromMapPos,
+             info=maps.GetMapInfo,get=maps.GetUserWaypoint,nativeOwner=source=="native" and nativeRoutingOwner or nil,
+             openOwner=source=="openmap" and openMapOwner or nil,openReader=source=="openmap" and openMapReader or nil,
+@@ -518,7 +533,8 @@
+                     return pin,nil,pin.map
+                 end
+             end
+-            return routingPin(pin,"native"),nil,pin.map
++            local resolved,gapTarget=routingPin(pin,"native")
++            return resolved,nil,pin.map,gapTarget
+         end
+         local projection,needsOutdoorResolution,rawChart,harborCity=projectedNativeWaypoint(chart,zeppelinArrival)
+         if projection then
+@@ -535,7 +551,10 @@
+         return
+     end
+     local own,_,owns=openMapWaypoint()
+-    if owns then return routingPin(own,"openmap"),own and openMapWalkOwner or nil end
++    if owns then
++        local resolved,gapTarget=routingPin(own,"openmap")
++        return resolved,own and openMapWalkOwner or nil,nil,gapTarget
++    end
+     return townWaypoint()
  end
  
-+-- Natural Materials has four independently counted drops. The 71139
-+-- quest text identifies creature families, not exact corpse probabilities.
-+do
-+local naturalMaterials={
-+    {382280,9590,2,"Splintered Log","Feralas treants"},
-+    {382281,9589,6,"Encrusted Minerals","mountain giants or faerie dragons"},
-+    {382282,9591,20,"Resilient Sinew","Hinterlands owlbeasts or Feralas hippogryphs"},
-+    {382283,9592,40,"Metallic Fragments","treants, giants, faerie dragons, owlbeasts, hippogryphs"},
-+}
-+function AT.GetHeldNaturalMaterialsAction(q)
-+    local id=q.id
-+    local actor="Witch Doctor Uzer'i"
-+    if id~=3128 or not q.held or not exactVisibleProgressHold(id)
-+        or safe(UnitFactionGroup,"player")~="Horde" or safe(Q and Q.IsFailed,id)==true
-+        or safe(Q and Q.IsQuestDisabledForSession,id)==true
-+        or safe(Q and Q.GetQuestUiMapID,id,false)~=1444 or outdoor(1444)~=1444
-+        or (positive(q.journeyTurnInMap) and q.journeyTurnInMap~=1444)
-+        or (validName(q.journeyTurnInActor) and q.journeyTurnInActor~=actor)
-+        or (validName(q.journeyDialogActor) and q.journeyDialogActor~=actor) then return end
-+    local locale=safe(GetLocale)
-+    if locale~="enUS" and locale~="enGB" then return end
-+    local ready=safe(Q and Q.ReadyForTurnIn,id)
-+    local pending=q.status=="In log" and (ready==false or ready==0)
-+    local turnIn=q.status=="Turn in" and (ready==true or ready==1)
-+    if not pending and not turnIn then return end
-+    local rows=safe(Q and Q.GetQuestObjectives,id)
-+    if not plain(rows) or type(rows)~="table" or #rows~=4 then return end
-+    local progress={}
-+    for _,row in ipairs(rows) do
-+        if not plain(row) or type(row)~="table" or field(row,"type")~="item" then return end
-+        local match
-+        for i,spec in ipairs(naturalMaterials) do
-+            if exactWorkCredit(row,{spec[1],spec[2],spec[4]},yetiItemFields,false,spec[3]) then match=i;break end
+@@ -1264,12 +1283,17 @@
+     if quest==WAYPOINT_ID then
+         -- Read on every waypoint job validation so replacement/clear never
+         -- publishes geometry for the previous pin or reuses quest POIs.
+-        local p,openOwner,rawChart=AT.GetSelectedUserWaypoint()
++        local p,openOwner,rawChart,gapTarget=AT.GetSelectedUserWaypoint()
+         local metadataGap
+         if p and IsInInstance then
+             local ok,inInstance=pcall(IsInInstance)
+             if not ok or not clean(inInstance) or inInstance==true then p=nil end
+         end
++        if p and gapTarget then
++            metadataGap={key="W:"..gapTarget.map..":"..gapTarget.x..":"..gapTarget.y,
++                nativeOwner=nativeRoutingOwner,openOwner=openOwner,nativeRawChart=rawChart}
++            p=nil
 +        end
-+        if not match or progress[match]~=nil then return end
-+        local have,need,done=field(row,"numFulfilled"),field(row,"numRequired"),field(row,"finished")
-+        if need~=naturalMaterials[match][3] or not number(have) or have~=floor(have)
-+            or have<0 or have>need or done~=(have==need) then return end
-+        progress[match]=have
-+    end
-+    local remaining={}
-+    for i,spec in ipairs(naturalMaterials) do
-+        if progress[i]<spec[3] then
-+            remaining[#remaining+1]=("%s (%d/%d): %s"):format(spec[4],progress[i],spec[3],spec[5])
-+        end
-+    end
-+    if pending and #remaining>0 then return table.concat(remaining,"; ").."." end
-+    if turnIn and #remaining==0 then return "Take all four materials to Witch Doctor Uzer'i in Camp Mojache." end
-+end
-+end
-+
- function AT.GetLevelGuideActionText(q)
-     if type(q)~="table" or not positive(q.id) then return end
-     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
-@@ -7545,6 +7596,8 @@
-     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
-     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
-     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
-+    local materials=AT.GetHeldNaturalMaterialsAction(q)
-+    if materials then return materials end
-     local feralasHandoff=heldFeralasItemHandoff(q)
-     if feralasHandoff then return feralasHandoff end
-     local dialogue=heldFeathermoonDialogue(q)
+         if p and C_Map.GetMapInfo then
+             local ok,info=pcall(C_Map.GetMapInfo,p.map)
+             -- A map provider can briefly return a non-record or a table with

@@ -1,1 +1,1 @@
-- Natural Materials now shows which Feralas or Hinterlands creatures to look for and live counts for the materials you still need. Once ready, it directs you to Witch Doctor Uzer'i in Camp Mojache.
+- Pins placed on the zoomed-out map keep their route calculation through a brief lost map-position read. Both maps restore the line once that exact pin is verified again.
