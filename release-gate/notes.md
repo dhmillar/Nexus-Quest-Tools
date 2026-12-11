@@ -1,1 +1,1 @@
-- The Level Guide points Horde players to the Captain’s Footlocker for The Theramore Docks and then to Nazeer Bloodpike once the documents are ready to turn in.
+- The Level Guide shows Deadmire’s Tooth as a Dustwallow objective and the verified ready handoff to Melor Stonehoof in Thunder Bluff.
