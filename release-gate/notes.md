@@ -1,1 +1,1 @@
-- The Level Guide shows each outstanding Parts of the Swarm objective in Thousand Needles and directs players to Korran at the Crossroads when ready.
+- The Level Guide surfaces the ready Parts of the Swarm report in Orgrimmar and names Belgrom Rockmaul rather than sending players back to the collection area.

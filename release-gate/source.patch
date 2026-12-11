@@ -4,23 +4,58 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1552
-+## Version: 1.5.1553
+-## Version: 1.5.1553
++## Version: 1.5.1554
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -7903,6 +7903,12 @@
-         {7974,"Zesty Clam Meat","clams",nil,10},
-         {8932,"Alterac Swiss","a cheese vendor",nil,20},
-     }},
-+    [1148]={map=1413,horde=true,actor="Korran",npc=3428,observedTurnInFaction=2,
-+        readyText="Bring the silithid parts to Korran at the Crossroads in the Barrens.",rows={
-+        {5855,"Silithid Heart","Silithid Searcher or Silithid Hive Drone in southeastern Thousand Needles",nil,1},
-+        {5854,"Silithid Talon","Silithids in southeastern Thousand Needles",nil,5},
-+        {5853,"Intact Silithid Carapace","Silithids in southeastern Thousand Needles",nil,3},
-+    }},
-     [6161]={map=1443,actor="Rackmore's Chest",objectHandoff=177786,
-         readyText="Use both keys to open Rackmore's Chest in Desolace.",rows={
-         {15878,"Rackmore's Silver Key","Drysnap Pincer or Drysnap Crawler",nil,1},
+@@ -1978,6 +1978,11 @@
+             local chart=AT.GetLevelGuideAlcazRewards(q)
+             if chart then p,outdoors=zones[chart],true end
+         end
++        -- The same-title Swarm follow-up is a report, not the
++        -- Thousand Needles collection or its Crossroads hand-in.
++        if h and q==1184 and AT.GetHeldSwarmReportMap(q)==1454 and zones[1454] then
++            p,outdoors=zones[1454],true
++        end
+         -- A held, exact native conversation can be outdoors even when
+         -- the chain belongs to a dungeon. The live chart has to agree.
+         if not p and h and area==0 and (q==79940 or q==79970 or q==81764 or q==81765 or q==91209) then
+@@ -8098,6 +8103,21 @@
+     end
+ end
+ 
++function AT.GetHeldSwarmReportMap(id)
++    if id~=1184 or safe(UnitFactionGroup,"player")~="Horde" or not exactVisibleProgressHold(id)
++        or safe(IsInInstance)~=false or safe(Q and Q.IsFailed,id)==true
++        or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
++    local ready=safe(Q and Q.ReadyForTurnIn,id)
++    local map=safe(Q and Q.GetQuestUiMapID,id,false)
++    if (ready~=true and ready~=1) or (map~=1413 and map~=1441 and map~=1454) or outdoor(1454)~=1454 then return end
++    local rows=safe(Q and Q.GetQuestObjectives,id)
++    if not plain(rows) or rows~=nil and (type(rows)~="table" or next(rows)) then return end
++    local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
++    local r=type(refs)=="table" and #refs==1 and refs[1]
++    if r and r[1]==1454 and r[4]==1 and r[5]==4485 and r[6]==2
++        and r[7]=="Belgrom Rockmaul" and validPoint(r[2],r[3]) then return 1454 end
++end
++
+ function AT.GetLevelGuideActionText(q)
+     if type(q)~="table" or not positive(q.id) then return end
+     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
+@@ -8119,6 +8139,13 @@
+     if materials then return materials end
+     local feralasHandoff=heldFeralasItemHandoff(q)
+     if feralasHandoff then return feralasHandoff end
++    if q.id==1184 and q.held and q.status=="Turn in" and AT.GetHeldSwarmReportMap(q.id)==1454
++        and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1454)
++        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Belgrom Rockmaul")
++        and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Belgrom Rockmaul") then
++        local locale=safe(GetLocale)
++        if locale=="enUS" or locale=="enGB" then return "Report to Belgrom Rockmaul in Orgrimmar." end
++    end
+     local dialogue=heldFeathermoonDialogue(q)
+     if dialogue then return dialogue end
+     local feralasPhase=heldFeralasPhase(q)
