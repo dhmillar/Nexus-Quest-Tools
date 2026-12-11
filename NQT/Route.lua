@@ -311,6 +311,29 @@ local function relative(d, x, y)
     return east*d.cosine + north*d.sine, -east*d.sine + north*d.cosine
 end
 
+-- Some map API transitions return a plausible inverse on the wrong
+-- world. A sampled destination chart world is positive contrary evidence.
+-- Share one sample per chart and projection cache, not one per vertex.
+function AT.GetRouteProjectionWorld(map,cache)
+    local maps=C_Map
+    local forward=maps and maps.GetWorldPosFromMapPos
+    if type(cache)~="table" or not finite(map) or not ordinary(forward) or type(forward)~="function" then return end
+    local now=call(GetTime)
+    if cache.worldProofChart==map and cache.worldProofForward==forward and cache.worldProofMaps==maps then
+        if finite(cache.worldProofID) then return cache.worldProofID end
+        if finite(now) and finite(cache.worldProofRetry) and now>=cache.worldProofRetry-.35
+            and now<cache.worldProofRetry then return end
+    end
+    local center=call(CreateVector2D,.5,.5)
+    local world,pos=call(forward,map,center)
+    local x,y
+    if ordinary(pos) and pos then x,y=call(pos.GetXY,pos) end
+    local proven=finite(world) and finite(x) and finite(y) and (x~=0 or y~=0) and world or nil
+    cache.worldProofChart,cache.worldProofForward,cache.worldProofMaps=map,forward,maps
+    cache.worldProofID,cache.worldProofRetry=proven,finite(now) and now+.35 or nil
+    return proven
+end
+
 local function projectedPoint(d, i)
     local cached = projected[i]
     if cached then return cached.x, cached.y end
@@ -337,6 +360,8 @@ local function projectedPoint(d, i)
             if finite(source) and source==pt.map and ordinary(back) and back then a,b=call(back.GetXY,back) end
             valid=frac(a,b) and frac(x,y) and math.abs(a-x)<=.000001 and math.abs(b-y)<=.000001
         end
+        local destinationWorld=valid and AT.GetRouteProjectionWorld(map,projected)
+        if finite(destinationWorld) and world~=destinationWorld then valid=false end
         if valid then
             local dstMap,dst=call(m.GetMapPosFromWorldPos,world,pos,map)
             x,y=nil,nil

@@ -182,6 +182,10 @@ local function project(src,x,y,dst,allowSibling,chart)
     end
     local world, vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
     if not finite(world) or not clean(vec) or not vec then return end
+    if chart and allowSibling and dstKind==3 and AT.GetRouteProjectionWorld then
+        local destinationWorld=AT.GetRouteProjectionWorld(dst,chart)
+        if finite(destinationWorld) and world~=destinationWorld then return end
+    end
     local id,dstVec=call(C_Map.GetMapPosFromWorldPos,world,vec,dst)
     local a,b
     if finite(id) and id==dst and clean(dstVec) and dstVec then
