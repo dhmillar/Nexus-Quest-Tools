@@ -1,1 +1,1 @@
-- The automatic Level Guide ranks all current local offers before trimming the list, so a higher-value quest can be suggested even when the zone has more than 30 offers. Completed or disabled quests and full-log restrictions still apply.
+- A momentarily unreadable destination map no longer forces a second route search for the same exact Blizzard or OpenMap pin. Old geometry stays hidden until the chart is verified again.

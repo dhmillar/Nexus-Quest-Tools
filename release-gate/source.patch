@@ -4,33 +4,79 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1527
-+## Version: 1.5.1528
+-## Version: 1.5.1528
++## Version: 1.5.1529
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -161,9 +161,12 @@
-     local ids,seen={},{}
-     -- Keep hand-ins and current objectives in the plan even if the
-     -- separate Browse tabs default to hiding held quests.
-+    -- The automatic guide must rank the full local offer set before limiting
-+    -- the visible list. Saved plans still retain their original 30-step cap.
-+    local scanAll=dynamic and not within and id(map) and type(AT.BuildJourneyRecommendations)=="function"
-     local function add(priority)
-         for _,q in ipairs(candidates) do
--            if not seen[q] and #ids<CAP and byID[q].q.status==priority then ids[#ids+1]=q;seen[q]=true end
-+            if not seen[q] and (scanAll or #ids<CAP) and byID[q].q.status==priority then ids[#ids+1]=q;seen[q]=true end
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -1058,6 +1058,15 @@
+         and finite(now) and finite(seen) and now>=seen and now-seen<=1.25
+ end
+ 
++local function waypointMetadataGap(job,cache)
++    if not job or job.quest~=WAYPOINT_ID or not cache.metadataGap then return false end
++    local gap=cache.metadataGap
++    local owner=gap.openOwner or gap.nativeOwner
++    if not owner or job.key~=gap.key or not sameWaypointOwner(job,gap) then return false end
++    local now,seen=safe(GetTime),owner.lastResolvedAt
++    return finite(now) and finite(seen) and now>=seen and now-seen<=1.25
++end
++
+ local function acceptPath(job,path,why)
+         if not why and type(path)=="table" and pinChangedFloor(job) then
+             clear()
+@@ -1065,7 +1074,8 @@
          end
-     end
-     add("Turn in");add("In log");add("Pick up")
-@@ -876,6 +879,8 @@
-                 ids=order
-             end
+         -- Quest progress can replace objective POIs without changing the quest ID.
+         local latest = currentTargets(job.quest, job.from.map, true)
+-        local loadingPin=not why and type(path)=="table" and latest.key=="W:" and waypointReadGap(job)
++        local loadingPin=not why and type(path)=="table" and latest.key=="W:"
++            and (waypointMetadataGap(job,latest) or waypointReadGap(job))
+         if latest.key ~= job.key and not loadingPin then clear(); return end
+         if job.quest==WAYPOINT_ID and not loadingPin and not sameWaypointOwner(job,latest) then
+             clear()
+@@ -1255,6 +1265,7 @@
+         -- Read on every waypoint job validation so replacement/clear never
+         -- publishes geometry for the previous pin or reuses quest POIs.
+         local p,openOwner,rawChart=AT.GetSelectedUserWaypoint()
++        local metadataGap
+         if p and IsInInstance then
+             local ok,inInstance=pcall(IsInInstance)
+             if not ok or not clean(inInstance) or inInstance==true then p=nil end
+@@ -1266,14 +1277,22 @@
+             -- field access and leave the previous line stranded on either map.
+             local kind=ok and clean(info) and type(info)=="table" and rawget(info,"mapType")
+             local types=Enum and Enum.UIMapType
+-            if not finite(kind) or kind==(types and types.Dungeon or 4)
+-                or kind==(types and types.Micro or 5) or kind==(types and types.Orphan or 6) then p=nil end
++            if not finite(kind) then
++                -- An identified destination is not a routeable chart until
++                -- its metadata can be read. Retain only same-pin work,
++                -- privately and without extending the last good read.
++                metadataGap={key="W:"..p.map..":"..p.x..":"..p.y,
++                    nativeOwner=nativeRoutingOwner,openOwner=openOwner,nativeRawChart=rawChart}
++                p=nil
++            elseif kind==(types and types.Dungeon or 4) or kind==(types and types.Micro or 5)
++                or kind==(types and types.Orphan or 6) then p=nil end
          end
-+        -- Also enforce the visible limit if recommendation evaluation failed.
-+        for i=#ids,CAP+1,-1 do ids[i]=nil end
-         return map,b,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified,outsideObjective
+         local key=p and ("W:"..p.map..":"..p.x..":"..p.y) or "W:"
+         if p and nativeRoutingOwner then nativeRoutingOwner.lastResolvedAt=safe(GetTime) end
+         if p and openOwner then openOwner.lastResolvedAt=safe(GetTime) end
+         return {quest=quest,map=map,turnIn=false,points=p and {p} or {},backups={},key=key,
+-            nativeOwner=p and nativeRoutingOwner or nil,openOwner=p and openOwner or nil,nativeRawChart=p and rawChart or nil}
++            nativeOwner=p and nativeRoutingOwner or nil,openOwner=p and openOwner or nil,nativeRawChart=p and rawChart or nil,
++            metadataGap=metadataGap}
      end
-     local function live(map,by,session,order)
+     local staging=AT.GetScrimshankStagingTarget and AT.GetScrimshankStagingTarget(quest,map)
+     if staging then
+@@ -1428,7 +1447,7 @@
+     end
+     local cache = currentTargets(quest, from.map)
+     if quest==WAYPOINT_ID and cache.key=="W:" and state and state.from.map==from.map
+-        and waypointReadGap(state) then
++        and (waypointMetadataGap(state,cache) or waypointReadGap(state)) then
+         if pinChangedFloor(state) then AT.CancelQuestWalking() end
+         return nil,nil,"loading"
+     end
