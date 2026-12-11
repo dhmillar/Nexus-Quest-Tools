@@ -1,1 +1,1 @@
-- The Level Guide now shows remaining kills and verified turn-ins for Skulk Rock Clean-up, Stalking the Stalkers, and Hunt the Savages.
+- Added pickup directions and ready hand-ins in the Level Guide for Avenging the Fallen, Vilebranch Hooligans, and Lard Lost His Lunch.
