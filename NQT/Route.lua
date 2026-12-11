@@ -210,13 +210,14 @@ end
 -- through the full refresh hold; a positively interior chart cannot.
 local function walkingPlayerChart(maps,playerMap)
     local info = call(maps.GetMapInfo,playerMap)
-    local mapType=ordinary(info) and type(info)=="table" and info.mapType
-    -- During a zone change native coordinates can appear before the map
-    -- type. Do not solve on an unclassified chart. The caller may hold an
-    -- already-verified projection briefly, but only for the same chart.
-    if type(maps.GetMapInfo)=="function" and not finite(mapType) then return nil,"position" end
+    local mapType=ordinary(info) and type(info)=="table" and rawget(info,"mapType")
+    local kinds=Enum and Enum.UIMapType
+    -- A chart swap may expose coordinates before a valid map type.
+    -- The caller can briefly hold verified geometry for the same chart
+    -- without asking the solver to use unclassified player coordinates.
+    if type(maps.GetMapInfo)=="function" and (not finite(mapType) or mapType%1~=0
+        or mapType<0 or mapType>(kinds and kinds.Orphan or 6)) then return nil,"position" end
     if finite(mapType) then
-        local kinds=Enum and Enum.UIMapType
         if mapType==(kinds and kinds.Dungeon or 4) then return nil,"interior" end
         if mapType==(kinds and kinds.Micro or 5) then
             playerMap=call(AT.GetOutdoorMicroRouteParent,playerMap)
