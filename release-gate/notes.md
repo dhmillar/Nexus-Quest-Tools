@@ -1,1 +1,1 @@
-- The Level Guide shows Deadmire’s Tooth as a Dustwallow objective and the verified ready handoff to Melor Stonehoof in Thunder Bluff.
+- On the open flight map, NQT now prefers a landing it can highlight over a closer suggestion with no verified flight button. Closed-map estimates and text fallback stay available.

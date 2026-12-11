@@ -1,61 +1,67 @@
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1982,6 +1982,7 @@
-             local destination=AT.GetHeldKravelDelivery(q)
-             if destination and zones[destination] then p,outdoors=zones[destination],true end
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -242,7 +242,7 @@
+     if not cache then return end
+     local direct=distance(origin,goal)
+     if not direct or direct<1200 then return end
+-    local best, lookup, approaches = nil, {}, {}
++    local best, bestLive, lookup, approaches = nil, nil, {}, {}
+     for id,entry in pairs(cache) do
+         local map,landing=field(entry,"map"),field(entry,"land")
+         if positiveID(id) and positiveID(map) and type(landing)=="table" and (not currentOnly or id==liveBoard.id) then
+@@ -254,8 +254,10 @@
+                 for index,landID in ipairs(landing) do
+                     if index>MAX_LANDS then break end
+                     local land=positiveID(landID) and id~=landID and lookup[map][landID]
++                    local liveKind
+                     if land and open and liveBoard and liveBoard.id==id and liveBoard.generation==openGeneration then
+-                        local _,liveKind=liveTaxiSlot(landID)
++                        local _
++                        _,liveKind=liveTaxiSlot(landID)
+                         if unavailableTaxiState(liveKind) then land=nil end
+                     end
+                     local arrival=land and approaches[map][landID]
+@@ -266,17 +268,27 @@
+                     if arrival then
+                         local yards=departure+arrival
+                         local improvement=direct-yards
+-                        if improvement>=math.max(450,direct*.25) and (not best or yards<best.groundYards
+-                            or (yards==best.groundYards and (id<best.board.id or id==best.board.id and landID<best.land.id))) then
+-                            best={board=board,land=land,groundYards=yards,improvement=improvement,
+-                                metric="straight-line ground access",
+-                                detail="Open the flight map at "..board.name.." and confirm "..land.name.." is available."}
++                        if improvement>=math.max(450,direct*.25) then
++                            -- On the open board a selectable stock slot is
++                            -- more useful than a closer unconfirmed text cue.
++                            -- Preserve the ordinary distance rank if no slot
++                            -- is confirmed, or when planning off the board.
++                            local live=currentOnly and liveKind=="REACHABLE"
++                            local better=live and bestLive or best
++                            if (live and not bestLive) or not better or yards<better.groundYards
++                                or (yards==better.groundYards and (id<better.board.id or id==better.board.id and landID<better.land.id)) then
++                                local option={board=board,land=land,groundYards=yards,improvement=improvement,
++                                    metric="straight-line ground access",
++                                    detail="Open the flight map at "..board.name.." and confirm "..land.name.." is available."}
++                                if live then bestLive=option else best=option end
++                            end
+                         end
+                     end
+                 end
+             end
          end
-+        if h and q==1205 and AT.GetHeldDeadmireMap(q)==1456 then p,outdoors=zones[1456],true end
-         -- The same-title Swarm follow-up is a report, not the
-         -- Thousand Needles collection or its Crossroads hand-in.
-         if h and q==1184 and AT.GetHeldSwarmReportMap(q)==1454 and zones[1454] then
-@@ -7962,6 +7963,10 @@
-         readyText="Bring the documents to Nazeer Bloodpike in Brackenwall Village.",rows={
-         {5882,"Captain's Documents","Captain's Footlocker at the Theramore docks",nil,1},
-     }},
-+    [1205]={map=1456,horde=true,actor="Melor Stonehoof",npc=3441,observedTurnInFaction=2,
-+        readyText="Bring Deadmire's Tooth to Melor Stonehoof in Thunder Bluff.",rows={
-+        {5945,"Deadmire's Tooth","Deadmire in Dustwallow Marsh",nil,1},
-+    }},
-     [6161]={map=1443,actor="Rackmore's Chest",objectHandoff=177786,
-         readyText="Use both keys to open Rackmore's Chest in Desolace.",rows={
-         {15878,"Rackmore's Silver Key","Drysnap Pincer or Drysnap Crawler",nil,1},
-@@ -8051,6 +8056,17 @@
      end
-     return counts,incomplete
- end
-+function AT.GetHeldDeadmireMap(id)
-+    if id~=1205 or safe(IsInInstance)~=false then return end
-+    local f=facts[id]
-+    local ready=safe(Q and Q.ReadyForTurnIn,id)
-+    local logMap=safe(Q and Q.GetQuestUiMapID,id,false)
-+    local chartType=field(mapInfo(1456),"mapType")
-+    if (ready~=1 and ready~=true) or (logMap~=1445 and logMap~=1456)
-+        or (chartType~=2 and chartType~=3) or not recordedCollectionHandoff(id,f) then return end
-+    local counts,incomplete=collectionEvidence(id,f)
-+    if counts and not incomplete then return 1456 end
-+end
- function AT.HasExactIncompleteGuideCollection(id)
-     -- This positive witness is only used against an explicit native
-     -- not-ready result. Unknown readiness keeps the native log fallback.
-@@ -8080,7 +8096,9 @@
-     end
-     if pending and #parts>0 then return (f.pendingPrefix or "")..table.concat(parts,f.labels and ", " or "; ").."." end
-     local map=f.map or 1449
--    if turnIn and #parts==0 and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map
-+    local readyChart=turnIn and #parts==0 and (id==1205 and AT.GetHeldDeadmireMap(id)==map
-+        or id~=1205 and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map)
-+    if readyChart
-         and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
-         and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==f.actor)
-         and (not validName(q.journeyDialogActor) or q.journeyDialogActor==f.actor) then
++    best=bestLive or best
+     if not best then return end
+     local gap=distance(origin,best.board)
+     if open and liveBoard and liveBoard.generation==openGeneration
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1565
-+## Version: 1.5.1566
+-## Version: 1.5.1566
++## Version: 1.5.1567
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
