@@ -1058,6 +1058,15 @@ local function waypointReadGap(job)
         and finite(now) and finite(seen) and now>=seen and now-seen<=1.25
 end
 
+local function waypointMetadataGap(job,cache)
+    if not job or job.quest~=WAYPOINT_ID or not cache.metadataGap then return false end
+    local gap=cache.metadataGap
+    local owner=gap.openOwner or gap.nativeOwner
+    if not owner or job.key~=gap.key or not sameWaypointOwner(job,gap) then return false end
+    local now,seen=safe(GetTime),owner.lastResolvedAt
+    return finite(now) and finite(seen) and now>=seen and now-seen<=1.25
+end
+
 local function acceptPath(job,path,why)
         if not why and type(path)=="table" and pinChangedFloor(job) then
             clear()
@@ -1065,7 +1074,8 @@ local function acceptPath(job,path,why)
         end
         -- Quest progress can replace objective POIs without changing the quest ID.
         local latest = currentTargets(job.quest, job.from.map, true)
-        local loadingPin=not why and type(path)=="table" and latest.key=="W:" and waypointReadGap(job)
+        local loadingPin=not why and type(path)=="table" and latest.key=="W:"
+            and (waypointMetadataGap(job,latest) or waypointReadGap(job))
         if latest.key ~= job.key and not loadingPin then clear(); return end
         if job.quest==WAYPOINT_ID and not loadingPin and not sameWaypointOwner(job,latest) then
             clear()
@@ -1255,6 +1265,7 @@ currentTargets = function(quest, map, force)
         -- Read on every waypoint job validation so replacement/clear never
         -- publishes geometry for the previous pin or reuses quest POIs.
         local p,openOwner,rawChart=AT.GetSelectedUserWaypoint()
+        local metadataGap
         if p and IsInInstance then
             local ok,inInstance=pcall(IsInInstance)
             if not ok or not clean(inInstance) or inInstance==true then p=nil end
@@ -1266,14 +1277,22 @@ currentTargets = function(quest, map, force)
             -- field access and leave the previous line stranded on either map.
             local kind=ok and clean(info) and type(info)=="table" and rawget(info,"mapType")
             local types=Enum and Enum.UIMapType
-            if not finite(kind) or kind==(types and types.Dungeon or 4)
-                or kind==(types and types.Micro or 5) or kind==(types and types.Orphan or 6) then p=nil end
+            if not finite(kind) then
+                -- An identified destination is not a routeable chart until
+                -- its metadata can be read. Retain only same-pin work,
+                -- privately and without extending the last good read.
+                metadataGap={key="W:"..p.map..":"..p.x..":"..p.y,
+                    nativeOwner=nativeRoutingOwner,openOwner=openOwner,nativeRawChart=rawChart}
+                p=nil
+            elseif kind==(types and types.Dungeon or 4) or kind==(types and types.Micro or 5)
+                or kind==(types and types.Orphan or 6) then p=nil end
         end
         local key=p and ("W:"..p.map..":"..p.x..":"..p.y) or "W:"
         if p and nativeRoutingOwner then nativeRoutingOwner.lastResolvedAt=safe(GetTime) end
         if p and openOwner then openOwner.lastResolvedAt=safe(GetTime) end
         return {quest=quest,map=map,turnIn=false,points=p and {p} or {},backups={},key=key,
-            nativeOwner=p and nativeRoutingOwner or nil,openOwner=p and openOwner or nil,nativeRawChart=p and rawChart or nil}
+            nativeOwner=p and nativeRoutingOwner or nil,openOwner=p and openOwner or nil,nativeRawChart=p and rawChart or nil,
+            metadataGap=metadataGap}
     end
     local staging=AT.GetScrimshankStagingTarget and AT.GetScrimshankStagingTarget(quest,map)
     if staging then
@@ -1428,7 +1447,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     end
     local cache = currentTargets(quest, from.map)
     if quest==WAYPOINT_ID and cache.key=="W:" and state and state.from.map==from.map
-        and waypointReadGap(state) then
+        and (waypointMetadataGap(state,cache) or waypointReadGap(state)) then
         if pinChangedFloor(state) then AT.CancelQuestWalking() end
         return nil,nil,"loading"
     end
