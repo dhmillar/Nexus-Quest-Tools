@@ -7832,6 +7832,18 @@ local facts={
         {3925,"Jon-Jon's Golden Spyglass","Jon-Jon the Crow",nil,1},
         {3926,"Chucky's Huge Ring",'Chucky "Ten Thumbs"',nil,1},
     }},
+    [736]={map=1458,horde=true,actor="Keeper Bel'dugur",npc=2934,
+        readyText="Bring the three relics to Keeper Bel'dugur in the Undercity.",rows={
+        {4646,"Star of Xil'yeh","Grel'borg the Miser",nil,1},
+        {4641,"Hand of Dagun","Dagun the Ravenous",nil,1},
+        {4644,"The Legacy Heart","Mogh the Undying",nil,1},
+    }},
+    [1164]={map=1458,horde=true,actor="Genavie Callow",npc=4486,observedTurnInFaction=2,
+        readyText="Bring all three heads to Genavie Callow in the Undercity.",rows={
+        {5830,"Kenata's Head","Kenata Dabyrie",nil,1},
+        {5832,"Marcel's Head","Marcel Dabyrie",nil,1},
+        {5831,"Fardel's Head","Fardel Dabyrie",nil,1},
+    }},
     [4284]={actor="J.D. Collie",npc=9117,place="Marshal's Refuge",items="four sets of Power Crystals",rows={
         {11186,"Red Power Crystal","Un'Goro Crater",nil,7},
         {11184,"Blue Power Crystal","blue crystal deposits in Un'Goro Crater",383625,7},
