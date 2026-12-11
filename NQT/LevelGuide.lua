@@ -8802,6 +8802,47 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
+    if q.held and (q.id==1491 or q.id==1486) and exactVisibleProgressHold(q.id)
+        and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
+        local id=q.id
+        local smart=id==1491
+        local locale=safe(GetLocale)
+        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
+        local info=mapInfo(chart)
+        local cave=field(info,"mapType")==4 and field(info,"name")=="Wailing Caverns"
+        local item,need=smart and 6464 or 6443,smart and 6 or 20
+        local label=smart and "Wailing Essence" or "Deviate Hide"
+        local plural=smart and label or "Deviate Hides"
+        local actor,map,npc=smart and "Mebok Mizzyrix" or "Nalpak",smart and 1413 or 1414,smart and 3446 or 5767
+        local place=smart and "Ratchet" or "Wailing Caverns"
+        local ready=safe(Q and Q.ReadyForTurnIn,id)
+        local live=safe(Q and Q.GetQuestObjectives,id)
+        if (locale=="enUS" or locale=="enGB") and (cave or chart==1413 and outdoor(1413)==1413) then
+            local phase=plain(live) and type(live)=="table" and #live==1 and verifiedMixedItem(live,item,need,label,plural)
+            if phase=="pending" and cave and q.status=="In log" and (ready==false or ready==0) then
+                local count=field(live[1],"numFulfilled")
+                if number(count) and count>=0 then
+                    local source=smart and "ectoplasmic creatures" or "deviate creatures"
+                    return ("%s (%d/%d). Collect from %s in Wailing Caverns."):format(plural,count,need,source)
+                end
+            end
+            if phase=="done" and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
+                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
+                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map or not smart and q.journeyTurnInMap==chart and cave) then
+                -- Nalpak's observed chart is zoomed out. Its matching
+                -- actor identifies the handoff, not a usable cave pin.
+                local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+                local r=refs and #refs==1 and refs[1]
+                if r and r[1]==map and r[4]==1 and r[5]==npc and r[6]==0 and r[7]==actor then
+                    local action="Bring the "..plural.." to "..actor.." in "..place.."."
+                    if q.status=="Turn in" and (ready==true or ready==1) then return action end
+                    if q.status=="In log" and (ready==false or ready==0) then
+                        return ("%s (%d/%d). When the quest is ready, "):format(plural,need,need)..action:gsub("^Bring","bring")
+                    end
+                end
+            end
+        end
+    end
     -- These Uldaman quests use different sources despite sharing a
     -- dungeon. Use exact live item credit; never infer an indoor pin.
     if (q.id==709 or q.id==1139 or q.id==1956 or q.id==17 or q.id==2202 or q.id==2204) and q.held
