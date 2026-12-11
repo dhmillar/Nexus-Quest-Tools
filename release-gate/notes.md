@@ -1,1 +1,1 @@
-- Serena Bloodfeather’s ready turn-in can use a verified ground approach toward Darsok at the Crossroads. The line stops on known walkable ground and the original quest marker stays in place.
+- Gann's Reclamation and Revenge of Gann now show only unfinished kills or materials, with their sources. When ready, the guide points to Gann Stonespire in the southern Barrens without moving the map pin.

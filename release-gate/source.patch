@@ -1,72 +1,97 @@
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -1819,6 +1819,39 @@
-                         for _,p in ipairs(alt[6]) do
-                             local w,px,py=worldPosition(m,p[1],p[2])
-                             if w==world and (wx-px)^2+(wy-py)^2<=16*16 then capture(p[1],p[2],m,backups) end
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -8822,6 +8822,90 @@
+             end
+         end
+     end
++    if q.held and (q.id==843 or q.id==846) and safe(UnitFactionGroup,"player")=="Horde"
++        and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
++        and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413
++        and outdoor(1413)==1413 then
++        local id=q.id
++        local locale=safe(GetLocale)
++        local live=safe(Q and Q.GetQuestObjectives,id)
++        if (locale=="enUS" or locale=="enGB") and plain(live) and type(live)=="table" and #live==3 then
++            local specs=id==843 and {
++                {"monster",3374,15,"Bael'dun Excavator","Bael'dun Excavators"},
++                {"monster",3375,5,"Bael'dun Foreman","Bael'dun Foremen"},
++                {"item",5006,1,"Khazgorm's Journal","Khazgorm's Journal"},
++            } or {
++                {"item",5017,6,"Nitroglycerin","Nitroglycerin"},
++                {"item",5018,6,"Wood Pulp","Wood Pulp"},
++                {"item",5019,6,"Sodium Nitrate","Sodium Nitrate"},
++            }
++            local values,ok={},true
++            for _,rr in ipairs(live) do
++                if not plain(rr) or type(rr)~="table" then ok=false;break end
++                local kind,have,want=field(rr,"type"),field(rr,"numFulfilled"),field(rr,"numRequired")
++                if not number(have) or have~=floor(have) or have<0 or not positive(want)
++                    or have>want or field(rr,"finished")~=(have==want) then ok=false;break end
++                local npc
++                if kind=="monster" then
++                    for _,k in ipairs(yetiActorFields) do
++                        local v=rr[k]
++                        if not plain(v) or v~=nil and (not positive(v) or v~=floor(v) or npc and npc~=v) then ok=false;break end
++                        npc=v or npc
++                    end
++                end
++                if not ok then break end
++                local matched
++                for j,e in ipairs(specs) do
++                    if kind==e[1] and want==e[3] then
++                        if kind=="item" and verifiedMixedItem({rr},e[2],e[3],e[4],e[5]) then matched=j
++                        elseif kind=="monster" then
++                            local text=field(rr,"text")
++                            local caption=e[4].." slain"
++                            local exactText=text==caption or text==("%s: %d/%d"):format(caption,have,want)
++                            if npc==e[2] or not npc and exactText then matched=j end
 +                        end
 +                    end
 +                end
-+
-+                -- Serena's hand-in has its own canonical pin, but the same
-+                -- stationary Darsok as Harpy Lieutenants. The latter has an
-+                -- observed dry interaction stand; do not invent a terrain edge
-+                -- from that stand to Serena's off-mesh marker.
-+                if id==876 and source~="waypoint" and m==1413 and not raw
-+                    and call(UnitFactionGroup,"player")=="Horde" and call(IsIndoors)==false
-+                    and call(IsInInstance)==false and select(2,call(GetBuildInfo))=="71139"
-+                    and AT.IsFactionWalkSegmentSafe then
-+                    local canon=AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id]
-+                    local witness=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[875]
-+                    local prior=AT.NQTDB and AT.NQTDB.StationaryHandInApproaches
-+                    local r=canon and #canon==1 and canon[1]
-+                    local v=witness and #witness==1 and witness[1]
-+                    local stand=prior and prior[875]
-+                    local spot=stand and type(stand[6])=="table" and #stand[6]==1 and stand[6][1]
-+                    if r and v and spot and r[1]==m and r[2]==.5162 and r[3]==.3090
-+                        and r[4]==1 and r[5]==3449 and r[6]==2 and r[7]=="Darsok Swiftdagger"
-+                        and v[1]==m and v[4]==1 and v[5]==r[5] and v[6]==r[6] and v[7]==r[7]
-+                        and stand[1]==m and stand[2]==v[2] and stand[3]==v[3] and stand[4]==v[5] and stand[5]==v[6] then
-+                        local w,px,py=worldPosition(m,r[2],r[3])
-+                        local aw,ax,ay=worldPosition(m,spot[1],spot[2])
-+                        local approach={map=m,x=spot[1],y=spot[2]}
-+                        if w==world and aw==world and (wx-px)^2+(wy-py)^2<=4^2
-+                           and (px-ax)^2+(py-ay)^2<=8^2 and (wx-ax)^2+(wy-ay)^2<=10^2
-+                           and AT.IsFactionWalkSegmentSafe(targets[1],targets[1])
-+                           and AT.IsFactionWalkSegmentSafe(approach,approach) then
-+                            local before=#backups
-+                            capture(spot[1],spot[2],m,backups)
-+                            if #backups>before then backups[#backups].keepTurnInMarker=true end
-                         end
-                     end
-                 end
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -1137,7 +1137,12 @@
-         end
-         path.roadAware = job.road == true and path.roadAware == true
-         if job.usingBackup then
--            if job.turnIn then path.verifiedTurnInApproach=true else path.observedApproach=true end
-+            if job.turnIn then
-+                path.verifiedTurnInApproach=true
-+                -- The solver ends at the witnessed stand. Keep the original
-+                -- destination in the render snapshot, without appending a line.
-+                if job.best and job.best.keepTurnInMarker then job.best=job.primaryTargets[1] end
-+            else path.observedApproach=true end
-         end
-         if latest.stale or loadingPin then job.waitingPath = path else job.path = path end
- end
-@@ -1340,7 +1345,7 @@
-     for _,point in ipairs(type(backup)=="table" and backup or {}) do
-         if goodPlace(point) then
-             backups[#backups+1]=point
--            signature[#signature+1]="B:"..point.map..":"..point.x..":"..point.y
-+            signature[#signature+1]="B:"..point.map..":"..point.x..":"..point.y..(point.keepTurnInMarker and ":stand" or "")
-         end
-     end
-     local now=time()
++                -- Repeated or conflicting rows are not evidence of the remaining work.
++                if not matched or values[matched]~=nil then ok=false;break end
++                values[matched]=have
++            end
++            if ok then
++                local remaining={}
++                for j,e in ipairs(specs) do
++                    if values[j]<e[3] then
++                        local label=("%s (%d/%d)"):format(e[5],values[j],e[3])
++                        remaining[#remaining+1]=id==843 and (j==3 and "loot "..label.." from Prospector Khazgorm" or "defeat "..label) or label
++                    end
++                end
++                local ready=safe(Q and Q.ReadyForTurnIn,id)
++                if q.status=="In log" and (ready==false or ready==0) and #remaining>0 then
++                    local plan=table.concat(remaining,"; ")
++                    if id==843 then return "At the Bael Modan excavation: "..plan.."." end
++                    return "Collect from dwarves at Bael Modan: "..plan.."."
++                end
++                if #remaining==0 then
++                    local actor="Gann Stonespire"
++                    local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
++                    local exact=type(refs)=="table" and #refs>0
++                    if exact then for _,r in ipairs(refs) do
++                        if r[1]~=1413 or r[4]~=1 or r[5]~=3341 or r[6]~=2 or r[7]~=actor then exact=false;break end
++                    end end
++                    if exact and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1413)
++                        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
++                        and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
++                        local goods=id==843 and "the journal" or "the supplies"
++                        if q.status=="Turn in" and (ready==true or ready==1) then
++                            return "Bring "..goods.." to Gann Stonespire in the southern Barrens."
++                        end
++                        if q.status=="In log" and (ready==false or ready==0) then
++                            return "When the quest is ready, bring "..goods.." to Gann Stonespire in the southern Barrens."
++                        end
++                    end
++                end
++            end
++        end
++    end
+     if q.held and (q.id==867 or q.id==875 or q.id==876)
+         and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
+         and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -74,8 +99,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1581
-+## Version: 1.5.1582
+-## Version: 1.5.1582
++## Version: 1.5.1583
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
