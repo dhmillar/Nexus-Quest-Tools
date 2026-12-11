@@ -1,1 +1,1 @@
-- Map loading no longer makes the Level Guide guess which hand-in is closest or show a false nearby level-up. Verified turn-in choices remain selectable until your position returns.
+- Natural Materials now shows which Feralas or Hinterlands creatures to look for and live counts for the materials you still need. Once ready, it directs you to Witch Doctor Uzer'i in Camp Mojache.
