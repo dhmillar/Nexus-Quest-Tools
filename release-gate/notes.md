@@ -1,1 +1,1 @@
-- The Level Guide separates the five Goblin Sponsorship stages and the Brassbolts Brothers delivery, naming the right recipient for each ready step.
+- The Level Guide points Horde players to the Captain’s Footlocker for The Theramore Docks and then to Nazeer Bloodpike once the documents are ready to turn in.

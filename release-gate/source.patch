@@ -1,26 +1,24 @@
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -8157,6 +8157,12 @@
-     [1115]={false,false,1441,1434,773,"Krazek","Booty Bay"},
-     [1117]={5804,"Goblin Rumors",1434,1441,4452,"Kravel Koalbeard","the Shimmering Flats",true},
-     [1118]={5826,"Kravel's Scheme",1434,1434,2498,"Crank Fizzlebub","Booty Bay",true},
-+    [1178]={false,false,1441,1413,3391,"Gazlowe","Ratchet"},
-+    [1179]={5849,"Crate of Crash Helmets",1441,1441,4453,"Wizzle Brassbolts","the Shimmering Flats",true},
-+    [1180]={false,false,1413,1434,4631,"Wharfmaster Lozgil","Booty Bay"},
-+    [1181]={false,false,1434,1434,2496,"Baron Revilgaz","Booty Bay"},
-+    [1182]={5852,"Fuel Regulator Blueprints",1434,1434,2496,"Baron Revilgaz","Booty Bay"},
-+    [1183]={5852,"Fuel Regulator Blueprints",1434,1441,4630,"Pozzik","the Shimmering Flats"},
- }
- function AT.GetHeldKravelDelivery(id)
-     local spec=kravelDeliveries[id]
+@@ -7958,6 +7958,10 @@
+         readyText="Bring the heads to Mudcrush Durtfeet in northern Dustwallow Marsh.",rows={
+         {5847,"Mirefin Head","Mirefin murlocs in Dustwallow Marsh",nil,12},
+     }},
++    [1202]={map=1445,horde=true,actor="Nazeer Bloodpike",npc=4791,observedTurnInFaction=2,
++        readyText="Bring the documents to Nazeer Bloodpike in Brackenwall Village.",rows={
++        {5882,"Captain's Documents","Captain's Footlocker at the Theramore docks",nil,1},
++    }},
+     [6161]={map=1443,actor="Rackmore's Chest",objectHandoff=177786,
+         readyText="Use both keys to open Rackmore's Chest in Desolace.",rows={
+         {15878,"Rackmore's Silver Key","Drysnap Pincer or Drysnap Crawler",nil,1},
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1563
-+## Version: 1.5.1564
+-## Version: 1.5.1564
++## Version: 1.5.1565
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
