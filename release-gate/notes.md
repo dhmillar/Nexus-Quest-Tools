@@ -1,1 +1,1 @@
-- Deviate Eradication shows only unfinished enemy types and their counts. Trouble at the Docks names Mad Magglish as the target and the correct Ratchet turn-in. Both wait for verified quest readiness and leave map pins unchanged.
+- Serpentbloom now shows your live count and where to gather the plants in Wailing Caverns. Once ready, the guide identifies Apothecary Zamah in Thunder Bluff. It does not change the map pin.
