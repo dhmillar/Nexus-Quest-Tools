@@ -4,74 +4,31 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1538
-+## Version: 1.5.1539
+-## Version: 1.5.1539
++## Version: 1.5.1540
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/MacroMobTooltip.lua
-+++ b/NQT/MacroMobTooltip.lua
-@@ -119,11 +119,18 @@
- end
- 
- -- World quest context uses the same verified corpse IDs as Rank Quest.
---- Start with the Blasted Lands assay quests: no guessed drops or name matches.
-+-- Each supported zone admits only its explicitly verified quest/item sources.
- do
-     local active, frame, hooked
-     local byNPC, plates, units = {}, setmetatable({}, {__mode="k"}), {}
-     local watched = { [2581]=2581, [2582]=2581, [2583]=2583, [2584]=2583, [2585]=2585, [2586]=2585, [2601]=2601, [2602]=2601, [2603]=2603, [2604]=2603 }
-+    local function exactSinew(o)
-+        if not readable(o.objectiveID) or not readable(o.objectiveId)
-+            or (o.objectiveID~=nil and o.objectiveID~=382282)
-+            or (o.objectiveId~=nil and o.objectiveId~=382282) then return false end
-+        local have,need=o.numFulfilled,o.numRequired
-+        return need==20 and type(have)=="number" and have>=0 and have<20 and have%1==0
-+    end
-     local function npc(unit)
-         if not unit or read(UnitIsPlayer,unit)==true or read(UnitCanAttack,"player",unit)~=true then return end
-         local guid=plain(read(UnitGUID,unit))
-@@ -139,23 +146,37 @@
-     end
-     local function index()
-         byNPC={}
--        if not active or not C_Map or read(C_Map.GetBestMapForUnit,"player")~=1419 or not C_QuestLog then return end
-+        if not active or not C_Map or not C_QuestLog then return end
-+        local map=read(C_Map.GetBestMapForUnit,"player")
-+        local blasted=map==1419
-+        local hinterlands=map==1425 and read(UnitFactionGroup,"player")=="Horde"
-+        if not blasted and not hinterlands then return end
-         local n=read(C_QuestLog.GetNumQuestLogEntries)
-         if type(n)~="number" or n<1 or n>500 then return end
-         local exact=AT.ObservedQuestCorpseSources
-         for i=1,n do
-             local q=read(C_QuestLog.GetInfo,i)
--            if type(q)=="table" and readable(q.questID) and watched[q.questID] and readable(q.isHeader) and q.isHeader~=true
-+            local qid=type(q)=="table" and readable(q.questID) and q.questID
-+            local sinew=hinterlands and qid==3128
-+                and read(C_QuestLog.IsOnQuest,qid)==true
-+                and read(C_QuestLog.IsFailed,qid)~=true
-+                and read(C_QuestLog.IsQuestDisabledForSession,qid)~=true
-+            local sourceID=blasted and watched[qid] or sinew and 3128
-+            local ready=sourceID and read(C_QuestLog.ReadyForTurnIn,qid)
-+            if sourceID and readable(q.isHeader) and q.isHeader~=true
-                 and readable(q.isComplete) and q.isComplete~=true and q.isComplete~=1
--                and read(C_QuestLog.IsComplete,q.questID)~=true and read(C_QuestLog.ReadyForTurnIn,q.questID)~=true then
--                local sources=exact and exact[watched[q.questID]]
-+                and read(C_QuestLog.IsComplete,qid)~=true and ready~=true
-+                and (not sinew or ready~=1) then
-+                local sources=exact and exact[sourceID]
-                 local list=sources and read(C_QuestLog.GetQuestObjectives,q.questID)
-                 if type(list)=="table" then
-                     for j,o in ipairs(list) do
-                         local label=needed(o) and plain(o.text)
-                         if label and readable(o.type) and o.type=="item" then
--                            local item=read(AT.ResolveRankQuestObjectiveItem,q.questID,o,label)
--                            for _,id in ipairs(sources[item] or {}) do
-+                            local item=read(AT.ResolveRankQuestObjectiveItem,qid,o,label)
-+                            local mobs=not sinew and sources[item]
-+                                or sinew and item==9591 and exactSinew(o) and sources[item]
-+                            for _,id in ipairs(mobs or {}) do
-                                 local rows=byNPC[id]
-                                 if not rows then rows={};byNPC[id]=rows end
-                                 rows[#rows+1]={label=label,title=plain(q.title)}
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -210,13 +210,14 @@
+ -- through the full refresh hold; a positively interior chart cannot.
+ local function walkingPlayerChart(maps,playerMap)
+     local info = call(maps.GetMapInfo,playerMap)
+-    local mapType=ordinary(info) and type(info)=="table" and info.mapType
+-    -- During a zone change native coordinates can appear before the map
+-    -- type. Do not solve on an unclassified chart. The caller may hold an
+-    -- already-verified projection briefly, but only for the same chart.
+-    if type(maps.GetMapInfo)=="function" and not finite(mapType) then return nil,"position" end
++    local mapType=ordinary(info) and type(info)=="table" and rawget(info,"mapType")
++    local kinds=Enum and Enum.UIMapType
++    -- A chart swap may expose coordinates before a valid map type.
++    -- The caller can briefly hold verified geometry for the same chart
++    -- without asking the solver to use unclassified player coordinates.
++    if type(maps.GetMapInfo)=="function" and (not finite(mapType) or mapType%1~=0
++        or mapType<0 or mapType>(kinds and kinds.Orphan or 6)) then return nil,"position" end
+     if finite(mapType) then
+-        local kinds=Enum and Enum.UIMapType
+         if mapType==(kinds and kinds.Dungeon or 4) then return nil,"interior" end
+         if mapType==(kinds and kinds.Micro or 5) then
+             playerMap=call(AT.GetOutdoorMicroRouteParent,playerMap)
