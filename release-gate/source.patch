@@ -4,77 +4,29 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1549
-+## Version: 1.5.1550
+-## Version: 1.5.1550
++## Version: 1.5.1551
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1758,7 +1758,10 @@
-         local legacy=ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true
-         -- Only an explicit native negative plus coherent, incomplete live
-         -- progress outweighs a stale ready bit. Unknown stays compatible.
--        if legacy and (state==false or state==0) and coherentIncompleteObjective(q,true) then return false,true end
-+        if legacy and (state==false or state==0) and (coherentIncompleteObjective(q,true)
-+            or (AT.HasExactIncompleteGuideCollection and AT.HasExactIncompleteGuideCollection(q))) then
-+            return false,true
-+        end
-         return legacy
-     end
-     local function woolReady(q)
-@@ -7937,19 +7940,13 @@
-         or not recordedCollectionHandoff(id,f) then return end
-     return f.map
- end
--return function(q)
--    local id=q.id
--    local f=facts[id]
--    if not f or not q.held or (f.horde and safe(UnitFactionGroup,"player")~="Horde")
-+local function collectionEvidence(id,f)
-+    if not f or (f.horde and safe(UnitFactionGroup,"player")~="Horde")
-         or (f.alliance and safe(UnitFactionGroup,"player")~="Alliance")
-         or not exactVisibleProgressHold(id) or safe(Q and Q.IsFailed,id)==true
-         or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
-     local locale=safe(GetLocale)
-     if locale~="enUS" and locale~="enGB" then return end
--    local ready=safe(Q and Q.ReadyForTurnIn,id)
--    local pending=q.status=="In log" and (ready==false or ready==0)
--    local turnIn=q.status=="Turn in" and (ready==true or ready==1)
--    if not pending and not turnIn then return end
-     local rows=safe(Q and Q.GetQuestObjectives,id)
-     if not plain(rows) or type(rows)~="table" or #rows~=#f.rows then return end
-     local counts={}
-@@ -7969,6 +7966,32 @@
-         if not match or counts[match]~=nil then return end
-         counts[match]=have
-     end
-+    local incomplete=false
-+    for i,r in ipairs(f.rows) do
-+        if counts[i]==nil then return end
-+        if counts[i]<r[5] then incomplete=true end
-+    end
-+    return counts,incomplete
-+end
-+function AT.HasExactIncompleteGuideCollection(id)
-+    -- This positive witness is only used against an explicit native
-+    -- not-ready result. Unknown readiness keeps the native log fallback.
-+    local f=facts[id]
-+    if f then
-+        local _,incomplete=collectionEvidence(id,f)
-+        return incomplete==true
-+    end
-+end
-+return function(q)
-+    local id=q.id
-+    local f=facts[id]
-+    if not f or not q.held then return end
-+    local ready=safe(Q and Q.ReadyForTurnIn,id)
-+    local pending=q.status=="In log" and (ready==false or ready==0)
-+    local turnIn=q.status=="Turn in" and (ready==true or ready==1)
-+    if not pending and not turnIn then return end
-+    local counts=collectionEvidence(id,f)
-+    if not counts then return end
-     local parts={}
-     for i,r in ipairs(f.rows) do
-         if counts[i]==nil then return end
+@@ -7891,6 +7891,18 @@
+         {5832,"Marcel's Head","Marcel Dabyrie",nil,1},
+         {5831,"Fardel's Head","Fardel Dabyrie",nil,1},
+     }},
++    [2258]={map=1418,horde=true,actor="Jarkal Mossmeld",npc=6868,observedTurnInFaction=2,
++        readyText="Bring the reagents to Jarkal Mossmeld in Kargath.",rows={
++        {7847,"Buzzard Gizzard","Buzzards in the Badlands",nil,5},
++        {7846,"Crag Coyote Fang","Crag Coyotes in the Badlands",nil,10},
++        {7848,"Rock Elemental Shard","Rock Elementals in the Badlands",nil,5},
++    }},
++    [6610]={map=1446,actor="Dirge Quikcleave",npc=8125,observedTurnInFaction=0,
++        readyText="Bring all three ingredients to Dirge Quikcleave in Gadgetzan.",rows={
++        {12207,"Giant Egg","large birds such as Tanaris rocs",nil,12},
++        {7974,"Zesty Clam Meat","clams",nil,10},
++        {8932,"Alterac Swiss","a cheese vendor",nil,20},
++    }},
+     [4284]={actor="J.D. Collie",npc=9117,place="Marshal's Refuge",items="four sets of Power Crystals",rows={
+         {11186,"Red Power Crystal","Un'Goro Crater",nil,7},
+         {11184,"Blue Power Crystal","blue crystal deposits in Un'Goro Crater",383625,7},

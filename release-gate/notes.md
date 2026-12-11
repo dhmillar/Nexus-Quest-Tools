@@ -1,1 +1,1 @@
-- The Level Guide keeps unfinished multi-item quests on their collection steps instead of sending players to turn in early when an outdated quest-log flag conflicts with exact live progress.
+- The Level Guide now lists all outstanding items and their sources for Badlands Reagent Run and Clamlette Surprise and shows the correct turn-in when ready.
