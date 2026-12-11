@@ -218,6 +218,21 @@ function AT.InitFlightRoutes()
     for _,event in ipairs(flightEvents) do watcher:RegisterEvent(event) end
 end
 
+-- The exact slots captured for this open map can become unavailable
+-- before a fresh C_TaxiMap snapshot. Unknown legacy state remains advisory.
+local function liveTaxiSlot(id)
+    if not open or not liveBoard or liveBoard.generation~=openGeneration then return end
+    local slot=liveBoard.slots[id]
+    local count=safe(NumTaxiNodes)
+    if not positiveID(slot) or not positiveID(count) or slot>count then return end
+    local kind=safe(TaxiNodeGetType,slot)
+    return slot, ordinary(kind) and kind or nil
+end
+
+local function unavailableTaxiState(kind)
+    return kind=="UNREACHABLE" or kind=="DISTANT" or kind=="CURRENT" or kind=="NONE"
+end
+
 function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
     if not transitEnabled() then return end
     if not checkedPoint(origin) or not checkedPoint(goal) then return end
@@ -239,6 +254,10 @@ function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
                 for index,landID in ipairs(landing) do
                     if index>MAX_LANDS then break end
                     local land=positiveID(landID) and id~=landID and lookup[map][landID]
+                    if land and open and liveBoard and liveBoard.id==id and liveBoard.generation==openGeneration then
+                        local _,liveKind=liveTaxiSlot(landID)
+                        if unavailableTaxiState(liveKind) then land=nil end
+                    end
                     local arrival=land and approaches[map][landID]
                     if land and arrival==nil then
                         arrival=distance(land,goal) or false
@@ -904,12 +923,9 @@ end
 -- By design these are our own noninteractive regions, not hooks to stock
 -- buttons. Name or raw coordinate matching is unsafe on the legacy taxi map.
 local function liveLandingButton(land)
-    local slot=liveBoard and liveBoard.slots[land.id]
-    local count=safe(NumTaxiNodes)
-    if not positiveID(slot) or not positiveID(count) or slot>count then return end
-    local kind=safe(TaxiNodeGetType,slot)
-    if ordinary(kind) and (kind=="UNREACHABLE" or kind=="DISTANT" or kind=="CURRENT" or kind=="NONE") then return nil,true end
-    if not ordinary(kind) or kind~="REACHABLE" then return end
+    local slot,kind=liveTaxiSlot(land.id)
+    if unavailableTaxiState(kind) then return nil,true end
+    if not slot or kind~="REACHABLE" then return end
     local button=_G["TaxiButton"..slot]
     if button and safe(button.IsVisible,button)==true and safe(button.GetID,button)==slot then return button end
 end
