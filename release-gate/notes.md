@@ -1,1 +1,1 @@
-- For Going, Going, Guano!, Divino-matic Rod, Gahz’rilla and Tiara of the Deep, the Dungeons guide distinguishes a collected item from a quest ready to hand in. No walking-route changes.
+- Lonebrow's Journal now explains when to read the journal and where to hand it in. The guide points to The Crone of the Kraul after the verified Falfindel handoff. No walking-route changes.

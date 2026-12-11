@@ -4,46 +4,46 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1571
-+## Version: 1.5.1572
+-## Version: 1.5.1572
++## Version: 1.5.1573
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -9871,7 +9871,7 @@
-                 if type(list)=="table" and #list==1 then
-                     local state=verifiedMixedItem(list,9234,1,tiara)
-                     if state=="pending" then return "0/1. "..collect end
--                    if state=="done" then return "Tiara collected. Return to Tabetha in Dustwallow Marsh." end
-+                    if state=="done" then return "Tiara collected. When the quest is ready, return to Tabetha in Dustwallow Marsh." end
-                 end
-             end
+@@ -7975,6 +7975,10 @@
+         readyText="Bring the spices to Swamp Eye Jarl at Swamplight Manor.",rows={
+         {3713,"Soothing Spices","bring spices, not frog legs",nil,3},
+     }},
++    [1100]={map=1444,actor="Falfindel Waywarder",npc=4048,alliance=true,supplemental=true,observedTurnInFaction=1,
++        readyText="Bring the journal to Falfindel Waywarder at Thalanaar in Feralas. Ask about The Crone of the Kraul after turning it in.",rows={
++        {5790,"Lonebrow's Journal",nil,nil,1},
++    }},
+     [1101]={map=1444,actor="Falfindel Waywarder",npc=4048,alliance=true,rfk=true,supplemental=true,observedTurnInFaction=1,
+         readyText="Bring the medallion to Falfindel Waywarder at Thalanaar in Feralas.",rows={
+         {5792,"Razorflank's Medallion","defeat Charlga Razorflank in Razorfen Kraul",nil,1},
+@@ -8122,6 +8126,16 @@
          end
-@@ -9880,7 +9880,7 @@
-             if locale=="enUS" or locale=="enGB" then
-                 local scale="Gahz'rilla's Electrified Scale"
-                 local state=type(list)=="table" and #list==1 and verifiedMixedItem(list,8707,1,scale)
--                if state=="done" then return "Scale collected. Return to Wizzle Brassbolts at the Shimmering Flats." end
-+                if state=="done" then return "Scale collected. When the quest is ready, return to Wizzle Brassbolts at the Shimmering Flats." end
-                 if state=="pending" or list==nil or type(list)=="table" and next(list)==nil then
-                     local step="Have someone in your party bring the Mallet of Zul'Farrak."
-                     local stage=AT.GetGahzrillaMalletStage()
-@@ -9903,7 +9903,7 @@
-                 if type(list)=="table" and #list==1 then
-                     local state=verifiedMixedItem(list,8548,1,"Divino-matic Rod")
-                     if state=="pending" then return "0/1. "..collect end
--                    if state=="done" then return "1/1 collected. Return to Chief Engineer Bilgewhizzle in Gadgetzan." end
-+                    if state=="done" then return "1/1 collected. When the quest is ready, return to Chief Engineer Bilgewhizzle in Gadgetzan." end
-                 end
-             end
-         end
-@@ -9915,7 +9915,7 @@
-                 if type(list)=="table" and #list==1 then
-                     local phase=verifiedMixedItem(list,5801,1,"Kraul Guano")
-                     if phase=="pending" then return "0/1. "..collect end
--                    if phase=="done" then return "1/1 collected. Return to Master Apothecary Faranell in the Undercity." end
-+                    if phase=="done" then return "1/1 collected. When the quest is ready, return to Master Apothecary Faranell in the Undercity." end
-                 end
-             end
-         end
+     end
+     local map=f.map or 1449
++    local journalChart
++    if id==1100 then
++        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
++        journalChart=chart==1441 and outdoor(1441)==1441
++            or turnIn and chart==1444 and outdoor(1444)==1444
++        if not journalChart then return end
++        if pending and counts[1]==1 then
++            return "Read Henrig Lonebrow's Journal. Wait for the quest to be ready before heading to Thalanaar."
++        end
++    end
+     local rfkChart
+     if f.rfk then
+         local chart=safe(Q and Q.GetQuestUiMapID,id,false)
+@@ -8157,6 +8171,7 @@
+     local readyChart=turnIn and #parts==0 and (id==1205 and AT.GetHeldDeadmireMap(id)==map
+         or id==1221 and tuberChart
+         or f.rfk and rfkChart
++        or id==1100 and journalChart
+         or id~=1205 and id~=1221 and not f.rfk and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map)
+     if readyChart
+         and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
