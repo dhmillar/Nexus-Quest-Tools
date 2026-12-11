@@ -2052,6 +2052,14 @@ function AT.BuildLevelGuide(playerLevel,size)
             if not p and h and q==96812 and area==16560 and side==1 then
                 p,outdoors=zones[1416],true
             end
+            -- Feathermoon Stronghold is an AreaTable entry on some
+            -- catalog rows. Restore this exact held, ready hand-in on
+            -- the native Feralas chart without inventing a new offer.
+            if not p and h and q==3791 and area==1116 and side==1
+                and safe(Q and Q.IsOnQuest,q)==true and nativeReady(q)
+                and safe(Q and Q.GetQuestUiMapID,q,false)==1444 then
+                p,outdoors=zones[1444],true
+            end
             -- Timbermaw Hold's quest area ID is not an outdoor chart.
             -- The exact native-ready Sacred Cloth hand-in belongs to
             -- Meilosh in Felwood. Do not infer a new offer or position.
@@ -7341,6 +7349,8 @@ end
 -- Feralas handoffs can reuse an item across different quests and NPCs.
 -- Match the held quest and completed native row, not the bag.
 local feralasItemHandoffs={
+    [3791]={11040,"10 Morrowgrain",1444,"Quintis Jonespyre","Feathermoon Stronghold",nil,nil,10},
+    [92858]={254692,"the Staff of Ohk'zi",1444,"Latronicus Moonspear","Feathermoon Stronghold"},
     [2869]={9247,"10 Hatecrest Naga Scales",1444,"Latronicus Moonspear","Feathermoon Stronghold",nil,nil,10},
     [2870]={9248,"the Mysterious Relic",1444,"Latronicus Moonspear","Feathermoon Stronghold"},
     [2942]={9306,"the Sparkling Stone and the Stave of Equinex",1444,"Troyas Moonbreeze","Feathermoon Stronghold",nil,nil,1,9307},
