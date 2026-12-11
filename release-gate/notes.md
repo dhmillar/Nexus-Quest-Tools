@@ -1,1 +1,1 @@
-- The Level Guide directs a ready Rumormonger handoff to Krazek in Booty Bay, and shows the remaining Dream Dust, its Swamp of Sorrows sources, and the verified return step.
+- The Level Guide gives the exact ready handoffs for Fizzle’s letter to Martek in the Badlands, the Goblin Rumors to Kravel in the Shimmering Flats, and Kravel’s Scheme to Crank in Booty Bay.
