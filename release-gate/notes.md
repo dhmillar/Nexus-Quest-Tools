@@ -1,1 +1,1 @@
-- The Level Guide lists all missing ingredients and the correct turn-ins for Elixir of Agony and Bartolo’s Yeti Fur Cloak. Elixir of Agony uses the Forever client’s Lesser Troll’s Blood Elixir name.
+- The Level Guide lists all remaining items and the correct sources and turn-ins for WANTED: Otto and Falconcrest, Worth Its Weight in Gold, and The Lost Fragments.

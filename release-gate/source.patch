@@ -4,64 +4,34 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1543
-+## Version: 1.5.1544
+-## Version: 1.5.1544
++## Version: 1.5.1545
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -5663,7 +5663,7 @@
-     [3447]="Start at the main altar and use its lights as clues to the six serpent statues in Sunken Temple. This is the follow-up puzzle, not another delivery of Marvon's token.", -- native 71139 quest instructions
-     [3446]="Bring Marvon's token to the Altar of Hakkar at the bottom of the circular room beneath the six serpent-statue balconies in Sunken Temple.", -- #10466; native 71139 quest instructions
-     [278]="In Loch Modan, collect Lurker Venom from the local spiders and a Crocolisk Tear from crocolisks in the Loch. Look for a Mo'grosh Crystal from the ogres to the northeast, then return to Chief Engineer Hinderweir.",
--    [515]="Bring the Mudsnout Mixture and a Strong Troll's Blood Elixir. Gather 5 Daggerspine Scales and 5 Torn Fin Eyes along the southern Hillsbrad coast, then return to Apothecary Lydon in Tarren Mill.",
-+    [515]="Bring the Mudsnout Mixture and a Lesser Troll's Blood Elixir. Gather 5 Daggerspine Scales and 5 Torn Fin Eyes along the southern Hillsbrad coast, then return to Apothecary Lydon in Tarren Mill.",
-     [552]="Recover Helcular's Rod from the yeti around his old ritual lair in the hills, then bring it to Novice Thaivand in Tarren Mill. The ritual steps are a separate follow-up.",
-     [556]="Gather 10 Worn Stone Tokens from Dalaran citizens at the internment camp west of Hillsbrad. Return to Keeper Bel'varil in Tarren Mill.",
-     [1961]="Bring 10 Linen Cloth and gather 6 Dalaran Mana Gems from the Dalaran mages of Silverpine. Take both to Josef Gregorian at the tailor shop in Undercity's Magic Quarter.",
-@@ -7762,6 +7762,20 @@
-         {3904,"Gan'zulah's Head","Gan'zulah in Zul'Kunda",nil,1},
-         {3905,"Nezzliok's Head","Nezzliok the Dire in Zul'Kunda",nil,1},
+@@ -7776,6 +7776,23 @@
+         {3719,"Hillman's Cloak","Leatherworking or trade",nil,1},
+         {3720,"Yeti Fur","Cave Yetis and Ferocious Yetis in Hillsbrad",nil,10},
      }},
-+    [515]={map=1424,horde=true,actor="Apothecary Lydon",npc=2216,observedTurnInFaction=2,
-+        readyText="Bring the ingredients to Apothecary Lydon in Tarren Mill.",rows={
-+        {3508,"Mudsnout Mixture","quest supplies from Master Apothecary Faranell",nil,1},
-+        {3388,"Lesser Troll's Blood Elixir","Alchemy or trade",nil,1},
-+        {3509,"Daggerspine Scale","Daggerspine nagas along the Hillsbrad coast",nil,5},
-+        {3510,"Torn Fin Eye","Torn Fin murlocs along the Hillsbrad coast",nil,5},
++    [685]={map=1417,alliance=true,actor="Captain Nials",npc=2700,observedTurnInFaction=1,
++        readyText="Bring both heads to Captain Nials at Refuge Pointe.",rows={
++        {4516,"Otto's Head","Otto at Stromgarde Keep",nil,1},
++        {4517,"Falconcrest's Head","Lord Falconcrest at Stromgarde Keep",nil,1},
 +    }},
-+    [565]={map=1424,alliance=true,actor="Bartolo Ginsetti",npc=2438,observedTurnInFaction=1,
-+        readyText="Bring the materials to Bartolo Ginsetti in Southshore.",rows={
-+        {2997,"Bolt of Woolen Cloth","Tailoring or trade",nil,1},
-+        {2321,"Fine Thread","trade supplies",nil,1},
-+        {3719,"Hillman's Cloak","Leatherworking or trade",nil,1},
-+        {3720,"Yeti Fur","Cave Yetis and Ferocious Yetis in Hillsbrad",nil,10},
++    [691]={map=1417,alliance=true,actor="Apprentice Kryten",npc=2788,observedTurnInFaction=1,
++        readyText="Bring the troll items to Apprentice Kryten at Refuge Pointe.",rows={
++        {4503,"Witherbark Tusk","Witherbark trolls in Arathi Highlands",nil,10},
++        {4522,"Witherbark Medicine Pouch","Witherbark Witch Doctor",nil,4},
++        {5040,"Shadow Hunter Knife","Witherbark Shadow Hunter",nil,1},
++    }},
++    [692]={map=1418,actor="Theldurin the Lost",npc=2785,observedTurnInFaction=0,
++        readyText="Bring all three scroll fragments to Theldurin the Lost in the Badlands.",rows={
++        {4518,"Torn Scroll Fragment","Enraged Rock Elementals in the Badlands",nil,1},
++        {4519,"Crumpled Scroll Fragment","Enraged Rock Elementals in the Badlands",nil,1},
++        {4520,"Singed Scroll Fragment","Enraged Rock Elementals in the Badlands",nil,1},
 +    }},
      [609]={map=1434,actor='"Sea Wolf" MacKinley',npc=2501,
          readyText='Bring the three items to "Sea Wolf" MacKinley in Booty Bay.',rows={
          {3924,"Maury's Clubbed Foot",'Maury "Club Foot" Wilkins',nil,1},
-@@ -7784,6 +7798,7 @@
-     local id=q.id
-     local f=facts[id]
-     if not f or not q.held or (f.horde and safe(UnitFactionGroup,"player")~="Horde")
-+        or (f.alliance and safe(UnitFactionGroup,"player")~="Alliance")
-         or not exactVisibleProgressHold(id) or safe(Q and Q.IsFailed,id)==true
-         or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
-     local locale=safe(GetLocale)
-@@ -7834,6 +7849,15 @@
-             if validName(goal) and goal:find(f.nativeHandoff,1,true) then return f.readyText end
-             return
-         end
-+        if f.observedTurnInFaction then
-+            -- Some mixed-source quests have a different starter. The
-+            -- exact faction-scoped quest turn-in, not the start, is proof.
-+            local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
-+            local r=refs and #refs==1 and refs[1]
-+            if r and r[1]==map and r[4]==1 and r[5]==f.npc
-+                and r[6]==f.observedTurnInFaction and r[7]==f.actor then return f.readyText end
-+            return
-+        end
-         local refs=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[id]
-         local r=refs and #refs==1 and refs[1]
-         if r and r[1]==map and r[5]==f.npc and r[6]==f.actor then
