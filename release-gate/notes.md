@@ -1,1 +1,1 @@
-- Zapped Giants and Fuel for the Zapping now show the source, exact collection progress and what to bring back to Zorbin when ready.
+- War on the Woodpaw and Alpha Strike now show exact live progress and hand-in instructions for Hadoken in Camp Mojache, including Alpha Strike's time limit.
