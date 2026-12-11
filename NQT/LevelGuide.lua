@@ -1758,7 +1758,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         local legacy=ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true
         -- Only an explicit native negative plus coherent, incomplete live
         -- progress outweighs a stale ready bit. Unknown stays compatible.
-        if legacy and (state==false or state==0) and coherentIncompleteObjective(q,true) then return false,true end
+        if legacy and (state==false or state==0) and (coherentIncompleteObjective(q,true)
+            or (AT.HasExactIncompleteGuideCollection and AT.HasExactIncompleteGuideCollection(q))) then
+            return false,true
+        end
         return legacy
     end
     local function woolReady(q)
@@ -7937,19 +7940,13 @@ function AT.GetHeldLeatherSpecializationMap(id)
         or not recordedCollectionHandoff(id,f) then return end
     return f.map
 end
-return function(q)
-    local id=q.id
-    local f=facts[id]
-    if not f or not q.held or (f.horde and safe(UnitFactionGroup,"player")~="Horde")
+local function collectionEvidence(id,f)
+    if not f or (f.horde and safe(UnitFactionGroup,"player")~="Horde")
         or (f.alliance and safe(UnitFactionGroup,"player")~="Alliance")
         or not exactVisibleProgressHold(id) or safe(Q and Q.IsFailed,id)==true
         or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
     local locale=safe(GetLocale)
     if locale~="enUS" and locale~="enGB" then return end
-    local ready=safe(Q and Q.ReadyForTurnIn,id)
-    local pending=q.status=="In log" and (ready==false or ready==0)
-    local turnIn=q.status=="Turn in" and (ready==true or ready==1)
-    if not pending and not turnIn then return end
     local rows=safe(Q and Q.GetQuestObjectives,id)
     if not plain(rows) or type(rows)~="table" or #rows~=#f.rows then return end
     local counts={}
@@ -7969,6 +7966,32 @@ return function(q)
         if not match or counts[match]~=nil then return end
         counts[match]=have
     end
+    local incomplete=false
+    for i,r in ipairs(f.rows) do
+        if counts[i]==nil then return end
+        if counts[i]<r[5] then incomplete=true end
+    end
+    return counts,incomplete
+end
+function AT.HasExactIncompleteGuideCollection(id)
+    -- This positive witness is only used against an explicit native
+    -- not-ready result. Unknown readiness keeps the native log fallback.
+    local f=facts[id]
+    if f then
+        local _,incomplete=collectionEvidence(id,f)
+        return incomplete==true
+    end
+end
+return function(q)
+    local id=q.id
+    local f=facts[id]
+    if not f or not q.held then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    local pending=q.status=="In log" and (ready==false or ready==0)
+    local turnIn=q.status=="Turn in" and (ready==true or ready==1)
+    if not pending and not turnIn then return end
+    local counts=collectionEvidence(id,f)
+    if not counts then return end
     local parts={}
     for i,r in ipairs(f.rows) do
         if counts[i]==nil then return end
