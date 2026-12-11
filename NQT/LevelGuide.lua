@@ -7975,6 +7975,13 @@ local facts={
         readyText="Bring the spices to Swamp Eye Jarl at Swamplight Manor.",rows={
         {3713,"Soothing Spices","bring spices, not frog legs",nil,3},
     }},
+    [1221]={map=1413,actor="Mebok Mizzyrix",npc=3446,observedTurnInFaction=0,
+        readyText="Bring the tubers, crate and command stick to Mebok Mizzyrix in Ratchet.",rows={
+        {5876,"Blueleaf Tuber",nil,nil,6},
+        {5880,"Crate With Holes",nil,nil,1},
+        {5897,"Snufflenose Owner's Manual",nil,nil,1},
+        {6684,"Snufflenose Command Stick",nil,nil,1},
+    }},
     [6161]={map=1443,actor="Rackmore's Chest",objectHandoff=177786,
         readyText="Use both keys to open Rackmore's Chest in Desolace.",rows={
         {15878,"Rackmore's Silver Key","Drysnap Pincer or Drysnap Crawler",nil,1},
@@ -8102,10 +8109,30 @@ return function(q)
             parts[#parts+1]=f.labels and tostring(f.labels[i]) or (r[3] and (counter..": "..r[3]) or counter)
         end
     end
-    if pending and #parts>0 then return (f.pendingPrefix or "")..table.concat(parts,f.labels and ", " or "; ").."." end
     local map=f.map or 1449
+    local tuberChart
+    if id==1221 then
+        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
+        local info=mapInfo(chart)
+        tuberChart=chart==1413 and outdoor(1413)==1413
+            or field(info,"mapType")==4 and field(info,"name")=="Razorfen Kraul"
+        if not tuberChart then return end
+        if pending then
+            if counts[2]<1 or counts[3]<1 or counts[4]<1 then
+                local missing={}
+                for i=2,4 do if counts[i]<1 then missing[#missing+1]=f.rows[i][2] end end
+                return "Collect the missing gopher supplies first: "..table.concat(missing,", ").."."
+            end
+            if counts[1]<6 then
+                return ("Blueleaf Tubers (%d/6). In Razorfen Kraul, use the crate to summon a Snufflenose Gopher and use the command stick on it to look for tubers."):format(counts[1])
+            end
+            return "You have 6/6 Blueleaf Tubers and the supplies. Check that the quest is ready before returning to Ratchet."
+        end
+    end
+    if pending and #parts>0 then return (f.pendingPrefix or "")..table.concat(parts,f.labels and ", " or "; ").."." end
     local readyChart=turnIn and #parts==0 and (id==1205 and AT.GetHeldDeadmireMap(id)==map
-        or id~=1205 and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map)
+        or id==1221 and tuberChart
+        or id~=1205 and id~=1221 and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map)
     if readyChart
         and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
         and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==f.actor)
