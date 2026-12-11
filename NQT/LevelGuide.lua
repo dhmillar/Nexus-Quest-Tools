@@ -357,6 +357,13 @@ local dungeonObjectiveSplits={
         [272018]={1,"Blackrock Spire","Overseer's License"},
         [272019]={1,"Blackrock Depths","Bronzebeard Wedding Contract"},
     },
+    -- Dire Maul has one verified chart here. The three wing labels
+    -- describe encounter locations, not separate chart or route IDs.
+    [96076]={
+        [272020]={1,"Dire Maul","Felvine Seed"},
+        [272022]={1,"Dire Maul","Ancient Memento"},
+        [272021]={1,"Dire Maul","Earthstone Diamond Pinky Ring"},
+    },
     -- Native quest #96087, objective IDs #472147-472149.
     [96087]={
         [272023]={1,"Scholomance","Headmaster's Records"},
@@ -395,7 +402,7 @@ local function splitDungeonProgress(q,catalog,live)
     for _ in pairs(split) do expected=expected+1 end
     if type(template)~="table" or #template~=expected then return false end
     local membership=safe(AT.ForeverDungeonsForQuest,q)
-    if type(membership)~="table" or #membership<2 or #membership>expected then return false end
+    if type(membership)~="table" or #membership<(q==96076 and 1 or 2) or #membership>expected then return false end
     local ids,byDungeon,represented={},{},{}
     for _,c in ipairs(template) do
         local part=split[c[2]]
@@ -481,6 +488,17 @@ local function splitDungeonProgress(q,catalog,live)
             ["dungeon:"..dungeonKey("Blackrock Depths")]=depths and
                 "Get the wedding contract from Emperor Thaurissan in Blackrock Depths." or nil,
         }
+    elseif q==96076 then
+        local east,west,north=seen[272020]==2,seen[272022]==2,seen[272021]==2
+        local sources={}
+        if east then sources[#sources+1]="East: Alzzin" end
+        if west then sources[#sources+1]="West: Prince Tortheldrin" end
+        if north then sources[#sources+1]="North: King Gordok" end
+        local caption=#sources>1 and (table.concat(sources,"; ")..".") or
+            east and "Get the Felvine Seed from Alzzin the Wildshaper in Dire Maul East." or
+            west and "Get the Ancient Memento from Prince Tortheldrin in Dire Maul West." or
+            north and "Get the ring from King Gordok in Dire Maul North." or nil
+        byDungeon.verifiedBossSources={["dungeon:"..dungeonKey("Dire Maul")]=caption}
     elseif q==96087 then
         local headmaster,baron,bastion=seen[272023]==2,seen[272024]==2,seen[272025]==2
         local strat
@@ -8329,7 +8347,7 @@ function AT.GetLevelGuideActionText(q)
         if mixedDungeonQuests[q.id] then local _,caption=mixedDungeonObjective(q);return caption end
         local split=q.journeySplitDungeonProgress
         if split~=nil then
-            if (q.id==96075 or q.id==96087 or q.id==96088) and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
+            if (q.id==96075 or q.id==96076 or q.id==96087 or q.id==96088) and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
                 and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
                 local locale=safe(GetLocale)
                 local ready=safe(Q and Q.ReadyForTurnIn,q.id)
