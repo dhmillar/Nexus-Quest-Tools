@@ -242,7 +242,7 @@ function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
     if not cache then return end
     local direct=distance(origin,goal)
     if not direct or direct<1200 then return end
-    local best, lookup, approaches = nil, {}, {}
+    local best, bestLive, lookup, approaches = nil, nil, {}, {}
     for id,entry in pairs(cache) do
         local map,landing=field(entry,"map"),field(entry,"land")
         if positiveID(id) and positiveID(map) and type(landing)=="table" and (not currentOnly or id==liveBoard.id) then
@@ -254,8 +254,10 @@ function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
                 for index,landID in ipairs(landing) do
                     if index>MAX_LANDS then break end
                     local land=positiveID(landID) and id~=landID and lookup[map][landID]
+                    local liveKind
                     if land and open and liveBoard and liveBoard.id==id and liveBoard.generation==openGeneration then
-                        local _,liveKind=liveTaxiSlot(landID)
+                        local _
+                        _,liveKind=liveTaxiSlot(landID)
                         if unavailableTaxiState(liveKind) then land=nil end
                     end
                     local arrival=land and approaches[map][landID]
@@ -266,17 +268,27 @@ function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
                     if arrival then
                         local yards=departure+arrival
                         local improvement=direct-yards
-                        if improvement>=math.max(450,direct*.25) and (not best or yards<best.groundYards
-                            or (yards==best.groundYards and (id<best.board.id or id==best.board.id and landID<best.land.id))) then
-                            best={board=board,land=land,groundYards=yards,improvement=improvement,
-                                metric="straight-line ground access",
-                                detail="Open the flight map at "..board.name.." and confirm "..land.name.." is available."}
+                        if improvement>=math.max(450,direct*.25) then
+                            -- On the open board a selectable stock slot is
+                            -- more useful than a closer unconfirmed text cue.
+                            -- Preserve the ordinary distance rank if no slot
+                            -- is confirmed, or when planning off the board.
+                            local live=currentOnly and liveKind=="REACHABLE"
+                            local better=live and bestLive or best
+                            if (live and not bestLive) or not better or yards<better.groundYards
+                                or (yards==better.groundYards and (id<better.board.id or id==better.board.id and landID<better.land.id)) then
+                                local option={board=board,land=land,groundYards=yards,improvement=improvement,
+                                    metric="straight-line ground access",
+                                    detail="Open the flight map at "..board.name.." and confirm "..land.name.." is available."}
+                                if live then bestLive=option else best=option end
+                            end
                         end
                     end
                 end
             end
         end
     end
+    best=bestLive or best
     if not best then return end
     local gap=distance(origin,best.board)
     if open and liveBoard and liveBoard.generation==openGeneration
