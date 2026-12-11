@@ -1983,6 +1983,10 @@ function AT.BuildLevelGuide(playerLevel,size)
             if destination and zones[destination] then p,outdoors=zones[destination],true end
         end
         if h and q==1205 and AT.GetHeldDeadmireMap(q)==1456 then p,outdoors=zones[1456],true end
+        if h and (q==1100 or q==1101 or q==1102 or q==1142) then
+            local handoff=AT.GetHeldRFKChainExteriorMap(q)
+            if handoff and zones[handoff] then p,outdoors=zones[handoff],true end
+        end
         -- The same-title Swarm follow-up is a report, not the
         -- Thousand Needles collection or its Crossroads hand-in.
         if h and q==1184 and AT.GetHeldSwarmReportMap(q)==1454 and zones[1454] then
@@ -8097,6 +8101,24 @@ function AT.GetHeldDeadmireMap(id)
         or (chartType~=2 and chartType~=3) or not recordedCollectionHandoff(id,f) then return end
     local counts,incomplete=collectionEvidence(id,f)
     if counts and not incomplete then return 1456 end
+end
+function AT.GetHeldRFKChainExteriorMap(id)
+    if id~=1100 and id~=1101 and id~=1102 and id~=1142 then return end
+    if safe(IsInInstance)~=false then return end
+    local f=facts[id]
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    if (ready~=true and ready~=1) or not recordedCollectionHandoff(id,f) then return end
+    local chart=safe(Q and Q.GetQuestUiMapID,id,false)
+    local info=mapInfo(chart)
+    local chartType=field(info,"mapType")
+    local destinationType=field(mapInfo(f.map),"mapType")
+    if f.map==1444 and destinationType~=3
+        or f.map~=1444 and destinationType~=2 and destinationType~=3 then return end
+    local validChart=chart==f.map or id==1100 and chart==1441 and outdoor(1441)==1441
+        or id~=1100 and chartType==4 and field(info,"name")=="Razorfen Kraul"
+    if not validChart then return end
+    local counts,incomplete=collectionEvidence(id,f)
+    if counts and not incomplete then return f.map end
 end
 function AT.HasExactIncompleteGuideCollection(id)
     -- This positive witness is only used against an explicit native
