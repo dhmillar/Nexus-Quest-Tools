@@ -1170,11 +1170,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- Same chart and observed coordinates only; this ranks proximity,
         -- not the length or availability of a walking path.
         local function coord(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=1 end
-        local pos=read(C_Map and C_Map.GetPlayerMapPosition,map,"player")
-        local px,py=read(function()if pos then return pos:GetXY() end end)
-        local width,height=read(C_Map and C_Map.GetMapWorldSize,map)
-        if not (coord(px) and coord(py) and type(width)=="number" and width>0 and width<1e7
-            and type(height)=="number" and height>0 and height<1e7) then return end
+        local from=currentRankingPosition(map)
+        if not from then return end
+        local px,py,width,height=from.x,from.y,from.w,from.h
         local best,distance,runner
         for _,item in ipairs(localItems) do
             if not (coord(item.x) and coord(item.y)) then return end
@@ -2282,12 +2280,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if current and #(localPayouts or {})>0 then xp,cap=read(UnitXP,"player"),read(UnitXPMax,"player") end
         if current and id(cap) and type(xp)=="number" and xp>=0 and xp<cap and xp%1==0 and id(map)
             and read(IsInInstance)==false then
-            local function xy(v)return type(v)=="number" and v>=0 and v<=1 end
-            local p=#(localPayouts or {})>0 and read(C_Map and C_Map.GetPlayerMapPosition,map,"player")
-            local x,y=read(function() if p then return p:GetXY() end end)
-            local width,height
-            if xy(x) and xy(y) then width,height=read(C_Map and C_Map.GetMapWorldSize,map) end
-            if type(width)=="number" and width>0 and width<1000000 and type(height)=="number" and height>0 and height<1000000 then
+            local from=#(localPayouts or {})>0 and currentRankingPosition(map)
+            if from then
+                local x,y,width,height=from.x,from.y,from.w,from.h
                 for _,item in ipairs(localPayouts or {}) do
                     local step=item.step
                     local proof=step.verifiedNearby
