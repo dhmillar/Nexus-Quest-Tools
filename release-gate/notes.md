@@ -1,1 +1,1 @@
-- The minimap and outdoor world map now skip route segments with a conflicting world ID, even if the game returns plausible coordinates. Verified neighboring segments stay visible, and same-world projection resumes when the data recovers.
+- The minimap and outdoor World Map can repair a misplaced route point when the native zone projection independently verifies its true position. Same-world routes remain continuous; unverified chart transforms do not move the route.
