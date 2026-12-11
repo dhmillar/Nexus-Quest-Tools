@@ -7903,6 +7903,12 @@ local facts={
         {7974,"Zesty Clam Meat","clams",nil,10},
         {8932,"Alterac Swiss","a cheese vendor",nil,20},
     }},
+    [1148]={map=1413,horde=true,actor="Korran",npc=3428,observedTurnInFaction=2,
+        readyText="Bring the silithid parts to Korran at the Crossroads in the Barrens.",rows={
+        {5855,"Silithid Heart","Silithid Searcher or Silithid Hive Drone in southeastern Thousand Needles",nil,1},
+        {5854,"Silithid Talon","Silithids in southeastern Thousand Needles",nil,5},
+        {5853,"Intact Silithid Carapace","Silithids in southeastern Thousand Needles",nil,3},
+    }},
     [6161]={map=1443,actor="Rackmore's Chest",objectHandoff=177786,
         readyText="Use both keys to open Rackmore's Chest in Desolace.",rows={
         {15878,"Rackmore's Silver Key","Drysnap Pincer or Drysnap Crawler",nil,1},
