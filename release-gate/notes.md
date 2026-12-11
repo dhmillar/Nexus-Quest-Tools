@@ -1,1 +1,1 @@
-- The Level Guide gives the exact ready handoffs for Fizzle’s letter to Martek in the Badlands, the Goblin Rumors to Kravel in the Shimmering Flats, and Kravel’s Scheme to Crank in Booty Bay.
+- The Level Guide now shows the remaining Encrusted Tail Fins and Indurium Flakes, their verified sources, and their distinct ready handoffs.
