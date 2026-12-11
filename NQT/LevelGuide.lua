@@ -8109,7 +8109,11 @@ function AT.GetHeldSwarmReportMap(id)
         or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
     local ready=safe(Q and Q.ReadyForTurnIn,id)
     local map=safe(Q and Q.GetQuestUiMapID,id,false)
-    if (ready~=true and ready~=1) or (map~=1413 and map~=1441 and map~=1454) or outdoor(1454)~=1454 then return end
+    -- The exact Orgrimmar chart can be a city chart (kind 2), not a
+    -- generic outdoor zone. Do not normalize it through its parent.
+    local cityKind=field(mapInfo(1454),"mapType")
+    if (ready~=true and ready~=1) or (map~=1413 and map~=1441 and map~=1454)
+        or (cityKind~=2 and cityKind~=3) then return end
     local rows=safe(Q and Q.GetQuestObjectives,id)
     if not plain(rows) or rows~=nil and (type(rows)~="table" or next(rows)) then return end
     local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
