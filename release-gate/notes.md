@@ -1,1 +1,1 @@
-- Journey restores the ready Mystery of Morrowgrain quest in Feralas and identifies Quintis Jonespyre as the recipient. WANTED: Ohk’zi now names the Staff of Ohk’zi and Latronicus Moonspear when your quest is ready to turn in.
+- Journey names Quintis Jonespyre for both versions of Jonespyre’s Request and restores the previously missing ready hand-in for the Feralas version. Delivering the Relic now sends you to Vestia Moonspear, distinct from the earlier hand-in to Latronicus.
