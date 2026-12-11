@@ -1,1 +1,1 @@
-- The Level Guide now lists all outstanding items and their sources for Badlands Reagent Run and Clamlette Surprise and shows the correct turn-in when ready.
+- The Level Guide identifies the remaining Silver and Golden Key sources and directs players to Rackmore's Chest when both are ready.
