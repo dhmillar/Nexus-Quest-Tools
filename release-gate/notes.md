@@ -1,1 +1,1 @@
-- The Level Guide surfaces the ready Parts of the Swarm report in Orgrimmar and names Belgrom Rockmaul rather than sending players back to the collection area.
+- The ready Parts of the Swarm report appears in Orgrimmar Journey on both supported city chart classifications, with the verified Belgrom Rockmaul handoff.
