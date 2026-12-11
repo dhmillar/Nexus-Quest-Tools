@@ -1,1 +1,1 @@
-- The Level Guide lists all remaining items and the correct sources and turn-ins for WANTED: Otto and Falconcrest, Worth Its Weight in Gold, and The Lost Fragments.
+- The Level Guide shows the confirmed Un’Goro Soil objective for Bungle in the Jungle when Gadgetzan is the quest’s log map. It lists the remaining items and exact ready handoff for that quest and Shizzle’s Flyer.
