@@ -7975,6 +7975,10 @@ local facts={
         readyText="Bring the spices to Swamp Eye Jarl at Swamplight Manor.",rows={
         {3713,"Soothing Spices","bring spices, not frog legs",nil,3},
     }},
+    [1100]={map=1444,actor="Falfindel Waywarder",npc=4048,alliance=true,supplemental=true,observedTurnInFaction=1,
+        readyText="Bring the journal to Falfindel Waywarder at Thalanaar in Feralas. Ask about The Crone of the Kraul after turning it in.",rows={
+        {5790,"Lonebrow's Journal",nil,nil,1},
+    }},
     [1101]={map=1444,actor="Falfindel Waywarder",npc=4048,alliance=true,rfk=true,supplemental=true,observedTurnInFaction=1,
         readyText="Bring the medallion to Falfindel Waywarder at Thalanaar in Feralas.",rows={
         {5792,"Razorflank's Medallion","defeat Charlga Razorflank in Razorfen Kraul",nil,1},
@@ -8122,6 +8126,16 @@ return function(q)
         end
     end
     local map=f.map or 1449
+    local journalChart
+    if id==1100 then
+        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
+        journalChart=chart==1441 and outdoor(1441)==1441
+            or turnIn and chart==1444 and outdoor(1444)==1444
+        if not journalChart then return end
+        if pending and counts[1]==1 then
+            return "Read Henrig Lonebrow's Journal. Wait for the quest to be ready before heading to Thalanaar."
+        end
+    end
     local rfkChart
     if f.rfk then
         local chart=safe(Q and Q.GetQuestUiMapID,id,false)
@@ -8157,6 +8171,7 @@ return function(q)
     local readyChart=turnIn and #parts==0 and (id==1205 and AT.GetHeldDeadmireMap(id)==map
         or id==1221 and tuberChart
         or f.rfk and rfkChart
+        or id==1100 and journalChart
         or id~=1205 and id~=1221 and not f.rfk and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map)
     if readyChart
         and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
