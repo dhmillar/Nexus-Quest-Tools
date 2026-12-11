@@ -1982,6 +1982,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             local destination=AT.GetHeldKravelDelivery(q)
             if destination and zones[destination] then p,outdoors=zones[destination],true end
         end
+        if h and q==1205 and AT.GetHeldDeadmireMap(q)==1456 then p,outdoors=zones[1456],true end
         -- The same-title Swarm follow-up is a report, not the
         -- Thousand Needles collection or its Crossroads hand-in.
         if h and q==1184 and AT.GetHeldSwarmReportMap(q)==1454 and zones[1454] then
@@ -7962,6 +7963,10 @@ local facts={
         readyText="Bring the documents to Nazeer Bloodpike in Brackenwall Village.",rows={
         {5882,"Captain's Documents","Captain's Footlocker at the Theramore docks",nil,1},
     }},
+    [1205]={map=1456,horde=true,actor="Melor Stonehoof",npc=3441,observedTurnInFaction=2,
+        readyText="Bring Deadmire's Tooth to Melor Stonehoof in Thunder Bluff.",rows={
+        {5945,"Deadmire's Tooth","Deadmire in Dustwallow Marsh",nil,1},
+    }},
     [6161]={map=1443,actor="Rackmore's Chest",objectHandoff=177786,
         readyText="Use both keys to open Rackmore's Chest in Desolace.",rows={
         {15878,"Rackmore's Silver Key","Drysnap Pincer or Drysnap Crawler",nil,1},
@@ -8051,6 +8056,17 @@ local function collectionEvidence(id,f)
     end
     return counts,incomplete
 end
+function AT.GetHeldDeadmireMap(id)
+    if id~=1205 or safe(IsInInstance)~=false then return end
+    local f=facts[id]
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    local logMap=safe(Q and Q.GetQuestUiMapID,id,false)
+    local chartType=field(mapInfo(1456),"mapType")
+    if (ready~=1 and ready~=true) or (logMap~=1445 and logMap~=1456)
+        or (chartType~=2 and chartType~=3) or not recordedCollectionHandoff(id,f) then return end
+    local counts,incomplete=collectionEvidence(id,f)
+    if counts and not incomplete then return 1456 end
+end
 function AT.HasExactIncompleteGuideCollection(id)
     -- This positive witness is only used against an explicit native
     -- not-ready result. Unknown readiness keeps the native log fallback.
@@ -8080,7 +8096,9 @@ return function(q)
     end
     if pending and #parts>0 then return (f.pendingPrefix or "")..table.concat(parts,f.labels and ", " or "; ").."." end
     local map=f.map or 1449
-    if turnIn and #parts==0 and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map
+    local readyChart=turnIn and #parts==0 and (id==1205 and AT.GetHeldDeadmireMap(id)==map
+        or id~=1205 and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map)
+    if readyChart
         and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
         and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==f.actor)
         and (not validName(q.journeyDialogActor) or q.journeyDialogActor==f.actor) then
