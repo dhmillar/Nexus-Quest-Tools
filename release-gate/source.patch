@@ -1,54 +1,56 @@
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -7341,6 +7341,9 @@
- -- Feralas handoffs can reuse an item across different quests and NPCs.
- -- Match the held quest and completed native row, not the bag.
- local feralasItemHandoffs={
-+    [2869]={9247,"10 Hatecrest Naga Scales",1444,"Latronicus Moonspear","Feathermoon Stronghold",nil,nil,10},
-+    [2870]={9248,"the Mysterious Relic",1444,"Latronicus Moonspear","Feathermoon Stronghold"},
-+    [2942]={9306,"the Sparkling Stone and the Stave of Equinex",1444,"Troyas Moonbreeze","Feathermoon Stronghold",nil,nil,1,9307},
-     [2941]={9329,"A Short Note",1446,"Curgle Cranklehop","Tanaris","Alliance",382236},
-     [2943]={9331,"Feralas: A History",1444,"Troyas Moonbreeze","Feathermoon Stronghold","Alliance",382145},
-     [3122]={9628,"Neeru's Herb Pouch",1444,"Witch Doctor Uzer'i","Feralas","Horde",382317},
-@@ -7365,13 +7368,24 @@
-         or (validName(q.journeyTurnInActor) and q.journeyTurnInActor~=spec[4])
-         or (validName(q.journeyDialogActor) and q.journeyDialogActor~=spec[4]) then return end
-     local rows=safe(Q and Q.GetQuestObjectives,id)
--    if not plain(rows) or type(rows)~="table" or #rows~=1 then return end
--    local item,have,need=heldItemProgressIdentity(id,rows[1])
--    if spec[7] then
--        local x,y=field(rows[1],"objectiveID"),field(rows[1],"objectiveId")
--        if (x~=nil and x~=spec[7]) or (y~=nil and y~=spec[7]) then return end
-+    if not plain(rows) or type(rows)~="table" or #rows~=(spec[9] and 2 or 1) then return end
-+    local first,second
-+    for _,row in ipairs(rows) do
-+        local item,have,need=heldItemProgressIdentity(id,row)
-+        if spec[7] then
-+            local x,y=field(row,"objectiveID"),field(row,"objectiveId")
-+            if (x~=nil and x~=spec[7]) or (y~=nil and y~=spec[7]) then return end
-+        end
-+        if not have or have~=need or field(row,"finished")~=true then return end
-+        if item==spec[1] and need==(spec[8] or 1) and not first then
-+            first=true
-+        elseif item==spec[9] and need==1 and not second then
-+            second=true
-+        else
-+            return
-+        end
-     end
--    if item==spec[1] and have==1 and need==1 and field(rows[1],"finished")==true then
-+    if first and (not spec[9] or second) then
-         return ("Bring %s to %s in %s."):format(spec[2],spec[4],spec[5])
+@@ -7390,6 +7390,33 @@
      end
  end
+ 
++-- These native Feathermoon quests have no objectives beyond speaking
++-- to the recorded NPC. Never replace a different live quest or its pin.
++local feathermoonDialogueActors={
++    [2867]="Shandris Feathermoon",[3130]="Latronicus Moonspear",
++    [4124]="Ginro Hearthkindle",[4130]="Ginro Hearthkindle",[4266]="Shandris Feathermoon",
++}
++local function heldFeathermoonDialogue(q)
++    local id=q.id
++    local actor=feathermoonDialogueActors[id]
++    if not actor or not q.held or q.status~="Turn in" or not exactVisibleProgressHold(id)
++        or safe(UnitFactionGroup,"player")~="Alliance" or safe(Q and Q.IsFailed,id)==true
++        or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
++    local locale=safe(GetLocale)
++    local ready=safe(Q and Q.ReadyForTurnIn,id)
++    if (locale~="enUS" and locale~="enGB") or (ready~=true and ready~=1)
++        or safe(Q and Q.GetQuestUiMapID,id,false)~=1444 or outdoor(1444)~=1444
++        or (positive(q.journeyTurnInMap) and q.journeyTurnInMap~=1444)
++        or (validName(q.journeyTurnInActor) and q.journeyTurnInActor~=actor)
++        or (validName(q.journeyDialogActor) and q.journeyDialogActor~=actor) then return end
++    local rows=safe(Q and Q.GetQuestObjectives,id)
++    if not plain(rows) or rows~=nil and (type(rows)~="table" or next(rows)) then return end
++    local records=AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id]
++    local r=type(records)=="table" and #records==1 and records[1]
++    if not r or r[1]~=1444 or r[4]~=1 or r[6]~=1 or r[7]~=actor then return end
++    return (id==2867 and "Report your findings to " or "Speak to ")..actor.." in Feathermoon Stronghold."
++end
++
+ function AT.GetLevelGuideActionText(q)
+     if type(q)~="table" or not positive(q.id) then return end
+     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
+@@ -7401,6 +7428,8 @@
+     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
+     local feralasHandoff=heldFeralasItemHandoff(q)
+     if feralasHandoff then return feralasHandoff end
++    local dialogue=heldFeathermoonDialogue(q)
++    if dialogue then return dialogue end
+     if q.id==704 and q.held and q.status=="In log" then
+         local locale=safe(GetLocale)
+         local chart,have=AT.GetHeldAgmondExteriorPhase()
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1513
-+## Version: 1.5.1514
+-## Version: 1.5.1514
++## Version: 1.5.1515
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

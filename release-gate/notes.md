@@ -1,1 +1,1 @@
-- Journey spells out what to bring to Feathermoon Stronghold for Against the Hatecrest, Against Lord Shalzaru, and The Morrow Stone. The Morrow Stone only gets its two-item hand-in instruction when both live objectives are complete.
+- Journey names the correct Feathermoon contact for five Alliance quest hand-ins instead of saying only “Turn in.” It distinguishes the Against the Hatecrest introduction from the separate scale collection quest and names the right contact for The Missing Courier and Psychometric Reading.
