@@ -7776,6 +7776,23 @@ local facts={
         {3719,"Hillman's Cloak","Leatherworking or trade",nil,1},
         {3720,"Yeti Fur","Cave Yetis and Ferocious Yetis in Hillsbrad",nil,10},
     }},
+    [685]={map=1417,alliance=true,actor="Captain Nials",npc=2700,observedTurnInFaction=1,
+        readyText="Bring both heads to Captain Nials at Refuge Pointe.",rows={
+        {4516,"Otto's Head","Otto at Stromgarde Keep",nil,1},
+        {4517,"Falconcrest's Head","Lord Falconcrest at Stromgarde Keep",nil,1},
+    }},
+    [691]={map=1417,alliance=true,actor="Apprentice Kryten",npc=2788,observedTurnInFaction=1,
+        readyText="Bring the troll items to Apprentice Kryten at Refuge Pointe.",rows={
+        {4503,"Witherbark Tusk","Witherbark trolls in Arathi Highlands",nil,10},
+        {4522,"Witherbark Medicine Pouch","Witherbark Witch Doctor",nil,4},
+        {5040,"Shadow Hunter Knife","Witherbark Shadow Hunter",nil,1},
+    }},
+    [692]={map=1418,actor="Theldurin the Lost",npc=2785,observedTurnInFaction=0,
+        readyText="Bring all three scroll fragments to Theldurin the Lost in the Badlands.",rows={
+        {4518,"Torn Scroll Fragment","Enraged Rock Elementals in the Badlands",nil,1},
+        {4519,"Crumpled Scroll Fragment","Enraged Rock Elementals in the Badlands",nil,1},
+        {4520,"Singed Scroll Fragment","Enraged Rock Elementals in the Badlands",nil,1},
+    }},
     [609]={map=1434,actor='"Sea Wolf" MacKinley',npc=2501,
         readyText='Bring the three items to "Sea Wolf" MacKinley in Booty Bay.',rows={
         {3924,"Maury's Clubbed Foot",'Maury "Club Foot" Wilkins',nil,1},
