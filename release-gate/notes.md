@@ -1,1 +1,1 @@
-- The Level Guide now shows the remaining Encrusted Tail Fins and Indurium Flakes, their verified sources, and their distinct ready handoffs.
+- The Level Guide distinguishes the Highperch Venom hunt and Darkshore Grouper fishing, with live counts and verified Alliance turn-ins.
