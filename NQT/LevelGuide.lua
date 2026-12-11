@@ -8822,6 +8822,48 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
+    if q.held and (q.id==867 or q.id==875 or q.id==876)
+        and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
+        and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
+        local id=q.id
+        local locale=safe(GetLocale)
+        if (locale=="enUS" or locale=="enGB") and safe(Q and Q.GetQuestUiMapID,id,false)==1413 and outdoor(1413)==1413 then
+            local live=safe(Q and Q.GetQuestObjectives,id)
+            if plain(live) and type(live)=="table" and #live==1 then
+                local item,need,label,plural,source
+                if id==867 then
+                    item,need,label,plural,source=5064,8,"Witchwing Talon","Witchwing Talons","Gather them from Witchwing harpies in the northern Barrens."
+                elseif id==875 then
+                    item,need,label,plural,source=5065,6,"Harpy Lieutenant Ring","Harpy Lieutenant Rings","Loot them from Witchwing Slayers in the northern Barrens."
+                else
+                    item,need,label,plural,source=5067,1,"Serena's Head","Serena's Head","Defeat Serena Bloodfeather in the northern Barrens and loot her head."
+                end
+                local phase=verifiedMixedItem(live,item,need,label,plural)
+                local ready=safe(Q and Q.ReadyForTurnIn,id)
+                if phase=="pending" and q.status=="In log" and (ready==false or ready==0) then
+                    local count=field(live[1],"numFulfilled")
+                    if number(count) and count>=0 then return ("%s (%d/%d). %s"):format(plural,count,need,source) end
+                end
+                if phase=="done" then
+                    local actor="Darsok Swiftdagger"
+                    local tableByQuest=id==876 and AT.ForeverSupplementalTurnInReferences or id~=876 and AT.ObservedQuestTurnIns
+                    local refs=tableByQuest and tableByQuest[id]
+                    local r=refs and #refs==1 and refs[1]
+                    if r and r[1]==1413 and r[4]==1 and r[5]==3449 and r[6]==2 and r[7]==actor
+                       and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1413)
+                       and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
+                       and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
+                        if q.status=="Turn in" and (ready==true or ready==1) then
+                            return "Bring the "..plural.." to Darsok Swiftdagger at the Crossroads."
+                        end
+                        if q.status=="In log" and (ready==false or ready==0) then
+                            return ("%s (%d/%d). When the quest is ready, bring %s to Darsok Swiftdagger at the Crossroads."):format(plural,need,need,need==1 and "it" or "them")
+                        end
+                    end
+                end
+            end
+        end
+    end
     if q.held and q.id==962 and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(962)
         and safe(Q and Q.IsFailed,962)~=true and safe(Q and Q.IsQuestDisabledForSession,962)~=true then
         local locale=safe(GetLocale)
