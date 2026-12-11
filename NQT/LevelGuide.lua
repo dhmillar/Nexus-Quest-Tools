@@ -1069,6 +1069,7 @@ end
 -- Keep this evidence-scoped: #633's Wetlands entry has an independently
 -- verified live object-echo target on the Arathi side of the bridge.
 local heldCrossChart={
+    [4496]={1446,1449}, -- exact local soil objective, Gadgetzan turn-in
     [633]={1437,1417}, [3761]={1456,1449}, [3764]={1457,1449},
     [970]={1439,1440}, [973]={1439,1440},
     [580]={1434,1425}, [4504]={1446,1449}, [3444]={1446,1413}, [3123]={1444,1425},
@@ -1198,6 +1199,38 @@ local heldCrossChartItems={
 local function exactLocalHeldObjective(quest,map)
     local pair=heldCrossChart[quest]
     if not pair or map~=pair[2] or safe(IsInInstance)~=false or safe(IsIndoors)==true then return end
+    if quest==4496 then
+        -- Gadgetzan is this field quest's log/turn-in chart. Do not infer
+        -- a hive location or reuse a completed soil marker as the gland.
+        if safe(Q and Q.IsFailed,quest)==true or safe(Q and Q.IsQuestDisabledForSession,quest)==true
+            or safe(Q and Q.IsOnQuest,quest)~=true or safe(Q and Q.GetQuestUiMapID,quest,false)~=pair[1] then return end
+        local list=safe(Q and Q.GetQuestObjectives,quest)
+        if not plain(list) or type(list)~="table" or #list~=2 then return end
+        local soil,gland
+        for _,o in ipairs(list) do
+            local id=field(o,"itemID")
+            local alias=field(o,"itemId")
+            local n,need,done=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
+            if field(o,"type")~="item" or alias~=nil and alias~=id
+                or not number(n) or n~=floor(n) or not number(need) or n<0 or n>need
+                or done~=(n==need) then return end
+            if id==11018 and need==5 and not soil then soil=o
+            elseif id==11837 and need==1 and not gland then gland=o
+            else return end
+        end
+        if not soil or not gland or field(soil,"finished")~=false or field(gland,"finished")~=true then return end
+        local db=AT.NQTDB and AT.NQTDB.ObjectiveSpots
+        local obs=db and db[quest] and db[quest][2]
+        if type(obs)~="table" or obs[1]~="item" or obs[2]~=11018 or obs[3]~=5 or type(obs[4])~="table" then return end
+        local x,y=safe(Q and Q.GetNextWaypointForMap,quest,map)
+        if not validPoint(x,y) or safe(AT.IsCompletedNativeQuestObjectivePoint,quest,map,x,y)==true then return end
+        for _,p in ipairs(obs[4]) do
+            if p[1]==map and validPoint(p[2],p[3]) and (x-p[2])^2+(y-p[3])^2<=.003^2 then
+                return map,x,y
+            end
+        end
+        return
+    end
     if quest==1154 then
         -- Only the exact unfinished book and its current native marker near
         -- verified object #20725 can move the Journey step, not the atlas row.
@@ -7804,6 +7837,16 @@ local facts={
         {11184,"Blue Power Crystal","blue crystal deposits in Un'Goro Crater",383625,7},
         {11188,"Yellow Power Crystal","Un'Goro Crater",nil,7},
         {11185,"Green Power Crystal","Un'Goro Crater",nil,7},
+    }},
+    [4496]={map=1446,actor="Alchemist Pestlezugg",npc=5594,observedTurnInFaction=0,
+        readyText="Bring the Gorishi gland and soil samples to Alchemist Pestlezugg in Gadgetzan.",rows={
+        {11837,"Gorishi Scent Gland","Gorishi silithids in the Un'Goro hive",nil,1},
+        {11018,"Un'Goro Soil","soil piles or creature drops in Un'Goro Crater",nil,5},
+    }},
+    [4503]={map=1449,actor="Shizzle",npc=9998,observedTurnInFaction=0,
+        readyText="Bring both sets of scales to Shizzle at Marshal's Refuge.",rows={
+        {11830,"Webbed Diemetradon Scale","Young Diemetradons, Diemetradons and Elder Diemetradons in Un'Goro",nil,8},
+        {11831,"Webbed Pterrordax Scale","Pterrordaxes and Frenzied Pterrordaxes in Un'Goro",nil,8},
     }},
     [4289]={actor="Torwa Pathfinder",npc=9619,place="the Un'Goro Crater entrance",items="three kinds of pelts",rows={
         {11478,"Un'Goro Gorilla Pelt","Un'Goro Gorilla",nil,2},
