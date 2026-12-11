@@ -1,1 +1,1 @@
-- In Demand: Plague Records distinguishes Scholomance from Stratholme, names only the remaining bosses in the selected dungeon, and opens only the verified remaining dungeon when one is left.
+- In Demand: Titan Relics names the remaining boss in Sunken Temple, Blackmaw Hold, or Shaper's Terrace. If only one dungeon is left, the guide can open that map without changing your waypoint.
