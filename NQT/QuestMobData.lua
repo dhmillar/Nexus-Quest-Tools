@@ -10205,7 +10205,7 @@ AT.QuestMobData={ creatures={
     [2979]={9371},
     [3002]={9371},
     [3042]={9523},
-    [3128]={9589,9590,9592},
+    [3128]={9589,9590,9591,9592},
     [3341]={10420},
     [3366]={10441},
     [3373]={10454},
@@ -11279,7 +11279,9 @@ AT.ObservedQuestCorpseSources={
  [2974]={[9460]={7725,7726,7727}},
  [2979]={[9371]={5239}},
  -- 71139 Fragments links verified against native Feralas/Hinterlands loot-window positions.
- [3128]={[9589]={5276,5278},[9590]={7584},[9592]={7584,2927,2928,2929,5300,5304,5305,7808}},
+ -- Forever 71139: 2 Vicious and 5 Primitive Owlbeast quest-tagged Sinew windows.
+ -- One contributor is evidence of the corpse identities, not a published drop probability.
+ [3128]={[9589]={5276,5278},[9590]={7584},[9591]={2927,2928},[9592]={7584,2927,2928,2929,5300,5304,5305,7808}},
  [3376]={[10459]={8554}},
  [3521]={[10639]={1988,1989},[10640]={1986}}, -- native Hyacinth Mushroom also obtainable through Grell
  [3783]={[12366]={7458}},

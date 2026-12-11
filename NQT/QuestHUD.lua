@@ -1508,6 +1508,7 @@ end
 -- quest-log position or quantity alone (both Windsor items share a name).
 -- Source: Efficient Games observed Forever cache (CC BY 4.0), pinned build 71139.
 local coldCollectionCaptions={
+    [3128]={["Resilient Sinew"]={382282,9591,20}},
     [4282]={
         ["Marshal Windsor's Lost Information from General Angerforge"]={383461,11464,1},
         ["Marshal Windsor's Lost Information from Golem Lord Argelmach"]={383462,11465,1},
