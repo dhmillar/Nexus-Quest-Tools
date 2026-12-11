@@ -1,1 +1,1 @@
-- The minimap and outdoor World Map can repair a misplaced route point when the native zone projection independently verifies its true position. Same-world routes remain continuous; unverified chart transforms do not move the route.
+- In Demand: Ancient Elven Curiosities shows only the Dire Maul wings and bosses you still need. It keeps the verified dungeon map and leaves your waypoint alone.

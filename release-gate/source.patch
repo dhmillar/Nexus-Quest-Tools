@@ -4,56 +4,60 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1525
-+## Version: 1.5.1526
+-## Version: 1.5.1526
++## Version: 1.5.1527
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -81,6 +81,24 @@
-     if ox*ox+oy*oy<=650^2 then return u,v end
- end
- 
-+-- A native inverse can return a plausible point on the requested map
-+-- but at the wrong location. Repair only when the independently sampled
-+-- affine zone agrees with the world, and the delta exceeds rounding.
-+function AT.RepairRouteZoneInverse(world,pos,map,cache,x,y)
-+    if not finite(x) or not finite(y) or not ordinary(pos) or not pos then return x,y end
-+    local px,py=call(pos.GetXY,pos)
-+    -- A corroborated real world origin has a stricter source round trip;
-+    -- leave its separately validated inverse alone.
-+    if not finite(px) or not finite(py) or (px==0 and py==0) then return x,y end
-+    local u,v=AT.ProjectRouteZoneBoundary(world,pos,map,cache)
-+    if not finite(u) or not finite(v) then return x,y end
-+    local a=cache.chart
-+    local dx,dy=x-u,y-v
-+    local wx,wy=dx*a[3]+dy*a[5],dx*a[4]+dy*a[6]
-+    if wx*wx+wy*wy>1.25^2 then return u,v end
-+    return x,y
-+end
-+
- local function frac(x, y)
-     return finite(x) and finite(y) and x >= 0 and x <= 1 and y >= 0 and y <= 1
- end
-@@ -373,6 +391,8 @@
-             -- to recover it; never cache the sentinel as a route vertex.
-             if not finite(x) or not finite(y) or (x==0 and y==0) then
-                 x,y=AT.ProjectRouteZoneBoundary(world,pos,map,projected)
-+            else
-+                x,y=AT.RepairRouteZoneInverse(world,pos,map,projected,x,y)
-             end
-         else
-             x,y=nil,nil
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -199,6 +199,9 @@
-         if chart and dstKind==3 and AT.ProjectRouteZoneBoundary then return AT.ProjectRouteZoneBoundary(world,vec,dst,chart) end
-         return
-     end
-+    if chart and allowSibling and dstKind==3 and srcKind==3 and AT.RepairRouteZoneInverse then
-+        a,b=AT.RepairRouteZoneInverse(world,vec,dst,chart,a,b)
-+    end
-     if parentVertex then
-         -- The native inverse can return a chart that doesn't describe the
-         -- requested world at this point. Check its round trip before use.
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -357,6 +357,13 @@
+         [272018]={1,"Blackrock Spire","Overseer's License"},
+         [272019]={1,"Blackrock Depths","Bronzebeard Wedding Contract"},
+     },
++    -- Dire Maul has one verified chart here. The three wing labels
++    -- describe encounter locations, not separate chart or route IDs.
++    [96076]={
++        [272020]={1,"Dire Maul","Felvine Seed"},
++        [272022]={1,"Dire Maul","Ancient Memento"},
++        [272021]={1,"Dire Maul","Earthstone Diamond Pinky Ring"},
++    },
+     -- Native quest #96087, objective IDs #472147-472149.
+     [96087]={
+         [272023]={1,"Scholomance","Headmaster's Records"},
+@@ -395,7 +402,7 @@
+     for _ in pairs(split) do expected=expected+1 end
+     if type(template)~="table" or #template~=expected then return false end
+     local membership=safe(AT.ForeverDungeonsForQuest,q)
+-    if type(membership)~="table" or #membership<2 or #membership>expected then return false end
++    if type(membership)~="table" or #membership<(q==96076 and 1 or 2) or #membership>expected then return false end
+     local ids,byDungeon,represented={},{},{}
+     for _,c in ipairs(template) do
+         local part=split[c[2]]
+@@ -481,6 +488,17 @@
+             ["dungeon:"..dungeonKey("Blackrock Depths")]=depths and
+                 "Get the wedding contract from Emperor Thaurissan in Blackrock Depths." or nil,
+         }
++    elseif q==96076 then
++        local east,west,north=seen[272020]==2,seen[272022]==2,seen[272021]==2
++        local sources={}
++        if east then sources[#sources+1]="East: Alzzin" end
++        if west then sources[#sources+1]="West: Prince Tortheldrin" end
++        if north then sources[#sources+1]="North: King Gordok" end
++        local caption=#sources>1 and (table.concat(sources,"; ")..".") or
++            east and "Get the Felvine Seed from Alzzin the Wildshaper in Dire Maul East." or
++            west and "Get the Ancient Memento from Prince Tortheldrin in Dire Maul West." or
++            north and "Get the ring from King Gordok in Dire Maul North." or nil
++        byDungeon.verifiedBossSources={["dungeon:"..dungeonKey("Dire Maul")]=caption}
+     elseif q==96087 then
+         local headmaster,baron,bastion=seen[272023]==2,seen[272024]==2,seen[272025]==2
+         local strat
+@@ -8329,7 +8347,7 @@
+         if mixedDungeonQuests[q.id] then local _,caption=mixedDungeonObjective(q);return caption end
+         local split=q.journeySplitDungeonProgress
+         if split~=nil then
+-            if (q.id==96075 or q.id==96087 or q.id==96088) and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
++            if (q.id==96075 or q.id==96076 or q.id==96087 or q.id==96088) and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
+                 and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
+                 local locale=safe(GetLocale)
+                 local ready=safe(Q and Q.ReadyForTurnIn,q.id)
