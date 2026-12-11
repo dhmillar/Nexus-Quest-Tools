@@ -1,1 +1,1 @@
-- The Player ILVL window now rechecks teammates who move into inspect range while it is open and retries an unanswered inspect once. Closing the window stops range checks.
+- Message to the Wildhammer now shows all four current Highvale kill counts at Quel’Danil Lodge, skips finished kills, and points to Otho in Revantusk Village when ready.
