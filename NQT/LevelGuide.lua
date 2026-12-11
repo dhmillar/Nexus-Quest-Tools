@@ -1936,6 +1936,10 @@ function AT.BuildLevelGuide(playerLevel,size)
             and AT.GetHeldWildLeatherMap and AT.GetHeldWildLeatherMap(q)==1444 then
             p,outdoors=zones[1444],true
         end
+        if h and area==0 and q>=5141 and q<=5148 and AT.GetHeldLeatherSpecializationMap then
+            local map=AT.GetHeldLeatherSpecializationMap(q)
+            if map and zones[map] then p,outdoors=zones[map],true end
+        end
         if h and d and d[3]==16941 and AT.GetLevelGuideCraftWritMap then
             local map=AT.GetLevelGuideCraftWritMap(q)
             if positive(map) then p,outdoors=zones[map],true end
@@ -7800,7 +7804,25 @@ local function wildLeather(a,recipe)
         readyText=a and "Bring the requested armor and Wildvine to Pratt McGrubben in Feathermoon Stronghold."
             or "Bring the requested armor and Wildvine to Jangdor Swiftstrider in Camp Mojache."}
 end
+local crafting="Leatherworking or trade"
+local dragonscale={{8203,"Tough Scorpid Breastplate",crafting,nil,2},
+    {8204,"Tough Scorpid Gloves",crafting,nil,2},{8165,"Worn Dragonscale",nil,nil,10}}
+local elemental={{7077,"Heart of Fire",nil,nil,2},{7079,"Globe of Water",nil,nil,2},
+    {7075,"Core of Earth",nil,nil,2},{7081,"Breath of Wind",nil,nil,2}}
+local tribal={{8211,"Wild Leather Vest",crafting,nil,1},{8214,"Wild Leather Helmet",crafting,nil,1}}
+local function specialization(map,npc,actor,zone,side,school,rows)
+    return {map=map,npc=npc,actor=actor,alliance=side==1,horde=side==2,
+        observedTurnInFaction=side,supplemental=true,specialization=true,rows=rows,
+        readyText="Bring the materials to "..actor.." in "..zone..". Turning in this quest chooses "
+            ..school.." Leatherworking over the other specializations."}
+end
 local facts={
+    [5141]=specialization(1447,7866,"Peter Galen","Azshara",1,"Dragonscale",dragonscale),
+    [5143]=specialization(1444,7870,"Caryssia Moonhunter","Feralas",1,"Tribal",tribal),
+    [5144]=specialization(1427,7868,"Sarah Tanner","Searing Gorge",1,"Elemental",elemental),
+    [5145]=specialization(1418,7867,"Thorkaf Dragoneye","the Badlands",2,"Dragonscale",dragonscale),
+    [5146]=specialization(1417,7869,"Brumn Winterhoof","Arathi Highlands",2,"Elemental",elemental),
+    [5148]=specialization(1434,7871,"Se'Jib","Stranglethorn Vale",2,"Tribal",tribal),
     [338]=greenHills(nil,{2756,2757,2758,2759},{"Chapter I","Chapter II","Chapter III","Chapter IV"}),
     [339]=greenHills("Chapter I",{2725,2728,2730,2732},{1,4,6,8}),
     [340]=greenHills("Chapter II",{2734,2735,2738,2740},{10,11,14,16}),
@@ -7899,10 +7921,19 @@ local function recordedCollectionHandoff(id,f)
 end
 function AT.GetHeldWildLeatherMap(id)
     local f=facts[id]
-    if not f or not f.supplemental or safe(UnitFactionGroup,"player")~="Alliance"
+    if not f or not f.supplemental or f.specialization or safe(UnitFactionGroup,"player")~="Alliance"
         or not exactVisibleProgressHold(id) or safe(IsInInstance)~=false
         or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true
         or safe(Q and Q.GetQuestUiMapID,id,false)~=1444 or outdoor(1444)~=1444
+        or not recordedCollectionHandoff(id,f) then return end
+    return f.map
+end
+function AT.GetHeldLeatherSpecializationMap(id)
+    local f=facts[id]
+    if not f or not f.specialization or safe(UnitFactionGroup,"player")~=(f.alliance and "Alliance" or "Horde")
+        or not exactVisibleProgressHold(id) or safe(IsInInstance)~=false
+        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true
+        or safe(Q and Q.GetQuestUiMapID,id,false)~=f.map or outdoor(f.map)~=f.map
         or not recordedCollectionHandoff(id,f) then return end
     return f.map
 end
@@ -7942,7 +7973,8 @@ return function(q)
     for i,r in ipairs(f.rows) do
         if counts[i]==nil then return end
         if counts[i]<r[5] then
-            parts[#parts+1]=f.labels and tostring(f.labels[i]) or ("%s (%d/%d): %s"):format(r[2],counts[i],r[5],r[3])
+            local counter=("%s (%d/%d)"):format(r[2],counts[i],r[5])
+            parts[#parts+1]=f.labels and tostring(f.labels[i]) or (r[3] and (counter..": "..r[3]) or counter)
         end
     end
     if pending and #parts>0 then return (f.pendingPrefix or "")..table.concat(parts,f.labels and ", " or "; ").."." end
