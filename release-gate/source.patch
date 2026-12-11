@@ -1,40 +1,60 @@
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -8193,12 +8193,16 @@
-     [1181]={false,false,1434,1434,2496,"Baron Revilgaz","Booty Bay"},
-     [1182]={5852,"Fuel Regulator Blueprints",1434,1434,2496,"Baron Revilgaz","Booty Bay"},
-     [1183]={5852,"Fuel Regulator Blueprints",1434,1441,4630,"Pozzik","the Shimmering Flats"},
-+    [1238]={5917,"Spy's Report",1445,1445,4791,"Nazeer Bloodpike","Brackenwall Village",false,2},
-+    [1239]={5918,"Defiant Orc Head",1445,1445,4791,"Nazeer Bloodpike","Brackenwall Village",false,2},
-+    [1240]={5918,"Defiant Orc Head",1445,1434,2519,"Kin'weelay","Grom'gol Base Camp",false,2},
- }
- function AT.GetHeldKravelDelivery(id)
-     local spec=kravelDeliveries[id]
-     if not spec then return end
-     local faction=safe(UnitFactionGroup,"player")
--    if (faction~="Alliance" and faction~="Horde") or not exactVisibleProgressHold(id)
-+    if (faction~="Alliance" and faction~="Horde") or (spec[9]==2 and faction~="Horde")
-+        or not exactVisibleProgressHold(id)
-         or safe(IsInInstance)~=false or safe(Q and Q.IsFailed,id)==true
-         or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
-     local ready=safe(Q and Q.ReadyForTurnIn,id)
-@@ -8211,7 +8215,7 @@
-     local source=spec[8] and AT.ForeverQuestNPCReferences or not spec[8] and AT.ObservedQuestTurnIns
-     local refs=source and source[id]
-     local r=type(refs)=="table" and #refs==1 and refs[1]
--    if r and r[1]==spec[4] and r[4]==1 and r[5]==spec[5] and r[6]==0
-+    if r and r[1]==spec[4] and r[4]==1 and r[5]==spec[5] and r[6]==(spec[9] or 0)
-         and r[7]==spec[6] and validPoint(r[2],r[3]) then return spec[4],spec[2],spec[6],spec[7] end
- end
- 
+@@ -7975,6 +7975,13 @@
+         readyText="Bring the spices to Swamp Eye Jarl at Swamplight Manor.",rows={
+         {3713,"Soothing Spices","bring spices, not frog legs",nil,3},
+     }},
++    [1221]={map=1413,actor="Mebok Mizzyrix",npc=3446,observedTurnInFaction=0,
++        readyText="Bring the tubers, crate and command stick to Mebok Mizzyrix in Ratchet.",rows={
++        {5876,"Blueleaf Tuber",nil,nil,6},
++        {5880,"Crate With Holes",nil,nil,1},
++        {5897,"Snufflenose Owner's Manual",nil,nil,1},
++        {6684,"Snufflenose Command Stick",nil,nil,1},
++    }},
+     [6161]={map=1443,actor="Rackmore's Chest",objectHandoff=177786,
+         readyText="Use both keys to open Rackmore's Chest in Desolace.",rows={
+         {15878,"Rackmore's Silver Key","Drysnap Pincer or Drysnap Crawler",nil,1},
+@@ -8102,10 +8109,30 @@
+             parts[#parts+1]=f.labels and tostring(f.labels[i]) or (r[3] and (counter..": "..r[3]) or counter)
+         end
+     end
+-    if pending and #parts>0 then return (f.pendingPrefix or "")..table.concat(parts,f.labels and ", " or "; ").."." end
+     local map=f.map or 1449
++    local tuberChart
++    if id==1221 then
++        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
++        local info=mapInfo(chart)
++        tuberChart=chart==1413 and outdoor(1413)==1413
++            or field(info,"mapType")==4 and field(info,"name")=="Razorfen Kraul"
++        if not tuberChart then return end
++        if pending then
++            if counts[2]<1 or counts[3]<1 or counts[4]<1 then
++                local missing={}
++                for i=2,4 do if counts[i]<1 then missing[#missing+1]=f.rows[i][2] end end
++                return "Collect the missing gopher supplies first: "..table.concat(missing,", ").."."
++            end
++            if counts[1]<6 then
++                return ("Blueleaf Tubers (%d/6). In Razorfen Kraul, use the crate to summon a Snufflenose Gopher and use the command stick on it to look for tubers."):format(counts[1])
++            end
++            return "You have 6/6 Blueleaf Tubers and the supplies. Check that the quest is ready before returning to Ratchet."
++        end
++    end
++    if pending and #parts>0 then return (f.pendingPrefix or "")..table.concat(parts,f.labels and ", " or "; ").."." end
+     local readyChart=turnIn and #parts==0 and (id==1205 and AT.GetHeldDeadmireMap(id)==map
+-        or id~=1205 and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map)
++        or id==1221 and tuberChart
++        or id~=1205 and id~=1221 and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map)
+     if readyChart
+         and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
+         and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==f.actor)
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1568
-+## Version: 1.5.1569
+-## Version: 1.5.1569
++## Version: 1.5.1570
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

@@ -1,1 +1,1 @@
-- The Level Guide separates The Lost Report, The Severed Head, and the follow-up delivery to Kin’weelay. The same quest item no longer obscures which Horde recipient is next.
+- Blueleaf Tubers now shows which supplies are missing, how to use the gopher, the live tuber count, and the verified ready return to Mebok in Ratchet.
