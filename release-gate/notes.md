@@ -1,1 +1,1 @@
-- Cuergo's Gold now tells you where to dig for the encounter and what to open once you have Cuergo's Key.
+- Zoomed-out Blizzard and OpenMap pins keep their verified route work when map coordinates briefly return a loading zero, without drawing inaccurate lines.

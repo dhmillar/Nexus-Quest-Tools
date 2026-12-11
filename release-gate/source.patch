@@ -4,58 +4,40 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1533
-+## Version: 1.5.1534
+-## Version: 1.5.1534
++## Version: 1.5.1535
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -7587,6 +7587,38 @@
- end
- end
- 
-+-- Cuergo's Key is a reward from the dig-site encounter, not a
-+-- general pirate farm. The recorded turn-in is the treasure object.
-+local function heldCuergoTreasure(q)
-+    local id=q.id
-+    local actor="Pirate's Treasure!"
-+    if id~=2882 or not q.held or not exactVisibleProgressHold(id)
-+        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true
-+        or safe(Q and Q.GetQuestUiMapID,id,false)~=1446 or outdoor(1446)~=1446
-+        or (positive(q.journeyTurnInMap) and q.journeyTurnInMap~=1446)
-+        or (validName(q.journeyTurnInActor) and q.journeyTurnInActor~=actor)
-+        or (validName(q.journeyDialogActor) and q.journeyDialogActor~=actor) then return end
-+    local locale=safe(GetLocale)
-+    if locale~="enUS" and locale~="enGB" then return end
-+    local rows=safe(Q and Q.GetQuestObjectives,id)
-+    local o=plain(rows) and type(rows)=="table" and #rows==1 and rows[1]
-+    if not o or not plain(o) or type(o)~="table" or field(o,"type")~="item"
-+        or not exactWorkCredit(o,{382210,9275,"Cuergo's Key"},yetiItemFields,false,1)
-+        or field(o,"numRequired")~=1 then return end
-+    local ready=safe(Q and Q.ReadyForTurnIn,id)
-+    local count,finished=field(o,"numFulfilled"),field(o,"finished")
-+    if q.status=="In log" and count==0 and finished==false and (ready==false or ready==0) then
-+        return "Dig at the mast, flag and bones on Tanaris's southern beach. Fight the treasure hunters for Cuergo's Key."
-+    end
-+    if q.status=="Turn in" and count==1 and finished==true and (ready==true or ready==1) then
-+        local refs=AT.NQTDB and AT.NQTDB.TurnIns and AT.NQTDB.TurnIns[id]
-+        local r=refs and #refs==1 and refs[1]
-+        if r and r[1]==1446 and r[4]==2 and r[5]==142194 and r[6]==0 and r[7]==actor then
-+            return "Use Cuergo's Key on Pirate's Treasure! at the dig site."
-+        end
-+    end
-+end
-+
- function AT.GetLevelGuideActionText(q)
-     if type(q)~="table" or not positive(q.id) then return end
-     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
-@@ -7596,6 +7628,8 @@
-     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
-     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
-     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
-+    local treasure=heldCuergoTreasure(q)
-+    if treasure then return treasure end
-     local materials=AT.GetHeldNaturalMaterialsAction(q)
-     if materials then return materials end
-     local feralasHandoff=heldFeralasItemHandoff(q)
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -320,11 +320,16 @@
+         if finite(x) and finite(y) then return w,x,y,pos end
+     end
+     local w,x,y,pos,forwardPending=world(point)
+-    if not pos then
++    -- Some client chart swaps return a zero vector rather than nil.
++    -- A proven world origin remains a real coordinate. An unproven
++    -- zero pair can retain exact private work, but cannot render it.
++    local zeroPending=pos and x==0 and y==0
++        and not isExactWorldOrigin(maps,w,pos,point.map,point.x,point.y)
++    if not pos or zeroPending then
+         -- The unchanged overview pin still belongs to its reader, but
+         -- its missing forward vector cannot prove a destination. Retain
+         -- only the previous child as a scheduler hint, not a drawable point.
+-        if forwardPending and not arrival and same
++        if (forwardPending or zeroPending) and not arrival and same
+             and (source=="native" or source=="openmap") and now-cached.at<=1.25
+             and raw.mapType==cached.rawType and (w==nil or w==cached.world)
+             and verifiedOutdoors() then
+@@ -333,10 +338,6 @@
+         end
+         return point
+     end
+-    -- A zero forward World/continent vector may be a loading sentinel.
+-    -- Another zone can independently map actual world origin, so verifying
+-    -- only that zone's roundtrip is not proof of the original pin.
+-    if x==0 and y==0 and not isExactWorldOrigin(maps,w,pos,point.map,point.x,point.y) then return point end
+     local function below(id,ancestor)
+         local cursor,chain=id,""
+         for _=1,5 do
