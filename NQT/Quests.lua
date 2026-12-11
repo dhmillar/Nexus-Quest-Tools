@@ -1823,6 +1823,39 @@ function AT.GetFocusedQuestRouteTargets(mapID)
                     end
                 end
 
+                -- Serena's hand-in has its own canonical pin, but the same
+                -- stationary Darsok as Harpy Lieutenants. The latter has an
+                -- observed dry interaction stand; do not invent a terrain edge
+                -- from that stand to Serena's off-mesh marker.
+                if id==876 and source~="waypoint" and m==1413 and not raw
+                    and call(UnitFactionGroup,"player")=="Horde" and call(IsIndoors)==false
+                    and call(IsInInstance)==false and select(2,call(GetBuildInfo))=="71139"
+                    and AT.IsFactionWalkSegmentSafe then
+                    local canon=AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id]
+                    local witness=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[875]
+                    local prior=AT.NQTDB and AT.NQTDB.StationaryHandInApproaches
+                    local r=canon and #canon==1 and canon[1]
+                    local v=witness and #witness==1 and witness[1]
+                    local stand=prior and prior[875]
+                    local spot=stand and type(stand[6])=="table" and #stand[6]==1 and stand[6][1]
+                    if r and v and spot and r[1]==m and r[2]==.5162 and r[3]==.3090
+                        and r[4]==1 and r[5]==3449 and r[6]==2 and r[7]=="Darsok Swiftdagger"
+                        and v[1]==m and v[4]==1 and v[5]==r[5] and v[6]==r[6] and v[7]==r[7]
+                        and stand[1]==m and stand[2]==v[2] and stand[3]==v[3] and stand[4]==v[5] and stand[5]==v[6] then
+                        local w,px,py=worldPosition(m,r[2],r[3])
+                        local aw,ax,ay=worldPosition(m,spot[1],spot[2])
+                        local approach={map=m,x=spot[1],y=spot[2]}
+                        if w==world and aw==world and (wx-px)^2+(wy-py)^2<=4^2
+                           and (px-ax)^2+(py-ay)^2<=8^2 and (wx-ax)^2+(wy-ay)^2<=10^2
+                           and AT.IsFactionWalkSegmentSafe(targets[1],targets[1])
+                           and AT.IsFactionWalkSegmentSafe(approach,approach) then
+                            local before=#backups
+                            capture(spot[1],spot[2],m,backups)
+                            if #backups>before then backups[#backups].keepTurnInMarker=true end
+                        end
+                    end
+                end
+
                 -- An exact stationary hand-in can sit in a masked coarse cell.
                 -- Use a signed exterior approach and a separately observed
                 -- interaction stand; never route onto an ambiguous upper layer.

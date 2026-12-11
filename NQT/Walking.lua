@@ -1137,7 +1137,12 @@ local function acceptPath(job,path,why)
         end
         path.roadAware = job.road == true and path.roadAware == true
         if job.usingBackup then
-            if job.turnIn then path.verifiedTurnInApproach=true else path.observedApproach=true end
+            if job.turnIn then
+                path.verifiedTurnInApproach=true
+                -- The solver ends at the witnessed stand. Keep the original
+                -- destination in the render snapshot, without appending a line.
+                if job.best and job.best.keepTurnInMarker then job.best=job.primaryTargets[1] end
+            else path.observedApproach=true end
         end
         if latest.stale or loadingPin then job.waitingPath = path else job.path = path end
 end
@@ -1340,7 +1345,7 @@ currentTargets = function(quest, map, force)
     for _,point in ipairs(type(backup)=="table" and backup or {}) do
         if goodPlace(point) then
             backups[#backups+1]=point
-            signature[#signature+1]="B:"..point.map..":"..point.x..":"..point.y
+            signature[#signature+1]="B:"..point.map..":"..point.x..":"..point.y..(point.keepTurnInMarker and ":stand" or "")
         end
     end
     local now=time()
