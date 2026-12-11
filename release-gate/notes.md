@@ -1,1 +1,1 @@
-- Journey names the correct Feathermoon contact for five Alliance quest hand-ins instead of saying only “Turn in.” It distinguishes the Against the Hatecrest introduction from the separate scale collection quest and names the right contact for The Missing Courier and Psychometric Reading.
+- Alliance map pins between the verified Feralas mainland and Feathermoon shore areas can now show the Feathermoon ferry as an option when no walking route can be found. Your original pin stays put. The card gives the departure dock and explicitly leaves the walk to the dock unverified.
