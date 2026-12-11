@@ -1,1 +1,1 @@
-- In Demand: Titan Relics names the remaining boss in Sunken Temple, Blackmaw Hold, or Shaper's Terrace. If only one dungeon is left, the guide can open that map without changing your waypoint.
+- The minimap and outdoor world map now skip route segments with a conflicting world ID, even if the game returns plausible coordinates. Verified neighboring segments stay visible, and same-world projection resumes when the data recovers.
