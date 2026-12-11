@@ -1,1 +1,1 @@
-- The Horde Dungeons guide distinguishes Slaying the Beast and An Unholy Alliance's scroll step from ready deliveries. It names the correct item, boss and turn-in without changing map pins or walking routes.
+- Smart Drinks and Deviate Hides now show the live count, source, and correct ready turn-in for each Wailing Caverns quest, without changing map pins or walking routes.

@@ -4,55 +4,53 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1575
-+## Version: 1.5.1576
+-## Version: 1.5.1576
++## Version: 1.5.1577
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -8759,6 +8759,49 @@
+@@ -8802,6 +8802,47 @@
              end
          end
      end
-+    if q.held and (q.id==5761 or q.id==6522)
-+        and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
++    if q.held and (q.id==1491 or q.id==1486) and exactVisibleProgressHold(q.id)
 +        and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
 +        local id=q.id
-+        local rfc=id==5761
-+        local dungeon=rfc and "Ragefire Chasm" or "Razorfen Kraul"
-+        local item=rfc and 14540 or 17008
-+        local label=rfc and "Taragaman the Hungerer's Heart" or "Small Scroll"
-+        local city,cityName=rfc and 1454 or 1458,rfc and "Orgrimmar" or "Undercity"
-+        local npc,actor=rfc and 3216 or 2425,rfc and "Neeru Fireblade" or "Varimathras"
++        local smart=id==1491
++        local locale=safe(GetLocale)
 +        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
 +        local info=mapInfo(chart)
-+        local inside=field(info,"mapType")==4 and field(info,"name")==dungeon
-+        local siteType=field(mapInfo(city),"mapType")
-+        local locale=safe(GetLocale)
++        local cave=field(info,"mapType")==4 and field(info,"name")=="Wailing Caverns"
++        local item,need=smart and 6464 or 6443,smart and 6 or 20
++        local label=smart and "Wailing Essence" or "Deviate Hide"
++        local plural=smart and label or "Deviate Hides"
++        local actor,map,npc=smart and "Mebok Mizzyrix" or "Nalpak",smart and 1413 or 1414,smart and 3446 or 5767
++        local place=smart and "Ratchet" or "Wailing Caverns"
 +        local ready=safe(Q and Q.ReadyForTurnIn,id)
 +        local live=safe(Q and Q.GetQuestObjectives,id)
-+        if (locale=="enUS" or locale=="enGB") and (inside or chart==city and (siteType==2 or siteType==3)) then
-+            local phase=plain(live) and type(live)=="table" and #live==1 and verifiedMixedItem(live,item,1,label)
-+            if phase=="pending" and inside and q.status=="In log" and (ready==false or ready==0) then
-+                local boss=rfc and "Taragaman the Hungerer" or "Charlga Razorflank"
-+                return label.." (0/1). Defeat "..boss.." in "..dungeon.."."
++        if (locale=="enUS" or locale=="enGB") and (cave or chart==1413 and outdoor(1413)==1413) then
++            local phase=plain(live) and type(live)=="table" and #live==1 and verifiedMixedItem(live,item,need,label,plural)
++            if phase=="pending" and cave and q.status=="In log" and (ready==false or ready==0) then
++                local count=field(live[1],"numFulfilled")
++                if number(count) and count>=0 then
++                    local source=smart and "ectoplasmic creatures" or "deviate creatures"
++                    return ("%s (%d/%d). Collect from %s in Wailing Caverns."):format(plural,count,need,source)
++                end
 +            end
-+            if phase=="done" and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==city)
-+                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
-+                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
++            if phase=="done" and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
++                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
++                and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map or not smart and q.journeyTurnInMap==chart and cave) then
++                -- Nalpak's observed chart is zoomed out. Its matching
++                -- actor identifies the handoff, not a usable cave pin.
 +                local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
-+                local exact=type(refs)=="table" and #refs>0
-+                -- Two sampled positions of Varimathras are one actor,
-+                -- but a different actor or map invalidates the text.
-+                if exact then for _,r in ipairs(refs) do
-+                    if r[1]~=city or r[4]~=1 or r[5]~=npc or r[6]~=2 or r[7]~=actor then exact=false;break end
-+                end end
-+                if exact then
-+                    local nextStep="Bring the "..label.." to "..actor.." in "..cityName.."."
-+                    if q.status=="Turn in" and (ready==true or ready==1) then return nextStep end
++                local r=refs and #refs==1 and refs[1]
++                if r and r[1]==map and r[4]==1 and r[5]==npc and r[6]==0 and r[7]==actor then
++                    local action="Bring the "..plural.." to "..actor.." in "..place.."."
++                    if q.status=="Turn in" and (ready==true or ready==1) then return action end
 +                    if q.status=="In log" and (ready==false or ready==0) then
-+                        return label.." (1/1). When the quest is ready, "..nextStep:gsub("^Bring","bring")
++                        return ("%s (%d/%d). When the quest is ready, "):format(plural,need,need)..action:gsub("^Bring","bring")
 +                    end
 +                end
 +            end
