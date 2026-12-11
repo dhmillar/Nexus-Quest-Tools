@@ -1,1 +1,1 @@
-- Alliance map pins between the verified Feralas mainland and Feathermoon shore areas can now show the Feathermoon ferry as an option when no walking route can be found. Your original pin stays put. The card gives the departure dock and explicitly leaves the walk to the dock unverified.
+- Journey restores the ready Mystery of Morrowgrain quest in Feralas and identifies Quintis Jonespyre as the recipient. WANTED: Ohk’zi now names the Staff of Ohk’zi and Latronicus Moonspear when your quest is ready to turn in.
