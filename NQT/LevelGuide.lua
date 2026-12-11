@@ -7903,6 +7903,11 @@ local facts={
         {7974,"Zesty Clam Meat","clams",nil,10},
         {8932,"Alterac Swiss","a cheese vendor",nil,20},
     }},
+    [6161]={map=1443,actor="Rackmore's Chest",objectHandoff=177786,
+        readyText="Use both keys to open Rackmore's Chest in Desolace.",rows={
+        {15878,"Rackmore's Silver Key","Drysnap Pincer or Drysnap Crawler",nil,1},
+        {15881,"Rackmore's Golden Key","Slitherblade Oracle or Slitherblade Myrmidon",nil,1},
+    }},
     [4284]={actor="J.D. Collie",npc=9117,place="Marshal's Refuge",items="four sets of Power Crystals",rows={
         {11186,"Red Power Crystal","Un'Goro Crater",nil,7},
         {11184,"Blue Power Crystal","blue crystal deposits in Un'Goro Crater",383625,7},
@@ -8020,6 +8025,17 @@ return function(q)
         and (not validName(q.journeyDialogActor) or q.journeyDialogActor==f.actor) then
         -- The quest's native summary names the hand-in; the exact NPC
         -- reference confirms the actor. Use neither to create a new pin.
+        if f.objectHandoff then
+            -- Exact native objective and same-quest object reference.
+            -- The log starts this quest; the chest, not the log, ends it.
+            local summary=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[id]
+            local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+            local r=refs and #refs==1 and refs[1]
+            if validName(summary) and summary:find(f.actor,1,true) and r and r[1]==map
+                and r[4]==2 and r[5]==f.objectHandoff and r[6]==0
+                and (r[7]=="" or r[7]==f.actor) then return f.readyText end
+            return
+        end
         if f.nativeHandoff then
             -- #584's starter is not its ender. Use the exact native
             -- object instruction only; another quest's object pin
