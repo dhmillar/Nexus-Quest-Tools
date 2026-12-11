@@ -1,1 +1,1 @@
-- Rank Quest shows the two verified Resilient Sinew sources for Natural Materials: Vicious Owlbeast and Primitive Owlbeast. Both portraits select the corresponding macro target. No new drop percentage is projected.
+- Cuergo's Gold now tells you where to dig for the encounter and what to open once you have Cuergo's Key.
