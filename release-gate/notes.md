@@ -1,1 +1,1 @@
-- Journey now shows four finished Razorfen Kraul chain quests under their verified outdoor or city handoff zones while preserving unfinished dungeon guidance.
+- Journey displays the ready Ironforge and Dustwallow turn-ins for The Lost Tablets of Will, Restoring the Necklace, and Power in Uldaman. Incomplete dungeon steps, faction and Mage eligibility, and map pins are preserved.
