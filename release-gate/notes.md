@@ -1,1 +1,1 @@
-- The final Revenge of Gann stage now distinguishes the flying-machine objective from the return to Gann. Verog and Hezrul name the correct target and direct each ready quest to Regthar. Existing route and pin behavior is unchanged.
+- Kolkar Leaders, Centaur Bracers and Counterattack! show current counts, the correct collection source and the verified return to Regthar when ready. No new walking route or map pin is created.
