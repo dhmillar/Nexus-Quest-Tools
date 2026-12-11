@@ -7958,6 +7958,10 @@ local facts={
         readyText="Bring the heads to Mudcrush Durtfeet in northern Dustwallow Marsh.",rows={
         {5847,"Mirefin Head","Mirefin murlocs in Dustwallow Marsh",nil,12},
     }},
+    [1202]={map=1445,horde=true,actor="Nazeer Bloodpike",npc=4791,observedTurnInFaction=2,
+        readyText="Bring the documents to Nazeer Bloodpike in Brackenwall Village.",rows={
+        {5882,"Captain's Documents","Captain's Footlocker at the Theramore docks",nil,1},
+    }},
     [6161]={map=1443,actor="Rackmore's Chest",objectHandoff=177786,
         readyText="Use both keys to open Rackmore's Chest in Desolace.",rows={
         {15878,"Rackmore's Silver Key","Drysnap Pincer or Drysnap Crawler",nil,1},
