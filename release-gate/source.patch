@@ -4,22 +4,121 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1536
-+## Version: 1.5.1537
+-## Version: 1.5.1537
++## Version: 1.5.1538
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -1302,9 +1302,9 @@
-             -- field access and leave the previous line stranded on either map.
-             local kind=ok and clean(info) and type(info)=="table" and rawget(info,"mapType")
-             local types=Enum and Enum.UIMapType
--            if not finite(kind) then
-+            if not finite(kind) or kind%1~=0 or kind<0 or kind>(types and types.Orphan or 6) then
-                 -- An identified destination is not a routeable chart until
--                -- its metadata can be read. Retain only same-pin work,
-+                -- its metadata reports a valid UI map type. Retain only same-pin work,
-                 -- privately and without extending the last good read.
-                 metadataGap={key="W:"..p.map..":"..p.x..":"..p.y,
-                     nativeOwner=nativeRoutingOwner,openOwner=openOwner,nativeRawChart=rawChart}
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -7595,7 +7595,7 @@
+     {6259,"Groddoc Liver","groddoc apes in Feralas"},
+     {6258,"Ironfur Liver","Ironfur bears in Feralas",381435},
+ }
+-local function matchIngredient(row,have,ingredient)
++local function matchIngredient(row,have,ingredient,required)
+     local witnessed=false
+     for _,key in ipairs(yetiItemFields) do
+         local v=row[key]
+@@ -7611,7 +7611,7 @@
+     if not plain(row.text) then return false end
+     if validName(row.text) then
+         local label,got,need=row.text:match("^(.-)%s*:%s*(%d+)%s*/%s*(%d+)%s*$")
+-        if label and (label~=ingredient[2] or tonumber(got)~=have or tonumber(need)~=3) then return false end
++        if label and (label~=ingredient[2] or tonumber(got)~=have or tonumber(need)~=required) then return false end
+         if not label and row.text~=ingredient[2] then return false end
+         witnessed=true
+     end
+@@ -7637,7 +7637,7 @@
+         if not number(have) or have~=floor(have) or have<0 or have>3 or need~=3 or done~=(have==3) then return end
+         local index
+         for i,v in ipairs(ingredients) do
+-            if matchIngredient(row,have,v) then
++            if matchIngredient(row,have,v,3) then
+                 if index then return end
+                 index=i
+             end
+@@ -7661,6 +7661,74 @@
+         end
+     end
+ end
++
++-- Native item groups for the original Bloodmage quests and their repeatable
++-- versions. Counts come from each exact quest, not a shared per-item total.
++AT.GetHeldBloodmageIngredientAction=(function()
++local bloodmageSource={
++    [8391]={8391,"Snickerfang Jowl","Starving Snickerfang or Snickerfang Hyena"},
++    [8392]={8392,"Blasted Boar Lung","Ashmane Boar"},
++    [8393]={8393,"Scorpok Pincer","Scorpok Stinger"},
++    [8394]={8394,"Basilisk Brain","Redstone Basilisk or Redstone Crystalhide"},
++    [8396]={8396,"Vulture Gizzard","Black Slayer"},
++}
++return function(q)
++    local id=q.id
++    local drazial=id>=2581 and id<=2586 and id==floor(id)
++    local lynnore=id>=2601 and id<=2604 and id==floor(id)
++    if not (drazial or lynnore) or not q.held or not exactVisibleProgressHold(id)
++        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
++    local side,locale=safe(UnitFactionGroup,"player"),safe(GetLocale)
++    if (side~="Alliance" and side~="Horde") or (locale~="enUS" and locale~="enGB") then return end
++    local ready=safe(Q and Q.ReadyForTurnIn,id)
++    local pending=q.status=="In log" and (ready==false or ready==0)
++    local turnIn=q.status=="Turn in" and (ready==true or ready==1)
++    if not pending and not turnIn then return end
++    local data=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
++    local recipe=data and data[10]
++    local rows=safe(Q and Q.GetQuestObjectives,id)
++    if not plain(rows) or type(rows)~="table" or not recipe
++        or #recipe~=(drazial and 3 or 2) or #rows~=#recipe then return end
++    local counts={}
++    for _,row in ipairs(rows) do
++        if not plain(row) or type(row)~="table" or field(row,"type")~="item" then return end
++        local have,need,done=field(row,"numFulfilled"),field(row,"numRequired"),field(row,"finished")
++        if not positive(need) or need~=floor(need) or not number(have) or have~=floor(have)
++            or have<0 or have>need or done~=(have==need) then return end
++        local match
++        for _,r in ipairs(recipe) do
++            local v=bloodmageSource[r[2]]
++            if r[1]~=2 or not v then return end
++            if r[3]==need and matchIngredient(row,have,v,need) then
++                if match then return end
++                match=r[2]
++            end
++        end
++        if not match or counts[match]~=nil then return end
++        counts[match]=have
++    end
++    local parts={}
++    for _,r in ipairs(recipe) do
++        local v=bloodmageSource[r[2]]
++        local have=counts[r[2]]
++        if have==nil then return end
++        if have<r[3] then parts[#parts+1]=("%s (%d/%d): %s"):format(v[2],have,r[3],v[3]) end
++    end
++    if pending and #parts>0 then return table.concat(parts,"; ").."." end
++    local actor=drazial and "Bloodmage Drazial" or "Bloodmage Lynnore"
++    local npc=drazial and 7505 or 7506
++    if turnIn and #parts==0 and safe(Q and Q.GetQuestUiMapID,id,false)==1419 and outdoor(1419)==1419
++        and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1419)
++        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
++        and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
++        local refs=AT.ForeverATTQuestNPCReferences and AT.ForeverATTQuestNPCReferences[id]
++        local r=refs and #refs==1 and refs[1]
++        if r and r[1]==1419 and r[4]==1 and r[5]==npc and r[6]==0 and r[7]==actor then
++            return "Bring the collected ingredients to "..actor.." in the Blasted Lands."
++        end
++    end
++end
++end)()
+ end
+ 
+ -- Cuergo's Key is a reward from the dig-site encounter, not a
+@@ -7708,6 +7776,8 @@
+     if treasure then return treasure end
+     local kocktail=AT.GetHeldKocktailAction(q)
+     if kocktail then return kocktail end
++    local bloodmage=AT.GetHeldBloodmageIngredientAction(q)
++    if bloodmage then return bloodmage end
+     local materials=AT.GetHeldNaturalMaterialsAction(q)
+     if materials then return materials end
+     local feralasHandoff=heldFeralasItemHandoff(q)

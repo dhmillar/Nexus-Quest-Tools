@@ -1,1 +1,1 @@
-- Briefly invalid destination map data no longer leaves an old pin route showing. The same verified route returns when the map recovers.
+- The ten Blasted Lands Bloodmage quests now show only unfinished ingredients, their counts and known mobs, and the correct Bloodmage when ready.
