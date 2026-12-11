@@ -1978,7 +1978,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             local chart=AT.GetLevelGuideAlcazRewards(q)
             if chart then p,outdoors=zones[chart],true end
         end
-        if h and (q==1111 or q==1112 or q==1114) then
+        if h and (q==1111 or q==1112 or q==1114 or q==1115) then
             local destination=AT.GetHeldKravelDelivery(q)
             if destination and zones[destination] then p,outdoors=zones[destination],true end
         end
@@ -7924,6 +7924,10 @@ local facts={
         readyText="Bring the collected materials to Kravel Koalbeard in the Shimmering Flats.",rows={
         {5798,"Rocket Car Parts","Rocket Car Rubble around the Shimmering Flats raceway",nil,30},
     }},
+    [1116]={map=1434,actor="Krazek",npc=773,observedTurnInFaction=0,
+        readyText="Bring the Dream Dust to Krazek in Booty Bay.",rows={
+        {5803,"Speck of Dream Dust","Adolescent Whelps or Dreaming Whelps in the Swamp of Sorrows",nil,10},
+    }},
     [1148]={map=1413,horde=true,actor="Korran",npc=3428,observedTurnInFaction=2,
         readyText="Bring the silithid parts to Korran at the Crossroads in the Barrens.",rows={
         {5855,"Silithid Heart","Silithid Searcher or Silithid Hive Drone in southeastern Thousand Needles",nil,1},
@@ -8123,6 +8127,7 @@ local kravelDeliveries={
     [1111]={5799,"Kravel's Parts Order",1441,1413,3453,"Wharfmaster Dizzywig","Ratchet"},
     [1112]={5800,"Kravel's Parts",1413,1441,4452,"Kravel Koalbeard","the Shimmering Flats"},
     [1114]={5802,"Delicate Car Parts",1441,1441,4454,"Fizzle Brassbolts","the Shimmering Flats"},
+    [1115]={false,false,1441,1434,773,"Krazek","Booty Bay"},
 }
 function AT.GetHeldKravelDelivery(id)
     local spec=kravelDeliveries[id]
@@ -8134,7 +8139,9 @@ function AT.GetHeldKravelDelivery(id)
     local live=safe(Q and Q.GetQuestUiMapID,id,false)
     if (ready~=true and ready~=1) or (live~=spec[3] and live~=spec[4]) or outdoor(spec[4])~=spec[4] then return end
     local rows=safe(Q and Q.GetQuestObjectives,id)
-    if not plain(rows) or type(rows)~="table" or #rows~=1 or verifiedMixedItem(rows,spec[1],1,spec[2])~="done" then return end
+    if spec[1] then
+        if not plain(rows) or type(rows)~="table" or #rows~=1 or verifiedMixedItem(rows,spec[1],1,spec[2])~="done" then return end
+    elseif not plain(rows) or rows~=nil and (type(rows)~="table" or next(rows)) then return end
     local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
     local r=type(refs)=="table" and #refs==1 and refs[1]
     if r and r[1]==spec[4] and r[4]==1 and r[5]==spec[5] and r[6]==0
@@ -8188,6 +8195,7 @@ function AT.GetLevelGuideActionText(q)
             and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
             and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
             and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
+            if not item then return ("Talk to %s in %s."):format(actor,place) end
             return ("Deliver %s to %s in %s."):format(item,actor,place)
         end
     end
