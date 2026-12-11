@@ -7920,6 +7920,14 @@ local facts={
         readyText="Bring the collected materials to Wizzle Brassbolts in the Shimmering Flats.",rows={
         {5795,"Hardened Tortoise Shell","Sparkleshell tortoises, snappers or borers in the Shimmering Flats",nil,9},
     }},
+    [1107]={map=1441,actor="Wizzle Brassbolts",npc=4453,observedTurnInFaction=0,
+        readyText="Bring the fins to Wizzle Brassbolts in the Shimmering Flats.",rows={
+        {5796,"Encrusted Tail Fin","elite Saltscale naga off the coast of Stranglethorn Vale",nil,10},
+    }},
+    [1108]={map=1418,actor="Martek the Exiled",npc=4618,observedTurnInFaction=0,
+        readyText="Bring the flakes to Martek the Exiled in the Badlands.",rows={
+        {5797,"Indurium Flake","Stonevault Bonesnappers or Stonevault Shamans in the Badlands",nil,10},
+    }},
     [1110]={map=1441,actor="Kravel Koalbeard",npc=4452,observedTurnInFaction=0,
         readyText="Bring the collected materials to Kravel Koalbeard in the Shimmering Flats.",rows={
         {5798,"Rocket Car Parts","Rocket Car Rubble around the Shimmering Flats raceway",nil,30},
