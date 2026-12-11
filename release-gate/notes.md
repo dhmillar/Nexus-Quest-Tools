@@ -1,1 +1,1 @@
-- The Level Guide distinguishes two Horde Feralas hand-ins: bring the Gordunni Scroll to Rok Orhan in Camp Mojache and the Gordunni Orb to Uthel'nay in Orgrimmar once the game marks the corresponding quest ready.
+- The Level Guide names the exact item and destination for The Borrower, Return to Troyas, and Return to Witch Doctor Uzer’i, based on the quest the player is actually ready to turn in.
