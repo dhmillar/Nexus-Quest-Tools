@@ -1,62 +1,26 @@
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -218,6 +218,21 @@
-     for _,event in ipairs(flightEvents) do watcher:RegisterEvent(event) end
- end
- 
-+-- The exact slots captured for this open map can become unavailable
-+-- before a fresh C_TaxiMap snapshot. Unknown legacy state remains advisory.
-+local function liveTaxiSlot(id)
-+    if not open or not liveBoard or liveBoard.generation~=openGeneration then return end
-+    local slot=liveBoard.slots[id]
-+    local count=safe(NumTaxiNodes)
-+    if not positiveID(slot) or not positiveID(count) or slot>count then return end
-+    local kind=safe(TaxiNodeGetType,slot)
-+    return slot, ordinary(kind) and kind or nil
-+end
-+
-+local function unavailableTaxiState(kind)
-+    return kind=="UNREACHABLE" or kind=="DISTANT" or kind=="CURRENT" or kind=="NONE"
-+end
-+
- function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
-     if not transitEnabled() then return end
-     if not checkedPoint(origin) or not checkedPoint(goal) then return end
-@@ -239,6 +254,10 @@
-                 for index,landID in ipairs(landing) do
-                     if index>MAX_LANDS then break end
-                     local land=positiveID(landID) and id~=landID and lookup[map][landID]
-+                    if land and open and liveBoard and liveBoard.id==id and liveBoard.generation==openGeneration then
-+                        local _,liveKind=liveTaxiSlot(landID)
-+                        if unavailableTaxiState(liveKind) then land=nil end
-+                    end
-                     local arrival=land and approaches[map][landID]
-                     if land and arrival==nil then
-                         arrival=distance(land,goal) or false
-@@ -904,12 +923,9 @@
- -- By design these are our own noninteractive regions, not hooks to stock
- -- buttons. Name or raw coordinate matching is unsafe on the legacy taxi map.
- local function liveLandingButton(land)
--    local slot=liveBoard and liveBoard.slots[land.id]
--    local count=safe(NumTaxiNodes)
--    if not positiveID(slot) or not positiveID(count) or slot>count then return end
--    local kind=safe(TaxiNodeGetType,slot)
--    if ordinary(kind) and (kind=="UNREACHABLE" or kind=="DISTANT" or kind=="CURRENT" or kind=="NONE") then return nil,true end
--    if not ordinary(kind) or kind~="REACHABLE" then return end
-+    local slot,kind=liveTaxiSlot(land.id)
-+    if unavailableTaxiState(kind) then return nil,true end
-+    if not slot or kind~="REACHABLE" then return end
-     local button=_G["TaxiButton"..slot]
-     if button and safe(button.IsVisible,button)==true and safe(button.GetID,button)==slot then return button end
- end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -8157,6 +8157,12 @@
+     [1115]={false,false,1441,1434,773,"Krazek","Booty Bay"},
+     [1117]={5804,"Goblin Rumors",1434,1441,4452,"Kravel Koalbeard","the Shimmering Flats",true},
+     [1118]={5826,"Kravel's Scheme",1434,1434,2498,"Crank Fizzlebub","Booty Bay",true},
++    [1178]={false,false,1441,1413,3391,"Gazlowe","Ratchet"},
++    [1179]={5849,"Crate of Crash Helmets",1441,1441,4453,"Wizzle Brassbolts","the Shimmering Flats",true},
++    [1180]={false,false,1413,1434,4631,"Wharfmaster Lozgil","Booty Bay"},
++    [1181]={false,false,1434,1434,2496,"Baron Revilgaz","Booty Bay"},
++    [1182]={5852,"Fuel Regulator Blueprints",1434,1434,2496,"Baron Revilgaz","Booty Bay"},
++    [1183]={5852,"Fuel Regulator Blueprints",1434,1441,4630,"Pozzik","the Shimmering Flats"},
+ }
+ function AT.GetHeldKravelDelivery(id)
+     local spec=kravelDeliveries[id]
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1562
-+## Version: 1.5.1563
+-## Version: 1.5.1563
++## Version: 1.5.1564
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

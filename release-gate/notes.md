@@ -1,1 +1,1 @@
-- The flight-map suggestion now switches to another reachable landing when the first choice becomes unavailable, instead of disappearing. It never takes a flight automatically.
+- The Level Guide separates the five Goblin Sponsorship stages and the Brassbolts Brothers delivery, naming the right recipient for each ready step.
