@@ -1978,6 +1978,10 @@ function AT.BuildLevelGuide(playerLevel,size)
             local chart=AT.GetLevelGuideAlcazRewards(q)
             if chart then p,outdoors=zones[chart],true end
         end
+        if h and (q==1111 or q==1112 or q==1114) then
+            local destination=AT.GetHeldKravelDelivery(q)
+            if destination and zones[destination] then p,outdoors=zones[destination],true end
+        end
         -- The same-title Swarm follow-up is a report, not the
         -- Thousand Needles collection or its Crossroads hand-in.
         if h and q==1184 and AT.GetHeldSwarmReportMap(q)==1454 and zones[1454] then
@@ -8115,6 +8119,28 @@ local function heldCuergoTreasure(q)
     end
 end
 
+local kravelDeliveries={
+    [1111]={5799,"Kravel's Parts Order",1441,1413,3453,"Wharfmaster Dizzywig","Ratchet"},
+    [1112]={5800,"Kravel's Parts",1413,1441,4452,"Kravel Koalbeard","the Shimmering Flats"},
+    [1114]={5802,"Delicate Car Parts",1441,1441,4454,"Fizzle Brassbolts","the Shimmering Flats"},
+}
+function AT.GetHeldKravelDelivery(id)
+    local spec=kravelDeliveries[id]
+    local faction=safe(UnitFactionGroup,"player")
+    if not spec or (faction~="Alliance" and faction~="Horde") or not exactVisibleProgressHold(id)
+        or safe(IsInInstance)~=false or safe(Q and Q.IsFailed,id)==true
+        or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    local live=safe(Q and Q.GetQuestUiMapID,id,false)
+    if (ready~=true and ready~=1) or (live~=spec[3] and live~=spec[4]) or outdoor(spec[4])~=spec[4] then return end
+    local rows=safe(Q and Q.GetQuestObjectives,id)
+    if not plain(rows) or type(rows)~="table" or #rows~=1 or verifiedMixedItem(rows,spec[1],1,spec[2])~="done" then return end
+    local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+    local r=type(refs)=="table" and #refs==1 and refs[1]
+    if r and r[1]==spec[4] and r[4]==1 and r[5]==spec[5] and r[6]==0
+        and r[7]==spec[6] and validPoint(r[2],r[3]) then return spec[4],spec[2],spec[6],spec[7] end
+end
+
 function AT.GetHeldSwarmReportMap(id)
     if id~=1184 or safe(UnitFactionGroup,"player")~="Horde" or not exactVisibleProgressHold(id)
         or safe(IsInInstance)~=false or safe(Q and Q.IsFailed,id)==true
@@ -8155,6 +8181,16 @@ function AT.GetLevelGuideActionText(q)
     if materials then return materials end
     local feralasHandoff=heldFeralasItemHandoff(q)
     if feralasHandoff then return feralasHandoff end
+    if kravelDeliveries[q.id] and q.held and q.status=="Turn in" then
+        local map,item,actor,place=AT.GetHeldKravelDelivery(q.id)
+        local locale=safe(GetLocale)
+        if map and (locale=="enUS" or locale=="enGB")
+            and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
+            and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
+            and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
+            return ("Deliver %s to %s in %s."):format(item,actor,place)
+        end
+    end
     if q.id==1184 and q.held and q.status=="Turn in" and AT.GetHeldSwarmReportMap(q.id)==1454
         and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1454)
         and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Belgrom Rockmaul")
