@@ -1,28 +1,40 @@
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -7967,6 +7967,14 @@
-         readyText="Bring Deadmire's Tooth to Melor Stonehoof in Thunder Bluff.",rows={
-         {5945,"Deadmire's Tooth","Deadmire in Dustwallow Marsh",nil,1},
-     }},
-+    [1206]={map=1445,actor='"Swamp Eye" Jarl',npc=4792,observedTurnInFaction=0,
-+        readyText="Bring the eyes to Swamp Eye Jarl at Swamplight Manor.",rows={
-+        {5884,"Unpopped Darkmist Eye","Darkmist spiders in northern Dustwallow Marsh",nil,40},
-+    }},
-+    [1218]={map=1445,actor='"Swamp Eye" Jarl',npc=4792,observedTurnInFaction=0,
-+        readyText="Bring the spices to Swamp Eye Jarl at Swamplight Manor.",rows={
-+        {3713,"Soothing Spices","bring spices, not frog legs",nil,3},
-+    }},
-     [6161]={map=1443,actor="Rackmore's Chest",objectHandoff=177786,
-         readyText="Use both keys to open Rackmore's Chest in Desolace.",rows={
-         {15878,"Rackmore's Silver Key","Drysnap Pincer or Drysnap Crawler",nil,1},
+@@ -8193,12 +8193,16 @@
+     [1181]={false,false,1434,1434,2496,"Baron Revilgaz","Booty Bay"},
+     [1182]={5852,"Fuel Regulator Blueprints",1434,1434,2496,"Baron Revilgaz","Booty Bay"},
+     [1183]={5852,"Fuel Regulator Blueprints",1434,1441,4630,"Pozzik","the Shimmering Flats"},
++    [1238]={5917,"Spy's Report",1445,1445,4791,"Nazeer Bloodpike","Brackenwall Village",false,2},
++    [1239]={5918,"Defiant Orc Head",1445,1445,4791,"Nazeer Bloodpike","Brackenwall Village",false,2},
++    [1240]={5918,"Defiant Orc Head",1445,1434,2519,"Kin'weelay","Grom'gol Base Camp",false,2},
+ }
+ function AT.GetHeldKravelDelivery(id)
+     local spec=kravelDeliveries[id]
+     if not spec then return end
+     local faction=safe(UnitFactionGroup,"player")
+-    if (faction~="Alliance" and faction~="Horde") or not exactVisibleProgressHold(id)
++    if (faction~="Alliance" and faction~="Horde") or (spec[9]==2 and faction~="Horde")
++        or not exactVisibleProgressHold(id)
+         or safe(IsInInstance)~=false or safe(Q and Q.IsFailed,id)==true
+         or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
+     local ready=safe(Q and Q.ReadyForTurnIn,id)
+@@ -8211,7 +8215,7 @@
+     local source=spec[8] and AT.ForeverQuestNPCReferences or not spec[8] and AT.ObservedQuestTurnIns
+     local refs=source and source[id]
+     local r=type(refs)=="table" and #refs==1 and refs[1]
+-    if r and r[1]==spec[4] and r[4]==1 and r[5]==spec[5] and r[6]==0
++    if r and r[1]==spec[4] and r[4]==1 and r[5]==spec[5] and r[6]==(spec[9] or 0)
+         and r[7]==spec[6] and validPoint(r[2],r[3]) then return spec[4],spec[2],spec[6],spec[7] end
+ end
+ 
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1567
-+## Version: 1.5.1568
+-## Version: 1.5.1568
++## Version: 1.5.1569
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

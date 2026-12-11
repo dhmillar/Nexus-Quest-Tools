@@ -1,1 +1,1 @@
-- The Level Guide tracks the live Darkmist Eye count and the separate Soothing Spices stage, with the verified Swamplight Manor turn-in for each.
+- The Level Guide separates The Lost Report, The Severed Head, and the follow-up delivery to Kin’weelay. The same quest item no longer obscures which Horde recipient is next.
