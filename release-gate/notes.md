@@ -1,1 +1,1 @@
-- The Level Guide identifies the remaining Silver and Golden Key sources and directs players to Rackmore's Chest when both are ready.
+- The Level Guide shows each outstanding Parts of the Swarm objective in Thousand Needles and directs players to Korran at the Crossroads when ready.
