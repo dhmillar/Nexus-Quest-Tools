@@ -4,31 +4,93 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1539
-+## Version: 1.5.1540
+-## Version: 1.5.1540
++## Version: 1.5.1541
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -210,13 +210,14 @@
- -- through the full refresh hold; a positively interior chart cannot.
- local function walkingPlayerChart(maps,playerMap)
-     local info = call(maps.GetMapInfo,playerMap)
--    local mapType=ordinary(info) and type(info)=="table" and info.mapType
--    -- During a zone change native coordinates can appear before the map
--    -- type. Do not solve on an unclassified chart. The caller may hold an
--    -- already-verified projection briefly, but only for the same chart.
--    if type(maps.GetMapInfo)=="function" and not finite(mapType) then return nil,"position" end
-+    local mapType=ordinary(info) and type(info)=="table" and rawget(info,"mapType")
-+    local kinds=Enum and Enum.UIMapType
-+    -- A chart swap may expose coordinates before a valid map type.
-+    -- The caller can briefly hold verified geometry for the same chart
-+    -- without asking the solver to use unclassified player coordinates.
-+    if type(maps.GetMapInfo)=="function" and (not finite(mapType) or mapType%1~=0
-+        or mapType<0 or mapType>(kinds and kinds.Orphan or 6)) then return nil,"position" end
-     if finite(mapType) then
--        local kinds=Enum and Enum.UIMapType
-         if mapType==(kinds and kinds.Dungeon or 4) then return nil,"interior" end
-         if mapType==(kinds and kinds.Micro or 5) then
-             playerMap=call(AT.GetOutdoorMicroRouteParent,playerMap)
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -7729,6 +7729,73 @@
+     end
+ end
+ end)()
++
++-- Exact native collection steps in Un'Goro. A missing color is not a
++-- crystal coordinate, and a verified pelt source is not a drop chance.
++AT.GetHeldUngoroCollectionAction=(function()
++local facts={
++    [4284]={actor="J.D. Collie",npc=9117,place="Marshal's Refuge",items="four sets of Power Crystals",rows={
++        {11186,"Red Power Crystal","Un'Goro Crater",nil,7},
++        {11184,"Blue Power Crystal","blue crystal deposits in Un'Goro Crater",383625,7},
++        {11188,"Yellow Power Crystal","Un'Goro Crater",nil,7},
++        {11185,"Green Power Crystal","Un'Goro Crater",nil,7},
++    }},
++    [4289]={actor="Torwa Pathfinder",npc=9619,place="the Un'Goro Crater entrance",items="three kinds of pelts",rows={
++        {11478,"Un'Goro Gorilla Pelt","Un'Goro Gorilla",nil,2},
++        {11479,"Un'Goro Stomper Pelt","Un'Goro Stomper",nil,2},
++        {11480,"Un'Goro Thunderer Pelt","Un'Goro Thunderer",nil,2},
++    }},
++}
++return function(q)
++    local id=q.id
++    local f=facts[id]
++    if not f or not q.held or not exactVisibleProgressHold(id) or safe(Q and Q.IsFailed,id)==true
++        or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
++    local locale=safe(GetLocale)
++    if locale~="enUS" and locale~="enGB" then return end
++    local ready=safe(Q and Q.ReadyForTurnIn,id)
++    local pending=q.status=="In log" and (ready==false or ready==0)
++    local turnIn=q.status=="Turn in" and (ready==true or ready==1)
++    if not pending and not turnIn then return end
++    local rows=safe(Q and Q.GetQuestObjectives,id)
++    if not plain(rows) or type(rows)~="table" or #rows~=#f.rows then return end
++    local counts={}
++    for _,row in ipairs(rows) do
++        if not plain(row) or type(row)~="table" or field(row,"type")~="item" then return end
++        local have,need,done=field(row,"numFulfilled"),field(row,"numRequired"),field(row,"finished")
++        if not positive(need) or not number(have) or have~=floor(have) or have<0 or have>need or done~=(have==need) then return end
++        local credit,alias=field(row,"objectiveID"),field(row,"objectiveId")
++        local match
++        for i,r in ipairs(f.rows) do
++            if r[5]==need and ((credit~=383625 and alias~=383625) or r[1]==11184)
++                and matchIngredient(row,have,r,need) then
++                if match then return end
++                match=i
++            end
++        end
++        if not match or counts[match]~=nil then return end
++        counts[match]=have
++    end
++    local parts={}
++    for i,r in ipairs(f.rows) do
++        if counts[i]==nil then return end
++        if counts[i]<r[5] then parts[#parts+1]=("%s (%d/%d): %s"):format(r[2],counts[i],r[5],r[3]) end
++    end
++    if pending and #parts>0 then return table.concat(parts,"; ").."." end
++    if turnIn and #parts==0 and safe(Q and Q.GetQuestUiMapID,id,false)==1449 and outdoor(1449)==1449
++        and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1449)
++        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==f.actor)
++        and (not validName(q.journeyDialogActor) or q.journeyDialogActor==f.actor) then
++        -- The quest's native summary names the hand-in; the exact NPC
++        -- reference confirms the actor. Use neither to create a new pin.
++        local refs=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[id]
++        local r=refs and #refs==1 and refs[1]
++        if r and r[1]==1449 and r[5]==f.npc and r[6]==f.actor then
++            return "Bring the "..f.items.." to "..f.actor.." at "..f.place.."."
++        end
++    end
++end
++end)()
+ end
+ 
+ -- Cuergo's Key is a reward from the dig-site encounter, not a
+@@ -7778,6 +7845,8 @@
+     if kocktail then return kocktail end
+     local bloodmage=AT.GetHeldBloodmageIngredientAction(q)
+     if bloodmage then return bloodmage end
++    local crater=AT.GetHeldUngoroCollectionAction(q)
++    if crater then return crater end
+     local materials=AT.GetHeldNaturalMaterialsAction(q)
+     if materials then return materials end
+     local feralasHandoff=heldFeralasItemHandoff(q)

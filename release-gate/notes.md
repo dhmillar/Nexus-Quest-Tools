@@ -1,1 +1,1 @@
-- A brief invalid player-map reading no longer triggers a new route from unverified coordinates or leaves map graphics on the wrong floor.
+- Crystals of Power and The Apes of Un'Goro now list only the remaining colors or pelts, where to get them, and the right turn-in.
