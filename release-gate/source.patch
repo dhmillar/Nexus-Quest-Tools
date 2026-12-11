@@ -4,58 +4,46 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1570
-+## Version: 1.5.1571
+-## Version: 1.5.1571
++## Version: 1.5.1572
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -7975,6 +7975,18 @@
-         readyText="Bring the spices to Swamp Eye Jarl at Swamplight Manor.",rows={
-         {3713,"Soothing Spices","bring spices, not frog legs",nil,3},
-     }},
-+    [1101]={map=1444,actor="Falfindel Waywarder",npc=4048,alliance=true,rfk=true,supplemental=true,observedTurnInFaction=1,
-+        readyText="Bring the medallion to Falfindel Waywarder at Thalanaar in Feralas.",rows={
-+        {5792,"Razorflank's Medallion","defeat Charlga Razorflank in Razorfen Kraul",nil,1},
-+    }},
-+    [1102]={map=1456,actor="Auld Stonespire",npc=4451,horde=true,rfk=true,observedTurnInFaction=2,
-+        readyText="Bring Razorflank's heart to Auld Stonespire in Thunder Bluff.",rows={
-+        {5793,"Razorflank's Heart","defeat Charlga Razorflank in Razorfen Kraul",nil,1},
-+    }},
-+    [1142]={map=1457,actor="Treshala Fallowbrook",npc=4521,alliance=true,rfk=true,supplemental=true,observedTurnInFaction=1,
-+        readyText="Bring the pendant to Treshala Fallowbrook in Darnassus.",rows={
-+        {5825,"Treshala's Pendant","recover it from the attackers in Razorfen Kraul",nil,1},
-+    }},
-     [1221]={map=1413,actor="Mebok Mizzyrix",npc=3446,observedTurnInFaction=0,
-         readyText="Bring the tubers, crate and command stick to Mebok Mizzyrix in Ratchet.",rows={
-         {5876,"Blueleaf Tuber",nil,nil,6},
-@@ -8110,6 +8122,18 @@
+@@ -9871,7 +9871,7 @@
+                 if type(list)=="table" and #list==1 then
+                     local state=verifiedMixedItem(list,9234,1,tiara)
+                     if state=="pending" then return "0/1. "..collect end
+-                    if state=="done" then return "Tiara collected. Return to Tabetha in Dustwallow Marsh." end
++                    if state=="done" then return "Tiara collected. When the quest is ready, return to Tabetha in Dustwallow Marsh." end
+                 end
+             end
          end
-     end
-     local map=f.map or 1449
-+    local rfkChart
-+    if f.rfk then
-+        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
-+        local info=mapInfo(chart)
-+        local chartType=field(info,"mapType")
-+        rfkChart=chartType==4 and field(info,"name")=="Razorfen Kraul"
-+            or turnIn and chart==map and (chartType==2 or chartType==3)
-+        if not rfkChart then return end
-+        if pending and #parts==0 then
-+            return "Item collected (1/1). Check that the quest is ready before leaving Razorfen Kraul."
-+        end
-+    end
-     local tuberChart
-     if id==1221 then
-         local chart=safe(Q and Q.GetQuestUiMapID,id,false)
-@@ -8132,7 +8156,8 @@
-     if pending and #parts>0 then return (f.pendingPrefix or "")..table.concat(parts,f.labels and ", " or "; ").."." end
-     local readyChart=turnIn and #parts==0 and (id==1205 and AT.GetHeldDeadmireMap(id)==map
-         or id==1221 and tuberChart
--        or id~=1205 and id~=1221 and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map)
-+        or f.rfk and rfkChart
-+        or id~=1205 and id~=1221 and not f.rfk and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map)
-     if readyChart
-         and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
-         and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==f.actor)
+@@ -9880,7 +9880,7 @@
+             if locale=="enUS" or locale=="enGB" then
+                 local scale="Gahz'rilla's Electrified Scale"
+                 local state=type(list)=="table" and #list==1 and verifiedMixedItem(list,8707,1,scale)
+-                if state=="done" then return "Scale collected. Return to Wizzle Brassbolts at the Shimmering Flats." end
++                if state=="done" then return "Scale collected. When the quest is ready, return to Wizzle Brassbolts at the Shimmering Flats." end
+                 if state=="pending" or list==nil or type(list)=="table" and next(list)==nil then
+                     local step="Have someone in your party bring the Mallet of Zul'Farrak."
+                     local stage=AT.GetGahzrillaMalletStage()
+@@ -9903,7 +9903,7 @@
+                 if type(list)=="table" and #list==1 then
+                     local state=verifiedMixedItem(list,8548,1,"Divino-matic Rod")
+                     if state=="pending" then return "0/1. "..collect end
+-                    if state=="done" then return "1/1 collected. Return to Chief Engineer Bilgewhizzle in Gadgetzan." end
++                    if state=="done" then return "1/1 collected. When the quest is ready, return to Chief Engineer Bilgewhizzle in Gadgetzan." end
+                 end
+             end
+         end
+@@ -9915,7 +9915,7 @@
+                 if type(list)=="table" and #list==1 then
+                     local phase=verifiedMixedItem(list,5801,1,"Kraul Guano")
+                     if phase=="pending" then return "0/1. "..collect end
+-                    if phase=="done" then return "1/1 collected. Return to Master Apothecary Faranell in the Undercity." end
++                    if phase=="done" then return "1/1 collected. When the quest is ready, return to Master Apothecary Faranell in the Undercity." end
+                 end
+             end
+         end

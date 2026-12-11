@@ -1,1 +1,1 @@
-- The Crone of the Kraul, A Vengeful Fate, and Mortality Wanes now distinguish collection in Razorfen Kraul from each faction-specific handoff once the quest is ready. No changes to walking routes.
+- For Going, Going, Guano!, Divino-matic Rod, Gahz’rilla and Tiara of the Deep, the Dungeons guide distinguishes a collected item from a quest ready to hand in. No walking-route changes.
