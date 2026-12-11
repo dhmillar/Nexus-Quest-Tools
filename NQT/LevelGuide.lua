@@ -8822,6 +8822,42 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
+    if q.held and q.id==962 and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(962)
+        and safe(Q and Q.IsFailed,962)~=true and safe(Q and Q.IsQuestDisabledForSession,962)~=true then
+        local locale=safe(GetLocale)
+        local chart=safe(Q and Q.GetQuestUiMapID,962,false)
+        local info=mapInfo(chart)
+        local cave=field(info,"mapType")==4 and field(info,"name")=="Wailing Caverns"
+        local ready=safe(Q and Q.ReadyForTurnIn,962)
+        local live=safe(Q and Q.GetQuestObjectives,962)
+        if (locale=="enUS" or locale=="enGB") and (cave or chart==1413 and outdoor(1413)==1413
+                or chart==1456 and field(info,"name")=="Thunder Bluff" and field(info,"mapType")==2)
+            and plain(live) and type(live)=="table" and #live==1 then
+            local phase=verifiedMixedItem(live,5339,10,"Serpentbloom")
+            if phase=="pending" and cave and q.status=="In log" and (ready==false or ready==0) then
+                local count=field(live[1],"numFulfilled")
+                if number(count) and count>=0 then
+                    return ("Serpentbloom (%d/10). Gather Serpentbloom plants in Wailing Caverns."):format(count)
+                end
+            end
+            if phase=="done" then
+                local actor="Apothecary Zamah"
+                local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[962]
+                local r=refs and #refs==1 and refs[1]
+                if r and r[1]==1456 and r[4]==1 and r[5]==3419 and r[6]==2 and r[7]==actor
+                   and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
+                   and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
+                   and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1456) then
+                    if q.status=="Turn in" and (ready==true or ready==1) then
+                        return "Bring the Serpentbloom to Apothecary Zamah in Thunder Bluff."
+                    end
+                    if q.status=="In log" and (ready==false or ready==0) then
+                        return "Serpentbloom (10/10). When the quest is ready, bring it to Apothecary Zamah in Thunder Bluff."
+                    end
+                end
+            end
+        end
+    end
     if q.held and (q.id==1491 or q.id==1486) and exactVisibleProgressHold(q.id)
         and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
         local id=q.id
