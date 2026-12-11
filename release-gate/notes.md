@@ -1,1 +1,1 @@
-- In Demand: Blackrock Legal Records now identifies the bosses for only the outstanding documents in the selected Blackrock dungeon. Upper and Lower Blackrock Spire are labeled without guessing a floor or changing your pin.
+- In Demand: Plague Records distinguishes Scholomance from Stratholme, names only the remaining bosses in the selected dungeon, and opens only the verified remaining dungeon when one is left.
