@@ -1,1 +1,1 @@
-- The Green Hills of Stranglethorn and all four chapter quests list every page or chapter still missing and identify the ready turn-in at Barnil Stonepot.
+- The Level Guide lists all missing ingredients and the correct turn-ins for Elixir of Agony and Bartolo’s Yeti Fur Cloak. Elixir of Agony uses the Forever client’s Lesser Troll’s Blood Elixir name.
