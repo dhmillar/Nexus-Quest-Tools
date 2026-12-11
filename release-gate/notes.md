@@ -1,1 +1,1 @@
-- Message to the Wildhammer now shows all four current Highvale kill counts at Quel’Danil Lodge, skips finished kills, and points to Otho in Revantusk Village when ready.
+- The Level Guide now shows remaining kills and verified turn-ins for Skulk Rock Clean-up, Stalking the Stalkers, and Hunt the Savages.
