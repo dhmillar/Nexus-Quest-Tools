@@ -7587,6 +7587,82 @@ function AT.GetHeldNaturalMaterialsAction(q)
 end
 end
 
+-- Each of Rhapsody's three ingredients has a separate native item counter.
+-- A mixed-zone quest must not send the player back for ingredients they have.
+do
+local ingredients={
+    {6257,"Roc Gizzard","rocs in Tanaris"},
+    {6259,"Groddoc Liver","groddoc apes in Feralas"},
+    {6258,"Ironfur Liver","Ironfur bears in Feralas",381435},
+}
+local function matchIngredient(row,have,ingredient)
+    local witnessed=false
+    for _,key in ipairs(yetiItemFields) do
+        local v=row[key]
+        if not plain(v) or v~=nil and v~=ingredient[1] then return false end
+        witnessed=witnessed or v~=nil
+    end
+    local id,alias=row.objectiveID,row.objectiveId
+    if not plain(id) or not plain(alias) or id~=nil and alias~=nil and id~=alias then return false end
+    id=id or alias
+    if id~=nil and (not positive(id) or id~=floor(id)
+        or ingredient[4] and id~=ingredient[4] or id==381435 and not ingredient[4]) then return false end
+    witnessed=witnessed or ingredient[4]~=nil and id==ingredient[4]
+    if not plain(row.text) then return false end
+    if validName(row.text) then
+        local label,got,need=row.text:match("^(.-)%s*:%s*(%d+)%s*/%s*(%d+)%s*$")
+        if label and (label~=ingredient[2] or tonumber(got)~=have or tonumber(need)~=3) then return false end
+        if not label and row.text~=ingredient[2] then return false end
+        witnessed=true
+    end
+    return witnessed
+end
+function AT.GetHeldKocktailAction(q)
+    local id,actor=q.id,"Rhapsody Shindigger"
+    if id~=1452 or not q.held or not exactVisibleProgressHold(id)
+        or safe(UnitFactionGroup,"player")~="Alliance"
+        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    local pending=q.status=="In log" and (ready==false or ready==0)
+    local turnIn=q.status=="Turn in" and (ready==true or ready==1)
+    if not pending and not turnIn then return end
+    local rows=safe(Q and Q.GetQuestObjectives,id)
+    if not plain(rows) or type(rows)~="table" or #rows~=3 then return end
+    local counts={}
+    for _,row in ipairs(rows) do
+        if not plain(row) or type(row)~="table" or field(row,"type")~="item" then return end
+        local have,need,done=field(row,"numFulfilled"),field(row,"numRequired"),field(row,"finished")
+        if not number(have) or have~=floor(have) or have<0 or have>3 or need~=3 or done~=(have==3) then return end
+        local index
+        for i,v in ipairs(ingredients) do
+            if matchIngredient(row,have,v) then
+                if index then return end
+                index=i
+            end
+        end
+        if not index or counts[index]~=nil then return end
+        counts[index]=have
+    end
+    local parts={}
+    for i,v in ipairs(ingredients) do
+        if counts[i]<3 then parts[#parts+1]=("%s (%d/3): %s"):format(v[2],counts[i],v[3]) end
+    end
+    if pending and #parts>0 then return table.concat(parts,"; ").."." end
+    if turnIn and #parts==0 and safe(Q and Q.GetQuestUiMapID,id,false)==1425 and outdoor(1425)==1425
+        and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1425)
+        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
+        and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
+        local refs=AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id]
+        local r=refs and #refs==1 and refs[1]
+        if r and r[1]==1425 and r[4]==1 and r[5]==5634 and r[6]==1 and r[7]==actor then
+            return "Return all three ingredients to Rhapsody Shindigger in the Hinterlands."
+        end
+    end
+end
+end
+
 -- Cuergo's Key is a reward from the dig-site encounter, not a
 -- general pirate farm. The recorded turn-in is the treasure object.
 local function heldCuergoTreasure(q)
@@ -7630,6 +7706,8 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
     local treasure=heldCuergoTreasure(q)
     if treasure then return treasure end
+    local kocktail=AT.GetHeldKocktailAction(q)
+    if kocktail then return kocktail end
     local materials=AT.GetHeldNaturalMaterialsAction(q)
     if materials then return materials end
     local feralasHandoff=heldFeralasItemHandoff(q)
