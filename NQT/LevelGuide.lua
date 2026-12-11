@@ -7220,6 +7220,15 @@ end
 -- Verified Hinterlands kill groups. Native rows can arrive in any order
 -- and rows with identical totals must still identify different creatures.
 local heldHinterlandsKills={
+    [2877]={place="At Skulk Rock",actor="Fraggar Thundermantle",faction="Alliance",turnInPlace="Aerie Peak",family="ooze",mobs={
+        {2655,10,"Green Sludge","Green Sludges"},{2656,10,"Jade Ooze","Jade Oozes"},
+    }},
+    [7828]={place="In the Hinterlands",actor="Huntsman Markhor",faction="Horde",family="Silvermane",mobs={
+        {2925,15,"Silvermane Howler","Silvermane Howlers"},{2926,15,"Silvermane Stalker","Silvermane Stalkers"},
+    }},
+    [7829]={place="In the Hinterlands",actor="Huntsman Markhor",faction="Horde",family="Savage Owlbeast",mobs={
+        {2929,20,"Savage Owlbeast","Savage Owlbeasts"},
+    }},
     [7841]={place="At Quel'Danil Lodge",actor="Otho Moji'ko",faction="Horde",mobs={
         {2691,15,"Highvale Outrunner","Highvale Outrunners"},{2692,15,"Highvale Scout","Highvale Scouts"},
         {2693,15,"Highvale Marksman","Highvale Marksmen"},{2694,15,"Highvale Ranger","Highvale Rangers"},
@@ -7281,7 +7290,7 @@ local function heldHinterlandsKillAction(q,id)
         and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1425)
         and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==spec.actor)
         and (not validName(q.journeyDialogActor) or q.journeyDialogActor==spec.actor) then
-        return ("Report the %s kills to %s in Revantusk Village."):format(id==7841 and "Highvale" or "Vilebranch",spec.actor)
+        return ("Report the %s kills to %s in %s."):format(spec.family or (id==7841 and "Highvale" or "Vilebranch"),spec.actor,spec.turnInPlace or "Revantusk Village")
     end
 end
 function AT.GetHeldCannibalisticCousinsAction(q) return heldHinterlandsKillAction(q,7844) end
@@ -7359,7 +7368,7 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
-    if (q.id==7841 or q.id==7844) and q.held then
+    if heldHinterlandsKills[q.id] and q.held then
         local guidance=heldHinterlandsKillAction(q,q.id)
         if guidance then return guidance end
     end
