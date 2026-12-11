@@ -7536,6 +7536,57 @@ local function heldFeralasPhase(q)
     return "Free Raschal from his pod in the Zukk'ash hive in Feralas."
 end
 
+-- Natural Materials has four independently counted drops. The 71139
+-- quest text identifies creature families, not exact corpse probabilities.
+do
+local naturalMaterials={
+    {382280,9590,2,"Splintered Log","Feralas treants"},
+    {382281,9589,6,"Encrusted Minerals","mountain giants or faerie dragons"},
+    {382282,9591,20,"Resilient Sinew","Hinterlands owlbeasts or Feralas hippogryphs"},
+    {382283,9592,40,"Metallic Fragments","treants, giants, faerie dragons, owlbeasts, hippogryphs"},
+}
+function AT.GetHeldNaturalMaterialsAction(q)
+    local id=q.id
+    local actor="Witch Doctor Uzer'i"
+    if id~=3128 or not q.held or not exactVisibleProgressHold(id)
+        or safe(UnitFactionGroup,"player")~="Horde" or safe(Q and Q.IsFailed,id)==true
+        or safe(Q and Q.IsQuestDisabledForSession,id)==true
+        or safe(Q and Q.GetQuestUiMapID,id,false)~=1444 or outdoor(1444)~=1444
+        or (positive(q.journeyTurnInMap) and q.journeyTurnInMap~=1444)
+        or (validName(q.journeyTurnInActor) and q.journeyTurnInActor~=actor)
+        or (validName(q.journeyDialogActor) and q.journeyDialogActor~=actor) then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    local pending=q.status=="In log" and (ready==false or ready==0)
+    local turnIn=q.status=="Turn in" and (ready==true or ready==1)
+    if not pending and not turnIn then return end
+    local rows=safe(Q and Q.GetQuestObjectives,id)
+    if not plain(rows) or type(rows)~="table" or #rows~=4 then return end
+    local progress={}
+    for _,row in ipairs(rows) do
+        if not plain(row) or type(row)~="table" or field(row,"type")~="item" then return end
+        local match
+        for i,spec in ipairs(naturalMaterials) do
+            if exactWorkCredit(row,{spec[1],spec[2],spec[4]},yetiItemFields,false,spec[3]) then match=i;break end
+        end
+        if not match or progress[match]~=nil then return end
+        local have,need,done=field(row,"numFulfilled"),field(row,"numRequired"),field(row,"finished")
+        if need~=naturalMaterials[match][3] or not number(have) or have~=floor(have)
+            or have<0 or have>need or done~=(have==need) then return end
+        progress[match]=have
+    end
+    local remaining={}
+    for i,spec in ipairs(naturalMaterials) do
+        if progress[i]<spec[3] then
+            remaining[#remaining+1]=("%s (%d/%d): %s"):format(spec[4],progress[i],spec[3],spec[5])
+        end
+    end
+    if pending and #remaining>0 then return table.concat(remaining,"; ").."." end
+    if turnIn and #remaining==0 then return "Take all four materials to Witch Doctor Uzer'i in Camp Mojache." end
+end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -7545,6 +7596,8 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
+    local materials=AT.GetHeldNaturalMaterialsAction(q)
+    if materials then return materials end
     local feralasHandoff=heldFeralasItemHandoff(q)
     if feralasHandoff then return feralasHandoff end
     local dialogue=heldFeathermoonDialogue(q)
