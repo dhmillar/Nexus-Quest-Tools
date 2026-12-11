@@ -1978,7 +1978,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             local chart=AT.GetLevelGuideAlcazRewards(q)
             if chart then p,outdoors=zones[chart],true end
         end
-        if h and (q==1111 or q==1112 or q==1114 or q==1115) then
+        if h then
             local destination=AT.GetHeldKravelDelivery(q)
             if destination and zones[destination] then p,outdoors=zones[destination],true end
         end
@@ -8124,15 +8124,19 @@ local function heldCuergoTreasure(q)
 end
 
 local kravelDeliveries={
+    [1106]={5827,"Fizzle Brassbolts' Letter",1441,1418,4618,"Martek the Exiled","the Badlands"},
     [1111]={5799,"Kravel's Parts Order",1441,1413,3453,"Wharfmaster Dizzywig","Ratchet"},
     [1112]={5800,"Kravel's Parts",1413,1441,4452,"Kravel Koalbeard","the Shimmering Flats"},
     [1114]={5802,"Delicate Car Parts",1441,1441,4454,"Fizzle Brassbolts","the Shimmering Flats"},
     [1115]={false,false,1441,1434,773,"Krazek","Booty Bay"},
+    [1117]={5804,"Goblin Rumors",1434,1441,4452,"Kravel Koalbeard","the Shimmering Flats",true},
+    [1118]={5826,"Kravel's Scheme",1434,1434,2498,"Crank Fizzlebub","Booty Bay",true},
 }
 function AT.GetHeldKravelDelivery(id)
     local spec=kravelDeliveries[id]
+    if not spec then return end
     local faction=safe(UnitFactionGroup,"player")
-    if not spec or (faction~="Alliance" and faction~="Horde") or not exactVisibleProgressHold(id)
+    if (faction~="Alliance" and faction~="Horde") or not exactVisibleProgressHold(id)
         or safe(IsInInstance)~=false or safe(Q and Q.IsFailed,id)==true
         or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
     local ready=safe(Q and Q.ReadyForTurnIn,id)
@@ -8142,7 +8146,8 @@ function AT.GetHeldKravelDelivery(id)
     if spec[1] then
         if not plain(rows) or type(rows)~="table" or #rows~=1 or verifiedMixedItem(rows,spec[1],1,spec[2])~="done" then return end
     elseif not plain(rows) or rows~=nil and (type(rows)~="table" or next(rows)) then return end
-    local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+    local source=spec[8] and AT.ForeverQuestNPCReferences or not spec[8] and AT.ObservedQuestTurnIns
+    local refs=source and source[id]
     local r=type(refs)=="table" and #refs==1 and refs[1]
     if r and r[1]==spec[4] and r[4]==1 and r[5]==spec[5] and r[6]==0
         and r[7]==spec[6] and validPoint(r[2],r[3]) then return spec[4],spec[2],spec[6],spec[7] end
