@@ -1932,6 +1932,10 @@ function AT.BuildLevelGuide(playerLevel,size)
             and safe(IsInInstance)==false and safe(Q and Q.IsOnQuest,q)==true
             and safe(Q and Q.GetQuestUiMapID,q,false)==2482 and outdoor(2482)==2482
             and zones[2482] then p,outdoors=zones[2482],true end
+        if h and area==0 and q>=2848 and q<=2852 and zones[1444]
+            and AT.GetHeldWildLeatherMap and AT.GetHeldWildLeatherMap(q)==1444 then
+            p,outdoors=zones[1444],true
+        end
         if h and d and d[3]==16941 and AT.GetLevelGuideCraftWritMap then
             local map=AT.GetLevelGuideCraftWritMap(q)
             if positive(map) then p,outdoors=zones[map],true end
@@ -7778,6 +7782,24 @@ local function greenHills(chapter,ids,labels)
             and ("Bring the pages for "..chapter.." to Barnil Stonepot at Nesingwary's Expedition.")
             or "Bring all four completed chapters to Barnil Stonepot at Nesingwary's Expedition."}
 end
+local wildRecipes={
+    {{8173,"Thick Armor Kit",6},{8153,"Wildvine",1}},
+    {{8189,"Turtle Scale Breastplate",2},{8187,"Turtle Scale Gloves",2},{8153,"Wildvine",1}},
+    {{8175,"Nightscape Tunic",2},{8176,"Nightscape Headband",2},{8153,"Wildvine",1}},
+    {{8193,"Nightscape Pants",2},{8197,"Nightscape Boots",2},{8153,"Wildvine",2}},
+    {{8191,"Turtle Scale Helm",2},{8198,"Turtle Scale Bracers",2},{8153,"Wildvine",2}},
+}
+local function wildLeather(a,recipe)
+    local rows={}
+    for i,r in ipairs(recipe) do
+        rows[i]={r[1],r[2],r[1]==8153 and "for example, Skullsplitter Warriors or Axe Throwers in Stranglethorn Vale"
+            or "Leatherworking or trade",nil,r[3]}
+    end
+    return {map=1444,alliance=a,horde=not a,actor=a and "Pratt McGrubben" or "Jangdor Swiftstrider",
+        npc=a and 7852 or 7854,observedTurnInFaction=a and 1 or 2,supplemental=a,rows=rows,
+        readyText=a and "Bring the requested armor and Wildvine to Pratt McGrubben in Feathermoon Stronghold."
+            or "Bring the requested armor and Wildvine to Jangdor Swiftstrider in Camp Mojache."}
+end
 local facts={
     [338]=greenHills(nil,{2756,2757,2758,2759},{"Chapter I","Chapter II","Chapter III","Chapter IV"}),
     [339]=greenHills("Chapter I",{2725,2728,2730,2732},{1,4,6,8}),
@@ -7866,6 +7888,24 @@ local facts={
         {11480,"Un'Goro Thunderer Pelt","Un'Goro Thunderer",nil,2},
     }},
 }
+for i,r in ipairs(wildRecipes) do facts[2847+i]=wildLeather(true,r);facts[2854+i]=wildLeather(false,r) end
+local function recordedCollectionHandoff(id,f)
+    local source=f.supplemental and AT.ForeverSupplementalTurnInReferences
+        or not f.supplemental and AT.ObservedQuestTurnIns
+    local refs=source and source[id]
+    local r=refs and #refs==1 and refs[1]
+    return r and r[1]==f.map and r[4]==1 and r[5]==f.npc
+        and r[6]==f.observedTurnInFaction and r[7]==f.actor
+end
+function AT.GetHeldWildLeatherMap(id)
+    local f=facts[id]
+    if not f or not f.supplemental or safe(UnitFactionGroup,"player")~="Alliance"
+        or not exactVisibleProgressHold(id) or safe(IsInInstance)~=false
+        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true
+        or safe(Q and Q.GetQuestUiMapID,id,false)~=1444 or outdoor(1444)~=1444
+        or not recordedCollectionHandoff(id,f) then return end
+    return f.map
+end
 return function(q)
     local id=q.id
     local f=facts[id]
@@ -7924,10 +7964,7 @@ return function(q)
         if f.observedTurnInFaction then
             -- Some mixed-source quests have a different starter. The
             -- exact faction-scoped quest turn-in, not the start, is proof.
-            local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
-            local r=refs and #refs==1 and refs[1]
-            if r and r[1]==map and r[4]==1 and r[5]==f.npc
-                and r[6]==f.observedTurnInFaction and r[7]==f.actor then return f.readyText end
+            if recordedCollectionHandoff(id,f) then return f.readyText end
             return
         end
         local refs=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[id]
