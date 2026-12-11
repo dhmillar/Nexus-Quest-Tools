@@ -1,1 +1,1 @@
-- Gann's Reclamation and Revenge of Gann now show only unfinished kills or materials, with their sources. When ready, the guide points to Gann Stonespire in the southern Barrens without moving the map pin.
+- The final Revenge of Gann stage now distinguishes the flying-machine objective from the return to Gann. Verog and Hezrul name the correct target and direct each ready quest to Regthar. Existing route and pin behavior is unchanged.
