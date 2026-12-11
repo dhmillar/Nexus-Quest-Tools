@@ -7908,6 +7908,18 @@ local facts={
         {7974,"Zesty Clam Meat","clams",nil,10},
         {8932,"Alterac Swiss","a cheese vendor",nil,20},
     }},
+    [1104]={map=1441,actor="Fizzle Brassbolts",npc=4454,observedTurnInFaction=0,
+        readyText="Bring the collected materials to Fizzle Brassbolts in the Shimmering Flats.",rows={
+        {5794,"Salty Scorpid Venom","Scorpid Terrors or Scorpid Reavers in the Shimmering Flats",nil,6},
+    }},
+    [1105]={map=1441,actor="Wizzle Brassbolts",npc=4453,observedTurnInFaction=0,
+        readyText="Bring the collected materials to Wizzle Brassbolts in the Shimmering Flats.",rows={
+        {5795,"Hardened Tortoise Shell","Sparkleshell tortoises, snappers or borers in the Shimmering Flats",nil,9},
+    }},
+    [1110]={map=1441,actor="Kravel Koalbeard",npc=4452,observedTurnInFaction=0,
+        readyText="Bring the collected materials to Kravel Koalbeard in the Shimmering Flats.",rows={
+        {5798,"Rocket Car Parts","Rocket Car Rubble around the Shimmering Flats raceway",nil,30},
+    }},
     [1148]={map=1413,horde=true,actor="Korran",npc=3428,observedTurnInFaction=2,
         readyText="Bring the silithid parts to Korran at the Crossroads in the Barrens.",rows={
         {5855,"Silithid Heart","Silithid Searcher or Silithid Hive Drone in southeastern Thousand Needles",nil,1},
