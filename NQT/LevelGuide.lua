@@ -8822,7 +8822,8 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
-    if q.held and (q.id==849 or q.id==851 or q.id==852) and safe(UnitFactionGroup,"player")=="Horde"
+    if q.held and (q.id==849 or q.id==850 or q.id==851 or q.id==852 or q.id==855 or q.id==4021)
+        and safe(UnitFactionGroup,"player")=="Horde"
         and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
         and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413
         and outdoor(1413)==1413 then
@@ -8854,11 +8855,30 @@ function AT.GetLevelGuideActionText(q)
                 step="Destroy the Flying Machine (0/1) at Bael Modan."
                 actor,npc,place="Gann Stonespire",3341,"in the southern Barrens"
             else
-                local item,id851
-                id851=id==851
-                item,goods=id851 and 5023 or 5025,id851 and "Verog's Head" or "Hezrul's Head"
-                phase=verifiedMixedItem(live,item,1,goods)
-                step=("Loot %s (0/1) from %s."):format(goods,id851 and "Verog the Dervish" or "Hezrul Bloodmark")
+                local item,need,label,source
+                if id==850 then
+                    item,need,label,goods,source=5022,1,"Barak's Head","Barak's Head","Loot it from Barak Kodobane near the Forgotten Pools."
+                elseif id==851 then
+                    item,need,label,goods,source=5023,1,"Verog's Head","Verog's Head","Loot it from Verog the Dervish."
+                elseif id==852 then
+                    item,need,label,goods,source=5025,1,"Hezrul's Head","Hezrul's Head","Loot it from Hezrul Bloodmark."
+                elseif id==855 then
+                    item,need,label,goods,source=5030,15,"Centaur Bracer","Centaur Bracers","Collect them from Kolkar centaur in the Barrens."
+                else
+                    item,need,label,goods,source=11227,1,"Piece of Krom'zar's Banner","Piece of Krom'zar's Banner","Recover the banner after defeating Warlord Krom'zar."
+                end
+                local counter=live[1]
+                if plain(counter) and type(counter)=="table" and plain(counter.objectID) and plain(counter.objectId) then
+                    local oa,ob=field(counter,"objectID"),field(counter,"objectId")
+                    local allowed=id==4021 and 164690 or nil
+                    if (oa==nil or oa==allowed) and (ob==nil or ob==allowed) then
+                        phase=verifiedMixedItem(live,item,need,label,goods)
+                        local have=field(counter,"numFulfilled")
+                        if phase=="pending" and number(have) and have>=0 then
+                            step=("%s (%d/%d). %s"):format(goods,have,need,source)
+                        elseif phase=="pending" then phase=nil end
+                    end
+                end
                 actor,npc,place="Regthar Deathgate",3389,"west of the Crossroads"
             end
             local ready=safe(Q and Q.ReadyForTurnIn,id)
