@@ -311,13 +311,28 @@ local function routingPin(point,source,arrival)
     local function world(p)
         local vec=safe(CreateVector2D,p.x,p.y)
         if not clean(vec) or not vec then return end
-        local w,pos=safe(maps.GetWorldPosFromMapPos,p.map,vec)
-        if not finite(w) or not clean(pos) or not pos then return end
+        local ok,w,pos=pcall(maps.GetWorldPosFromMapPos,p.map,vec)
+        if ok and clean(w) and (w==nil or finite(w)) and clean(pos) and pos==nil then
+            return w,nil,nil,nil,true
+        end
+        if not ok or not finite(w) or not clean(pos) or not pos then return end
         local x,y=safe(function() return pos:GetXY() end)
         if finite(x) and finite(y) then return w,x,y,pos end
     end
-    local w,x,y,pos=world(point)
-    if not pos then return point end
+    local w,x,y,pos,forwardPending=world(point)
+    if not pos then
+        -- The unchanged overview pin still belongs to its reader, but
+        -- its missing forward vector cannot prove a destination. Retain
+        -- only the previous child as a scheduler hint, not a drawable point.
+        if forwardPending and not arrival and same
+            and (source=="native" or source=="openmap") and now-cached.at<=1.25
+            and raw.mapType==cached.rawType and (w==nil or w==cached.world)
+            and verifiedOutdoors() then
+            lastRoutingPin=cached
+            return point,cached.child
+        end
+        return point
+    end
     -- A zero forward World/continent vector may be a loading sentinel.
     -- Another zone can independently map actual world origin, so verifying
     -- only that zone's roundtrip is not proof of the original pin.
@@ -492,7 +507,7 @@ local function routingPin(point,source,arrival)
     if not child then return point end
     if not arrival and finite(now) then
         lastRoutingPin={maps=maps,at=now,map=point.map,x=point.x,y=point.y,
-            child=child,positionZone=pickedAtPosition,source=source,character=AT.char,ancestry=ancestry,
+            child=child,rawType=raw.mapType,world=w,positionZone=pickedAtPosition,source=source,character=AT.char,ancestry=ancestry,
             inverse=maps.GetMapPosFromWorldPos,hit=maps.GetMapInfoAtPosition,forward=maps.GetWorldPosFromMapPos,
             info=maps.GetMapInfo,get=maps.GetUserWaypoint,nativeOwner=source=="native" and nativeRoutingOwner or nil,
             openOwner=source=="openmap" and openMapOwner or nil,openReader=source=="openmap" and openMapReader or nil,
@@ -518,7 +533,8 @@ function AT.GetSelectedUserWaypoint(zeppelinArrival)
                     return pin,nil,pin.map
                 end
             end
-            return routingPin(pin,"native"),nil,pin.map
+            local resolved,gapTarget=routingPin(pin,"native")
+            return resolved,nil,pin.map,gapTarget
         end
         local projection,needsOutdoorResolution,rawChart,harborCity=projectedNativeWaypoint(chart,zeppelinArrival)
         if projection then
@@ -535,7 +551,10 @@ function AT.GetSelectedUserWaypoint(zeppelinArrival)
         return
     end
     local own,_,owns=openMapWaypoint()
-    if owns then return routingPin(own,"openmap"),own and openMapWalkOwner or nil end
+    if owns then
+        local resolved,gapTarget=routingPin(own,"openmap")
+        return resolved,own and openMapWalkOwner or nil,nil,gapTarget
+    end
     return townWaypoint()
 end
 
@@ -1264,11 +1283,16 @@ currentTargets = function(quest, map, force)
     if quest==WAYPOINT_ID then
         -- Read on every waypoint job validation so replacement/clear never
         -- publishes geometry for the previous pin or reuses quest POIs.
-        local p,openOwner,rawChart=AT.GetSelectedUserWaypoint()
+        local p,openOwner,rawChart,gapTarget=AT.GetSelectedUserWaypoint()
         local metadataGap
         if p and IsInInstance then
             local ok,inInstance=pcall(IsInInstance)
             if not ok or not clean(inInstance) or inInstance==true then p=nil end
+        end
+        if p and gapTarget then
+            metadataGap={key="W:"..gapTarget.map..":"..gapTarget.x..":"..gapTarget.y,
+                nativeOwner=nativeRoutingOwner,openOwner=openOwner,nativeRawChart=rawChart}
+            p=nil
         end
         if p and C_Map.GetMapInfo then
             local ok,info=pcall(C_Map.GetMapInfo,p.map)
