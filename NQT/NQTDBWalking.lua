@@ -235,6 +235,54 @@ local function component(D,x,y)
         at=at-span
     end
 end
+-- Advice-only footprint classifier. These small same-component
+-- envelopes cover the independently replayed approaches, not the ship
+-- stops, and never contribute a new vertex or edge to the route graph.
+function AT.GetFeathermoonDryShore(point,isPlayer)
+    if geometryEvidenceBuild()~="71139" or not point or point.map~=1444 or playerSide()~=1 then return end
+    local world,x,y=project(point)
+    if world~=1 then return end
+    local group
+    if x>=-4830 and x<=-4284 and y>=1315 and y<=2402 then group=5422
+    elseif x>=-4527 and x<=-4252 and y>=3193 and y<=3374 then group=6651
+    else return end
+    local worlds=AT.NQTDB and AT.NQTDB.RouteWorlds
+    local D=worlds and worlds[1]
+    if not D or D.navigationBuild~=71139 or not D.endpointFlags2 or D.cells~=67 then return end
+    local i,j=floor((x/TILE-D.tx)*D.cells),floor((y/TILE-D.ty)*D.cells)
+    local h=factionHazards(world)
+    if h and intersects(h.rows,x,y,x,y) then return end
+    local mask,z,stacked,narrow=bits(D,i,j)
+    if isPlayer then
+        local px,py,pz,w=call(UnitPosition,"player")
+        if mask and not stacked and not narrow and component(D,i,j)==group
+            and finite(px) and finite(py) and finite(pz) and finite(w) and w==world
+            and (px-x)^2+(py-y)^2<=2^2 and abs(pz-z)<=4 then return group end
+        return
+    end
+    if mask then
+        if not stacked and not narrow and component(D,i,j)==group
+            and approachSafe(D,h,point,i,j) then return group end
+        return
+    end
+    -- A destination can be just outside the packed footprint (Troyas
+    -- is 11.18 yd out). Reject opposite nearby components and never
+    -- substitute the nearest cell for the user's actual map pin.
+    local found
+    for a=i-2,i+2 do for b=j-2,j+2 do
+        local X,Y=cellCenter(D,a,b)
+        if (X-x)^2+(Y-y)^2<=14^2 then
+            local m,_,layer,edge=bits(D,a,b)
+            if m and not layer and not edge then
+                local nearby=component(D,a,b)
+                if nearby and nearby~=group then return end
+                if nearby==group and approachSafe(D,h,point,a,b) then found=true end
+            end
+        end
+    end end
+    if found then return group end
+end
+
 local function differentComponent(D,sx,sy,tx,ty)
     local a,b=component(D,sx,sy),component(D,tx,ty)
     return a and b and a~=b

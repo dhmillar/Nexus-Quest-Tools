@@ -594,6 +594,9 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
     local advice
     if kind=="waypoint" then
         advice=call(AT.GetPinnedFerryRouteAdvice,origin,target)
+        if not advice and (status=="unreachable" or status=="offmesh") then
+            advice=call(AT.GetFeathermoonFerryOption,origin,target)
+        end
         if not advice and (status=="unreachable" or status=="offmesh" or status=="projection") then
             advice=call(AT.GetFreewindLiftPinAdvice,origin,target,status)
         end

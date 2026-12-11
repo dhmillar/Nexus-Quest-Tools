@@ -747,6 +747,25 @@ function AT.GetPinnedFerryRouteAdvice(origin,goal)
 end
 
 
+-- Do not turn a native ship stop into a walking destination. The
+-- packed dry footprints only establish which side would need a ferry.
+function AT.GetFeathermoonFerryOption(origin,goal)
+    if not transitEnabled() or buildEpoch()~="71346" or not C_Map
+        or safe(IsIndoors)~=false or safe(IsInInstance)~=false or safe(IsSwimming)~=false
+        or safe(IsFlying)~=false or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true
+        or safe(UnitFactionGroup,"player")~="Alliance" or not checkedPoint(origin) or not checkedPoint(goal)
+        or origin.map~=1444 or goal.map~=1444 then return end
+    local a,b=safe(AT.GetFeathermoonDryShore,origin,true),safe(AT.GetFeathermoonDryShore,goal,false)
+    local from,to
+    if a==5422 and b==6651 then from,to=coastDock,moonDock
+    elseif a==6651 and b==5422 then from,to=moonDock,coastDock
+    else return end
+    local board,land=projectShipStop(from),projectShipStop(to)
+    if not board or not land then return end
+    return {mode="ferry_option",instruction=("Ferry from %s (%.1f, %.1f) to %s. Walking to the dock is not verified."):format(
+        board.name,board.x*100,board.y*100,land.name)}
+end
+
 local pinCard,pinCardText,pinCardKey,pinCardDismissed,pinCardInstruction,pinCardVisible
 local pinCardTitle,pinCardTitleText,pinCardCharacter
 local pinCardDismissedNative
