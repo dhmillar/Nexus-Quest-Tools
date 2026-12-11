@@ -1302,9 +1302,9 @@ currentTargets = function(quest, map, force)
             -- field access and leave the previous line stranded on either map.
             local kind=ok and clean(info) and type(info)=="table" and rawget(info,"mapType")
             local types=Enum and Enum.UIMapType
-            if not finite(kind) then
+            if not finite(kind) or kind%1~=0 or kind<0 or kind>(types and types.Orphan or 6) then
                 -- An identified destination is not a routeable chart until
-                -- its metadata can be read. Retain only same-pin work,
+                -- its metadata reports a valid UI map type. Retain only same-pin work,
                 -- privately and without extending the last good read.
                 metadataGap={key="W:"..p.map..":"..p.x..":"..p.y,
                     nativeOwner=nativeRoutingOwner,openOwner=openOwner,nativeRawChart=rawChart}
