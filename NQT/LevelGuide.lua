@@ -8759,6 +8759,49 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
+    if q.held and (q.id==5761 or q.id==6522)
+        and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
+        and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
+        local id=q.id
+        local rfc=id==5761
+        local dungeon=rfc and "Ragefire Chasm" or "Razorfen Kraul"
+        local item=rfc and 14540 or 17008
+        local label=rfc and "Taragaman the Hungerer's Heart" or "Small Scroll"
+        local city,cityName=rfc and 1454 or 1458,rfc and "Orgrimmar" or "Undercity"
+        local npc,actor=rfc and 3216 or 2425,rfc and "Neeru Fireblade" or "Varimathras"
+        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
+        local info=mapInfo(chart)
+        local inside=field(info,"mapType")==4 and field(info,"name")==dungeon
+        local siteType=field(mapInfo(city),"mapType")
+        local locale=safe(GetLocale)
+        local ready=safe(Q and Q.ReadyForTurnIn,id)
+        local live=safe(Q and Q.GetQuestObjectives,id)
+        if (locale=="enUS" or locale=="enGB") and (inside or chart==city and (siteType==2 or siteType==3)) then
+            local phase=plain(live) and type(live)=="table" and #live==1 and verifiedMixedItem(live,item,1,label)
+            if phase=="pending" and inside and q.status=="In log" and (ready==false or ready==0) then
+                local boss=rfc and "Taragaman the Hungerer" or "Charlga Razorflank"
+                return label.." (0/1). Defeat "..boss.." in "..dungeon.."."
+            end
+            if phase=="done" and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==city)
+                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
+                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
+                local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+                local exact=type(refs)=="table" and #refs>0
+                -- Two sampled positions of Varimathras are one actor,
+                -- but a different actor or map invalidates the text.
+                if exact then for _,r in ipairs(refs) do
+                    if r[1]~=city or r[4]~=1 or r[5]~=npc or r[6]~=2 or r[7]~=actor then exact=false;break end
+                end end
+                if exact then
+                    local nextStep="Bring the "..label.." to "..actor.." in "..cityName.."."
+                    if q.status=="Turn in" and (ready==true or ready==1) then return nextStep end
+                    if q.status=="In log" and (ready==false or ready==0) then
+                        return label.." (1/1). When the quest is ready, "..nextStep:gsub("^Bring","bring")
+                    end
+                end
+            end
+        end
+    end
     -- These Uldaman quests use different sources despite sharing a
     -- dungeon. Use exact live item credit; never infer an indoor pin.
     if (q.id==709 or q.id==1139 or q.id==1956 or q.id==17 or q.id==2202 or q.id==2204) and q.held
