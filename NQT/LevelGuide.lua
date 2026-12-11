@@ -8822,6 +8822,66 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
+    if q.held and (q.id==849 or q.id==851 or q.id==852) and safe(UnitFactionGroup,"player")=="Horde"
+        and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
+        and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413
+        and outdoor(1413)==1413 then
+        local id=q.id
+        local locale=safe(GetLocale)
+        local live=safe(Q and Q.GetQuestObjectives,id)
+        if (locale=="enUS" or locale=="enGB") and plain(live) and type(live)=="table" and #live==1 then
+            local step,phase,actor,npc,place,goods
+            if id==849 then
+                local counter=live[1]
+                if plain(counter) and type(counter)=="table"
+                   and plain(counter.objectiveID) and plain(counter.objectiveId)
+                   and plain(counter.objectID) and plain(counter.objectId) then
+                    local a,b=field(counter,"objectiveID"),field(counter,"objectiveId")
+                    local oa,ob=field(counter,"objectID"),field(counter,"objectId")
+                    local have,want,kind=field(counter,"numFulfilled"),field(counter,"numRequired"),field(counter,"type")
+                    local caption=field(counter,"text")
+                    local label="Bael Modan Flying Machine destroyed"
+                    local named=(have==0 or have==1) and (caption==label or caption==label..": "..have.."/1")
+                    if (kind=="object" or kind=="event") and want==1 and (have==0 or have==1)
+                        and field(counter,"finished")== (have==1)
+                        and (a==nil or a==380666) and (b==nil or b==380666)
+                        and (oa==nil or oa==3644) and (ob==nil or ob==3644)
+                        and (a==380666 or b==380666 or named)
+                        and (not validName(caption) or named) then
+                        phase=have==1 and "done" or "pending"
+                    end
+                end
+                step="Destroy the Flying Machine (0/1) at Bael Modan."
+                actor,npc,place="Gann Stonespire",3341,"in the southern Barrens"
+            else
+                local item,id851
+                id851=id==851
+                item,goods=id851 and 5023 or 5025,id851 and "Verog's Head" or "Hezrul's Head"
+                phase=verifiedMixedItem(live,item,1,goods)
+                step=("Loot %s (0/1) from %s."):format(goods,id851 and "Verog the Dervish" or "Hezrul Bloodmark")
+                actor,npc,place="Regthar Deathgate",3389,"west of the Crossroads"
+            end
+            local ready=safe(Q and Q.ReadyForTurnIn,id)
+            if phase=="pending" and q.status=="In log" and (ready==false or ready==0) then return step end
+            if phase=="done" then
+                local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+                local exact=type(refs)=="table" and #refs>0
+                if exact then for _,r in ipairs(refs) do
+                    if r[1]~=1413 or r[4]~=1 or r[5]~=npc or r[6]~=2 or r[7]~=actor then exact=false;break end
+                end end
+                if exact and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1413)
+                    and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
+                    and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
+                    local action=goods and ("Bring %s to %s %s."):format(goods,actor,place)
+                        or ("Report the destruction to %s %s."):format(actor,place)
+                    if q.status=="Turn in" and (ready==true or ready==1) then return action end
+                    if q.status=="In log" and (ready==false or ready==0) then
+                        return "When the quest is ready, "..action:gsub("^%u",string.lower)
+                    end
+                end
+            end
+        end
+    end
     if q.held and (q.id==843 or q.id==846) and safe(UnitFactionGroup,"player")=="Horde"
         and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
         and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413
