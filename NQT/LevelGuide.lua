@@ -8157,6 +8157,12 @@ local kravelDeliveries={
     [1115]={false,false,1441,1434,773,"Krazek","Booty Bay"},
     [1117]={5804,"Goblin Rumors",1434,1441,4452,"Kravel Koalbeard","the Shimmering Flats",true},
     [1118]={5826,"Kravel's Scheme",1434,1434,2498,"Crank Fizzlebub","Booty Bay",true},
+    [1178]={false,false,1441,1413,3391,"Gazlowe","Ratchet"},
+    [1179]={5849,"Crate of Crash Helmets",1441,1441,4453,"Wizzle Brassbolts","the Shimmering Flats",true},
+    [1180]={false,false,1413,1434,4631,"Wharfmaster Lozgil","Booty Bay"},
+    [1181]={false,false,1434,1434,2496,"Baron Revilgaz","Booty Bay"},
+    [1182]={5852,"Fuel Regulator Blueprints",1434,1434,2496,"Baron Revilgaz","Booty Bay"},
+    [1183]={5852,"Fuel Regulator Blueprints",1434,1441,4630,"Pozzik","the Shimmering Flats"},
 }
 function AT.GetHeldKravelDelivery(id)
     local spec=kravelDeliveries[id]
