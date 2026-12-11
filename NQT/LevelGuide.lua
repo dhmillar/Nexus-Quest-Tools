@@ -7936,6 +7936,14 @@ local facts={
         readyText="Bring the Dream Dust to Krazek in Booty Bay.",rows={
         {5803,"Speck of Dream Dust","Adolescent Whelps or Dreaming Whelps in the Swamp of Sorrows",nil,10},
     }},
+    [1135]={map=1445,alliance=true,actor="Fiora Longears",npc=4456,observedTurnInFaction=1,nativeReference=true,
+        readyText="Bring the venom sacs to Fiora Longears in Theramore.",rows={
+        {5809,"Highperch Venom Sac","Highperch Patriarchs in Thousand Needles",nil,10},
+    }},
+    [1141]={map=1439,alliance=true,actor="Gubber Blump",npc=10216,observedTurnInFaction=1,
+        readyText="Bring the grouper to Gubber Blump in Auberdine.",rows={
+        {12238,"Darkshore Grouper","fish off Auberdine in Darkshore",nil,6},
+    }},
     [1148]={map=1413,horde=true,actor="Korran",npc=3428,observedTurnInFaction=2,
         readyText="Bring the silithid parts to Korran at the Crossroads in the Barrens.",rows={
         {5855,"Silithid Heart","Silithid Searcher or Silithid Hive Drone in southeastern Thousand Needles",nil,1},
@@ -7971,8 +7979,10 @@ local facts={
 }
 for i,r in ipairs(wildRecipes) do facts[2847+i]=wildLeather(true,r);facts[2854+i]=wildLeather(false,r) end
 local function recordedCollectionHandoff(id,f)
-    local source=f.supplemental and AT.ForeverSupplementalTurnInReferences
-        or not f.supplemental and AT.ObservedQuestTurnIns
+    local source
+    if f.supplemental then source=AT.ForeverSupplementalTurnInReferences
+    elseif f.nativeReference then source=AT.ForeverATTQuestNPCReferences
+    else source=AT.ObservedQuestTurnIns end
     local refs=source and source[id]
     local r=refs and #refs==1 and refs[1]
     return r and r[1]==f.map and r[4]==1 and r[5]==f.npc
