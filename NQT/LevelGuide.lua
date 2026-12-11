@@ -7891,6 +7891,18 @@ local facts={
         {5832,"Marcel's Head","Marcel Dabyrie",nil,1},
         {5831,"Fardel's Head","Fardel Dabyrie",nil,1},
     }},
+    [2258]={map=1418,horde=true,actor="Jarkal Mossmeld",npc=6868,observedTurnInFaction=2,
+        readyText="Bring the reagents to Jarkal Mossmeld in Kargath.",rows={
+        {7847,"Buzzard Gizzard","Buzzards in the Badlands",nil,5},
+        {7846,"Crag Coyote Fang","Crag Coyotes in the Badlands",nil,10},
+        {7848,"Rock Elemental Shard","Rock Elementals in the Badlands",nil,5},
+    }},
+    [6610]={map=1446,actor="Dirge Quikcleave",npc=8125,observedTurnInFaction=0,
+        readyText="Bring all three ingredients to Dirge Quikcleave in Gadgetzan.",rows={
+        {12207,"Giant Egg","large birds such as Tanaris rocs",nil,12},
+        {7974,"Zesty Clam Meat","clams",nil,10},
+        {8932,"Alterac Swiss","a cheese vendor",nil,20},
+    }},
     [4284]={actor="J.D. Collie",npc=9117,place="Marshal's Refuge",items="four sets of Power Crystals",rows={
         {11186,"Red Power Crystal","Un'Goro Crater",nil,7},
         {11184,"Blue Power Crystal","blue crystal deposits in Un'Goro Crater",383625,7},
