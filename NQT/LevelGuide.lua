@@ -7220,6 +7220,13 @@ end
 -- Verified Hinterlands kill groups. Native rows can arrive in any order
 -- and rows with identical totals must still identify different creatures.
 local heldHinterlandsKills={
+    [7861]={place="Atop Jintha'Alor",actor="Primal Torntusk",faction="Horde",family="Vilebranch",mobs={
+        {7995,1,"Vile Priestess Hexx","Vile Priestess Hexx"},{2648,20,"Vilebranch Aman'zasi Guard","Vilebranch Aman'zasi Guards"},
+    }},
+    [7862]={place="In the Hinterlands",actor="Primal Torntusk",faction="Horde",family="Vilebranch",mobs={
+        {2643,20,"Vilebranch Berserker","Vilebranch Berserkers"},{2645,20,"Vilebranch Shadow Hunter","Vilebranch Shadow Hunters"},
+        {2646,20,"Vilebranch Blood Drinker","Vilebranch Blood Drinkers"},{2647,20,"Vilebranch Soul Eater","Vilebranch Soul Eaters"},
+    }},
     [2877]={place="At Skulk Rock",actor="Fraggar Thundermantle",faction="Alliance",turnInPlace="Aerie Peak",family="ooze",mobs={
         {2655,10,"Green Sludge","Green Sludges"},{2656,10,"Jade Ooze","Jade Oozes"},
     }},
