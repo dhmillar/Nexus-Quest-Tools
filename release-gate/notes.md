@@ -1,1 +1,1 @@
-- Harpy Raiders, Harpy Lieutenants, and Serena Bloodfeather show exact collection counts and sources, including Witchwing Slayers for the rings. The guide identifies Darsok at the Crossroads when the quest is ready and does not change the map pin.
+- Serena Bloodfeather’s ready turn-in can use a verified ground approach toward Darsok at the Crossroads. The line stops on known walkable ground and the original quest marker stays in place.

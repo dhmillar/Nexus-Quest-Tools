@@ -1,55 +1,72 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -8822,6 +8822,48 @@
-             end
-         end
-     end
-+    if q.held and (q.id==867 or q.id==875 or q.id==876)
-+        and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
-+        and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
-+        local id=q.id
-+        local locale=safe(GetLocale)
-+        if (locale=="enUS" or locale=="enGB") and safe(Q and Q.GetQuestUiMapID,id,false)==1413 and outdoor(1413)==1413 then
-+            local live=safe(Q and Q.GetQuestObjectives,id)
-+            if plain(live) and type(live)=="table" and #live==1 then
-+                local item,need,label,plural,source
-+                if id==867 then
-+                    item,need,label,plural,source=5064,8,"Witchwing Talon","Witchwing Talons","Gather them from Witchwing harpies in the northern Barrens."
-+                elseif id==875 then
-+                    item,need,label,plural,source=5065,6,"Harpy Lieutenant Ring","Harpy Lieutenant Rings","Loot them from Witchwing Slayers in the northern Barrens."
-+                else
-+                    item,need,label,plural,source=5067,1,"Serena's Head","Serena's Head","Defeat Serena Bloodfeather in the northern Barrens and loot her head."
-+                end
-+                local phase=verifiedMixedItem(live,item,need,label,plural)
-+                local ready=safe(Q and Q.ReadyForTurnIn,id)
-+                if phase=="pending" and q.status=="In log" and (ready==false or ready==0) then
-+                    local count=field(live[1],"numFulfilled")
-+                    if number(count) and count>=0 then return ("%s (%d/%d). %s"):format(plural,count,need,source) end
-+                end
-+                if phase=="done" then
-+                    local actor="Darsok Swiftdagger"
-+                    local tableByQuest=id==876 and AT.ForeverSupplementalTurnInReferences or id~=876 and AT.ObservedQuestTurnIns
-+                    local refs=tableByQuest and tableByQuest[id]
-+                    local r=refs and #refs==1 and refs[1]
-+                    if r and r[1]==1413 and r[4]==1 and r[5]==3449 and r[6]==2 and r[7]==actor
-+                       and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1413)
-+                       and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
-+                       and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
-+                        if q.status=="Turn in" and (ready==true or ready==1) then
-+                            return "Bring the "..plural.." to Darsok Swiftdagger at the Crossroads."
-+                        end
-+                        if q.status=="In log" and (ready==false or ready==0) then
-+                            return ("%s (%d/%d). When the quest is ready, bring %s to Darsok Swiftdagger at the Crossroads."):format(plural,need,need,need==1 and "it" or "them")
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -1819,6 +1819,39 @@
+                         for _,p in ipairs(alt[6]) do
+                             local w,px,py=worldPosition(m,p[1],p[2])
+                             if w==world and (wx-px)^2+(wy-py)^2<=16*16 then capture(p[1],p[2],m,backups) end
 +                        end
 +                    end
 +                end
-+            end
-+        end
-+    end
-     if q.held and q.id==962 and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(962)
-         and safe(Q and Q.IsFailed,962)~=true and safe(Q and Q.IsQuestDisabledForSession,962)~=true then
-         local locale=safe(GetLocale)
++
++                -- Serena's hand-in has its own canonical pin, but the same
++                -- stationary Darsok as Harpy Lieutenants. The latter has an
++                -- observed dry interaction stand; do not invent a terrain edge
++                -- from that stand to Serena's off-mesh marker.
++                if id==876 and source~="waypoint" and m==1413 and not raw
++                    and call(UnitFactionGroup,"player")=="Horde" and call(IsIndoors)==false
++                    and call(IsInInstance)==false and select(2,call(GetBuildInfo))=="71139"
++                    and AT.IsFactionWalkSegmentSafe then
++                    local canon=AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id]
++                    local witness=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[875]
++                    local prior=AT.NQTDB and AT.NQTDB.StationaryHandInApproaches
++                    local r=canon and #canon==1 and canon[1]
++                    local v=witness and #witness==1 and witness[1]
++                    local stand=prior and prior[875]
++                    local spot=stand and type(stand[6])=="table" and #stand[6]==1 and stand[6][1]
++                    if r and v and spot and r[1]==m and r[2]==.5162 and r[3]==.3090
++                        and r[4]==1 and r[5]==3449 and r[6]==2 and r[7]=="Darsok Swiftdagger"
++                        and v[1]==m and v[4]==1 and v[5]==r[5] and v[6]==r[6] and v[7]==r[7]
++                        and stand[1]==m and stand[2]==v[2] and stand[3]==v[3] and stand[4]==v[5] and stand[5]==v[6] then
++                        local w,px,py=worldPosition(m,r[2],r[3])
++                        local aw,ax,ay=worldPosition(m,spot[1],spot[2])
++                        local approach={map=m,x=spot[1],y=spot[2]}
++                        if w==world and aw==world and (wx-px)^2+(wy-py)^2<=4^2
++                           and (px-ax)^2+(py-ay)^2<=8^2 and (wx-ax)^2+(wy-ay)^2<=10^2
++                           and AT.IsFactionWalkSegmentSafe(targets[1],targets[1])
++                           and AT.IsFactionWalkSegmentSafe(approach,approach) then
++                            local before=#backups
++                            capture(spot[1],spot[2],m,backups)
++                            if #backups>before then backups[#backups].keepTurnInMarker=true end
+                         end
+                     end
+                 end
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -1137,7 +1137,12 @@
+         end
+         path.roadAware = job.road == true and path.roadAware == true
+         if job.usingBackup then
+-            if job.turnIn then path.verifiedTurnInApproach=true else path.observedApproach=true end
++            if job.turnIn then
++                path.verifiedTurnInApproach=true
++                -- The solver ends at the witnessed stand. Keep the original
++                -- destination in the render snapshot, without appending a line.
++                if job.best and job.best.keepTurnInMarker then job.best=job.primaryTargets[1] end
++            else path.observedApproach=true end
+         end
+         if latest.stale or loadingPin then job.waitingPath = path else job.path = path end
+ end
+@@ -1340,7 +1345,7 @@
+     for _,point in ipairs(type(backup)=="table" and backup or {}) do
+         if goodPlace(point) then
+             backups[#backups+1]=point
+-            signature[#signature+1]="B:"..point.map..":"..point.x..":"..point.y
++            signature[#signature+1]="B:"..point.map..":"..point.x..":"..point.y..(point.keepTurnInMarker and ":stand" or "")
+         end
+     end
+     local now=time()
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -57,8 +74,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1580
-+## Version: 1.5.1581
+-## Version: 1.5.1581
++## Version: 1.5.1582
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
