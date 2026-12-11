@@ -1,1 +1,1 @@
-- Rhapsody's Kalimdor Kocktail now shows which ingredients are still needed, where to get them, and who to return to.
+- Briefly invalid destination map data no longer leaves an old pin route showing. The same verified route returns when the map recovers.
