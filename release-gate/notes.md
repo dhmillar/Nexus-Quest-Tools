@@ -1,1 +1,1 @@
-- Three Stranglethorn Vale quests now identify all remaining items and who drops them, then show their exact turn-in, including the Bubbling Cauldron.
+- The Green Hills of Stranglethorn and all four chapter quests list every page or chapter still missing and identify the ready turn-in at Barnil Stonepot.
