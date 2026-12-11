@@ -2055,7 +2055,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             -- Feathermoon Stronghold is an AreaTable entry on some
             -- catalog rows. Restore this exact held, ready hand-in on
             -- the native Feralas chart without inventing a new offer.
-            if not p and h and q==3791 and area==1116 and side==1
+            if not p and h and (q==3788 or q==3791) and area==1116 and side==1
                 and safe(Q and Q.IsOnQuest,q)==true and nativeReady(q)
                 and safe(Q and Q.GetQuestUiMapID,q,false)==1444 then
                 p,outdoors=zones[1444],true
@@ -7349,6 +7349,7 @@ end
 -- Feralas handoffs can reuse an item across different quests and NPCs.
 -- Match the held quest and completed native row, not the bag.
 local feralasItemHandoffs={
+    [2871]={9248,"the Mysterious Relic",1444,"Vestia Moonspear","Feathermoon Stronghold"},
     [3791]={11040,"10 Morrowgrain",1444,"Quintis Jonespyre","Feathermoon Stronghold",nil,nil,10},
     [92858]={254692,"the Staff of Ohk'zi",1444,"Latronicus Moonspear","Feathermoon Stronghold"},
     [2869]={9247,"10 Hatecrest Naga Scales",1444,"Latronicus Moonspear","Feathermoon Stronghold",nil,nil,10},
@@ -7405,6 +7406,7 @@ end
 local feathermoonDialogueActors={
     [2867]="Shandris Feathermoon",[3130]="Latronicus Moonspear",
     [4124]="Ginro Hearthkindle",[4130]="Ginro Hearthkindle",[4266]="Shandris Feathermoon",
+    [3787]="Quintis Jonespyre",[3788]="Quintis Jonespyre",
 }
 local function heldFeathermoonDialogue(q)
     local id=q.id
