@@ -4,93 +4,90 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1540
-+## Version: 1.5.1541
+-## Version: 1.5.1541
++## Version: 1.5.1542
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -7729,6 +7729,73 @@
-     end
+@@ -7730,10 +7730,27 @@
  end
  end)()
-+
-+-- Exact native collection steps in Un'Goro. A missing color is not a
-+-- crystal coordinate, and a verified pelt source is not a drop chance.
-+AT.GetHeldUngoroCollectionAction=(function()
-+local facts={
-+    [4284]={actor="J.D. Collie",npc=9117,place="Marshal's Refuge",items="four sets of Power Crystals",rows={
-+        {11186,"Red Power Crystal","Un'Goro Crater",nil,7},
-+        {11184,"Blue Power Crystal","blue crystal deposits in Un'Goro Crater",383625,7},
-+        {11188,"Yellow Power Crystal","Un'Goro Crater",nil,7},
-+        {11185,"Green Power Crystal","Un'Goro Crater",nil,7},
-+    }},
-+    [4289]={actor="Torwa Pathfinder",npc=9619,place="the Un'Goro Crater entrance",items="three kinds of pelts",rows={
-+        {11478,"Un'Goro Gorilla Pelt","Un'Goro Gorilla",nil,2},
-+        {11479,"Un'Goro Stomper Pelt","Un'Goro Stomper",nil,2},
-+        {11480,"Un'Goro Thunderer Pelt","Un'Goro Thunderer",nil,2},
-+    }},
-+}
-+return function(q)
-+    local id=q.id
-+    local f=facts[id]
-+    if not f or not q.held or not exactVisibleProgressHold(id) or safe(Q and Q.IsFailed,id)==true
-+        or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
-+    local locale=safe(GetLocale)
-+    if locale~="enUS" and locale~="enGB" then return end
-+    local ready=safe(Q and Q.ReadyForTurnIn,id)
-+    local pending=q.status=="In log" and (ready==false or ready==0)
-+    local turnIn=q.status=="Turn in" and (ready==true or ready==1)
-+    if not pending and not turnIn then return end
-+    local rows=safe(Q and Q.GetQuestObjectives,id)
-+    if not plain(rows) or type(rows)~="table" or #rows~=#f.rows then return end
-+    local counts={}
-+    for _,row in ipairs(rows) do
-+        if not plain(row) or type(row)~="table" or field(row,"type")~="item" then return end
-+        local have,need,done=field(row,"numFulfilled"),field(row,"numRequired"),field(row,"finished")
-+        if not positive(need) or not number(have) or have~=floor(have) or have<0 or have>need or done~=(have==need) then return end
-+        local credit,alias=field(row,"objectiveID"),field(row,"objectiveId")
-+        local match
-+        for i,r in ipairs(f.rows) do
-+            if r[5]==need and ((credit~=383625 and alias~=383625) or r[1]==11184)
-+                and matchIngredient(row,have,r,need) then
-+                if match then return end
-+                match=i
-+            end
-+        end
-+        if not match or counts[match]~=nil then return end
-+        counts[match]=have
-+    end
-+    local parts={}
-+    for i,r in ipairs(f.rows) do
-+        if counts[i]==nil then return end
-+        if counts[i]<r[5] then parts[#parts+1]=("%s (%d/%d): %s"):format(r[2],counts[i],r[5],r[3]) end
-+    end
-+    if pending and #parts>0 then return table.concat(parts,"; ").."." end
-+    if turnIn and #parts==0 and safe(Q and Q.GetQuestUiMapID,id,false)==1449 and outdoor(1449)==1449
-+        and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1449)
-+        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==f.actor)
-+        and (not validName(q.journeyDialogActor) or q.journeyDialogActor==f.actor) then
-+        -- The quest's native summary names the hand-in; the exact NPC
-+        -- reference confirms the actor. Use neither to create a new pin.
-+        local refs=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[id]
-+        local r=refs and #refs==1 and refs[1]
-+        if r and r[1]==1449 and r[5]==f.npc and r[6]==f.actor then
-+            return "Bring the "..f.items.." to "..f.actor.." at "..f.place.."."
-+        end
-+    end
-+end
-+end)()
- end
  
- -- Cuergo's Key is a reward from the dig-site encounter, not a
-@@ -7778,6 +7845,8 @@
+--- Exact native collection steps in Un'Goro. A missing color is not a
+--- crystal coordinate, and a verified pelt source is not a drop chance.
+-AT.GetHeldUngoroCollectionAction=(function()
++-- Exact native collection steps in Un'Goro and Stranglethorn. These
++-- source and turn-in names do not authorize a new pin or drop chance.
++AT.GetHeldVerifiedCollectionAction=(function()
+ local facts={
++    [570]={map=1434,horde=true,actor="Far Seer Mok'thardin",npc=2465,
++        readyText="Bring the claw and fang collection to Far Seer Mok'thardin at Grom'gol Base Camp.",rows={
++        {3838,"Shadowmaw Claw","Shadowmaw Panther or Elder Shadowmaw Panther",nil,8},
++        {3839,"Pristine Tigress Fang","Stranglethorn Tigress",nil,1},
++    }},
++    [584]={map=1434,horde=true,actor="Bubbling Cauldron",
++        nativeHandoff="bubbling cauldron at the Grom'gol Base Camp",
++        readyText="Bring both heads to the Bubbling Cauldron at Grom'gol Base Camp.",rows={
++        {3904,"Gan'zulah's Head","Gan'zulah in Zul'Kunda",nil,1},
++        {3905,"Nezzliok's Head","Nezzliok the Dire in Zul'Kunda",nil,1},
++    }},
++    [609]={map=1434,actor='"Sea Wolf" MacKinley',npc=2501,
++        readyText='Bring the three items to "Sea Wolf" MacKinley in Booty Bay.',rows={
++        {3924,"Maury's Clubbed Foot",'Maury "Club Foot" Wilkins',nil,1},
++        {3925,"Jon-Jon's Golden Spyglass","Jon-Jon the Crow",nil,1},
++        {3926,"Chucky's Huge Ring",'Chucky "Ten Thumbs"',nil,1},
++    }},
+     [4284]={actor="J.D. Collie",npc=9117,place="Marshal's Refuge",items="four sets of Power Crystals",rows={
+         {11186,"Red Power Crystal","Un'Goro Crater",nil,7},
+         {11184,"Blue Power Crystal","blue crystal deposits in Un'Goro Crater",383625,7},
+@@ -7749,7 +7766,8 @@
+ return function(q)
+     local id=q.id
+     local f=facts[id]
+-    if not f or not q.held or not exactVisibleProgressHold(id) or safe(Q and Q.IsFailed,id)==true
++    if not f or not q.held or (f.horde and safe(UnitFactionGroup,"player")~="Horde")
++        or not exactVisibleProgressHold(id) or safe(Q and Q.IsFailed,id)==true
+         or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
+     local locale=safe(GetLocale)
+     if locale~="enUS" and locale~="enGB" then return end
+@@ -7782,16 +7800,25 @@
+         if counts[i]<r[5] then parts[#parts+1]=("%s (%d/%d): %s"):format(r[2],counts[i],r[5],r[3]) end
+     end
+     if pending and #parts>0 then return table.concat(parts,"; ").."." end
+-    if turnIn and #parts==0 and safe(Q and Q.GetQuestUiMapID,id,false)==1449 and outdoor(1449)==1449
+-        and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1449)
++    local map=f.map or 1449
++    if turnIn and #parts==0 and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map
++        and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
+         and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==f.actor)
+         and (not validName(q.journeyDialogActor) or q.journeyDialogActor==f.actor) then
+         -- The quest's native summary names the hand-in; the exact NPC
+         -- reference confirms the actor. Use neither to create a new pin.
++        if f.nativeHandoff then
++            -- #584's starter is not its ender. Use the exact native
++            -- object instruction only; another quest's object pin
++            -- cannot supply a destination for this quest.
++            local goal=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[id]
++            if validName(goal) and goal:find(f.nativeHandoff,1,true) then return f.readyText end
++            return
++        end
+         local refs=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[id]
+         local r=refs and #refs==1 and refs[1]
+-        if r and r[1]==1449 and r[5]==f.npc and r[6]==f.actor then
+-            return "Bring the "..f.items.." to "..f.actor.." at "..f.place.."."
++        if r and r[1]==map and r[5]==f.npc and r[6]==f.actor then
++            return f.readyText or ("Bring the "..f.items.." to "..f.actor.." at "..f.place..".")
+         end
+     end
+ end
+@@ -7845,7 +7872,7 @@
      if kocktail then return kocktail end
      local bloodmage=AT.GetHeldBloodmageIngredientAction(q)
      if bloodmage then return bloodmage end
-+    local crater=AT.GetHeldUngoroCollectionAction(q)
-+    if crater then return crater end
+-    local crater=AT.GetHeldUngoroCollectionAction(q)
++    local crater=AT.GetHeldVerifiedCollectionAction(q)
+     if crater then return crater end
      local materials=AT.GetHeldNaturalMaterialsAction(q)
      if materials then return materials end
-     local feralasHandoff=heldFeralasItemHandoff(q)

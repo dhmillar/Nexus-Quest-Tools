@@ -1,1 +1,1 @@
-- Crystals of Power and The Apes of Un'Goro now list only the remaining colors or pelts, where to get them, and the right turn-in.
+- Three Stranglethorn Vale quests now identify all remaining items and who drops them, then show their exact turn-in, including the Bubbling Cauldron.
