@@ -1,1 +1,1 @@
-- Added pickup directions and ready hand-ins in the Level Guide for Avenging the Fallen, Vilebranch Hooligans, and Lard Lost His Lunch.
+- The Level Guide tracks the remaining kills and the Primal Torntusk hand-ins for Wanted: Vile Priestess Hexx and Her Minions and Job Opening: Guard Captain of Revantusk Village. The addon manual now covers Player ILVL.

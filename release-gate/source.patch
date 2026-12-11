@@ -4,64 +4,44 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1508
-+## Version: 1.5.1509
+-## Version: 1.5.1509
++## Version: 1.5.1510
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -7295,6 +7295,42 @@
- end
- function AT.GetHeldCannibalisticCousinsAction(q) return heldHinterlandsKillAction(q,7844) end
+@@ -7220,6 +7220,13 @@
+ -- Verified Hinterlands kill groups. Native rows can arrive in any order
+ -- and rows with identical totals must still identify different creatures.
+ local heldHinterlandsKills={
++    [7861]={place="Atop Jintha'Alor",actor="Primal Torntusk",faction="Horde",family="Vilebranch",mobs={
++        {7995,1,"Vile Priestess Hexx","Vile Priestess Hexx"},{2648,20,"Vilebranch Aman'zasi Guard","Vilebranch Aman'zasi Guards"},
++    }},
++    [7862]={place="In the Hinterlands",actor="Primal Torntusk",faction="Horde",family="Vilebranch",mobs={
++        {2643,20,"Vilebranch Berserker","Vilebranch Berserkers"},{2645,20,"Vilebranch Shadow Hunter","Vilebranch Shadow Hunters"},
++        {2646,20,"Vilebranch Blood Drinker","Vilebranch Blood Drinkers"},{2647,20,"Vilebranch Soul Eater","Vilebranch Soul Eaters"},
++    }},
+     [2877]={place="At Skulk Rock",actor="Fraggar Thundermantle",faction="Alliance",turnInPlace="Aerie Peak",family="ooze",mobs={
+         {2655,10,"Green Sludge","Green Sludges"},{2656,10,"Jade Ooze","Jade Oozes"},
+     }},
+--- a/NQT/README.md
++++ b/NQT/README.md
+@@ -1,4 +1,4 @@
+-# Nexus Quest Tools 1.5.403
++# Nexus Quest Tools
+ For World of Warcraft: Forever 1.60.1 (interface 16001). Uses the Blizzard quest tracker and a native character-specific action-bar macro. Quest data and tracking are standalone; Questie and QuestieDB are not used.
  
-+-- Do not confuse the object pickup with a kill or accept a ready
-+-- hand-in from bag state. Existing verified walking destinations stay as-is.
-+local hinterlandsDeliveries={
-+    [7830]={19025,384075,"the Skylord Plume","Collect the Skylord Plume from Razorbeak Skylords in the Hinterlands (0/1).","Huntsman Markhor"},
-+    [7839]={19033,false,"Slagtree's Lost Tools","Look for Slagtree's Lost Tools among the objects at Agol'watha, Shaol'watha, or Skulk Rock (0/1).","Smith Slagtree"},
-+    [7840]={19034,384159,"Lard's Lunch","Recover Lard's Lunch from the island north of Revantusk Village (0/1). Watch for Vilebranch trolls.","Lard"},
-+}
-+local function heldHinterlandsDeliveryAction(q)
-+    local id=q.id
-+    local spec=hinterlandsDeliveries[id]
-+    if not spec or safe(UnitFactionGroup,"player")~="Horde" or not exactVisibleProgressHold(id)
-+        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true
-+        or safe(Q and Q.GetQuestUiMapID,id,false)~=1425 or outdoor(1425)~=1425 then return end
-+    local locale=safe(GetLocale)
-+    if locale~="enUS" and locale~="enGB" then return end
-+    local list=safe(Q and Q.GetQuestObjectives,id)
-+    if not plain(list) or type(list)~="table" or #list~=1 then return end
-+    local row=list[1]
-+    if not plain(row) or type(row)~="table" then return end
-+    local item,have,need=heldItemProgressIdentity(id,row)
-+    if item~=spec[1] or need~=1 or (have~=0 and have~=1) then return end
-+    local a,b=row.objectiveID,row.objectiveId
-+    if not plain(a) or not plain(b) or a~=nil and b~=nil and a~=b then return end
-+    local credit=a or b
-+    if credit~=nil and (not positive(credit) or credit~=floor(credit) or spec[2] and credit~=spec[2]) then return end
-+    local ready=safe(Q and Q.ReadyForTurnIn,id)
-+    if q.status=="In log" and (ready==false or ready==0) and have==0 then
-+        return spec[4]
-+    elseif q.status=="Turn in" and (ready==true or ready==1) and have==1
-+        and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1425)
-+        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==spec[5])
-+        and (not validName(q.journeyDialogActor) or q.journeyDialogActor==spec[5]) then
-+        return ("Bring %s to %s in Revantusk Village."):format(spec[3],spec[5])
-+    end
-+end
+ **Rank Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Rank Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.
+@@ -7,6 +7,11 @@
+ 
+ Quest-starting item popup (Rank Quest settings, on by default): when you acquire an item that starts an eligible quest, click its icon above your character to open the standard offer. The icon clears as soon as you accept. Right-click to dismiss without accepting. The addon does not accept quests for you.
+ 
++## Player ILVL
++Open **NQT Settings → General**, enable **Player ILVL**, and select **Open Player ILVL**. The popup lists your party or raid with class-colored names and equipped item levels. Turn on **Show floating ILVL button** for a shortcut you can drag to place. Hover a group member’s character or nameplate to see their equipped item level.
 +
- function AT.GetLevelGuideActionText(q)
-     if type(q)~="table" or not positive(q.id) then return end
-     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
-@@ -7368,6 +7404,10 @@
-             end
-         end
-     end
-+    if hinterlandsDeliveries[q.id] and q.held then
-+        local guidance=heldHinterlandsDeliveryAction(q)
-+        if guidance then return guidance end
-+    end
-     if heldHinterlandsKills[q.id] and q.held then
-         local guidance=heldHinterlandsKillAction(q,q.id)
-         if guidance then return guidance end
++This feature is off by default. WoW must allow an inspection before NQT can show a teammate’s level. Out-of-range, offline, and unavailable results aren’t zero. Inspections pause in combat, and closing the popup stops its range checks.
++
+ ## Dungeon Finder Tools
+ Enable Dungeon Finder Tools in NQT Settings, then open the original Group Finder Browse tab and search Dungeons. NQT opens a resizable Group Finder shell using the actual WoW pages and artwork. Drag the title bar to move it or the bottom-right grip to resize; both are saved. Search is on the filter row, with In Zone beside Refresh. Check In Zone to show listings WoW locates in your current zone. Enable Home Filter in Dungeon Finder settings to choose the tab and Group Browser category used on a fresh open. Click a role total to filter the matching solo listings, or click it again to clear the role filter. The native list is unchanged when no filters are active. Filter solo listings by declared role, class, name or dungeon; both dropdowns start on All. Select a solo player, then click Ask to join at the bottom to send one ready-check whisper for the matching dungeon. No automatic invites or background messages.
+ 
