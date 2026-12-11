@@ -1987,6 +1987,10 @@ function AT.BuildLevelGuide(playerLevel,size)
             local handoff=AT.GetHeldRFKChainExteriorMap(q)
             if handoff and zones[handoff] then p,outdoors=zones[handoff],true end
         end
+        if h and (q==1139 or q==1956 or q==2204) then
+            local handoff=AT.GetHeldUldamanItemExteriorMap(q)
+            if handoff and currentMap==handoff and zones[handoff] then p,outdoors=zones[handoff],true end
+        end
         -- The same-title Swarm follow-up is a report, not the
         -- Thousand Needles collection or its Crossroads hand-in.
         if h and q==1184 and AT.GetHeldSwarmReportMap(q)==1454 and zones[1454] then
@@ -8119,6 +8123,32 @@ function AT.GetHeldRFKChainExteriorMap(id)
     if not validChart then return end
     local counts,incomplete=collectionEvidence(id,f)
     if counts and not incomplete then return f.map end
+end
+do
+local uldamanHandoffs={
+    [1139]={map=1455,actor="Advisor Belgrum",npc=2918,alliance=true,supplemental=true,observedTurnInFaction=1,
+        rows={{5824,"Tablet of Will",nil,nil,1}}},
+    [1956]={map=1445,actor="Tabetha",npc=6546,supplemental=true,observedTurnInFaction=0,
+        rows={{8053,"Obsidian Power Source",nil,nil,1}}},
+    [2204]={map=1455,actor="Talvash del Kissel",npc=6826,alliance=true,supplemental=true,observedTurnInFaction=1,
+        rows={{7672,"Shattered Necklace Power Source",nil,nil,1}}},
+}
+function AT.GetHeldUldamanItemExteriorMap(id)
+    local f=uldamanHandoffs[id]
+    if not f or safe(IsInInstance)~=false then return end
+    local faction=safe(UnitFactionGroup,"player")
+    local _,_,class=safe(UnitClass,"player")
+    if (faction~="Alliance" and faction~="Horde") or id==1956 and class~=8 then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    if (ready~=true and ready~=1) or not recordedCollectionHandoff(id,f) then return end
+    local chart=safe(Q and Q.GetQuestUiMapID,id,false)
+    local info=mapInfo(chart)
+    local destinationType=field(mapInfo(f.map),"mapType")
+    if (f.map==1445 and destinationType~=3) or (f.map==1455 and destinationType~=2 and destinationType~=3)
+        or (chart~=f.map and (field(info,"mapType")~=4 or field(info,"name")~="Uldaman")) then return end
+    local counts,incomplete=collectionEvidence(id,f)
+    if counts and not incomplete then return f.map end
+end
 end
 function AT.HasExactIncompleteGuideCollection(id)
     -- This positive witness is only used against an explicit native
