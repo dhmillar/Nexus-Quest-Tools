@@ -1,1 +1,1 @@
-- The ready Parts of the Swarm report appears in Orgrimmar Journey on both supported city chart classifications, with the verified Belgrom Rockmaul handoff.
+- The Level Guide now shows the remaining Salty Scorpid Venom, Hardened Tortoise Shells and Rocket Car Parts, their sources and each verified Shimmering Flats turn-in.
