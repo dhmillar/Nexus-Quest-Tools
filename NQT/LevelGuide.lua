@@ -8863,6 +8863,77 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
+    if q.held and (q.id==1487 or q.id==959) and exactVisibleProgressHold(q.id)
+        and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
+        local id=q.id
+        local port=id==959
+        local locale=safe(GetLocale)
+        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
+        local info=mapInfo(chart)
+        local cave=field(info,"mapType")==4 and field(info,"name")=="Wailing Caverns"
+        local ready=safe(Q and Q.ReadyForTurnIn,id)
+        local live=safe(Q and Q.GetQuestObjectives,id)
+        if (locale=="enUS" or locale=="enGB") and (cave or chart==1413 and outdoor(1413)==1413)
+            and plain(live) and type(live)=="table" then
+            local phase
+            local remaining={}
+            if port then
+                phase=#live==1 and verifiedMixedItem(live,5334,1,"99-Year-Old Port")
+                if phase=="pending" then remaining[1]="Loot the 99-Year-Old Port (0/1) from Mad Magglish in Wailing Caverns." end
+            elseif #live==4 then
+                local targets={
+                    {381389,3636,"Deviate Ravager"},{381390,5755,"Deviate Viper"},
+                    {381391,5761,"Deviate Shambler"},{381392,5056,"Deviate Dreadfang"},
+                }
+                local counts,ok={},true
+                for _,r in ipairs(live) do
+                    if not plain(r) or type(r)~="table" or field(r,"type")~="monster"
+                        or not plain(r.objectiveID) or not plain(r.objectiveId) then ok=false;break end
+                    local a,b=field(r,"objectiveID"),field(r,"objectiveId")
+                    if a~=nil and b~=nil and a~=b then ok=false;break end
+                    local credit=a or b
+                    local mapped
+                    for j,t in ipairs(targets) do if credit==t[1] then mapped=j;break end end
+                    local count,need,done=field(r,"numFulfilled"),field(r,"numRequired"),field(r,"finished")
+                    if not mapped or counts[mapped]~=nil or not number(count) or count~=floor(count)
+                        or count<0 or count>7 or need~=7 or done~=(count==7) then ok=false;break end
+                    for _,k in ipairs(yetiActorFields) do
+                        local evidence=r[k]
+                        if not plain(evidence) or evidence~=nil and evidence~=targets[mapped][2] then ok=false;break end
+                    end
+                    if not ok then break end
+                    counts[mapped]=count
+                end
+                if ok then
+                    for j,t in ipairs(targets) do
+                        if counts[j]<7 then remaining[#remaining+1]=("%s (%d/7)"):format(t[3],counts[j]) end
+                    end
+                    phase=#remaining==0 and "done" or "pending"
+                end
+            end
+            if phase=="pending" and cave and q.status=="In log" and (ready==false or ready==0) then
+                return port and remaining[1] or "Still needed in Wailing Caverns: "..table.concat(remaining,"; ").."."
+            end
+            if phase=="done" then
+                local actor,map,npc=port and "Crane Operator Bigglefuzz" or "Ebru",port and 1413 or 1414,port and 3665 or 5768
+                local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+                local r=refs and #refs==1 and refs[1]
+                if r and r[1]==map and r[4]==1 and r[5]==npc and r[6]==0 and r[7]==actor
+                    and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
+                    and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor)
+                    and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map or not port and q.journeyTurnInMap==chart and cave) then
+                    if q.status=="Turn in" and (ready==true or ready==1) then
+                        return port and "Bring the 99-Year-Old Port to Crane Operator Bigglefuzz in Ratchet."
+                            or "Report the four completed hunts to Ebru in Wailing Caverns."
+                    end
+                    if q.status=="In log" and (ready==false or ready==0) then
+                        return port and "Port collected (1/1). Check that the quest is ready before returning to Ratchet."
+                            or "All four hunts are complete. Check that the quest is ready before speaking to Ebru."
+                    end
+                end
+            end
+        end
+    end
     -- These Uldaman quests use different sources despite sharing a
     -- dungeon. Use exact live item credit; never infer an indoor pin.
     if (q.id==709 or q.id==1139 or q.id==1956 or q.id==17 or q.id==2202 or q.id==2204) and q.held
