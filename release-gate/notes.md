@@ -1,1 +1,1 @@
-- The Level Guide now names the exact Feathermoon or Darnassus recipient and item for three Missing Courier chain hand-ins: Boat Wreckage, The Knife Revealed, and Rise of the Silithid.
+- The Level Guide distinguishes two Horde Feralas hand-ins: bring the Gordunni Scroll to Rok Orhan in Camp Mojache and the Gordunni Orb to Uthel'nay in Orgrimmar once the game marks the corresponding quest ready.
