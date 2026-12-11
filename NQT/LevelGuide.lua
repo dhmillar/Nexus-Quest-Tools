@@ -7733,7 +7733,24 @@ end)()
 -- Exact native collection steps in Un'Goro and Stranglethorn. These
 -- source and turn-in names do not authorize a new pin or drop chance.
 AT.GetHeldVerifiedCollectionAction=(function()
+local function greenHills(chapter,ids,labels)
+    local name="Green Hills of Stranglethorn - "
+    local rows={}
+    for i,id in ipairs(ids) do
+        rows[i]={id,name..(chapter and ("Page "..labels[i]) or labels[i]),nil,nil,1}
+    end
+    return {map=1434,actor="Barnil Stonepot",npc=716,rows=rows,labels=labels,
+        pendingPrefix=chapter and "Missing pages: " or "Missing chapters: ",
+        readyText=chapter
+            and ("Bring the pages for "..chapter.." to Barnil Stonepot at Nesingwary's Expedition.")
+            or "Bring all four completed chapters to Barnil Stonepot at Nesingwary's Expedition."}
+end
 local facts={
+    [338]=greenHills(nil,{2756,2757,2758,2759},{"Chapter I","Chapter II","Chapter III","Chapter IV"}),
+    [339]=greenHills("Chapter I",{2725,2728,2730,2732},{1,4,6,8}),
+    [340]=greenHills("Chapter II",{2734,2735,2738,2740},{10,11,14,16}),
+    [341]=greenHills("Chapter III",{2742,2744,2745,2748},{18,20,21,24}),
+    [342]=greenHills("Chapter IV",{2749,2750,2751},{25,26,27}),
     [570]={map=1434,horde=true,actor="Far Seer Mok'thardin",npc=2465,
         readyText="Bring the claw and fang collection to Far Seer Mok'thardin at Grom'gol Base Camp.",rows={
         {3838,"Shadowmaw Claw","Shadowmaw Panther or Elder Shadowmaw Panther",nil,8},
@@ -7797,9 +7814,11 @@ return function(q)
     local parts={}
     for i,r in ipairs(f.rows) do
         if counts[i]==nil then return end
-        if counts[i]<r[5] then parts[#parts+1]=("%s (%d/%d): %s"):format(r[2],counts[i],r[5],r[3]) end
+        if counts[i]<r[5] then
+            parts[#parts+1]=f.labels and tostring(f.labels[i]) or ("%s (%d/%d): %s"):format(r[2],counts[i],r[5],r[3])
+        end
     end
-    if pending and #parts>0 then return table.concat(parts,"; ").."." end
+    if pending and #parts>0 then return (f.pendingPrefix or "")..table.concat(parts,f.labels and ", " or "; ").."." end
     local map=f.map or 1449
     if turnIn and #parts==0 and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map
         and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
