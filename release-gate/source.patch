@@ -4,46 +4,46 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1572
-+## Version: 1.5.1573
+-## Version: 1.5.1573
++## Version: 1.5.1574
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -7975,6 +7975,10 @@
-         readyText="Bring the spices to Swamp Eye Jarl at Swamplight Manor.",rows={
-         {3713,"Soothing Spices","bring spices, not frog legs",nil,3},
-     }},
-+    [1100]={map=1444,actor="Falfindel Waywarder",npc=4048,alliance=true,supplemental=true,observedTurnInFaction=1,
-+        readyText="Bring the journal to Falfindel Waywarder at Thalanaar in Feralas. Ask about The Crone of the Kraul after turning it in.",rows={
-+        {5790,"Lonebrow's Journal",nil,nil,1},
-+    }},
-     [1101]={map=1444,actor="Falfindel Waywarder",npc=4048,alliance=true,rfk=true,supplemental=true,observedTurnInFaction=1,
-         readyText="Bring the medallion to Falfindel Waywarder at Thalanaar in Feralas.",rows={
-         {5792,"Razorflank's Medallion","defeat Charlga Razorflank in Razorfen Kraul",nil,1},
-@@ -8122,6 +8126,16 @@
+@@ -1983,6 +1983,10 @@
+             if destination and zones[destination] then p,outdoors=zones[destination],true end
          end
-     end
-     local map=f.map or 1449
-+    local journalChart
-+    if id==1100 then
-+        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
-+        journalChart=chart==1441 and outdoor(1441)==1441
-+            or turnIn and chart==1444 and outdoor(1444)==1444
-+        if not journalChart then return end
-+        if pending and counts[1]==1 then
-+            return "Read Henrig Lonebrow's Journal. Wait for the quest to be ready before heading to Thalanaar."
+         if h and q==1205 and AT.GetHeldDeadmireMap(q)==1456 then p,outdoors=zones[1456],true end
++        if h and (q==1100 or q==1101 or q==1102 or q==1142) then
++            local handoff=AT.GetHeldRFKChainExteriorMap(q)
++            if handoff and zones[handoff] then p,outdoors=zones[handoff],true end
 +        end
-+    end
-     local rfkChart
-     if f.rfk then
-         local chart=safe(Q and Q.GetQuestUiMapID,id,false)
-@@ -8157,6 +8171,7 @@
-     local readyChart=turnIn and #parts==0 and (id==1205 and AT.GetHeldDeadmireMap(id)==map
-         or id==1221 and tuberChart
-         or f.rfk and rfkChart
-+        or id==1100 and journalChart
-         or id~=1205 and id~=1221 and not f.rfk and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map)
-     if readyChart
-         and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
+         -- The same-title Swarm follow-up is a report, not the
+         -- Thousand Needles collection or its Crossroads hand-in.
+         if h and q==1184 and AT.GetHeldSwarmReportMap(q)==1454 and zones[1454] then
+@@ -8098,6 +8102,24 @@
+     local counts,incomplete=collectionEvidence(id,f)
+     if counts and not incomplete then return 1456 end
+ end
++function AT.GetHeldRFKChainExteriorMap(id)
++    if id~=1100 and id~=1101 and id~=1102 and id~=1142 then return end
++    if safe(IsInInstance)~=false then return end
++    local f=facts[id]
++    local ready=safe(Q and Q.ReadyForTurnIn,id)
++    if (ready~=true and ready~=1) or not recordedCollectionHandoff(id,f) then return end
++    local chart=safe(Q and Q.GetQuestUiMapID,id,false)
++    local info=mapInfo(chart)
++    local chartType=field(info,"mapType")
++    local destinationType=field(mapInfo(f.map),"mapType")
++    if f.map==1444 and destinationType~=3
++        or f.map~=1444 and destinationType~=2 and destinationType~=3 then return end
++    local validChart=chart==f.map or id==1100 and chart==1441 and outdoor(1441)==1441
++        or id~=1100 and chartType==4 and field(info,"name")=="Razorfen Kraul"
++    if not validChart then return end
++    local counts,incomplete=collectionEvidence(id,f)
++    if counts and not incomplete then return f.map end
++end
+ function AT.HasExactIncompleteGuideCollection(id)
+     -- This positive witness is only used against an explicit native
+     -- not-ready result. Unknown readiness keeps the native log fallback.

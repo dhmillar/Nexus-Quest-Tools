@@ -1,1 +1,1 @@
-- Lonebrow's Journal now explains when to read the journal and where to hand it in. The guide points to The Crone of the Kraul after the verified Falfindel handoff. No walking-route changes.
+- Journey now shows four finished Razorfen Kraul chain quests under their verified outdoor or city handoff zones while preserving unfinished dungeon guidance.
