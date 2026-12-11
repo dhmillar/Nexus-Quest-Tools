@@ -1,1 +1,1 @@
-- The Level Guide identifies three distinct Kravel deliveries, including the ready Parts Order handoff in Ratchet and the two different Shimmering Flats recipients.
+- The Level Guide directs a ready Rumormonger handoff to Krazek in Booty Bay, and shows the remaining Dream Dust, its Swamp of Sorrows sources, and the verified return step.
