@@ -9871,7 +9871,7 @@ function AT.GetLevelGuideActionText(q)
                 if type(list)=="table" and #list==1 then
                     local state=verifiedMixedItem(list,9234,1,tiara)
                     if state=="pending" then return "0/1. "..collect end
-                    if state=="done" then return "Tiara collected. Return to Tabetha in Dustwallow Marsh." end
+                    if state=="done" then return "Tiara collected. When the quest is ready, return to Tabetha in Dustwallow Marsh." end
                 end
             end
         end
@@ -9880,7 +9880,7 @@ function AT.GetLevelGuideActionText(q)
             if locale=="enUS" or locale=="enGB" then
                 local scale="Gahz'rilla's Electrified Scale"
                 local state=type(list)=="table" and #list==1 and verifiedMixedItem(list,8707,1,scale)
-                if state=="done" then return "Scale collected. Return to Wizzle Brassbolts at the Shimmering Flats." end
+                if state=="done" then return "Scale collected. When the quest is ready, return to Wizzle Brassbolts at the Shimmering Flats." end
                 if state=="pending" or list==nil or type(list)=="table" and next(list)==nil then
                     local step="Have someone in your party bring the Mallet of Zul'Farrak."
                     local stage=AT.GetGahzrillaMalletStage()
@@ -9903,7 +9903,7 @@ function AT.GetLevelGuideActionText(q)
                 if type(list)=="table" and #list==1 then
                     local state=verifiedMixedItem(list,8548,1,"Divino-matic Rod")
                     if state=="pending" then return "0/1. "..collect end
-                    if state=="done" then return "1/1 collected. Return to Chief Engineer Bilgewhizzle in Gadgetzan." end
+                    if state=="done" then return "1/1 collected. When the quest is ready, return to Chief Engineer Bilgewhizzle in Gadgetzan." end
                 end
             end
         end
@@ -9915,7 +9915,7 @@ function AT.GetLevelGuideActionText(q)
                 if type(list)=="table" and #list==1 then
                     local phase=verifiedMixedItem(list,5801,1,"Kraul Guano")
                     if phase=="pending" then return "0/1. "..collect end
-                    if phase=="done" then return "1/1 collected. Return to Master Apothecary Faranell in the Undercity." end
+                    if phase=="done" then return "1/1 collected. When the quest is ready, return to Master Apothecary Faranell in the Undercity." end
                 end
             end
         end
