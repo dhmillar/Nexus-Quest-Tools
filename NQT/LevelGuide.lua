@@ -7950,6 +7950,14 @@ local facts={
         {5854,"Silithid Talon","Silithids in southeastern Thousand Needles",nil,5},
         {5853,"Intact Silithid Carapace","Silithids in southeastern Thousand Needles",nil,3},
     }},
+    [1153]={map=1413,horde=true,actor="Tatternack Steelforge",npc=3433,observedTurnInFaction=2,
+        readyText="Bring the ore sample to Tatternack Steelforge at Camp Taurajo.",rows={
+        {5842,"Unrefined Ore Sample","Gravelsnout Diggers or Surveyors in Thousand Needles",nil,1},
+    }},
+    [1177]={map=1445,actor="Mudcrush Durtfeet",npc=4503,observedTurnInFaction=0,
+        readyText="Bring the heads to Mudcrush Durtfeet in northern Dustwallow Marsh.",rows={
+        {5847,"Mirefin Head","Mirefin murlocs in Dustwallow Marsh",nil,12},
+    }},
     [6161]={map=1443,actor="Rackmore's Chest",objectHandoff=177786,
         readyText="Use both keys to open Rackmore's Chest in Desolace.",rows={
         {15878,"Rackmore's Silver Key","Drysnap Pincer or Drysnap Crawler",nil,1},
