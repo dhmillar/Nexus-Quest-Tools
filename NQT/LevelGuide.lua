@@ -8193,12 +8193,16 @@ local kravelDeliveries={
     [1181]={false,false,1434,1434,2496,"Baron Revilgaz","Booty Bay"},
     [1182]={5852,"Fuel Regulator Blueprints",1434,1434,2496,"Baron Revilgaz","Booty Bay"},
     [1183]={5852,"Fuel Regulator Blueprints",1434,1441,4630,"Pozzik","the Shimmering Flats"},
+    [1238]={5917,"Spy's Report",1445,1445,4791,"Nazeer Bloodpike","Brackenwall Village",false,2},
+    [1239]={5918,"Defiant Orc Head",1445,1445,4791,"Nazeer Bloodpike","Brackenwall Village",false,2},
+    [1240]={5918,"Defiant Orc Head",1445,1434,2519,"Kin'weelay","Grom'gol Base Camp",false,2},
 }
 function AT.GetHeldKravelDelivery(id)
     local spec=kravelDeliveries[id]
     if not spec then return end
     local faction=safe(UnitFactionGroup,"player")
-    if (faction~="Alliance" and faction~="Horde") or not exactVisibleProgressHold(id)
+    if (faction~="Alliance" and faction~="Horde") or (spec[9]==2 and faction~="Horde")
+        or not exactVisibleProgressHold(id)
         or safe(IsInInstance)~=false or safe(Q and Q.IsFailed,id)==true
         or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
     local ready=safe(Q and Q.ReadyForTurnIn,id)
@@ -8211,7 +8215,7 @@ function AT.GetHeldKravelDelivery(id)
     local source=spec[8] and AT.ForeverQuestNPCReferences or not spec[8] and AT.ObservedQuestTurnIns
     local refs=source and source[id]
     local r=type(refs)=="table" and #refs==1 and refs[1]
-    if r and r[1]==spec[4] and r[4]==1 and r[5]==spec[5] and r[6]==0
+    if r and r[1]==spec[4] and r[4]==1 and r[5]==spec[5] and r[6]==(spec[9] or 0)
         and r[7]==spec[6] and validPoint(r[2],r[3]) then return spec[4],spec[2],spec[6],spec[7] end
 end
 
