@@ -7390,6 +7390,33 @@ local function heldFeralasItemHandoff(q)
     end
 end
 
+-- These native Feathermoon quests have no objectives beyond speaking
+-- to the recorded NPC. Never replace a different live quest or its pin.
+local feathermoonDialogueActors={
+    [2867]="Shandris Feathermoon",[3130]="Latronicus Moonspear",
+    [4124]="Ginro Hearthkindle",[4130]="Ginro Hearthkindle",[4266]="Shandris Feathermoon",
+}
+local function heldFeathermoonDialogue(q)
+    local id=q.id
+    local actor=feathermoonDialogueActors[id]
+    if not actor or not q.held or q.status~="Turn in" or not exactVisibleProgressHold(id)
+        or safe(UnitFactionGroup,"player")~="Alliance" or safe(Q and Q.IsFailed,id)==true
+        or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
+    local locale=safe(GetLocale)
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    if (locale~="enUS" and locale~="enGB") or (ready~=true and ready~=1)
+        or safe(Q and Q.GetQuestUiMapID,id,false)~=1444 or outdoor(1444)~=1444
+        or (positive(q.journeyTurnInMap) and q.journeyTurnInMap~=1444)
+        or (validName(q.journeyTurnInActor) and q.journeyTurnInActor~=actor)
+        or (validName(q.journeyDialogActor) and q.journeyDialogActor~=actor) then return end
+    local rows=safe(Q and Q.GetQuestObjectives,id)
+    if not plain(rows) or rows~=nil and (type(rows)~="table" or next(rows)) then return end
+    local records=AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id]
+    local r=type(records)=="table" and #records==1 and records[1]
+    if not r or r[1]~=1444 or r[4]~=1 or r[6]~=1 or r[7]~=actor then return end
+    return (id==2867 and "Report your findings to " or "Speak to ")..actor.." in Feathermoon Stronghold."
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -7401,6 +7428,8 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
     local feralasHandoff=heldFeralasItemHandoff(q)
     if feralasHandoff then return feralasHandoff end
+    local dialogue=heldFeathermoonDialogue(q)
+    if dialogue then return dialogue end
     if q.id==704 and q.held and q.status=="In log" then
         local locale=safe(GetLocale)
         local chart,have=AT.GetHeldAgmondExteriorPhase()
