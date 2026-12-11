@@ -4,54 +4,60 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1574
-+## Version: 1.5.1575
+-## Version: 1.5.1575
++## Version: 1.5.1576
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1987,6 +1987,10 @@
-             local handoff=AT.GetHeldRFKChainExteriorMap(q)
-             if handoff and zones[handoff] then p,outdoors=zones[handoff],true end
+@@ -8759,6 +8759,49 @@
+             end
          end
-+        if h and (q==1139 or q==1956 or q==2204) then
-+            local handoff=AT.GetHeldUldamanItemExteriorMap(q)
-+            if handoff and currentMap==handoff and zones[handoff] then p,outdoors=zones[handoff],true end
+     end
++    if q.held and (q.id==5761 or q.id==6522)
++        and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
++        and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
++        local id=q.id
++        local rfc=id==5761
++        local dungeon=rfc and "Ragefire Chasm" or "Razorfen Kraul"
++        local item=rfc and 14540 or 17008
++        local label=rfc and "Taragaman the Hungerer's Heart" or "Small Scroll"
++        local city,cityName=rfc and 1454 or 1458,rfc and "Orgrimmar" or "Undercity"
++        local npc,actor=rfc and 3216 or 2425,rfc and "Neeru Fireblade" or "Varimathras"
++        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
++        local info=mapInfo(chart)
++        local inside=field(info,"mapType")==4 and field(info,"name")==dungeon
++        local siteType=field(mapInfo(city),"mapType")
++        local locale=safe(GetLocale)
++        local ready=safe(Q and Q.ReadyForTurnIn,id)
++        local live=safe(Q and Q.GetQuestObjectives,id)
++        if (locale=="enUS" or locale=="enGB") and (inside or chart==city and (siteType==2 or siteType==3)) then
++            local phase=plain(live) and type(live)=="table" and #live==1 and verifiedMixedItem(live,item,1,label)
++            if phase=="pending" and inside and q.status=="In log" and (ready==false or ready==0) then
++                local boss=rfc and "Taragaman the Hungerer" or "Charlga Razorflank"
++                return label.." (0/1). Defeat "..boss.." in "..dungeon.."."
++            end
++            if phase=="done" and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==city)
++                and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
++                and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
++                local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
++                local exact=type(refs)=="table" and #refs>0
++                -- Two sampled positions of Varimathras are one actor,
++                -- but a different actor or map invalidates the text.
++                if exact then for _,r in ipairs(refs) do
++                    if r[1]~=city or r[4]~=1 or r[5]~=npc or r[6]~=2 or r[7]~=actor then exact=false;break end
++                end end
++                if exact then
++                    local nextStep="Bring the "..label.." to "..actor.." in "..cityName.."."
++                    if q.status=="Turn in" and (ready==true or ready==1) then return nextStep end
++                    if q.status=="In log" and (ready==false or ready==0) then
++                        return label.." (1/1). When the quest is ready, "..nextStep:gsub("^Bring","bring")
++                    end
++                end
++            end
 +        end
-         -- The same-title Swarm follow-up is a report, not the
-         -- Thousand Needles collection or its Crossroads hand-in.
-         if h and q==1184 and AT.GetHeldSwarmReportMap(q)==1454 and zones[1454] then
-@@ -8120,6 +8124,32 @@
-     local counts,incomplete=collectionEvidence(id,f)
-     if counts and not incomplete then return f.map end
- end
-+do
-+local uldamanHandoffs={
-+    [1139]={map=1455,actor="Advisor Belgrum",npc=2918,alliance=true,supplemental=true,observedTurnInFaction=1,
-+        rows={{5824,"Tablet of Will",nil,nil,1}}},
-+    [1956]={map=1445,actor="Tabetha",npc=6546,supplemental=true,observedTurnInFaction=0,
-+        rows={{8053,"Obsidian Power Source",nil,nil,1}}},
-+    [2204]={map=1455,actor="Talvash del Kissel",npc=6826,alliance=true,supplemental=true,observedTurnInFaction=1,
-+        rows={{7672,"Shattered Necklace Power Source",nil,nil,1}}},
-+}
-+function AT.GetHeldUldamanItemExteriorMap(id)
-+    local f=uldamanHandoffs[id]
-+    if not f or safe(IsInInstance)~=false then return end
-+    local faction=safe(UnitFactionGroup,"player")
-+    local _,_,class=safe(UnitClass,"player")
-+    if (faction~="Alliance" and faction~="Horde") or id==1956 and class~=8 then return end
-+    local ready=safe(Q and Q.ReadyForTurnIn,id)
-+    if (ready~=true and ready~=1) or not recordedCollectionHandoff(id,f) then return end
-+    local chart=safe(Q and Q.GetQuestUiMapID,id,false)
-+    local info=mapInfo(chart)
-+    local destinationType=field(mapInfo(f.map),"mapType")
-+    if (f.map==1445 and destinationType~=3) or (f.map==1455 and destinationType~=2 and destinationType~=3)
-+        or (chart~=f.map and (field(info,"mapType")~=4 or field(info,"name")~="Uldaman")) then return end
-+    local counts,incomplete=collectionEvidence(id,f)
-+    if counts and not incomplete then return f.map end
-+end
-+end
- function AT.HasExactIncompleteGuideCollection(id)
-     -- This positive witness is only used against an explicit native
-     -- not-ready result. Unknown readiness keeps the native log fallback.
++    end
+     -- These Uldaman quests use different sources despite sharing a
+     -- dungeon. Use exact live item credit; never infer an indoor pin.
+     if (q.id==709 or q.id==1139 or q.id==1956 or q.id==17 or q.id==2202 or q.id==2204) and q.held

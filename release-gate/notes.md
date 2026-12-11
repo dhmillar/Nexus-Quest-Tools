@@ -1,1 +1,1 @@
-- Journey displays the ready Ironforge and Dustwallow turn-ins for The Lost Tablets of Will, Restoring the Necklace, and Power in Uldaman. Incomplete dungeon steps, faction and Mage eligibility, and map pins are preserved.
+- The Horde Dungeons guide distinguishes Slaying the Beast and An Unholy Alliance's scroll step from ready deliveries. It names the correct item, boss and turn-in without changing map pins or walking routes.
