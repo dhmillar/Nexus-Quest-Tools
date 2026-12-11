@@ -1,1 +1,1 @@
-- The ten Blasted Lands Bloodmage quests now show only unfinished ingredients, their counts and known mobs, and the correct Bloodmage when ready.
+- While Natural Materials needs Resilient Sinew, the two verified Hinterlands owlbeasts have a quest marker and show live progress on hover.
