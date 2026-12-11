@@ -1,67 +1,28 @@
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -242,7 +242,7 @@
-     if not cache then return end
-     local direct=distance(origin,goal)
-     if not direct or direct<1200 then return end
--    local best, lookup, approaches = nil, {}, {}
-+    local best, bestLive, lookup, approaches = nil, nil, {}, {}
-     for id,entry in pairs(cache) do
-         local map,landing=field(entry,"map"),field(entry,"land")
-         if positiveID(id) and positiveID(map) and type(landing)=="table" and (not currentOnly or id==liveBoard.id) then
-@@ -254,8 +254,10 @@
-                 for index,landID in ipairs(landing) do
-                     if index>MAX_LANDS then break end
-                     local land=positiveID(landID) and id~=landID and lookup[map][landID]
-+                    local liveKind
-                     if land and open and liveBoard and liveBoard.id==id and liveBoard.generation==openGeneration then
--                        local _,liveKind=liveTaxiSlot(landID)
-+                        local _
-+                        _,liveKind=liveTaxiSlot(landID)
-                         if unavailableTaxiState(liveKind) then land=nil end
-                     end
-                     local arrival=land and approaches[map][landID]
-@@ -266,17 +268,27 @@
-                     if arrival then
-                         local yards=departure+arrival
-                         local improvement=direct-yards
--                        if improvement>=math.max(450,direct*.25) and (not best or yards<best.groundYards
--                            or (yards==best.groundYards and (id<best.board.id or id==best.board.id and landID<best.land.id))) then
--                            best={board=board,land=land,groundYards=yards,improvement=improvement,
--                                metric="straight-line ground access",
--                                detail="Open the flight map at "..board.name.." and confirm "..land.name.." is available."}
-+                        if improvement>=math.max(450,direct*.25) then
-+                            -- On the open board a selectable stock slot is
-+                            -- more useful than a closer unconfirmed text cue.
-+                            -- Preserve the ordinary distance rank if no slot
-+                            -- is confirmed, or when planning off the board.
-+                            local live=currentOnly and liveKind=="REACHABLE"
-+                            local better=live and bestLive or best
-+                            if (live and not bestLive) or not better or yards<better.groundYards
-+                                or (yards==better.groundYards and (id<better.board.id or id==better.board.id and landID<better.land.id)) then
-+                                local option={board=board,land=land,groundYards=yards,improvement=improvement,
-+                                    metric="straight-line ground access",
-+                                    detail="Open the flight map at "..board.name.." and confirm "..land.name.." is available."}
-+                                if live then bestLive=option else best=option end
-+                            end
-                         end
-                     end
-                 end
-             end
-         end
-     end
-+    best=bestLive or best
-     if not best then return end
-     local gap=distance(origin,best.board)
-     if open and liveBoard and liveBoard.generation==openGeneration
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -7967,6 +7967,14 @@
+         readyText="Bring Deadmire's Tooth to Melor Stonehoof in Thunder Bluff.",rows={
+         {5945,"Deadmire's Tooth","Deadmire in Dustwallow Marsh",nil,1},
+     }},
++    [1206]={map=1445,actor='"Swamp Eye" Jarl',npc=4792,observedTurnInFaction=0,
++        readyText="Bring the eyes to Swamp Eye Jarl at Swamplight Manor.",rows={
++        {5884,"Unpopped Darkmist Eye","Darkmist spiders in northern Dustwallow Marsh",nil,40},
++    }},
++    [1218]={map=1445,actor='"Swamp Eye" Jarl',npc=4792,observedTurnInFaction=0,
++        readyText="Bring the spices to Swamp Eye Jarl at Swamplight Manor.",rows={
++        {3713,"Soothing Spices","bring spices, not frog legs",nil,3},
++    }},
+     [6161]={map=1443,actor="Rackmore's Chest",objectHandoff=177786,
+         readyText="Use both keys to open Rackmore's Chest in Desolace.",rows={
+         {15878,"Rackmore's Silver Key","Drysnap Pincer or Drysnap Crawler",nil,1},
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1566
-+## Version: 1.5.1567
+-## Version: 1.5.1567
++## Version: 1.5.1568
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

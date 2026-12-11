@@ -1,1 +1,1 @@
-- On the open flight map, NQT now prefers a landing it can highlight over a closer suggestion with no verified flight button. Closed-map estimates and text fallback stay available.
+- The Level Guide tracks the live Darkmist Eye count and the separate Soothing Spices stage, with the verified Swamplight Manor turn-in for each.
