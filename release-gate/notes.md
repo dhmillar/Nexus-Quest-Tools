@@ -1,1 +1,1 @@
-- The Level Guide shows the confirmed Un’Goro Soil objective for Bungle in the Jungle when Gadgetzan is the quest’s log map. It lists the remaining items and exact ready handoff for that quest and Shizzle’s Flyer.
+- The Level Guide displays all outstanding items and exact sources for The Star, the Hand and the Heart and To Steal From Thieves, then names the correct Undercity handoff.
