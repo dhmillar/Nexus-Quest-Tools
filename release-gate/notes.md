@@ -1,1 +1,1 @@
-- Smart Drinks and Deviate Hides now show the live count, source, and correct ready turn-in for each Wailing Caverns quest, without changing map pins or walking routes.
+- Leaders of the Fang now names only bosses tied to the gems you still need, distinguishes gathering all four from being ready to leave, and shows the verified handoff to Nara Wildmane. Walking routes and map pins are unchanged.
