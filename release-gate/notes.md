@@ -1,1 +1,1 @@
-- The Level Guide tracks the remaining kills and the Primal Torntusk hand-ins for Wanted: Vile Priestess Hexx and Her Minions and Job Opening: Guard Captain of Revantusk Village. The addon manual now covers Player ILVL.
+- The Level Guide now names the exact Feathermoon or Darnassus recipient and item for three Missing Courier chain hand-ins: Boat Wreckage, The Knife Revealed, and Rise of the Silithid.

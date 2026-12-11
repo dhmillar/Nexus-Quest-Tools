@@ -4,44 +4,55 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1509
-+## Version: 1.5.1510
+-## Version: 1.5.1510
++## Version: 1.5.1511
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -7220,6 +7220,13 @@
- -- Verified Hinterlands kill groups. Native rows can arrive in any order
- -- and rows with identical totals must still identify different creatures.
- local heldHinterlandsKills={
-+    [7861]={place="Atop Jintha'Alor",actor="Primal Torntusk",faction="Horde",family="Vilebranch",mobs={
-+        {7995,1,"Vile Priestess Hexx","Vile Priestess Hexx"},{2648,20,"Vilebranch Aman'zasi Guard","Vilebranch Aman'zasi Guards"},
-+    }},
-+    [7862]={place="In the Hinterlands",actor="Primal Torntusk",faction="Horde",family="Vilebranch",mobs={
-+        {2643,20,"Vilebranch Berserker","Vilebranch Berserkers"},{2645,20,"Vilebranch Shadow Hunter","Vilebranch Shadow Hunters"},
-+        {2646,20,"Vilebranch Blood Drinker","Vilebranch Blood Drinkers"},{2647,20,"Vilebranch Soul Eater","Vilebranch Soul Eaters"},
-+    }},
-     [2877]={place="At Skulk Rock",actor="Fraggar Thundermantle",faction="Alliance",turnInPlace="Aerie Peak",family="ooze",mobs={
-         {2655,10,"Green Sludge","Green Sludges"},{2656,10,"Jade Ooze","Jade Oozes"},
-     }},
---- a/NQT/README.md
-+++ b/NQT/README.md
-@@ -1,4 +1,4 @@
--# Nexus Quest Tools 1.5.403
-+# Nexus Quest Tools
- For World of Warcraft: Forever 1.60.1 (interface 16001). Uses the Blizzard quest tracker and a native character-specific action-bar macro. Quest data and tracking are standalone; Questie and QuestieDB are not used.
+@@ -7338,6 +7338,35 @@
+     end
+ end
  
- **Rank Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Rank Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.
-@@ -7,6 +7,11 @@
- 
- Quest-starting item popup (Rank Quest settings, on by default): when you acquire an item that starts an eligible quest, click its icon above your character to open the standard offer. The icon clears as soon as you accept. Right-click to dismiss without accepting. The addon does not accept quests for you.
- 
-+## Player ILVL
-+Open **NQT Settings → General**, enable **Player ILVL**, and select **Open Player ILVL**. The popup lists your party or raid with class-colored names and equipped item levels. Turn on **Show floating ILVL button** for a shortcut you can drag to place. Hover a group member’s character or nameplate to see their equipped item level.
++-- These Missing Courier handoffs reuse a quest item across different
++-- NPCs. Match the held quest and completed native item row, not the bag.
++local feralasCourierHandoffs={
++    [4127]={11462,"the Discarded Knife",1444,"Ginro Hearthkindle","Feathermoon Stronghold"},
++    [4129]={11462,"the Discarded Knife",1444,"Quintis Jonespyre","Feathermoon Stronghold"},
++    [4267]={11466,"Raschal's Report",1457,"Gracina Spiritmight","Darnassus"},
++}
++local function heldFeralasCourierAction(q)
++    local id=q.id
++    local spec=feralasCourierHandoffs[id]
++    if not spec or not q.held or q.status~="Turn in"
++        or safe(UnitFactionGroup,"player")~="Alliance" or not exactVisibleProgressHold(id)
++        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
++    local locale=safe(GetLocale)
++    if locale~="enUS" and locale~="enGB" then return end
++    local map=safe(Q and Q.GetQuestUiMapID,id,false)
++    local ready=safe(Q and Q.ReadyForTurnIn,id)
++    if (map~=1444 and map~=spec[3]) or outdoor(1444)~=1444 or (ready~=true and ready~=1)
++        or (positive(q.journeyTurnInMap) and q.journeyTurnInMap~=spec[3])
++        or (validName(q.journeyTurnInActor) and q.journeyTurnInActor~=spec[4])
++        or (validName(q.journeyDialogActor) and q.journeyDialogActor~=spec[4]) then return end
++    local rows=safe(Q and Q.GetQuestObjectives,id)
++    if not plain(rows) or type(rows)~="table" or #rows~=1 then return end
++    local item,have,need=heldItemProgressIdentity(id,rows[1])
++    if item==spec[1] and have==1 and need==1 and field(rows[1],"finished")==true then
++        return ("Bring %s to %s in %s."):format(spec[2],spec[4],spec[5])
++    end
++end
 +
-+This feature is off by default. WoW must allow an inspection before NQT can show a teammate’s level. Out-of-range, offline, and unavailable results aren’t zero. Inspections pause in combat, and closing the popup stops its range checks.
-+
- ## Dungeon Finder Tools
- Enable Dungeon Finder Tools in NQT Settings, then open the original Group Finder Browse tab and search Dungeons. NQT opens a resizable Group Finder shell using the actual WoW pages and artwork. Drag the title bar to move it or the bottom-right grip to resize; both are saved. Search is on the filter row, with In Zone beside Refresh. Check In Zone to show listings WoW locates in your current zone. Enable Home Filter in Dungeon Finder settings to choose the tab and Group Browser category used on a fresh open. Click a role total to filter the matching solo listings, or click it again to clear the role filter. The native list is unchanged when no filters are active. Filter solo listings by declared role, class, name or dungeon; both dropdowns start on All. Select a solo player, then click Ask to join at the bottom to send one ready-check whisper for the matching dungeon. No automatic invites or background messages.
- 
+ function AT.GetLevelGuideActionText(q)
+     if type(q)~="table" or not positive(q.id) then return end
+     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
+@@ -7347,6 +7376,8 @@
+     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
+     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
+     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
++    local courier=heldFeralasCourierAction(q)
++    if courier then return courier end
+     if q.id==704 and q.held and q.status=="In log" then
+         local locale=safe(GetLocale)
+         local chart,have=AT.GetHeldAgmondExteriorPhase()
