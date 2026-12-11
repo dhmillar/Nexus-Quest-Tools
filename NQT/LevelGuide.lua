@@ -7295,6 +7295,42 @@ local function heldHinterlandsKillAction(q,id)
 end
 function AT.GetHeldCannibalisticCousinsAction(q) return heldHinterlandsKillAction(q,7844) end
 
+-- Do not confuse the object pickup with a kill or accept a ready
+-- hand-in from bag state. Existing verified walking destinations stay as-is.
+local hinterlandsDeliveries={
+    [7830]={19025,384075,"the Skylord Plume","Collect the Skylord Plume from Razorbeak Skylords in the Hinterlands (0/1).","Huntsman Markhor"},
+    [7839]={19033,false,"Slagtree's Lost Tools","Look for Slagtree's Lost Tools among the objects at Agol'watha, Shaol'watha, or Skulk Rock (0/1).","Smith Slagtree"},
+    [7840]={19034,384159,"Lard's Lunch","Recover Lard's Lunch from the island north of Revantusk Village (0/1). Watch for Vilebranch trolls.","Lard"},
+}
+local function heldHinterlandsDeliveryAction(q)
+    local id=q.id
+    local spec=hinterlandsDeliveries[id]
+    if not spec or safe(UnitFactionGroup,"player")~="Horde" or not exactVisibleProgressHold(id)
+        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true
+        or safe(Q and Q.GetQuestUiMapID,id,false)~=1425 or outdoor(1425)~=1425 then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local list=safe(Q and Q.GetQuestObjectives,id)
+    if not plain(list) or type(list)~="table" or #list~=1 then return end
+    local row=list[1]
+    if not plain(row) or type(row)~="table" then return end
+    local item,have,need=heldItemProgressIdentity(id,row)
+    if item~=spec[1] or need~=1 or (have~=0 and have~=1) then return end
+    local a,b=row.objectiveID,row.objectiveId
+    if not plain(a) or not plain(b) or a~=nil and b~=nil and a~=b then return end
+    local credit=a or b
+    if credit~=nil and (not positive(credit) or credit~=floor(credit) or spec[2] and credit~=spec[2]) then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    if q.status=="In log" and (ready==false or ready==0) and have==0 then
+        return spec[4]
+    elseif q.status=="Turn in" and (ready==true or ready==1) and have==1
+        and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1425)
+        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==spec[5])
+        and (not validName(q.journeyDialogActor) or q.journeyDialogActor==spec[5]) then
+        return ("Bring %s to %s in Revantusk Village."):format(spec[3],spec[5])
+    end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -7367,6 +7403,10 @@ function AT.GetLevelGuideActionText(q)
                 end
             end
         end
+    end
+    if hinterlandsDeliveries[q.id] and q.held then
+        local guidance=heldHinterlandsDeliveryAction(q)
+        if guidance then return guidance end
     end
     if heldHinterlandsKills[q.id] and q.held then
         local guidance=heldHinterlandsKillAction(q,q.id)
