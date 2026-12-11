@@ -1,1 +1,1 @@
-- Journey now walks you through the four flame essences and Monolith for The Stave of Equinex. Freed from the Hive tells you to rescue Raschal first, then report to Ginro once the quest is ready.
+- Zapped Giants and Fuel for the Zapping now show the source, exact collection progress and what to bring back to Zorbin when ready.
