@@ -1,1 +1,1 @@
-- In Demand: Ancient Elven Curiosities shows only the Dire Maul wings and bosses you still need. It keeps the verified dungeon map and leaves your waypoint alone.
+- The automatic Level Guide ranks all current local offers before trimming the list, so a higher-value quest can be suggested even when the zone has more than 30 offers. Completed or disabled quests and full-log restrictions still apply.
