@@ -357,6 +357,12 @@ local dungeonObjectiveSplits={
         [272018]={1,"Blackrock Spire","Overseer's License"},
         [272019]={1,"Blackrock Depths","Bronzebeard Wedding Contract"},
     },
+    -- Native quest #96087, objective IDs #472147-472149.
+    [96087]={
+        [272023]={1,"Scholomance","Headmaster's Records"},
+        [272024]={1,"Stratholme","Grain Shipment Orders"},
+        [272025]={1,"Stratholme","Dathrohan's Correspondence"},
+    },
 }
 -- Localized native rows can be ID-less. Request only known item ids in
 -- documented objective phases, never an ID guessed from displayed text.
@@ -464,10 +470,21 @@ local function splitDungeonProgress(q,catalog,live)
         if upper and lower then spire="Upper: General Drakkisath; Lower: Overlord Wyrmthalak."
         elseif upper then spire="Get the remit from General Drakkisath in Upper Blackrock Spire."
         elseif lower then spire="Get the license from Overlord Wyrmthalak in Lower Blackrock Spire." end
-        byDungeon.blackrockLegalSources={
+        byDungeon.verifiedBossSources={
             ["dungeon:"..dungeonKey("Blackrock Spire")]=spire,
             ["dungeon:"..dungeonKey("Blackrock Depths")]=depths and
                 "Get the wedding contract from Emperor Thaurissan in Blackrock Depths." or nil,
+        }
+    elseif q==96087 then
+        local headmaster,baron,bastion=seen[272023]==2,seen[272024]==2,seen[272025]==2
+        local strat
+        if baron and bastion then strat="Stratholme: Baron Rivendare; Scarlet Bastion: Grand Crusader Saidan Dathrohan."
+        elseif baron then strat="Get the Grain Shipment Orders from Baron Rivendare in Stratholme."
+        elseif bastion then strat="Get the correspondence from Grand Crusader Saidan Dathrohan in Scarlet Bastion." end
+        byDungeon.verifiedBossSources={
+            ["dungeon:"..dungeonKey("Scholomance")]=headmaster and
+                "Get the Headmaster's Records from Darkmaster Gandling in Scholomance." or nil,
+            ["dungeon:"..dungeonKey("Stratholme")]=strat,
         }
     end
     return byDungeon
@@ -8297,14 +8314,14 @@ function AT.GetLevelGuideActionText(q)
         if mixedDungeonQuests[q.id] then local _,caption=mixedDungeonObjective(q);return caption end
         local split=q.journeySplitDungeonProgress
         if split~=nil then
-            if q.id==96075 and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
+            if (q.id==96075 or q.id==96087) and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
                 and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
                 local locale=safe(GetLocale)
                 local ready=safe(Q and Q.ReadyForTurnIn,q.id)
                 if (locale=="enUS" or locale=="enGB") and ready~=true and ready~=1 then
                     local fresh=splitDungeonProgress(q.id,AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id],
                         safe(Q and Q.GetQuestObjectives,q.id))
-                    local map=fresh and fresh.blackrockLegalSources
+                    local map=fresh and fresh.verifiedBossSources
                     local exact=map and map[q.journeySplitDungeonID]
                     if validName(exact) then return exact end
                 end
