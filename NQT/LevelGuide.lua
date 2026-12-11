@@ -7587,6 +7587,38 @@ function AT.GetHeldNaturalMaterialsAction(q)
 end
 end
 
+-- Cuergo's Key is a reward from the dig-site encounter, not a
+-- general pirate farm. The recorded turn-in is the treasure object.
+local function heldCuergoTreasure(q)
+    local id=q.id
+    local actor="Pirate's Treasure!"
+    if id~=2882 or not q.held or not exactVisibleProgressHold(id)
+        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true
+        or safe(Q and Q.GetQuestUiMapID,id,false)~=1446 or outdoor(1446)~=1446
+        or (positive(q.journeyTurnInMap) and q.journeyTurnInMap~=1446)
+        or (validName(q.journeyTurnInActor) and q.journeyTurnInActor~=actor)
+        or (validName(q.journeyDialogActor) and q.journeyDialogActor~=actor) then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local rows=safe(Q and Q.GetQuestObjectives,id)
+    local o=plain(rows) and type(rows)=="table" and #rows==1 and rows[1]
+    if not o or not plain(o) or type(o)~="table" or field(o,"type")~="item"
+        or not exactWorkCredit(o,{382210,9275,"Cuergo's Key"},yetiItemFields,false,1)
+        or field(o,"numRequired")~=1 then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    local count,finished=field(o,"numFulfilled"),field(o,"finished")
+    if q.status=="In log" and count==0 and finished==false and (ready==false or ready==0) then
+        return "Dig at the mast, flag and bones on Tanaris's southern beach. Fight the treasure hunters for Cuergo's Key."
+    end
+    if q.status=="Turn in" and count==1 and finished==true and (ready==true or ready==1) then
+        local refs=AT.NQTDB and AT.NQTDB.TurnIns and AT.NQTDB.TurnIns[id]
+        local r=refs and #refs==1 and refs[1]
+        if r and r[1]==1446 and r[4]==2 and r[5]==142194 and r[6]==0 and r[7]==actor then
+            return "Use Cuergo's Key on Pirate's Treasure! at the dig site."
+        end
+    end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -7596,6 +7628,8 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
+    local treasure=heldCuergoTreasure(q)
+    if treasure then return treasure end
     local materials=AT.GetHeldNaturalMaterialsAction(q)
     if materials then return materials end
     local feralasHandoff=heldFeralasItemHandoff(q)
