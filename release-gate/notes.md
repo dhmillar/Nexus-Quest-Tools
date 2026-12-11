@@ -1,1 +1,1 @@
-- Zoomed-out Blizzard and OpenMap pins keep their verified route work when map coordinates briefly return a loading zero, without drawing inaccurate lines.
+- Rhapsody's Kalimdor Kocktail now shows which ingredients are still needed, where to get them, and who to return to.
