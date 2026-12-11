@@ -1,1 +1,1 @@
-- Serpentbloom now shows your live count and where to gather the plants in Wailing Caverns. Once ready, the guide identifies Apothecary Zamah in Thunder Bluff. It does not change the map pin.
+- Harpy Raiders, Harpy Lieutenants, and Serena Bloodfeather show exact collection counts and sources, including Witchwing Slayers for the rings. The guide identifies Darsok at the Crossroads when the quest is ready and does not change the map pin.
