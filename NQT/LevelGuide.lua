@@ -363,6 +363,12 @@ local dungeonObjectiveSplits={
         [272024]={1,"Stratholme","Grain Shipment Orders"},
         [272025]={1,"Stratholme","Dathrohan's Correspondence"},
     },
+    -- Native quest #96088, objective IDs #472150-472152.
+    [96088]={
+        [272026]={1,"Sunken Temple","Ysera's Tear"},
+        [272027]={1,"Blackmaw Hold","Mark of Xavius"},
+        [272028]={1,"Shaper's Terrace","Freya's Sigil"},
+    },
 }
 -- Localized native rows can be ID-less. Request only known item ids in
 -- documented objective phases, never an ID guessed from displayed text.
@@ -485,6 +491,15 @@ local function splitDungeonProgress(q,catalog,live)
             ["dungeon:"..dungeonKey("Scholomance")]=headmaster and
                 "Get the Headmaster's Records from Darkmaster Gandling in Scholomance." or nil,
             ["dungeon:"..dungeonKey("Stratholme")]=strat,
+        }
+    elseif q==96088 then
+        byDungeon.verifiedBossSources={
+            ["dungeon:"..dungeonKey("Sunken Temple")]=seen[272026]==2 and
+                "Get Ysera's Tear from the Shade of Eranikus in Sunken Temple." or nil,
+            ["dungeon:"..dungeonKey("Blackmaw Hold")]=seen[272027]==2 and
+                "Get the Mark of Xavius from Varrox Bleakhoof in Blackmaw Hold." or nil,
+            ["dungeon:"..dungeonKey("Shaper's Terrace")]=seen[272028]==2 and
+                "Get Freya's Sigil from Nanaya in Shaper's Terrace." or nil,
         }
     end
     return byDungeon
@@ -8314,7 +8329,7 @@ function AT.GetLevelGuideActionText(q)
         if mixedDungeonQuests[q.id] then local _,caption=mixedDungeonObjective(q);return caption end
         local split=q.journeySplitDungeonProgress
         if split~=nil then
-            if (q.id==96075 or q.id==96087) and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
+            if (q.id==96075 or q.id==96087 or q.id==96088) and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
                 and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
                 local locale=safe(GetLocale)
                 local ready=safe(Q and Q.ReadyForTurnIn,q.id)
