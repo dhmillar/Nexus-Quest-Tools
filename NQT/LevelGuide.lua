@@ -7983,6 +7983,13 @@ local facts={
         readyText="Bring the spices to Swamp Eye Jarl at Swamplight Manor.",rows={
         {3713,"Soothing Spices","bring spices, not frog legs",nil,3},
     }},
+    [914]={map=1456,actor="Nara Wildmane",npc=5770,horde=true,fang=true,observedTurnInFaction=2,
+        readyText="Bring all four gems to Nara Wildmane in Thunder Bluff.",rows={
+        {9738,"Gem of Cobrahn","defeat Lord Cobrahn in Wailing Caverns",nil,1},
+        {9739,"Gem of Anacondra","defeat Lady Anacondra in Wailing Caverns",nil,1},
+        {9740,"Gem of Pythas","defeat Lord Pythas in Wailing Caverns",nil,1},
+        {9741,"Gem of Serpentis","defeat Lord Serpentis in Wailing Caverns",nil,1},
+    }},
     [1100]={map=1444,actor="Falfindel Waywarder",npc=4048,alliance=true,supplemental=true,observedTurnInFaction=1,
         readyText="Bring the journal to Falfindel Waywarder at Thalanaar in Feralas. Ask about The Crone of the Kraul after turning it in.",rows={
         {5790,"Lonebrow's Journal",nil,nil,1},
@@ -8178,6 +8185,18 @@ return function(q)
         end
     end
     local map=f.map or 1449
+    local fangChart
+    if f.fang then
+        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
+        local info=mapInfo(chart)
+        local kind=field(info,"mapType")
+        fangChart=kind==4 and field(info,"name")=="Wailing Caverns"
+            or turnIn and chart==map and (kind==2 or kind==3)
+        if not fangChart then return end
+        if pending and #parts==0 then
+            return "All four gems collected. Check that the quest is ready before leaving Wailing Caverns."
+        end
+    end
     local journalChart
     if id==1100 then
         local chart=safe(Q and Q.GetQuestUiMapID,id,false)
@@ -8224,7 +8243,8 @@ return function(q)
         or id==1221 and tuberChart
         or f.rfk and rfkChart
         or id==1100 and journalChart
-        or id~=1205 and id~=1221 and not f.rfk and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map)
+        or f.fang and fangChart
+        or id~=1205 and id~=1221 and not f.rfk and not f.fang and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map)
     if readyChart
         and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==map)
         and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==f.actor)
