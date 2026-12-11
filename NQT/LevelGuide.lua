@@ -7487,6 +7487,49 @@ function AT.GetLevelGuideActionText(q)
     if dialogue then return dialogue end
     local feralasPhase=heldFeralasPhase(q)
     if feralasPhase then return feralasPhase end
+    -- Zorbin's two original quests are neutral, with different exact
+    -- native item counters. Do not apply their totals to repeatables.
+    if (q.id==7003 or q.id==7721) and q.held and exactVisibleProgressHold(q.id)
+        and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
+        and safe(Q and Q.GetQuestUiMapID,q.id,false)==1444 and outdoor(1444)==1444
+        and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1444)
+        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Zorbin Fandazzle"
+            or q.journeyTurnInActor=="Zorbin Fandazzle at the Forgotten Coast docks")
+        and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Zorbin Fandazzle") then
+        local locale=safe(GetLocale)
+        local rows=safe(Q and Q.GetQuestObjectives,q.id)
+        local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+        if (locale=="enUS" or locale=="enGB") and type(rows)=="table" and plain(rows) and #rows==1 then
+            local zapped=q.id==7003
+            local expectedItem,expectedObjective,total
+            if zapped then expectedItem,expectedObjective,total=18956,383268,15
+            else expectedItem,expectedObjective,total=18958,384151,10 end
+            local o=rows[1]
+            local match=field(o,"objectiveID") or field(o,"objectiveId")
+            local conflict=not plain(o) or type(o)~="table"
+            for _,key in ipairs({"objectiveID","objectiveId","itemID","itemId","objectID","objectId"}) do
+                if conflict then break end
+                local v=o[key]
+                if not plain(v) or v~=nil and v~=((key=="objectiveID" or key=="objectiveId") and expectedObjective or expectedItem) then
+                    conflict=true;break
+                end
+            end
+            local item,have,need=heldItemProgressIdentity(q.id,o)
+            if not conflict and not item and match==expectedObjective then
+                item,have,need=heldItemProgressIdentity(q.id,{type=field(o,"type"),itemID=expectedItem,
+                    numFulfilled=field(o,"numFulfilled"),numRequired=field(o,"numRequired"),finished=field(o,"finished")})
+            end
+            if not conflict and item==expectedItem and need==total and number(have) and have>=0 then
+                if q.status=="Turn in" and (ready==true or ready==1) and have==need then
+                    return ("Bring %d %s to Zorbin Fandazzle at the Forgotten Coast docks."):format(need,
+                        zapped and "Miniaturization Residues" or "Water Elemental Cores")
+                elseif q.status=="In log" and (ready==false or ready==0) and have<need then
+                    return (zapped and "Use Zorbin's Ultra-Shrinker on Feralas giants and collect their Miniaturization Residues (%d/%d)."
+                        or "Collect Water Elemental Cores from Sea Elementals and Sea Sprays along the Forgotten Coast (%d/%d)."):format(have,need)
+                end
+            end
+        end
+    end
     if q.id==704 and q.held and q.status=="In log" then
         local locale=safe(GetLocale)
         local chart,have=AT.GetHeldAgmondExteriorPhase()
