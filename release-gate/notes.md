@@ -1,1 +1,1 @@
-- The Level Guide names the exact item and destination for The Borrower, Return to Troyas, and Return to Witch Doctor Uzer’i, based on the quest the player is actually ready to turn in.
+- Journey spells out what to bring to Feathermoon Stronghold for Against the Hatecrest, Against Lord Shalzaru, and The Morrow Stone. The Morrow Stone only gets its two-item hand-in instruction when both live objectives are complete.

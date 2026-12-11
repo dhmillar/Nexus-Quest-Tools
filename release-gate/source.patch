@@ -1,23 +1,54 @@
---- a/NQT/NQT.toc
-+++ b/NQT/NQT.toc
-@@ -3,7 +3,7 @@
- ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
- ## Notes: Closest-quest tracking and a reusable named-target macro.
- ## Author: Dennis
--## Version: 1.5.1512
-+## Version: 1.5.1513
- ## SavedVariables: AutoTrackDB
- ## SavedVariablesPerCharacter: AutoTrackCharDB
- ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
 @@ -7341,6 +7341,9 @@
  -- Feralas handoffs can reuse an item across different quests and NPCs.
  -- Match the held quest and completed native row, not the bag.
  local feralasItemHandoffs={
-+    [2941]={9329,"A Short Note",1446,"Curgle Cranklehop","Tanaris","Alliance",382236},
-+    [2943]={9331,"Feralas: A History",1444,"Troyas Moonbreeze","Feathermoon Stronghold","Alliance",382145},
-+    [3122]={9628,"Neeru's Herb Pouch",1444,"Witch Doctor Uzer'i","Feralas","Horde",382317},
-     [2978]={9370,"the Gordunni Scroll",1444,"Rok Orhan","Camp Mojache","Horde",382289},
-     [3002]={9371,"the Gordunni Orb",1454,"Uthel'nay","Orgrimmar","Horde",382397},
-     [4127]={11462,"the Discarded Knife",1444,"Ginro Hearthkindle","Feathermoon Stronghold"},
++    [2869]={9247,"10 Hatecrest Naga Scales",1444,"Latronicus Moonspear","Feathermoon Stronghold",nil,nil,10},
++    [2870]={9248,"the Mysterious Relic",1444,"Latronicus Moonspear","Feathermoon Stronghold"},
++    [2942]={9306,"the Sparkling Stone and the Stave of Equinex",1444,"Troyas Moonbreeze","Feathermoon Stronghold",nil,nil,1,9307},
+     [2941]={9329,"A Short Note",1446,"Curgle Cranklehop","Tanaris","Alliance",382236},
+     [2943]={9331,"Feralas: A History",1444,"Troyas Moonbreeze","Feathermoon Stronghold","Alliance",382145},
+     [3122]={9628,"Neeru's Herb Pouch",1444,"Witch Doctor Uzer'i","Feralas","Horde",382317},
+@@ -7365,13 +7368,24 @@
+         or (validName(q.journeyTurnInActor) and q.journeyTurnInActor~=spec[4])
+         or (validName(q.journeyDialogActor) and q.journeyDialogActor~=spec[4]) then return end
+     local rows=safe(Q and Q.GetQuestObjectives,id)
+-    if not plain(rows) or type(rows)~="table" or #rows~=1 then return end
+-    local item,have,need=heldItemProgressIdentity(id,rows[1])
+-    if spec[7] then
+-        local x,y=field(rows[1],"objectiveID"),field(rows[1],"objectiveId")
+-        if (x~=nil and x~=spec[7]) or (y~=nil and y~=spec[7]) then return end
++    if not plain(rows) or type(rows)~="table" or #rows~=(spec[9] and 2 or 1) then return end
++    local first,second
++    for _,row in ipairs(rows) do
++        local item,have,need=heldItemProgressIdentity(id,row)
++        if spec[7] then
++            local x,y=field(row,"objectiveID"),field(row,"objectiveId")
++            if (x~=nil and x~=spec[7]) or (y~=nil and y~=spec[7]) then return end
++        end
++        if not have or have~=need or field(row,"finished")~=true then return end
++        if item==spec[1] and need==(spec[8] or 1) and not first then
++            first=true
++        elseif item==spec[9] and need==1 and not second then
++            second=true
++        else
++            return
++        end
+     end
+-    if item==spec[1] and have==1 and need==1 and field(rows[1],"finished")==true then
++    if first and (not spec[9] or second) then
+         return ("Bring %s to %s in %s."):format(spec[2],spec[4],spec[5])
+     end
+ end
+--- a/NQT/NQT.toc
++++ b/NQT/NQT.toc
+@@ -3,7 +3,7 @@
+ ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
+ ## Notes: Closest-quest tracking and a reusable named-target macro.
+ ## Author: Dennis
+-## Version: 1.5.1513
++## Version: 1.5.1514
+ ## SavedVariables: AutoTrackDB
+ ## SavedVariablesPerCharacter: AutoTrackCharDB
+ ## OptionalDeps: ForeverDungeonJournal
