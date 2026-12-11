@@ -7338,18 +7338,20 @@ local function heldHinterlandsDeliveryAction(q)
     end
 end
 
--- These Missing Courier handoffs reuse a quest item across different
--- NPCs. Match the held quest and completed native item row, not the bag.
-local feralasCourierHandoffs={
+-- Feralas handoffs can reuse an item across different quests and NPCs.
+-- Match the held quest and completed native row, not the bag.
+local feralasItemHandoffs={
+    [2978]={9370,"the Gordunni Scroll",1444,"Rok Orhan","Camp Mojache","Horde",382289},
+    [3002]={9371,"the Gordunni Orb",1454,"Uthel'nay","Orgrimmar","Horde",382397},
     [4127]={11462,"the Discarded Knife",1444,"Ginro Hearthkindle","Feathermoon Stronghold"},
     [4129]={11462,"the Discarded Knife",1444,"Quintis Jonespyre","Feathermoon Stronghold"},
     [4267]={11466,"Raschal's Report",1457,"Gracina Spiritmight","Darnassus"},
 }
-local function heldFeralasCourierAction(q)
+local function heldFeralasItemHandoff(q)
     local id=q.id
-    local spec=feralasCourierHandoffs[id]
+    local spec=feralasItemHandoffs[id]
     if not spec or not q.held or q.status~="Turn in"
-        or safe(UnitFactionGroup,"player")~="Alliance" or not exactVisibleProgressHold(id)
+        or safe(UnitFactionGroup,"player")~=(spec[6] or "Alliance") or not exactVisibleProgressHold(id)
         or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true then return end
     local locale=safe(GetLocale)
     if locale~="enUS" and locale~="enGB" then return end
@@ -7362,6 +7364,10 @@ local function heldFeralasCourierAction(q)
     local rows=safe(Q and Q.GetQuestObjectives,id)
     if not plain(rows) or type(rows)~="table" or #rows~=1 then return end
     local item,have,need=heldItemProgressIdentity(id,rows[1])
+    if spec[7] then
+        local x,y=field(rows[1],"objectiveID"),field(rows[1],"objectiveId")
+        if (x~=nil and x~=spec[7]) or (y~=nil and y~=spec[7]) then return end
+    end
     if item==spec[1] and have==1 and need==1 and field(rows[1],"finished")==true then
         return ("Bring %s to %s in %s."):format(spec[2],spec[4],spec[5])
     end
@@ -7376,8 +7382,8 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
-    local courier=heldFeralasCourierAction(q)
-    if courier then return courier end
+    local feralasHandoff=heldFeralasItemHandoff(q)
+    if feralasHandoff then return feralasHandoff end
     if q.id==704 and q.held and q.status=="In log" then
         local locale=safe(GetLocale)
         local chart,have=AT.GetHeldAgmondExteriorPhase()
