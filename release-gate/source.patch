@@ -4,57 +4,59 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1520
-+## Version: 1.5.1521
+-## Version: 1.5.1521
++## Version: 1.5.1522
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -7487,6 +7487,46 @@
-     if dialogue then return dialogue end
-     local feralasPhase=heldFeralasPhase(q)
-     if feralasPhase then return feralasPhase end
-+    if (q.id==2862 or q.id==2863) and q.held and exactVisibleProgressHold(q.id)
-+        and safe(UnitFactionGroup,"player")=="Horde" and safe(Q and Q.IsFailed,q.id)~=true
-+        and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
-+        and safe(Q and Q.GetQuestUiMapID,q.id,false)==1444 and outdoor(1444)==1444
-+        and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1444)
-+        and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor=="Hadoken Swiftstrider")
-+        and (not validName(q.journeyDialogActor) or q.journeyDialogActor=="Hadoken Swiftstrider") then
-+        local locale=safe(GetLocale)
-+        local rows=safe(Q and Q.GetQuestObjectives,q.id)
-+        local ready=safe(Q and Q.ReadyForTurnIn,q.id)
-+        if (locale=="enUS" or locale=="enGB") and plain(rows) and type(rows)=="table" and #rows==1 then
-+            local alpha=q.id==2863
-+            local o=rows[1]
-+            local credit,object,need,kind=382057,9237,10,"item"
-+            if alpha then credit,object,need,kind=382209,5258,5,"monster" end
-+            if plain(o) and type(o)=="table" and (field(o,"type")==kind or alpha and field(o,"type")=="kill") then
-+                local a,b=o.objectiveID,o.objectiveId
-+                local consistent=plain(a) and plain(b) and (a==nil or a==credit) and (b==nil or b==credit)
-+                local witnessed=consistent and (a~=nil or b~=nil)
-+                for _,key in ipairs(alpha and yetiActorFields or yetiItemFields) do
-+                    if not consistent then break end
-+                    local v=o[key]
-+                    consistent=plain(v) and (v==nil or v==object)
-+                    witnessed=witnessed or consistent and v~=nil
-+                end
-+                if consistent and witnessed then
-+                    local n,have,done=field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
-+                    if n==need and number(have) and have==floor(have) and have>=0 and have<=need and done==(have==need) then
-+                        if q.status=="Turn in" and (ready==true or ready==1) and have==need then
-+                            return alpha and "Report the Woodpaw Alpha kills to Hadoken Swiftstrider in Camp Mojache before the quest timer expires."
-+                                or "Bring 10 Woodpaw Gnoll Manes to Hadoken Swiftstrider in Camp Mojache."
-+                        elseif q.status=="In log" and (ready==false or ready==0) and have<need then
-+                            return (alpha and "Defeat Woodpaw Alphas in Feralas (%d/5). Return to Hadoken Swiftstrider before the quest timer expires."
-+                                or "Collect Woodpaw Gnoll Manes from Woodpaw gnolls in Feralas (%d/10)."):format(have)
-+                        end
-+                    end
+@@ -431,7 +431,7 @@
+         local part=ids[item]
+         if not part or seen[item] or need~=part[1] or not number(count) or count<0 or count%1~=0
+             or type(done)~="boolean" or done~=(count>=need) then return false end
+-        seen[item]=true
++        seen[item]=done and 1 or 2
+         local key="dungeon:"..dungeonKey(part[2])
+         if not done then
+             if byDungeon[key]~=true then
+@@ -456,6 +456,20 @@
+     if pending~=1 then byDungeon.remainingDungeon=nil end
+     byDungeon.pending=pending
+     byDungeon.pendingText=pendingText
++    -- Map only exact still-unfinished records to their authored sources.
++    -- No floor pin or change to the verified dungeon chart.
++    if q==96075 then
++        local upper,lower,depths=seen[272017]==2,seen[272018]==2,seen[272019]==2
++        local spire
++        if upper and lower then spire="Upper: General Drakkisath; Lower: Overlord Wyrmthalak."
++        elseif upper then spire="Get the remit from General Drakkisath in Upper Blackrock Spire."
++        elseif lower then spire="Get the license from Overlord Wyrmthalak in Lower Blackrock Spire." end
++        byDungeon.blackrockLegalSources={
++            ["dungeon:"..dungeonKey("Blackrock Spire")]=spire,
++            ["dungeon:"..dungeonKey("Blackrock Depths")]=depths and
++                "Get the wedding contract from Emperor Thaurissan in Blackrock Depths." or nil,
++        }
++    end
+     return byDungeon
+ end
+ local tierWeight={[0]=.15,.30,.48,.65,.82,1,1.12,1.25,1.40,1.55,1.7}
+@@ -8283,6 +8297,18 @@
+         if mixedDungeonQuests[q.id] then local _,caption=mixedDungeonObjective(q);return caption end
+         local split=q.journeySplitDungeonProgress
+         if split~=nil then
++            if q.id==96075 and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
++                and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
++                local locale=safe(GetLocale)
++                local ready=safe(Q and Q.ReadyForTurnIn,q.id)
++                if (locale=="enUS" or locale=="enGB") and ready~=true and ready~=1 then
++                    local fresh=splitDungeonProgress(q.id,AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id],
++                        safe(Q and Q.GetQuestObjectives,q.id))
++                    local map=fresh and fresh.blackrockLegalSources
++                    local exact=map and map[q.journeySplitDungeonID]
++                    if validName(exact) then return exact end
 +                end
 +            end
-+        end
-+    end
-     -- Zorbin's two original quests are neutral, with different exact
-     -- native item counters. Do not apply their totals to repeatables.
-     if (q.id==7003 or q.id==7721) and q.held and exactVisibleProgressHold(q.id)
+             local text=type(split)=="table" and type(split.pendingText)=="table" and split.pendingText[q.journeySplitDungeonID]
+             if type(split)=="table" and split[q.journeySplitDungeonID]==false
+                 and split.pending==1 and validName(split.remainingDungeon) then

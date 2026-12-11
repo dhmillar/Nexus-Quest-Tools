@@ -1,1 +1,1 @@
-- War on the Woodpaw and Alpha Strike now show exact live progress and hand-in instructions for Hadoken in Camp Mojache, including Alpha Strike's time limit.
+- In Demand: Blackrock Legal Records now identifies the bosses for only the outstanding documents in the selected Blackrock dungeon. Upper and Lower Blackrock Spire are labeled without guessing a floor or changing your pin.
