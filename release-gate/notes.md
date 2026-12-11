@@ -1,1 +1,1 @@
-- The Level Guide restores five held Alliance Wild Leather quests to Feralas and shows remaining materials and correct handoffs for all ten Alliance and Horde variants.
+- The Level Guide now shows six held Dragonscale, Elemental and Tribal Leatherworking specialization quests in their correct zones, with remaining materials, faction-specific trainers and the specialization choice before turn-in.
