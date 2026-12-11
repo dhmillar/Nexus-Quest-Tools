@@ -7429,6 +7429,49 @@ local function heldFeathermoonDialogue(q)
     return (id==2867 and "Report your findings to " or "Speak to ")..actor.." in Feathermoon Stronghold."
 end
 
+-- Native quest details distinguish the item's collection and use from
+-- the subsequent object hand-in, and the hive rescue from its report.
+local function heldFeralasPhase(q)
+    local id=q.id
+    if id~=2879 and id~=4265 or not q.held or not exactVisibleProgressHold(id)
+        or safe(UnitFactionGroup,"player")~="Alliance" or safe(Q and Q.IsFailed,id)==true
+        or safe(Q and Q.IsQuestDisabledForSession,id)==true
+        or safe(Q and Q.GetQuestUiMapID,id,false)~=1444 or outdoor(1444)~=1444 then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    local turnIn=q.status=="Turn in" and (ready==true or ready==1)
+    local pending=q.status=="In log" and (ready==false or ready==0)
+    if not turnIn and not pending then return end
+    local actor=id==2879 and "Equinex Monolith" or "Ginro Hearthkindle"
+    if (positive(q.journeyTurnInMap) and q.journeyTurnInMap~=1444)
+        or (validName(q.journeyTurnInActor) and q.journeyTurnInActor~=actor)
+        or (validName(q.journeyDialogActor) and q.journeyDialogActor~=actor) then return end
+    local rows=safe(Q and Q.GetQuestObjectives,id)
+    if not plain(rows) then return end
+    if id==2879 then
+        if type(rows)~="table" or #rows~=1 then return end
+        local row=rows[1]
+        local item,have,need=heldItemProgressIdentity(id,row)
+        local a,b=field(row,"objectiveID"),field(row,"objectiveId")
+        if item~=9306 or need~=1 or (a~=nil and a~=382181)
+            or (b~=nil and b~=382181) then return end
+        if turnIn and have==1 then
+            return "Use the energized Stave of Equinex to unlock the Equinex Monolith in the Ruins of Ravenwind."
+        elseif pending and have==0 then
+            return "Collect the essences of Samha, Imbel, Byltan, and Lahassa in the Ruins of Ravenwind. Use Troyas' Stave beside the Equinex Monolith."
+        end
+        return
+    end
+    if rows~=nil and (type(rows)~="table" or #rows>1) then return end
+    if rows and next(rows) then
+        local row=rows[1]
+        if field(row,"type")~="event" or field(row,"finished")~=turnIn then return end
+    end
+    if turnIn then return "Report Raschal's rescue to Ginro Hearthkindle in Feathermoon Stronghold." end
+    return "Free Raschal from his pod in the Zukk'ash hive in Feralas."
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -7442,6 +7485,8 @@ function AT.GetLevelGuideActionText(q)
     if feralasHandoff then return feralasHandoff end
     local dialogue=heldFeathermoonDialogue(q)
     if dialogue then return dialogue end
+    local feralasPhase=heldFeralasPhase(q)
+    if feralasPhase then return feralasPhase end
     if q.id==704 and q.held and q.status=="In log" then
         local locale=safe(GetLocale)
         local chart,have=AT.GetHeldAgmondExteriorPhase()
