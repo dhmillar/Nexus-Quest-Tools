@@ -1,1 +1,1 @@
-- The Level Guide now shows the remaining Salty Scorpid Venom, Hardened Tortoise Shells and Rocket Car Parts, their sources and each verified Shimmering Flats turn-in.
+- The Level Guide identifies three distinct Kravel deliveries, including the ready Parts Order handoff in Ratchet and the two different Shimmering Flats recipients.
