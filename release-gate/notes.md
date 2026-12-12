@@ -1,7 +1,7 @@
-## Level Guide
-- Offers a two-quest course for verified same-giver quests even when there is only one free quest-log slot. Turn in the first quest, then follow the second only if the giver and offer still check out. Does not accept, turn in, or track quests on your behalf.
-- Shows the local course as an option without forcing the zone recommendation to change.
+## Routing
+- When Auto Focus switches quests before WoW has loaded the new objective waypoint, NQT now draws the verified route on both maps as soon as WoW supplies the matching waypoint. No new polling, route guesses, or changes to manual pins.
+- Pin directions stay in sync with the currently open flight master's verified flight options instead of sending you back to a previously visited master. If the current board can't verify an option, normal route selection still applies. NQT does not board flights.
 
 ## Rank Quest
-- Adds exact interaction and location hints for 46 objectives across 26 quests, including battlefield and holiday objectives.
-- Removes non-interactive credit-marker targets for 28 objectives, while preserving verified NPC targets and existing quest items.
+- Restores the manual NPC shortcuts for following Aamelia and rescuing Metzen on Alliance.
+- Rechecks NPC shortcuts at click time so you cannot use outdated buttons after the objective or quest state changes.
