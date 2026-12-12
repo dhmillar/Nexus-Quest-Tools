@@ -1,7 +1,8 @@
-## Nexus Quest Tools 1.5.1730 for WoW Forever
+## Nexus Quest Tools 1.5.1731 for WoW Forever
 
-- Auto Focus now redraws both maps when the game reports the new quest's verified objective through its QuestLog waypoint update. An earlier route calculation cannot overwrite the verified result. Manual tracking and native map pins retain precedence.
-- Level Guide checks the character's earned profession rank before counting 16 profession-gated Felwood salve quests toward the next-zone recommendation. Felwood remains eligible when the character meets the requirements, and ordinary quests are unchanged.
-- Rank Quest adds actionable directions for 30 Shaman, Druid, and Warlock ritual quests while retaining native counters, target portraits, and existing controls.
+- Auto Focus now redraws both maps when WoW's tagged quest-watch update supplies the new quest's verified destination. The normal follow-up update cannot erase it or cause a second solve in the tested cases. Manual pins are unchanged.
+- Restores 42 previously blank walking routes through verified junctions in Redridge and Thousand Needles. After the native zone map settles, both maps redraw the verified remaining path without moving the pin.
+- Dungeon Guide no longer recommends 15 quest pickups before their confirmed prerequisites. Optional breadcrumbs and already-held quests retain their existing behavior.
+- Level Guide now shows how to recover a missing Singed Letter after the Suntara Stones escort, when WoW confirms the escort is complete. The hint adds no unverified offer, route, or XP.
 
-Offline tests cover these specific cases; no live-game or universal routing claim.
+Verified in offline event replays; not a live-game test or a guarantee of coverage for every route.
