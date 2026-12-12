@@ -7118,6 +7118,46 @@ local coastArcRules={
         positions={{1087,117,4},{1087,118,8},{1087,119,8},{1087,120,4}},
         admission=teldrassilAdmission,typed=teldrassilTransit,walkCell=coastTransitChecker(teldrassilTransit)},
 }
+-- For the two already signed coastal walks, a real stock Kalimdor
+-- pin may describe the same endpoint on its continent chart. Require
+-- native hit testing AND both inverses, not a containing rectangle.
+-- This changes pin identity only; no extra floor or terrain is admitted.
+local function coastOverviewMatches(mark)
+    local maps,raw,to=mark.maps,mark.raw,mark.overviewGoal
+    local db,D=AT.NQTDB,mark.atlas
+    local plane=db and (db.RouteWorlds and db.RouteWorlds[1] or db.RouteTiles)
+    if not rawequal(plane,D) or not rawequal(D.tiles,mark.tiles)
+        or D.topologyProof~=dryFeederTopology[1] or not rawequal(db.DryComponents,mark.components)
+        or not rawequal(factionHazards(1),mark.settlements) then return false end
+    if not rawequal(mark.hit,maps.GetMapInfoAtPosition) or not rawequal(mark.city,maps.IsCityMap)
+        or type(mark.hit)~="function" or raw.map~=1414 or to.map~=mark.rule.chart then return false end
+    local function clean(v) return not issecretvalue or not issecretvalue(v) end
+    local function typed(row,id,kind,parent)
+        return clean(row) and type(row)=="table"
+            and finite(rawget(row,"mapID")) and rawget(row,"mapID")==id
+            and finite(rawget(row,"mapType")) and rawget(row,"mapType")==kind
+            and (not parent or finite(rawget(row,"parentMapID")) and rawget(row,"parentMapID")==parent)
+    end
+    local kinds=Enum and Enum.UIMapType
+    local root=call(mark.info,1414)
+    local city,localCity=call(mark.city,1414),call(mark.city,to.map)
+    if not typed(root,1414,kinds and kinds.Continent or 2,947)
+        or not (clean(city) and clean(localCity) and city==false and localCity==false)
+        or not typed(call(mark.hit,1414,raw.x,raw.y),to.map,kinds and kinds.Zone or 3) then return false end
+    local W,X,Y=project(raw)
+    local w,x,y=project(to)
+    if W~=1 or w~=1 or (X-x)^2+(Y-y)^2>.10^2 then return false end
+    local v=CreateVector2D(X,Y)
+    local function matches(point,id,pos)
+        if not finite(id) or id~=point.map or not clean(pos) or not pos then return false end
+        local a,b=call(pos.GetXY,pos)
+        return finite(a) and finite(b) and a>=0 and a<=1 and b>=0 and b<=1 and (a~=0 or b~=0)
+            and abs(a-point.x)<=1e-7 and abs(b-point.y)<=1e-7
+    end
+    return matches(to,call(mark.inverse,1,v))
+        and matches(to,call(mark.inverse,1,v,to.map))
+        and matches(raw,call(mark.inverse,1,v,1414))
+end
 local function coastArcState(mark)
     local maps=mark.maps
     if not rawequal(maps,C_Map) or not rawequal(mark.character,AT.char)
@@ -7149,7 +7189,7 @@ local function coastArcState(mark)
         and clean(info) and type(info)=="table" and finite(info.mapID) and info.mapID==mark.rule.chart
         and finite(info.mapType) and info.mapType==zone
         and finite(info.parentMapID) and info.parentMapID==1414) then return end
-    return true
+    return not mark.overviewGoal or coastOverviewMatches(mark)
 end
 local function coastArcPose(mark,point)
     if not coastArcState(mark) then return end
@@ -7232,14 +7272,32 @@ local function certifiedCoastCrossing(rule,from,to,callback,onWork)
     if first~=rule.first or last~=rule.last then return end
     if not (src==first and dst==last or src==last and dst==first) then return end
     local authority=directProjectionOwner(D,from,to)
-    if not authority then return end
+    local stock,overview=to,false
+    if not authority then
+        stock=call(AT.GetNativeUserWaypoint)
+        if not stock or issecretvalue and issecretvalue(stock) or type(stock)~="table"
+            or not (finite(stock.map) and stock.map==1414 and finite(stock.x) and finite(stock.y)) then return end
+        overview=true
+    end
     local maps=C_Map
-    local mark={maps=maps,db=AT.db,character=AT.char,atlas=D,rule=rule,raw={map=to.map,x=to.x,y=to.y},
+    local mark={maps=maps,db=AT.db,character=AT.char,atlas=D,rule=rule,raw={map=stock.map,x=stock.x,y=stock.y},
         read=maps.GetUserWaypoint,position=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,
         inverse=maps.GetMapPosFromWorldPos,info=maps.GetMapInfo,body=UnitPosition,
         has=maps.HasUserWaypoint,best=maps.GetBestMapForUnit}
-    local p=coastArcPose(mark,from)
+    if overview then
+        mark.overviewGoal={map=to.map,x=to.x,y=to.y}
+        mark.hit,mark.city=maps.GetMapInfoAtPosition,maps.IsCityMap
+        mark.tiles,mark.components,mark.settlements=D.tiles,AT.NQTDB.DryComponents,side
+    end
+    local p,px,py,pz=coastArcPose(mark,from)
     if not p then return end
+    if overview then
+        -- The live player agrees with the scoped original chart and dry
+        -- start, independently of the destination's continent proof.
+        local pos=projectOut(1,x,y,from.map,true)
+        if not pos or abs(pos.x-from.x)>1e-7 or abs(pos.y-from.y)>1e-7
+            or call(AT.IsRecoveredWaypointOriginGround,p,1,px,py,pz)~=true then return end
+    end
     local fwd=src==first
     local stride=D.ny*D.cells
     local ai,bi=a*stride+b,e*stride+f
@@ -7260,7 +7318,7 @@ local function certifiedCoastCrossing(rule,from,to,callback,onWork)
     return beginPath(D,sx,sy,tx,ty,from,{to},function(path,reason)
         if not path then return callback(nil,"unreachable") end
         local pose,px,py,z=coastArcPose(mark)
-        if not pose or (px-x)^2+(py-y)^2>12^2 or not authority() or not rawequal(side,factionHazards(1))
+        if not pose or (px-x)^2+(py-y)^2>12^2 or authority and not authority() or not rawequal(side,factionHazards(1))
             or call(AT.IsRecoveredWaypointOriginGround,pose,1,px,py,z)~=true
             or #path.waypoints>128 or path.yards>420 then
             return callback(nil,"unreachable")
