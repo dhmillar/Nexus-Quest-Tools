@@ -1110,6 +1110,46 @@ function AT.MatchLevelGuideMapOfferContact(q,map,x,y,side)
     consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q])
     if not conflict then return who,entity end
 end
+-- Level Guide art/Steps only: this contact never creates eligibility or enters
+-- the authenticated pickup, waypoint, ranking, chain or party/action records.
+function AT.GetLevelGuideRecordedStockContact(q,place)
+    local point=type(q)=="table" and q.levelingOfferPoints and q.levelingOfferPoints[place]
+    if not (point and point.stockAnonymous and q.journeyOffers and q.journeyOffers[place]=="map_offer") then return end
+    local x,y,map=point.x,point.y,point.map
+    local id=q.id
+    local witness=AT.ForeverObservedOfferContacts and AT.ForeverObservedOfferContacts[id]
+    if not witness or witness[2]~=map then return end
+    local side=witness[3]
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local version,rawBuild=safe(GetBuildInfo)
+    local build=plain(rawBuild) and (type(rawBuild)=="string" or type(rawBuild)=="number") and tonumber(rawBuild)
+    if not plain(version) or version~="1.60.1" or not build or build<witness[6]
+        or (build~=71139 and build~=71309 and build~=71346) then return end
+    local faction=safe(UnitFactionGroup,"player")
+    if not (side==1 and faction=="Alliance" or side==2 and faction=="Horde") then return end
+    local _,_,race=safe(UnitRace,"player")
+    local _,_,class=safe(UnitClass,"player")
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
+    if not def or def[9]~=witness[5] or not positive(race) or race~=floor(race) or not positive(class)
+        or class~=floor(class) or not AT.QuestCatalogRaceAllows(def[5],race,side)
+        or not maskHas(recordedClassMask[id] or def[8],class) or field(mapInfo(map),"mapType")~=3 then return end
+    if not validPoint(x,y) or abs(witness[7]-x)+abs(witness[8]-y)>.004 then return end
+    -- Any newer conflicting exact source takes priority, even if far away.
+    local function agrees(rows)
+        for _,r in ipairs(rows or {}) do
+            if (r[4]==0 or r[4]==side) and (r[5]~=witness[1] or r[1]~=map
+                or r[7]==1) then return false end
+        end
+        return true
+    end
+    if not agrees(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[id])
+        or not agrees(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[id])
+        or not agrees(AT.LevelGuideHistoricalStartLeads and AT.LevelGuideHistoricalStartLeads[id])
+        or not agrees(AT.NQTDB and AT.NQTDB.Starts and AT.NQTDB.Starts[id])
+        or not agrees(AT.NQTDB and AT.NQTDB.ClassicStarts and AT.NQTDB.ClassicStarts[id]) then return end
+    return witness[4]
+end
 function AT.GetLevelGuideOfferActor(q,placeID)
     local points=q and q.levelingOfferPoints
     local point=points and points[placeID]
@@ -1737,16 +1777,19 @@ function AT.BuildLevelGuide(playerLevel,size)
                     local name,entity
                     -- In this shape the point and availability are native;
                     -- the corroborated contact stays separately attributed.
-                    if actor==nil and plain(v.questGiverName) and v.mapID==nativeMap and v.inProgress==false
+                    local stockAnonymous=actor==nil and plain(v.questGiverName) and v.mapID==nativeMap and v.inProgress==false
                         and v.isMapIndicatorQuest==false and plain(v.childDepth)
-                        and (v.childDepth==nil or v.childDepth==0) then
-                        name,entity=AT.MatchLevelGuideMapOfferContact(q,nativeMap,x,y,side)
-                    end
+                        and (v.childDepth==nil or v.childDepth==0)
+                    if stockAnonymous then name,entity=AT.MatchLevelGuideMapOfferContact(q,nativeMap,x,y,side) end
                     local prior=points[p.id]
-                    if prior==nil then points[p.id]={map=nativeMap,x=x,y=y,catalogActor=name,catalogEntity=entity}
+                    if prior==nil then
+                        points[p.id]={map=nativeMap,x=x,y=y,catalogActor=name,catalogEntity=entity,stockAnonymous=stockAnonymous or nil}
                     elseif prior and (prior.x~=x or prior.y~=y) then points[p.id]=false
-                    elseif prior and (prior.catalogActor~=name or prior.catalogEntity~=entity) then
-                        prior.catalogActor,prior.catalogEntity=nil,nil
+                    elseif prior then
+                        prior.stockAnonymous=prior.stockAnonymous and stockAnonymous or nil
+                        if prior.catalogActor~=name or prior.catalogEntity~=entity then
+                            prior.catalogActor,prior.catalogEntity=nil,nil
+                        end
                     end
                 end
                 if not admissionOnly and positive(q) and positive(nativeMap) and validPoint(x,y)

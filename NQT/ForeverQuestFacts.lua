@@ -5667,6 +5667,68 @@ AT.ForeverNamedHandInPreviews={
  [98071]={[1]={2705,1424,"Brewmeister Bilger",71139,"Brewer's Trade",0}},
 }
 
+-- Exact map-offer contact evidence: [quest]={npc, outdoor map,
+-- faction, enUS actor, packaged quest title, witness build, approach x/y}.
+-- Independently recorded NPC offer and English quest-accept speaker.
+-- Efficient Games CC BY 4.0, commit 4168be383450c5ffe20ee12fbcd751c2c7ba6c65.
+-- Observed approach points are solely a comparator for current native pins.
+-- They are not offer evidence, waypoints, or pins.
+AT.ForeverObservedOfferContacts={
+ [156]={273,1431,1,"Tavernkeep Smitts","Gather Rot Blossoms",71309,0.7383,0.4449},
+ [219]={349,1433,1,"Corporal Keeshan","Missing In Action",71309,0.2322,0.1277},
+ [275]={1244,1437,1,"Rethiel the Greenwarden","Blisters on the Land",71309,0.5620,0.4049},
+ [276]={1244,1437,1,"Rethiel the Greenwarden","Tramping Paws",71139,0.5625,0.4037},
+ [277]={1244,1437,1,"Rethiel the Greenwarden","Fire Taboo",71309,0.5620,0.4049},
+ [281]={1242,1437,1,"Karl Boran","Reclaiming Goods",71309,0.0836,0.5853},
+ [294]={1078,1437,1,"Ormer Ironbraid","Ormer's Revenge",71309,0.3799,0.5126},
+ [295]={1078,1437,1,"Ormer Ironbraid","Ormer's Revenge",71309,0.3799,0.5126},
+ [296]={1078,1437,1,"Ormer Ironbraid","Ormer's Revenge",71309,0.3799,0.5126},
+ [299]={1077,1437,1,"Prospector Whelgar","Uncovering the Past",71309,0.3878,0.5239},
+ [416]={1340,1432,1,"Mountaineer Kadrell","Rat Catching",71139,0.3407,0.4812},
+ [418]={1963,1432,1,"Vidra Hearthstove","Thelsamar Blood Sausages",71139,0.3485,0.4911},
+ [436]={1105,1432,1,"Jern Hornhelm","Ironband's Excavation",71139,0.3722,0.4748},
+ [471]={2094,1437,1,"James Halloran","Apprentice's Duties",71139,0.0852,0.5581},
+ [729]={2913,1439,1,"Archaeologist Hollee","The Absent Minded Prospector",71139,0.3748,0.4186},
+ [833]={3233,1412,2,"Lorekeeper Raintotem","A Sacred Burial",71139,0.5699,0.3448},
+ [838]={10837,1420,2,"High Executor Derrington","Scholomance",71139,0.8306,0.6902},
+ [947]={3583,1439,1,"Barithras Moonshade","Cave Mushrooms",71139,0.3737,0.4368},
+ [948]={3583,1439,1,"Barithras Moonshade","Onu",71139,0.3737,0.4368},
+ [958]={3649,1439,1,"Thundris Windweaver","Tools of the Highborne",71139,0.3741,0.4019},
+ [963]={3644,1439,1,"Cerellean Whiteclaw","For Love Eternal",71139,0.3579,0.4371},
+ [964]={11057,1420,2,"Apothecary Dithers","Skeletal Fragments",71139,0.8327,0.6933},
+ [965]={3657,1439,1,"Sentinel Elissa Starbreeze","The Tower of Althalaxx",71139,0.3906,0.4354},
+ [982]={6301,1439,1,"Gorbold Steelhand","Deep Ocean, Vast Sea",71139,0.3811,0.4124},
+ [1133]={4456,1445,1,"Fiora Longears","Journey to Astranaar",71346,0.6646,0.4519},
+ [1135]={4456,1445,1,"Fiora Longears","Highperch Venom",71346,0.6646,0.4519},
+ [1138]={10216,1439,1,"Gubber Blump","Fruit of the Sea",71139,0.3606,0.4504},
+ [1249]={4963,1437,1,"Mikhail","The Missing Diplomat",71346,0.1062,0.6072},
+ [1250]={4962,1437,1,"Tapoke \"Slim\" Jahn","The Missing Diplomat",71346,0.1060,0.6028},
+ [1264]={4963,1437,1,"Mikhail","The Missing Diplomat",71346,0.1062,0.6072},
+ [1265]={4964,1445,1,"Commander Samaul","The Missing Diplomat",71346,0.6799,0.4867},
+ [1302]={5082,1437,1,"Vincent Hyal","James Hyal",71346,0.1074,0.6043},
+ [1339]={1340,1432,1,"Mountaineer Kadrell","Mountaineer Stormpike's Task",71139,0.3407,0.4812},
+ [2138]={3701,1439,1,"Tharnariun Treetender","Cleansing of the Infected",71139,0.3882,0.4347},
+ [3129]={8115,1444,2,"Witch Doctor Uzer'i","Weapons of Spirit",71139,0.7439,0.4366},
+ [3822]={9136,1428,2,"Sha'ni Proudtusk","Krom'Grul",71139,0.8008,0.4536},
+ [4681]={10219,1439,1,"Gwennyth Bly'Leggonde","Washed Ashore",71139,0.3659,0.4563},
+ [4721]={10306,1448,2,"Trull Failbane","Wild Guardians",71309,0.3472,0.5285},
+ [5228]={10837,1420,2,"High Executor Derrington","The Scourge Cauldrons",71139,0.8306,0.6902},
+ [5481]={10666,1420,2,"Gordo","Gordo's Task",71346,0.4109,0.5480},
+ [6042]={11878,1423,2,"Nathanos Blightcaller","Un-Life's Little Annoyances",71139,0.2218,0.6365},
+ [6544]={12858,1440,2,"Torek","Torek's Assault",71139,0.6839,0.7526},
+ [88756]={1073,1437,1,"Ashlan Stonesmirk","Bring Back a Bang",71309,0.5012,0.1821},
+ [95214]={1256,1426,1,"Quarrymaster Thesten","Stolen Blasting Powder",71139,0.6915,0.5488},
+ [96390]={264936,1426,1,"Earthseer Farsen","Nip 'Em in the Bud",71139,0.6481,0.5848},
+ [98072]={2094,1437,1,"James Halloran","Crocs of the Sky",71309,0.0855,0.5574},
+ [98230]={2104,1437,1,"Captain Stoutfist","This Land Was Their Land",71346,0.0989,0.5745},
+ [98245]={270637,1437,1,"Howin Kindfeather","Razormaw Needling",71346,0.4941,0.4208},
+ [98246]={270637,1437,1,"Howin Kindfeather","Trying Times",71346,0.4941,0.4208},
+ [98283]={1244,1437,1,"Rethiel the Greenwarden","Carnage",71309,0.5620,0.4049},
+ [98291]={270637,1437,1,"Howin Kindfeather","Death to the Dragonmaw",71346,0.4941,0.4208},
+ [98297]={270637,1437,1,"Howin Kindfeather","Stopping the Cycle",71346,0.4941,0.4208},
+ [98427]={2988,1412,2,"Morin Cloudstalker","Ceasing Operations",71139,0.5636,0.6504},
+}
+
 -- Quest rewards and provided items are protected from cleanup markers.
 AT.ForeverProtectedQuestItems={
  [60]=true,[61]=true,[79]=true,[80]=true,[117]=true,[118]=true,[159]=true,[414]=true,[422]=true,[710]=true,

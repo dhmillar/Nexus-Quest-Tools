@@ -497,6 +497,98 @@ function AT.InvalidateTravelAdvice() lastFlight=nil end
 local function stormwindHarborCity(id)
     return id==1453 and mapKind(id)==(Enum and Enum.UIMapType and Enum.UIMapType.City or 2)
 end
+-- This explicitly read-only recovery is narrower than walking waypoint
+-- normalization. An overview-native pin can still be precisely readable
+-- through the stock waypoint projection while general chart inverses load.
+local overviewWorld={[1414]=1,[1415]=0}
+local stockIssuance={}
+local activeStockDecision
+local function sameTravelPoint(a,b)
+    return clean(a) and type(a)=="table" and clean(b) and type(b)=="table"
+        and a.map==b.map and a.x==b.x and a.y==b.y
+end
+local function travelXY(vector)
+    if not clean(vector) or not vector then return end
+    return call(vector.GetXY,vector)
+end
+local function coldNativeCapitalPoint(selected,rawChart)
+    local maps=C_Map
+    local expected=overviewWorld[rawChart]
+    if expected==nil or not maps or not clean(selected) or type(selected)~="table"
+        or not finite(selected.map) or not fraction(selected.x,selected.y)
+        or (selected.map~=rawChart and call(AT.IsKnownCrossingCapital,selected.map)~=true)
+        or call(IsIndoors)~=false or call(IsInInstance)~=false
+        or call(IsFlying)~=false or call(IsSwimming)~=false
+        or call(InCombatLockdown)~=false or call(UnitOnTaxi,"player")~=false
+        or type(maps.GetMapPosFromWorldPos)~="function" then return end
+    local kinds=Enum and Enum.UIMapType
+    local continent,zone=kinds and kinds.Continent or 2,kinds and kinds.Zone or 3
+    local function fact(row,k)
+        if clean(row) and type(row)=="table" then
+            local v=rawget(row,k)
+            if clean(v) then return v end
+        end
+    end
+    local native=call(AT.GetNativeUserWaypoint)
+    if not clean(native) or type(native)~="table" or native.map~=rawChart or not fraction(native.x,native.y)
+        or selected.map==rawChart and not sameTravelPoint(selected,native) then return end
+    local character=AT.char
+    local w,vector=call(maps.GetWorldPosFromMapPos,rawChart,call(CreateVector2D,native.x,native.y))
+    local x,y=travelXY(vector)
+    if w~=expected or not finite(x) or not finite(y) or x==0 and y==0 then return end
+    local id,hit
+    if selected.map~=rawChart then id=selected.map
+    else
+        hit=call(maps.GetMapInfoAtPosition,native.map,native.x,native.y)
+        id=fact(hit,"mapID")
+    end
+    if not finite(id) or call(AT.IsKnownCrossingCapital,id)~=true then return end
+    -- A scoped error or incompatible report is not loading data. The
+    -- positive regular path retains priority and never calls the stock
+    -- waypoint location API on a fully ready projection.
+    local ok,scoped,scopedVector=pcall(maps.GetMapPosFromWorldPos,w,vector,id)
+    if not ok or not clean(scoped) or not clean(scopedVector) or scopedVector~=nil
+        or scoped~=nil and scoped~=id then return end
+    local parent=call(maps.GetMapInfo,rawChart)
+    if fact(parent,"mapID")~=rawChart or fact(parent,"mapType")~=continent then return end
+    hit=hit or call(maps.GetMapInfoAtPosition,native.map,native.x,native.y)
+    if fact(hit,"mapID")~=id or fact(hit,"mapType")~=zone or call(maps.IsCityMap,id)~=true
+        or call(AT.GetFriendlyCrossingCapitalWorld,id,call(UnitFactionGroup,"player"))~=expected then return end
+    local info=call(maps.GetMapInfo,id)
+    if fact(info,"mapType")~=zone or fact(info,"mapID")~=id then return end
+    local ready,default,defaultVector=pcall(maps.GetMapPosFromWorldPos,w,vector)
+    if not ready or not clean(default) or not clean(defaultVector)
+        or (default~=nil and default~=id and default~=rawChart)
+        or (default==nil and defaultVector~=nil) then return end
+    local function exact(chart,u,v)
+        if not fraction(u,v) then return false end
+        local q,p=call(maps.GetWorldPosFromMapPos,chart,call(CreateVector2D,u,v))
+        local a,b=travelXY(p)
+        return q==w and finite(a) and finite(b) and (a-x)^2+(b-y)^2<=.10^2
+    end
+    if defaultVector~=nil then
+        local a,b=travelXY(defaultVector)
+        if not exact(default,a,b) then return end
+    end
+    local stock=call(maps.GetUserWaypointPositionForMap,id)
+    local u,v=travelXY(stock)
+    if not exact(id,u,v) or selected.map==id and not exact(id,selected.x,selected.y) then return end
+    -- Confirm actual stock ownership after the scoped API call. An OpenMap
+    -- overlay, a clear, a replacement or a cross-character read cannot win.
+    if call(maps.HasUserWaypoint)~=true or not sameTravelPoint(native,call(AT.GetNativeUserWaypoint))
+        or not rawequal(character,AT.char) then return end
+    local point={map=id,x=u,y=v}
+    return point,{issuer=stockIssuance,character=character,point=point,map=id,u=u,v=v,
+        world=w,x=x,y=y,native=native}
+end
+function AT.GetWaypointForTravelAdvice(zeppelinArrival)
+    local p,owner,chart=call(AT.GetSelectedUserWaypoint,zeppelinArrival)
+    if finite(chart) and overviewWorld[chart]~=nil then
+        local exact,proof=coldNativeCapitalPoint(p,chart)
+        if exact then return exact,owner,chart,proof end
+    end
+    return p,owner,chart
+end
 function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     if suspendPinnedTravelAdvice(kind) or not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
@@ -527,7 +619,7 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     if clean(p) and p then px,py=call(p.GetXY,p) end
     -- The client can return (0,0) while the new map position loads.
     if not fraction(px,py) or (px==0 and py==0) then return end
-    local target
+    local target,stock
     local zeppelinScope
     if kind=="waypoint" then
         -- A city-chart arrival uses the same exact Grom'gol platform
@@ -544,7 +636,8 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
                 zeppelinScope=finite(x) and finite(y) and (x~=0 or y~=0)
             end
         end
-        target=call(AT.GetSelectedUserWaypoint,zeppelinScope)
+        local owner,chart
+        target,owner,chart,stock=call(AT.GetWaypointForTravelAdvice,zeppelinScope)
         if not target then return end
     elseif clean(snapshot) and type(snapshot)=="table" and snapshot.quest==quest then
         target=snapshot.selected or snapshot.target
@@ -573,15 +666,37 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     if capitalTarget and (call(IsIndoors)~=false or call(IsInInstance)~=false
         or not finite(call(AT.GetFriendlyCrossingCapitalWorld,target.map,side or call(UnitFactionGroup,"player")))) then return end
     if not outdoor(target.map) and not capitalTarget then return end
-    return origin,target
+    return origin,target,stock
 end
 
 local pinAdviceSuppressed={routed=true,road=true,not_walking=true,arrival=true,disabled=true,
     no_quest=true,cave_staging=true,interior=true,hostile_settlement=true}
-local function flightInstruction(status,quest,kind,snapshot,origin,target)
+-- The decision is a synchronous, single-use scope, never a cache.
+-- A separately invoked selector receives no old witness. Each card and
+-- each world overlay independently read the stock position once.
+local function ferryChoices(origin,target,stock)
+    if not clean(stock) or type(stock)~="table" or not rawequal(stock.issuer,stockIssuance)
+        or not rawequal(stock.point,target) then return call(AT.GetOverseasPinCrossings,origin,target) end
+    local prior=activeStockDecision
+    activeStockDecision={origin=origin,target=target,stock=stock}
+    local options=call(AT.GetOverseasPinCrossings,origin,target)
+    activeStockDecision=prior
+    return options
+end
+function AT.TakeScopedCapitalStock(origin,target)
+    local decision=activeStockDecision
+    if not decision or not rawequal(decision.origin,origin) or not rawequal(decision.target,target) then return end
+    activeStockDecision=nil
+    local p=decision.stock
+    if not rawequal(p.character,AT.char) or p.map~=target.map or p.u~=target.x or p.v~=target.y
+        or call(C_Map and C_Map.HasUserWaypoint)~=true
+        or not sameTravelPoint(p.native,call(AT.GetNativeUserWaypoint)) then return end
+    return p
+end
+local function flightInstruction(status,quest,kind,snapshot,origin,target,stock)
     if status=="position_conflict" or suspendPinnedTravelAdvice(kind) or (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
         or status=="interior" or status=="hostile_settlement" then return end
-    if not origin or not target then origin,target=AT.GetTravelAdvicePoints(quest,kind,snapshot) end
+    if not origin or not target then origin,target,stock=AT.GetTravelAdvicePoints(quest,kind,snapshot) end
     -- The card can supply explicit points rather than using the map
     -- reader above. Apply the same coordinate checks before caching.
     if not clean(origin) or type(origin)~="table" or not finite(origin.map) or not fraction(origin.x,origin.y)
@@ -628,7 +743,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
         if island then
             if status=="unreachable" or status=="offmesh" or status=="provider_missing"
                 or status=="objective_missing" or status=="projection" or status=="position" then
-                local options=call(AT.GetOverseasPinCrossings,origin,target)
+                local options=ferryChoices(origin,target,stock)
                 local first=type(options)=="table" and options[1]
                 if first then
                     -- Keep the verified, exact local pier prompt. Never
@@ -650,7 +765,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
         elseif capital then
             if status=="unreachable" or status=="offmesh" or status=="provider_missing"
                 or status=="objective_missing" or status=="projection" or status=="position" then
-                local overseas=call(AT.GetOverseasPinCrossings,origin,target)
+                local overseas=ferryChoices(origin,target,stock)
                 if type(overseas)=="table" and overseas[1] then
                     -- Preserve the old, exactly matched local pier
                     -- instruction; broad city endpoints only get an option.
@@ -705,6 +820,14 @@ end
 -- The on-screen pin card and visible map share one bounded advice lookup.
 function AT.GetPinnedTravelCardInstruction(status,quest,origin,target)
     return flightInstruction(status,quest,"waypoint",nil,origin,target)
+end
+-- The card's key/dismiss check is read-only with respect to native input.
+-- Do not expose a token-taking renderer API for other callers or frames.
+function AT.GetPinnedTravelCardDecision(status,quest,allowGoal)
+    local origin,goal,stock=AT.GetTravelAdvicePoints(quest,"waypoint")
+    if call(allowGoal,goal)~=true or not origin then return end
+    local text,isFerry,mode=flightInstruction(status,quest,"waypoint",nil,origin,goal,stock)
+    return text,isFerry,mode,stock and stock.native
 end
 function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)

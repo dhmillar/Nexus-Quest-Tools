@@ -2026,7 +2026,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         label(self.step,self,x+r-82,top+1,58,16,e.ordinal.." / "..#plan.entries)
         local headline=top+22
         label(self.order,self,x,headline,r,47,text)
+        local source=item.actionable and not item.giver and not e.directActor and a.sources[item.id]
+        local recordedContact=source and safeTitle(read(AT.GetLevelGuideRecordedStockContact,source.quest,source.offerPlaceID))
         local actor=e.directActor and ("Already speaking with "..e.directActor) or item.giver and ("Find "..item.giver..(e.hub and not at and (" at "..e.hub) or "")) or "Check the quest offer on the map"
+        if recordedContact then actor="Look for "..recordedContact.." (recorded giver)" end
         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
         label(self.contact,self,x,headline+48,r,33,details)
         local xp=item.xp>0 and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
@@ -2074,6 +2077,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             or "Verify the offer with this NPC before planning the objective.")
         local full=shared and (instruction.."\n\n"..shared) or instruction
         if contactText then full=contactText.."\n\n"..full end
+        if recordedContact then full="Recorded giver near this map marker: "..recordedContact..".\n\n"..full end
         if unlock then full=full.."\n\n"..unlock end
         if group then
             local context=item.groupAdvice==true and "The game marks this as a group quest but gives no group size. Check the objective or bring help."
@@ -2177,8 +2181,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     return desk
 end
 
--- An optional in-session handoff from one exact outdoor expedition pickup.
--- It owns no quest watch, route, saved plan, or active-log listing.
+-- An optional in-session handoff from an exact outdoor pickup, or an opt-in
+-- cohort signed to the same starter NPC. It owns no watch, route, or saved plan.
 local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     local run,opened,mapNote
     local follow={}
@@ -2196,10 +2200,14 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end
     local function clear()
         run,opened,mapNote=nil,nil,nil
-        follow.mapProof=nil
+        follow.mapProof,follow.mapMember=nil,nil
+    end
+    local function ownsSession()
+        return run and AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
+            and frame.areaMode=="leveling" and run.owner==AT.char and run.guid==characterKey() and run.faction==faction()
     end
     local function owns()
-        return run and showable() and run.owner==AT.char and run.guid==characterKey() and run.faction==faction()
+        return ownsSession() and showable()
     end
     local function option(area,item)
         if not (area and area.prospects and item and item.actionable and item.action=="pick_up" and safeTitle(item.name)) then return end
@@ -2229,6 +2237,9 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     follow.phase=theme.label(sheet,"GameFontHighlight","",accent)
     follow.title=theme.label(sheet,"GameFontNormalLarge","")
     follow.title:SetWordWrap(true)
+    follow.stopProgress=theme.label(sheet,"GameFontHighlightSmall","",accent)
+    follow.stopProgress:SetWordWrap(false)
+    follow.stopProgress:Hide()
     follow.mapNote=theme.label(sheet,"GameFontHighlightSmall","",accent)
     follow.mapNote:SetWordWrap(false)
     follow.close=theme.button(sheet,"Back to plan",103,24,0,0,function()
@@ -2263,8 +2274,9 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             end
         end
     end
-    local function status(qid)
-        if run.phase=="complete" then return "Turned in","Quest turned in. The Level Guide is ready to suggest the next pickup." end
+    local function status(member)
+        if member.phase=="complete" then return "Turned in","Quest turned in. The Level Guide is ready to suggest the next pickup." end
+        local qid=member.item.id
         local Q=C_QuestLog
         if read(Q and Q.IsQuestDisabledForSession,qid)==true then
             return "Unavailable","The game has disabled this quest for the current session."
@@ -2315,19 +2327,103 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         return a and b and a.id==b.id and a.phase==b.phase and a.map==b.map and a.actor==b.actor
             and a.x==b.x and a.y==b.y
     end
+    local function signedOffer(scope,member)
+        local snap=w.result
+        local placeID=member.placeID
+        local qid=member.item.id
+        if snap.currentMap~=scope.map or read(C_QuestLog and C_QuestLog.IsOnQuest,qid)~=false
+            or snap.completed and snap.completed[qid]==true
+            or read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)==true then return end
+        for _,p in ipairs(snap.places or {}) do
+            if p.id==scope.area.id and p.kind=="zone" then
+                for _,q in ipairs(p.quests or {}) do
+                    if q.id==qid and not q.held and q.confirmed and q.status=="Pick up" and q.fits
+                        and not q.lowXP and not q.locked and not q.journeyUnavailable and not q.journeyUnlistedBag
+                        and not q.journeyCarriedStartItem then
+                        local advice=q.levelingGroupAdvice
+                        if advice==true or id(advice) and advice>(id(snap.size) and snap.size or 1) then return end
+                        local observed=facts(qid,{q=q,place=p},snap,true)
+                        if observed.turnedIn==false and observed.held==false and observed.eligible==true then
+                            local a={sources={[qid]={quest=q,offerPlaceID=placeID,offerMap=scope.map}}}
+                            return sameContact(scope.contact,pickupContact(a,member.item,snap.currentMap))
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local function visit(scope,pendingOnly)
+        if scope==nil or not scope.members then return end
+        local here=w.result.currentMap
+        local slots=questlogSlots(C_QuestLog,w.result)
+        local best,bestScore,picked,paid,skipped=nil,0,0,0,0
+        local function keep(m,score,stage,body,phase,q,proof)
+            if score>bestScore then
+                best,bestScore={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof},score
+            end
+        end
+        for _,m in ipairs(scope.members) do
+            if m.phase=="complete" then picked,paid=picked+1,paid+1
+            elseif m.phase=="withdrawn" then picked,skipped=picked+1,skipped+1
+            elseif m.phase=="held" then
+                picked=picked+1
+                if not pendingOnly then
+                    local stage,body,phase,q=status(m)
+                    local proof=mapProof(q,phase)
+                    local recipient=proof and phase=="turn_in" and safeTitle(proof.actor)
+                    if recipient then
+                        body="Hand in this quest to "..recipient.."."
+                    elseif phase=="objectives" then
+                        local brief=safeTitle(read(AT.GetLevelingFieldGoal,m.item.id))
+                        if brief then body=brief.."\n\n"..body end
+                    end
+                    local localProof=proof and proof.map==here
+                    local score=phase=="turn_in" and (localProof and 70 or proof and 50 or 30)
+                        or phase=="objectives" and (localProof and 60 or proof and 40 or 20) or 10
+                    keep(m,score,stage,body,phase,q,proof)
+                end
+            else
+                local Q=C_QuestLog
+                local held=read(Q and Q.IsOnQuest,m.item.id)
+                local retired=read(Q and Q.IsQuestDisabledForSession,m.item.id)==true
+                    or w.result.completed and w.result.completed[m.item.id]==true
+                if retired then
+                    m.available=nil
+                    skipped=skipped+1
+                elseif signedOffer(scope,m) then
+                    m.available=true
+                    if slots and slots>0 then
+                        keep(m,80,"Next pickup","Talk to "..scope.contact.actor
+                            .." to accept this quest before leaving the stop.")
+                    else
+                        keep(m,8,"Pickup waiting",slots==0 and "Free a quest slot before picking up this quest."
+                            or "Quest-log space is unknown. Check it before picking up this quest.")
+                    end
+                elseif held~=true or here~=scope.map then m.available=nil end
+            end
+        end
+        return best,picked,paid,skipped
+    end
     follow.map=theme.button(sheet,"Objective map",118,24,0,0,function(b)
-        local shown,scope=follow.mapProof,run
-        if not (shown and scope and opened==scope and b:IsShown() and sheet:IsShown() and owns() and scope.phase=="held"
-            and shown.id==scope.item.id) then return end
+        local shown,scope,member=follow.mapProof,run,follow.mapMember
+        if not (shown and scope and member and opened==scope and b:IsShown() and sheet:IsShown() and owns()
+            and member.phase=="held" and shown.id==member.item.id) then return end
         local refreshed=read(w.RefreshJourneyEvidence,w)
-        if not (refreshed==true and run==scope and opened==scope and owns() and scope.phase=="held") then
+        if not (refreshed==true and run==scope and opened==scope and owns() and member.phase=="held") then
             if run==scope and opened==scope and owns() then
                 mapNote="Map evidence is unavailable. Check the quest log."
             end
             frame:Update();return
         end
-        local _,_,phase,q=status(scope.item.id)
-        local fresh=mapProof(q,phase)
+        local phase,q,fresh
+        if scope.members then
+            local nextStep=visit(scope)
+            if nextStep and nextStep.member==member then phase,q,fresh=nextStep.phase,nextStep.q,nextStep.proof end
+        else
+            local _,_,onePhase,oneQuest=status(member)
+            phase,q=onePhase,oneQuest
+            fresh=mapProof(q,phase)
+        end
         if not sameMap(shown,fresh) then
             mapNote="The quest step changed. Review the updated map option."
         elseif read(AT.ViewLevelGuideJourneyStep,q,phase,fresh.map,true)==true then
@@ -2339,6 +2435,11 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end)
     if desk.StyleAction then desk.StyleAction(follow.map,false) end
     follow.map:Hide()
+    local function batchHere()
+        local e=desk.active
+        local single=desk.chosen and desk.chosen.scope=="quick_level"
+        return not single and e and e.contact and desk.contactGroup
+    end
     local button
     button=theme.button(picker,"Follow quest",112,22,0,0,function()
         if not (showable() and button:IsShown() and not sheet:IsShown()) then return end
@@ -2351,11 +2452,31 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local old,item=desk.area,desk.item
         local guid,team,owner=characterKey(),faction(),AT.char
         if not guid or not team or not option(old,item) then return end
+        local group,contact=batchHere(),desk.active and desk.active.contact
         local fresh,step=recheck(old,item)
         local source=fresh and option(fresh,step)
         if source and owner==AT.char and guid==characterKey() and team==faction() and showable() then
-            run={owner=owner,guid=guid,faction=team,map=source.offerMap,
-                area=fresh,item=step,phase="armed"}
+            local intent={owner=owner,guid=guid,faction=team,map=source.offerMap,area=fresh,item=step,phase="armed"}
+            if group then
+                -- Displayed whole-stop consent must not silently degrade to
+                -- a different/single quest after a fresh census.
+                local slots=questlogSlots(C_QuestLog,w.result)
+                if slots and slots>=math.min(4,1+#group) and sameContact(contact,pickupContact(fresh,step,intent.map)) then
+                    local rows,byID,members={}, {}, {}
+                    for _,row in ipairs(fresh.rows) do rows[row.id]=row end
+                    for i=1,math.min(4,1+#group) do
+                        local entry=i==1 and step or rows[group[i-1].item.id]
+                        local original=i==1 and item or group[i-1].item
+                        if not (entry and entry.name==original.name and sameContact(contact,pickupContact(fresh,entry,intent.map))) then break end
+                        local m={item=entry,phase="armed",available=true,placeID=fresh.sources[entry.id].offerPlaceID}
+                        members[#members+1]=m;byID[entry.id]=m
+                    end
+                    if #members==math.min(4,1+#group) then
+                        intent.members,intent.byID,intent.contact=members,byID,contact
+                        run=intent
+                    end
+                end
+            else run=intent end
         end
         frame:Update()
     end)
@@ -2366,7 +2487,11 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         button:SetScript("OnEnter",function(self)
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
             GameTooltip:SetText(self.caption:GetText())
-            GameTooltip:AddLine("Follow this one expedition quest after you accept it in game. Does not change tracking.",1,1,1,true)
+            local group=batchHere()
+            local msg=run and run.members and ("Follows the %d exact quests you selected at this stop."):format(#run.members)
+                or group and ("Follow %d confirmed quests at this contact after you accept them in game."):format(math.min(4,1+#group))
+                or "Follow this one expedition quest after you accept it in game."
+            GameTooltip:AddLine(msg.." Does not change tracking.",1,1,1,true)
             GameTooltip:Show()
         end)
         button:SetScript("OnLeave",function(self)
@@ -2377,9 +2502,21 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         clear();button:Hide();follow.map:Hide();sheet:Hide()
     end
     function follow:ReplaceStop(qid)
-        if run and run.phase=="armed" and run.item.id~=qid then clear() end
+        if run and not run.members and run.phase=="armed" and run.item.id~=qid then clear() end
     end
     function follow:Observe(qid,accepted,liveMap,event)
+        if run and run.members then
+            if not ownsSession() then clear();return end
+            local m=run.byID[qid]
+            if not m then return end
+            if accepted and m.phase=="armed" and m.available and read(liveMap)==run.map
+                and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true then
+                m.phase,run.phase,mapNote="held","held",nil
+            elseif not accepted and event=="QUEST_TURNED_IN" and (m.phase=="held" or m.phase=="withdrawn") then
+                m.phase,mapNote="complete",nil
+            elseif not accepted and event=="QUEST_REMOVED" and m.phase=="held" then m.phase,mapNote="withdrawn",nil end
+            return
+        end
         if run and not owns() then clear() end
         if not run or qid~=run.item.id then return end
         if accepted then
@@ -2399,12 +2536,20 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end
     end
     function follow:Render()
-        if not showable() then self:Clear();return end
+        if not showable() then
+            if run and run.members and ownsSession() then
+                -- Transient map hydration must hide actions without losing
+                -- the in-session stop or marking a visit on stale coordinates.
+                self.mapProof,self.mapMember,mapNote=nil,nil,nil
+                button:Hide();self.map:Hide();sheet:Hide()
+            else self:Clear() end
+            return
+        end
         if run and not owns() then clear() end
         local detailsShown=desk:IsShown() and desk.details:IsShown()
         local view=desk:IsShown() and not detailsShown
         local armable=view and option(desk.area,desk.item)
-        if run and run.phase=="armed" and not detailsShown
+        if run and not run.members and run.phase=="armed" and not detailsShown
             and (not armable or desk.item.id~=run.item.id or desk.area.id~=run.area.id
                 or not recheck(run.area,run.item,desk.area,desk.item)) then
             -- A log refresh can remove the exact pickup before the native
@@ -2414,9 +2559,13 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             else run.awaitingNativeEvent=true end
         end
         local phase=run and run.phase
+        local grouped=run and run.members
         local presenting=run and opened==run and phase~="armed" and phase~="withdrawn"
         sheet:SetShown(not not presenting)
-        if not presenting then self.mapProof=nil;self.map:Hide() end
+        if not presenting then
+            self.mapProof,self.mapMember=nil,nil;self.map:Hide()
+            if grouped then visit(run,true) end
+        end
         local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
         local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
         if view then
@@ -2436,8 +2585,9 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end
         button:SetShown(not presenting and not detailsShown and
             (phase=="held" or phase=="complete" or phase=="armed" or (not run or phase=="withdrawn") and not not armable))
-        button.caption:SetText(phase=="armed" and "Cancel follow" or phase=="held" and "Continue quest"
-            or phase=="complete" and "Quest complete" or "Follow quest")
+        button.caption:SetText(phase=="armed" and "Cancel follow"
+            or phase=="held" and (grouped and "Continue stop" or "Continue quest")
+            or phase=="complete" and "Quest complete" or batchHere() and "Follow stop" or "Follow quest")
         if not presenting then return end
         local ww,hh=math.min(536,width-28),math.min(318,height-22)
         position(sheet,picker,math.floor((width-ww)/2),math.floor((height-hh)/2),ww,hh)
@@ -2448,18 +2598,43 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         position(self.map,sheet,134,hh-37,118,24)
         position(self.mapNote,sheet,16,hh-60,ww-32,18)
         self.stop.caption:SetText(phase=="complete" and "Dismiss" or "Stop following")
-        local sw,sh=ww-32,hh-143
-        position(self.scroll,sheet,16,82,sw,sh)
-        local stage,text,mapPhase,q=status(run.item.id)
-        local proof=phase=="held" and mapProof(q,mapPhase)
-        self.mapProof=proof or nil
+        local sw,sh=ww-32,hh-(grouped and 165 or 143)
+        position(self.scroll,sheet,16,grouped and 104 or 82,sw,sh)
+        local stage,text,mapPhase,q,proof,member,title
+        local ended=phase=="complete"
+        if grouped then
+            local step,picked,paid,skipped=visit(run)
+            local all=#run.members
+            local totals=("%d / %d picked up   |   %d / %d handed in"):format(picked,all,paid,all)
+            if skipped>0 then totals=totals.."   |   "..skipped.." not active" end
+            position(self.stopProgress,sheet,16,83,ww-32,16)
+            self.stopProgress:SetText(totals)
+            self.stopProgress:Show()
+            if step then
+                member,stage,text,mapPhase,q,proof=step.member,step.stage,step.body,step.phase,step.q,step.proof
+                title=member.item.name
+            elseif paid==all then
+                stage,title,text,ended="Stop complete",run.contact.actor,
+                    "You handed in all quests from this stop. Return to your plan for the next stop.",true
+            else
+                stage,title,text="No confirmed next quest",run.contact.actor,
+                    "Check this contact or your quest log. The remaining quests are not confirmed, and have not been marked complete."
+            end
+        else
+            self.stopProgress:Hide()
+            member,title=run,run.item.name
+            stage,text,mapPhase,q=status(member)
+            proof=phase=="held" and mapProof(q,mapPhase)
+        end
+        self.stop.caption:SetText(ended and "Dismiss" or "Stop following")
+        self.mapProof,self.mapMember=proof or nil,proof and member or nil
         self.map:SetShown(not not proof)
         self.map.caption:SetText(mapPhase=="turn_in" and "Hand-in map" or "Objective map")
         local chart=proof and safeTitle(proof.zone)
         local here=chart and proof.map==w.result.currentMap
         self.mapNote:SetText(mapNote or chart and ((here and "You're in " or "Map: ")..chart.."  /  Preview only")
             or mapPhase and "No verified map for this step." or "")
-        self.phase:SetText(stage);self.title:SetText(run.item.name)
+        self.phase:SetText(stage);self.title:SetText(title)
         self.body:SetWidth(sw);self.body:SetHeight(0);self.body:SetText(text)
         local contentHeight=math.max(sh,math.ceil(read(self.body.GetStringHeight,self.body) or sh)+3)
         self.body:SetHeight(contentHeight);content:SetSize(sw,contentHeight)

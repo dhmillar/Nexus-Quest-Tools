@@ -711,17 +711,26 @@ function AT.GetOverseasPinCrossings(origin,goal)
     local goalCapitalWorld=goalCapital and AT.GetFriendlyCrossingCapitalWorld(goal.map,side)
     if (originCapital and originCapitalWorld==nil) or (goalCapital and goalCapitalWorld==nil)
         or (not originCapital and not chart(origin.map)) or (not goalCapital and not chart(goal.map)) then return end
+    local targetStock
     if island or originCapital or goalCapital then
         -- Typed crossing authority is for the actively selected manual pin only.
         -- Verify source ownership again here, not a panned chart or old card.
         local _,source=safe(AT.GetWalkingNavigationID)
-        local current,openOwner,rawChart=safe(AT.GetSelectedUserWaypoint)
+        local stock=goalCapital and safe(AT.TakeScopedCapitalStock,origin,goal)
+        local current,openOwner,rawChart
+        if stock then
+            current,rawChart=goal,field(field(stock,"native"),"map")
+        else
+            local chooser=(goalCapital and AT.GetWaypointForTravelAdvice) or AT.GetSelectedUserWaypoint
+            current,openOwner,rawChart,stock=safe(chooser)
+        end
         if source~="waypoint" or not checkedPoint(current) or current.map~=goal.map
             or current.x~=goal.x or current.y~=goal.y then return end
         -- Native pins carry the raw chart; an Open Map selection carries its
         -- registered owner. A nearby-services preview is not a manual pin.
         if not positiveID(rawChart) and not (ordinary(openOwner) and type(openOwner)=="table") then return end
-        if island and positiveID(rawChart) then
+        if goalCapital and ordinary(stock) and type(stock)=="table" then targetStock=stock end
+        if island and positiveID(rawChart) and not targetStock then
             local native=safe(AT.GetNativeUserWaypoint)
             if not checkedPoint(native) or native.map~=rawChart then return end
         end
@@ -741,7 +750,15 @@ function AT.GetOverseasPinCrossings(origin,goal)
     local liveX,liveY=coordinates(safe(C_Map.GetPlayerMapPosition,origin.map,"player"))
     if not liveX or math.abs(liveX-origin.x)>.0001 or math.abs(liveY-origin.y)>.0001 then return end
     local startWorld,x,y=checkedWorld(origin,originCapitalWorld)
-    local endWorld,tx,ty=checkedWorld(goal,goalCapitalWorld)
+    local endWorld,tx,ty
+    if targetStock then
+        -- Matching current native raw waypoint and exact scoped stock
+        -- location were re-read above. No relaxed inference for this
+        -- arrival port, the player's position, or any walking geometry.
+        local w,x,y=field(targetStock,"world"),field(targetStock,"x"),field(targetStock,"y")
+        if w~=goalCapitalWorld or not num(w) or not num(x) or not num(y) then return end
+        endWorld,tx,ty=w,x,y
+    else endWorld,tx,ty=checkedWorld(goal,goalCapitalWorld) end
     if startWorld==nil or endWorld==nil or (not island and startWorld==endWorld) then return end
     if island and ((originIsland and startWorld~=1) or (goalIsland and endWorld~=1)
         or not classicTravelChart(origin.map,startWorld,originCapital)
@@ -1096,9 +1113,10 @@ end
 
 local pinCard,pinCardText,pinCardKey,pinCardDismissed,pinCardInstruction,pinCardVisible
 local pinCardTitle,pinCardTitleText,pinCardCharacter
-local pinCardDismissedNative
+local pinCardDismissedNative,pinCardStock
 function AT.HidePinnedFerryCard(reset)
     if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
+    pinCardStock=nil
     if reset then
         pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil
         pinCardDismissedNative=nil
@@ -1128,7 +1146,9 @@ local function createPinCard()
             pinCardDismissed=pinCardKey
             local native=safe(AT.GetNativeUserWaypoint)
             pinCardDismissedNative=checkedPoint(native)
-                and ("%d:%.9f:%.9f"):format(native.map,native.x,native.y)==pinCardKey or nil
+                and (("%d:%.9f:%.9f"):format(native.map,native.x,native.y)==pinCardKey
+                    or checkedPoint(pinCardStock) and pinCardStock.map==native.map
+                        and pinCardStock.x==native.x and pinCardStock.y==native.y) or nil
             AT.HidePinnedFerryCard()
         end
     end)
@@ -1140,6 +1160,16 @@ local function createPinCard()
     hint:SetPoint("BOTTOMRIGHT",-11,8);hint:SetText("Right-click to dismiss")
     card:Hide()
     pinCard,pinCardText,pinCardTitle=card,text,title
+end
+local function acceptPinCardGoal(goal)
+    if not checkedPoint(goal) then return false end
+    local key=("%d:%.9f:%.9f"):format(goal.map,goal.x,goal.y)
+    local character=AT.char
+    if pinCardKey~=key or not rawequal(pinCardCharacter,character) then
+        pinCardKey,pinCardDismissed,pinCardCharacter=key,nil,character
+        pinCardDismissedNative=nil
+    end
+    return pinCardDismissed~=key
 end
 function AT.UpdatePinnedFerryCard(status,quest)
     local nav,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
@@ -1153,22 +1183,19 @@ function AT.UpdatePinnedFerryCard(status,quest)
         AT.HidePinnedFerryCard()
         return
     end
-    local origin,goal=safe(AT.GetTravelAdvicePoints,quest,kind)
-    if not checkedPoint(goal) then AT.HidePinnedFerryCard();return end
-    local key=("%d:%.9f:%.9f"):format(goal.map,goal.x,goal.y)
-    local character=AT.char
-    if pinCardKey~=key or not rawequal(pinCardCharacter,character) then
-        pinCardKey,pinCardDismissed,pinCardCharacter=key,nil,character
-        pinCardDismissedNative=nil
-    end
-    if pinCardDismissed==key then return end
-    if not checkedPoint(origin) then AT.HidePinnedFerryCard();return end
-    local instruction,isFerry,mode
-    if AT.GetPinnedTravelCardInstruction then
-        instruction,isFerry,mode=safe(AT.GetPinnedTravelCardInstruction,status,quest,origin,goal)
+    local instruction,isFerry,mode,stockNative
+    if AT.GetPinnedTravelCardDecision then
+        instruction,isFerry,mode,stockNative=safe(AT.GetPinnedTravelCardDecision,status,quest,acceptPinCardGoal)
     else
-        local advice=AT.GetPinnedFerryRouteAdvice(origin,goal)
-        instruction,isFerry,mode=advice and advice.instruction,advice~=nil,advice and advice.mode
+        local origin,goal,stock=safe(AT.GetTravelAdvicePoints,quest,kind)
+        if not acceptPinCardGoal(goal) or not checkedPoint(origin) then AT.HidePinnedFerryCard();return end
+        if AT.GetPinnedTravelCardInstruction then
+            instruction,isFerry,mode=safe(AT.GetPinnedTravelCardInstruction,status,quest,origin,goal)
+        else
+            local advice=AT.GetPinnedFerryRouteAdvice(origin,goal)
+            instruction,isFerry,mode=advice and advice.instruction,advice~=nil,advice and advice.mode
+        end
+        stockNative=field(stock,"native")
     end
     if not ordinary(instruction) or type(instruction)~="string" or instruction=="" then AT.HidePinnedFerryCard();return end
     if not pinCard then
@@ -1185,6 +1212,7 @@ function AT.UpdatePinnedFerryCard(status,quest)
         local height=safe(pinCardText.GetStringHeight,pinCardText)
         if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
     end
+    pinCardStock=stockNative
     if not pinCardVisible then pinCard:Show();pinCardVisible=true end
 end
 
