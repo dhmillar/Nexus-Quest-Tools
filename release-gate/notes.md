@@ -1,5 +1,6 @@
 ## Level Guide
-- After a hand-in or level-up, Auto can show a verified dungeon quest and its pickup NPC instead of leading with an unconfirmed outdoor lead. It distinguishes reported rewards from unknown XP, keeps outdoor recommendations available, and leaves existing pins and manual plans alone.
+- A multi-quest plan now shows each quest's own objectives and the hand-in order instead of showing only one quest's steps. It recalculates after XP is paid and excludes unknown rewards from the verified total.
+- Stockade guidance now covers all six dungeon quests and three related Stormwind steps, including the report to the Warden and the Baros and Shaw hand-ins. It shows unfinished objectives without inventing routes or claiming an unverified follow-up is available.
 
 ## Routing
-- For supported inland pins on a confirmed Grom'gol to Orgrimmar zeppelin plan, the map can now draw the verified walk toward the Grom'gol tower. The marked walk ends before boarding. Offline tests covered 28 new inland pin cases across five charts; it makes no new claim about boarding, ride timing, or the full trip.
+- Restores walking lines when a capital's local map position is temporarily missing and independent native map and floor evidence confirms the original position. Offline checks recovered 60 routes across six capitals without changing their paths or pins.
