@@ -1,7 +1,7 @@
 ## Routing
-- Update both maps when a verified ready-to-turn-in NPC moves to a newly reported position, without returning to the stale point.
-- Restore the return direction for 15 verified Arathi-to-Hinterlands pin routes without changing the original pins or expanding terrain coverage.
+- Keep automatic quest routing active when crossing between supported neighboring zones and WoW still reports the old zone globally but has already verified the new objective locally.
+- Restore 36 verified pin routes along the eastern Barrens to Thousand Needles crossing without moving pins or changing the established crossings.
 ## Level Guide
-- Let players review Dungeon Prep for 22 quests when the correct NPC's Accept panel is already open, even without a map marker. No automatic acceptance or routing.
+- Separate verified quest-only pickups from recommended dungeon runs, with the level warning and original run count unchanged.
 ## Rank Quest
-- Add verified collection instructions to 17 objectives across 15 quests.
+- Show 23 additional exact creature-loot observations on existing source hovers. Counts are observations, not drop-rate estimates.
