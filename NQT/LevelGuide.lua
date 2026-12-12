@@ -939,10 +939,55 @@ local outdoorPaidGroup={
     [96899]={10,12,85,0,"Bandarion Keep",0,1420,267009,"Hadric Harlson",{96897,96898}},
     [97332]={36,41,33,0,"Twice Misplaced Trust",0,1434,4631,"Wharfmaster Lozgil",{97328,97331}},
 }
+-- One actual prior payout, not every route variant. The faction is
+-- the predecessor's recorded faction, not the similarly named successor's.
+-- Original Forever player traces a4c5425 and signed starter/quest records.
+local outdoorPaidAlternative={
+    [687]={30,40,45,0,"Theldurin the Lost",2,1417,2787,"Zaruk",{653,688},{1,2}},
+    [737]={30,40,3,0,"Forbidden Knowledge",2,1458,2934,"Keeper Bel'dugur",{735,736},{1,2}},
+    [1123]={54,55,1638,0,"Rabine Saturna",2,1456,5769,"Arch Druid Hamuul Runetotem",{1000,1004,1018},{2,2,2}},
+    [3444]={46,51,440,0,"The Stone Circle",0,1446,7771,"Marvon Rivetseeker",{3380,3445},{2,1}},
+    [4496]={50,53,440,0,"Bungle in the Jungle",0,1446,5594,"Alchemist Pestlezugg",{4493,4494},{1,2}},
+    [6761]={54,55,1657,0,"The New Frontier",1,1457,3516,"Arch Druid Fandral Staghelm",{1015,1019,1047},{1,1,1}},
+    [92459]={24,33,279,0,"Friend of the Kirin Tor",1,1421,269127,"Image of Archmage Modera",{92458,96984},{1,2}},
+    [92515]={4,6,16593,0,"The Problem With Prideclaws",0,2521,251993,"Indari Sunseam",{92514,93461},{2,1}},
+    [92517]={4,7,16593,0,"The Criminal Element",0,2521,251523,"Constable Aonda",{92514,93461},{2,1}},
+    [93318]={4,9,16593,1,"WANTED: Vulgara the Insatiable",0,2521,610954,"Bounty Available: Vulgara the Insatiable!",{92514,93461},{2,1},true},
+    [93320]={6,11,16593,0,"Tower Defense",0,2521,252383,"Valennia Stormfist",{92860,92871},{1,2}},
+}
+local function outdoorAlternativeStarter(q,rule,point,side)
+    local actor
+    local function signed(rows)
+        for _,g in ipairs(rows and rows[q] or {}) do
+            if g[1]==rule[7] and (g[4]==0 or (side or rule[6])==0 or g[4]==(side or rule[6]))
+                and number(g[2]) and g[2]>0 and g[2]<1 and number(g[3]) and g[3]>0 and g[3]<1 then
+                if g[5]~=rule[8] or g[6]~=rule[9] or (g[7]==1)~=(rule[12]==true) then return false end
+                if not point or abs(g[2]-point.x)+abs(g[3]-point.y)<=.004 then actor=true end
+            end
+        end
+        return true
+    end
+    return signed(AT.LevelGuideQuestGivers) and signed(AT.LevelGuideMoreOffers)
+        and signed(AT.NQTDB and AT.NQTDB.ClassicStarts) and actor==true
+end
+local function outdoorAlternativeVerified(q,rule)
+    local version,raw=safe(GetBuildInfo)
+    local build=plain(raw) and tonumber(raw)
+    return version=="1.60.1" and (build==71139 or build==71309 or build==71346)
+        and outdoorAlternativeStarter(q,rule)
+end
+function AT.ExactLevelGuideOutdoorAlternativeMarker(q,rule,point,side)
+    return (side==1 or side==2) and type(point)=="table" and point.map==rule[7]
+        and number(point.x) and point.x>0 and point.x<1 and number(point.y) and point.y>0 and point.y<1
+        and (not point.catalogActor or point.catalogActor==rule[9])
+        and (not point.catalogEntity or point.catalogEntity==rule[8])
+        and outdoorAlternativeStarter(q,rule,point,side)
+end
 function AT.GetLevelGuideOutdoorPaidPrior(q,d,place)
-    local rule=outdoorPaidPrior[q] or outdoorPaidGroup[q]
+    local rule=outdoorPaidPrior[q] or outdoorPaidGroup[q] or outdoorPaidAlternative[q]
     if rule and d and d[1]==rule[1] and d[2]==rule[2] and d[3]==rule[3] and d[4]==rule[4] and d[9]==rule[5]
-        and place.kind=="zone" and (type(rule[10])~="table" or place.map==rule[7]) then return rule end
+        and place.kind=="zone" and (type(rule[10])~="table" or place.map==rule[7])
+        and (not rule[11] or outdoorAlternativeVerified(q,rule)) then return rule end
 end
 local function outdoorPriorPaid(id,done,held)
     local live=safe(Q and Q.IsOnQuest,id)
@@ -951,9 +996,24 @@ local function outdoorPriorPaid(id,done,held)
     if paid==false then return false end
     if paid==true and live==false then return true end
 end
-function AT.GetLevelGuideOutdoorPriorState(rule,done,held)
-    local prior=rule[10]
+function AT.GetLevelGuideOutdoorPriorState(rule,done,held,side)
+    local prior,sides=rule[10],rule[11]
     if type(prior)~="table" then return outdoorPriorPaid(prior,done,held),prior end
+    if sides then
+        if side~=1 and side~=2 then return end
+        local unknown,applicable,only
+        for i,q in ipairs(prior) do
+            if sides[i]==0 or sides[i]==side then
+                local state=outdoorPriorPaid(q,done,held)
+                if state==true then return true end
+                unknown=unknown or state==nil
+                applicable=(applicable or 0)+1
+                only=q
+            end
+        end
+        if applicable and not unknown then return false,applicable==1 and only or nil end
+        return
+    end
     local pending,unpaid,unknown,count=nil,false,false,0
     for _,id in ipairs(prior) do
         local state=outdoorPriorPaid(id,done,held)
@@ -967,7 +1027,7 @@ function AT.GetLevelGuideOutdoorPriorState(rule,done,held)
     if not unknown then return true end
 end
 function AT.ExactLevelGuideOutdoorPriorOffer(rule,offer,current,raw)
-    return current and current.kind=="zone" and current.map==rule[7] and raw==current.map
+    return not rule[12] and current and current.kind=="zone" and current.map==rule[7] and raw==current.map
         and offer and offer.entity==rule[8] and offer.name==rule[9] and offer.title==rule[5]
         and (offer.direct==true or safe(_G.GossipFrame and _G.GossipFrame.IsVisible,_G.GossipFrame)==true)
         and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
@@ -3815,7 +3875,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         if side<=0 or rule[6]>0 and side~=rule[6] then
                             canConsider,canOffer,liveOffer=false,false,false
                         else
-                            local paid,finalPrior=AT.GetLevelGuideOutdoorPriorState(rule,checkPrior,held)
+                            local paid,finalPrior=AT.GetLevelGuideOutdoorPriorState(rule,checkPrior,held,side)
                             -- An open, exactly matching native offer can
                             -- settle unreadable history, not a known unpaid
                             -- or still-held prerequisite or a wrong contact.
@@ -3826,7 +3886,22 @@ function AT.BuildLevelGuide(playerLevel,size)
                                 and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
                                 and AT.ExactLevelGuideOutdoorPriorOffer(rule,gossipOffer,currentArea,rawCurrent)
                             chain,latestOutdoorPrior=true,finalPrior
-                            if paid==true or verified then pendingChain=false
+                            if paid==true or verified then
+                                pendingChain=false
+                                if paid==true and rule[11] and not (all or strictChains[q]) then
+                                    -- The old brush-stroke chain may mention only
+                                    -- one side of this exact OR. Reuse the current
+                                    -- client's signed map/gossip offer; payment
+                                    -- can never create an offer on its own.
+                                    local key="zone:"..rule[7]
+                                    local marks=offerEvidence[q]
+                                    local point=fieldPoints[q] and fieldPoints[q][key]
+                                    local exact=marks and marks[key]=="map_offer"
+                                        and (not observedStart or not validName(observedStart.name) or observedStart.name==rule[9])
+                                        and AT.ExactLevelGuideOutdoorAlternativeMarker(q,rule,point,side)
+                                    local direct=gossipOffer and AT.ExactLevelGuideOutdoorPriorOffer(rule,gossipOffer,currentArea,rawCurrent)
+                                    liveOffer=liveStart and canOffer and (exact or direct) and not blockedStarts[q]
+                                end
                             else
                                 outdoorHard=paid==false and "unpaid_outdoor_prior" or "unknown_outdoor_prior"
                                 pendingChain,strictReady,canOffer,liveOffer=outdoorHard,false,false,false

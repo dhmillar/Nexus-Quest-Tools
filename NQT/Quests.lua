@@ -9,6 +9,7 @@ local autoFocusArea, darkmoonTurnIn, bridgeScopedAutoObjective
 local movingReadyHold
 local runtime={}
 local exactAutomaticObjective, liveMovingHandIn, readPairedOutdoorObjective, combatResumeScope
+local crossArrivalScene, earlyCensusScope, crossArrivalRoundTrip
 
 local function ordinary(v)
     return not issecretvalue or not issecretvalue(v)
@@ -170,6 +171,7 @@ local function save()
 end
 
 local function release()
+    runtime.zoneArrival,runtime.zoneFirstWalk=nil,nil
     local id = focus
     if not id then return end
     if ownedSuper == id and S and getSuper() == id then
@@ -749,6 +751,19 @@ function AT.GetQuestHUDManualFocus()
         return manualHUDQuest
     end
 end
+local function retireCrossWalkForManual(id)
+    local pending=runtime.zoneFirstWalk
+    runtime.zoneArrival,runtime.zoneFirstWalk=nil,nil
+    if pending and pending.quest==id and pending.char==AT.char and pending.db==AT.db then
+        local ok,status,q,_,source=pcall(AT.GetQuestRouteStatus)
+        if ok and ordinary(status) and status=="planning" and validID(q) and q==id and ordinary(source) and source=="nearby" then
+            -- A not-yet-painted accelerated automatic job cannot become
+            -- the path object published for this explicit same-ID choice.
+            call(AT.CancelQuestWalking)
+        end
+    end
+end
+
 function AT.ToggleQuestHUDManualFocus(id)
     local releasedPickup
     if manualHUDQuest==id and validID(id) then
@@ -757,6 +772,7 @@ function AT.ToggleQuestHUDManualFocus(id)
         manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),nil
         releasedPickup=call(AT.ReleaseLevelGuideJourneyPickup)==true
     else return false end
+    retireCrossWalkForManual(id)
     AT.RefreshQuests(true)
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
     if releasedPickup and AT.RefreshWorldRoute then AT.RefreshWorldRoute() end
@@ -765,6 +781,7 @@ end
 
 function AT.ResumeNearestQuestTracking()
     if not Q or not AT.db or not AT.db.enabled then return false end
+    runtime.zoneArrival,runtime.zoneFirstWalk=nil,nil
     local order=trackingOrder()
     if order and #order>0 then AT.char.questOrderPaused=true end
     if manualHUDQuest then retiringManual=manualHUDQuest end
@@ -781,6 +798,7 @@ end
 -- selection; closing the map must not cancel explicit navigation.
 function AT.FocusQuestFromWorldMap(id)
     if not manualEligible(id,true) then return false end
+    retireCrossWalkForManual(id)
     restoreMapQuestOnce=id
     local unchanged=manualHUDQuest==id and manualFromMap==true and AT.GetQuestHUDManualFocus()
     if not unchanged then manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),true end
@@ -799,6 +817,7 @@ end
 -- Keep only explicit NQT route intent here; OpenMap owns its native click.
 function AT.FocusQuestFromOpenMap(id)
     if (InCombatLockdown and InCombatLockdown()) or not manualEligible(id,true) then return false end
+    retireCrossWalkForManual(id)
     manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),"openmap"
     restoreMapQuestOnce,reassertMapQuestOnce=nil,nil
     local releasedPickup=call(AT.ReleaseLevelGuideJourneyPickup)==true
@@ -825,12 +844,12 @@ local function cleanFocusBeforeRanking(db,ids,watchedIDs)
     end
 end
 
-local function run(combatResume)
+local function run(early)
     local db = AT.db
     local reassertMapQuest=reassertMapQuestOnce
-    if not combatResume then
+    if not early then
         runtime.autoAlternate,reassertMapQuestOnce=nil,nil
-    elseif not combatResumeScope(combatResume,false) then return false end
+    elseif not earlyCensusScope(early) then return false end
     if not db or not Q or (InCombatLockdown and InCombatLockdown()) then return end
     if not db.enabled then manualHUDQuest,manualWasReady,retiringManual,manualFromMap=nil,nil,nil,nil; release(); return end
     local order=AT.char and AT.char.trackingOrder
@@ -846,7 +865,7 @@ local function run(combatResume)
         retiringManual,manualHUDQuest,manualWasReady,manualFromMap=manualHUDQuest,nil,nil,nil
     end
     local ids, watchedIDs = snapshot()
-    if not combatResume then cleanFocusBeforeRanking(db,ids,watchedIDs) end
+    if not early then cleanFocusBeforeRanking(db,ids,watchedIDs) end
     if retiringManual then
         if focus==retiringManual and focus~=manualHUDQuest then release() end
         retiringManual=nil
@@ -876,7 +895,7 @@ local function run(combatResume)
         -- native watch list or combat temporarily prevents adding a watch.
         return
     end
-    local ordered = not combatResume and nextOrderedQuest()
+    local ordered = not early and nextOrderedQuest()
     if ordered then
         if focus == ordered then
             if not focusFromOrder then focusFromOrder = true; save() end
@@ -898,14 +917,15 @@ local function run(combatResume)
     local best,bestDist,bestTurnIn,areaFallback
     local currentZone=not blocked and ctx and zoneID(ctx.id)
     local resumeWorld
-    if combatResume then
-        if not (ctx and ctx.id==currentZone and currentZone==combatResume.map) then return false end
+    if early then
+        if not (ctx and ctx.id==currentZone and currentZone==early.map) then return false end
         local w,x,y=getPlayerWorld(ctx)
         local px,py=mapPlayer(ctx)
         local ok,bx,by,bz,bw=pcall(UnitPosition,"player")
         if not (ok and finite(w) and finite(bx) and finite(by) and finite(bz) and finite(bw)
             and bw==w and (x-bx)^2+(y-by)^2<=.10^2 and xyValid(px,py)
-            and call(AT.IsRecoveredWaypointOriginGround,{map=currentZone,x=px,y=py},bw,bx,by,bz)==true) then return false end
+            and call(AT.IsRecoveredWaypointOriginGround,{map=currentZone,x=px,y=py},bw,bx,by,bz)==true
+            and (not early.cross or bw==early.world and crossArrivalRoundTrip(early,bw,currentZone,x,y,px,py))) then return false end
         resumeWorld=bw
     end
     local nextBest,nextDist,nextTurnIn
@@ -940,7 +960,7 @@ local function run(combatResume)
         return mapLists[map]
     end
     local rankFocus=focus
-    if combatResume and rejectsCensusFocus(ids) then rankFocus=nil end
+    if early and rejectsCensusFocus(ids) then rankFocus=nil end
     local function nearer(id,d,other,otherDistance)
         return not otherDistance or d<otherDistance or d==otherDistance and (id==rankFocus or other~=rankFocus and id<other)
     end
@@ -976,18 +996,23 @@ local function run(combatResume)
     end
 
     best=best or areaFallback
-    if combatResume then
+    if early then
         -- Advance only the same ordinary winner and verify its exact native
         -- pending objective before any focus/watch cleanup or acquisition.
-        if not (best and best~=focus and not bestTurnIn and finite(bestDist)
+        if not (best and best~=(early.cross and early.old.quest or focus) and not bestTurnIn and finite(bestDist)
             and call(Q.ReadyForTurnIn,best)==false) then return false end
         local target=readPairedOutdoorObjective(best,currentZone,ctx.points)
         if not (target and call(AT.IsBundledColdOutdoorPin,target,resumeWorld)==true
-            and combatResumeScope(combatResume,false)) then return false end
+            and earlyCensusScope(early)) then return false end
+        if early.cross then
+            local w,x,y=worldPosition(target.map,target.x,target.y)
+            if w~=resumeWorld or not crossArrivalRoundTrip(early,w,target.map,x,y,target.x,target.y) then return false end
+        end
         runtime.autoAlternate=nil
         cleanFocusBeforeRanking(db,ids,watchedIDs)
     end
     if best then
+        runtime.zoneArrival=nil
         local first=best==focus and focusTurnIn and focusTurnIn.firstNativeReady
         if best==focus or acquire(best,bestTurnIn) then
             -- A normal nearby scan can reconstruct the same ready point
@@ -1009,7 +1034,16 @@ local function run(combatResume)
             end
         end
     elseif focus then
+        local crossing=runtime.zoneArrival
+        local empty=not early and crossing and not crossing.empty and currentZone==crossing.map
+            and focus==crossing.old.quest and crossArrivalScene(crossing,false)
         release()
+        -- Only this ordinary empty initial census can make a witnessed
+        -- crossing eligible for the first late objective packet.
+        if empty and crossArrivalScene(crossing,true) then
+            crossing.empty=true
+            runtime.zoneArrival=crossing
+        end
     end
     return true
 end
@@ -2541,6 +2575,9 @@ end
 -- A published native automatic route, not a remembered offer, proves A.
 function AT.NoteSolvedNativeObjectiveChart(quest,p)
     local db=AT.db
+    local arrival=runtime.zoneFirstWalk
+    if arrival and arrival.quest==quest and p and p.map==arrival.map
+        and arrival.char==AT.char and arrival.db==db then runtime.zoneFirstWalk=nil end
     if not (db and db.autoFocus==true and db.showQuestRoute~=false and AT.char and focus==quest
         and ownedSuper==quest and not focusTurnIn and not focusFromOrder and p and xyValid(p.x,p.y) and p.map==autoFocusArea
         and Q==C_QuestLog and M==C_Map and S==C_SuperTrack and call(M.GetBestMapForUnit,"player")==p.map) then return end
@@ -3082,17 +3119,17 @@ local function sameTurnInRoute(a,b)
         and a.liveSight==b.liveSight
 end
 
-local function refreshQuests(routeAlreadyHandled,combatResume)
+local function refreshQuests(routeAlreadyHandled,early)
     if running then return end
     updateQuestRuntime()
     if not shouldReconcile() then return end
     running=true
     local oldFocus,oldRole,oldAutoArea=focus,focusTurnIn,autoFocusArea
     local perf=AT.PerfBegin and AT.PerfBegin()
-    local ok, result=pcall(run,combatResume)
+    local ok, result=pcall(run,early)
     if perf then AT.PerfEnd("Quest focus",perf) end
     running=nil
-    if combatResume and not (ok and result==true) then return false end
+    if early and not (ok and result==true) then return false end
     updateQuestRuntime()
     -- A quest can have genuine objective points in two different zones.
     -- The ID/role may stay the same after the renderer drops the old chart.
@@ -3176,6 +3213,115 @@ local function resumeCombatCensus(id)
     return false
 end
 
+-- Normal outdoor chart arrivals use their own expiring provenance.
+-- The map payload can invalidate/describe a transition, never a target.
+crossArrivalScene=function(t,released)
+    local old,db=t.old,AT.db
+    local order=AT.char and AT.char.trackingOrder
+    local now=call(GetTime)
+    if not (Q and M and S and Q==C_QuestLog and M==C_Map and S==C_SuperTrack
+        and old.owner==AT.char and old.settings==db and db and db.enabled==true
+        and db.autoFocus==true and db.showQuestRoute~=false
+        and (order==nil or type(order)=="table" and next(order)==nil)
+        and not focusTurnIn and not focusFromOrder and not manualHUDQuest and not retiringManual
+        and not runtime.autoFallback and old.best==M.GetBestMapForUnit and old.info==M.GetMapInfo
+        and old.project==M.GetWorldPosFromMapPos and old.inverse==M.GetMapPosFromWorldPos
+        and old.general==Q.GetNextWaypoint and old.scoped==Q.GetNextWaypointForMap
+        and t.body==UnitPosition and t.position==M.GetPlayerMapPosition and t.poi==Q.GetQuestsOnMap
+        and t.track==S.GetSuperTrackedQuestID and finite(now) and now>=t.at and now-t.at<=.30
+        and call(M.GetBestMapForUnit,"player")==t.map and call(UnitFactionGroup,"player")==old.side
+        and call(Q.IsOnQuest,old.quest)==true and call(Q.ReadyForTurnIn,old.quest)==false
+        and not completed(old.quest) and not AT.IsQuestExcluded(old.quest)) then return end
+    local _,build=call(GetBuildInfo)
+    if build~=old.build then return end
+    local info=call(t.old.info,t.map)
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    if field(info,"mapID")~=t.map or field(info,"mapType")~=zone or field(info,"parentMapID")~=t.parent then return end
+    if (Q.IsFailed and call(Q.IsFailed,old.quest)~=false)
+        or (Q.IsQuestDisabledForSession and call(Q.IsQuestDisabledForSession,old.quest)~=false) then return end
+    if released then
+        if focus~=nil or ownedSuper~=nil or ownedWatch~=nil or autoFocusArea~=nil
+            or getSuper()~=0 or call(S.IsSuperTrackingQuest)~=false then return end
+    elseif focus~=old.quest or ownedSuper~=old.quest or autoFocusArea~=old.map
+        or getSuper()~=old.quest or call(S.IsSuperTrackingQuest)~=true then return end
+    for _,name in ipairs(splitTrackingElsewhere) do
+        local f=rawget(S,name)
+        if not ordinary(f) or type(f)=="function" and call(f)~=false then return end
+    end
+    local function off(fn,...)return call(fn,...)==false end
+    return off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying)
+        and off(IsFalling) and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
+        and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
+        and off(M.IsCityMap,t.map) and off(M.HasUserWaypoint) and off(AT.HasPriorityWaypoint)
+        and not call(AT.GetLevelGuideRoutePoint)
+end
+
+crossArrivalRoundTrip=function(t,world,map,x,y,u,v)
+    local id,pos=call(t.old.inverse,world,call(CreateVector2D,x,y),map)
+    local a,b
+    if ordinary(pos) and pos then a,b=call(pos.GetXY,pos) end
+    return id==map and xyValid(a,b) and math.abs(a-u)<=.000001 and math.abs(b-v)<=.000001
+end
+
+earlyCensusScope=function(t)
+    if t.cross then return t.empty and crossArrivalScene(t,true) end
+    return combatResumeScope(t,false)
+end
+
+local function observeCrossArrival(from,map)
+    if not (validID(from) and validID(map) and from~=map) then
+        runtime.zoneArrival=nil
+        return
+    end
+    local previous=runtime.zoneArrival
+    if previous and previous.old.map==from and previous.map==map then return end -- do not refresh duplicates
+    runtime.zoneArrival=nil
+    local old=runtime.solvedNativeChart
+    if not (old and old.map==from and (old.side=="Alliance" or old.side=="Horde")
+        and (old.build=="71139" or old.build=="71309" or old.build=="71346") and old.info) then return end
+    local ok,status,id,_,source=pcall(AT.GetQuestRouteStatus)
+    if not (ok and ordinary(status) and status=="routed" and validID(id) and id==old.quest
+        and ordinary(source) and source=="nearby") then return end
+    local a,b=call(old.info,from),call(old.info,map)
+    local parent=field(a,"parentMapID")
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    if not (field(a,"mapID")==from and field(b,"mapID")==map and field(a,"mapType")==zone
+        and field(b,"mapType")==zone and (parent==1414 or parent==1415)
+        and field(b,"parentMapID")==parent and Q and M and S) then return end
+    local t={cross=true,old=old,map=map,parent=parent,at=call(GetTime),body=UnitPosition,
+        position=M.GetPlayerMapPosition,poi=Q.GetQuestsOnMap,track=S.GetSuperTrackedQuestID}
+    if not (finite(t.at) and crossArrivalScene(t,false)) then return end
+    local before,after=worldRect(from),worldRect(map)
+    if before and after and before.world==after.world and (after.world==0 or after.world==1)
+        and math.max(before.minX,after.minX)<math.min(before.maxX,after.maxX)
+        and math.max(before.minY,after.minY)<math.min(before.maxY,after.maxY) then
+        t.world=after.world
+        runtime.zoneArrival=t
+    end
+end
+
+local function resumeCrossArrival(id)
+    local t=runtime.zoneArrival
+    if not (t and t.empty and ordinary(id) and id==nil) then return false end
+    runtime.zoneArrival=nil -- consume the first genuine POI once, even when its proof is insufficient
+    local waiting=queued
+    if not (waiting and waiting==t.waiting and waiting.routine and crossArrivalScene(t,true)) then return false end
+    if refreshQuests(nil,t) then
+        local ok,status,id,_,source=pcall(AT.GetQuestRouteStatus)
+        if ok and ordinary(status) and status=="planning" and validID(id) and id==focus
+            and ordinary(source) and source=="nearby" then
+            runtime.zoneFirstWalk={quest=id,map=t.map,char=AT.char,db=AT.db}
+        end
+        if queued==waiting then
+            local timer=runtime.timer
+            queued,runtime.timer=nil,nil
+            if timer then call(timer.Cancel,timer) end
+        end
+        return true
+    end
+    return false
+end
+
 local function schedule(delay,playerChartEvent,readyHandoff)
     if not shouldReconcile() then return end
     if queued then
@@ -3196,6 +3342,7 @@ local function schedule(delay,playerChartEvent,readyHandoff)
     queued=token
     local function apply()
         if queued~=token then return end
+        if runtime.zoneArrival and runtime.zoneArrival.waiting==token then runtime.zoneArrival=nil end
         queued,runtime.timer=nil,nil
         AT.RefreshQuests()
     end
@@ -3281,10 +3428,18 @@ function AT.InitQuests()
     runtime.frame=CreateFrame("Frame")
     local targetEvents={QUEST_POI_UPDATE=true,QUEST_LOG_UPDATE=true,QUEST_WATCH_UPDATE=true,
         QUEST_COMPLETE=true,QUEST_FINISHED=true,QUEST_ACCEPTED=true,QUEST_TURNED_IN=true,QUEST_REMOVED=true}
-    runtime.frame:SetScript("OnEvent",function(_,event,id)
+    runtime.frame:SetScript("OnEvent",function(_,event,id,newMap)
         if not shouldReconcile() then return end
         local db=AT.db
         local autoRoute=db and db.enabled~=false and db.autoFocus==true and db.showQuestRoute~=false
+        if event=="USER_WAYPOINT_UPDATED" or event=="PLAYER_REGEN_ENABLED"
+            or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_INDOORS" and call(IsIndoors)==true or not autoRoute then
+            runtime.zoneArrival=nil
+        elseif event=="PLAYER_MAP_CHANGED" then observeCrossArrival(id,newMap)
+        elseif event=="ZONE_CHANGED_NEW_AREA" and runtime.zoneArrival
+            and call(M.GetBestMapForUnit,"player")~=runtime.zoneArrival.map then runtime.zoneArrival=nil
+        elseif runtime.zoneArrival and validID(id) and id==runtime.zoneArrival.old.quest
+            and (event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" or event=="QUEST_ACCEPTED") then runtime.zoneArrival=nil end
         if autoRoute and event=="PLAYER_REGEN_ENABLED" and resumeCombatCensus(id) then return end
         -- Native objective evidence can change without a super-tracked
         -- ID transition. Read it once after the coalesced focus commit.
@@ -3298,7 +3453,10 @@ function AT.InitQuests()
             -- native receiver. Normal quest reconciliation stays debounced.
             call(AT.ObserveQuestWatchRouteUpdate,id)
         end
-        if autoRoute and event=="QUEST_POI_UPDATE" then runtime.routeProjectionDirty=true end
+        if autoRoute and event=="QUEST_POI_UPDATE" then
+            runtime.routeProjectionDirty=true
+            if resumeCrossArrival(id) then return end
+        end
         if event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then AT.ForgetRemovedQuest(id)
         else
             if event=="QUEST_ACCEPTED" then forgetTurnInMap(id) end
@@ -3320,6 +3478,9 @@ function AT.InitQuests()
                     or event=="QUEST_WATCH_UPDATE" and validID(id) and id==focus) then
                 queued.combat=combatResumeScope(nil,true) or false
             end
+            local crossing=runtime.zoneArrival
+            if event=="QUEST_LOG_UPDATE" and ordinary(id) and id==nil and crossing and crossing.empty
+                and not crossing.waiting and queued and queued.routine then crossing.waiting=queued end
         end
     end)
     runtime.events={

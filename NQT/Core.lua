@@ -38,6 +38,7 @@ local defaults = {
     friendlyNPCNameSize = 10,
     friendlyNames = false,
     enemyPlayerNames = false,
+    enemyThreatPercent = false,
     friendlyBars = false,
     friendlyNameSize = 16,
     friendlyBarWidth = 64,
@@ -217,6 +218,7 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Vendor Icons", AT.InitVendorIcons)
         safeInit("Town Services", AT.RefreshTownServicesWindow)
         safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
+        safeInit("Enemy threat percentage", AT.RefreshEnemyThreatPercent)
         safeInit("Smart Buff", AT.InitSmartBuff)
         safeInit("Companion", AT.RefreshCompanion)
         safeInit("Player ILVL", AT.RefreshPlayerILVL)

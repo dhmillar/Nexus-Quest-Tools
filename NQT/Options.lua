@@ -112,6 +112,7 @@ local function updateState()
     if AT.RefreshTownServicesWindow then AT.RefreshTownServicesWindow() end
     if (AT.db.enabled==false or not AT.db.questHUDEnabled) and AT.CloseGrayQuestAbandon then AT.CloseGrayQuestAbandon() end
     if AT.RefreshFriendlyDisplay then AT.RefreshFriendlyDisplay() end
+    if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
     if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
     if AT.RefreshCompanion then AT.RefreshCompanion() end
     refreshPanel()
@@ -679,6 +680,8 @@ local function buildPanel()
     makeText(nameplates,"GameFontDisableSmall",-234,"Custom friendly styling applies outdoors. Dungeons and raids use native settings when supported.")
     option(nameplates, "enemyPlayerNames", "Enemy Player Names", -276,
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and faction badges require an editable player nameplate. Enemy mobs are unchanged.")
+    option(nameplates, "enemyThreatPercent", "Enemy Threat %", -276,
+        "Show your threat on the left of enemy creature nameplates. 100% is the point where you can pull aggro. Hidden while you hold aggro or when WoW does not report threat.",300,220)
     option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-308,
         "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. NQT replaces the game’s tracked and interactive NPC captions while this is enabled. Leave it off to preserve WoW’s stock caption settings. Friendly nameplates must also be enabled in WoW.")
     option(general,"playerILVLEnabled","Player ILVL",-3,
