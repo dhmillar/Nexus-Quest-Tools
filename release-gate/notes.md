@@ -1,1 +1,1 @@
-- The Level Guide now gives the next step for Echeyakee and Ishamuhale, and shows the remaining trophies and exact hand-ins for Lakota'mani, Owatanka and Washte Pawne. No new waypoint or route geometry.
+- Keeps Jorn Skyseer's exact turn-in marker for Ishamuhale, Lakota'mani, Owatanka and Washte Pawne while using their existing verified walking approach. No changes to the walking path or distance.
