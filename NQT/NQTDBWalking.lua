@@ -679,11 +679,37 @@ local function ordinaryProfile(D,atlas,P,tx,ty,h)
     end
     local goal=range(index(tx,ty))
     if goal==nil then return end
+    for _,f in ipairs(P.fine or {}) do
+        if tx>=f[1] and tx<=f[3] and ty>=f[2] and ty<=f[4] then
+            local row=f[5][tx-f[1]+1]
+            local offset=(ty-f[2])*P.n*2
+            local narrow={}
+            for i=1,P.n*2,2 do
+                local a,b=row:byte(offset+i,offset+i+1)
+                if not (digits[a] and digits[b]) then break end
+                local low=digits[a]*64+digits[b]
+                narrow[#narrow+1],narrow[#narrow+2]=low,math.min(P.cap,low+1)
+            end
+            if #narrow==P.n*2 then goal=narrow;break end
+        end
+    end
     local memo={}
     return function(x,y)
         local k=index(x,y)
-        if memo[k]~=nil then return memo[k] end
-        local r=range(k)
+        local split=P.split and P.split[k]
+        local j=split and ((x%8>=4 and 2 or 0)+(y%8>=4 and 1 or 0)) or nil
+        local m=j and (-4*k-j) or k
+        if memo[m]~=nil then return memo[m] end
+        local r
+        if j then
+            r={}
+            local at=j*stride
+            for i=1,stride,2 do
+                local a,b=split:byte(at+i,at+i+1)
+                if not (digits[a] and digits[b]) then r=nil;break end
+                r[#r+1]=digits[a]*64+digits[b]
+            end
+        else r=range(k) end
         local v=0
         if r~=nil then
             for i=1,stride/2,2 do
@@ -692,7 +718,7 @@ local function ordinaryProfile(D,atlas,P,tx,ty,h)
             end
         end
         local cost=v*P.quantum*1000
-        memo[k]=cost
+        memo[m]=cost
         return cost
     end
 end
@@ -707,8 +733,38 @@ local function ordinaryRegionalBound(D,atlas,group,sx,sy,tx,ty,h)
     if not (a and b) or layer or narrow or endLayer or endNarrow then return end
     local universal=ordinaryProfile(D,atlas,atlas.regional,tx,ty,h)
     local guarded=ordinaryProfile(D,atlas,atlas.regionalGuard,tx,ty,h)
-    if not (universal and guarded) then return universal or guarded end
-    return function(x,y) return math.max(universal(x,y),guarded(x,y)) end
+    local side=playerSide()
+    local function near(P)
+        if P and P.seeds and P.radius then
+            local square=P.radius*P.radius
+            for _,r in ipairs(P.seeds) do
+                if (sx-r[1])^2+(sy-r[2])^2<=square or (tx-r[1])^2+(ty-r[2])^2<=square then
+                    if P.blocked then
+                        local function outside(x,y)
+                            local intervals=P.blocked[x]
+                            if intervals then for i=1,#intervals,2 do
+                                if y<intervals[i] then break end
+                                if y<=intervals[i+1] then return true end
+                            end end
+                        end
+                        if outside(sx,sy) or outside(tx,ty) then return end
+                    end
+                    return ordinaryProfile(D,atlas,P,tx,ty,h)
+                end
+            end
+        end
+    end
+    -- Region-local profiles only guide an existing eligible ordinary request.
+    -- One faction-specific supplement is enough; no extra search or state.
+    local supplement=near(side==1 and atlas.extraAlliance or side==2 and atlas.extraHorde)
+    if not supplement then supplement=near(atlas.extraNeutral) end
+    if not supplement then
+        if not (universal and guarded) then return universal or guarded end
+        return function(x,y) return math.max(universal(x,y),guarded(x,y)) end
+    end
+    return function(x,y)
+        return math.max(universal and universal(x,y) or 0,guarded and guarded(x,y) or 0,supplement(x,y))
+    end
 end
 
 local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipContours,validated,visitCap,allowRegional)
@@ -892,14 +948,22 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
     end
     local source=encode(sx,sy)
     local g,parents,heap,queued={[source]=0},{},{},{}
-    local function better(f,c,b) return f<b[3] or (f==b[3] and c>b[2]) end
+    local function better(f,c,b)
+        return f<b[3] or (f==b[3] and (regional and c<b[2] or not regional and c>b[2]))
+    end
     local function push(k,c,f)
         -- Each queued cell has one heap row. Improving a tentative route
         -- decreases its key in place rather than keeping stale entries
         -- that later consume the frame and visit budgets.
         local i=queued[k] or #heap+1
         local entry=heap[i]
-        if entry then entry[2],entry[3]=c,f else entry={k,c,f} end
+        if entry then
+            -- Pathmax inherited from a different parent may increase f despite
+            -- a lower g. Keep the smaller lower bound so this remains a real
+            -- decrease-key (never raise a queued priority without sinking).
+            if regional then f=math.min(f,entry[3]) end
+            entry[2],entry[3]=c,f
+        else entry={k,c,f} end
         while i>1 do
             local p=floor(i/2)
             local parent=heap[p]
@@ -1016,7 +1080,9 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
                             if not estimateOnly then parents[nextKey]=k;if via then via[nextKey]=nil end end
                             local afterGate=crossed and crossed[k]
                             if afterGate then crossed[nextKey]=true end
-                            push(nextKey,v,v+heuristic(X,Y,afterGate))
+                            local bound=v+heuristic(X,Y,afterGate)
+                            if regional then bound=math.max(bound,row[3]) end
+                            push(nextKey,v,bound)
                         end
                     end
                 end end

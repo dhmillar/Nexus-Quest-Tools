@@ -892,6 +892,136 @@ local function observedSweepDrop(item,mob)
             and id(o[4]) and o[4]>=3 then return true end
     end
 end
+-- Exact packaged outdoor kill records at four mutually matching fields.
+-- This is a small shared-target alternative, never a shared-credit promise.
+local function raptorFieldPair(area,quest,byID)
+    if area.map~=1434 or (quest~=195 and quest~=568) or read(UnitFactionGroup,"player")~="Horde"
+        or read(IsInInstance)~=false then return end
+    local partner=byID[quest==195 and 568 or 195]
+    if not (partner and partner.item.actionable and not partner.item.partyDeferred and partner.x and partner.map==1434
+        and hasSweepObjective(195,1,686) and hasSweepObjective(568,1,686)) then return end
+    local db=AT.NQTDB and AT.NQTDB.ObjectiveSpots
+    local a,b={},{}
+    local function points(quest,counter,data)
+        for _,o in pairs(db and db[quest] or {}) do
+            if o[1]=="monster" and o[2]==686 and o[3]==counter then
+                for _,p in ipairs(o[4] or {}) do
+                    if p[1]==1434 and type(p[2])=="number" and p[2]>0 and p[2]<1
+                        and type(p[3])=="number" and p[3]>0 and p[3]<1 then
+                        data[("%.4f:%.4f"):format(p[2],p[3])]=true
+                    end
+                end
+            end
+        end
+    end
+    points(195,10,a);points(568,15,b)
+    local shared=0
+    for point in pairs(a) do if b[point] then shared=shared+1 end end
+    if shared>=2 then
+        return partner,"Pick up both quests before hunting Lashtail Raptors. Those are enemies both quests require. Check both counters as you go; finish each quest's remaining work separately.",true
+    end
+end
+
+-- A same-contact stop is not shared field work. Require a unique exact
+-- recorded starter NPC in the named *live* pickup and the same native
+-- map point. Nearness, shared names, world objects and browse leads fail.
+local function pickupContact(area,item,current)
+    if not (item and item.actionable and item.action=="pick_up" and id(current)
+        and not item.partyDeferred and read(IsInInstance)==false) then return end
+    local src=area.sources[item.id]
+    if not (src and src.offerMap==current) then return end
+    local q,place=src.quest,src.offerPlaceID
+    local source=q.journeyOffers and q.journeyOffers[place]
+    if not hasOffer(q,place) or read(C_QuestLog and C_QuestLog.IsOnQuest,item.id)==true
+        or read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,item.id)==true then return end
+    local point=q.levelingOfferPoints and q.levelingOfferPoints[place]
+    local actor=q.journeyNativeOfferActors and safeTitle(q.journeyNativeOfferActors[place])
+    if not (type(point)=="table" and point.map==current and actor and item.giver==actor) then return end
+    local chart=read(C_Map and C_Map.GetMapInfo,current)
+    if not (type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3) then return end
+    local faction=read(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side then return end
+    local liveID
+    if source=="gossip" or source=="greeting" or source=="detail" then
+        liveID=q.journeyLiveOfferEntity
+        if not id(liveID) or actor~=q.journeyLiveOfferActor then return end
+    elseif source~="map_offer" then return end
+    local rows=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[item.id]
+    local contact
+    for _,r in ipairs(rows or {}) do
+        if r[1]==current and r[6]==actor and (r[4]==0 or r[4]==side)
+            and ordinary(point.x) and ordinary(point.y) and type(point.x)=="number" and type(point.y)=="number"
+            and point.x>0 and point.x<1 and point.y>0 and point.y<1
+            and math.abs(r[2]-point.x)+math.abs(r[3]-point.y)<=.0015 then
+            if r[7]==1 or not id(r[5]) or liveID and r[5]~=liveID
+                or contact and contact.npc~=r[5] then return end
+            contact={map=current,x=point.x,y=point.y,npc=r[5],actor=actor,faction=faction}
+        end
+    end
+    return contact
+end
+local function sameContact(a,b)
+    return a and b and a.map==b.map and a.x==b.x and a.y==b.y and a.npc==b.npc
+        and a.actor==b.actor and a.faction==b.faction
+end
+-- Some vendors display alternate progress tiers at once. Do not tell
+-- players to take both sides of a known choice or sequential quest line.
+local pickupChoices={
+    [1367]="centaur",[1368]="centaur",[94872]="centaur",[94873]="centaur",
+    [5042]="shard",[5043]="shard",[5044]="shard",[5045]="shard",[5046]="shard",[889]="shard",[5052]="shard",
+    [2747]="egg",[2748]="egg",[2749]="egg",[2750]="egg",
+}
+local function pickupCompatible(a,b)
+    if a.name==b.name or pickupChoices[a.id] and pickupChoices[a.id]==pickupChoices[b.id] then return false end
+    local db=AT.NQTDB
+    local function linked(start,goal)
+        local seen,stack={}, {start}
+        for i=1,24 do
+            if #stack==0 then return false end
+            local q=table.remove(stack)
+            if q==goal then return true end
+            if not seen[q] then
+                seen[q]=true
+                local hard=db and db.RecordedStartPrerequisites
+                local advisory=db and db.GuideChainPredecessors
+                for _,p in ipairs(hard and hard[q] or {}) do stack[#stack+1]=p end
+                for _,p in ipairs(advisory and advisory[q] or {}) do stack[#stack+1]=p end
+            end
+        end
+        return #stack>0 -- prefer separate stops if the dependency scan cannot settle
+    end
+    return not linked(a.id,b.id) and not linked(b.id,a.id)
+end
+
+local function contactCompanions(plan,active,slots)
+    if not (slots and slots>1 and active.contact) then return end
+    local group,total={},1
+    for offset=1,#plan.entries-1 do
+        local e=plan.entries[(active.ordinal-1+offset)%#plan.entries+1]
+        if sameContact(active.contact,e.contact) and pickupCompatible(active.item,e.item) then
+            local compatible=true
+            for _,other in ipairs(group) do
+                if not pickupCompatible(other.item,e.item) then compatible=false;break end
+            end
+            if compatible then
+                total=total+1
+                if #group<slots-1 then group[#group+1]=e end
+            end
+        end
+    end
+    if #group>0 then return group,total end
+end
+local function contactPlanText(item,contact,group,total)
+    local names={item.name}
+    for i=1,math.min(#group,3) do names[#names+1]=group[i].item.name end
+    local count=1+#group
+    local summary=count==2 and total==2 and "Pick up both" or ("Pick up %d of %d"):format(count,total)
+    local remaining=count-#names
+    return summary.." from "..contact.actor.." before starting the objectives: "..table.concat(names,"; ")
+        ..(remaining>0 and ("; %d more"):format(remaining) or "")..". Complete each quest’s objectives separately."
+end
+
 local function fieldPartner(area,active,byID,slots)
     if not slots or slots<2 or not active.item.actionable or active.item.partyDeferred
         or not active.x or active.map~=area.map then return end
@@ -908,6 +1038,7 @@ local function fieldPartner(area,active,byID,slots)
             end
         end
     end
+    return raptorFieldPair(area,quest,byID)
 end
 local function expedition(area,snapshot)
     local points,camps,entries,dimensions,byID={},{},{},{},{}
@@ -932,6 +1063,7 @@ local function expedition(area,snapshot)
         local p=live and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
             or not item.actionable and q.giver
         local e={item=item,map=map,place=item.offerPlaceName or area.name}
+        e.contact=pickupContact(area,item,snapshot.currentMap)
         if p and p.map==map and valid(p.x) and valid(p.y) then
             e.x,e.y=p.x,p.y
             e.coords=("%.1f, %.1f"):format(p.x*100,p.y*100)
@@ -1067,6 +1199,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     picker.fieldGuide=desk
     desk:SetFrameLevel(picker:GetFrameLevel()+2)
     desk:Hide()
+    desk:HookScript("OnHide",function() desk.pickupHandoff=nil;desk.contactGroup=nil end)
     local gold,white,mint,muted={1,.78,.40,1},{1,.95,.84,1},{.48,.88,.78,1},{.76,.78,.76,1}
     local dark,slate={.050,.043,.034,1},{.087,.074,.056,1}
     local function box(o,parent,x,y,width,height)
@@ -1124,13 +1257,14 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     local function selectEntry(e)
         if e then
             if picker.expeditionFollow then picker.expeditionFollow:ReplaceStop(e.item.id) end
+            desk.pickupHandoff=nil
             desk.focus=e.item.id;desk.reading=nil;clearNotice();frame:Update()
         end
     end
     local function selectArea(a)
         if a then
             if picker.expeditionFollow then picker.expeditionFollow:Clear() end
-            desk.followHere=nil
+            desk.followHere,desk.pickupHandoff=nil,nil
             desk.preview=a.id;desk.focus=nil;desk.reading=nil;clearNotice();frame:Update()
         end
     end
@@ -1139,6 +1273,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.followHere,self.localArea=nil,nil
         self.reading=nil
         self.active,self.companion,self.alternate=nil,nil,nil
+        self.pickupHandoff,self.contactGroup=nil,nil
         for _,b in ipairs(self.chartFrame and self.chartFrame.badges or {}) do b.entry=nil;b:Hide() end
     end
     -- Reorder known starts only after meaningful movement. No new
@@ -1154,6 +1289,19 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             frame:Update()
         end
     end
+    -- Only a matching native acceptance can advance this companion.
+    -- It remembers nothing after the next verified result or a new view.
+    function desk:NoteContactAcceptance(qid,liveMap)
+        local e=self.active
+        if not (self:IsShown() and w:IsShown() and frame:IsShown() and picker:IsShown()
+            and frame.areaMode=="leveling" and self.census==w.result and self.contactGroup
+            and not (picker.expeditionFollow and picker.expeditionFollow.sheet:IsShown())
+            and self.mapOwner==AT.char and self.mapCharacter==characterKey()
+            and e and e.item.id==qid and e.contact and e.contact.map==read(liveMap)
+            and e.contact.faction==read(UnitFactionGroup,"player")) then return end
+        self.pickupHandoff={source=self.census,area=self.area.id,accepted=qid,contact=e.contact,
+            owner=AT.char,character=self.mapCharacter,members=self.contactGroup}
+    end
     function desk:Choice(zones,areas)
         if not w.result then self:Reset();return end
         if self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then self:Reset() end
@@ -1163,6 +1311,30 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
         if self.census and self.census.currentMap~=w.result.currentMap and not self.preview then
             self.focus,self.reading=nil,nil
+        end
+        local pending=self.pickupHandoff
+        if pending and pending.source~=w.result then
+            self.pickupHandoff=nil
+            local now=location(w.result)
+            local slots=questlogSlots(C_QuestLog,w.result)
+            if pending.owner==AT.char and pending.character==characterKey() and now==pending.contact.map
+                and w.result.level==pending.source.level and slots and slots>0
+                and read(C_QuestLog and C_QuestLog.IsOnQuest,pending.accepted)==true then
+                for _,a in ipairs(areas) do
+                    if a.id==pending.area and a.here then
+                        local available={}
+                        for _,item in ipairs(a.rows) do available[item.id]=item end
+                        for _,e in ipairs(pending.members) do
+                            local item=available[e.item.id]
+                            if sameContact(pending.contact,pickupContact(a,item,now)) then
+                                self.focus=item.id
+                                for i,zone in ipairs(zones) do if zone.id==a.id then return a,i end end
+                                return a,0
+                            end
+                        end
+                    end
+                end
+            end
         end
         -- Here follows a moving character. An explicit Top 10 comparison
         -- stays a preview until dismissed or its offers are exhausted.
@@ -1575,8 +1747,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local goalLabel=goal and (item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
         label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel..(unlock and "  /  CHAIN IN STEPS" or ""))
         local goalBottom=buttons-(noticeText and 36 or 7)
-        local sweep,shared=fieldPartner(a,e,plan.byID,cap)
-        local nextEntry=sweep or plan.entries[e.ordinal+1]
+        local sweep,shared,killOnly=fieldPartner(a,e,plan.byID,cap)
+        local groupHere,totalHere=contactCompanions(plan,e,cap)
+        self.contactGroup=groupHere
+        local contactText=groupHere and contactPlanText(item,e.contact,groupHere,totalHere)
+        local nextEntry=sweep or groupHere and groupHere[1] or plan.entries[e.ordinal+1]
         local same=nextEntry and nextEntry.camp==camp
         local extra=goalBottom-goalY
         local buddy=nextEntry and cap and cap>1 and extra>=150
@@ -1589,7 +1764,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             box(inset,self,x,by,r,insetHeight);box(divider,self,x,by,2,insetHeight)
             box(bearing,self,x+10,by+5,22,22)
             label(self.bundle,self,x+36,by+10,r-42,16,shared and "SHARED FIELD WORK"
-                or same and "BEFORE YOU LEAVE" or "NEXT STOP")
+                or groupHere and "SAME CONTACT" or same and "BEFORE YOU LEAVE" or "NEXT STOP")
             label(self.buddy,self,x+12,by+30,r-20,20,(other.actionable and "Pick up " or "Check for ")..other.name)
             local contact=(other.giver or nextEntry.place)..(nextEntry.coords and ("  /  "..nextEntry.coords) or "")
             if nextEntry.map~=e.map then contact=nextEntry.place.."  /  "..contact end
@@ -1601,6 +1776,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local instruction=goal or (item.actionable and "Read the objective at the giver before setting out."
             or "Verify the offer with this NPC before planning the objective.")
         local full=shared and (instruction.."\n\n"..shared) or instruction
+        if contactText then full=contactText.."\n\n"..full end
         if unlock then full=full.."\n\n"..unlock end
         if group then
             local context=item.groupAdvice==true and "The game marks this as a group quest but gives no group size. Check the objective or bring help."
@@ -1625,7 +1801,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local inline=goalBottom-goalY>=42
             and (elsewhere and (handoff and "Hand-in is in a different area. See Steps for the recipient and location."
                 or "Hand-in is in "..finishArea..". See Steps for objectives and the recipient.")
-                or shared and "Do both quests in one trip. See Steps for the shared target and loot." or instruction)
+                or shared and ("Do both quests in one trip. See Steps for the shared target"..(killOnly and "." or " and loot."))
+                or contactText and "Pick up the other quests at this contact. See Steps for the order." or instruction)
             or "Use Steps to read the details."
         label(self.goal,self,x,goalY,r,math.max(20,goalBottom-goalY),inline)
         self.goal:SetShown(goalBottom-goalY>=20)
@@ -1666,9 +1843,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         card(self.reason,0,foot,cw,"WHY THIS ZONE",comparison,
             upside or ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
         self.companion=nextEntry
-        card(self.partner,cw+8,foot,cw,nextEntry and (shared and "SHARED FIELD WORK   >" or same and "ALSO AT THIS STOP   >" or "NEXT STOP   >") or "LAST STOP",
+        card(self.partner,cw+8,foot,cw,nextEntry and (shared and "SHARED FIELD WORK   >" or groupHere and "SAME CONTACT   >"
+                or same and "ALSO AT THIS STOP   >" or "NEXT STOP   >") or "LAST STOP",
             nextEntry and (nextEntry.item.giver or nextEntry.place) or "Check for follow-ups",
-            nextEntry and ((nextEntry.item.actionable and "" or "Check: ")..nextEntry.item.name) or "Updates as offers change",nextEntry~=nil)
+            groupHere and not shared and ((1+#groupHere).." pickups before leaving")
+                or nextEntry and ((nextEntry.item.actionable and "" or "Check: ")..nextEntry.item.name) or "Updates as offers change",nextEntry~=nil)
         self.alternate=alt
         card(self.option,2*cw+16,foot,width-2*cw-16,alt and (rank==1 and "COMPARE   /   #2   >" or "RECOMMENDED   /   #1   >") or "ZONE OUTLOOK",
             alt and alt.name or (a.leads>0 and "Check recorded offers" or "No other ranked zones"),
@@ -2214,6 +2393,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function frame:ObserveLocalAcceptance(qid,accepted,liveMap,event)
         local expedition=self.areaPicker and self.areaPicker.expeditionFollow
         if expedition then expedition:Observe(qid,accepted,liveMap,event) end
+        local desk=self.areaPicker and self.areaPicker.fieldGuide
+        if accepted and desk then desk:NoteContactAcceptance(qid,liveMap) end
         local pending=openedOffer and openedOffer.id==qid and openedOffer
         if pending then openedOffer=nil end
         if closedBagOffer and closedBagOffer.id==qid then
