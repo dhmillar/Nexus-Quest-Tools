@@ -1,1 +1,2 @@
-Dungeon Browse distinguishes a verified quest pickup, a general pickup area, and a lead you can inspect. It no longer sends you to the dungeon just because the quest belongs there. If the giver or pickup spot changes, Map and Track refresh the listing before acting. Existing pins and accepted-quest maps remain intact.
+- The Level Guide ranks zones with confirmed quest offers ahead of areas with leads only. Reward estimates stay separate from conditional XP, so a speculative payout no longer sends players away from work they can start now.
+- Three verified walks in the Silverpine–Tirisfal overlap now work from the supported alternate chart pins without changing the destination or the actual path.
