@@ -1,4 +1,7 @@
 ## Level Guide
-- The guide no longer assumes an unknown trip is short just because one quest's reward would get you to the next level. That option stays available to compare. Use **Check walks** to compare verified walking distance toward the first pickups where walk data is available. It never promises a trip time.
-- **Next quest** and **Auto order** let you inspect accepted quests at a shared stop without changing map pins or tracking.
-- Dire Maul North shows what you still need for the optional Gordok Ogre Suit. Dire Maul West uses confirmed objective credit to guide the remaining pylon, boss, and treasure steps.
+- Follow keeps verified Lore delivery instructions across Undercity and outdoor zones. Conversation quests with verified contacts now highlight the remaining people and stop showing a completed objective map while waiting for the game's hand-in confirmation.
+- The Paladin charger guide distinguishes Alliance and Forsaken preparation, including feed providers and the right barding, Scryer and soul. It doesn't claim access or repeat a ritual already credited.
+
+## Rank Quest and routing
+- Adds missing field directions for 52 quests across 68 objectives. Follow the correct summon, placement, or other field action rather than just seeing the progress counter.
+- On 21 existing walking routes, navigation can start a short way along the first verified flat segment. Unverified nearby ground, slopes, and different floors do not gain new coverage.
