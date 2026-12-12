@@ -1,6 +1,6 @@
 ## Level Guide
-- The Follow panel keeps your accepted step during a flight or brief level/map refresh. It waits for fresh game data rather than switching quests or losing your place.
-- Scholomance's preparation panel now shows the Skeleton Key chain for either faction, including the mold, 15 gold, two Thorium Bars and where to forge. Carrying a key does not mean the group can enter; the guide reports entry separately.
+- Keep your accepted Follow quest or stop while browsing Top 10 Zones and Dungeons. Returning to Leveling restores the same plan, and previewing another area doesn't silently replace it.
+- Upper Blackrock Spire no longer advises an eligible raid quest group to switch to five players. Readiness distinguishes the earned Seal of Ascension from the forged intermediate and shows only confirmed group details. Lower Blackrock Spire still guides the exact Seal components.
 
 ## Rank Quest
-- Adds exact directions to 91 objectives: 69 profession trainer contacts, 17 riding trainer contacts and five campfire variants. A campfire only advances from sitting to waiting after the game records your sit credit.
+- Adds live directions to 28 outdoor quests across 34 objectives. Includes Mount Hyjal's summoning landmarks and Well of Eternity depths, the staff-before-combat step, and precise scouting and dialogue tasks. These directions don't create automatic pins or change quest tracking.

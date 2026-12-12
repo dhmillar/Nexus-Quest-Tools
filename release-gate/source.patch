@@ -1,383 +1,21 @@
---- a/NQT/DungeonReadiness.lua
-+++ b/NQT/DungeonReadiness.lua
-@@ -374,6 +374,14 @@
-     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
-     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
-     else next("scout","No new verified dungeon pickup right now.") end
-+    if inspectScene and spec[2]==289 and not selectedQuestID then
-+        local barrier=safe(AT.GetScholomanceDoorEvidence,result,place,plan.arrival)
-+        if barrier then
-+            plan.entryBarrier=barrier
-+            plan.preparation={note=barrier.note}
-+            if barrier.next and (barrier.priority or plan.next.kind=="scout") then plan.next=barrier.next end
-+        end
-+    end
-     if spec[2]==2970 and opts.passive~=true then
-         local scene=safe(AT.GetLevelGuideDrownedCityEvidence,result,place)
-         local step=field(scene,"next")
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -14349,6 +14349,11 @@
-                         queueRefresh(false,true) -- update the open panel, not the quest census
-                     end
-                 end
-+                if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:scholomance"
-+                    and w.dungeonPlan and w.dungeonPlan.entryBarrier and not (w.batchView and w.batchView:IsShown())
-+                    and safe(AT.CheckScholomanceDoorBagChange,result)==true then
-+                    queueRefresh(false,true) -- one carried item, no quest census
-+                end
-                 local previous=result.carriedStarts or {}
-                 local current=safe(AT.GetLevelGuideCarriedStarts) or {}
-                 local changed
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2431,13 +2431,22 @@
-     local function owns()
-         return ownsSession() and showable()
-     end
--    local function pauseSingle(includeWithdrawn)
--        local travelling=onTaxi()
--        return run and not run.members and (run.phase=="held" or run.phase=="complete"
--            or includeWithdrawn and run.phase=="withdrawn") and ownsSession()
--            and (opened==run or run.travelPaused or travelling)
--            and (travelling or not (w.result and id(w.result.currentMap))
--                or w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
-+    local function pauseRun(includeWithdrawn)
-+        if not (run and (run.phase=="held" or run.phase=="complete"
-+            or includeWithdrawn and not run.members and run.phase=="withdrawn") and ownsSession()) then return end
-+        -- A redraw can run before the queued zone/level census. Preserve
-+        -- the accepted intent, not the stale coordinates or next action.
-+        if onTaxi() then return "On a flight path","your location" end
-+        local level=read(AT.GetLiveLevelGuideLevel)
-+        if not id(level) or level>60 then return "Waiting for your level","your character level" end
-+        local snap=w.result
-+        if snap and snap.level~=level then
-+            return ("Updating for level %d"):format(level),"your character level"
-+        end
-+        if not (snap and id(snap.currentMap))
-+            or w.HasJourneyLocationChanged and w:HasJourneyLocationChanged() then
-+            return "Waiting for your location","your location"
-+        end
-     end
-     local function option(area,item,forecast)
-         if not (area and area.prospects and item and item.actionable and item.action=="pick_up" and safeTitle(item.name)) then return end
-@@ -2788,7 +2797,7 @@
-     local button
-     button=theme.button(picker,"Follow quest",112,22,0,0,function()
-         if not (button:IsShown() and not sheet:IsShown()) then return end
--        if pauseSingle() then opened=run;follow:Render();return end
-+        if pauseRun() then opened=run;follow:Render();return end
-         if not showable() then return end
-         if run and not owns() then clear();follow:Render();return end
-         if follow.retryOffer then
-@@ -2899,6 +2908,7 @@
-             if accepted and m.phase=="armed" and m.available and read(liveMap)==run.map
-                 and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true then
-                 m.phase,run.phase,mapNote="held","held",nil
-+                watchControls(true)
-             elseif not accepted and event=="QUEST_TURNED_IN" and (m.phase=="held" or m.phase=="withdrawn") then
-                 m.phase,mapNote="complete",nil
-             elseif not accepted and event=="QUEST_REMOVED" and m.phase=="held" then m.phase,mapNote="withdrawn",nil end
-@@ -2906,7 +2916,7 @@
-         end
-         -- Payout/withdrawal receipts remain authoritative even while an
-         -- already accepted quest is crossing an unavailable native chart.
--        if run and not owns() and not pauseSingle(true) and not pendingQuick() and not waitingForReoffer() then clear() end
-+        if run and not owns() and not pauseRun(true) and not pendingQuick() and not waitingForReoffer() then clear() end
-         if not run or qid~=run.item.id or run.quick and run.quick~=desk.chosen and not waitingForReoffer() then return end
-         if accepted then
-             if not showable() then return end
-@@ -2960,8 +2970,8 @@
-         self.retryOffer=nil
-         if not showable() then
-             watchBag(false)
--            if pauseSingle() then
--                run.travelPaused=true
-+            local waiting,context=pauseRun()
-+            if waiting then
-                 local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
-                 local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
-                 local presenting=opened==run
-@@ -2975,17 +2985,21 @@
-                 position(button,picker,desk:IsShown() and left-118 or width-130,
-                     desk:IsShown() and height-103 or height-52,112,22)
-                 if desk:IsShown() then desk.compass:SetWidth(left-133) end
--                button.caption:SetText(run.phase=="complete" and "Quest complete" or "Continue quest")
-+                local completed=run.phase=="complete"
-+                local grouped=run.members~=nil
-+                button.caption:SetText(completed and "Quest complete" or grouped and "Continue stop" or "Continue quest")
-                 if presenting then
-                     local sw,sh=drawerLayout(self,width,height,false)
--                    self.phase:SetText(onTaxi() and "On a flight path" or "Waiting for your location")
--                    self.title:SetText(run.item.name)
--                    self.stop.caption:SetText(run.phase=="complete" and "Dismiss" or "Stop following")
-+                    self.phase:SetText(waiting)
-+                    self.title:SetText(grouped and run.contact.actor or run.item.name)
-+                    self.stop.caption:SetText(completed and "Dismiss" or "Stop following")
-                     self.mapNote:SetText("Your pin and quest tracking stay unchanged.")
--                    body(self,run.phase=="complete" and "Turn-in confirmed. The guide will update when your location is ready."
--                        or "Your quest is still followed. Its next step will appear when the game confirms your location.",sw,sh)
--                end
--            elseif pendingQuick() or pauseSingle(true) or waitingForReoffer() or run and run.members and ownsSession() then
-+                    local copy=completed and "Turn-in confirmed. The guide will update when the game confirms "
-+                        or grouped and "This stop is still followed. Its next step will appear when the game confirms "
-+                        or "Your quest is still followed. Its next step will appear when the game confirms "
-+                    body(self,copy..context..".",sw,sh)
-+                end
-+            elseif pendingQuick() or pauseRun(true) or waitingForReoffer() or run and run.members and ownsSession() then
-                 if pendingQuick() then run.quickReady=nil end
-                 -- Transient map hydration must hide actions without losing
-                 -- the in-session stop or marking a visit on stale coordinates.
-@@ -2995,7 +3009,6 @@
-             return
-         end
-         if run and not owns() then clear() end
--        if run then run.travelPaused=nil end
-         local detailsShown=desk:IsShown() and desk.details:IsShown()
-         local view=desk:IsShown() and not detailsShown
-         local armable=view and option(desk.area,desk.item)
---- a/NQT/NQT.toc
-+++ b/NQT/NQT.toc
-@@ -3,7 +3,7 @@
- ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
- ## Notes: Closest-quest tracking and a reusable named-target macro.
- ## Author: Dennis
--## Version: 1.5.1643
-+## Version: 1.5.1644
- ## SavedVariables: AutoTrackDB
- ## SavedVariablesPerCharacter: AutoTrackCharDB
- ## OptionalDeps: ForeverDungeonJournal
-@@ -39,6 +39,7 @@
- DungeonPreparationProfiles.lua
- DungeonPreparationEvidence.lua
- ShaperLandmarkEvidence.lua
-+ScholomanceKeyEvidence.lua
- MapCoordinates.lua
- QuestHUD.lua
- LevelGuideData.lua
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -468,6 +468,8 @@
- end
- function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
-     if qid==3528 or qid==272 or qid==94888 or qid==94748 then return witnessedEncounterHint(qid,item,objective) end
-+    local training=AT.GetRankQuestNativeTrainingHint(qid,item,objective)
-+    if training then return training end
-     local objectAction=worldObjectAcquisitionHint(qid,item,objective)
-     if objectAction then return objectAction end
-     -- Native Ley of the Land: this collection is performed with the supplied wand.
-@@ -1483,6 +1485,173 @@
-     end
-     return true,found
- end
-+-- Native quest checks adapted from Efficient Games 71139/71309/71346 (CC BY 4.0).
-+-- Exact criterion, prereq caption, eligibility mask and authored trainer/camp name.
-+-- Place labels are directions from the published native quest text; riding places
-+-- use independently cross-checked bundled service charts, never new coordinates.
-+local nativeTrainingObjectives={
-+    [96031]={{473729,227814,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","55155555b1354c4d","Gretta Finespindle","in Ironforge",0},
-+    [96044]={{473723,227800,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","55155555b1354c4d","Tognus Flintfire","in Kharanos",0},
-+    [96045]={{473722,227798,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","55155555b1354c4d","Vosur Brakthel","in Ironforge",0},
-+    [96046]={{473730,227816,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","55155555b1354c4d","Yarr Hammerstone","in Kharanos",0},
-+    [96047]={{473726,227808,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","55155555b1354c4d","Thamner Pol","in Kharanos",0},
-+    [96050]={{473727,227810,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","55155555b1354c4d","Paxton Ganter","near Iceflow Lake in Dun Morogh",0},
-+    [96055]={{473728,227812,"raise your herbalism skill to 20"},false,71309,"Camping 101: Herbalism","55155555b1354c4d","Reyna Stonebranch","in Ironforge",0},
-+    [96056]={{473731,227818,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","55155555b1354c4d","Balthus Stoneflayer","in Ironforge",0},
-+    [96057]={{471923,225132,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","55155555b1354c4d","Uthrar Threx","in Ironforge",0},
-+    [96058]={{473725,227806,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","55155555b1354c4d","Bronk Guzzlegear","in Kharanos",0},
-+    [96059]={{473724,227804,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","55155555b1354c4d","Thonys Pillarstone","in Ironforge",0},
-+    [96101]={{472272,225212,"sit near the campfire"},{472273,225215,"gain the boosted rest buff"},71139,"The Great Outdoors","ffffffffffffffff","Raan","",0},
-+    [96604]={{473689,227678,"sit near the campfire"},{473690,227681,"gain the boosted rest buff"},71139,"The Great Outdoors","aa2aaaaa4e0ab3b2","Brakk","",0},
-+    [96605]={{473693,227683,"sit near the campfire"},{473694,227686,"gain the boosted rest buff"},71139,"The Great Outdoors","aa2aaaaa4e0ab3b2","Kaga","",0},
-+    [96606]={{473697,227688,"sit near the campfire"},{473698,227691,"gain the boosted rest buff"},71139,"The Great Outdoors","55155555b1354c4d","Lyreena","",0},
-+    [96608]={{473705,227698,"sit near the campfire"},{473706,227701,"gain the boosted rest buff"},71139,"The Great Outdoors","55155555b1354c4d","Eric","",0},
-+    [97018]={{474788,231888,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000004","Ultham Ironhorn","",1},
-+    [97170]={{475266,231898,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000001","Randal Hunter","in Elwynn Forest",1},
-+    [97188]={{475341,231900,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000040","Binjy Featherwhistle","",1},
-+    [97194]={{475349,231902,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000002","Kildar","in Orgrimmar",1},
-+    [97200]={{475358,231904,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000080","Xar'ti","in Durotar",1},
-+    [97203]={{475372,231906,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000010","Velma Warnam","in Tirisfal Glades",1},
-+    [97204]={{475374,231908,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000020","Kar Stormsinger","in Mulgore",1},
-+    [97205]={{475376,231910,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000300000000","Genn Fairweather","on Zephras Isle",1},
-+    [97899]={{476482,231021,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","aa2aaaaa4e0ab3b2","Whuut","in Orgrimmar",0},
-+    [97900]={{476484,231023,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","aa2aaaaa4e0ab3b2","Dwukk","in Razor Hill",0},
-+    [97901]={{476486,231027,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","aa2aaaaa4e0ab3b2","Jhag","in Orgrimmar",0},
-+    [97902]={{476488,231029,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","aa2aaaaa4e0ab3b2","Mukdrak","in Razor Hill",0},
-+    [97903]={{476490,231031,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","aa2aaaaa4e0ab3b2","Rawrk","in Razor Hill",0},
-+    [97904]={{476492,231033,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","aa2aaaaa4e0ab3b2","Lau'Tiki","near Sen'jin Village",0},
-+    [97905]={{476494,231035,"raise your herbalism skill to 20"},false,71139,"Camping 101: Herbalism","aa2aaaaa4e0ab3b2","Jandi","in Orgrimmar",0},
-+    [97906]={{476496,231050,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","aa2aaaaa4e0ab3b2","Karolek","in Orgrimmar",0},
-+    [97908]={{476500,231054,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","aa2aaaaa4e0ab3b2","Thuwd","in Orgrimmar",0},
-+    [97915]={{476513,231064,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","55155555b1354c4d","Alchemist Mallory","in Elwynn Forest near Stormwind",0},
-+    [97916]={{476515,231066,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","55155555b1354c4d","Smith Argus","in Goldshire",0},
-+    [97917]={{476517,231070,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","55155555b1354c4d","Betty Quin","in Stormwind",0},
-+    [97918]={{476519,231072,"raise your engineering skill to 20"},false,71309,"Camping 101: Engineering","55155555b1354c4d","Sprite Jumpsprocket","in Stormwind",0},
-+    [97919]={{476521,231074,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","55155555b1354c4d","Michelle Belle","in Goldshire",0},
-+    [97920]={{476523,231076,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","55155555b1354c4d","Lee Brown","near Goldshire",0},
-+    [97921]={{476525,231078,"raise your herbalism skill to 20"},false,71139,"Camping 101: Herbalism","55155555b1354c4d","Herbalist Pomeroy","in Elwynn Forest",0},
-+    [97922]={{476527,231080,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","55155555b1354c4d","Adele Fielder","in Goldshire",0},
-+    [97924]={{476531,231084,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","55155555b1354c4d","Helene Peltskinner","in Goldshire",0},
-+    [97925]={{476533,231086,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","55155555b1354c4d","Eldrin","in the Eastvale Logging Camp in Elwynn Forest",0},
-+    [97927]={{476535,231088,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","aa2aaaaa4e0ab3b2","Kray","in Thunder Bluff",0},
-+    [97928]={{476537,231090,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","aa2aaaaa4e0ab3b2","Thrag Stonehoof","in Thunder Bluff",0},
-+    [97929]={{476539,231092,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","aa2aaaaa4e0ab3b2","Mot Dawnstrider","in Thunder Bluff",0},
-+    [97930]={{476542,231094,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","aa2aaaaa4e0ab3b2","Twizwick Sprocketgrind","in the Venture Co. Mine in Mulgore",0},
-+    [97931]={{476545,231096,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","aa2aaaaa4e0ab3b2","Vira Younghoof","in Bloodhoof Village",0},
-+    [97932]={{476547,231098,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","aa2aaaaa4e0ab3b2","Uthan Stillwater","in Bloodhoof Village",0},
-+    [97934]={{476552,231102,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","aa2aaaaa4e0ab3b2","Chaw Stronghide","in Bloodhoof Village",0},
-+    [97935]={{476554,231104,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","aa2aaaaa4e0ab3b2","Brek Stonehoof","in Thunder Bluff",0},
-+    [97936]={{476557,231106,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","aa2aaaaa4e0ab3b2","Yonn Deepcut","in Bloodhoof Village",0},
-+    [97939]={{476569,231112,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","55155555b1354c4d","Elisa Steelhand","in Auberdine in Darkshore",0},
-+    [97940]={{476571,231114,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","55155555b1354c4d","Alanna Raveneye","in the Oracle Glade in Teldrassil",0},
-+    [97941]={{476574,231116,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","55155555b1354c4d","Jenna Lemkenilli","in Auberdine in Darkshore",0},
-+    [97942]={{476576,231118,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","55155555b1354c4d","Byancie","in Dolanaar",0},
-+    [97943]={{476578,231120,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","55155555b1354c4d","Astaia","in Darnassus",0},
-+    [97946]={{476583,231124,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","55155555b1354c4d","Nadyia Maneweaver","on the road to Darnassus from Dolanaar",0},
-+    [97948]={{476585,231126,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","55155555b1354c4d","Kurdram Stonehammer","in Auberdine",0},
-+    [97949]={{476587,231128,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","55155555b1354c4d","Radnaal Maneweaver","on the road to Darnassus from Dolanaar",0},
-+    [97950]={{476590,231130,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","55155555b1354c4d","Trianna","in Darnassus",0},
-+    [97951]={{476592,231134,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","aa2aaaaa4e0ab3b2","Carolai Anise","in Brill",0},
-+    [97952]={{476594,231136,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","aa2aaaaa4e0ab3b2","Basil Frye","in Undercity",0},
-+    [97953]={{476596,231138,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","aa2aaaaa4e0ab3b2","Vance Undergloom","in Brill",0},
-+    [97954]={{476598,231140,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","aa2aaaaa4e0ab3b2","Graham Van Talen","in Undercity",0},
-+    [97955]={{476601,231142,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","aa2aaaaa4e0ab3b2","Nurse Neela","in Brill",0},
-+    [97956]={{476603,231144,"raise your fishing skill to 20"},false,71309,"Camping 101: Fishing","aa2aaaaa4e0ab3b2","Clyde Kellen","in Brill",0},
-+    [97957]={{476605,231146,"raise your herbalism skill to 20"},false,71139,"Camping 101: Herbalism","aa2aaaaa4e0ab3b2","Faruza","in Brill",0},
-+    [97958]={{476607,231148,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","aa2aaaaa4e0ab3b2","Shelene Rhobart","on the road to Undercity from Brill",0},
-+    [97959]={{476609,231150,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","aa2aaaaa4e0ab3b2","Brom Killian","in Undercity",0},
-+    [97960]={{476611,231152,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","aa2aaaaa4e0ab3b2","Rand Rhobart","on the road to Undercity from Brill",0},
-+    [97961]={{476613,231154,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","aa2aaaaa4e0ab3b2","Bowen Brisboise","on the road to Brill from Deathknell",0},
-+    [97964]={{476624,231158,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","ffffffffffffffff","Aedi Thriceforged","in Shen'dar Village",0},
-+    [97965]={{476626,231162,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","ffffffffffffffff","Naleeia Tattermend","in Shen'dar Village",0},
-+    [97967]={{476628,231164,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","ffffffffffffffff","Fenn Fairweather","in Shen'dar Village",0},
-+    [97969]={{476632,231168,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","ffffffffffffffff","Indari Sunseam","in Shen'dar Village",0},
-+    [97970]={{476634,231170,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","ffffffffffffffff","Messana Crestwind","in Shen'dar Village",0},
-+    [97971]={{476636,231172,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","ffffffffffffffff","Mendalass Tattermend","in Shen'dar Village",0},
-+    [97972]={{476639,231174,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","aa2aaaaa4e0ab3b2","Taleen Shimmerthread","in Shen'dar Village",0},
-+    [97973]={{476641,231176,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","55155555b1354c4d","Taleen Shimmerthread","in Shen'dar Village",0},
-+    [98284]={{477266,231647,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","aa2aaaaa4e0ab3b2","Nasalanna Windsinger","in Shen'dar Village",0},
-+    [98285]={{477267,231649,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","ffffffffffffffff","Strange Hermit","in Shadowgale Forest",0},
-+    [99201]={{479615,234945,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000080","Xar'ti","in Durotar",2},
-+    [99202]={{479617,234949,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000020","Kar Stormsinger","in Mulgore",2},
-+    [99203]={{479618,234953,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000300000000","Genn Fairweather","on Zephras Isle",2},
-+    [99204]={{479619,234957,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000002","Kildar","in Orgrimmar",2},
-+    [99205]={{479620,234961,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000008","Jartsam","in Darnassus",2},
-+    [99206]={{479621,234965,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000001","Randal Hunter","in Elwynn Forest",2},
-+    [99207]={{479622,234969,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000040","Binjy Featherwhistle","",2},
-+    [99208]={{479623,234973,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000010","Velma Warnam","in Tirisfal Glades",2},
-+    [99209]={{479624,234977,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000004","Ultham Ironhorn","",2},
-+}
-+local nativeTrainingFields={"objectiveID","objectiveId"}
-+local nativeCriterionFields={"objectID","objectId","criteriaTreeID","criteriaTreeId"}
-+local nativeTrainingNotCriteria={"itemID","itemId","npcID","npcId","monsterID","monsterId","creatureID","creatureId",
-+    "gameObjectID","gameObjectId","areaTriggerID","areaTriggerId","spellID","spellId"}
-+local function nativeTrainingProgress(o,group,wantDone)
-+    if not public(o,"table") or not public(o.type,"string") or o.type~="criteriaTree"
-+        or not public(o.finished,"boolean") or o.finished~=wantDone
-+        or cleanObjective(o.text)~=group[3]
-+        or not nativeActionIdentity(o,nativeTrainingFields,group[1])
-+        or not nativeActionIdentity(o,nativeCriterionFields,group[2]) then return false end
-+    for _,k in ipairs(nativeTrainingNotCriteria) do if not public(o[k],"nil") then return false end end
-+    local n,got=o.numRequired,o.numFulfilled
-+    if not public(n,"nil") and (not pos(n) or n~=1) then return false end
-+    if not public(got,"nil") and (not public(got,"number") or got~=(wantDone and 1 or 0)) then return false end
-+    local left,right=o.text:match("(%d+)%s*/%s*(%d+)")
-+    if left and (tonumber(left)~=(wantDone and 1 or 0) or tonumber(right)~=1) then return false end
-+    return true
-+end
-+function AT.GetRankQuestNativeTrainingHint(qid,item,o)
-+    local p=pos(qid) and nativeTrainingObjectives[qid]
-+    if not p or not public(item,"nil") or not english() then return end
-+    local sit=nativeTrainingProgress(o,p[1],false)
-+    local rest=p[2] and nativeTrainingProgress(o,p[2],false)
-+    if not sit and not rest then return end
-+    local build,version=cohortClientBuild()
-+    if not public(version,"string") or version~="1.60.1"
-+        or (build~=71139 and build~=71309 and build~=71346) or build<p[3] then return end
-+    local Q=C_QuestLog
-+    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
-+        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true
-+        or value(Q and Q.ReadyForTurnIn,qid)==true then return end
-+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
-+    local title=value(Q and Q.GetTitleForQuestID,qid)
-+    if not def or def[9]~=p[4] or title~=nil and title~=p[4] then return end
-+    local faction=value(UnitFactionGroup,"player")
-+    if faction~="Horde" and faction~="Alliance" then return end
-+    if p[5]~="ffffffffffffffff" then
-+        if type(UnitRace)~="function" then return end
-+        local ok,_,_,race=pcall(UnitRace,"player")
-+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96) or
-+            value(AT.QuestCatalogRaceAllows,p[5],race,faction=="Horde" and 2 or 1)~=true then return end
-+    end
-+    if p[2] then
-+        if not rest then return "Sit beside "..p[6].."'s Basic Campfire" end
-+        -- An unfinished rest counter isn't a reason to skip the first step.
-+        -- Require the exact personal sit counter before showing the wait advice.
-+        local live=value(Q and Q.GetQuestObjectives,qid)
-+        if not public(live,"table") or #live~=2 then return end
-+        local first,second
-+        for _,row in ipairs(live) do
-+            if nativeTrainingProgress(row,p[1],true) then
-+                if first then return end
-+                first=true
-+            elseif nativeTrainingProgress(row,p[2],false) then
-+                if second then return end
-+                second=true
-+            end
-+        end
-+        if first and second then return "Stay beside "..p[6].."'s Basic Campfire until Boosted Rest appears" end
-+        return
-+    end
-+    local place=p[7]~="" and " "..p[7] or ""
-+    if p[8]>0 then
-+        return "Learn "..(p[8]==1 and "Apprentice" or "Journeyman").." Riding from "..p[6]..place
-+    end
-+    -- The native criterion is profession skill, not purchased training or
-+    -- readiness for the recipe. It does not have to be trained at this NPC.
-+    return "At skill 20, speak with "..(p[6]=="Strange Hermit" and "the " or "")..p[6]..place.." for the camping recipe"
-+end
-+
- -- One read-only next step for exact, active tool quests. Match live identities,
- -- not objective position, a nearby actor, or old bag links.
- function AT.GetRankQuestHeldItemStep(qid,list)
---- a/NQT/README.md
-+++ b/NQT/README.md
-@@ -334,6 +334,8 @@
- 
- For verified active outdoor objectives, a small orange **!** by a hostile nameplate and a line in its normal hover tooltip show the exact outstanding kill or item. It is intentionally not a blanket highlight for every mob in a zone. Nameplate and tooltip eligibility use native creature, objective, zone, faction and progress checks, with no addon targeting, loot or attack on hover. The outdoor relationships in QuestMobData.lua adapt [Efficient Games native Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the selected observations do not imply a drop percentage, and unsupported rows do not add a marker.
- 
-+Rank Quest names the correct **riding trainer** on supported active Apprentice and Journeyman objectives. Camping 101 shows the trainer to see once the required profession skill reaches 20, and selected campfire quests name the correct campfire and show the wait step after the sit objective is credited. These directions are adapted from [Efficient Games’ pinned Forever quest and objective records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They do not train skills, change quest readiness, or place waypoints.
-+
- Rank Quest can show **what to do** on verified game-object steps, such as bringing the correct item, handling each object separately, or opening the right container. These are short directions adapted from [exact native Forever quest records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) provided by Efficient Games under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). These steps do not estimate loot, target NPCs, place pins, or use items. If the exact active counter is unavailable, NQT leaves the game’s objective wording intact.
- 
- Performance: coalesces routine quest-watch updates and native map pin refresh bursts, and avoids scanning unopened quest starter candidates or the full loot-item catalog during routine quest progress.
 --- /dev/null
-+++ b/NQT/ScholomanceKeyEvidence.lua
-@@ -0,0 +1,236 @@
++++ b/NQT/BlackrockSpireReadiness.lua
+@@ -0,0 +1,187 @@
 +local _,AT=...
-+-- The native 71139 opening quest and Skeletal Fragments explicitly
-+-- describe the door and key. Neither an item nor quest history proves
-+-- a door is now open, another player has a key, or a route is safe.
-+local pid,instanceID,keyID,forgeItem,forgeSpell="dungeon:scholomance",289,13704,14644,18711
-+local arb={1422,11056,"Alchemist Arbington","Chillwind Point"}
-+local dith={1420,11057,"Apothecary Dithers","the Bulwark"}
-+local der={1420,10837,"High Executor Derrington","the Bulwark"}
-+local krin={1446,5411,"Krinkle Goodsteel","Gadgetzan"}
-+local catalog={
-+    Alliance={side=1,open=arb,steps={
-+        {5533,"Scholomance",arb},{5537,"Skeletal Fragments",arb,14619,382734,15},
-+        {5538,"Mold Rhymes With...",krin,14628,383073,1},
-+        {5801,"Fire Plume Forged",arb,14645,383766,1},
-+        {5803,"Araj's Scarab",arb,14610,383701,1},
-+        {5505,"The Key to Scholomance",arb},
-+    }},
-+    Horde={side=2,open=dith,steps={
-+        {838,"Scholomance",dith},{964,"Skeletal Fragments",dith,14619,381054,15},
-+        {5514,"Mold Rhymes With...",krin,14628,382835,1},
-+        {5802,"Fire Plume Forged",dith,14645,383718,1},
-+        {5804,"Araj's Scarab",dith,14610,383483,1},
-+        {5511,"The Key to Scholomance",der},
-+    }},
++-- 71139 native quest IDs, distinct parts and awarded Seal. Blizzard's
++-- Forever raid guide #24303009 names both faction blood quests in Upper.
++-- Do not infer a player's wing from the shared Blackrock Spire instance ID.
++local pid,instanceID,finalID,forgedID="dungeon:blackrock spire",229,12344,12324
++local upper={
++    [6502]={"Alliance","Drakefire Amulet",16663},
++    [6602]={"Horde","Blood of the Black Dragon Champion",16663},
++    [7761]={false,"Blackhand's Command"},
++}
++local parts={
++    {383549,12336,"Spirestone from Highlord Omokk"},
++    {383550,12335,"Smolderthorn from War Master Voone"},
++    {383551,12337,"Bloodaxe from Overlord Wyrmthalak"},
++    {383552,12219,"the Unadorned Seal"},
 +}
 +local function plain(v) return not issecretvalue or not issecretvalue(v) end
 +local function t(v) return plain(v) and type(v)=="table" end
@@ -390,203 +28,526 @@
 +        return a,b
 +    end
 +end
-+local function int(v) return plain(v) and type(v)=="number" and v>=0 and v<1e9 and v%1==0 end
-+local function signedRecipient(spec,side)
-+    local expected=spec[3]
-+    local found
-+    for _,source in ipairs({AT.ForeverVerifiedEndpointReferences or {},AT.ForeverSupplementalTurnInReferences or {},
-+        AT.ObservedQuestTurnIns or {}}) do
-+        for _,r in ipairs(f(source,spec[1]) or {}) do
-+            local s=f(r,6)
-+            if s==0 or s==side then
-+                if f(r,1)~=expected[1] or f(r,4)~=1 or f(r,5)~=expected[2] or f(r,7)~=expected[3] then return end
-+                found=true
-+            elseif s~=1 and s~=2 then return end
-+        end
++local function whole(n) return plain(n) and type(n)=="number" and n>=0 and n<=100000 and n%1==0 end
++local function supports()
++    local catalog=AT.ForeverLevelGuideQuests
++    local a,b=f(catalog,4742),f(catalog,4743)
++    if f(a,9)~="Seal of Ascension" or f(b,9)~="Seal of Ascension"
++        or f(f(AT.ForeverQuestItemOrigins,finalID),4743)~=1
++        or f(f(AT.LevelGuideItemStarts,4743),1)~=12339 then return end
++    local ar,br=f(a,10),f(b,10)
++    if not t(ar) or #ar~=4 or not t(br) or #br~=1 or f(br[1],1)~=2
++        or f(br[1],2)~=forgedID or f(br[1],3)~=1 then return end
++    for i,r in ipairs(parts) do
++        if f(ar[i],1)~=2 or f(ar[i],2)~=r[2] or f(ar[i],3)~=1 then return end
 +    end
-+    return found and expected or nil
-+end
-+local function supports(c)
-+    local last=c.steps[6][1]
-+    if f(f(AT.ForeverQuestItemOrigins,keyID),last)~=1 then return end
-+    local forge=c.steps[4][1]
-+    local use=f(f(AT.ForeverProvidedQuestUses,forge),1)
-+    if f(f(AT.LevelGuideItemStarts,forge),1)~=forgeItem or f(use,1)~=forgeItem or f(use,2)~=forgeSpell then return end
-+    for _,s in ipairs(c.steps) do
-+        local d=f(AT.ForeverLevelGuideQuests,s[1])
-+        if f(d,1)~=55 or f(d,9)~=s[2] then return end
-+        if s[4] then
-+            local row=f(f(d,10),1)
-+            if f(row,1)~=2 or f(row,2)~=s[4] or f(row,3)~=s[6] then return end
-+        end
++    for id,p in pairs(upper) do
++        local r=f(catalog,id)
++        if f(r,9)~=p[2] or safe(AT.ForeverDungeonForQuest,id,"Blackrock Spire")~="Blackrock Spire" then return end
++        if p[3] and f(f(f(r,10),1),2)~=p[3] then return end
 +    end
 +    return true
 +end
-+local function state(result,id)
-+    local Q=C_QuestLog
-+    if f(f(result,"hiddenQuestIDs"),id)==true or f(f(result,"retiredPending"),id)==true
-+        or safe(Q and Q.IsQuestDisabledForSession,id)==true then return "blocked" end
-+    local held=safe(Q and Q.IsOnQuest,id)
-+    if held==true then return safe(Q and Q.IsFailed,id)==true and "retry" or "held" end
-+    local done=safe(Q and Q.IsQuestFlaggedCompleted,id)
-+    if done==true or f(f(AT.char,"levelGuideTurnIns"),id)==true then return "done" end
-+    if done==false and held==false then return "open" end
-+    return "unknown"
-+end
-+local function material(spec)
-+    if not spec[4] then return end
-+    local Q=C_QuestLog
-+    local rows=safe(Q and Q.GetQuestObjectives,spec[1])
-+    local count
-+    for _,o in ipairs(t(rows) and rows or {}) do
-+        if not t(o) then return nil,true end
-+        local id,id2,item,item2=o.objectiveID,o.objectiveId,o.itemID,o.itemId
-+        if not plain(id) or not plain(id2) or not plain(item) or not plain(item2) then return nil,true end
-+        if id==spec[5] or id2==spec[5] or item==spec[4] or item2==spec[4] then
-+            if count~=nil or id and id~=spec[5] or id2 and id2~=spec[5] or item and item~=spec[4] or item2 and item2~=spec[4] then return nil,true end
-+            local done,n,goal=f(o,"finished"),f(o,"numFulfilled"),f(o,"numRequired")
-+            if goal~=spec[6] or not int(n) or n>goal or done~=(n==goal) then return nil,true end
-+            count=n
-+        elseif f(o,"finished")==false then
-+            -- Includes the separate payment objective of Mold Rhymes With.
-+            return count,true
-+        end
-+    end
-+    return count,false
-+end
-+local function keyState()
++local function carried(id)
 +    local api=C_Item and C_Item.GetItemCount
-+    if type(api)=="function" then
-+        local c=safe(api,keyID,false,false,false,false)
-+        return int(c) and c>0
++    local n
++    if type(api)=="function" then n=safe(api,id,false,false,false,false)
++    else n=safe(GetItemCount,id,false,false,false) end
++    if whole(n) then return n>0 end
++end
++local function seals()
++    local final,forged=carried(finalID),carried(forgedID)
++    if final then return "final_carried" end
++    if forged then return "intermediate_carried" end
++    return "not_verified"
++end
++local function groupState(arrival)
++    local ctx={wing="unverified",door="unverified",questCredit="unverified",groupAccess="unverified"}
++    local count,raid=safe(GetNumGroupMembers),safe(IsInRaid)
++    if whole(count) and count<=40 and (raid==false or raid==true) then
++        ctx.members=count
++        ctx.groupKind=count<=1 and not raid and "solo" or raid and "raid" or "party"
 +    end
-+    local c=safe(GetItemCount,keyID,false,false,false)
-+    return int(c) and c>0
-+end
-+local function zone(id)
-+    local a=safe(C_Map and C_Map.GetMapInfo,id)
-+    if f(a,"mapType")==3 and type(f(a,"name"))=="string" then return id end
-+end
-+local function liveOffer(id,contact)
-+    if not contact or safe(IsInInstance)~=false or safe(C_Map and C_Map.GetBestMapForUnit,"player")~=contact[1] then return end
-+    local guid=safe(UnitGUID,"npc")
-+    if type(guid)~="string" or tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))~=contact[2] then return end
-+    local items=safe(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
-+    for _,item in ipairs(t(items) and items or {}) do if f(item,"questID")==id then return true end end
-+end
-+local activeLabels={
-+    [2]="Collect 15 Skeletal Fragments from skeletons around Andorhal.",
-+    [3]="Bring the Imbued Skeletal Fragments and 15 gold to Krinkle Goodsteel in Gadgetzan.",
-+    [4]="Take the Skeleton Key Mold and 2 Thorium Bars to Fire Plume Ridge in Un'Goro Crater.",
-+    [5]="Defeat Araj the Summoner in Andorhal and recover Araj's Scarab.",
-+    [6]="Check your quest log to finish The Key to Scholomance.",
-+}
-+local function scene(result,c,carried,arrival)
-+    local e={scope="scholomance_door",keyItemID=keyID,personalKey=carried and "carried" or "not_verified",
-+        canRoute=false,groupAccess="unverified",entryAccess="unverified",priority=false,
-+        note=carried and "Skeleton Key carried. Door and party access are not verified."
-+            or "Scholomance door: Check access with your group."}
-+    local function step(kind,label,q,loc,map)
-+        e.next={kind=kind,label=label,questID=q,mapID=zone(map or loc and loc[1]),
-+            actor=loc and loc[3] or nil,canRoute=false}
-+        return e
++    local function native()
++        if not GetInstanceInfo then return end
++        local _,kind,_,_,cap,_,_,id=GetInstanceInfo()
++        if kind=="party" then return cap,id end
 +    end
 +    local inside,kind=safe(IsInInstance)
-+    local function game() if GetInstanceInfo then return select(8,GetInstanceInfo()) end end
-+    if inside==true and kind=="party" and f(arrival,"inside")==true and f(arrival,"instanceID")==instanceID
-+        and safe(game)==instanceID then
-+        e.entryAccess="inside_this_visit"
-+        e.note="Inside Scholomance this visit. Future door access is not verified."
-+        return e
++    if inside==true and kind=="party" and f(arrival,"inside")==true and f(arrival,"instanceID")==instanceID then
++        local cap,id=safe(native)
++        if id==instanceID then
++            ctx.insideThisVisit=true
++            if whole(cap) and cap>=2 and cap<=40 then ctx.reportedCap=cap end
++        end
 +    end
-+    if carried then
-+        return step("check_door","Skeleton Key is in your bags. Check the door and your group before entering.")
-+    end
-+    local level=f(result,"level")
-+    if not int(level) then return e end
-+    if level<55 then
-+        e.note="Skeleton Key quest chain opens at level 55. Check your group's door access."
-+        return step("level","At level 55, ask about the Skeleton Key quest chain.")
-+    end
++    return ctx
++end
++local function phase(result,id)
 +    local Q=C_QuestLog
-+    local phases={}
-+    for i,s in ipairs(c.steps) do phases[i]=state(result,s[1]) end
-+    for i=#c.steps,1,-1 do
-+        local s,phase=c.steps[i],phases[i]
-+        if phase=="held" or phase=="retry" then
-+            local contact=signedRecipient(s,c.side)
-+            e.priority=true
-+            local progress,conflict=material(s)
-+            local ready=safe(Q and Q.ReadyForTurnIn,s[1])==true or safe(Q and Q.IsComplete,s[1])==true
-+            if phase=="retry" then return step("retry","Check how to retry "..s[2]..".",s[1]) end
-+            if ready and not conflict and (progress==nil or progress==s[6]) and contact then
-+                return step("turn_in","Turn in "..s[2].." to "..contact[3].." at "..contact[4]..".",s[1],contact)
++    if f(f(result,"hiddenQuestIDs"),id)==true or f(f(result,"retiredPending"),id)==true
++        or safe(Q and Q.IsQuestDisabledForSession,id)==true or safe(Q and Q.IsFailed,id)==true then return end
++    return safe(Q and Q.IsOnQuest,id)==true
++end
++local function exactParts()
++    local Q=C_QuestLog
++    local a=safe(Q and Q.GetQuestObjectives,4742)
++    if not t(a) or #a~=4 then return end
++    local got={}
++    for _,o in ipairs(a) do
++        if not t(o) then return end
++        local found
++        for i,p in ipairs(parts) do
++            local hit,bad=false,false
++            for _,k in ipairs({{1,"objectiveID"},{1,"objectiveId"},{2,"itemID"},{2,"itemId"}}) do
++                local v=o[k[2]]
++                if not plain(v) then return end
++                if v~=nil then if v==p[k[1]] then hit=true else bad=true end end
 +            end
-+            if progress~=nil and progress==s[6] and not conflict and i~=3 then
-+                return step("check_ready","The required item is credited. Check whether "..s[2].." is ready to turn in.",s[1])
-+            end
-+            if i==1 and contact then return step("talk","Speak with "..contact[3].." at "..contact[4]..".",s[1],contact) end
-+            if i==2 and progress~=nil and not conflict then
-+                return step("objectives",("%d/15 fragments. Collect the rest from skeletons around Andorhal."):format(progress),s[1],nil,1422)
-+            end
-+            if i==4 and safe(IsInInstance)==false and safe(C_Map and C_Map.GetBestMapForUnit,"player")==1449 then
-+                return step("objectives","At Fire Plume Ridge's lava lake, use the Skeleton Key Mold with 2 Thorium Bars.",s[1],nil,1449)
-+            end
-+            if activeLabels[i] then
-+                return step("objectives",activeLabels[i],s[1],nil,i==4 and 1449 or i==3 and 1446 or (i==2 or i==5) and 1422)
-+            end
-+            return e
++            if hit and not bad then if found then return end;found=i end
 +        end
++        local done,n=f(o,"finished"),f(o,"numFulfilled")
++        if not found or got[found]~=nil or type(done)~="boolean" or f(o,"numRequired")~=1 or n~=(done and 1 or 0) then return end
++        got[found]=done
 +    end
-+    if phases[6]=="done" then
-+        return step("check_key","The key quest is complete, but the Skeleton Key is not verified in your bags. Check your inventory or door access.")
++    local need={}
++    for i,p in ipairs(parts) do
++        if got[i]==nil then return end
++        if not got[i] then need[#need+1]=p[3] end
 +    end
-+    for i=2,5 do
-+        -- Only the first four edges are explicit native next-quest links.
-+        -- Araj's quest completion alone cannot prove the terminal offer.
-+        local q=c.steps[i]
-+        if phases[i]=="open" and phases[i-1]=="done" then
-+            local contact=signedRecipient(c.steps[i-1],c.side)
-+            if liveOffer(q[1],contact) then
-+                if f(result,"pickupCapacity")=="full" or f(result,"pickupCapacity")=="unknown" then
-+                    return step("capacity","Check your quest-log space before accepting "..q[2]..".",q[1],contact)
-+                end
-+                e.priority=true
-+                return step("pick_up","Pick up "..q[2].." from "..contact[3]..".",q[1],contact)
-+            end
-+        end
-+    end
-+    return step("check_contact","Ask "..c.open[3].." at "..c.open[4].." about the Skeleton Key.",nil,c.open)
++    return need
 +end
 +local cache=setmetatable({},{__mode="k"})
 +local function view(result)
-+    local fct=safe(UnitFactionGroup,"player")
-+    local spec=catalog[fct]
-+    local locale,guid=safe(GetLocale),safe(UnitGUID,"player")
-+    if not t(result) or not spec or type(guid)~="string" or guid=="" or not AT.char
-+        or (locale~="enUS" and locale~="enGB") then return end
-+    local v=cache[result]
-+    if not v or v.owner~=AT.char or v.guid~=guid or v.fct~=fct then
-+        if not supports(spec) then return end
-+        v={owner=AT.char,guid=guid,fct=fct,spec=spec,carried=keyState()}
-+        cache[result]=v
++    local guid,owner=safe(UnitGUID,"player"),AT.char
++    local faction,locale=safe(UnitFactionGroup,"player"),safe(GetLocale)
++    if not t(result) or type(guid)~="string" or guid=="" or not owner
++        or faction~="Alliance" and faction~="Horde" or locale~="enUS" and locale~="enGB" then return end
++    local c=cache[result]
++    if not c or c.guid~=guid or c.owner~=owner or c.faction~=faction then
++        if not supports() then return end
++        c={guid=guid,owner=owner,faction=faction,seal=seals()};cache[result]=c
 +    end
-+    return v
++    return c
 +end
-+function AT.CheckScholomanceDoorBagChange(result)
-+    local v=cache[result]
-+    if not v or v~=view(result) then return false end
-+    local now=keyState()
-+    if now==v.carried then return false end
-+    v.carried,v.scene=now,nil
++function AT.CheckBlackrockSpireSealChange(result)
++    local c=cache[result]
++    if not c or c~=view(result) then return false end
++    local change=seals()
++    if change==c.seal then return false end
++    c.seal=change
 +    return true
 +end
-+function AT.GetScholomanceDoorEvidence(result,place,arrival)
++function AT.GetBlackrockSpireReadiness(result,place,quest,status,arrival)
 +    if f(place,"kind")~="dungeon" or f(place,"id")~=pid then return end
-+    local v=view(result)
-+    if not v then return end
-+    if not v.scene or v.arrived~=f(arrival,"inside") then
-+        v.arrived=f(arrival,"inside");v.scene=scene(result,v.spec,v.carried,arrival)
++    local id=f(quest,"id")
++    local expected=upper[id]
++    if id~=nil and id~=4742 and not expected then return end
++    local c=view(result)
++    if not c or expected and expected[1] and expected[1]~=c.faction then return end
++    local state=groupState(arrival)
++    state.scope="upper_wing_access_check"
++    state.personalSeal=c.seal
++    state.canRoute=false
++    state.note=c.seal=="final_carried" and "Awarded Seal of Ascension carried. Upper door and party access are unverified."
++        or c.seal=="intermediate_carried" and "Forged Seal carried; that is not the awarded Seal. Check Upper door access with your group."
++        or "Check the Seal of Ascension with your group for the Upper wing."
++    if id==4742 then
++        state.scope="lower_wing_seal_materials"
++        state.note="This is the lower-wing collection step, not the awarded Seal."
++        if status~="held" or not phase(result,id) then return state end
++        if not c.partsProbed then c.partsProbed=true;c.missing=exactParts() end
++        local missing=c.missing
++        state.stage="preparation"
++        if missing and #missing>0 then
++            state.label=("%d/4 Seal parts. Continue collecting the missing pieces in Lower Blackrock Spire."):format(4-#missing)
++            local detail=#missing<=2 and table.concat(missing,", ")
++                or table.concat(missing,", ",1,2)..(" and %d more"):format(#missing-2)
++            state.note="Missing: "..detail.."."
++            return state
++        elseif missing then
++            state.label="All four Seal parts are credited. Check that Seal of Ascension is ready for Vaelan."
++            state.note="This is the lower-wing collection step, not the awarded Seal."
++            return state
++        end
++        state.label="Collect the Unadorned Seal and three command gems in Lower Blackrock Spire."
++        state.note="Bring the four pieces to Vaelan. This is not an upper-wing pickup."
++        return state
 +    end
-+    return v.scene
++    if not expected or status~="held" or not phase(result,id) then return state end
++    state.stage="preparation"
++    local n=state.members
++    if n and state.reportedCap and n>state.reportedCap then
++        state.label=("Your group has %d; this instance reports %d spots. Check the roster before continuing."):format(n,state.reportedCap)
++    elseif n and state.groupKind=="raid" then
++        state.label=("Raid size: %d. Check Upper-wing quest credit before continuing."):format(n)
++    elseif not state.insideThisVisit then
++        state.label="Plan for Upper Blackrock Spire. Check the group's door access and quest credit."
++    else
++        state.label="Find General Drakkisath in the Upper wing. Confirm the wing and party quest credit."
++    end
++    return state
 +end
+--- a/NQT/DungeonReadiness.lua
++++ b/NQT/DungeonReadiness.lua
+@@ -290,6 +290,9 @@
+     end
+     local r=selected or (intents and firstReady or nil) or firstPick or (intents and (firstHeld or firstLocked) or nil)
+     local status=r and r.state
++    local upperWing=inspectScene and spec[2]==229
++        and safe(AT.GetBlackrockSpireReadiness,result,place,selected and r.quest or nil,status,plan.arrival)
++    plan.upperWing=upperWing or nil
+     local landmark
+     if selected and opts.passive~=true and spec[2]==3001 and r.questID==95925 then
+         landmark=safe(AT.GetShaperLandmarkEvidence,result,place,r.quest,status,plan.arrival)
+@@ -297,6 +300,7 @@
+     if selected and opts.passive~=true and (status=="pickup" or status=="held") then
+         plan.preparation=landmark or safe(AT.GetDungeonPreparationEvidence,result,place,r.quest,status,plan.arrival)
+     end
++    if upperWing and not plan.preparation then plan.preparation={note=upperWing.note} end
+     if status=="ready" and intents then
+         local m,actor,x,y=safe(AT.GetLevelGuideReadyHandoff,r.quest,entry.mapID or result.currentMap,result,true,true)
+         if not positive(m) then
+@@ -345,6 +349,8 @@
+             next("objectives",subtitle,r,submap)
+         elseif field(substep,"resolveBeforeEntry")==true then
+             next("check_remaining",title(subtitle) and subtitle or "Check your next quest objective before entering.",r)
++        elseif upperWing and title(upperWing.label) then
++            next("quest_preparation",upperWing.label,r,nil,nil,nil,nil,"upper_wing_prep_only")
+         elseif plan.preparation and title(plan.preparation.activeLabel) then
+             next("quest_preparation",plan.preparation.activeLabel,r,plan.preparation.mapID,nil,nil,nil,
+                 plan.preparation.phase=="objectives" and "exact_quest_requirements" or "quest_requirements_only")
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -13533,7 +13533,11 @@
+             if mode=="zones" and w.HasSelectedZoneReadyChanged
+                 and w:HasSelectedZoneReadyChanged(rememberedBrowseArea(mode))
+                 and not w:RefreshJourneyEvidence() then return end
+-            if w.batchView then w.batchView:Hide() end
++            if w.batchView then
++                local p=w.batchView.areaPicker
++                if p and p.expeditionFollow then p.expeditionFollow:PauseForReview() end
++                w.batchView:Hide()
++            end
+             rememberCurrentBrowseTab()
+             local choice=browseTabs[mode]
+             w.mode,w.areaOffset,w.questOffset=mode,1,1
+@@ -14339,6 +14343,11 @@
+             safe(AT.InvalidateLevelGuideBagStarts)
+             local result=w.result
+             if w:IsShown() and result then
++                if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:blackrock spire"
++                    and w.dungeonPlan and w.dungeonPlan.upperWing and not (w.batchView and w.batchView:IsShown())
++                    and safe(AT.CheckBlackrockSpireSealChange,result)==true then
++                    queueRefresh(false,true) -- two exact key-state items, no recensus
++                end
+                 local access=w.dalaranBrowseAccess
+                 if access and w.mode=="dungeons" and w.renderedPlaceID=="dungeon:city of dalaran"
+                     and not (w.batchView and w.batchView:IsShown()) then
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -1786,7 +1786,10 @@
+     desk.map=click("Open map",function() openMap(desk) end)
+     desk.browse=click("Track",function() track(desk) end)
+     desk.first=click("Resume auto",function()
+-        if w:RefreshJourneyEvidence() then desk:Reset();clearNotice();frame:Update() end
++        if w:RefreshJourneyEvidence() then
++            if picker.expeditionFollow then picker.expeditionFollow:Clear() end
++            desk:Reset();clearNotice();frame:Update()
++        end
+     end)
+     desk.here=click("Here",function()
+         local place=desk.localArea
+@@ -2400,7 +2403,7 @@
+ -- An optional in-session handoff from an exact outdoor pickup, or an opt-in
+ -- cohort signed to the same starter NPC. It owns no watch, route, or saved plan.
+ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
+-    local run,opened,mapNote
++    local run,opened,mapNote,reviewing
+     local follow={}
+     local accent={.48,.88,.78,1}
+     local function onTaxi()
+@@ -2419,14 +2422,17 @@
+     end
+     local watchControls,watchBag
+     local function clear()
+-        run,opened,mapNote=nil,nil,nil
++        run,opened,mapNote,reviewing=nil,nil,nil,nil
+         follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer=nil,nil,nil,nil
+         if watchControls then watchControls(false) end
+         if watchBag then watchBag(false) end
+     end
++    local function ownsIdentity()
++        return run and AT.db and AT.db.enabled and w:IsShown()
++            and run.owner==AT.char and run.guid==characterKey() and run.faction==faction()
++    end
+     local function ownsSession()
+-        return run and AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
+-            and frame.areaMode=="leveling" and run.owner==AT.char and run.guid==characterKey() and run.faction==faction()
++        return ownsIdentity() and frame:IsShown() and picker:IsShown() and frame.areaMode=="leveling"
+     end
+     local function owns()
+         return ownsSession() and showable()
+@@ -2876,8 +2882,31 @@
+             if GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+         end)
+     end
++    local function hideReviewControls()
++        follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer,mapNote=nil,nil,nil,nil,nil
++        button:Hide();follow.map:Hide();follow.next:Hide();sheet:Hide()
++        watchControls(false);watchBag(false)
++    end
+     function follow:Clear()
+-        clear();button:Hide();follow.map:Hide();follow.next:Hide();sheet:Hide()
++        clear();hideReviewControls()
++    end
++    local function acceptedIntent()
++        return run and (run.phase=="held" or run.phase=="complete" or run.phase=="withdrawn")
++    end
++    function follow:PauseForReview()
++        -- Opening the comparison tabs is not consent to replace a quest.
++        -- Preserve an observed acceptance only; never retain an armed
++        -- pickup that could start following a later unrelated interaction.
++        if (reviewing and ownsIdentity() or ownsSession()) and acceptedIntent() then
++            reviewing=true;hideReviewControls()
++        else self:Clear() end
++    end
++    function follow:ReturnToLeveling(restoreDrawer)
++        if reviewing and ownsIdentity() and acceptedIntent() then
++            reviewing=nil
++            if not restoreDrawer then opened=nil end
++            if run.phase~="withdrawn" then watchControls(true) end
++        elseif not (ownsSession() and acceptedIntent()) then self:Clear() end
+     end
+     function follow:ReplaceStop(qid)
+         if run and not run.members and (run.phase=="armed" or run.phase=="withdrawn") and run.item.id~=qid then clear() end
+@@ -2901,8 +2930,14 @@
+         return run and run.quick and run.phase=="armed" and run.quick==desk.chosen and ownsSession()
+     end
+     function follow:Observe(qid,accepted,liveMap,event)
++        if reviewing then
++            if not ownsIdentity() then clear();return end
++            -- Only actual removal/payout of an already followed member
++            -- matters while the player is reading another section.
++            if accepted then return end
++        end
+         if run and run.members then
+-            if not ownsSession() then clear();return end
++            if not (reviewing or ownsSession()) then clear();return end
+             local m=run.byID[qid]
+             if not m then return end
+             if accepted and m.phase=="armed" and m.available and read(liveMap)==run.map
+@@ -2916,8 +2951,8 @@
+         end
+         -- Payout/withdrawal receipts remain authoritative even while an
+         -- already accepted quest is crossing an unavailable native chart.
+-        if run and not owns() and not pauseRun(true) and not pendingQuick() and not waitingForReoffer() then clear() end
+-        if not run or qid~=run.item.id or run.quick and run.quick~=desk.chosen and not waitingForReoffer() then return end
++        if run and not reviewing and not owns() and not pauseRun(true) and not pendingQuick() and not waitingForReoffer() then clear() end
++        if not run or qid~=run.item.id or not reviewing and run.quick and run.quick~=desk.chosen and not waitingForReoffer() then return end
+         if accepted then
+             if not showable() then return end
+             if run.phase=="withdrawn" then clear();return end
+@@ -2966,6 +3001,10 @@
+         self.lastText=text
+     end
+     function follow:Render()
++        if reviewing then
++            if not ownsIdentity() then self:Clear() end
++            return
++        end
+         if run and run.quick and (not ownsSession() or run.quick~=desk.chosen and not waitingForReoffer()) then clear() end
+         self.retryOffer=nil
+         if not showable() then
+@@ -4132,7 +4171,7 @@
+     end
+     function frame:ShowLeveling()
+         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
+-        if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:Clear() end
++        if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:ReturnToLeveling(true) end
+         if self.areaPicker.fieldGuide then self.areaPicker.fieldGuide:Reset(true) end
+         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
+         self.areaMode="leveling";self.areaPicker:Show();self:Show();self:Update()
+@@ -4147,7 +4186,7 @@
+         -- failed fresh read. Keep the current surface intact until retry.
+         if not refreshEvidence() then return false end
+         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
+-        if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:Clear() end
++        if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:PauseForReview() end
+         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
+         frame.areaMode="topZones";frame:Show();frame.areaPicker:Show()
+         frame:Update()
+@@ -5146,6 +5185,7 @@
+             areaChoice,areaPage,areaNotice=nil,1,nil
+             frame.areaMode="leveling"
+             desk.preview=desired
++            areaPicker.expeditionFollow:ReturnToLeveling(false)
+             frame:Update()
+             if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
+         end)
+--- a/NQT/NQT.toc
++++ b/NQT/NQT.toc
+@@ -3,7 +3,7 @@
+ ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
+ ## Notes: Closest-quest tracking and a reusable named-target macro.
+ ## Author: Dennis
+-## Version: 1.5.1644
++## Version: 1.5.1645
+ ## SavedVariables: AutoTrackDB
+ ## SavedVariablesPerCharacter: AutoTrackCharDB
+ ## OptionalDeps: ForeverDungeonJournal
+@@ -38,6 +38,7 @@
+ DungeonRecipientEvidence.lua
+ DungeonPreparationProfiles.lua
+ DungeonPreparationEvidence.lua
++BlackrockSpireReadiness.lua
+ ShaperLandmarkEvidence.lua
+ ScholomanceKeyEvidence.lua
+ MapCoordinates.lua
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -3360,6 +3360,7 @@
+         else add(line,indent,.12,.35,.32) end
+     end
+     if is(list,"table") then
++        local shownFieldHint
+         for objectiveIndex,o in ipairs(list) do
+             local label=field(o,"text")
+             if is(label,"string") and label~="" then
+@@ -3375,6 +3376,13 @@
+                 local captureNames,captureIDs
+                 if item and not done then captureNames,captureIDs=call(AT.GetQuestCaptureCombatSources,row.id,item) end
+                 local acquisition=not done and call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o)
++                local fieldHint=not row.partyOnly and not done and not acquisition
++                    and call(AT.GetRankQuestNativeFieldHint,row.id,o)
++                if is(fieldHint,"string") and fieldHint~=shownFieldHint then
++                    shownFieldHint=fieldHint
++                    if findNpc then label=label.."  |cff9bd6d4"..fieldHint.."|r"
++                    else acquisition=fieldHint end
++                end
+                 if not done and not acquisition and not captureNames and not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
+                     label=label..AT.GetRankQuestLootAnnotation(row.id,item,o)
+                 end
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -2031,6 +2031,109 @@
+     return AT.GetRankQuestSeaLionAssembly(qid,list)
+ end
+ 
++-- Verified native active field instructions: Efficient Games 71139/71309/71346 (CC BY 4.0).
++-- Exact captions, typed IDs, witnesses and version limits; no positions or routing data.
++local verifiedFieldHints={
++    [79242]={"No Honor Among Thieves","ffffffffffffffff",{"found illari duskfeather",445980,215655,"talkTo",3,1,71139,"Look for Illari Duskfeather along the Arathi Highlands coast. Talk to her to get access to the stolen cache."}},
++    [84124]={"Legacy of Valor","ffffffffffffffff",{"altar honored",451736,166786,"criteriaTree",14,1,71139,"After the spectral champion yields, return to the Altar of Reverence."}},
++    [88812]={"Reclaiming Ravencrest","55155555b1354c4d",{"first power stone",459396,207959,"criteriaTree",14,1,71309,"Use the supplied ward on the remaining power stones by Ravencrest Monument, atop the cliffs at the tip of southern Azshara."},{"second power stone",459397,207961,"criteriaTree",14,1,71309,"Use the supplied ward on the remaining power stones by Ravencrest Monument, atop the cliffs at the tip of southern Azshara."},{"third power stone",459398,207963,"criteriaTree",14,1,71309,"Use the supplied ward on the remaining power stones by Ravencrest Monument, atop the cliffs at the tip of southern Azshara."}},
++    [91209]={"Continue Your Training","0000000000000010",{"report to shari stilwell in brill",462329,246152,"talkTo",3,1,71139,"Take the road east out of Deathknell and report to Shari Stilwell in Brill, Tirisfal Glades."}},
++    [91294]={"Touring the Grounds","0000000000000010",{"speak with hilda the breaker",462436,246389,"talkTo",3,1,71139,"Speak with Hilda the Breaker in Bandarion Keep."},{"speak with jorin croge",462437,246393,"talkTo",3,1,71139,"Speak with Jorin Croge in Bandarion Keep."},{"speak with ander solliden",462438,246394,"talkTo",3,1,71139,"Speak with Ander Solliden in Bandarion Keep."},{"speak with danitha morr",462439,246378,"talkTo",3,1,71139,"After touring the keep, speak with Danitha Morr, its leader."}},
++    [91697]={"Meet the Elders","ffffffffffffffff",{"elder pinespeaker met",463240,256650,"talkTo",3,1,71139,"Find Elder Pinespeaker inside Barkskin Burrow."},{"elder mistpaw met",470295,256627,"talkTo",3,1,71139,"Find Elder Mistpaw inside Barkskin Burrow."}},
++    [92009]={"Crate Expectations","ffffffffffffffff",{"shipment delivered to mount hyjal before it expires",463923,39304,"areaTriggerEnter",19,0,71139,"Deliver the crate to Kaylaena Springwhisper in Mount Hyjal before it expires. The sender can refill the cells."}},
++    [92016]={"Rootwork","ffffffffffffffff",{"nordrassil's deep roots examined",463944,42746,"areaTriggerEnter",19,0,71139,"Descend into the deepest part of the Well of Eternity to examine Nordrassil's roots."}},
++    [92101]={"Lifted by Legacy","00000002000000aa",{"tobin's spot visited",466710,40396,"areaTriggerEnter",19,0,71139,"Look for the carvings at the bottom of the Great Lift in Thousand Needles."}},
++    [92102]={"Praise","ffffffffffffffff",{"veteran of the third war met in mount hyjal",477684,265375,"talkTo",3,1,71139,"Bring the Embroidered Scabbard to the broken cannon in Mourning's Rest, Mount Hyjal. Use it there to meet the Veteran."}},
++    [92169]={"Paying Back the Pact","ffffffffffffffff",{"test the staff of the mountain",480576,236501,"criteriaTree",14,1,71139,"Use the Staff of the Mountain to strip the Blackthorne Pact druids' wards on Hyjal Summit, then defeat them."}},
++    [92593]={"Avalanche of Corruption","55155555b1354c4d",{"dae'gun horde tower scouted",465181,43106,"areaTriggerEnter",19,0,71139,"Enter the ruined Horde base at Dae'gun and scout from a high vantage point. Report back to Johun afterward."}},
++    [92597]={"Reading the Leylines","0000000100000000",{"use your read leyline ability near the thendal grove leyline",465190,218373,"criteriaTree",14,1,71139,"Go to the standing stones northeast of Thendal Grove, then use Read Leyline at the exposed leyline."}},
++    [92598]={"The Gift of Skysight","0000000200000000",{"use skysight near the elemental convergence",465193,219372,"criteriaTree",14,1,71139,"At the standing stones northeast of Thendal Grove, find the Elemental Convergence and use Skysight there."}},
++    [92643]={"The Turncoat","ffffffffffffffff",{"find the al'aketh turncoat",465282,253372,"talkTo",3,1,71139,"Investigate the secluded house just inside the highlands northwest of Valanaar."}},
++    [92849]={"The Missing Scholar","55155555b1354c4d",{"find fillion flamebreeze",465686,253002,"talkTo",3,1,71139,"Search the cave just north of the last clue for Fillion Flamebreeze."}},
++    [92947]={"Making Our Move","ffffffffffffffff",{"report to hyusaa quickbreeze",465935,253576,"talkTo",3,1,71139,"After fighting the Al'Aketh, report to Hyusaa Quickbreeze by the steps of the Shrine of Akir."}},
++    [93065]={"Prepare for Battle","ffffffffffffffff",{"find valennia on the road",466031,253844,"talkTo",3,1,71139,"Meet Valennia Stormfist on the eastern road heading north into the Gustberry Lowlands."}},
++    [93510]={"Wake Memories","0000000100000055",{"tobin's spot on lake everstill visited",477683,40407,"areaTriggerEnter",19,0,71139,"Find the shoreline anchor at Lake Everstill in Redridge Mountains. This memory is not found in Hyjal."}},
++    [93551]={"Praise","ffffffffffffffff",{"veteran of the third war met in mount hyjal",477682,265375,"talkTo",3,1,71139,"Bring the Embroidered Scabbard to the broken cannon in Mourning's Rest, Mount Hyjal. Use it there to meet the Veteran."}},
++    [93836]={"The Fate of Zephras","aa2aaaaa4e0ab3b2",{"speak with talaanis shadowsong",467567,252476,"talkTo",3,1,71139,"Speak with Talaanis Shadowsong in Valanaar to report the danger to Zephras."}},
++    [93926]={"The Western Watch","ffffffffffffffff",{"check in on the western watchtower in the shen'dar highlands",467938,252155,"talkTo",3,1,71139,"Find Peacekeeper Vaaniel at the watchtower southwest of Shen'dar Village and relay the order to withdraw."}},
++    [94414]={"The Anchors of Zephras","ffffffffffffffff",{"view the anchor pylon",468541,221135,"criteriaTree",14,1,71139,"Speak with Halaan Hawk-Eye and borrow his gift to view the distant anchor pylon."}},
++    [94887]={"Saving Marshal Ryan","55155555b1354c4d",{"marshal ryan found",469306,257250,"talkTo",3,1,71139,"Search inside Twilight's Shroud for Field Marshal Ryan and bring his logbook."}},
++    [95194]={"Our Man in Theramore","55155555b1354c4d",{"find shaw's agent in theramore",470472,260146,"talkTo",3,1,71139,"Meet Sully, the dwarf SI:7 contact, at the inn on Theramore Isle."}},
++    [96494]={"Gathering Storm","55155555b1354c4d",{"find the entrance to hyjal summit",473490,42910,"areaTriggerEnter",19,0,71139,"Scout the Blackthorne reinforcement point at the entrance to Hyjal Summit."}},
++    [96799]={"A Heavy Responsibility","55155555b1354c4d",{"speak with sergeant danneth",474290,266593,"talkTo",3,1,71139,"Speak with Sergeant Danneth at Nethergarde Keep."}},
++    [98319]={"Secure the Mountain","ffffffffffffffff",{"mountaineer cornelius found",477368,44117,"areaTriggerEnter",19,0,71139,"Enter the Grizzled Den north of Mountaineer Gretchen to look for Cornelius."}},
++}
++local fieldRecordFields={"objectiveID","objectiveId"}
++local fieldGenericSubject={"objectID","objectId"}
++local fieldNPCSubject={"npcID","npcId","creatureID","creatureId","monsterID","monsterId"}
++local fieldAreaSubject={"areaTriggerID","areaTriggerId","areaTriggerEnterID","areaTriggerEnterId"}
++local fieldCriteriaSubject={"criteriaTreeID","criteriaTreeId"}
++local fieldNonSubjects={"itemID","itemId","gameObjectID","gameObjectId","worldObjectID","worldObjectId","spellID","spellId"}
++local fieldTypedSubjects={fieldNPCSubject,fieldAreaSubject,fieldCriteriaSubject,fieldNonSubjects}
++local function nativeFieldMatch(o,rule,caption)
++    if caption~=rule[1] or not public(o.type,"string") then return false end
++    local kind,want=o.type,rule[4]
++    local area=want=="areaTriggerEnter"
++    if kind~=want and not (want=="talkTo" and kind=="talk")
++        and not (area and (kind=="event" or kind=="areatrigger" or kind=="areaTrigger")) then return false end
++    local typ=o.objectiveType
++    if not public(typ,"nil") and not (public(typ,"number") and typ==rule[5]) then return false end
++    if not nativeActionIdentity(o,fieldRecordFields,rule[2]) or not nativeActionIdentity(o,fieldGenericSubject,rule[3]) then return false end
++    local fields=area and fieldAreaSubject or (want=="talkTo" and fieldNPCSubject or fieldCriteriaSubject)
++    if not nativeActionIdentity(o,fields,rule[3]) then return false end
++    for _,family in ipairs(fieldTypedSubjects) do
++        if family~=fields then
++            for _,k in ipairs(family) do if not public(o[k],"nil") then return false end end
++        end
++    end
++    local n,got=o.numRequired,o.numFulfilled
++    local function needs(v)
++        -- Native area-entry templates store amount zero. The objective
++        -- tracker may represent the same event as a binary counter.
++        return public(v,"number") and (v==rule[6] or area and rule[6]==0 and v==1)
++    end
++    if not public(n,"nil") and not needs(n) then return false end
++    if not public(got,"nil") and not (public(got,"number") and got==0) then return false end
++    local a,b=o.text:match("(%d+)%s*/%s*(%d+)")
++    if a and (tonumber(a)~=0 or not needs(tonumber(b)) or n~=nil and tonumber(b)~=n) then return false end
++    return true
++end
++function AT.GetRankQuestNativeFieldHint(qid,o)
++    local p=pos(qid) and verifiedFieldHints[qid]
++    if not p or not english() or not public(o,"table") or not public(o.finished,"boolean") or o.finished
++        or not public(o.text,"string") or #o.text>190 then return end
++    local caption=cleanObjective(o.text)
++    if not caption then return end
++    caption=caption:gsub("[%.!]+$","")
++    local rule
++    for i=3,#p do
++        if nativeFieldMatch(o,p[i],caption) then
++            if rule then return end
++            rule=p[i]
++        end
++    end
++    if not rule then return end
++    local build,version=cohortClientBuild()
++    if not public(version,"string") or version~="1.60.1"
++        or (build~=71139 and build~=71309 and build~=71346) or build<rule[7] then return end
++    local Q=C_QuestLog
++    local definition=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
++    local title=value(Q and Q.GetTitleForQuestID,qid)
++    if not definition or definition[9]~=p[1] or title~=nil and title~=p[1]
++        or value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
++        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true
++        or value(Q and Q.ReadyForTurnIn,qid)==true then return end
++    local faction=value(UnitFactionGroup,"player")
++    if faction~="Horde" and faction~="Alliance" then return end
++    if p[2]~="ffffffffffffffff" then
++        if type(UnitRace)~="function" then return end
++        local ok,_,_,race=pcall(UnitRace,"player")
++        if not ok or not pos(race) or (race>64 and race~=95 and race~=96) or
++            value(AT.QuestCatalogRaceAllows,p[2],race,faction=="Horde" and 2 or 1)~=true then return end
++    end
++    return rule[8]
++end
++
+ function AT.GetNativeQuestObjectAction(qid,item,o)
+     local set=pos(qid) and AT.ExactNativeQuestObjectActions and AT.ExactNativeQuestObjectActions[qid]
+     if not set or not english() or not public(item,"nil") or not public(o,"table")
+--- a/NQT/README.md
++++ b/NQT/README.md
+@@ -336,6 +336,8 @@
+ 
+ Rank Quest names the correct **riding trainer** on supported active Apprentice and Journeyman objectives. Camping 101 shows the trainer to see once the required profession skill reaches 20, and selected campfire quests name the correct campfire and show the wait step after the sit objective is credited. These directions are adapted from [Efficient Games’ pinned Forever quest and objective records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They do not train skills, change quest readiness, or place waypoints.
+ 
++Rank Quest adds native approach and interaction notes to selected active scouting and dialogue objectives, including some Mount Hyjal and cross-zone preparations. These are narrative directions (for example, the shoreline anchor in Redridge or the broken cannon in Hyjal), not new waypoints or proof an event has started. Directions only appear for the player’s matching unfinished objective and are adapted from [Efficient Games’ pinned Forever quest records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++
+ Rank Quest can show **what to do** on verified game-object steps, such as bringing the correct item, handling each object separately, or opening the right container. These are short directions adapted from [exact native Forever quest records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) provided by Efficient Games under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). These steps do not estimate loot, target NPCs, place pins, or use items. If the exact active counter is unavailable, NQT leaves the game’s objective wording intact.
+ 
+ Performance: coalesces routine quest-watch updates and native map pin refresh bursts, and avoids scanning unopened quest starter candidates or the full loot-item catalog during routine quest progress.
