@@ -1,1 +1,1 @@
-- Tribes at War, Betrayal from Within and Altered Beings now show only unfinished counters and exact Camp Taurajo or Crossroads hand-ins. No changes to routes.
+- Southsea Freebooters and Stolen Booty now list only remaining kills or crates and verify Gazlowe as the ready hand-in. The route solver is unchanged.
