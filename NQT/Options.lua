@@ -950,6 +950,7 @@ function AT.InitOptions()
         local command,rest=(arg or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
         if command=="guide" then openLevelGuide();return end
         if command=="perf" and AT.PerfCommand then AT.PerfCommand(rest);return end
+        if command=="threatcheck" and AT.DiagnoseEnemyThreatPercent then AT.DiagnoseEnemyThreatPercent(rest);return end
         if type(arg)=="string" and arg:match("^%s*minimap%s*$") then
             AT.Say(AT.CheckDungeonMinimapRender and AT.CheckDungeonMinimapRender() or "Dungeon minimap check is not loaded.")
             return

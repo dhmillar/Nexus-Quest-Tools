@@ -1,11 +1,12 @@
 local _, AT = ...
-local active, driver
+local active, driver, preview, previewPending
 local tracked, drawn = {}, {}
 local widgets = setmetatable({}, {__mode = "k"})
 local events = {
     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_THREAT_LIST_UPDATE",
     "UNIT_THREAT_SITUATION_UPDATE", "UNIT_FLAGS", "PLAYER_TARGET_CHANGED",
     "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD",
+    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
 }
 
 local function plain(value)
@@ -42,10 +43,17 @@ local function boundUnit(plate)
         or field(plate, "namePlateUnitToken") or field(field(plate, "UnitFrame"), "unit")
 end
 
-local function readable(frame)
+local function accessible(frame)
     return method(frame, "IsForbidden") == false
         and (not field(frame, "CanBeAccessedInContext") or method(frame, "CanBeAccessedInContext") == true)
-        and (not field(frame, "IsVisible") or method(frame, "IsVisible") == true)
+end
+
+local function visible(frame)
+    return not field(frame, "IsVisible") or method(frame, "IsVisible") == true
+end
+
+local function readable(frame)
+    return accessible(frame) and visible(frame)
 end
 
 local function anchorable(frame)
@@ -58,7 +66,7 @@ local function leftAnchors(plate)
     -- outer click rectangle. Prefer the current stock bar, never an old one.
     local unitFrame = field(plate, "UnitFrame")
     local bars = field(unitFrame, "HealthBarsContainer")
-    local hp = field(bars, "healthBar") or field(unitFrame, "healthBar")
+    local hp = field(bars, "healthBar") or field(unitFrame, "healthBar") or field(unitFrame, "HealthBar")
     return anchorable(hp) and hp or nil, anchorable(bars) and bars or nil,
         anchorable(plate) and plate or nil
 end
@@ -76,60 +84,85 @@ local function hide(unit)
         if widget.owner == unit then
             widget.owner, widget.value = nil, nil
             method(widget.label, "Hide")
+            method(widget.holder, "Hide")
         end
     end
 end
 
-local function percent(unit)
-    if read(UnitExists, unit) ~= true or read(UnitCanAttack, "player", unit) ~= true
-        or read(UnitIsPlayer, unit) ~= false or read(UnitIsDeadOrGhost, unit) ~= false then return end
-    local fn = UnitDetailedThreatSituation
-    if not plain(fn) or type(fn) ~= "function" then return end
-    local ok, tanking, status, scaled = pcall(fn, "player", unit)
-    if not ok then return end
-    local secretTanking, secretScaled = not plain(tanking), not plain(scaled)
-    if not secretTanking and tanking ~= false then return end
-    if plain(status) and (type(status) ~= "number" or (status ~= 0 and status ~= 1)) then return end
-    if not secretScaled and (type(scaled) ~= "number" or scaled ~= scaled or scaled < 0 or scaled == math.huge) then return end
-    if secretTanking or secretScaled then
-        -- These values travel only to Blizzard's native AllowedWhenTainted
-        -- widget sinks. Never read them back, store them, format in Lua, use
-        -- them for decisions, or query an alias to obtain a plain value.
-        return "native", tanking, scaled
-    end
-    return "plain", math.floor(math.min(100, scaled) + 0.5)
+local function eligible(unit)
+    if read(UnitExists, unit) ~= true then return false, "unit_missing" end
+    if read(UnitCanAttack, "player", unit) ~= true then return false, "not_attackable" end
+    if read(UnitIsPlayer, unit) ~= false then return false, "not_npc" end
+    if read(UnitIsDeadOrGhost, unit) ~= false then return false, "not_alive" end
+    return true
 end
 
-local function makeWidget(plate)
-    -- An NQT-only layer is above the stock unit frame instead of sharing the
-    -- outer nameplate level. The same plate still owns movement and visibility.
+local function percent(unit)
+    local valid, reason = eligible(unit)
+    if not valid then return nil, reason end
+    local fn = UnitDetailedThreatSituation
+    if not plain(fn) or type(fn) ~= "function" then return nil, "threat_api_missing" end
+    local ok, tanking, status, scaled = pcall(fn, "player", unit)
+    if not ok then return nil, "threat_api_refused" end
+    local hiddenTanking, hiddenStatus, hiddenScaled = not plain(tanking), not plain(status), not plain(scaled)
+    if not hiddenTanking and tanking == true then return nil, "holding_aggro" end
+    if not hiddenStatus and type(status) == "number" and (status == 2 or status == 3) then
+        return nil, "holding_aggro"
+    end
+    if not hiddenStatus and status ~= nil and status ~= 0 and status ~= 1 then
+        return nil, "invalid_state"
+    end
+    if not hiddenScaled then
+        if scaled == nil then return nil, "no_native_entry" end
+        if type(scaled) ~= "number" or scaled ~= scaled or scaled < 0 or scaled == math.huge then
+            return nil, "invalid_percentage"
+        end
+    end
+    local nonTanking = (not hiddenTanking and tanking == false)
+        or (not hiddenStatus and (status == 0 or status == 1))
+    if nonTanking then
+        if hiddenScaled then return "native_text", scaled end
+        return "plain", math.floor(math.min(100, scaled) + 0.5)
+    end
+    if hiddenTanking then
+        -- These opaque values may be passed only to documented native
+        -- display sinks. No Lua formatting, comparisons, or storage.
+        return "native_gate", scaled, tanking
+    end
+    return nil, "no_aggro_state"
+end
+
+local function makeWidget(plate, isPreview)
     local holder = read(CreateFrame, "Frame", nil, plate)
-    if holder and (method(holder, "IsForbidden") == true
+    local layout = holder and field(holder, "SetSize") and field(holder, "SetPoint")
+    if holder and ((field(holder, "IsForbidden") and method(holder, "IsForbidden") ~= false)
         or (field(holder, "CanBeAccessedInContext") and method(holder, "CanBeAccessedInContext") ~= true)) then return end
+    if layout then
+        if not labelWrite(holder, "SetSize", isPreview and 100 or 36, 18)
+            or not labelWrite(holder, "SetFrameStrata", "HIGH") then return end
+        method(holder, "EnableMouse", false)
+        method(holder, "Hide")
+    else
+        holder = nil
+    end
     local label = method(holder or plate, "CreateFontString", nil, "OVERLAY", "GameFontHighlightSmall")
     if not label then return end
     local font = read(function() return STANDARD_TEXT_FONT end)
     if type(font) == "string" then method(label, "SetFont", font, 12, "OUTLINE") end
     method(label, "SetJustifyH", "RIGHT")
     method(label, "Hide")
-    local widget = {label = label, holder = holder}
-    widgets[plate] = widget
+    if holder and not labelWrite(label, "SetPoint", "RIGHT", holder, "RIGHT", 0, 0) then return end
+    local widget = {label = label, holder = holder, preview = isPreview == true}
+    if not isPreview then widgets[plate] = widget end
     return widget
 end
 
 local function dock(widget, anchor, plate)
     if widget.anchor == anchor then return true end
-    local label, holder = widget.label, widget.holder
-    if holder then
-        local rootLevel = method(plate, "GetFrameLevel")
-        local barLevel = method(anchor, "GetFrameLevel")
-        if type(rootLevel) == "number" and type(barLevel) == "number" then
-            method(holder, "SetFrameLevel", math.max(rootLevel, barLevel) + 4)
-        end
-    end
+    local layout = widget.holder or widget.label
     widget.anchor = nil
-    method(label, "ClearAllPoints")
-    if not labelWrite(label, "SetPoint", "RIGHT", anchor, "LEFT", -5, 0) then return false end
+    method(layout, "ClearAllPoints")
+    if not labelWrite(layout, "SetPoint", "RIGHT", anchor, "LEFT", -5, widget.preview and 16 or 0) then return false end
     widget.anchor = anchor
     return true
 end
@@ -145,20 +178,27 @@ local function tryDock(widget, plate, anchor, rejected)
     return false
 end
 
-local function update(unit)
-    if not active or not token(unit) or not tracked[unit] then return end
-    local plate = plateFor(unit)
-    if not readable(plate) then hide(unit); return end
-    local actual = boundUnit(plate)
-    if token(actual) and actual ~= unit then hide(unit); return end
-    local hp, bars, outer = leftAnchors(plate)
-    if not hp and not bars and not outer then hide(unit); return end
-    local mode, value, rawScaled = percent(unit)
-    if not mode then hide(unit); return end
-    local widget = widgets[plate] or makeWidget(plate)
-    if not widget or not (tryDock(widget, plate, hp, "refusedHP")
+local function layout(widget, plate, hp, bars, outer)
+    return tryDock(widget, plate, hp, "refusedHP")
         or tryDock(widget, plate, bars, "refusedBars")
-        or tryDock(widget, plate, outer, "refusedOuter")) then hide(unit); return end
+        or tryDock(widget, plate, outer, "refusedOuter")
+end
+
+local function update(unit)
+    if not active or not token(unit) or not tracked[unit] then return "untracked" end
+    local plate = plateFor(unit)
+    if not plate then hide(unit); return "plate_missing" end
+    if not accessible(plate) then hide(unit); return "plate_inaccessible" end
+    if not visible(plate) then hide(unit); return "plate_hidden" end
+    local actual = boundUnit(plate)
+    if token(actual) and actual ~= unit then hide(unit); return "plate_recycled" end
+    local hp, bars, outer = leftAnchors(plate)
+    if not hp and not bars and not outer then hide(unit); return "no_writable_anchor" end
+    local mode, value, rawTanking = percent(unit)
+    if not mode then hide(unit); return value end
+    local widget = widgets[plate] or makeWidget(plate)
+    if not widget then hide(unit); return "widget_unavailable" end
+    if not layout(widget, plate, hp, bars, outer) then hide(unit); return "anchor_refused" end
     if drawn[unit] and drawn[unit] ~= widget then hide(unit) end
     if widget.owner ~= unit then
         if widget.owner then drawn[widget.owner] = nil end
@@ -166,21 +206,29 @@ local function update(unit)
     end
     local label = widget.label
     drawn[unit] = widget
-    if mode == "native" then
+    if mode ~= "native_gate" and widget.gated then
+        if not labelWrite(label, "SetAlpha", 1) then hide(unit); return "alpha_refused" end
+        widget.gated = nil
+    end
+    if mode == "native_text" or mode == "native_gate" then
+        if mode == "native_gate" and type(field(label, "SetAlphaFromBoolean")) ~= "function" then
+            hide(unit); return "alpha_unavailable"
+        end
         if not widget.native then method(label, "SetTextColor", 1, 0.96, 0.88) end
         widget.value, widget.native = nil, true
-        if type(field(label, "SetAlphaFromBoolean")) ~= "function"
-            or not labelWrite(label, "SetFormattedText", "%.0f%%", rawScaled)
-            or not labelWrite(label, "SetAlphaFromBoolean", value, 0, 1) then
-            hide(unit); return
+        if not labelWrite(label, "SetFormattedText", "%.0f%%", value) then
+            hide(unit); return "format_refused"
+        end
+        if mode == "native_gate" then
+            widget.gated = true
+            if not labelWrite(label, "SetAlphaFromBoolean", rawTanking, 0, 1) then
+                hide(unit); return "alpha_refused"
+            end
         end
     else
-        if widget.native then
-            if not labelWrite(label, "SetAlpha", 1) then hide(unit); return end
-            widget.native = nil
-        end
+        widget.native = nil
         if value ~= widget.value then
-            if not labelWrite(label, "SetText", value .. "%") then hide(unit); return end
+            if not labelWrite(label, "SetText", value .. "%") then hide(unit); return "text_refused" end
             widget.value = value
             if value >= 90 then
                 method(label, "SetTextColor", 1, 0.73, 0.34)
@@ -189,7 +237,13 @@ local function update(unit)
             end
         end
     end
-    if method(label, "IsShown") ~= true then method(label, "Show") end
+    if widget.holder and method(widget.holder, "IsShown") ~= true then
+        if not labelWrite(widget.holder, "Show") then hide(unit); return "show_refused" end
+    end
+    if method(label, "IsShown") ~= true and not labelWrite(label, "Show") then
+        hide(unit); return "show_refused"
+    end
+    return mode == "native_gate" and "native_gated" or "submitted"
 end
 
 local function updateTracked()
@@ -211,7 +265,15 @@ local function resetDocks(widget)
     if widget then widget.refusedHP, widget.refusedBars, widget.refusedOuter = nil, nil, nil end
 end
 
+local function clearPreview()
+    if not preview then return end
+    method(preview.widget.label, "Hide")
+    method(preview.widget.holder, "Hide")
+    preview = nil
+end
+
 local function clear()
+    clearPreview()
     for unit in pairs(drawn) do hide(unit) end
     for _, widget in pairs(widgets) do resetDocks(widget) end
     tracked = {}
@@ -243,7 +305,9 @@ local function process(_, event, unit)
     if event == "NAME_PLATE_UNIT_ADDED" then
         if token(unit) then
             hide(unit)
-            resetDocks(widgets[plateFor(unit)])
+            local plate = plateFor(unit)
+            if preview and preview.plate == plate and preview.unit ~= unit then clearPreview() end
+            resetDocks(widgets[plate])
             tracked[unit] = true
             update(unit)
         end
@@ -251,11 +315,14 @@ local function process(_, event, unit)
         if token(unit) then
             hide(unit)
             tracked[unit] = nil
+            if preview and preview.unit == unit then clearPreview() end
         end
     elseif event == "PLAYER_LEAVING_WORLD" then
         clear()
     elseif event == "PLAYER_ENTERING_WORLD" then
         clear(); seedVisible()
+    elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+        updateTracked()
     elseif token(unit) then
         update(unit)
     elseif event == "PLAYER_TARGET_CHANGED" then
@@ -282,5 +349,113 @@ function AT.RefreshEnemyThreatPercent()
     elseif driver then
         for _, event in ipairs(events) do driver:UnregisterEvent(event) end
         clear()
+    end
+end
+
+
+local diagnosticText = {
+    untracked = "The selected nameplate is not tracked.",
+    plate_missing = "The selected enemy has no exposed nameplate.",
+    plate_inaccessible = "WoW did not allow addon access to this nameplate.",
+    plate_hidden = "This nameplate is hidden.",
+    plate_recycled = "This nameplate was reassigned to a different unit.",
+    no_writable_anchor = "No accessible attachment point on this nameplate.",
+    anchor_refused = "WoW rejected the nameplate attachment.",
+    widget_unavailable = "Could not create the display on this nameplate.",
+    unit_missing = "The enemy unit is no longer available.",
+    not_attackable = "The client does not report an attackable enemy.",
+    not_npc = "The client did not confirm a non-player enemy.",
+    not_alive = "The client did not confirm a living enemy.",
+    threat_api_missing = "WoW's detailed threat API is unavailable.",
+    threat_api_refused = "WoW rejected the detailed threat request.",
+    no_native_entry = "WoW reported no percentage for you on this enemy. Damage it while another player or pet holds aggro.",
+    holding_aggro = "You are holding aggro. The percentage is hidden by design.",
+    invalid_state = "WoW did not report a valid threat state.",
+    invalid_percentage = "WoW did not report a valid percentage.",
+    no_aggro_state = "WoW did not report whether you are holding aggro.",
+    alpha_unavailable = "WoW's native aggro display gate is unavailable.",
+    alpha_refused = "WoW rejected the native aggro display gate.",
+    format_refused = "WoW rejected the native percentage text.",
+    text_refused = "The nameplate declined the text update.",
+    show_refused = "The nameplate declined the display update.",
+    native_gated = "Number submitted to WoW. Its native gate may still hide it while you hold aggro.",
+    submitted = "Number submitted on the selected enemy nameplate.",
+}
+
+local previewWidgets = setmetatable({}, {__mode = "k"})
+local function previewPlate(unit, plate)
+    if previewPending then return false, "busy" end
+    if not field(C_Timer, "After") or not readable(plate) or not eligible(unit) then return false end
+    clearPreview()
+    local hp, bars, outer = leftAnchors(plate)
+    if not hp and not bars and not outer then return false end
+    local widget = previewWidgets[plate] or makeWidget(plate, true)
+    if not widget then return false end
+    previewWidgets[plate] = widget
+    resetDocks(widget)
+    if not layout(widget, plate, hp, bars, outer)
+        or not labelWrite(widget.label, "SetText", "THREAT TEST") then return false end
+    if widget.holder and not labelWrite(widget.holder, "Show") then return false end
+    if not labelWrite(widget.label, "Show") then method(widget.holder, "Hide"); return false end
+    local record = { unit = unit, plate = plate, widget = widget }
+    preview, previewPending = record, true
+    if not pcall(C_Timer.After, 4, function()
+        previewPending = nil
+        if preview == record then clearPreview() end
+    end) then previewPending = nil; clearPreview(); return false end
+    return true
+end
+
+function AT.DiagnoseEnemyThreatPercent(argument)
+    argument = argument or ""
+    -- Local, opt-in, one-shot. No threat values or enemy identity are printed,
+    -- and the player's current target is used solely to pick a nameplate token.
+    if argument ~= "" and argument ~= "preview" then
+        AT.Say("Use /nqt threatcheck or /nqt threatcheck preview.")
+        return
+    end
+    if not AT.db or AT.db.enabled == false or AT.db.enemyThreatPercent ~= true then
+        AT.Say("Enemy Threat % is off. Turn it on in NQT > Nameplates.")
+        return
+    end
+    if not active then
+        AT.Say("Enemy Threat % has not started. WoW's nameplate or threat APIs may be missing.")
+        return
+    end
+    local selected
+    for unit in pairs(tracked) do
+        if read(UnitIsUnit, "target", unit) == true then selected = unit; break end
+    end
+    local alreadyTracked = selected ~= nil
+    if not selected then
+        local shown = read(C_NamePlate and C_NamePlate.GetNamePlates, false)
+        if type(shown) == "table" then
+            local checked = 0
+            for _, plate in pairs(shown) do
+                local unit = boundUnit(plate)
+                if token(unit) and read(UnitIsUnit, "target", unit) == true
+                    and plateFor(unit) == plate then selected = unit; break end
+                checked = checked + 1
+                if checked >= 64 then break end
+            end
+        end
+    end
+    if not selected then
+        AT.Say("Enemy Threat %: no matching visible target plate. Target a living enemy with its nameplate on screen.")
+        return
+    end
+    tracked[selected] = true
+    local reason = update(selected)
+    AT.Say("Enemy Threat %: " .. (diagnosticText[reason] or "Display not available.")
+        .. (alreadyTracked and "" or " This plate was not tracked until the check."))
+    if argument == "preview" then
+        local success, state = previewPlate(selected, plateFor(selected))
+        if success then
+            AT.Say("THREAT TEST should appear above-left of that enemy for four seconds; it is not a threat reading.")
+        elseif state == "busy" then
+            AT.Say("Wait for the previous test marker to expire before starting another.")
+        else
+            AT.Say("The test marker could not be attached to that enemy.")
+        end
     end
 end
