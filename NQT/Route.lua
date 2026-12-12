@@ -2030,13 +2030,13 @@ function AT.InitQuestRoute()
     if observer or not CreateFrame then return end
     ensureRouteArt()
     observer=CreateFrame("Frame")
-    local nativeChanged,nativePathUpdated,normalEvent
+    local nativeChanged,nativePathUpdated,warmPath,normalEvent
     observer:SetScript("OnEvent",function(_,event)
         if event=="SUPER_TRACKING_PATH_UPDATED" then
-            -- This stock event can fire on a healthy route or a different
-            -- tracker. Only an actually cold matching scope needs work.
-            if call(AT.HasColdAutomaticNativeQuestRoute,false,true)~=true then return end
-            nativePathUpdated=true
+            local cold=call(AT.HasColdAutomaticNativeQuestRoute,false,true)==true
+            local warm=not cold and call(AT.GetWarmAutomaticNativeQuestRouteToken)
+            if not (cold or warm) then return end
+            if cold then nativePathUpdated=true else warmPath=warm end
         else
             normalEvent=true
             if event=="SUPER_TRACKING_CHANGED" and call(AT.HasColdAutomaticNativeQuestRoute,true,false)==true then
@@ -2057,11 +2057,15 @@ function AT.InitQuestRoute()
         eventPending=true
         local function update()
             eventPending=nil
-            local normal,changed,path=normalEvent,nativeChanged,nativePathUpdated
-            normalEvent,nativeChanged,nativePathUpdated=nil,nil,nil
+            local normal,changed,path,previous=normalEvent,nativeChanged,nativePathUpdated,warmPath
+            normalEvent,nativeChanged,nativePathUpdated,warmPath=nil,nil,nil,nil
             if wantRoute() then
                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
-                if normal or wake then AT.RefreshQuestRoute() end
+                local advanced=not wake and previous and call(AT.WakeWarmAutomaticNativeQuestRoute,previous)==true
+                -- Never hold the old path across a just-proven goal change,
+                -- including when player coordinates briefly aren't readable.
+                if advanced then painted=nil end
+                if normal or wake or advanced then AT.RefreshQuestRoute() end
             elseif normal and enabled() then refreshControl() end
         end
         if C_Timer and C_Timer.After then C_Timer.After(0,update) else update() end

@@ -616,10 +616,33 @@ local function remedyMissingRewards(candidates)
             estimatedXP=best.estimated,comparedEstimatedXP=reference.estimated}
     end
 end
--- This first-action preference is not a new forecast or XP/hour rate:
--- if the nominal winner pays *only* after documented out-of-area
--- deliveries, keep comparable exact work on the present chart first.
--- Unpaired / unknown / estimated XP and any ordinary remote offer veto.
+-- A recorded clock is not elapsed work. Only an exact independent
+-- native pickup and signed contact can participate in this comparison.
+local function verifiedTimedPickup(row,source,area,snapshot)
+    local stamp=snapshot.levelingOfferIdentity
+    local faction=read(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local q=source.quest
+    local place=source.offerPlaceID
+    local point=q and q.levelingOfferPoints and q.levelingOfferPoints[place]
+    if not (id(row.completionWindow) and row.completionWindow<=14400 and not row.crossChartWork
+        and snapshot.completed and snapshot.completed[row.id]==false
+        and side and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
+        and stamp.faction==faction and stamp.level==snapshot.level and stamp.level==read(UnitLevel,"player")
+        and snapshot.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
+        and place==area.id and hasOffer(q,place) and q.journeyOffers[place]=="map_offer"
+        and type(point)=="table" and point.map==area.map
+        and ordinary(point.x) and type(point.x)=="number" and point.x>0 and point.x<1
+        and ordinary(point.y) and type(point.y)=="number" and point.y>0 and point.y<1
+        and safeTitle(row.giver)) then return end
+    local who,entity=read(AT.MatchLevelGuideMapOfferContact,row.id,area.map,point.x,point.y,side)
+    local actor,_,nativeEntity=read(AT.GetLevelGuideOfferActor,q,place)
+    return who==row.giver and actor==who and id(entity) and (nativeEntity==nil or nativeEntity==entity)
+end
+-- This first-action preference is not a new forecast or XP/hour rate.
+-- Prefer comparable exact work here when the competing payout requires
+-- either a documented extra chart or only documented timed work. Mixed,
+-- ordinary, unknown or estimated alternatives keep their original rank.
 local function preferCoherentLocalPayout(candidates,snapshot,slots)
     local first=candidates[1]
     local a=first and first.area
@@ -627,17 +650,22 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
         and a.map~=snapshot.currentMap and id(slots) and id(a.preferredVerified)
         and a.preferredUnknown==0 and a.preferredEstimated==0
         and type(AT.GetLevelingLocalPayoutEvidence)=="function") then return end
-    local reported,count,destination,multiple,hasReport=0,0
+    local reported,count,destination,multiple,hasReport,kind=0,0
     for _,row in ipairs(a.rows) do
         if row.actionable and not row.partyDeferred and not knownNoXP(row) then
             local source=a.sources[row.id]
             local d=row.delivery
             if not (row.action=="pick_up" and row.xpConfidence=="verified" and id(row.xp)
-                and source and source.offerMap==a.map and d and id(d.map) and d.map~=a.map and safeTitle(d.area)) then return end
+                and source and source.offerMap==a.map) then return end
+            if d and id(d.map) and d.map~=a.map and safeTitle(d.area) and (not kind or kind=="delivery") then
+                kind="delivery"
+                if destination and destination~=d.area then multiple=true end
+                destination=d.area
+                hasReport=hasReport or d.report
+            elseif not d and (not kind or kind=="timed") and verifiedTimedPickup(row,source,a,snapshot) then
+                kind="timed"
+            else return end
             reported,count=reported+row.xp,count+1
-            if destination and destination~=d.area then multiple=true end
-            destination=d.area
-            hasReport=hasReport or d.report
         end
     end
     if reported~=a.preferredVerified or not id(count) or count~=a.preferredCount-a.preferredZero then return end
@@ -654,7 +682,8 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
                     local pick=table.remove(candidates,i)
                     table.insert(candidates,1,pick)
                     pick.area.payoutComparison={otherId=a.id,reported=xp,comparedReported=reported,
-                        count=proof.count,comparedCount=count,destination=not multiple and destination or nil,report=hasReport or nil}
+                        count=proof.count,comparedCount=count,destination=not multiple and destination or nil,report=hasReport or nil,
+                        timed=kind=="timed" or nil}
                 end
             end
             break
@@ -1347,7 +1376,10 @@ function AT.FormatLevelingDecisionLine(receipt)
     local a,b=receipt.recommended,receipt.compared
     if not b then return a.name..": "..receiptScope(a).."." end
     local r=receipt.localPayout
-    if r then
+    if r and r.timed then
+        return ("%s: %s reported XP from work here. %s: %s reported XP from timed quests; work time unverified.")
+            :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported))
+    elseif r then
         return ("%s: %s XP reported here. %s: %s XP after %s; onward travel unverified.")
             :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported),
                 r.report and "off-chart hand-in" or "delivery")
@@ -1374,7 +1406,10 @@ local function showDecisionReceipt(button)
     line(decision.recommended)
     if decision.compared then line(decision.compared) end
     local r=decision.localPayout
-    if r then
+    if r and r.timed then
+        tip:AddLine(("%s reported XP from work with objectives and hand-in on this chart. %s reported XP from timed quests elsewhere. Finishing within those limits is not verified.")
+            :format(rewardNumber(r.reported),rewardNumber(r.comparedReported)),.85,.84,.75,true)
+    elseif r then
         tip:AddLine(("%s reported XP from work with objectives and hand-in on this chart. %s reported XP after %s. This is a first-action preference, not a faster-trip claim.")
             :format(rewardNumber(r.reported),rewardNumber(r.comparedReported),
                 r.report and (r.destination and ("hand-in in "..r.destination) or "hand-in on other charts")
@@ -3935,7 +3970,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             self.reason.receipt=r
             if r and r.localPayout then
                 comparison=fmt(r.localPayout.reported).." XP reported here"
-                upside=r.compared.name..(r.localPayout.report and " / off-chart hand-in" or " / onward delivery")
+                upside=r.compared.name..(r.localPayout.timed and " / timed work"
+                    or r.localPayout.report and " / off-chart hand-in" or " / onward delivery")
             elseif r and r.compared and not r.incompleteComparison then
                 local here=r.compared
                 if here.paid>0 or here.active>0 or here.confirmed==0 and a.confirmed>0 then
