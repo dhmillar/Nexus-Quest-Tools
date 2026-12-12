@@ -3775,6 +3775,69 @@ function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
     if not positive(map) then return false end
     return openMap(map)
 end
+-- The dungeon is where the work happens, not evidence of where to pick
+-- up its quest. Reuse the same bounded native offer census as the atlas;
+-- a historical giver or a live dialogue alone does not prove XY.
+function AT.GetDungeonBrowsePickupProof(q,place,result)
+    if not (q and positive(q.id) and not q.held and not q.locked and not q.dungeonNeedsPrior
+        and not q.journeyUnavailable and not q.journeyFailed and place and place.kind=="dungeon") then return end
+    local g=q.giver
+    local function proof(kind,map,method,actor,x,y,entity)
+        return {id=q.id,place=place.id,kind=kind,map=map,method=method,actor=actor,x=x,y=y,entity=entity,
+            owner=AT.char,guid=safe(UnitGUID,"player")}
+    end
+    if not q.confirmed then
+        if q.status=="Recorded start" and positive(field(g,"map")) and validName(field(mapInfo(g.map),"name")) then
+            return proof("lead",g.map,"recorded",g.name,nil,nil,g.entity)
+        end
+        return
+    end
+    if q.status~="Pick up" or field(g,"carried") or type(q.journeyOffers)~="table" then return end
+    local candidate,weight,ambiguous
+    for key,method in pairs(q.journeyOffers) do
+        local point=field(q.levelingOfferPoints,key)
+        local chart=field(point,"map") or (type(key)=="string" and tonumber(key:match("^zone:(%d+)$")))
+        if positive(chart) and field(mapInfo(chart),"name") then
+            local live=method=="gossip" or method=="greeting" or method=="detail"
+            local actor=field(q.journeyNativeOfferActors,key)
+            local x,y=field(point,"x"),field(point,"y")
+            local sameActor=validName(actor) and (not live or actor==q.journeyLiveOfferActor)
+            local exact=sameActor and validPoint(x,y)
+            local tested=live and chart==result.currentMap and validName(q.journeyLiveOfferActor)
+                or method=="map_offer"
+            if tested then
+                local rank=(chart==result.currentMap and 4 or 0)+(exact and 2 or 0)+(live and 1 or 0)
+                if not weight or rank>weight then
+                    local e=live and q.journeyLiveOfferEntity
+                        or exact and field(g,"map")==chart and field(g,"name")==actor and field(g,"entity") or nil
+                    candidate=proof(exact and "point" or "area",chart,method,
+                        live and q.journeyLiveOfferActor or actor,exact and x or nil,exact and y or nil,e)
+                    weight,ambiguous=rank,false
+                elseif rank==weight and chart~=candidate.map then ambiguous=true end
+            end
+        end
+    end
+    if not ambiguous then return candidate end
+end
+function AT.RefreshDungeonBrowsePickup(w,shown)
+    if not (shown and w:IsShown() and w.mode=="dungeons" and shown.place==w.renderedPlaceID
+        and shown.owner==AT.char and validName(shown.guid) and shown.guid==safe(UnitGUID,"player")
+        and w:RefreshJourneyEvidence() and shown.owner==AT.char and shown.guid==safe(UnitGUID,"player")) then return end
+    for _,p in ipairs(w.result.places or {}) do
+        if p.id==shown.place then
+            for _,q in ipairs(AT.GetDungeonGuideQuestList(p,w.hideHeld)) do
+                if q.id==shown.id then
+                    local fresh=AT.GetDungeonBrowsePickupProof(q,p,w.result)
+                    if fresh and fresh.kind==shown.kind and fresh.map==shown.map and fresh.method==shown.method
+                        and fresh.actor==shown.actor and fresh.entity==shown.entity
+                        and fresh.x==shown.x and fresh.y==shown.y then return fresh,q end
+                    break
+                end
+            end
+            break
+        end
+    end
+end
 function AT.ViewFreshLevelGuideBrowsePickup(result,placeID,pickup,chart)
     for _,place in ipairs(result.places or {}) do
         if place.id==placeID then
@@ -4608,7 +4671,7 @@ local function outdoorDungeonLead(id)
         if locale=="enUS" or locale=="enGB" then return text end
     end
 end
-function AT.GetDungeonGuideWalkthrough(q,p)
+function AT.GetDungeonGuideWalkthrough(q,p,result)
     if not q or not p or p.kind~="dungeon" then return {} end
     local rows={}
     local function step(text) rows[#rows+1]={kind="description",text=(#rows+1)..". "..text} end
@@ -4656,7 +4719,17 @@ function AT.GetDungeonGuideWalkthrough(q,p)
         if q.waitingForSpace then step(AT.GetLevelGuideActionText(q)) end
         local source=startDescription(q.giver)
         local when=q.waitingForSpace and "Once there is room: " or ""
+        local pickup=result and AT.GetDungeonBrowsePickupProof(q,p,result)
         if q.giver and q.giver.carried then step(when.."Use the quest-starting item in your bags: "..source:gsub("^In bags: ","")..".")
+        elseif pickup and pickup.kind=="point" then
+            local where=outdoor(pickup.map)==pickup.map and "Pick up before entering: " or "Pick up: "
+            step(when..where..startDescription({map=pickup.map,x=pickup.x,y=pickup.y,name=pickup.actor})..".")
+        elseif pickup and pickup.kind=="area" then
+            local area=field(mapInfo(pickup.map),"name")
+            step(when..(validName(pickup.actor) and ("Ask "..pickup.actor.." in "..area..".") or ("Check the offer in "..area.."."))
+                .." Exact position not verified.")
+        elseif result and q.confirmed and q.status=="Pick up" and not pickup then
+            step("No verified pickup map. Check the quest giver before entering.")
         elseif q.giver and q.giver.pickup then step(when..source..". Use the item to begin the quest.")
         elseif q.giver and q.giver.startReference then step("Possible pickup: "..source..". Confirm the offer before traveling.")
         elseif source~="" then step(when..(q.confirmed and "Pick up: " or "Check this recorded starter: ")..source..".")
@@ -4742,7 +4815,7 @@ local function drawGuideObjectives(w,q,location,place)
     local panel,content=w.objectives,w.objectivesContent
     local rows=AT.GetLevelGuideObjectiveRows(q.id)
     if w.mode=="dungeons" and place then
-        local steps=AT.GetDungeonGuideWalkthrough(q,place)
+        local steps=AT.GetDungeonGuideWalkthrough(q,place,w.result)
         for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
     end
     local rewards=AT.GetLevelGuideRewardRows(q.id)
@@ -11836,6 +11909,20 @@ render=function()
     local dest=selectedStart and positive(selectedStart.map) and validPoint(selectedStart.x,selectedStart.y) and selectedStart or nil
     local heldPreview,location,pinKey=nil,nil,selectedQuest and selectedQuest.id
     local selectedHeld=selectedQuest and selectedQuest.held
+    local dungeonPrep=w.mode=="dungeons" and selectedQuest and not selectedHeld
+    local pickupProof=dungeonPrep and AT.GetDungeonBrowsePickupProof(selectedQuest,chosen,result)
+    if dungeonPrep then
+        dest=pickupProof and pickupProof.kind=="point" and {map=pickupProof.map,x=pickupProof.x,y=pickupProof.y,
+            name=pickupProof.actor,entity=pickupProof.entity,nativeStart=true} or nil
+        local area=pickupProof and field(mapInfo(pickupProof.map),"name")
+        local actor=pickupProof and pickupProof.actor or selectedQuest.journeyLiveOfferActor
+        location=pickupProof and pickupProof.kind=="lead" and ("Recorded lead in "..area..". Confirm the offer before traveling.")
+            or dest and ("Pick up before starting: "..startDescription(dest))
+            or area and ((validName(actor) and ("Ask "..actor.." in "..area) or "Pickup area: "..area)..". Exact position not verified.")
+            or selectedStart and selectedStart.carried and startDescription(selectedStart)
+            or validName(actor) and ("Ask "..actor..". No verified pickup map.")
+            or "No verified pickup map. Check the quest giver before entering."
+    end
     if selectedHeld and not selectedQuest.journeyFailed then
         -- A census refresh returns fresh quest records. Pan, layout and
         -- navigation-only redraws can reuse the proof for the same record.
@@ -11852,7 +11939,7 @@ render=function()
         end
     else w.heldBrowse=nil end
     if selectedQuest then
-        local start=startDescription(selectedStart)
+        local start=dungeonPrep and location or startDescription(selectedStart)
         w.heroAction:SetText(not selectedQuest.waitingForSpace and start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
     else
         w.heroAction:SetText(browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
@@ -11887,17 +11974,23 @@ render=function()
     end
     w.art:SetHeight(w.mapHeight)
     local map=heldPreview or dest and dest.map or chosen and (chosen.artMap or chosen.map)
+    if pickupProof then map=pickupProof.map end
     local mixedSelection=selectedHeld and mixedDungeonQuests[selectedQuest.id] and selectedQuest.status=="In log"
     if mixedSelection then map=heldPreview end
     local viewMap=map
     if selectedHeld then viewMap=heldPreview end
+    if dungeonPrep then viewMap=pickupProof and pickupProof.map end
     local recipientProof=selectedQuest and browseChoice and browseChoice.recipientChart and browseChoice
     if recipientProof then viewMap=recipientProof.recipientChart end
     if browseChoice and browseChoice.pending and not selectedQuest then viewMap=nil end
     w.mapButton:SetShown(positive(viewMap) and not (selectedQuest and selectedQuest.journeyFailed))
     w.mapButton.map=viewMap
+    w.mapButton.dungeonPickupProof=pickupProof or nil
+    w.mapButton.caption:SetText(pickupProof and (pickupProof.kind=="point" and "Pickup map"
+        or pickupProof.kind=="area" and "Pickup area" or "Lead map") or "View map")
+    w.mapButton:SetWidth(pickupProof and 94 or 72)
     w.mapButton.quest=selectedHeld and selectedQuest or nil
-    w.mapButton.pickup=not selectedHeld and selectedQuest and selectedQuest.confirmed
+    w.mapButton.pickup=not dungeonPrep and not selectedHeld and selectedQuest and selectedQuest.confirmed
         and selectedQuest.status=="Pick up" and dest and dest.map==viewMap and selectedQuest.id or nil
     w.mapButton.recipientProof=recipientProof
     if w.nextDungeonMap then
@@ -11912,6 +12005,12 @@ render=function()
         for _,p in ipairs(result.places) do
             for _,q in ipairs(currentQuestView(p,w.mode,w.hideHeld)) do
                 local g=q.giver
+                -- Do not put an exact marker over an instance or a zone
+                -- based on a neighboring recorded lead in the dungeon view.
+                if w.mode=="dungeons" then
+                    local start=AT.GetDungeonBrowsePickupProof(q,p,result)
+                    g=start and start.kind=="point" and {map=start.map,x=start.x,y=start.y,name=start.actor} or nil
+                end
                 if not considered[q.id] and g and g.map==map and validPoint(g.x,g.y) then
                     considered[q.id]=true;starts[#starts+1]=g
                 end
@@ -11925,12 +12024,15 @@ render=function()
         w.art.services,w.art.serviceCounts=guideServicePoints(map,w.npcOptions)
     end
     local displayMap=positive(map) and field(mapInfo(map),"name")
-    w.mapHeading:SetText(validName(displayMap) and ("QUEST MAP  |  "..displayMap) or "QUEST MAP")
+    local mapLabel=dungeonPrep and (pickupProof and (pickupProof.kind=="lead" and "LEAD AREA" or "PICKUP AREA")
+        or "DUNGEON OVERVIEW") or "QUEST MAP"
+    w.mapHeading:SetText(validName(displayMap) and (mapLabel.."  |  "..displayMap) or mapLabel)
     local mapBand=band
-    if chosen and (dest and chosen.kind=="zone" or selectedHeld and heldPreview)
-        and map~=chosen.map and map~=chosen.artMap then
+    local exteriorPickup=pickupProof and outdoor(map)==map
+    if chosen and (exteriorPickup or (dest and chosen.kind=="zone" or selectedHeld and heldPreview)
+        and map~=chosen.map and map~=chosen.artMap) then
         local root=outdoor(map) or map
-        if selectedHeld then mapBand=nil end
+        if selectedHeld or exteriorPickup then mapBand=nil end
         for _,p in ipairs(result.places) do
             if p.kind=="zone" and p.map==root then mapBand=range(p);break end
         end
@@ -11944,7 +12046,8 @@ render=function()
         text:SetTextColor(unpack(n>0 and palette.ink or palette.dim))
         if w.npcOptions[kind] then w.art.hasServiceOptions=true end
     end
-    art(w.art,map,not (mixedSelection and not heldPreview) and chosen and chosen.kind=="dungeon" and (not selectedHeld or not heldPreview or heldPreview==chosen.artMap),
+    art(w.art,map,not exteriorPickup and not (mixedSelection and not heldPreview) and chosen and chosen.kind=="dungeon"
+        and (not selectedHeld or not heldPreview or heldPreview==chosen.artMap),
         dest,pinKey)
     for i,row in ipairs(w.areas) do
         local idx=w.areaOffset+i-1
@@ -11996,8 +12099,19 @@ render=function()
             local heldTrack=heldTrackState(q)
             row.heldTrack=heldTrack
             local canTrack=heldTrack~=nil or g and not q.dungeonBrowseLowXP and not g.displayOnly and positive(g.map) and validPoint(g.x,g.y)
+            row.dungeonPickupProof=nil
+            local preparing=w.mode=="dungeons" and not q.held
+            local start=preparing and AT.GetDungeonBrowsePickupProof(q,chosen,result)
+            if preparing then
+                row.dungeonPickupProof=start and start.kind=="point" and start or nil
+                canTrack=row.dungeonPickupProof~=nil and not q.dungeonBrowseLowXP and not q.waitingForSpace
+            end
             row.waypoint:SetShown(canTrack and true or false)
             if q.waitingForSpace then -- Keep the capacity warning visible; the detail panel shows the giver.
+            elseif start and start.kind=="point" then row.detail:SetText(startDescription({map=start.map,x=start.x,y=start.y,name=start.actor}))
+            elseif start and start.kind=="area" then row.detail:SetText("Pickup area known; exact position not verified")
+            elseif start and start.kind=="lead" then row.detail:SetText("Confirm this recorded lead before traveling")
+            elseif preparing and q.confirmed and not field(g,"carried") then row.detail:SetText("No verified pickup map")
             elseif g then row.detail:SetText(startDescription(g))
             elseif chosen and chosen.kind=="dungeon" and q.held then
                 row.detail:SetText(AT.GetLevelGuideActionText(q) or row.detail:GetText())
@@ -12165,6 +12279,22 @@ local function trackBrowseQuest(self,row)
             return
         end
         trackHeld(q);return
+    end
+    if self.mode=="dungeons" then
+        local shown=row.dungeonPickupProof
+        if not (shown and shown.kind=="point" and row:IsShown() and row.waypoint:IsShown()) then return end
+        if trackedGiver and trackedGiver.id==q.id and shown.owner==AT.char and shown.guid==safe(UnitGUID,"player") then
+            AT.TrackLevelGuideGiver(q);return
+        end
+        local evidence,fresh=AT.RefreshDungeonBrowsePickup(self,shown)
+        if evidence and not fresh.dungeonBrowseLowXP and not fresh.waitingForSpace then
+            local pickup={}
+            for k,v in pairs(fresh) do pickup[k]=v end
+            pickup.giver={map=evidence.map,x=evidence.x,y=evidence.y,name=evidence.actor,
+                npc=evidence.method~="map_offer" or field(fresh.giver,"npc")==true,entity=evidence.entity}
+            if AT.TrackLevelGuideGiver(pickup) then return end
+        end
+        render();return
     end
     local expected=q.giver
     if not expected or not q.confirmed or q.status~="Pick up" or type(q.journeyOffers)~="table"
@@ -12643,6 +12773,16 @@ local function buildWindow()
             render()
             return
         end
+        local shown=self.dungeonPickupProof
+        if shown then
+            if not (self:IsShown() and w.selectedQuest==shown.id) then return end
+            local evidence,fresh=AT.RefreshDungeonBrowsePickup(w,shown)
+            if evidence then
+                if evidence.kind=="lead" then openMap(evidence.map)
+                else AT.ViewLevelGuideJourneyStep(fresh,"pick_up",evidence.map) end
+            end
+            render();return
+        end
         local pickup=self.pickup
         if pickup then
             local chart,placeID=self.map,w.renderedPlaceID
@@ -12916,10 +13056,11 @@ local function buildWindow()
                 GameTooltip:Show()
                 return
             end
+            if w.mode=="dungeons" then g=row.dungeonPickupProof end
             if not g then return end
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
             GameTooltip:SetText(g.pickup and "Track pickup area" or "Track quest start")
-            GameTooltip:AddLine(startDescription(g),.88,.88,.88,true)
+            GameTooltip:AddLine(startDescription(g.kind=="point" and {name=g.actor,map=g.map,x=g.x,y=g.y} or g),.88,.88,.88,true)
             local selected=trackedGiver and trackedGiver.id==q.id
             local block=not selected and not g.pickup and giverWaypointBlock()
             local detail=selected and "Stop tracking this start." or g.pickup and "Highlights the pickup area."
