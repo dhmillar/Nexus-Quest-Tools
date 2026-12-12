@@ -490,6 +490,9 @@ skycutterTrips={
 -- Undercity tower sits outside that chart and must not use this alias.
 local orgrimmarFromGromgol={map=1411,world=1,wx=1360.9,wy=-4631.3,x=.505,y=.127,name="Orgrimmar zeppelin tower"}
 local gromgolToOrgrimmar={map=1434,world=0,wx=-12464,wy=231.6,x=.312,y=.304,name="Grom'gol zeppelin tower"}
+-- Path 293. Do not conflate its Auberdine pier with another ferry.
+local ruttheranDock={map=1438,world=1,wx=8532.0,wy=1023.7,x=.548,y=.972,name="Rut'theran Village"}
+local auberdineRuttheran={map=1439,world=1,wx=6594.4,wy=759.8,x=.333,y=.398,name="Auberdine"}
 local knownShipPairs={
     {menethilLoop,southshoreLoop,"Alliance","ferry",true},
     {southshoreLoop,auberdineLoop,"Alliance","ferry",true},
@@ -502,8 +505,7 @@ local knownShipPairs={
     {allianceSkyBoard,allianceSkyLand,"Alliance","skycutter",false,95},
     -- Path 293: Rut'theran uses a different Auberdine pier from Stormwind
     -- and the Southshore circuit. The stop coordinates are ship anchors.
-    {{map=1438,world=1,wx=8532.0,wy=1023.7,x=.548,y=.972,name="Rut'theran Village"},
-     {map=1439,world=1,wx=6594.4,wy=759.8,x=.333,y=.398,name="Auberdine"},"Alliance"},
+    {ruttheranDock,auberdineRuttheran,"Alliance"},
     {{map=1437,world=0,wx=-3905.2,wy=-585.8,x=.047,y=.638,name="Menethil Harbor"},
      {map=1445,world=1,wx=-4016.4,wy=-4740.6,x=.717,y=.567,name="Theramore"},"Alliance"},
     {{map=1439,world=1,wx=6548.3,wy=942.2,x=.305,y=.409,name="Auberdine"},
@@ -663,6 +665,30 @@ function AT.IsKnownSameWorldCapitalTaxi(origin,goal,side)
     return (not AT.IsKnownCrossingCapital(origin.map) or AT.GetFriendlyCrossingCapitalWorld(origin.map,side)==a)
         and (not AT.IsKnownCrossingCapital(goal.map) or AT.GetFriendlyCrossingCapitalWorld(goal.map,side)==a)
 end
+function AT.IsTeldrassilTravelChart(id)
+    return positiveID(id) and (id==1438 or id==1457)
+end
+-- Scope one island ferry to native Kalimdor / Eastern Kingdoms charts.
+-- A hit on a UI map or a nearby coordinate cannot attest a different map.
+local function classicTravelChart(map,world,isCapital)
+    local types=Enum and Enum.UIMapType
+    local zone,continent=types and types.Zone or 3,types and types.Continent or 2
+    local mapInfo=safe(C_Map.GetMapInfo,map)
+    if field(mapInfo,"mapID")~=map or (not isCapital and field(mapInfo,"mapType")~=zone) then return false end
+    local continentMap=world==0 and 1415 or 1414
+    local cursor,seen=field(mapInfo,"parentMapID"),{[map]=true}
+    for _=1,4 do
+        if not positiveID(cursor) or seen[cursor] then return false end
+        local parent=safe(C_Map.GetMapInfo,cursor)
+        if field(parent,"mapID")~=cursor then return false end
+        local kind=field(parent,"mapType")
+        if cursor==continentMap then return kind==continent end
+        if kind~=zone then return false end
+        seen[cursor]=true
+        cursor=field(parent,"parentMapID")
+    end
+    return false
+end
 -- Typed handoff for a final pin, not a walk to a dock or an arrival/ETA
 -- claim. Retain original goal and expose both unverified ground legs.
 -- Only existing witnessed ship/zeppelin stops are candidates here.
@@ -677,13 +703,16 @@ function AT.GetOverseasPinCrossings(origin,goal)
     local function chart(map)
         return field(safe(C_Map.GetMapInfo,map),"mapType")==zone
     end
+    local originIsland,goalIsland=AT.IsTeldrassilTravelChart(origin.map),AT.IsTeldrassilTravelChart(goal.map)
+    local island=originIsland or goalIsland
+    if island and (side~="Alliance" or originIsland==goalIsland) then return end
     local originCapital,goalCapital=AT.IsKnownCrossingCapital(origin.map),AT.IsKnownCrossingCapital(goal.map)
     local originCapitalWorld=originCapital and AT.GetFriendlyCrossingCapitalWorld(origin.map,side)
     local goalCapitalWorld=goalCapital and AT.GetFriendlyCrossingCapitalWorld(goal.map,side)
     if (originCapital and originCapitalWorld==nil) or (goalCapital and goalCapitalWorld==nil)
         or (not originCapital and not chart(origin.map)) or (not goalCapital and not chart(goal.map)) then return end
-    if originCapital or goalCapital then
-        -- Capital authority is for the actively selected manual pin only.
+    if island or originCapital or goalCapital then
+        -- Typed crossing authority is for the actively selected manual pin only.
         -- Verify source ownership again here, not a panned chart or old card.
         local _,source=safe(AT.GetWalkingNavigationID)
         local current,openOwner,rawChart=safe(AT.GetSelectedUserWaypoint)
@@ -692,6 +721,10 @@ function AT.GetOverseasPinCrossings(origin,goal)
         -- Native pins carry the raw chart; an Open Map selection carries its
         -- registered owner. A nearby-services preview is not a manual pin.
         if not positiveID(rawChart) and not (ordinary(openOwner) and type(openOwner)=="table") then return end
+        if island and positiveID(rawChart) then
+            local native=safe(AT.GetNativeUserWaypoint)
+            if not checkedPoint(native) or native.map~=rawChart then return end
+        end
     end
     local function checkedWorld(p,capitalWorld)
         local world,x,y=fromMap(p.map,p)
@@ -709,25 +742,48 @@ function AT.GetOverseasPinCrossings(origin,goal)
     if not liveX or math.abs(liveX-origin.x)>.0001 or math.abs(liveY-origin.y)>.0001 then return end
     local startWorld,x,y=checkedWorld(origin,originCapitalWorld)
     local endWorld,tx,ty=checkedWorld(goal,goalCapitalWorld)
-    if startWorld==nil or endWorld==nil or startWorld==endWorld then return end
-    if originCapital or goalCapital then
+    if startWorld==nil or endWorld==nil or (not island and startWorld==endWorld) then return end
+    if island and ((originIsland and startWorld~=1) or (goalIsland and endWorld~=1)
+        or not classicTravelChart(origin.map,startWorld,originCapital)
+        or not classicTravelChart(goal.map,endWorld,goalCapital)) then return end
+    if island or originCapital or goalCapital then
         local px,py,z,world=safe(UnitPosition,"player")
         if not (num(px) and num(py) and num(z) and num(world)) or world~=startWorld
             or (px-x)^2+(py-y)^2>2^2 then return end
     end
     local choices,seen={},{}
-    local function add(from,to,mode,via)
-        if from.world~=startWorld or to.world~=endWorld then return end
-        local id=("%d:%0.1f:%0.1f>%d:%0.1f:%0.1f"):format(from.map,from.wx,from.wy,to.map,to.wx,to.wy)
+    local function stopKey(stop) return ("%d:%0.1f:%0.1f"):format(stop.map,stop.wx,stop.wy) end
+    local projected={}
+    local function stopPoint(stop)
+        -- Memoize only within this observation; the next refresh requires
+        -- all relevant piers to independently round-trip again.
+        if projected[stop]==nil then projected[stop]=projectShipStop(stop) or false end
+        return projected[stop] or nil
+    end
+    local function add(from,to,mode,via,afterFrom,afterTo,afterVia)
+        local final=afterTo or to
+        if from.world~=startWorld or final.world~=endWorld then return end
+        local id=stopKey(from)..">"..stopKey(to)
+        if afterFrom then id=id..">"..stopKey(afterFrom)..">"..stopKey(final) end
         if seen[id] then return end
-        local departure,arrival=projectShipStop(from),projectShipStop(to)
-        local middle=via and projectShipStop(via)
+        if afterFrom and (mode and mode~="ferry" or to.map~=1439 or afterFrom.map~=1439
+            or to.world~=afterFrom.world or stopKey(to)==stopKey(afterFrom)) then return end
+        local departure,arrival=stopPoint(from),stopPoint(to)
+        local middle=via and stopPoint(via)
         if not (departure and arrival and (not via or middle)) then return end
+        local transfer
+        if afterFrom then
+            local a,b=stopPoint(afterFrom),stopPoint(afterTo)
+            local v=afterVia and stopPoint(afterVia)
+            if not (a and b and (not afterVia or v)) then return end
+            transfer={board=a,land=b,via=v}
+        end
         seen[id]=true
         mode=mode or "ferry"
         -- Estimate only a geometric lower bound for ranking the alternatives.
         -- It is not a total walking distance, ride time, or fastest trip.
-        local lowerBound=math.sqrt((x-from.wx)^2+(y-from.wy)^2)+math.sqrt((tx-to.wx)^2+(ty-to.wy)^2)
+        local lowerBound=math.sqrt((x-from.wx)^2+(y-from.wy)^2)+math.sqrt((tx-final.wx)^2+(ty-final.wy)^2)
+        if afterFrom then lowerBound=lowerBound+math.sqrt((to.wx-afterFrom.wx)^2+(to.wy-afterFrom.wy)^2) end
         local targetName=field(safe(C_Map.GetMapInfo,goal.map),"name")
         if type(targetName)~="string" or #targetName==0 or #targetName>90 or targetName:find("[%c|]") then
             targetName="your pin"
@@ -735,20 +791,49 @@ function AT.GetOverseasPinCrossings(origin,goal)
         local instruction=("Board at %s (%.1f, %.1f); get off at %s%s. Recheck the route to the %s after landing. Walks unverified."):format(
             departure.name,departure.x*100,departure.y*100,arrival.name,
             middle and ("; stay aboard at "..middle.name) or "",targetName)
-        choices[#choices+1]={id=id,mode=mode.."_option",stage="crossing_option",complete=false,
-            board=departure,land=arrival,via=middle,goal={map=goal.map,x=goal.x,y=goal.y},
-            groundAccessLowerBound=lowerBound, departureLocal=from.map==origin.map, arrivalLocal=to.map==goal.map,
+        local stage="crossing_option"
+        if island then
+            stage=transfer and "ferry_transfer_option" or "island_ferry_option"
+            if transfer then
+                instruction=("Take the ferry from %s (%.1f, %.1f) to %s%s. Once ashore, board the ferry to %s%s at a different Auberdine pier (%.1f, %.1f). Walks unverified."):format(
+                    departure.name,departure.x*100,departure.y*100,arrival.name,
+                    middle and ("; stay aboard at "..middle.name) or "",transfer.land.name,
+                    transfer.via and (" via "..transfer.via.name.." (stay aboard there)") or "",
+                    transfer.board.x*100,transfer.board.y*100)
+            end
+        end
+        choices[#choices+1]={id=id,mode=mode.."_option",stage=stage,complete=false,
+            board=departure,land=arrival,via=middle,transfer=transfer,goal={map=goal.map,x=goal.x,y=goal.y},
+            groundAccessLowerBound=lowerBound, departureLocal=from.map==origin.map, arrivalLocal=final.map==goal.map,
             instruction=instruction}
     end
-    for _,pair in ipairs(knownShipPairs) do
-        local a,b,sideOnly,mode,directed,race=pair[1],pair[2],pair[3],pair[4],pair[5],pair[6]
-        if not race and (not sideOnly or sideOnly==side) then
-            add(a,b,mode)
-            if not directed then add(b,a,mode) end
+    local function crossing(from,to,mode,via)
+        if not island then add(from,to,mode,via)
+        elseif startWorld~=endWorld and (mode==nil or mode=="ferry") then
+            -- The only supported island interchange is the two distinct
+            -- Auberdine piers of existing voyages. No fictitious shortcut
+            -- from Rut'theran to Eastern Kingdoms, or same-boat assumption.
+            if originIsland and from.map==1439 and to.world==0 then
+                add(ruttheranDock,auberdineRuttheran,"ferry",nil,from,to,via)
+            elseif goalIsland and to.map==1439 and from.world==0 then
+                add(from,to,"ferry",via,auberdineRuttheran,ruttheranDock)
+            end
         end
     end
-    if side=="Alliance" then
-        for _,trip in ipairs(remoteCircuit) do add(trip[1],trip[2],"ferry",trip[3]) end
+    if island and startWorld==endWorld then
+        if originIsland then add(ruttheranDock,auberdineRuttheran,"ferry")
+        else add(auberdineRuttheran,ruttheranDock,"ferry") end
+    else
+        for _,pair in ipairs(knownShipPairs) do
+            local a,b,sideOnly,mode,directed,race=pair[1],pair[2],pair[3],pair[4],pair[5],pair[6]
+            if not race and (not sideOnly or sideOnly==side) then
+                crossing(a,b,mode)
+                if not directed then crossing(b,a,mode) end
+            end
+        end
+        if side=="Alliance" then
+            for _,trip in ipairs(remoteCircuit) do crossing(trip[1],trip[2],"ferry",trip[3]) end
+        end
     end
     table.sort(choices,function(a,b)
         local aLocal=(a.departureLocal and 1 or 0)+(a.arrivalLocal and 1 or 0)

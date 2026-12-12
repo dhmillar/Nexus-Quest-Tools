@@ -148,7 +148,14 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 box(c.accent,c,9,4,33,2)
                 local fieldW=width-24
                 local dungeon=p and p.kind=="dungeon"
-                local tag=p and (samePlan(p,decision.winner) and "RECOMMENDED / " or "")
+                local h=p and p.horizon
+                local short=h and h.kind=="quick_level"
+                local steady=h and h.kind=="sustained"
+                local earlier=h and h.kind=="early_pickup"
+                local tag=short and "NEXT LEVEL / ONE QUEST"
+                    or steady and "SUSTAINED / ZONE PLAN"
+                    or earlier and "EARLIER VERIFIED PICKUP"
+                    or p and (samePlan(p,decision.winner) and "RECOMMENDED / " or "")
                     ..(dungeon and p.stage=="prep" and "DUNGEON PREP" or kinds[p.kind])
                 fieldText(c.tag,c,12,10,fieldW,15,tag or "PLAN STATUS")
                 local title=p and p.title or empty and (i==1 and "No verified plan yet" or "Other options")
@@ -158,7 +165,9 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 if dungeon and p.evidence then
                     if int(p.evidence.unknownRewards)>0 then risk="This quest payout is unknown"
                     elseif p.evidence.coversNextLevel then risk="This payout would cover the next level" end
-                end
+                elseif short then
+                    risk=("%s XP after hand-in / %s XP needed"):format(numbers(int(h.payout)),numbers(int(h.gap)))
+                elseif steady then risk="Compare the full zone's confirmed opportunities" end
                 fieldText(c.available,c,12,53,fieldW,16,p and avail or "")
                 fieldText(c.xp,c,12,71,fieldW,16,p and xp or "")
                 fieldText(c.risk,c,12,89,fieldW,16,p and risk or "")
@@ -172,6 +181,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                         or ready.party=="not_formed" and "Party needed" or "Party status unknown"
                     note=party..". Entry and travel not verified."
                 end
+                if short then note="Returns to Auto after the quest closes or you level." end
+                if steady then note="Stays selected until you switch or run out of eligible starts." end
                 if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
                 local actionY=cardHeight-35
                 local stepSize=preview and 47 or 50
@@ -195,7 +206,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 box(c.preview,c,12,actionY,82,24)
                 box(c.use,c,width-124,actionY,112,24)
                 c.preview:SetShown(not not p and not preview)
-                c.use.caption:SetText(dungeon and "Use prep plan" or "Use this plan")
+                c.use.caption:SetText(dungeon and "Use prep plan" or short and "Use next level"
+                    or steady and "Use zone plan" or "Use this plan")
                 c.use:SetShown(not not p and p.disposition=="actionable" and mode~="unknownLocation")
             end
         end

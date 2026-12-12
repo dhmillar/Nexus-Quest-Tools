@@ -591,6 +591,8 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
     local playerMap=origin.map
     local capital=kind=="waypoint" and (call(AT.IsKnownCrossingCapital,origin.map)==true
         or call(AT.IsKnownCrossingCapital,target.map)==true)
+    local island=kind=="waypoint" and (call(AT.IsTeldrassilTravelChart,origin.map)==true
+        or call(AT.IsTeldrassilTravelChart,target.map)==true)
     local now=call(GetTime) or 0
     local current=lastFlight
     local ferryDeparture=kind=="waypoint" and call(AT.GetFeralasFerryDeparture,origin,target)
@@ -606,7 +608,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
     -- positive pin/typed chart. Never reuse across a phase that loses one.
     -- A "select this flight" instruction belongs to the current live
     -- taxi snapshot, never the ordinary off-board advice cache.
-    if not capital and current and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
+    if not (capital or island) and current and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
         and current.quest==quest and current.kind==kind and current.map==playerMap
         and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
         and now>=current.at and now-current.at<.8 then
@@ -623,7 +625,29 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
         originX=origin.x,originY=origin.y}
     local advice
     if kind=="waypoint" then
-        if capital then
+        if island then
+            if status=="unreachable" or status=="offmesh" or status=="provider_missing"
+                or status=="objective_missing" or status=="projection" or status=="position" then
+                local options=call(AT.GetOverseasPinCrossings,origin,target)
+                local first=type(options)=="table" and options[1]
+                if first then
+                    -- Keep the verified, exact local pier prompt. Never
+                    -- use a legacy bare pier hint for a multi-voyage pin.
+                    if not first.transfer and origin.map~=target.map then
+                        local localPier=call(AT.GetPinnedFerryRouteAdvice,origin,target)
+                        if localPier and origin.map==first.board.map and target.map==first.land.map then
+                            advice=localPier
+                        end
+                    end
+                    -- Keep the established same-world learned flight option
+                    -- when present. It is never compared to an unknown ferry ETA.
+                    if not advice and not first.transfer and not capital then
+                        advice=call(AT.GetFlightRouteAdvice,origin,target)
+                    end
+                    advice=advice or first
+                end
+            end
+        elseif capital then
             if status=="unreachable" or status=="offmesh" or status=="provider_missing"
                 or status=="objective_missing" or status=="projection" or status=="position" then
                 local overseas=call(AT.GetOverseasPinCrossings,origin,target)

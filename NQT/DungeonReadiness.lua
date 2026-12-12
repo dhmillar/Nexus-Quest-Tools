@@ -185,7 +185,8 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         if chart(map,true) and field(result,"currentPlaceID")==place.id and
             (field(result,"rawPlayerMap")==map or field(result,"currentMap")==map) then floorID=map end
     end
-    local prep=spec[2]==2959 and not isHere and safe(AT.GetLevelGuideDungeonPrep,result,place) or nil
+    local prep=spec[2]==2959 and not isHere
+        and (opts.entryPrep or safe(AT.GetLevelGuideDungeonPrep,result,place)) or nil
     if field(prep,"stage")=="inside" then prep={action="Check attunement; the actual instance is not verified."} end
     local accessStatus=isHere and "inside" or spec[2]==2959 and "requires_attunement_check" or "not_verified"
     local plan={id=place.id,kind="dungeon",title=place.name,entry=entry,partyRequired=true,
@@ -196,6 +197,9 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         aboveBand=number(result.level) and positive(place.hi) and result.level>place.hi or false,
         rewardKnowledge={verifiedXP=0,estimatedXP=0,unknown=0,deferred=0,readyVerifiedXP=0},
         next=nil}
+    -- Optional observer from the open Browse panel. A key/quest witness
+    -- cannot upgrade portal, floor, route or group evidence.
+    if spec[2]==2959 and field(field(opts,"accessEvidence"),"next") then plan.accessEvidence=opts.accessEvidence end
     local intents=opts.intent==true
     local seen={}
     local paymentWaits=safe(AT.GetLevelGuidePaymentWaits,place,function(id)

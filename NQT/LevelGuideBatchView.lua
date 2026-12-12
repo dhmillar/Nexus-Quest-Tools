@@ -1444,7 +1444,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
     end
     function desk:Reset(keepChoice)
-        if not keepChoice then self.chosen=nil end
+        if not keepChoice then self.chosen,self.horizonFinish=nil,nil end
         self.focus,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil
         self.followHere,self.localArea=nil,nil
         self.reading=nil
@@ -1517,6 +1517,16 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         -- stays a preview until dismissed or its offers are exhausted.
         local desired=self.followHere and self.localArea and self.localArea.id or self.preview
         if self.chosen and (self.chosen.owner~=AT.char or self.chosen.character~=characterKey()) then self.chosen=nil end
+        local chosen=self.chosen
+        if chosen and chosen.scope=="quick_level" and id(w.result.level) then
+            local logged=w.result.completed and w.result.completed[chosen.questID]==true
+            local paid=AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[chosen.questID]==true
+            if w.result.level>chosen.level or logged or paid then
+                self.horizonFinish={owner=AT.char,character=characterKey(),level=w.result.level,
+                    gained=w.result.level>chosen.level}
+                self.chosen,self.focus,self.reading=nil,nil,nil
+            end
+        end
         if not desired and self.chosen then
             for _,a in ipairs(areas) do
                 if a.id==self.chosen.id and a.confirmed>0 and a.preferredCount>0 then desired=a.id;break end
@@ -1944,7 +1954,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         box(rose,self,6,5,48,48)
         box(seam1,self,split-12,10,1,37);box(seam2,self,rightKey-12,10,1,37)
         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
+        local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
         local mode=self.preview and "PREVIEW" or self.followHere and "LOCAL"
+            or scope=="quick_level" and "NEXT LEVEL PLAN" or scope=="sustained" and "SUSTAINED PLAN"
             or self.chosen and self.chosen.id==a.id and "USING PLAN" or "RECOMMENDED"
         label(self.rank,self,60,8,split-76,16,mode..(rank>0 and "   #"..rank or "")..bandText)
         label(self.zone,self,59,25,split-75,30,a.name)
@@ -2127,7 +2139,22 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             comparison=("%d vs %d confirmed"):format(evidence.confirmed,evidence.comparedConfirmed)
             upside=(safeTitle(evidence.otherName) or "Other zone").." / XP incomplete"
         end
-        card(self.reason,0,foot,cw,"WHY THIS ZONE",comparison,
+        local reasonTitle="WHY THIS ZONE"
+        local finish=self.horizonFinish
+        if not self.preview and not self.followHere then
+            if scope=="quick_level" then
+                reasonTitle,comparison,upside="NEXT LEVEL PLAN","One reported reward",fmt(self.chosen.firstPayoutXP).." XP after hand-in"
+                if item.id~=self.chosen.questID and read(C_QuestLog and C_QuestLog.IsOnQuest,self.chosen.questID)==true then
+                    comparison,upside="Selected quest in your log","Reward is not yet earned"
+                end
+            elseif scope=="sustained" then
+                reasonTitle,comparison,upside="SUSTAINED PLAN","Longer-term zone choice","Resume auto to choose again"
+            elseif not self.chosen and finish and finish.level==w.result.level and finish.owner==AT.char and finish.character==characterKey() then
+                reasonTitle,comparison,upside="BACK TO AUTO",finish.gained and ("Reached level "..finish.level)
+                    or "Selected quest closed","Updated from current quests"
+            end
+        end
+        card(self.reason,0,foot,cw,reasonTitle,comparison,
             upside or ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
         self.companion=nextEntry
         card(self.partner,cw+8,foot,cw,nextEntry and (shared and "SHARED FIELD WORK   >" or groupHere and "SAME CONTACT   >"
@@ -3950,8 +3977,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 or old.level~=w.result.level or read(UnitLevel,"player")~=old.level then return end
         end
         if area.prospects then
-            local prospects=AT.BuildLevelingProspects(w.result,w.journeyStrategy)
-            for _,p in ipairs(prospects) do if p.id==area.id then return p end end
+            local prospects,ranked=AT.BuildLevelingProspects(w.result,w.journeyStrategy)
+            for _,p in ipairs(prospects) do if p.id==area.id then return p,ranked end end
             return
         end
         local mode=area.heldOnly and "held" or nextAreaPreviewSteps~=nil
@@ -4512,7 +4539,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
                 if not (t and t.owner==AT.char and t.character and t.character==characterKey()
                     and t.snapshot==w.result and t.step and t.step.actionable) then return end
-                local fresh=freshRankedArea(t.area)
+                local fresh,ranked=freshRankedArea(t.area)
                 local cap=questlogSlots(C_QuestLog,w.result)
                 local contacts=fresh and openPickupContacts(fresh,w.result)
                 local first=fresh and expedition(fresh,w.result,contacts,cap and cap>0).entries[1]
@@ -4528,9 +4555,34 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     frame:Update()
                     return
                 end
+                local scope=p.horizon and p.horizon.kind
+                local pay
+                if scope=="quick_level" then
+                    -- Read XP and the current comparative proof again. A
+                    -- short-plan click cannot silently turn into a sustained
+                    -- plan after the XP gap, actor or competing evidence moves.
+                    frame.activityBoardZones,frame.activityBestArea=ranked,ranked and ranked[1]
+                    local current=frame:RefreshLevelingActivity()
+                    local compare=current and current.comparison
+                    local best=current and current.winner and current.winner.steps[1]
+                    local dungeon
+                    for _,a in ipairs(current and current.ranked or {}) do
+                        if a.kind=="dungeon" and a.disposition=="actionable" then dungeon=true;break end
+                    end
+                    if not (not dungeon and compare and compare.basis=="first_reported_payout"
+                        and compare.recommendedID==fresh.id and id(compare.firstPayoutXP) and best
+                        and best.questID==firstLeg.questID and best.actor==firstLeg.actor and best.mapID==firstLeg.mapID
+                        and best.x==firstLeg.x and best.y==firstLeg.y) then
+                        planBoard.notice="The reason for the next-level plan changed. Review the options."
+                        frame:Update()
+                        return
+                    end
+                    pay=compare.firstPayoutXP
+                end
                 if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Clear() end
                 desk:Reset()
-                desk.chosen={id=fresh.id,owner=AT.char,character=characterKey()}
+                desk.chosen={id=fresh.id,owner=AT.char,character=characterKey(),
+                    scope=scope,level=w.result.level,questID=first.item.id,firstPayoutXP=pay}
                 planBoard:Close();frame:Update()
             end,
         })
@@ -4620,6 +4672,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if a and b and a.questID==b.questID and a.actor==b.actor and a.mapID==b.mapID
                 and a.x==b.x and a.y==b.y then
                 d.reason=safeTitle(activity.reason)
+                if comparison.basis=="first_reported_payout" and id(comparison.firstPayoutXP) and id(comparison.xpToLevel) then
+                    d.winner.horizon={kind="quick_level",payout=comparison.firstPayoutXP,gap=comparison.xpToLevel}
+                elseif comparison.basis=="first_pickup_travel" and type(comparison.firstPickupSeconds)=="number" then
+                    d.winner.horizon={kind="early_pickup",seconds=comparison.firstPickupSeconds}
+                end
+                for _,option in ipairs(d.alternatives) do
+                    if option.id==comparison.referenceID and option.kind=="outdoor" then
+                        option.horizon={kind="sustained"}
+                        break
+                    end
+                end
             else d,comparison=displayOutdoor(zones),nil end
         end
         if dungeonPlan then

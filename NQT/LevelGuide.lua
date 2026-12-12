@@ -12160,7 +12160,9 @@ end
 -- 71139 catalog. Completing the intro is never proof of instance access.
 function AT.GetLevelGuideDungeonPrep(result,place)
     if not (place and place.id=="dungeon:city of dalaran" and place.kind=="dungeon" and result) then return end
-    if result.currentPlaceID==place.id and safe(IsInInstance)==true then
+    local inside,kind=safe(IsInInstance)
+    local instanceID=type(GetInstanceInfo)=="function" and safe(function() return select(8,GetInstanceInfo()) end)
+    if inside==true and kind=="party" and instanceID==2959 then
         return {stage="inside",fact="Inside City of Dalaran",action="You are already inside. Use the dungeon quest list.",
             note="Entry verified for this visit only."}
     end
@@ -12253,7 +12255,7 @@ render=function()
     local section=journey and (ranking and "Top 10 Zones" or "Leveling")
         or w.mode=="dungeons" and "Dungeons" or "Zone details"
     w.headerSub:SetText(section.."   /   "..levelText)
-    if journey then w.batchView:Update();return end
+    if journey then w.dalaranBrowseAccess=nil;w.batchView:Update();return end
     local manual=w.mode~="forYou"
     local browseChoice=manual and rememberedBrowseQuest(w,result)
     for _,f in ipairs(w.filters) do f:SetShown(manual) end
@@ -12412,13 +12414,30 @@ render=function()
     end
     if recorded>0 then fact=fact..("  |  %d unverified lead%s"):format(recorded,recorded==1 and "" or "s") end
     local entryPrep=w.mode=="dungeons" and AT.GetLevelGuideDungeonPrep(result,chosen)
+    local access
+    if w.mode=="dungeons" and chosen and chosen.id=="dungeon:city of dalaran" then
+        local cached=w.dalaranBrowseAccess
+        if not cached or cached.result~=result or cached.place~=chosen then
+            local keyState=safe(AT.GetLevelGuideDalaranKeyState)
+            cached={result=result,place=chosen,keyState=keyState,
+                detail=safe(AT.GetLevelGuideDalaranAccessEvidence,result,chosen,keyState)}
+            w.dalaranBrowseAccess=cached
+        end
+        access=cached.detail
+    else w.dalaranBrowseAccess=nil end
     local dungeonPlan=w.mode=="dungeons" and chosen and safe(AT.GetLevelGuideDungeonPlan,result,chosen,
-        selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil})
+        selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil,entryPrep=entryPrep,accessEvidence=access})
+    local accessStep=dungeonPlan and field(dungeonPlan.accessEvidence,"next")
+    local accessAction=accessStep and (not selectedQuest or selectedQuest.id==accessStep.questID)
+        and not (browseChoice and browseChoice.pending) and accessStep.label or nil
     if dungeonPlan then
         local shown=dungeonPlan
         local counts=("%d pickup  |  %d active  |  %d ready  |  %d locked"):format(shown.readyPickupCount,
             shown.inLogCount,shown.readyToTurnIn,shown.locked)
-        local state=entryPrep and entryPrep.fact or shown.arrival.inside and "Inside this dungeon"
+        local state=shown.arrival.inside and (entryPrep and entryPrep.fact or "Inside this dungeon")
+            or access and access.personalKey.state=="owned" and "Sewer key carried"
+            or accessStep and accessStep.questID==access.terminalQuestID and "Attunement quest"
+            or entryPrep and entryPrep.fact
             or (shown.belowBand or shown.aboveBand) and "Outside level band"
         fact=state and (state.."  |  "..counts) or counts
         w.dungeonPlan=shown
@@ -12471,11 +12490,11 @@ render=function()
     else w.heldBrowse=nil end
     if selectedQuest then
         local start=dungeonPrep and location or startDescription(selectedStart)
-        w.heroAction:SetText(dungeonPlan and dungeonPlan.next.kind~="scout" and dungeonPlan.next.label
+        w.heroAction:SetText(accessAction or dungeonPlan and dungeonPlan.next.kind~="scout" and dungeonPlan.next.label
             or not selectedQuest.waitingForSpace and start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
     else
         w.heroAction:SetText(missingLevel and "Zone and dungeon checks resume when the game reports your level."
-            or entryPrep and entryPrep.action or dungeonPlan and dungeonPlan.next.label or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
+            or accessAction or entryPrep and entryPrep.action or dungeonPlan and dungeonPlan.next.label or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
             and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
             or waiting>0 and (result.pickupCapacity=="unknown" and "Check your quest-log space before picking up more quests."
@@ -12486,7 +12505,8 @@ render=function()
             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
             or suggestion(nil))
     end
-    w.heroNote:SetText(entryPrep and entryPrep.note or chosen and chosen.note or "")
+    w.heroNote:SetText(access and not access.arrival.inside and "Instance access is not verified."
+        or entryPrep and entryPrep.note or chosen and chosen.note or "")
     for _,line in ipairs({w.heroName,w.heroBand,w.heroFact,w.heroAction,w.heroXP,w.heroNote}) do fitLine(line,w.hero:GetWidth()-25) end
     for _,badge in ipairs(w.badges) do
         local value=mix[badge.key]
@@ -12504,14 +12524,16 @@ render=function()
         drawGuideObjectives(w,selectedQuest,location,chosen);fitLine(w.objectives.title,w.questWidth-18)
     else
         w.objectives.title:SetText(entryPrep and "Dungeon preparation" or "Quest Details")
-        w.objectives.empty:SetText(entryPrep and (entryPrep.explain or entryPrep.action)
+        w.objectives.empty:SetText(accessAction or entryPrep and (entryPrep.explain or entryPrep.action)
             or "Select a quest to see its starting point and objectives.")
         fitLine(w.objectives.title,w.questWidth-18)
     end
     w.art:SetHeight(w.mapHeight)
     local map=heldPreview or dest and dest.map or chosen and (chosen.artMap or chosen.map)
     if pickupProof then map=pickupProof.map end
-    local prepMap=entryPrep and not selectedQuest and not (browseChoice and browseChoice.pending) and entryPrep.map
+    -- Do not reuse the old faction starter's map for a newer attunement
+    -- step. Access advice is not a verified point or an instruction to route.
+    local prepMap=not accessAction and entryPrep and not selectedQuest and not (browseChoice and browseChoice.pending) and entryPrep.map
     if prepMap then map=prepMap end
     local mixedSelection=selectedHeld and mixedDungeonQuests[selectedQuest.id] and selectedQuest.status=="In log"
     if mixedSelection then map=heldPreview end
@@ -13907,6 +13929,7 @@ local function buildWindow()
     end
     w:SetScript("OnHide",function()
         w.levelingProbe=nil
+        w.dalaranBrowseAccess=nil
         local who=safe(UnitGUID,"player")
         local section=w.sectionNav.current
         -- Remember only the visible section within this character/session.
@@ -13950,6 +13973,16 @@ local function buildWindow()
             safe(AT.InvalidateLevelGuideBagStarts)
             local result=w.result
             if w:IsShown() and result then
+                local access=w.dalaranBrowseAccess
+                if access and w.mode=="dungeons" and w.renderedPlaceID=="dungeon:city of dalaran"
+                    and not (w.batchView and w.batchView:IsShown()) then
+                    local keyState=safe(AT.GetLevelGuideDalaranKeyState)
+                    if keyState~=access.keyState then
+                        access.keyState=keyState
+                        access.detail=safe(AT.GetLevelGuideDalaranAccessEvidence,result,access.place,keyState)
+                        queueRefresh(false,true) -- update the open panel, not the quest census
+                    end
+                end
                 local previous=result.carriedStarts or {}
                 local current=safe(AT.GetLevelGuideCarriedStarts) or {}
                 local changed
