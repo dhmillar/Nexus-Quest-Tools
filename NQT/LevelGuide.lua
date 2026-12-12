@@ -1453,6 +1453,65 @@ local introActors={
     [91735]={5,1454,8659,"Jes'rimon"},
     [91737]={5,1456,4046,"Magatha Grimtotem"},
 }
+-- Only exact modern local starter contacts with independently replayed cases.
+local c93Modern={ [742]=true,[6382]=true,[936]=true,[5093]=true,[91734]=true,[91735]=true,[91737]=true }
+local currentIntroMenu
+local function introMenuOwner()
+    local guid,npc=safe(UnitGUID,"player"),safe(UnitGUID,"npc")
+    local actor,chart=safe(UnitName,"npc"),safe(M and M.GetBestMapForUnit,"player")
+    local faction,level=safe(UnitFactionGroup,"player"),safe(UnitLevel,"player")
+    local version,build=safe(GetBuildInfo)
+    local entity=type(npc)=="string" and #npc<=128
+        and tonumber(npc:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))
+    if type(AT.char)~="table" or type(guid)~="string" or not guid:match("^Player%-%d+%-%x+$")
+        or not positive(entity) or not validName(actor) or not positive(chart)
+        or (faction~="Horde" and faction~="Alliance") or not positive(level)
+        or safe(UnitExists,"npc")~=true or safe(UnitIsPlayer,"npc")~=false
+        or safe(IsInInstance)~=false or safe(UnitOnTaxi,"player")~=false or version~="1.60.1"
+        or (type(build)~="string" and type(build)~="number") then return end
+    build=tonumber(build)
+    if build~=71139 and build~=71309 and build~=71346 then return end
+    return {owner=AT.char,guid=guid,npc=npc,entity=entity,actor=actor,chart=chart,faction=faction,level=level,build=build}
+end
+function AT.SetLevelGuideIntroMenu(open)
+    currentIntroMenu=open and introMenuOwner() or nil
+end
+function AT.CountLevelGuideIntroOffers(gossip,api)
+    if currentIntroMenu and safe(gossip and gossip.IsVisible,gossip)==true then
+        return safe(api and api.GetNumAvailableQuests)
+    end
+end
+function AT.ReadLevelGuideIntroMenu(gossip,api,offers,earlierCount)
+    local known=currentIntroMenu
+    if not known or safe(gossip and gossip.IsShown,gossip)~=true
+        or safe(gossip and gossip.IsVisible,gossip)~=true then return end
+    local now=introMenuOwner()
+    if not now then currentIntroMenu=nil;return end
+    for k,v in pairs(known) do if now[k]~=v then currentIntroMenu=nil;return end end
+    local count=safe(api and api.GetNumAvailableQuests)
+    if not number(count) or count~=floor(count) or count>128 or earlierCount~=count
+        or type(offers)~="table" then return end
+    local ids,n={},0
+    for index,row in pairs(offers) do
+        local id,ignored,trivial=field(row,"questID"),field(row,"isIgnored"),field(row,"isTrivial")
+        n=n+1
+        if n>count or not positive(index) or index~=floor(index) or index>count
+            or not positive(id) or id~=floor(id) or ids[id] or type(ignored)~="boolean"
+            or type(trivial)~="boolean" then return end
+        ids[id]=true
+    end
+    if n~=count then return end
+    if count==0 then
+        -- An empty native quest list alone is indistinguishable from a
+        -- conversation still opening. Require two actual menu options.
+        local opts=safe(api and api.GetOptions)
+        local first,second=field(field(opts,1),"orderIndex"),field(field(opts,2),"orderIndex")
+        if not positive(first) or not positive(second) or first==second then return end
+    end
+    if known~=currentIntroMenu or safe(gossip.IsShown,gossip)~=true or safe(gossip.IsVisible,gossip)~=true
+        or safe(UnitGUID,"npc")~=known.npc then return end
+    return {actor=known.actor,entity=known.entity,chart=known.chart,ids=ids}
+end
 local function introShape(d,f,area)
     return d and d[1]==f[3] and d[2]==f[4] and d[3]==area and d[4]==0
         and d[8]==0 and d[9]==f[1] and type(d[10])=="table" and #d[10]==0
@@ -1487,6 +1546,33 @@ function AT.LevelGuideIntroAlreadyPaid(q,f,owner,completed,historyLoaded,held)
                 or historyLoaded and completed[other]==true or old and old[other]==true)
             and safe(Q and Q.IsRepeatableQuest,other)==false
             and safe(Q and Q.IsQuestReplayable,other)~=true then return true end
+    end
+end
+function AT.LevelGuideIntroOmittedWhileSiblingActive(q,r,f,menu,place,point,kind,side,held,listed,owner,completed)
+    if not c93Modern[q] or not menu or menu.ids[q] or menu.chart~=place.map or menu.chart~=r[2]
+        or menu.entity~=r[3] or menu.actor~=r[4] or kind~="map_offer"
+        or not point or point.catalogActor~=r[4] or point.catalogEntity~=r[3]
+        or point.map~=menu.chart or point.stockAnonymous~=true
+        or safe(Q and Q.IsOnQuest,q)~=false or safe(Q and Q.IsQuestFlaggedCompleted,q)~=false
+        or safe(Q and Q.IsQuestReplayable,q)~=false or safe(Q and Q.IsQuestDisabledForSession,q)~=false then return end
+    local matched
+    for _,g in ipairs((AT.LevelGuideQuestGivers or {})[q] or {}) do
+        if g[1]==menu.chart and g[4]==side and validPoint(g[2],g[3]) then
+            if g[5]~=r[3] or g[6]~=r[4] or g[7]==1 then return end
+            matched=true
+        end
+    end
+    if not matched then return end
+    local all=AT.ForeverLevelGuideQuests
+    local paid=owner.levelGuideTurnIns
+    for _,member in ipairs(f[5]) do
+        local other=member[1]
+        if other~=q and listed[other] and held[other]
+            and introShape(all[other],f,member[2]) and completed[other]~=true
+            and not (paid and paid[other]==true)
+            and safe(Q and Q.IsOnQuest,other)==true and safe(Q and Q.IsQuestFlaggedCompleted,other)==false
+            and safe(Q and Q.IsRepeatableQuest,other)==false and safe(Q and Q.IsQuestReplayable,other)==false
+            and safe(Q and Q.IsFailed,other)==false and safe(Q and Q.IsQuestDisabledForSession,other)==false then return true end
     end
 end
 function AT.ExactLevelGuideIntroOffer(r,f,g,here,raw)
@@ -2968,7 +3054,9 @@ function AT.BuildLevelGuide(playerLevel,size)
             and opening.chart==rawCurrent and opening.actor==npcName
         if area and validName(npcName) then
             local exactContact=not race and positive(entity) and safe(gossip.IsVisible,gossip)==true
+            local count=projectedOwner and AT.CountLevelGuideIntroOffers(gossip,C_GossipInfo)
             local offers=safe(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
+            if projectedOwner then fieldPoints.currentIntroMenu=AT.ReadLevelGuideIntroMenu(gossip,C_GossipInfo,offers,count) end
             for _,entry in ipairs(type(offers)=="table" and offers or {}) do
                 local id=field(entry,"questID")
                 local readable=positive(id) and plain(entry.isIgnored) and plain(entry.isTrivial)
@@ -3095,9 +3183,14 @@ function AT.BuildLevelGuide(playerLevel,size)
     local accepted=characterAcceptances()
     local hiddenQuestIDs={}
     local listedQuestIDs,listedQuestCount,nativeHeld={},0,{}
+    if fieldPoints.currentIntroMenu then fieldPoints.activeIntroRows={} end
     if positive(maxEntries) then
         for i=1,min(512,maxEntries) do
             local v=safe(Q and Q.GetInfo,i);local q=field(v,"questID")
+            if fieldPoints.activeIntroRows and positive(q) and q==floor(q)
+                and field(v,"isHeader")==false and field(v,"isHidden")==false then
+                fieldPoints.activeIntroRows[q]=true
+            end
             -- Hidden quests can contribute to the native occupied count. Do
             -- not reserve the same ID again merely because it is not shown.
             if positive(q) and q==floor(q) and plain(v.isHeader)
@@ -3819,6 +3912,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                         and not AT.ExactLevelGuideIntroOffer(intro,family,gossipOffer,currentArea,rawCurrent) then
                         -- Do not mark the sibling complete or hide a true
                         -- in-person offer. Withdraw only its forecast.
+                        canConsider=false
+                    elseif intro and nonrepeatable(q) and not gossipOffer and p==currentArea
+                        and AT.LevelGuideIntroOmittedWhileSiblingActive(q,intro,family,fieldPoints.currentIntroMenu,p,
+                            fieldPoints[q] and fieldPoints[q][p.id],offerEvidence[q] and offerEvidence[q][p.id],
+                            side,held,fieldPoints.activeIntroRows,pickupOwner,completed) then
+                        -- A fully opened exact NPC list contradicts this local
+                        -- map marker. Withdraw only this census's forecast.
                         canConsider=false
                     end
                 end
@@ -16522,6 +16622,7 @@ local function buildWindow()
         refreshLayout()
     end
     w:SetScript("OnHide",function()
+        AT.SetLevelGuideIntroMenu(false)
         w.RefreshSuntaraRecovery()
         w.levelingProbe=nil
         w.dalaranBrowseAccess=nil
@@ -16800,10 +16901,18 @@ local function buildWindow()
             return
         end
         if event=="GOSSIP_SHOW" then
+            AT.SetLevelGuideIntroMenu(w:IsShown())
             local guid,actor,chart=safe(UnitGUID,"player"),safe(UnitName,"npc"),safe(M and M.GetBestMapForUnit,"player")
             newGossipOffer=type(guid)=="string" and validName(actor) and positive(chart)
                 and {owner=AT.char,guid=guid,actor=actor,chart=chart} or nil
-        elseif event=="GOSSIP_CLOSED" or event=="QUEST_FINISHED" then newGossipOffer=nil end
+        elseif event=="GOSSIP_CLOSED" or event=="QUEST_FINISHED" then
+            newGossipOffer=nil
+            AT.SetLevelGuideIntroMenu(false)
+        elseif event=="ZONE_CHANGED" or event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED_INDOORS"
+            or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEVEL_UP"
+            or (event=="UNIT_LEVEL" or event=="UNIT_FACTION") and qid=="player" then
+            AT.SetLevelGuideIntroMenu(false)
+        end
         local acceptedID=event=="QUEST_ACCEPTED" and acceptedEventQuestID(qid,second)
         local batchView=w.batchView
         if batchView and not w:IsShown() then
@@ -16868,7 +16977,7 @@ local function buildWindow()
     layout()
     for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
         "UNIT_IN_RANGE_UPDATE","UNIT_CONNECTION","UNIT_PHASE","UNIT_FLAGS",
-        "QUEST_COMPLETE","QUEST_ITEM_UPDATE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED"}) do
+        "QUEST_COMPLETE","QUEST_ITEM_UPDATE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","GOSSIP_OPTIONS_REFRESHED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED"}) do
         pcall(w.RegisterEvent,w,e)
     end
     return w

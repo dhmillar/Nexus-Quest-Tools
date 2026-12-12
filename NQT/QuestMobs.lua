@@ -3234,6 +3234,28 @@ end
 -- Recorded Forever build 71346 quest descriptions and exact creature IDs.
 -- These are verbal landmarks, never spawn positions, routes or target changes.
 local exactHuntLandmarks={
+    -- Exact native combat preparation / locations for active b71346 objectives.
+    -- Efficient Games CC BY 4.0; quests 6870e125d9e7f0b19f3a300e18d5bc9f1edea639.
+    -- Ashen Acolyte recorded chart also verified in captured objective progress
+    -- 1c29d29407b1ff6449efefce2ed9b7ec18bacf53; not a pin, spawn or tooltip action.
+    [4971]={"A Matter of Time",28,"ffffffffffffffff",0,0,{{382090,10717,"Temporal Parasite",15,"Use the Temporal Displacer at an Andorhal silo to reveal the Temporal Parasites."}}},
+    [8966]={"The Left Piece of Lord Valthalak's Amulet",1583,"ffffffffffffffff",0,0,{{384919,16080,"Mor Grayhoof",1,"Use the Brazier of Beckoning to summon Mor Grayhoof if he has not appeared yet."}}},
+    [8967]={"The Left Piece of Lord Valthalak's Amulet",2557,"ffffffffffffffff",0,0,{{384698,16097,"Isalien",1,"Use the Brazier of Beckoning to summon Isalien if she has not appeared yet."}}},
+    [8968]={"The Left Piece of Lord Valthalak's Amulet",2017,"ffffffffffffffff",0,0,{{384404,16101,"Jarien",1,"The Brazier of Beckoning starts Jarien and Sothos's shared encounter. If one is already defeated, finish the remaining boss."},{384405,16102,"Sothos",1,"The Brazier of Beckoning starts Jarien and Sothos's shared encounter. If one is already defeated, finish the remaining boss."}}},
+    [8969]={"The Left Piece of Lord Valthalak's Amulet",2057,"ffffffffffffffff",0,0,{{385059,16118,"Kormok",1,"Use the Brazier of Beckoning to summon Kormok if he has not appeared yet."}}},
+    [8989]={"The Right Piece of Lord Valthalak's Amulet",1583,"ffffffffffffffff",0,0,{{384565,16080,"Mor Grayhoof",1,"Use the Brazier of Beckoning to summon Mor Grayhoof if he has not appeared yet."}}},
+    [8990]={"The Right Piece of Lord Valthalak's Amulet",2557,"ffffffffffffffff",0,0,{{384736,16097,"Isalien",1,"Use the Brazier of Beckoning to summon Isalien if she has not appeared yet."}}},
+    [8991]={"The Right Piece of Lord Valthalak's Amulet",2017,"ffffffffffffffff",0,0,{{384602,16101,"Jarien",1,"The Brazier of Beckoning starts Jarien and Sothos's shared encounter. If one is already defeated, finish the remaining boss."},{384603,16102,"Sothos",1,"The Brazier of Beckoning starts Jarien and Sothos's shared encounter. If one is already defeated, finish the remaining boss."}}},
+    [8992]={"The Right Piece of Lord Valthalak's Amulet",2057,"ffffffffffffffff",0,0,{{384630,16118,"Kormok",1,"Use the Brazier of Beckoning to summon Kormok if he has not appeared yet."}}},
+    [8995]={"Mea Culpa, Lord Valthalak",1583,"ffffffffffffffff",0,0,{{384797,16042,"Lord Valthalak",1,"Use the Brazier of Beckoning to summon Lord Valthalak if he is not already present. Save the amulet for after his defeat."}}},
+    [86792]={"Thinning Their Forces",16,"ffffffffffffffff",0,0,{{457426,236874,"Legashi Hellraiser",6,"Search inside Legashi Stronghold in Azshara."},{457428,236867,"Legashi Soulstealer",4,"Search inside Legashi Stronghold in Azshara."},{457427,236876,"Legashi Blackguard",2,"Search inside Legashi Stronghold in Azshara."}}},
+    [86814]={"Blackmaw Counter-Offensive",16,"ffffffffffffffff",1,0,{{457456,235892,"Prince Halanox",1,"Plant the Timbermaw War Banner at Legashi Stronghold to draw out Prince Halanox before fighting him."}}},
+    [92833]={"Ve'han's Fall",616,"ffffffffffffffff",0,0,{{470343,260674,"Ve'han Talongrasp",1,"Use the Staff of the Mountain to strip Ve'han Talongrasp's stolen power before fighting him."}}},
+    [95140]={"Old Fire-Eye",0,"0000000000000010",2,0,{{469966,259897,"Old Fire-Eye",1,"Use the Moonsilver Blade against Old Fire-Eye in Silverpine Forest."}}},
+    [95318]={"Taste of Ash",616,"ffffffffffffffff",0,0,{{470268,260422,"Ashen Acolyte",12,"Ashen Acolyte combat was recorded in Mount Hyjal."}}},
+    [95379]={"A Revenge So Sweet",616,"ffffffffffffffff",0,0,{{470467,260440,"Brashann Grimdark",1,"Use the pristine crystal to drain Brashann Grimdark's power before defeating him. Check his remains for the soulstone."}}},
+    [96255]={"Amalgamated Marrow",616,"ffffffffffffffff",0,0,{{472650,264306,"Awakened Fel Ash Slime",1,"Fight the Awakened Fel Ash Slime near the bone pile in Mount Hyjal."}}},
+    [97176]={"Exorcising Terrordale",0,"aa2aaaaa4e0ab3b2",2,2,{{475289,14564,"Terrordale Spirit",25,"Use the Exorcism Censer to reveal the Terrordale Spirits before fighting them."}}},
     [56]={"The Night Watch",10,"ffffffffffffffff",1,0,{{380132,48,"Skeletal Warrior",8,"Start in the Tranquil Gardens just south of Darkshire."},{380133,203,"Skeletal Mage",6,"Start in the Tranquil Gardens just south of Darkshire."}}},
     [57]={"The Night Watch",10,"ffffffffffffffff",1,0,{{380109,531,"Skeletal Fiend",15,"Search Raven Hill graveyard first for Skeletal Fiends and Skeletal Horrors."},{380110,202,"Skeletal Horror",15,"Search Raven Hill graveyard first for Skeletal Fiends and Skeletal Horrors."}}},
     [128]={"Blackrock Bounty",44,"ffffffffffffffff",1,0,{{380005,435,"Blackrock Champion",15,"Check the camp north of Lakeshire, just west of the road into the Burning Steppes."}}},
