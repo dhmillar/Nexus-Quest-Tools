@@ -740,6 +740,26 @@ local campaign={
     [6135]={56,60,139,1,"Duskwing, Oh How I Hate Thee...",2,{6022,6042,6133},1423,11878},
     [6136]={56,60,139,1,"The Corpulent One",2,{6022,6042,6133},1423,11878},
     [6144]={56,60,139,0,"The Call to Command",2,{6135,6136},1423,11878},
+    -- Forever Azshara/Timbermaw chapter: the three scouting jobs unlock
+    -- together, but returning to Rageroar requires all three payouts.
+    -- The cure is a separate track. Do not chain the optional horn/item
+    -- pickups, infer reputation, or put Gorn's Felwood offer in Azshara.
+    [86752]={47,53,16,0,"Report to Rageroar",0,{86746},1447,235903},
+    [86791]={47,53,16,0,"Missing Blackmaw Scouts",0,{86752},1447,236573},
+    [86777]={47,53,16,0,"Master Feardred",0,{86791},1447,236770},
+    [86792]={47,54,16,0,"Thinning Their Forces",0,{86791},1447,236770},
+    [86796]={47,54,16,0,"Later, Satyr",0,{86791},1447,237007},
+    [86797]={47,53,16,0,"Return to Rageroar",0,{86777,86792,86796},1447,236770},
+    [86798]={47,55,1769,0,"Timbermaw Reinforcements",0,{86797},1447,236573},
+    [87346]={47,55,16,0,"Chieftain Bloodmaw",0,{86798},1448,11555},
+    [86814]={47,55,16,1,"Blackmaw Counter-Offensive",0,{87346},1448,11555},
+    [92065]={47,60,16554,81,"Blackmaw Reclamation",0,{86814},1447,236573},
+    [86804]={47,53,16,0,"An Unlikely Source",0,{86799},1447,235906},
+    [86925]={47,53,16,0,"Toil and Trouble",0,{86804},1447,506307},
+    [86926]={47,53,16,0,"Felfire Burn, Cauldron Bubble",0,{86925},1447,506307},
+    [86927]={47,53,16,0,"Running Firewater",0,{86926},1447,506307},
+    [86812]={47,53,16,0,"Transmuted Tincture",0,{86927},1447,235906},
+    [86813]={47,53,16,0,"Potential Panacea",0,{86812},1447,235906},
 }
 function AT.GetLevelGuideCampaignRule(q,d)
     local r=campaign[q]
@@ -2998,7 +3018,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                 -- step or an exact current offer is witnessed.
                 local outdoorOfferOkay=p.kind~="zone" or not pendingChain or gossipOffer or carried or exactAdvisoryOffer
                 local liveOffer=(liveStart or carried) and canConsider and (strictReady or gossipOffer~=nil
-                    and (not all or currentArea and currentArea.id==p.id and pickupOwner==AT.char
+                    and (not all or currentArea and (currentArea.id==p.id
+                        -- The actual outdoor Rageroar dialogue can prove
+                        -- this dungeon quest's offer; never an entrance.
+                        or q==92065 and p.id=="dungeon:blackmaw hold" and liveStart
+                            and liveStart[currentArea.id]==currentArea) and pickupOwner==AT.char
                         and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
                         and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
                         and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
@@ -3244,6 +3268,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                         -- without historical completion; bare or remote POIs cannot.
                         score.dungeonNeedsPrior=pendingChain and not (gossipOffer or carried or h or liveOffer and exactAdvisoryOffer) or nil
                         score.dungeonPrior=documentedPrior
+                        if q==92065 and all then
+                            -- Name only the evidenced outdoor prerequisite.
+                            -- An unverified dialogue must not omit the blocker.
+                            score.dungeonPrior=all
+                            score.dungeonNeedsPrior=not h and pendingChain and not liveOffer or nil
+                        end
                     end
                     score.locked=locked and true or false
                     score.confirmed=not (recordedGiver or carriedLead or locked)

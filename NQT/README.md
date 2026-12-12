@@ -445,6 +445,8 @@ Selected live Forever field counters can show practical authored directions alon
 
 Rank Quest also guides eleven exact Forsaken item pickups through Tirisfal, Silverpine and Hillsbrad, including the Shadowvale root cellar, Pyrewood Village Inn and Nethander Stead. The notes match the held item objective with a recorded object pickup and the native directions. They leave other existing sources intact and do not turn an object observation into a drop chance or a walking route.
 
+Across the eastern countryside, Rank Quest describes 34 more verified object-pickup objectives in 26 quests, including the exact Lake Everstill chest, Whelgar's four fragments, and separate supplies at Stonewatch. It keeps the unchanged item counters and any existing corpse alternatives. The hints require a matching held objective; they are read-only and make no claim about odds, availability, or a walkable route.
+
 ### In-world native combat objectives
 
 Rank Quest warns when a verified unfinished quest step needs a tool that is not in the player's bags. It uses recorded quest-conditioned item use tied to the exact native step, or the same unchanged step and native supplied item on supported builds. The note clears when the tool is carried or the linked step is checked, and does not count bank items or guess that unavailable bag data means missing. This does not use items, add target buttons, or promise where a replacement can be found. Sources: [Efficient Games' pinned Forever quest and item-use exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
