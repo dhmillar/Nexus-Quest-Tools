@@ -1,7 +1,7 @@
 ## Routing
-- Draw routes to verified quest turn-in NPCs on both maps when WoW sends their ready waypoint after the quest was already marked ready.
-- Restore 39 verified manual pin routes across Dustwallow Marsh to the Barrens and Burning Steppes to Redridge.
+- Rebuild an automatic quest route from a verified current position when a quest objective changes and the map is briefly reporting the old position.
+- Restore 40 verified Silverpine to Tirisfal pin routes using the existing signed crossing. Unverified crossings remain unchanged.
 ## Level Guide
-- Prefer a verified pair of concurrent quests at the same first camp when their reported XP meets the current level gap and the nearest verified single pickup would not. No changes to pins or the existing zone ranking.
+- Show actual XP earned after a reviewed hand-in and keep eligible remaining hand-ins and verified next plans visible.
 ## Rank Quest
-- Show six verified missing turn-in contact names without changing GPS.
+- Explain the correct object or item for 12 physical hand-ins on their verified client builds.
