@@ -1,5 +1,3 @@
-## Level Guide
-- After you accept the exact quest you chose in Follow Chapter, the guide now stays on that quest and shows its objectives and turn-in. It waits for a confirmed hand-in, then moves to the next verified pickup. Existing pins and unrelated tracked quests are unchanged.
-
-## Rank Quest
-- Adds specific instructions for 37 manual objectives across 35 quests, including healing, dialogue, delivery, and interaction. Removes six incorrect hostile target suggestions for objectives that aren't kills. Actual targeting and quest actions remain player-controlled.
+## Routing
+- Adds a verified lower coastal passage in Teldrassil to the walking network. In offline tests, 41 previously unreachable walking paths now connect in both directions.
+- Routes follow the confirmed lower floor, keep the original map pin, and reject unsafe or unverified approaches. This does not change other floors or add general ferry or layered-terrain coverage.
