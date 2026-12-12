@@ -14,7 +14,7 @@ local function numbers(n)
 end
 local verbs={open_item="Open from your bags",pickup="Pick up",travel="Travel",enter="Enter",objectives="Objectives",turnin="Hand in",scout="Check with",inspect="Review"}
 local route={verified="Travel connection verified",scene="Map location known, route not checked",unknown="Travel path not verified"}
-local kinds={outdoor="OUTDOOR EXPEDITION",dungeon="DUNGEON PLAN",bag="IN YOUR BAGS"}
+local kinds={outdoor="OUTDOOR EXPEDITION",dungeon="DUNGEON PLAN",bag="IN YOUR BAGS",payout="READY HAND-IN"}
 local function box(o,target,x,y,w,h)
     o:ClearAllPoints();o:SetPoint("TOPLEFT",target,"TOPLEFT",x,-y);o:SetSize(math.max(1,w),math.max(1,h))
 end
@@ -37,6 +37,7 @@ local function samePlan(a,b)
 end
 local function samePreview(a,b)
     if not samePlan(a,b) or a.disposition~=b.disposition then return false end
+    if a.kind=="payout" and (a.evidence.reportedXP~=b.evidence.reportedXP or a.evidence.xpToLevel~=b.evidence.xpToLevel) then return false end
     if a.horizon and a.horizon.kind=="quick_level" and (not b.horizon or b.horizon.kind~="quick_level") then return false end
     local p,q=a.token,b.token
     if p or q then
@@ -115,6 +116,15 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         end
     end)
     sheet.bags:Hide();sheet.bagMore:Hide()
+    sheet.handIn=button(sheet,"Review hand-in",128,function()
+        local before=sheet.payout
+        if before then
+            sheet.preview=handlers.inspectPayout and handlers.inspectPayout(before)
+            if not sheet.preview then sheet.notice="That hand-in changed. Review the refreshed plans." end
+            handlers.refresh()
+        end
+    end)
+    sheet.handIn:Hide()
     sheet.compareAlternative=button(sheet,"Compare zone plan",145,function()
         if not sheet.preview then
             sheet.compareOutdoor=not sheet.compareOutdoor or nil
@@ -137,21 +147,24 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         end
         c.preview=button(c,"Preview",82,function()
             if not c.plan then return end
-            if c.plan.kind=="bag" then
+            if c.plan.kind=="payout" then
+                sheet.preview=handlers.inspectPayout and handlers.inspectPayout(c.plan)
+                if not sheet.preview then sheet.notice="That hand-in changed. Review the refreshed plans." end
+            elseif c.plan.kind=="bag" then
                 sheet.preview=handlers.inspectBag and handlers.inspectBag(c.plan)
                 if not sheet.preview then sheet.notice="The bag quest changed. Review your remaining options." end
             else sheet.preview=c.plan end
             handlers.refresh()
         end)
         c.use=button(c,"Use this plan",112,function()
-            if not c.plan or c.plan.kind=="bag" or c.plan.disposition~="actionable" then return end
+            if not c.plan or c.plan.kind=="bag" or c.plan.kind=="payout" or c.plan.disposition~="actionable" then return end
             handlers.use(c.plan)
         end)
         return c
     end
     sheet.cards={card(),card()}
     function sheet:Close()
-        self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset=nil,nil,nil,nil;self:Hide()
+        self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout=nil,nil,nil,nil,nil;self:Hide()
         if handlers.close then handlers.close() end
     end
     function sheet:Open()
@@ -172,14 +185,17 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             choices={bagPlans[self.bagOffset],bagPlans[self.bagOffset+1]}
         end
         local preview
+        self.payout=decision.payout
         if self.preview then
-            for _,p in ipairs(self.preview.kind=="bag" and bagPlans or choices) do
+            local scope=self.preview.kind=="payout" and {self.payout} or self.preview.kind=="bag" and bagPlans or choices
+            for _,p in ipairs(scope) do
                 if samePreview(self.preview,p) then preview=p;break end
             end
             self.preview=preview
         end
         local empty=#choices==0
-        local heading=preview and (preview.kind=="bag" and "Review a bag quest" or "Review before you go")
+        local heading=preview and (preview.kind=="bag" and "Review a bag quest"
+                or preview.kind=="payout" and "Review the nearby hand-in" or "Review before you go")
             or self.bagOnly and "Quest starters in your bags" or "Choose your next plan"
         fieldText(self.tag,self,14,9,195,14,preview and "PLAN PREVIEW" or "LEVEL GUIDE / PLAN BOARD")
         fieldText(self.title,self,14,25,w-120,27,heading)
@@ -190,7 +206,16 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         local hint=text(context.notice) or self.bagOnly and "Open a quest-starting item yourself. An item is not an entrance, route or XP payout."
             or text(decision.reason)
             or "Compare the next steps before committing. Preview does not change your current guide or pin."
-        fieldText(self.caption,self,14,53,w-28,32,hint)
+        local showPayout=self.payout and not self.bagOnly and not preview
+            and not (choices[1] and choices[1].kind=="payout")
+        self.handIn:SetShown(not not showPayout)
+        if showPayout then
+            box(self.handIn,self,w-142,51,128,23)
+            if not context.notice then
+                hint=("Level up nearby: hand in %s to %s."):format(self.payout.title,self.payout.steps[1].actor)
+            end
+        end
+        fieldText(self.caption,self,14,53,w-(showPayout and 162 or 28),32,hint)
         box(self.line,self,14,79,w-28,1)
         local top,bottom=88,h-42
         local cardHeight=math.max(1,bottom-top)
@@ -219,6 +244,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 local fieldW=width-24
                 local dungeon=p and p.kind=="dungeon"
                 local bag=p and p.kind=="bag"
+                local payout=p and p.kind=="payout"
                 local h=p and p.horizon
                 local short=h and h.kind=="quick_level"
                 local steady=h and h.kind=="sustained"
@@ -239,7 +265,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 elseif short then
                     risk=("%s XP after hand-in / %s XP needed"):format(numbers(int(h.payout)),numbers(int(h.gap)))
                 elseif steady then risk="Compare the full zone's confirmed opportunities" end
-                if bag then
+                if payout then
+                    avail="Ready to hand in"
+                    risk=("%s XP needed to level"):format(numbers(p.evidence.xpToLevel))
+                elseif bag then
                     avail=p.disposition=="actionable" and "Verified in your bags" or "Waiting for quest-log space"
                     risk="Payout only after completing the quest"
                 end
@@ -284,7 +313,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 c.preview:SetShown(not not p and not preview and (not bag or p.disposition=="actionable"))
                 c.use.caption:SetText(dungeon and "Use prep plan" or short and "Use next level"
                     or steady and "Use zone plan" or "Use this plan")
-                c.use:SetShown(not not p and not bag and p.disposition=="actionable" and mode~="unknownLocation")
+                c.use:SetShown(not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation")
             end
         end
         box(self.dungeons,self,w-102,h-33,88,24)
@@ -303,6 +332,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         local x=(showSwitch or showMore) and 170 or 14
         fieldText(self.foot,self,x,h-31,w-x-112,24,
             (self.bagOnly or preview and preview.kind=="bag") and "Bag quests never change your map pin, route or tracking."
+                or (preview and preview.kind=="payout" or choices[1] and choices[1].kind=="payout") and "Manual hand-in; your selected plan and pin stay unchanged."
                 or showSwitch and "Preview keeps your guide and pin unchanged."
                 or "Use a plan to open its next step. Track is separate and never runs from Preview.")
     end

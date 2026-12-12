@@ -360,6 +360,131 @@ function AT.CollectLevelingBagActivities(snapshot,c)
     return out
 end
 
+-- Optional one-quest hand-in, kept outside every area's prospect cohort.
+-- A static quest endpoint is not proof of the live actor, route or payout.
+-- Require a stock ready marker, signed NPC identity and stable player chart.
+local function payoutField(row,k)
+    if ordinary(row) and type(row)=="table" then
+        local v=row[k]
+        if ordinary(v) then return v end
+    end
+end
+local function payoutScope(c,s)
+    local stamp=type(s)=="table" and s.levelingOfferIdentity
+    return validCharacter(c) and c.bagFlavor and c.inInstance==false and c.onTaxi==false
+        and c.mapID==c.rawMapID and type(stamp)=="table" and stamp.owner==c.owner and stamp.guid==c.guid
+        and stamp.rawMapID==c.rawMapID and stamp.level==c.level and stamp.faction==c.faction
+        and s.currentPlaceID=="zone:"..c.mapID
+end
+local function signedRecipient(quest,map,x,y,actor,side)
+    local entity
+    local db=AT.NQTDB or {}
+    if db.RoamingTurnInIdentities and db.RoamingTurnInIdentities[quest] then return end
+    for _,rows in ipairs({AT.ObservedQuestTurnIns or {},db.VerifiedCompletionTurnIns or {},
+        AT.ForeverVerifiedEndpointReferences or {},AT.ForeverSupplementalTurnInReferences or {}}) do
+        for _,r in ipairs(rows[quest] or {}) do
+            if (r[6]==side or r[6]==0) and r[1]==map and coordinate(r[2]) and coordinate(r[3])
+                and math.abs(r[2]-x)+math.abs(r[3]-y)<=.003 then
+                if r[4]~=1 or not id(r[5]) or r[7]~=actor or entity and r[5]~=entity then return end
+                entity=r[5]
+            end
+        end
+    end
+    return entity
+end
+function AT.CollectLevelingPayoutSources(s,c)
+    local out={}
+    if not payoutScope(c,s) or type(s.capturedPOIs)~="function" then return out end
+    local rows=get(s.capturedPOIs,c.mapID)
+    if type(rows)~="table" then return out end
+    local spots={}
+    for _,r in ipairs(rows) do
+        local q=payoutField(r,"questID")
+        if id(q) and payoutField(r,"isQuestStart")==false and payoutField(r,"inProgress")==false then
+            local x,y=payoutField(r,"x"),payoutField(r,"y")
+            local prev=spots[q]
+            if payoutField(r,"mapID")==c.mapID and payoutField(r,"isMapIndicatorQuest")==false
+                and payoutField(r,"childDepth")==0 and coordinate(x) and coordinate(y) and prev~=false
+                and (not prev or prev.x==x and prev.y==y) then spots[q]={x=x,y=y}
+            else spots[q]=false end
+        end
+    end
+    if not next(spots) then return out end
+    local seen={}
+    local side=c.faction=="Alliance" and 1 or 2
+    for _,place in ipairs(s.places or {}) do
+        for _,q in ipairs(place.quests or {}) do
+            local point=spots[q.id]
+            if point and not seen[q.id] and q.held and q.confirmed and q.status=="Turn in"
+                and not q.lowXP and not q.journeyActiveRepeat and not q.journeyFailed and not q.journeyUnavailable
+                and not q.waitingForWool and not q.waitingForSilk and id(q.exactXP) and text(q.name) then
+                local m,actor,x,y=AT.GetLevelGuideReadyHandoff(q,c.mapID,s)
+                if m==c.mapID and text(actor) and x==point.x and y==point.y then
+                    local entity=signedRecipient(q.id,m,x,y,actor,side)
+                    if entity then
+                        seen[q.id]=true
+                        out[#out+1]={questID=q.id,title=q.name,actor=actor,entity=entity,mapID=m,x=x,y=y,
+                            owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,rawMapID=c.rawMapID,
+                            placeID=s.currentPlaceID,method="native_ready_point"}
+                        if #out==8 then return out end
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+function AT.ChooseLevelingPayout(s,c,sources)
+    if not payoutScope(c,s) or not (n(c.xp) and id(c.xpMax) and c.xp<c.xpMax)
+        or type(sources)~="table" or #sources==0 then return end
+    local Q,M=C_QuestLog,C_Map
+    local pos=get(M and M.GetPlayerMapPosition,c.mapID,"player")
+    if type(pos)~="table" and type(pos)~="userdata" then return end
+    local ok,px,py=pcall(function()return pos:GetXY()end)
+    local world,w,h=pcall(function()return M.GetMapWorldSize(c.mapID)end)
+    if not (ok and world and coordinate(px) and coordinate(py) and finite(w,1000000) and finite(h,1000000)
+        and w>0 and h>0) then return end
+    local gap=c.xpMax-c.xp
+    local eligible={}
+    for _,v in ipairs(sources) do
+        local q=v.questID
+        local d=((v.x-px)*w)^2+((v.y-py)*h)^2
+        if d<=250^2 and v.owner==c.owner and v.guid==c.guid and v.faction==c.faction and v.level==c.level
+            and v.mapID==c.mapID and v.rawMapID==c.rawMapID and v.method=="native_ready_point"
+            and get(Q and Q.IsOnQuest,q)==true and get(Q and Q.ReadyForTurnIn,q)==true
+            and get(Q and Q.IsQuestDisabledForSession,q)==false and get(Q and Q.IsQuestFlaggedCompleted,q)==false
+            and get(Q and Q.IsQuestTrivial,q)==false and get(Q and Q.IsFailed,q)~=true
+            and not (c.owner.levelGuideTurnIns and c.owner.levelGuideTurnIns[q]) then
+            local payout=get(Q and Q.GetQuestRewardXP,q)
+            if not id(payout) then payout=get(_G.GetQuestLogRewardXP,q) end
+            if id(payout) and payout>=gap then eligible[#eligible+1]={proof=v,xp=payout,distance=math.sqrt(d)} end
+        end
+    end
+    if #eligible==0 then return end
+    table.sort(eligible,function(a,b)
+        if a.distance~=b.distance then return a.distance<b.distance end
+        if a.xp~=b.xp then return a.xp>b.xp end
+        return a.proof.questID<b.proof.questID
+    end)
+    local best=eligible[1]
+    for i=2,#eligible do
+        local alt=eligible[i]
+        if alt.distance-best.distance>5 then break end
+        if alt.proof.entity~=best.proof.entity or alt.proof.x~=best.proof.x or alt.proof.y~=best.proof.y then return end
+    end
+    local t=best.proof
+    return {id="payout:"..t.questID..":"..t.entity,kind="payout",stage="ready_turnin",title=t.title,mapID=t.mapID,
+        disposition="actionable",evidence={available=1,reportedXP=best.xp,estimatedXP=0,unknownRewards=0,scouts=0,
+            rewardScope="observed_ready_turnin",xpToLevel=gap,coversNextLevel=true},
+        steps={{kind="turnin",title=t.title,detail=("Speak with %s · %d yd direct"):format(t.actor,math.floor(best.distance+.5)),
+            questID=t.questID,mapID=t.mapID,x=t.x,y=t.y,actor=t.actor,routeEvidence="scene",actionable=true}},
+        blockers={"Hand in manually. No verified route; allow bag space if the reward needs it."},token=t}
+end
+function AT.SameLevelingPayout(before,after)
+    return AT.SameLevelingActivityChoice(before,after) and before.kind=="payout"
+        and before.evidence.reportedXP==after.evidence.reportedXP and before.evidence.xpToLevel==after.evidence.xpToLevel
+end
+
 -- Narrow adapter for the Leveling view. Existing outdoor rank and dungeon
 -- proof providers supply distinct, auditable cohorts; no new quest scan.
 function AT.BuildLevelingActivityDecision(snapshot,outdoor,activeStep,context,dungeonCandidates,bagCandidates)

@@ -1465,9 +1465,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     end
     -- Explicitly inspect an exact next contact. This is a temporary atlas
     -- highlight, not a new course, route, or world-map pin.
-    function desk:PreviewRoadbookContact(scope,leg)
+    function desk:PreviewRoadbookContact(scope,leg,retry)
         self.roadbook={area=scope.area.id,chart=scope.map,owner=scope.owner,character=scope.guid,
-            id=leg.item.id,contact=leg.contact}
+            id=leg.item.id,contact=leg.contact,retry=retry==true}
         self.focus,self.reading,self.pickupHandoff=nil,nil,nil
         clearNotice()
     end
@@ -2075,12 +2075,13 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         for _,o in ipairs({self.order,self.contact,self.detail,self.flag,self.goalLabel,self.goal,self.step,self.questHint}) do o:Show() end
         local text=cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
             or (item.actionable and "Pick up " or "Check for ")..item.name
-        label(self.flag,self,x,top,r-112,16,(self.roadbook and "NEXT CONTACT" or self.focus and "STEP PREVIEW" or e.directActor and "AT THIS NPC" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
+        label(self.flag,self,x,top,r-112,16,(self.roadbook and (self.roadbook.retry and "PICK UP AGAIN" or "NEXT CONTACT")
+            or self.focus and "STEP PREVIEW" or e.directActor and "AT THIS NPC" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
             (item.chain and "   /   FOLLOW-UP" or ""))
         box(self.prev,self,x+r-106,top-3,24,22);box(self.next,self,x+r-24,top-3,24,22)
         self.prev:SetShown(e.ordinal>1);self.next:SetShown(e.ordinal<#plan.entries)
         if self.roadbook and (read(self.flag.GetUnboundedStringWidth,self.flag) or 0)>r-112 then
-            self.flag:SetText("NEXT STOP")
+            self.flag:SetText(self.roadbook.retry and "RETRY PICKUP" or "NEXT STOP")
         end
         label(self.step,self,x+r-82,top+1,58,16,e.ordinal.." / "..#plan.entries)
         local headline=top+22
@@ -2263,7 +2264,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     local watchControls
     local function clear()
         run,opened,mapNote=nil,nil,nil
-        follow.mapProof,follow.mapMember,follow.nextLeg=nil,nil,nil
+        follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer=nil,nil,nil,nil
         if watchControls then watchControls(false) end
     end
     local function ownsSession()
@@ -2348,10 +2349,11 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             self:SetVerticalScroll(math.max(0,math.min(follow.scrollMax or 0,self:GetVerticalScroll()-delta*40)))
         end)
     end
-    local function trackedRecord(qid)
+    local function trackedRecord(qid,previouslyObserved)
         local snap=w.result
         if not snap or type(snap.listedQuestIDs)~="table" or snap.listedQuestIDs[qid]~=true
-            or snap.hiddenQuestIDs and snap.hiddenQuestIDs[qid] or read(C_QuestLog and C_QuestLog.IsOnQuest,qid)~=true then return end
+            or snap.hiddenQuestIDs and snap.hiddenQuestIDs[qid]
+            or not previouslyObserved and read(C_QuestLog and C_QuestLog.IsOnQuest,qid)~=true then return end
         for _,place in ipairs(snap.places or {}) do
             if place.kind=="zone" then
                 for _,q in ipairs(place.quests or {}) do
@@ -2435,12 +2437,36 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                         local observed=facts(qid,{q=q,place=p},snap,true)
                         if observed.turnedIn==false and observed.held==false and observed.eligible==true then
                             local a={sources={[qid]={quest=q,offerPlaceID=placeID,offerMap=scope.map}}}
-                            return sameContact(contact or scope.contact,pickupContact(a,member.item,snap.currentMap))
+                            return sameContact(contact or scope.contact,pickupContact(a,member.item,snap.currentMap)),
+                                q.journeyOffers and q.journeyOffers[placeID]
                         end
                     end
                 end
             end
         end
+    end
+    local function rememberSingleStart(intent,area,item,source)
+        local contact=pickupContact(area,item,source.offerMap)
+        if contact then
+            intent.originLeg={item=item,placeID=source.offerPlaceID,contact=contact}
+        end
+    end
+    local function waitingForReoffer()
+        return run and run.phase=="withdrawn" and not run.members and run.originLeg and ownsSession()
+    end
+    local function reoffer(scope)
+        if not (run==scope and waitingForReoffer() and owns()
+            and w.result.currentMap==scope.map and id(questlogSlots(C_QuestLog,w.result))) then return end
+        local qid=scope.item.id
+        local Q=C_QuestLog
+        if read(Q and Q.IsQuestFlaggedCompleted,qid)~=false
+            or read(Q and Q.IsRepeatableQuest,qid)==true or read(AT.IsLevelGuideActiveRepeat,qid)==true
+            or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[qid]==true then return end
+        local leg=scope.originLeg
+        local same,method=signedOffer(scope,leg,leg.contact)
+        -- A ready quest's removal can be the first half of a payout.
+        -- A map POI by itself cannot settle that ambiguity.
+        if same and (not scope.needDialogReoffer or method=="gossip" or method=="greeting" or method=="detail") then return leg end
     end
     local function visit(scope,pendingOnly)
         if scope==nil or not scope.members then return end
@@ -2583,6 +2609,19 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if pauseSingle() then opened=run;follow:Render();return end
         if not showable() then return end
         if run and not owns() then clear();follow:Render();return end
+        if follow.retryOffer then
+            local prior,shown=run,follow.retryOffer
+            local refreshed=read(w.RefreshJourneyEvidence,w)
+            local fresh=refreshed==true and prior and reoffer(prior)
+            if fresh and fresh==shown then
+                if prior.quick and prior.quick==desk.chosen then desk.chosen=nil end
+                -- This is a fresh pickup preview. No previous receipt or
+                -- acceptance consent carries into it.
+                desk:PreviewRoadbookContact(prior,fresh,true)
+                clear()
+            end
+            frame:Update();return
+        end
         if run and run.phase=="armed" then clear();follow:Render();return end
         if run and run.phase=="withdrawn" then clear() end
         if run then opened=run;follow:Render();return end
@@ -2616,7 +2655,10 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                         run=intent
                     end
                 end
-            else run=intent end
+            else
+                rememberSingleStart(intent,fresh,step,source)
+                run=intent
+            end
             if run==intent and roadbook and sameContact(contact,pickupContact(fresh,step,intent.map)) then
                 intent.roadbook=roadbook
             end
@@ -2631,7 +2673,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
             GameTooltip:SetText(self.caption:GetText())
             local group=batchHere()
-            local msg=run and run.quick and "Accept the selected quest from its giver. The Guide will open its next step."
+            local msg=follow.retryOffer and ("Preview the verified pickup with "..follow.retryOffer.contact.actor..". Does not accept the quest.")
+                or run and run.quick and "Accept the selected quest from its giver. The Guide will open its next step."
                 or run and run.members and ("Follows the %d exact quests you selected at this stop."):format(#run.members)
                 or group and ("Follow %d confirmed quests at this contact after you accept them in game."):format(math.min(4,1+#group))
                 or "Follow this one expedition quest after you accept it in game."
@@ -2646,7 +2689,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         clear();button:Hide();follow.map:Hide();follow.next:Hide();sheet:Hide()
     end
     function follow:ReplaceStop(qid)
-        if run and not run.members and run.phase=="armed" and run.item.id~=qid then clear() end
+        if run and not run.members and (run.phase=="armed" or run.phase=="withdrawn") and run.item.id~=qid then clear() end
     end
     function follow:ArmQuick(choice,area,item)
         -- The explicit Use next level action, not Preview or a rank-first
@@ -2660,6 +2703,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if source and side then
             run={owner=choice.owner,guid=choice.character,faction=side,map=source.offerMap,
                 area=area,item=item,phase="armed",quick=choice}
+            rememberSingleStart(run,area,item,source)
         end
     end
     local function pendingQuick()
@@ -2680,8 +2724,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end
         -- Payout/withdrawal receipts remain authoritative even while an
         -- already accepted quest is crossing an unavailable native chart.
-        if run and not owns() and not pauseSingle(true) and not pendingQuick() then clear() end
-        if not run or qid~=run.item.id or run.quick and run.quick~=desk.chosen then return end
+        if run and not owns() and not pauseSingle(true) and not pendingQuick() and not waitingForReoffer() then clear() end
+        if not run or qid~=run.item.id or run.quick and run.quick~=desk.chosen and not waitingForReoffer() then return end
         if accepted then
             if not showable() then return end
             if run.phase=="withdrawn" then clear();return end
@@ -2698,7 +2742,11 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             run.phase="complete";mapNote=nil
         elseif event=="QUEST_REMOVED" and run.phase=="held" then
             -- Some clients emit removal before the actual payout receipt.
-            -- Hide immediately; only this quest's receipt can revive it.
+            -- Hide immediately. A ready quest needs a new named in-person
+            -- offer, not a cached map start, before it can be previewed again.
+            local prior=trackedRecord(qid,true)
+            local ready=read(C_QuestLog and C_QuestLog.ReadyForTurnIn,qid)
+            run.needDialogReoffer=prior and prior.status=="Turn in" or ready==true or ready==1
             run.phase,opened="withdrawn",nil
             watchControls(false)
         end
@@ -2726,7 +2774,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         self.lastText=text
     end
     function follow:Render()
-        if run and run.quick and (not ownsSession() or run.quick~=desk.chosen) then clear() end
+        if run and run.quick and (not ownsSession() or run.quick~=desk.chosen and not waitingForReoffer()) then clear() end
+        self.retryOffer=nil
         if not showable() then
             if pauseSingle() then
                 run.travelPaused=true
@@ -2753,7 +2802,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                     body(self,run.phase=="complete" and "Turn-in confirmed. The guide will update when your location is ready."
                         or "Your quest is still followed. Its next step will appear when the game confirms your location.",sw,sh)
                 end
-            elseif pendingQuick() or pauseSingle(true) or run and run.members and ownsSession() then
+            elseif pendingQuick() or pauseSingle(true) or waitingForReoffer() or run and run.members and ownsSession() then
                 if pendingQuick() then run.quickReady=nil end
                 -- Transient map hydration must hide actions without losing
                 -- the in-session stop or marking a visit on stale coordinates.
@@ -2789,6 +2838,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             else run.awaitingNativeEvent=true end
         end
         local phase=run and run.phase
+        self.retryOffer=not detailsShown and waitingForReoffer() and reoffer(run) or nil
         local grouped=run and run.members
         local presenting=run and opened==run and phase~="armed" and phase~="withdrawn"
         sheet:SetShown(not not presenting)
@@ -2814,9 +2864,12 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         else
             position(button,picker,width-130,8,112,22)
         end
+        local ambiguous=phase=="withdrawn" and run.originLeg and run.needDialogReoffer
+            and view and desk.item.id==run.item.id and not self.retryOffer
         button:SetShown(not presenting and not detailsShown and
-            (phase=="held" or phase=="complete" or phase=="armed" or (not run or phase=="withdrawn") and not not armable))
-        button.caption:SetText(phase=="armed" and "Cancel follow"
+            (phase=="held" or phase=="complete" or phase=="armed" or self.retryOffer~=nil
+                or (not run or phase=="withdrawn") and not ambiguous and not not armable))
+        button.caption:SetText(self.retryOffer and "Retry pickup" or phase=="armed" and "Cancel follow"
             or phase=="held" and (grouped and "Continue stop" or "Continue quest")
             or phase=="complete" and "Quest complete" or batchHere() and "Follow stop" or "Follow quest")
         if not presenting then return end
@@ -4532,6 +4585,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             c.dungeon=id(c.level) and c.level<60 and id(c.mapID) and c.guid and type(AT.CollectLevelingDungeonActivities)=="function"
                 and read(AT.CollectLevelingDungeonActivities,w.result,c) or {}
             c.bag=read(AT.CollectLevelingBagActivities,w.result,c) or {}
+            c.payoutSources=read(AT.CollectLevelingPayoutSources,w.result,c)
             self.activityCache,cached=c,c
         end
         local zones=self.activityBoardZones
@@ -4558,6 +4612,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             c.outdoorOptions=memo.choices
         else cached.outdoors=nil end
         self.activityDecision=AT.BuildLevelingActivityDecision(w.result,self.activityBestArea,nil,c,cached.dungeon,cached.bag)
+        local payout=read(AT.ChooseLevelingPayout,w.result,c,cached.payoutSources)
+        self.activityDecision.payout=payout
+        local field=areaPicker.fieldGuide
+        if field and field.compare then field.compare.caption:SetText(payout and "Level up here" or "Compare plans") end
         return self.activityDecision
     end
     function frame:UpdateAreaProgress()
@@ -4961,6 +5019,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if read(AT.SameLevelingActivityChoice,before,after)==true then return after end
                 end
             end,
+            inspectPayout=function(before)
+                local owner,character=AT.char,characterKey()
+                if not character or not refreshEvidence() or owner~=AT.char or character~=characterKey() then return end
+                local decision=frame:RefreshLevelingActivity(true)
+                if decision and read(AT.SameLevelingPayout,before,decision.payout)==true then return decision.payout end
+            end,
             refreshBag=function()
                 local starts=w.result and w.result.carriedStarts
                 -- A board open with no bag evidence needs no extra census.
@@ -4973,7 +5037,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if fn and b:IsShown() then fn(b,"LeftButton") end
             end,
             use=function(p)
-                if p.kind=="bag" then return end -- informational; use the item yourself in the native bags
+                if p.kind=="bag" or p.kind=="payout" then return end -- informational; the player acts in-game
                 local t=p.token
                 if p.kind=="dungeon" then
                     -- Use chooses the exact local preparation step, not an
@@ -5171,6 +5235,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and type(r.comparedConfirmed)=="number" and safeTitle(r.otherName) then
             d.reason=("%d confirmed offers vs %d in %s. Unknown XP stays separate."):format(r.confirmed,r.comparedConfirmed,r.otherName)
         end
+        d.payout=activity and activity.payout
+        if d.payout and not d.winner then table.insert(d.alternatives,1,d.payout) end
         d.bagPlans=activity and activity.bags
         local bag=d.bagPlans and d.bagPlans[1]
         if bag and not d.winner then
@@ -5336,7 +5402,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local live=planner and knownLocation and not capped and frame.activityDecision
             local bag=live and live.bags and live.bags[1]
             local dungeonPlan=live and nextDungeonAlternatives(live)
-            if bag and emptyPane.compare and (not dungeonPlan or bag.disposition=="actionable" and not live.winner) then
+            local payout=live and live.payout
+            if payout and emptyPane.compare then
+                emptyPane.title:SetText("A nearby hand-in can level you up")
+                emptyPane.summary:SetText(("Hand in %s to %s for %s XP."):format(payout.title,payout.steps[1].actor,rewardNumber(payout.evidence.reportedXP)))
+                emptyPane.next:SetText(("You need %s XP. Hand in manually; no walking path is verified."):format(rewardNumber(payout.evidence.xpToLevel)))
+                emptyPane.compare.caption:SetText("Review hand-in")
+                emptyPane.compare:Show()
+            elseif bag and emptyPane.compare and (not dungeonPlan or bag.disposition=="actionable" and not live.winner) then
                 local ready=bag.disposition=="actionable"
                 emptyPane.title:SetText(ready and "Quest starter in your bags" or "Bag quest not ready")
                 emptyPane.summary:SetText(ready and ("Open "..bag.steps[1].title.." in your bags to start "..bag.title..".")
@@ -5505,7 +5578,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
     end
     local adviceElapsed,fieldElapsed,locationElapsed=0,0,0
+    local payoutElapsed=0
     frame:SetScript("OnUpdate",function(_,delta)
+        local cache=frame.activityCache
+        if w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="leveling"
+            and cache and cache.snapshot==w.result and type(cache.payoutSources)=="table" and #cache.payoutSources>0 then
+            payoutElapsed=payoutElapsed+delta
+            if payoutElapsed>=1 then
+                payoutElapsed=0
+                -- Reuse the known endpoint census while walking. No new map
+                -- or route search when the player crosses the local threshold.
+                local c=read(AT.ReadLevelingActivityContext,w.result)
+                local nextPayout=read(AT.ChooseLevelingPayout,w.result,c,cache.payoutSources)
+                local prior=frame.activityDecision and frame.activityDecision.payout
+                if (prior or nextPayout) and read(AT.SameLevelingPayout,prior,nextPayout)~=true then
+                    frame:Update();return
+                end
+            end
+        else payoutElapsed=0 end
         if desk and areaPicker:IsShown() and w:IsShown() and frame:IsShown()
             and (frame.areaMode=="leveling" or frame.areaMode=="topZones") and AT.FollowLevelingLocation then
             locationElapsed=locationElapsed+delta
