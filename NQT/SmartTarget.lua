@@ -214,7 +214,10 @@ local function prepare()
         local active,body,note=AT.GetBossTargetMacro(nil,true)
         if active then
             if note and AT.Say then AT.Say(note) end
-            if body then return body end
+            if body then
+                if AT.NoteBossMacroPress then AT.NoteBossMacroPress("Smart Target",body) end
+                return body
+            end
             return nil,nil,note or "no boss found"
         end
     end

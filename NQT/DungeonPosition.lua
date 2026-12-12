@@ -1819,7 +1819,7 @@ do
     local lastInstance
     local reservations = {}
     local raidOrder={8,7,4,6,3,1,5,2}
-    local lastBossMarkNote,lastAttempt,lastPress
+    local lastBossMarkNote,lastAttempt,lastPress,lastDispatch
     local markRevision=0
     local plans,planIDs,planSerial={},{},0
     local lastTargetLabel,searchHit
@@ -1854,6 +1854,20 @@ do
         local name,id,kind=instance()
         if not name or not id or (kind~="party" and kind~="raid") then return end
         return name,id,kind
+    end
+    local function clientDenies(fn, ...)
+        local value=safe(fn,...)
+        return usable(value,"boolean") and value==false
+    end
+    local function pingReady()
+        return AT.db.bossMarkPing==true and not clientDenies(C_Ping and C_Ping.IsPingSystemEnabled)
+    end
+    function AT.NoteBossMacroPress(source,text)
+        if not context() then return end
+        lastDispatch={source=source,ping=type(text)=="string" and text:find("\n/ping ",1,true)~=nil,
+            pingDisabled=AT.db.bossMarkPing~=true,
+            pingUnavailable=AT.db.bossMarkPing==true and not pingReady(),
+            combat=safe(InCombatLockdown)==true, at=safe(GetTime)}
     end
     local function get(unit,fn)
         local ok,v=pcall(fn,unit)
@@ -2137,9 +2151,11 @@ do
                         for i,interact in ipairs({3,2,4}) do
                             if safe(CheckInteractDistance,unit,interact)==true then bucket=i;break end
                         end
+                        local markerDenied=clientDenies(CanBeRaidTarget,unit)
                         candidateGUIDs[key]=true
                         candidates[#candidates+1]={unit=unit,guid=guid,label=label,distance=distance,bucket=bucket,
-                            marked=mark~=nil,canMark=dead~=true and mark==nil}
+                            marked=mark~=nil,canMark=dead~=true and mark==nil and not markerDenied,
+                            markerDenied=markerDenied}
                     end
                 end
             end
@@ -2240,7 +2256,7 @@ do
                 if retryOwner then
                     -- A cleared mark outranks round-robin history.
                     for _,c in ipairs(id==3039 and eligible or candidates) do
-                        if sameOwner(retryOwner,{guid=c.guid,name=c.label:lower(),unit=c.unit}) then
+                        if not c.markerDenied and sameOwner(retryOwner,{guid=c.guid,name=c.label:lower(),unit=c.unit}) then
                             c.index=icon;pick=c;break
                         end
                     end
@@ -2293,12 +2309,12 @@ do
             -- Every known candidate already has a mark. Reacquire the
             -- last one rather than start over at an out-of-range entry.
             return "/stopmacro [combat]\n/cleartarget\n/stopmacro [exists]"..reacquireTail(recent)
-                ..clearDead..(AT.db.bossMarkPing and blindPing or "")
+                ..clearDead..(pingReady() and blindPing or "")
         end
         if #freeNames==0 then return end
         searchSlots,searchHit={},nil
         local body="/stopmacro [combat]\n/cleartarget\n/stopmacro [exists]"
-        local ping=AT.db.bossMarkPing and blindPing or ""
+        local ping=pingReady() and blindPing or ""
         local recover=reacquireTail(recent)..clearDead..ping
         local mark=free and ("\n/tm [@target,harm,nodead] ~"..free) or ""
         local tail,count,lastProbe
@@ -2355,7 +2371,7 @@ do
             end
             local step="\n/targetexact "..label
                 ..(index and ("\n/tm "..krolAlive.." ~"..index) or "")
-                ..(AT.db.bossMarkPing and (index or not lastPress or lastPress.name~=key)
+                ..(pingReady() and (index or not lastPress or lastPress.name~=key)
                    and ("\n/ping "..krolAlive.." Attack") or "")
                 ..("\n/atmob n"..(index or 0)..":"..planFor(key)..":"..slot)
                 ..clearDead
@@ -2382,6 +2398,7 @@ do
             reservations,lastInstance,stockBatch,lastAttempt,lastPress={},id,1,nil,nil
             plans,planIDs,lastTargetLabel={},{},nil
             bossCycle,krolRecover={},nil
+            lastDispatch=nil
         end
         if (kind=="raid" or safe(IsInRaid)==true) and safe(UnitIsGroupLeader,"player")~=true
             and safe(UnitIsGroupAssistant,"player")~=true then
@@ -2422,7 +2439,7 @@ do
             local action="/stopmacro [combat]"
             if unit~="target" then action=action.."\n/target "..alive end
             if pick.index then action=action.."\n/tm "..alive.." ~"..pick.index end
-            if AT.db.bossMarkPing and (pick.index or not lastPress or lastPress.name~=pick.label:lower()
+            if pingReady() and (pick.index or not lastPress or lastPress.name~=pick.label:lower()
                 or (lastPress.guid and pick.guid and lastPress.guid~=pick.guid)) then
                 action=action.."\n/ping "..alive.." Attack"
             end
@@ -2497,7 +2514,7 @@ do
             body=body.."\n/targetexact "..(i==1 and "" or "[noexists] ")..label
 
         end
-        local ping=AT.db.bossMarkPing and (pick and pingTarget or blindPing) or ""
+        local ping=pingReady() and (pick and pingTarget or blindPing) or ""
         local markCondition=pick and "[nodead]" or "[harm,nodead]"
         body=body..(index and ("\n/tm "..markCondition.." ~"..index) or "")
             ..("\n/atmob k"..(index or 0)..":"..planFor(labels[1]:lower())..(not pick and "f" or ""))
@@ -2548,6 +2565,7 @@ do
         local identity=usable(guid,"string") and guid or nil
         local name=usable(label,"string") and label:lower() or nil
         local planned=planID and plans[planID]
+        local markerDenied=clientDenies(CanBeRaidTarget,"target") and observed~=index
         -- Clear old target, stop if that fails, then one native /targetexact.
         -- A living target here identifies that planned exact name even when
         -- the client doesn't expose UnitName or UnitGUID to Lua.
@@ -2564,7 +2582,17 @@ do
         end
         lastPress={name=name or "unknown boss",guid=identity,icon=index,at=GetTime(),
             observed=validRaidIcon(observed) and observed or nil,readable=readable}
-        if index==0 then
+        if lastDispatch then
+            lastDispatch.acquired=name or "verified target"
+            lastDispatch.mark=index
+            lastDispatch.markerDenied=markerDenied or (index==0 and clientDenies(CanBeRaidTarget,"target"))
+            lastDispatch.hasIcon=validRaidIcon(observed) and observed or nil
+            lastDispatch.verified=readable and observed==index and index~=0
+        end
+        -- A native refusal with positive client evidence is not an
+        -- uncertain marking attempt. Keep the icon available to another
+        -- eligible boss instead of creating a phantom reservation.
+        if index==0 or markerDenied then
             if C_Timer and C_Timer.After and AT.RefreshBossActionBar then
                 C_Timer.After(0,AT.RefreshBossActionBar)
             end
@@ -2638,13 +2666,36 @@ do
             SlashCmdList.NEXUSCHECKBOSSMARK=function()
                 local active,_,reason=AT.GetBossTargetMacro(true)
                 if AT.Say then
-                    local message=reason or (active and lastBossMarkNote) or "Boss Target Marking is not active here."
-                    if active and lastPress then
+                    local inactive
+                    if not AT.db or AT.db.enabled==false then inactive="NQT is disabled."
+                    elseif AT.db.bossAutoMark~=true then inactive="Dungeons > Boss Target Marking is off."
+                    else inactive="Boss Target Marking is not active outside a dungeon or raid." end
+                    local message=reason or (active and lastBossMarkNote) or inactive
+                    if active and lastDispatch then
+                        local d=lastDispatch
+                        local summary=d.combat and "No actions in combat."
+                            or (not d.acquired and "No living in-range boss was acquired.")
+                            or ("Acquired "..d.acquired..".")
+                        if d.acquired then
+                            if d.markerDenied then summary=summary.." This boss cannot be marked according to the client."
+                            elseif d.verified then summary=summary.." Marker "..d.mark.." confirmed."
+                            elseif d.hasIcon then summary=summary.." Boss already has marker "..d.hasIcon.."."
+                            elseif d.mark and d.mark>0 then summary=summary.." Marker requested; not confirmed by the client."
+                            else summary=summary.." No marker command was sent." end
+                            if d.pingUnavailable then summary=summary.." The client ping system was unavailable."
+                            elseif d.pingDisabled then summary=summary.." Boss pings were off."
+                            elseif d.ping then summary=summary.." Attack ping requested; delivery is controlled by WoW."
+                            else summary=summary.." This press had no Attack ping command." end
+                        end
+                        message=message.." "..d.source..": "..summary
+                    end
+                    if active and lastPress and (not lastDispatch or lastDispatch.acquired) then
                         message=message..(" Last press: %s; %s."):format(lastPress.name,
                             lastPress.icon==0 and "no marker command was sent" or ("requested icon "..lastPress.icon))
                         if lastPress.error then message=message.." Game: "..lastPress.error end
                     end
-                    if active and lastAttempt and (not lastPress or lastPress.icon~=0) then
+                    if active and lastAttempt and (not lastPress or lastPress.icon~=0)
+                        and (not lastDispatch or lastDispatch.acquired and not lastDispatch.markerDenied) then
                         local icon,readable=get("target",GetRaidTargetIndex)
                         local guid=safe(UnitGUID,"target")
                         local label=safe(UnitName,"target")
@@ -2685,7 +2736,7 @@ do
                 observeBossDeath(event,arg1,arg2,arg5)
             end
             if event=="UI_ERROR_MESSAGE" then
-                if lastPress and lastPress.icon~=0 and GetTime()-lastPress.at<1 and usable(errorText,"string") then
+                if lastPress and (not lastDispatch or lastDispatch.acquired) and GetTime()-lastPress.at<1 and usable(errorText,"string") then
                     lastPress.error=errorText:sub(1,110):gsub("[%c|]","")
                 end
                 return
@@ -2703,6 +2754,7 @@ do
                     reservations,lastInstance,stockBatch,lastAttempt,lastPress={},nil,1,nil,nil
                     plans,planIDs,lastTargetLabel={},{},nil
                     bossCycle,krolRecover={},nil
+                    lastDispatch=nil
                 end
             end
             if event=="NAME_PLATE_UNIT_ADDED" or event=="NAME_PLATE_UNIT_REMOVED" then

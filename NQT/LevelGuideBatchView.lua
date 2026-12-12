@@ -542,6 +542,12 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
     return areas
 end
 -- Compare actionable outdoor batches on the same level-based scales.
+-- Do not interpret no advice as proof of soloability. A generic Group
+-- tag offers no basis to say two or three players satisfy a minimum.
+local function groupNotice(advice)
+    if id(advice) and advice>1 then return ("%d players suggested"):format(advice) end
+    if advice==true then return "Group quest; size unknown" end
+end
 -- A newly discovered zone cannot change the score of unchanged zones.
 -- Estimated rewards are useful, but never shown as verified or as XP/hour.
 function AT.RankJourneyLevelingZones(areas,level,preferNearby)
@@ -559,17 +565,23 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
             -- A conditional payout cannot make other confirmed stops look
             -- more rewarding. Scout-only areas stay visible after real starts.
             local confirmed=a.prospects and a.confirmed>0
-            local tier=a.prospects and not confirmed and 0 or 1
-            local xp=(a.verified or 0)+.75*(confirmed and (a.pickupEstimated or 0) or a.estimated or 0)
-            local pool=confirmed and a.confirmed or a.prospects and .55*a.leads or n
-            local work=math.max(0,confirmed and (a.pickupWork or 0) or a.score or 0)
+            local matched=confirmed and a.preferredCount and a.preferredCount>0
+            local partial=matched and a.preferredCount<a.confirmed
+            local tier=a.prospects and (confirmed and (matched and 2 or 1) or 0) or 1
+            local verified=partial and a.preferredVerified or a.verified or 0
+            local estimated=partial and a.preferredEstimated
+                or confirmed and (a.pickupEstimated or 0) or a.estimated or 0
+            local xp=verified+.75*estimated
+            local pool=partial and a.preferredCount or confirmed and a.confirmed or a.prospects and .55*a.leads or n
+            local work=math.max(0,partial and a.preferredWork or confirmed and (a.pickupWork or 0) or a.score or 0)
             local gap=id(a.lo) and id(a.hi) and math.max(0,a.lo-level,level-a.hi) or nil
             local fit=gap and 1/(1+.22*gap) or .5
             local score=.50*xp/(xp+xpAnchor)+.28*pool/(pool+3)+.17*work/(work+workAnchor)+.04*fit
             -- When no offer is confirmed, preserve the preference for a
             -- scout in the current zone rather than sending the player
             -- farther on similarly uncertain information.
-            local localStart=preferNearby and (confirmed and a.firstHere==true or not confirmed and a.here==true) or false
+            local localStart=preferNearby and (confirmed and (partial and a.preferredHere==true
+                or not partial and a.firstHere==true) or not confirmed and a.here==true) or false
             if localStart then score=score+(confirmed and .025 or .035) end
             candidates[#candidates+1]={area=a,rank=score,tier=tier,localStart=localStart}
         end
@@ -593,6 +605,7 @@ function AT.BuildLevelingProspects(snapshot)
     local level=snapshot and snapshot.level
     if not id(level) or level>=60 then return {},{} end
     local currentMap,currentPlace=location(snapshot)
+    local party=id(snapshot.size) and snapshot.size or 1
     local places=snapshot.places or {}
     local byID,areas={},{}
     for _,p in ipairs(places) do byID[p.id]=p end
@@ -602,6 +615,7 @@ function AT.BuildLevelingProspects(snapshot)
                 lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,here=p.id==currentPlace,
                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,
+                preferredCount=0,preferredVerified=0,preferredEstimated=0,preferredWork=0,
                 score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true}
             local unique={}
             for _,q in ipairs(p.quests or {}) do
@@ -636,10 +650,13 @@ function AT.BuildLevelingProspects(snapshot)
                                     actor=safeTitle(q.journeyLiveOfferActor)
                                 end
                             end
+                            local advice=proof and q.levelingGroupAdvice or nil
+                            local partyDeferred=advice==true or id(advice) and advice>party
                             local row={id=q.id,name=safeTitle(q.name) or ("Quest #"..q.id),
                                 action=proof and "pick_up" or "investigate",actionable=proof,
                                 xp=xp,xpConfidence=proof and id(q.exactXP) and "verified" or xp>0 and "estimate" or "none",
                                 order=order,giver=actor or not proof and g.name or nil,
+                                groupAdvice=advice,partyDeferred=partyDeferred or nil,
                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,chain=q.chain==true}
                             a.rows[#a.rows+1]=row
@@ -648,6 +665,12 @@ function AT.BuildLevelingProspects(snapshot)
                             if proof then
                                 a.confirmed=a.confirmed+1
                                 a.pickupWork=a.pickupWork+order
+                                if not partyDeferred then
+                                    a.preferredCount=a.preferredCount+1
+                                    a.preferredWork=a.preferredWork+order
+                                    if row.xpConfidence=="verified" then a.preferredVerified=a.preferredVerified+xp
+                                    else a.preferredEstimated=a.preferredEstimated+xp end
+                                end
                                 if xp==0 then a.pickupUnknown=a.pickupUnknown+1 end
                                 if row.xpConfidence=="verified" then a.verified=a.verified+xp
                                 else
@@ -664,7 +687,10 @@ function AT.BuildLevelingProspects(snapshot)
                                         or method=="map_offer" and type(point)=="table" and point.map==currentMap
                                             and ordinary(point.x) and ordinary(point.y)
                                             and type(point.x)=="number" and point.x>0 and point.x<1
-                                            and type(point.y)=="number" and point.y>0 and point.y<1 then a.firstHere=true end
+                                            and type(point.y)=="number" and point.y>0 and point.y<1 then
+                                        a.firstHere=true
+                                        if not partyDeferred then a.preferredHere=true end
+                                    end
                                 end
                             else
                                 a.leads=a.leads+1
@@ -681,6 +707,7 @@ function AT.BuildLevelingProspects(snapshot)
             if #a.rows>0 then
                 table.sort(a.rows,function(x,y)
                     if x.actionable~=y.actionable then return x.actionable end
+                    if x.partyDeferred~=y.partyDeferred then return not x.partyDeferred end
                     if x.order~=y.order then return x.order>y.order end
                     return x.id<y.id
                 end)
@@ -841,14 +868,15 @@ local function observedSweepDrop(item,mob)
     end
 end
 local function fieldPartner(area,active,byID,slots)
-    if not slots or slots<2 or not active.item.actionable or not active.x or active.map~=area.map then return end
+    if not slots or slots<2 or not active.item.actionable or active.item.partyDeferred
+        or not active.x or active.map~=area.map then return end
     local locale=read(GetLocale)
     if locale~="enUS" and locale~="enGB" then return end
     local quest=active.item.id
     for _,s in ipairs(fieldSweeps) do
         if s.map==area.map and (s.kill==quest or s.loot==quest) then
             local partner=byID[s.kill==quest and s.loot or s.kill]
-            if partner and partner.item.actionable and partner.x and partner.map==area.map
+            if partner and partner.item.actionable and not partner.item.partyDeferred and partner.x and partner.map==area.map
                 and hasSweepObjective(s.kill,1,s.mob) and hasSweepObjective(s.loot,2,s.item)
                 and observedSweepDrop(s.item,s.mob) then
                 return partner,("Pick up both quests before starting field work. %s is a kill objective and can drop %s for the other quest. Finish the remaining objectives for each quest separately."):format(s.mobText,s.itemText)
@@ -892,7 +920,8 @@ local function expedition(area,snapshot)
     -- actual points on the SAME chart. Complete linkage bounds every pair:
     -- a procession of neighboring starts cannot bridge two towns.
     local function priority(e)
-        return (e.item.actionable and 4 or 0)+(e.map==snapshot.currentMap and 2 or 0)+(e.x and 1 or 0)
+        return (e.item.actionable and (e.item.partyDeferred and 4 or 8) or 0)
+            +(e.map==snapshot.currentMap and 2 or 0)+(e.x and 1 or 0)
     end
     local function better(a,b)
         local x,y=priority(a),priority(b)
@@ -907,7 +936,7 @@ local function expedition(area,snapshot)
         for _,camp in ipairs(camps) do
             local d=distance(e,camp.first)
             if not d and e.hub and e.hub==camp.first.hub and e.map==camp.first.map then d=0 end
-            if d and d<=150 and (not best or d<best) then
+            if d and d<=150 and e.item.partyDeferred==camp.first.item.partyDeferred and (not best or d<best) then
                 local close=true
                 for _,other in ipairs(camp.group) do
                     local gap=distance(e,other)
@@ -1276,8 +1305,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
         label(self.contact,self,x,headline+48,r,33,details)
         local xp=item.xp>0 and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
-        self.detail:SetTextColor(unpack(item.actionable and mint or gold))
-        label(self.detail,self,x,headline+82,r,17,(item.actionable and "Offer confirmed" or "Offer unconfirmed")..xp)
+        local group=groupNotice(item.groupAdvice)
+        self.detail:SetTextColor(unpack(item.actionable and not item.partyDeferred and mint or gold))
+        label(self.detail,self,x,headline+82,r,17,(item.actionable and "Offer confirmed" or "Offer unconfirmed")
+            ..(group and ("  /  "..group) or xp))
         local line=headline+(short and 99 or 109)
         box(rule,self,x,line,r,1)
         local noticeText=notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
@@ -1310,6 +1341,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local instruction=goal or (item.actionable and "Read the objective at the giver before setting out."
             or "Verify the offer with this NPC before planning the objective.")
         local full=shared and (instruction.."\n\n"..shared) or instruction
+        if group then
+            local context=item.groupAdvice==true and "The game marks this as a group quest but gives no group size. Check the objective or bring help."
+                or ("The game suggests %d players for the objectives. This is not a minimum requirement."):format(item.groupAdvice)
+            full=context..(item.xp>0 and ("\nReward: "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP." or " estimated XP.")) or "").."\n\n"..full
+        end
         local inline=goalBottom-goalY>=42
             and (shared and "Do both quests in one trip. See Steps for the shared target and loot." or instruction)
             or "Use Steps to read the details."
@@ -1329,14 +1365,19 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local alt=zones[rank==1 and 2 or 1]
         local comparison=a.firstHere and "Confirmed start on this map" or match and ("Fits level "..w.result.level) or "Reward and effort"
         if a.confirmed==0 then comparison="Scout leads, not ready pickups"
+        elseif a.preferredCount==0 then comparison="Check group suggestions"
+        elseif alt and alt.confirmed>0 and alt.preferredCount==0 then comparison="Less group preparation"
         elseif alt and alt.confirmed==0 then comparison="Confirmed work first"
-        elseif alt and a.pickupUnknown==0 and alt.pickupUnknown==0 then
+        elseif a.preferredCount<a.confirmed then comparison="Prioritizes your party size"
+        elseif alt and alt.preferredCount==alt.confirmed and a.pickupUnknown==0 and alt.pickupUnknown==0 then
             local diff=(a.verified+a.pickupEstimated)-(alt.verified+alt.pickupEstimated)
             if diff>0 then
                 comparison="+"..fmt(diff)..(a.pickupEstimated+alt.pickupEstimated>0 and " est. XP" or " XP").." from offers"
             elseif a.confirmed>alt.confirmed then comparison=(a.confirmed-alt.confirmed).." more confirmed offers" end
         end
-        local upside=a.confirmed>0 and a.leadEstimated>0 and ("+"..fmt(a.leadEstimated).." scout XP if offered")
+        local deferred=a.preferredCount and a.confirmed-a.preferredCount or 0
+        local upside=deferred>0 and ("%d group %s to check"):format(deferred,deferred==1 and "suggestion" or "suggestions")
+            or a.confirmed>0 and a.leadEstimated>0 and ("+"..fmt(a.leadEstimated).." scout XP if offered")
         card(self.reason,0,foot,cw,"WHY THIS ZONE",comparison,
             upside or ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
         self.companion=nextEntry
@@ -3354,8 +3395,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             stage="Turn in to "..actor
                         end
                     end
+                    local group=groupNotice(item.groupAdvice)
                     row.detail:SetText(item.recordedDetail or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
-                        or stage..source..(item.recordedPoint and " | "..item.recordedPoint or "")..reason..xp)
+                        or stage..source..(item.recordedPoint and " | "..item.recordedPoint or "")..reason
+                            ..(group and (" | "..group) or "")..xp)
                     local track=selected.prospects and forecastTrack(selected,item)
                     local slots=track and questlogSlots(C_QuestLog,w.result)
                     row.browse.caption:SetText(track=="active" and "Tracking" or selected.prospects and "Track" or "Browse")
@@ -3376,6 +3419,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if item.confirmed>#item.rows then detail[#detail+1]=("%d waiting"):format(item.confirmed-#item.rows) end
                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end
                     if item.prospects then
+                        local grouped=item.preferredCount and item.confirmed-item.preferredCount or 0
+                        if grouped>0 then detail[#detail+1]=("%d group %s"):format(grouped,grouped==1 and "advisory" or "advisories") end
                         if item.pickupEstimated>0 then detail[#detail+1]=("%d est. XP from offers"):format(item.pickupEstimated) end
                         if item.leadEstimated>0 then detail[#detail+1]=("%d XP if offered"):format(item.leadEstimated) end
                     elseif item.estimated>0 then detail[#detail+1]=("%d est. XP"):format(item.estimated) end

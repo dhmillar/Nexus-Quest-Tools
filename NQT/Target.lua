@@ -123,6 +123,7 @@ local function targetBody(name, compact)
 end
 
 local bossMacroUntil,bossRefreshQueued=0,false
+local ownedBossBody
 local function macroBody(name)
     if AT.GetBossTargetMacro then
         local prefix=marker.."\n/atmob [btn:2]e;h\n/stopmacro [btn:2][combat]\n"
@@ -189,7 +190,7 @@ local function syncMacro(create)
     if not label then return false, "Both Auto Track macro names are already in use." end
     local body = macroBody(AT.GetTargetName())
     if #body > 255 then return false, "That name is too long for a WoW macro." end
-    if id and previous == body then return true, nil, id end
+    if id and previous == body then ownedBossBody=body;return true, nil, id end
     local ok, result
     if id then
         ok, result = pcall(EditMacro, id, label, nil, body)
@@ -198,7 +199,7 @@ local function syncMacro(create)
     end
     if ok then
         local actualID, _, actualBody = findMacro()
-        if actualID and actualBody == body then return true, nil, actualID end
+        if actualID and actualBody == body then ownedBossBody=body;return true, nil, actualID end
     end
     if id and type(previous)=="string" and previous:find("/cleartarget [nocombat]", 1, true) then
         return false, "The old target macro still clears your target. Close Macros and /reload out of combat before using it."
@@ -621,7 +622,10 @@ function AT.InitTarget()
         end
         if command == "edit" or command == "e" then AT.OpenTargetEditor(); return end
         if command=="h" then
-            if GetTime and AT.db and AT.db.bossAutoMark then bossMacroUntil=GetTime()+.09 end
+            if GetTime and AT.db and AT.db.bossAutoMark then
+                bossMacroUntil=GetTime()+.09
+                if AT.NoteBossMacroPress then AT.NoteBossMacroPress("Auto Track",ownedBossBody) end
+            end
             return
         end
         local recovery=command:match("^v(%d+)$")

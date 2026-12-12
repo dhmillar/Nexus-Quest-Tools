@@ -1378,6 +1378,19 @@ function AT.IsLevelGuideBloodyMissiveRecovery()
     return number(count) and count==0
 end
 
+-- This is the native *suggestion*, not an acceptance rule. Read only for
+-- verified fresh offers, not the thousands of recorded-only starts.
+function AT.ReadLevelGuideGroupAdvice(q)
+    local suggested=safe(Q and Q.GetSuggestedGroupSize,q)
+    if positive(suggested) and suggested%1==0 and suggested<=40 then
+        if suggested>1 then return suggested end
+        return nil -- explicit one is stronger than a generic Group tag
+    end
+    local tag=field(Enum and Enum.QuestTag,"Group")
+    if number(tag) and field(safe(Q and Q.GetQuestTagInfo,q),"tagID")==tag then
+        return true -- group-tagged, size unavailable
+    end
+end
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -1425,6 +1438,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     if currentArea and currentArea.kind=="zone" then dialogQuest,dialogActor=nativeTurnInDialog() end
     local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
     local offerEvidence,nativeOfferActors,fieldPoints={},{},{}
+    local groupAdvice={}
     local db=AT.NQTDB or {}
     local strictChains=db.RecordedStartPrerequisites or {}
     local documentedChains=db.GuideChainPredecessors or {}
@@ -2338,6 +2352,10 @@ function AT.BuildLevelGuide(playerLevel,size)
                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
                         queryReward=not unlistedBag and level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
+                    if p.kind=="zone" and not h and liveOffer and not xpTooLow then
+                        if groupAdvice[q]==nil then groupAdvice[q]=AT.ReadLevelGuideGroupAdvice(q) or false end
+                        score.levelingGroupAdvice=groupAdvice[q] or nil
+                    end
                     if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
                     score.held=h~=nil
                     score.journeyLiveIncomplete=liveIncomplete or nil
