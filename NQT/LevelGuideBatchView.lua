@@ -2899,6 +2899,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         -- when the character has no space to accept anything.
         local best=zones[1]
         if id(w.result.level) and w.result.level<60 and questlogSlots(C_QuestLog,w.result)==0 then return nil,nil,"full" end
+        if frame.localOffersPending and best and not best.here and not self.localPickup
+            and not (self.localArea and self.localArea.preferredCount>(self.localArea.preferredZero or 0)) then
+            return nil,nil,"local_unreadable"
+        end
         if best and best.confirmed<=(best.pickupZero or 0) then return nil,nil,"scout" end
         if not best then
             for _,a in ipairs(areas) do if (a.reputationStarts or 0)>0 then return nil,nil,"scout" end end
@@ -5932,6 +5936,10 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                 or "No new leveling pickup is verified. This quest is already in your log.")
             place(self.localWork,self,hasZones and 181 or 15,154,143,28)
             self.localWork:Show()
+        elseif why=="local_unreadable" then
+            self.title:SetText("Local quest offers unavailable")
+            self.summary:SetText("The game hasn't reported a readable local list. Previous offers or XP aren't being counted.")
+            self.next:SetText("Other verified zones are still available in Top 10. The Guide will reconsider when local offers are readable.")
         elseif check then
             local proof=check.projected
             self.tag:SetText(here and ("CHAPTER CHECK / "..here) or "LOCAL CHAPTER CHECK")
@@ -8497,6 +8505,49 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not step.mapID and step.routeEvidence=="none" then return p end
     end
     local prospectCensus,prospectAreas,prospectRank
+    local localOfferWitness
+    function frame:ReconcileLocalOfferRead(s,ranked)
+        local stamp=s and s.levelingOfferIdentity
+        if not (stamp and type(AT.char)=="table" and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
+            and stamp.level==s.level and s.level<60 and stamp.faction==read(UnitFactionGroup,"player")
+            and id(s.currentMap) and s.rawPlayerMap==s.currentMap and stamp.rawMapID==s.currentMap
+            and s.currentPlaceID=="zone:"..s.currentMap and read(IsInInstance)==false
+            and read(UnitOnTaxi,"player")==false) then localOfferWitness=nil;return end
+        local prior=localOfferWitness
+        if s.localStarterUnreadable then
+            if not (prior and prior.owner==stamp.owner and prior.guid==stamp.guid and prior.faction==stamp.faction
+                and prior.level==stamp.level and prior.map==s.currentMap) then localOfferWitness=nil;return end
+            -- This proves uncertainty only, never a current pickup. Use
+            -- the new census, excluding paid, held, and hidden ids.
+            local active=s.listedQuestIDs or {}
+            local hidden=s.hiddenQuestIDs or {}
+            local done=s.completed or {}
+            for _,q in ipairs(prior.ids) do
+                if done[q]==false and not active[q] and not hidden[q]
+                    and read(C_QuestLog and C_QuestLog.IsOnQuest,q)==false
+                    and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,q)==false then return true end
+            end
+            localOfferWitness=nil
+            return
+        end
+        localOfferWitness=nil
+        local a=ranked and ranked[1]
+        if not (a and a.here and a.map==s.currentMap) then return end
+        local ids={}
+        for _,r in ipairs(a.rows) do
+            local src=a.sources[r.id]
+            local p=src and src.quest
+            local method=p and p.journeyOffers and p.journeyOffers[src.offerPlaceID]
+            if r.actionable and r.action=="pick_up" and not r.partyDeferred
+                and not (r.xpConfidence=="verified" and r.xp==0)
+                and src and src.offerMap==s.currentMap and method=="map_offer" then
+                ids[#ids+1]=r.id
+                if #ids>=8 then break end
+            end
+        end
+        if #ids>0 then localOfferWitness={owner=stamp.owner,guid=stamp.guid,faction=stamp.faction,
+            level=stamp.level,map=s.currentMap,ids=ids} end
+    end
     local function autoProspectSnapshot(self)
         local s,Q=self.result,C_QuestLog
         local stamp=s and s.levelingOfferIdentity
@@ -8633,6 +8684,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if prospectCensus~=w.result or not prospectAreas then
                 prospectCensus=w.result
                 prospectAreas,prospectRank=AT.BuildLevelingProspects(w.result)
+                frame.localOffersPending=frame:ReconcileLocalOfferRead(w.result,prospectRank)
             end
             areas,topZones=prospectAreas,prospectRank
         else
@@ -8763,6 +8815,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or capped and "Level cap reached. Open Dungeons for dungeon quests."
             or not knownLocation and (planner and "Your current location is unavailable. Preview known areas in Top 10 Zones."
                 or "Your current location is unavailable. Area charts are previews only.")
+            or top and not selected and frame.localOffersPending
+                and "Local offers are unreadable. Other confirmed zones are shown; no previous local XP is counted."
             or not selected and #output==0 and (not w.result.historyLoaded
                 and "No eligible quest starts verified. Full quest history is unavailable."
                 or "No eligible quest starts are confirmed for this character right now."))

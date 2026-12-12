@@ -1781,6 +1781,22 @@ function AT.WakeWarmAutomaticNativeQuestRoute(expected)
     return currentTargets(id,expected.map,true,{cache=current,point=point})~=nil
 end
 
+-- A new automatic focus had no readable player pose before its first
+-- target sample. Prime only the exact ordinary target its renderer can
+-- now request, so that render does not need a duplicate target census.
+function AT.PrimeNewAutomaticFocusTarget(quest,map,point)
+    if candidateCache or state or lastPublished or not ownAutoQuest(quest,"nearby")
+        or travelSuspension() or not verifiedOutdoors() then return false end
+    local c=currentTargets(quest,map,true,{point=point})
+    if not c then return false end
+    if not ownAutoQuest(quest,"nearby") then
+        if candidateCache==c then candidateCache=nil end
+        if lastGoodTargets==c then lastGoodTargets=nil end
+        return false
+    end
+    return true
+end
+
 function AT.InvalidateAutoQuestRouteTargets(quest,source,nativePOI)
     if not ownAutoQuest(quest,source) then return end
     -- Expire only the target observation. Same fingerprint means reuse

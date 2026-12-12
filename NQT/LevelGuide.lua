@@ -3852,6 +3852,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
             and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent} or nil,
+        -- The native API may return nothing. A readable empty list and
+        -- missing local POI evidence are different comparison inputs.
+        localStarterUnreadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
+            and not (plain(currentPOIs) and type(currentPOIs)=="table") or nil,
         offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
         retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,

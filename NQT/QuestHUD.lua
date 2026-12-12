@@ -3582,6 +3582,88 @@ function lifecycle.incursionItemLandmark(row,o,item,objectives)
     return "Nightmare Incursion · "..p[7]
 end
 
+-- Native dungeon collection roles from Efficient Games (CC BY 4.0) Forever
+-- quest templates at revision 4168be383450c5ffe20ee12fbcd751c2c7ba6c65.
+-- Soran'ruk uses the very same actors already verified by the existing
+-- Rank Quest source controls. Other encounter/wing wording follows the
+-- exact native objective text. No new encounter IDs or route locations.
+lifecycle.dungeonCollectionRoles={
+    [1740]={title="The Orb of Soran'ruk",mask="ffffffffffffffff",rubbing=false,count=2,rows={
+        ["Soran'ruk Fragment"]={381678,6914,3,"Source · Blackfathom Deeps · Twilight Acolytes."},
+        ["Large Soran'ruk Fragment"]={381679,6915,1,"Source · Shadowfang Keep · Shadowfang Darksouls."},
+    }},
+    [95748]={title="The Gurubashi Legends of Old",mask="aa2aaaaa4e0ab3b2",rubbing=true,count=1,rows={
+        ["The Third Troll Legend"]={471188,2007,1,"Rubbing · Use hide and charcoal on Fall of Gurubashi in the coastal ruins north of Vile Reef."},
+    }},
+    [95775]={title="The Drowned City",mask="aa2aaaaa4e0ab3b2",rubbing=true,count=4,rows={
+        ["The First Tablet of I'lalai"]={471250,270308,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
+        ["The Second Tablet of I'lalai"]={471251,270309,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
+        ["The Third Tablet of I'lalai"]={471252,270310,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
+        ["The Fourth Tablet of I'lalai"]={471253,270311,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
+    }},
+    [95787]={title="Take Two With Water",mask="55155555b1354c4d",rubbing=true,count=4,rows={
+        ["The First Tablet of I'lalai"]={471355,270308,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
+        ["The Second Tablet of I'lalai"]={471356,270309,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
+        ["The Third Tablet of I'lalai"]={471357,270310,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
+        ["The Fourth Tablet of I'lalai"]={471358,270311,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
+    }},
+    [96075]={title="In Demand - Blackrock Legal Records",mask="ffffffffffffffff",rubbing=false,count=3,rows={
+        ["Nefarion's Remit"]={472093,272017,1,"Source · Upper Blackrock Spire · General Drakkisath."},
+        ["Overseer's License"]={472094,272018,1,"Source · Lower Blackrock Spire · Overlord Wyrmthalak."},
+        ["Bronzebeard Wedding Contract"]={472095,272019,1,"Source · Blackrock Depths · Emperor Thaurissan."},
+    }},
+    [96076]={title="In Demand - Ancient Elven Curiosities",mask="ffffffffffffffff",rubbing=false,count=3,rows={
+        ["Felvine Seed"]={472097,272020,1,"Source · Dire Maul East · Alzzin the Wildshaper."},
+        ["Ancient Memento"]={472099,272021,1,"Source · Dire Maul West · Prince Tortheldrin."},
+        ["Earthstone Diamond Pinky Ring"]={472098,272022,1,"Source · Dire Maul North · King Gordok."},
+    }},
+    [96087]={title="In Demand - Plague Records",mask="ffffffffffffffff",rubbing=false,count=3,rows={
+        ["Headmaster's Records"]={472147,272023,1,"Source · Scholomance · Darkmaster Gandling."},
+        ["Grain Shipment Records"]={472148,272024,1,"Source · Stratholme · Baron Rivendare."},
+        ["Dathrohan's Correspondence"]={472149,272025,1,"Wing · Scarlet Bastion, Stratholme."},
+    }},
+    [96088]={title="In Demand - Titan Relics",mask="ffffffffffffffff",rubbing=false,count=3,rows={
+        ["Ysera's Tear"]={472150,272026,1,"Source · Sunken Temple · Shade of Eranikus."},
+        ["Mark of Xavius"]={472151,272027,1,"Source · Blackmaw Hold · Varrox Bleakhoof."},
+        ["Freya's Sigil"]={472152,272028,1,"Source · Shaper's Terrace · Nanaya."},
+    }},
+}
+function lifecycle.dungeonCollectionRole(row,o,item,list)
+    local p=lifecycle.dungeonCollectionRoles[row.id]
+    if not p or row.partyOnly or #list~=p.count then return end
+    local label=dropName(field(o,"text"))
+    local match=label and p.rows[label]
+    if not match or item and item~=match[2] then return end
+    local l=call(GetLocale)
+    if not is(l,"string") or l~="enUS" and l~="enGB" then return end
+    local v,b=call(GetBuildInfo)
+    local build=(is(b,"string") or id(b)) and tonumber(b)
+    if not is(v,"string") or v~="1.60.1" or build~=71139 and build~=71309 and build~=71346 then return end
+    local title=call(Q and Q.GetTitleForQuestID,row.id)
+    if not is(title,"string") or title~=p.title or row.title~=p.title then return end
+    if p.mask~="ffffffffffffffff" then
+        local faction=call(UnitFactionGroup,"player")
+        local _,_,race=call(UnitRace,"player")
+        local side=is(faction,"string") and (faction=="Alliance" and 1 or faction=="Horde" and 2)
+        if not side or not id(race) or call(AT.QuestCatalogRaceAllows,p.mask,race,side)~=true then return end
+    end
+    local signature,identity,need=lifecycle.vendorObjectiveProof(row.id,o,match[2],label)
+    if not signature or identity and identity~=match[1] or need~=match[3] then return end
+    for _,k in ipairs({"typeId","typeID"}) do
+        local bit=o[k]
+        if not ordinary(bit) or bit~=nil and bit~=1 then return end
+    end
+    local seen=0
+    for _,other in ipairs(list) do
+        if dropName(field(other,"text"))==label then
+            seen=seen+1
+            if seen>1 then return end
+        end
+    end
+    if seen~=1 or not lifecycle.currentVendorQuest(row.id) then return end
+    return match[4],p.rubbing
+end
+
 function lifecycle.overflowSignature(objective)
     if not is(objective,"table") or field(objective,"type")~="item" or field(objective,"finished")~=false then return end
     local label=dropName(field(objective,"text"))
@@ -4325,7 +4407,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     if is(list,"table") then
         local shownFieldHint,shownCreditHints
-        local vendorQuestActive
+        local vendorQuestActive,shownRubbing
         for objectiveIndex,o in ipairs(list) do
             local label=field(o,"text")
             if is(label,"nil") or is(label,"string") and label=="" then
@@ -4337,6 +4419,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 local kill,killNpc
                 if not done then kill,killNpc=call(AT.GetQuestKillMobName,row.id,o,label) end
                 local item=objectiveDropItem(row.id,o,label)
+                local dungeonRole,rubbing
+                if not ready and not done and not row.partyOnly then
+                    dungeonRole,rubbing=lifecycle.dungeonCollectionRole(row,o,item,list)
+                end
                 local findNpc,findId,findDisplay,objectiveAction
                 if not done and (not item or call(AT.HasQuestDialogueItems,row.id)) then
                     findNpc,findId,findDisplay,objectiveAction=call(AT.GetQuestObjectiveNPC,row.id,o,label,list)
@@ -4433,7 +4519,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     local prep=not done and call(AT.GetQuestLootPreparationHint,row.id,item,o)
                     if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end
                     -- A sourced collection can have both a clickable creature and a real world object.
-                    local object=not done and call(AT.GetQuestLootObjectName,row.id,item,o)
+                    local object=not done and not rubbing and call(AT.GetQuestLootObjectName,row.id,item,o)
                     if is(object,"string") and object~="" then
                         local detail=label:find(object,1,true) and "Also loot object" or "Also loot: "..object
                         label=label.."  |cff9bd6d4"..detail.."|r"
@@ -4441,13 +4527,17 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     addObjectiveWithMobs(bullet..label,names,false,item,sourceIDs,o,objectiveIndex,authored)
                 elseif done then add(bullet..label,0,.64,.78,.68)
                 else
-                    local object=call(AT.GetQuestLootObjectName,row.id,item,o)
+                    local object=not rubbing and call(AT.GetQuestLootObjectName,row.id,item,o)
                     if is(object,"string") and object~="" then
                         -- The in-game item often shares its object's name.
                         local detail=label:find(object,1,true) and "Loot object" or "Loot: "..object
                         label=label.."  |cff9bd6d4"..detail.."|r"
                     end
                     add(bullet..label,0)
+                end
+                if dungeonRole and (not rubbing or not shownRubbing) then
+                    add(dungeonRole,0,.56,.86,.83)
+                    if rubbing then shownRubbing=true end
                 end
                 if not done and not ready and not row.partyOnly then
                     local bankNote=lifecycle.bankTurnInHint(row,o,item)

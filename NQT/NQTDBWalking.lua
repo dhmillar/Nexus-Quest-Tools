@@ -6398,14 +6398,22 @@ local function exactDryPinFeeder(rows,from,to)
         local id,p=call(apiMap.GetMapPosFromWorldPos,world,call(CreateVector2D,a,b),chart)
         if not clean(id) or id~=chart or not clean(p) or not p then return end
         local u,v=call(p.GetXY,p)
-        if not finite(u) or not finite(v) or u<0 or u>1 or v<0 or v>1 or not(CreateVector2D and C_Map) then return end
+        local secret=issecretvalue
+        -- For plain numbers these closed bounds also reject NaN and
+        -- infinity. Do not read restricted values even for this check.
+        if secret and (secret(u) or secret(v)) or type(u)~="number" or type(v)~="number"
+            or not (u>=0 and u<=1 and v>=0 and v<=1) or not(CreateVector2D and C_Map) then return end
         -- The admitted chart and captured finite UV are already checked.
         -- Keep the independent native forward observation from rebuilt UV;
         -- do not build a route-point table for an endpoint-only witness.
         local w,back=call(C_Map.GetWorldPosFromMapPos,chart,CreateVector2D(u,v))
         if not clean(w) or w~=world or not back or not clean(back) then return end
         local x,y=call(back.GetXY,back)
-        if finite(x) and finite(y) and (x-a)^2+(y-b)^2<=.10^2 then
+        secret=issecretvalue
+        -- The signed raw XY are already finite. With a fixed finite
+        -- radius no non-finite round trip can satisfy this predicate.
+        if (not secret or not (secret(x) or secret(y))) and type(x)=="number" and type(y)=="number"
+            and (x-a)^2+(y-b)^2<=.10^2 then
             if witnessOnly then return true end
             return {map=id,x=u,y=v}
         end
