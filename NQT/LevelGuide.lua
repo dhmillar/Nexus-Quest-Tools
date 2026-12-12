@@ -13333,7 +13333,8 @@ render=function()
         or dungeonPlan.deadminesQuest and dungeonPlan.deadminesQuest.stage=="starter_unconfirmed"
         or dungeonPlan.razorfenChain and dungeonPlan.razorfenChain.stage=="starter_unconfirmed"
         or dungeonPlan.wailingQuest and dungeonPlan.wailingQuest.stage=="starter_unconfirmed"
-        or dungeonPlan.alcazQuest and dungeonPlan.alcazQuest.stage=="starter_unconfirmed")
+        or dungeonPlan.alcazQuest and dungeonPlan.alcazQuest.stage=="starter_unconfirmed"
+        or dungeonPlan.ragefireQuest and dungeonPlan.ragefireQuest.stage=="starter_unconfirmed")
     local accessAction=accessStep and (not selectedQuest or selectedQuest.id==accessStep.questID)
         and not (browseChoice and browseChoice.pending) and accessStep.label or nil
     if dungeonPlan then

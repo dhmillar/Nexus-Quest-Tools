@@ -120,7 +120,7 @@ local function sameQuest(q,place)
     return field(tag,"tagID")==81
 end
 
-local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682,[6981]=10441,[96337]=274077}
+local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682,[6981]=10441,[96337]=274077,[5724]=14381}
 local function assess(q,result,place,pending,checkSelectedStarter)
     local Q=C_QuestLog
     local id=field(q,"id")
@@ -409,6 +409,19 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==389 and intents and selected then
+        local ragefire=safe(AT.GetRagefireQuestEvidence,result,place,r.quest,status,plan.arrival)
+        if ragefire then
+            plan.ragefireQuest=ragefire
+            plan.preparation={note=ragefire.note}
+            if ragefire.next.kind=="turn_in" and plan.next.kind=="turn_in" and plan.next.actor==ragefire.next.actor
+                and (ragefire.handoffMap and plan.next.mapID==ragefire.handoffMap
+                    or ragefire.stage=="maur_handoff" and ragefire.inside and positive(plan.arrival.floorID)
+                        and plan.next.mapID==plan.arrival.floorID) then
+                plan.next.label=ragefire.next.label
+            else plan.next=ragefire.next end
+        end
+    end
     if inspectScene and spec[2]==33 and intents and selected then
         local shadowfang=safe(AT.GetShadowfangQuestEvidence,result,place,r.quest,status,plan.arrival)
         if shadowfang then

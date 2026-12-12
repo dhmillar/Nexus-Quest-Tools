@@ -6134,7 +6134,7 @@ local function walkPinnedWithDryFeeders(owner,from,to,callback,onWork)
     return cancel,reason
 end
 
-function api.WalkPinnedPath(owner,from,to,callback,onWork)
+local function walkPinnedStock(owner,from,to,callback,onWork)
     local proofs=AT.NQTDB and AT.NQTDB.NativeColdChartCounterparts
     local scoped=proofs and from and proofs[from.map]
     local native=scoped and to and scoped[to.map]
@@ -6177,6 +6177,260 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         if primary then primary() end
         if alternate then alternate() end
     end,primary and reason or nil
+end
+
+local freewindWalkStages={
+ [1]={x=-679,y=-319,tx=-5403.9,ty=-2411.5,low=-55,high=-37,
+  path={
+   [5592767]="5511",
+   [5592768]="1511",
+   [5596864]="511",
+   [5600960]="51",
+   [5600961]="11",
+   [5605056]="5",
+   [5605057]="1",
+   [5609153]="",
+   [5613249]="2",
+   [5613250]="8",
+   [5613251]="48",
+   [5617344]="72",
+   [5617345]="22",
+   [5617346]="82",
+   [5617347]="88",
+   [5621440]="722",
+   [5621441]="222",
+   [5621442]="822",
+   [5625535]="7722",
+   [5625536]="7222",
+   [5625537]="2222",
+   [5625538]="8222",
+   [5625539]="8822",
+   [5629630]="77722",
+   [5629631]="77222",
+   [5629632]="72222",
+   [5629633]="22222",
+   [5629634]="82222",
+   [5629635]="88222",
+   [5629637]="6888222",
+   [5629640]="6444888222",
+   [5629641]="64444888222",
+   [5633723]="33777722",
+   [5633724]="3777722",
+   [5633725]="777722",
+   [5633726]="777222",
+   [5633727]="772222",
+   [5633728]="722222",
+   [5633729]="222222",
+   [5633730]="822222",
+   [5633731]="882222",
+   [5633732]="888222",
+   [5633733]="4888222",
+   [5633734]="44888222",
+   [5633735]="444888222",
+   [5633736]="4444888222",
+   [5637816]="33733777722",
+   [5637817]="3733777722",
+   [5637818]="733777722",
+   [5637821]="7777222",
+   [5637824]="7222222",
+   [5637825]="2222222",
+   [5637826]="8222222",
+   [5637827]="8822222",
+   [5637828]="8882222",
+   [5637829]="8888222",
+   [5637830]="84888222",
+   [5637831]="844888222",
+   [5637832]="8444888222",
+   [5637833]="84444888222",
+   [5637834]="484444888222",
+  }},
+ [2]={x=-681,y=-308,tx=-5170.2,ty=-2567.3,low=84,high=95,
+  path={
+   [5572301]="1611111",
+   [5576397]="611111",
+   [5576398]="661111",
+   [5580490]="55111",
+   [5580491]="51111",
+   [5580492]="11111",
+   [5580493]="61111",
+   [5580494]="66111",
+   [5580497]="6446611",
+   [5580498]="46446611",
+   [5584586]="5511",
+   [5584587]="5111",
+   [5584588]="1111",
+   [5584589]="6111",
+   [5584590]="6611",
+   [5584591]="46611",
+   [5584592]="446611",
+   [5588683]="511",
+   [5588684]="111",
+   [5588685]="611",
+   [5588688]="16644",
+   [5588689]="66644",
+   [5588690]="666444",
+   [5592778]="351",
+   [5592779]="51",
+   [5592780]="11",
+   [5592781]="61",
+   [5592784]="6644",
+   [5592785]="66444",
+   [5592786]="664444",
+   [5592787]="6644444",
+   [5596876]="1",
+   [5596877]="6",
+   [5596878]="64",
+   [5596879]="644",
+   [5596880]="6444",
+   [5596881]="64444",
+   [5596882]="644444",
+   [5596883]="6444444",
+   [5600971]="3",
+   [5600972]="",
+   [5600973]="4",
+   [5600974]="44",
+   [5600975]="444",
+   [5600976]="4444",
+   [5600977]="44444",
+   [5600978]="444444",
+   [5600979]="4444444",
+   [5605070]="84",
+   [5605072]="8444",
+   [5605073]="84444",
+   [5609169]="88444",
+   [5613265]="288444",
+   [5613266]="888444",
+  }},
+}
+
+-- The lift's shaft and two waiting stands have vertically ambiguous packed
+-- cells. A verified first leg stops on one ordinary approach, not a platform.
+local function freewindApproachScope(from,goal)
+    if not (from and goal and from.map==1441 and goal.map==1441 and AT.db
+        and AT.db.enabled~=false and AT.db.showQuestRoute~=false and AT.db.showQuestFlightAdvice~=false) then return end
+    local _,build=call(GetBuildInfo)
+    local function plain(v) return not issecretvalue or not issecretvalue(v) end
+    local function no(fn,...)
+        local x=call(fn,...);return plain(x) and x==false
+    end
+    if not (plain(build) and build=="71346" and C_Map and playerSide()==2
+        and no(IsIndoors) and no(IsInInstance) and no(IsSwimming) and no(IsFlying)
+        and no(UnitOnTaxi,"player") and no(InCombatLockdown) and no(IsFalling)
+        and (type(UnitInVehicle)~="function" or no(UnitInVehicle,"player"))
+        and (type(UnitIsDeadOrGhost)~="function" or no(UnitIsDeadOrGhost,"player"))) then return end
+    local active=call(C_Map.GetBestMapForUnit,"player")
+    local info=call(C_Map.GetMapInfo,1441)
+    if not finite(active) or active~=1441 or not plain(info) or type(info)~="table" then return end
+    local id,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    if not finite(id) or id~=1441 or not finite(kind) or kind~=zone or not finite(parent) or parent~=1414 then return end
+    local changed=call(C_Map.HasUserWaypoint)
+    if not plain(changed) or changed~=true then return end
+    local qu,source=call(AT.GetWalkingNavigationID)
+    if not finite(qu) or qu~=-1 or not plain(source) or source~="waypoint" then return end
+    local raw=call(AT.GetNativeUserWaypoint)
+    if not plain(raw) or type(raw)~="table" or raw.map~=1441 or raw.x~=goal.x or raw.y~=goal.y then return end
+    local w,x,y=project(from);local W,X,Y=project(goal)
+    if w~=1 or W~=w then return end
+    local stage
+    for i,s in ipairs(freewindWalkStages) do
+        -- Any exact stock pin inside the same independently signed dry
+        -- destination cell can use this approach; the raw pin stays exact.
+        -- Do not admit a nearby cell, stacked ledge, or another platform.
+        if (s.tx-X)^2+(s.ty-Y)^2<=8^2
+            and floor(s.tx/TILE*67)==floor(X/TILE*67)
+            and floor(s.ty/TILE*67)==floor(Y/TILE*67) then stage=i;break end
+    end
+    if not stage then return end
+    local spec=freewindWalkStages[stage]
+    local D=data(from);if not D or D.world~=1 or D.navigationBuild~=71139 or D.cells~=67
+        or D.topologyProof~=dryFeederTopology[1] or not D.endpointFlags2 then return end
+    local px,py,z,live=call(UnitPosition,"player")
+    if not (finite(px) and finite(py) and finite(z) and finite(live) and live==1
+        and (px-x)^2+(py-y)^2<=.10^2 and z>=spec.low and z<=spec.high
+        and AT.IsRecoveredWaypointOriginGround(from,1,px,py,z)
+        and AT.IsBundledColdOutdoorPin(goal,1)) then return end
+    local A,B=floor(x/TILE*D.cells),floor(y/TILE*D.cells)
+    local order=spec.path[(A+2048)*4096+B+2048]
+    if order==nil or #order>12 then return end
+    local p=projectOut(1,x,y,1441)
+    local q=projectOut(1,X,Y,1441)
+    if not (p and q and abs(p.x-from.x)<1e-7 and abs(p.y-from.y)<1e-7
+        and abs(q.x-goal.x)<1e-7 and abs(q.y-goal.y)<1e-7) then return end
+    return stage,D,A,B,order,x,y,raw
+end
+local function freewindApproachPath(from,goal)
+    local stage,D,A,B,order,_,_,raw=freewindApproachScope(from,goal)
+    if not stage or #order==0 then return end
+    local maps,character=C_Map,AT.char
+    local h=factionHazards(1);if not h then return end
+    local function exactPoint(x,y)
+        local p=projectOut(1,x,y,1441)
+        if not p then return end
+        local world,X,Y=project(p)
+        if world==1 and (x-X)^2+(y-Y)^2<=.10^2 then return p end
+    end
+    local p,c,dist={},{},0
+    local i,j=A-D.tx*D.cells,B-D.ty*D.cells
+    local x,y=cellCenter(D,i,j)
+    p[1],c[1]=exactPoint(x,y),0
+    if not p[1] then return end
+    for k=1,#order do
+        local d=order:byte(k)-48
+        if not dx[d] then return end
+        local I,J=i+dx[d],j+dy[d]
+        local F,_,L,N=bits(D,i,j);local G,_,l,n=bits(D,I,J)
+        local rev=d<=4 and (d%2==1 and d+1 or d-1) or 13-d
+        if not (F and G and not L and not N and not l and not n
+            and floor(F/2^(d-1))%2==1 and floor(G/2^(rev-1))%2==1) then return end
+        local X,Y=cellCenter(D,I,J)
+        local guards=h.buckets[bucket(floor(x/TILE),floor(y/TILE))]
+        if guards and intersects(guards,x,y,X,Y) then return end
+        local next=exactPoint(X,Y)
+        if not next then return end
+        dist=dist+costs[d]/UNIT*TILE/D.cells
+        p[#p+1],c[#c+1]=next,dist
+        i,j,x,y=I,J,X,Y
+    end
+    local spec=freewindWalkStages[stage]
+    if i+D.tx*D.cells~=spec.x or j+D.ty*D.cells~=spec.y or dist>110
+        or not rawequal(C_Map,maps) or not rawequal(AT.char,character) then return end
+    local after,geo,U,V,again=freewindApproachScope(from,goal)
+    if after~=stage or geo~=D or U~=A or V~=B or again~=order then return end
+    return {waypoints=p,cumulativeYards=c,yards=dist,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,
+        freewindApproach={stage=stage,goal=raw,maps=maps,character=character}}
+end
+function AT.IsFreewindWalkStageCurrent(path,from)
+    local mark=path.freewindApproach
+    if not mark or not rawequal(C_Map,mark.maps) or not rawequal(AT.char,mark.character) then return false end
+    if not from then return false end
+    return freewindApproachScope(from,mark.goal)==mark.stage
+end
+function AT.GetFreewindWalkStageAt(from,goal)
+    local stage,_,_,_,_,x,y=freewindApproachScope(from,goal)
+    if not stage then return end
+    local s=freewindWalkStages[stage]
+    local A,B=(s.x+.5)*TILE/67,(s.y+.5)*TILE/67
+    if (x-A)^2+(y-B)^2<=6^2 then return stage==1 and "lower" or "upper" end
+end
+
+function api.WalkPinnedPath(owner,from,to,callback,onWork)
+    if not (from and to and from.map==1441 and to.map==1441) then
+        return walkPinnedStock(owner,from,to,callback,onWork)
+    end
+    local function resolved(path,why,...)
+        if not path and why=="unreachable" then
+            local partial=freewindApproachPath(from,to)
+            if partial then return callback(partial) end
+        end
+        return callback(path,why,...)
+    end
+    local cancel,why=walkPinnedStock(owner,from,to,resolved,onWork)
+    if not cancel and why=="unreachable" then
+        local partial=freewindApproachPath(from,to)
+        if partial then callback(partial);return function()end end
+    end
+    return cancel,why
 end
 
 -- Narrow reuse of the signed Tanaris shore crossing for the confirmed

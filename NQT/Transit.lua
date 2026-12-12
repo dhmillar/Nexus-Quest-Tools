@@ -1220,18 +1220,37 @@ function AT.GetFreewindLiftPinAdvice(origin,goal,status)
     -- moving platform. XY alone cannot distinguish elevated cliff floors.
     local ax,ay,az
     if b==1 then ax,ay,az=-5402,-2514,-40.562396 else ax,ay,az=-5404,-2496,88.935265 end
-    if safe(IsFalling)==false and (status=="unreachable" or status=="offmesh" or status=="projection") then
+    if safe(IsFalling)==false and (status=="unreachable" or status=="offmesh" or status=="projection"
+        or status=="provider_missing") then
         local px,py,z,w=safe(UnitPosition,"player")
+        if status=="provider_missing" then
+            -- The verified static stand is layered and intentionally has
+            -- no stock walking provider. Do not reuse another addon's pin.
+            local raw=safe(AT.GetNativeUserWaypoint)
+            if not ordinary(raw) or type(raw)~="table" or not ordinary(raw.map) or raw.map~=1441
+                or not num(raw.x) or not num(raw.y) or raw.x~=goal.x or raw.y~=goal.y
+                or safe(C_Map.HasUserWaypoint)~=true or safe(UnitInVehicle,"player")==true or safe(UnitIsDeadOrGhost,"player")==true
+                or field(safe(C_Map.GetMapInfo,1441),"parentMapID")~=1414
+                or field(safe(C_Map.GetMapInfo,1441),"mapID")~=1441
+                or safe(AT.IsBundledColdOutdoorPin,goal,1)~=true then return end
+        end
         if num(px) and num(py) and num(z) and num(w) and w==1 and (px-x)^2+(py-y)^2<=1^2 then
             if (x-ax)^2+(y-ay)^2<=2^2 and math.abs(z-az)<=1.25 then
                 return {mode="lift_board",instruction="Wait for the Freewind Post lift. Step on when it is level with you, then ride "
                     ..(b==1 and "up." or "down.")}
             end
-            if onFreewindLiftApproach(px,py,z,b==1) then
+            if status~="provider_missing" and onFreewindLiftApproach(px,py,z,b==1) then
                 return {mode="lift_approach",instruction="Head toward the "..(b==1 and "lower" or "upper")
                     .." Freewind Post lift landing. Wait for the platform there."}
             end
         end
+    end
+    local verified
+    if status=="unreachable" or status=="offmesh" or status=="lift_staging" then
+        verified=safe(AT.GetFreewindWalkStageAt,origin,goal)
+    end
+    if verified then
+        return {mode="lift_approach",instruction=("Continue on foot toward the %s Freewind Post lift landing. The verified walking line ends here, before the platform."):format(verified)}
     end
     local a=replaySide(x,y)
     if status~="unreachable" or not a or b~=-a then return end

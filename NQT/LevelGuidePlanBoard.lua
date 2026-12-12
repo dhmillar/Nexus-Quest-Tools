@@ -409,6 +409,12 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 elseif short then
                     risk=("%s XP after hand-in / %s XP needed"):format(numbers(int(h.payout)),numbers(int(h.gap)))
                 elseif steady then risk="Compare the full zone's confirmed opportunities" end
+                local stop=p and p.stopYield
+                if stop and not short and not earlier and not chapterVisible then
+                    risk=stop.covers and ("%s XP after %d hand-ins: enough to level")
+                        :format(numbers(stop.xp),#stop.members)
+                        or ("%s reported XP after %d hand-ins"):format(numbers(stop.xp),#stop.members)
+                end
                 if payout then
                     avail="Ready to hand in"
                     risk=("%s XP needed to level"):format(numbers(p.evidence.xpToLevel))

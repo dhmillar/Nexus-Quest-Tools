@@ -901,7 +901,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
         if not advice and (status=="unreachable" or status=="offmesh") then
             advice=call(AT.GetFeathermoonFerryOption,origin,target)
         end
-        if not advice and (status=="unreachable" or status=="offmesh" or status=="projection") then
+        if not advice and (status=="unreachable" or status=="offmesh" or status=="projection" or status=="lift_staging" or status=="provider_missing") then
             advice=call(AT.GetFreewindLiftPinAdvice,origin,target,status)
         end
     elseif kind~="guide" then
@@ -993,9 +993,20 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         end
     end
 
+    if walk and snapshot.path.freewindApproach then
+        local pos=call(C_Map.GetPlayerMapPosition,1441,"player")
+        local x,y=travelXY(pos)
+        if not fraction(x,y)
+            or call(AT.IsFreewindWalkStageCurrent,snapshot.path,{map=1441,x=x,y=y})~=true then
+            AT.HideWorldQuestRoute("lift floor or pin changed")
+            return
+        end
+    end
     local staging=usable and snapshot.caveStaging or quest==10 and call(AT.GetScrimshankStagingTarget,10,1446)
     local flight
-    if not staging then flight=call(flightInstruction,status,quest,kind,snapshot) end
+    if not staging and not (walk and snapshot.path.freewindApproach) then
+        flight=call(flightInstruction,status,quest,kind,snapshot)
+    end
     local calculating=status=="planning" or status=="replan" or status=="loading"
     local guide=finite(nav) and nav==quest and kind=="guide"
     local turnIn=not waypoint and call(AT.IsQuestTurnInNavigation,quest)
@@ -1178,7 +1189,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         end
         flush()
         if used>0 then
-            text=(snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
+            text=(path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
             if turnIn then
                 local _,_,_,provenance=call(AT.GetQuestRouteDisplayPoint,quest)
                 if provenance=="recorded NPC location" then text=text.."  |  RECORDED NPC" end

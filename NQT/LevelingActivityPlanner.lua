@@ -604,7 +604,7 @@ function AT.GetLevelingSameChartPayout(q,chart,s)
     if not (r and r.map==chart) then return end
     local info=get(C_Map and C_Map.GetMapInfo,r.map)
     if info and text(info.name) and (info.mapType==2 or info.mapType==3) then
-        return {actor=r.actor,map=r.map,area=info.name}
+        return {actor=r.actor,entity=r.entity,map=r.map,area=info.name}
     end
 end
 

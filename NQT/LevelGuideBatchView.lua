@@ -1276,6 +1276,59 @@ local function pickupContact(area,item,current)
     end
     return contact
 end
+-- A stock QuestPOIMapInfo has no native actor name. The character's
+-- start POI proves only availability; corroborate the exact NPC with
+-- independent starter records *for preview*, never for Follow/Track,
+-- Chapter handoffs, explicit route endpoints or saved consent.
+local function stockPreviewContact(area,item,snapshot)
+    local current=snapshot.currentMap
+    local stamp=snapshot.levelingOfferIdentity
+    local who=characterKey()
+    local faction=read(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not (item.actionable and item.action=="pick_up" and not item.partyDeferred
+        and item.actorEvidence=="catalog_match" and id(current) and who and side
+        and type(stamp)=="table" and stamp.owner==AT.char and stamp.guid==who
+        and stamp.level==snapshot.level and stamp.level==read(UnitLevel,"player")
+        and stamp.faction==faction and stamp.rawMapID==current
+        and read(C_Map and C_Map.GetBestMapForUnit,"player")==current
+        and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
+    local chart=read(C_Map and C_Map.GetMapInfo,current)
+    if not (ordinary(chart) and type(chart)=="table" and ordinary(chart.mapType)
+        and chart.mapType==3) then return end
+    local version,build=read(GetBuildInfo)
+    local locale=read(GetLocale)
+    build=tonumber(build)
+    if not (version=="1.60.1" and (build==71139 or build==71309 or build==71346)
+        and (locale=="enUS" or locale=="enGB")) then return end
+    local src=area.sources[item.id]
+    local place=src and src.offerPlaceID
+    local q=src and src.quest
+    local p=q and q.levelingOfferPoints and q.levelingOfferPoints[place]
+    local Q=C_QuestLog
+    if not (src and src.offerMap==current and q.confirmed and not q.held and not q.locked
+        and not q.lowXP and not q.journeyUnavailable and q.status=="Pick up"
+        and q.journeyOffers and q.journeyOffers[place]=="map_offer"
+        and type(p)=="table" and p.stockAnonymous and p.map==current
+        and id(p.catalogEntity) and item.giver==p.catalogActor and safeTitle(p.catalogActor)
+        and read(Q and Q.IsOnQuest,item.id)==false
+        and read(Q and Q.IsQuestDisabledForSession,item.id)~=true
+        and read(Q and Q.IsQuestTrivial,item.id)~=true
+        and snapshot.completed and snapshot.completed[item.id]==false) then return end
+    local actor,entity=read(AT.MatchLevelGuideMapOfferContact,item.id,current,p.x,p.y,side)
+    if actor~=p.catalogActor or entity~=p.catalogEntity then return end
+    -- In addition to uniqueness across both sources, require a tight
+    -- native point match to one ordinary NPC, not a neighbor or object.
+    local function exact(rows)
+        for _,r in ipairs(rows and rows[item.id] or {}) do
+            if r[1]==current and (r[4]==side or r[4]==0) and r[5]==entity and r[6]==actor and r[7]~=1
+                and math.abs(r[2]-p.x)+math.abs(r[3]-p.y)<=.0015 then return true end
+        end
+    end
+    if exact(AT.LevelGuideQuestGivers) or exact(AT.LevelGuideMoreOffers) then
+        return {map=current,x=p.x,y=p.y,npc=entity,actor=actor,faction=faction}
+    end
+end
 local function sameContact(a,b)
     return a and b and a.map==b.map and a.x==b.x and a.y==b.y and a.npc==b.npc
         and a.actor==b.actor and a.faction==b.faction
@@ -1310,12 +1363,13 @@ local function pickupCompatible(a,b)
     return not linked(a.id,b.id) and not linked(b.id,a.id)
 end
 
-local function contactCompanions(plan,active,slots)
-    if not (slots and slots>1 and active.contact) then return end
+local function contactCompanions(plan,active,slots,previewOnly)
+    local contact=previewOnly and active.previewContact or active.contact
+    if not (slots and slots>1 and contact) then return end
     local group,total={},1
     for offset=1,#plan.entries-1 do
         local e=plan.entries[(active.ordinal-1+offset)%#plan.entries+1]
-        if sameContact(active.contact,e.contact) and pickupCompatible(active.item,e.item) then
+        if sameContact(contact,previewOnly and e.previewContact or e.contact) and pickupCompatible(active.item,e.item) then
             local compatible=true
             for _,other in ipairs(group) do
                 if not pickupCompatible(other.item,e.item) then compatible=false;break end
@@ -1326,7 +1380,72 @@ local function contactCompanions(plan,active,slots)
             end
         end
     end
-    if #group>0 then return group,total end
+    if #group>0 then return group,total,contact end
+end
+
+-- Count only distinct reported rewards, after doing each quest and
+-- returning for payment. A matching pickup is not proof of work location.
+function AT.GetLevelingLocalStopYield(area,first,group,contact,snapshot)
+    if not (group and contact and contact.map==snapshot.currentMap and area.map==contact.map
+        and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
+    local level=read(UnitLevel,"player")
+    local xp,maximum=read(UnitXP,"player"),read(UnitXPMax,"player")
+    if not (id(level) and level<60 and level==snapshot.level and type(xp)=="number" and xp>=0
+        and xp%1==0 and id(maximum) and xp<maximum) then return end
+    local gap=maximum-xp
+    local Q=C_QuestLog
+    local function payment(e)
+        local i=e.item
+        local q=i.id
+        if not (i.actionable and not i.partyDeferred and not i.groupAdvice and not i.completionWindow
+            and not i.crossChartWork and not i.delivery and i.xpConfidence=="verified" and id(i.xp)
+            and read(Q and Q.IsRepeatableQuest,q)==false
+            and snapshot.completed and snapshot.completed[q]==false) then return end
+        local endAt=read(AT.GetLevelingSameChartPayout,q,contact.map,snapshot)
+        if not (endAt and endAt.actor==contact.actor and endAt.entity==contact.npc) then return end
+        local rec=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+        local expected=rec and rec[10]
+        local obs=AT.NQTDB and AT.NQTDB.ObjectiveSpots and AT.NQTDB.ObjectiveSpots[q]
+        if not (rec and rec[4]==0 and type(expected)=="table" and #expected>0 and #expected<=8
+            and type(obs)=="table") then return end
+        -- Reconcile every objective, not merely one convenient map record.
+        -- Unknown, alternate-chart or extra points get no same-chart claim.
+        local matched={}
+        for _,o in ipairs(expected) do
+            local kind=o[1]==1 and "monster" or o[1]==2 and "item"
+            if not kind then return end
+            local index
+            for k,r in pairs(obs) do
+                if r[1]==kind and r[2]==o[2] and r[3]==o[3] then
+                    if index or matched[k] or type(r[4])~="table" or #r[4]<1 or #r[4]>128 then return end
+                    for _,p in ipairs(r[4]) do
+                        if p[1]~=contact.map or type(p[2])~="number" or p[2]<=0 or p[2]>=1
+                            or type(p[3])~="number" or p[3]<=0 or p[3]>=1 then return end
+                    end
+                    index=k
+                end
+            end
+            if not index then return end
+            matched[index]=true
+        end
+        for k in pairs(obs) do if not matched[k] then return end end
+        return {id=q,name=i.name,xp=i.xp}
+    end
+    local a=payment(first)
+    if not a then return end
+    local result={members={a},xp=a.xp,needed=gap,contact=contact.actor}
+    local one=a.xp>=gap
+    for i=1,math.min(3,#group) do
+        local more=payment(group[i])
+        if more and more.id~=a.id then
+            result.members[#result.members+1]=more
+            result.xp=result.xp+more.xp
+            one=one or more.xp>=gap
+        end
+    end
+    if #result.members<2 then return end
+    result.covers=not one and result.xp>=gap
+    return result
 end
 local function contactPlanText(item,contact,group,total)
     local names={item.name}
@@ -1458,6 +1577,7 @@ local function expedition(area,snapshot,contacts,canPick)
             or not item.actionable and q.giver
         local e={item=item,map=map,place=item.offerPlaceName or area.name,directActor=contacts and contacts[item.id]}
         e.contact=pickupContact(area,item,snapshot.currentMap)
+        e.previewContact=e.contact or stockPreviewContact(area,item,snapshot)
         if p and p.map==map and valid(p.x) and valid(p.y) then
             e.x,e.y=p.x,p.y
             e.coords=("%.1f, %.1f"):format(p.x*100,p.y*100)
@@ -2809,9 +2929,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel..(unlock and "  /  CHAIN IN STEPS" or ""))
         local goalBottom=buttons-(noticeText and 36 or 7)
         local sweep,shared,killOnly=fieldPartner(a,e,plan.byID,cap)
-        local groupHere,totalHere=contactCompanions(plan,e,cap)
-        self.contactGroup=groupHere
-        local contactText=groupHere and contactPlanText(item,e.contact,groupHere,totalHere)
+        self.contactGroup=contactCompanions(plan,e,cap)
+        local groupHere,totalHere,previewContact=contactCompanions(plan,e,cap,true)
+        local contactText=groupHere and contactPlanText(item,previewContact,groupHere,totalHere)
         local nextEntry=sweep or groupHere and groupHere[1] or plan.entries[e.ordinal+1]
         local same=nextEntry and nextEntry.camp==camp
         local extra=goalBottom-goalY
@@ -6330,6 +6450,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         elseif capacity==0 then blocks[1]="Free a quest log slot before accepting."
         elseif not capacity then blocks[1]="Quest log capacity is not reported." end
         local take={}
+        local stopYield
         if first then
             local function pickup(e,names,actor)
                 local detail=(e.item.giver and (e.item.giver.." in ") or "")..e.place..(e.coords and (" / "..e.coords) or "")
@@ -6345,13 +6466,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     actionable=e.item.actionable and not e.item.partyDeferred or false}
             end
             local excluded={[first.item.id]=true}
-            local buddies=capacity and contactCompanions(order,first,capacity)
+            local buddies,_,contact=contactCompanions(order,first,capacity,true)
             local names
             if buddies then
                 names={first.item.name}
                 for _,e in ipairs(buddies) do names[#names+1]=e.item.name;excluded[e.item.id]=true end
+                stopYield=canChoose and AT.GetLevelingLocalStopYield(a,first,buddies,contact,snapshot) or nil
             end
-            take[1]=pickup(first,names,buddies and first.contact.actor)
+            take[1]=pickup(first,names,buddies and contact.actor)
             if first.item.actionable then
                 local q=first.item.id
                 local goal=safeTitle(read(AT.GetLevelingFieldGoal,q))
@@ -6388,7 +6510,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
         local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)
-        return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,
+        return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,stopYield=stopYield,
             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
             evidence={available=a.confirmed,reportedXP=a.verified,estimatedXP=a.pickupEstimated,
                 reportedZeroRewards=a.pickupZero,unknownRewards=a.pickupUnknown,scouts=a.leads},
@@ -6646,6 +6768,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return d
         end
         local d=displayOutdoor(picks)
+        -- An exact current stop that could finish this level is worth
+        -- seeing even if it ranked below the zone comparison cutoff.
+        -- Keep the sustained winner and admit no claim of speed.
+        if not comparison and d.winner and (not d.winner.stopYield or not d.winner.stopYield.covers)
+            and not (d.alternatives[1] and d.alternatives[1].stopYield and d.alternatives[1].stopYield.covers) then
+            for i=3,#(zones or {}) do
+                local a=zones[i]
+                if a.here and a.map==snapshot.currentMap then
+                    local localPlan=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot))
+                    if localPlan and localPlan.stopYield and localPlan.stopYield.covers then
+                        d.alternatives[1]=localPlan
+                    end
+                    break
+                end
+            end
+        end
         if comparison then
             local first,second=d.winner,d.alternatives[1]
             local reference=first and first.id==comparison.referenceID and first or second
