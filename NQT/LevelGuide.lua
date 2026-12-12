@@ -14806,7 +14806,8 @@ local function buildWindow()
                     or w:HasGuideLevelChanged() or w:HasJourneyLocationChanged()
                     or w.HasJourneyDisplayedPhaseChanged and w:HasJourneyDisplayedPhaseChanged()
                     or w.HasJourneyNewHeldEvidence and w:HasJourneyNewHeldEvidence()
-                    or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened())
+                    or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
+                    or w.HasFreshLevelingProspectInput and w:HasFreshLevelingProspectInput())
                     and not w:RefreshJourneyEvidence() then return end
                 rememberCurrentBrowseTab()
                 if w.partyMenu then w.partyMenu:Hide() end

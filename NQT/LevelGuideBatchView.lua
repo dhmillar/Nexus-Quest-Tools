@@ -8335,6 +8335,68 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not step.mapID and step.routeEvidence=="none" then return p end
     end
     local prospectCensus,prospectAreas,prospectRank
+    -- Explicit Leveling-tab entry can precede QUEST_* notifications.
+    -- Check only positive evidence that changes the old Auto census; one
+    -- bad/empty chart response does not revoke a confirmed old offer.
+    function w:HasFreshLevelingProspectInput()
+        local s,Q=self.result,C_QuestLog
+        local stamp=s and s.levelingOfferIdentity
+        if not (desk and Q and stamp and AT.db and AT.db.enabled
+            and not (desk.preview or desk.followHere or desk.roadbook or desk.chosen or desk.chapterRun or desk.focusStamp)
+            and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
+            and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==s.level
+            and s.level==read(AT.GetLiveLevelGuideLevel) and id(s.level) and s.level<60
+            and id(s.currentMap) and s.currentPlaceID=="zone:"..s.currentMap
+            and id(s.rawPlayerMap) and stamp.rawMapID==s.rawPlayerMap
+            and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return false end
+        local function gainedLocalOffer(chart,previous)
+            if type(previous)~="string" or #previous>32768 then return false end
+            local list=read(Q.GetQuestsOnMap,chart)
+            if type(list)~="table" or #list==0 or #list>128 then return false end
+            local usable={}
+            for _,p in ipairs(list) do
+                if ordinary(p) and type(p)=="table" and id(p.questID)
+                    and ordinary(p.isQuestStart) and p.isQuestStart==true
+                    and read(AT.LevelGuideMapOfferOwnsChart,p,chart,s.currentMap)==true
+                    and (p.mapID==nil or ordinary(p.inProgress) and p.inProgress==false)
+                    and ordinary(p.inProgress) and (p.inProgress==nil or p.inProgress==false)
+                    and ordinary(p.isHidden) and (p.isHidden==nil or p.isHidden==false)
+                    and ordinary(p.isOnQuest) and (p.isOnQuest==nil or p.isOnQuest==false)
+                    and ordinary(p.isAccountCompleted) and (p.isAccountCompleted==nil or p.isAccountCompleted==false) then
+                    usable[#usable+1]=p
+                end
+            end
+            local nextKey=read(AT.LevelingOfferKey,usable)
+            if type(nextKey)~="string" or nextKey=="" or nextKey==previous then return false end
+            local seen={}
+            for k in previous:gmatch("[^\n]+") do seen[k]=true end
+            for k in nextKey:gmatch("[^\n]+") do if not seen[k] then return true end end
+            return false
+        end
+        if gainedLocalOffer(s.currentMap,s.offerKey) or s.rawPlayerMap~=s.currentMap
+            and gainedLocalOffer(s.rawPlayerMap,s.microKey) then return true end
+        if prospectCensus~=s then return false end
+        local checked,count={},0
+        local function changed(row)
+            if count>=6 or not (row and id(row.id) and row.actionable and row.action=="pick_up"
+                and not row.partyDeferred and not checked[row.id]) then return false end
+            local q=row.id
+            checked[q],count=true,count+1
+            return exactVisibleNativeHold(Q,q) or exactFreshRedemption(Q,s,q)
+                and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true
+        end
+        -- The selected Atlas/NPC stop may differ from raw prospect order.
+        if desk.census==s and changed(desk.item) then return true end
+        for i=1,math.min(2,#(prospectRank or {})) do
+            for j,row in ipairs(prospectRank[i].rows) do
+                if j>12 or not row.actionable then break end
+                if changed(row) then return true end
+                if count>=6 then return false end
+            end
+        end
+        return false
+    end
     function frame:InvalidateLevelingMaterialProspects()
         prospectCensus=nil
     end

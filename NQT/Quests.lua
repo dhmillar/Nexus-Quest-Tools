@@ -1394,7 +1394,7 @@ local function liveObjectiveID(id,o,kind)
     return validID(found) and found or nil,false
 end
 
-function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity)
+function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot)
     local db=AT.NQTDB
     local refs=db and db.ObjectiveSpots and db.ObjectiveSpots[id]
     local objects=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[id]
@@ -1405,7 +1405,7 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
     if not (refs or objects or uses or sameCount) or call(Q.IsOnQuest,id)~=true or completed(id) then return end
     local inside,kind=call(IsInInstance)
     if inside==true and kind~="none" or zoneID(map)~=map then return end
-    local live=call(Q.GetQuestObjectives,id)
+    local live=liveSnapshot or call(Q.GetQuestObjectives,id)
     if not isType(live,"table") then return end
 
     local rows,counts,buckets,withRecordID,withLabel={}, {}, {}, {}, {}
@@ -1693,9 +1693,139 @@ local function liveQuestMonster(id,map,ctx)
     end
 end
 
--- Suppression is an exact objective-phase exception, not a general nearest-POI heuristic.
--- The same check protects route targets, direct bearings and the displayed quest destination.
+-- These six exact objective-marker witnesses already exist in the bundled
+-- Forever observations. They admit nothing new and are never proximity-
+-- matched to entire quest regions, routes, objectives, or their credits.
+local exactAutoCompletedMarkers={
+    [423]={1421,"Horde",{{.4153,.2989,"item",3156,6}},{[3156]=380183,[3157]=380184}},
+    [451]={1421,"Horde",{{.7809,.2988,"item",3258,1}},{[3256]=380355,[3257]=380356,[3258]=380357}},
+    [835]={1411,"Horde",{{.5393,.2489,"monster",3117,12}},{[3117]=380644,[3118]=380645}},
+    [1691]={1446,"Horde",{{.6012,.3751,"monster",5623,6},{.6372,.39,"monster",5617,10}},{[5615]=381764,[5623]=381765,[5617]=381766}},
+    [99130]={1429,"Alliance",{{.3209,.8563,"item",286214,18}},{[286214]=479453,[286215]=479454}},
+}
+-- Stock QuestObjectiveInfo need not supply typed IDs (only kind, progress
+-- and text are guaranteed). The exact English caption may corroborate one
+-- documented quest record; generic words, partial names, slot order or
+-- counts alone cannot establish identity.
+local function exactCompletedPhaseRows(id,profile,live)
+    local quest=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
+    local rows=quest and quest[10]
+    if not rows or #rows~=#live then return end
+    local typed,seen={},{}
+    for i,o in ipairs(live) do
+        local kind,count,num,done=field(o,"type"),field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
+        if (kind~="item" and kind~="monster") or not validID(count) or not finite(num) or num<0 or num%1~=0
+            or not isType(done,"boolean") or done~=(num>=count) then return end
+        local readable,raw=pcall(function()return o.text end)
+        if not readable or not ordinary(raw) or raw~=nil and not isType(raw,"string") then return end
+        if isType(raw,"string") and raw~="" then
+            local a,b=raw:match("^%s*(%d+)%s*/%s*(%d+)%s+")
+            local c,d=raw:match("(%d+)%s*/%s*(%d+)%s*$")
+            if a and (tonumber(a)~=num or tonumber(b)~=count)
+                or c and (tonumber(c)~=num or tonumber(d)~=count) then return end
+        end
+        local caption=exactObservedCreditLabel(o)
+        local entity
+        -- A corrupt or opaque optional ID must not silently fall back to a name.
+        for _,key in ipairs(observedObjectiveIDs[kind]) do
+            local ok,v=pcall(function()return o[key] end)
+            if not ok or not ordinary(v) or v~=nil and (not validID(v) or entity and entity~=v) then return end
+            entity=v or entity
+        end
+        local matched,record
+        for _,r in ipairs(rows) do
+            local id,typeID=r[2],r[1]
+            if profile[4][id] and count==r[3] and ((kind=="item" and typeID==2) or (kind=="monster" and typeID==1)) then
+                local names=AT.ForeverQuestItemNames
+                local catalog=AT.QuestMobData and AT.QuestMobData.creatures
+                local name
+                if kind=="item" then name=names and names[id]
+                else name=catalog and catalog[id] and catalog[id][1] end
+                local named=caption and isType(name,"string")
+                    and (caption:lower()==name:lower() or kind=="monster" and caption:lower()==name:lower().." slain")
+                if (entity==id or not entity and named) and (not caption or named) then
+                    if matched then return end
+                    matched,record=id,profile[4][id]
+                end
+            end
+        end
+        if not matched or seen[kind..":"..matched] then return end
+        for _,key in ipairs({"objectiveID","objectiveId","objectiveType"}) do
+            local ok,v=pcall(function()return o[key] end)
+            local expected=key=="objectiveType" and (kind=="item" and 1 or 0) or record
+            if not ok or not ordinary(v) or (v~=nil and v~=expected) then return end
+        end
+        local obj={type=kind,numRequired=count,numFulfilled=num,finished=done,objectiveID=record}
+        if kind=="item" then obj.itemID=matched else obj.npcID=matched end
+        typed[i]=obj
+        seen[kind..":"..matched]=true
+    end
+    return typed
+end
+local function confirmedAutoCompletedMarker(id,map,x,y)
+    local profile=exactAutoCompletedMarkers[id]
+    if not profile or map~=profile[1] or not xyValid(x,y) then return false end
+    local marker
+    for _,r in ipairs(profile[3]) do
+        if math.abs(x-r[1])<=.000001 and math.abs(y-r[2])<=.000001 then marker=r;break end
+    end
+    if not marker then return false end
+    local current,source=call(AT.GetWalkingNavigationID)
+    if current~=id or source~="nearby" or call(M.GetBestMapForUnit,"player")~=map
+        or zoneID(map)~=map or call(IsIndoors)~=false or call(IsInInstance)~=false
+        or call(UnitFactionGroup,"player")~=profile[2] or call(Q.IsOnQuest,id)~=true
+        or call(Q.ReadyForTurnIn,id)~=false or completed(id)
+        or call(AT.GetWalkingTravelSuspension)~=nil or not AT.IsRecoveredWaypointOriginGround then return false end
+    local locale=call(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return false end
+    local _,build=call(GetBuildInfo)
+    if not (isType(build,"string") or finite(build)) then return false end
+    build=tonumber(build)
+    if build~=71139 and build~=71309 and build~=71346 then return false end
+    local player=call(M.GetPlayerMapPosition,map,"player")
+    local u,v
+    if player and ordinary(player) then u,v=call(player.GetXY,player) end
+    if not xyValid(u,v) then return false end
+    local w,X,Y=worldPosition(map,u,v)
+    local ok,PX,PY,Z,W=pcall(UnitPosition,"player")
+    if not ok or w==nil or not (finite(PX) and finite(PY) and finite(Z) and finite(W)) or W~=w
+        or (X-PX)^2+(Y-PY)^2>.5^2
+        or call(AT.IsRecoveredWaypointOriginGround,{map=map,x=u,y=v},w,PX,PY,Z)~=true then return false end
+    local here,wx,wy=worldPosition(map,x,y)
+    if here~=w then return false end
+    local live=call(Q.GetQuestObjectives,id)
+    if not isType(live,"table") or #live<2 or #live>3 then return false end
+    local typed=exactCompletedPhaseRows(id,profile,live)
+    if not typed then return false end
+    local _,_,bySlot=AT.GetObservedQuestObjectiveSpots(id,map,false,true,true,typed)
+    if not bySlot then return false end
+    local marked,pending=false,0
+    for i,o in ipairs(typed) do
+        local kind,count,done=o.type,o.numRequired,o.finished
+        local entity=o.itemID or o.npcID
+        local points=bySlot[i]
+        if not points or #points==0 then return false end
+        if not done then pending=pending+1 end
+        for _,p in ipairs(points) do
+            local part,px,py=worldPosition(p[1],p[2],p[3])
+            if part~=here then return false end
+            local d=(px-wx)^2+(py-wy)^2
+            if d<=.25^2 then
+                if not done or kind~=marker[3] or entity~=marker[4] or count~=marker[5] then return false end
+                marked=true
+            -- Do not retire a coordinate that is still relevant to a
+            -- nearby shared/ambiguous pending objective.
+            elseif not done and d<=8^2 then return false end
+        end
+    end
+    if marked and pending>0 then return true,typed end
+    return false
+end
+
+-- The same check protects route targets, direct bearings and the displayed destination.
 function AT.IsCompletedNativeQuestObjectivePoint(quest,map,x,y)
+    local retired,proof=confirmedAutoCompletedMarker(quest,map,x,y)
+    if retired then return true,proof end
     local db=AT.NQTDB
     local pin=db and db.ExactCompletedNativeObjectivePins and db.ExactCompletedNativeObjectivePins[quest]
     if not pin or map~=pin[1] or not xyValid(x,y)
@@ -2009,8 +2139,13 @@ function AT.GetFocusedQuestRouteTargets(mapID)
         end
         return id,targets,backups
     end
+    local retiredNative,retiredProof
     local function captureNative(x,y,m)
-        if not AT.IsCompletedNativeQuestObjectivePoint(id,m or mapID,x,y) then capture(x,y,m) end
+        local chart=m or mapID
+        if retiredNative and chart==retiredNative[1] and x==retiredNative[2] and y==retiredNative[3] then return end
+        local done,proof=AT.IsCompletedNativeQuestObjectivePoint(id,chart,x,y)
+        if done then retiredNative,retiredProof={chart,x,y},proof or retiredProof
+        else capture(x,y,m) end
     end
     if AT.GetNativeQuestRoutePointForMap then
         local nx,ny=call(AT.GetNativeQuestRoutePointForMap,id,mapID)
@@ -2034,7 +2169,7 @@ function AT.GetFocusedQuestRouteTargets(mapID)
     -- Only explicitly tracked quests may use another zone's recorded
     -- objectives. Automatic focus and the ordinary quest display stay local.
     local explicit=source=="hud" or source=="order" or (source=="selected" and id~=ownedSuper)
-    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit)
+    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof)
     for _,p in ipairs(localSpots or {}) do capture(p[2],p[3],p[1],into) end
     if explicit and #(localSpots or {})==0 then
         for _,p in ipairs(nearbyObservedObjectiveSpots(ctx,offZone,seen) or {}) do

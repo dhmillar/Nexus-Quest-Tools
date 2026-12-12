@@ -2,7 +2,7 @@ local _, AT = ...
 local watcher, watching, volatile
 local open, openGeneration = false, 0
 local liveBoard, taxiCue, taxiText, taxiMark
-local refreshTaxiCue
+local refreshTaxiCue, liveFlightChain
 local MAX_BOARDS, MAX_LANDS = 64, 320
 local flightEvents={"TAXIMAP_OPENED","TAXIMAP_CLOSED","TAXI_NODE_STATUS_CHANGED"}
 local function transitEnabled()
@@ -171,6 +171,71 @@ local function equivalentTaxiScopes(localScope,worldScope,board,ids,state)
     return rawequal(C_Map,mapAPI) and rawequal(C_TaxiMap,taxiAPI) and rawequal(AT.char,character)
         and buildEpoch()==build and safe(UnitFactionGroup,"player")==side
 end
+-- A fallback board is a live read-only native alternative, not an
+-- additional learned route. The exact raw stock pin ties it to this opening.
+local function taxiFlag(reader,wanted,...)
+    local actual=safe(reader,...)
+    return ordinary(actual) and actual==wanted
+end
+local function rawTaxiPin()
+    local nav,kind=safe(AT.GetWalkingNavigationID)
+    if not num(nav) or nav~=-1 or not ordinary(kind) or kind~="waypoint"
+        or not taxiFlag(C_Map and C_Map.HasUserWaypoint,true) then return end
+    local raw=safe(AT.GetNativeUserWaypoint)
+    if checkedPoint(raw) then return raw end
+end
+local function taxiGroundPose()
+    if not taxiFlag(IsIndoors,false) or not taxiFlag(IsInInstance,false)
+        or not taxiFlag(IsFlying,false) or not taxiFlag(IsSwimming,false) or not taxiFlag(IsFalling,false)
+        or not taxiFlag(UnitOnTaxi,false,"player") or not taxiFlag(InCombatLockdown,false)
+        or not taxiFlag(UnitInVehicle,false,"player") or not taxiFlag(UnitIsDeadOrGhost,false,"player") then return end
+    local x,y,z,w=safe(UnitPosition,"player")
+    if num(x) and num(y) and num(z) and num(w) and (w==0 or w==1) then return w,x,y,z end
+end
+local function sameTaxiPose(expected,actual,M,x,y)
+    if not expected or not actual or expected.id~=actual.id or expected.name~=actual.name then return false end
+    local w,X,Y=fromMap(actual.map,actual)
+    if w~=M or not num(X) or not num(Y) then return false end
+    local W,A,B=fromMap(expected.map,expected)
+    return W==M and (X-A)^2+(Y-B)^2<=.10^2 and (X-x)^2+(Y-y)^2<=150^2
+end
+local function rememberSecondaryTaxiBoard(result,root,origin,state)
+    local build=buildEpoch()
+    if build~="71139" and build~="71309" and build~="71346"
+        or root.localBoard~=result or result.map~=origin.map
+        or type(root.rows)~="table" or #root.rows>1024
+        or type(result.rows)~="table" or #result.rows>1024
+        or not taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame) then return end
+    local raw=rawTaxiPin()
+    if not raw then return end
+    local w,x,y,z=taxiGroundPose()
+    if w==nil or root.map~=(w==0 and 1415 or 1414) then return end
+    local W,A,B=fromMap(origin.map,origin)
+    if W~=w or (x-A)^2+(y-B)^2>.10^2
+        or not sameTaxiPose(result.current,root.current,w,x,y) then return end
+    local function master(rows,id)
+        local slot
+        for _,r in ipairs(rows) do
+            local token,kind=field(r,"nodeID"),field(r,"state")
+            if kind==state.Current then
+                if slot or token~=id or field(r,"isMapLayerTransition")~=false then return end
+                slot=field(r,"slotIndex")
+                if not positiveID(slot) then return end
+            end
+        end
+        return slot
+    end
+    local slot=master(root.rows,result.id)
+    if not slot or master(result.rows,result.id)~=slot then return end
+    local side=safe(UnitFactionGroup,"player")
+    if not ordinary(side) or (side~="Alliance" and side~="Horde") then return end
+    local api,taxi=C_Map,C_TaxiMap
+    return {map=root.map,world=w,origin=origin.map,board=root.current,slot=slot,
+        raw={map=raw.map,x=raw.x,y=raw.y},x=x,y=y,z=z,side=side,
+        api=api,best=api.GetBestMapForUnit,position=api.GetPlayerMapPosition,info=api.GetMapInfo,
+        forward=api.GetWorldPosFromMapPos,has=api.HasUserWaypoint,rawReader=AT.GetNativeUserWaypoint,
+        body=UnitPosition,taxi=taxi,all=taxi.GetAllTaxiNodes,directory=taxi.GetTaxiNodesForMap}
+end
 local function capture()
     liveBoard=nil
     if not transitEnabled() then return false end
@@ -182,7 +247,7 @@ local function capture()
     local x,y=coordinates(safe(m.GetPlayerMapPosition,map,"player"))
     if not x then return false end
     local origin={map=map,x=x,y=y}
-    local result,visited=nil,{}
+    local result,visited,secondary=nil,{},nil
     -- The native API projects onto the map queried. Check current zone then
     -- parent maps so a map-wide flight list can expose inter-zone destinations.
     for _=1,6 do
@@ -232,6 +297,13 @@ local function capture()
                 end
             end
         end
+        if gap and gap<=150 and currentIsStop and result and result.isStop and current.id==result.id
+            and #contents>0 and #contents<#result.land and (map==1414 or map==1415)
+            and field(mapInfo,"mapType")==continent and field(mapInfo,"mapID")==map
+            and field(result.info,"mapID")==result.map and field(result.info,"parentMapID")==map
+            and field(result.info,"mapType")==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then
+            secondary={map=map,rows=rows,current=current,localBoard=result}
+        end
         if gap and gap<=150 and (not result or #contents>#result.land or emptyTie or sameRiders) then
             -- A proven tie preserves the exact order of the learned set.
             if sameRiders then land=result.land
@@ -250,8 +322,9 @@ local function capture()
     cache[result.id]={map=result.map,land=result.land}
     local known={}
     for _,id in ipairs(result.land) do known[id]=true end
+    local alternative=secondary and rememberSecondaryTaxiBoard(result,secondary,origin,state)
     liveBoard={id=result.id,map=result.map,generation=openGeneration,known=known,
-        faction=safe(UnitFactionGroup,"player"),character=AT.char,build=buildEpoch()}
+        faction=safe(UnitFactionGroup,"player"),character=AT.char,build=buildEpoch(),alternative=alternative}
     safe(AT.InvalidateTravelAdvice)
     return true
 end
@@ -315,26 +388,16 @@ end
 -- rebuild. The saved observation proves only directed reachability seen
 -- at the earlier opening; it cannot identify an on-screen control now.
 -- One positive native snapshot per cue refresh; never cache its slots.
-local function currentTaxiSnapshot()
-    if not open or not liveBoard or liveBoard.generation~=openGeneration
-        or safe(InCombatLockdown)==true or not rawequal(liveBoard.character,AT.char)
-        or not liveBoard.build or buildEpoch()~=liveBoard.build then return end
-    local side=safe(UnitFactionGroup,"player")
-    if not ordinary(side) or (side~="Alliance" and side~="Horde")
-        or not ordinary(liveBoard.faction) or side~=liveBoard.faction then return end
-    local map,state=liveBoard.map,Enum and Enum.FlightPathState
-    local m=C_Map
-    if not state or not num(state.Current) or not num(state.Reachable) or not m then return end
-    local originMap=safe(m.GetBestMapForUnit,"player")
-    if not positiveID(originMap) then return end
-    local x,y=coordinates(safe(m.GetPlayerMapPosition,originMap,"player"))
-    if not x then return end
+local function taxiSnapshot(map,state,known,originMap,x,y,scout)
     local expected=liveBoard.id
     local rows=safe(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes,map)
     if not ordinary(rows) or type(rows)~="table" or #rows>1024 then return end
     local current,currentCount,ids,reverse,duplicate,slotConflict=nil,0,{},{},{},{}
+    local cleanMissing=true
     for _,row in ipairs(rows) do
         local id,kind=field(row,"nodeID"),field(row,"state")
+        if scout and (not positiveID(id) or id==expected or not num(kind)
+            or kind~=state.Current and kind~=state.Reachable and kind~=state.Unreachable) then cleanMissing=false end
         if kind==state.Current then
             currentCount=currentCount+1
             if id==expected and field(row,"isMapLayerTransition")==false then current=location(map,row) end
@@ -349,14 +412,16 @@ local function currentTaxiSnapshot()
     end
     local approach=currentCount==1 and current and not duplicate[expected]
         and distance(current,{map=originMap,x=x,y=y})
-    if not approach or approach>150 then return end
+    if not approach or approach>150 then
+        return nil,scout and currentCount==0 and cleanMissing and not next(duplicate) and not next(slotConflict)
+    end
     local slots,available={},nil
     for id,rec in pairs(ids) do
         if duplicate[id] then ids[id]=nil
         else
             local slot=field(rec,"slotIndex")
             if positiveID(slot) and not slotConflict[slot] then slots[id]=slot end
-            if id~=expected and not liveBoard.known[id] and field(rec,"state")==state.Reachable
+            if id~=expected and not (known and known[id]) and field(rec,"state")==state.Reachable
                 and field(rec,"isMapLayerTransition")==false then
                 available=available or {}
                 available[#available+1]=id
@@ -367,7 +432,66 @@ local function currentTaxiSnapshot()
     -- A larger one needs deterministic overflow without displacing
     -- still-valid previously observed landings.
     if available and #available>MAX_LANDS then table.sort(available) end
-    return {board=expected,map=map,generation=openGeneration,nodes=ids,slots=slots,reachable=state.Reachable,available=available}
+    return {board=expected,map=map,generation=openGeneration,nodes=ids,slots=slots,current=current,reachable=state.Reachable,available=available}
+end
+
+local function usableSecondaryTaxiBoard(p,m,originMap,x,y,refresh)
+    if not p or originMap~=p.origin or not rawequal(m,p.api) or not rawequal(C_TaxiMap,p.taxi)
+        or not rawequal(m.GetBestMapForUnit,p.best) or not rawequal(m.GetPlayerMapPosition,p.position)
+        or not rawequal(m.GetMapInfo,p.info) or not rawequal(m.GetWorldPosFromMapPos,p.forward)
+        or not rawequal(m.HasUserWaypoint,p.has) or not rawequal(UnitPosition,p.body)
+        or not rawequal(AT.GetNativeUserWaypoint,p.rawReader)
+        or not rawequal(C_TaxiMap.GetAllTaxiNodes,p.all) or not rawequal(C_TaxiMap.GetTaxiNodesForMap,p.directory)
+        or not taxiFlag(UnitFactionGroup,p.side,"player")
+        or not taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame) then return end
+    local from,root=safe(m.GetMapInfo,p.origin),safe(m.GetMapInfo,p.map)
+    local types=Enum and Enum.UIMapType
+    if field(from,"mapID")~=p.origin or field(from,"mapType")~=(types and types.Zone or 3)
+        or field(from,"parentMapID")~=p.map or field(root,"mapID")~=p.map
+        or field(root,"mapType")~=(types and types.Continent or 2) then return end
+    local raw=rawTaxiPin()
+    if not raw or raw.map~=p.raw.map or raw.x~=p.raw.x or raw.y~=p.raw.y then return end
+    if refresh then
+        if not taxiFlag(m.GetBestMapForUnit,originMap,"player") then return end
+        x,y=coordinates(safe(m.GetPlayerMapPosition,originMap,"player"))
+        if not x then return end
+    end
+    local w,X,Y,z=taxiGroundPose()
+    local W,A,B=fromMap(originMap,{map=originMap,x=x,y=y})
+    if w~=p.world or W~=w or (X-A)^2+(Y-B)^2>.10^2 or math.abs(z-p.z)>3
+        or (p.x-X)^2+(p.y-Y)^2>150^2 then return end
+    return w,X,Y
+end
+local function currentTaxiSnapshot()
+    if not open or not liveBoard or liveBoard.generation~=openGeneration
+        or safe(InCombatLockdown)==true or not rawequal(liveBoard.character,AT.char)
+        or not liveBoard.build or buildEpoch()~=liveBoard.build then return end
+    local side=safe(UnitFactionGroup,"player")
+    if not ordinary(side) or (side~="Alliance" and side~="Horde")
+        or not ordinary(liveBoard.faction) or side~=liveBoard.faction then return end
+    local map,state=liveBoard.map,Enum and Enum.FlightPathState
+    local m=C_Map
+    if not state or not num(state.Current) or not num(state.Reachable) or not m then return end
+    local originMap=safe(m.GetBestMapForUnit,"player")
+    if not positiveID(originMap) then return end
+    local x,y=coordinates(safe(m.GetPlayerMapPosition,originMap,"player"))
+    if not x then return end
+    local board,alt=liveBoard,liveBoard.alternative
+    local current,missing=taxiSnapshot(map,state,board.known,originMap,x,y,alt)
+    if current or not missing or not alt then return current end
+    local world,X,Y=usableSecondaryTaxiBoard(alt,m,originMap,x,y)
+    if world==nil then return end
+    local other=taxiSnapshot(alt.map,state,nil,originMap,x,y)
+    local slot=other and other.slots[board.id]
+    local count=safe(NumTaxiNodes)
+    if not slot or slot~=alt.slot or not positiveID(count) or count>1024 or slot>count
+        or not sameTaxiPose(alt.board,other.current,world,X,Y)
+        or not taxiFlag(TaxiNodeGetType,"CURRENT",slot) or not taxiFlag(TaxiNodeName,alt.board.name,slot)
+        or not rawequal(board,liveBoard) or not open or board.generation~=openGeneration
+        or not rawequal(board.character,AT.char) or board.build~=buildEpoch()
+        or not usableSecondaryTaxiBoard(alt,m,originMap,x,y,true) then return end
+    other.alternate=true
+    return other
 end
 
 local function liveTaxiReachable(snapshot,id)
@@ -439,13 +563,21 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
     local best,bestLive,lookup,approaches,directoryDuplicates=nil,nil,{},{},{}
     for id,entry in pairs(cache) do
         local map,landing=field(entry,"map"),field(entry,"land")
+        local alternate=snapshot and snapshot.alternate and snapshot.board==id
+        if alternate then map,landing=snapshot.map,{} end
         if positiveID(id) and positiveID(map) and type(landing)=="table" and (not currentOnly or id==snapshot.board) then
             if not lookup[map] then
                 local wantNew=snapshot and snapshot.map==map and snapshot.available~=nil
-                lookup[map],directoryDuplicates[map]=discovered(map,wantNew)
+                lookup[map],directoryDuplicates[map]=discovered(map,wantNew,alternate and 1024 or nil)
             end
             approaches[map]=approaches[map] or {}
             local board=lookup[map][id]
+            if alternate and board then
+                local observed=snapshot.current
+                local disagreement=distance(observed,board)
+                if not directoryDuplicates[map] or directoryDuplicates[map][id] or observed.name~=board.name
+                    or not disagreement or disagreement>.10 then board=nil end
+            end
             local departure=board and distance(origin,board)
             if departure then
                 local candidates,old=landing,nil
@@ -468,7 +600,8 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
                         else
                             local _,kind,conflict=liveTaxiSlot(snapshot,landID)
                             liveKind=kind
-                            if conflict or unavailableTaxiState(liveKind) then land=nil end
+                            if conflict or unavailableTaxiState(liveKind)
+                                or alternate and liveKind~="REACHABLE" then land=nil end
                         end
                     end
                     local arrival=land and approaches[map][landID]
@@ -489,7 +622,7 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
                             if (live and not bestLive) or not better or yards<better.groundYards
                                 or (yards==better.groundYards and (id<better.board.id or id==better.board.id and landID<better.land.id)) then
                                 local option={board=board,land=land,groundYards=yards,improvement=improvement,
-                                    metric="straight-line ground access",
+                                    metric="straight-line ground access",alternate=alternate==true or nil,
                                     detail="Open the flight map at "..board.name.." and confirm "..land.name.." is available."}
                                 if live then bestLive=option else best=option end
                             end
@@ -501,6 +634,12 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
     end
     best=bestLive or best
     if not best then return end
+    -- A recovered screen must expose the actual ordered stock route.
+    -- Never backfill missing hops from local or previously learned topology.
+    if best.alternate then
+        best.liveChain=liveFlightChain(best.board.id,best.land.id,snapshot)
+        if not best.liveChain then return end
+    end
     local gap=distance(origin,best.board)
     if snapshot and snapshot.board==best.board.id and gap and gap<=150 then
         best.instruction="Optional flight: select "..best.land.name.." on the flight map."
@@ -1812,7 +1951,7 @@ function AT.UpdatePinnedFerryCard(status,quest)
 end
 
 
-local function liveFlightChain(boardID,landID,snapshot)
+liveFlightChain=function(boardID,landID,snapshot)
     if not open or not snapshot or snapshot.generation~=openGeneration
         or boardID~=snapshot.board or safe(InCombatLockdown)==true then return end
     if not liveTaxiReachable(snapshot,landID) then return end
@@ -1879,7 +2018,7 @@ local function updateTaxiCue()
     local button,unavailable=liveLandingButton(flight.land,snapshot)
     if unavailable then return end
     local title="NQT suggested landing: "..flight.land.name
-    local chain=liveFlightChain(flight.board.id,flight.land.id,snapshot)
+    local chain=flight.liveChain or liveFlightChain(flight.board.id,flight.land.id,snapshot)
     if chain and #chain>2 then title=title.." ("..(#chain-1).." legs; stay on)" end
     taxiText:SetText(title)
     if button then

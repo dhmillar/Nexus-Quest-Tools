@@ -589,7 +589,10 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
     end
     if english() and pos(qid) and suppliedWorkflows[qid] then return scopedSuppliedStep(suppliedWorkflows[qid],item,objective) end
     if english() and qid==96873 and item==247884 then
-        return "Disenchant Hexed Pendant",275724
+        -- Do not remove the existing verified precursor item from the addon.
+        -- Add its recorded source location only for this live objective.
+        local method=AT.GetRankQuestItemFieldHint and AT.GetRankQuestItemFieldHint(qid,item,objective)
+        return method or "Disenchant Hexed Pendant",275724
     elseif english() and qid==92743 and item==254392 then
         -- The Badlands crypt object label differs from the quest title.
         -- https://playermanual.com/games/world-of-warcraft/forever/answers/where-is-conquerors-helm-badlands/
@@ -3536,6 +3539,16 @@ end
 -- of the source attribution the addon already resolves from observations.
 -- Efficient Games enUS native quest exports (CC BY 4.0); see README.
 local questItemFieldHints={
+    -- Exact native non-combat acquisition directions. These are prose-only,
+    -- not route destinations, current supply, or creature loot observations.
+    -- Native English quest templates from Efficient Games, CC BY 4.0 (README).
+[1579]={"Gaffer Jacks","ffffffffffffffff","A",0,{"gaffer jacks",381823,6717,"item",1,8,71139,"Fish off the Darkshore coast near Auberdine for the lost Gaffer Jacks.",{[71139]=true,[71309]=true,[71346]=true},true,"collection"},{"gaffer jack",381823,6717,"item",1,8,71139,"Fish off the Darkshore coast near Auberdine for the lost Gaffer Jacks.",{[71139]=true,[71309]=true,[71346]=true},true,"collection"}},
+    [1796]={"Components for the Enchanted Gold Bloodrobe","ffffffffffffffff","",9,{"robes of arcana",381862,5770,"item",1,1,71139,"Have a tailor make Robes of Arcana, or acquire a finished robe from another player.",{[71139]=true,[71309]=true,[71346]=true},true,"collection"}},
+    [89228]={"Winter Frontier Fishery","55155555b1354c4d","A",0,{"winter squid",459754,13755,"item",1,10,71139,"Fish along the Azshara coast when Winter Squid are in season, or turn in squid you already have.",{[71139]=true,[71309]=true,[71346]=true},true,"collection"},{"raw winter squid",459754,13755,"item",1,10,71139,"Fish along the Azshara coast when Winter Squid are in season, or turn in squid you already have.",{[71139]=true,[71309]=true,[71346]=true},true,"collection"}},
+    [91610]={"Winter Frontier Fishery","aa2aaaaa4e0ab3b2","H",0,{"winter squid",463113,13755,"item",1,10,71139,"Fish along the Azshara coast when Winter Squid are in season, or turn in squid you already have.",{[71139]=true,[71309]=true,[71346]=true},true,"collection"},{"raw winter squid",463113,13755,"item",1,10,71139,"Fish along the Azshara coast when Winter Squid are in season, or turn in squid you already have.",{[71139]=true,[71309]=true,[71346]=true},true,"collection"}},
+    [91753]={"An Enchanting Lesson","ffffffffffffffff","A",0,{"luminous residue",463375,247884,"item",1,3,71139,"Disenchant Crude Wax Effigies from Kobold Geomancers for Luminous Residue.",{[71139]=true,[71309]=true,[71346]=true},true,"collection"}},
+    [96873]={"A Pain in the Neck","aa2aaaaa4e0ab3b2","H",0,{"luminous residue",474447,247884,"item",1,3,71139,"Disenchant Hexed Pendants from trolls in the Echo Isles for Luminous Residue.",{[71139]=true,[71309]=true,[71346]=true},true,"collection"}},
+    [97291]={"Unending Torment","aa2aaaaa4e0ab3b2","H",0,{"toxic skullcap",477805,281246,"item",1,1,71139,"Ask Tawny Grisette in Undercity's Trade Quarter for the Toxic Skullcap.",{[71139]=true,[71309]=true,[71346]=true},true,"collection"},{"blisterweed",475748,281300,"item",1,1,71139,"Look for Blisterweed by the herbalism trainers in Undercity.",{[71139]=true,[71309]=true,[71346]=true},true,"collection"},{"essence of agony",477806,8923,"item",1,1,71139,"Check a poison vendor in Undercity's Rogues' Quarter for Essence of Agony.",{[71139]=true,[71309]=true,[71346]=true},true,"collection"}},
     -- Native quest wording explicitly identifies these exact item sources.
     -- This is a read-only instruction, not a loot-rate or target assignment.
     -- Efficient Games, CC BY 4.0; scoped to the witnessed Forever builds.
@@ -3706,6 +3719,16 @@ function AT.GetRankQuestItemFieldHint(qid,item,o)
         -- only; unknown quest/item state must not transform another objective.
         local complete=value(Q and Q.IsComplete,qid)
         if title~=p[1] or ready~=false or complete==true or complete==1 then return end
+        if rule[11]=="collection" then
+            for _,check in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","IsComplete"}) do
+                local reader=Q[check]
+                if type(reader)=="function" then
+                    local ok,state=pcall(reader,qid)
+                    if not ok or not (public(state,"nil") or public(state,"boolean") and state==false
+                        or public(state,"number") and state==0) then return end
+                end
+            end
+        end
         for _,key in ipairs({"typeId","typeID"}) do
             local v=o[key]
             if not public(v,"nil") and (not public(v,"number") or v~=1) then return end
