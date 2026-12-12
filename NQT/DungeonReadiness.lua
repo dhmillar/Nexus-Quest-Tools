@@ -234,6 +234,21 @@ local function offerScope(result)
     return captured
 end
 
+-- This is physical presence, not a release assumption from the guide's
+-- generic art, a party roster, an entrance marker, or a saved selection.
+function AT.GetLevelGuideCurrentDungeonVisit(result)
+    local stamp=offerScope(result)
+    local place=field(result,"currentPlaceID")
+    local spec=place and catalog[place]
+    local floor=field(result,"rawPlayerMap")
+    if not (stamp and spec and floor==field(result,"currentMap") and chart(floor,true)) then return end
+    local inside,kind=safe(IsInInstance)
+    local _,reportedKind,_,_,_,_,_,instance=safe(GetInstanceInfo)
+    if inside==true and kind=="party" and reportedKind=="party" and instance==spec[2] then
+        return place,floor,safe(IsInRaid)
+    end
+end
+
 local function nextPickupRank(row,map,scope,outside)
     local p=row.proof
     if p and field(p,"map")==map then
@@ -759,9 +774,9 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
 end
 
 -- Instance bands are recommendations for the run, not proof that an
--- individual quest no longer pays. Only Compare can recover a proved
--- above-band pickup. Never expand Browse, Best Areas, or a run's XP total.
-local function aboveBandPickup(result,place,owner,guid,map)
+-- individual quest is unavailable. The cross-activity provider can
+-- recover an exact pickup outside that band, not entry or a run's XP.
+local function outsideBandPickup(result,place,owner,guid,map,below)
     local best,step
     for _,q in ipairs(place.quests) do
         local id=field(q,"id")
@@ -771,7 +786,22 @@ local function aboveBandPickup(result,place,owner,guid,map)
             local memberships=safe(AT.ForeverDungeonsForQuest,id)
             if usable(memberships,"table") and #memberships==1 and memberships[1]==place.name then
                 local state,p,stillUnheld=assess(q,result,place,{},false,true)
-                if state=="pickup" and stillUnheld and field(p,"kind")=="point" and p.map==map
+                local early=true
+                if below then
+                    -- The starting dialog, quest minimum and actual current
+                    -- character must agree. A historical or even exact map
+                    -- POI alone is not this stronger lower-band witness.
+                    local def=field(AT.ForeverLevelGuideQuests,id)
+                    local minimum,live=field(def,1),safe(UnitLevel,"player")
+                    local method=field(p,"method")
+                    early=positive(minimum) and field(q,"min")==minimum and positive(live)
+                        and live>=minimum and live<place.lo and result.rawPlayerMap==map
+                        and field(result.completed,id)==false
+                        and safe(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,id)==false
+                        and method=="detail"
+                        and field(q,"journeyLiveOfferEntity")==field(p,"entity")
+                end
+                if early and state=="pickup" and stillUnheld and field(p,"kind")=="point" and p.map==map
                     and p.owner==owner and p.guid==guid and positive(p.entity) and title(p.actor)
                     and xy(p.x,p.y) and (not best or q.exactXP>best.quest.exactXP
                         or q.exactXP==best.quest.exactXP and id<best.quest.id) then
@@ -813,16 +843,17 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
         if matchingPlace(place) and #(field(place,"quests") or {})>0 then
             local plan=AT.GetLevelGuideDungeonPlan(snapshot,place,nil,{passive=true})
             local step=plan and plan.available and plan.next
-            local above,verifiedRow
-            if plan and plan.aboveBand and field(context,"aboveBandDungeonPrep")==true
+            local above,below,verifiedRow
+            if plan and (plan.aboveBand or plan.belowBand) and field(context,"aboveBandDungeonPrep")==true
                 and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
                 and number(context.slots) and context.slots>=1 then
-                step,verifiedRow=aboveBandPickup(snapshot,place,owner,guid,map)
-                above=verifiedRow~=nil
+                step,verifiedRow=outsideBandPickup(snapshot,place,owner,guid,map,plan.belowBand)
+                above=verifiedRow~=nil and plan.aboveBand
+                below=verifiedRow~=nil and plan.belowBand
             end
             if step and step.kind=="pick_up" then
                 local p,quest,stillUnheld
-                if above then p,quest,stillUnheld=verifiedRow.proof,verifiedRow.quest,verifiedRow.stillUnheld
+                if above or below then p,quest,stillUnheld=verifiedRow.proof,verifiedRow.quest,verifiedRow.stillUnheld
                 else
                     for _,row in ipairs(plan.rows) do
                         if row.questID==step.questID then p,quest,stillUnheld=row.proof,row.quest,row.stillUnheld;break end
@@ -840,7 +871,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                 local estimate=not mixed and field(quest,"estimatedXP")
                 list[#list+1]={kind="dungeon",stage="prep",id=place.id..":"..step.questID,title=place.name,mapID=step.mapID,
                     disposition=checked and "actionable" or "preview",
-                    evidence={available=above and 1 or plan.readyPickupCount,rewardScope="after_dungeon_quest",
+                    evidence={available=(above or below) and 1 or plan.readyPickupCount,rewardScope="after_dungeon_quest",
                         reportedXP=number(exact) and exact or 0,estimatedXP=not number(exact) and number(estimate) and estimate or 0,
                         unknownRewards=not (number(exact) or number(estimate)) and 1 or 0,
                         deferredRewards=mixed and 1 or 0,scouts=plan.scouts},
@@ -849,14 +880,15 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                     blockers={"Dungeon access and route not verified."},
                     readiness={party=plan.groupStatus=="formed" and "formed" or plan.groupStatus=="raid" and "raid"
                         or plan.groupStatus=="unknown" and "unknown" or "not_formed",
-                        entry="unknown",travel=checked and "here" or "unknown",prepAboveBand=above or nil},
+                        entry="unknown",travel=checked and "here" or "unknown",prepAboveBand=above or nil,prepBelowBand=below or nil},
                     provenance="Dungeon Browse confirmed pickup",
                     token=checked and {owner=owner,guid=guid,placeID=place.id,questID=step.questID,mapID=map,actor=step.actor,
                         entity=p.entity,x=step.x,y=step.y,level=context.level,faction=context.faction,method=p.method,
-                        rawMapID=above and snapshot.rawPlayerMap or nil,prepAboveBand=above or nil,
-                        exactPickupXP=above and exact or nil} or nil}
+                        rawMapID=(above or below) and snapshot.rawPlayerMap or nil,prepAboveBand=above or nil,
+                        prepBelowBand=below or nil,minPickupLevel=below and quest.min or nil,
+                        exactPickupXP=(above or below) and exact or nil} or nil}
                 local primary=list[#list]
-                if checked and not above and context.rawMapID==map and safe(UnitOnTaxi,"player")==false
+                if checked and not above and not below and context.rawMapID==map and safe(UnitOnTaxi,"player")==false
                     and comparePrepContact(p,owner,guid,map) and not mixed
                     and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
                     -- Already-assessed rows only. A different giver on the
@@ -908,7 +940,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                                 method=q.method,prepContactCompare=true,exactPickupXP=number(r.xp) and r.xp or nil}}
                     end
                 end
-                if checked and not above and positive(p.entity) and not mixed and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
+                if checked and not above and not below and positive(p.entity) and not mixed and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
                     -- Same confirmed pickup stop, not the same objective or
                     -- an entrance. Every alternative was assessed independently.
                     for _,row in ipairs(plan.rows) do

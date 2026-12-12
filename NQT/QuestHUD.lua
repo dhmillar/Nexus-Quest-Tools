@@ -1365,11 +1365,45 @@ local function liveQuestBagActions()
     return questBagActions
 end
 
+lifecycle.supplementalToolStatuses={"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsComplete"}
+function lifecycle.supplementalToolStatusClear(state)
+    return ordinary(state) and (state==nil or state==false or state==0)
+end
+function lifecycle.supplementalLogCompletion(info)
+    return info.isComplete
+end
+function lifecycle.supplementalToolStillActive(qid,info)
+    local reader=Q.IsOnQuest
+    if type(reader)=="function" then
+        local ok,active=pcall(reader,qid)
+        if not ok or not ordinary(active) or (active~=true and (active~=nil or not info)) then return end
+    elseif reader~=nil or not info then return end
+    for _,key in ipairs(lifecycle.supplementalToolStatuses) do
+        local read=Q[key]
+        if type(read)=="function" then
+            local ok,state=pcall(read,qid)
+            if not ok or not lifecycle.supplementalToolStatusClear(state) then return end
+        elseif read~=nil then return end
+    end
+    -- A current log row can report Ready before either native status query.
+    -- Keep an unreadable log bit distinct from a legitimately absent bit.
+    if info then
+        local ok,state=pcall(lifecycle.supplementalLogCompletion,info)
+        if not ok or not lifecycle.supplementalToolStatusClear(state) then return end
+    end
+    return true
+end
+
 local function questItemList(qid,index,assemblyState,landmarkSuppression)
     local results,seen={},{}
     if not Q then return results end
     local liveIndex=call(Q.GetLogIndexForQuestID,qid)
-    if not id(liveIndex) or field(call(Q.GetInfo,liveIndex),"questID")~=qid then liveIndex=index end
+    local info=id(liveIndex) and call(Q.GetInfo,liveIndex)
+    if field(info,"questID")~=qid then
+        liveIndex=index
+        info=id(liveIndex) and call(Q.GetInfo,liveIndex)
+    end
+    if field(info,"questID")~=qid then info=nil end
     local function add(link,icon,count)
         local item=questItemID(link)
         if not id(item) or seen[item] then return end
@@ -1380,13 +1414,10 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
         seen[item]=true
         results[#results+1]={link=link,icon=icon,count=count,token="item:"..item}
     end
-    if id(liveIndex) and field(call(Q.GetInfo,liveIndex),"questID")==qid then
-        add(call(GetQuestLogSpecialItemInfo,liveIndex))
-    end
-    local active=call(Q.IsOnQuest,qid)
-    local confirmed=id(liveIndex) and field(call(Q.GetInfo,liveIndex),"questID")==qid
-    if not ordinary(active) then return results end
-    if (active~=true and (active==false or not confirmed)) or call(AT.IsQuestReadyForTurnIn or Q.ReadyForTurnIn,qid)==true then return results end
+    if info then add(call(GetQuestLogSpecialItemInfo,liveIndex)) end
+    -- Blizzard's explicit item slot is authoritative and can remain useful at
+    -- hand-in. Filter only our optional item candidates, including at PreClick.
+    if not lifecycle.supplementalToolStillActive(qid,info) then return results end
     if landmarkSuppression==nil then
         local _,item=call(AT.GetRankQuestHeldLandmark,qid)
         landmarkSuppression=item

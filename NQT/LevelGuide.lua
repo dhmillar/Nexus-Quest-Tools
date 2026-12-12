@@ -13716,6 +13716,38 @@ function AT.GetLevelGuideDungeonPrep(result,place)
         or "An Alarming Request begins the Alliance attunement. Check your quest log for the next stage and verify sewer access."
     return p
 end
+-- Browse-only default for an already entered, exact live floor. Never
+-- select or track an active quest through the outdoor Leveling engine.
+function AT.GetLevelGuideCurrentDungeonObjective(result,place,floor,rows)
+    local attempts=0
+    for _,q in ipairs(rows) do
+        if q.held and q.confirmed and q.status=="In log" and positive(q.id)
+            and not (q.journeyFailed or q.journeyUnavailable
+                or q.levelingPayoutDelay or q.journeyWingMap==false
+                or positive(q.journeyWingMap) and q.journeyWingMap~=floor) then
+            local belongs=safe(AT.ForeverDungeonsForQuest,q.id)
+            local active,ready=safe(AT.GetDungeonGuideNativeLogEvidence,q.id,false)
+            -- Stock QuestMapFrame uses this global with ignoreWaypoints
+            -- for the quest destination rather than its first waypoint.
+            if type(belongs)=="table" and #belongs==1 and belongs[1]==place.name
+                and active==true and ready~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)==false
+                and safe(_G.GetQuestUiMapID,q.id,true)==floor and coherentIncompleteObjective(q.id) then
+                -- Most runs have just one matching quest. Keep probes
+                -- bounded and reject outdoor substeps or another wing.
+                attempts=attempts+1
+                local p=safe(AT.GetLevelGuideDungeonPlan,result,place,q.id,{intent=true})
+                local step=field(p,"next")
+                if field(field(p,"arrival"),"floorID")==floor and field(step,"kind")=="objectives"
+                    and field(step,"questID")==q.id and field(step,"mapID")==floor and validName(field(step,"label")) then
+                    local text=step.label
+                    if not text:find(q.name,1,true) then text=q.name..": "..text end
+                    return text
+                end
+                if attempts>=3 then break end
+            end
+        end
+    end
+end
 render=function()
     local w=guide
     if not w or not w:IsShown() or not w.result then return end
@@ -13828,11 +13860,22 @@ render=function()
     end
     local top=entries[1]
     local chosen,where
+    local visitFloor,visitRaid
     for i,p in ipairs(entries) do if p.id==w.selection then chosen,where=p,i;break end end
+    if not (chosen or w.selection or browseChoice or w.questKind) and w.mode=="dungeons"
+        and w.search:GetText()=="" and w.low:GetText()=="" and w.high:GetText()=="" then
+        local here,floor,raid=safe(AT.GetLevelGuideCurrentDungeonVisit,result)
+        if here then
+            for i,p in ipairs(entries) do
+                if p.id==here then chosen,where,visitFloor,visitRaid=p,i,floor,raid;break end
+            end
+        end
+    end
     if chosen==nil and w.mode=="zones" and w.search:GetText()=="" then
         for i,p in ipairs(entries) do if p.here then chosen,where=p,i;break end end
     end
     if chosen==nil then chosen,where=top,1 end
+    local previousPlace=w.renderedPlaceID
     w.renderedPlaceID=chosen and chosen.id
     local areaLimit,questLimit=w.areaLimit or 5,w.questLimit or 6
     local restore=w.restoreBrowseAreaAnchor
@@ -13844,7 +13887,7 @@ render=function()
         end
         if not restored then w.browseAreaScroll[w.mode]=nil end
     end
-    if not restored and where and w.followSelection then w.areaOffset=where end
+    if not restored and where and (w.followSelection or visitFloor and previousPlace~=chosen.id) then w.areaOffset=where end
     w.followSelection=nil
     w.areaOffset=max(1,min(max(1,#entries-areaLimit+1),w.areaOffset))
     local missingLevel=result.contextMissing=="level"
@@ -13935,6 +13978,22 @@ render=function()
         or dungeonPlan.uldamanNecklace and dungeonPlan.uldamanNecklace.stage=="starter_unconfirmed")
     local accessAction=accessStep and (not selectedQuest or selectedQuest.id==accessStep.questID)
         and not (browseChoice and browseChoice.pending) and accessStep.label or nil
+    local hereAction
+    if visitFloor and not selectedQuest then
+        local step=field(dungeonPlan,"next")
+        if visitRaid==true then
+            hereAction="Your group is a raid. Verify quest credit before continuing."
+        elseif visitRaid~=false then
+            hereAction="Group type unavailable. Verify quest credit before continuing."
+        else
+            hereAction=not w.hideHeld and AT.GetLevelGuideCurrentDungeonObjective(result,chosen,visitFloor,list)
+                or field(step,"kind")=="pick_up" and field(step,"mapID")==visitFloor
+                    and field(step,"evidenceKind")=="verified_pickup_point" and field(step,"label")
+                or w.hideHeld and "Uncheck In Quest Log to show active dungeon objectives."
+                or turnIns>0 and "Select a ready quest to verify its hand-in."
+                or "No unfinished objectives verified on this floor. Select a quest to review."
+        end
+    end
     if dungeonPlan then
         local shown=dungeonPlan
         local counts=("%d pickup  |  %d active  |  %d ready  |  %d locked"):format(shown.readyPickupCount,
@@ -14005,6 +14064,7 @@ render=function()
             or not selectedQuest.waitingForSpace and start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
     else
         w.heroAction:SetText(missingLevel and "Zone and dungeon checks resume when the game reports your level."
+            or hereAction
             or accessAction or entryPrep and entryPrep.action or dungeonPlan and dungeonPlan.next.label or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
             and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
@@ -14707,6 +14767,7 @@ local function buildWindow()
             -- Dungeon recommendations depend on level bands. An explicit
             -- tab click can precede the queued level-up redraw.
             if mode=="dungeons" and (w:HasQueuedGuideCensus() or w:HasGuideLevelChanged()
+                or w.HasJourneyLocationChanged and w:HasJourneyLocationChanged()
                 or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
                 or w.HasDungeonBrowseLogChanged and w:HasDungeonBrowseLogChanged(rememberedBrowseArea(mode))
                 or w.HasSelectedDungeonPhaseChanged and w:HasSelectedDungeonPhaseChanged(rememberedBrowseArea(mode)))

@@ -451,6 +451,10 @@ Left-click an overhead vendor or trainer icon out of combat to target the matchi
 
 To diagnose a visible stutter, use `/nqt perf start`, play the same route or move through the same area, then use `/nqt perf stop`. Peak module time and call counts are local to your game. Compare the same situation with the feature off and on; total frame rate also depends on WoW and any other addons.
 
+### Active supplemental quest tools
+
+Rank Quest rechecks live quest status before offering or using an addon-supplied quest-item button. Reported failed, disabled, completed, unheld, or unreadable quest states cannot leave an old optional button armed. The explicit Blizzard quest-item slot, a verified current quest log fallback while the held result loads, prior completion of repeatable quests, and native combat handling are unchanged. Item evidence remains tied to supported Forever quest and item observations.
+
 ### Exact quest NPC actions
 
 For an unfinished objective, the NPC shortcut is only active while the live quest still allows that action. In Standing Our Ground the follow shortcut uses Aamelia Windfield after the preceding conversation is credited. The matching Alliance Metzen rescue offers an exact nearby-unit shortcut alongside the existing reindeer dust control. These are manual targeting actions, not automatic movement, interactions, casts, markings, or pings for those two exact shortcuts. Quest evidence adapts [Efficient Games' pinned Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

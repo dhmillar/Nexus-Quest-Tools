@@ -7539,7 +7539,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local c=AT.ReadLevelingActivityContext(w.result)
         -- Compare already includes distinct dungeon prep by default. A
-        -- saved explicit opt-out also excludes this additional cohort.
+        -- saved explicit opt-out also excludes outside-band individual
+        -- quest pickups. The internal flag name predates early prep.
         c.aboveBandDungeonPrep=dungeonPreference(characterKey())~=false
         local cached=self.activityCache
         if not cached or cached.snapshot~=w.result or not c.guid or cached.owner~=c.owner or cached.guid~=c.guid
@@ -8727,7 +8728,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.summary:SetText(step.title)
                 local xp=p.evidence.reportedXP
                 emptyPane.next:SetText((xp>0 and (rewardNumber(xp).." XP after hand-in. ") or "Quest XP not confirmed. ")
-                    ..(p.readiness.prepAboveBand and "Above the run's usual level range. " or "")
+                    ..(p.readiness.prepAboveBand and "Above the run's usual level range. "
+                        or p.readiness.prepBelowBand and "Below the run's usual level range. " or "")
                     .."Party, entry and travel not verified.")
                 emptyPane.compare.caption:SetText("Review pickup")
                 emptyPane.compare:Show()
