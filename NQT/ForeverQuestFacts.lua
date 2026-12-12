@@ -5632,6 +5632,41 @@ AT.ForeverQuestFacts={
  [99435]={50,60},
  [99670]={54,60},
 }
+
+-- Corroborated named hand-in previews only: no positions, live completion,
+-- pin, navigation, targeting or offer authority. Efficient Games, CC BY 4.0.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf
+-- [quest][1 Alliance or 2 Horde] = {NPC, outdoor chart, enUS name,
+--    first observed build, exact packaged quest title, evidenced class or 0}.
+AT.ForeverNamedHandInPreviews={
+ [116]={[1]={346,1433,"Barkeep Daniels",71346,"Dry Times",0}},
+ [161]={[1]={1073,1437,"Ashlan Stonesmirk",71346,"A Dark Threat Looms",0}},
+ [202]={[1]={469,1434,"Lieutenant Doren",71139,"Colonel Kurzen",0}},
+ [454]={[1]={1379,1432,"Miran",71346,"After the Ambush",0}},
+ [463]={[1]={1244,1437,"Rethiel the Greenwarden",71139,"The Greenwarden",0}},
+ [876]={[2]={3449,1413,"Darsok Swiftdagger",71139,"Serena Bloodfeather",0}},
+ [966]={[1]={3661,1439,"Balthule Shadowstrike",71139,"The Tower of Althalaxx",0}},
+ [1132]={[1]={4456,1445,"Fiora Longears",71346,"Fiora Longears",0}},
+ [1949]={[2]={6548,1441,"Magus Tirth",71309,"Hidden Secrets",8}},
+ [2139]={[1]={3701,1439,"Tharnariun Treetender",71139,"Tharnariun's Hope",0}},
+ [2178]={[1]={3702,1439,"Alanndarian Nightsong",71139,"Easy Strider Living",0}},
+ [3128]={[2]={8115,1444,"Witch Doctor Uzer'i",71139,"Natural Materials",0}},
+ [3783]={[2]={10305,1452,"Umi Rumplesnicker",71139,"Are We There, Yeti?",0}},
+ [4296]={[1]={9536,1428,"Maxwort Uberglint",71139,"Tablet of the Seven",0},[2]={9536,1428,"Maxwort Uberglint",71139,"Tablet of the Seven",0}},
+ [4507]={[2]={5594,1446,"Alchemist Pestlezugg",71139,"Pawn Captures Queen",0}},
+ [4741]={[2]={10306,1448,"Trull Failbane",71309,"Wild Guardians",0}},
+ [4763]={[1]={3649,1439,"Thundris Windweaver",71139,"The Blackwood Corrupted",0}},
+ [5055]={[2]={10303,1452,"Storm Shadowhoof",71139,"Brumeran of the Chillwind",0}},
+ [5406]={[2]={10839,1420,"Argent Officer Garush",71309,"Corruptor's Scourgestones",0}},
+ [5407]={[2]={10839,1420,"Argent Officer Garush",71139,"Invader's Scourgestones",0}},
+ [9063]={[2]={9619,1449,"Torwa Pathfinder",71139,"Torwa Pathfinder",11}},
+ [81924]={[2]={221985,1444,"Tyrisius",71309,"Wisdom of the Guardians",11}},
+ [94887]={[1]={257250,2548,"Marshal Ryan",71139,"Saving Marshal Ryan",0}},
+ [95184]={[1]={260080,2548,"Ember Bladewhisper",71139,"The Sharpest of Blades",0}},
+ [96083]={[1]={262031,2548,"Sister Rowland",71139,"Clerical Quarantine",0}},
+ [98071]={[1]={2705,1424,"Brewmeister Bilger",71139,"Brewer's Trade",0}},
+}
+
 -- Quest rewards and provided items are protected from cleanup markers.
 AT.ForeverProtectedQuestItems={
  [60]=true,[61]=true,[79]=true,[80]=true,[117]=true,[118]=true,[159]=true,[414]=true,[422]=true,[710]=true,

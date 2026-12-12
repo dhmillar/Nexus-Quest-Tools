@@ -1089,6 +1089,53 @@ local function chooseGiver(q,p,side,fallback)
     end
     return pickup
 end
+-- Stock Forever QuestPOIMapInfo does not include a giver name. Supply a
+-- contact only where the exact quest's recorded NPC independently matches
+-- this chart and native point. Classic/historical starts, objects and
+-- incompatible faction variants are not a substitute for that evidence.
+function AT.MatchLevelGuideMapOfferContact(q,map,x,y,side)
+    if not (positive(q) and positive(map) and validPoint(x,y) and (side==1 or side==2)) then return end
+    local who,entity,conflict
+    local function consider(rows)
+        for _,r in ipairs(rows or {}) do
+            if r[1]==map and validPoint(r[2],r[3]) and abs(r[2]-x)+abs(r[3]-y)<=.004
+                and positive(r[5]) and validName(r[6]) and r[6]:find("%S") then
+                if (r[4]~=0 and r[4]~=side) or r[7]==1 or (entity and (entity~=r[5] or key(who)~=key(r[6]))) then
+                    conflict=true
+                else who,entity=r[6],r[5] end
+            end
+        end
+    end
+    consider(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q])
+    consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q])
+    if not conflict then return who,entity end
+end
+function AT.GetLevelGuideOfferActor(q,placeID)
+    local points=q and q.levelingOfferPoints
+    local point=points and points[placeID]
+    local name=q and q.journeyNativeOfferActors and q.journeyNativeOfferActors[placeID]
+    if validName(name) and name:find("%S") then return name,"native_actor" end
+    local source=q and q.journeyOffers and q.journeyOffers[placeID]
+    if point and validName(point.catalogActor) and (source=="map_offer"
+        or (source=="gossip" or source=="greeting" or source=="detail")
+            and q.journeyLiveOfferActor==point.catalogActor and q.journeyLiveOfferEntity==point.catalogEntity) then
+        return point.catalogActor,"catalog_match",point.catalogEntity
+    end
+end
+-- A parent query may return child-map display pins: do not treat them as
+-- locally corresponding starter points. Legacy fields still work where
+-- no stock scope is provided. Never copy coordinates to another chart.
+function AT.LevelGuideMapOfferOwnsChart(v,chart,areaMap)
+    if type(v)~="table" or not plain(v) then return false end
+    local actual=field(v,"startMapID")
+    if not plain(v.mapID) or not plain(v.isMapIndicatorQuest) or v.isMapIndicatorQuest==true then return false end
+    if v.mapID~=nil then
+        return positive(v.mapID) and v.mapID%1==0 and v.mapID==chart and v.isMapIndicatorQuest==false
+            and plain(v.childDepth) and (v.childDepth==nil or v.childDepth==0)
+            and plain(v.startMapID) and (v.startMapID==nil or actual==chart)
+    end
+    return not positive(actual) or actual==chart or actual==areaMap
+end
 -- Proven local work can cross the quest's original catalog boundary.
 -- Keep this evidence-scoped: #633's Wetlands entry has an independently
 -- verified live object-echo target on the Arathi side of the bridge.
@@ -1425,7 +1472,8 @@ function AT.LevelingOfferKey(list)
                     local x=field(v,key)
                     return number(x) and tostring(x) or x==true and "y" or "-"
                 end
-                rows[#rows+1]=table.concat({tostring(q),token("startMapID"),token("x"),token("y"),
+                rows[#rows+1]=table.concat({tostring(q),token("startMapID"),token("mapID"),token("childDepth"),
+                    token("isMapIndicatorQuest"),token("x"),token("y"),
                     token("isHidden"),token("inProgress"),token("isOnQuest"),token("isAccountCompleted"),
                     validName(actor) and actor or ""},":")
             end
@@ -1626,7 +1674,8 @@ function AT.BuildLevelGuide(playerLevel,size)
         if not questLines then
             for _,v in ipairs(list) do
                 local q=field(v,"questID")
-                if positive(q) and strictChains[q] and field(v,"isQuestStart")==true then
+                if positive(q) and strictChains[q] and field(v,"isQuestStart")==true
+                    and AT.LevelGuideMapOfferOwnsChart(v,nativeMap,p.map) then
                     local proof=strictProof[q] or {}
                     strictProof[q]=proof
                     local g=chooseGiver(q,p,side)
@@ -1645,9 +1694,11 @@ function AT.BuildLevelGuide(playerLevel,size)
         for _,v in ipairs(list) do
             local q=field(v,"questID")
             local actual=field(v,"startMapID")
-            local localMap=not positive(actual) or actual==p.map or actual==nativeMap
+            local localMap=questLines and (not positive(actual) or actual==p.map or actual==nativeMap)
+                or not questLines and AT.LevelGuideMapOfferOwnsChart(v,nativeMap,p.map)
             local valid=field(v,"isQuestStart")==true and localMap
             if valid then
+                if not questLines and v.mapID~=nil and (not plain(v.inProgress) or v.inProgress~=false) then valid=false end
                 for _,k in ipairs({"startMapID","isHidden","inProgress","isOnQuest","isAccountCompleted"}) do
                     if not plain(v[k]) or k~="startMapID" and v[k]~=nil and v[k]~=false then valid=false;break end
                 end
@@ -1683,9 +1734,20 @@ function AT.BuildLevelGuide(playerLevel,size)
                     -- duplicates invalidate the point for this census.
                     local points=fieldPoints[q] or {}
                     fieldPoints[q]=points
+                    local name,entity
+                    -- In this shape the point and availability are native;
+                    -- the corroborated contact stays separately attributed.
+                    if actor==nil and plain(v.questGiverName) and v.mapID==nativeMap and v.inProgress==false
+                        and v.isMapIndicatorQuest==false and plain(v.childDepth)
+                        and (v.childDepth==nil or v.childDepth==0) then
+                        name,entity=AT.MatchLevelGuideMapOfferContact(q,nativeMap,x,y,side)
+                    end
                     local prior=points[p.id]
-                    if prior==nil then points[p.id]={map=nativeMap,x=x,y=y}
-                    elseif prior and (prior.x~=x or prior.y~=y) then points[p.id]=false end
+                    if prior==nil then points[p.id]={map=nativeMap,x=x,y=y,catalogActor=name,catalogEntity=entity}
+                    elseif prior and (prior.x~=x or prior.y~=y) then points[p.id]=false
+                    elseif prior and (prior.catalogActor~=name or prior.catalogEntity~=entity) then
+                        prior.catalogActor,prior.catalogEntity=nil,nil
+                    end
                 end
                 if not admissionOnly and positive(q) and positive(nativeMap) and validPoint(x,y)
                     and (not previous or nativeMap==currentMap and previous.map~=currentMap) then
@@ -2432,8 +2494,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                 local canOffer=canConsider and strictReady
                 -- An in-person offer can override incomplete local history; a map preview cannot.
                 local observedStart=nativeStarts[q]
-                local exactAdvisoryOffer=not strictChains[q] and observedStart
-                    and observedStart.map==currentMap and validName(observedStart.name)
+                local namedPoint=currentArea and fieldPoints[q] and fieldPoints[q][currentArea.id]
+                local exactAdvisoryOffer=not strictChains[q] and observedStart and observedStart.map==currentMap
+                    and (validName(observedStart.name) or namedPoint and validName(namedPoint.catalogActor))
                 -- An unlabelled or remote POI can outlive the last character
                 -- state. Keep linked outdoor quests locked until the prior
                 -- step or an exact current offer is witnessed.
@@ -3894,6 +3957,34 @@ function AT.IsLevelGuideSplitDungeonStepCurrent(q)
     return type(now)=="table" and now[place]==true
 end
 
+-- The Follow sheet only opens charts backed by this exact held phase.
+-- In particular a catalog/pickup chart is not an objective destination
+-- and the earlier objective chart is not a hand-in witness.
+function AT.GetLevelGuideFollowHeldMapProof(q,phase,snapshot)
+    if type(q)~="table" or not positive(q.id) or not q.held or not q.confirmed
+        or q.journeyFailed or q.journeyUnavailable or not snapshot or not positive(snapshot.currentMap)
+        or outdoorForPlayer()~=snapshot.currentMap
+        or not logIdentity(q.id,true) or characterAcceptances()[q.id]==false
+        or safe(Q and Q.IsQuestDisabledForSession,q.id)==true or safe(Q and Q.IsFailed,q.id)==true then return end
+    local chart,x,y,actor
+    if phase=="objectives" and q.status=="In log" then
+        chart,x,y=journeyDestination(q,phase)
+        if not (positive(chart) and validPoint(x,y)) then
+            chart,x,y=AT.GetLevelGuideLoreTravelChart(q),nil,nil
+        end
+    elseif phase=="turn_in" and q.status=="Turn in" then
+        chart,actor,x,y=AT.GetLevelGuideReadyHandoff(q,snapshot.currentMap,snapshot,true,true)
+        if not validName(actor) then return end
+    end
+    local info=positive(chart) and mapInfo(chart)
+    local name,kind=field(info,"name"),field(info,"mapType")
+    if not validName(name) or (kind~=2 and kind~=3) then return end
+    -- Any exact XY is returned only for proof reconciliation. This helper
+    -- neither draws a new marker nor starts navigation.
+    return {id=q.id,phase=phase,map=chart,zone=name,actor=actor,
+        x=validPoint(x,y) and x or nil,y=validPoint(x,y) and y or nil}
+end
+
 local function heldGuideLivePhase(quest,status)
     local held,row=logIdentity(quest,true)
     if not held then return end
@@ -3984,8 +4075,8 @@ function AT.GetDungeonBrowsePickupProof(q,place,result)
     if not (q and positive(q.id) and not q.held and not q.locked and not q.dungeonNeedsPrior
         and not q.journeyUnavailable and not q.journeyFailed and place and place.kind=="dungeon") then return end
     local g=q.giver
-    local function proof(kind,map,method,actor,x,y,entity)
-        return {id=q.id,place=place.id,kind=kind,map=map,method=method,actor=actor,x=x,y=y,entity=entity,
+    local function proof(kind,map,method,actor,x,y,entity,actorEvidence)
+        return {id=q.id,place=place.id,kind=kind,map=map,method=method,actor=actor,x=x,y=y,entity=entity,actorEvidence=actorEvidence,
             owner=AT.char,guid=safe(UnitGUID,"player")}
     end
     if not q.confirmed then
@@ -4001,7 +4092,7 @@ function AT.GetDungeonBrowsePickupProof(q,place,result)
         local chart=field(point,"map") or (type(key)=="string" and tonumber(key:match("^zone:(%d+)$")))
         if positive(chart) and field(mapInfo(chart),"name") then
             local live=method=="gossip" or method=="greeting" or method=="detail"
-            local actor=field(q.journeyNativeOfferActors,key)
+            local actor,actorEvidence,catalogEntity=AT.GetLevelGuideOfferActor(q,key)
             local x,y=field(point,"x"),field(point,"y")
             local sameActor=validName(actor) and (not live or actor==q.journeyLiveOfferActor)
             local exact=sameActor and validPoint(x,y)
@@ -4010,10 +4101,11 @@ function AT.GetDungeonBrowsePickupProof(q,place,result)
             if tested then
                 local rank=(chart==result.currentMap and 4 or 0)+(exact and 2 or 0)+(live and 1 or 0)
                 if not weight or rank>weight then
-                    local e=live and q.journeyLiveOfferEntity
+                    local e=live and q.journeyLiveOfferEntity or exact and catalogEntity
                         or exact and field(g,"map")==chart and field(g,"name")==actor and field(g,"entity") or nil
                     candidate=proof(exact and "point" or "area",chart,method,
-                        live and q.journeyLiveOfferActor or actor,exact and x or nil,exact and y or nil,e)
+                        live and q.journeyLiveOfferActor or actor,exact and x or nil,exact and y or nil,e,
+                        live and "dialog_actor" or actorEvidence)
                     weight,ambiguous=rank,false
                 elseif rank==weight and chart~=candidate.map then ambiguous=true end
             end
@@ -4031,7 +4123,7 @@ function AT.RefreshDungeonBrowsePickup(w,shown)
                 if q.id==shown.id then
                     local fresh=AT.GetDungeonBrowsePickupProof(q,p,w.result)
                     if fresh and fresh.kind==shown.kind and fresh.map==shown.map and fresh.method==shown.method
-                        and fresh.actor==shown.actor and fresh.entity==shown.entity
+                        and fresh.actor==shown.actor and fresh.entity==shown.entity and fresh.actorEvidence==shown.actorEvidence
                         and fresh.x==shown.x and fresh.y==shown.y then return fresh,q end
                     break
                 end
@@ -8856,12 +8948,66 @@ function AT.GetLevelingFieldFinish(qid)
 end
 
 
--- Extend the planning sheet with independently corroborated, authored
--- hand-in descriptions. The chapter name may be more useful than its map
--- label (for example Feathermoon Stronghold vs Feralas). It is never a pin.
+-- A newly corroborated native completion contact is a Steps preview only.
+-- Older packaged endpoints or a live incompatible context can veto it.
+function AT.GetLevelGuideNativeHandInPreview(qid,finisher,finishMap)
+    if not positive(qid) or qid~=floor(qid) or finisher~=nil or finishMap~=nil then return end
+    local profiles=field(AT.ForeverNamedHandInPreviews,qid)
+    if type(profiles)~="table" then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local version,rawBuild=safe(GetBuildInfo)
+    local build=plain(rawBuild) and (type(rawBuild)=="string" or type(rawBuild)=="number") and tonumber(rawBuild)
+    if not plain(version) or version~="1.60.1" or not positive(build) or build~=floor(build)
+        or (build~=71139 and build~=71309 and build~=71346) then return end
+    local side=safe(UnitFactionGroup,"player")
+    side=side=="Alliance" and 1 or side=="Horde" and 2
+    local r=side and field(profiles,side)
+    if type(r)~="table" or build<r[4] then return end
+    local _,_,class=safe(UnitClass,"player")
+    local _,_,race=safe(UnitRace,"player")
+    local def=field(AT.ForeverLevelGuideQuests,qid)
+    if type(def)~="table" or field(def,9)~=r[5] or not positive(class) or class~=floor(class) or not positive(race)
+        or race~=floor(race) or not AT.QuestCatalogRaceAllows(def[5],race,side)
+        or (r[6]>0 and class~=r[6]) or not maskHas(recordedClassMask[qid] or def[8],class)
+        or safe(Q and Q.IsOnQuest,qid)~=false or completionFlag(qid)~=false
+        or safe(Q and Q.IsQuestDisabledForSession,qid)==true or safe(Q and Q.IsFailed,qid)==true
+        or safe(Q and Q.ReadyForTurnIn,qid)==true then return end
+    local npc,m,actor=r[1],r[2],r[3]
+    local chart=mapInfo(m)
+    local label=field(chart,"name")
+    if field(chart,"mapType")~=3 or not validName(actor) or not validName(label)
+        or #actor>92 or #label>72 or actor:find("[|$%c]") or label:find("[|$%c]") then return end
+    local function agrees(records)
+        local list=field(records,qid)
+        for _,x in ipairs(type(list)=="table" and list or {}) do
+            local owner=field(x,6)
+            if owner==side or owner==0 then
+                local expected=field(x,7)
+                if field(x,1)~=m or field(x,4)~=1 or field(x,5)~=npc
+                    or validName(expected) and expected~=actor then return false end
+            elseif owner~=1 and owner~=2 then return false end
+        end
+        return true
+    end
+    local db=AT.NQTDB
+    if not agrees(AT.ObservedQuestTurnIns) or not agrees(AT.ForeverVerifiedEndpointReferences)
+        or not agrees(field(db,"VerifiedCompletionTurnIns")) or not agrees(field(db,"TurnIns"))
+        or not agrees(AT.ForeverSupplementalTurnInReferences) or not agrees(AT.ForeverQuestNPCReferences)
+        or not agrees(AT.ForeverATTQuestNPCReferences) then return end
+    local old=field(AT.ForeverTurnInAreaReferences,qid)
+    local oldSide=field(old,4)
+    local oldName=field(old,2)
+    if (oldSide==side or oldSide==0) and validName(oldName) and oldName~=actor then return end
+    return actor.." in "..label,m
+end
+
+-- Keep existing authored descriptions first. Their neighborhood label can
+-- be more useful than the chart (Feathermoon Stronghold instead of Feralas).
 function AT.GetLevelingFieldHandoff(qid,finisher,finishMap)
     local handoff=positive(qid) and exactColdHandoffs[qid]
-    if not handoff or not positive(handoff[1]) then return end
+    if not handoff then return AT.GetLevelGuideNativeHandInPreview(qid,finisher,finishMap) end
+    if not positive(handoff[1]) then return end
     -- The Fallen Hero's old border wording names the Blasted Lands while
     -- this exact recorded recipient is on the Swamp of Sorrows chart.
     -- Keep the planning claim withheld instead of choosing a side.

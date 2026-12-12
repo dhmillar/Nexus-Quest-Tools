@@ -735,8 +735,11 @@ function AT.BuildLevelingProspects(snapshot)
                                 order=order/challenge
                                 if pace then pace=pace/challenge end
                             end
-                            local actor=proof and type(q.journeyNativeOfferActors)=="table"
-                                and safeTitle(q.journeyNativeOfferActors[offer.id]) or nil
+                            local actor,actorEvidence
+                            if proof then
+                                actor,actorEvidence=read(AT.GetLevelGuideOfferActor,q,offer.id)
+                                actor=safeTitle(actor)
+                            end
                             if proof and not actor then
                                 local method=q.journeyOffers and q.journeyOffers[offer.id]
                                 if method=="gossip" or method=="greeting" or method=="detail" then
@@ -752,7 +755,7 @@ function AT.BuildLevelingProspects(snapshot)
                                 -- Rank-only unitless evidence, never billed as XP
                                 -- or reused to infer pickup/route availability.
                                 catalogPace=pace,
-                                groupAdvice=advice,partyDeferred=partyDeferred or nil,
+                                actorEvidence=actorEvidence,groupAdvice=advice,partyDeferred=partyDeferred or nil,
                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,chain=q.chain==true}
                             a.rows[#a.rows+1]=row
@@ -2177,7 +2180,7 @@ end
 -- An optional in-session handoff from one exact outdoor expedition pickup.
 -- It owns no quest watch, route, saved plan, or active-log listing.
 local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
-    local run,opened
+    local run,opened,mapNote
     local follow={}
     local accent={.48,.88,.78,1}
     local function showable()
@@ -2192,7 +2195,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if f=="Alliance" or f=="Horde" then return f end
     end
     local function clear()
-        run,opened=nil,nil
+        run,opened,mapNote=nil,nil,nil
+        follow.mapProof=nil
     end
     local function owns()
         return run and showable() and run.owner==AT.char and run.guid==characterKey() and run.faction==faction()
@@ -2215,7 +2219,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         obj:SetSize(ww,hh)
     end
     local function closeSheet()
-        opened=nil;follow:Render()
+        opened,mapNote=nil,nil;follow:Render()
     end
     local sheet=CreateFrame("Frame",nil,picker)
     follow.sheet=sheet
@@ -2225,6 +2229,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     follow.phase=theme.label(sheet,"GameFontHighlight","",accent)
     follow.title=theme.label(sheet,"GameFontNormalLarge","")
     follow.title:SetWordWrap(true)
+    follow.mapNote=theme.label(sheet,"GameFontHighlightSmall","",accent)
+    follow.mapNote:SetWordWrap(false)
     follow.close=theme.button(sheet,"Back to plan",103,24,0,0,function()
         if sheet:IsShown() then closeSheet() end
     end)
@@ -2297,11 +2303,42 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             local _,actor=read(AT.GetLevelGuideReadyHandoff,q,w.result.currentMap,w.result,true)
             actor=safeTitle(actor)
             lines[#lines+1]=actor and ("Return to "..actor.." to turn it in.") or "Check the in-game quest log for the hand-in recipient."
-            return "Ready to turn in",table.concat(lines,"\n\n")
+            return "Ready to turn in",table.concat(lines,"\n\n"),"turn_in",q
         end
         return "In progress",#lines>0 and table.concat(lines,"\n\n")
-            or "Open this quest in the in-game quest log for its objectives. Live counts are unavailable."
+            or "Open this quest in the in-game quest log for its objectives. Live counts are unavailable.","objectives",q
     end
+    local function mapProof(q,phase)
+        if q and phase then return read(AT.GetLevelGuideFollowHeldMapProof,q,phase,w.result) end
+    end
+    local function sameMap(a,b)
+        return a and b and a.id==b.id and a.phase==b.phase and a.map==b.map and a.actor==b.actor
+            and a.x==b.x and a.y==b.y
+    end
+    follow.map=theme.button(sheet,"Objective map",118,24,0,0,function(b)
+        local shown,scope=follow.mapProof,run
+        if not (shown and scope and opened==scope and b:IsShown() and sheet:IsShown() and owns() and scope.phase=="held"
+            and shown.id==scope.item.id) then return end
+        local refreshed=read(w.RefreshJourneyEvidence,w)
+        if not (refreshed==true and run==scope and opened==scope and owns() and scope.phase=="held") then
+            if run==scope and opened==scope and owns() then
+                mapNote="Map evidence is unavailable. Check the quest log."
+            end
+            frame:Update();return
+        end
+        local _,_,phase,q=status(scope.item.id)
+        local fresh=mapProof(q,phase)
+        if not sameMap(shown,fresh) then
+            mapNote="The quest step changed. Review the updated map option."
+        elseif read(AT.ViewLevelGuideJourneyStep,q,phase,fresh.map,true)==true then
+            mapNote=nil
+        else
+            mapNote="Map could not be opened for this step. Check the quest log."
+        end
+        frame:Update()
+    end)
+    if desk.StyleAction then desk.StyleAction(follow.map,false) end
+    follow.map:Hide()
     local button
     button=theme.button(picker,"Follow quest",112,22,0,0,function()
         if not (showable() and button:IsShown() and not sheet:IsShown()) then return end
@@ -2337,7 +2374,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end)
     end
     function follow:Clear()
-        clear();button:Hide();sheet:Hide()
+        clear();button:Hide();follow.map:Hide();sheet:Hide()
     end
     function follow:ReplaceStop(qid)
         if run and run.phase=="armed" and run.item.id~=qid then clear() end
@@ -2354,7 +2391,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             if (not stillSelected and not lateReceipt) or read(liveMap)~=run.map then clear();return end
             run.phase="held"
         elseif run.phase~="armed" and event=="QUEST_TURNED_IN" then
-            run.phase="complete"
+            run.phase="complete";mapNote=nil
         elseif event=="QUEST_REMOVED" and run.phase=="held" then
             -- Some clients emit removal before the actual payout receipt.
             -- Hide immediately; only this quest's receipt can revive it.
@@ -2379,6 +2416,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local phase=run and run.phase
         local presenting=run and opened==run and phase~="armed" and phase~="withdrawn"
         sheet:SetShown(not not presenting)
+        if not presenting then self.mapProof=nil;self.map:Hide() end
         local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
         local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
         if view then
@@ -2407,10 +2445,20 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         position(self.title,sheet,16,36,ww-32,44)
         position(self.close,sheet,ww-119,hh-37,103,24)
         position(self.stop,sheet,16,hh-37,108,24)
+        position(self.map,sheet,134,hh-37,118,24)
+        position(self.mapNote,sheet,16,hh-60,ww-32,18)
         self.stop.caption:SetText(phase=="complete" and "Dismiss" or "Stop following")
-        local sw,sh=ww-32,hh-128
+        local sw,sh=ww-32,hh-143
         position(self.scroll,sheet,16,82,sw,sh)
-        local stage,text=status(run.item.id)
+        local stage,text,mapPhase,q=status(run.item.id)
+        local proof=phase=="held" and mapProof(q,mapPhase)
+        self.mapProof=proof or nil
+        self.map:SetShown(not not proof)
+        self.map.caption:SetText(mapPhase=="turn_in" and "Hand-in map" or "Objective map")
+        local chart=proof and safeTitle(proof.zone)
+        local here=chart and proof.map==w.result.currentMap
+        self.mapNote:SetText(mapNote or chart and ((here and "You're in " or "Map: ")..chart.."  /  Preview only")
+            or mapPhase and "No verified map for this step." or "")
         self.phase:SetText(stage);self.title:SetText(run.item.name)
         self.body:SetWidth(sw);self.body:SetHeight(0);self.body:SetText(text)
         local contentHeight=math.max(sh,math.ceil(read(self.body.GetStringHeight,self.body) or sh)+3)
@@ -4001,7 +4049,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local old=area.sources[item.id]
         local new=fresh.sources[step.id]
         if not (old and new and old.offerMap==new.offerMap and old.offerPlaceID==new.offerPlaceID
-            and item.giver==step.giver) then return false end
+            and item.giver==step.giver and item.actorEvidence==step.actorEvidence) then return false end
         local a,b=old.quest,new.quest
         if item.actionable and (a.journeyLiveOfferEntity~=b.journeyLiveOfferEntity
             or (a.journeyOffers or {})[old.offerPlaceID]~=(b.journeyOffers or {})[new.offerPlaceID]) then return false end
