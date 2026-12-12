@@ -5,6 +5,7 @@ local candidateCache, state, currentTargets, lastPublished, lastGoodTargets
 local lastRouteProgress, lastSignedRefusal
 local providerBackoff=setmetatable({},{__mode="k"})
 local autoProjectionBackoff
+local coldAutoNativeWake
 local NO_CANCEL = function() end
 
 local function finite(n)
@@ -1527,6 +1528,60 @@ local function ownAutoQuest(quest,source)
         and AT.db and AT.db.enabled~=false and AT.db.autoFocus==true and AT.db.showQuestRoute~=false
 end
 
+-- Stock tracking can acknowledge a new automatic quest before the native
+-- waypoint exists. Wake only a cold entry, never refresh a healthy or
+-- pending route because an unrelated stock tracker changed.
+local function coldNativeScope(changed,updated)
+    local cache=candidateCache
+    local scope=cache and cache.coldNative
+    if not scope or #cache.points~=0 or cache.stale or cache.turnIn
+        or cache.quest==WAYPOINT_ID or state or lastPublished
+        or scope.owner~=AT.char or scope.maps~=C_Map or scope.stock~=C_SuperTrack then return end
+    local attempted=coldAutoNativeWake
+    if attempted and attempted.quest==cache.quest and attempted.map==cache.map and attempted.owner==scope.owner then
+        if attempted.spent or not ((changed and not attempted.changed) or (updated and not attempted.updated)) then return end
+    end
+    local now=time()
+    if not finite(now) or now<cache.at or now-cache.at>2 then return end
+    local stock=scope.stock
+    local tracking=safe(stock and stock.IsSuperTrackingQuest)
+    local id=safe(stock and stock.GetSuperTrackedQuestID)
+    if not clean(tracking) or tracking~=true or not finite(id) or id~=cache.quest then return end
+    return cache,scope
+end
+
+function AT.HasColdAutomaticNativeQuestRoute(changed,updated)
+    return coldNativeScope(changed,updated)~=nil
+end
+
+function AT.WakeColdAutomaticNativeQuestRoute(changed,updated)
+    local cache,scope=coldNativeScope(changed,updated)
+    if not cache or not ownAutoQuest(cache.quest,"nearby") or travelSuspension()
+        or safe(InCombatLockdown)==true or not verifiedOutdoors()
+        or safe(C_Map.GetBestMapForUnit,"player")~=cache.map then return false end
+    local q=C_QuestLog
+    if not q or safe(q.IsOnQuest,cache.quest)~=true
+        or safe(AT.IsQuestReadyForTurnIn,cache.quest)~=false then return false end
+    if not coldAutoNativeWake or coldAutoNativeWake.quest~=cache.quest or coldAutoNativeWake.map~=cache.map
+        or coldAutoNativeWake.owner~=scope.owner then
+        coldAutoNativeWake={quest=cache.quest,map=cache.map,owner=scope.owner}
+    end
+    local attempted=coldAutoNativeWake
+    attempted.changed,attempted.updated=attempted.changed or changed,attempted.updated or updated
+    local function place(x,y)
+        return finite(x) and finite(y) and x>=0 and y>=0 and x<=1 and y<=1 and (x~=0 or y~=0)
+    end
+    local x,y=safe(q.GetNextWaypointForMap,cache.quest,cache.map)
+    local m,u,v=safe(q.GetNextWaypoint,cache.quest)
+    if not (clean(x) and clean(y) and clean(m) and clean(u) and clean(v)) then return false end
+    local localPoint,other=place(x,y),place(u,v)
+    if other and (not finite(m) or m~=cache.map or localPoint and (math.abs(x-u)>.000001 or math.abs(y-v)>.000001))
+        or not (localPoint or other) or candidateCache~=cache then return false end
+    attempted.spent=true
+    candidateCache=nil
+    return true
+end
+
 function AT.InvalidateAutoQuestRouteTargets(quest,source,nativePOI)
     if not ownAutoQuest(quest,source) then return end
     -- Expire only the target observation. Same fingerprint means reuse
@@ -1548,7 +1603,7 @@ end
 function AT.CancelQuestWalking()
     clear()
     candidateCache, lastGoodTargets, lastPublished, lastRouteProgress = nil, nil, nil, nil
-    lastSignedRefusal,autoProjectionBackoff=nil,nil
+    lastSignedRefusal,autoProjectionBackoff,coldAutoNativeWake=nil,nil,nil
 end
 
 -- A genuine alternate has already solved and revalidated the new exact
@@ -2151,7 +2206,8 @@ currentTargets = function(quest, map, force)
     candidateCache = {quest=quest, map=map, at=now, turnIn=turnIn, points=list, backups=backups, key=table.concat(signature, "|"),
         autoAuthority=not turnIn and #list==1 and list[1]==authority and authority or nil}
     candidateCache.liveUnit=#list==1 and (list[1].liveFinisher==true or list[1].liveObjective==true)
-    if #list>0 then lastGoodTargets=candidateCache end
+    if #list>0 then lastGoodTargets=candidateCache
+    elseif not turnIn then candidateCache.coldNative={owner=AT.char,maps=C_Map,stock=C_SuperTrack} end
     return candidateCache
 end
 

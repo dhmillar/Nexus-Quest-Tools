@@ -169,6 +169,23 @@ local function npcMacro(name,vendor,action)
 end
 AT.GetRankQuestNPCMacro=npcMacro
 
+local inactiveObjectiveStates={"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsComplete"}
+local function liveObjectiveQuest(qid)
+    local q=C_QuestLog
+    if not q or call(q.IsOnQuest,qid)~=true then return end
+    -- Reject only invalid live snapshots, not a repeatable quest's historical
+    -- completion on an earlier run. Unsupported optional readers are harmless.
+    for _,key in ipairs(inactiveObjectiveStates) do
+        local reader=q[key]
+        if type(reader)=="function" then
+            local ok,state=pcall(reader,qid)
+            if not ok or not (readable(state,"nil") or readable(state,"boolean") and state==false
+                or readable(state,"number") and state==0) then return end
+        end
+    end
+    return true
+end
+
 local function validate(b)
     if not b or not b.row or b.row.partyOnly or b.row.qid~=b.qid then return false end
     if b.kind then
@@ -180,8 +197,7 @@ local function validate(b)
             return npc==b.npcID and npcMacro(name,true)==b.token
         end
         if b.npcObjective then
-            if not C_QuestLog or call(C_QuestLog.IsOnQuest,b.qid)~=true
-                or call(C_QuestLog.ReadyForTurnIn,b.qid)==true or b.tile.questId~=b.qid
+            if not liveObjectiveQuest(b.qid) or b.tile.questId~=b.qid
                 or b.tile.npcObjective~=b.npcObjective or b.tile.objectiveAction~=b.objectiveAction or b.tile.npcID~=b.npcID or b.tile.mobName~=b.name then return false end
             local objectives=call(C_QuestLog.GetQuestObjectives,b.qid)
             local o=readable(objectives,"table") and objectives[b.npcObjective]
@@ -195,7 +211,9 @@ local function validate(b)
                 end
                 return false
             end
-            local name,npc,_,action=call(AT.GetQuestObjectiveNPC,b.qid,o,o.text)
+            -- The Aamelia follow action depends on a different native row
+            -- already being credited; revalidate the same list the HUD uses.
+            local name,npc,_,action=call(AT.GetQuestObjectiveNPC,b.qid,o,o.text,objectives)
             if npc~=b.npcID or name~=b.name or action~=b.objectiveAction then return false end
             if action=="exact" then return b.kind=="target" and b.token==npc end
             return npcMacro(name,true,action)==b.token

@@ -1057,6 +1057,15 @@ function AT.GetQuestObjectiveNPC(qid,objective,label,objectives)
     local kind=objective.type
     if not public(kind,"string") then return end
     if reportSources[qid] and kind=="item" then return reportNPC(qid,objective,label) end
+    if qid==79492 then
+        -- The Alliance rescue variant shares Metzen, not a kill credit. Its
+        -- supported build and exact active scene are already verified there.
+        if kind~="monster" or not AT.GetRankQuestManualSceneHint
+            or not value(AT.GetRankQuestManualSceneHint,qid,objective) then return end
+        local metzen=mob(15664)
+        if metzen and metzen[1]=="Metzen the Reindeer" then return metzen[1],15664,metzen[5],"exact" end
+        return
+    end
     if qid==92693 and cleanObjective(label)==aameliaFollowCaption then
         -- 71139: #474454 is Aamelia's readiness dialogue, then #465421
         -- credits Ferauu but directs the player to follow Aamelia #252800.

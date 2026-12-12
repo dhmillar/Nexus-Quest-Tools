@@ -1932,7 +1932,7 @@ local function queuePoll()
     end)
 end
 
-local routeEvents={"SUPER_TRACKING_CHANGED","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
+local routeEvents={"SUPER_TRACKING_CHANGED","SUPER_TRACKING_PATH_UPDATED","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
 local function updateObserver()
     if not observer then return end
     local active=wantRoute() and frame~=nil or false
@@ -2030,7 +2030,19 @@ function AT.InitQuestRoute()
     if observer or not CreateFrame then return end
     ensureRouteArt()
     observer=CreateFrame("Frame")
+    local nativeChanged,nativePathUpdated,normalEvent
     observer:SetScript("OnEvent",function(_,event)
+        if event=="SUPER_TRACKING_PATH_UPDATED" then
+            -- This stock event can fire on a healthy route or a different
+            -- tracker. Only an actually cold matching scope needs work.
+            if call(AT.HasColdAutomaticNativeQuestRoute,false,true)~=true then return end
+            nativePathUpdated=true
+        else
+            normalEvent=true
+            if event=="SUPER_TRACKING_CHANGED" and call(AT.HasColdAutomaticNativeQuestRoute,true,false)==true then
+                nativeChanged=true
+            end
+        end
         -- A manual clear/re-pin at the same coordinates is still a new
         -- destination. Invalidate synchronously, before coalescing paint.
         if event=="USER_WAYPOINT_UPDATED" then
@@ -2038,14 +2050,19 @@ function AT.InitQuestRoute()
             call(AT.OnPinnedTravelNativeWaypointChanged)
         end
         if event=="PLAYER_REGEN_ENABLED" and not wantRoute() then
+            if not eventPending then normalEvent=nil end
             pcall(updateStockQuestArrow);updateObserver();return
         end
         if eventPending then return end
         eventPending=true
         local function update()
             eventPending=nil
-            if wantRoute() then AT.RefreshQuestRoute()
-            elseif enabled() then refreshControl() end
+            local normal,changed,path=normalEvent,nativeChanged,nativePathUpdated
+            normalEvent,nativeChanged,nativePathUpdated=nil,nil,nil
+            if wantRoute() then
+                local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
+                if normal or wake then AT.RefreshQuestRoute() end
+            elseif normal and enabled() then refreshControl() end
         end
         if C_Timer and C_Timer.After then C_Timer.After(0,update) else update() end
     end)

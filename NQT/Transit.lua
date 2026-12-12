@@ -2,6 +2,8 @@ local _, AT = ...
 local watcher, watching, volatile
 local open, openGeneration = false, 0
 local liveBoard, taxiCue, taxiText, taxiMark
+local manualCueGeneration,manualCueBoard,manualCueLanding,manualCuePending
+local manualBoardOpening
 local refreshTaxiCue, liveFlightChain
 local MAX_BOARDS, MAX_LANDS = 64, 320
 local flightEvents={"TAXIMAP_OPENED","TAXIMAP_CLOSED","TAXI_NODE_STATUS_CHANGED"}
@@ -323,6 +325,17 @@ local function capture()
     local known={}
     for _,id in ipairs(result.land) do known[id]=true end
     local alternative=secondary and rememberSecondaryTaxiBoard(result,secondary,origin,state)
+    if not manualBoardOpening or manualBoardOpening.generation~=openGeneration then
+        local raw=rawTaxiPin()
+        if raw and taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame) then
+            local world,X,Y,z=taxiGroundPose()
+            local w,a,b=fromMap(origin.map,origin)
+            if num(world) and w==world and (X-a)^2+(Y-b)^2<=.10^2 then
+                manualBoardOpening={generation=openGeneration,id=result.id,character=AT.char,
+                    map=raw.map,x=raw.x,y=raw.y,world=world,bodyZ=z,bodyX=X,bodyY=Y}
+            end
+        end
+    end
     liveBoard={id=result.id,map=result.map,generation=openGeneration,known=known,
         faction=safe(UnitFactionGroup,"player"),character=AT.char,build=buildEpoch(),alternative=alternative}
     safe(AT.InvalidateTravelAdvice)
@@ -551,6 +564,57 @@ local function freshLandingMatches(map,row,known)
     return live and live.id==known.id and live.name==known.name
         and math.abs(live.x-known.x)<=.00001 and math.abs(live.y-known.y)<=.00001
 end
+-- Only a proven native choice under the currently open, manual stock pin
+-- may displace a competing saved station. Offline estimates stay estimates.
+local function rawPinCoversGoal(goal)
+    local raw=rawTaxiPin()
+    if not raw then return end
+    local w,x,y=fromMap(raw.map,raw)
+    local W,X,Y=fromMap(goal.map,goal)
+    if num(w) and W==w and (x-X)^2+(y-Y)^2<=.10^2 then return raw,w end
+end
+local function manualFlightWitness(origin,goal,snapshot)
+    local board,m,taxi,character=liveBoard,C_Map,C_TaxiMap,AT.char
+    local opening=manualBoardOpening
+    if not open or not board or not opening or opening.generation~=openGeneration or opening.id~=board.id
+        or not rawequal(opening.character,character) or not snapshot or snapshot.generation~=openGeneration
+        or not rawequal(board.character,character) or not taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame)
+        or not m or not taxi or not taxiFlag(m.GetBestMapForUnit,origin.map,"player") then return end
+    local build=buildEpoch()
+    if build~="71139" and build~="71309" and build~="71346" or board.build~=build
+        or not taxiFlag(UnitFactionGroup,board.faction,"player") then return end
+    local raw,pinWorld=rawPinCoversGoal(goal)
+    if not raw or opening.map~=raw.map or opening.x~=raw.x or opening.y~=raw.y then return end
+    local w,x,y,z=taxiGroundPose()
+    if w~=pinWorld or w~=opening.world or math.abs(z-opening.bodyZ)>3
+        or (x-opening.bodyX)^2+(y-opening.bodyY)^2>150^2 then return end
+    local active=safe(m.GetMapInfo,origin.map)
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    if field(active,"mapID")~=origin.map or field(active,"mapType")~=zone then return end
+    local u,v=coordinates(safe(m.GetPlayerMapPosition,origin.map,"player"))
+    if not u then return end
+    local A,X,Y=fromMap(origin.map,origin)
+    local B,px,py=fromMap(origin.map,{x=u,y=v})
+    if A~=w or B~=w or (X-x)^2+(Y-y)^2>.10^2 or (px-x)^2+(py-y)^2>.10^2 then return end
+    return {map=raw.map,x=raw.x,y=raw.y,world=w,bodyX=x,bodyY=y,bodyZ=z,
+        character=character,board=board,api=m,taxi=taxi,best=m.GetBestMapForUnit,
+        position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,info=m.GetMapInfo,
+        all=taxi.GetAllTaxiNodes,directory=taxi.GetTaxiNodesForMap,native=AT.GetNativeUserWaypoint,
+        has=m.HasUserWaypoint,body=UnitPosition,generation=openGeneration,
+        stockCount=NumTaxiNodes,stockType=TaxiNodeGetType,stockName=TaxiNodeName,
+        stockHops=GetNumRoutes,stockSlot=TaxiGetNodeSlot}
+end
+local function sameManualFlightWitness(a,b)
+    return b and a.map==b.map and a.x==b.x and a.y==b.y and a.world==b.world
+        and (a.bodyX-b.bodyX)^2+(a.bodyY-b.bodyY)^2<=.10^2 and math.abs(a.bodyZ-b.bodyZ)<=1
+        and a.generation==b.generation and rawequal(a.character,b.character) and rawequal(a.board,b.board)
+        and rawequal(a.api,b.api) and rawequal(a.taxi,b.taxi) and rawequal(a.best,b.best)
+        and rawequal(a.position,b.position) and rawequal(a.forward,b.forward) and rawequal(a.info,b.info)
+        and rawequal(a.all,b.all) and rawequal(a.directory,b.directory) and rawequal(a.native,b.native)
+        and rawequal(a.has,b.has) and rawequal(a.body,b.body) and rawequal(a.stockCount,b.stockCount)
+        and rawequal(a.stockType,b.stockType) and rawequal(a.stockName,b.stockName)
+        and rawequal(a.stockHops,b.stockHops) and rawequal(a.stockSlot,b.stockSlot)
+end
 local function flightAdvice(origin,goal,currentOnly,snapshot)
     if not transitEnabled() then return end
     if not checkedPoint(origin) or not checkedPoint(goal) then return end
@@ -560,14 +624,15 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
     if not cache then return end
     local direct=distance(origin,goal)
     if not direct or direct<1200 then return end
-    local best,bestLive,lookup,approaches,directoryDuplicates=nil,nil,{},{},{}
+    local best,bestLive,bestActionable,lookup,approaches,directoryDuplicates=nil,nil,nil,{},{},{}
+    local allowPreference=not currentOnly and snapshot~=nil
     for id,entry in pairs(cache) do
         local map,landing=field(entry,"map"),field(entry,"land")
         local alternate=snapshot and snapshot.alternate and snapshot.board==id
         if alternate then map,landing=snapshot.map,{} end
         if positiveID(id) and positiveID(map) and type(landing)=="table" and (not currentOnly or id==snapshot.board) then
             if not lookup[map] then
-                local wantNew=snapshot and snapshot.map==map and snapshot.available~=nil
+                local wantNew=snapshot and snapshot.map==map and (snapshot.available~=nil or allowPreference)
                 lookup[map],directoryDuplicates[map]=discovered(map,wantNew,alternate and 1024 or nil)
             end
             approaches[map]=approaches[map] or {}
@@ -619,12 +684,21 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
                             -- is confirmed, or when planning off the board.
                             local live=currentOnly and liveKind=="REACHABLE"
                             local better=live and bestLive or best
-                            if (live and not bestLive) or not better or yards<better.groundYards
-                                or (yards==better.groundYards and (id<better.board.id or id==better.board.id and landID<better.land.id)) then
+                            local oldWinner=(live and not bestLive) or not better or yards<better.groundYards
+                                or yards==better.groundYards and (id<better.board.id or id==better.board.id and landID<better.land.id)
+                            local duplicates=allowPreference and directoryDuplicates[map]
+                            local actionWinner=duplicates and snapshot.board==id and snapshot.map==map
+                                and liveKind=="REACHABLE" and not duplicates[id] and not duplicates[landID]
+                                and (not bestActionable or yards<bestActionable.groundYards
+                                    or yards==bestActionable.groundYards and landID<bestActionable.land.id)
+                                and freshLandingMatches(map,snapshot.nodes[id],board)
+                                and freshLandingMatches(map,snapshot.nodes[landID],land)
+                            if oldWinner or actionWinner then
                                 local option={board=board,land=land,groundYards=yards,improvement=improvement,
                                     metric="straight-line ground access",alternate=alternate==true or nil,
                                     detail="Open the flight map at "..board.name.." and confirm "..land.name.." is available."}
-                                if live then bestLive=option else best=option end
+                                if oldWinner then if live then bestLive=option else best=option end end
+                                if actionWinner then bestActionable=option end
                             end
                         end
                     end
@@ -634,10 +708,17 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
     end
     best=bestLive or best
     if not best then return end
+    if bestActionable and best.board.id~=bestActionable.board.id then
+        local proof=manualFlightWitness(origin,goal,snapshot)
+        local chain=proof and liveFlightChain(bestActionable.board.id,bestActionable.land.id,snapshot)
+        if chain and sameManualFlightWitness(proof,manualFlightWitness(origin,goal,snapshot)) then
+            best=bestActionable;best.liveChain=chain
+        end
+    end
     -- A recovered screen must expose the actual ordered stock route.
     -- Never backfill missing hops from local or previously learned topology.
     if best.alternate then
-        best.liveChain=liveFlightChain(best.board.id,best.land.id,snapshot)
+        best.liveChain=best.liveChain or liveFlightChain(best.board.id,best.land.id,snapshot)
         if not best.liveChain then return end
     end
     local gap=distance(origin,best.board)
@@ -661,7 +742,14 @@ end
 
 function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
     if not transitEnabled() or not checkedPoint(origin) or not checkedPoint(goal) then return end
-    return flightAdvice(origin,goal,currentOnly,currentTaxiSnapshot())
+    local snapshot=currentTaxiSnapshot()
+    if not snapshot and currentOnly~=true and open and liveBoard
+        and taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame) and rawPinCoversGoal(goal) then
+        -- A world-card read may have seen the dropout before the cue.
+        -- Allow one invalidation when the still-open native route returns.
+        manualCuePending=openGeneration
+    end
+    return flightAdvice(origin,goal,currentOnly,snapshot)
 end
 
 -- Exact quest IDs and endpoints, never quest titles or a broad zone category.
@@ -2004,21 +2092,41 @@ local function liveLandingButton(land,snapshot)
     if button and safe(button.IsVisible,button)==true and safe(button.GetID,button)==slot then return button end
 end
 
+local function syncManualTaxiCue(snapshot,flight,chain,button,quest,kind,goal)
+    -- Invalidate only when a manual cue is actually added/replaced or lost.
+    -- Keep the existing repaint timer; world refresh is not a new route solve.
+    local generation,board,land
+    if snapshot and flight and chain and button and num(quest) and quest==-1
+        and ordinary(kind) and kind=="waypoint" then
+        generation,board,land=snapshot.generation,flight.board.id,flight.land.id
+        if generation==manualCueGeneration and board==manualCueBoard and land==manualCueLanding
+            and manualCuePending~=generation then return end
+        if not rawPinCoversGoal(goal) then generation,board,land=nil,nil,nil end
+    end
+    if generation~=manualCueGeneration or board~=manualCueBoard or land~=manualCueLanding
+        or generation~=nil and manualCuePending==generation then
+        if generation then manualCuePending=nil end
+        manualCueGeneration,manualCueBoard,manualCueLanding=generation,board,land
+        safe(AT.InvalidateTravelAdvice)
+    end
+end
+
 local function updateTaxiCue()
     taxiText:SetText("")
     taxiMark:Hide()
-    if not transitEnabled() or not open or not liveBoard or safe(InCombatLockdown)==true then return end
+    if not transitEnabled() or not open or not liveBoard or safe(InCombatLockdown)==true then return syncManualTaxiCue() end
     local quest,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     local origin,goal=safe(AT.GetTravelAdvicePoints,quest,kind)
-    if not origin or not goal then return end
-    if kind~="waypoint" and kind~="guide" and safe(AT.GetFerryRouteAdvice,origin,goal,quest) then return end
+    if not origin or not goal then return syncManualTaxiCue() end
+    if kind~="waypoint" and kind~="guide" and safe(AT.GetFerryRouteAdvice,origin,goal,quest) then return syncManualTaxiCue() end
     local snapshot=currentTaxiSnapshot()
     local flight=flightAdvice(origin,goal,true,snapshot)
-    if not flight or flight.stage~="choose_flight" then return end
+    if not flight or flight.stage~="choose_flight" then return syncManualTaxiCue() end
     local button,unavailable=liveLandingButton(flight.land,snapshot)
-    if unavailable then return end
+    if unavailable then return syncManualTaxiCue() end
     local title="NQT suggested landing: "..flight.land.name
     local chain=flight.liveChain or liveFlightChain(flight.board.id,flight.land.id,snapshot)
+    syncManualTaxiCue(snapshot,flight,chain,button,quest,kind,goal)
     if chain and #chain>2 then title=title.." ("..(#chain-1).." legs; stay on)" end
     taxiText:SetText(title)
     if button then
