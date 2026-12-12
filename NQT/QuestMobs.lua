@@ -1560,6 +1560,151 @@ function AT.GetRankQuestHeldItemStep(qid,list)
     end
 end
 
+-- Native Forever b71139/b71309/b71346 quest text and objective identifiers,
+-- cross-checked with Efficient Games item-use observations and NQT's native
+-- item/spell facts. See README.md (CC BY 4.0 native-cache data).
+-- Describe the landmark, not cast radius, navigation, or a mob's loot table.
+local heldLandmarkTools={
+    [924]={"The Demon Seed","Horde",0,0,4986,5099,"Flawed Power Stone",
+        "Carry the Flawed Power Stone to the Altar of Fire atop Dreadmist Peak before it expires.",
+        {380688,3525,"gameObject",1,"Destroy the Demon Seed"}},
+    [974]={"Finding the Source","",0,0,12472,16378,"Krakle's Thermometer",
+        "Take readings at the hot spots on Fire Plume Ridge. Keep checking until you find the hottest one.",
+        {380862,10541,"monster",1,"Find the hottest area of Fire Plume Ridge"},{380863,12472,"item",1,"Krakle's Thermometer"}},
+    [1861]={"Mirror Lake","Alliance",8,0,7207,8919,"Jennea's Flask",
+        "Fill Jennea's Flask at the foot of the Mirror Lake waterfall, southwest of Stormwind's gates.",
+        {381655,7206,"item",1,"Mirror Lake Water Sample"}},
+    [2937]={"Summoning Shadra","Horde",0,0,9323,11548,"Gadrin's Parchment",
+        "Read Gadrin's Parchment at the altar in Shadra'Alor, then defeat Shadra for her venom.",
+        {382148,9324,"item",1,"Shadra's Venom"}},
+    [3883]={"Alien Ecology","",0,0,11132,13630,"Scraping Vial",
+        "Use the Scraping Vial on a hive wall by the hanging larvae in a Gorishi hatchery, southern Un'Goro.",
+        {383262,11131,"item",1,"Hive Wall Sample"}},
+    [4505]={"Well of Corruption","Horde",0,0,12566,15649,"Hardened Flasket",
+        "Fill the flasket at the Jadefire moonwell in the Ruins of Constellas, south of Bloodvenom Post.",
+        {383163,12567,"item",1,"Filled Flasket"}},
+    [5157]={"Collection of the Corrupt Water","",0,0,12922,17161,"Empty Canteen",
+        "Fill the Empty Canteen at the moonwell in the center of Jaedenar, not at the Ruins of Constellas.",
+        {382725,12907,"item",1,"Corrupt Moonwell Water"}},
+    [6122]={"The Principal Source","Alliance",11,0,15844,19564,"Empty Cliffspring Falls Sampler",
+        "Fill the sampler from the water at the cave mouth beside Cliffspring Falls in Darkshore.",
+        {383464,15845,"item",1,"Filled Cliffspring Falls Sampler"}},
+    [6395]={"Marla's Last Wish","Horde",0,0,16333,20364,"Samuel's Remains",
+        "Bury Samuel's Remains at Marla's grave in the first row of the Deathknell graveyard.",
+        {383005,178090,"gameObject",1,"Samuel's Remains Buried"}},
+    [76160]={"Stalk With The Earthmother","Horde",0,6,206176,412428,"Mortar and Pestle",
+        "Use the Mortar and Pestle with eight carried Windfury Cones to make Pine Salve.",
+        {436363,206175,"item",1,"Pine Salve"}},
+    [91770]={"Bark Bite","",0,0,247963,1246026,"Quest poultice",
+        "Apply the poultice to Fraxinus where his damaged bark is split and leaking sap.",
+        {463415,248366,"monster",1,"Fraxinus soothed"}},
+    [96241]={"Talkin' bout Toxins, Mon","Horde",0,0,273015,1291549,"Toxin Extractor",
+        "Use the Toxin Extractor on Gnawed Corpses in Gloomrise, not on nearby living creatures.",
+        {472575,273001,"item",5,"Gloomrise Toxin Sample"},{477910,273015,"item",1,"Toxin Extractor"}},
+    [96435]={"A Fitting End","",0,0,273296,1292052,"Quest warlock bones",
+        "Follow the road west from Felflick to the bone pile by the slime pools. Throw the bones onto the pile.",
+        {474262,266513,"monster",1,"Warlock Bones Thrown on Slime Altar"}},
+}
+-- These quests already show the landmark inline. Preserve that copy; only
+-- retire the stale supplemental item when the exact action is complete.
+local landmarkExistingHints={[924]=true,[1861]=true,[2937]=true,[6122]=true,[6395]=true}
+local landmarkItemFields={"itemID","itemId"}
+local landmarkCreatureFields={"npcID","npcId","creatureID","creatureId","monsterID","monsterId"}
+local landmarkObjectFields={"gameObjectID","gameObjectId","worldObjectID","worldObjectId"}
+local landmarkSubjectFields={landmarkItemFields,landmarkCreatureFields,landmarkObjectFields,
+    {"areaTriggerID","areaTriggerId","areaTriggerEnterID","areaTriggerEnterId","spellID","spellId"}}
+local landmarkGenericSubject={"objectID","objectId"}
+local function landmarkObjective(o,want)
+    if not public(o,"table") or not public(o.type,"string") then return end
+    if o.type~=want[3] and not (o.type=="object" and want[3]=="gameObject") then return end
+    local match,known=nativeActionIdentity(o,nativeActionRecords,want[1])
+    local fields=want[3]=="item" and landmarkItemFields or want[3]=="monster" and landmarkCreatureFields or landmarkObjectFields
+    local same,subject=nativeActionIdentity(o,fields,want[2])
+    local compatible,generic=nativeActionIdentity(o,landmarkGenericSubject,want[2])
+    local caption=cleanObjective(o.text)
+    if not match or not same or not compatible
+        or not (known or subject or generic or caption==normalize(want[5])
+            or want[2]==273001 and caption=="gloomrise toxin samples") then return end
+    for _,group in ipairs(landmarkSubjectFields) do
+        if group~=fields then
+            for _,key in ipairs(group) do if not public(o[key],"nil") then return end end
+        end
+    end
+    local need,got=o.numRequired,o.numFulfilled
+    if not pos(need) or need~=want[4] or not public(got,"number") or got%1~=0 or got<0
+        or not public(o.finished,"boolean") or o.finished~=(got>=need) then return end
+    if public(o.text,"string") then
+        local left,right=o.text:match("(%d+)%s*/%s*(%d+)")
+        if left and (tonumber(left)~=got or tonumber(right)~=need) then return end
+    end
+    return o.finished
+end
+function AT.GetRankQuestHeldLandmark(qid,list)
+    local p=pos(qid) and heldLandmarkTools[qid]
+    if not p or not english() then return end
+    local build,version=cohortClientBuild()
+    if not public(version,"string") or version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346) then return end
+    local faction=value(UnitFactionGroup,"player")
+    if (faction~="Alliance" and faction~="Horde") or p[2]~="" and faction~=p[2] then return end
+    if p[3]>0 then
+        if type(UnitClass)~="function" then return end
+        local ok,_,_,class=pcall(UnitClass,"player")
+        if not ok or not pos(class) or class~=p[3] then return end
+    end
+    if p[4]>0 then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or race~=p[4] then return end
+    end
+    local Q=C_QuestLog
+    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true
+        or value(Q and Q.ReadyForTurnIn,qid)==true then return end
+    if public(list,"nil") then list=value(Q and Q.GetQuestObjectives,qid) end
+    if not public(list,"table") or #list~=#p-8 then return end
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not def or def[9]~=p[1] or title~=nil and title~=p[1] then return end
+    local result
+    for i=9,#p do
+        local found
+        for _,o in ipairs(list) do
+            local match=landmarkObjective(o,p[i])
+            if match~=nil then
+                if found then return end
+                found=true
+                if i==9 then result=match end
+            end
+        end
+        if not found then return end
+    end
+    -- The tool itself may be a separate keep-for-turn-in item objective. Check
+    -- the action/output, not that item's counter, to stop advertising the action.
+    if result then return nil,p[5] end
+    local count=C_Item and C_Item.GetItemCount or GetItemCount
+    local n=value(count,p[5],false,false,false,false)
+    if not public(n,"number") or n%1~=0 or n<0 then return end
+    if qid==76160 then
+        local cones=value(count,206170,false,false,false,false)
+        if not public(cones,"number") or cones%1~=0 or cones<0 then return nil,p[5] end
+        if cones<8 then
+            return ("Gather Windfury Cones below the harpy nests north of Thunder Bluff (%d/8 carried)."):format(cones),p[5]
+        end
+    end
+    if n==0 then
+        if qid==924 then return "Take a Flawed Power Stone from Ak'Zeloth's table before climbing Dreadmist Peak.",p[5] end
+        -- Summoning/quest casts can consume the last item before the result;
+        -- absence is not a signal to repeat the cast or revisit a quest giver.
+        if landmarkExistingHints[qid] then return end
+        return p[7].." not detected in your bags. "..p[8],p[5]
+    end
+    local spellFn=C_Item and C_Item.GetItemSpell or GetItemSpell
+    if type(spellFn)~="function" then return end
+    local ok,_,spell=pcall(spellFn,p[5])
+    if not ok or not pos(spell) or spell~=p[6] then return end
+    if not landmarkExistingHints[qid] then return p[8] end
+end
+
 -- The Lost Pages has three output objectives, not twelve quest objectives.
 -- Exact Forever item casts and spell/reagent records:
 -- https://foreverdb.net/spell/20529, /20530 and /20531 (71139--71346 templates).

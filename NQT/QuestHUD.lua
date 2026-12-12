@@ -1359,7 +1359,7 @@ local function liveQuestBagActions()
     return questBagActions
 end
 
-local function questItemList(qid,index,assemblyState)
+local function questItemList(qid,index,assemblyState,landmarkSuppression)
     local results,seen={},{}
     if not Q then return results end
     local liveIndex=call(Q.GetLogIndexForQuestID,qid)
@@ -1381,13 +1381,17 @@ local function questItemList(qid,index,assemblyState)
     local confirmed=id(liveIndex) and field(call(Q.GetInfo,liveIndex),"questID")==qid
     if not ordinary(active) then return results end
     if (active~=true and (active==false or not confirmed)) or call(AT.IsQuestReadyForTurnIn or Q.ReadyForTurnIn,qid)==true then return results end
+    if landmarkSuppression==nil then
+        local _,item=call(AT.GetRankQuestHeldLandmark,qid)
+        landmarkSuppression=item
+    end
     local seaLion=qid==30 or qid==272
     local assemblyFirst=qid==6504 and 16645 or seaLion and 15882
     local assemblyLast=qid==6504 and 16656 or seaLion and 15883
     local function addVerifiedUses(pack)
         for _,record in ipairs(pack and pack[qid] or {}) do
             local item,expectedSpell=unpack(record)
-            if not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+            if item~=landmarkSuppression and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
                 if id(count) then
                     local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
@@ -1422,7 +1426,7 @@ local function questItemList(qid,index,assemblyState)
         for item in pairs(held) do ids[#ids+1]=item end
         table.sort(ids)
         for _,item in ipairs(ids) do
-            if not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+            if item~=landmarkSuppression and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
                 if id(count) then add(held[item],nil,count) end
             end
@@ -1983,7 +1987,7 @@ local function resetObjectiveMobButtons(buttons,first)
     end
 end
 
-local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyState)
+local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyState,landmarkHint)
     local ready=row.complete and not row.partyOnly
     local list=not ready and not row.partyOnly and call(Q.GetQuestObjectives,row.id)
     local offset=math.max(0,fontOffset())
@@ -2225,7 +2229,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         end
     end
     if not ready and not row.partyOnly then
-        local nextAction=call(AT.GetRankQuestHeldItemStep,row.id,list)
+        local nextAction=call(AT.GetRankQuestHeldItemStep,row.id,list) or landmarkHint
         if is(nextAction,"string") and nextAction~="" then
             add("|cff9bd6d4Next: "..nextAction.."|r",0)
         end
@@ -2982,7 +2986,9 @@ local function arrange()
             b:ClearAllPoints();b:SetPoint("TOPLEFT",hud.content,"TOPLEFT",indent,-yOffset)
             local assemblyState=(q.id==6504 or q.id==30 or q.id==272) and not q.partyOnly and not q.complete
                 and (call(AT.GetRankQuestHeldAssembly,q.id,call(Q.GetQuestObjectives,q.id)) or false)
-            local items=not q.partyOnly and questItemList(q.id,q.logIndex,assemblyState) or {}
+            local landmarkHint,landmarkSuppression
+            if not q.partyOnly and not q.complete then landmarkHint,landmarkSuppression=call(AT.GetRankQuestHeldLandmark,q.id) end
+            local items=not q.partyOnly and questItemList(q.id,q.logIndex,assemblyState,landmarkSuppression or false) or {}
             for i=1,math.max(#items,#b.itemTiles) do
                 local tile=b.itemTiles[i] or makeQuestItemTile(b,i)
                 b.itemTiles[i]=tile
@@ -3074,7 +3080,7 @@ local function arrange()
                 resetObjectiveMobButtons(b.objectiveMobHits)
                 for _,objective in ipairs(b.objectives) do objective:Hide();objective:SetText("") end
                 rowHeight=link and 66 or (detail and 49 or 30+offset)
-            else rowHeight=renderObjectives(b,q,width,a,link~=nil,detail~=nil,assemblyState) end
+            else rowHeight=renderObjectives(b,q,width,a,link~=nil,detail~=nil,assemblyState,landmarkHint) end
             if #items>0 then rowHeight=math.max(rowHeight,64+(#items-1)*33) end
             b:SetSize(width,rowHeight)
             yOffset=yOffset+rowHeight+3

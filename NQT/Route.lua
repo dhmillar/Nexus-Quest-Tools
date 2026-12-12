@@ -644,13 +644,110 @@ local function detailedProgress(d,candidate,fraction,best,count,remain)
     elseif not remain and count-candidate<=32 then remain=total end
     return {remain=remain,turn=turn,toTurn=toTurn}
 end
+-- Static same-chart projection envelope for one rim edge. It bounds
+-- every eligible offscreen edge, independently of player or rotation.
+-- Cache just one negative-pruning proof in the existing path/chart cache;
+-- even a valid proof cannot authorize drawing, progress or arrival.
+local function roundRimCannotReturn(d,exitEdge,stop,limit)
+    local last=math.min(stop,exitEdge+24)
+    local p=projected.rimEnvelope
+    if not p or p.edge~=exitEdge or p.last~=last or p.w~=d.w or p.h~=d.h then
+        local points,cost=d.path.waypoints,d.path.cumulativeYards
+        local start=points[exitEdge+1]
+        local x,y=start.x,start.y
+        if not frac(x,y) then return false end
+        local lowX,highX,lowY,highY=x,x,y,y
+        local total=0
+        for j=exitEdge+1,last do
+            local q=points[j+1]
+            local a,b=cost[j],cost[j+1]
+            if q.map~=d.origin.map or not frac(q.x,q.y) or not finite(a) or not finite(b) or b<=a then break end
+            local dx,dy=(q.x-x)*d.w,(q.y-y)*d.h
+            local step=dx*dx+dy*dy
+            if step<=.01 then break end
+            lowX,highX=math.min(lowX,q.x),math.max(highX,q.x)
+            lowY,highY=math.min(lowY,q.y),math.max(highY,q.y)
+            total=total+math.sqrt(step)
+            if total>=96 then break end -- Include the full final edge.
+            x,y=q.x,q.y
+        end
+        p={edge=exitEdge,last=last,w=d.w,h=d.h,lowX=lowX,highX=highX,lowY=lowY,highY=highY}
+        projected.rimEnvelope=p
+    end
+    local x,y=d.origin.x,d.origin.y
+    local h=math.max(0,p.lowX-x,x-p.highX)*d.w
+    local v=math.max(0,p.lowY-y,y-p.highY)*d.h
+    return h*h+v*v>(limit+.0001)^2
+end
+
+-- When the same admitted outdoor walk briefly leaves the minimap and
+-- curls back in, show its first returning interval too. It is a separate,
+-- muted preview along exact existing edges, not a new line over the gap.
+local function paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,exitEdge,stop,ax,ay,exitX,exitY)
+    local path,chart=d.path,d.origin.map
+    if not scopeWaypoint or path.roadAware~=false or path.measuredFloorOrigin or path.signedAlternative
+        or path.nearbyApproach or d.caveStaging or d.recoveredOrigin then return used end
+    local points,cost=path.waypoints,path.cumulativeYards
+    if not ordinary(cost) or type(cost)~="table" or #cost~=#points or cost[1]~=0
+        or not finite(path.yards) or cost[#points]~=path.yards or points[exitEdge].map~=chart
+        or points[exitEdge+1].map~=chart then return used end
+    local left=96-math.sqrt((ax-exitX)^2+(ay-exitY)^2)
+    if left<=0 or not yLimit and roundRimCannotReturn(d,exitEdge,stop,xLimit) then return used end
+    local returned
+    local roundSquared=not yLimit and xLimit*xLimit
+    for j=exitEdge+1,stop do
+        -- Extra work never requests a cross-chart native projection or
+        -- bridges a gap/floor. Stay on the same contiguous signed trace.
+        local b=cost[j+1]
+        local q=points[j+1]
+        local a=cost[j]
+        if not finite(a) or not finite(b) or b<=a or q.map~=chart or not frac(q.x,q.y) then break end
+        if not returned then
+            if left<=0 or j-exitEdge>24 then break end
+            if yLimit then
+                if math.abs(ax)>xLimit+left or math.abs(ay)>yLimit+left then break end
+            elseif ax*ax+ay*ay>(xLimit+left)^2 then break end
+        end
+        local bx,by=offset(d,j+1)
+        if not bx then break end
+        local dx,dy=bx-ax,by-ay
+        local step=dx*dx+dy*dy
+        if step<=.01 then break end
+        local x1,y1,x2,y2
+        -- On a round mask the minima of outward edges are at their
+        -- already-outside beginnings. No boundary intersection to solve.
+        if returned or not roundSquared or ax*ax+ay*ay<=roundSquared or ax*dx+ay*dy<0 then
+            x1,y1,x2,y2=clipMini(ax,ay,bx,by,xLimit,yLimit,mask)
+        end
+        if x1 then
+            if returned and math.abs(x1-ax)+math.abs(y1-ay)>1e-6
+                or not returned and (x1-ax)^2+(y1-ay)^2>left*left then break end
+            used=used+1
+            local line=lineFor(used)
+            place(line,x1*scale,y1*scale,x2*scale,y2*scale)
+            line:SetColorTexture(.25,.65,1,.67)
+            line.autoTrackGlow:Hide()
+            returned=true
+            if math.abs(x2-bx)>1e-6 or math.abs(y2-by)>1e-6 then break end
+        elseif returned then
+            break
+        else
+            left=left-math.sqrt(step)
+        end
+        ax,ay=bx,by
+    end
+    return used
+end
+
 local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
     local count,limitSquared=#d.path.waypoints,offPathYards^2+.000001
     local used = 0
     local ax,ay=offset(d,candidate)
+    local stop=math.min(count-1,candidate+minimapScanBudget-1)
+    local hasGap
     -- Dense paths can have many short, verified edges before the rim.
     -- Walk the actual polyline until it exits rather than ending after 30 edges.
-    for i=candidate,math.min(count-1,candidate+minimapScanBudget-1) do
+    for i=candidate,stop do
         local bx,by=offset(d,i+1)
         if ax and bx then
             if i==candidate then
@@ -678,11 +775,16 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
             if x1 then
                 used=used+1
                 place(lineFor(used),x1*scale,y1*scale,x2*scale,y2*scale)
-                -- No need to project the distant part of the route. Keep the
-                -- final verified segment clipped to the mask, without a shortcut.
-                if math.abs(x2-bx)>1e-6 or math.abs(y2-by)>1e-6 then break end
+                -- Keep the verified exit at the rim. A short, locally
+                -- supported return can be visible beyond it, never the gap.
+                if math.abs(x2-bx)>1e-6 or math.abs(y2-by)>1e-6 then
+                    if not hasGap then
+                        used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2)
+                    end
+                    break
+                end
             end
-        end
+        else hasGap=true end
         -- A bad projection breaks only its adjoining segments. Never join
         -- across it, but render later valid edges inside the minimap.
         ax,ay=bx,by
@@ -1498,9 +1600,9 @@ local function fastMinimap()
     -- A fast minimap paint can precede the next full refresh. Share the
     -- published pin's floor sampler, including when map XY is unreadable.
     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
-    local x,y,originReason,_,coldGround
+    local x,y,originReason,recovered,coldGround
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
-        x,y,originReason,_,coldGround=AT.GetWaypointPlayerCoordinates(map,true)
+        x,y,originReason,recovered,coldGround=AT.GetWaypointPlayerCoordinates(map,true)
         if originReason then return false end
     else
         local pos=call(maps.GetPlayerMapPosition,map,"player")
@@ -1524,7 +1626,7 @@ local function fastMinimap()
         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
     local scale,xLimit,yLimit,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
     if not scale then return false end
-    local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine}
+    local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,recoveredOrigin=recovered==true or coldGround==true}
     local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
     local segment,pct,best=visualSegment,visualFraction
     local initialFraction,initialDistance
